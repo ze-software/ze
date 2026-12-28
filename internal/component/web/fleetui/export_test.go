@@ -114,6 +114,26 @@ func NewPageRoutes(source *Parts, account string, pages ...Page) http.Handler {
 	return web.AccountMiddleware(account, mux)
 }
 
+// WalkValue answers the value of a fact, or the zero of its type for a missing
+// one, and whether it is given. The walk changes the facts of an answer field
+// by field, and the fields of a fact are private.
+func (fact Fact[T]) WalkValue() (any, bool) {
+	value, given := fact.Value()
+
+	return value, given
+}
+
+// WalkGiven answers a given fact of the same type that holds value, which MUST
+// be of the type WalkValue answers.
+func (fact Fact[T]) WalkGiven(value any) any {
+	held, fits := value.(T)
+	if !fits {
+		panic("BUG: fleetui: the registry walk gave a fact a value of another type")
+	}
+
+	return Given(held)
+}
+
 // WalkNotAvailable answers the text of a part this hub does not have.
 func WalkNotAvailable(part string) Shown {
 	return notAvailableFact[string](part).Shown(func(text string) string { return text })

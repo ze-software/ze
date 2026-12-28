@@ -316,10 +316,22 @@ func walkArrived(field string) bool {
 	return field == "Reported" || field == "HealthReported"
 }
 
+// walkFact is a fact of any type, whose fields are private: export_test.go
+// shows the walk its value.
+type walkFact interface {
+	WalkValue() (any, bool)
+	WalkGiven(value any) any
+}
+
 // walkOther answers a value of the same type in which every field differs from
-// value, but for the kept ones. An empty list gets one item.
+// value, but for the kept ones. An empty list gets one item, and a fact is
+// given another value.
 func walkOther(value reflect.Value) reflect.Value {
 	switch held := value.Interface().(type) {
+	case walkFact:
+		fact, _ := held.WalkValue()
+
+		return reflect.ValueOf(held.WalkGiven(walkOther(reflect.ValueOf(fact)).Interface()))
 	case time.Time:
 		if held.IsZero() {
 			return reflect.ValueOf(time.Date(2026, time.November, 1, 6, 0, 0, 0, time.UTC))
@@ -422,6 +434,20 @@ func walkOtherSlice(value, other reflect.Value) {
 // one question, but for the kept ones.
 func walkSame(path string, first, second reflect.Value) []string {
 	same := []string{}
+
+	if fact, held := reflect.TypeAssert[walkFact](first); held {
+		other, fits := reflect.TypeAssert[walkFact](second)
+		if !fits {
+			panic("BUG: fleetui: the registry walk compares two answers of different types")
+		}
+		value, given := fact.WalkValue()
+		changed, changedGiven := other.WalkValue()
+		if given != changedGiven {
+			return same
+		}
+
+		return walkSame(path, reflect.ValueOf(value), reflect.ValueOf(changed))
+	}
 
 	// A scalar is compared below, and so is a struct of another package, such
 	// as a time, which is one value.

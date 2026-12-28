@@ -483,8 +483,8 @@ func TopAlarms(alarms []Alarm, limit int) []Alarm {
 	return ordered[:min(max(limit, 0), len(ordered))]
 }
 
-// ErrRankRefused means a ranking was asked for a metric no device reports in
-// its last sample.
+// ErrRankRefused means a ranking was asked for a metric that is no figure of a
+// last sample. A figure that no device reported is no reason to refuse.
 var ErrRankRefused = errors.New("the metric cannot rank devices")
 
 // Ranked is one device of a ranking, with the value it was ranked by.
@@ -494,25 +494,25 @@ type Ranked struct {
 }
 
 // Busiest answers the devices of views with the highest value of metric in
-// their last sample, at most limit, the highest first. A device that has
-// reported no sample is not ranked. It refuses a metric the last sample does
-// not hold with an error wrapping ErrRankRefused.
+// their last sample, at most limit, the highest first. A device whose last
+// sample does not carry the figure is not ranked, and a measured 0 is. It
+// refuses a metric that is no figure of a last sample with an error wrapping
+// ErrRankRefused.
 func Busiest(views []DeviceView, metric Metric, limit int) ([]Ranked, error) {
 	// The metric is judged before any device is read, so an estate where no
 	// device has reported yet is refused the same way.
-	var none LatestSample
-	if _, held := latestFigure(&none, metric); !held {
+	if !sampleHolds(metric) {
 		return nil, rankRefused(metric)
 	}
 
 	ranked := make([]Ranked, 0, len(views))
 	for index := range views {
-		latest := &views[index].Device.Latest
-		if !latest.Reported {
+		figure, _ := latestFigure(&views[index].Device.Latest, metric)
+		value, given := figure.Value()
+		if !given {
 			continue
 		}
 
-		value, _ := latestFigure(latest, metric)
 		ranked = append(ranked, Ranked{Device: views[index].Device.Name, Value: value})
 	}
 
@@ -521,9 +521,11 @@ func Busiest(views []DeviceView, metric Metric, limit int) ([]Ranked, error) {
 	return ranked[:min(max(limit, 0), len(ranked))], nil
 }
 
-// latestFigure answers the value of metric in a last sample, or false for a
-// metric the last sample does not hold.
-func latestFigure(latest *LatestSample, metric Metric) (float64, bool) {
+// latestFigure answers the figure of metric in a last sample, and whether
+// metric is a figure of a last sample at all. The second answer depends on the
+// metric alone: the figure of a held metric can still be one the sample does
+// not carry.
+func latestFigure(latest *LatestSample, metric Metric) (Fact[float64], bool) {
 	switch metric {
 	case MetricCPU:
 		return latest.CPUPercent, true
@@ -534,26 +536,48 @@ func latestFigure(latest *LatestSample, metric Metric) (float64, bool) {
 	case MetricLoad:
 		return latest.Load, true
 	case MetricTrafficIn:
-		return float64(latest.TrafficInBps), true
+		return factOf(latest.TrafficInBps, rateFigure), true
 	case MetricTrafficOut:
-		return float64(latest.TrafficOutBps), true
+		return factOf(latest.TrafficOutBps, rateFigure), true
 	case MetricPeersEstablished:
-		return float64(latest.PeersEstablished), true
+		return peersFigure(latest), true
 	case MetricUnspecified, MetricDevicesConnected:
-		return 0, false
+		return Fact[float64]{}, false
 	}
 
-	return 0, false
+	return Fact[float64]{}, false
 }
 
-// rankRefused is the refusal for a ranking by a metric the last sample of a
-// device does not hold. Its fix lists the metrics latestFigure answers for.
+// rateFigure answers a rate as the number a ranking compares.
+func rateFigure(bps uint64) float64 {
+	return float64(bps)
+}
+
+// peersFigure answers the established peers of a last sample, which are given
+// once a sample has arrived.
+func peersFigure(latest *LatestSample) Fact[float64] {
+	if !latest.Reported {
+		return Fact[float64]{}
+	}
+
+	return Given(float64(latest.PeersEstablished))
+}
+
+// sampleHolds reports whether metric is a figure of a last sample, whatever
+// any device reported.
+func sampleHolds(metric Metric) bool {
+	_, held := latestFigure(&LatestSample{}, metric)
+
+	return held
+}
+
+// rankRefused is the refusal for a ranking by a metric that is no figure of a
+// last sample. Its fix lists the metrics that are.
 func rankRefused(metric Metric) error {
-	var none LatestSample
 	ranking := make([]string, 0, len(metricKeys))
 	for index := range len(metricKeys) - 1 {
 		candidate := Metric(index + 1)
-		if _, held := latestFigure(&none, candidate); held {
+		if sampleHolds(candidate) {
 			ranking = append(ranking, candidate.Key())
 		}
 	}

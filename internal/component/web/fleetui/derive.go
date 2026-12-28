@@ -33,8 +33,8 @@ type DeviceView struct {
 	// TasksActive counts the pending and running tasks that target the
 	// device, or holds the state of the part that did not answer them.
 	TasksActive Fact[int]
-	// UptimeKnown reports whether the device is connected and has reported
-	// when its daemon started. Uptime means nothing while it is false.
+	// UptimeKnown reports whether the device is connected and its last sample
+	// says when its daemon started. Uptime means nothing while it is false.
 	UptimeKnown bool
 	Uptime      time.Duration
 	// SeenKnown reports whether the hub has ever seen the device. SeenAgo
@@ -103,16 +103,29 @@ func (view *DeviceView) busy() bool {
 }
 
 // deviceUptime answers how long the device's daemon has run, or false when
-// the device is offline or never reported when it started.
+// the device is offline or its last sample does not say when it started.
 func deviceUptime(device *Device, now time.Time) (time.Duration, bool) {
 	if !device.Connection.Connected {
 		return 0, false
 	}
-	if !device.Inventory.Reported {
+	startedAt, given := device.Latest.StartedAt.Value()
+	if !given {
 		return 0, false
 	}
 
-	return now.Sub(device.Inventory.StartedAt), true
+	return now.Sub(startedAt), true
+}
+
+// uptimeShown answers what a place draws for the uptime: the text write makes
+// of it, or the state of the start time that the last sample of a connected
+// device does not carry. A device that is offline has no uptime, whatever its
+// last sample said.
+func (view *DeviceView) uptimeShown(write func(time.Duration) string) Shown {
+	if !view.Device.Connection.Connected {
+		return Own("")
+	}
+
+	return view.Device.Latest.StartedAt.Shown(func(time.Time) string { return write(view.Uptime) })
 }
 
 // deviceSeenAgo answers how long ago the device was last seen, which is zero

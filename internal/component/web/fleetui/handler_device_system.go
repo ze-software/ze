@@ -102,18 +102,14 @@ func consolePrimary(request *PageRequest) (ActionView, bool) {
 	return ActionView{Label: devicesWordOpenConsole, Icon: glyphTerminal, Href: target.String()}, true
 }
 
-// identitySection shows what the device is, from its reported inventory, and
-// its clock against the hub's, asked through the relay.
+// identitySection shows what the device is, from its reported inventory, how
+// long its daemon has run, from its last sample, and its clock against the
+// hub's, asked through the relay.
 func identitySection(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
 	device := &view.Device
 	inventory := &device.Inventory
 	if !inventory.Reported {
 		return sectionEmpty(titleIdentity, device.Name+" has not reported its inventory yet.")
-	}
-
-	uptime := ""
-	if view.UptimeKnown {
-		uptime = uptimeText(view.Uptime)
 	}
 
 	rows := slices.Concat([]ValueView{
@@ -123,7 +119,7 @@ func identitySection(ctx context.Context, request *PageRequest, view *DeviceView
 		{Label: devicesWordSoftware, Text: Own(inventory.SoftwareVersion), Mono: true},
 		{Label: "Build", Text: Own(inventory.Build), Mono: true, Copy: true},
 		{Label: "Kernel", Text: Own(inventory.Kernel), Mono: true},
-		{Label: devicesWordUptime, Text: Own(uptime)},
+		{Label: devicesWordUptime, Text: view.uptimeShown(uptimeText)},
 	}, clockRows(ctx, request, device.Name))
 
 	return deviceFacts(DeviceFactsView{Title: titleIdentity, Reported: reportedNote(request, view), Rows: rows})

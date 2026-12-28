@@ -295,27 +295,35 @@ type Inventory struct {
 	// ManagementAddr is the address of the device's own interface. The
 	// invalid Addr means none is configured.
 	ManagementAddr netip.Addr
-	// StartedAt is when the device's daemon started.
-	StartedAt time.Time
 }
 
-// LatestSample is the last sample a device reported.
+// LatestSample is the last sample a device reported. A real sample carries only
+// some of its figures, so each host and traffic figure and the start time is a
+// Fact: the part gives those the sample carries, a measured 0 included, and
+// leaves the others alone, which then read as not reported.
 type LatestSample struct {
-	// Reported reports whether a sample has arrived. The other fields mean
-	// nothing while it is false.
+	// Reported reports whether a sample has arrived. While it is false, At and
+	// the counts mean nothing, and the part gives no figure.
 	Reported bool
 	// At is when the hub received the sample, on the hub's clock.
-	At                  time.Time
-	CPUPercent          float64
-	MemoryPercent       float64
-	StoragePercent      float64
-	Load                float64
-	MemoryUsedBytes     uint64
-	MemoryTotalBytes    uint64
-	StorageUsedBytes    uint64
-	StorageTotalBytes   uint64
-	TrafficInBps        uint64
-	TrafficOutBps       uint64
+	At time.Time
+	// StartedAt is when the device's daemon started, which its uptime is
+	// counted from.
+	StartedAt Fact[time.Time]
+
+	CPUPercent        Fact[float64]
+	MemoryPercent     Fact[float64]
+	StoragePercent    Fact[float64]
+	Load              Fact[float64]
+	MemoryUsedBytes   Fact[uint64]
+	MemoryTotalBytes  Fact[uint64]
+	StorageUsedBytes  Fact[uint64]
+	StorageTotalBytes Fact[uint64]
+	TrafficInBps      Fact[uint64]
+	TrafficOutBps     Fact[uint64]
+
+	// The counts are plain numbers, so a count the sample does not carry
+	// cannot be told from 0.
 	PeersEstablished    int
 	PeersDown           int
 	PeersAdminDown      int

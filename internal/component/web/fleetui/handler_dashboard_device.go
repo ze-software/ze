@@ -50,8 +50,8 @@ func dashboardQuickInfoCard(_ context.Context, _ *PageRequest, scope *dashboardS
 
 // quickInfoView answers the Quick info card: the device's identity, state,
 // software, configuration and reachability, each identifier with a copy
-// control. A value the device has not reported is left empty, which the
-// card draws as a dash.
+// control. An identity value the device has not reported is left empty, which
+// the card draws as a dash. uptimeShown says what the uptime draws.
 func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 	device := scope.device
 	facts := &device.Device
@@ -59,11 +59,6 @@ func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 	labels := make([]TagView, 0, len(facts.Labels))
 	for _, label := range facts.Labels {
 		labels = append(labels, TagView{Key: label.Key, Value: Own(label.Value)})
-	}
-
-	uptime := ""
-	if device.UptimeKnown {
-		uptime = durationWords(device.Uptime)
 	}
 
 	var seen string
@@ -90,7 +85,7 @@ func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 		{Label: devicesWordModel, Text: Own(facts.Inventory.Model)},
 		{Label: devicesWordSerial, Text: Own(facts.Inventory.Serial), Mono: true, Copy: true},
 		{Label: devicesWordSoftware, Text: Own(deviceVersion(device)), Mono: true},
-		{Label: devicesWordUptime, Text: Own(uptime)},
+		{Label: devicesWordUptime, Text: device.uptimeShown(durationWords)},
 		{Label: wordConfigTitle, Status: ConfigStatus(facts.Config.State)},
 		{Label: "Configuration version", Text: Own(facts.Config.HubVersion), Mono: true, Copy: true},
 		{Label: devicesWordLastSeen, Text: Own(seen)},
@@ -247,7 +242,8 @@ func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboard
 func dashboardMemoryCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 
-	return usageCard(scope, frame, latest.Reported, latest.MemoryPercent, latest.MemoryUsedBytes, latest.MemoryTotalBytes), nil
+	return usageCard(scope, frame, latest.Reported, latest.MemoryPercent,
+		bytesFigureView("Used", latest.MemoryUsedBytes), bytesFigureView("Total", latest.MemoryTotalBytes)), nil
 }
 
 // dashboardStorageCard is the Storage card: the use of the device's storage
@@ -255,25 +251,36 @@ func dashboardMemoryCard(_ context.Context, _ *PageRequest, scope *dashboardScop
 func dashboardStorageCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 
-	return usageCard(scope, frame, latest.Reported, latest.StoragePercent, latest.StorageUsedBytes, latest.StorageTotalBytes), nil
+	return usageCard(scope, frame, latest.Reported, latest.StoragePercent,
+		bytesFigureView("Used", latest.StorageUsedBytes), bytesFigureView("Total", latest.StorageTotalBytes)), nil
 }
 
-// usageCard answers a card of one usage bar with its used and total figures,
-// or the line of a device that has reported no sample.
-func usageCard(scope *dashboardScope, frame CardView, reported bool, percent float64, used, total uint64) templ.Component {
+// usageCard answers a card of one usage bar over the figures of its foot, or
+// the line of a device that has reported no sample. The bar and each figure say
+// on their own that the sample does not carry them: a total can arrive without
+// the used figure.
+func usageCard(scope *dashboardScope, frame CardView, reported bool, percent Fact[float64], foot ...FigureView) templ.Component {
 	frame.TitleHref = scope.tab(tabDeviceSystem, "").String()
 	if !reported {
 		return dashboardNote(DashboardNoteView{Card: frame, Text: dashboardNoSample})
 	}
 
-	usedValue, usedUnit := bytesFigure(used)
-	totalValue, totalUnit := bytesFigure(total)
+	share := Number(percent, func(value float64) int { return int(math.Round(value)) })
 
 	return UsageGroup(UsageGroupView{Card: frame, Columns: []UsageColumnView{{
-		Bar: UsageBarView{Name: "Used", Percent: OwnNumber(int(math.Round(percent))), Tall: true},
-		Foot: []FigureView{
-			{Caption: "Used", Value: Own(usedValue), Unit: usedUnit},
-			{Caption: "Total", Value: Own(totalValue), Unit: totalUnit},
-		},
+		Bar:  UsageBarView{Name: "Used", Percent: share, Tall: true},
+		Foot: foot,
 	}}})
+}
+
+// bytesFigureView answers the figure of a size in bytes, or the state of the
+// missing one.
+func bytesFigureView(caption string, size Fact[uint64]) FigureView {
+	octets, given := size.Value()
+	if !given {
+		return FigureView{Caption: caption, Value: *size.missing()}
+	}
+	value, unit := bytesFigure(octets)
+
+	return FigureView{Caption: caption, Value: Own(value), Unit: unit}
 }

@@ -499,8 +499,9 @@ func dashboardDevicesText(count int) string {
 
 // dashboardBusiestCard is the Busiest devices card. What it ranks by is the
 // sort parameter of the dashboard's address, so the choice is in the
-// address; a metric the last sample does not hold is refused, and the card
-// shows the refusal.
+// address; a metric that is no figure of a last sample is refused, and the card
+// shows the refusal. A figure no device reported leaves nothing to rank, and the
+// card says that it is not reported.
 func dashboardBusiestCard(_ context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	view, err := busiestCardView(request, scope, frame)
 	if err != nil {
@@ -558,7 +559,7 @@ func busiestCardView(request *PageRequest, scope *dashboardScope, frame CardView
 	frame.TitleHref = busiestHref(scope, metric)
 
 	return DashboardBusiestView{
-		Card: frame, Choices: choices, Rows: rows, Empty: "No device has reported a sample yet.",
+		Card: frame, Choices: choices, Rows: rows, Empty: wordNotReported,
 	}, nil
 }
 
@@ -575,7 +576,9 @@ func busyView(request *PageRequest, metric Metric, entry Ranked, top float64) Da
 		return view
 	}
 
-	view.Bar.Percent = usagePercent(Percent(entry.Value, top))
+	// Every ranked device has the figure, so its share of a busiest 0 is 0.
+	share, _ := Percent(entry.Value, top)
+	view.Bar.Percent = OwnNumber(share)
 	view.Value = metricValueText(metric, entry.Value)
 
 	return view

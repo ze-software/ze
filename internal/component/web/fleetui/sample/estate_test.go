@@ -497,7 +497,6 @@ func TestSamplePartsAnswerDeviceFacts(t *testing.T) {
 			assert.Equal(t, releaseTable[row.release].build, reports.Inventory.Build, row.name)
 			assert.NotEmpty(t, reports.Inventory.Serial, row.name)
 			assert.True(t, documented(reports.Inventory.ManagementAddr), row.name)
-			assert.True(t, reports.Inventory.StartedAt.Before(testStart), row.name)
 			assert.Equal(t, roleHardware[row.role], reports.Hardware, row.name)
 			assert.LessOrEqual(t, len(reports.Hardware), fleetui.HardwareItemsMax, row.name)
 			assert.LessOrEqual(t, len(reports.Health), fleetui.HealthComponentsMax, row.name)
@@ -542,9 +541,18 @@ func TestSamplePartsAnswerDeviceFacts(t *testing.T) {
 			latest := batch[row.name]
 
 			assert.True(t, latest.Reported, row.name)
-			assert.Positive(t, latest.CPUPercent, row.name)
-			assert.Equal(t, roleTable[row.role].memoryBytes, latest.MemoryTotalBytes, row.name)
-			assert.Equal(t, roleTable[row.role].storageBytes, latest.StorageTotalBytes, row.name)
+			assert.True(t, requireGiven(t, latest.StartedAt, row.name).Before(testStart), row.name)
+			assert.Positive(t, requireGiven(t, latest.CPUPercent, row.name), row.name)
+			assert.Equal(t, fleetui.Given(roleTable[row.role].memoryBytes), latest.MemoryTotalBytes, row.name)
+			assert.Equal(t, fleetui.Given(roleTable[row.role].storageBytes), latest.StorageTotalBytes, row.name)
+			for _, figure := range []fleetui.Fact[float64]{latest.MemoryPercent, latest.StoragePercent, latest.Load} {
+				requireGiven(t, figure, row.name)
+			}
+			for _, figure := range []fleetui.Fact[uint64]{
+				latest.MemoryUsedBytes, latest.StorageUsedBytes, latest.TrafficInBps, latest.TrafficOutBps,
+			} {
+				requireGiven(t, figure, row.name)
+			}
 			if away, offline := offlineFor[row.name]; offline {
 				assert.True(t, latest.At.Before(testStart.Add(-away)), "%s reported last before it went away", row.name)
 			} else {
@@ -652,6 +660,17 @@ func TestSampleEstatePartFillsNoDeviceFact(t *testing.T) {
 	assert.True(t, joined.HealthReported)
 	assert.True(t, joined.Inventory.Reported)
 	assert.True(t, joined.Latest.Reported)
+}
+
+// requireGiven answers the value of a figure, which the sample of the device
+// named device MUST carry.
+func requireGiven[T any](t *testing.T, figure fleetui.Fact[T], device string) T {
+	t.Helper()
+
+	value, given := figure.Value()
+	require.True(t, given, "the sample of %s must carry the figure", device)
+
+	return value
 }
 
 // TestSampleRefusesEveryWrite asks the sample for each write of a saved

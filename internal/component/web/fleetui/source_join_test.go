@@ -123,13 +123,15 @@ func newJoinSource() *joinTestSource {
 	told := InventoryHealth{
 		Inventory: Inventory{
 			Reported: true, Model: "ze-1000", Serial: "S-1", SoftwareVersion: "1.4.2",
-			ManagementAddr: netip.MustParseAddr("192.0.2.1"), StartedAt: testNow.Add(-24 * time.Hour),
+			ManagementAddr: netip.MustParseAddr("192.0.2.1"),
 		},
 		HealthReported: true,
 		Health:         []HealthComponent{{Name: "bgp", State: HealthStateHealthy}},
 		Hardware:       []HardwareItem{{Kind: "processor", Description: "4 cores"}},
 	}
-	sample := LatestSample{Reported: true, At: testNow, CPUPercent: 71, PeersEstablished: 3}
+	sample := LatestSample{
+		Reported: true, At: testNow, StartedAt: Given(testNow.Add(-24 * time.Hour)), CPUPercent: Given(71.0), PeersEstablished: 3,
+	}
 	grant := RelayGrant{Reported: true, RelayGranted: true, RelayProfile: testRelayProfile}
 	assignment := Assignment{Group: "edge", Template: "edge-standard"}
 
@@ -223,7 +225,8 @@ func getSetPage(t *testing.T, set *Parts, target string) string {
 // VALIDATES: AC-13 -- a device carries exactly the fields of the part that
 // answered for its name, and no field of another part changes; a device the
 // part does not answer keeps them not reported; the devices and their order
-// are the estate's; and one device answers what the batch does.
+// are the estate's; one device answers what the batch does; and no device has a
+// known uptime without the part that answers the last samples.
 // PREVENTS: a fact shown on the wrong device, and a part that writes a field
 // another part answers.
 func TestJoinFillsDeviceFactsByName(t *testing.T) {
@@ -262,6 +265,20 @@ func TestJoinFillsDeviceFactsByName(t *testing.T) {
 		assert.False(t, device.Connection.RelayGranted)
 		assert.Empty(t, device.Connection.RelayProfile)
 	})
+
+	// The estate part of this source answers samples too, which it may not.
+	t.Run("no uptime without the sample part", func(t *testing.T) {
+		set := partsOf(newTestSource())
+		set.LatestSamplePart = nil
+
+		snapshot, err := ReadSnapshot(t.Context(), set)
+		require.NoError(t, err)
+		require.Len(t, snapshot.Views, len(testDevices()))
+		for index := range snapshot.Views {
+			view := &snapshot.Views[index]
+			assert.False(t, view.UptimeKnown, view.Device.Name)
+		}
+	})
 }
 
 // TestJoinIgnoresNameOutsideEstate has every device-fact part answer a name
@@ -292,7 +309,8 @@ func TestJoinIgnoresNameOutsideEstate(t *testing.T) {
 //
 // VALIDATES: AC-9 -- without a health part every connected device is Unknown,
 // but the diverged one, whose state comes from the estate part; the offline
-// one stays offline; and the page renders.
+// one stays offline; the uptime, which comes from the last sample, stays known;
+// and the page renders.
 // PREVENTS: a device called healthy that nobody has judged.
 func TestAbsentHealthPartLeavesUnknown(t *testing.T) {
 	set := partsOf(newTestSource())
@@ -302,13 +320,18 @@ func TestAbsentHealthPartLeavesUnknown(t *testing.T) {
 	require.NoError(t, err)
 
 	states := map[string]DisplayState{}
+	uptimes := map[string]bool{}
 	for index := range snapshot.Views {
 		view := &snapshot.Views[index]
 		states[view.Device.Name] = view.State
+		uptimes[view.Device.Name] = view.UptimeKnown
 		assert.False(t, view.Device.HealthReported, view.Device.Name)
 		assert.False(t, view.Device.Inventory.Reported, view.Device.Name)
-		assert.False(t, view.UptimeKnown, view.Device.Name)
 	}
+	// The start time is a figure of the last sample, so the uptime stays.
+	assert.True(t, uptimes[edgeLon01], "connected, with a sample")
+	assert.False(t, uptimes[coreAms01], "offline")
+	assert.False(t, uptimes[cpe0200], "connected, with no sample")
 	assert.Equal(t, map[string]DisplayState{
 		edgeLon01: DisplayStateUnknown,
 		edgeLon02: DisplayStateUnknown,

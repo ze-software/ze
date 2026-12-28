@@ -108,8 +108,8 @@ func consoleHelp(request *consoleRequest) string {
 
 // consoleVersion prints what the device is and how long it has run.
 func consoleVersion(request *consoleRequest) string {
-	inventory := inventoryAt(request.row, request.snap)
-	uptime := request.snap.now.Sub(inventory.StartedAt).Round(time.Minute)
+	inventory := inventoryOf(request.row)
+	uptime := request.snap.now.Sub(startedAt(request.row, request.snap)).Round(time.Minute)
 
 	return textbuf.New().
 		Str("ze ").Str(inventory.SoftwareVersion).Str(" (").Str(inventory.Build).Str(")\n").
@@ -196,8 +196,8 @@ func consoleCPU(request *consoleRequest) string {
 	latest := latestAt(request.row, request.snap)
 
 	return textbuf.New().
-		Str("cpu    ").Float(latest.CPUPercent, 1).Str(" %\n").
-		Str("load   ").Float2(latest.Load).Byte('\n').
+		Str("cpu    ").Float(carried(latest.CPUPercent), 1).Str(" %\n").
+		Str("load   ").Float2(carried(latest.Load)).Byte('\n').
 		Str("cores  ").Int(int64(roleTable[request.row.role].cores)).Byte('\n').
 		Slice()
 }

@@ -265,17 +265,13 @@ func (*estate) DropUndeclaredLabelEdits(context.Context) ([]string, error) {
 }
 
 // InventoryHealth answers what every sample device reported about itself.
-func (source *estate) InventoryHealth(context.Context) (map[string]fleetui.InventoryHealth, error) {
-	snap := source.snapshot()
-
-	return factsByDevice(func(row *deviceRow) fleetui.InventoryHealth { return inventoryHealthAt(row, snap) }), nil
+func (*estate) InventoryHealth(context.Context) (map[string]fleetui.InventoryHealth, error) {
+	return factsByDevice(inventoryHealthAt), nil
 }
 
 // InventoryHealthOf answers what one sample device reported about itself.
-func (source *estate) InventoryHealthOf(_ context.Context, name string) (fleetui.InventoryHealth, error) {
-	snap := source.snapshot()
-
-	return factOfDevice(name, func(row *deviceRow) fleetui.InventoryHealth { return inventoryHealthAt(row, snap) }), nil
+func (*estate) InventoryHealthOf(_ context.Context, name string) (fleetui.InventoryHealth, error) {
+	return factOfDevice(name, inventoryHealthAt), nil
 }
 
 // LatestSamples answers the last sample of every sample device.

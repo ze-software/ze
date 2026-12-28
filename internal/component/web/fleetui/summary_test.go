@@ -269,6 +269,33 @@ func TestBusiestRefusesAMetricNoSampleHolds(t *testing.T) {
 	assert.Equal(t, "rank by one of: cpu, memory, storage, load, traffic-in, traffic-out, peers-established", refusal.Fix())
 }
 
+// TestRankRefusalStillNamesEveryMetric ranks an estate whose one sample lacks
+// the CPU figure, and an estate with no device.
+//
+// VALIDATES: a metric that is no figure of a sample is refused with the full
+// list of those that are, whatever the devices reported, while a metric no
+// device carries is an empty ranking.
+// PREVENTS: a figure nobody reported taken for a metric that cannot rank, which
+// would refuse every ranking and name none.
+func TestRankRefusalStillNamesEveryMetric(t *testing.T) {
+	device := testConnected(edgeLon01, "1.4.2", 10, 20)
+	device.Latest.CPUPercent = Fact[float64]{}
+	views := DeriveDevices([]Device{device}, Given([]Alarm{}), Given([]Task{}), testNow)
+
+	for _, scope := range [][]DeviceView{views, nil} {
+		for _, metric := range []Metric{MetricUnspecified, MetricDevicesConnected} {
+			_, err := Busiest(scope, metric, 5)
+
+			refusal := requireRefusalOf(t, err, ErrRankRefused)
+			assert.Equal(t, "rank by one of: cpu, memory, storage, load, traffic-in, traffic-out, peers-established", refusal.Fix())
+		}
+
+		ranked, err := Busiest(scope, MetricCPU, 5)
+		require.NoError(t, err)
+		assert.Empty(t, ranked)
+	}
+}
+
 // TestTopAlarms orders the open alarms of the test estate.
 //
 // VALIDATES: the most severe come first, the oldest first among equals, and

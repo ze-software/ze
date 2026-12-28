@@ -570,10 +570,10 @@ func devicesCells(request *PageRequest, view *DeviceView) []CellView {
 		TagsCell(devicesRowTags(device)),
 		MonoCell(Own(device.Inventory.SoftwareVersion)),
 		StatusCell(ConfigStatus(device.Config.State)),
-		TextCell(Own(devicesUptime(view))),
+		TextCell(view.uptimeShown(devicesDuration)),
 		devicesSeenCell(request, view),
-		devicesUsageCell(devicesWordCPU, device.Latest.CPUPercent, device.Latest.Reported),
-		devicesUsageCell(devicesWordMemory, device.Latest.MemoryPercent, device.Latest.Reported),
+		UsageCell(devicesWordCPU, sampledPercent(device.Latest.CPUPercent)),
+		UsageCell(devicesWordMemory, sampledPercent(device.Latest.MemoryPercent)),
 		devicesAlarmsCell(request, view),
 	}
 }
@@ -602,16 +602,6 @@ func devicesTags(device *Device) []TagView {
 	}
 
 	return tags
-}
-
-// devicesUptime writes how long the device's daemon has run, or the empty
-// text, drawn as a dash, when the device is not connected or never said.
-func devicesUptime(view *DeviceView) string {
-	if !view.UptimeKnown {
-		return ""
-	}
-
-	return devicesDuration(view.Uptime)
 }
 
 // devicesDuration writes a duration in its two largest units: "41d 3h",
@@ -652,11 +642,15 @@ func devicesSeenCell(request *PageRequest, view *DeviceView) CellView {
 	return TimeCell(Own(""), "")
 }
 
-// devicesUsageCell fills a usage cell from a percentage the device reported.
-func devicesUsageCell(name string, percent float64, reported bool) CellView {
-	whole, known := Percent(percent, widthPercentMax)
+// sampledPercent answers what a usage bar draws for a percentage of a last
+// sample: the whole percentage, or the state of one the sample does not carry.
+func sampledPercent(percent Fact[float64]) ShownNumber {
+	return Number(percent, func(value float64) int {
+		// The share of a hundred is always known.
+		whole, _ := Percent(value, widthPercentMax)
 
-	return UsageCell(name, usagePercent(whole, known && reported))
+		return whole
+	})
 }
 
 // devicesAlarmsLink answers the address of the estate's alarms filtered on
@@ -835,23 +829,21 @@ func devicesHealthRows(view *DeviceView) []ValueView {
 }
 
 // devicesNowRows fills the Now card: the usage bars of the last sample and
-// the uptime.
+// the uptime, each of which says on its own that the sample does not carry it.
 func devicesNowRows(view *DeviceView) []ValueView {
 	latest := &view.Device.Latest
 
 	return []ValueView{
-		{Label: devicesWordCPU, Usage: devicesUsageBar(devicesWordCPU, latest.CPUPercent, latest.Reported)},
-		{Label: devicesWordMemory, Usage: devicesUsageBar(devicesWordMemory, latest.MemoryPercent, latest.Reported)},
-		{Label: devicesWordStorage, Usage: devicesUsageBar(devicesWordStorage, latest.StoragePercent, latest.Reported)},
-		{Label: devicesWordUptime, Text: Own(devicesUptime(view))},
+		{Label: devicesWordCPU, Usage: devicesUsageBar(devicesWordCPU, latest.CPUPercent)},
+		{Label: devicesWordMemory, Usage: devicesUsageBar(devicesWordMemory, latest.MemoryPercent)},
+		{Label: devicesWordStorage, Usage: devicesUsageBar(devicesWordStorage, latest.StoragePercent)},
+		{Label: devicesWordUptime, Text: view.uptimeShown(devicesDuration)},
 	}
 }
 
-// devicesUsageBar answers the usage bar of a percentage the device reported.
-func devicesUsageBar(name string, percent float64, reported bool) *UsageBarView {
-	whole, known := Percent(percent, widthPercentMax)
-
-	return &UsageBarView{Name: name, Percent: usagePercent(whole, known && reported)}
+// devicesUsageBar answers the usage bar of a percentage of the last sample.
+func devicesUsageBar(name string, percent Fact[float64]) *UsageBarView {
+	return &UsageBarView{Name: name, Percent: sampledPercent(percent)}
 }
 
 // devicesAlarmRows fills the Open alarms card: the most severe open alarms of

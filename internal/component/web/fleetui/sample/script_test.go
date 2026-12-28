@@ -99,7 +99,7 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 
 			device, deviceErr := source.Parts().Device(ctx, event.Device)
 			require.NoError(t, deviceErr)
-			assert.Greater(t, device.Latest.MemoryPercent, float64(resourceAlarmPercent))
+			assert.Greater(t, requireGiven(t, device.Latest.MemoryPercent, device.Name), float64(resourceAlarmPercent))
 
 		case fleetui.EventAlarmCleared:
 			_, open := findAlarm(t, source, event.Subject)
@@ -112,7 +112,7 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 
 			device, deviceErr := source.Parts().Device(ctx, event.Device)
 			require.NoError(t, deviceErr)
-			assert.Less(t, device.Latest.MemoryPercent, float64(resourceAlarmPercent))
+			assert.Less(t, requireGiven(t, device.Latest.MemoryPercent, device.Name), float64(resourceAlarmPercent))
 
 		case fleetui.EventTaskProgressed:
 			results++

@@ -169,15 +169,15 @@ func deviceVersion(view *DeviceView) string {
 }
 
 // deviceCPU answers the processor use of the device's last sample, or false
-// when it has reported none.
+// when the sample does not carry it.
 func deviceCPU(view *DeviceView) (float64, bool) {
-	return view.Device.Latest.CPUPercent, view.Device.Latest.Reported
+	return view.Device.Latest.CPUPercent.Value()
 }
 
 // deviceMemory answers the memory use of the device's last sample, or false
-// when it has reported none.
+// when the sample does not carry it.
 func deviceMemory(view *DeviceView) (float64, bool) {
-	return view.Device.Latest.MemoryPercent, view.Device.Latest.Reported
+	return view.Device.Latest.MemoryPercent.Value()
 }
 
 // stateKeySeverity answers the severity of the display state a key names.

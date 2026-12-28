@@ -546,15 +546,10 @@ func serialOf(row *deviceRow) string {
 	return textbuf.New().Str("SAMPLE-").Uint(uint64(row.role)).Byte('-').Uint(10000 + uint64(row.host)).Slice()
 }
 
-// inventoryAt answers the inventory of a device at the snapshot.
-func inventoryAt(row *deviceRow, snap *snapshot) fleetui.Inventory {
+// inventoryOf answers the inventory of a device.
+func inventoryOf(row *deviceRow) fleetui.Inventory {
 	facts := &roleTable[row.role]
 	version := &releaseTable[row.release]
-
-	started := snap.ago(connectedFor(row) + daemonStartDelay)
-	if away, offline := offlineFor[row.name]; offline {
-		started = snap.ago(away + uptimeBeforeLoss)
-	}
 
 	return fleetui.Inventory{
 		Reported:        true,
@@ -564,8 +559,16 @@ func inventoryAt(row *deviceRow, snap *snapshot) fleetui.Inventory {
 		Build:           version.build,
 		Kernel:          facts.kernel,
 		ManagementAddr:  hostAddr(siteTable[row.site].base, row.host),
-		StartedAt:       started,
 	}
+}
+
+// startedAt answers when the daemon of a device started.
+func startedAt(row *deviceRow, snap *snapshot) time.Time {
+	if away, offline := offlineFor[row.name]; offline {
+		return snap.ago(away + uptimeBeforeLoss)
+	}
+
+	return snap.ago(connectedFor(row) + daemonStartDelay)
 }
 
 // labelsOf answers the labels of a device. A device with no site, or with no
@@ -588,11 +591,11 @@ func labelsOf(row *deviceRow) []fleetui.Label {
 	return labels
 }
 
-// inventoryHealthAt answers what a device reported about itself at the
-// snapshot. The newcomer has sent no health report.
-func inventoryHealthAt(row *deviceRow, snap *snapshot) fleetui.InventoryHealth {
+// inventoryHealthAt answers what a device reported about itself. The newcomer
+// has sent no health report.
+func inventoryHealthAt(row *deviceRow) fleetui.InventoryHealth {
 	reports := fleetui.InventoryHealth{
-		Inventory:      inventoryAt(row, snap),
+		Inventory:      inventoryOf(row),
 		HealthReported: row.name != newcomerName,
 		Hardware:       hardwareOf(row),
 	}

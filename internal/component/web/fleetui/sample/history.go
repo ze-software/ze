@@ -278,9 +278,21 @@ func latestOffset(row *deviceRow, snap *snapshot) time.Duration {
 	return offset
 }
 
+// carried answers a figure of the last sample of a sample device. latestAt
+// gives every one of them, so a missing one is a defect of this package.
+func carried[T any](fact fleetui.Fact[T]) T {
+	value, given := fact.Value()
+	if !given {
+		panic("BUG: fleetui/sample: the last sample of a sample device lacks a figure")
+	}
+
+	return value
+}
+
 // latestAt answers the last sample of a device at the snapshot. It is the
 // last point of the device's series, with the counts of the device's peers
-// and interfaces at that time.
+// and interfaces at that time. It carries every figure, so no page over the
+// sample estate says that one was not reported.
 func latestAt(row *deviceRow, snap *snapshot) fleetui.LatestSample {
 	facts := &roleTable[row.role]
 	offset := latestOffset(row, snap)
@@ -304,16 +316,17 @@ func latestAt(row *deviceRow, snap *snapshot) fleetui.LatestSample {
 	return fleetui.LatestSample{
 		Reported:            true,
 		At:                  snap.start.Add(offset),
-		CPUPercent:          cpu,
-		MemoryPercent:       memory,
-		StoragePercent:      storage,
-		Load:                load,
-		MemoryUsedBytes:     uint64(memory / 100 * float64(facts.memoryBytes)),
-		MemoryTotalBytes:    facts.memoryBytes,
-		StorageUsedBytes:    uint64(storage / 100 * float64(facts.storageBytes)),
-		StorageTotalBytes:   facts.storageBytes,
-		TrafficInBps:        uint64(trafficIn),
-		TrafficOutBps:       uint64(trafficOut),
+		StartedAt:           fleetui.Given(startedAt(row, snap)),
+		CPUPercent:          fleetui.Given(cpu),
+		MemoryPercent:       fleetui.Given(memory),
+		StoragePercent:      fleetui.Given(storage),
+		Load:                fleetui.Given(load),
+		MemoryUsedBytes:     fleetui.Given(uint64(memory / 100 * float64(facts.memoryBytes))),
+		MemoryTotalBytes:    fleetui.Given(facts.memoryBytes),
+		StorageUsedBytes:    fleetui.Given(uint64(storage / 100 * float64(facts.storageBytes))),
+		StorageTotalBytes:   fleetui.Given(facts.storageBytes),
+		TrafficInBps:        fleetui.Given(uint64(trafficIn)),
+		TrafficOutBps:       fleetui.Given(uint64(trafficOut)),
 		PeersEstablished:    peers.established,
 		PeersDown:           peers.down,
 		InterfacesUp:        links.up,

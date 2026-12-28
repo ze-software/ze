@@ -426,8 +426,8 @@ func interfacesAt(row *deviceRow, snap *snapshot) []fleetui.Interface {
 			answer.LinkUp = linkUp(iface, fault, faulty)
 		}
 		if answer.LinkUp {
-			answer.InBps = uint64(float64(latest.TrafficInBps) * iface.share)
-			answer.OutBps = uint64(float64(latest.TrafficOutBps) * iface.share)
+			answer.InBps = uint64(float64(carried(latest.TrafficInBps)) * iface.share)
+			answer.OutBps = uint64(float64(carried(latest.TrafficOutBps)) * iface.share)
 			answer.Errors = uint64(3 * wear)
 			answer.Drops = uint64(40 * wear * iface.share)
 		} else if answer.AdminUp {
@@ -569,12 +569,12 @@ func systemAt(row *deviceRow, snap *snapshot) fleetui.DeviceSystem {
 		Time:     snap.now,
 		Hardware: hardwareOf(row),
 		Resources: fleetui.Resources{
-			CPUPercent:        latest.CPUPercent,
-			Load:              latest.Load,
-			MemoryUsedBytes:   latest.MemoryUsedBytes,
-			MemoryTotalBytes:  latest.MemoryTotalBytes,
-			StorageUsedBytes:  latest.StorageUsedBytes,
-			StorageTotalBytes: latest.StorageTotalBytes,
+			CPUPercent:        carried(latest.CPUPercent),
+			Load:              carried(latest.Load),
+			MemoryUsedBytes:   carried(latest.MemoryUsedBytes),
+			MemoryTotalBytes:  carried(latest.MemoryTotalBytes),
+			StorageUsedBytes:  carried(latest.StorageUsedBytes),
+			StorageTotalBytes: carried(latest.StorageTotalBytes),
 		},
 	}
 }

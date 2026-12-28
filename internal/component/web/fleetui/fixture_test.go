@@ -38,6 +38,27 @@ func testLabels(pairs ...string) []Label {
 	return labels
 }
 
+// testSample answers a sample that carries every host and traffic figure and a
+// daemon started a day ago: the given processor and memory use, and a measured
+// 0 for every other figure.
+func testSample(cpu, memory float64) LatestSample {
+	return LatestSample{
+		Reported:          true,
+		At:                testNow,
+		StartedAt:         Given(testNow.Add(-24 * time.Hour)),
+		CPUPercent:        Given(cpu),
+		MemoryPercent:     Given(memory),
+		StoragePercent:    Given(0.0),
+		Load:              Given(0.0),
+		MemoryUsedBytes:   Given(uint64(0)),
+		MemoryTotalBytes:  Given(uint64(0)),
+		StorageUsedBytes:  Given(uint64(0)),
+		StorageTotalBytes: Given(uint64(0)),
+		TrafficInBps:      Given(uint64(0)),
+		TrafficOutBps:     Given(uint64(0)),
+	}
+}
+
 // testConnected builds a connected device that is in sync, reports a healthy
 // component, runs version on a daemon started a day ago, and reported a
 // sample with the given processor and memory use.
@@ -49,10 +70,8 @@ func testConnected(name, version string, cpu, memory float64, labels ...string) 
 		Config:         ConfigFacts{State: ConfigStateInSync},
 		HealthReported: true,
 		Health:         []HealthComponent{{Name: "bgp", State: HealthStateHealthy}},
-		Inventory: Inventory{
-			Reported: true, Model: "ze-1000", SoftwareVersion: version, StartedAt: testNow.Add(-24 * time.Hour),
-		},
-		Latest: LatestSample{Reported: true, At: testNow, CPUPercent: cpu, MemoryPercent: memory},
+		Inventory:      Inventory{Reported: true, Model: "ze-1000", SoftwareVersion: version},
+		Latest:         testSample(cpu, memory),
 	}
 }
 
@@ -72,7 +91,7 @@ func testConnected(name, version string, cpu, memory float64, labels ...string) 
 func testDevices() []Device {
 	first := testConnected(edgeLon01, "1.4.2", 71, 40, "site=lon", "role=edge")
 	first.Group = "edge"
-	first.Inventory.StartedAt = testNow.Add(-41 * 24 * time.Hour)
+	first.Latest.StartedAt = Given(testNow.Add(-41 * 24 * time.Hour))
 	first.Latest.PeersEstablished = 10
 	first.Latest.PeersDown = 1
 	first.Latest.PeersAdminDown = 1

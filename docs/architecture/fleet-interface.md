@@ -108,7 +108,7 @@ The owner is the spec that builds the part over the hub's own commands.
 | `ViewsPart` | The declared tree views, and the saved filters of the viewer's account with their three writes: save one under a name, remove it, make it the default | `fleet-ui-2` |
 | `LabelEditPart` | Two edits over named devices, set a label and remove a label key, each answering the devices staged and the devices skipped with the reason; the viewer's pending change count; and the dropping of the viewer's label edits of devices no longer declared | `fleet-ui-2` |
 | `InventoryHealthPart` (device facts) | A device's inventory, health report and hardware | `fleet-ui-2` |
-| `LatestSamplePart` (device facts) | A device's last sample | `fleet-ui-2` |
+| `LatestSamplePart` (device facts) | A device's last sample. Each host and traffic figure and the start time is a `Fact`, so a figure the sample does not carry is not reported, and a measured 0 is 0 | `fleet-ui-2` |
 | `RelayGrantPart` (device facts) | Whether a device reported its relay grant, and the profile it grants. A grant nobody reported is not a refusal | `fleet-ui-4` |
 | `AssignmentPart` (device facts) | A device's configuration group and template | `fleet-2` |
 | `HistoryPart` | The samples of one metric for a device, or summed over named devices, and how much the history holds | `fleet-ui-3` |
@@ -317,7 +317,7 @@ its own header.
 | Derived | Function | From |
 |---------|----------|------|
 | The display state | `DeviceDisplayState` | Connection, configuration state, health components. Precedence: offline, diverged, down, degraded, then healthy or unknown |
-| One view per device | `DeriveDevices` | Devices, open alarms, tasks and the hub's clock: the state, the open alarm count, the active task count, the uptime, how long ago the device was seen. The alarms and the tasks are `Fact`s, and so are the two counts |
+| One view per device | `DeriveDevices` | Devices, open alarms, tasks and the hub's clock: the state, the open alarm count, the active task count, the uptime since the start time in the last sample, how long ago the device was seen. The alarms and the tasks are `Fact`s, and so are the two counts |
 | The tree | `BuildTree`, `Tree.Find`, `GroupDevices`, `FilterTree` | The views and a tree view |
 | A page of the devices table | `QueryDevices` | The views, a filter, a sort and a page. It is the one function a handler calls, so a hub that filters, sorts and pages on its side replaces it alone |
 | Counts and lines of a dashboard | `CountByState`, `CountByConfig`, `CountByVersion`, `Figures`, `NeedsAttention`, `Busiest`, `TopAlarms` | The views, the alarms, the rollouts |
@@ -406,6 +406,7 @@ a source, and no Go file builds markup.
 | A state is never colour alone | A `Status` is a `Tone` and a word. The tone chooses one round mark, drawn beside the word. `DisplayStatus`, `HealthStatus`, `ConfigStatus`, `AlarmStatus` and `TaskStatus` answer the status of each state |
 | No style attribute | A donut is SVG whose arcs `DonutArcs` computes as dash lengths. A bar's width is one of the classes `fleet-w-0` to `fleet-w-100`, which `StackedShares` and `Percent` feed |
 | An unknown value is not zero | A view takes a `Shown` for a text and a `ShownNumber` for the figure of a usage bar or a donut segment, and each says why a value is missing. A dash titled "No value" stands for a value known to be absent. A value nobody reported reads "Not reported". A value whose part is absent on this hub, or failed, shows that state and names the part in a class. `cellText`, in `component_unavailable.templ`, is the one component that draws them: in words where the place has room, elsewhere as a dash whose tooltip holds the words. A usage bar with no figure has no fill. A donut draws its ring from the counts that are given, and the legend line of a missing one shows its state with no link. The total is a value of its own, which the page fills: a total can be known while one of its parts is not reported |
+| A sample that arrived without a figure | The place of that figure reads "Not reported" and draws no bar, and every figure the sample carries is shown. This holds for the CPU, memory, storage, load and traffic figures and for the start time, from which the uptime of a connected device is counted. No number filter matches the device on a missing figure, a sort keeps its row beside the others without the figure, and a ranking leaves it out. The peer and interface counts are plain numbers, so a missing count reads as 0. The Resources section of the System tab reads plain numbers too (`Resources` of `DeviceSystem`), until package 2h of the spec `fleet-ui-2` changes them, so a missing CPU, load, memory or storage figure reads as 0 there |
 | A page's own text says so | A handler wraps its own words, a fact of the estate part and a value of an answered table in `Own`. It takes a text, not a `Fact`, and the methods of a `Fact` answer its value only together with whether it is given. The handlers share the package of `fact.go`, so they can name the private fields, and no check stops them: they ask the methods |
 | Every view has an address | A link is a `NavLink`: a real link whose address htmx loads into `#fleet-content` and pushes. A sort, a page, a filter and an opened row are addresses the page handler renders with `ViewParams.Query` |
 | Behavior is attached by data attributes | `fleet-components.js` delegates from the document: row selection with shift ranges, the bulk count, menus, copy controls, the page size select, toasts and the confirm dialog |
@@ -420,6 +421,8 @@ looks in it for the root class of each component.
 <!-- source: internal/component/web/fleetui/component_view.go -- Tone, Status, DisplayStatus, ActionView, Percent, RelativeTime -->
 <!-- source: internal/component/web/fleetui/fact.go -- Fact, Given, None, Shown, Own, ShownNumber, Number -->
 <!-- source: internal/component/web/fleetui/component_unavailable.templ -- cellText -->
+<!-- source: internal/component/web/fleetui/source_devices.go -- LatestSample -->
+<!-- source: internal/component/web/fleetui/sampled_test.go -- TestFactZeroValueIsNotReported, TestFirstTickSampleNotReported, TestMissingStartTimeNotReported -->
 <!-- source: internal/component/web/fleetui/absent_walk_test.go -- walkOpenParts, walkExemptions, TestEveryAbsentPartRendersNotAvailable -->
 <!-- source: internal/component/web/fleetui/icons.templ -- Icon, IconNames, StatusWord, ObjectIcon -->
 <!-- source: internal/component/web/fleetui/component_action.templ -- NavLink, actionControl, Menu -->
@@ -652,7 +655,7 @@ for that card alone, and every other card renders.
 | Live cards | A card marked live shows what a device reports now. On the dashboard of an offline device a live card shows the offline state in its place and asks the device nothing. That state is the `dashboard-card` fragment `offline`, answered while the device is offline |
 | Range | The range selector writes `range` (`hour`, `day`, `week`) into the address, and every chart card reads it |
 | Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the series reduced by `Reduce` to at most `dashboardChartBudget` (300) points, each the average and the maximum of its period, `null` for a period with no sample, which the script draws as a gap. A series with no sample answers "No samples have been reported yet" and when one is expected; a history part that fails answers an empty chart carrying its refusal. Without the part, the card draws the not-available state and asks for no JSON |
-| Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default |
+| Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default. A device whose last sample does not carry the figure is not ranked, and a ranking with no device reads "Not reported". The bar of a metric that is not a percentage is the device's share of the busiest one's, and 0% when the busiest measured 0. A metric that is no figure of a sample is refused with the list of those that are |
 | Links | A count on a card links to the table that lists exactly those rows, with the filter that selects them: the devices table, a device's peers or interfaces by `state:`, the alarms by `device:`, the rollouts by `state:paused` |
 <!-- source: internal/component/web/fleetui/handler_dashboard.go -- dashboardCard, mustRegisterDashboardCard, dashboardContent, dashboardView, renderDashboardCard, dashboardOfflineSlot, dashboardCardFragment -->
 <!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardCharts, dashboardChartBudget, chartAnswer -->
