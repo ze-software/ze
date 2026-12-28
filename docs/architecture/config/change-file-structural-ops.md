@@ -629,9 +629,12 @@ entries around it, from the innermost out:
 1. The text behind the view holds the entry, at its name before this session's
    renames: the digest.
 2. The view shows the entry, that text lacks it, and nothing this session recorded
-   makes it: `^pending:` with the list of the entry.
+   makes it, but a pending change behind the view is in it: `^pending:` with the
+   list of the entry.
 3. Otherwise the session makes the entry itself, by a `set`, a `create`, a copy or
-   a rename of an entry it made. The entry around it is judged next.
+   a rename of an entry it made. So it does when no change of anybody is in the
+   entry any more: the session deleted what it had set there, and the empty entry is
+   still on its screen. The entry around it is judged next.
 
 A change with no entry left to judge has no mark. The web editor shows no other
 session's changes, so it never records `^pending:`.
@@ -639,9 +642,10 @@ session's changes, so it never records `^pending:`.
 A save, a resume and a rename keep the mark, and so does typing again over a
 pending setting. A copy does not take the marks of its source: a copied change is
 judged at the new address, where the copy made the entry, so only an entry around
-the copy can give it a mark. An API session records none. A commit reads the
-digest of a setting in one case: an activation whose target is not there (the
-start of this page). No commit reads another mark yet.
+the copy can give it a mark. An API session records none. A session commit reads
+the marks ("When the configuration moved under a change", below), and the digest
+of a setting also where the target of an activation is not there (the start of
+this page).
 <!-- source: internal/component/cli/editor_change_base.go -- changeBase, settingBase, deletionBase, sessionMakes, shownEntries -->
 <!-- source: internal/component/cli/editor_draft.go -- copyPendingListEntry -->
 <!-- source: internal/component/cli/editor_resume.go -- resume -->
@@ -674,11 +678,14 @@ The editor reads the draft through `readSavedDraft` alone and writes it through
 - A save makes the held operations of its session those of its change file, and
   writes the settings that "The shape" describes.
 - A commit and a discard of everything take out the settings, the operations and
-  the baseline line of their session. A discard of a path takes out the changes at
-  or under that path, and a forced commit the changes it overrides ("How a change
-  is taken out", below).
+  the baseline line of their session, and its `# ze-joined` lines. A discard of a
+  path takes out the changes at or under that path, and a forced commit the changes
+  it overrides ("How a change is taken out", below).
 - A resume first saves the operations of every session it joins, and then gives
-  them to the resuming one. It also writes the `# ze-joined` lines.
+  them to the resuming one. It also writes the `# ze-joined` lines. A discard takes
+  out each line whose setting, or whose deletion and rename, is gone. A save takes
+  out each line under a name that the session deleted or renamed after the resume:
+  what it set there again is meant.
 - A commit, a forced commit or a discard that leaves nothing in the draft that
   anybody needs removes it. Nothing is left when nobody has a setting or an
   operation in it, and it holds no `# ze-publishing` and no `# ze-overridden` line.
@@ -891,6 +898,10 @@ created nor removed meanwhile, and then asks about:
 | a change file of a colleague that does not parse | names the colleague, because nobody can tell what is in it | commits, and leaves the file as it is |
 | a committed value that moved since you read it (STALE) | shows your value, the committed one and the earlier one | applies yours |
 | a change of yours that no longer fits the committed configuration (STALE) | names the change | does not pass it |
+| an entry, container or list that you delete was committed again or changed since (STALE) | names who committed it, where the text does, and lists the difference | deletes it |
+| an entry you set something in was removed from the configuration (STALE) | lists everything you set in it | publishes the entry with that only |
+| an entry you set something in is only a colleague's pending change (LIVE), or was one and is not committed (STALE) | names the colleague, and lists everything you set in it | publishes the entry with that only. The colleague's changes stay pending, except a setting that both of you set |
+| a resume joined your deletion or rename of an entry with a setting of another session in it (LIVE) | lists the setting | publishes the entry with that only |
 
 A forced commit takes the pairs of changes that the last look found, and nothing
 else. It applies every change of the session or none. So when one of them does not
@@ -900,6 +911,35 @@ colleagues: it checks its own changes against the committed configuration.
 <!-- source: internal/component/cli/editor_commit_questions.go -- askForCommit, commitQuestions, refusedQuestions, colleagueChanges -->
 <!-- test: internal/component/cli/editor_commit_questions_test.go TestDeleteKeepsColleagueEditCommit, TestRenameKeepsColleagueLeafCommit, TestContestedLeafLastSavedCommit, TestUnreadableColleagueCommit, TestQuestionWithUnfittingChangeNamesNoForce -->
 <!-- test: internal/component/cli/editor_commit_own_changes_test.go TestCommitIsJudgedByItsOwnChanges -->
+
+### When the configuration moved under a change
+
+The last four rows compare the marks of the session's own changes with the
+committed configuration, read as the older texts are and before any migration.
+
+- **A deletion.** With the digest of the committed text, nothing is asked. Otherwise
+  the text it was typed over is read from the history, and the node is compared in
+  both (`SubtreeDifference`), at the address it had before the session's renames. A
+  node that is gone asks nothing. Of two deletions of one node the later one counts,
+  and one of a node around it answers for both.
+- **A setting or a creation with a digest.** It asks about the outermost entry
+  around it that the configuration lacks and that text held.
+- **A setting or a creation with `^pending:`.** It asks about the outermost entry
+  that the mark covers, that the configuration lacks, and that nothing of this
+  session makes. The changes of the other sessions say who makes it. When a question
+  about a rename, a copy or a contested setting finds the same entry, the two are
+  one question.
+- **A joined setting.** A `# ze-joined` line, while the session still has the setting
+  and what removes its entry.
+
+An entry that the session itself deleted or renamed away, and set again, asks
+nothing. When a text is not in the history, or cannot be read, or an older build
+wrote a deletion without a digest, the commit asks and says that it cannot tell.
+None of these questions adds a pair of changes for a forced commit to take.
+<!-- source: internal/component/cli/editor_commit_stale.go -- askOwnChanges, askDeletion, missingAround, asksAbout, tookAway -->
+<!-- source: internal/component/cli/editor_commit_pending.go -- askPending, colleaguesWith, joinMoves, takeContested -->
+<!-- source: internal/component/cli/editor_commit_joined.go -- askJoined, dropMeantSettings, dropSpentSettings -->
+<!-- test: internal/component/cli/editor_commit_stale_test.go TestDeletionComparedWithHistory, TestSettingInRemovedEntry, TestJoinedSettingAsks -->
 <!-- source: internal/component/cli/editor_commit_candidate.go -- CommitCandidate -->
 <!-- source: internal/component/cli/editor_saved_content.go -- SavedDraftConfiguration -->
 <!-- test: internal/component/cli/editor_commit_unfinished_check_test.go TestCommitAsksBeforeItValidates -->

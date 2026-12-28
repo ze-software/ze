@@ -3,6 +3,7 @@
 // Related: editor_overridden.go -- takes the overridden changes from their owners.
 // Related: editor_session_cleanup.go -- a commit takes out what it published.
 // Related: editor_draft_rebuild.go -- rebuildDraft computes the draft from what is left.
+// Related: editor_commit_joined.go -- dropSpentSettings, the joined lines that a discard ends.
 // Related: editor_implicit_create.go -- dropIdleSources, the creations that nothing needs any more.
 
 package cli
@@ -364,6 +365,9 @@ func (e *Editor) writeDiscard(guard storage.WriteGuard, files *resumeFiles, take
 		if err := e.readColleagueFiles(guard, files.path); err != nil {
 			return err
 		}
+	}
+	if e.dropSpentSettings(files) {
+		taken.draft = true
 	}
 	if taken.draft {
 		if err := e.settleDraft(guard, files.saved); err != nil {

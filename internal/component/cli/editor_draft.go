@@ -717,6 +717,8 @@ func (e *Editor) SaveDraft() error {
 	if err != nil {
 		return fmt.Errorf("save: %w, so there is no base to save onto; fix the file, then save again", err)
 	}
+	saved.record.FollowOwners(changeOps)
+	e.dropMeantSettings(saved, saved.record.NewOperations(e.session.ID, changeOps))
 	if err := e.saveOperations(saved, changeOps, e.session.ID); err != nil {
 		return fmt.Errorf("save: %w", err)
 	}
@@ -780,6 +782,7 @@ func (e *Editor) SaveDraft() error {
 	}
 	e.tree = e.viewScope.draftTree(e.tree, shown.tree)
 	e.meta = shown.meta
+	e.shownHeld = slices.Clone(shown.record.Held)
 	e.workingContent = e.WorkingContent()
 	e.sawDraft(true, time.Now())
 	e.draftSaved = true

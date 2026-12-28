@@ -109,7 +109,15 @@ func TestSessionActivationRefusesRemovedCommittedAncestor(t *testing.T) {
 			competing, err := config.NewParser(ed.schema).Parse(foreign)
 			require.NoError(t, err, "the competing commit must be a real schema-valid tree")
 			require.NoError(t, ed.store.WriteFile(path, []byte(foreign), 0o600))
-			_, err = ed.CommitSession()
+			commit := ed.CommitSession
+			if lost == "list ancestor" {
+				// AC-52: the term is gone, so the commit asks before it saves. A
+				// forced commit saves, and is refused because the activation does
+				// not fit. What follows holds after both.
+				activationAsked(t, ed, activationCannotTell)
+				commit = ed.CommitSessionForce
+			}
+			_, err = commit()
 			require.ErrorContains(t, err, "path not found")
 			after, readErr := ed.store.ReadFile(path)
 			require.NoError(t, readErr)

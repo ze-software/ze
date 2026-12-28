@@ -15,7 +15,46 @@ import (
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
-const activationTerm = "firewall table flags chain input term allow"
+const (
+	activationTerm    = "firewall table flags chain input term allow"
+	activationSetting = activationTerm + " then counter"
+	// activationWayOut ends both questions. It names no force, because the
+	// activation does not fit and a forced commit fails too.
+	activationWayOut = "    + " + activationSetting + " true\n" +
+		"    fix: discard " + activationSetting + " drops it\n"
+	activationRemoved = "commit refused: " + activationTerm +
+		" was removed from the configuration while you were editing\n" + activationWayOut
+	activationCannotTell = "commit refused: " + activationTerm +
+		" is not in the configuration, and Ze cannot tell whether it was removed, " +
+		"because the configuration you typed over is not stored any more\n" + activationWayOut
+)
+
+// activationAsked commits ed directly and staged. Each commit asks question,
+// names no force, applies nothing and writes no file.
+func activationAsked(t *testing.T, ed *Editor, question string) {
+	t.Helper()
+	for _, staged := range []bool{false, true} {
+		text := questionRefused(t, ed, staged)
+		assert.Equal(t, staleHeading+question, text)
+		assert.NotContains(t, text, "commit now force")
+	}
+}
+
+// activationDropped runs the discard that the question names. Nothing is asked
+// after it, and the configuration stays as it is.
+func activationDropped(t *testing.T, ed *Editor) {
+	t.Helper()
+	before, err := ed.store.ReadFile(ed.originalPath)
+	require.NoError(t, err)
+	require.NoError(t, ed.DiscardSessionPath(strings.Fields(activationSetting)))
+	result, err := ed.CommitSession()
+	require.NoError(t, err)
+	assert.Empty(t, result.Conflicts)
+	assert.Zero(t, result.Applied)
+	after, err := ed.store.ReadFile(ed.originalPath)
+	require.NoError(t, err)
+	assert.Equal(t, string(before), string(after))
+}
 
 func activationRun(t *testing.T, ed *Editor, lines ...string) {
 	t.Helper()
@@ -93,14 +132,16 @@ func activationRefreshed(t *testing.T, ed *Editor, how string) *Editor {
 // committed firewall term. An API session commits the removal of the term, and
 // the view is refreshed before the commit.
 //
-// VALIDATES: the commit is refused and changes nothing, saved or not, in the
-// same editor, in one opened again and after a resume, whether the setting ends
-// deactivated or active.
+// VALIDATES: AC-52: the commit asks, names the term and lists the setting, saved
+// or not, in the same editor, in one opened again and after a resume, whether the
+// setting ends deactivated or active. The question names no force, and a forced
+// commit is refused too. Neither changes the configuration. The discard that the
+// question names ends it.
 // PREVENTS: a term that was removed and that comes back with one setting
 // in it, because the refreshed text no longer showed that it was there.
 func TestActivationRefusedAfterViewRefresh(t *testing.T) {
-	deactivated := []string{"set " + activationTerm + " then counter", "deactivate " + activationTerm + " then counter"}
-	activated := append(append([]string{}, deactivated...), "activate "+activationTerm+" then counter")
+	deactivated := []string{"set " + activationSetting, "deactivate " + activationSetting}
+	activated := append(append([]string{}, deactivated...), "activate "+activationSetting)
 	for name, lines := range map[string][]string{"deactivate": deactivated, "activate": activated} {
 		for _, how := range []string{"same editor", "opened again", "resumed"} {
 			for _, saved := range []bool{false, true} {
@@ -113,11 +154,13 @@ func TestActivationRefusedAfterViewRefresh(t *testing.T) {
 					before := ed.originalContent
 					require.NotContains(t, before, "term allow")
 
-					_, err := ed.CommitSession()
+					activationAsked(t, ed, activationRemoved)
+					_, err := ed.CommitSessionForce()
 					require.ErrorContains(t, err, "apply structural ops: path not found")
 					after, err := ed.store.ReadFile(ed.originalPath)
 					require.NoError(t, err)
 					assert.Equal(t, before, string(after))
+					activationDropped(t, ed)
 				})
 			}
 		}
@@ -189,21 +232,25 @@ func TestActivationCommitsAfterViewRefresh(t *testing.T) {
 // TestActivationWithoutItsTextIsRefused replaces the configuration outside Ze,
 // so the text that the change was typed against is stored nowhere.
 //
-// VALIDATES: a commit that cannot tell whether the term was removed is refused,
-// names the term, and says which command drops the change.
+// VALIDATES: AC-52: a commit that cannot tell whether the term was removed asks,
+// says so, names the term and the command that drops the change, and names no
+// force. A forced commit is refused for the same reason. Neither changes the
+// configuration.
 // PREVENTS: a text that is not there taken for one without the term.
 func TestActivationWithoutItsTextIsRefused(t *testing.T) {
-	ed := activationSession(t, "set "+activationTerm+" then counter", "deactivate "+activationTerm+" then counter")
+	ed := activationSession(t, "set "+activationSetting, "deactivate "+activationSetting)
 	foreign := validBGPConfig + "\n" + strings.Replace(setFlagFirewall, "term allow { when { protocol tcp; destination-port 179; } }", "", 1)
 	require.NotContains(t, foreign, "term allow")
 	require.NoError(t, ed.store.WriteFile(ed.originalPath, []byte(foreign), 0o600))
 	require.NoError(t, ed.RefreshCommittedView())
 
-	_, err := ed.CommitSession()
+	activationAsked(t, ed, activationCannotTell)
+	_, err := ed.CommitSessionForce()
 	require.ErrorIs(t, err, errChangeTextGone)
 	assert.ErrorContains(t, err, activationTerm)
 	assert.ErrorContains(t, err, "discard "+activationTerm)
 	after, err := ed.store.ReadFile(ed.originalPath)
 	require.NoError(t, err)
 	assert.Equal(t, foreign, string(after))
+	activationDropped(t, ed)
 }

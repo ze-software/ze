@@ -77,6 +77,7 @@ type Editor struct {
 	deltaSecrets       map[string]string                    // formatted edit path -> $9$ stored secret text for delta replay
 	session            *EditSession                         // Optional: concurrent editing session
 	meta               *config.MetaTree                     // Optional: metadata tree for write-through
+	shownHeld          []config.StructuralOp                // Saved operations of every session behind the view, as meta has the settings
 	draftMtime         time.Time                            // Last known draft file mtime (for polling)
 	draftThere         bool                                 // A saved draft was there when draftMtime was recorded
 	commitWriter       func(expected, content []byte) error // Daemon-owned source publication.

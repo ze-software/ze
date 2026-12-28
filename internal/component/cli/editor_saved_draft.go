@@ -246,13 +246,16 @@ func (d savedDraft) setHeld(sessionID string, ops []config.StructuralOp) {
 	d.record.Held = append(d.record.Held, ops...)
 }
 
-// dropRecordOf takes the saved operations, the note and the baseline of
-// sessionID out of the record, and reports whether there were any. What a
+// dropRecordOf takes the saved operations, the note, the joined settings and the
+// baseline of sessionID out of the record, and reports whether there were any. What a
 // published commit of it took from others stays listed for them.
 func (d savedDraft) dropRecordOf(sessionID string) bool {
 	d.settleTaken(sessionID)
 	dropped := d.record.KeepHeld(sessionID, nil)
 	if d.record.DropNote(sessionID) {
+		dropped = true
+	}
+	if d.dropJoined(func(joined *config.JoinedSetting) bool { return joined.Session() == sessionID }) {
 		dropped = true
 	}
 	if d.record.Baseline(sessionID) == config.ChangeBaselineExisting {

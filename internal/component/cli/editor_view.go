@@ -166,6 +166,7 @@ func (e *Editor) showView(view *pendingView, session string) error {
 	e.unknownLines = view.unknown
 	e.tree = tree
 	e.meta = view.owners()
+	e.shownHeld = slices.Clone(view.saved.record.Held)
 	return nil
 }
 

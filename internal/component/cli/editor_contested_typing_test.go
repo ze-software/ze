@@ -57,8 +57,10 @@ func contestedReported(conflicts []Conflict) []Conflict {
 //
 // VALIDATES: AC-32, the commit: it asks about the leaf with the value of both and
 // the value that the session opened, for a setting, a deletion and an edit that
-// a copy carries, and shows no secret. After the session looks at the committed
-// configuration again, it types over that value and nothing is asked.
+// a copy carries, and shows no secret. AC-31: where the session also deleted the
+// entry of that leaf, it asks about the entry first, with what the colleague
+// changed in it. After the session looks at the committed configuration again, it
+// types over that value and nothing is asked.
 // PREVENTS: a value committed by a colleague replaced without a question,
 // because the session typed after that commit and never saw it.
 func TestContestedLeafCommittedBeforeTyping(t *testing.T) {
@@ -68,13 +70,16 @@ func TestContestedLeafCommittedBeforeTyping(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		theirs, mine func(t *testing.T, ed *Editor)
-		want         Conflict
+		// deletion is the printed question about an entry that mine deletes. It
+		// is empty where mine deletes none.
+		deletion string
+		want     []Conflict
 	}{
 		{
 			"set",
 			func(t *testing.T, ed *Editor) { t.Helper(); draftRebuildSet(t, ed, "target", "mtu", "1500") },
 			func(t *testing.T, ed *Editor) { t.Helper(); draftRebuildSet(t, ed, "target", "mtu", "1600") },
-			Conflict{Path: "interface dummy target mtu", MyValue: "1600", OtherValue: "1500", PreviousValue: "1400"},
+			"", []Conflict{{Path: "interface dummy target mtu", Type: ConflictStale, MyValue: "1600", OtherValue: "1500", PreviousValue: "1400"}},
 		},
 		{
 			"delete",
@@ -83,7 +88,7 @@ func TestContestedLeafCommittedBeforeTyping(t *testing.T) {
 				t.Helper()
 				require.NoError(t, ed.DeleteValue(target, "description"))
 			},
-			Conflict{Path: "interface dummy target description", OtherValue: "theirs", PreviousValue: "original"},
+			"", []Conflict{{Path: "interface dummy target description", Type: ConflictStale, OtherValue: "theirs", PreviousValue: "original"}},
 		},
 		{
 			"secret",
@@ -95,7 +100,7 @@ func TestContestedLeafCommittedBeforeTyping(t *testing.T) {
 				t.Helper()
 				require.NoError(t, ed.SetValue(md5, "password", contestedKeyTyped))
 			},
-			Conflict{Path: "bgp peer peer1 connection md5 password", MyValue: masked, OtherValue: masked, PreviousValue: masked},
+			"", []Conflict{{Path: "bgp peer peer1 connection md5 password", Type: ConflictStale, MyValue: masked, OtherValue: masked, PreviousValue: masked}},
 		},
 		{
 			"copy onto a deleted name",
@@ -106,7 +111,14 @@ func TestContestedLeafCommittedBeforeTyping(t *testing.T) {
 				require.NoError(t, ed.DeleteByPath(target))
 				savedReuseMove(t, ed, "copy", "sibling", "target")
 			},
-			Conflict{Path: "interface dummy target mtu", MyValue: "1600", OtherValue: "1500", PreviousValue: "1400"},
+			"commit refused: interface dummy target was changed by alice since you deleted it\n" +
+				"    - interface dummy target mtu 1400\n" +
+				"    + interface dummy target mtu 1500\n" +
+				"    fix: commit now force deletes it anyway, or discard interface dummy target keeps it\n",
+			[]Conflict{
+				{Path: "interface dummy target", Type: ConflictStale},
+				{Path: "interface dummy target mtu", Type: ConflictStale, MyValue: "1600", OtherValue: "1500", PreviousValue: "1400"},
+			},
 		},
 	} {
 		for _, staged := range []bool{false, true} {
@@ -115,12 +127,11 @@ func TestContestedLeafCommittedBeforeTyping(t *testing.T) {
 				committed := readActive(t, ed.store, ed.originalPath)
 				tc.mine(t, ed)
 				result, _ := commitRound6(t, ed, ed.originalPath, staged)
-				want := tc.want
-				want.Type = ConflictStale
-				assert.Equal(t, []Conflict{want}, contestedReported(result.Conflicts))
+				assert.Equal(t, tc.want, contestedReported(result.Conflicts))
 				assert.Zero(t, result.Applied)
 				assert.Equal(t, committed, readActive(t, ed.store, ed.originalPath), "nothing was committed")
 				printed := commitConflictsText(result.Conflicts)
+				assert.Contains(t, printed, tc.deletion)
 				for _, key := range []string{contestedKeyOpened, contestedKeyTheirs, contestedKeyTyped, "$9$"} {
 					assert.NotContains(t, printed, key)
 				}

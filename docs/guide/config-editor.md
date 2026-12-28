@@ -570,6 +570,35 @@ that file as it is.
 <!-- source: internal/component/cli/editor_commit_questions.go -- commitQuestions, refusedQuestions, meetingQuestion -->
 <!-- test: internal/component/cli/editor_commit_questions_test.go TestDeleteKeepsColleagueEditCommit, TestRenameKeepsColleagueLeafCommit, TestUnreadableColleagueCommit -->
 
+The commit also asks when the entry you worked on is not what you saw:
+
+- You delete an entry, a list or a container, and somebody committed a change in it
+  since. The answer lists the difference.
+- You set something in an entry, and somebody removed that entry from the
+  configuration. Your commit would bring it back with your settings only.
+- You set something in an entry that is only a colleague's pending change. Your
+  commit would publish it without theirs.
+- You resumed a session, and one of the two sessions deletes or renames an entry in
+  which the other set something.
+
+For example, marie committed `mtu 1500` after you opened the editor, and you delete
+the entry:
+
+```
+Commit blocked by conflicts:
+commit refused: interface dummy target was changed by marie since you deleted it
+    - interface dummy target mtu 1400
+    + interface dummy target mtu 1500
+    fix: commit now force deletes it anyway, or discard interface dummy target keeps it
+```
+
+When Ze no longer has the configuration you worked from, for example because the file
+was replaced outside Ze, it says that it cannot tell what changed, and asks.
+<!-- source: internal/component/cli/editor_commit_stale.go -- askDeletions, askMissingEntries -->
+<!-- source: internal/component/cli/editor_commit_pending.go -- askPending -->
+<!-- source: internal/component/cli/editor_commit_joined.go -- askJoined -->
+<!-- test: internal/component/cli/editor_commit_stale_test.go TestDeletionComparedWithHistory, TestSettingInRemovedEntry, TestJoinedSettingAsks -->
+
 Each other user's pending change that a forced commit overrides is removed from that
 user's change file, and from the shared draft when they already ran `save`. With a
 rename or a copy go the settings that user made at its new name. Nothing else of
@@ -627,6 +656,8 @@ Every other conflict has a `fix:` line too, with the commands that end it:
 | LIVE | `commit now force applies your change and discards theirs, or discard <path> drops your changes there` |
 | a colleague's changes cannot be read | `commit now force applies your changes and discards none of theirs, or <user> runs discard all, which drops what cannot be read` |
 | STALE, on a rename whose source is gone or whose new name is taken | `discard <path> drops your changes there` |
+| an entry you delete changed since | `commit now force deletes it anyway, or discard <path> keeps it` |
+| an entry you set something in is not in the configuration | `commit now force publishes <entry> with that only, or discard <path> drops it` |
 
 The `<path>` of a LIVE conflict is that of your own change. A LIVE conflict also
 ends when the other user commits or discards the change. Your commit is then

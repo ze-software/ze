@@ -3,6 +3,7 @@
 // Related: editor_leaflist.go -- the recorders of a leaf-list member ask here.
 // Related: editor_commands.go -- the recorders of a deletion ask here.
 // Related: editor_implicit_create.go -- the recorder of a creation nobody typed asks here.
+// Related: editor_commit_stale.go -- the commit compares the marks with the configuration.
 
 package cli
 
@@ -102,8 +103,10 @@ func (e *Editor) settingBase(path []string, key, member string, shown int, unsav
 //   - The committed text behind the view holds the entry, at the name it had
 //     before this session's renames: the digest of that text.
 //   - The view shows the entry, that text lacks it, and nothing this session
-//     recorded makes it: the list of the entry. Only another session's pending
-//     change made it, or nothing makes it any more.
+//     recorded makes it, but some change is in it: the list of the entry. Only
+//     another session's pending change made it, or nothing makes it any more.
+//   - The same, and no change of anybody is left in the entry: it is what this
+//     session left behind when it deleted what it had set there. It is its own.
 //   - Otherwise this session makes the entry, with this change or an earlier
 //     one, and the entry around it is judged.
 //
@@ -147,15 +150,63 @@ func (e *Editor) changeBase(path []string, shown int, unsaved *config.MetaTree, 
 		if i >= shown {
 			continue // The view had no such entry: this change makes it.
 		}
-		own, err := e.sessionMakes(entry, opened.tree, unsaved, ops)
+		mine := changeMaker{session: e.session.ID, metas: []*config.MetaTree{e.meta, unsaved}, ops: ops}
+		own, err := e.sessionMakes(entry, opened.tree, &mine)
 		if err != nil {
 			return config.ChangeBase{}, err
 		}
-		if !own {
+		if own {
+			continue
+		}
+		touched, err := e.touchedInView(entry, committed, unsaved, ops)
+		if err != nil {
+			return config.ChangeBase{}, err
+		}
+		if touched {
 			return config.BaseOnPending(e.schema, entry)
 		}
 	}
 	return config.ChangeBase{}, nil
+}
+
+// touchedInView reports whether a pending change of any session that is behind the
+// view, or in the change file of this one, sets or creates something in entry, or
+// moves it. before is its name without the renames of this session, which is the
+// one that others use. A deletion leaves nothing, and nobody asked for an implied
+// creation.
+func (e *Editor) touchedInView(entry, before []string, unsaved *config.MetaTree, ops []config.StructuralOp) (bool, error) {
+	entries := allSessionEntries(e.schema, e.meta)
+	if unsaved != nil {
+		entries = append(entries, allSessionEntries(e.schema, unsaved)...)
+	}
+	asked := slices.DeleteFunc(slices.Concat(ops, e.shownHeld), func(op config.StructuralOp) bool { return op.Implied })
+	names := []string{config.FormatEditPath(entry), config.FormatEditPath(before)}
+	for _, change := range e.changesFrom(entries, asked) {
+		if change.Kind == config.PendingChangeDelete {
+			continue
+		}
+		for _, path := range change.ConflictPaths() {
+			for _, name := range names {
+				touches, err := e.changeTouches(&change, path, name)
+				if err != nil {
+					return false, err
+				}
+				if touches {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
+}
+
+// changeTouches reports whether change, at path, is in the entry name. A rename
+// or a copy of something around it brings the entry along.
+func (e *Editor) changeTouches(change *config.PendingChange, path, name string) (bool, error) {
+	if isEntryMove(change.Kind) {
+		return pathOverlaps(e.schema, path, name)
+	}
+	return config.EditPathHasPrefix(e.schema, path, name)
 }
 
 // shownEntries answers how many of the list entries around path the view holds,
@@ -215,23 +266,32 @@ func entryEnds(schema *config.Schema, path []string) []int {
 	return ends
 }
 
-// sessionMakes reports whether something this session recorded makes entry, a
-// canonical address opened does not hold:
+// changeMaker is one session with everything it has pending: the metadata that
+// holds its settings, saved and not saved, and its operations. ops can hold those
+// of other sessions as well.
+type changeMaker struct {
+	session string
+	metas   []*config.MetaTree
+	ops     []config.StructuralOp
+}
+
+// sessionMakes reports whether something the session of by recorded makes entry,
+// a canonical address opened does not hold:
 //
 //   - a creation or a copy of the entry;
 //   - a setting, a member or a creation in it, unless the line itself says that
 //     the entry was there already. A setting stands at the entry's present name;
-//   - a rename that gave a made entry this name.
+//   - a rename that gave this name to an entry made here or held by opened.
 //
 // A creation the operator never asked for (Implied) makes nothing. ops are read
 // backward from the last, so a deletion ends what was made before it. They bound
 // the loop.
-func (e *Editor) sessionMakes(entry []string, opened *config.Tree, unsaved *config.MetaTree, ops []config.StructuralOp) (bool, error) {
-	for _, meta := range []*config.MetaTree{e.meta, unsaved} {
+func (e *Editor) sessionMakes(entry []string, opened *config.Tree, by *changeMaker) (bool, error) {
+	for _, meta := range by.metas {
 		if meta == nil {
 			continue
 		}
-		made, err := e.settingMakes(walkMetaReadOnly(meta, e.schema, entry), entry)
+		made, err := e.settingMakes(walkMetaReadOnly(meta, e.schema, entry), entry, by.session)
 		if err != nil {
 			return false, err
 		}
@@ -239,10 +299,10 @@ func (e *Editor) sessionMakes(entry []string, opened *config.Tree, unsaved *conf
 			return true, nil
 		}
 	}
-	copied := false
-	for i := range slices.Backward(ops) {
-		op := &ops[i]
-		if op.SessionKey() != e.session.ID {
+	moved := false
+	for i := range slices.Backward(by.ops) {
+		op := &by.ops[i]
+		if op.SessionKey() != by.session {
 			continue
 		}
 		switch op.Type {
@@ -284,8 +344,8 @@ func (e *Editor) sessionMakes(entry []string, opened *config.Tree, unsaved *conf
 					if len(entry) == len(destination) {
 						return true, nil
 					}
-					copied = true // The copy made what its source held then.
 				}
+				moved = true // The entry is what the source held then.
 				entry, err = config.RebaseEditTokens(e.schema, entry, destination, source)
 				if err != nil {
 					return false, err
@@ -308,14 +368,14 @@ func (e *Editor) sessionMakes(entry []string, opened *config.Tree, unsaved *conf
 			// A toggle makes no entry.
 		}
 	}
-	if !copied {
+	if !moved {
 		return false, nil
 	}
 	return walkPath(opened, e.schema, entry) != nil, nil
 }
 
-// operationMakes reports whether op, a creation or an inserted member of this
-// session, makes entry.
+// operationMakes reports whether op, a creation or an inserted member, makes
+// entry.
 func (e *Editor) operationMakes(op *config.StructuralOp, entry []string) (bool, error) {
 	if op.Implied {
 		return false, nil
@@ -338,17 +398,17 @@ func (e *Editor) operationMakes(op *config.StructuralOp, entry []string) (bool, 
 	return !there, err
 }
 
-// settingMakes reports whether a line of this session in meta, the metadata at
+// settingMakes reports whether a line of session in meta, the metadata at
 // or below entry, sets something there and does not say that the entry was
 // there already. A previous value says so, and a deletion makes nothing. The
 // schema's depth bounds the recursion.
-func (e *Editor) settingMakes(meta *config.MetaTree, entry []string) (bool, error) {
+func (e *Editor) settingMakes(meta *config.MetaTree, entry []string, session string) (bool, error) {
 	if meta == nil {
 		return false, nil
 	}
 	for _, lines := range meta.AllEntries() {
 		for i := range lines {
-			if lines[i].SessionKey() != e.session.ID {
+			if lines[i].SessionKey() != session {
 				continue
 			}
 			if lines[i].Value == "" {
@@ -368,7 +428,7 @@ func (e *Editor) settingMakes(meta *config.MetaTree, entry []string) (bool, erro
 	}
 	for _, children := range []map[string]*config.MetaTree{meta.Containers(), meta.Lists()} {
 		for _, child := range children {
-			made, err := e.settingMakes(child, entry)
+			made, err := e.settingMakes(child, entry, session)
 			if err != nil {
 				return false, err
 			}

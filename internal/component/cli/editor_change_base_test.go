@@ -274,6 +274,15 @@ func TestChangeBaseColleagueEntry(t *testing.T) {
 			assert.Equal(t, changeBasePendingDummy, changeBaseMark(t, ed, command), command)
 		}
 	})
+	t.Run("her interface, created and nothing set in it", func(t *testing.T) {
+		ed := savedReplayEditor(t)
+		other := creationReviewOther(t, ed)
+		require.NoError(t, other.CreateEntry(savedReuseDummy("fresh")))
+		require.NoError(t, other.SaveDraft())
+		require.True(t, ed.LoadDraft())
+		require.NoError(t, ed.SetValue(savedReuseDummy("fresh"), "mtu", "1500"))
+		assert.Equal(t, changeBasePendingDummy, changeBaseMark(t, ed, "set interface dummy fresh mtu 1500"))
+	})
 	t.Run("her unit in a committed interface", func(t *testing.T) {
 		ed := savedReplayEditor(t)
 		changeBaseColleague(t, ed, changeBaseUnit("target", "late"))
@@ -326,6 +335,17 @@ func TestChangeBaseOwnEntry(t *testing.T) {
 			require.NoError(t, ed.CreateEntry(fresh))
 			require.NoError(t, ed.SetValue(fresh, "mtu", "1500"))
 		}, []string{"create-entry interface dummy fresh", "set interface dummy fresh mtu 1500"}},
+		{"set, delete and set", func(t *testing.T, ed *Editor) {
+			require.NoError(t, ed.SetValue(changeBaseUnit("fresh", "one"), "description", "typed"))
+			require.NoError(t, ed.DeleteByPath(changeBaseUnit("fresh", "one")))
+			require.NoError(t, ed.SetValue(changeBaseUnit("fresh", "two"), "description", "typed"))
+		}, []string{"set interface dummy fresh unit two description typed"}},
+		{"set, save, delete and set", func(t *testing.T, ed *Editor) {
+			require.NoError(t, ed.SetValue(changeBaseUnit("fresh", "one"), "description", "typed"))
+			require.NoError(t, ed.SaveDraft())
+			require.NoError(t, ed.DeleteByPath(changeBaseUnit("fresh", "one")))
+			require.NoError(t, ed.SetValue(changeBaseUnit("fresh", "two"), "description", "typed"))
+		}, []string{"set interface dummy fresh unit two description typed"}},
 		{"load", func(t *testing.T, ed *Editor) {
 			loaded := parseLoadInput(t, ed, "interface { dummy fresh { mtu 1500; description typed; } }")
 			require.NoError(t, ed.LoadMerge(nil, loaded))
