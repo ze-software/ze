@@ -61,17 +61,15 @@ func TestKernelRecoveryRestoresPartialIPv6ECMP(t *testing.T) {
 				&netlink.Route{Dst: cidr, Protocol: rtprotZE},
 				netlink.RT_FILTER_DST|netlink.RT_FILTER_PROTOCOL)
 			require.NoError(t, listErr)
-			var gws []string
-			for i := range routes {
-				if len(routes[i].MultiPath) > 0 {
-					for _, hop := range routes[i].MultiPath {
-						gws = append(gws, hop.Gw.String())
-					}
-					continue
-				}
-				if routes[i].Gw != nil {
-					gws = append(gws, routes[i].Gw.String())
-				}
+			require.Len(t, routes, 1, "expected 1 rtprotZE IPv6 route for %s", prefix)
+			require.Empty(t, routes[0].MultiPath, "IPv6 ECMP route must use RTA_NH_ID instead of RTA_MULTIPATH")
+			require.Equal(t, unix.RT_TABLE_MAIN, routes[0].Table)
+			require.Equal(t, 1024, routes[0].Priority)
+			nhGroup := requireECMPNexthopGroup(t, prefix, mainTableID, 1024)
+			gws := make([]string, 0, len(nhGroup.members))
+			for _, member := range nhGroup.members {
+				require.Equal(t, uint8(unix.AF_INET6), member.family)
+				gws = append(gws, member.gateway.String())
 			}
 			slices.Sort(gws)
 			return gws

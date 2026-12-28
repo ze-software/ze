@@ -154,16 +154,20 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		requireScopedGroup := func() {
 			t.Helper()
 			group := crossFamilyDecision(t, h, "198.51.100.9", prefix, 10)
-			require.Len(t, group.MultiPath, 2)
-			members := make(map[int]*netlink.NexthopInfo, 2)
-			for _, member := range group.MultiPath {
-				requireViaGateway(t, member.Gw, member.Via, gateway)
-				require.Equal(t, unix.RTNH_F_ONLINK, member.Flags&unix.RTNH_F_ONLINK)
-				members[member.LinkIndex] = member
+			require.Empty(t, group.MultiPath)
+			nhGroup := requireECMPNexthopGroup(t, prefix, mainTableID, 10)
+			require.Len(t, nhGroup.members, 2)
+			members := make(map[int]resolvedNexthopMember, 2)
+			for _, member := range nhGroup.members {
+				require.Equal(t, uint8(unix.AF_INET6), member.family)
+				require.Equal(t, gateway, member.gateway)
+				require.Equal(t, unix.RTNH_F_ONLINK, int(member.flags)&unix.RTNH_F_ONLINK)
+				members[member.ifindex] = member
 			}
 			for index, ifindex := range indices {
-				require.Contains(t, members, ifindex, "same-address scoped member was lost")
-				require.Equal(t, 2-index, members[ifindex].Hops)
+				member, ok := members[ifindex]
+				require.True(t, ok, "same-address scoped member was lost")
+				require.Equal(t, uint8(2-index), member.weight)
 			}
 		}
 		requireScopedGroup()
@@ -196,17 +200,22 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		routes.Insert(family.IPv4Unicast, prefix, path)
 		apply(prefix, routeaction.Update)
 		route = crossFamilyDecision(t, h, "198.51.100.9", prefix, 10)
-		require.Len(t, route.MultiPath, 3)
+		require.Empty(t, route.MultiPath)
+		nhGroup := requireECMPNexthopGroup(t, prefix, mainTableID, 10)
+		require.Len(t, nhGroup.members, 3)
 		var sameFamily int
-		for _, member := range route.MultiPath {
-			if member.Via != nil {
-				requireViaGateway(t, member.Gw, member.Via, gateway)
+		for _, member := range nhGroup.members {
+			if member.family == unix.AF_INET6 {
+				require.Equal(t, gateway, member.gateway)
+				require.Equal(t, unix.RTNH_F_ONLINK, int(member.flags)&unix.RTNH_F_ONLINK)
 				continue
 			}
 			sameFamily++
-			require.True(t, member.Gw.Equal(ipv4Gateway.AsSlice()))
-			require.Equal(t, indices[0], member.LinkIndex)
-			require.Equal(t, 3, member.Hops)
+			require.Equal(t, uint8(unix.AF_INET), member.family)
+			require.Equal(t, ipv4Gateway, member.gateway)
+			require.Equal(t, indices[0], member.ifindex)
+			require.Equal(t, unix.RTNH_F_ONLINK, int(member.flags)&unix.RTNH_F_ONLINK)
+			require.Equal(t, uint8(3), member.weight)
 		}
 		require.Equal(t, 1, sameFamily)
 
@@ -246,6 +255,7 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		routes.Remove(family.IPv4Unicast, prefix, protocol, 0)
 		apply(prefix, routeaction.Withdraw)
 		requireUnroutable(t, h, "198.51.100.9")
+		require.Empty(t, zeKernelNexthops(t), "withdraw must leave zero rtprotZE nexthop objects")
 	})
 }
 

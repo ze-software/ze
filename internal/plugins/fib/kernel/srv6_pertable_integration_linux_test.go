@@ -25,94 +25,67 @@ import (
 )
 
 const (
-	srv6RetireSID              = "2001:db8:5::1"
-	srv6RetireMain             = 254
-	srv6RetireVRF              = 1001
-	srv6RetireDistance         = 20
-	srv6RetireNewDistance      = 200
-	srv6RetireForeignPriority  = 300
-	srv6RetirePrivilegeReason  = "the kernel's SRv6 encapsulation support is probed in the initial user namespace"
-	srv6RetireAttrTypeMask     = 0x3fff // rta_type without NLA_F_NESTED and NLA_F_NET_BYTEORDER
-	srv6RetireRtnexthopAlignTo = 4
+	srv6RetireSID             = "2001:db8:5::1"
+	srv6RetireMain            = 254
+	srv6RetireVRF             = 1001
+	srv6RetireDistance        = 20
+	srv6RetireNewDistance     = 200
+	srv6RetireForeignPriority = 300
+	srv6RetirePrivilegeReason = "the kernel's SRv6 encapsulation support is probed in the initial user namespace"
 )
 
-// srv6KernelRoute is one route as the kernel lists it: its priority, and each
-// member as "gateway toward SID", in order.
+// srv6KernelRoute is one route as the kernel lists it: its priority, whether it
+// references a nexthop group via RTA_NH_ID, and each member as "gateway toward SID",
+// in order.
 type srv6KernelRoute struct {
 	priority uint32
+	usedNHID bool
 	members  []string
 }
 
-// srv6KernelRoutes reads the routes fib-kernel holds for prefix in table. It
-// decodes the kernel's own answer, because the netlink library leaves the SRv6
-// encapsulation of an equal-cost member out of what it lists. IPv6 can list the
-// members of one route apart, so entries of one priority are joined.
+// srv6KernelRoutes reads the routes fib-kernel holds for prefix in table and
+// resolves any RTA_NH_ID nexthop group, because the netlink library leaves both
+// RTA_NH_ID and member SRv6 encapsulations out of what it lists.
 func srv6KernelRoutes(t *testing.T, prefix netip.Prefix, table uint32) []srv6KernelRoute {
 	t.Helper()
-	family := uint8(unix.AF_INET6)
-	if prefix.Addr().Is4() {
-		family = unix.AF_INET
-	}
-	request := nl.NewNetlinkRequest(unix.RTM_GETROUTE, unix.NLM_F_DUMP)
-	request.AddData(&nl.RtMsg{Family: family})
-	replies, err := request.Execute(unix.NETLINK_ROUTE, unix.RTM_NEWROUTE)
-	require.NoError(t, err)
-
 	byPriority := map[uint32][]string{}
-	for _, reply := range replies {
-		header := nl.DeserializeRtMsg(reply)
-		if header.Protocol != rtprotZE || int(header.Dst_len) != prefix.Bits() {
+	nhidByPriority := map[uint32]bool{}
+	for _, raw := range dumpRawZeRoutes(t, prefix, table) {
+		require.False(t, raw.hasMultipath, "SRv6 route must not carry RTA_MULTIPATH")
+		if raw.nhid != 0 {
+			nhidByPriority[raw.priority] = true
+			nhGroup := resolveKernelNexthopGroup(t, raw.nhid)
+			for _, member := range nhGroup.members {
+				byPriority[raw.priority] = append(byPriority[raw.priority], srv6NexthopMember(t, member))
+			}
 			continue
 		}
-		attrs := srv6RouteAttrs(t, reply[unix.SizeofRtMsg:])
-		dst, ok := netip.AddrFromSlice(attrs[unix.RTA_DST])
-		if !ok || dst != prefix.Addr() || nl.NativeEndian().Uint32(attrs[unix.RTA_TABLE]) != table {
-			continue
-		}
-		var priority uint32
-		if value := attrs[unix.RTA_PRIORITY]; value != nil {
-			priority = nl.NativeEndian().Uint32(value)
-		}
-		if group := attrs[unix.RTA_MULTIPATH]; group != nil {
-			byPriority[priority] = append(byPriority[priority], srv6GroupMembers(t, group)...)
-			continue
-		}
-		byPriority[priority] = append(byPriority[priority], srv6Member(t, attrs))
+		byPriority[raw.priority] = append(byPriority[raw.priority], srv6Member(t, raw.attrs))
 	}
 
 	routes := make([]srv6KernelRoute, 0, len(byPriority))
 	for priority, members := range byPriority {
 		slices.Sort(members)
-		routes = append(routes, srv6KernelRoute{priority: priority, members: members})
+		routes = append(routes, srv6KernelRoute{
+			priority: priority,
+			usedNHID: nhidByPriority[priority],
+			members:  members,
+		})
 	}
 	slices.SortFunc(routes, func(a, b srv6KernelRoute) int { return int(a.priority) - int(b.priority) })
 	return routes
 }
 
-func srv6RouteAttrs(t *testing.T, raw []byte) map[uint16][]byte {
+func srv6NexthopMember(t *testing.T, member resolvedNexthopMember) string {
 	t.Helper()
-	parsed, err := nl.ParseRouteAttr(raw)
-	require.NoError(t, err)
-	attrs := make(map[uint16][]byte, len(parsed))
-	for _, attr := range parsed {
-		attrs[attr.Attr.Type&srv6RetireAttrTypeMask] = attr.Value
+	require.True(t, member.gateway.IsValid(), "the kernel lists a nexthop member without a gateway")
+	if member.encapType != nl.LWTUNNEL_ENCAP_SEG6 {
+		return member.gateway.String() + " without SRv6"
 	}
-	return attrs
-}
-
-// srv6GroupMembers splits an RTA_MULTIPATH value into its rtnexthop entries.
-func srv6GroupMembers(t *testing.T, group []byte) []string {
-	t.Helper()
-	var members []string
-	for len(group) >= unix.SizeofRtNexthop {
-		length := int(nl.NativeEndian().Uint16(group[0:2]))
-		require.GreaterOrEqual(t, length, unix.SizeofRtNexthop)
-		require.LessOrEqual(t, length, len(group))
-		members = append(members, srv6Member(t, srv6RouteAttrs(t, group[unix.SizeofRtNexthop:length])))
-		next := (length + srv6RetireRtnexthopAlignTo - 1) &^ (srv6RetireRtnexthopAlignTo - 1)
-		group = group[min(next, len(group)):]
-	}
-	return members
+	encap := &netlink.SEG6Encap{}
+	require.NoError(t, encap.Decode(member.encapBytes))
+	require.Len(t, encap.Segments, 1)
+	return member.gateway.String() + " toward " + encap.Segments[0].String()
 }
 
 func srv6Member(t *testing.T, attrs map[uint16][]byte) string {
@@ -192,8 +165,9 @@ func TestKernelSRv6DistanceChangeRetiresOldPriority(t *testing.T) {
 				if prefix.Addr().Is6() {
 					payload = makeIPv6SysribPayload
 				}
-				oldPriority := []srv6KernelRoute{{priority: srv6RetireDistance, members: members}}
-				newPriority := []srv6KernelRoute{{priority: srv6RetireNewDistance, members: members}}
+				usedNHID := len(tc.gateways) > 1
+				oldPriority := []srv6KernelRoute{{priority: srv6RetireDistance, usedNHID: usedNHID, members: members}}
+				newPriority := []srv6KernelRoute{{priority: srv6RetireNewDistance, usedNHID: usedNHID, members: members}}
 
 				// This test is about the priorities the kernel keeps, not about where it
 				// forwards. TestSRv6RouteInInstanceNeedsPatch covers a kernel with no

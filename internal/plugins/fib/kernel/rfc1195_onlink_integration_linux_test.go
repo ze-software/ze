@@ -216,22 +216,25 @@ func requireOnLinkMultipath(t *testing.T, h *netlink.Handle, prefix netip.Prefix
 	require.Equal(t, prefix.String(), route.Dst.String())
 	require.Equal(t, unix.RTN_UNICAST, route.Type)
 	require.Equal(t, netlink.RouteProtocol(rtprotZE), route.Protocol)
-	require.Len(t, route.MultiPath, 2)
-	members := map[string]*netlink.NexthopInfo{}
-	for _, member := range route.MultiPath {
-		members[member.Gw.String()] = member
-		require.Equal(t, ifindex, member.LinkIndex)
+	require.Equal(t, 115, route.Priority)
+	require.Empty(t, route.MultiPath)
+	nhGroup := requireECMPNexthopGroup(t, prefix, mainTableID, 115)
+	require.Len(t, nhGroup.members, 2)
+	members := make(map[netip.Addr]resolvedNexthopMember, len(nhGroup.members))
+	for _, member := range nhGroup.members {
+		require.Equal(t, ifindex, member.ifindex)
+		members[member.gateway] = member
 	}
-	first, ok := members[primary.String()]
-	require.True(t, ok, "primary adjacency missing from kernel multipath: %+v", route.MultiPath)
-	require.Equal(t, unix.RTNH_F_ONLINK, first.Flags)
-	require.Equal(t, 2, first.Hops)
-	second, ok := members[sibling.String()]
-	require.True(t, ok, "sibling adjacency missing from kernel multipath: %+v", route.MultiPath)
-	flags := 0
+	first, ok := members[primary]
+	require.True(t, ok, "primary adjacency missing from kernel nexthop group: %+v", nhGroup.members)
+	require.Equal(t, uint32(unix.RTNH_F_ONLINK), first.flags)
+	require.Equal(t, uint8(2), first.weight)
+	second, ok := members[sibling]
+	require.True(t, ok, "sibling adjacency missing from kernel nexthop group: %+v", nhGroup.members)
+	var flags uint32
 	if siblingOnLink {
 		flags = unix.RTNH_F_ONLINK
 	}
-	require.Equal(t, flags, second.Flags)
-	require.Equal(t, 1, second.Hops)
+	require.Equal(t, flags, second.flags)
+	require.Equal(t, uint8(1), second.weight)
 }

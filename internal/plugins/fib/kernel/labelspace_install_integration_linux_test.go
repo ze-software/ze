@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
@@ -118,14 +119,24 @@ func TestFIBLabeledReplaceEnablesTheLabelSpace(t *testing.T) {
 		require.Equal(t, "1048575", readNetnsLabelSpace(t),
 			"a replace that brings the first label must leave the label space enabled")
 		route := labeledRoute(t, h, dst)
-		require.Len(t, route.MultiPath, 2, "the replace must install both members: %+v", route)
+		require.Empty(t, route.MultiPath, "ECMP route must use RTA_NH_ID instead of RTA_MULTIPATH: %+v", route)
+		require.Equal(t, 100, route.Priority)
+		require.Equal(t, unix.RT_TABLE_MAIN, route.Table)
+		nhGroup := requireECMPNexthopGroup(t, netip.MustParsePrefix(dst), mainTableID, 100)
+		require.Len(t, nhGroup.members, 2, "the replace must install both members")
+		link, err := h.LinkByName("ze-mpls0")
+		require.NoError(t, err)
 		stacks := map[string][]int{}
-		for _, member := range route.MultiPath {
+		for _, member := range nhGroup.members {
+			require.Equal(t, link.Attrs().Index, member.ifindex)
 			var labels []int
-			if encap, ok := member.Encap.(*netlink.MPLSEncap); ok {
+			if member.encapType != 0 {
+				require.Equal(t, uint16(unix.LWTUNNEL_ENCAP_MPLS), member.encapType)
+				encap := &netlink.MPLSEncap{}
+				require.NoError(t, encap.Decode(member.encapBytes))
 				labels = encap.Labels
 			}
-			stacks[member.Gw.String()] = labels
+			stacks[member.gateway.String()] = labels
 		}
 		require.Equal(t, map[string][]int{"10.0.0.2": nil, "10.0.0.3": {500}}, stacks,
 			"each member must carry its own label stack")

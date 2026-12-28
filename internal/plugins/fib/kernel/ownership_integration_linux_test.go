@@ -272,16 +272,21 @@ func TestFIBRestartReplayRetainsOwnedRoute(t *testing.T) {
 				require.Equal(t, netlink.RouteProtocol(rtprotZE), routes[i].Protocol)
 				require.Equal(t, 25, routes[i].Priority)
 				require.Equal(t, unix.RT_TABLE_MAIN, routes[i].Table)
-				require.Len(t, routes[i].MultiPath, 2)
-				for member := range routes[i].MultiPath {
-					require.Equal(t, link.Attrs().Index, routes[i].MultiPath[member].LinkIndex)
-					require.NotZero(t, routes[i].MultiPath[member].Flags&unix.RTNH_F_ONLINK)
+				require.Empty(t, routes[i].MultiPath)
+				nhGroup := requireECMPNexthopGroup(t, entry.Prefix, mainTableID, entry.Metric)
+				require.Len(t, nhGroup.members, 2)
+				membersByGW := make(map[string]resolvedNexthopMember, len(nhGroup.members))
+				for _, member := range nhGroup.members {
+					require.Equal(t, link.Attrs().Index, member.ifindex)
+					require.NotZero(t, member.flags&unix.RTNH_F_ONLINK)
+					membersByGW[member.gateway.String()] = member
 				}
-				require.True(t, routes[i].MultiPath[0].Gw.Equal(net.ParseIP("10.0.0.2")))
-				require.True(t, routes[i].MultiPath[1].Gw.Equal(net.ParseIP("10.0.0.3")))
-				require.Equal(t, 1, routes[i].MultiPath[0].Hops)
-				require.Equal(t, 3, routes[i].MultiPath[1].Hops, "replay lost the updated member weight")
-				require.NotZero(t, routes[i].MultiPath[1].Flags&unix.RTNH_F_ONLINK)
+				firstMember, hasFirst := membersByGW["10.0.0.2"]
+				require.True(t, hasFirst, "primary ECMP member 10.0.0.2 missing")
+				require.Equal(t, uint8(1), firstMember.weight)
+				secondMember, hasSecond := membersByGW["10.0.0.3"]
+				require.True(t, hasSecond, "sibling ECMP member 10.0.0.3 missing")
+				require.Equal(t, uint8(3), secondMember.weight, "replay lost the updated member weight")
 			case "198.51.101.0/24":
 				t.Fatal("unrefreshed startup route survived the sweep")
 			case "198.51.102.0/24":
@@ -299,6 +304,7 @@ func TestFIBRestartReplayRetainsOwnedRoute(t *testing.T) {
 		remaining, err := h.RouteListFiltered(netlink.FAMILY_V4, &netlink.Route{Dst: cidr}, netlink.RT_FILTER_DST)
 		require.NoError(t, err)
 		require.Empty(t, remaining, "monitor restored a genuinely withdrawn route")
+		require.Empty(t, zeKernelNexthops(t), "withdraw must leave zero rtprotZE nexthop objects")
 	})
 }
 
