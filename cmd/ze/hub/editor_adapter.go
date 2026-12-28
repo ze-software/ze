@@ -94,6 +94,9 @@ func (a *editorAdapter) PendingDiscardNotice() (string, int64) { return a.ed.Pen
 func (a *editorAdapter) AckDiscardNotice(through int64) error  { return a.ed.AckDiscardNotice(through) }
 func (a *editorAdapter) OriginalContent() string               { return a.ed.OriginalContent() }
 func (a *editorAdapter) WorkingContent() string                { return a.ed.WorkingContent() }
+func (a *editorAdapter) CommitCandidate(force bool) (string, error) {
+	return a.ed.CommitCandidate(force)
+}
 func (a *editorAdapter) CopyListEntry(parentPath []string, listName, srcKey string, dst []string) error {
 	return a.ed.CopyListEntry(parentPath, listName, srcKey, dst)
 }

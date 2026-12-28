@@ -1,4 +1,5 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- an account finishes its own unfinished commit first
+// Detail: editor_overridden.go -- finishes what a forced commit took from this account
 // Detail: editor_publishing_note.go -- a commit writes the note, and settles it when publication answers an error
 // Related: editor_session_cleanup.go -- cleanupSessionFiles, which takes out what a commit published
 // Related: editor_saved_draft.go -- the record that holds the notes
@@ -131,25 +132,19 @@ func (d savedDraft) published() []string {
 	return sessions
 }
 
-// withoutPublished answers the draft without what published already put into the
-// configuration, for a reader. d stays as it is.
-func (d savedDraft) withoutPublished() savedDraft {
-	sessions := d.published()
-	if len(sessions) == 0 {
-		return d
+// settleTaken records in the changes that the commit of sessionID takes that it
+// happened, when it did. Their owners are still to be told once the note is gone.
+func (d savedDraft) settleTaken(sessionID string) {
+	if d.stateOf(sessionID) == noteHappened {
+		d.record.SettleOverridden(sessionID)
 	}
-	left := d.clone()
-	for _, session := range sessions {
-		left.meta.RemoveSession(session)
-		left.dropRecordOf(session)
-	}
-	return left
 }
 
 // dropIdleNotes drops the note of each session that has nothing saved any more.
 // Every change of a commit is in the draft, so there is nothing left to ask.
 func (d savedDraft) dropIdleNotes() {
 	for _, note := range slices.Clone(d.record.Publishing) {
+		d.settleTaken(note.Session())
 		if !d.holds(note.Session()) {
 			d.record.DropNote(note.Session())
 		}
@@ -170,6 +165,9 @@ func sessionUser(sessionID string) string {
 // nor running, the operation lines that its cleanup had taken out of the change
 // file are put back from the draft: without them a forced commit would publish
 // the saved settings and not the renames they belong to.
+//
+// What the forced commit of another account took from this one, and could not
+// finish, goes as well (finishOverridden).
 func (e *Editor) settle(guard storage.WriteGuard) (noteState, error) {
 	if e.session == nil {
 		return noteNone, nil
@@ -182,7 +180,7 @@ func (e *Editor) settle(guard storage.WriteGuard) (noteState, error) {
 	if err != nil {
 		return noteNone, fmt.Errorf("read saved draft %s: %w", path, err)
 	}
-	if !config.MayHoldPublishingNote(data) {
+	if !mayOweSettling(data) {
 		return noteNone, nil
 	}
 	saved, err := e.readSavedDraft(guard)
@@ -192,6 +190,12 @@ func (e *Editor) settle(guard storage.WriteGuard) (noteState, error) {
 	return e.settleSaved(guard, saved)
 }
 
+// mayOweSettling reports whether data, the text of a saved draft, can hold
+// something for settle to finish.
+func mayOweSettling(data []byte) bool {
+	return config.MayHoldPublishingNote(data) || config.MayHoldOverriddenChange(data)
+}
+
 // settleForEdit is settle for an edit, which is recorded even when nobody can
 // tell what is saved. It refuses an edit beside a commit that is not finished.
 func (e *Editor) settleForEdit(guard storage.WriteGuard) error {
@@ -199,7 +203,7 @@ func (e *Editor) settleForEdit(guard storage.WriteGuard) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err == nil && !config.MayHoldPublishingNote(data) {
+	if err == nil && !mayOweSettling(data) {
 		return nil
 	}
 	saved, known := e.readStoredDraftForEdit(guard) // Logs a draft that nobody can read.
@@ -217,8 +221,9 @@ func (e *Editor) settleForEdit(guard storage.WriteGuard) error {
 	case noteRunning:
 		return refuseWhileCommitRuns("")
 	case noteNeither:
+		commands := e.sessionCommands()
 		return opererr.New("an earlier commit of yours did not finish, so this edit was not recorded",
-			unfinishedWhy+". "+unfinishedWays, unfinishedFix)
+			unfinishedWhy+". "+commands.ways(), commands.answers())
 	default:
 		panic("BUG: unknown state of a commit note")
 	}
@@ -234,6 +239,22 @@ func (e *Editor) settleSaved(guard storage.WriteGuard, saved savedDraft) (noteSt
 		return noteNone, err
 	}
 	if cleaned {
+		if saved, err = e.readSavedDraft(guard); err != nil {
+			return noteNone, err
+		}
+		if files, err = e.readSettling(guard, saved); err != nil {
+			return noteNone, err
+		}
+	}
+	finished, err := e.finishOverridden(guard, &files)
+	if err != nil {
+		return noteNone, err
+	}
+	if finished {
+		// The screen still has the change that went.
+		if err := e.refreshAfterDiscard(guard); err != nil {
+			return noteNone, err
+		}
 		if saved, err = e.readSavedDraft(guard); err != nil {
 			return noteNone, err
 		}
@@ -371,13 +392,10 @@ func (e *Editor) settleBeforeCommit(force bool) error {
 	return nil
 }
 
-// The words that every message about an unfinished commit shares.
-const (
-	unfinishedWhy = "Ze cannot tell whether that commit was applied, because the daemon stopped before it answered, " +
-		"or the configuration was replaced since"
-	unfinishedWays = "commit now force applies its changes to the configuration as it is now, and discard all drops them"
-	unfinishedFix  = "commit now force, or discard all"
-)
+// unfinishedWhy is in every message about an unfinished commit. What to type is
+// in SessionCommands.
+const unfinishedWhy = "Ze cannot tell whether that commit was applied, because the daemon stopped before it answered, " +
+	"or the configuration was replaced since"
 
 // refuseWhileCommitRuns refuses beside a commit that the daemon still applies:
 // that of sessionID, or the operator's own when it is empty.
@@ -405,10 +423,11 @@ func (e *Editor) refuseUnfinished(guard storage.WriteGuard) error {
 	if err != nil {
 		return fmt.Errorf("commit: list the changes of the earlier one: %w", err)
 	}
+	commands := e.sessionCommands()
 	var why textbuf.Buffer
 	why.Str(unfinishedWhy).Str(". These changes may already have been applied:\n").
-		Str(strings.TrimRight(changes, "\n")).Byte('\n').Str(unfinishedWays)
-	return opererr.New("an earlier commit of yours did not finish, so nothing was committed", why.String(), unfinishedFix)
+		Str(strings.TrimRight(changes, "\n")).Byte('\n').Str(commands.ways())
+	return opererr.New("an earlier commit of yours did not finish, so nothing was committed", why.String(), commands.answers())
 }
 
 // unfitOperation is a recorded operation that does not fit the configuration
@@ -423,7 +442,7 @@ func (u *unfitOperation) Unwrap() error { return u.cause }
 
 // unfitAfter answers err, from applying the changes of a commit. When the commit
 // was forced over an unfinished one, earlier says so, and the answer names the
-// command that drops the one change which does not fit.
+// command that drops the one change which does not fit (SessionCommands).
 func (e *Editor) unfitAfter(earlier noteState, err error) error {
 	if earlier != noteNeither {
 		return err
@@ -433,11 +452,11 @@ func (e *Editor) unfitAfter(earlier noteState, err error) error {
 		return err
 	}
 	path := unfit.op.SourcePath(e.schema) // A member operation has its member in it.
-	var problem, fix textbuf.Buffer
+	var problem textbuf.Buffer
 	problem.Str("your change at ").Str(path).Str(" does not fit the configuration as it is now, so nothing was committed")
 	return opererr.Wrap(err, problem.String(),
 		"it is from an earlier commit of yours that did not finish, and it may already have been applied",
-		fix.Str(cmdDiscard).Byte(' ').Str(path).String())
+		e.sessionCommands().dropOne(path))
 }
 
 // UnfinishedCommitNotice answers what the operator has to be told of a commit
@@ -459,7 +478,7 @@ func (e *Editor) UnfinishedCommitNotice() string {
 	if saved.stateOf(e.session.ID) == noteNeither {
 		var notice textbuf.Buffer
 		return notice.Str("An earlier commit of yours did not finish. ").Str(unfinishedWhy).Str(". ").
-			Str(unfinishedWays).Str(".\n").String()
+			Str(e.sessionCommands().ways()).Str(".\n").String()
 	}
 	sessions := make([]string, 0, len(saved.record.Publishing))
 	for i := range saved.record.Publishing {
@@ -471,19 +490,21 @@ func (e *Editor) UnfinishedCommitNotice() string {
 			continue
 		}
 		notice.Str("The last commit of your earlier session ").Str(session).Str(" did not finish. ").Str(unfinishedWhy).
-			Str(". Take its changes over with resume session ").Str(session).Str(". Then ").Str(unfinishedWays).Str(".\n")
+			Str(". Take its changes over with resume session ").Str(session).Str(". Then ").Str(e.sessionCommands().ways()).Str(".\n")
 	}
 	return notice.String()
 }
 
-// readNoted reads the saved draft for a reader that only asks after its notes.
-// noted is false when it holds none, and when it cannot be read, which is logged.
+// readNoted reads the saved draft for a reader that only asks after its notes
+// and the changes that a forced commit took. noted is false when it holds no
+// note, and when it cannot be read, which is logged. saved.record is nil when it
+// was not read.
 func (e *Editor) readNoted(reader savedDraftReader) (saved savedDraft, noted bool) {
 	data, err := reader.ReadFile(DraftPath(e.originalPath))
 	if err != nil {
 		return savedDraft{}, false // Whoever shows or changes the draft reports it.
 	}
-	if !config.MayHoldPublishingNote(data) {
+	if !mayOweSettling(data) {
 		return savedDraft{}, false
 	}
 	saved, err = e.readSavedDraft(reader)

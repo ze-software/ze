@@ -74,7 +74,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	if err != nil {
 		return nil, fmt.Errorf("commit lock: %w", err)
 	}
-	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
+	defer guard.Release() //nolint:errcheck // For the refusals; a commit that was published has released it by then
 	earlier, err := e.settleForCommit(guard, force)
 	if err != nil {
 		return nil, err
@@ -218,7 +218,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 
 	// Write committed tree to config.conf.
 	committedOutput := config.FormatSchemaStamp() + committedText
-	note, err := e.notePublication(guard, []byte(committedOutput))
+	note, err := e.notePublication(guard, []byte(committedOutput), overlaps)
 	if err != nil {
 		return nil, err
 	}
@@ -229,28 +229,36 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 		}
 		warnings = append(warnings, warning)
 	}
+
+	// Publication already happened, so what fails here is a warning on a commit
+	// that applied. A forced one takes what it overrode from its owners (AC-32).
+	cleanupErr, overriddenErr := e.cleanupCommit(guard, overlaps)
+	if cleanupErr != nil {
+		warnings = append(warnings, e.sessionCleanupWarning(cleanupErr).Error())
+	}
+	if overriddenErr != nil {
+		warnings = append(warnings, overriddenErr.Error())
+	}
+	e.deleteEditFileGuard(guard)
+
+	// The release can be what writes all of the above to the disk. When it fails,
+	// what is stored says whether the commit happened.
+	if releaseErr := guard.Release(); releaseErr != nil {
+		warning, err := e.settleStaged(note, fmt.Errorf("commit unlock: %w", releaseErr))
+		if err != nil {
+			return nil, err
+		}
+		warnings = append(warnings, warning)
+	}
 	e.markCommitted()
 
-	// Publication already happened: failed cleanup is a warning on that commit.
-	if err := e.cleanupSessionFiles(guard, e.session.ID); err != nil {
-		warnings = append(warnings, sessionCleanupWarning(err).Error())
-	}
-
 	// Update in-memory state to the committed config and clear any stale dirty
-	// markers or saved edit snapshots from the pre-commit working tree.
+	// markers from the pre-commit working tree.
 	e.originalContent = committedOutput
 	e.workingContent = committedOutput
 	e.tree = committedTree
 	e.meta = commitMeta
 	e.dirty.Store(false)
-	e.deleteEditFileGuard(guard)
-
-	// A forced commit owes the overridden users their discard (AC-32). The
-	// config file is written, so a failure here is a warning on the commit
-	// that applied, never a failed commit.
-	if err := e.discardOverridden(guard, overlaps); err != nil {
-		warnings = append(warnings, overriddenNotDiscarded(err).Error())
-	}
 
 	return &CommitResult{Applied: applied, Warnings: warnings}, nil
 }
@@ -462,7 +470,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	if err := e.clearLeftCandidate(guard); err != nil {
 		return nil, "", err
 	}
-	note, err := e.notePublication(guard, []byte(committedOutput))
+	note, err := e.notePublication(guard, []byte(committedOutput), overlaps)
 	if err != nil {
 		return nil, "", err
 	}
@@ -552,12 +560,18 @@ var (
 // commit stages while no other commit lands in between, and writes nothing
 // (AC-26). The web editor answers `commit verify` with it; the SSH editor
 // validates through Model.validator instead (cmdCommitVerify).
+//
+// Like the commit it refuses beside an earlier one that still runs or did not
+// finish (CommitCandidate). Past that, WorkingContent is what a commit publishes.
 func (e *Editor) VerifySession() error {
 	if e.preCommitValidate == nil {
 		return errVerifyNoValidator
 	}
 	if !e.treeValid {
 		return errVerifyNoTree
+	}
+	if _, err := e.CommitCandidate(false); err != nil {
+		return err
 	}
 	return e.validateStagedTree(e.tree)
 }
@@ -592,20 +606,16 @@ func (e *Editor) cleanupCommittedSession() error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort cleanup after successful commit
 
-	cleanupErr := e.cleanupSessionFiles(guard, e.session.ID)
-
-	// The daemon took a forced candidate: the overridden users' entries go now.
-	// Like the rest of this cleanup it cannot fail the commit, which has landed,
-	// so a failure is returned for the caller to report beside the success.
+	// The daemon took a forced candidate: what it overrode goes now. Like the rest
+	// of this cleanup it cannot fail the commit, which has landed, so a failure is
+	// returned for the caller to report beside the success.
 	overlaps := e.overridden
 	e.overridden = nil
-	if err := e.discardOverridden(guard, overlaps); err != nil {
-		cleanupErr = errors.Join(cleanupErr, overriddenNotDiscarded(err))
-	}
+	cleanupErr, overriddenErr := e.cleanupCommit(guard, overlaps)
 	if cleanupErr != nil {
-		return sessionCleanupWarning(cleanupErr)
+		cleanupErr = e.sessionCleanupWarning(cleanupErr)
 	}
-	return nil
+	return errors.Join(cleanupErr, overriddenErr)
 }
 
 // DiscardSessionPath discards this session's changes at the given path.
@@ -667,6 +677,9 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 	if err != nil {
 		return fmt.Errorf("discard: %w", err)
 	}
+	if e.dropGoneLines(&files, e.session.ID) {
+		taken.draft = true
+	}
 	// The changes that are left keep their baseline. The discard of the last one
 	// ends it, as a discard of all does.
 	if !startsOver && !files.holds(e.session.ID) {
@@ -702,7 +715,7 @@ func (e *Editor) reloadSessionView(guard storage.WriteGuard) error {
 	if err != nil {
 		return fmt.Errorf("reload: %w", err)
 	}
-	published := saved.published()
+	hidden := !e.takenBy(guard, saved).none()
 	view, err := e.showPending(guard, saved, e.session.User)
 	if err != nil {
 		return fmt.Errorf("reload: %w", err)
@@ -712,9 +725,9 @@ func (e *Editor) reloadSessionView(guard storage.WriteGuard) error {
 	// not e.store.Exists: the latter re-locks the store and deadlocks while
 	// this guard holds the write lock (same class as the CommitSession bug).
 	// A file that holds only new-config or mixed-config lines holds no entry.
-	// The view leaves out the entries of a published commit.
+	// The view leaves out the entries that are pending for nobody.
 	dirty := guard.Has(ChangePath(e.originalPath, e.session.User))
-	if len(view.changes.BaselineSessions()) != 0 || len(published) != 0 {
+	if len(view.changes.BaselineSessions()) != 0 || hidden {
 		dirty = changeFileHoldsIntent(view.changes, view.operations)
 	}
 	e.dirty.Store(dirty)
@@ -1053,6 +1066,9 @@ func (e *Editor) DiscardOtherSession(sessionID string) error {
 	taken, err := e.takeOutSession(&files, sessionID)
 	if err != nil {
 		return fmt.Errorf("discard session %s: %w", sessionID, err)
+	}
+	if e.dropGoneLines(&files, sessionID) {
+		taken.draft = true
 	}
 	if err := e.writeDiscard(guard, &files, taken); err != nil {
 		return fmt.Errorf("discard session %s: %w", sessionID, err)

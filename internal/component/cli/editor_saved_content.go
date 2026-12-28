@@ -23,7 +23,11 @@ var errDraftWithoutBase = errors.New("the committed configuration that the saved
 // of it when operations are saved too: a member that was deleted and inserted
 // again has its delete among them and its insert in the record.
 //
-// A draft with no saved operation is answered as it is, and one that does not
+// What a forced commit took from its owner is left out: it is pending for nobody.
+// The operations of a commit that did not finish are in, because they are still
+// saved, and a forced commit applies them.
+//
+// A draft with neither is answered as it is, and one that does not
 // parse gives ErrDraftNotParsed. Otherwise the answer opens with one comment for
 // each line of the record, so that the settings start at the line they have in
 // the draft.
@@ -32,7 +36,7 @@ func SavedDraftConfiguration(draft, committed []byte, schema *config.Schema) ([]
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrDraftNotParsed, err)
 	}
-	if len(record.Held) == 0 {
+	if len(record.Held) == 0 && len(record.Overridden) == 0 {
 		return draft, nil
 	}
 	base, _, err := parseEditingConfig(string(committed), schema)
@@ -40,9 +44,9 @@ func SavedDraftConfiguration(draft, committed []byte, schema *config.Schema) ([]
 		return nil, fmt.Errorf("%w: %w", errDraftWithoutBase, err)
 	}
 	e := &Editor{schema: schema}
-	content, err := e.rebuildDraft(draftRebuild{
-		committed: base, saved: savedDraft{present: true, tree: tree, meta: meta, record: record},
-	})
+	saved := savedDraft{present: true, tree: tree, meta: meta, record: record}
+	saved.against.stored = config.DigestText(committed)
+	content, err := e.rebuildDraft(draftRebuild{committed: base, saved: e.withoutDone(nil, saved), unfinished: true})
 	if err != nil {
 		return nil, err
 	}

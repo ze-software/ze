@@ -99,7 +99,7 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 	var refusal string
 	var skipped int
 	check := func(ed contract.Editor) error {
-		validation, err := m.validateTransition(ed)
+		validation, err := m.validateTransition(ed, req.Force)
 		if err != nil {
 			return err
 		}
@@ -196,10 +196,16 @@ func (m *EditorManager) CommitNow(username string) (string, error) {
 }
 
 // validateTransition runs the validation the SSH editor's commit runs over
-// ed's transition from the committed config to the user's view (AC-29). The
+// ed's transition from the committed config to what a commit with force would
+// publish (AC-29). The error is a refusal over an earlier commit of the user
+// (contract.Editor.CommitCandidate), which comes before any validation. The
 // validator loads the YANG modules, so it is built once, at the first commit;
 // it is not safe for concurrent use, so one validation runs at a time.
-func (m *EditorManager) validateTransition(ed contract.Editor) (cli.ConfigValidationResult, error) {
+func (m *EditorManager) validateTransition(ed contract.Editor, force bool) (cli.ConfigValidationResult, error) {
+	candidate, err := ed.CommitCandidate(force)
+	if err != nil {
+		return cli.ConfigValidationResult{}, err
+	}
 	m.validatorOnce.Do(func() {
 		m.validator, m.validatorErr = cli.NewConfigValidator()
 		if m.validator != nil {
@@ -211,7 +217,7 @@ func (m *EditorManager) validateTransition(ed contract.Editor) (cli.ConfigValida
 	}
 	m.validateMu.Lock()
 	defer m.validateMu.Unlock()
-	return m.validator.ValidateTransition(ed.OriginalContent(), ed.WorkingContent()), nil
+	return m.validator.ValidateTransition(ed.OriginalContent(), candidate), nil
 }
 
 // notAppliedAnswer is the answer to a commit that did not happen: its

@@ -43,10 +43,16 @@ func (scope editorViewScope) draftTree(current, shared *config.Tree) *config.Tre
 // candidate omits other owners' pending values from serialized candidate text.
 // Callers MUST have an active session and nonnil metadata.
 func (e *Editor) workingViewMetadata() *config.MetaTree {
+	return e.visibleMetadata(e.meta)
+}
+
+// visibleMetadata is workingViewMetadata for meta, the metadata of a view that
+// is not the one on the screen.
+func (e *Editor) visibleMetadata(meta *config.MetaTree) *config.MetaTree {
 	if e.viewScope.isolatesSession() {
-		return e.workingSessionMetadata()
+		return e.ownMetadata(meta)
 	}
-	return e.meta
+	return meta
 }
 
 // errViewNotRebuilt marks a view that the changes which are saved or pending
@@ -63,23 +69,24 @@ type pendingView struct {
 	// saved is the shared draft with what the account has not saved added, as if
 	// each of its sessions saved now.
 	saved savedDraft
-	// changes and operations are the account's change file, without the changes
-	// of a published commit.
+	// changes and operations are the account's change file, without what is
+	// pending for nobody.
 	changes    *config.MetaTree
 	operations []config.StructuralOp
 }
 
 // readPending reads what user has pending over saved, which it changes. session
 // is the one whose value shows where two sessions of user set one leaf. With no
-// user, only what is saved counts. The changes of a published commit that waits
-// for its cleanup are in the committed text already, so the view leaves them out.
+// user, only what is saved counts. The view leaves out what is pending for nobody: the
+// changes of a published commit that waits for its cleanup, which are in the
+// committed text already, and those that a forced commit took.
 func (e *Editor) readPending(guard storage.WriteGuard, saved savedDraft, user, session string) (pendingView, error) {
 	data, err := e.readCommitted(guard)
 	if err != nil {
 		return pendingView{}, fmt.Errorf("read config %s: %w", e.originalPath, err)
 	}
-	published := saved.published()
-	view := pendingView{text: string(data), saved: saved.withoutPublished(), changes: config.NewMetaTree()}
+	taken := e.takenBy(guard, saved)
+	view := pendingView{text: string(data), saved: e.withoutTaken(saved, taken), changes: config.NewMetaTree()}
 	view.committed, view.authors, view.unknown, err = parseEditingLines(view.text, e.schema)
 	if err != nil {
 		return pendingView{}, fmt.Errorf("parse config %s: %w", e.originalPath, err)
@@ -91,15 +98,19 @@ func (e *Editor) readPending(guard storage.WriteGuard, saved savedDraft, user, s
 	if err != nil {
 		return pendingView{}, err
 	}
-	for _, owner := range published {
+	for _, owner := range taken.sessions {
 		if err := e.consumeChangeEntriesOf(tree, changes, owner); err != nil {
 			return pendingView{}, fmt.Errorf("%w: %w", errViewNotRebuilt, err)
 		}
 		changes.DropBaseline(owner)
 	}
 	operations = slices.DeleteFunc(operations, func(op config.StructuralOp) bool {
-		return slices.Contains(published, op.SessionKey())
+		return slices.Contains(taken.sessions, op.SessionKey())
 	})
+	operations, dropped := e.dropChanges(taken.keys, tree, changes, operations)
+	if err := e.rebuildDropped(tree, changes, dropped); err != nil {
+		return pendingView{}, fmt.Errorf("%w: %w", errViewNotRebuilt, err)
+	}
 	view.changes, view.operations = changes, operations
 	if err := e.addUnsaved(&view.saved, tree, changes, operations, session); err != nil {
 		return pendingView{}, fmt.Errorf("%w: %w", errViewNotRebuilt, err)

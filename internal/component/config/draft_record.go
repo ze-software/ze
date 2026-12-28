@@ -237,6 +237,7 @@ func (r *DraftRecord) moveNote(from, to string) {
 	if err != nil {
 		return // The note stays with the session it names, which still asks.
 	}
+	r.MoveOverridden(from, to)
 	r.DropNote(from)
 	r.SetNote(moved)
 }
@@ -260,8 +261,11 @@ func (r *DraftRecord) SetNote(note PublishingNote) {
 	r.Publishing = append(r.Publishing, note)
 }
 
-// DropNote removes the note of sessionID, and reports whether there was one.
+// DropNote removes the note of sessionID, and reports whether there was one. The
+// overridden changes that name the session go with it. When the commit is known
+// to have happened, the caller MUST settle them first (SettleOverridden).
 func (r *DraftRecord) DropNote(sessionID string) bool {
+	r.DropOverridden(func(change OverriddenChange) bool { return change.committer == sessionID })
 	at := r.noteIndex(sessionID)
 	if at < 0 {
 		return false
@@ -274,11 +278,57 @@ func (r *DraftRecord) noteIndex(sessionID string) int {
 	return slices.IndexFunc(r.Publishing, func(note PublishingNote) bool { return note.session == sessionID })
 }
 
+// OverriddenBy answers the changes that the commit of sessionID takes, while they
+// still name it.
+func (r *DraftRecord) OverriddenBy(sessionID string) []OverriddenChange {
+	var taken []OverriddenChange
+	for i := range r.Overridden {
+		if r.Overridden[i].committer == sessionID {
+			taken = append(taken, r.Overridden[i])
+		}
+	}
+	return taken
+}
+
+// SettleOverridden records that the commit of sessionID happened, in each change
+// that it takes.
+func (r *DraftRecord) SettleOverridden(sessionID string) {
+	for i := range r.Overridden {
+		if r.Overridden[i].committer == sessionID {
+			r.Overridden[i] = r.Overridden[i].Settled()
+		}
+	}
+}
+
+// MoveOverridden gives the changes that the commit of the session from takes to
+// the session to, which resumed it.
+func (r *DraftRecord) MoveOverridden(from, to string) {
+	for i := range r.Overridden {
+		if r.Overridden[i].committer == from {
+			r.Overridden[i].committer = to
+		}
+	}
+}
+
+// DropOverridden removes each overridden change that drop names, and reports
+// whether there was one.
+func (r *DraftRecord) DropOverridden(drop func(OverriddenChange) bool) bool {
+	before := len(r.Overridden)
+	r.Overridden = slices.DeleteFunc(r.Overridden, drop)
+	return len(r.Overridden) != before
+}
+
 // MayHoldPublishingNote reports whether the text of a saved draft can hold the
 // note of a commit. It parses nothing, so it is cheap enough for every edit.
 // False says that there is none, and true says that ParseDraft has to look.
 func MayHoldPublishingNote(content []byte) bool {
 	return bytes.Contains(content, []byte(draftLinePrefix+draftPublishingWord))
+}
+
+// MayHoldOverriddenChange is MayHoldPublishingNote for the changes that a forced
+// commit takes from another account.
+func MayHoldOverriddenChange(content []byte) bool {
+	return bytes.Contains(content, []byte(draftLinePrefix+draftOverriddenWord))
 }
 
 // timelessLine is the line of op without the start time of its session. It

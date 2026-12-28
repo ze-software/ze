@@ -941,6 +941,14 @@ When Ze cannot tell whether a commit of the user was applied, the notification b
 says so and names `commit now force` and `discard all`. The commit command and an
 edit give the same text as a refusal. The states are in
 [Change Files](config/change-file-structural-ops.md), "A commit that did not finish".
+
+The bar shows one banner at a time. When the notice of a forced commit or of a
+resume is due while such a text stands, or while a confirm window is open, one
+banner carries both texts. The notice stays in it for a minute, because the bar
+gets the other text again every second.
+<!-- source: internal/component/web/window_notices.go -- WindowNotices.push, pushDiscardNotice, joinTexts -->
+<!-- source: internal/component/web/sse.go -- EventBroker.SendNotice -->
+<!-- test: internal/component/web/window_notices_overridden_test.go TestDiscardNoticeSharesTheBannerOfAnUnfinishedCommit, TestDiscardNoticeSharesTheBannerOfAnOpenWindow, TestFailedAcknowledgementKeepsBothTexts -->
 <!-- source: internal/component/web/window_notices.go -- draftNotice -->
 <!-- source: internal/component/cli/editor_settle.go -- UnfinishedCommitNotice -->
 

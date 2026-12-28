@@ -31,8 +31,8 @@ type sseClient struct {
 	done chan struct{}
 	user string // the authenticated user, "" when the stream has none
 	// noticeThrough is the stamp of the last discard notice this stream took
-	// (SendNotice), so a notice resent for a slower stream skips this one.
-	// Guarded by the broker's mu.
+	// (SendNotice), so a notice resent for a slower stream is not sent to this
+	// one again. Guarded by the broker's mu.
 	noticeThrough int64
 }
 
@@ -122,11 +122,13 @@ func (b *EventBroker) Broadcast(eventType, data string) {
 	}
 }
 
-// SendNotice sends a discard notice running through stamp to every client of
-// user that has not taken it yet, and records each client that takes it. It
-// answers whether every client of user, at least one, now holds the notice,
-// so a caller sends again until it does, and no client is told twice.
-func (b *EventBroker) SendNotice(user, eventType, data string, through int64) bool {
+// SendNotice sends data, which holds a discard notice running through stamp, to
+// every client of user that has not taken that notice yet, and records each
+// client that takes it. It answers whether every client of user, at least one,
+// now holds the notice, so a caller sends again until it does. A client that took
+// the notice before gets data only with refresh, which says that data holds more
+// than the notice. The answer does not depend on whether it took that.
+func (b *EventBroker) SendNotice(user, eventType, data string, refresh bool, through int64) bool {
 	ev := sseEvent{eventType: eventType, data: data}
 
 	b.mu.Lock()
@@ -140,6 +142,9 @@ func (b *EventBroker) SendNotice(user, eventType, data string, through int64) bo
 		clients++
 		if c.noticeThrough >= through {
 			held++
+			if refresh {
+				broadcastEvent(c, ev)
+			}
 			continue
 		}
 		if broadcastEvent(c, ev) {

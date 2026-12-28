@@ -1,7 +1,7 @@
 // Design: docs/guide/config-editor.md -- `commit now force` over another user's conflicting change
 // Overview: editor_commit.go -- per-session commit protocol
 // Related: editor_draft.go -- liveOverlaps, checkDraftChanged
-// Related: editor_take_out.go -- takes the overridden changes out of the draft and of the change files
+// Related: editor_overridden.go -- takes the overridden changes out of the draft and of the change files
 
 package cli
 
@@ -9,13 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -57,97 +56,27 @@ func DiscardNoticePath(configPath, user string) string {
 	return tb.Str(configPath).Str(".discarded.").Str(sanitizeUser(user)).String()
 }
 
-// overriddenNotDiscarded is what a forced commit that landed reports when its
-// discard of the overridden changes failed: those changes stay pending for
-// their owners, and the owner's next commit would apply them again.
-func overriddenNotDiscarded(err error) error {
-	return fmt.Errorf("commit applied, but the changes it overrode were not discarded and stay pending for their owners: %w", err)
+// overriddenNotDiscarded is what a forced commit that landed reports when a
+// change it overrode is still with one of owners, the colleagues it names. No
+// commit of theirs publishes it: the draft lists it until they were told
+// (finishOverridden).
+func overriddenNotDiscarded(owners []string, err error) *opererr.Error {
+	var problem textbuf.Buffer
+	problem.Str("commit applied, but a change it overrode was not discarded yet, of ").Join(owners, ", ")
+	return opererr.Wrap(err, problem.String(),
+		"the next command of that user drops the change and says so, before it does anything else",
+		"run show doctor")
 }
 
-// discardOverridden takes each overridden change from its owner and leaves that
-// owner a notice. The change file and the notice of each owner are written
-// first, and the draft once, last, without the changes of all of them. An owner
-// whose change file fails keeps every change, and the others lose theirs. The
-// caller MUST hold guard, and MUST have written the forced commit: the draft is
-// computed on it.
-func (e *Editor) discardOverridden(guard storage.WriteGuard, overlaps []liveOverlap) error {
-	if len(overlaps) == 0 {
+// tellOverridden appends one notice line for each of paths: a change of user
+// that a forced commit took. forcer is who forced, and is empty when the owner
+// finishes it and nobody knows any more. A notice for a change that was not there
+// would be false. The owner's editor rebuilds its working tree from the rewritten
+// files when it reads the notice (TakeDiscardNotice).
+func (e *Editor) tellOverridden(guard storage.WriteGuard, user, forcer string, paths []string) error {
+	if len(paths) == 0 {
 		return nil
 	}
-	byUser := make(map[string][]liveOverlap)
-	for i := range overlaps {
-		user, _, _ := strings.Cut(overlaps[i].other.SessionID, "@")
-		byUser[user] = append(byUser[user], overlaps[i])
-	}
-	saved, err := e.readSavedDraft(guard)
-	if err != nil {
-		return fmt.Errorf("forced commit: %w", err)
-	}
-	drafted := false
-	var failures []error
-	for _, user := range slices.Sorted(maps.Keys(byUser)) {
-		files := resumeFiles{saved: saved.clone(), path: ChangePath(e.originalPath, user)}
-		found, taken, err := e.discardUserChanges(guard, &files, byUser[user])
-		if err != nil {
-			failures = append(failures, err)
-			continue
-		}
-		if taken.draft {
-			saved, drafted = files.saved, true
-		}
-		if err := e.tellOverridden(guard, user, byUser[user], found); err != nil {
-			failures = append(failures, err)
-		}
-	}
-	if drafted {
-		if err := e.settleDraft(guard, saved); err != nil {
-			failures = append(failures, fmt.Errorf("forced commit: %w", err))
-		}
-	}
-	return errors.Join(failures...)
-}
-
-// discardUserChanges takes the overridden changes of one account out of files,
-// and writes its change file. The caller MUST write the draft. found answers,
-// for each of owned, whether it was still pending. A change that is not saved is
-// in the change file, a saved leaf in the draft, a saved operation in both.
-func (e *Editor) discardUserChanges(guard storage.WriteGuard, files *resumeFiles, owned []liveOverlap) (found []bool, taken takenOut, err error) {
-	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
-	if err != nil {
-		return nil, takenOut{}, err
-	}
-	found = make([]bool, len(owned))
-	rule, err := e.takeOutOverridden(owned, found)
-	if err != nil {
-		return nil, takenOut{}, err
-	}
-	sessions := make([]string, 0, len(owned))
-	for i := range owned {
-		sessions = append(sessions, owned[i].other.SessionID)
-	}
-	slices.Sort(sessions)
-	for _, session := range slices.Compact(sessions) {
-		out, err := e.takeOut(guard, files, session, rule)
-		if err != nil {
-			return nil, takenOut{}, fmt.Errorf("forced commit: %w", err)
-		}
-		taken.draft = taken.draft || out.draft
-		taken.file = taken.file || out.file
-	}
-	if !taken.file {
-		return found, taken, nil
-	}
-	if err := e.writeChangeFileRemainder(guard, files.path, files.tree, files.meta, files.ops); err != nil {
-		return nil, takenOut{}, fmt.Errorf("forced commit: rewrite %s: %w", files.path, err)
-	}
-	return found, taken, nil
-}
-
-// tellOverridden appends one notice line for each change of owned that found
-// says was taken: the conflict path and who forced. A notice for a change that
-// was not there would be false. The owner's editor rebuilds its working tree
-// from the rewritten files when it reads the notice (TakeDiscardNotice).
-func (e *Editor) tellOverridden(guard storage.WriteGuard, user string, owned []liveOverlap, found []bool) error {
 	noticePath := DiscardNoticePath(e.originalPath, user)
 	previous, err := guard.ReadFile(noticePath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -156,16 +85,8 @@ func (e *Editor) tellOverridden(guard storage.WriteGuard, user string, owned []l
 	lines := parseDiscardNotice(previous)
 
 	stamp := nextNoticeStamp(lines)
-	added := 0
-	for i := range owned {
-		if !found[i] {
-			continue
-		}
-		lines = append(lines, discardNoticeLine{stamp: stamp, path: owned[i].conflict.Path, forcer: e.session.User})
-		added++
-	}
-	if added == 0 {
-		return nil
+	for _, path := range paths {
+		lines = append(lines, discardNoticeLine{stamp: stamp, path: path, forcer: forcer})
 	}
 	if err := writeDiscardNotice(guard, noticePath, lines); err != nil {
 		return fmt.Errorf("forced commit: %w", err)
@@ -177,6 +98,7 @@ func (e *Editor) tellOverridden(guard storage.WriteGuard, user string, owned []l
 // reads: each line is "<stamp>\t<shown>\t<path>\t<forcer>", stamp and
 // shown in Unix nanoseconds, shown 0 until a session first showed the line. An
 // entry of a resume has resumeNoticeWord for the path (editor_resume_notice.go).
+// The forcer is empty when the owner finished the discard (finishOverridden).
 // Each session shows every line stamped after the last one it showed, so all
 // of a user's sessions are told, once each. A session starts past the lines
 // some session already showed (startDiscardNotice), so a session opened later
@@ -292,7 +214,12 @@ func (e *Editor) PendingDiscardNotice() (string, int64) {
 			tb.Str(resumeNoticeText(replaced))
 			continue
 		}
-		tb.Str("Your change at ").Str(line.path).Str(" was discarded by ").Str(line.forcer).Str("'s forced commit")
+		tb.Str("Your change at ").Str(line.path).Str(" was discarded by ")
+		if line.forcer == "" {
+			tb.Str("a forced commit")
+			continue
+		}
+		tb.Str(line.forcer).Str("'s forced commit")
 	}
 	return tb.String(), through
 }
@@ -321,6 +248,10 @@ func (e *Editor) AckDiscardNotice(through int64) error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock
 
+	// Before the lines are marked: a change that a line which nobody was shown
+	// names is not told a second time. Its failure does not take back that this
+	// notice was shown.
+	_, settleErr := e.settle(guard)
 	e.discardNoticeSeen = through
 	noticePath := DiscardNoticePath(e.originalPath, e.session.User)
 	data, err := guard.ReadFile(noticePath)
@@ -341,6 +272,14 @@ func (e *Editor) AckDiscardNotice(through int64) error {
 			draftLogger.Warn("discard notice shown but not marked", "path", noticePath, "error", err)
 		}
 	}
+	return errors.Join(settleErr, e.refreshAfterDiscard(guard))
+}
+
+// refreshAfterDiscard rebuilds the view after changes of this account went that
+// the operator did not discard. With nothing left pending, an editor that may
+// create takes the configuration as it is now for its next changes. The caller
+// MUST hold guard.
+func (e *Editor) refreshAfterDiscard(guard storage.WriteGuard) error {
 	if e.baseline == baselineRequired {
 		return e.reloadSessionView(guard)
 	}

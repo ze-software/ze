@@ -169,7 +169,11 @@ func (m *Model) cmdCommitRequest(req contract.CommitRequest) (commandResult, err
 		if m.editor.HasSession() {
 			// An invalid candidate gets the same refusal on every editor.
 			// The daemon requirement still protects a valid offline session.
-			result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.WorkingContent())
+			candidate, err := m.editor.CommitCandidate(req.Force)
+			if err != nil {
+				return commandResult{}, err
+			}
+			result := m.validator.ValidateTransition(m.editor.OriginalContent(), candidate)
 			if refusal, blocked := m.commitValidationRefusal(result, req.Force, contract.ForcedCommand(req)); blocked {
 				return refusal, nil
 			}
@@ -213,15 +217,20 @@ func (m *Model) cmdCommitConfirmedNested(seconds int) (commandResult, error) {
 
 // cmdCommitVerify runs the validation `commit now` runs and, when static
 // errors are zero and a daemon live-verify hook is installed, invokes live
-// verify-only without applying or mutating state (AC-8, AC-26).
+// verify-only without applying or mutating state (AC-8, AC-26). Over an earlier
+// commit that did not finish it asks what `commit now` asks.
 func (m *Model) cmdCommitVerify() (commandResult, error) {
-	result := m.validateCommit()
+	candidate, err := m.editor.CommitCandidate(false)
+	if err != nil {
+		return commandResult{}, err
+	}
+	result := m.validateCandidate(candidate)
 	var liveWarningsText string
 	var liveWarningCount int
 	var liveErr error
-	if len(result.Errors) == 0 && m.editor != nil && m.editor.liveVerify != nil {
+	if len(result.Errors) == 0 && m.editor.liveVerify != nil {
 		origin := m.effectiveCommitOriginFor(false, false)
-		liveWarnings, err := m.editor.liveVerify(context.Background(), origin, m.editor.WorkingContent())
+		liveWarnings, err := m.editor.liveVerify(context.Background(), origin, candidate)
 		if err != nil {
 			liveErr = err
 		} else if len(liveWarnings) > 0 {
@@ -511,13 +520,26 @@ func PostReloadCommitWarnings() []string {
 	return fn()
 }
 
-// AppendCommitWarnings writes one " (warning: <line>)" for each advisory line a
-// commit produced. Every caller of it has already succeeded: a warning tells the
-// operator what to look at and never says the commit failed.
+// AppendCommitWarnings writes one " (warning: <text>)" for each advisory a
+// commit produced, its lines joined, because the status it ends is one row.
+// Every caller of it has already succeeded: a warning tells the operator what to
+// look at and never says the commit failed.
 func AppendCommitWarnings(tb *textbuf.Buffer, warnings []string) {
 	for _, warning := range warnings {
-		tb.Str(" (warning: ").Str(warning).Byte(')')
+		tb.Str(" (warning: ").Str(strings.ReplaceAll(warning, "\n", "; ")).Byte(')')
 	}
+}
+
+// longWarnings answers the warnings that have several lines, for the viewport:
+// the status row is cut at the width of the terminal, and their fix is last.
+func longWarnings(warnings []string) string {
+	var tb textbuf.Buffer
+	for _, warning := range warnings {
+		if strings.Contains(warning, "\n") {
+			tb.Str("warning: ").Str(warning).Byte('\n')
+		}
+	}
+	return tb.String()
 }
 
 // reloadFailure keeps the feedback row to one line. A multiline refusal
@@ -578,11 +600,17 @@ func (m *Model) cmdCommitSession(force bool) (commandResult, error) {
 // subcommand typed, which names the forced form a validation refusal offers.
 func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, bool, error) {
 	force, forced := req.Force, contract.ForcedCommand(req)
+	// What became of an earlier commit comes first: a validation refusal in its
+	// place would send the operator to force without that question.
+	candidate, err := m.editor.CommitCandidate(force)
+	if err != nil {
+		return commandResult{}, false, err
+	}
 	detail := m.editor.Diff()
 	// Validate the current config before attempting commit.
 	// Session mode uses set/delete commands that validate per-field, but
 	// whole-config validation catches semantic issues (mandatory fields, etc.).
-	result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.WorkingContent())
+	result := m.validator.ValidateTransition(m.editor.OriginalContent(), candidate)
 	if refusal, blocked := m.commitValidationRefusal(result, force, forced); blocked {
 		return refusal, false, nil
 	}
@@ -590,7 +618,6 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 	var (
 		commitResult *CommitResult
 		content      string
-		err          error
 	)
 	transactional := m.editor.HasReloadNotifier()
 	origin := m.effectiveCommitOriginFor(req.Action == contract.CommitConfirmed, req.Force)
@@ -662,7 +689,8 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 		}
 	}
 
-	return commandResult{statusMessage: tb4.String(), refreshConfig: true, revalidate: true}, true, nil
+	details := longWarnings(commitResult.Warnings)
+	return commandResult{statusMessage: tb4.String(), output: details, refreshConfig: details == "", revalidate: true}, true, nil
 }
 
 // cmdDiscardSession discards session changes, requiring path or cmdAll.

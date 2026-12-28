@@ -459,6 +459,25 @@ func ClearCandidateTextWithGuard(store Storage, guard WriteGuard, configPath, di
 	return clearCandidateLocked(store, guard, configPath)
 }
 
+// ClearCandidateWithGuard is ClearCandidate for a caller that holds guard, the
+// config lock of configPath. It clears a candidate whatever its text, also one
+// whose version is gone, which ReadCandidateConfigWithGuard answers as none
+// while its pointer still refuses every new candidate. The caller MUST know that
+// nobody applies the candidate. It refuses while the commit of an explicit
+// configuration file is half done (refuseHalfFileCommit).
+func ClearCandidateWithGuard(store Storage, guard WriteGuard, configPath string) error {
+	_, staged, err := readPointerLocked(store, guard, configPath, pointerCandidate)
+	if err != nil {
+		return err
+	}
+	if staged {
+		if err := refuseHalfFileCommit(store, guard, configPath); err != nil {
+			return err
+		}
+	}
+	return clearCandidateLocked(store, guard, configPath)
+}
+
 // refuseHalfFileCommit refuses to clear a candidate that the commit of an
 // explicit configuration file still needs. The file can hold the new text by
 // then, and the next start finishes the commit from the candidate. Once the

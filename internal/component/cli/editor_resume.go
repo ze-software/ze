@@ -175,6 +175,7 @@ func (e *Editor) resume(guard storage.WriteGuard, earlier []string) (pending boo
 	if err != nil {
 		return false, err
 	}
+	files.saved = e.withoutDone(guard, files.saved)
 	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
 	if err != nil {
 		return false, err
@@ -214,7 +215,7 @@ func (e *Editor) resume(guard storage.WriteGuard, earlier []string) (pending boo
 	if err != nil {
 		return false, fmt.Errorf("resume: %w", err)
 	}
-	drafted := slices.ContainsFunc(sessions, files.saved.holds)
+	drafted := slices.ContainsFunc(sessions, files.saved.holds) || namesOverridden(files.saved.record, sessions)
 	if drafted {
 		if err := e.writeResumedDraft(guard, committed, &files); err != nil {
 			return false, err
@@ -428,7 +429,7 @@ func (e *Editor) joinDraft(files *resumeFiles, leaves []resumedLeaf, sessions []
 			return err
 		}
 	}
-	return nil
+	return e.joinOverridden(record, sessions)
 }
 
 // leftJoined reports whether a joined line of session says nothing any more: a
@@ -498,16 +499,16 @@ func (e *Editor) openReopened(pending bool) {
 	e.draftSaved = false
 }
 
-// workingSessionMetadata excludes other pending owners from candidate text.
-// The full metadata remains on the editor for conflict checks; the serializer
-// otherwise emits every contested value, even with an isolated value tree.
-// Callers MUST have an active session and nonnil metadata.
-func (e *Editor) workingSessionMetadata() *config.MetaTree {
-	meta := e.meta.Clone()
-	for _, session := range meta.AllSessions() {
+// ownMetadata answers meta without the other pending owners, for candidate text.
+// meta itself is not changed, because the conflict checks need all of it. The
+// serializer otherwise emits every contested value, even with an isolated value
+// tree. Callers MUST have an active session, and meta MUST NOT be nil.
+func (e *Editor) ownMetadata(meta *config.MetaTree) *config.MetaTree {
+	own := meta.Clone()
+	for _, session := range own.AllSessions() {
 		if session != e.session.ID {
-			meta.RemoveSession(session)
+			own.RemoveSession(session)
 		}
 	}
-	return meta
+	return own
 }

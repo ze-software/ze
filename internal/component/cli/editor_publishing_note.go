@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- the note of a commit that is about to publish
 // Overview: editor_settle.go -- judges the note, and finishes the commit it is of
 // Related: editor_commit.go -- the two commits that write it
+// Related: editor_overridden.go -- the changes of others that a forced commit takes
 
 package cli
 
@@ -16,18 +17,22 @@ import (
 
 // stagedNote is the note of a commit that is being published. earlier is the
 // note it took the place of, that of the unfinished commit which `commit now
-// force` went over. over is false when there was none.
+// force` went over, with the changes of others that it was taking. over is false
+// when there was none.
 type stagedNote struct {
 	config.PublishingNote
 	earlier config.PublishingNote
+	taken   []config.OverriddenChange
 	over    bool
 }
 
 // notePublication writes into the shared draft that the current session is about
-// to publish or stage committed. The caller MUST hold guard, MUST have made
-// every check that can refuse the commit, and MUST NOT publish after an error.
-func (e *Editor) notePublication(guard storage.WriteGuard, committed []byte) (stagedNote, error) {
-	note, err := e.writeNote(guard, committed)
+// to publish or stage committed, and which changes of others go with it:
+// overlaps, those that the commit was forced over. The caller MUST hold guard,
+// MUST have made every check that can refuse the commit, and MUST NOT publish
+// after an error.
+func (e *Editor) notePublication(guard storage.WriteGuard, committed []byte, overlaps []liveOverlap) (stagedNote, error) {
+	note, err := e.writeNote(guard, committed, overlaps)
 	if err == nil {
 		return note, nil
 	}
@@ -38,7 +43,7 @@ func (e *Editor) notePublication(guard storage.WriteGuard, committed []byte) (st
 		"run show doctor")
 }
 
-func (e *Editor) writeNote(guard storage.WriteGuard, committed []byte) (stagedNote, error) {
+func (e *Editor) writeNote(guard storage.WriteGuard, committed []byte, overlaps []liveOverlap) (stagedNote, error) {
 	against, err := e.readPublication(guard)
 	if err != nil {
 		return stagedNote{}, err
@@ -57,9 +62,15 @@ func (e *Editor) writeNote(guard storage.WriteGuard, committed []byte) (stagedNo
 	if err != nil {
 		return stagedNote{}, err
 	}
-	staged := stagedNote{PublishingNote: note}
+	lines, err := e.overriddenLines(guard, saved, overlaps)
+	if err != nil {
+		return stagedNote{}, err
+	}
+	staged := stagedNote{PublishingNote: note, taken: saved.record.OverriddenBy(e.session.ID)}
 	staged.earlier, staged.over = saved.record.NoteOf(e.session.ID)
+	saved.record.DropNote(e.session.ID)
 	saved.record.SetNote(note)
+	saved.record.Overridden = append(saved.record.Overridden, lines...)
 	guard.SetModifier(e.session.ID)
 	return staged, e.writeSavedDraft(guard, saved)
 }
@@ -99,7 +110,8 @@ func (e *Editor) resolveFailedCommit(guard storage.WriteGuard, note stagedNote, 
 	return "", cause
 }
 
-// dropNote takes note out of the draft, and puts back the one it replaced.
+// dropNote takes note out of the draft, with the changes of others that its
+// commit was taking, and puts back what it replaced.
 func (e *Editor) dropNote(guard storage.WriteGuard, note stagedNote) error {
 	saved, err := e.readSavedDraft(guard)
 	if err != nil {
@@ -110,6 +122,7 @@ func (e *Editor) dropNote(guard storage.WriteGuard, note stagedNote) error {
 	}
 	if note.over {
 		saved.record.SetNote(note.earlier)
+		saved.record.Overridden = append(saved.record.Overridden, note.taken...)
 	}
 	return e.settleDraft(guard, saved)
 }
@@ -117,20 +130,16 @@ func (e *Editor) dropNote(guard storage.WriteGuard, note stagedNote) error {
 // clearLeftCandidate clears a candidate from a store that no daemon owns. A
 // commit that stopped there, or a backup of a store in which one was staged,
 // leaves it behind, and nobody else would clear it: every later commit would be
-// refused. The caller MUST hold guard, the config lock.
+// refused. That holds also when the version it names is gone. The caller MUST
+// hold guard, the config lock.
 func (e *Editor) clearLeftCandidate(guard storage.WriteGuard) error {
 	if !e.offlinePromotion {
 		return nil // The daemon is applying it, and the staging refuses.
 	}
-	left, staged, err := storage.ReadCandidateConfigWithGuard(e.store, guard, e.originalPath)
-	if err != nil {
-		return fmt.Errorf("read the staged configuration: %w", err)
+	if err := storage.ClearCandidateWithGuard(e.store, guard, e.originalPath); err != nil {
+		return fmt.Errorf("clear the candidate that an earlier commit left: %w", err)
 	}
-	// refuse-by-default: guards Editor.commitSessionCandidate -- with nothing left there is nothing to clear
-	if !staged {
-		return nil
-	}
-	return storage.ClearCandidateTextWithGuard(e.store, guard, e.originalPath, config.DigestText(left).String())
+	return nil
 }
 
 // SettleFailedCommit judges a staged commit of this session that the daemon

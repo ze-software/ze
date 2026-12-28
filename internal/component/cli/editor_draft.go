@@ -717,6 +717,7 @@ func (e *Editor) SaveDraft() error {
 	if err != nil {
 		return fmt.Errorf("save: %w", err)
 	}
+	saved = e.withoutDone(guard, saved)
 	committed, err := e.readCommittedTree(guard)
 	if err != nil {
 		return fmt.Errorf("save: %w, so there is no base to save onto; fix the file, then save again", err)
@@ -796,12 +797,12 @@ func (e *Editor) SaveDraft() error {
 // changed. The save is done by now, so changes that cannot be shown refuse
 // nothing: the view is saved without them, and saveNotice tells the operator.
 func (e *Editor) withOtherLogins(committed *config.Tree, saved savedDraft, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) savedDraft {
+	e.loginsUnshown = nil // Of an earlier save: that login can have saved or discarded since.
 	other := slices.ContainsFunc(ops, func(op config.StructuralOp) bool { return op.SessionKey() != e.session.ID })
 	if !other && len(meta.AllSessions()) == 0 {
 		return saved
 	}
 	shown := saved.clone()
-	e.loginsUnshown = nil
 	err := e.addUnsaved(&shown, tree, meta, ops, e.session.ID)
 	if err == nil {
 		shown.tree, err = e.rebuildDraft(draftRebuild{

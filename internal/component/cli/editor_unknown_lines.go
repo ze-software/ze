@@ -125,10 +125,16 @@ func (m *Model) showUnknownLines() {
 	m.setViewportText(b.String())
 }
 
-// validateCommit judges the candidate as every commit does, with the lines the
-// commit would drop as a warning.
+// validateCommit judges the candidate of an editor without a session as every
+// commit does, with the lines the commit would drop as a warning.
 func (m *Model) validateCommit() ConfigValidationResult {
-	result := m.validator.ValidateTransition(m.editor.OriginalContent(), m.editor.WorkingContent())
+	return m.validateCandidate(m.editor.WorkingContent())
+}
+
+// validateCandidate is validateCommit for candidate, which Editor.CommitCandidate
+// answers for a session.
+func (m *Model) validateCandidate(candidate string) ConfigValidationResult {
+	result := m.validator.ValidateTransition(m.editor.OriginalContent(), candidate)
 	result.Warnings = append(result.Warnings, m.editor.unknownLineIssues()...)
 	return result
 }

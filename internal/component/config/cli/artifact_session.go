@@ -39,6 +39,25 @@ func artifactDraftClear(id, name string) string {
 	return line.String()
 }
 
+// artifactSessionCommands answers the commands that act on the session of name
+// in an artifact. Those of the configuration editor are no commands here. The
+// discard takes no path, so nothing drops one change alone.
+func artifactSessionCommands(id, name string) editor.SessionCommands {
+	line := func(action, flag string) string {
+		var line textbuf.Buffer
+		line.Str("ze request config artifact session ").Str(action).Str(" artifact ")
+		command.WriteInvocationValue(&line, id)
+		line.Str(" name ")
+		command.WriteInvocationValue(&line, name)
+		return line.Str(flag).String()
+	}
+	return editor.SessionCommands{
+		CommitForce: line("commit", " force"),
+		DiscardAll:  line("discard", ""),
+		Save:        line("save", ""),
+	}
+}
+
 // artifactSessionOperation reopens native account/local-origin records for
 // every explicit operation. Storage owns those records; no Editor survives a
 // callback and committed reads never implicitly enter this session path.
@@ -70,6 +89,7 @@ func artifactSessionOperation(action string) artifactOperation {
 			}
 			defer func() { err = errors.Join(err, ed.Close()) }()
 			ed.SetDraftClearCommand(artifactDraftClear(artifactValue(args, "artifact"), name))
+			ed.SetSessionCommands(artifactSessionCommands(artifactValue(args, "artifact"), name))
 			ed.SetSession(editor.NewEditSession(user, "local"))
 			var warnings []string
 			ed.SetReplacedReport(func(text string) { warnings = append(warnings, text) })
@@ -139,7 +159,11 @@ func artifactSessionOperation(action string) artifactOperation {
 				if err != nil {
 					return err
 				}
-				validation := validator.ValidateTransition(ed.OriginalContent(), ed.WorkingContent())
+				candidate, err := ed.CommitCandidate(args.Flag("force"))
+				if err != nil {
+					return err
+				}
+				validation := validator.ValidateTransition(ed.OriginalContent(), candidate)
 				if len(validation.Errors) > 0 {
 					return fmt.Errorf("the artifact candidate is invalid: %s", validation.Errors[0].Message)
 				}

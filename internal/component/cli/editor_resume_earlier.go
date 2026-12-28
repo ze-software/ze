@@ -68,10 +68,8 @@ func (e *Editor) ResumableSessions() []string {
 	if e.store != nil {
 		saved, err := e.readSavedDraft(e.store)
 		if err == nil {
+			saved = e.withoutTaken(saved, e.takenBy(e.store, saved))
 			for _, session := range saved.sessions() {
-				if saved.stateOf(session) == noteHappened {
-					continue // Its changes are published, and only wait for their cleanup.
-				}
 				if saved.holds(session) { // A baseline line alone is no change.
 					pending = append(pending, session)
 				}

@@ -94,6 +94,7 @@ type Editor struct {
 	loginsUnshown      error                                // Why the last save could not show what other logins of the account typed
 	draftProblem       error                                // Why the saved draft is not in the view (LoadDraft, checkDraftChanged)
 	draftClear         string                               // Command that clears an unreadable draft (SetDraftClearCommand)
+	commands           *SessionCommands                     // Commands that a message names, nil for those of the configuration editor (SetSessionCommands)
 
 	// unknownLines holds the lines of originalContent that tree does not hold,
 	// because this build does not know them (parseEditingLines). A write from
@@ -1203,15 +1204,15 @@ func (e *Editor) displaySetView() string {
 
 // SessionChanges returns the changes for a specific session, or all sessions.
 // If sessionID is empty, returns changes for all sessions (scanning change files).
-// Changes that are published already are left out (publishedSessions).
+// What is pending for nobody is left out (takenNow).
 func (e *Editor) SessionChanges(sessionID string) []config.SessionEntry {
 	seen := make(map[string]bool)
 	var all []config.SessionEntry
-	published := e.publishedSessions(e.store)
+	taken := e.takenNow(e.store)
 
 	addEntries := func(entries []config.SessionEntry) {
 		for _, entry := range entries {
-			if slices.Contains(published, entry.Entry.SessionKey()) {
+			if e.hidesSetting(taken, &entry) {
 				continue
 			}
 			var tb textbuf.Buffer
@@ -1255,8 +1256,8 @@ func (e *Editor) SessionChanges(sessionID string) []config.SessionEntry {
 // PendingChanges returns the best-effort pending inventory for a specific
 // session, or all sessions when sessionID is empty. An unreadable durable file
 // contributes no records; PendingReview instead reports that read failure.
-// Changes that are published already are pending for nobody, so they are left
-// out (publishedSessions).
+// What is pending for nobody is left out (takenNow): the changes of a published
+// commit, and those that a forced commit took.
 func (e *Editor) PendingChanges(sessionID string) []config.PendingChange {
 	return e.pendingChanges(e.store, sessionID)
 }
@@ -1267,16 +1268,16 @@ type pendingChangeReader interface {
 }
 
 func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []config.PendingChange {
-	published := e.publishedSessions(reader)
+	taken := e.takenNow(reader)
 	// Empty selects every owner, independently of the active session.
 	if sessionID != "" {
-		if slices.Contains(published, sessionID) {
+		if slices.Contains(taken.sessions, sessionID) {
 			return nil
 		}
 		if e.session != nil {
 			if sessionID == e.session.ID {
 				if reader == nil {
-					return e.pendingSessionChanges(nil, nil, sessionID)
+					return e.pendingSessionChanges(nil, nil, sessionID, taken)
 				}
 				// The current session already knows its account's change path.
 				// A directory census adds a failure unrelated to reading that file.
@@ -1284,9 +1285,9 @@ func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []
 				if err != nil {
 					// Preserve this inventory API's existing best-effort behavior:
 					// readable memory survives an unavailable durable source.
-					return e.pendingSessionChanges(nil, nil, sessionID)
+					return e.pendingSessionChanges(nil, nil, sessionID, taken)
 				}
-				return e.pendingSessionChanges(meta, ops, sessionID)
+				return e.pendingSessionChanges(meta, ops, sessionID, taken)
 			}
 		}
 	}
@@ -1295,9 +1296,6 @@ func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []
 	var changes []config.PendingChange
 
 	addChange := func(change config.PendingChange) {
-		if slices.Contains(published, change.SessionID) {
-			return
-		}
 		key := pendingChangeKey(change)
 		if seen[key] {
 			return
@@ -1306,17 +1304,21 @@ func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []
 		changes = append(changes, change)
 	}
 
+	addEntries := func(entries []config.SessionEntry) {
+		for i := range entries {
+			if !e.hidesSetting(taken, &entries[i]) {
+				addChange(config.PendingChangeFromSessionEntry(entries[i]))
+			}
+		}
+	}
+
 	if e.meta != nil {
 		if sessionID == "" {
 			for _, sid := range e.meta.AllSessions() {
-				for _, entry := range e.meta.SessionEntries(e.schema, sid) {
-					addChange(config.PendingChangeFromSessionEntry(entry))
-				}
+				addEntries(e.meta.SessionEntries(e.schema, sid))
 			}
 		} else {
-			for _, entry := range e.meta.SessionEntries(e.schema, sessionID) {
-				addChange(config.PendingChangeFromSessionEntry(entry))
-			}
+			addEntries(e.meta.SessionEntries(e.schema, sessionID))
 		}
 	}
 
@@ -1325,10 +1327,9 @@ func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []
 		if err != nil {
 			continue
 		}
+		ops = e.operationsLeft(taken, ops)
 		if sessionID != "" {
-			for _, entry := range meta.SessionEntries(e.schema, sessionID) {
-				addChange(config.PendingChangeFromSessionEntry(entry))
-			}
+			addEntries(meta.SessionEntries(e.schema, sessionID))
 			for i := range ops {
 				if ops[i].SessionKey() == sessionID {
 					addChange(ops[i].PendingChange(e.schema))
@@ -1337,9 +1338,7 @@ func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []
 			continue
 		}
 		for _, sid := range meta.AllSessions() {
-			for _, entry := range meta.SessionEntries(e.schema, sid) {
-				addChange(config.PendingChangeFromSessionEntry(entry))
-			}
+			addEntries(meta.SessionEntries(e.schema, sid))
 		}
 		for i := range ops {
 			addChange(ops[i].PendingChange(e.schema))
@@ -1353,8 +1352,9 @@ func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []
 // pendingSessionChanges is the single logical record collector for the active
 // session's inventory and review. The metadata and recorded operations bound
 // every loop. It changes no ownership or conflict baseline; presentation may
-// replace Previous on the returned copies after collecting them.
-func (e *Editor) pendingSessionChanges(meta *config.MetaTree, ops []config.StructuralOp, sessionID string) []config.PendingChange {
+// replace Previous on the returned copies after collecting them. taken is what it
+// leaves out (takenNow).
+func (e *Editor) pendingSessionChanges(meta *config.MetaTree, ops []config.StructuralOp, sessionID string, taken takenChanges) []config.PendingChange {
 	seen := make(map[string]bool)
 	var changes []config.PendingChange
 	add := func(change config.PendingChange) {
@@ -1370,9 +1370,13 @@ func (e *Editor) pendingSessionChanges(meta *config.MetaTree, ops []config.Struc
 			continue
 		}
 		for _, entry := range source.SessionEntries(e.schema, sessionID) {
+			if e.hidesSetting(taken, &entry) {
+				continue
+			}
 			add(config.PendingChangeFromSessionEntry(entry))
 		}
 	}
+	ops = e.operationsLeft(taken, ops)
 	for i := range ops {
 		if ops[i].SessionKey() != sessionID {
 			continue
@@ -1430,7 +1434,7 @@ func (e *Editor) selectChangeFiles(files []string) []string {
 	return result
 }
 
-func (e *Editor) readChangeFileContent(reader pendingChangeReader, path string) (*config.MetaTree, []config.StructuralOp, error) {
+func (e *Editor) readChangeFileContent(reader savedDraftReader, path string) (*config.MetaTree, []config.StructuralOp, error) {
 	data, err := reader.ReadFile(path)
 	if err != nil {
 		return nil, nil, err

@@ -146,6 +146,9 @@ func (a *testEditorAdapter) AckDiscardNotice(through int64) error {
 }
 func (a *testEditorAdapter) OriginalContent() string { return a.ed.OriginalContent() }
 func (a *testEditorAdapter) WorkingContent() string  { return a.ed.WorkingContent() }
+func (a *testEditorAdapter) CommitCandidate(force bool) (string, error) {
+	return a.ed.CommitCandidate(force)
+}
 func (a *testEditorAdapter) CopyListEntry(parentPath []string, listName, srcKey string, dst []string) error {
 	return a.ed.CopyListEntry(parentPath, listName, srcKey, dst)
 }

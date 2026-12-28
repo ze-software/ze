@@ -289,9 +289,15 @@ type Editor interface {
 	PendingDiscardNotice() (notice string, through int64)
 	AckDiscardNotice(through int64) error
 	// OriginalContent and WorkingContent are the committed config and the
-	// session's view: the transition a commit's validation judges (AC-29).
+	// session's view.
 	OriginalContent() string
 	WorkingContent() string
+	// CommitCandidate answers the text that a commit's validation judges against
+	// OriginalContent (AC-29). It refuses as the commit would beside an earlier
+	// one that still runs or, unless force is set, did not finish. The caller
+	// MUST call it before it validates, with the force of its commit, and MUST
+	// read OriginalContent after it.
+	CommitCandidate(force bool) (string, error)
 	Discard() error
 	DiscardSessionPath(path []string) error
 	DiscardOtherSession(sessionID string) error

@@ -18,25 +18,39 @@ import (
 // user reads is at most this stale.
 const windowNoticeInterval = time.Second
 
+// noticeStays is how long a notice that is told once stays in the banner beside
+// a text that is sent again at every tick, so that there is time to read it.
+const noticeStays = time.Minute
+
 // WindowNotices pushes to each web user, over the /events stream, what the
 // SSH draft poll shows that user on its status line: the daemon window's
 // countdown or owner, how a window the user saw ended, what another user's
 // forced commit discarded from the user's changes, what a resume replaced, that
 // the saved draft cannot be read, and that a commit did not finish. The words
 // are the SSH editor's: WindowWatch.Poll, Editor.PendingDiscardNotice,
-// cli.UnreadDraftNotice and Editor.UnfinishedCommitNotice.
+// cli.UnreadDraftNotice and Editor.UnfinishedCommitNotice. What is due at one
+// tick goes in one banner.
 //
 // Lifecycle: NewWindowNotices, then `go Run()`; Run returns when the broker
 // closes. Safe for concurrent use with the manager it reads.
 type WindowNotices struct {
 	mgr    *EditorManager
 	broker *EventBroker
+	now    func() time.Time
+	// told is the last notice each user was told, for noticeStays. Only push
+	// uses it.
+	told map[string]toldNotice
+}
+
+type toldNotice struct {
+	text  string
+	until time.Time
 }
 
 // NewWindowNotices builds the notices for mgr's users, sent through broker.
 // The caller MUST start Run and MUST close the broker to stop it.
 func NewWindowNotices(mgr *EditorManager, broker *EventBroker) *WindowNotices {
-	return &WindowNotices{mgr: mgr, broker: broker}
+	return &WindowNotices{mgr: mgr, broker: broker, now: time.Now, told: map[string]toldNotice{}}
 }
 
 // Run pushes the notices every windowNoticeInterval until the broker closes.
@@ -55,71 +69,99 @@ func (n *WindowNotices) Run() {
 	}
 }
 
-// push sends each user with a connected stream what there is to say now.
+// push sends each user with a connected stream what there is to say now, in one
+// banner: the page shows only the last banner it got.
 func (n *WindowNotices) push() {
 	window := n.mgr.daemonWindow()
 	for _, user := range n.broker.Users() {
-		// First, because it is said again at every pass and the page keeps the
-		// last banner.
-		if notice := n.mgr.draftNotice(user); notice != "" {
-			n.send(user, notice)
+		// Both run before the discard notice is read: each can clean up the
+		// user's change file, and that can write a notice.
+		draft := n.mgr.draftNotice(user)
+		status := n.windowStatus(window, user)
+		notice, through := n.mgr.pendingDiscardNotice(user)
+		standing := joinTexts(status, draft)
+		// No stamp: there is no notice, or the log could not be read, which is
+		// said at every tick.
+		if through == 0 {
+			if again := joinTexts(notice, standing); again != "" {
+				n.send(user, joinTexts(n.recentNotice(user), again))
+			}
+			continue
 		}
-		if window != nil {
-			n.pushWindow(window, user)
-		}
-		n.pushDiscardNotice(user)
+		n.pushDiscardNotice(user, notice, joinTexts(n.recentNotice(user), standing), through)
 	}
 }
 
-// pushWindow sends user the window's news; a window that ended also rebuilds
-// the user's view over the configuration it left, as the SSH editor does.
-func (n *WindowNotices) pushWindow(window *confirm.Window, user string) {
-	news, ok := n.mgr.pollWindow(window, user)
+// recentNotice answers the notice that user was told within noticeStays, empty
+// when there is none. With nothing else to say it is on the page already.
+func (n *WindowNotices) recentNotice(user string) string {
+	told, ok := n.told[user]
+	// refuse-by-default: guards WindowNotices.push -- a user who was told nothing has nothing to keep in the banner
 	if !ok {
-		return
+		return ""
 	}
-	line := news.Line
+	if n.now().Before(told.until) {
+		return told.text
+	}
+	delete(n.told, user)
+	return ""
+}
+
+// windowStatus answers the window's news for user, empty when there is none. A
+// window that ended also rebuilds the user's view over the configuration it
+// left, as the SSH editor does.
+func (n *WindowNotices) windowStatus(window *confirm.Window, user string) string {
+	// refuse-by-default: guards WindowNotices.push -- a server with no daemon window has no countdown to show
+	if window == nil {
+		return ""
+	}
+	news, ok := n.mgr.pollWindow(window, user)
+	// refuse-by-default: guards WindowNotices.push -- a window with no news adds nothing to the banner
+	if !ok {
+		return ""
+	}
 	if news.Ended {
 		if err := n.mgr.refreshCommittedView(user); err != nil {
 			var tb textbuf.Buffer
-			line = tb.Str(line).Str(" (view not refreshed: ").Err(err).Byte(')').String()
+			return tb.Str(news.Line).Str(" (view not refreshed: ").Err(err).Byte(')').String()
 		}
 	}
-	n.send(user, line)
+	return news.Line
 }
 
-// pushDiscardNotice sends user what forced commits discarded from the user's
-// changes, and marks it shown only once every stream of user took it: a
-// notice a full client buffer refused is offered again at the next tick, to
-// the streams that have not taken it (EventBroker.SendNotice). A notice with
-// no stamp says the log could not be read, and is said at every tick.
-func (n *WindowNotices) pushDiscardNotice(user string) {
-	notice, through := n.mgr.pendingDiscardNotice(user)
-	if notice == "" {
-		return
-	}
-	if through == 0 {
-		n.send(user, notice)
-		return
-	}
-	banner, ok := renderNotice(user, notice)
+// pushDiscardNotice sends user, in one banner, notice, which says what forced
+// commits discarded from the user's changes and what a resume replaced, and
+// standing, what else there is to say now. It marks the notice shown only once
+// every stream of user took it: a notice a full client buffer refused is
+// offered again at the next tick. The streams that took it get it again only
+// with standing, which changes (EventBroker.SendNotice).
+func (n *WindowNotices) pushDiscardNotice(user, notice, standing string, through int64) {
+	banner, ok := renderNotice(user, joinTexts(notice, standing))
 	if !ok {
 		return
 	}
-	if !n.broker.SendNotice(user, "config-change", banner, through) {
+	if !n.broker.SendNotice(user, "config-change", banner, standing != "", through) {
 		return
 	}
 	if err := n.mgr.ackDiscardNotice(user, through); err != nil {
+		// This banner takes the place of the one just sent, so it holds the
+		// notice and standing too.
 		var tb textbuf.Buffer
-		n.send(user, tb.Str("your editor could not reload, so it may still show the discarded value: ").Err(err).String())
+		failure := tb.Str("your editor could not reload, so it may still show the discarded value: ").Err(err).String()
+		n.send(user, joinTexts(notice, failure, standing))
+		return
 	}
+	n.told[user] = toldNotice{text: notice, until: n.now().Add(noticeStays)}
 }
 
 // send renders line in the config-change banner, which the page's SSE client
-// already swaps into the notification bar, and sends it to user alone. No
-// caller acts on a stream that did not take it, so the broker's answer is not
-// returned.
+// already swaps into the notification bar, and sends it to user alone. An empty
+// line sends nothing. No caller acts on a stream that did not take it, so the
+// broker's answer is not returned.
 func (n *WindowNotices) send(user, line string) {
+	if line == "" {
+		return
+	}
 	banner, ok := renderNotice(user, line)
 	if !ok {
 		return
@@ -127,11 +169,26 @@ func (n *WindowNotices) send(user, line string) {
 	n.broker.SendTo(user, "config-change", banner)
 }
 
-// renderNotice renders line in the config-change banner, which has one line; a
+// joinTexts puts texts on the one line of the banner, in their order. An empty
+// text is left out.
+func joinTexts(texts ...string) string {
+	var tb textbuf.Buffer
+	separator := ""
+	for _, text := range texts {
+		if text == "" {
+			continue
+		}
+		tb.Str(separator).Str(cli.StatusLine(text))
+		separator = "; "
+	}
+	return tb.String()
+}
+
+// renderNotice renders line, from joinTexts, in the config-change banner; a
 // failed render is logged and answers false.
 func renderNotice(user, line string) (string, bool) {
 	var buf bytes.Buffer
-	data := notificationBannerData{Reason: cli.StatusLine(line), RefreshURL: showPathPrefix}
+	data := notificationBannerData{Reason: line, RefreshURL: showPathPrefix}
 	if err := notificationBanner(data).Render(hubBannerContext(), &buf); err != nil {
 		serverLogger.Warn("window notice render failed", "user", user, "error", err)
 		return "", false

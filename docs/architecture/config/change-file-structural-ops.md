@@ -138,7 +138,7 @@ line, and the rename or copy takes the committed entry with this session's
 leaves over it. A pending change of another session at the source is a live
 conflict instead, whichever session commits first.
 <!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation, recordedOpsProduce, creationIndex, dropIdleSources, readOtherContent, withoutCommittedSources -->
-<!-- source: internal/component/cli/editor_commit_force.go -- discardUserChanges -->
+<!-- source: internal/component/cli/editor_overridden.go -- takeFromOwner, dropLines -->
 <!-- source: internal/component/cli/editor_leaflist.go -- writeThroughMemberOp -->
 
 An entry with no leaf values still needs an owner. `create-entry` retains that
@@ -638,12 +638,10 @@ The editor reads the draft through `readSavedDraft` alone and writes it through
 - A commit, a forced commit or a discard that leaves nothing in the draft that
   anybody needs removes it. Nothing is left when nobody has a setting or an
   operation in it, and it holds no `# ze-publishing` and no `# ze-overridden` line.
-
 - A commit writes the `# ze-publishing` line of its session before it publishes or
   stages, and its cleanup takes the line out ("A commit that did not finish",
-  below).
-
-The editor does not write the `# ze-overridden` lines yet.
+  below). A forced commit writes a `# ze-overridden` line for each change it
+  overrides in the same write ("What a forced commit took", below).
 
 The settings of a draft that holds operations are not its whole content. A member
 that was deleted and inserted again has its delete among the settings and its
@@ -769,7 +767,7 @@ Each action writes under one lock, in this order:
 |--------|--------|--------------------------|
 | Discard | the draft, then the change file | what the change file holds, the operations among it, still pending. The same discard, repeated, finishes. A save first puts those operations back in the draft |
 | Commit | the draft with the note of the commit, the configuration, the change file without the changes of the session, the draft without them and without the note | before the configuration, a commit nobody can tell the end of; after it, a commit that applied, with a warning. The note tells the two apart ("A commit that did not finish", below) |
-| Forced commit | the same four, then for each owner of an overridden change that owner's change file and notice, then the draft once more, without the changes of all of them | a commit that applied, with a warning that the changes it overrode stay pending |
+| Forced commit | the draft with the note and a line for each overridden change, the configuration, the change file of the session, for each owner of an overridden change that owner's change file and notice, then the draft without the changes of all of them, the note and the lines | the same as for a commit. After the configuration, the lines say what the next action of each owner drops ("What a forced commit took", below) |
 
 The draft goes last in a cleanup, because its note is what says that the changes in
 the change file are published. When the draft cannot take the note, the commit is
@@ -779,14 +777,15 @@ A commit that the daemon applies does its cleanup after the daemon accepted it. 
 draft that loses nothing is not written, except that a commit also removes one
 that holds nothing.
 
-In a forced commit, an owner whose change file cannot be read or written keeps
-every change, and the other owners lose theirs. An owner whose notice cannot be
-written loses the changes all the same, and the warning of the commit gives the
-cause.
+In a forced commit, an owner whose change file or notice cannot be written does not
+stop the cleanup of the others. The lines of that owner stay in the draft as `done`,
+and the warning of the commit names the owner and gives the cause.
 <!-- source: internal/component/cli/editor_take_out.go -- writeDiscard -->
 <!-- source: internal/component/cli/editor_commit.go -- commitSession, cleanupCommittedSession -->
 <!-- source: internal/component/cli/editor_session_cleanup.go -- cleanupSessionFiles, cleanupSessionDraft -->
-<!-- source: internal/component/cli/editor_commit_force.go -- discardOverridden, discardUserChanges, tellOverridden, overriddenNotDiscarded -->
+<!-- source: internal/component/cli/editor_overridden.go -- overriddenLines, cleanupCommit, takeFromOwner, finishOverridden, dropOwnLines, takenBy, joinOverridden -->
+<!-- source: internal/component/cli/editor_overridden_change.go -- recordedKeys, dropChanges -->
+<!-- source: internal/component/cli/editor_commit_force.go -- tellOverridden, overriddenNotDiscarded -->
 
 ## A commit that did not finish
 
@@ -819,8 +818,20 @@ of theirs. A function that only reads judges the note in memory and writes nothi
 The changes of a published commit are pending for nobody: no list, count, conflict
 check or resume has them. The operations of a commit whose end is not known stay out
 of the shared draft and the view, because a second run could undo them. Its saved
-settings stay in. The check of a save has both, as the forced commit would.
-<!-- source: internal/component/cli/editor_settle.go -- settle, finishPublished, restoreUnfinished, publishedSessions, withoutPublished -->
+settings stay in. The check of a save has both, as the forced commit would, and so
+has `ze config validate --pending`.
+
+The view is therefore not what a forced commit publishes. Each caller that validates
+before it commits takes the text from `CommitCandidate`. It settles and asks first,
+so `commit now` and `commit verify` never answer a validation error in place of the
+question. For a forced commit the text has the operations of the unfinished one.
+`show | errors` judges the view.
+<!-- source: internal/component/cli/editor_commit_candidate.go -- CommitCandidate -->
+<!-- source: internal/component/cli/editor_saved_content.go -- SavedDraftConfiguration -->
+<!-- test: internal/component/cli/editor_commit_unfinished_check_test.go TestCommitAsksBeforeItValidates -->
+<!-- test: internal/component/web/editor_commit_unfinished_check_test.go TestWebCommitAsksBeforeItValidates -->
+<!-- test: internal/component/config/cli/artifact_session_advice_test.go TestArtifactCommitAsksWithItsOwnCommands, TestValidatePendingHasUnfinishedOperations -->
+<!-- source: internal/component/cli/editor_settle.go -- settle, finishPublished, restoreUnfinished, publishedSessions -->
 <!-- source: internal/component/cli/editor_draft_rebuild.go -- leavesOut -->
 <!-- test: internal/component/cli/editor_commit_note_test.go TestCommitUnfinishedCleanup, TestCommitUnfinishedFirstCommit, TestCommitUnfinishedColleagueCommits -->
 <!-- test: internal/component/cli/editor_commit_note_readers_test.go TestPublishedChangesArePendingForNobody, TestPublishedCommitFinishedByNextLook -->
@@ -848,6 +859,39 @@ One limit: when the replaced text or a colleague's text took the place of a comm
 that was published and not cleaned up, Ze asks, although the commit happened. A
 forced commit then applies the changes once more. The question lists them and says
 that they may already have been applied.
+
+## What a forced commit took
+
+A forced commit writes one `# ze-overridden` line for each change it takes from a
+colleague, in the same write as its note. The settings that go with a rename or a
+copy have a line too. A line names the committing session and holds the change as
+the change file prints it. So the end of the commit decides about the lines:
+
+| The commit | The lines |
+|------------|-----------|
+| applied, and the cleanup finished | are gone, with the changes |
+| applied, and the cleanup did not finish | say `done` in place of the session once the note goes. Until then the note says that the commit applied |
+| was refused | go with the note. The changes stay pending for their owners |
+| has no known end | stay beside the note. The changes stay pending for their owners, and a conflict with them is asked about |
+
+A change that an applied commit took is pending for nobody. No list, count, conflict
+check, resume or rebuilt draft has it, also before its owner comes back.
+
+The next action of the owner finishes the work in `settle`, before anything else:
+it takes the change out of the owner's change file, writes the notice, and then
+strikes the line from the draft. A stop between two of these writes leaves the line,
+and the action after it goes on from there. The committing user does not have to
+come back, and no save writes the change file of another account.
+
+Only the change that the line holds goes. A value that the owner typed since is
+another change and stays. The text of a line is parsed before it is compared,
+because a secret is encoded anew each time it is printed.
+
+A `done` line names nobody, so the late notice reads "Your change at <path> was
+discarded by a forced commit", with the path as the owner typed it.
+
+A resume takes the lines along on both sides: those that its sessions wrote as
+committers, and those about changes that its sessions own.
 
 ## A resume
 

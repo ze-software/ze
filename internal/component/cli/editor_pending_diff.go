@@ -83,8 +83,10 @@ func (e *Editor) pendingReviewChanges(guard storage.WriteGuard, scope []string) 
 	if err != nil {
 		return nil, err
 	}
+	taken := e.takenNow(guard)
 	ops = filterStructuralOps(ops, e.session.ID)
-	changes := e.pendingSessionChanges(meta, ops, e.session.ID)
+	changes := e.pendingSessionChanges(meta, ops, e.session.ID, taken)
+	ops = e.operationsLeft(taken, ops)
 	reordered, err := e.unchangedPlainListReorders(committed, ops, changes)
 	if err != nil {
 		return nil, err

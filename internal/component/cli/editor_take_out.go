@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- a discard and a forced commit take changes out of the record.
 // Related: editor_commit.go -- DiscardSessionPath and DiscardOtherSession.
-// Related: editor_commit_force.go -- discardOverridden, for the owners of overridden changes.
+// Related: editor_overridden.go -- takes the overridden changes from their owners.
 // Related: editor_session_cleanup.go -- a commit takes out what it published.
 // Related: editor_draft_rebuild.go -- rebuildDraft computes the draft from what is left.
 // Related: editor_implicit_create.go -- dropIdleSources, the creations that nothing needs any more.
@@ -334,6 +334,7 @@ func (e *Editor) settleDraft(guard storage.WriteGuard, saved savedDraft) error {
 		e.draftThere = false // This session's own removal is no news to it.
 		return nil
 	}
+	saved = e.withoutDone(guard, saved)
 	data, err := e.readCommitted(guard)
 	if err != nil {
 		return fmt.Errorf("read config %s: %w", e.originalPath, err)

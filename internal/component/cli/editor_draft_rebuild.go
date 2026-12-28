@@ -37,6 +37,7 @@ type draftRebuild struct {
 	alone bool
 	// unfinished puts in the operations of a commit of session that nobody can
 	// tell the end of (noteNeither), as `commit now force` would publish them.
+	// Those of the other sessions stay out, unless no session acts.
 	unfinished bool
 }
 
@@ -196,7 +197,10 @@ func (b *draftBuilder) leavesOut(session string) bool {
 	case noteHappened:
 		return true
 	case noteNeither:
-		return !b.from.unfinished
+		if !b.from.unfinished {
+			return true
+		}
+		return b.from.session != "" && b.from.session != session
 	default:
 		panic("BUG: unknown state of a commit note")
 	}

@@ -329,7 +329,8 @@ and a `fix:` line you can type where you are. At the root the fix is
 of a leaf-list gets `delete <path> <member>` instead. A missing mandatory leaf
 names its `set` in brackets the same way, with `top` in front inside a
 context. `commit verify` and `show | errors` give the same static list and apply
-nothing. When connected to a running daemon, `commit verify` (over SSH, Web, or
+nothing. After an earlier commit of yours that did not finish, `commit verify` asks
+about that commit first, as `commit now` does. When connected to a running daemon, `commit verify` (over SSH, Web, or
 API) also runs the live verify-only plugin transaction (`TxCoordinator.VerifyOnly`),
 passing the committing session origin and hub-resolved `session-route` to each
 participating plugin (internal and external), displaying any structured warnings
@@ -545,10 +546,14 @@ opens. A session they open later is told only of discards no session of theirs
 has reported yet. The log keeps their 64 newest discards. Validation errors
 still block a forced commit. When the commit applies but the discard fails, for
 example because a file could not be written, the answer says the commit applied
-and adds the warning "commit applied, but the changes it overrode were not
-discarded and stay pending for their owners", with the cause, so you know to
-tell them.
-<!-- source: internal/component/cli/editor_commit_force.go -- CommitSessionForce, discardOverridden, overriddenNotDiscarded, PendingDiscardNotice, AckDiscardNotice, startDiscardNotice, discardNoticeLinesMax -->
+and adds a warning with the cause. It names each colleague whose changes were not
+discarded, and says that their next command drops them. You do not have to do
+anything. The same holds when Ze stops right after the commit: the changes you
+overrode are pending for nobody, and the colleague's next command removes them and
+reports "Your change at <path> was discarded by a forced commit" once. A value they
+typed since stays.
+<!-- source: internal/component/cli/editor_commit_force.go -- CommitSessionForce, overriddenNotDiscarded, PendingDiscardNotice, AckDiscardNotice, startDiscardNotice, discardNoticeLinesMax -->
+<!-- source: internal/component/cli/editor_overridden.go -- cleanupCommit, finishOverridden -->
 <!-- source: internal/component/web/window_notices.go -- WindowNotices.push, pushDiscardNotice -->
 <!-- source: internal/component/web/sse.go -- EventBroker.SendNotice -->
 <!-- source: internal/component/cli/editor_commit.go -- reloadSessionView -->
@@ -613,7 +618,9 @@ you renamed. After the delete you can also rename or copy another entry to the
 deleted name. The commit then puts that entry in place of the committed one.
 
 What another login of your account typed there and did not save stays pending in
-that login.
+that login. When you save and Ze cannot show it on your screen, the answer says why:
+your own changes are saved, and you save or discard the others in that login.
+<!-- source: internal/component/cli/editor_saved_draft.go -- saveNotice -->
 <!-- source: internal/component/cli/editor_saved_delete.go -- restoreOtherAssignments -->
 
 Discarding a saved copy removes the new name and leaves the source as it is.

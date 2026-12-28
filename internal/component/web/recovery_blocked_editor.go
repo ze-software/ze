@@ -93,6 +93,8 @@ func (e recoveryBlockedEditor) OriginalContent() string { return e.reason.Error(
 
 func (e recoveryBlockedEditor) WorkingContent() string { return e.reason.Error() }
 
+func (e recoveryBlockedEditor) CommitCandidate(bool) (string, error) { return "", e.reason }
+
 func (e recoveryBlockedEditor) Discard() error { return e.reason }
 
 func (e recoveryBlockedEditor) DiscardSessionPath([]string) error { return e.reason }

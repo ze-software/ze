@@ -18,12 +18,12 @@ import (
 // sessionCleanupWarning reports a cleanup that failed after the publication.
 // The operator has nothing to repair or to review: the note of the commit is
 // still in the draft, so the next command settles it (settle).
-func sessionCleanupWarning(err error) *opererr.Error {
+func (e *Editor) sessionCleanupWarning(err error) *opererr.Error {
 	return opererr.Wrap(err,
 		"commit applied, but its session cleanup failed",
 		"the configuration is in use, and the next command that changes something in this session finishes the cleanup. "+
 			"What could not be written",
-		"save")
+		e.sessionCommands().Save)
 }
 
 // consumeSessionChangeEntries removes every leaf of the current session from a
@@ -105,6 +105,7 @@ func (e *Editor) writeChangeFileRemainder(guard storage.WriteGuard, path string,
 //
 // The draft goes last, and only after the change file: its note is what tells
 // the next command that these changes are published, so it has to outlive them.
+// What the commit took from others stays listed in the draft for their owners.
 func (e *Editor) cleanupSessionFiles(guard storage.WriteGuard, session string) error {
 	if err := e.cleanupSessionChanges(guard, session); err != nil {
 		return err

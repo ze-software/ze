@@ -4,7 +4,7 @@
 // Related: editor_resume.go -- a resume moves what the draft says of a session
 // Related: editor_take_out.go -- what a discard and a forced commit take out, and settleDraft
 // Related: editor_session_cleanup.go -- a commit takes out what it published
-// Related: editor_commit_force.go -- a forced commit takes out what it overrode
+// Related: editor_overridden.go -- what a forced commit overrode
 // Related: editor_settle.go -- judges the notes of commits that did not finish
 
 package cli
@@ -87,7 +87,8 @@ func (e *Editor) readSavedDraft(reader savedDraftReader) (savedDraft, error) {
 //
 // With operations saved, the content is rebuilt, because the settings of the
 // draft file alone are not it: a member that was deleted and inserted again has
-// its delete among them and its insert in the record.
+// its delete among them and its insert in the record. What a forced commit took
+// is left out, because it is pending for nobody.
 func (e *Editor) savedDraftToShow() (tree *config.Tree, present bool, err error) {
 	// refuse-by-default: guards Model.savedSource -- an editor with no store has nowhere to save a draft, so there is none
 	if e.store == nil {
@@ -96,7 +97,7 @@ func (e *Editor) savedDraftToShow() (tree *config.Tree, present bool, err error)
 	saved, err := e.readSavedDraft(e.store)
 	if err == nil {
 		tree, present = saved.tree, saved.present
-		if len(saved.record.Held) != 0 {
+		if len(saved.record.Held) != 0 || len(saved.record.Overridden) != 0 {
 			tree, present, err = e.savedContent()
 		}
 	}
@@ -130,7 +131,7 @@ func (e *Editor) savedContent() (tree *config.Tree, present bool, err error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("parse config %s: %w", e.originalPath, err)
 	}
-	tree, err = e.rebuildDraft(draftRebuild{committed: committed, saved: saved})
+	tree, err = e.rebuildDraft(draftRebuild{committed: committed, saved: e.withoutDone(guard, saved)})
 	return tree, saved.present, err
 }
 
@@ -139,7 +140,7 @@ func (e *Editor) savedContent() (tree *config.Tree, present bool, err error) {
 // is empty. The caller MUST NOT store the draft.
 func (e *Editor) readSavedDraftForEdit(guard storage.WriteGuard) (draft savedDraft, known bool) {
 	draft, known = e.readStoredDraftForEdit(guard)
-	return draft.withoutPublished(), known
+	return e.withoutTaken(draft, e.takenBy(guard, draft)), known
 }
 
 func (e *Editor) readStoredDraftForEdit(guard storage.WriteGuard) (draft savedDraft, known bool) {
@@ -246,8 +247,10 @@ func (d savedDraft) setHeld(sessionID string, ops []config.StructuralOp) {
 }
 
 // dropRecordOf takes the saved operations, the note and the baseline of
-// sessionID out of the record, and reports whether there were any.
+// sessionID out of the record, and reports whether there were any. What a
+// published commit of it took from others stays listed for them.
 func (d savedDraft) dropRecordOf(sessionID string) bool {
+	d.settleTaken(sessionID)
 	dropped := d.record.KeepHeld(sessionID, nil)
 	if d.record.DropNote(sessionID) {
 		dropped = true
