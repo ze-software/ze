@@ -1,0 +1,115 @@
+# Test: SIGHUP reload adding an invalid `traffic control` block (`tbf` qdisc with a class)
+#       is refused pre-start with the `ze config validate` refusal, raises
+#       `doctor-config-reload-refused`, keeps the running configuration intact, and
+#       starts no `traffic` plugin.
+#
+# QUESTION: Does adding `traffic control` on the default kernel backend with a
+#           `tbf` qdisc that declares a `class` on SIGHUP reload refuse pre-start
+#           with the same message `ze config validate` prints, leave `traffic`
+#           absent from `show system subsystem list` and `show config running`,
+#           and keep the running daemon accepting a valid reload?
+# WHY NOT A UNIT TEST: `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` proves
+#           the pre-start gate in `Server.reloadConfig` using a synthetic plugin;
+#           only a real Linux daemon with the kernel `traffic` verifier proves
+#           `ze start` + SIGHUP matches `ze config validate` end-to-end.
+#
+# VALIDATES: spec-single-owner-reload-reconcile-1-tx-conformance AC-3
+# PREVENTS:  reload starting `traffic` or mutating running state before
+#            `VerifyPluginConfigMapTransition` refuses an invalid newly added block.
+
+option=needs-linux
+option=timeout:value=45s
+
+stdin=invalid-traffic:terminator=EOF_VALIDATE
+traffic {
+	control {
+		backend kernel
+		interface eth0 {
+			qdisc {
+				type tbf
+				rate 10mbit
+				class voice {
+					rate 5mbit
+				}
+			}
+		}
+	}
+}
+EOF_VALIDATE
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+tmpfs=config2.conf:refused=config-plugin-verify:terminator=EOF_CONF2
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+traffic {
+	control {
+		backend kernel
+		interface eth0 {
+			qdisc {
+				type tbf
+				rate 10mbit
+				class voice {
+					rate 5mbit
+				}
+			}
+		}
+	}
+}
+EOF_CONF2
+
+tmpfs=config3.conf:terminator=EOF_CONF3
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+system {
+	log {
+		level debug;
+	}
+}
+EOF_CONF3
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+reload config2.conf
+has show system reload | status => "last-outcome":"failed"
+has show doctor => doctor-config-reload-refused
+lacks show config running => "traffic"
+lacks show system subsystem list => "traffic"
+say TRAFFIC-TBF-CLASS-RELOAD: refused pre-start without starting traffic
+reload config3.conf
+has show system reload | status => "last-outcome":"applied"
+say TRAFFIC-TBF-CLASS-RELOAD: valid reload applied
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=invalid-traffic
+expect=exit:code=1
+expect=stdout:contains=tbf is classless; set the root qdisc rate and remove classes and default-class
+
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=45s
+expect=exit:code=0
+expect=stderr:contains=reload error:
+expect=stderr:contains=tbf is classless; set the root qdisc rate and remove classes and default-class
+expect=stderr:contains=TRAFFIC-TBF-CLASS-RELOAD: refused pre-start without starting traffic
+expect=stderr:contains=TRAFFIC-TBF-CLASS-RELOAD: valid reload applied
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=panic
