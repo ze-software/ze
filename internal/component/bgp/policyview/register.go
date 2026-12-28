@@ -66,6 +66,12 @@ var (
 	FieldRSClient       = policy.MustRegisterField("rs-client", policy.RouteView{})
 	FieldLLGRAdvertised = policy.MustRegisterField("llgr-advertised", policy.RouteView{})
 
+	// FieldSourcePeerOwner and FieldSourceConnectionID are peer-owner and
+	// connection-id of the peer an exported route came from: the original Peer,
+	// and the physical connection the route was received on.
+	FieldSourcePeerOwner    = policy.MustRegisterField("source-peer-owner", policy.RouteView{})
+	FieldSourceConnectionID = policy.MustRegisterField("source-connection-id", policy.RouteView{})
+
 	FieldSourcePeerName    = policy.MustRegisterField("source-peer-name", policy.RouteView{})
 	FieldSourcePeerGroup   = policy.MustRegisterField("source-peer-group", policy.RouteView{})
 	FieldSourcePeerAddress = policy.MustRegisterField("source-peer-address", policy.RouteView{})
@@ -106,6 +112,8 @@ var sessionFacts = []sessionFact{
 	{FieldIBGP, flagFact((*Session).peerFacts, func(p *filterapi.PeerFilterInfo) bool { return p.IsIBGP }), writeFlag, true},
 	{FieldRSClient, flagFact((*Session).peerFacts, func(p *filterapi.PeerFilterInfo) bool { return p.RSClient }), writeFlag, true},
 	{FieldLLGRAdvertised, answerLLGRAdvertised, writeFlag, false},
+	{FieldSourcePeerOwner, sourceIdentityFact(func(p *filterapi.PeerFilterInfo) uint64 { return p.PeerOwner }), writeNumber, false},
+	{FieldSourceConnectionID, sourceIdentityFact(func(p *filterapi.PeerFilterInfo) uint64 { return p.ConnectionID }), writeNumber, false},
 	{FieldSourcePeerName, textFact((*Session).sourceFacts, func(p *filterapi.PeerFilterInfo) string { return p.Name }), writeText, false},
 	{FieldSourcePeerGroup, textFact((*Session).sourceFacts, func(p *filterapi.PeerFilterInfo) string { return p.GroupName }), writeText, false},
 	{FieldSourcePeerAddress, addressFact((*Session).sourceFacts), writeAddress, false},

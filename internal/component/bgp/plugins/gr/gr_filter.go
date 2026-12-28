@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -67,7 +68,8 @@ var llgrConfig = []string{"session", "capability", grConfigName, grLongLivedNode
 // The egress step reads the stale level, the destination's address and AS
 // facts, the route's COMMUNITIES as the chain left them, the body as the chain
 // received it and, for a route rebuilt from storage, the source's
-// llgr-advertised. It opts into the stale readvertise rail (RFC 9494 Section
+// llgr-advertised, its owner and connection, and the families the route
+// announces. It opts into the stale readvertise rail (RFC 9494 Section
 // 4.3 governs the routes that rail re-advertises) and judges again whatever body
 // an export chain rewrote, so it answers last for what a member that does not
 // also judge the final body took off. A long-lived stale route it sends always
@@ -90,6 +92,7 @@ func grFilterDecls() []sdk.FilterDecl {
 				rpc.FilterFieldRaw, fieldStale.String(), policyview.FieldSourceLLGRAdvertised.String(),
 				policyview.FieldPeerAddress.String(), policyview.FieldPeerOwner.String(), policyview.FieldConnectionID.String(), policyview.FieldIBGP.String(), policyview.FieldPeerAS.String(), policyview.FieldLocalAS.String(),
 				policy.FieldCommunity.String(),
+				policyview.FieldSourcePeerOwner.String(), policyview.FieldSourceConnectionID.String(), policy.FieldFamily.String(),
 			},
 			Sets:        []string{policy.FieldCommunity.String(), policy.FieldLocalPreference.String(), fieldAttachNoExport.String()},
 			OnError:     sdk.OnErrorReject,
@@ -164,9 +167,13 @@ var llgrEgressMeta = sync.Pool{New: func() any { return make(map[string]any, 2) 
 
 // evaluateLLGREgress answers the RFC 9494 Section 4.3 and 4.6 egress step for
 // one UPDATE toward one destination. A route the procedures do not govern
-// (no LLGR stale level, and not a rebuilt copy of a route from an LLGR
-// session) is accepted before any destination fact is read: that is the
-// forward path's fast path.
+// (no LLGR stale level, and not a copy rebuilt from storage) is accepted before
+// any other fact is read: that is the forward path's fast path.
+//
+// A rebuilt copy takes the highest of three levels: the one its rail carries,
+// the one its received bytes state, and level 2 when the source connection it
+// came from went down into an LLGR period, which bgp-rib marks on its own row
+// and the store that rebuilt the copy does not know.
 func evaluateLLGREgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
 	session, err := readLLGRSession(route)
 	if err != nil {
@@ -196,8 +203,16 @@ func evaluateLLGREgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error)
 	inst := normalizeGRInstance(route.NetworkInstance())
 	session.dest.NetworkInstance = inst
 	src := filterapi.PeerFilterInfo{LLGRAdvertised: session.sourceLLGR, NetworkInstance: inst}
+	level := advertisedStaleLevel(src, route.Raw(), meta)
+	// A route whose level or bytes already say so costs no lookup.
+	if level < llgrStaleLevel && session.fromLongLivedSource(inst) {
+		// RFC 9494 Section 4.3: "or upon attaching the LLGR_STALE community
+		// itself per Section 4.2"
+		level = llgrStaleLevel
+		meta["stale"] = llgrStaleLevel
+	}
 	// RFC 9494 Section 4.3
-	attach := session.lacksLLGRStale(advertisedStaleLevel(src, route.Raw(), meta))
+	attach := session.lacksLLGRStale(level)
 	// RFC 9494 Section 4.3
 	keep := LLGREgressFilter(src, session.dest, route.Raw(), meta, &mods)
 	clear(meta)
@@ -208,13 +223,17 @@ func evaluateLLGREgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error)
 // llgrSession is what the LLGR filters read beside the UPDATE body: on
 // import whether Ze sent the capability on the session, on export the
 // route's stale level, the source's capability fact when the route was
-// rebuilt from storage, the destination's address and AS facts, and which of the
+// rebuilt from storage, with the source's owner and connection and the families
+// the route announces, the destination's address and AS facts, and which of the
 // communities the egress step writes the route holds as the chain left it.
 type llgrSession struct {
 	llgrAdvertised      bool
 	stale               uint8
 	sourceKnown         bool // source-llgr-advertised is present: the route was rebuilt
 	sourceLLGR          bool
+	sourceOwner         uint64           // source-peer-owner of a rebuilt route, 0 when absent
+	sourceConnection    uint64           // source-connection-id of a rebuilt route, 0 when absent
+	families            [2]family.Family // of a rebuilt route: the body NLRI, then MP_REACH_NLRI; zero when absent
 	dest                filterapi.PeerFilterInfo
 	classificationKnown bool // absent classification is not an external-session answer
 	holdsLLGRStale      bool
@@ -226,7 +245,8 @@ type llgrSession struct {
 // is a route rebuilt from a process that did not see bgp-rib attach it, and one an
 // operator's mark-stale raised with no attach. The binding is the route's level,
 // which llgrStaleFromSource decided at ingress or decides here for a rebuilt copy,
-// or the retention mark. A community received from a neighbor Ze sent no capability
+// the retention mark, or the record that a rebuilt copy's source connection became
+// long-lived stale. A community received from a neighbor Ze sent no capability
 // to sets no level, so the operator's member may scrub it.
 //
 // RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community to
@@ -298,19 +318,34 @@ func (s *llgrSession) noteCommunity(community attribute.Community) {
 }
 
 // governed reports whether LLGREgressFilter can decide anything but accept:
-// the route carries a stale level at or above the LLGR level, or carries
-// none and is a rebuilt copy whose level advertisedStaleLevel recovers.
+// the route carries a stale level at or above the LLGR level, or is a rebuilt
+// copy, whose level evaluateLLGREgress recovers. A rebuilt copy stored during its
+// source's conventional GR period carries level 1, and the source can have entered
+// its LLGR period since, so that level settles nothing.
 func (s llgrSession) governed() bool {
-	if s.stale >= llgrStaleLevel {
-		return true
+	return s.stale >= llgrStaleLevel || s.sourceKnown
+}
+
+// fromLongLivedSource reports whether the route is a rebuilt copy whose source
+// connection in instance inst went down into an LLGR period for a family the
+// route announces. An absent fact, and a process that holds no state, know of no
+// such period: the route keeps the level its other sources answer.
+func (s *llgrSession) fromLongLivedSource(inst string) bool {
+	if !s.sourceKnown {
+		return false
 	}
-	return s.stale == 0 && s.sourceKnown
+	state := egressState.Load()
+	if state == nil {
+		return false
+	}
+	return state.longLivedInInstance(inst, s.sourceOwner, s.sourceConnection, s.families)
 }
 
 // llgrReaders are the view readers of the fields llgrSession holds, resolved
 // once by resolveLLGRReaders from init, after the stale field is registered.
 var llgrReaders struct {
 	llgrAdvertised, stale, sourceLLGR, peerAddress, peerOwner, connectionID, ibgp, peerAS, localAS, community policyview.Reader
+	sourceOwner, sourceConnection, family                                                                     policyview.Reader
 }
 
 func resolveLLGRReaders() {
@@ -324,6 +359,9 @@ func resolveLLGRReaders() {
 	llgrReaders.peerAS = mustLLGRReader(policyview.FieldPeerAS)
 	llgrReaders.localAS = mustLLGRReader(policyview.FieldLocalAS)
 	llgrReaders.community = mustLLGRReader(policy.FieldCommunity)
+	llgrReaders.sourceOwner = mustLLGRReader(policyview.FieldSourcePeerOwner)
+	llgrReaders.sourceConnection = mustLLGRReader(policyview.FieldSourceConnectionID)
+	llgrReaders.family = mustLLGRReader(policy.FieldFamily)
 }
 
 func mustLLGRReader(field policy.Field) policyview.Reader {
@@ -350,7 +388,8 @@ func readLLGRSession(route *sdk.FilterRoute) (llgrSession, error) {
 
 // viewLLGRSession reads the facts of one direction: the ingress step's one
 // flag, or the egress step's stale level and source fact, then the
-// destination facts only for a route the procedures govern.
+// destination facts only for a route the procedures govern, and the source's
+// identity only for a rebuilt one whose level it can raise.
 func viewLLGRSession(view *policyview.View, egress bool) (llgrSession, error) {
 	var s llgrSession
 	if !egress {
@@ -361,7 +400,7 @@ func viewLLGRSession(view *policyview.View, egress bool) (llgrSession, error) {
 		s.llgrAdvertised = value.Flag()
 		return s, nil
 	}
-	var errs [9]error
+	var errs [12]error
 	var value policyview.Value
 	value, errs[0] = view.Read(llgrReaders.stale)
 	s.stale = viewOctet(value)
@@ -388,10 +427,24 @@ func viewLLGRSession(view *policyview.View, egress bool) (llgrSession, error) {
 	for off := 0; off+4 <= len(communities); off += 4 {
 		s.noteCommunity(attribute.CommunityFrom4([4]byte(communities[off : off+4])))
 	}
+	if s.recoversSourceLevel() {
+		value, errs[9] = view.Read(llgrReaders.sourceOwner)
+		s.sourceOwner, _ = value.Number() // absent owner has no record
+		value, errs[10] = view.Read(llgrReaders.sourceConnection)
+		s.sourceConnection, _ = value.Number() // absent connection is refused by longLivedStale
+		value, errs[11] = view.Read(llgrReaders.family)
+		s.families = [2]family.Family{value.Family(), value.MPReach().Family()}
+	}
 	if err := errors.Join(errs[:]...); err != nil {
 		return llgrSession{}, fmt.Errorf("bgp-gr: llgr-egress: the session cannot be read: %w", err)
 	}
 	return s, nil
+}
+
+// recoversSourceLevel reports whether the source's LLGR period can still raise
+// the route's level, so its identity is worth reading.
+func (s *llgrSession) recoversSourceLevel() bool {
+	return s.sourceKnown && s.stale < llgrStaleLevel
 }
 
 // viewOctet answers the stale level; an absent level reads as 0, the level
@@ -420,6 +473,10 @@ type llgrFieldsJSON struct {
 	PeerAS         uint32   `json:"peer-as"`
 	LocalAS        uint32   `json:"local-as"`
 	Community      []string `json:"community"`
+
+	SourcePeerOwner    uint64   `json:"source-peer-owner"`
+	SourceConnectionID uint64   `json:"source-connection-id"`
+	Family             []string `json:"family"`
 }
 
 func fieldsLLGRSession(raw []byte) (llgrSession, error) {
@@ -448,6 +505,19 @@ func fieldsLLGRSession(raw []byte) (llgrSession, error) {
 				return llgrSession{}, fmt.Errorf("bgp-gr: LLGR: community fact %q cannot be read: %w", text, err)
 			}
 			s.noteCommunity(attribute.Community(community))
+		}
+	}
+	if s.recoversSourceLevel() {
+		s.sourceOwner, s.sourceConnection = fields.SourcePeerOwner, fields.SourceConnectionID
+		if len(fields.Family) > len(s.families) {
+			return llgrSession{}, fmt.Errorf("bgp-gr: LLGR: family fact names %d families, an UPDATE announces at most %d", len(fields.Family), len(s.families))
+		}
+		for i, name := range fields.Family {
+			fam, known := family.LookupFamily(name)
+			if !known {
+				return llgrSession{}, fmt.Errorf("bgp-gr: LLGR: family fact %q is not a registered family", name)
+			}
+			s.families[i] = fam
 		}
 	}
 	if fields.PeerAddress == "" {

@@ -90,6 +90,28 @@
   {
     "rid": "RFC9494-4.3-2",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource",
+    "unit-sha": "94a7c1ba561db42f",
+    "claim-sha": "79b16ce792dd5ea9",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_filter.go::evaluateLLGREgress",
+    "producer-sha": "77e18d3dc46b3813",
+    "break": "line 208: \"session.fromLongLivedSource(inst)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource",
+    "unit-sha": "94a7c1ba561db42f",
+    "claim-sha": "eb5d8f823774a89a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::longLivedStale",
+    "producer-sha": "f691053feb1a9577",
+    "break": "line 183: \"connectionID \u003c= m.longLived[owner][fam]\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale",
     "unit-sha": "4105727fbe200d1d",
     "claim-sha": "9a9c439c69c32093",

@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -49,6 +50,7 @@ var localPrefZero [4]byte // zero-value is correct: 0x00000000
 type egressFilterState struct {
 	mu           *sync.Mutex             // grPlugin.mu: guards peerLLGRCaps and instances
 	peerLLGRCaps map[uint64]*llgrPeerCap // default instance: original peer owner -> received LLGR capability
+	state        *grStateManager         // default instance: which source connections became long-lived stale; nil holds no record
 	instances    *map[string]*grState    // named network instances, guarded by mu; nil in single-instance tests
 	issues       *issuequeue.Queue       // report queue for engine-contract defects on the egress path
 }
@@ -86,6 +88,39 @@ func (s *egressFilterState) hasLLGRInInstance(inst string, peerOwner, connection
 	}
 	caps, ok := st.peerLLGRCaps[peerOwner]
 	return ok && caps != nil && caps.connectionID == connectionID
+}
+
+// longLivedInInstance reports whether the state manager of network instance inst
+// recorded that the routes of this original source connection became long-lived
+// stale for one of families. Named instances never fall back to the default
+// instance. The two locks are never held together.
+func (s *egressFilterState) longLivedInInstance(inst string, owner, connectionID uint64, families [2]family.Family) bool {
+	manager := s.managerForInstance(normalizeGRInstance(inst))
+	for _, fam := range families {
+		if manager.longLivedStale(owner, connectionID, fam) {
+			return true
+		}
+	}
+	return false
+}
+
+// managerForInstance answers the state manager of the normalized instance inst,
+// or nil when this process runs none for it.
+func (s *egressFilterState) managerForInstance(inst string) *grStateManager {
+	if inst == "" {
+		return s.state
+	}
+	if s.instances == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := (*s.instances)[inst]
+	// refuse-by-default: guards longLivedInInstance -- an instance this process runs no state for holds no record, and the default instance's is not borrowed
+	if st == nil {
+		return nil
+	}
+	return st.state
 }
 
 // egressState is the package-level pointer to the filter's shared state.
@@ -278,23 +313,28 @@ func staleFromMeta(meta map[string]any) uint8 {
 // over the copy and its source), and the LLGR re-advertise rail.
 //
 // A route rebuilt from storage (filterapi.MetaKeyRebuilt, the bgp-adj-rib-in
-// relay rails) carries no level, because no ingress step ran on that copy. The
-// level is recovered with the ingress step's own predicate, llgrStaleFromSource,
+// relay rails) carries no level, because no ingress step ran on that copy, or
+// the conventional GR level its row was stored at. The level of the received
+// bytes is recovered with the ingress step's own predicate, llgrStaleFromSource,
 // over the source and the stored bytes. The recovery is exact, not a guess: the
 // stored bytes are the post-ingress bytes, and the relay fills
-// src.LLGRAdvertised from the source session's own OPEN.
+// src.LLGRAdvertised from the source session's own OPEN. The higher of the two
+// levels is the answer. evaluateLLGREgress adds the third source of a rebuilt
+// route's level, the source connection's own LLGR period, and hands it over as
+// the carried level.
 func advertisedStaleLevel(src filterapi.PeerFilterInfo, payload []byte, meta map[string]any) uint8 {
-	if level := staleFromMeta(meta); level > 0 {
+	level := staleFromMeta(meta)
+	if level >= llgrStaleLevel {
 		return level
 	}
 	rebuilt, _ := meta[filterapi.MetaKeyRebuilt].(bool)
 	if !rebuilt {
-		return 0 // A live route: the ingress step ran and wrote no level.
+		return level // A live route: the ingress step ran and wrote no higher level.
 	}
 	// RFC 9494 Section 4.3: "upon receiving a route from that neighbor with the
 	// LLGR_STALE community".
 	if llgrStaleFromSource(src, payload) {
 		return llgrStaleLevel
 	}
-	return 0
+	return level
 }

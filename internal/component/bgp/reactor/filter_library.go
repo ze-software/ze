@@ -269,7 +269,10 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 	if intent.chainInput != nil {
 		raw = intent.chainInput
 	}
-	route := policychain.ExternalRoute{Direction: direction, Peer: peer, PeerAS: intent.peerAS, Raw: raw,
+	// The instance of the peer the run judges for: a plugin that keeps its state
+	// per network instance answers from the default one's when it is not named.
+	route := policychain.ExternalRoute{NetworkInstance: session.Peer.NetworkInstance,
+		Direction: direction, Peer: peer, PeerAS: intent.peerAS, Raw: raw,
 		Readvertise: intent.readvertise, SkipReadvertise: intent.skipReadvertise, JudgeFinal: intent.judgeFinal,
 		SkipRPKIValidation: intent.skipRPKIValidation, JudgeRPKIValidation: intent.judgeRPKIValidation,
 		PriorAccept:   intent.priorAccept,

@@ -19,6 +19,9 @@ func init() {
 	Register("plugin/llgr-stale-community-preserved",
 		plugin15Observe("llgr-stale-preserved-test", &sdk.Registration{}, llgrStaleCommunityPreserved), StopsDaemon)
 	Register("plugin/llgr-attach-no-export-non-owner", llgrAttachNonOwner, StopsDaemon)
-	Register("plugin/llgr-pending-desired-restore",
-		plugin15Observe("llgr-pending-restore-test", &sdk.Registration{}, llgrPendingRestore), StopsDaemon)
+	Register("plugin/llgr-pending-desired-restore", llgrPendingRestore, StopsDaemon)
+	Register("plugin/llgr-stale-replay-to-late-client",
+		plugin15Observe("llgr-late-client-test", &sdk.Registration{}, llgrLateClient), StopsDaemon)
+	Register("plugin/llgr-stale-replay-to-late-client-covered",
+		plugin15Observe("llgr-late-client-covered-test", &sdk.Registration{}, llgrLateClientCovered), StopsDaemon)
 }

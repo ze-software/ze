@@ -739,8 +739,9 @@ carry it yet, and never to one at level 1 or 0. Both members are required:
 a chain that names, moves or deactivates one is refused at commit with the
 RFC 9494 Section 4.3 reason. The decisions read the route's stale level, the
 destination's original runtime `peer-owner` and actual `ibgp` classification,
-and for a route rebuilt from storage the source session's
-`source-llgr-advertised` fact. A destination's LLGR capability belongs to its
+and for a route rebuilt from storage its families and the source session's
+`source-llgr-advertised`, `source-peer-owner` and `source-connection-id` facts.
+A destination's LLGR capability belongs to its
 original owner and physical connection: another peer at the same address,
 or a replacement connection of that owner, cannot borrow an old OPEN capability. Missing
 owner information means no capability was recorded. Missing internal-session
@@ -764,7 +765,7 @@ requires there.
 
 ### Readvertising a Stale Route
 
-RFC 9494 Section 4.3 governs a route at the LLGR stale level (2), whether Ze marked it or it arrived with LLGR_STALE, that ze forwards on to a neighbor from which the LLGR Capability was not received. The stale level on the ROUTE decides, not the restart state, so a route raised to level 2 by `request bgp rib mark-stale` takes the same treatment as one raised by a peer's LLGR period.
+RFC 9494 Section 4.3 governs a route at the LLGR stale level (2), whether Ze marked it or it arrived with LLGR_STALE, that ze forwards on to a neighbor from which the LLGR Capability was not received. The stale level on the ROUTE decides, not the restart state, so a route raised to level 2 by `request bgp rib mark-stale` takes the same treatment as one raised by a peer's LLGR period. There is one exception. The command marks the routes `bgp-rib` holds, and no LLGR period of the source stands behind that mark, so a `bgp-rr` or `bgp-rs` client that connects after the command gets the route from `bgp-adj-rib-in` as a fresh one.
 
 | Destination | Action |
 |-------------|--------|
@@ -844,8 +845,19 @@ the received LLGR_STALE fact its own way:
 |------|----------------------|
 | Live forward and route server forward | The GR plugin's ingress step marks the route as it arrives |
 | RIB replay to a re-established neighbor, `clear bgp rib out`, route refresh | The RIB reads the source route the copy was sent from, so a mark-stale on the copy does not hide it |
-| `bgp-adj-rib-in` replay and relay recovery | The rebuilt route is marked `rebuilt`, and the GR plugin re-runs its ingress test on the source session and the stored COMMUNITIES |
+| `bgp-adj-rib-in` replay and relay recovery | The rebuilt route is marked `rebuilt`. The GR plugin re-runs its ingress test on the source session and the stored COMMUNITIES, and looks up whether the connection the route came from ended into an LLGR period |
 | AIGP metric re-advertisement | The route keeps the mark it was given on arrival |
+
+The last lookup covers a client that connects, reconnects or sends
+ROUTE-REFRESH while a source is in its LLGR period: the stored copy holds what
+the source sent, with neither the level nor the community. For each source and
+address family, `bgp-gr` records the newest connection whose routes became
+long-lived stale, and a rebuilt route of that connection or an earlier one is at
+level 2. A route of a later connection is fresh. The record stays after
+End-of-RIB, expiry and a purge, and goes when the peer is removed from the
+configuration.
+<!-- source: internal/component/bgp/plugins/gr/gr_state.go -- recordLongLivedLocked, longLivedStale, removePeer -->
+<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- fromLongLivedSource -->
 <!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- advertisedStaleLevel -->
 <!-- source: internal/component/bgp/plugins/rib/sent_owner.go -- sentSourceState, replayStaleLevel -->
 <!-- source: internal/component/bgp/plugins/rib/storage/routeentry.go -- AdvertisedStaleLevel -->

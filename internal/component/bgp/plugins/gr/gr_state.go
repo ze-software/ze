@@ -101,6 +101,15 @@ type grStateManager struct {
 	// cycle itself can already be gone. Guarded by mu.
 	expiring map[uint64]*grExpiry
 
+	// longLived holds, per original owner and family, the newest connection
+	// whose routes became long-lived stale (longLivedStale reads it). It outlives
+	// the cycle in peers on purpose: a store that kept a route as it was received
+	// can hand it back after End-of-RIB, expiry or purge, and the connection the
+	// route came from is still one that ended into an LLGR period. Only
+	// removePeer deletes an entry, so it is bounded by the live owners and the
+	// families each one's LLGR capability listed. Guarded by mu.
+	longLived map[uint64]map[family.Family]uint64
+
 	// onTimerExpired is called when GR period ends without LLGR (purge all stale).
 	onTimerExpired func(source grSource)
 
@@ -133,8 +142,45 @@ func newGRStateManager(onExpired func(source grSource)) *grStateManager {
 	return &grStateManager{
 		peers:          make(map[uint64]*grPeerState),
 		expiring:       make(map[uint64]*grExpiry),
+		longLived:      make(map[uint64]map[family.Family]uint64),
 		onTimerExpired: onExpired,
 	}
+}
+
+// recordLongLivedLocked records that the routes connection of owner sent for fam
+// are long-lived stale. The caller MUST hold m.mu, and MUST call it before it
+// releases the lock it set or kept the family's timer under, so that the record
+// is there before the first cleanup event or bgp-rib command of the transition.
+func (m *grStateManager) recordLongLivedLocked(source grSource, fam family.Family) {
+	families := m.longLived[source.owner]
+	if families == nil {
+		families = make(map[family.Family]uint64)
+		m.longLived[source.owner] = families
+	}
+	families[fam] = max(families[fam], source.connectionID)
+}
+
+// longLivedStale reports whether the routes connectionID of owner sent for fam
+// became long-lived stale: it is the recorded connection, or an earlier one of
+// the same source, whose routes that connection's End-of-RIB or timer already
+// governed. A later connection's routes are fresh. Connection ids are issued in
+// increasing order. A nil manager holds no record. Safe for concurrent use.
+//
+// RFC 9494 Section 4.3: "A BGP speaker that has advertised the Long-Lived
+// Graceful Restart Capability to a neighbor MUST perform the following upon
+// receiving a route from that neighbor with the LLGR_STALE community or upon
+// attaching the LLGR_STALE community itself per Section 4.2:"
+func (m *grStateManager) longLivedStale(owner, connectionID uint64, fam family.Family) bool {
+	if m == nil {
+		return false
+	}
+	// refuse-by-default: guards evaluateLLGREgress -- a route with no known source connection is one no LLGR period of a source can cover
+	if connectionID == 0 {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return connectionID <= m.longLived[owner][fam]
 }
 
 // beginExpiryLocked records that a timer callback of owner claimed routes and is
@@ -476,6 +522,8 @@ func (m *grStateManager) onSessionDownPlan(source grSource, cap *grPeerCap, llgr
 		}
 		plan.preservedLLGRFams = make([]family.Family, 0, len(preservedLLGR))
 		for fam := range preservedLLGR {
+			// The ended connection's own routes join the running LLGR period.
+			m.recordLongLivedLocked(source, fam)
 			plan.preservedLLGRFams = append(plan.preservedLLGRFams, fam)
 		}
 		slices.SortFunc(plan.preservedLLGRFams, func(a, b family.Family) int { return cmp.Compare(a.String(), b.String()) })
@@ -926,6 +974,7 @@ func (m *grStateManager) enterLLGRLocked(source grSource, state *grPeerState, fa
 			m.handleLLSTExpired(source, famCapture, owner)
 		})
 		state.llgrFamilies[fam] = &llgrTimer{Timer: timer, deadline: expires}
+		m.recordLongLivedLocked(source, fam)
 
 		// Collect callback action (fired after unlock)
 		pending.entries = append(pending.entries, llgrEntryAction{family: fam, llst: llst})
@@ -1009,11 +1058,13 @@ func (m *grStateManager) handleLLSTExpired(source grSource, fam family.Family, o
 }
 
 // removePeer clears all GR/LLGR state and stops all timers for a peer that has
-// been removed from configuration. Safe to call for a peer with no state.
+// been removed from configuration, and is the one place that forgets which of
+// its connections became long-lived stale. Safe to call for a peer with no state.
 func (m *grStateManager) removePeer(source grPeer) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.clearPeerLocked(source)
+	delete(m.longLived, source.owner)
 }
 
 // stopAll stops every active GR restart timer and LLST timer and drops all

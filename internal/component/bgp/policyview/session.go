@@ -213,6 +213,25 @@ func answerConnectionID(s *Session) Value {
 	return Value{present: true, number: p.ConnectionID, numbered: true}
 }
 
+// sourceIdentityFact answers a runtime identity of an exported route's source,
+// exactly as the reactor captured it from the session the route was received
+// on. Zero is no identity: a route Ze originated has none, and a source the
+// rail does not know has none, so both answer absent.
+func sourceIdentityFact(identity func(p *filterapi.PeerFilterInfo) uint64) func(s *Session) Value {
+	return func(s *Session) Value {
+		p, known := s.sourceFacts()
+		// refuse-by-default: guards AppendFields -- it leaves an absent fact out, so no filter reads an unknown source as an identity
+		if !known {
+			return Value{}
+		}
+		number := identity(p)
+		if number == 0 {
+			return Value{}
+		}
+		return Value{present: true, number: number, numbered: true}
+	}
+}
+
 // asFact answers an AS number fact. Zero is not an AS a session runs with
 // (RFC 7607 Section 2: "A router MUST NOT initiate a connection claiming to be
 // AS 0."), so a zero answers absent: the reactor fills no AS for that session.
@@ -277,6 +296,7 @@ func answerSourceLLGRAdvertised(s *Session) Value {
 		return Value{}
 	}
 	rebuilt, ok := s.meta[filterapi.MetaKeyRebuilt].(bool)
+	// refuse-by-default: guards AppendFields -- it leaves an absent fact out, and a route without the mark was not rebuilt, so it has no such fact
 	if !ok {
 		return Value{}
 	}

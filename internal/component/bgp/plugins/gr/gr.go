@@ -284,6 +284,7 @@ func runGRPlugin(conn net.Conn) int {
 		setEgressState(&egressFilterState{
 			mu:           &gp.mu,
 			peerLLGRCaps: gp.peerLLGRCaps,
+			state:        gp.state,
 			instances:    &gp.instances,
 			issues:       gp.issues,
 		})
