@@ -2861,11 +2861,15 @@ served.
 <!-- source: internal/component/plugin/doctor/register_external.go -- init, registerOrPanic -->
 <!-- source: internal/component/managed/hub/doctor_codes.go -- CodeDoctorManagedChainDrift, CodeDoctorManagedChainUnreadable -->
 
-The managed client has six checks of its own, and its hub one more, all
-registered by `internal/component/managed`. Five are post-config checks, so
+The managed client has eight checks of its own, and its hub one more, all
+registered by `internal/component/managed`. Six are post-config checks, so
 they report with the daemon running or stopped; two (`hub-session` and
 `managed-client-chain-drift`) run in the runtime phase and read the running
-daemon's hub client state. The first two read the configuration tree.
+daemon's hub client state. `relay-profile` runs in the parsed-config phase,
+because the strict load that comes before the post-config checks refuses the
+leaf it reports. That load reports the same leaf under `doctor-config-parse`.
+`hub-unreachable`, `hub-client-missing` and `relay-profile` read the
+configuration tree.
 `managed-diverged` and `managed-chain` read the store only: the managed flag,
 the active configuration hash, the baseline, and the persisted SHA-1 chain state
 (`meta/managed/chain-state`). `managed-client-diverged` runs on a hub and reads
@@ -2888,6 +2892,10 @@ apply, in the `managed-client-rejected` row above.
 | `managed-client-diverged` | post-config | `doctor-managed-client-diverged` (warning) | on a hub, each copy it keeps of the configuration a holding client runs (`meta/config/client-<name>.conf/held`), with the client, the copy's version, the version the hub serves it and when the copy was edited and received; a copy whose client no `plugin hub server` block declares is reported orphaned, because that client cannot connect. Also a copy, or the list of copies, the store cannot answer. Read from the store and the serving blocks, so it reports with the hub running or stopped, and after a hub restart | the three hub commands over the client and the copy's version, the revert also over the version the hub serves it. For an orphaned copy: declare the client again in a server block, or remove the copy with the hub stopped: `ze data rm meta/config/client-<name>.conf/held`. `ze show data check` when the store cannot answer |
 | `managed-chain` | post-config | `doctor-managed-chain-unreadable` (warning) | a managed client (`meta/instance/managed` is `true`) whose persisted SHA-1 configuration hash chain key (`meta/managed/chain-state`) fails read or strict JSON decode; silent on standalone devices and when the key is absent or valid | `ze show data check`; the next successful full configuration replay overwrites and heals the key |
 | `managed-client-chain-drift` | runtime | `doctor-managed-chain-drift` (warning) | a running managed client whose SHA-1 configuration hash chain did not converge with its hub after diff resync and full replay; deduplicated with the transient report-bus warning of the same code | `ze show fleet \| status` |
+| `managed-audit-receipts` | post-config | `doctor-managed-audit-receipt-gap` (warning) | a device whose store of offline mode-change receipts (`meta/managed/audit-receipts`) passed 1,024 entries and lost the oldest, or cannot be read | `ze show fleet`, or `ze show data check` when the store cannot be read |
+| `relay-profile` | parsed-config | `doctor-managed-relay-profile-invalid` (error) | a hub `client` block whose `relay-profile` is empty, is a name Ze reserves, or names no authorization profile, built in or defined. The hub can run no command on the device. A start with such a leaf keeps the block and its hub connection, logs an error under this code, and the running daemon also reports the kept leaf under `doctor-service-not-started` | `set bus hub client <name> relay-profile read-only, then commit`. On a managed device, and in the log of its start: `on the hub: ze config edit client-<name>.conf, then set bus hub client <name> relay-profile read-only, then commit`. The file is named after the first `client` block, the one the device connects with |
+<!-- source: internal/component/managed/relay_profile.go -- checkRelayProfile, validateRelayProfiles, ReportRelayProfile -->
+<!-- test: internal/component/managed/relay_profile_test.go TestRelayProfileValidation -->
 <!-- source: internal/component/managed/doctor.go -- checkHubReachable, checkHubClientDeclared, checkManagedDiverged, diagnoseManagedUncompared, managedDivergedFix, managedDivergedManualFix, checkHubClientsDiverged, diagnoseHeldClient, diagnoseHeldOrphan, checkManagedChain, checkManagedChainDrift, diagnoseManagedChainDrift -->
 <!-- source: internal/component/managed/hub/managed_held.go -- HeldClients, ReadHeldRecord, HeldRecordKey -->
 <!-- test: internal/component/managed/doctor_test.go TestDivergedFixNamesHubCommands -->

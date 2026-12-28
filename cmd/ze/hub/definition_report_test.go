@@ -59,7 +59,7 @@ func checkDefinitionReport(t *testing.T, block zeconfig.ExcludedBlock, problem, 
 	resetServicesNotStarted()
 	t.Cleanup(resetServicesNotStarted)
 	const fix = groupFix + ", then restart ze"
-	down := excludedBlockReport(block, "/etc/ze/ze.conf")
+	down := excludedBlockReport(block, "/etc/ze/ze.conf", hubFollowed{})
 	require.Equal(t, effect, down.effect)
 	require.Equal(t, problem, down.problem.Problem())
 	require.Equal(t, groupWhy, down.problem.Why())
@@ -92,7 +92,7 @@ func TestExcludedServiceKeepsReport(t *testing.T) {
 		Service: serviceNameWeb,
 		Cause:   errors.New("certificate not found"),
 	}
-	down := excludedBlockReport(block, configPath)
+	down := excludedBlockReport(block, configPath, hubFollowed{})
 	require.Equal(t, "the web server is not started; ze and its other services keep running", down.effect)
 	require.Equal(t, "Correct `environment web` as `ze config validate /etc/ze/ze.conf` reports, then restart ze.", down.problem.Fix())
 	require.ErrorIs(t, down.problem, block.Cause)
@@ -103,7 +103,7 @@ func TestExcludedServiceKeepsReport(t *testing.T) {
 func TestDefinitionRedactedReport(t *testing.T) {
 	group := rejectedDefinition()
 	group.Cause = errors.New("sensitive value redacted")
-	down := excludedBlockReport(group, "/etc/ze/ze.conf")
+	down := excludedBlockReport(group, "/etc/ze/ze.conf", hubFollowed{})
 	require.Equal(t, "the address group bad is left out; ze and its other services keep running", down.effect)
 	require.ErrorContains(t, down.problem, "sensitive value redacted")
 	require.Contains(t, down.problem.Fix(), "Correct `policy address-group bad`")

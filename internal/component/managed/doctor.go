@@ -536,6 +536,28 @@ func diagnoseHubReachability(clients []plugin.HubClientConfig) []diagnostic.Diag
 	}}
 }
 
+// fixOnHub is the fix of a setting in the configuration of a managed device.
+// The hub owns that configuration and the device refuses a commit
+// (storage.ErrConfigFrozen), so change is made in the copy the hub holds, and
+// the hub sends it to the device. client is the name of the device's first hub
+// client block, which names that copy; empty shows a placeholder.
+func fixOnHub(client, change string) string {
+	return "on the hub: ze config edit " + managedhub.ClientConfigKey(placeholderOr(client, "<name>")) +
+		", then " + change + ", then commit"
+}
+
+// KeptBlockFix is the fix of a block that a managed start kept although
+// validation refuses it. change is the correction, and client is as for
+// fixOnHub. The refused block can be the one the device needs to reach its hub,
+// and then nothing the hub holds arrives, so the fix also says how to correct
+// the block on the device. A change made there differs from the hub's copy, so
+// the device holds it until the hub adopts it, and the fix says so.
+func KeptBlockFix(client, change string) string {
+	return fixOnHub(client, change) + ". If this device cannot connect to its hub, make the change on this device instead: " +
+		pathFleetDisable + ", then the change, then commit, then " + pathFleetEnable +
+		". The device then holds its own configuration until the hub adopts it: ze doctor on the device names the command"
+}
+
 func hubConnectionFix(server string) string {
 	return "start the hub at " + server + ", or correct the address and port in this device's bus hub client block"
 }

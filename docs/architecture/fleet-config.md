@@ -1748,6 +1748,7 @@ The store now has the cached config. On subsequent boots, the config itself prov
 | `bus/hub/client/<name>/secret` | string (min 32 chars) | Auth token |
 | `bus/hub/client/<name>/source-address` | `source-address-value` (`ip-address` or `auto`) | Required local source IP for outbound hub connections, or `auto` (`0.0.0.0` and `::` refused) |
 | `bus/hub/client/<name>/ca` | string (`pki-ca`) | Optional PKI CA entry anchoring the hub certificate |
+| `bus/hub/client/<name>/relay-profile` | string | Optional authorization profile for the commands the hub runs on this device: defined under `system authorization`, or the built-in `admin` or `read-only`. Absent grants none. An unknown name is refused at commit; a start keeps it with the client block and reports `doctor-managed-relay-profile-invalid`. No command uses the grant yet |
 | `bus/hub/history` | container | Managed device metric sampling and hub-side history store settings |
 | `bus/hub/history/interval` | uint32 (`0..3600`, default `60`) | Advertised sample report interval in seconds (`0` disables sampling) |
 | `bus/hub/history/retention-days` | uint8 (`1..7`, default `7`) | Maximum coarse history retention in days |

@@ -1893,5 +1893,9 @@ func extractHubClientConfig(name string, tree *Tree) (plugin.HubClientConfig, er
 		cli.CA = ca
 	}
 
+	if profile, ok := tree.Get("relay-profile"); ok {
+		cli.RelayProfile = profile
+	}
+
 	return cli, nil
 }

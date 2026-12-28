@@ -534,6 +534,16 @@ module ze-plugin-conf {
                         and not the certificate.";
                     ze:help "Name of the pki ca entry holding the hub certificate authority root.";
                 }
+
+                leaf relay-profile {
+                    type string;
+                    description "Authorization profile that limits the commands this hub may run on this device. It names a profile
+                        defined under system authorization, or a built-in one: admin or read-only. With no value the hub
+                        may run no command here. A name that no profile holds is refused at commit. At start this device
+                        keeps it, reports it as an error, and the hub may run no command until it is corrected. The leaf
+                        changes nothing for the users who log in to this device.";
+                    ze:help "Authorization profile for the commands the hub runs on this device.";
+                }
             }
 
             container history {

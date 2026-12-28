@@ -1170,6 +1170,7 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `doctor-hub-client-missing` on the client | The client applied a configuration with no `client` block, so it follows no hub | Add the `client` block to its configuration on the hub. Then run `ze init --managed --force` on the client, and start it |
 | `doctor-managed-diverged` on the client | The client runs a configuration that is not the last one its hub gave it, so it holds | See [When a Client Holds](#when-a-client-holds) |
 | `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs | Run `ze show log recent \| limit level warn \| limit component daemon.managed` on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs |
+| `doctor-managed-relay-profile-invalid` on the client | The `relay-profile` of the client's `client` block names no authorization profile, so the hub may run no command on the client | On the hub, open the client's configuration with `ze config edit client-<name>.conf`. Name a defined profile, `read-only` or `admin`: `set bus hub client <name> relay-profile read-only`, then commit. A commit on the client is refused, because the hub owns its configuration |
 | `doctor-managed-report-failed` on the client | A periodic `inventory-report` or `health-report` failed to collect, exceeded 64 KiB, timed out after 30 seconds, or was refused by the hub (configuration sync and heartbeats continue) | Run `ze show doctor` and verify hub connectivity and hub version; the warning clears automatically on the next accepted report of that kind |
 | `doctor-managed-history-checkpoint-failed` on the hub | A hub metric history checkpoint or deletion-intent flush failed against the store (dirty samples stay in memory for retry) | Run `ze show data check` and `ze show fleet sample storage` to verify store health and checkpoint age |
 | `doctor-managed-history-capacity-pressure` on the hub | Hub metric history reached `device-budget-bytes` or `hub-budget-bytes` and evicted oldest buckets first (recent samples and latest readings stay kept) | Run `ze show fleet sample storage`, then raise `bus hub history device-budget-bytes` / `hub-budget-bytes` or shorten `retention-days` if needed |
@@ -1240,6 +1241,15 @@ for a first start and for troubleshooting.
 | `secret` | The client's secret on the hub |
 | `ca <name>` | Optional. A `pki ca` entry that holds the hub's root. It replaces the root the client's store keeps |
 | `source-address <ip \| auto>` | Required. The local address the client connects from, or `auto` to let the operating system choose (`0.0.0.0` and `::` are refused). At `ze start`, a client block without a usable source stays in the configuration and is not contacted while the device runs its local configuration; the first start before any configuration exists uses the operating system's choice |
+| `relay-profile <profile>` | Optional. The authorization profile that limits the commands the hub may run on this client: a profile under `system authorization`, or the built-in `read-only` or `admin`. Without it the hub may run none. This version of Ze has no command that runs one yet, so the leaf only records the grant. It changes nothing for the users who log in to the client |
+
+Ze refuses a commit whose `relay-profile` names no profile. If the client starts
+with such a name, it keeps its hub connection, takes its configuration as
+before, and reports `doctor-managed-relay-profile-invalid`. Correct the name on
+the hub, in the client's configuration. If the client already holds a change
+made on the client itself, the correction applies only when
+[the hold ends](#end-the-hold).
+<!-- source: internal/component/managed/relay_profile.go -- judgeRelayProfile, relayProfileHubFix, ReportRelayProfile -->
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus hub client uses zt:endpoint -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping endpoint, address and port -->

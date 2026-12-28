@@ -256,7 +256,7 @@ func TestExcludedServiceOperatorRefusal(t *testing.T) {
 		Path:    "service/dns-resolver",
 		Cause:   opererr.Wrap(errors.New(secret), problem, why, fix),
 	}
-	down := excludedBlockReport(block, "resolver.conf")
+	down := excludedBlockReport(block, "resolver.conf", hubFollowed{})
 	diag := serviceNotStartedDiagnostic(down)
 	require.Contains(t, diag.Message, problem)
 	require.Contains(t, diag.Message, why)
@@ -280,7 +280,7 @@ func TestExcludedServiceMultipleRefusals(t *testing.T) {
 			opererr.New("invalid deny-from", "bad prefix", "set service dns-resolver deny-from 192.0.2.1"),
 		),
 	}
-	diag := serviceNotStartedDiagnostic(excludedBlockReport(block, "/etc/ze/ze.conf"))
+	diag := serviceNotStartedDiagnostic(excludedBlockReport(block, "/etc/ze/ze.conf", hubFollowed{}))
 	require.Equal(t, "sensitive value redacted", diag.Actual)
 	require.Contains(t, diag.Message, "invalid allow-from")
 	require.Contains(t, diag.Message, "missing group")
@@ -321,7 +321,7 @@ func TestExcludedBlockReportKeepsLeftOutAndSiblingFailures(t *testing.T) {
 		),
 	}
 
-	down := excludedBlockReport(block, "/etc/ze/ze.conf")
+	down := excludedBlockReport(block, "/etc/ze/ze.conf", hubFollowed{})
 	diag := serviceNotStartedDiagnostic(down)
 	require.Equal(t, "the DNS resolver is not started; ze and its other services keep running", down.effect)
 	require.Contains(t, diag.Message, "@bad")

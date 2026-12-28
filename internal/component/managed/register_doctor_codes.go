@@ -29,7 +29,10 @@ const (
 	// CodeDoctorManagedAuditReceiptGap reports overflow loss or unreadable state
 	// in a device's offline fleet mode-change audit receipt outbox.
 	CodeDoctorManagedAuditReceiptGap = "doctor-managed-audit-receipt-gap"
-	exampleShowDoctor                = "ze show doctor"
+	// codeDoctorManagedRelayProfileInvalid reports a relay-profile leaf that
+	// names no authorization profile, so the hub may run no command here.
+	codeDoctorManagedRelayProfileInvalid = "doctor-managed-relay-profile-invalid"
+	exampleShowDoctor                    = "ze show doctor"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -119,6 +122,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The device retains the sequence gap and lost count and reports the gap to its hub on the next authenticated reconnect.",
 		Examples:     []string{exampleShowDoctor, chainDriftFix, "ze show diagnostic doctor-managed-audit-receipt-gap"},
 		RelatedCodes: []string{CodeDoctorHubUnreachable, "doctor-managed-audit-dropped"},
+	},
+	{
+		Code:  codeDoctorManagedRelayProfileInvalid,
+		Title: "Hub command profile does not exist",
+		Description: "The `relay-profile` of a `bus hub client` block is empty, is a name Ze reserves, or names an authorization profile that is neither built in nor defined under system authorization. " +
+			"The hub may run no command on this device until it is corrected, and still delivers this device's configuration. " +
+			"A commit, a reload and `ze config validate` refuse the value; a start keeps it and reports it.",
+		Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-managed-relay-profile-invalid"},
 	},
 }
 

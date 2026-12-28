@@ -616,7 +616,7 @@ func hubHostPort(host string, port uint16) string {
 }
 
 // HubClientConfig holds a hub-level client block (outbound connection).
-// Extracted from: bus { hub { client <name> { address; port; secret; source-address; } } }.
+// Extracted from: bus { hub { client <name> { address; port; secret; source-address; ca; relay-profile; } } }.
 type HubClientConfig struct {
 	Name          string // Client identity name
 	Host          string // Remote hub address
@@ -626,6 +626,13 @@ type HubClientConfig struct {
 	// CA names the pki ca entry holding the hub's certificate authority root,
 	// for a hub whose certificate no public CA issued.
 	CA string
+	// RelayProfile is the authorization profile the device's operator wrote for
+	// the commands the hub runs on it. Empty grants nothing. It is the written
+	// name and no proof that the profile exists: a start keeps a name that
+	// resolves to none, so a caller MUST resolve it before it grants anything.
+	// The device connects with its first client block only, so a caller MUST
+	// read the grant from that block (HubConfig.Clients[0]) and no other.
+	RelayProfile string
 }
 
 // Address returns "host:port" for net.Dial, an IPv6 host in brackets.

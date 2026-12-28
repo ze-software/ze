@@ -32,7 +32,7 @@ func TestKeptBlockReportSaysWhatItDoes(t *testing.T) {
 		KeptEffect: "its broken entry denies every command",
 		Cause:      opererr.New("guard noc entry 10 has no match", "nothing can be compared with it", "set system guard noc entry 10 match <command>"),
 	}
-	diag := serviceNotStartedDiagnostic(excludedBlockReport(block, "ze.conf"))
+	diag := serviceNotStartedDiagnostic(excludedBlockReport(block, "ze.conf", hubFollowed{}))
 	require.Equal(t, codeDoctorServiceNotStarted, diag.Code)
 	require.Contains(t, diag.Message, "guard noc entry 10 has no match")
 	require.Contains(t, diag.Message, "its broken entry denies every command"+keepsRunning)
@@ -41,9 +41,62 @@ func TestKeptBlockReportSaysWhatItDoes(t *testing.T) {
 	require.Equal(t, "set system guard noc entry 10 match <command>, then commit", diag.Fix)
 
 	block.Cause = errors.New("a value is refused")
-	diag = serviceNotStartedDiagnostic(excludedBlockReport(block, "ze.conf"))
+	diag = serviceNotStartedDiagnostic(excludedBlockReport(block, "ze.conf", hubFollowed{}))
 	require.Contains(t, diag.Message, "a value is refused")
 	require.Contains(t, diag.Fix, "`system guard noc`")
+}
+
+// TestKeptBlockReportOfAManagedDevice asks where the operator of a device that
+// follows a hub is told to commit the correction of a block the start kept, or
+// of a listener entry it left out.
+//
+// VALIDATES: the fix starts on the hub, in the file the hub holds for the
+// device's first client block, and names fleet disable for a device that cannot
+// connect to its hub, whether the cause is an operator error or plain.
+// PREVENTS: a fix that ends in a commit on the device, which Ze refuses there
+// because the hub owns the configuration.
+// MUTATION: pass hubFollowed{} to excludedBlockReport; every case reads the
+// local commit.
+func TestKeptBlockReportOfAManagedDevice(t *testing.T) {
+	const onDevice = ", then commit. If this device cannot connect to its hub, make the change on this device instead: " +
+		"request fleet disable, then the change, then commit, then request fleet enable" +
+		". The device then holds its own configuration until the hub adopts it: ze doctor on the device names the command"
+	refusal := opererr.New("a problem", "a reason", "set bus hub client edge-01 source-address auto")
+	for _, test := range []struct {
+		name  string
+		block zeconfig.ExcludedBlock
+		fix   string
+	}{
+		{
+			"kept block, operator error",
+			zeconfig.ExcludedBlock{
+				Service: "hub client edge-01", Path: "bus/hub/client[edge-01]/source-address",
+				KeptEffect: "the device does not connect to its hub", Cause: refusal,
+			},
+			"on the hub: ze config edit client-edge-01.conf, then set bus hub client edge-01 source-address auto" + onDevice,
+		},
+		{
+			"kept block, plain cause",
+			zeconfig.ExcludedBlock{
+				Service: "guard noc", Path: "system/guard[noc]",
+				KeptEffect: "its broken entry denies every command", Cause: errors.New("a value is refused"),
+			},
+			"on the hub: ze config edit client-edge-01.conf, then correct `system guard noc` as `ze config validate ze.conf` reports on this device" + onDevice,
+		},
+		{
+			"listener entry, operator error",
+			zeconfig.ExcludedBlock{
+				Service: "SSH server listener oob", Path: blockPathSSH + "/server[oob]", ListenerOf: blockPathSSH, Cause: refusal,
+			},
+			"on the hub: ze config edit client-edge-01.conf, then set bus hub client edge-01 source-address auto" + onDevice,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			down := excludedBlockReport(test.block, "ze.conf", hubFollowed{managed: true, client: "edge-01"})
+			require.Equal(t, test.fix, down.problem.Fix())
+			require.True(t, down.clearedByReload)
+		})
+	}
 }
 
 // TestClearKeptServicesNotStartedPreservesRestartRequired checks that an
@@ -65,19 +118,19 @@ func TestClearKeptServicesNotStartedPreservesRestartRequired(t *testing.T) {
 		Path:       "vpn/ipsec/site-to-site/peer[held-missing]",
 		KeptEffect: "peer is kept in the configuration and not started",
 		Cause:      opererr.New("local-address is not set", "Ze opens this connection", "set vpn ipsec site-to-site peer held-missing local-address auto"),
-	}, "ze.conf"))
+	}, "ze.conf", hubFollowed{}))
 	reportServiceNotStarted(log, io.Discard, excludedBlockReport(zeconfig.ExcludedBlock{
 		Service: "web server",
 		Path:    "environment/web",
 		Cause:   errors.New("dropped block"),
-	}, "ze.conf"))
+	}, "ze.conf", hubFollowed{}))
 	reportServiceNotStarted(log, io.Discard, excludedBlockReport(zeconfig.ExcludedBlock{
 		Service:    "prefix-list bad",
 		Path:       "policy/prefix-list[bad]",
 		Definition: true,
 		Key:        "bad",
 		Cause:      errors.New("bad definition"),
-	}, "ze.conf"))
+	}, "ze.conf", hubFollowed{}))
 	reportServiceNotStarted(log, io.Discard, notStarted("MCP server", opererr.New("cannot start", "bad port", "fix port")))
 
 	clearKeptServicesNotStarted(log)

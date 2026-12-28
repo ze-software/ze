@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/managed"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -24,10 +25,16 @@ func listenerFollowsReload(block zeconfig.ExcludedBlock) bool {
 }
 
 // listenerEntryRefusal answers the operator error of an entry that
-// listenerFollowsReload accepts. Its fix ends in a commit.
-func listenerEntryRefusal(block zeconfig.ExcludedBlock, path, configPath string) *opererr.Error {
-	if _, ok := errors.AsType[*opererr.Error](block.Cause); ok {
+// listenerFollowsReload accepts. Its fix ends in a commit, which a device that
+// follows a hub needs on the hub.
+func listenerEntryRefusal(block zeconfig.ExcludedBlock, path, configPath string, follows hubFollowed) *opererr.Error {
+	if _, ok := errors.AsType[*opererr.Error](block.Cause); !ok {
+		return keptBlockRefusal(block, configPath, follows)
+	}
+	if !follows.managed {
 		return serviceBlockRefusal(block, path, configPath, "commit it")
 	}
-	return keptBlockRefusal(block, configPath)
+	refusal := serviceBlockRefusal(block, path, configPath, "commit it as the fix says")
+	return opererr.Wrap(refusal.Unwrap(), refusal.Problem(), refusal.Why(),
+		managed.KeptBlockFix(follows.client, refusal.Fix()))
 }

@@ -25,11 +25,23 @@ const (
 	profileList      = "profile"
 )
 
-// profileReference answers the profile names a reference may hold: every
-// profile the configuration defines under system authorization, and every
-// built-in profile, defined or not. Safe for concurrent use: it reads root
-// and never writes it.
+// profileReference answers the profile names a reference may hold
+// (ProfileNames). Safe for concurrent use.
 func profileReference(root map[string]any, _ []string) yang.ReferenceAnswer {
+	return yang.ReferenceAnswer{Names: ProfileNames(root)}
+}
+
+// ProfileNames answers, sorted and each once, the profile names a configuration
+// may use: every profile it defines under system authorization, and every
+// built-in profile, defined or not. root is the data tree Tree.ToPluginMap
+// lowers.
+//
+// A leaf that names a profile normally declares ProfileReferenceSource and never
+// calls this. The caller is a leaf that must not declare it, because naming a
+// profile through that source puts command authorization in use for every local
+// user (infra.ExtractAuthzStore). Safe for concurrent use: it reads root and
+// never writes it.
+func ProfileNames(root map[string]any) []string {
 	system, _ := root[profileSection].(map[string]any)            // no system section: no profile is defined
 	authorization, _ := system[profileContainer].(map[string]any) // no authorization block: no profile is defined
 	profiles, _ := authorization[profileList].(map[string]any)    // no profile list: no profile is defined
@@ -41,5 +53,5 @@ func profileReference(root map[string]any, _ []string) yang.ReferenceAnswer {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	return yang.ReferenceAnswer{Names: slices.Compact(names)}
+	return slices.Compact(names)
 }

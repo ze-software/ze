@@ -10,6 +10,7 @@
 // Related: cmd_alarms.go -- the hub open alarm and alarm history query commands and pipe filters
 // Related: cmd_audit.go -- the hub fleet audit log query command and pipe filters
 // Related: alarm_resync.go -- registers the config-resync-failed hub alarm kind
+// Related: relay_profile.go -- the relay-profile leaf check registered here as a closed block, a validator and a doctor check
 
 package managed
 
@@ -67,6 +68,13 @@ func init() {
 		Target:  func(node *config.Tree, _ string) string { addr, _ := node.Get("address"); return addr },
 	}); err != nil {
 		panic("BUG: managed: source-address registration: " + err.Error())
+	}
+	if err := config.RegisterClosedBlock("bus/hub/client[*]/relay-profile", "managed fleet client",
+		"the hub can run no command on this device, and still delivers its configuration"); err != nil {
+		panic("BUG: managed: relay-profile closed block registration: " + err.Error())
+	}
+	if err := config.RegisterLocatedTreeValidator("bus-hub-client-relay-profile", validateRelayProfiles); err != nil {
+		panic("BUG: managed: relay-profile validator registration: " + err.Error())
 	}
 
 	plugindispatch.RegisterRPCs(
@@ -134,6 +142,7 @@ func init() {
 		managedChainDoctorCheck,
 		managedChainDriftDoctorCheck,
 		managedAuditReceiptsDoctorCheck,
+		relayProfileDoctorCheck,
 	} {
 		if err := diagnostic.RegisterDoctorCheck(check); err != nil {
 			panic("BUG: managed doctor check registration refused: " + err.Error())

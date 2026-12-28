@@ -60,7 +60,7 @@ func TestExcludedBlockReportDeduplicatesRepeatedLeftOut(t *testing.T) {
 	require.NotNil(t, sshBlock)
 	require.Nil(t, sshBlock.LeftOut)
 
-	diag := serviceNotStartedDiagnostic(excludedBlockReport(*sshBlock, cfgPath))
+	diag := serviceNotStartedDiagnostic(excludedBlockReport(*sshBlock, cfgPath, hubFollowed{}))
 	const badFix = "delete policy address-group bad cidr 10.0.0.1/24, then set policy address-group bad cidr 10.0.0.0/24"
 	const bad2Fix = "delete policy address-group bad2 cidr 10.0.1.1/24, then set policy address-group bad2 cidr 10.0.1.0/24"
 	require.Equal(t, 1, strings.Count(diag.Message, "names @bad,"), diag.Message)

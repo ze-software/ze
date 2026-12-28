@@ -600,10 +600,14 @@ func builtinAdminProfile() Profile {
 	}
 }
 
+// ReadOnlyProfile is the name of the built-in profile that denies every edit. A
+// fix line that proposes the safest profile to name writes it from here.
+const ReadOnlyProfile = "read-only"
+
 // builtinReadOnlyProfile returns the built-in read-only profile.
 func builtinReadOnlyProfile() Profile {
 	return Profile{
-		Name: "read-only",
+		Name: ReadOnlyProfile,
 		// enumeration: exempt (these are the command prefixes the read-only profile denies, a policy list, not the CLI verb vocabulary)
 		Run: Section{Default: Allow, Entries: []Entry{
 			{Number: 10, Action: Deny, Match: "restart"},

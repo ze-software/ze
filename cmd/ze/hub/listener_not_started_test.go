@@ -35,7 +35,7 @@ func TestCorrectedListenerEntryClearsItsReport(t *testing.T) {
 
 	entry := excludedBlockReport(zeconfig.ExcludedBlock{
 		Service: "SSH server listener oob", Path: blockPathSSH + "/server[oob]", ListenerOf: blockPathSSH, Cause: refusal,
-	}, "ze.conf")
+	}, "ze.conf", hubFollowed{})
 	require.Equal(t, "the SSH server listener oob is not started"+keepsRunning, entry.effect)
 	require.Contains(t, entry.problem.Fix(), "delete the leaf")
 	require.Contains(t, entry.problem.Why(), "then commit it")
@@ -44,7 +44,7 @@ func TestCorrectedListenerEntryClearsItsReport(t *testing.T) {
 
 	plain := excludedBlockReport(zeconfig.ExcludedBlock{
 		Service: "web server listener oob", Path: blockPathWeb + "/server[oob]", ListenerOf: blockPathWeb, Cause: errors.New("a value is refused"),
-	}, "ze.conf")
+	}, "ze.conf", hubFollowed{})
 	require.Contains(t, plain.problem.Fix(), "then commit.")
 	reportServiceNotStarted(log, io.Discard, plain)
 
@@ -53,7 +53,7 @@ func TestCorrectedListenerEntryClearsItsReport(t *testing.T) {
 		{Service: "gNMI server listener oob", Path: blockPathGNMI + "/server[oob]", ListenerOf: blockPathGNMI, Cause: refusal},
 		{Service: "unknown service listener oob", Path: "service/unknown/server[oob]", ListenerOf: "service/unknown", Cause: refusal},
 	} {
-		down := excludedBlockReport(block, "ze.conf")
+		down := excludedBlockReport(block, "ze.conf", hubFollowed{})
 		require.Contains(t, down.problem.Why()+down.problem.Fix(), "then restart ze")
 		reportServiceNotStarted(log, io.Discard, down)
 	}

@@ -214,7 +214,7 @@ func TestAcceptedReloadClearsFindingOfStartedPPPoE(t *testing.T) {
 		notStarted(serviceNameWeb, opererr.New("The web server is down.", "a test says so", "ze doctor")))
 	reportServiceNotStarted(log, io.Discard, excludedBlockReport(zeconfig.ExcludedBlock{
 		Path: bngBlockPPPoE, Service: serviceNamePPPoE, Cause: errors.New("a test refuses the block"),
-	}, "ze.conf"))
+	}, "ze.conf", hubFollowed{}))
 	requireDown := func(want ...string) {
 		t.Helper()
 		var services []string

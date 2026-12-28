@@ -860,10 +860,14 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 	}
 
+	follows := hubFollowed{managed: buildClient != nil}
+	if len(hubConfig.Clients) > 0 {
+		follows.client = hubConfig.Clients[0].Name
+	}
 	excludedBlocks := make(map[string]bool, len(loadResult.ExcludedBlocks))
 	for _, excl := range loadResult.ExcludedBlocks {
 		excludedBlocks[excl.Path] = true
-		reportServiceNotStarted(slogutil.Logger("config"), os.Stderr, excludedBlockReport(excl, configPath))
+		reportServiceNotStarted(slogutil.Logger("config"), os.Stderr, excludedBlockReport(excl, configPath, follows))
 	}
 	for _, excl := range loadResult.ExcludedDataPlane {
 		reportServiceNotStarted(slogutil.Logger("config"), os.Stderr, dataPlaneExcluded(excl))
@@ -1816,6 +1820,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// with nothing of the client: the owner cancels a context of its own.
 	var clientOwner *managedClientOwner
 	if buildClient != nil {
+		managed.ReportRelayProfile(loadResult.Tree)
 		if store != nil {
 			clientOwner = newManagedClientOwner(buildClient, func(client *managed.ClientConfig) {
 				wireManagedCommit(client, store, configPath, reloadAfterCommit, auditLog, daemonConfirmWindow.Load)

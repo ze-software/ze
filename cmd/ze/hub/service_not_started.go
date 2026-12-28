@@ -29,6 +29,7 @@ import (
 	"sync"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/managed"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -222,13 +223,13 @@ func configBlockDisplay(path string) string {
 // definition explanation and every sibling cause.
 //
 // A block the start kept is in force, so its report says what it does instead
-// (zeconfig.RegisterClosedBlock).
-func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) serviceNotStarted {
+// (zeconfig.RegisterClosedBlock). follows says where its correction is committed.
+func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string, follows hubFollowed) serviceNotStarted {
 	if block.KeptEffect != "" {
 		return serviceNotStarted{
 			service:         block.Service,
 			effect:          block.KeptEffect + keepsRunning,
-			problem:         keptBlockRefusal(block, configPath),
+			problem:         keptBlockRefusal(block, configPath, follows),
 			clearedByReload: true,
 		}
 	}
@@ -251,22 +252,38 @@ func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) servic
 		}
 	}
 	if listenerFollowsReload(block) {
-		down := notStarted(block.Service, listenerEntryRefusal(block, path, configPath))
+		down := notStarted(block.Service, listenerEntryRefusal(block, path, configPath, follows))
 		down.clearedByReload = true
 		return down
 	}
 	return notStarted(block.Service, serviceBlockRefusal(block, path, configPath, "restart ze"))
 }
 
+// hubFollowed says whether this start follows a fleet hub. The hub then owns the
+// configuration and the device refuses a commit, so a correction is made on the
+// hub. The zero value is a start that follows no hub.
+type hubFollowed struct {
+	managed bool
+	client  string // the first hub client block, which names the hub's copy of the configuration
+}
+
 // keptBlockRefusal answers the operator error of a block the start kept although
-// validation refuses it. The fix ends in a commit and names no restart: the block
-// is in force, so nothing has to be started.
-func keptBlockRefusal(block zeconfig.ExcludedBlock, configPath string) *opererr.Error {
+// validation refuses it. The fix names a commit and no restart: the block is in
+// force, so nothing has to be started.
+func keptBlockRefusal(block zeconfig.ExcludedBlock, configPath string, follows hubFollowed) *opererr.Error {
 	if refusal, ok := errors.AsType[*opererr.Error](block.Cause); ok {
+		if follows.managed {
+			return opererr.New(refusal.Problem(), refusal.Why(), managed.KeptBlockFix(follows.client, refusal.Fix()))
+		}
 		return opererr.New(refusal.Problem(), refusal.Why(), refusal.Fix()+", then commit")
 	}
-	return opererr.New("The "+block.Service+" cannot be used as written.", block.Cause.Error(),
-		"Correct `"+configBlockDisplay(block.Path)+"` as `ze config validate "+configPath+"` reports, then commit.")
+	problem := "The " + block.Service + " cannot be used as written."
+	asReported := "`" + configBlockDisplay(block.Path) + "` as `ze config validate " + configPath + "` reports"
+	if follows.managed {
+		return opererr.New(problem, block.Cause.Error(),
+			managed.KeptBlockFix(follows.client, "correct "+asReported+" on this device"))
+	}
+	return opererr.New(problem, block.Cause.Error(), "Correct "+asReported+", then commit.")
 }
 
 // clearKeptServicesNotStarted drops every startup record of a kept/closed block,

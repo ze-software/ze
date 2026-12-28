@@ -1772,6 +1772,13 @@ entry no command can be compared with, such as a pattern that does not compile,
 is refused by validation, commit and reload. A start keeps it, its broken deny
 entry denies every command that reaches it, and the log and `ze doctor` report
 the profile under `doctor-service-not-started`.
+
+The fix of a kept block ends in a commit. A managed device refuses a commit, so
+on a managed start the fix names the hub's copy of the configuration instead.
+It also names the way through `request fleet disable`, because the kept block
+can be the one that keeps the device from its hub. A device corrected that way
+holds its own configuration until the hub adopts it, which the fix says too.
+<!-- source: internal/component/managed/doctor.go -- KeptBlockFix, fixOnHub -->
 <!-- source: internal/component/config/service_blocks.go -- RegisterClosedBlock, matchTreeFailure, keptBlocks -->
 <!-- source: internal/component/config/infra/register.go -- init -->
 <!-- source: cmd/ze/hub/service_not_started.go -- excludedBlockReport, keptBlockRefusal -->

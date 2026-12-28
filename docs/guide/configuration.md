@@ -6826,6 +6826,7 @@ bus {
             secret "per-client-token-min-32-chars!!!";
             source-address 198.51.100.1;  # required: bind outbound hub TLS to this local IP, or auto
             ca central-hub-root;          # optional: pki ca entry holding the hub's issuing root
+            relay-profile read-only;      # optional: authorization profile for commands the hub runs here
         }
     }
 }
