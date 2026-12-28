@@ -1,0 +1,152 @@
+# Test: firewall backend vpp per-network-instance NAT44-ED with overlapping
+#       LAN subnets, SNAT + reactive masquerade + DNAT across VRFs 1001/1002,
+#       and cross-instance mismatch refusals.
+#
+# QUESTION: Under `firewall backend vpp` with two non-default network instances
+#           (`red` table 1001, `blue` table 1002) sharing overlapping 10.0.0.0/24:
+#           1. Does `ze config validate` accept per-instance SNAT, masquerade,
+#              and DNAT across multiple VRFs while refusing two source NATs in
+#              the same instance and cross-instance DNAT mismatches?
+#           2. Does the stubbed `ze` daemon program per-VRF `nat44_ed_add_del_vrf_table`,
+#              `nat44_ed_add_del_vrf_route` (`table_vrf_id == vrf_id`), `VrfID`-keyed
+#              pool ranges (`snat` + reactive `masquerade`) and DNATs, and tear
+#              down departed VRF tables/routes/pools cleanly on reload?
+# WHY NOT A UNIT TEST: Unit tests call `Verify` and `applyWithOpsLocked` in Go;
+# only `ze config validate` + the stubbed `ze` daemon prove compiled YANG
+# validation, tree topology extraction, and live GoVPP VRF NAT RPC sequences.
+#
+# VALIDATES: spec-vrf-vpp-advanced Phase 4, AC-5.
+# PREVENTS: sharing global VRF 0 pool state across VRFs, leaking VRF tables on
+#           instance removal, or accepting multiple source NATs per instance.
+#
+# RUN: ./le test vpp --draft --pattern vpp-nat44-multi-ni
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=120s
+
+stdin=vpp-valid-multi-nat:terminator=EOF_VALID_MULTI
+vpp { enabled false; }
+interface {
+	backend vpp;
+	dummy wan-red { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	dummy lan-red { unit 0 { ipv4 { address [ 10.0.0.1/24 ]; } } }
+	dummy wan-blue { unit 0 { ipv4 { address [ 203.0.113.20/24 ]; } } }
+	dummy lan-blue { unit 0 { ipv4 { address [ 10.0.0.1/24 ]; } } }
+}
+network {
+	instance red { table 1001; interface [ lan-red wan-red ]; }
+	instance blue { table 1002; interface [ lan-blue wan-blue ]; }
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain post {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term red-snat {
+				when { output-interface wan-red; output-network-instance red; }
+				then { snat { to "198.51.100.10-198.51.100.11"; } }
+			}
+			term blue-masq {
+				when { output-interface wan-blue; output-network-instance blue; }
+				then { masquerade; }
+			}
+		}
+		chain pre {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term red-dnat {
+				when {
+					input-interface wan-red;
+					input-network-instance red;
+					destination-address 198.51.100.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then { dnat { to "10.0.0.2:8443"; } }
+			}
+		}
+	}
+}
+EOF_VALID_MULTI
+
+stdin=vpp-two-src-same-ni:refused=config-plugin-verify:terminator=EOF_TWO_SRC_NI
+vpp { enabled false; }
+interface {
+	backend vpp;
+	dummy wan-r1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	dummy wan-r2 { unit 0 { ipv4 { address [ 198.51.100.2/24 ]; } } }
+}
+network {
+	instance red { table 1001; interface [ wan-r1 wan-r2 ]; }
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain post {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term red-1 { when { output-interface wan-r1; } then { masquerade; } }
+			term red-2 { when { output-interface wan-r2; } then { snat { to 198.51.100.10; } } }
+		}
+	}
+}
+EOF_TWO_SRC_NI
+
+stdin=vpp-dnat-cross-ni:refused=config-plugin-verify:terminator=EOF_DNAT_CROSS_NI
+vpp { enabled false; }
+interface {
+	backend vpp;
+	dummy lo0 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	dummy lo1 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+}
+network {
+	instance red { table 1001; interface [ lo1 ]; }
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain post {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term masq-def { when { output-interface lo0; } then { masquerade; } }
+		}
+		chain pre {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term dnat-red {
+				when {
+					input-interface lo1;
+					destination-address 203.0.113.1/32;
+					protocol tcp;
+					destination-port 80;
+				}
+				then { dnat { to "10.0.0.2:8080"; } }
+			}
+		}
+	}
+}
+EOF_DNAT_CROSS_NI
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-valid-multi-nat:exit=0
+cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-two-src-same-ni:exit=1
+expect=stdout:contains=same network instance
+cmd=foreground:seq=3:exec=ze config validate -:stdin=vpp-dnat-cross-ni:exit=1
+expect=stdout:contains=without a matching source NAT term in the same network instance
+
+cmd=foreground:seq=4:exec=le test fixture vpp/vpp-nat44-multi-ni $PORT:timeout=90s:exit=0
+expect=stderr:pattern=OK: VPP multi-instance NAT44-ED tables, routes, pools, and teardown verified with zero unhandled

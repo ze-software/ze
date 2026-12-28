@@ -494,18 +494,21 @@ refused NAT form over the merged tables of all owners. `Verify`,
 `interfaceRoleUsages`, `verifyVPPNATTree`, and `reconcileWithOps` all call
 `planNAT` so commit validation and runtime apply cannot disagree.
 
-- **Single outside interface and output feature:** At most one source NAT action
-  (`masquerade` or `snat`) is accepted across all tables, in the `default`
-  network instance (VRF 0) only. It sits in `family ip`,
-  `hook postrouting`, `policy accept`, matching one exact `output-interface`.
-  Each `dnat` term sits in `family ip`, `hook prerouting`, `policy accept`, and
-  references that interface in `input-interface`. It must match one `/32` IPv4
-  `destination-address`, `protocol tcp` or `protocol udp`, and one
-  `destination-port`, with one IPv4 target address and port. Duplicate external
-  `(address, protocol, port)` mappings and tags over 63 bytes are refused. Both
-  `planNAT` and `verifyVPPNATTree` refuse `input-network-instance` or
-  `output-network-instance` matches inside NAT terms as well as `masquerade`,
-  `snat`, or `dnat` on an interface assigned to a non-default `network instance`.
+- **Per-instance NAT44-ED planner, ownership, and VRF isolation:** At most
+  one source NAT action (`masquerade` or `snat`) is accepted per routing
+  instance (`default` VRF `0`, or a named `network instance` table ID
+  `1000..1999`). It sits in `family ip`, `hook postrouting`, `policy accept`,
+  matching one exact `output-interface` (and optional matching
+  `output-network-instance`). Each `dnat` term sits in `family ip`,
+  `hook prerouting`, `policy accept`, references the same instance's outside
+  interface in `input-interface` (with optional matching
+  `input-network-instance`), matches one `/32` IPv4 `destination-address`,
+  `protocol tcp` or `protocol udp`, and one `destination-port`, with one IPv4
+  target address and port. Duplicate external `(vrf, address, protocol, port)`
+  mappings and tags over 63 bytes are refused. Multiple instances can run
+  concurrently with identical overlapping internal IPv4 subnets (e.g.,
+  `10.0.0.0/24`), while cross-instance `dnat` / `*-network-instance` mismatches
+  are refused by `planNAT`.
 - **Filter chains beside NAT:** On VPP, arriving packets hit input ACLs before
   NAT44 translates them back, and leaving packets hit output ACLs after NAT44
   translates them. `refuseFilterChainsBesideNAT` refuses arriving filter terms
@@ -514,14 +517,15 @@ refused NAT form over the merged tables of all owners. `Verify`,
   `source-address` or `source-port` outside `hook postrouting` with priority
   above `100` (including plugin-owned tables such as FlowSpec).
 - **Whole-tree masquerade check:** `verifyVPPNATTree` (`tree_check.go`,
-  registered with `config.RegisterTreeValidator`) walks schema-discovered
-  interface lists and refuses a `masquerade` outside interface with more than
-  one configured IPv4 address.
+  registered with `config.RegisterTreeValidator`) attaches candidate
+  `network-instance` topology (via `planNATFromTree`) and refuses any
+  instance's `masquerade` outside interface with more than one configured IPv4
+  address.
 - **Interface role registration:** `interfaceRoleUsages` (`interface_roles.go`,
   registered with `vpp.RegisterInterfaceRoleProvider`) emits one `RoleFeature`
-  usage for the NAT outside interface. Validate and commit therefore refuse
-  bridge or bond conflicts and interface deletion while NAT references that
-  interface.
+  usage for each active NAT instance's outside interface. Validate and commit
+  therefore refuse bridge or bond conflicts and interface deletion while NAT
+  references any instance's outside interface.
 <!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT, refuseFilterChainsBesideNAT -->
 <!-- source: internal/plugins/firewall/vpp/tree_check.go -- verifyVPPNATTree -->
 <!-- source: internal/plugins/firewall/vpp/interface_roles.go -- interfaceRoleUsages, planNATFromTree -->
@@ -535,9 +539,9 @@ looks up non-TCP/UDP/ICMP packets with port 0) to mark ownership inside VPP:
 
 | Record tag | Key fields | Meaning |
 |------------|------------|---------|
-| `ze-nat/outside` | Interface-bound (`ExternalSwIfIndex`), protocol `255`, port `65535`, local `127.0.0.1` | Marks the VPP interface index as Ze-owned for output features and interface-bound pool entries |
-| `ze-nat/pool` | `ExternalAddr` = range start, `LocalAddr` = range end, protocol `255`, lowest free port in `1..65534` | Marks every IPv4 address in `[start, end]` as Ze-owned in the global NAT44 pool |
-| `ze/<table>/<chain>/<term>` | TCP or UDP, `NAT_IS_OUT2IN_ONLY`, external `/32` + port to local host + port | Marks a Ze-owned `dnat` static mapping |
+| `ze-nat/outside` | Interface-bound (`ExternalSwIfIndex`), instance `VrfID`, protocol `255`, port `65535`, local `127.0.0.1` | Marks the VPP interface index and VRF ID as Ze-owned for output features, VRF NAT table/route creation, and interface-bound pool entries |
+| `ze-nat/pool` | `ExternalAddr` = range start, `LocalAddr` = range end, instance `VrfID`, protocol `255`, lowest free port in `1..65534` | Marks every IPv4 address in `[start, end]` inside `VrfID` (or global `^0` in single-default mode) as Ze-owned in VPP's NAT44 pool |
+| `ze/<table>/<chain>/<term>` | TCP or UDP, `NAT_IS_OUT2IN_ONLY`, instance `VrfID`, external `/32` + port to local host + port | Marks a Ze-owned `dnat` static mapping |
 
 Records are written before the objects they cover and deleted after them, so an
 interrupted apply always leaves records covering a superset. VPP lists an
@@ -552,24 +556,28 @@ takes the lowest free port in `1..65534`.
 ### Read phase, foreign-state refusals, and pending interface
 
 `readNATState` runs in step 1 of `reconcileWithOps`, before any ACL, limit, or
-NAT write. It dumps the running NAT44 config, pool addresses, interface-bound
-pool entries, static mappings, interface features, and output interfaces.
+NAT write. It dumps the running NAT44 config, pool addresses (with `VrfID`),
+interface-bound pool entries, static mappings, interface features, output
+interfaces, and VRF NAT tables (`nat44EdVrfTablesDump`).
 
 - When no NAT is wanted and `nat_plugin.so` is absent or NAT44 is disabled,
   `readNATState` marks the NAT step skipped so non-NAT firewalls succeed on a
   VPP without `nat_plugin.so`.
-- When NAT is wanted, `readNATState` refuses non-default NAT44-ED flags or
-  non-zero VRF tables. It finds the outside interface by Ze's `ze:<name>` tag
-  (`vpp.InterfaceTagName`) or VPP's native name. It also refuses a live
+- When NAT is wanted, `readNATState` refuses non-default NAT44-ED plugin flags
+  or non-zero global plugin `insideVrf`/`outsideVrf`, while permitting Ze-owned
+  per-instance VRF NAT tables (`Nat44EdAddDelVrfTable` /
+  `Nat44EdAddDelVrfRoute`) matching `ze-nat/outside` ownership records. It finds
+  each instance's outside interface by Ze's `ze:<name>` tag
+  (`vpp.InterfaceTagName`) or VPP's native name and refuses any live
   `masquerade` interface with more than one IPv4 address.
-- If the configured outside interface does not exist in VPP yet, `readNATState`
-  records `pendingOutsideIface`, writes no NAT for it, and `setNATState` raises
-  `doctor-firewall-vpp-nat-pending`.
-- Any pool address, interface-bound pool entry, or NAT interface feature outside
-  Ze's records refuses the apply before any write. Any foreign static mapping
-  colliding on a wanted `(externalAddr, protocol, externalPort)` refuses it too.
-  Each refusal prints a length-bounded label and the exact `vppctl` removal
-  command.
+- Any configured outside interface that does not exist in VPP yet is added to
+  `pendingOutsideIfaces`, skips writes for that instance alone, and `setNATState`
+  raises `doctor-firewall-vpp-nat-pending`.
+- Any foreign VRF table/route, pool address, interface-bound pool entry, or NAT
+  interface feature outside Ze's records refuses the apply before any write. Any
+  foreign static mapping colliding on a wanted `(vrfID, externalAddr, protocol,
+  externalPort)` refuses it too. Each refusal prints a length-bounded label and
+  the exact `vppctl` removal command.
 <!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState, resolveOutsideInterface, refuseForeignNATState, boundVPPText -->
 <!-- source: internal/component/vpp/interface_tag.go -- InterfaceTagName -->
 
@@ -583,27 +591,31 @@ open sessions:
 1. **Enable NAT44-ED and forwarding:** Enable NAT44 if off, then enable
    forwarding before any interface carries the output feature so packets to the
    router itself are never dropped during setup.
-2. **Write missing ownership records:** Reuse matching existing `ze-nat/outside`
-   and `ze-nat/pool` records, or write missing ones first.
+2. **Write missing ownership records and VRF tables:** Reuse matching existing
+   `ze-nat/outside` and `ze-nat/pool` records (carrying instance `VrfID`), or
+   write missing ones first, then create any missing intra-VRF NAT44-ED VRF
+   table (`Nat44EdAddDelVrfTable`) and route (`Nat44EdAddDelVrfRoute{TableVrfID:
+   T, VrfID: T}`) for each resolved non-default instance.
 3. **Delete conflicting Ze objects:** Delete modified Ze `dnat` mappings sharing
-   `(externalAddr, protocol, externalPort)`. Delete an owned interface-bound
-   pool entry when a new `snat` range includes that interface's address. Delete
-   the outside interface's address from the pool when `masquerade` replaces an
-   `snat` range containing it. Delete a `masquerade` binding whose pool address
-   disappeared while the interface holds another IPv4 address (offline address
-   change before startup).
-4. **Add pool runs or interface binding:** Add maximal contiguous missing runs
-   (`missingAddressRuns`) for `snat`, or bind the outside interface for
-   `masquerade`.
-5. **Enable output feature:** Add the NAT44 output feature on the outside
-   interface if absent.
-6. **Add missing `dnat` mappings:** Add each wanted `dnat` mapping not already
-   present with identical fields.
+   `(vrfID, externalAddr, protocol, externalPort)`, incompatible global `^0`
+   vs explicit `VrfID: 0` pool scopes during single/multi-instance transitions,
+   and conflicting interface-bound vs explicit `snat` pool entries.
+4. **Add pool runs or interface binding:** In single-instance `default` mode, add
+   maximal contiguous missing runs (`missingAddressRuns`) at global `^0` for
+   `snat` or bind `Nat44AddDelInterfaceAddr` for `masquerade`. In multi-instance
+   or non-default mode, add explicit `VrfID` pool runs for `snat` and lower
+   `masquerade` to reactive single-IP `Nat44AddDelAddressRange{VrfID: T}`
+   maintained on interface address events.
+5. **Enable output feature:** Add the NAT44 output feature on each resolved
+   outside interface if absent.
+6. **Add missing `dnat` mappings:** Add each wanted `dnat` mapping per instance
+   (`VrfID`) not already present with identical fields.
 7. **Remove departed objects (`removeDepartedNAT`):** Delete departed Ze `dnat`
    mappings, interface features, live interface-bound pool entries, departed
-   pool runs (`contiguousRuns`), and finally departed `ze-nat/pool` and
-   `ze-nat/outside` records. NAT44 itself stays enabled after the last chain so
-   foreign NAT state is never wiped.
+   pool runs (`contiguousRuns` per `VrfID`), departed `ze-nat/pool` and
+   `ze-nat/outside` records, and finally departed non-default VRF routes and
+   tables. NAT44 itself stays enabled after the last chain so foreign NAT state
+   is never wiped.
 
 Three VPP behaviors shape steps 3, 4, and 7:
 

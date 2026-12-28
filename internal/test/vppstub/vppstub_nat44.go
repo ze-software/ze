@@ -19,7 +19,11 @@ import (
 	"go.fd.io/govpp/binapi/nat_types"
 )
 
-const vppStubNAT44Max = 4096
+const (
+	vppStubNAT44Max                = 4096
+	vppStubNAT44DefaultSessions    = 63488
+	vppStubMsgNat44VRFTablesV2Dump = "nat44_ed_vrf_tables_v2_dump"
+)
 
 type vppStubNAT44StaticKey struct {
 	localIP   ip_types.IP4Address
@@ -44,12 +48,14 @@ type vppStubNAT44Table struct {
 	forwarding   bool
 	insideVrf    uint32
 	outsideVrf   uint32
+	sessions     uint32
 	flags        nat44_ed.Nat44ConfigFlags
 	addrs        []nat44_ed.Nat44AddressDetails
 	ifAddrs      []nat44_ed.Nat44InterfaceAddrDetails
 	ifaces       map[vppStubNAT44IfaceKey]nat44_ed.Nat44InterfaceDetails
 	outputIfaces []interface_types.InterfaceIndex
 	mappings     map[vppStubNAT44StaticKey]nat44_ed.Nat44StaticMappingDetails
+	vrfTables    map[uint32]map[uint32]bool
 }
 
 func (table *vppStubNAT44Table) clearInterface(swIfIndex interface_types.InterfaceIndex) {
@@ -83,6 +89,14 @@ func (table *vppStubNAT44Table) mutate(name string, body []byte) (map[string]any
 		table.insideVrf = request.InsideVrf
 		table.outsideVrf = request.OutsideVrf
 		table.flags = request.Flags
+		if request.Enable {
+			table.sessions = request.Sessions
+			if table.sessions == 0 {
+				table.sessions = vppStubNAT44DefaultSessions
+			}
+		} else {
+			table.sessions = 0
+		}
 		table.mu.Unlock()
 		reply := nat44_ed.Nat44EdPluginEnableDisableReply{}
 		encoded, err := reply.Marshal(nil)
@@ -111,6 +125,10 @@ func (table *vppStubNAT44Table) mutate(name string, body []byte) (map[string]any
 		return table.mutateOutputIface(body)
 	case "nat44_interface_add_del_feature":
 		return table.mutateIfaceFeature(body)
+	case "nat44_ed_add_del_vrf_table":
+		return table.mutateVRFTable(body)
+	case "nat44_ed_add_del_vrf_route":
+		return table.mutateVRFRoute(body)
 	case "nat44_show_running_config":
 		var request nat44_ed.Nat44ShowRunningConfig
 		if len(body) < request.Size() {
@@ -123,6 +141,7 @@ func (table *vppStubNAT44Table) mutate(name string, body []byte) (map[string]any
 		reply := nat44_ed.Nat44ShowRunningConfigReply{
 			InsideVrf:         table.insideVrf,
 			OutsideVrf:        table.outsideVrf,
+			Sessions:          table.sessions,
 			ForwardingEnabled: table.forwarding,
 			Flags:             table.flags,
 		}
@@ -345,6 +364,71 @@ func (table *vppStubNAT44Table) mutateIfaceFeature(body []byte) (map[string]any,
 	return map[string]any{vppStubFieldIsAdd: request.IsAdd, vppStubFieldSwIfIndex: request.SwIfIndex, vppStubFieldFlags: request.Flags}, encoded, err
 }
 
+func (table *vppStubNAT44Table) mutateVRFTable(body []byte) (map[string]any, []byte, error) {
+	var request nat44_ed.Nat44EdAddDelVrfTable
+	if len(body) < request.Size() {
+		return nil, nil, fmt.Errorf("short nat44_ed_add_del_vrf_table body: %d", len(body))
+	}
+	if err := request.Unmarshal(body); err != nil {
+		return nil, nil, err
+	}
+	reply := nat44_ed.Nat44EdAddDelVrfTableReply{}
+	table.mu.Lock()
+	if table.vrfTables == nil {
+		table.vrfTables = make(map[uint32]map[uint32]bool)
+	}
+	if request.IsAdd {
+		if _, exists := table.vrfTables[request.TableVrfID]; exists {
+			reply.Retval = int32(api.VALUE_EXIST)
+		} else if len(table.vrfTables) >= vppStubNAT44Max {
+			reply.Retval = int32(api.LIMIT_EXCEEDED)
+		} else {
+			table.vrfTables[request.TableVrfID] = make(map[uint32]bool)
+		}
+	} else {
+		if _, exists := table.vrfTables[request.TableVrfID]; exists {
+			delete(table.vrfTables, request.TableVrfID)
+		} else {
+			reply.Retval = int32(api.NO_SUCH_ENTRY)
+		}
+	}
+	table.mu.Unlock()
+	encoded, err := reply.Marshal(nil)
+	return map[string]any{vppStubFieldIsAdd: request.IsAdd, vppStubFieldTableID: request.TableVrfID}, encoded, err
+}
+
+func (table *vppStubNAT44Table) mutateVRFRoute(body []byte) (map[string]any, []byte, error) {
+	var request nat44_ed.Nat44EdAddDelVrfRoute
+	if len(body) < request.Size() {
+		return nil, nil, fmt.Errorf("short nat44_ed_add_del_vrf_route body: %d", len(body))
+	}
+	if err := request.Unmarshal(body); err != nil {
+		return nil, nil, err
+	}
+	reply := nat44_ed.Nat44EdAddDelVrfRouteReply{}
+	table.mu.Lock()
+	routes := table.vrfTables[request.TableVrfID]
+	switch {
+	case routes == nil:
+		reply.Retval = int32(api.NO_SUCH_FIB)
+	case request.IsAdd:
+		if routes[request.VrfID] {
+			reply.Retval = int32(api.VALUE_EXIST)
+		} else {
+			routes[request.VrfID] = true
+		}
+	default:
+		if routes[request.VrfID] {
+			delete(routes, request.VrfID)
+		} else {
+			reply.Retval = int32(api.NO_SUCH_ENTRY)
+		}
+	}
+	table.mu.Unlock()
+	encoded, err := reply.Marshal(nil)
+	return map[string]any{vppStubFieldIsAdd: request.IsAdd, vppStubFieldTableID: request.TableVrfID, vppStubFieldVrfID: request.VrfID}, encoded, err
+}
+
 func (state *vppStubState) serveNAT44Dump(
 	writer io.Writer,
 	name string,
@@ -463,7 +547,76 @@ func (state *vppStubState) serveNAT44Dump(
 		}
 		reply := nat44_ed.Nat44EdOutputInterfaceGetReply{Cursor: ^uint32(0)}
 		return state.writeDumpReply(writer, "nat44_ed_output_interface_get_reply", contextID, &reply)
+	case "nat44_ed_vrf_tables_dump", vppStubMsgNat44VRFTablesV2Dump:
+		return state.serveNAT44VRFTablesDump(writer, name, contextID, body)
 	default:
 		return fmt.Errorf("unsupported stub NAT44 dump %q", name)
 	}
+}
+
+func (state *vppStubState) serveNAT44VRFTablesDump(writer io.Writer, name string, contextID uint32, body []byte) error {
+	isV2 := name == vppStubMsgNat44VRFTablesV2Dump
+	if isV2 {
+		var request nat44_ed.Nat44EdVrfTablesV2Dump
+		if len(body) < request.Size() {
+			return fmt.Errorf("short %s body: %d", name, len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return err
+		}
+	} else {
+		var request nat44_ed.Nat44EdVrfTablesDump
+		if len(body) < request.Size() {
+			return fmt.Errorf("short %s body: %d", name, len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return err
+		}
+	}
+	type rowEntry struct {
+		tableVrfID uint32
+		vrfIDs     []uint32
+	}
+	state.nat44.mu.Lock()
+	tableIDs := make([]uint32, 0, len(state.nat44.vrfTables))
+	for id := range state.nat44.vrfTables {
+		tableIDs = append(tableIDs, id)
+	}
+	slices.Sort(tableIDs)
+	rows := make([]rowEntry, 0, len(tableIDs))
+	for _, tableID := range tableIDs {
+		vrfMap := state.nat44.vrfTables[tableID]
+		vrfIDs := make([]uint32, 0, len(vrfMap))
+		for id := range vrfMap {
+			vrfIDs = append(vrfIDs, id)
+		}
+		slices.Sort(vrfIDs)
+		rows = append(rows, rowEntry{tableVrfID: tableID, vrfIDs: vrfIDs})
+	}
+	state.nat44.mu.Unlock()
+	if err := state.writeLog(name, contextID, map[string]any{vppStubFieldCount: len(rows)}); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if isV2 {
+			details := nat44_ed.Nat44EdVrfTablesV2Details{
+				TableVrfID: row.tableVrfID,
+				NVrfIds:    uint32(len(row.vrfIDs)),
+				VrfIds:     row.vrfIDs,
+			}
+			if err := state.writeDumpReply(writer, "nat44_ed_vrf_tables_v2_details", contextID, &details); err != nil {
+				return err
+			}
+			continue
+		}
+		details := nat44_ed.Nat44EdVrfTablesDetails{
+			TableVrfID: row.tableVrfID,
+			NVrfIds:    uint32(len(row.vrfIDs)),
+			VrfIds:     row.vrfIDs,
+		}
+		if err := state.writeDumpReply(writer, "nat44_ed_vrf_tables_details", contextID, &details); err != nil {
+			return err
+		}
+	}
+	return nil
 }

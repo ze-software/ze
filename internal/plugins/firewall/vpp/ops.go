@@ -33,8 +33,8 @@ type vppOps interface {
 	nat44Enable() error
 	nat44Disable() error
 	nat44SetForwarding(enable bool) error
-	nat44AddressDump() ([]netip.Addr, error)
-	nat44AddDelAddressRange(first, last ip_types.IP4Address, isAdd bool) error
+	nat44AddressDump() ([]natPoolAddr, error)
+	nat44AddDelAddressRange(first, last ip_types.IP4Address, vrfID uint32, isAdd bool) error
 	nat44InterfaceAddrDump() ([]interface_types.InterfaceIndex, error)
 	nat44AddDelInterfaceAddr(swIfIndex interface_types.InterfaceIndex, isAdd bool) error
 	nat44AddDelStaticMapping(m natStaticMapping) error
@@ -43,6 +43,9 @@ type vppOps interface {
 	nat44OutputInterfaceDump() ([]interface_types.InterfaceIndex, error)
 	nat44AddDelOutputInterface(swIfIndex interface_types.InterfaceIndex, isAdd bool) error
 	nat44AddDelInterfaceFeature(swIfIndex interface_types.InterfaceIndex, isInside bool, isAdd bool) error
+	nat44EdAddDelVrfTable(tableVrfID uint32, isAdd bool) error
+	nat44EdAddDelVrfRoute(tableVrfID, vrfID uint32, isAdd bool) error
+	nat44EdVrfTablesDump() ([]natVRFTableEntry, error)
 
 	// ipOffsets answers the octet of the packet buffer the IP header starts at,
 	// for each interface where Ze knows it. An interface it leaves out can have
@@ -141,6 +144,19 @@ type aclDumpEntry struct {
 	Index uint32
 	Tag   string
 	Rules []acl_types.ACLRule
+}
+
+// natPoolAddr holds one NAT44-ED pool IPv4 entry returned by Nat44AddressDump.
+type natPoolAddr struct {
+	Addr  netip.Addr
+	VrfID uint32
+}
+
+// natVRFTableEntry holds one NAT44-ED inter-VRF table entry returned by
+// Nat44EdVrfTablesDump or Nat44EdVrfTablesV2Dump.
+type natVRFTableEntry struct {
+	TableVrfID uint32
+	VrfIDs     []uint32
 }
 
 // natStaticMapping holds one NAT44-ED static mapping for add/del/dump.

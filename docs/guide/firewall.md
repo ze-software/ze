@@ -33,7 +33,7 @@ and repeat both traces.
 | Backend | Platform | Default | Mechanism |
 |---------|----------|---------|-----------|
 | `kernel` | Linux | yes | google/nftables netlink library |
-| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and single-interface NAT44-ED ([compatibility and limits](#vpp-backend-compatibility-and-limits)) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
+| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and per-instance NAT44-ED ([compatibility and limits](#vpp-backend-compatibility-and-limits)) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
 ```ze
 firewall {
@@ -2742,9 +2742,13 @@ If VPP refuses a queued configuration commit when it connects:
 
 #### Differences from Linux and known limitations
 
-- **One outside interface per VPP:** VPP shares one NAT44 pool across all
-  interfaces. Translating two internet interfaces requires both
-  `firewall backend kernel` and `interface backend kernel`.
+- **One source NAT per `network-instance` on VPP:** VPP isolates NAT44-ED pools
+  and VRF tables per `network instance` (default VRF `0` plus named instances
+  `1000..1999`), allowing two instances to translate overlapping private IPv4
+  subnets independently. Each instance allows at most one `output-interface`
+  source NAT term (`snat` or `masquerade`); translating multiple WAN
+  interfaces inside the same network instance requires `firewall backend kernel`
+  and `interface backend kernel`.
 - **No DHCP client on VPP:** `dhcp` and `dhcpv6` are kernel-only, so the
   outside interface needs a configured IPv4 address and each `dnat` term needs
   a numeric `/32` public address.

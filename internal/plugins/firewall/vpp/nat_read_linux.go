@@ -33,6 +33,7 @@ const (
 	natPoolRecordPortMin = uint16(1)
 	natPoolRecordPortMax = uint16(65534)
 	noSwIfIndex          = ^interface_types.InterfaceIndex(0)
+	natGlobalPoolVrfID   = ^uint32(0)
 	maxVPPDisplayLen     = 64
 
 	// nat44NonDefaultFlags lists NAT44-ED mode flags that conflict with Ze's
@@ -57,6 +58,28 @@ type natPoolRange struct {
 	record      natStaticMapping
 }
 
+// natPoolKey keys one VPP NAT44 pool address by IPv4 address and VRF table ID.
+type natPoolKey struct {
+	addr  netip.Addr
+	vrfID uint32
+}
+
+// natVRFAddrKey keys port allocation for ze-nat/pool records per VRF and start IP.
+type natVRFAddrKey struct {
+	vrfID uint32
+	addr  netip.Addr
+}
+
+// resolvedNATInstance holds one active planned NAT instance resolved against live VPP interfaces.
+type resolvedNATInstance struct {
+	plan             natInstancePlan
+	pending          bool
+	outside          vppInterface
+	outsideAddrs     []netip.Addr
+	wantedOutsideRec *natStaticMapping
+	wantedPoolRec    *natStaticMapping
+}
+
 // natReconcileState holds the live VPP NAT44 state discovered in step 1 of an
 // apply, together with mutable tracking updated by writeNAT for step 7 removal.
 type natReconcileState struct {
@@ -67,38 +90,36 @@ type natReconcileState struct {
 	// skip is true when NAT44 is absent or disabled and no NAT is wanted.
 	skip bool
 
-	// pendingOutsideIface is non-empty when plan.Active is true but
-	// plan.OutsideInterface does not exist in VPP yet. No NAT state is written
-	// for it while pending.
-	pendingOutsideIface string
+	// pendingOutsideIfaces lists configured outside interfaces that do not exist
+	// in VPP yet. No NAT state is written for pending instances.
+	pendingOutsideIfaces []string
 
-	// outside is the resolved live VPP outside interface when plan.Active && !pending.
-	outside      vppInterface
-	outsideAddrs []netip.Addr
+	// resolved aligns 1:1 with plan.Instances when plan.Active is true.
+	resolved []*resolvedNATInstance
 
 	// liveIfaceByIndex indexes all live VPP interfaces by SwIfIndex.
 	liveIfaceByIndex map[interface_types.InterfaceIndex]vppInterface
 
 	// Discovered live VPP NAT44 state.
-	poolAddrs           map[netip.Addr]bool
+	poolAddrs           map[natPoolKey]bool
 	ifaceAddrs          map[interface_types.InterfaceIndex]bool
 	ifaceFeatures       []natIfaceFeature
 	outputIfaces        map[interface_types.InterfaceIndex]bool
+	liveVRFTables       map[uint32]map[uint32]bool
 	ownedOutsideRecords []natStaticMapping
 	ownedIfaces         map[interface_types.InterfaceIndex]bool
+	ownedVRFs           map[uint32]bool
 	ownedPoolRecords    []natPoolRange
 	ownedDNATs          []natStaticMapping
 	foreignMappings     []natStaticMapping
 	ownedIfaceIPv4s     map[interface_types.InterfaceIndex][]netip.Addr
-	proto255UsedPorts   map[netip.Addr]map[uint16]bool
+	proto255UsedPorts   map[natVRFAddrKey]map[uint16]bool
 
 	// Updated during writeNAT so removeDepartedNAT knows what to keep.
-	wantedOutsideRec *natStaticMapping
-	wantedPoolRec    *natStaticMapping
 	deletedDNATIdx   map[int]bool
 	keptDNATIdx      map[int]bool
 	deletedIfaceAddr map[interface_types.InterfaceIndex]bool
-	removedPoolAddrs map[netip.Addr]bool
+	removedPoolAddrs map[natPoolKey]bool
 
 	// Set by removeDepartedNAT when a ze-nat/outside record must stay because
 	// its interface index no longer exists in VPP (AC-24).
@@ -156,7 +177,7 @@ func readNATState(ops vppOps, plan natPlan, ifaces []vppInterface) (*natReconcil
 			return nil, err
 		}
 	}
-	if plan.Active && state.pendingOutsideIface == "" {
+	if plan.Active && state.hasResolvedInstance() {
 		if err := state.refuseForeignNATState(); err != nil {
 			return nil, err
 		}
@@ -174,16 +195,18 @@ func newNATReconcileState(plan natPlan, cfg nat44Config, ifaces []vppInterface) 
 		cfg:               cfg,
 		ifaces:            ifaces,
 		liveIfaceByIndex:  byIdx,
-		poolAddrs:         make(map[netip.Addr]bool),
+		poolAddrs:         make(map[natPoolKey]bool),
 		ifaceAddrs:        make(map[interface_types.InterfaceIndex]bool),
 		outputIfaces:      make(map[interface_types.InterfaceIndex]bool),
+		liveVRFTables:     make(map[uint32]map[uint32]bool),
 		ownedIfaces:       make(map[interface_types.InterfaceIndex]bool),
+		ownedVRFs:         make(map[uint32]bool),
 		ownedIfaceIPv4s:   make(map[interface_types.InterfaceIndex][]netip.Addr),
-		proto255UsedPorts: make(map[netip.Addr]map[uint16]bool),
+		proto255UsedPorts: make(map[natVRFAddrKey]map[uint16]bool),
 		deletedDNATIdx:    make(map[int]bool),
 		keptDNATIdx:       make(map[int]bool),
 		deletedIfaceAddr:  make(map[interface_types.InterfaceIndex]bool),
-		removedPoolAddrs:  make(map[netip.Addr]bool),
+		removedPoolAddrs:  make(map[natPoolKey]bool),
 	}
 }
 
@@ -220,8 +243,8 @@ func (s *natReconcileState) dumpLiveNAT(ops vppOps) error {
 	if err != nil {
 		return fmt.Errorf("dump NAT44 pool addresses: %w", err)
 	}
-	for _, addr := range pool {
-		s.poolAddrs[addr] = true
+	for _, entry := range pool {
+		s.poolAddrs[natPoolKey{addr: entry.Addr, vrfID: entry.VrfID}] = true
 	}
 
 	ifaceAddrs, err := ops.nat44InterfaceAddrDump()
@@ -251,17 +274,32 @@ func (s *natReconcileState) dumpLiveNAT(ops vppOps) error {
 	for _, idx := range outputs {
 		s.outputIfaces[idx] = true
 	}
+
+	vrfTables, err := ops.nat44EdVrfTablesDump()
+	if err != nil {
+		return fmt.Errorf("dump NAT44 VRF tables: %w", err)
+	}
+	for _, entry := range vrfTables {
+		routes := s.liveVRFTables[entry.TableVrfID]
+		if routes == nil {
+			routes = make(map[uint32]bool, len(entry.VrfIDs))
+			s.liveVRFTables[entry.TableVrfID] = routes
+		}
+		for _, id := range entry.VrfIDs {
+			routes[id] = true
+		}
+	}
 	return nil
 }
 
 func (s *natReconcileState) classifyMappings(mappings []natStaticMapping) {
 	for _, m := range mappings {
 		if m.Protocol == natRecordProtocol && m.ExternalSwIfIndex == noSwIfIndex {
-			ext := ip4ToAddr(m.ExternalAddr)
-			if s.proto255UsedPorts[ext] == nil {
-				s.proto255UsedPorts[ext] = make(map[uint16]bool)
+			key := natVRFAddrKey{vrfID: m.VrfID, addr: ip4ToAddr(m.ExternalAddr)}
+			if s.proto255UsedPorts[key] == nil {
+				s.proto255UsedPorts[key] = make(map[uint16]bool)
 			}
-			s.proto255UsedPorts[ext][m.ExternalPort] = true
+			s.proto255UsedPorts[key][m.ExternalPort] = true
 		}
 
 		switch {
@@ -276,6 +314,9 @@ func (s *natReconcileState) classifyMappings(mappings []natStaticMapping) {
 			if m.Protocol == natRecordProtocol && m.ExternalPort == natOutsideRecordPort {
 				s.ownedOutsideRecords = append(s.ownedOutsideRecords, m)
 				s.ownedIfaces[m.ExternalSwIfIndex] = true
+				if m.VrfID != 0 {
+					s.ownedVRFs[m.VrfID] = true
+				}
 			}
 		case m.Tag == natPoolRecordTag:
 			if m.ExternalSwIfIndex == noSwIfIndex &&
@@ -289,6 +330,9 @@ func (s *natReconcileState) classifyMappings(mappings []natStaticMapping) {
 					last:   last,
 					record: m,
 				})
+				if m.VrfID != 0 {
+					s.ownedVRFs[m.VrfID] = true
+				}
 			}
 		case isNATTag(m.Tag):
 			s.ownedDNATs = append(s.ownedDNATs, m)
@@ -320,37 +364,81 @@ func (s *natReconcileState) readOwnedIfaceAddrs(ops vppOps) error {
 	return nil
 }
 
-func (s *natReconcileState) resolveOutsideAndAddrs(ops vppOps) error {
-	iface, found := resolveOutsideInterface(s.ifaces, s.plan.OutsideInterface)
-	if !found {
-		s.pendingOutsideIface = s.plan.OutsideInterface
-		return nil
-	}
-	s.outside = iface
-
-	addrs, cached := s.ownedIfaceIPv4s[iface.Index]
-	if !cached {
-		var err error
-		addrs, err = ops.interfaceIPv4Addrs(iface.Index)
-		if err != nil {
-			return fmt.Errorf("read IPv4 addresses for outside interface %q: %w", s.plan.OutsideInterface, err)
+func (s *natReconcileState) hasResolvedInstance() bool {
+	for _, inst := range s.resolved {
+		if !inst.pending {
+			return true
 		}
 	}
-	s.outsideAddrs = addrs
+	return false
+}
 
-	if s.plan.SourceKind == natSourceMasquerade && len(addrs) > 1 {
-		var tb textbuf.Buffer
-		return opererr.New(
-			tb.Str(s.plan.OutsideTermLocation).Str(": masquerade interface ").Quoted(s.plan.OutsideInterface).
-				Str(" has ").Int(int64(len(addrs))).Str(" live IPv4 addresses in VPP").String(),
-			"Linux chooses the masquerade address by next hop, while VPP takes only the first address of the interface",
-			"replace masquerade with snat to the wanted address, or remove the extra IPv4 addresses from "+s.plan.OutsideInterface,
-		)
+func (s *natReconcileState) hasLiveVRFTable(vrfID uint32) bool {
+	if _, ok := s.liveVRFTables[vrfID]; ok {
+		return true
+	}
+	if root := s.liveVRFTables[0]; root != nil && root[vrfID] {
+		return true
+	}
+	return false
+}
+
+func (s *natReconcileState) hasLiveVRFRoute(vrfID uint32) bool {
+	if routes := s.liveVRFTables[vrfID]; routes != nil && routes[vrfID] {
+		return true
+	}
+	if root := s.liveVRFTables[0]; root != nil && root[vrfID] {
+		return true
+	}
+	return false
+}
+
+func (s *natReconcileState) resolveOutsideAndAddrs(ops vppOps) error {
+	s.resolved = make([]*resolvedNATInstance, 0, len(s.plan.Instances))
+	for i := range s.plan.Instances {
+		instPlan := s.plan.Instances[i]
+		iface, found := resolveOutsideInterface(s.ifaces, instPlan.OutsideInterface)
+		if !found {
+			s.pendingOutsideIfaces = append(s.pendingOutsideIfaces, instPlan.OutsideInterface)
+			s.resolved = append(s.resolved, &resolvedNATInstance{
+				plan:    instPlan,
+				pending: true,
+			})
+			continue
+		}
+
+		addrs, cached := s.ownedIfaceIPv4s[iface.Index]
+		if !cached {
+			var err error
+			addrs, err = ops.interfaceIPv4Addrs(iface.Index)
+			if err != nil {
+				return fmt.Errorf("read IPv4 addresses for outside interface %q: %w", instPlan.OutsideInterface, err)
+			}
+		}
+
+		if instPlan.SourceKind == natSourceMasquerade && len(addrs) > 1 {
+			var tb textbuf.Buffer
+			return opererr.New(
+				tb.Str(instPlan.OutsideTermLocation).Str(": masquerade interface ").Quoted(instPlan.OutsideInterface).
+					Str(" has ").Int(int64(len(addrs))).Str(" live IPv4 addresses in VPP").String(),
+				"Linux chooses the masquerade address by next hop, while VPP takes only the first address of the interface",
+				"replace masquerade with snat to the wanted address, or remove the extra IPv4 addresses from "+instPlan.OutsideInterface,
+			)
+		}
+
+		s.resolved = append(s.resolved, &resolvedNATInstance{
+			plan:         instPlan,
+			outside:      iface,
+			outsideAddrs: addrs,
+		})
 	}
 	return nil
 }
 
 func (s *natReconcileState) refuseForeignNATState() error {
+	if err := s.refuseForeignVRFTables(); err != nil {
+		return err
+	}
 	if err := s.refuseForeignPoolAddrs(); err != nil {
 		return err
 	}
@@ -363,41 +451,122 @@ func (s *natReconcileState) refuseForeignNATState() error {
 	return s.refuseCollidingForeignMappings()
 }
 
-func (s *natReconcileState) refuseForeignPoolAddrs() error {
-	addrs := make([]netip.Addr, 0, len(s.poolAddrs))
-	for addr := range s.poolAddrs {
-		addrs = append(addrs, addr)
+func (s *natReconcileState) refuseForeignVRFTables() error {
+	tableIDs := make([]uint32, 0, len(s.liveVRFTables))
+	for tableID := range s.liveVRFTables {
+		tableIDs = append(tableIDs, tableID)
 	}
-	slices.SortFunc(addrs, netip.Addr.Compare)
-	for _, addr := range addrs {
-		if s.poolAddrOwned(addr) {
+	slices.Sort(tableIDs)
+	for _, tableID := range tableIDs {
+		routes := s.liveVRFTables[tableID]
+		if tableID != 0 {
+			if !s.ownedVRFs[tableID] {
+				var tb, fix textbuf.Buffer
+				return opererr.New(
+					tb.Str("VPP NAT44 holds foreign VRF table ").Int(int64(tableID)).String(),
+					natForeignPoolWhy,
+					fix.Str("vppctl nat44 del vrf table ").Int(int64(tableID)).String(),
+				)
+			}
+		}
+		destIDs := make([]uint32, 0, len(routes))
+		for destID := range routes {
+			destIDs = append(destIDs, destID)
+		}
+		slices.Sort(destIDs)
+		for _, destID := range destIDs {
+			if destID == 0 {
+				continue
+			}
+			if tableID == 0 {
+				if !s.ownedVRFs[destID] {
+					var tb, fix textbuf.Buffer
+					return opererr.New(
+						tb.Str("VPP NAT44 holds foreign VRF route to table ").Int(int64(destID)).String(),
+						natForeignPoolWhy,
+						fix.Str("vppctl nat44 del vrf table ").Int(int64(destID)).String(),
+					)
+				}
+				continue
+			}
+			if destID != tableID {
+				var tb, fix textbuf.Buffer
+				return opererr.New(
+					tb.Str("VPP NAT44 VRF table ").Int(int64(tableID)).
+						Str(" holds foreign route to VRF ").Int(int64(destID)).String(),
+					natForeignPoolWhy,
+					fix.Str("vppctl nat44 del vrf table ").Int(int64(tableID)).String(),
+				)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *natReconcileState) refuseForeignPoolAddrs() error {
+	keys := make([]natPoolKey, 0, len(s.poolAddrs))
+	for key := range s.poolAddrs {
+		keys = append(keys, key)
+	}
+	slices.SortFunc(keys, compareNATPoolKeys)
+	for _, key := range keys {
+		if s.poolAddrOwned(key) {
 			continue
 		}
 		var tb, fix textbuf.Buffer
+		tb.Str("VPP NAT44 pool holds foreign address ").Str(key.addr.String())
+		fix.Str("vppctl nat44 add address ").Str(key.addr.String())
+		if key.vrfID != 0 && key.vrfID != natGlobalPoolVrfID {
+			tb.Str(" in VRF ").Int(int64(key.vrfID))
+			fix.Str(" tenant-vrf ").Int(int64(key.vrfID))
+		}
+		fix.Str(" del")
 		return opererr.New(
-			tb.Str("VPP NAT44 pool holds foreign address ").Str(addr.String()).String(),
+			tb.String(),
 			natForeignPoolWhy,
-			fix.Str("vppctl nat44 add address ").Str(addr.String()).Str(" del").String(),
+			fix.String(),
 		)
 	}
 	return nil
 }
 
-func (s *natReconcileState) poolAddrOwned(addr netip.Addr) bool {
-	if s.poolAddrInRecords(addr) {
+func compareNATPoolKeys(a, b natPoolKey) int {
+	if cmp := a.addr.Compare(b.addr); cmp != 0 {
+		return cmp
+	}
+	if a.vrfID < b.vrfID {
+		return -1
+	}
+	if a.vrfID > b.vrfID {
+		return 1
+	}
+	return 0
+}
+
+func (s *natReconcileState) poolAddrOwned(key natPoolKey) bool {
+	if s.poolAddrInRecords(key) {
 		return true
 	}
-	for _, addrs := range s.ownedIfaceIPv4s {
-		if slices.Contains(addrs, addr) {
-			return true
+	if key.vrfID == natGlobalPoolVrfID || key.vrfID == 0 {
+		for _, addrs := range s.ownedIfaceIPv4s {
+			if slices.Contains(addrs, key.addr) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func (s *natReconcileState) poolAddrInRecords(addr netip.Addr) bool {
+func (s *natReconcileState) poolAddrInRecords(key natPoolKey) bool {
 	for i := range s.ownedPoolRecords {
-		if inRange(addr, s.ownedPoolRecords[i].first, s.ownedPoolRecords[i].last) {
+		r := &s.ownedPoolRecords[i]
+		if !inRange(key.addr, r.first, r.last) {
+			continue
+		}
+		if r.record.VrfID == key.vrfID {
+			return true
+		}
+		if key.vrfID == natGlobalPoolVrfID && r.record.VrfID == 0 {
 			return true
 		}
 	}
@@ -474,38 +643,52 @@ func (s *natReconcileState) refuseForeignNATInterfaces() error {
 }
 
 func (s *natReconcileState) refuseCollidingForeignMappings() error {
-	for i := range s.plan.DNATs {
-		want := &s.plan.DNATs[i]
-		wantExt := addrToIP4(want.ExtAddr)
-		for _, fm := range s.foreignMappings {
-			if fm.ExternalSwIfIndex != noSwIfIndex {
-				continue
+	for _, inst := range s.resolved {
+		if inst.pending {
+			continue
+		}
+		for i := range inst.plan.DNATs {
+			want := &inst.plan.DNATs[i]
+			wantExt := addrToIP4(want.ExtAddr)
+			for _, fm := range s.foreignMappings {
+				if fm.ExternalSwIfIndex != noSwIfIndex {
+					continue
+				}
+				if fm.VrfID != inst.plan.VrfID {
+					continue
+				}
+				if fm.ExternalAddr != wantExt {
+					continue
+				}
+				if fm.Protocol != want.Protocol {
+					continue
+				}
+				if fm.ExternalPort != want.ExtPort {
+					continue
+				}
+				proto := vppProtoName(want.Protocol)
+				var tb, fix textbuf.Buffer
+				tb.Str(want.Location).Str(": VPP already holds a foreign NAT44 static mapping for ").
+					Str(proto).Byte(' ').Str(want.ExtAddr.String()).Byte(':').Int(int64(want.ExtPort))
+				if inst.plan.VrfID != 0 {
+					tb.Str(" in VRF ").Int(int64(inst.plan.VrfID))
+				}
+				if tag := boundVPPText(fm.Tag, maxVPPDisplayLen); tag != "" {
+					tb.Str(" (tag ").Quoted(tag).Byte(')')
+				}
+				fix.Str("vppctl nat44 add static mapping ").Str(proto).
+					Str(" local ").Str(ip4ToAddr(fm.LocalAddr).String()).Byte(' ').Int(int64(fm.LocalPort)).
+					Str(" external ").Str(want.ExtAddr.String()).Byte(' ').Int(int64(want.ExtPort))
+				if inst.plan.VrfID != 0 {
+					fix.Str(" vrf ").Int(int64(inst.plan.VrfID))
+				}
+				fix.Str(" del")
+				return opererr.New(
+					tb.String(),
+					"VPP holds at most one NAT44 static mapping for each external address, protocol, port, and VRF",
+					fix.String(),
+				)
 			}
-			if fm.ExternalAddr != wantExt {
-				continue
-			}
-			if fm.Protocol != want.Protocol {
-				continue
-			}
-			if fm.ExternalPort != want.ExtPort {
-				continue
-			}
-			proto := vppProtoName(want.Protocol)
-			var tb, fix textbuf.Buffer
-			tb.Str(want.Location).Str(": VPP already holds a foreign NAT44 static mapping for ").
-				Str(proto).Byte(' ').Str(want.ExtAddr.String()).Byte(':').Int(int64(want.ExtPort))
-			if tag := boundVPPText(fm.Tag, maxVPPDisplayLen); tag != "" {
-				tb.Str(" (tag ").Quoted(tag).Byte(')')
-			}
-			fix.Str("vppctl nat44 add static mapping ").Str(proto).
-				Str(" local ").Str(ip4ToAddr(fm.LocalAddr).String()).Byte(' ').Int(int64(fm.LocalPort)).
-				Str(" external ").Str(want.ExtAddr.String()).Byte(' ').Int(int64(want.ExtPort)).
-				Str(" del")
-			return opererr.New(
-				tb.String(),
-				"VPP holds at most one NAT44 static mapping for each external address, protocol, and port",
-				fix.String(),
-			)
 		}
 	}
 	return nil
@@ -567,7 +750,7 @@ func isNATTag(tag string) bool {
 		strings.Count(tag, "/") >= 3
 }
 
-func plannedDNATToMapping(d plannedDNAT) natStaticMapping {
+func plannedDNATToMapping(d plannedDNAT, vrfID uint32) natStaticMapping {
 	return natStaticMapping{
 		IsAdd:             true,
 		Flags:             nat_types.NAT_IS_OUT2IN_ONLY,
@@ -578,11 +761,15 @@ func plannedDNATToMapping(d plannedDNAT) natStaticMapping {
 		ExternalAddr:      addrToIP4(d.ExtAddr),
 		ExternalPort:      d.ExtPort,
 		ExternalSwIfIndex: noSwIfIndex,
-		VrfID:             0,
+		VrfID:             vrfID,
 	}
 }
 
 func makeOutsideRecord(swIfIndex interface_types.InterfaceIndex) natStaticMapping {
+	return makeOutsideRecordVRF(swIfIndex, 0)
+}
+
+func makeOutsideRecordVRF(swIfIndex interface_types.InterfaceIndex, vrfID uint32) natStaticMapping {
 	return natStaticMapping{
 		IsAdd:             true,
 		Flags:             nat_types.NAT_IS_OUT2IN_ONLY,
@@ -593,11 +780,15 @@ func makeOutsideRecord(swIfIndex interface_types.InterfaceIndex) natStaticMappin
 		ExternalAddr:      ip_types.IP4Address{},
 		ExternalPort:      natOutsideRecordPort,
 		ExternalSwIfIndex: swIfIndex,
-		VrfID:             0,
+		VrfID:             vrfID,
 	}
 }
 
 func makePoolRecord(first, last netip.Addr, port uint16) natStaticMapping {
+	return makePoolRecordVRF(first, last, 0, port)
+}
+
+func makePoolRecordVRF(first, last netip.Addr, vrfID uint32, port uint16) natStaticMapping {
 	return natStaticMapping{
 		IsAdd:             true,
 		Flags:             nat_types.NAT_IS_OUT2IN_ONLY,
@@ -608,7 +799,7 @@ func makePoolRecord(first, last netip.Addr, port uint16) natStaticMapping {
 		ExternalAddr:      addrToIP4(first),
 		ExternalPort:      port,
 		ExternalSwIfIndex: noSwIfIndex,
-		VrfID:             0,
+		VrfID:             vrfID,
 	}
 }
 
@@ -621,12 +812,13 @@ func exactDNATMatch(cur, want natStaticMapping) bool {
 		cur.ExternalPort == want.ExternalPort &&
 		cur.ExternalSwIfIndex == noSwIfIndex &&
 		cur.Flags == nat_types.NAT_IS_OUT2IN_ONLY &&
-		cur.VrfID == 0
+		cur.VrfID == want.VrfID
 }
 
 func sameDNATKey(a, b natStaticMapping) bool {
 	return a.ExternalSwIfIndex == noSwIfIndex &&
 		b.ExternalSwIfIndex == noSwIfIndex &&
+		a.VrfID == b.VrfID &&
 		a.ExternalAddr == b.ExternalAddr &&
 		a.Protocol == b.Protocol &&
 		a.ExternalPort == b.ExternalPort
@@ -634,6 +826,7 @@ func sameDNATKey(a, b natStaticMapping) bool {
 
 func samePoolRecord(a, b natStaticMapping) bool {
 	return a.Tag == b.Tag &&
+		a.VrfID == b.VrfID &&
 		a.Protocol == b.Protocol &&
 		a.ExternalAddr == b.ExternalAddr &&
 		a.ExternalPort == b.ExternalPort &&

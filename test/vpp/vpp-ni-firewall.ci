@@ -1,16 +1,19 @@
 # Test: firewall backend vpp with named network instances: per-instance ACL
 #       expansion (`ze/<table>/<chain>/<inst>`), selective member SwIfIndex
 #       binding, live reload, and clean refusals (`connection-state`,
-#       `system conntrack`, non-default NAT44-ED, wrong-direction hooks).
+#       `system conntrack`, cross-instance NAT mismatches, wrong-direction
+#       hooks).
 #
 # QUESTION: Under `firewall backend vpp` paired with named `network instance`s:
 #           1. Does `ze config validate` refuse `connection-state`,
-#              `system conntrack`, non-default `network-instance` NAT44-ED
-#              (`masquerade` / `dnat` on an instance member or matching
-#              `output-network-instance`), wrong-direction hooks
+#              `system conntrack`, cross-instance `network-instance` NAT44-ED
+#              mismatches (`dnat` without matching instance source NAT or
+#              mismatched `output-network-instance`), wrong-direction hooks
 #              (`input-network-instance` on `output`, `output-network-instance`
 #              on `forward`/`input`), and unknown `network-instance`?
-#           2. Does the live daemon + VPP stub expand per-instance filter ACLs
+#           2. Does `ze config validate` accept per-instance NAT44-ED
+#              (`masquerade` in a non-default `network instance`) and does the
+#              live daemon + VPP stub expand per-instance filter ACLs
 #              (`ze/<table>/<chain>/<inst>`) with stateless actions, bind each
 #              ACL strictly to its own instance's `SwIfIndex`es ahead of link
 #              admin-up, and reconcile reloads cleanly without disturbing
@@ -21,12 +24,13 @@
 # `NetworkTopology`, GoVPP binary-API ACL creation/binding/deletion, and SSH
 # CLI `show firewall trace` / `show config running` end to end.
 #
-# VALIDATES: spec-vrf-7-firewall-and-conntrack AC-1, AC-4, AC-5.
+# VALIDATES: spec-vrf-7-firewall-and-conntrack AC-1, AC-4, AC-5;
+#            spec-vrf-vpp-advanced Phase 4 AC-5.
 # PREVENTS:  VPP binding instance ACLs onto wrong-VRF interfaces, leaking
-#            `system conntrack` or non-default NAT44-ED past validate/commit, or
-#            accepting wrong-direction `network-instance` matches.
+#            `system conntrack` or cross-instance NAT mismatches past validate,
+#            or accepting wrong-direction `network-instance` matches.
 #
-# RUN: ./le test vpp -a --pattern vpp-ni-firewall
+# RUN: ./le test vpp --draft --pattern vpp-ni-firewall
 
 option=needs-linux
 option=needs-build-tag:value=ze_vpp:state=present
@@ -72,7 +76,7 @@ firewall {
 }
 EOF_SYS_CT
 
-stdin=vpp-nondefault-nat:refused=config-plugin-verify:terminator=EOF_NONDEF_NAT
+stdin=vpp-nondefault-nat:terminator=EOF_NONDEF_NAT
 vpp { enabled false; }
 interface {
 	backend vpp;
@@ -203,7 +207,7 @@ firewall {
 }
 EOF_UNKNOWN_NI
 
-# Offline AC-4 and hook-direction refusal checks.
+# Offline AC-4, per-instance NAT acceptance, and hook-direction refusal checks.
 cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-conn-state:exit=1
 expect=stdout:contains=connection-state not supported by backend vpp
 
@@ -211,8 +215,7 @@ cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-sys-conntrack:exit=1
 expect=stdout:contains=conntrack
 expect=stdout:contains=ze:backend "kernel"
 
-cmd=foreground:seq=3:exec=ze config validate -:stdin=vpp-nondefault-nat:exit=1
-expect=stdout:contains=masquerade on output-interface "lo1" in network-instance "red" is not supported
+cmd=foreground:seq=3:exec=ze config validate -:stdin=vpp-nondefault-nat:exit=0
 
 cmd=foreground:seq=4:exec=ze config validate -:stdin=vpp-nat-ni-match:exit=1
 expect=stdout:contains=output-network-instance "red" is not supported with snat

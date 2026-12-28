@@ -276,12 +276,34 @@ func TestVPPStubTunnelsWireguardTrafficNAT44Protocols(t *testing.T) {
 		vppStubNativeRequest{message: &nat44_ed.Nat44StaticMappingDump{}, context: 64},
 		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 65},
 		vppStubNativeRequest{message: &nat44_ed.Nat44ShowRunningConfig{}, context: 66},
+		vppStubNativeRequest{message: &nat44_ed.Nat44EdAddDelVrfTable{TableVrfID: 1001, IsAdd: true}, context: 67},
+		vppStubNativeRequest{message: &nat44_ed.Nat44EdAddDelVrfRoute{TableVrfID: 1001, VrfID: 1001, IsAdd: true}, context: 68},
+		vppStubNativeRequest{message: &nat44_ed.Nat44EdVrfTablesV2Dump{}, context: 69},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 70},
 	)
 	if err != nil {
 		t.Fatalf("nat44 batch: %v", err)
 	}
 	if natFrames[3].name != "nat44_address_details" || natFrames[13].name != "nat44_ed_output_interface_details" || natFrames[14].name != "nat44_ed_output_interface_get_reply" {
 		t.Fatalf("unexpected NAT44 frames: %+v", natFrames)
+	}
+	if natFrames[len(natFrames)-2].name != "nat44_ed_vrf_tables_v2_details" {
+		t.Fatalf("unexpected NAT44 VRF table frame: %+v", natFrames[len(natFrames)-2])
+	}
+	var runningCfg nat44_ed.Nat44ShowRunningConfigReply
+	foundRunningCfg := false
+	for _, frame := range natFrames {
+		if frame.name != "nat44_show_running_config_reply" {
+			continue
+		}
+		if err := runningCfg.Unmarshal(frame.body); err != nil {
+			t.Fatalf("unmarshal Nat44ShowRunningConfigReply: %v", err)
+		}
+		foundRunningCfg = true
+		break
+	}
+	if !foundRunningCfg || runningCfg.Sessions == 0 {
+		t.Fatalf("Nat44ShowRunningConfigReply found=%v sessions=%d, want enabled sessions > 0", foundRunningCfg, runningCfg.Sessions)
 	}
 
 	// 3. Protocols: Bond, LACP, L2, QoS, uRPF, IPsec, PPPoE, VRRP.

@@ -24,10 +24,10 @@ const (
 
 // interfaceRoleUsages inspects candidate for per-interface VPP firewall
 // bindings when firewall/backend resolves to vpp. Filter ACLs bind globally
-// across live interfaces and emit no usages. When NAT44-ED is active on one
-// outside interface, interfaceRoleUsages emits one RoleFeature usage naming
-// the source NAT term so VPP interface role validation refuses bond/bridge
-// conflicts and deletions while NAT references that interface.
+// across live interfaces and emit no usages. When NAT44-ED is active on any
+// outside interface, interfaceRoleUsages emits one RoleFeature usage per
+// instance naming the source NAT term so VPP interface role validation refuses
+// bond/bridge conflicts and deletions while NAT references that interface.
 //
 // Safe for concurrent use; does not modify candidate.
 func interfaceRoleUsages(candidate *config.Tree) ([]vppcomp.InterfaceUsage, error) {
@@ -38,18 +38,24 @@ func interfaceRoleUsages(candidate *config.Tree) ([]vppcomp.InterfaceUsage, erro
 	if !plan.Active {
 		return nil, nil
 	}
-	if plan.OutsideInterface == "" {
-		return nil, nil
+	var usages []vppcomp.InterfaceUsage
+	for i := range plan.Instances {
+		inst := &plan.Instances[i]
+		if inst.OutsideInterface == "" {
+			continue
+		}
+		usages = append(usages, vppcomp.InterfaceUsage{
+			Interface: inst.OutsideInterface,
+			Role:      vppcomp.RoleFeature,
+			Source:    "firewall NAT " + inst.OutsideTermLocation,
+		})
 	}
-	return []vppcomp.InterfaceUsage{{
-		Interface: plan.OutsideInterface,
-		Role:      vppcomp.RoleFeature,
-		Source:    "firewall NAT " + plan.OutsideTermLocation,
-	}}, nil
+	return usages, nil
 }
 
-// planNATFromTree parses the firewall tables from candidate when
-// firewall/backend resolves to vpp and runs the shared NAT planner.
+// planNATFromTree parses the firewall tables and network-instance topology from
+// candidate when firewall/backend resolves to vpp and runs the shared NAT
+// planner.
 //
 // Safe for concurrent use; does not modify candidate.
 func planNATFromTree(candidate *config.Tree) (natPlan, error) {
@@ -90,8 +96,38 @@ func planNATFromTree(candidate *config.Tree) (natPlan, error) {
 	if err != nil {
 		return natPlan{}, nil //nolint:nilerr // firewall.VerifyConfig reports firewall syntax errors directly
 	}
+	if topo, hasTopo := topologyFromCandidateTree(candidate); hasTopo {
+		tables = firewall.AttachTopologyToTables(tables, &topo)
+	}
 	plan, _ := planNAT(tables)
 	return plan, nil
+}
+
+func topologyFromCandidateTree(candidate *config.Tree) (firewall.NetworkTopology, bool) {
+	var netSec, ifaceSec map[string]any
+	if netTree := candidate.GetContainer("network"); netTree != nil && !netTree.IsInactive() {
+		netSec = map[string]any{"network": netTree.ToPluginMap()}
+	}
+	if ifaceTree := candidate.GetContainer("interface"); ifaceTree != nil && !ifaceTree.IsInactive() {
+		ifaceSec = map[string]any{"interface": ifaceTree.ToPluginMap()}
+	}
+	topo, ok, err := firewall.NetworkTopologyFromSections(netSec, ifaceSec)
+	if err != nil {
+		return firewall.NetworkTopology{}, false
+	}
+	if !ok {
+		return firewall.NetworkTopology{}, false
+	}
+	// Preserve both logical ethernet names and os-name device aliases in Members
+	// so NAT terms referencing either form match the owning instance.
+	for i := range topo.Instances {
+		inst := &topo.Instances[i]
+		extras := collectTreeEthernetAliases(candidate, inst.Members)
+		if len(extras) > 0 {
+			inst.Members = append(inst.Members, extras...)
+		}
+	}
+	return topo, true
 }
 
 func resolveFirewallBackend(fwTree *config.Tree) (string, error) {

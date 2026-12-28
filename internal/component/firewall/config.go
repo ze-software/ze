@@ -1884,6 +1884,14 @@ func ExtractGlobalOptions(data string) (map[string]string, error) {
 // Ensure slog is used (package has loggerPtr in backend.go).
 var _ = slog.Default
 
+func NetworkTopologyFromSections(networkSec, ifaceSec map[string]any) (NetworkTopology, bool, error) {
+	return networkTopologyFromSections(networkSec, ifaceSec)
+}
+
+func AttachTopologyToTables(tables []Table, topo *NetworkTopology) []Table {
+	return attachTopologyToTables(tables, topo)
+}
+
 func networkTopologyFromSections(networkSec, ifaceSec map[string]any) (NetworkTopology, bool, error) {
 	if len(networkSec) == 0 && len(ifaceSec) == 0 {
 		return NetworkTopology{}, false, nil

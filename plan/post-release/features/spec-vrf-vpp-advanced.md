@@ -2,17 +2,17 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Option A (owner choice, 2026-12-21) keeps unproven VPP v26.06 behaviors refused at verify in Phase 3/Phase 7; this spec tracks the spike, design, and implementation to support them properly. |
 | RFC gaps | - |
 | Depends | spec-vrf (closed), spec-vrf-7-firewall-and-conntrack (closed) |
-| Phase | 9 |
+| Phase | 5/6 |
 | Disposition | REWORK against HEAD (`fcad0851cd`, baseline `ff05e60682` 2026-12-21, checked `2026-12-27`): Phase 3 landed untagged `pipe` cross-connects (`pipe.go`) and Option A refusals split across `cross_connect_vpp.go`, `vpp_cross_connect.go`, and `listener_address.go`; `vpp-deployment-reference.md` recorded pinned `v26.06` `pipe.c` and BVI L2FIB facts; `spec-vrf-7-firewall-and-conntrack` placed NAT44-ED planner checks in `nat_plan.go`/`tree_check.go`. Design reworked onto concrete VPP primitives, Phase 1 `ze-vpp-deployment` spike gates, and complete `## Design documents`. |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -539,20 +539,20 @@ Verified directly against producing files at `HEAD`:
 ## Implementation Steps
 
 ### Phase 1: Pinned VPP `v26.06` Spikes (`internal/le/test/deployment`, `docs/research/vpp-deployment-reference.md`)
-- [ ] Run live probes on `ze-vpp-deployment` (`vpp v26.06-release`) for: (1) non-zero `pipe` `UserInstance >= 1` MAC + 3-pipe `BridgeDomainAddDelV2{Learn: true}` unicast switching without flooding, (2) `lcp_itf_pair_add_del` acceptance vs rejection on `pipeN.0`/`pipeN.1`, and (3) two-VRF overlapping `10.0.0.0/24` `Nat44EdAddDelVrfTable` + `Nat44EdAddDelVrfRoute` + `Nat44AddDelAddressRange{VrfID}` forwarding
-- [ ] Record all verified `## Facts` rows in `docs/research/vpp-deployment-reference.md`
+- [x] Run live probes on `ze-vpp-deployment` (`vpp v26.06-release`) for: (1) non-zero `pipe` `UserInstance >= 1` MAC + 3-pipe `BridgeDomainAddDelV2{Learn: true}` unicast switching without flooding, (2) `lcp_itf_pair_add_del` acceptance vs rejection on `pipeN.0`/`pipeN.1`, and (3) two-VRF overlapping `10.0.0.0/24` `Nat44EdAddDelVrfTable` + `Nat44EdAddDelVrfRoute` + `Nat44AddDelAddressRange{VrfID}` forwarding
+- [x] Record all verified `## Facts` rows in `docs/research/vpp-deployment-reference.md`
 
 ### Phase 2: Item 1 — `cross-connect` VLAN Multiplexing (`internal/plugins/iface/vpp`, `internal/component/iface`, `internal/test/cli`)
-- [ ] Implement per-VLAN `pipe` pairs in `internal/plugins/iface/vpp`, VPP reconnection adoption (`kept.go`), and stub parity (`internal/test/cli`) with unit tests (`TestVPPCreateCrossConnectVLANAndTeardown`)
-- [ ] Lift blanket `vlan-id` refusal in `verifyCrossConnectVPP` (retaining `qos-map` refusal), write & pass `test/vpp/vpp-cc-vlan.ci` (`20/20` on `Rex Claude`), and update `docs/features/interfaces.md`
+- [x] Implement per-VLAN `pipe` pairs in `internal/plugins/iface/vpp`, VPP reconnection adoption (`kept.go`), and stub parity (`internal/test/cli`) with unit tests (`TestVPPCreateCrossConnectVLANAndTeardown`)
+- [x] Lift blanket `vlan-id` refusal in `verifyCrossConnectVPP` (retaining `qos-map` refusal), write & pass `test/vpp/vpp-cc-vlan.ci` (`20/20` on `Rex Claude`), and update `docs/features/interfaces.md`
 
 ### Phase 3: Item 2 — VPP `bridge` + 3+ Instance MAC Learning (`internal/plugins/iface/vpp`, `internal/component/iface`, `internal/test/cli`)
-- [ ] Complete `BridgeDomainDump` adoption, `DeleteBridge`, BVI loopback wiring, `ListInterfaces` bridge-member readback, and `UserInstance >= 1` non-zero `pipe` MAC in `iface/vpp` + stub parity (`TestVPPBridgeDomainLifecycleAndAdopt`)
-- [ ] Widen `list bridge` in `ze-iface-conf.yang` to `ze:backend "kernel vpp"`, lift `verifyNoBridgeOnVPPXC` (keep same-cross-connect loop refusal and `stp true` refusal), pass `test/vpp/vpp-cc-bridge-3ni.ci` (`20/20` on `Rex Claude`), and update `docs/features/interfaces.md`
+- [x] Complete `BridgeDomainDump` adoption, `DeleteBridge`, BVI loopback wiring, `ListInterfaces` bridge-member readback, and `UserInstance >= 1` non-zero `pipe` MAC in `iface/vpp` + stub parity (`TestVPPBridgeDomainLifecycleAndAdopt`)
+- [x] Widen `list bridge` in `ze-iface-conf.yang` to `ze:backend "kernel vpp"`, lift `verifyNoBridgeOnVPPXC` (keep same-cross-connect loop refusal and `stp true` refusal), pass `test/vpp/vpp-cc-bridge-3ni.ci` (`20/20` on `Rex Claude`), and update `docs/features/interfaces.md`
 
 ### Phase 4: Item 4 — Multi-Instance VPP NAT44-ED (`internal/plugins/firewall/vpp`, `internal/test/cli`, docs)
-- [ ] Generalize `nat_plan.go`, `tree_check.go`, `verify.go`, `nat_read_linux.go`, `nat_linux.go`, `nat_events_linux.go` to `Instances []natInstancePlan` keyed by `VrfID`, program `Nat44EdAddDelVrfTable`/`Route` + `VrfID` pools/mappings/ownership records + reactive per-VRF masquerade, add stub parity (`TestVPPPlanNATMultiInstanceAndRefusals`, `TestVPPMultiInstanceNATWriteAndUndo`)
-- [ ] Lift Phase 7 non-default NAT44-ED and `refuseNonZeroNATVRF` refusals for Ze VRF tables, pass `test/vpp/vpp-nat44-multi-ni.ci` (`20/20` on `Rex Claude`), and update `docs/architecture/firewall/fw-6-firewall-vpp.md` and `docs/guide/firewall.md`
+- [x] Generalize `nat_plan.go`, `tree_check.go`, `verify.go`, `nat_read_linux.go`, `nat_linux.go`, `nat_events_linux.go` to `Instances []natInstancePlan` keyed by `VrfID`, program `Nat44EdAddDelVrfTable`/`Route` + `VrfID` pools/mappings/ownership records + reactive per-VRF masquerade, add stub parity (`TestVPPPlanNATMultiInstanceAndRefusals`, `TestVPPMultiInstanceNATWriteAndUndo`)
+- [x] Lift Phase 7 non-default NAT44-ED and `refuseNonZeroNATVRF` refusals for Ze VRF tables, pass `test/vpp/vpp-nat44-multi-ni.ci` (`20/20` on `Rex Claude`), and update `docs/architecture/firewall/fw-6-firewall-vpp.md` and `docs/guide/firewall.md`
 
 ### Phase 5: Item 3 — BGP / LCP Across VPP `cross-connect` (`internal/plugins/iface/vpp`, `internal/component/bgp/config`, `internal/plugins/networkinstance`)
 - [ ] Apply the Phase-1-settled LCP cross-connect mechanism (`pipe` `HostSideOwned` LCP TAP + mirrored Linux VRF; plus optional `0111` VPP patch or TAP+L2-xconnect fallback if resolved) and lift `validateBGPVPPCrossConnect` + `refuseNonLCPAddressListener`

@@ -6,6 +6,7 @@
 package firewallvpp
 
 import (
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -37,50 +38,37 @@ func verifyVPPNATTree(tree *config.Tree) error {
 	if err != nil {
 		return err
 	}
-	if plan.Active && plan.OutsideInterface != "" {
-		if instName, ok := treeInterfaceNetworkInstance(tree, plan.OutsideInterface); ok {
-			action := natActionSNAT
-			if plan.SourceKind == natSourceMasquerade {
-				action = natActionMasquerade
-			}
-			return refuseNonDefaultNATInterface(plan.OutsideTermLocation, action, "output-interface", plan.OutsideInterface, instName)
-		}
-	}
-	for i := range plan.DNATs {
-		d := &plan.DNATs[i]
-		if d.Iface == "" {
-			continue
-		}
-		if instName, ok := treeInterfaceNetworkInstance(tree, d.Iface); ok {
-			return refuseNonDefaultNATInterface(d.Location, natActionDNAT, "input-interface", d.Iface, instName)
-		}
-	}
 	if !plan.Active {
 		return nil
 	}
-	if plan.SourceKind != natSourceMasquerade {
-		return nil
+	var errs []error
+	for i := range plan.Instances {
+		inst := &plan.Instances[i]
+		if inst.SourceKind != natSourceMasquerade {
+			continue
+		}
+		if inst.OutsideInterface == "" {
+			continue
+		}
+		addrs, err := configuredIPv4Addresses(tree, inst.OutsideInterface)
+		if err != nil {
+			return err
+		}
+		if len(addrs) <= 1 {
+			continue
+		}
+		var tb textbuf.Buffer
+		what := tb.Str(inst.OutsideTermLocation).Str(": masquerade on interface ").
+			Quoted(inst.OutsideInterface).Str(" with ").Int(int64(len(addrs))).
+			Str(" configured IPv4 addresses (").Join(addrs, ", ").
+			Str(") is not supported by backend vpp").String()
+		why := "Linux chooses the masquerade address by next hop, while VPP NAT44 takes only the first IPv4 address of the interface"
+		fix := tb.Reset().Str("replace masquerade with snat to ").Str(addrs[0]).
+			Str(" (or the wanted address), keep one IPv4 address on ").Str(inst.OutsideInterface).
+			Str(", or ").Str(kernelFix).String()
+		errs = append(errs, opererr.New(what, why, fix))
 	}
-	if plan.OutsideInterface == "" {
-		return nil
-	}
-	addrs, err := configuredIPv4Addresses(tree, plan.OutsideInterface)
-	if err != nil {
-		return err
-	}
-	if len(addrs) <= 1 {
-		return nil
-	}
-	var tb textbuf.Buffer
-	what := tb.Str(plan.OutsideTermLocation).Str(": masquerade on interface ").
-		Quoted(plan.OutsideInterface).Str(" with ").Int(int64(len(addrs))).
-		Str(" configured IPv4 addresses (").Join(addrs, ", ").
-		Str(") is not supported by backend vpp").String()
-	why := "Linux chooses the masquerade address by next hop, while VPP NAT44 takes only the first IPv4 address of the interface"
-	fix := tb.Reset().Str("replace masquerade with snat to ").Str(addrs[0]).
-		Str(" (or the wanted address), keep one IPv4 address on ").Str(plan.OutsideInterface).
-		Str(", or ").Str(kernelFix).String()
-	return opererr.New(what, why, fix)
+	return errors.Join(errs...)
 }
 
 // configuredIPv4Addresses returns the configured IPv4 addresses on targetIface
@@ -262,71 +250,41 @@ func sortedTreeKeys(m map[string]*config.Tree) []string {
 	return keys
 }
 
-func treeInterfaceNetworkInstance(tree *config.Tree, targetIface string) (string, bool) {
-	netTree := tree.GetContainer("network")
-	if netTree == nil {
-		return "", false
-	}
-	if netTree.IsInactive() {
-		return "", false
-	}
-	instances := netTree.GetList("instance")
-	if len(instances) == 0 {
-		return "", false
-	}
-	targetOS, hasTargetOS := resolveTreeEthernetOSName(tree, targetIface)
-	for _, instName := range sortedTreeKeys(instances) {
-		inst := instances[instName]
-		if inst == nil {
-			continue
-		}
-		if inst.IsInactive() {
-			continue
-		}
-		for _, member := range activeTreeLeafList(inst, "interface") {
-			if member == targetIface {
-				return instName, true
-			}
-			if hasTargetOS && member == targetOS {
-				return instName, true
-			}
-			if memberOS, ok := resolveTreeEthernetOSName(tree, member); ok && memberOS == targetIface {
-				return instName, true
-			}
-		}
-	}
-	return "", false
-}
-
-func resolveTreeEthernetOSName(tree *config.Tree, ifaceName string) (string, bool) {
+func collectTreeEthernetAliases(tree *config.Tree, members []string) []string {
 	ifaceTree := tree.GetContainer("interface")
 	if ifaceTree == nil {
-		return "", false
+		return nil
 	}
 	if ifaceTree.IsInactive() {
-		return "", false
+		return nil
 	}
 	eths := ifaceTree.GetList("ethernet")
 	if len(eths) == 0 {
-		return "", false
+		return nil
 	}
-	parent, vlan, hasVLAN := strings.Cut(ifaceName, ".")
-	entry := eths[parent]
-	if isIfaceEntryDisabled(entry) {
-		return "", false
+	var aliases []string
+	for _, ethName := range sortedTreeKeys(eths) {
+		entry := eths[ethName]
+		if isIfaceEntryDisabled(entry) {
+			continue
+		}
+		if entry.IsLeafInactive("os-name") {
+			continue
+		}
+		osName, ok := entry.Get("os-name")
+		if !ok {
+			continue
+		}
+		if osName == "" {
+			continue
+		}
+		for _, m := range members {
+			if m == osName {
+				aliases = append(aliases, ethName)
+			} else if vlan, hasVLAN := strings.CutPrefix(m, osName+"."); hasVLAN {
+				aliases = append(aliases, ethName+"."+vlan)
+			}
+		}
 	}
-	if entry.IsLeafInactive("os-name") {
-		return "", false
-	}
-	osName, ok := entry.Get("os-name")
-	if !ok {
-		return "", false
-	}
-	if osName == "" {
-		return "", false
-	}
-	if hasVLAN {
-		return osName + "." + vlan, true
-	}
-	return osName, true
+	return aliases
 }

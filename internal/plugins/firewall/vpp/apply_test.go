@@ -172,12 +172,12 @@ func (f *fakeOps) nat44SetForwarding(enable bool) error {
 	return nil
 }
 
-func (f *fakeOps) nat44AddressDump() ([]netip.Addr, error) {
+func (f *fakeOps) nat44AddressDump() ([]natPoolAddr, error) {
 	return nil, nil
 }
 
-func (f *fakeOps) nat44AddDelAddressRange(first, last ip_types.IP4Address, isAdd bool) error {
-	f.calls = append(f.calls, fmt.Sprintf("nat44AddrRange:%v-%v:add=%v", first, last, isAdd))
+func (f *fakeOps) nat44AddDelAddressRange(first, last ip_types.IP4Address, vrfID uint32, isAdd bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("nat44AddrRange:%v-%v:vrf=%d:add=%v", first, last, vrfID, isAdd))
 	return nil
 }
 
@@ -221,6 +221,20 @@ func (f *fakeOps) nat44AddDelInterfaceFeature(swIfIndex interface_types.Interfac
 	}
 	f.calls = append(f.calls, fmt.Sprintf("nat44IfaceFeature:%d:%s:add=%v", swIfIndex, side, isAdd))
 	return nil
+}
+
+func (f *fakeOps) nat44EdAddDelVrfTable(tableVrfID uint32, isAdd bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("nat44VrfTable:%d:add=%v", tableVrfID, isAdd))
+	return nil
+}
+
+func (f *fakeOps) nat44EdAddDelVrfRoute(tableVrfID, vrfID uint32, isAdd bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("nat44VrfRoute:%d->%d:add=%v", tableVrfID, vrfID, isAdd))
+	return nil
+}
+
+func (f *fakeOps) nat44EdVrfTablesDump() ([]natVRFTableEntry, error) {
+	return nil, nil
 }
 
 func (f *fakeOps) nat44StaticMappingDump() ([]natStaticMapping, error) {

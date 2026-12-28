@@ -349,7 +349,7 @@ func TestVPPNetworkInstanceACLAndRefusals(t *testing.T) {
 		requireRefusal(t, err, "ct helper assignment not supported by backend vpp")
 	})
 
-	t.Run("refuses non-default network-instance NAT44-ED in planNAT and verifyVPPNATTree", func(t *testing.T) {
+	t.Run("accepts per-instance non-default NAT44-ED and refuses cross-instance mismatches", func(t *testing.T) {
 		masqRed := []firewall.Table{{
 			Name:     "ze_nat",
 			Family:   firewall.FamilyIP,
@@ -360,13 +360,12 @@ func TestVPPNetworkInstanceACLAndRefusals(t *testing.T) {
 				Actions: []firewall.Action{firewall.Masquerade{}},
 			})},
 		}}
-		err := Verify(masqRed)
-		requireRefusal(t, err, `masquerade on output-interface "eth1" in network-instance "red" is not supported`, kernelFixText)
-		if _, ok := errors.AsType[*opererr.Error](err); !ok {
-			t.Errorf("non-default NAT refusal must be *opererr.Error, got %T: %v", err, err)
+		if err := Verify(masqRed); err != nil {
+			t.Fatalf("Verify refused valid non-default instance NAT44-ED: %v", err)
 		}
 
-		dnatRed := []firewall.Table{{
+		// DNAT on "red" interface "eth1" without a matching source NAT in "red" is refused.
+		dnatCrossInst := []firewall.Table{{
 			Name:     "ze_nat",
 			Family:   firewall.FamilyIP,
 			Topology: topo,
@@ -388,9 +387,9 @@ func TestVPPNetworkInstanceACLAndRefusals(t *testing.T) {
 				}),
 			},
 		}}
-		requireRefusal(t, Verify(dnatRed), `dnat on input-interface "eth1" in network-instance "red" is not supported`)
+		requireRefusal(t, Verify(dnatCrossInst), `dnat on input-interface "eth1" (network-instance "red") without a matching source NAT term in the same network instance`)
 
-		// Explicit input/output-network-instance match in a NAT term is also refused.
+		// Explicit output-network-instance mismatched from output-interface's instance is refused.
 		natWithNIMatch := []firewall.Table{{
 			Name:     "ze_nat",
 			Family:   firewall.FamilyIP,
@@ -403,7 +402,8 @@ func TestVPPNetworkInstanceACLAndRefusals(t *testing.T) {
 		}}
 		requireRefusal(t, Verify(natWithNIMatch), `output-network-instance "red" is not supported with snat`)
 
-		// verifyVPPNATTree refuses non-default NAT outside interface via direct name and os-name.
+		// verifyVPPNATTree resolves logical ethernet names and os-name to instance topology
+		// cleanly, enforcing multi-IP masquerade checks per instance.
 		tree := parseFirewallRoleTree(t, `
 interface {
 	backend vpp;
@@ -434,9 +434,17 @@ firewall {
 	}
 }
 `)
+		if err := verifyVPPNATTree(tree); err != nil {
+			t.Fatalf("verifyVPPNATTree refused single-IP non-default masquerade: %v", err)
+		}
 
-		treeErr := verifyVPPNATTree(tree)
-		requireRefusal(t, treeErr, `masquerade on output-interface "wan" in network-instance "red" is not supported`, kernelFixText)
+		usages, err := interfaceRoleUsages(tree)
+		if err != nil {
+			t.Fatalf("interfaceRoleUsages: %v", err)
+		}
+		if len(usages) != 1 || usages[0].Interface != "wan" {
+			t.Fatalf("interfaceRoleUsages = %+v, want wan RoleFeature", usages)
+		}
 
 		// Default-instance NAT44-ED remains accepted when non-default VRFs exist.
 		defTree := parseFirewallRoleTree(t, `

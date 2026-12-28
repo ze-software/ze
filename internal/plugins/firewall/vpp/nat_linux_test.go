@@ -77,10 +77,10 @@ func TestBuildDNATMappingProtocol(t *testing.T) {
 		if err != nil {
 			t.Fatalf("protocol %q: planNAT: %v", tt.proto, err)
 		}
-		if len(plan.DNATs) != 1 {
-			t.Fatalf("protocol %q: len(DNATs) = %d, want 1", tt.proto, len(plan.DNATs))
+		if len(plan.Instances) != 1 || len(plan.Instances[0].DNATs) != 1 {
+			t.Fatalf("protocol %q: got instances=%+v, want 1 DNAT", tt.proto, plan.Instances)
 		}
-		m := plannedDNATToMapping(plan.DNATs[0])
+		m := plannedDNATToMapping(plan.Instances[0].DNATs[0], plan.Instances[0].VrfID)
 		if m.Protocol != tt.want {
 			t.Errorf("protocol %q: mapping.Protocol = %d, want %d", tt.proto, m.Protocol, tt.want)
 		}

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/bits"
 	"net/netip"
 	"slices"
 	"strings"
@@ -87,13 +88,13 @@ type backend struct {
 	// lock never held across VPP I/O or firewall.ReapplyBackendWithCause.
 	natStateMu sync.Mutex
 
-	// outsideIfaceName is the configured NAT outside interface name from the
+	// outsideIfaceNames holds all configured NAT outside interface names from the
 	// most recent successful apply, or empty when no NAT chain is active.
-	outsideIfaceName string
+	outsideIfaceNames []string
 
-	// pendingOutsideIface is non-empty when the configured NAT outside interface
-	// did not exist in VPP during the most recent apply.
-	pendingOutsideIface string
+	// pendingOutsideIfaces lists configured NAT outside interfaces that did not
+	// exist in VPP during the most recent apply.
+	pendingOutsideIfaces []string
 
 	// hasStaleInterfaceRecord is true when a ze-nat/outside record and its
 	// interface-bound pool entry had to remain in VPP because the interface was
@@ -219,7 +220,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 			b.aclIndexes = make(map[string]uint32)
 			b.lastApplied = nil
 			b.lastBoundIndexes = nil
-			b.setNATState("", "", false)
+			b.setNATState(nil, nil, false)
 			b.natEvents.notifyApplied()
 			return nil
 		}
@@ -272,7 +273,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	b.aclIndexes = newACLIndexes
 	b.limits = next
 	b.lastBoundIndexes = boundIndexes
-	b.setNATState(nat.OutsideInterface, natState.pendingOutsideIface, natState.hasStaleInterfaceRecord)
+	b.setNATState(nat.OutsideInterfaces(), natState.pendingOutsideIfaces, natState.hasStaleInterfaceRecord)
 	b.natEvents.notifyApplied()
 
 	cp := make([]firewall.Table, len(desired))
@@ -729,9 +730,9 @@ func (g *govppOps) nat44SetForwarding(enable bool) error {
 	return nil
 }
 
-func (g *govppOps) nat44AddressDump() ([]netip.Addr, error) {
+func (g *govppOps) nat44AddressDump() ([]natPoolAddr, error) {
 	rctx := g.ch.SendMultiRequest(&nat44_ed.Nat44AddressDump{})
-	var addrs []netip.Addr
+	var addrs []natPoolAddr
 	for {
 		d := &nat44_ed.Nat44AddressDetails{}
 		last, err := rctx.ReceiveReply(d)
@@ -741,15 +742,18 @@ func (g *govppOps) nat44AddressDump() ([]netip.Addr, error) {
 		if last {
 			return addrs, nil
 		}
-		addrs = append(addrs, netip.AddrFrom4(d.IPAddress))
+		addrs = append(addrs, natPoolAddr{
+			Addr:  netip.AddrFrom4(d.IPAddress),
+			VrfID: d.VrfID,
+		})
 	}
 }
 
-func (g *govppOps) nat44AddDelAddressRange(first, last ip_types.IP4Address, isAdd bool) error {
+func (g *govppOps) nat44AddDelAddressRange(first, last ip_types.IP4Address, vrfID uint32, isAdd bool) error {
 	req := &nat44_ed.Nat44AddDelAddressRange{
 		FirstIPAddress: first,
 		LastIPAddress:  last,
-		VrfID:          ^uint32(0),
+		VrfID:          vrfID,
 		IsAdd:          isAdd,
 	}
 	reply := &nat44_ed.Nat44AddDelAddressRangeReply{}
@@ -760,6 +764,82 @@ func (g *govppOps) nat44AddDelAddressRange(first, last ip_types.IP4Address, isAd
 		return fmt.Errorf("Nat44AddDelAddressRange: %w", apiErr)
 	}
 	return nil
+}
+
+func (g *govppOps) nat44EdAddDelVrfTable(tableVrfID uint32, isAdd bool) error {
+	req := &nat44_ed.Nat44EdAddDelVrfTable{
+		TableVrfID: tableVrfID,
+		IsAdd:      isAdd,
+	}
+	reply := &nat44_ed.Nat44EdAddDelVrfTableReply{}
+	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		return fmt.Errorf("Nat44EdAddDelVrfTable: %w", err)
+	}
+	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
+		return fmt.Errorf("Nat44EdAddDelVrfTable: %w", apiErr)
+	}
+	return nil
+}
+
+func (g *govppOps) nat44EdAddDelVrfRoute(tableVrfID, vrfID uint32, isAdd bool) error {
+	req := &nat44_ed.Nat44EdAddDelVrfRoute{
+		TableVrfID: tableVrfID,
+		VrfID:      vrfID,
+		IsAdd:      isAdd,
+	}
+	reply := &nat44_ed.Nat44EdAddDelVrfRouteReply{}
+	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		return fmt.Errorf("Nat44EdAddDelVrfRoute: %w", err)
+	}
+	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
+		return fmt.Errorf("Nat44EdAddDelVrfRoute: %w", apiErr)
+	}
+	return nil
+}
+
+// nat44EdVrfTablesDump queries VPP's NAT44-ED VRF routing table. VPP v26.06
+// sends nat44_ed_vrf_tables_details even in response to nat44_ed_vrf_tables_v2_dump
+// (mismatched reply message ID in GoVPP), so Ze calls nat44_ed_vrf_tables_dump directly.
+func (g *govppOps) nat44EdVrfTablesDump() ([]natVRFTableEntry, error) {
+	return g.dumpNATVRFTablesV1()
+}
+
+func (g *govppOps) dumpNATVRFTablesV1() ([]natVRFTableEntry, error) {
+	rctx := g.ch.SendMultiRequest(&nat44_ed.Nat44EdVrfTablesDump{})
+	var out []natVRFTableEntry
+	for {
+		d := &nat44_ed.Nat44EdVrfTablesDetails{}
+		last, err := rctx.ReceiveReply(d)
+		if err != nil {
+			return nil, fmt.Errorf("Nat44EdVrfTablesDump: %w", err)
+		}
+		if last {
+			return out, nil
+		}
+		out = append(out, normalizeNATVRFTableDetails(d.TableVrfID, d.VrfIds))
+	}
+}
+
+func normalizeNATVRFTableDetails(tableVrfID uint32, rawIDs []uint32) natVRFTableEntry {
+	tableID := normalizeVPPNATVRFID(tableVrfID)
+	ids := make([]uint32, len(rawIDs))
+	for i, raw := range rawIDs {
+		ids[i] = normalizeVPPNATVRFID(raw)
+	}
+	return natVRFTableEntry{
+		TableVrfID: tableID,
+		VrfIDs:     ids,
+	}
+}
+
+// normalizeVPPNATVRFID repairs VPP v26.06's byte-swapped VRF ID encoding in
+// nat44_ed_vrf_tables_dump (vrf_ids encoded in host order while binapi decodes
+// big-endian, e.g. 1001 -> 0xe9030000).
+func normalizeVPPNATVRFID(raw uint32) uint32 {
+	if swapped := bits.ReverseBytes32(raw); raw >= 0x01000000 && swapped < 0x00100000 {
+		return swapped
+	}
+	return raw
 }
 
 func (g *govppOps) nat44InterfaceAddrDump() ([]interface_types.InterfaceIndex, error) {

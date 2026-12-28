@@ -981,7 +981,8 @@ func (state *vppStubState) serveConnectionScopedOrDump(
 	case "policer_dump", "policer_dump_v2", "classify_session_dump":
 		return true, state.serveTrafficDump(connection, name, contextID, body)
 	case "nat44_address_dump", "nat44_interface_addr_dump", "nat44_interface_dump",
-		"nat44_static_mapping_dump", "nat44_ed_output_interface_get":
+		"nat44_static_mapping_dump", "nat44_ed_output_interface_get",
+		"nat44_ed_vrf_tables_dump", vppStubMsgNat44VRFTablesV2Dump:
 		return true, state.serveNAT44Dump(connection, name, contextID, body)
 	case "sw_bond_interface_dump", "sw_member_interface_dump", "sw_interface_lacp_dump",
 		"bridge_domain_dump", "l2_xconnect_dump", "qos_record_dump", "urpf_interface_dump",
@@ -1118,7 +1119,8 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 	case "nat44_ed_plugin_enable_disable", "nat44_forwarding_enable_disable",
 		"nat44_add_del_address_range", "nat44_add_del_interface_addr",
 		"nat44_add_del_static_mapping_v2", "nat44_ed_add_del_output_interface",
-		"nat44_interface_add_del_feature", "nat44_show_running_config":
+		"nat44_interface_add_del_feature", "nat44_show_running_config",
+		"nat44_ed_add_del_vrf_table", "nat44_ed_add_del_vrf_route":
 		var err error
 		fields, replyBody, err = state.nat44.mutate(name, body)
 		if err != nil {

@@ -106,7 +106,7 @@ func TestNATPlanAccepted(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if plan.Active || plan.SourceKind != natSourceNone || plan.OutsideInterface != "" || len(plan.DNATs) != 0 {
+		if plan.Active || len(plan.Instances) != 0 {
 			t.Fatalf("got %+v, want empty inactive plan", plan)
 		}
 	})
@@ -124,16 +124,20 @@ func TestNATPlanAccepted(t *testing.T) {
 		if err != nil {
 			t.Fatalf("planNAT: %v", err)
 		}
-		if !plan.Active || plan.SourceKind != natSourceMasquerade || plan.OutsideInterface != "wan0" {
+		if !plan.Active || len(plan.Instances) != 1 {
 			t.Fatalf("unexpected source plan: %+v", plan)
 		}
-		if plan.OutsideTermLocation != `table "wan" chain "srcnat" term "out"` {
-			t.Errorf("OutsideTermLocation = %q", plan.OutsideTermLocation)
+		inst := plan.Instances[0]
+		if inst.VrfID != 0 || inst.SourceKind != natSourceMasquerade || inst.OutsideInterface != "wan0" {
+			t.Fatalf("unexpected default instance plan: %+v", inst)
 		}
-		if len(plan.DNATs) != 3 {
-			t.Fatalf("len(DNATs) = %d, want 3", len(plan.DNATs))
+		if inst.OutsideTermLocation != `table "wan" chain "srcnat" term "out"` {
+			t.Errorf("OutsideTermLocation = %q", inst.OutsideTermLocation)
 		}
-		got := plan.DNATs[0]
+		if len(inst.DNATs) != 3 {
+			t.Fatalf("len(DNATs) = %d, want 3", len(inst.DNATs))
+		}
+		got := inst.DNATs[0]
 		if got.Tag != "ze/ze_wan/dstnat/web" ||
 			got.ExtAddr != netip.MustParseAddr("203.0.113.10") ||
 			got.Protocol != protocolTCP ||
@@ -142,11 +146,11 @@ func TestNATPlanAccepted(t *testing.T) {
 			got.LocalPort != 8443 {
 			t.Errorf("DNATs[0] = %+v", got)
 		}
-		if plan.DNATs[1].Protocol != protocolUDP || plan.DNATs[1].ExtPort != 53 {
-			t.Errorf("DNATs[1] = %+v", plan.DNATs[1])
+		if inst.DNATs[1].Protocol != protocolUDP || inst.DNATs[1].ExtPort != 53 {
+			t.Errorf("DNATs[1] = %+v", inst.DNATs[1])
 		}
-		if plan.DNATs[2].ExtPort != 65535 || plan.DNATs[2].LocalPort != 65535 {
-			t.Errorf("DNATs[2] = %+v", plan.DNATs[2])
+		if inst.DNATs[2].ExtPort != 65535 || inst.DNATs[2].LocalPort != 65535 {
+			t.Errorf("DNATs[2] = %+v", inst.DNATs[2])
 		}
 		if err := Verify(tables); err != nil {
 			t.Fatalf("Verify refused accepted NAT config: %v", err)
@@ -174,13 +178,17 @@ func TestNATPlanAccepted(t *testing.T) {
 				if wantEnd == "" {
 					wantEnd = tc.start
 				}
-				if !plan.Active || plan.SourceKind != natSourceSNAT ||
-					plan.SNATStart != netip.MustParseAddr(tc.start) ||
-					plan.SNATEnd != netip.MustParseAddr(wantEnd) {
+				if !plan.Active || len(plan.Instances) != 1 {
 					t.Fatalf("unexpected snat plan: %+v", plan)
 				}
-				if len(plan.DNATs) != 1 {
-					t.Fatalf("len(DNATs) = %d, want 1", len(plan.DNATs))
+				inst := plan.Instances[0]
+				if inst.SourceKind != natSourceSNAT ||
+					inst.SNATStart != netip.MustParseAddr(tc.start) ||
+					inst.SNATEnd != netip.MustParseAddr(wantEnd) {
+					t.Fatalf("unexpected snat instance plan: %+v", inst)
+				}
+				if len(inst.DNATs) != 1 {
+					t.Fatalf("len(DNATs) = %d, want 1", len(inst.DNATs))
 				}
 			})
 		}

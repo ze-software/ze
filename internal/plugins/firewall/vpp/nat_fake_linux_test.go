@@ -44,6 +44,8 @@ type natVPP struct {
 	liveIPv4s     map[interface_types.InterfaceIndex][]netip.Addr
 	cfg           nat44Config
 	pool          map[netip.Addr]bool
+	vrfPools      map[uint32]map[netip.Addr]bool
+	vrfTables     map[uint32]map[uint32]bool
 	ifaceAddrs    map[interface_types.InterfaceIndex]bool
 	outputIfaces  map[interface_types.InterfaceIndex]bool
 	ifaceFeatures map[interface_types.InterfaceIndex]nat_types.NatConfigFlags
@@ -73,6 +75,8 @@ func newNATVPP() *natVPP {
 		liveIfaces:    make(map[interface_types.InterfaceIndex]vppInterface),
 		liveIPv4s:     make(map[interface_types.InterfaceIndex][]netip.Addr),
 		pool:          make(map[netip.Addr]bool),
+		vrfPools:      make(map[uint32]map[netip.Addr]bool),
+		vrfTables:     make(map[uint32]map[uint32]bool),
 		ifaceAddrs:    make(map[interface_types.InterfaceIndex]bool),
 		outputIfaces:  make(map[interface_types.InterfaceIndex]bool),
 		ifaceFeatures: make(map[interface_types.InterfaceIndex]nat_types.NatConfigFlags),
@@ -238,44 +242,125 @@ func (v *natVPP) nat44SetForwarding(enable bool) error {
 	})
 }
 
-func (v *natVPP) nat44AddressDump() ([]netip.Addr, error) {
+func (v *natVPP) nat44AddressDump() ([]natPoolAddr, error) {
 	if v.failAddrDumpOnUndo {
 		return nil, core.ErrReplyTimeout
 	}
-	var out []netip.Addr
+	var out []natPoolAddr
 	for addr := range v.pool {
-		out = append(out, addr)
+		out = append(out, natPoolAddr{Addr: addr, VrfID: natGlobalPoolVrfID})
 	}
-	slices.SortFunc(out, netip.Addr.Compare)
+	for vrfID, addrs := range v.vrfPools {
+		for addr := range addrs {
+			out = append(out, natPoolAddr{Addr: addr, VrfID: vrfID})
+		}
+	}
+	slices.SortFunc(out, func(a, b natPoolAddr) int {
+		if cmp := a.Addr.Compare(b.Addr); cmp != 0 {
+			return cmp
+		}
+		if a.VrfID < b.VrfID {
+			return -1
+		}
+		if a.VrfID > b.VrfID {
+			return 1
+		}
+		return 0
+	})
 	return out, nil
 }
 
-func (v *natVPP) nat44AddDelAddressRange(first, last ip_types.IP4Address, isAdd bool) error {
+func (v *natVPP) nat44AddDelAddressRange(first, last ip_types.IP4Address, vrfID uint32, isAdd bool) error {
 	lo := ip4ToAddr(first)
 	hi := ip4ToAddr(last)
 	op := fmt.Sprintf("pool:%s-%s:add=%v", lo, hi, isAdd)
+	if vrfID != natGlobalPoolVrfID {
+		op = fmt.Sprintf("pool:%s-%s:vrf=%d:add=%v", lo, hi, vrfID, isAdd)
+	}
 	return v.recordWrite(op, func() error {
 		loU := uint64(ip4ToUint32(lo))
 		hiU := uint64(ip4ToUint32(hi))
+		targetPool := v.pool
+		if vrfID != natGlobalPoolVrfID {
+			if v.vrfPools[vrfID] == nil && isAdd {
+				v.vrfPools[vrfID] = make(map[netip.Addr]bool)
+			}
+			targetPool = v.vrfPools[vrfID]
+		}
 		for cur := loU; cur <= hiU; cur++ {
 			addr := uint32ToIP4(uint32(cur))
 			if isAdd && v.failRangeAtAddr.IsValid() && addr == v.failRangeAtAddr {
 				return errScripted
 			}
 			if isAdd {
-				if v.pool[addr] {
+				if v.pool[addr] || targetPool[addr] {
 					return api.VALUE_EXIST
 				}
-				v.pool[addr] = true
+				targetPool[addr] = true
 			} else {
-				if !v.pool[addr] {
+				if targetPool == nil || !targetPool[addr] {
 					return api.NO_SUCH_ENTRY
 				}
-				delete(v.pool, addr)
+				delete(targetPool, addr)
 			}
+		}
+		if vrfID != natGlobalPoolVrfID && !isAdd && len(targetPool) == 0 {
+			delete(v.vrfPools, vrfID)
 		}
 		return nil
 	})
+}
+
+func (v *natVPP) nat44EdAddDelVrfTable(tableVrfID uint32, isAdd bool) error {
+	op := fmt.Sprintf("vrfTable:%d:add=%v", tableVrfID, isAdd)
+	return v.recordWrite(op, func() error {
+		if isAdd {
+			if _, exists := v.vrfTables[tableVrfID]; exists {
+				return api.VALUE_EXIST
+			}
+			v.vrfTables[tableVrfID] = make(map[uint32]bool)
+			return nil
+		}
+		if _, exists := v.vrfTables[tableVrfID]; !exists {
+			return api.NO_SUCH_ENTRY
+		}
+		delete(v.vrfTables, tableVrfID)
+		return nil
+	})
+}
+
+func (v *natVPP) nat44EdAddDelVrfRoute(tableVrfID, vrfID uint32, isAdd bool) error {
+	op := fmt.Sprintf("vrfRoute:%d->%d:add=%v", tableVrfID, vrfID, isAdd)
+	return v.recordWrite(op, func() error {
+		routes := v.vrfTables[tableVrfID]
+		if routes == nil {
+			return api.NO_SUCH_FIB
+		}
+		if isAdd {
+			if routes[vrfID] {
+				return api.VALUE_EXIST
+			}
+			routes[vrfID] = true
+			return nil
+		}
+		if !routes[vrfID] {
+			return api.NO_SUCH_ENTRY
+		}
+		delete(routes, vrfID)
+		return nil
+	})
+}
+
+func (v *natVPP) nat44EdVrfTablesDump() ([]natVRFTableEntry, error) {
+	tableIDs := slices.Sorted(maps.Keys(v.vrfTables))
+	out := make([]natVRFTableEntry, 0, len(tableIDs))
+	for _, tableID := range tableIDs {
+		out = append(out, natVRFTableEntry{
+			TableVrfID: tableID,
+			VrfIDs:     slices.Sorted(maps.Keys(v.vrfTables[tableID])),
+		})
+	}
+	return out, nil
 }
 
 func (v *natVPP) nat44InterfaceAddrDump() ([]interface_types.InterfaceIndex, error) {
@@ -340,6 +425,9 @@ func (v *natVPP) nat44AddDelStaticMapping(m natStaticMapping) error {
 func (v *natVPP) addStaticMapping(m natStaticMapping) error {
 	newExt, hasNewExt := v.mappingResolvedExt(m)
 	for _, existing := range v.mappings {
+		if existing.VrfID != m.VrfID {
+			continue
+		}
 		if m.ExternalSwIfIndex != noSwIfIndex && existing.ExternalSwIfIndex == m.ExternalSwIfIndex &&
 			existing.Protocol == m.Protocol && existing.ExternalPort == m.ExternalPort {
 			return api.VALUE_EXIST
@@ -358,6 +446,9 @@ func (v *natVPP) addStaticMapping(m natStaticMapping) error {
 
 func (v *natVPP) delStaticMapping(m natStaticMapping) error {
 	for i, existing := range v.mappings {
+		if existing.VrfID != m.VrfID {
+			continue
+		}
 		if m.ExternalSwIfIndex != noSwIfIndex {
 			if existing.ExternalSwIfIndex == m.ExternalSwIfIndex &&
 				existing.Protocol == m.Protocol &&
@@ -477,6 +568,8 @@ func (v *natVPP) nat44AddDelInterfaceFeature(swIfIndex interface_types.Interface
 type natVPPSnapshot struct {
 	cfg           nat44Config
 	pool          []netip.Addr
+	vrfPools      map[uint32][]netip.Addr
+	vrfTables     map[uint32][]uint32
 	ifaceAddrs    []interface_types.InterfaceIndex
 	outputIfaces  []interface_types.InterfaceIndex
 	ifaceFeatures []natIfaceFeature
@@ -489,6 +582,27 @@ func (v *natVPP) snapshot() natVPPSnapshot {
 		pool = append(pool, a)
 	}
 	slices.SortFunc(pool, netip.Addr.Compare)
+
+	var vrfPools map[uint32][]netip.Addr
+	if len(v.vrfPools) > 0 {
+		vrfPools = make(map[uint32][]netip.Addr, len(v.vrfPools))
+		for vrfID, addrs := range v.vrfPools {
+			list := make([]netip.Addr, 0, len(addrs))
+			for a := range addrs {
+				list = append(list, a)
+			}
+			slices.SortFunc(list, netip.Addr.Compare)
+			vrfPools[vrfID] = list
+		}
+	}
+
+	var vrfTables map[uint32][]uint32
+	if len(v.vrfTables) > 0 {
+		vrfTables = make(map[uint32][]uint32, len(v.vrfTables))
+		for tableID, routes := range v.vrfTables {
+			vrfTables[tableID] = slices.Sorted(maps.Keys(routes))
+		}
+	}
 
 	var feats []natIfaceFeature
 	for _, idx := range slices.Sorted(maps.Keys(v.ifaceFeatures)) {
@@ -503,6 +617,8 @@ func (v *natVPP) snapshot() natVPPSnapshot {
 	return natVPPSnapshot{
 		cfg:           v.cfg,
 		pool:          pool,
+		vrfPools:      vrfPools,
+		vrfTables:     vrfTables,
 		ifaceAddrs:    slices.Sorted(maps.Keys(v.ifaceAddrs)),
 		outputIfaces:  slices.Sorted(maps.Keys(v.outputIfaces)),
 		ifaceFeatures: feats,
@@ -511,6 +627,12 @@ func (v *natVPP) snapshot() natVPPSnapshot {
 }
 
 func compareMappings(a, b natStaticMapping) int {
+	if a.VrfID != b.VrfID {
+		if a.VrfID < b.VrfID {
+			return -1
+		}
+		return 1
+	}
 	if a.Tag != b.Tag {
 		if a.Tag < b.Tag {
 			return -1
@@ -545,6 +667,12 @@ func assertSnapshotEqual(t *testing.T, label string, want, got natVPPSnapshot) {
 	}
 	if !slices.Equal(want.pool, got.pool) {
 		t.Errorf("%s: pool = %v, want %v", label, got.pool, want.pool)
+	}
+	if !maps.EqualFunc(want.vrfPools, got.vrfPools, slices.Equal) {
+		t.Errorf("%s: vrfPools = %v, want %v", label, got.vrfPools, want.vrfPools)
+	}
+	if !maps.EqualFunc(want.vrfTables, got.vrfTables, slices.Equal) {
+		t.Errorf("%s: vrfTables = %v, want %v", label, got.vrfTables, want.vrfTables)
 	}
 	if !slices.Equal(want.ifaceAddrs, got.ifaceAddrs) {
 		t.Errorf("%s: ifaceAddrs = %v, want %v", label, got.ifaceAddrs, want.ifaceAddrs)

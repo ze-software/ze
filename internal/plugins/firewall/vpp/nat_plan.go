@@ -52,8 +52,8 @@ const (
 type natSourceKind uint8
 
 const (
-	// natSourceNone means no source NAT action is configured.
-	natSourceNone natSourceKind = iota
+	// Zero value represents no source NAT action configured.
+	_ natSourceKind = iota
 	// natSourceMasquerade translates leaving connections to the outside interface's IPv4 address.
 	natSourceMasquerade
 	// natSourceSNAT translates leaving connections to addresses in [SNATStart, SNATEnd].
@@ -73,9 +73,11 @@ type plannedDNAT struct {
 	LocalPort uint16
 }
 
-// natPlan is the desired VPP NAT44-ED state planned across all firewall tables.
-type natPlan struct {
-	Active              bool
+// natInstancePlan is the desired VPP NAT44-ED state for one routing
+// instance (VRF 0 for "default", or 1000..1999 for named network instances).
+type natInstancePlan struct {
+	InstanceName        string
+	VrfID               uint32
 	OutsideInterface    string
 	OutsideTermLocation string
 	SourceKind          natSourceKind
@@ -84,43 +86,89 @@ type natPlan struct {
 	DNATs               []plannedDNAT
 }
 
+// natPlan is the desired VPP NAT44-ED state partitioned across all instances.
+type natPlan struct {
+	Active    bool
+	Instances []natInstancePlan
+}
+
+// DefaultOnly reports whether NAT is planned solely for the default instance
+// (VRF 0), where VPP's legacy global pool/interface-addr bindings apply.
+func (p natPlan) DefaultOnly() bool {
+	return len(p.Instances) == 1 && p.Instances[0].VrfID == 0
+}
+
+// OutsideInterfaces returns all planned NAT outside interface names in order.
+func (p natPlan) OutsideInterfaces() []string {
+	var out []string
+	for i := range p.Instances {
+		if p.Instances[i].OutsideInterface != "" {
+			out = append(out, p.Instances[i].OutsideInterface)
+		}
+	}
+	return out
+}
+
+// HasMasquerade reports whether any instance plans a masquerade source action.
+func (p natPlan) HasMasquerade() bool {
+	for i := range p.Instances {
+		if p.Instances[i].SourceKind == natSourceMasquerade {
+			return true
+		}
+	}
+	return false
+}
+
+// FirstTermLocation returns the first planned source NAT term location, if any.
+func (p natPlan) FirstTermLocation() string {
+	for i := range p.Instances {
+		if p.Instances[i].OutsideTermLocation != "" {
+			return p.Instances[i].OutsideTermLocation
+		}
+	}
+	return ""
+}
+
 type srcNATCandidate struct {
 	location   string
 	actionName string
 	kind       natSourceKind
 	oif        string
+	outNetInst string
 	snatStart  netip.Addr
 	snatEnd    netip.Addr
 }
 
 type dnatMatches struct {
-	iif     string
-	extAddr netip.Addr
-	proto   uint8
-	extPort uint16
-	ok      bool
+	iif       string
+	inNetInst string
+	extAddr   netip.Addr
+	proto     uint8
+	extPort   uint16
+	ok        bool
 }
 
 type dnatCandidate struct {
-	planned plannedDNAT
-	iif     string
-	valid   bool
+	planned   plannedDNAT
+	iif       string
+	inNetInst string
+	valid     bool
 }
 
 type dnatKey struct {
+	vrfID   uint32
 	extAddr netip.Addr
 	proto   uint8
 	extPort uint16
 }
 
-// planNAT validates every NAT chain across desired and answers the single
-// desired VPP NAT44-ED plan or every refusal collected across all tables.
-// Verify, interfaceRoleUsages, verifyVPPNATTree, and the apply path all call
-// planNAT so none of them can disagree about accepted or refused NAT forms.
+// planNAT validates every NAT chain across desired and answers the
+// per-instance desired VPP NAT44-ED plans or every refusal collected across all
+// tables. Verify, interfaceRoleUsages, verifyVPPNATTree, and the apply path all
+// call planNAT so none of them can disagree about accepted or refused NAT forms.
 //
-// Even when an error is returned, plan carries OutsideInterface,
-// OutsideTermLocation, SourceKind, and Active whenever a unique source NAT
-// term with an exact output-interface was found, so tree checks and role
+// Even when an error is returned, plan carries Instances whenever source NAT
+// terms with exact output-interfaces were found, so tree checks and role
 // validation can still surface interface issues in the same commit.
 func planNAT(desired []firewall.Table) (natPlan, error) {
 	var (
@@ -162,47 +210,67 @@ func planNAT(desired []firewall.Table) (natPlan, error) {
 		}
 	}
 
-	if len(srcActions) == 1 {
-		src := srcActions[0]
-		if src.oif != "" {
-			plan.Active = true
-			plan.OutsideInterface = src.oif
-			plan.OutsideTermLocation = src.location
-			plan.SourceKind = src.kind
-			if src.kind == natSourceSNAT {
-				plan.SNATStart = src.snatStart
-				plan.SNATEnd = src.snatEnd
-			}
-			if instName, inVRF := nonDefaultInterfaceInstance(desired, src.oif); inVRF {
-				errs = append(errs, refuseNonDefaultNATInterface(src.location, src.actionName, natLeafOutputInterface, src.oif, instName))
+	byVrf := make(map[uint32]*natInstancePlan)
+	srcByVrf := make(map[uint32][]srcNATCandidate)
+
+	for _, src := range srcActions {
+		if src.oif == "" {
+			continue
+		}
+		instName, vrfID := interfaceInstanceInfo(desired, src.oif)
+		if src.outNetInst != "" {
+			if !desiredHasInstance(desired, src.outNetInst) || src.outNetInst != instName {
+				errs = append(errs, refuseNATNetworkInstanceMatch(src.location, src.actionName, natLeafOutputNetworkInst, src.outNetInst))
 			}
 		}
-	} else if len(srcActions) > 1 {
-		first := srcActions[0]
-		for _, extra := range srcActions[1:] {
-			errs = append(errs, refuseSecondSourceNAT(first, extra))
+		srcByVrf[vrfID] = append(srcByVrf[vrfID], src)
+		if len(srcByVrf[vrfID]) == 1 {
+			instPlan := &natInstancePlan{
+				InstanceName:        instName,
+				VrfID:               vrfID,
+				OutsideInterface:    src.oif,
+				OutsideTermLocation: src.location,
+				SourceKind:          src.kind,
+			}
+			if src.kind == natSourceSNAT {
+				instPlan.SNATStart = src.snatStart
+				instPlan.SNATEnd = src.snatEnd
+			}
+			byVrf[vrfID] = instPlan
+		} else {
+			errs = append(errs, refuseSecondSourceNAT(srcByVrf[vrfID][0], src))
 		}
 	}
 
 	seenDNAT := make(map[dnatKey]string, len(dnatEntries))
 	for _, entry := range dnatEntries {
+		var entryInstName string
+		var entryVrfID uint32
 		if entry.iif != "" {
-			if instName, inVRF := nonDefaultInterfaceInstance(desired, entry.iif); inVRF {
-				errs = append(errs, refuseNonDefaultNATInterface(entry.planned.Location, natActionDNAT, natLeafInputInterface, entry.iif, instName))
+			entryInstName, entryVrfID = interfaceInstanceInfo(desired, entry.iif)
+			if entry.inNetInst != "" {
+				if !desiredHasInstance(desired, entry.inNetInst) || entry.inNetInst != entryInstName {
+					errs = append(errs, refuseNATNetworkInstanceMatch(entry.planned.Location, natActionDNAT, natLeafInputNetworkInstance, entry.inNetInst))
+				}
 			}
+		} else if entry.inNetInst != "" {
+			errs = append(errs, refuseNATNetworkInstanceMatch(entry.planned.Location, natActionDNAT, natLeafInputNetworkInstance, entry.inNetInst))
 		}
-		if len(srcActions) == 0 {
+
+		vrfSrcs := srcByVrf[entryVrfID]
+		switch {
+		case len(srcActions) == 0:
 			errs = append(errs, refuseDNATWithoutSourceNAT(entry.planned.Location, entry.iif))
-		} else if len(srcActions) == 1 {
-			src := srcActions[0]
-			if src.oif != "" && entry.iif != "" && entry.iif != src.oif {
-				errs = append(errs, refuseDNATInterfaceMismatch(entry.planned.Location, entry.iif, src))
-			}
+		case entry.iif != "" && len(vrfSrcs) == 0:
+			errs = append(errs, refuseDNATWithoutInstanceSourceNAT(entry.planned.Location, entry.iif, entryInstName))
+		case len(vrfSrcs) == 1 && entry.iif != "" && entry.iif != vrfSrcs[0].oif:
+			errs = append(errs, refuseDNATInterfaceMismatch(entry.planned.Location, entry.iif, vrfSrcs[0]))
 		}
 		if !entry.valid {
 			continue
 		}
 		key := dnatKey{
+			vrfID:   entryVrfID,
 			extAddr: entry.planned.ExtAddr,
 			proto:   entry.planned.Protocol,
 			extPort: entry.planned.ExtPort,
@@ -212,11 +280,23 @@ func planNAT(desired []firewall.Table) (natPlan, error) {
 			continue
 		}
 		seenDNAT[key] = entry.planned.Location
-		plan.DNATs = append(plan.DNATs, entry.planned)
+		if instPlan, ok := byVrf[entryVrfID]; ok {
+			instPlan.DNATs = append(instPlan.DNATs, entry.planned)
+		}
 	}
 
+	vrfIDs := make([]uint32, 0, len(byVrf))
+	for vrfID := range byVrf {
+		vrfIDs = append(vrfIDs, vrfID)
+	}
+	slices.Sort(vrfIDs)
+	for _, vrfID := range vrfIDs {
+		plan.Instances = append(plan.Instances, *byVrf[vrfID])
+	}
+	plan.Active = len(plan.Instances) > 0
+
 	if plan.Active || hasNATAction {
-		natRef := plan.OutsideTermLocation
+		natRef := plan.FirstTermLocation()
 		if natRef == "" {
 			natRef = firstNATLoc
 		}
@@ -318,7 +398,7 @@ func planNATTerm(
 		if len(snats) == 0 {
 			primaryAction = natActionMasquerade
 		}
-		oif, matchErrs := validateNATSourceMatches(loc, primaryAction, term.Matches)
+		oif, outNetInst, matchErrs := validateNATSourceMatches(loc, primaryAction, term.Matches)
 		errs = append(errs, matchErrs...)
 
 		for _, s := range snats {
@@ -329,6 +409,7 @@ func planNATTerm(
 				actionName: natActionSNAT,
 				kind:       natSourceSNAT,
 				oif:        oif,
+				outNetInst: outNetInst,
 				snatStart:  start,
 				snatEnd:    end,
 			})
@@ -341,6 +422,7 @@ func planNATTerm(
 				actionName: natActionMasquerade,
 				kind:       natSourceMasquerade,
 				oif:        oif,
+				outNetInst: outNetInst,
 			})
 		}
 	}
@@ -353,8 +435,9 @@ func planNATTerm(
 			localAddr, localPort, actOK, actErrs := validateDNATAction(tbl, ch, loc, d)
 			errs = append(errs, actErrs...)
 			dnatOut = append(dnatOut, dnatCandidate{
-				iif:   matched.iif,
-				valid: matched.ok && actOK && len(tag) <= aclTagMaxLen,
+				iif:       matched.iif,
+				inNetInst: matched.inNetInst,
+				valid:     matched.ok && actOK && len(tag) <= aclTagMaxLen,
 				planned: plannedDNAT{
 					Tag:       tag,
 					Location:  loc,
@@ -512,12 +595,14 @@ func validateDNATAction(tbl *firewall.Table, ch *firewall.Chain, loc string, d f
 	return addr, d.Port, len(errs) == 0, errs
 }
 
-func validateNATSourceMatches(loc, action string, matches []firewall.Match) (string, []error) {
+func validateNATSourceMatches(loc, action string, matches []firewall.Match) (string, string, []error) {
 	var (
 		errs          []error
 		oif           string
+		outNetInst    string
 		sawOIF        bool
 		sawInvalidOIF bool
+		sawOutNI      bool
 	)
 
 	for _, m := range matches {
@@ -580,7 +665,12 @@ func validateNATSourceMatches(loc, action string, matches []firewall.Match) (str
 		case firewall.MatchInputNetworkInstance:
 			errs = append(errs, refuseNATNetworkInstanceMatch(loc, action, natLeafInputNetworkInstance, v.Name))
 		case firewall.MatchOutputNetworkInstance:
-			errs = append(errs, refuseNATNetworkInstanceMatch(loc, action, natLeafOutputNetworkInst, v.Name))
+			if sawOutNI {
+				errs = append(errs, refuseNATNetworkInstanceMatch(loc, action, natLeafOutputNetworkInst, v.Name))
+				continue
+			}
+			sawOutNI = true
+			outNetInst = v.Name
 		default:
 			name := natMatchDisplayName(m)
 			errs = append(errs, opererr.New(
@@ -599,9 +689,9 @@ func validateNATSourceMatches(loc, action string, matches []firewall.Match) (str
 		))
 	}
 	if sawInvalidOIF {
-		return "", errs
+		return "", outNetInst, errs
 	}
-	return oif, errs
+	return oif, outNetInst, errs
 }
 
 func validateNATDestMatches(loc string, matches []firewall.Match) (dnatMatches, []error) {
@@ -609,6 +699,7 @@ func validateNATDestMatches(loc string, matches []firewall.Match) (dnatMatches, 
 		out                dnatMatches
 		errs               []error
 		sawIIF, badIIF     bool
+		sawInNI            bool
 		sawDst, badDst     bool
 		sawProto, badProto bool
 		sawPort, badPort   bool
@@ -801,7 +892,12 @@ func validateNATDestMatches(loc string, matches []firewall.Match) (dnatMatches, 
 			))
 
 		case firewall.MatchInputNetworkInstance:
-			errs = append(errs, refuseNATNetworkInstanceMatch(loc, natActionDNAT, natLeafInputNetworkInstance, v.Name))
+			if sawInNI {
+				errs = append(errs, refuseNATNetworkInstanceMatch(loc, natActionDNAT, natLeafInputNetworkInstance, v.Name))
+				continue
+			}
+			sawInNI = true
+			out.inNetInst = v.Name
 
 		case firewall.MatchOutputNetworkInstance:
 			errs = append(errs, refuseNATNetworkInstanceMatch(loc, natActionDNAT, natLeafOutputNetworkInst, v.Name))
@@ -979,12 +1075,12 @@ func refuseSecondSourceNAT(first, extra srcNATCandidate) error {
 	if extra.location == first.location {
 		what = first.location + ": second source NAT action (" + extra.actionName + " beside " + first.actionName + ") is not supported by backend vpp"
 	} else {
-		what = extra.location + " (" + extra.actionName + ") conflicts with " + first.location + " (" + first.actionName + "): more than one source NAT action is not supported by backend vpp"
+		what = extra.location + " (" + extra.actionName + ") conflicts with " + first.location + " (" + first.actionName + "): more than one source NAT action in the same network instance is not supported by backend vpp"
 	}
 	return opererr.New(
 		what,
-		"VPP has one address pool, and a connection of either action could get the address of the other",
-		"keep one source NAT action, or "+kernelFix,
+		"VPP has one address pool per network instance, and a connection of either action could get the address of the other",
+		"keep one source NAT action per network instance, or "+kernelFix,
 	)
 }
 
@@ -997,6 +1093,18 @@ func refuseDNATWithoutSourceNAT(loc, iif string) error {
 		loc+": dnat without a source NAT term on the same interface is not supported by backend vpp",
 		"with an empty NAT44 pool, VPP's output feature drops every packet that leaves",
 		fix,
+	)
+}
+
+func refuseDNATWithoutInstanceSourceNAT(loc, iif, instName string) error {
+	var tb textbuf.Buffer
+	what := tb.Str(loc).Str(": dnat on input-interface ").Quoted(iif).
+		Str(" (network-instance ").Quoted(instName).
+		Str(") without a matching source NAT term in the same network instance is not supported by backend vpp").String()
+	return opererr.New(
+		what,
+		"each VPP NAT44 instance requires a source NAT pool in the same VRF, or VPP's output feature drops leaving packets",
+		"add a masquerade or snat term with output-interface "+iif+" in network instance "+instName+", or "+kernelFix,
 	)
 }
 
@@ -1169,9 +1277,9 @@ func natActionDisplayName(a firewall.Action) string {
 	}
 }
 
-func nonDefaultInterfaceInstance(desired []firewall.Table, ifaceName string) (string, bool) {
+func interfaceInstanceInfo(desired []firewall.Table, ifaceName string) (string, uint32) {
 	if ifaceName == "" {
-		return "", false
+		return instanceDefaultName, 0
 	}
 	for i := range desired {
 		topo := desired[i].Topology
@@ -1181,28 +1289,30 @@ func nonDefaultInterfaceInstance(desired []firewall.Table, ifaceName string) (st
 		for j := range topo.Instances {
 			inst := &topo.Instances[j]
 			if slices.Contains(inst.Members, ifaceName) {
-				return inst.Name, true
+				return inst.Name, inst.TableID
 			}
 		}
 	}
-	return "", false
+	return instanceDefaultName, 0
 }
 
-func refuseNonDefaultNATInterface(loc, action, leaf, ifaceName, instName string) error {
-	var tb textbuf.Buffer
-	what := tb.Str(loc).Str(": ").Str(action).Str(" on ").Str(leaf).Str(" ").Quoted(ifaceName).
-		Str(" in network-instance ").Quoted(instName).Str(" is not supported by backend vpp").String()
-	why := "VPP NAT44-ED supports the default network instance (VRF 0) only"
-	fix := tb.Reset().Str("remove ").Str(ifaceName).Str(" from network instance ").Str(instName).
-		Str(", or ").Str(kernelFix).String()
-	return opererr.New(what, why, fix)
+func desiredHasInstance(desired []firewall.Table, name string) bool {
+	if name == instanceDefaultName {
+		return true
+	}
+	for i := range desired {
+		if desired[i].Topology != nil && desired[i].Topology.HasInstance(name) {
+			return true
+		}
+	}
+	return false
 }
 
 func refuseNATNetworkInstanceMatch(loc, action, leaf, instName string) error {
 	var tb textbuf.Buffer
 	what := tb.Str(loc).Str(": ").Str(leaf).Str(" ").Quoted(instName).
 		Str(" is not supported with ").Str(action).Str(" by backend vpp").String()
-	why := "VPP NAT44-ED supports the default network instance (VRF 0) only and translates by interface"
-	fix := "delete " + leaf + " from this term, or " + kernelFix
+	why := "VPP NAT44-ED scopes each rule by interface VRF and only accepts the owning network-instance on a matching direction match"
+	fix := "delete " + leaf + " from this term or match the interface's network instance, or " + kernelFix
 	return opererr.New(what, why, fix)
 }

@@ -9,6 +9,7 @@ package firewallvpp
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -89,7 +90,7 @@ func newRealNATTimer(d time.Duration) natTimer {
 // the owner MUST call Stop on teardown (and MAY call Wait when holding no lock
 // that reapply takes). Safe for concurrent use.
 type natEventFollower struct {
-	lookup        func() (outside string, hasStale bool)
+	lookup        func() (outsides []string, hasStale bool)
 	reapply       func(firewall.ReapplyCause) error
 	retryInterval time.Duration
 	newTimer      func(time.Duration) natTimer
@@ -111,7 +112,7 @@ type natEventFollower struct {
 // followNATInterfaceEvents attaches a natEventFollower to the process EventBus
 // when one is present, and returns nil when no EventBus exists (as in bare
 // unit tests).
-func followNATInterfaceEvents(lookup func() (outside string, hasStale bool)) *natEventFollower {
+func followNATInterfaceEvents(lookup func() (outsides []string, hasStale bool)) *natEventFollower {
 	bus := registry.GetEventBus()
 	if bus == nil {
 		return nil
@@ -132,7 +133,7 @@ func followNATInterfaceEvents(lookup func() (outside string, hasStale bool)) *na
 // bus, lookup, and reapply MUST NOT be nil. The caller MUST call Stop when done.
 func newNATEventFollower(
 	bus ze.EventBus,
-	lookup func() (outside string, hasStale bool),
+	lookup func() (outsides []string, hasStale bool),
 	reapply func(firewall.ReapplyCause) error,
 	retryInterval time.Duration,
 	newTimer func(time.Duration) natTimer,
@@ -155,9 +156,13 @@ func newNATEventFollower(
 	}
 	unsubCreated := bus.Subscribe(ifaceevents.Namespace, ifaceevents.EventCreated, events.AsString(f.onEvent))
 	unsubUp := bus.Subscribe(ifaceevents.Namespace, ifaceevents.EventUp, events.AsString(f.onEvent))
+	unsubAddrAdded := bus.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrAdded, events.AsString(f.onEvent))
+	unsubAddrRemoved := bus.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrRemoved, events.AsString(f.onEvent))
 	f.drop = func() {
 		unsubCreated()
 		unsubUp()
+		unsubAddrAdded()
+		unsubAddrRemoved()
 	}
 	go f.run()
 	return f
@@ -219,8 +224,8 @@ func (f *natEventFollower) onEvent(data string) {
 }
 
 func (f *natEventFollower) classify(ifaceName string) (natReapplyRequest, bool) {
-	outside, hasStale := f.lookup()
-	if outside != "" && ifaceName == outside {
+	outsides, hasStale := f.lookup()
+	if slices.Contains(outsides, ifaceName) {
 		return natReapplyRequest{kind: natReapplyOutside, ifaceName: ifaceName}, true
 	}
 	if hasStale {
@@ -267,6 +272,9 @@ func (f *natEventFollower) run() {
 		case <-f.stop:
 			return
 		case <-f.applied:
+			if hasRetry && f.appliedGen.Load() == retryGen {
+				continue
+			}
 			stopRetry()
 		case <-f.wake:
 			if f.isStopped() {
@@ -424,53 +432,54 @@ func fitReapplyFix(raw string) string {
 	return fix
 }
 
-// natEventState returns the current configured outside interface and stale
+// natEventState returns the current configured outside interfaces and stale
 // record flag for natEventFollower. Safe for concurrent use.
-func (b *backend) natEventState() (outside string, hasStale bool) {
+func (b *backend) natEventState() (outsides []string, hasStale bool) {
 	b.natStateMu.Lock()
 	defer b.natStateMu.Unlock()
-	return b.outsideIfaceName, b.hasStaleInterfaceRecord
+	return slices.Clone(b.outsideIfaceNames), b.hasStaleInterfaceRecord
 }
 
 // setNATState updates the backend's NAT interface-event state and synchronizes
-// the doctor-firewall-vpp-nat-pending report-bus finding.
-func (b *backend) setNATState(outside, pending string, hasStale bool) {
+// the doctor-firewall-vpp-nat-pending report-bus findings.
+func (b *backend) setNATState(outsides, pending []string, hasStale bool) {
 	b.natStateMu.Lock()
-	prevPending := b.pendingOutsideIface
-	b.outsideIfaceName = outside
-	b.pendingOutsideIface = pending
+	prevPending := slices.Clone(b.pendingOutsideIfaces)
+	b.outsideIfaceNames = slices.Clone(outsides)
+	b.pendingOutsideIfaces = slices.Clone(pending)
 	b.hasStaleInterfaceRecord = hasStale
 	b.natStateMu.Unlock()
 
-	if prevPending != "" && prevPending != pending {
-		report.ClearWarning(reportSourceFirewall, codeDoctorFirewallVPPNATPending, prevPending)
+	for _, prev := range prevPending {
+		if !slices.Contains(pending, prev) {
+			report.ClearWarning(reportSourceFirewall, codeDoctorFirewallVPPNATPending, prev)
+		}
 	}
-	if pending == "" {
-		return
+	for _, p := range pending {
+		var msg, fix textbuf.Buffer
+		msg.Str("VPP NAT outside interface ").Str(p).
+			Str(" does not exist in VPP yet, so NAT is inactive until it appears")
+		fix.Str("create interface ").Str(p).
+			Str(" or change output-interface in the NAT term, then commit")
+		msgText := msg.String()
+		fixText := fix.String()
+		if !slices.Contains(prevPending, p) {
+			logger().Warn(msgText, "interface", p,
+				"code", codeDoctorFirewallVPPNATPending, "fix", fixText)
+		}
+		report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallVPPNATPending,
+			p, report.FitMessage(msgText), fixText)
 	}
-	var msg, fix textbuf.Buffer
-	msg.Str("VPP NAT outside interface ").Str(pending).
-		Str(" does not exist in VPP yet, so NAT is inactive until it appears")
-	fix.Str("create interface ").Str(pending).
-		Str(" or change output-interface in the NAT term, then commit")
-	msgText := msg.String()
-	fixText := fix.String()
-	if prevPending != pending {
-		logger().Warn(msgText, "interface", pending,
-			"code", codeDoctorFirewallVPPNATPending, "fix", fixText)
-	}
-	report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallVPPNATPending,
-		pending, report.FitMessage(msgText), fixText)
 }
 
-// clearPendingNATFinding removes any active doctor-firewall-vpp-nat-pending
-// finding owned by this backend on teardown.
+// clearPendingNATFinding removes all active doctor-firewall-vpp-nat-pending
+// findings owned by this backend on teardown.
 func (b *backend) clearPendingNATFinding() {
 	b.natStateMu.Lock()
-	prevPending := b.pendingOutsideIface
-	b.pendingOutsideIface = ""
+	prevPending := slices.Clone(b.pendingOutsideIfaces)
+	b.pendingOutsideIfaces = nil
 	b.natStateMu.Unlock()
-	if prevPending != "" {
-		report.ClearWarning(reportSourceFirewall, codeDoctorFirewallVPPNATPending, prevPending)
+	for _, prev := range prevPending {
+		report.ClearWarning(reportSourceFirewall, codeDoctorFirewallVPPNATPending, prev)
 	}
 }
