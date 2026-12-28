@@ -4393,7 +4393,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show fleet audit` | read-only | Show centralized fleet audit log entries. |
 | `show fleet device` | read-only | Show one managed device by name (use \| limit name \<name\>). |
 | `show fleet device health` | read-only | Show one managed device's reported component health (use \| limit name \<name\>). |
-| `show fleet device inventory` | read-only | Show one managed device's reported inventory (use \| limit name \<name\>). |
+| `show fleet device inventory` | read-only | List the inventory each managed device reported to this hub. |
 | `show fleet devices` | read-only | List the hub's managed devices. |
 | `show fleet divergence` | read-only, offline | What differs for a managed client that holds (use \| limit name \<client\>). |
 | `show fleet divergence list` | read-only, offline | The managed clients that hold, and what the hub keeps for each. |
@@ -6835,14 +6835,14 @@ Command-specific:
 
 ### `show fleet device inventory`
 
-Show one managed device's latest reported hardware and software inventory, or report that none has been received. Narrow to a device with \| limit name \<name\>.
+List the latest hardware and software inventory that each managed device reported, one row for each device you may read, with status not-reported when the hub received none. A device the hub only remembers is marked removed. Narrow to one device with \| limit name \<name\>.
 
 Mode: read-only | Wire: `ze-managed:fleet-device-inventory`
 Usage: `show fleet device inventory`
-Answer shape: `doc`
-Column orders: `name`, `connected`, `reported`, `status`, `received-at`, `collected-at`, `software-version`, `model`, `serial`, `cpu`, `nic`, `memory`, `storage`, `dmi`
+Answer shape: `tab`
+Column orders: `name`, `connected`, `reported`, `status`, `received-at`, `collected-at`, `software-version`, `model`, `serial`, `cpu`, `nic`, `memory`, `storage`, `dmi`, `removed`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Select one managed device by name
