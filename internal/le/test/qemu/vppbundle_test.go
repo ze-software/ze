@@ -156,7 +156,7 @@ func TestVPPBundleColdCacheRefusesBeforeBuild(t *testing.T) {
 }
 
 func TestVPPBundleProofConsoleParsingAndValidation(t *testing.T) {
-	line := "boot banner\n" + vppBundleProofPrefix + `{"passed":true,"machine_id_present":true,"linux_notice_present":true,"bundle_present":true,"no_auto_start":true,"run_dir_writable":true,"log_dir_writable":true,"process_comm":"vpp_main","process_argv0":"vpp","loopback_created":true,"ze_folder_env_present":true,"ze_started_vpp":true,"ze_connected":true}` + "\n"
+	line := "boot banner\n" + vppBundleProofPrefix + `{"passed":true,"machine_id_present":true,"linux_notice_present":true,"bundle_present":true,"no_auto_start":true,"run_dir_writable":true,"log_dir_writable":true,"process_comm":"vpp_main","process_argv0":"vpp","loopback_created":true,"ze_folder_env_present":true,"ze_started_vpp":true,"ze_connected":true,"firewall_acl_applied":true,"doctor_clean":true}` + "\n"
 	wire, err := readVPPBundleProbeFromReader(bytes.NewBufferString(line))
 	if err != nil {
 		t.Fatalf("readVPPBundleProbeFromReader: %v", err)
@@ -175,6 +175,18 @@ func TestVPPBundleProofConsoleParsingAndValidation(t *testing.T) {
 	badArgv0.ProcessArgv0 = "ld-linux-x86-64.so.2"
 	if err := validateVPPBundleProbe(badArgv0); err == nil || !strings.Contains(err.Error(), "argv[0]") {
 		t.Fatalf("expected argv[0] mismatch error, got %v", err)
+	}
+
+	badACL := wire
+	badACL.FirewallACLApplied = false
+	if err := validateVPPBundleProbe(badACL); err == nil || !strings.Contains(err.Error(), "firewall ACL") {
+		t.Fatalf("expected firewall ACL mismatch error, got %v", err)
+	}
+
+	badDoc := wire
+	badDoc.DoctorClean = false
+	if err := validateVPPBundleProbe(badDoc); err == nil || !strings.Contains(err.Error(), "doctor") {
+		t.Fatalf("expected doctor mismatch error, got %v", err)
 	}
 }
 

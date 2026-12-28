@@ -29,7 +29,7 @@ const (
 func registerStartup() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code: pppoeVPPPluginCode, Title: "VPP PPPoE plugin APIs unavailable",
-		Description: "PPPoE forwarding requires the running VPP to load pppoe_plugin.so with Ze's retained patches. The check reads the live API message table and compares every generated PPPoE name and CRC. A missing or stock API is incompatible; an unavailable socket remains unknown. Build the patched VPP artifact with ./le build vpp run, install that artifact, and check again.",
+		Description: "PPPoE forwarding requires the running VPP to load pppoe_plugin.so with Ze's retained patches. The check reads the live API message table and compares every generated PPPoE name and CRC. A missing or stock API is incompatible; an unavailable socket remains unknown. Ze bundles its patched VPP; ensure Ze runs its bundled VPP (`ze doctor`), or for `vpp external true` build and run Ze's patched VPP, then check again.",
 		Examples:    []string{"ze doctor", "ze show diagnostic " + pppoeVPPPluginCode}, HostVerdict: true,
 	}); err != nil {
 		panic("BUG: cannot register VPP PPPoE diagnostic: " + err.Error())
@@ -61,7 +61,7 @@ func registerStartup() {
 func registerPolicerStartup() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code: pppoeVPPPolicerPluginCode, Title: "VPP policer plugin not loaded for PPPoE",
-		Description: "PPPoE access on VPP limits a subscriber's rates with policers. VPP v26.06 serves policers from its policer_plugin.so, and the running VPP does not answer for the binary APIs Ze uses from it. The check asks the VPP on the configured API socket, so a plugin file that is installed and not loaded is reported too. A VPP that Ze starts loads the plugin from the startup.conf Ze writes: when this code appears there, the installed VPP does not ship policer_plugin.so or has other message layouts, so install the VPP that ./le build vpp run builds. For a VPP that something else starts (`vpp external true`), add `plugin policer_plugin.so { enable }` to the plugins section of its startup.conf and restart it. A socket that does not answer is a warning, because it does not show which plugins are loaded.",
+		Description: "PPPoE access on VPP limits a subscriber's rates with policers. VPP v26.06 serves policers from its policer_plugin.so, and the running VPP does not answer for the binary APIs Ze uses from it. The check asks the VPP on the configured API socket, so a plugin file that is installed and not loaded is reported too. A VPP that Ze starts loads the plugin from the startup.conf Ze writes: when this code appears there, the bundled VPP does not ship policer_plugin.so or has other message layouts, so check `ze doctor` for bundle integrity. For a VPP that something else starts (`vpp external true`), add `plugin policer_plugin.so { enable }` to the plugins section of its startup.conf and restart it. A socket that does not answer is a warning, because it does not show which plugins are loaded.",
 		Examples:    []string{"ze doctor", "ze show diagnostic " + pppoeVPPPolicerPluginCode}, HostVerdict: true,
 	}); err != nil {
 		panic("BUG: cannot register VPP PPPoE policer diagnostic: " + err.Error())

@@ -7,43 +7,34 @@ package ifacevpp
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.fd.io/govpp/api"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
-// vppctlPluginsWithLCP and vppctlPluginsWithoutLCP are `vppctl show plugins`
-// output, trimmed to three rows. The check reads this text, so the fixtures
-// keep its shape: a header, then one numbered row per loaded plugin.
-const (
-	vppctlPluginsWithLCP = ` Plugin path is: /usr/lib/x86_64-linux-gnu/vpp_plugins
-     Plugin                                   Version                Description
-  1. dhcp_plugin.so                           25.02-release          Dynamic Host Configuration Protocol (DHCP)
-  2. linux_cp_plugin.so                       25.02-release          Linux Control Plane - Interface Mirroring
-  3. nat_plugin.so                            25.02-release          Network Address Translation (NAT)
-`
-	vppctlPluginsWithoutLCP = ` Plugin path is: /usr/lib/x86_64-linux-gnu/vpp_plugins
-     Plugin                                   Version                Description
-  1. dhcp_plugin.so                           25.02-release          Dynamic Host Configuration Protocol (DHCP)
-  2. wireguard_plugin.so                      25.02-release          Wireguard Security Tunnel
-  3. nat_plugin.so                            25.02-release          Network Address Translation (NAT)
-`
-)
-
-// fakeLCPProbe answers for the running VPP and counts the calls. A test can
-// then assert that a skip opened NO probe, not only that it emitted nothing.
-type fakeLCPProbe struct {
-	out   string
-	err   error
-	calls int
+var errLCPPluginMissing = &api.CompatibilityError{
+	IncompatibleMessages: []string{"lcp_itf_pair_add_del"},
 }
 
-func (f *fakeLCPProbe) run(context.Context) (string, error) {
+// fakeLCPProbe answers for the running VPP binary API and counts calls. A test
+// can then assert that a skip opened NO probe and that configured sockets
+// reach the probe.
+type fakeLCPProbe struct {
+	err      error
+	calls    int
+	sockPath string
+}
+
+func (f *fakeLCPProbe) run(_ context.Context, sockPath string) error {
 	f.calls++
-	return f.out, f.err
+	f.sockPath = sockPath
+	return f.err
 }
 
 // installLCPPluginProbe points checkVPPLCPPlugin at fake for one test and
@@ -144,7 +135,7 @@ func TestLCPEnabledTreatsAbsentLeafAsOn(t *testing.T) {
 func TestCheckVPPLCPPluginSkipsWhenNotApplicable(t *testing.T) {
 	t.Run("lcp disabled opens no probe", func(t *testing.T) {
 		// The fake answers "plugin absent", so anything that probes reports.
-		fake := &fakeLCPProbe{out: vppctlPluginsWithoutLCP}
+		fake := &fakeLCPProbe{err: errLCPPluginMissing}
 		installLCPPluginProbe(t, fake)
 		got := checkVPPLCPPlugin(diagnostic.DoctorCheckContext{Tree: lcpTree("false")})
 		if len(got) != 0 {
@@ -156,7 +147,7 @@ func TestCheckVPPLCPPluginSkipsWhenNotApplicable(t *testing.T) {
 	})
 
 	t.Run("nil tree opens no probe", func(t *testing.T) {
-		fake := &fakeLCPProbe{out: vppctlPluginsWithoutLCP}
+		fake := &fakeLCPProbe{err: errLCPPluginMissing}
 		installLCPPluginProbe(t, fake)
 		if got := checkVPPLCPPlugin(diagnostic.DoctorCheckContext{}); len(got) != 0 {
 			t.Fatalf("expected no diagnostics for a nil tree, got %v", got)
@@ -189,7 +180,7 @@ func TestCheckVPPLCPPluginSkipsWhenNotApplicable(t *testing.T) {
 // Severity is Error, not the Warning a failed probe earns, and `ze doctor` must
 // then report the host as not ready (doctor.go, Run).
 func TestCheckVPPLCPPluginMissingIsAnError(t *testing.T) {
-	fake := &fakeLCPProbe{out: vppctlPluginsWithoutLCP}
+	fake := &fakeLCPProbe{err: errLCPPluginMissing}
 	installLCPPluginProbe(t, fake)
 
 	got := checkVPPLCPPlugin(diagnostic.DoctorCheckContext{Tree: lcpTree("true")})
@@ -222,7 +213,7 @@ func TestCheckVPPLCPPluginMissingIsAnError(t *testing.T) {
 //
 // PREVENTS: silent skip of doctor-vpp-lcp-plugin on the default VPP config.
 func TestCheckVPPLCPPluginMissingWhenLCPBlockOmitted(t *testing.T) {
-	fake := &fakeLCPProbe{out: vppctlPluginsWithoutLCP}
+	fake := &fakeLCPProbe{err: errLCPPluginMissing}
 	installLCPPluginProbe(t, fake)
 
 	got := checkVPPLCPPlugin(diagnostic.DoctorCheckContext{Tree: vppEnabledTree("true")})
@@ -246,7 +237,7 @@ func TestCheckVPPLCPPluginMissingWhenLCPBlockOmitted(t *testing.T) {
 // (ze-vpp-conf.yang), so a false positive here would fire on every correct VPP
 // deployment and, at Error severity, would call a healthy host not ready.
 func TestCheckVPPLCPPluginPresentSilent(t *testing.T) {
-	fake := &fakeLCPProbe{out: vppctlPluginsWithLCP}
+	fake := &fakeLCPProbe{}
 	installLCPPluginProbe(t, fake)
 
 	if got := checkVPPLCPPlugin(diagnostic.DoctorCheckContext{Tree: lcpTree("true")}); len(got) != 0 {
@@ -267,7 +258,7 @@ func TestCheckVPPLCPPluginPresentSilent(t *testing.T) {
 // reporting an Error there would tell an operator to rebuild VPP when the real
 // problem is that VPP is not running.
 func TestCheckVPPLCPPluginProbeUnavailable(t *testing.T) {
-	fake := &fakeLCPProbe{err: errors.New("exec: \"vppctl\": executable file not found in $PATH")}
+	fake := &fakeLCPProbe{err: errors.New("dial unix /run/ze-vpp/api.sock: connect: connection refused")}
 	installLCPPluginProbe(t, fake)
 
 	got := checkVPPLCPPlugin(diagnostic.DoctorCheckContext{Tree: lcpTree("")})
@@ -283,34 +274,22 @@ func TestCheckVPPLCPPluginProbeUnavailable(t *testing.T) {
 	if strings.Contains(got[0].Message, "does not load") {
 		t.Fatalf("message claims the plugin is missing on a failed probe: %q", got[0].Message)
 	}
-	if !strings.Contains(got[0].Message, "vppctl") {
+	if !strings.Contains(got[0].Message, "connection refused") {
 		t.Fatalf("message drops the probe error, leaving the operator nothing to act on: %q", got[0].Message)
 	}
 }
 
-// TestCheckVPPLCPPluginUntrustedOutputWarns covers the probe that exits zero
-// and still says nothing.
-//
-// VALIDATES: AC-6 -- the check degrades to a warning ABOUT THE PROBE whenever
-// VPP could not answer, and never claims the plugin is missing. A zero exit is
-// not an answer on its own.
-//
-// PREVENTS: reading "linux_cp_plugin.so is not in this text" as proof the
-// running VPP does not load it. vppctlShowPlugins (doctor.go) returns
-// (string(out), nil) for ANY zero exit, empty and truncated stdout included, so
-// without the vppctlPluginsHeader gate an operator with a working VPP gets an
-// Error telling them to rebuild it.
 func TestCheckVPPLCPPluginUntrustedOutputWarns(t *testing.T) {
 	for _, tt := range []struct {
 		name string
-		out  string
+		err  error
 	}{
-		{"empty stdout", ""},
-		{"whitespace only", "\n\n"},
-		{"rows without the header line", "  1. dhcp_plugin.so                           25.02-release          DHCP\n"},
+		{"eof before reply", io.EOF},
+		{"unexpected eof mid-message", io.ErrUnexpectedEOF},
+		{"timeout waiting on api", context.DeadlineExceeded},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			fake := &fakeLCPProbe{out: tt.out}
+			fake := &fakeLCPProbe{err: tt.err}
 			installLCPPluginProbe(t, fake)
 
 			got := checkVPPLCPPlugin(diagnostic.DoctorCheckContext{Tree: lcpTree("true")})
@@ -318,16 +297,19 @@ func TestCheckVPPLCPPluginUntrustedOutputWarns(t *testing.T) {
 				t.Fatalf("expected exactly one diagnostic for an untrustworthy probe answer, got %v", got)
 			}
 			if got[0].Severity != diagnostic.SeverityWarning {
-				t.Fatalf("severity = %q, want %q: a zero exit with no plugin listing is not evidence about the plugin set", got[0].Severity, diagnostic.SeverityWarning)
+				t.Fatalf("severity = %q, want %q: a failed API read is not evidence about the plugin set", got[0].Severity, diagnostic.SeverityWarning)
 			}
 			if !strings.Contains(got[0].Message, "could not be probed") {
 				t.Fatalf("message does not say the probe could not answer: %q", got[0].Message)
 			}
 			if strings.Contains(got[0].Message, "does not load") {
-				t.Fatalf("message claims the plugin is missing on output that proves nothing: %q", got[0].Message)
+				t.Fatalf("message claims the plugin is missing on error that proves nothing: %q", got[0].Message)
 			}
-			if !strings.Contains(got[0].Message, vppctlPluginsHeader) {
-				t.Fatalf("message does not name the missing %q line, leaving the operator nothing to act on: %q", vppctlPluginsHeader, got[0].Message)
+			if !strings.Contains(got[0].Message, tt.err.Error()) {
+				t.Fatalf("message drops the API error %q: %q", tt.err.Error(), got[0].Message)
+			}
+			if got[0].Fix != fixLCPPluginCheck {
+				t.Fatalf("fix = %q, want %q", got[0].Fix, fixLCPPluginCheck)
 			}
 		})
 	}
@@ -380,7 +362,7 @@ func TestVPPLCPPluginCheckIsRegistered(t *testing.T) {
 		t.Fatal("registered check carries no check function; ze doctor would execute nothing")
 	}
 
-	fake := &fakeLCPProbe{out: vppctlPluginsWithoutLCP}
+	fake := &fakeLCPProbe{err: errLCPPluginMissing}
 	installLCPPluginProbe(t, fake)
 	got := entry.Check(diagnostic.DoctorCheckContext{Tree: lcpTree("true")})
 	if len(got) != 1 {

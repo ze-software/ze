@@ -34,11 +34,12 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
+
+	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/lcp"
 
 	"github.com/ze-software/ze/internal/component/config"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
@@ -74,7 +75,7 @@ var vppDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        2110,
 		Component:    backendVPP,
-		Dependencies: []string{"vppctl"},
+		Dependencies: []string{"vpp-api-socket"},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeVPPVersion},
 		Check:        checkVPPVersion,
@@ -464,57 +465,54 @@ func lcpNetnsIsRootMarker(netns string) bool {
 }
 
 // lcpPluginSO is the VPP plugin startup.conf enables when vpp.lcp is on
-// (component/vpp/startupconf.go). Matched as a substring of `vppctl show
-// plugins` output rather than probed on the filesystem: what matters is whether
-// the RUNNING VPP loaded it, not whether some copy exists on disk.
+// (component/vpp/startupconf.go). CheckCompatiblity asks the live VPP message
+// table rather than probing on disk or invoking vppctl: what matters is
+// whether the RUNNING VPP serves the linux_cp binary APIs.
 const lcpPluginSO = "linux_cp_plugin.so"
 
-// fixVPPShowPlugins is the command every lcp-plugin finding names as its fix:
-// it lists the plugins the running VPP loaded, which is what the check reads.
-const fixVPPShowPlugins = "vppctl show plugins"
+// fixLCPPluginCheck is the diagnostic lookup command every lcp-plugin finding
+// names as its fix.
+const fixLCPPluginCheck = "ze show diagnostic " + codeDoctorVPPLCPPlugin
 
-// vppctlPluginsHeader is the first line `vppctl show plugins` prints, ahead of
-// the column titles and the numbered plugin rows. The check requires it before
-// it reads an ABSENT plugin name as evidence: vppctl exits zero for output that
-// is empty or truncated, and a name missing from nothing says nothing about
-// which plugins the running VPP loaded.
-const vppctlPluginsHeader = "Plugin path is:"
-
-// vppProbeTimeout bounds the vppctl probe. Doctor runs before apply and must
-// stay responsive on a host where VPP is wedged rather than merely absent.
+// vppProbeTimeout bounds the VPP binary API doctor probe. Doctor runs before
+// apply and must stay responsive on a host where VPP is wedged or absent.
 const vppProbeTimeout = 3 * time.Second
 
-// lcpPluginProbe reports which plugins the RUNNING VPP loaded. It carries the
-// raw text of `vppctl show plugins`. It is NIL on every platform VPP does not
-// run on. "No probe is opened there" is then a property of the value, not of a
-// branch no test can reach.
+// lcpPluginProbe checks whether the running VPP on sockPath serves the
+// linux_cp binary APIs. It is NIL on every platform VPP does not run on, so
+// "no probe is opened there" is a property of the value rather than a branch
+// no test can reach.
 //
-// A var rather than a plain function, for the reason lcpNetnsDir is one: the
-// unit tests drive all three answers on any platform. The three are plugin
-// listed, plugin absent, and probe failed. Every test that calls
-// checkVPPLCPPlugin MUST set it and MUST restore it. Left alone on Linux it
-// execs the real vppctl, and the answer then depends on the host.
+// A var so unit tests drive every answer (loaded, CompatibilityError, unreachable)
+// on any platform; every test that calls checkVPPLCPPlugin MUST restore it.
 var lcpPluginProbe = defaultLCPPluginProbe()
 
-// defaultLCPPluginProbe returns the plugin probe for this platform, and nil
+// defaultLCPPluginProbe returns the plugin API probe for this platform, and nil
 // where VPP does not run.
-func defaultLCPPluginProbe() func(context.Context) (string, error) {
+func defaultLCPPluginProbe() func(context.Context, string) error {
 	if runtime.GOOS != goosLinux {
 		return nil
 	}
-	return vppctlShowPlugins
+	return probeVPPLCPPluginAPI
 }
 
-// vppctlShowPlugins asks the running VPP which plugins it loaded. It goes
-// through the CLI socket vppctl dials. It reports the same error for an absent
-// vppctl binary, an absent socket and a wedged VPP. A caller MUST NOT read that
-// error as evidence about the plugin set.
-func vppctlShowPlugins(ctx context.Context) (string, error) {
-	out, err := exec.CommandContext(ctx, "vppctl", "show", "plugins").Output() //nolint:gosec // fixed command, no user input
+// probeVPPLCPPluginAPI connects to the VPP binary API socket and checks its
+// live message table for linux_cp messages. Returns nil when loaded,
+// *api.CompatibilityError when absent from the table, or a transport error when
+// VPP cannot be reached.
+func probeVPPLCPPluginAPI(ctx context.Context, sockPath string) error {
+	connector, channel, err := openVPPAPIChannel(ctx, sockPath)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return string(out), nil
+	defer connector.Close()
+	defer channel.Close()
+	return channel.CheckCompatiblity(
+		(*lcp.LcpItfPairAddDel)(nil),
+		(*lcp.LcpItfPairAddDelReply)(nil),
+		(*lcp.LcpItfPairGetV2)(nil),
+		(*lcp.LcpItfPairDetails)(nil),
+	)
 }
 
 // lcpEnabled reports whether vpp.lcp is on. In YANG, vpp.enabled defaults to
@@ -551,31 +549,11 @@ func lcpEnabled(tree *config.Tree) bool {
 }
 
 // checkVPPLCPPlugin reports when vpp.lcp is enabled but the running VPP does
-// not load linux_cp_plugin.so.
+// not provide the linux_cp binary APIs in its live message table.
 //
-// Without the plugin no interface gets a Linux device. A port, a VLAN or a tunnel
-// forwards all the same, and nothing on this host can bind its addresses. A dummy
-// or a bond fails the WHOLE config apply, as a raw VPP binapi error that names the
-// failing message, not the missing plugin. Probing here turns both into an
-// actionable pre-apply diagnostic.
-//
-// Severity follows what the probe PROVED, so the two answers differ.
-//
-// A probe that ANSWERED and did not list the plugin is an ERROR. startup.conf
-// asked for linux_cp_plugin.so (component/vpp/startupconf.go) and the running
-// VPP does not have it. Every lcp_itf_pair_add_del then fails, so it is certain
-// that no interface gets the Linux device the configuration asks for.
-//
-// A probe that gave no answer degrades to a WARNING and never claims the plugin
-// is missing. `vppctl` exits non-zero for an absent binary, an absent socket and
-// a wedged VPP alike. None of those is evidence about the plugin set. An error
-// there would fail closed in the wrong direction: it would tell an operator to
-// rebuild VPP while the real problem is that VPP is not running.
-//
-// Output that exits zero without vppctlPluginsHeader is no answer either. An
-// empty or truncated stdout carries no plugin row at all, so linux_cp is absent
-// from it whether or not VPP loaded it. That case degrades to the same WARNING,
-// for the same reason: a non-answer is not evidence.
+// Severity follows what the API probe proved: *api.CompatibilityError proves
+// VPP answered without linux_cp messages (SeverityError); any socket/connect
+// failure is not evidence about loaded plugins (SeverityWarning).
 func checkVPPLCPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
 	// refuse-by-default: guards vppDoctorChecks -- a context holding a non-*Tree is rejected by the doctor runner
@@ -596,37 +574,28 @@ func checkVPPLCPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 		return nil
 	}
 
+	sockPath := vppAPISocketPath(tree)
 	probeCtx, cancel := context.WithTimeout(context.Background(), vppProbeTimeout)
 	defer cancel()
-	out, err := lcpPluginProbe(probeCtx)
-	var tb textbuf.Buffer
-	if err != nil {
-		return []diagnostic.Diagnostic{{
-			Code:     codeDoctorVPPLCPPlugin,
-			Fix:      fixVPPShowPlugins,
-			Severity: diagnostic.SeverityWarning,
-			Message: tb.Str("vpp.lcp is enabled but the running VPP could not be probed for ").
-				Str(lcpPluginSO).Str(": ").Err(err).String(),
-		}}
-	}
-	if !strings.Contains(out, vppctlPluginsHeader) {
-		return []diagnostic.Diagnostic{{
-			Code:     codeDoctorVPPLCPPlugin,
-			Fix:      fixVPPShowPlugins,
-			Severity: diagnostic.SeverityWarning,
-			Message: tb.Str("vpp.lcp is enabled but the running VPP could not be probed for ").
-				Str(lcpPluginSO).Str(": the probe exited zero without the \"").Str(vppctlPluginsHeader).
-				Str("\" line, so its output is empty or truncated").String(),
-		}}
-	}
-	if strings.Contains(out, lcpPluginSO) {
+	err := lcpPluginProbe(probeCtx, sockPath)
+	if err == nil {
 		return nil
+	}
+	var tb textbuf.Buffer
+	if _, incompatible := errors.AsType[*api.CompatibilityError](err); incompatible {
+		return []diagnostic.Diagnostic{{
+			Code:     codeDoctorVPPLCPPlugin,
+			Fix:      fixLCPPluginCheck,
+			Severity: diagnostic.SeverityError,
+			Message: tb.Str("vpp.lcp is enabled but the running VPP does not load ").Str(lcpPluginSO).
+				Str("; the linux_cp API is unavailable, so no interface gets a Linux device. A port, a VLAN or a tunnel forwards without it, but BGP cannot bind its addresses. The config apply fails for a dummy or a bond").String(),
+		}}
 	}
 	return []diagnostic.Diagnostic{{
 		Code:     codeDoctorVPPLCPPlugin,
-		Fix:      fixVPPShowPlugins,
-		Severity: diagnostic.SeverityError,
-		Message: tb.Reset().Str("vpp.lcp is enabled but the running VPP does not load ").Str(lcpPluginSO).
-			Str("; the linux_cp API is unavailable, so no interface gets a Linux device. A port, a VLAN or a tunnel forwards without it, but BGP cannot bind its addresses. The config apply fails for a dummy or a bond").String(),
+		Fix:      fixLCPPluginCheck,
+		Severity: diagnostic.SeverityWarning,
+		Message: tb.Str("vpp.lcp is enabled but the running VPP could not be probed for ").
+			Str(lcpPluginSO).Str(" on ").Str(sockPath).Str(": ").Err(err).String(),
 	}}
 }

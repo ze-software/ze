@@ -38,7 +38,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorVPPLCPPlugin,
 		Title:       "VPP linux_cp plugin not loaded",
-		Description: "vpp.lcp is enabled, so ze writes a startup.conf that enables linux_cp_plugin.so, but the running VPP does not report that plugin as loaded. The linux_cp API is therefore unavailable, and no interface gets a Linux device. A port, a VLAN or a tunnel forwards without it, but nothing on this host can bind its addresses, BGP and ssh included. A dummy or a bond fails the config apply at the binapi layer, with a raw VPP error that names the failing message rather than the missing plugin. Remedy: run a VPP build that ships linux_cp_plugin.so (and linux_nl_plugin.so), or disable vpp.lcp. When the probe gives no usable answer -- vppctl missing, VPP socket absent, VPP wedged, or a zero exit whose output carries no plugin listing -- this is reported as a WARNING instead, because none of those is evidence about which plugins VPP loaded.",
+		Description: "vpp.lcp is enabled, so ze writes a startup.conf that enables linux_cp_plugin.so, but the running VPP does not report the linux_cp binary APIs in its live API message table. The linux_cp API is therefore unavailable, and no interface gets a Linux device. A port, a VLAN or a tunnel forwards without it, but nothing on this host can bind its addresses, BGP and ssh included. A dummy or a bond fails the config apply at the binapi layer, with a raw VPP error that names the failing message rather than the missing plugin. Remedy: run Ze's bundled VPP 26.06 (which ships linux_cp_plugin.so and linux_nl_plugin.so), or disable vpp.lcp. When the API socket cannot be reached, this is reported as a WARNING instead, because an unavailable socket is not evidence about which plugins VPP loaded.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-lcp-plugin"},
 	},
 	{
@@ -69,9 +69,10 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:        codeVPPVersion,
-		Title:       "VPP version check failed",
-		Description: "The VPP version could not be determined or is not compatible with the expected API.",
-		Examples:    []string{exampleDoctorJSON},
+		Title:       "VPP version check failed or unsupported",
+		Description: "Ze queried VPP's version over the configured VPP binary API socket (show_version) and either could not reach VPP or found a version outside Ze's supported VPP release (26.06). Remedy: run Ze's bundled VPP 26.06, verify `vpp.api-socket` points at Ze's VPP, or inspect `ze show doctor`.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + codeVPPVersion},
+		HostVerdict: true,
 	},
 	{
 		Code:        codeDoctorVPPWireguard,

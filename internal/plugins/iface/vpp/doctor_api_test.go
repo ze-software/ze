@@ -50,16 +50,22 @@ func installAPISocketDial(t *testing.T, dial func(string) (io.Closer, error)) *s
 	return &dialed
 }
 
-// installVersionProbe points checkVPPVersion at probe for one test.
-func installVersionProbe(t *testing.T, probe func() (string, error)) {
+// installVersionProbe points checkVPPVersion at probe for one test and records
+// the API socket path passed to it.
+func installVersionProbe(t *testing.T, probe func(string) (string, error)) *string {
 	t.Helper()
 	saved := vppVersionProbe
 	t.Cleanup(func() { vppVersionProbe = saved })
+	var sock string
 	if probe == nil {
 		vppVersionProbe = nil
-		return
+		return &sock
 	}
-	vppVersionProbe = func(context.Context) (string, error) { return probe() }
+	vppVersionProbe = func(_ context.Context, path string) (string, error) {
+		sock = path
+		return probe(path)
+	}
+	return &sock
 }
 
 func requireOneDiag(t *testing.T, diags []diagnostic.Diagnostic, code string, severity diagnostic.Severity) diagnostic.Diagnostic {
@@ -159,43 +165,133 @@ func TestCheckVPPAPISocketIsSilentOffTheBackend(t *testing.T) {
 }
 
 // TestCheckVPPVersionReadsVppctl drives the version probe through its three
-// answers: a version line, a failed probe, and output without a version.
+// answers: a supported version line, a failed probe, and output without a version.
 //
-// VALIDATES: a `vpp v` line is silent; a failed probe and unrecognized output
-// each warn under doctor-vpp-version with their own wording.
+// VALIDATES: a supported 26.06 line is silent; a failed probe and unrecognized
+// output each warn under doctor-vpp-version with their own wording.
 // PREVENTS: an absent or wedged VPP reported at error severity on the strength
 // of a version the probe could not read.
 func TestCheckVPPVersionReadsVppctl(t *testing.T) {
 	tree := vppBackendTree("")
 
-	installVersionProbe(t, func() (string, error) {
-		return "vpp v25.02-release built by root on buildkitsandbox at 2025-02-26T14:32:29\n", nil
+	installVersionProbe(t, func(string) (string, error) {
+		return "vpp v26.06-release built by root on buildkitsandbox at 2026-12-28T03:41:29\n", nil
 	})
 	if diags := checkVPPVersion(diagnostic.DoctorCheckContext{Tree: tree}); len(diags) != 0 {
 		t.Fatalf("version line: diagnostics = %d, want 0", len(diags))
 	}
 
-	installVersionProbe(t, func() (string, error) { return "", errors.New("exec: \"vppctl\": executable file not found in $PATH") })
+	installVersionProbe(t, func(string) (string, error) {
+		return "", errors.New("dial unix /run/ze-vpp/api.sock: connection refused")
+	})
 	diag := requireOneDiag(t, checkVPPVersion(diagnostic.DoctorCheckContext{Tree: tree}), codeVPPVersion, diagnostic.SeverityWarning)
 	if !strings.Contains(diag.Message, "cannot determine VPP version") {
 		t.Fatalf("message = %q, want the probe-failure wording", diag.Message)
 	}
 
-	installVersionProbe(t, func() (string, error) { return "clib_socket_init: connect (fd 3, '/run/vpp/cli.sock')\n", nil })
+	installVersionProbe(t, func(string) (string, error) { return "clib_socket_init: connect (fd 3, '/run/vpp/cli.sock')\n", nil })
 	diag = requireOneDiag(t, checkVPPVersion(diagnostic.DoctorCheckContext{Tree: tree}), codeVPPVersion, diagnostic.SeverityWarning)
 	if !strings.Contains(diag.Message, "unexpected VPP version output") {
 		t.Fatalf("message = %q, want the unexpected-output wording", diag.Message)
 	}
 }
 
+// TestCheckVPPVersionRejectsUnsupportedRange verifies AC-21: checkVPPVersion
+// reads the running VPP version over the configured binary API socket, accepts
+// the supported release (26.06), and emits a doctor-vpp-version warning naming
+// the found version, supported range, and remediation outside it or when
+// unreachable.
+func TestCheckVPPVersionRejectsUnsupportedRange(t *testing.T) {
+	t.Setenv("PATH", "")
+
+	t.Run("supported versions pass", func(t *testing.T) {
+		for _, ver := range []string{
+			"26.06-release",
+			"vpp v26.06-release built by root on buildkitsandbox at 2026-12-28T03:41:29",
+			"26.06-rc0~123-gabc",
+			"v26.06",
+		} {
+			t.Run(ver, func(t *testing.T) {
+				sock := installVersionProbe(t, func(string) (string, error) { return ver, nil })
+				if diags := checkVPPVersion(diagnostic.DoctorCheckContext{Tree: vppBackendTree("/run/custom/vpp.sock")}); len(diags) != 0 {
+					t.Fatalf("version %q: diagnostics = %+v, want 0", ver, diags)
+				}
+				if *sock != "/run/custom/vpp.sock" {
+					t.Fatalf("sock = %q, want /run/custom/vpp.sock", *sock)
+				}
+			})
+		}
+	})
+
+	for _, tc := range []struct {
+		name, version string
+	}{
+		{"one minor below lowest", "26.05-release"},
+		{"one minor above highest", "26.07-release"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sock := installVersionProbe(t, func(string) (string, error) { return tc.version, nil })
+			diag := requireOneDiag(t, checkVPPVersion(diagnostic.DoctorCheckContext{Tree: vppBackendTree("")}), codeVPPVersion, diagnostic.SeverityWarning)
+			if *sock != vppSocketPath {
+				t.Fatalf("sock = %q, want %q", *sock, vppSocketPath)
+			}
+			for _, want := range []string{tc.version, "26.06", codeVPPVersion} {
+				if !strings.Contains(diag.Message, want) {
+					t.Errorf("message %q missing %q", diag.Message, want)
+				}
+			}
+			if !strings.Contains(diag.Fix, codeVPPVersion) {
+				t.Errorf("fix %q missing %q", diag.Fix, codeVPPVersion)
+			}
+		})
+	}
+
+	t.Run("unreachable socket warns non-fatally", func(t *testing.T) {
+		installVersionProbe(t, func(string) (string, error) {
+			return "", errors.New("dial unix /run/ze-vpp/api.sock: connection refused")
+		})
+		diag := requireOneDiag(t, checkVPPVersion(diagnostic.DoctorCheckContext{Tree: vppBackendTree("")}), codeVPPVersion, diagnostic.SeverityWarning)
+		if !strings.Contains(diag.Message, "cannot determine VPP version") {
+			t.Fatalf("message = %q, want probe-failure wording", diag.Message)
+		}
+	})
+
+	t.Run("show_version_reply codec round-trip", func(t *testing.T) {
+		in := vppShowVersionReply{
+			Retval:         0,
+			Program:        "vpe",
+			Version:        "26.06-release",
+			BuildDate:      "2026-12-28T03:41:29",
+			BuildDirectory: "/src/vpp",
+		}
+		raw, err := in.Marshal(nil)
+		if err != nil {
+			t.Fatalf("Marshal: %v", err)
+		}
+		if len(raw) != vppShowVersionReplySize {
+			t.Fatalf("len(raw) = %d, want %d", len(raw), vppShowVersionReplySize)
+		}
+		var out vppShowVersionReply
+		if err := out.Unmarshal(raw); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if out != in {
+			t.Fatalf("round-trip = %+v, want %+v", out, in)
+		}
+		if err := out.Unmarshal(raw[:vppShowVersionReplySize-1]); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("short buffer err = %v, want io.ErrUnexpectedEOF", err)
+		}
+	})
+}
+
 // TestCheckVPPVersionIsSilentOffTheBackend is the negative half of the version
 // probe.
 //
 // VALIDATES: no diagnostic for another backend, a nil tree, and a nil probe.
-// PREVENTS: vppctl being run on a box that never selected VPP.
+// PREVENTS: probing the VPP API socket on a box that never selected VPP.
 func TestCheckVPPVersionIsSilentOffTheBackend(t *testing.T) {
 	calls := 0
-	installVersionProbe(t, func() (string, error) { calls++; return "", errors.New("must not run") })
+	installVersionProbe(t, func(string) (string, error) { calls++; return "", errors.New("must not run") })
 
 	if diags := checkVPPVersion(diagnostic.DoctorCheckContext{Tree: config.NewTree()}); len(diags) != 0 {
 		t.Fatalf("no interface block: diagnostics = %d, want 0", len(diags))

@@ -57,6 +57,8 @@ type probeReport struct {
 	ZeFolderEnvPresent bool     `json:"ze_folder_env_present"`
 	ZeStartedVPP       bool     `json:"ze_started_vpp"`
 	ZeConnected        bool     `json:"ze_connected"`
+	FirewallACLApplied bool     `json:"firewall_acl_applied"`
+	DoctorClean        bool     `json:"doctor_clean"`
 	Error              string   `json:"error,omitempty"`
 	StartupLogs        string   `json:"startup_logs,omitempty"`
 }
@@ -139,6 +141,16 @@ func runProbe() probeReport {
 		return rep
 	}
 	if err := queryBundledVPP(manifest.Version, plugins, &rep); err != nil {
+		rep.Error = err.Error()
+		rep.StartupLogs = readStartupLogs()
+		return rep
+	}
+	if err := checkFirewallACLApplied(&rep); err != nil {
+		rep.Error = err.Error()
+		rep.StartupLogs = readStartupLogs()
+		return rep
+	}
+	if err := checkLiveDoctorClean(&rep); err != nil {
 		rep.Error = err.Error()
 		rep.StartupLogs = readStartupLogs()
 		return rep
@@ -470,7 +482,7 @@ func queryBundledVPP(wantVersion string, plugins []string, rep *probeReport) err
 	if err != nil {
 		return errors.New("show plugins: " + err.Error())
 	}
-	for _, want := range []string{"linux_cp_plugin.so", "linux_nl_plugin.so", "tap_plugin.so"} {
+	for _, want := range []string{"linux_cp_plugin.so", "linux_nl_plugin.so", "tap_plugin.so", "acl_plugin.so"} {
 		if !strings.Contains(plugOut, want) {
 			return errors.New("required plugin " + want + " missing from show plugins")
 		}
@@ -491,6 +503,67 @@ func queryBundledVPP(wantVersion string, plugins []string, rep *probeReport) err
 		return errors.New("loop0 missing from show interface: " + strings.TrimSpace(ifOut))
 	}
 	rep.LoopbackCreated = true
+	return nil
+}
+
+func checkFirewallACLApplied(rep *probeReport) error {
+	deadline := time.Now().Add(30 * time.Second)
+	var lastOut string
+	var lastErr error
+	for time.Now().Before(deadline) {
+		out, err := queryCLISock("show acl-plugin acl")
+		if err != nil {
+			lastErr = err
+			time.Sleep(vppPollInterval)
+			continue
+		}
+		lastOut = strings.TrimSpace(out)
+		if strings.Contains(out, "198.51.100.0/24") {
+			if strings.Contains(out, "deny") {
+				rep.FirewallACLApplied = true
+				return nil
+			}
+		}
+		time.Sleep(vppPollInterval)
+	}
+	if lastErr != nil {
+		return errors.New("show acl-plugin acl: " + lastErr.Error())
+	}
+	return errors.New("firewall ACL rule 198.51.100.0/24 deny missing from show acl-plugin acl: " + lastOut)
+}
+
+func checkLiveDoctorClean(rep *probeReport) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, zeBinaryPath, "--user", zeAdminUser, "show", "doctor", "|", "json") //nolint:gosec // fixed diagnostic invocation
+	cmd.Env = append(os.Environ(), zeAdminPassEnv)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return errors.New("ze show doctor failed: " + err.Error() + " (" + strings.TrimSpace(string(out)) + ")")
+	}
+	var payload struct {
+		Diagnostics []struct {
+			Code     string `json:"code"`
+			Severity string `json:"severity"`
+			Message  string `json:"message"`
+		} `json:"diagnostics"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out), &payload); err != nil {
+		return errors.New("decode ze show doctor JSON: " + err.Error() + " (" + strings.TrimSpace(string(out)) + ")")
+	}
+	blocked := map[string]bool{
+		"doctor-vpp-lcp-plugin":  true,
+		"doctor-vpp-version":     true,
+		"doctor-vpp-acl-plugin":  true,
+		"doctor-vpp-unreachable": true,
+		"doctor-vpp-bundle":      true,
+	}
+	for _, d := range payload.Diagnostics {
+		if blocked[d.Code] {
+			return errors.New("ze show doctor reported " + d.Code + " (" + d.Severity + "): " + d.Message)
+		}
+	}
+	rep.DoctorClean = true
 	return nil
 }
 

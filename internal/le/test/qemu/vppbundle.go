@@ -56,15 +56,59 @@ const (
 	vppBundleAdminPass        = "vpp-bundle-probe" //nolint:gosec // G101: isolated QEMU test credential
 )
 
-const vppBundleSeedConfig = "set system log level info\n" +
-	"set environment ssh enabled true\n" +
-	"set environment ssh server default ip 127.0.0.1\n" +
-	"set environment ssh server default port 2222\n" +
-	"set vpp enabled true\n" +
-	"set vpp memory main-heap 128M\n" +
-	"set vpp memory hugepage-size default\n" +
-	"set vpp memory buffers 16384\n" +
-	"set vpp plugins dpdk false\n"
+const vppBundleSeedConfig = `system {
+  log {
+    level info;
+  }
+}
+environment {
+  ssh {
+    enabled true;
+    server {
+      default {
+        ip 127.0.0.1;
+        port 2222;
+      }
+    }
+  }
+}
+vpp {
+  enabled true;
+  memory {
+    main-heap 128M;
+    hugepage-size default;
+    buffers 16384;
+  }
+  plugins {
+    dpdk false;
+  }
+}
+interface {
+  backend vpp;
+  dummy dummy0 {
+  }
+}
+firewall {
+  backend vpp;
+  table edge {
+    family inet;
+    chain input {
+      type filter;
+      hook input;
+      priority 0;
+      policy accept;
+      term block-probe {
+        when {
+          source-address 198.51.100.0/24;
+        }
+        then {
+          drop;
+        }
+      }
+    }
+  }
+}
+`
 
 // cachedVPPBundleFn is the VPP bundle cache lookup called before building an
 // appliance image; overridden in unit tests to verify cold-cache refusal.
@@ -111,6 +155,8 @@ type VPPBundleProbeReport struct {
 	ZeFolderEnvPresent bool     `json:"ze-folder-env-present"`
 	ZeStartedVPP       bool     `json:"ze-started-vpp"`
 	ZeConnected        bool     `json:"ze-connected"`
+	FirewallACLApplied bool     `json:"firewall-acl-applied"`
+	DoctorClean        bool     `json:"doctor-clean"`
 	Error              string   `json:"error,omitempty"`
 	StartupLogs        string   `json:"startup-logs,omitempty"`
 }
@@ -176,6 +222,8 @@ type vppBundleProbeWire struct {
 	ZeFolderEnvPresent bool     `json:"ze_folder_env_present"`
 	ZeStartedVPP       bool     `json:"ze_started_vpp"`
 	ZeConnected        bool     `json:"ze_connected"`
+	FirewallACLApplied bool     `json:"firewall_acl_applied"`
+	DoctorClean        bool     `json:"doctor_clean"`
 	Error              string   `json:"error,omitempty"`
 	StartupLogs        string   `json:"startup_logs,omitempty"`
 }
@@ -719,6 +767,12 @@ func validateVPPBundleProbe(wire vppBundleProbeWire) error {
 	}
 	if !wire.ZeConnected {
 		return errors.New("ze show vpp did not report connected=true")
+	}
+	if !wire.FirewallACLApplied {
+		return errors.New("firewall ACL rule was not applied and read back from VPP")
+	}
+	if !wire.DoctorClean {
+		return errors.New("ze show doctor reported VPP plugin or version errors")
 	}
 	return nil
 }

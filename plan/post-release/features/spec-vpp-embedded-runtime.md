@@ -9,7 +9,7 @@
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Only the VPP bundle, the VPP v26.06 port and the appliance image carrying VPP move; the versioned install, launcher, release version form and tarball layout are Ze's own packaging and stay release work in `spec-release-build` (closed in a5bc224794). Earlier release reason: Owner decision (2026-11-19, carrier changed 2026-11-28): VPP on the appliance is owed for the first release. Today an appliance whose config selects the VPP backend has no VPP program to start, so the release artifact cannot do what its VPP configuration asks. |
 | RFC gaps | - |
 | Depends | `spec-release-build` (closed in a5bc224794) (phase 6 only: AC-24 to AC-26 add the VPP parts to the release build and the versioned install it lays out) |
-| Phase | 6/8 |
+| Phase | 7/8 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -712,20 +712,20 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | `TestExternalModeNeverScans` | `internal/component/vpp/bundle_test.go` | `external true` asks the registry for nothing | PASS |
 | `TestStartupConfNamesBundlePluginDirectory` | `internal/component/vpp/managed_startup_test.go` | The plugins section carries the bundle's plugin directory | PASS |
 | `TestBuiltinPluginsDeclaredOnce` | `internal/component/vpp/managed_startup_test.go` | The generator's built-in plugins and the exported list are one declaration | PASS |
-| `TestStartupFeatureWithoutSection` | `internal/component/vpp/startup_feature_test.go` | A feature with no config section registers and writes no section | |
+| `TestStartupFeatureWithoutSection` | `internal/component/vpp/startup_feature_test.go` | A feature with no config section registers and writes no section | PASS |
 | `TestManagedStartThroughLoaderBindsWitness` | `internal/component/vpp/process_managed_integration_linux_test.go` | A child started through a loader is the process the witness binds | PASS |
 | `TestBundleDoctorCheck` | `internal/component/vpp/bundle_doctor_test.go` | Missing, other identity and altered file each give their finding and fix | PASS |
-| `TestFirewallConfigEnablesACLPlugin` | `internal/plugins/firewall/vpp/startup_test.go` | A firewall rule under the VPP backend selects the ACL plugin | |
-| `TestNATConfigEnablesNATPlugin` | `internal/plugins/firewall/vpp/startup_test.go` | A NAT rule selects the NAT plugin; no NAT does not | |
-| `TestVXLANConfigEnablesVXLANPlugin` | `internal/plugins/iface/vpp/startup_test.go` | A VXLAN interface selects the VXLAN plugin | |
-| `TestGREConfigEnablesGREPlugin` | `internal/plugins/iface/vpp/startup_test.go` | A GRE tunnel selects the GRE plugin | |
-| `TestLCPPluginCheckReadsAPITable` | `internal/plugins/iface/vpp/doctor_test.go` | The linux-cp check answers from the message table and runs no program | |
-| `TestBackendPluginAPIsAreDeclared` | `internal/le/build/vpp/declared_test.go` | Every plugin API a VPP backend links has a startup registration | |
-| `TestBundlePluginListMatchesDeclarations` | `internal/le/build/vpp/bundle_test.go` | The committed plugin list equals the built-in list plus the registry | |
+| `TestFirewallConfigEnablesACLPlugin` | `internal/plugins/firewall/vpp/startup_test.go` | A firewall rule under the VPP backend selects the ACL plugin | PASS |
+| `TestNATConfigEnablesNATPlugin` | `internal/plugins/firewall/vpp/startup_test.go` | A NAT rule selects the NAT plugin; no NAT does not | PASS |
+| `TestVXLANConfigEnablesVXLANPlugin` | `internal/plugins/iface/vpp/startup_test.go` | A VXLAN interface selects the VXLAN plugin | PASS |
+| `TestGREConfigEnablesGREPlugin` | `internal/plugins/iface/vpp/startup_test.go` | A GRE tunnel selects the GRE plugin | PASS |
+| `TestLCPPluginCheckReadsAPITable` | `internal/plugins/iface/vpp/doctor_test.go` | The linux-cp check answers from the message table and runs no program | PASS |
+| `TestBackendPluginAPIsAreDeclared` | `internal/le/build/vpp/declared_test.go` | Every plugin API a VPP backend links has a startup registration | PASS |
+| `TestBundlePluginListMatchesDeclarations` | `internal/le/build/vpp/bundle_plugins_test.go` | The committed plugin list equals the built-in list plus the registry | PASS |
 | `TestBundlePinMatchesPatchDirectory` | `internal/le/build/vpp/bundle_test.go` | The identity compiled into `ze` equals the pin and patch digest the build reads | PASS |
-| `TestBundleActionWritesCacheEntry` | `internal/le/build/vpp/bundle_test.go` | The action writes archive, manifest and source archive under the key | |
-| `TestOneVPPPin` | `internal/le/build/vpp/bundle_test.go` | One patch directory and one pin exist, every build action reads that pin, the directory holds the IPsec patch and the PPPoE series, every vendored GoVPP binding header names v26.06, and the `third_party/vpp-linux-cp` README names v26.06 | |
-| `TestBundleArchiveHoldsOnlyWhatThePackerKeeps` | `internal/le/build/vpp/bundle_test.go` | An archive with a hard link or an empty file is refused | |
+| `TestBundleActionWritesCacheEntry` | `internal/le/build/vpp/bundle_test.go` | The action writes archive, manifest and source archive under the key | PASS |
+| `TestOneVPPPin` | `internal/le/build/vpp/bundle_test.go` | One patch directory and one pin exist, every build action reads that pin, the directory holds the IPsec patch and the PPPoE series, every vendored GoVPP binding header names v26.06, and the `third_party/vpp-linux-cp` README names v26.06 | PASS |
+| `TestBundleArchiveHoldsOnlyWhatThePackerKeeps` | `internal/le/build/vpp/bundle_test.go` | An archive with a hard link or an empty file is refused | PASS |
 | `TestBundleCacheKeyChangesWithPin` | `internal/appliance/vppbundle_test.go` | Each input changes the key | |
 | `TestBundleCacheIsPreservedByCleanup` | `internal/appliance/vppbundle_test.go` | The bundle's cache directory is among the preserved namespaces | PASS |
 | `TestPrepareAddsBundleEntry` | `internal/appliance/instance/bundle_test.go` | The prepared config gains the entry and the environment value and keeps every other field | PASS |
@@ -747,7 +747,7 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | `TestPolkitRuleMatchesValidReleaseTemplateOnly` | `internal/plugins/systemd/vppunit_test.go` | AC-31, AC-37: the rule grants the five verbs on `ze-vpp@<release>.service` matching `YY.WW.DR` only, and rejects `ssh.service`, crafted release names, path traversal (`../`), shell metacharacters, newlines, unit injection, uninstantiated templates and transient units | PASS |
 | `TestCardScriptRefusesBadLinesAndIOMMUViolations` | `internal/plugins/systemd/vppcard_test.go` | AC-37, AC-38, A-27, A-28: rejects symlinks (`O_NOFOLLOW`), FIFOs, oversized or slow reads, non-PCI lines, non-Ethernet devices, mixed IOMMU groups and legacy `(null)` overrides without `driver_override_raw`; grants and revokes per-group `/dev/vfio/<group>` access; stores original drivers in root-only `/run/ze-vpp-cards` and keeps receipt while a device FD is held | |
 | `TestVPPUnitDoctorChecks` | `internal/component/vpp/unit_doctor_test.go` | AC-30, AC-31: the template unit absent, the rule absent and polkit too old each give their code and fix | PASS |
-| `TestCheckVPPVersionRejectsUnsupportedRange` | `internal/plugins/iface/vpp/doctor_api_test.go` | AC-21: `checkVPPVersion` reads version over the VPP binary API (`ShowVersion`, no `vppctl`), checks major.minor boundaries and warns when unreachable | |
+| `TestCheckVPPVersionRejectsUnsupportedRange` | `internal/plugins/iface/vpp/doctor_api_test.go` | AC-21: `checkVPPVersion` reads version over the VPP binary API (`ShowVersion`, no `vppctl`), checks major.minor boundaries and warns when unreachable | PASS |
 | `TestStagedUpdateWritesVPPFirst` | `internal/component/config/system/selfupdate_archive_test.go` | AC-33, AC-42: a failed VPP write refuses the update and leaves the running version and its VPP files untouched | |
 | `TestLeavingVPPRemovesItsFiles` | `internal/component/vpp/bundle_test.go` | AC-34: the commit stops VPP, then removes the files | PASS |
 | `TestPackageUpgradeRemovesOldRuntime`, `TestFailedUpgradeKeepsOldVPPRuntime` | `internal/le/build/release/scripts_test.go` | AC-35, AC-42: orphaned `<old-release>/vpp` directories are removed ONLY AFTER `ze-vpp@<new-release>.service` has started cleanly; a failed upgrade keeps old VPP files intact | |
@@ -776,7 +776,7 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | `bundle-unpack` | `test/vpp/bundle-unpack.ci` | A `ze` that carries the stub bundle writes it when a commit uses VPP, repairs one altered file, and removes it when a commit drops VPP | PASS |
 | `unit-missing` | `test/vpp/unit-missing.ci` | With no unit on the host, `ze` starts and the finding gives the install command | PASS |
 | `vpp-unit` | `./le test qemu vpp-unit` | A systemd guest with both the real package and a `/usr/local` install: Ze's user starts `ze-vpp@<release>.service`, package `ze.service` preserves its kernel-module pre-step, polkit rejects `ssh.service`, crafted release names and transient units, a second VPP using `/run/vpp` coexists in `/dev/shm`, an upgrade cleans old VPP files only after the new service starts while a failed upgrade keeps them, `/usr/local` `ze uninstall all` cleans everything (removing user `ze` last only with `--purge`), a reboot keeps `/dev/vhost-net` access, and in Phase 8 an emulated card behind an IOMMU gets per-group `/dev/vfio/<group>` access, survives `udevadm settle`, forwards, and returns on stop | PASS (Phase 4; Phase 7 DEB upgrade/rollback and Phase 8 IOMMU card script pending) |
-| `vpp-bundle` | `./le test qemu vpp-bundle` | A real image boots, its `ze` starts real VPP, a firewall rule is applied and read back, and the run repeats on a second CPU model | PASS (Phase 5: image ze starts real VPP on host & Nehalem, root squashfs 189117726/524288000 B; Phase 6 firewall rule step pending) |
+| `vpp-bundle` | `./le test qemu vpp-bundle` | A real image boots, its `ze` starts real VPP, a firewall rule is applied and read back, and the run repeats on a second CPU model | PASS (host & Nehalem: acl_plugin.so loaded + 198.51.100.0/24 deny rule read back + ze show doctor binary-API clean; A-10 red counterfactual verified) |
 | `vpp-bundle` | `./le test deployment vpp-bundle` | A container with no C library runs the release `ze` as Ze's user, which writes real VPP under `/usr/lib/ze/<release>/vpp` and starts it. A container has no systemd, so the test itself gives the start command the unit's three capabilities | |
 
 The stub tests build a small bundle holding the existing Go VPP stub in a fixture directory and point the Ze folder at it with the environment value. No VPP is built.

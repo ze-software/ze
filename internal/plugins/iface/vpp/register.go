@@ -6,6 +6,8 @@ package ifacevpp
 import (
 	"time"
 
+	"go.fd.io/govpp/api"
+
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
@@ -54,4 +56,6 @@ func init() {
 	if err := registry.AddConfigRead("interface", "vpp"); err != nil {
 		panic("BUG: iface-vpp: config read registration (vpp) failed: " + err.Error())
 	}
+	api.RegisterMessage((*vppShowVersionRequest)(nil), "show_version_51077d14")
+	api.RegisterMessage((*vppShowVersionReply)(nil), "show_version_reply_c919bde1")
 }
