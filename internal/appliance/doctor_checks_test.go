@@ -239,6 +239,10 @@ func TestDoctorXorrisoMissing(t *testing.T) {
 	if diags[0].Code != "doctor-appliance-xorriso" {
 		t.Errorf("code = %q, want doctor-appliance-xorriso", diags[0].Code)
 	}
+	wantFix := "install xorriso (e.g. apt install xorriso or brew install xorriso), then run " + kernelbuilder.HostDriver + " doctor again"
+	if diags[0].Fix != wantFix {
+		t.Errorf("fix = %q, want %q", diags[0].Fix, wantFix)
+	}
 }
 
 func TestDoctorE2fsprogsMissing(t *testing.T) {
@@ -339,6 +343,10 @@ func TestDoctorRuntimeKernelMissing(t *testing.T) {
 			t.Errorf("message does not name %q:\n%s", want, diags[0].Message)
 		}
 	}
+	wantFix := "./bin/ze-host appliance kernel --target runtime --arch " + runtime.GOARCH
+	if diags[0].Fix != wantFix {
+		t.Errorf("fix = %q, want %q", diags[0].Fix, wantFix)
+	}
 }
 
 // TestDoctorRuntimeKernelOutsideSourceTree verifies a host that cannot read the
@@ -357,6 +365,10 @@ func TestDoctorRuntimeKernelOutsideSourceTree(t *testing.T) {
 	}
 	if !strings.Contains(diags[0].Message, runtimeKernelConfigDir) {
 		t.Errorf("message does not name %s:\n%s", runtimeKernelConfigDir, diags[0].Message)
+	}
+	wantFix := "cd to the root of the Ze source checkout, then run " + kernelbuilder.HostDriver + " doctor again"
+	if diags[0].Fix != wantFix {
+		t.Errorf("fix = %q, want %q", diags[0].Fix, wantFix)
 	}
 }
 
@@ -394,6 +406,8 @@ func TestDoctorGoToolchainReportsAnOldGo(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if diags := checkGoToolchain(diagnostic.DoctorCheckContext{}); len(diags) != 1 || !strings.Contains(diags[0].Message, "\nrun ze doctor from the top of the Ze source tree") {
 		t.Fatalf("outside the source tree: got %+v, want the fix to run from the tree", diags)
+	} else if wantFix := "cd to the root of the Ze source checkout, then run " + kernelbuilder.HostDriver + " doctor again"; diags[0].Fix != wantFix {
+		t.Fatalf("outside the source tree: fix = %q, want %q", diags[0].Fix, wantFix)
 	}
 	if err := os.WriteFile("go.mod", []byte("module github.com/ze-software/ze\n\ngo 1.27.0\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -417,6 +431,10 @@ func TestDoctorGoToolchainReportsAnOldGo(t *testing.T) {
 		}
 		if len(diags) != 1 || diags[0].Code != "doctor-appliance-go-toolchain" || !strings.Contains(diags[0].Message, "older than go 1.27.0") {
 			t.Errorf("go %s: got %+v, want the old-go diagnostic", tc.have, diags)
+		}
+		wantFix := "install the Go version declared in go.mod (https://go.dev/dl/), then run " + kernelbuilder.HostDriver + " doctor again"
+		if diags[0].Fix != wantFix {
+			t.Errorf("go %s: fix = %q, want %q", tc.have, diags[0].Fix, wantFix)
 		}
 	}
 }

@@ -140,6 +140,12 @@ func applianceDoctorChecks() []diagnostic.DoctorCheck {
 // doctorKernelCode is the code of the installer-kernel check and its reports.
 const doctorKernelCode = "doctor-appliance-kernel"
 
+const doctorCheckoutAction = "cd to the root of the Ze source checkout"
+
+func doctorAgainFix(action string) string {
+	return action + ", then run " + kernelbuilder.HostDriver + " doctor again"
+}
+
 func checkKernelArtifact(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	profiles, err := registeredKernelProfiles(kernelInstallerConfigDir)
 	if err != nil {
@@ -151,7 +157,7 @@ func checkKernelArtifact(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 			Severity: diagnostic.SeverityWarning,
 			Message:  "cannot check the installer kernel: " + err.Error(),
 			Help:     "the installer kernel profiles live in " + kernelInstallerConfigDir + " of the Ze source checkout, read relative to the working directory",
-			Fix:      "cd to the root of the Ze source checkout, then run " + kernelbuilder.HostDriver + " doctor again",
+			Fix:      doctorAgainFix(doctorCheckoutAction),
 		}}
 	}
 	for _, arch := range []string{archAMD64, archARM64} {
@@ -162,6 +168,8 @@ func checkKernelArtifact(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 					Code:     doctorKernelCode,
 					Severity: diagnostic.SeverityWarning,
 					Message:  "cannot check the installer kernel: " + err.Error(),
+					Help:     "ze doctor resolves the installer kernel cache path from XDG_CACHE_HOME or HOME",
+					Fix:      doctorAgainFix("set HOME or XDG_CACHE_HOME to a writable directory"),
 				}}
 			}
 			if p != "" {
@@ -256,6 +264,8 @@ func checkXorrisoBinary(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 		Code:     "doctor-appliance-xorriso",
 		Severity: diagnostic.SeverityWarning,
 		Message:  "xorriso not found; install xorriso for ISO builds",
+		Help:     kernelbuilder.HostDriver + " appliance iso builds bootable ISO images with xorriso",
+		Fix:      doctorAgainFix("install xorriso (e.g. apt install xorriso or brew install xorriso)"),
 	}}
 }
 
@@ -282,18 +292,27 @@ func checkE2fsprogs(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 func checkRuntimeKernel(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	root, err := os.Getwd()
 	if err != nil {
-		return runtimeKernelDiagnostic("cannot resolve the runtime kernel source directory: " + err.Error())
+		return runtimeKernelDiagnostic(
+			"cannot resolve the runtime kernel source directory: "+err.Error(),
+			doctorAgainFix(doctorCheckoutAction),
+		)
 	}
 	arch := kernelbuilder.HostArch()
 	entries, err := defaultRuntimeKernelEntries(root, arch)
 	if err != nil {
-		return runtimeKernelDiagnostic("cannot check the runtime kernel: " + err.Error() + "\n" +
-			kernelbuilder.HostDriver + " appliance build reads the kernel config from " + runtimeKernelConfigDir + " in the Ze source tree.\n" +
-			"run ze doctor from the top of the Ze source tree")
+		return runtimeKernelDiagnostic(
+			"cannot check the runtime kernel: "+err.Error()+"\n"+
+				kernelbuilder.HostDriver+" appliance build reads the kernel config from "+runtimeKernelConfigDir+" in the Ze source tree.\n"+
+				"run ze doctor from the top of the Ze source tree",
+			doctorAgainFix(doctorCheckoutAction),
+		)
 	}
 	_, found, err := publishedRuntimeKernel(entries, runtimeKernelArtifact)
 	if err != nil {
-		return runtimeKernelDiagnostic(err.Error())
+		return runtimeKernelDiagnostic(
+			err.Error(),
+			doctorAgainFix("check permissions on the runtime kernel cache directory"),
+		)
 	}
 	if found {
 		return nil
@@ -303,12 +322,15 @@ func checkRuntimeKernel(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 	if builderErr == nil {
 		return nil
 	}
-	return runtimeKernelDiagnostic("the runtime kernel " + defaultKernelVersion + " for " + arch + " is not in the cache, " +
-		"and this host cannot build it: " + builderErr.Error() + "\n" +
-		kernelbuilder.HostDriver + " appliance build boots this kernel, so it cannot build an image on this host.\n" +
-		"cache entry: " + cached + "\n" +
-		"install Docker, or QEMU and Go with hvf or kvm usable, then build the kernel once, with network access:\n" +
-		kernelbuilder.HostDriver + " appliance kernel --target runtime --arch " + arch)
+	return runtimeKernelDiagnostic(
+		"the runtime kernel "+defaultKernelVersion+" for "+arch+" is not in the cache, "+
+			"and this host cannot build it: "+builderErr.Error()+"\n"+
+			kernelbuilder.HostDriver+" appliance build boots this kernel, so it cannot build an image on this host.\n"+
+			"cache entry: "+cached+"\n"+
+			"install Docker, or QEMU and Go with hvf or kvm usable, then build the kernel once, with network access:\n"+
+			kernelbuilder.HostDriver+" appliance kernel --target runtime --arch "+arch,
+		kernelbuilder.HostDriver+" appliance kernel --target runtime --arch "+arch,
+	)
 }
 
 // checkGoToolchain reports a host whose go cannot compile the image: the same
@@ -317,28 +339,36 @@ func checkRuntimeKernel(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 func checkGoToolchain(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	goMod := "go.mod"
 	if _, err := os.Stat(goMod); err != nil {
-		return goToolchainDiagnostic("cannot check the go toolchain: no go.mod here (" + err.Error() + "), and " + kernelbuilder.HostDriver + " appliance build compiles the image from the Ze source tree, with the go its go.mod requires.\n" +
-			"run ze doctor from the top of the Ze source tree")
+		return goToolchainDiagnostic(
+			"cannot check the go toolchain: no go.mod here ("+err.Error()+"), and "+kernelbuilder.HostDriver+" appliance build compiles the image from the Ze source tree, with the go its go.mod requires.\n"+
+				"run ze doctor from the top of the Ze source tree",
+			doctorAgainFix(doctorCheckoutAction),
+		)
 	}
 	if err := CheckGoToolchain(goMod); err != nil {
-		return goToolchainDiagnostic(err.Error())
+		return goToolchainDiagnostic(
+			err.Error(),
+			doctorAgainFix("install the Go version declared in go.mod (https://go.dev/dl/)"),
+		)
 	}
 	return nil
 }
 
-func goToolchainDiagnostic(message string) []diagnostic.Diagnostic {
+func goToolchainDiagnostic(message, fix string) []diagnostic.Diagnostic {
 	return []diagnostic.Diagnostic{{
 		Code:     "doctor-appliance-go-toolchain",
 		Severity: diagnostic.SeverityWarning,
 		Message:  message,
+		Fix:      fix,
 	}}
 }
 
-func runtimeKernelDiagnostic(message string) []diagnostic.Diagnostic {
+func runtimeKernelDiagnostic(message, fix string) []diagnostic.Diagnostic {
 	return []diagnostic.Diagnostic{{
 		Code:     "doctor-appliance-runtime-kernel",
 		Severity: diagnostic.SeverityWarning,
 		Message:  message,
+		Fix:      fix,
 	}}
 }
 
