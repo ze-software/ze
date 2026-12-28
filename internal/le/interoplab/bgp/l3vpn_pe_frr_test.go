@@ -309,4 +309,12 @@ func TestL3VPNCheckerPredicates(t *testing.T) {
 	if err := requireFRRVRFTableRoutes(`{"routes":{"10.201.1.0/24":[{"valid":true}],"10.202.1.0/24":[{"valid":true}]}}`, "red", "10.201.1.0/24", "10.202.1.0/24"); err == nil {
 		t.Error("requireFRRVRFTableRoutes accepted sibling VRF prefix leak")
 	}
+	ldpActive := "ipv4 10.255.0.2/32        10.255.0.2      16          16                yes\n"
+	if err := requireFRRLDPBindingInUse(ldpActive, "10.255.0.2/32"); err != nil {
+		t.Errorf("requireFRRLDPBindingInUse active failed: %v", err)
+	}
+	ldpInactive := "ipv4 10.255.0.2/32        10.255.0.2      16          16                no\n"
+	if err := requireFRRLDPBindingInUse(ldpInactive, "10.255.0.2/32"); err == nil {
+		t.Error("requireFRRLDPBindingInUse accepted inactive binding")
+	}
 }

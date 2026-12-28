@@ -811,6 +811,44 @@ func decodeAddressList(msgID uint32, body []byte) (addressListMessage, error) {
 	return m, nil
 }
 
+// encodeAddressList writes an Address or Address Withdraw message body to buf
+// (RFC 5036 Section 3.5.5 / 3.5.6) and returns the byte count written.
+// Caller guarantees buf has space for header, TLV header, AFI, and addresses.
+func encodeAddressList(buf []byte, msgType uint16, m addressListMessage) int {
+	off := encodeMessageHeader(buf, MessageHeader{
+		Type:      msgType,
+		MessageID: m.MessageID,
+	})
+	binary.BigEndian.PutUint16(buf[off:off+2], TLVTypeAddressList)
+	tlvLenOff := off + 2
+	off += ldpTLVHdrLen
+	tlvValStart := off
+	binary.BigEndian.PutUint16(buf[off:off+2], m.Family)
+	off += 2
+	for _, a := range m.Addresses {
+		a = a.Unmap()
+		switch m.Family {
+		case AFIIPv4:
+			if !a.Is4() {
+				continue
+			}
+			b := a.As4()
+			copy(buf[off:off+4], b[:])
+			off += 4
+		case AFIIPv6:
+			if !a.Is6() {
+				continue
+			}
+			b := a.As16()
+			copy(buf[off:off+16], b[:])
+			off += 16
+		}
+	}
+	binary.BigEndian.PutUint16(buf[tlvLenOff:tlvLenOff+2], uint16(off-tlvValStart))
+	binary.BigEndian.PutUint16(buf[2:4], uint16(off-ldpTLVHdrLen))
+	return off
+}
+
 // ValidateLabel checks that a label is within the 20-bit range.
 func ValidateLabel(label uint32) error {
 	if label > MaxLabel {

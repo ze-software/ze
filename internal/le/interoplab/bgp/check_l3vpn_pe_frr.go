@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	l3vpnWaitTimeout    = 90 * time.Second
-	l3vpnFamilyIPv6     = "ipv6"
-	l3vpnFRRShowIPv4VPN = "show bgp ipv4 vpn"
-	l3vpnFRRShowNexthop = "show bgp nexthop"
-	l3vpnFRRRouterVRF   = "router bgp 65000 vrf "
+	l3vpnWaitTimeout       = 90 * time.Second
+	l3vpnFamilyIPv6        = "ipv6"
+	l3vpnFRRShowIPv4VPN    = "show bgp ipv4 vpn"
+	l3vpnFRRShowNexthop    = "show bgp nexthop"
+	l3vpnFRRShowLDPBinding = "show mpls ldp ipv4 binding"
+	l3vpnFRRRouterVRF      = "router bgp 65000 vrf "
 )
 
 // l3vpnZeLDPNeighborRow is one entry returned by `show ldp neighbor | format json`.
@@ -283,6 +284,9 @@ func waitL3VPNFRRVRFConvergence(ctx context.Context, lab interoplab.CheckerLab) 
 	if err := waitL3VPNFRRVPNPresent(ctx, lab); err != nil {
 		return err
 	}
+	if err := waitL3VPNFRRLDPTransportActive(ctx, lab); err != nil {
+		return err
+	}
 	if err := reimportFRRVPN(ctx, lab); err != nil {
 		return err
 	}
@@ -351,6 +355,38 @@ func waitL3VPNFRRVPNPresent(ctx context.Context, lab interoplab.CheckerLab) erro
 		}
 	}
 	return nil
+}
+
+// waitL3VPNFRRLDPTransportActive waits until FRR's LDP daemon marks the MPLS
+// transport binding for Ze's loopback FEC In Use ("yes"), proving FRR has
+// bound its LDP label to the eth0 RIB next hop before VRF VPN import runs.
+func waitL3VPNFRRLDPTransportActive(ctx context.Context, lab interoplab.CheckerLab) error {
+	cmd := []string{cmdVtysh, "-c", l3vpnFRRShowLDPBinding}
+	target := l3vpnZeLoopbackIP + "/32"
+	desc := "FRR LDP binding " + target + " in use"
+	if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, l3vpnWaitTimeout, time.Second, desc,
+		func(output string) error {
+			return requireFRRLDPBindingInUse(output, target)
+		}); err != nil {
+		return fmt.Errorf("%w\n%s\n%s", err, l3vpnConvergenceDiagnostics(ctx, lab), l3vpnDataPlaneDiagnostics(ctx, lab))
+	}
+	return nil
+}
+
+func requireFRRLDPBindingInUse(output, fecPrefix string) error {
+	for line := range strings.SplitSeq(output, "\n") {
+		if !strings.Contains(line, fecPrefix) {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if fields[len(fields)-1] == "yes" {
+			return nil
+		}
+	}
+	return fmt.Errorf("FRR LDP binding %s not yet in use", fecPrefix)
 }
 
 // reimportFRRVPN re-triggers FRR VRF-to-VPN and VPN-to-VRF processing once NHT
@@ -600,7 +636,7 @@ func l3vpnDataPlaneDiagnostics(ctx context.Context, lab interoplab.CheckerLab) s
 		{"frr ip route vrf red", peerFRR, []string{cmdVtysh, "-c", "show ip route vrf red"}},
 		{"frr ipv6 route vrf red", peerFRR, []string{cmdVtysh, "-c", "show ipv6 route vrf red"}},
 		{"frr ip route default", peerFRR, []string{cmdVtysh, "-c", "show ip route 10.255.0.2/32"}},
-		{"frr ldp binding", peerFRR, []string{cmdVtysh, "-c", "show mpls ldp ipv4 binding"}},
+		{"frr ldp binding", peerFRR, []string{cmdVtysh, "-c", l3vpnFRRShowLDPBinding}},
 		{"frr log tail", peerFRR, []string{"sh", "-c", "tail -n 60 " + frrLogPath}},
 	}
 	var out textbuf.Buffer

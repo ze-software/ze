@@ -168,6 +168,7 @@ func TestLDPInteropFRR(t *testing.T) {
 	for _, fec := range localFECs(cfg.LSRID, connectedPrefixes(cfg.Interfaces, log)) {
 		fib.programPop(fec, mustEnsureLocal(t, lib, fec).Label)
 	}
+	lib.SetLocalAddresses(localAddresses(cfg.LSRID, cfg.TransportAddr, cfg.Interfaces, log))
 
 	ctx := t.Context()
 	mgr := newDiscoveryManager(ctx, log, func(ifctx context.Context, ifName string, c ldpConfig) {

@@ -461,6 +461,7 @@ func runLDPEngine(conn net.Conn) int {
 			}
 			labelFIB.programPop(fec, lb.Label)
 		}
+		lib.SetLocalAddresses(localAddresses(cfg.LSRID, cfg.TransportAddr, cfg.Interfaces, log))
 
 		startFn := func(ifctx context.Context, ifName string, c ldpConfig) {
 			discoverOnInterface(ifctx, log, c, lsrID, ifName, adjTable, func(adj *Adjacency) {
@@ -1256,6 +1257,18 @@ func runSession(ctx context.Context, log *slog.Logger, sess *Session, lib *LIB, 
 			// session whose end is answered with SessionDown.
 			operational = true
 			emitSessionEvent(eb, log, SessionUp, up)
+
+			// Advertise local interface addresses before Label Mappings (RFC 5036
+			// Section 2.7 / Section 3.5.5) so the peer can map our LDP Identifier
+			// to its RIB IP next hops before or as bindings arrive.
+			if addrs := filterAddressesForPeer(lib.localAddresses(), sess.PeerAddr()); len(addrs) > 0 {
+				if err := sess.SendAddress(addrs); err != nil {
+					log.Warn("ldp: local address list send failed",
+						"code", codeLDPSessionEnded, "peer", sess.PeerAddr(), "error", err, "fix", showNeighborCommand)
+					return
+				}
+				log.Debug("ldp: advertised local addresses", "peer", sess.PeerAddr(), "count", len(addrs))
+			}
 
 			// AC-3: session reached operational -- advertise our local FEC
 			// bindings downstream-unsolicited (RFC 5036 Section 2.3).

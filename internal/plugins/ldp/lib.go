@@ -79,7 +79,8 @@ type LIB struct {
 	mu         sync.RWMutex
 	bindings   map[string]map[string]*LabelBinding // FEC prefix string -> peer key -> binding
 	local      map[string]*localBinding            // FEC prefix string -> local binding
-	usedLabels map[uint32]bool                     // local labels currently allocated
+	localAddrs []netip.Addr
+	usedLabels map[uint32]bool // local labels currently allocated
 	nextLabel  uint32
 }
 
@@ -154,6 +155,21 @@ func (l *LIB) localBindings() []localBinding {
 		out = append(out, *b)
 	}
 	return out
+}
+
+// SetLocalAddresses records the host interface addresses advertised to LDP peers
+// via Address messages once a session reaches the operational state.
+func (l *LIB) SetLocalAddresses(addrs []netip.Addr) {
+	l.mu.Lock()
+	l.localAddrs = slices.Clone(addrs)
+	l.mu.Unlock()
+}
+
+// localAddresses returns a snapshot of the recorded local interface addresses.
+func (l *LIB) localAddresses() []netip.Addr {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return slices.Clone(l.localAddrs)
 }
 
 // AddRemote stores a label binding received from a peer. nextHop is the resolved

@@ -461,6 +461,71 @@ func (s *Session) SendLabelWithdraw(prefix netip.Prefix, label uint32) error {
 	return s.writePDU(buf[:ldpHeaderLen+bodyLen])
 }
 
+// ldpMaxAddrsPerMessage caps addresses per Address / Address Withdraw message
+// so even 16-byte IPv6 entries stay well within RFC 5036's 4096-byte minimum PDU
+// length and fit in a fixed stack buffer.
+const ldpMaxAddrsPerMessage = 64
+
+// SendAddress sends Address messages advertising this LSR's local interface
+// addresses to the peer (RFC 5036 Section 3.5.5).
+func (s *Session) SendAddress(addrs []netip.Addr) error {
+	return s.sendAddressList(MsgTypeAddress, addrs)
+}
+
+// SendAddressWithdraw sends Address Withdraw messages withdrawing local
+// interface addresses from the peer (RFC 5036 Section 3.5.6).
+func (s *Session) SendAddressWithdraw(addrs []netip.Addr) error {
+	return s.sendAddressList(MsgTypeAddressWithdraw, addrs)
+}
+
+func (s *Session) sendAddressList(msgType uint16, addrs []netip.Addr) error {
+	if len(addrs) == 0 {
+		return nil
+	}
+	var v4, v6 []netip.Addr
+	for _, a := range addrs {
+		a = a.Unmap()
+		if !a.IsValid() {
+			continue
+		}
+		if a.Is4() {
+			v4 = append(v4, a)
+			continue
+		}
+		if a.Is6() {
+			v6 = append(v6, a)
+		}
+	}
+	if err := s.sendAddressFamily(msgType, AFIIPv4, v4); err != nil {
+		return err
+	}
+	return s.sendAddressFamily(msgType, AFIIPv6, v6)
+}
+
+func (s *Session) sendAddressFamily(msgType, family uint16, addrs []netip.Addr) error {
+	var buf [1200]byte
+	for off := 0; off < len(addrs); off += ldpMaxAddrsPerMessage {
+		end := min(off+ldpMaxAddrsPerMessage, len(addrs))
+		msgID := s.nextMsgID.Add(1)
+		bodyLen := encodeAddressList(buf[ldpHeaderLen:], msgType, addressListMessage{
+			MessageID: msgID,
+			Family:    family,
+			Addresses: addrs[off:end],
+		})
+		pduLen := uint16(bodyLen + 6)
+		encodePDUHeader(buf[:], PDUHeader{
+			Version:    ldpVersion,
+			PDULength:  pduLen,
+			LSRID:      s.localLSRID,
+			LabelSpace: s.localLabelSpc,
+		})
+		if err := s.writePDU(buf[:ldpHeaderLen+bodyLen]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ReadLoop reads messages from the TCP connection and processes them.
 // Blocks until the connection is closed or an error occurs. onAccepted fires when
 // ze accepts the peer's Initialization, so the caller replies with a KeepAlive.

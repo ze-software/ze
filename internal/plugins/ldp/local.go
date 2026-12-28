@@ -18,8 +18,10 @@ package ldp
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/network"
@@ -65,15 +67,37 @@ func prefixFromIPNet(n *net.IPNet) (netip.Prefix, bool) {
 	return advertisablePrefix(addr, ones)
 }
 
+// advertisableAddr unmaps addr and reports whether it may be advertised as a
+// local interface address or FEC prefix (RFC 5036 Section 1.3 / Section 3.5.5).
+func advertisableAddr(addr netip.Addr) (netip.Addr, bool) {
+	addr = addr.Unmap()
+	if !addr.IsValid() {
+		return netip.Addr{}, false
+	}
+	if addr.IsLoopback() {
+		return netip.Addr{}, false
+	}
+	if addr.IsLinkLocalUnicast() {
+		return netip.Addr{}, false
+	}
+	if addr.IsUnspecified() {
+		return netip.Addr{}, false
+	}
+	if addr.IsMulticast() {
+		return netip.Addr{}, false
+	}
+	return addr, true
+}
+
 // advertisablePrefix normalizes addr/ones to a masked prefix and reports whether
 // it may be advertised as a FEC: loopback, link-local, unspecified and multicast
 // addresses are excluded (RFC 5036 Section 1.3 address prefixes).
 func advertisablePrefix(addr netip.Addr, ones int) (netip.Prefix, bool) {
-	addr = addr.Unmap()
-	if addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsUnspecified() || addr.IsMulticast() {
+	clean, ok := advertisableAddr(addr)
+	if !ok {
 		return netip.Prefix{}, false
 	}
-	return netip.PrefixFrom(addr, ones).Masked(), true
+	return netip.PrefixFrom(clean, ones).Masked(), true
 }
 
 // allConnectedPrefixes returns the connected prefixes across all interfaces of the
@@ -182,4 +206,77 @@ func interfacePrefixes(name string) ([]netip.Prefix, error) {
 		}
 	}
 	return out, nil
+}
+
+// interfaceAddresses returns the advertisable host addresses of the named interface.
+func interfaceAddresses(name string) ([]netip.Addr, error) {
+	if err := ensureIfaceBackend(); err != nil {
+		return nil, fmt.Errorf("interface %s: %w: %w", name, errIfaceBackendUnavailable, err)
+	}
+	addrs, err := iface.Addresses(name)
+	if err != nil {
+		return nil, fmt.Errorf("read addresses of interface %s: %w", name, err)
+	}
+	out := make([]netip.Addr, 0, len(addrs))
+	for _, a := range addrs {
+		addr, perr := netip.ParseAddr(a.Address)
+		if perr != nil {
+			continue
+		}
+		if clean, ok := advertisableAddr(addr); ok {
+			out = append(out, clean)
+		}
+	}
+	return out, nil
+}
+
+// localAddresses collects deduplicated advertisable host addresses from lsrID,
+// transport, and every configured LDP interface, logging unreadable interfaces.
+func localAddresses(lsrID, transport netip.Addr, ifNames []string, log *slog.Logger) []netip.Addr {
+	out := make([]netip.Addr, 0, len(ifNames)+2)
+	add := func(a netip.Addr) {
+		clean, ok := advertisableAddr(a)
+		if !ok {
+			return
+		}
+		if slices.Contains(out, clean) {
+			return
+		}
+		out = append(out, clean)
+	}
+	add(lsrID)
+	add(transport)
+	for _, name := range ifNames {
+		addrs, err := interfaceAddresses(name)
+		if err != nil {
+			log.Warn("ldp: cannot read interface addresses, LDP omits its local addresses from Address messages",
+				"code", codeLDPAddressesUnread, "interface", name, "error", err, "fix", ifaceReadFix(err, name))
+			continue
+		}
+		for _, a := range addrs {
+			add(a)
+		}
+	}
+	return out
+}
+
+// filterAddressesForPeer returns addresses matching peerAddr's IP family
+// (RFC 7552 Section 6.1.1), or all addresses when peerAddr is invalid.
+func filterAddressesForPeer(addrs []netip.Addr, peerAddr netip.Addr) []netip.Addr {
+	if !peerAddr.IsValid() {
+		return slices.Clone(addrs)
+	}
+	peerIs4 := peerAddr.Unmap().Is4()
+	out := make([]netip.Addr, 0, len(addrs))
+	for _, a := range addrs {
+		a = a.Unmap()
+		if !a.IsValid() {
+			continue
+		}
+		if a.Is4() != peerIs4 {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }
