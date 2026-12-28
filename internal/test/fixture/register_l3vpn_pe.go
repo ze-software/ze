@@ -10,4 +10,5 @@ func init() {
 	Register(l3vpnPEPeerDriverName, l3vpnPEPeerDriver)
 	Register(l3vpnPECheckDriverName, l3vpnPECheckDriver)
 	Register(vppL3VPNPEDriverName, vppL3VPNPEDriver)
+	Register(l3vpnVRFPingDriverName, l3vpnVRFPingDriver)
 }

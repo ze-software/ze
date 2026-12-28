@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,8 +20,6 @@ import (
 const (
 	l3vpnWaitTimeout = 90 * time.Second
 	l3vpnFamilyIPv6  = "ipv6"
-	l3vpnIPVRF       = "vrf"
-	l3vpnIPVRFExec   = "exec"
 )
 
 // l3vpnZeLDPNeighborRow is one entry returned by `show ldp neighbor | format json`.
@@ -405,6 +404,10 @@ func requireKernelVRFRouteMPLS(output, vrf, present, absent string) error {
 	return nil
 }
 
+func l3vpnVRFPingCommand(vrf, src, dst string, count int, timeout string) []string {
+	return []string{l3vpnLeBinaryTarget, "test", "fixture", "interop/vrf-ping", vrf, src, dst, strconv.Itoa(count), timeout}
+}
+
 func requireL3VPNKernelEndToEndPings(ctx context.Context, lab interoplab.CheckerLab) error {
 	pings := []struct {
 		peer, vrf, afFlag, src, dst, desc string
@@ -423,7 +426,7 @@ func requireL3VPNKernelEndToEndPings(ctx context.Context, lab interoplab.Checker
 		{peerFRR, l3vpnBlueName, "-6", l3vpnBlueFRRV6IP, l3vpnBlueZeV6IP, "FRR->Ze VRF blue IPv6 distinct"},
 	}
 	for _, p := range pings {
-		cmd := []string{"ip", l3vpnIPVRF, l3vpnIPVRFExec, p.vrf, cmdPing, p.afFlag, "-n", "-c", "3", "-W", "2", "-I", p.src, p.dst}
+		cmd := l3vpnVRFPingCommand(p.vrf, p.src, p.dst, 3, "2s")
 		if err := waitPeerVerdict(ctx, lab, p.peer, cmd, 30*time.Second, time.Second, p.desc,
 			func(_ string) error { return nil }); err != nil {
 			return fmt.Errorf("%s (%s -> %s): %w", p.desc, p.src, p.dst, err)
@@ -436,7 +439,7 @@ func requireL3VPNKernelEndToEndPings(ctx context.Context, lab interoplab.Checker
 		{l3vpnRedName, l3vpnRedZeV4IP, l3vpnBlueFRRV4IP},
 		{l3vpnBlueName, l3vpnBlueZeV4IP, l3vpnRedFRRV4IP},
 	} {
-		cmd := []string{"ip", l3vpnIPVRF, l3vpnIPVRFExec, isolated.vrf, cmdPing, "-4", "-n", "-c", "1", "-W", "1", "-I", isolated.src, isolated.dst}
+		cmd := l3vpnVRFPingCommand(isolated.vrf, isolated.src, isolated.dst, 1, "1s")
 		if _, err := lab.Query(ctx, "ze", cmd, nil); err == nil {
 			return fmt.Errorf("VRF %s leaked packet to sibling VRF destination %s", isolated.vrf, isolated.dst)
 		}

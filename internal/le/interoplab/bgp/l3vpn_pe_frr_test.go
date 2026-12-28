@@ -101,20 +101,25 @@ func TestVPPDeploymentImageResolvedOnDemandOnly(t *testing.T) {
 // platform_labels + forwarding sysctls, and VRF red/blue Prestart commands, and
 // refuses a scenario missing the frr peer.
 func TestPrepareL3VPNPEFRRPeers(t *testing.T) {
-	prep, ok := peerPreparations[l3vpnPEFRRScenario]
+	prep, ok := rootedPeerPreparations[l3vpnPEFRRScenario]
 	if !ok {
-		t.Fatalf("%s has no registered peer preparation", l3vpnPEFRRScenario)
+		t.Fatalf("%s has no registered rooted peer preparation", l3vpnPEFRRScenario)
 	}
+	const fakeRoot = "/checkout"
 	peers, err := prep([]interoplab.PeerConfig{
 		{Name: "ze"},
 		{Name: peerFRR},
-	}, "")
+	}, fakeRoot, "")
 	if err != nil {
 		t.Fatalf("prepareL3VPNPEFRRPeers: %v", err)
 	}
 	frr := peers[1]
 	if !frr.WritableNetSysctl {
 		t.Error("FRR peer WritableNetSysctl = false, want true")
+	}
+	wantLeBin := stagedLePath(fakeRoot)
+	if !slices.Contains(frr.Mounts, interoplab.Mount{Source: wantLeBin, Target: l3vpnLeBinaryTarget, ReadOnly: true}) {
+		t.Errorf("frr.Mounts = %+v, missing staged le mount %q", frr.Mounts, wantLeBin)
 	}
 	joinedArgs := strings.Join(frr.Arguments, " ")
 	for _, wantSysctl := range []string{
@@ -138,8 +143,11 @@ func TestPrepareL3VPNPEFRRPeers(t *testing.T) {
 		}
 	}
 
-	if _, missingErr := prep([]interoplab.PeerConfig{{Name: "ze"}}, ""); missingErr == nil {
+	if _, missingErr := prep([]interoplab.PeerConfig{{Name: "ze"}}, fakeRoot, ""); missingErr == nil {
 		t.Fatal("prepareL3VPNPEFRRPeers accepted peers without frr")
+	}
+	if _, missingRoot := prep([]interoplab.PeerConfig{{Name: "ze"}, {Name: peerFRR}}, "", ""); missingRoot == nil {
+		t.Fatal("prepareL3VPNPEFRRPeers accepted empty root")
 	}
 }
 
@@ -198,6 +206,10 @@ func TestPrepareL3VPNPEVPPFRRPeers(t *testing.T) {
 	frr := peers[1]
 	if !frr.WritableNetSysctl {
 		t.Error("FRR peer WritableNetSysctl = false, want true")
+	}
+	wantLeBin := stagedLePath(fakeRoot)
+	if !slices.Contains(frr.Mounts, interoplab.Mount{Source: wantLeBin, Target: l3vpnLeBinaryTarget, ReadOnly: true}) {
+		t.Errorf("frr.Mounts = %+v, missing staged le mount %q", frr.Mounts, wantLeBin)
 	}
 	for _, wantPre := range []string{
 		"10.100.0.3/24 dev eth1",

@@ -72,6 +72,10 @@ func prepareL3VPNPEVPPFRRPeers(peers []interoplab.PeerConfig, root, rendered str
 	if stagedZe == "" {
 		return peers, errors.New(l3vpnPEVPPFRRScenario + " could not resolve staged ze binary path")
 	}
+	stagedLe := stagedLePath(root)
+	if stagedLe == "" {
+		return peers, errors.New(l3vpnPEVPPFRRScenario + " could not resolve staged le binary path")
+	}
 	startupSource := filepath.Join(rendered, vppStartupConfigFile)
 
 	zePeer := &peers[zeAt]
@@ -101,6 +105,9 @@ func prepareL3VPNPEVPPFRRPeers(peers []interoplab.PeerConfig, root, rendered str
 	frrPeer := &peers[frrAt]
 	frrPeer.WritableNetSysctl = true
 	frrPeer.Arguments = append(slices.Clone(frrPeer.Arguments), l3vpnMPLSSysctlArguments()...)
+	frrPeer.Mounts = append(slices.Clone(frrPeer.Mounts),
+		interoplab.Mount{Source: stagedLe, Target: l3vpnLeBinaryTarget, ReadOnly: true},
+	)
 	frrPeer.Prestart += "ip -4 address add " + l3vpnVPPBackboneFRRCIDR + " dev " + l3vpnVPPBackboneDev + "\n" +
 		"ip -6 address add " + l3vpnVPPBackboneFRRV6 + " dev " + l3vpnVPPBackboneDev + " nodad\n" +
 		l3vpnFRRVRFPrestart(l3vpnVPPBackboneDev)

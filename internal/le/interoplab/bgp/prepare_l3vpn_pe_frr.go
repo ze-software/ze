@@ -5,16 +5,19 @@ package bgp
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
 const (
-	l3vpnRedName   = "red"
-	l3vpnBlueName  = "blue"
-	l3vpnRedTable  = "1001"
-	l3vpnBlueTable = "1002"
+	l3vpnLeBinaryTarget = "/usr/local/bin/le"
+	l3vpnRedName        = "red"
+	l3vpnBlueName       = "blue"
+	l3vpnRedTable       = "1001"
+	l3vpnBlueTable      = "1002"
 
 	l3vpnZeLoopbackIP  = "10.255.0.2"
 	l3vpnFRRLoopbackIP = "10.255.0.3"
@@ -95,16 +98,36 @@ func l3vpnMPLSSysctlArguments() []string {
 	}
 }
 
+func stagedLePath(root string) string {
+	trimmed := strings.TrimSpace(root)
+	if trimmed == "" {
+		return ""
+	}
+	for _, binary := range LabBinaries() {
+		if binary.Name == "le" {
+			return filepath.Join(trimmed, filepath.FromSlash(binary.Output))
+		}
+	}
+	return ""
+}
+
 // prepareL3VPNPEFRRPeers prepares FRR for l3vpn-pe-frr. It enables AF_MPLS
-// platform labels and forwarding, grants writable /proc/sys/net, and adds VRFs
-// red (1001) and blue (1002) with customer dummy interfaces.
-func prepareL3VPNPEFRRPeers(peers []interoplab.PeerConfig, _ string) ([]interoplab.PeerConfig, error) {
+// platform labels and forwarding, grants writable /proc/sys/net, mounts staged
+// `le` read-only for `interop/vrf-ping`, and adds VRFs red (1001) and blue (1002).
+func prepareL3VPNPEFRRPeers(peers []interoplab.PeerConfig, root, _ string) ([]interoplab.PeerConfig, error) {
 	frrAt := slices.IndexFunc(peers, func(peer interoplab.PeerConfig) bool { return peer.Name == peerFRR })
 	if frrAt < 0 {
 		return peers, errors.New(l3vpnPEFRRScenario + " starts no frr peer to configure VRFs " + l3vpnRedName + " and " + l3vpnBlueName)
 	}
+	stagedLe := stagedLePath(root)
+	if stagedLe == "" {
+		return peers, errors.New(l3vpnPEFRRScenario + " could not resolve staged le binary path")
+	}
 	peers[frrAt].WritableNetSysctl = true
 	peers[frrAt].Arguments = append(slices.Clone(peers[frrAt].Arguments), l3vpnMPLSSysctlArguments()...)
+	peers[frrAt].Mounts = append(slices.Clone(peers[frrAt].Mounts),
+		interoplab.Mount{Source: stagedLe, Target: l3vpnLeBinaryTarget, ReadOnly: true},
+	)
 	peers[frrAt].Prestart += l3vpnFRRVRFPrestart(containerInterface)
 	return peers, nil
 }

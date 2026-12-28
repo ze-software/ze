@@ -8,7 +8,7 @@ package bgp
 const kernelCapMPLS = "mpls"
 
 func init() {
-	registerPeerPreparation(l3vpnPEFRRScenario, prepareL3VPNPEFRRPeers)
+	registerRootedPeerPreparation(l3vpnPEFRRScenario, prepareL3VPNPEFRRPeers)
 	// Both Ze (kernel PE) and FRR attach interfaces to Linux VRFs
 	// (`CONFIG_NET_VRF`) and forward packets via Linux AF_MPLS (`mpls`).
 	scenarioKernelCapabilities[l3vpnPEFRRScenario] = []string{kernelCapIfaceVRF, kernelCapMPLS}

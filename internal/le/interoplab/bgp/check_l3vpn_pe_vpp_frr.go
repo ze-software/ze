@@ -213,7 +213,7 @@ func requireL3VPNVPPEndToEndPings(ctx context.Context, lab interoplab.CheckerLab
 		{l3vpnBlueName, "-6", l3vpnOverlapFRRV6IP, l3vpnOverlapZeV6IP, "FRR->ZeVPP VRF blue IPv6 overlap"},
 	}
 	for _, p := range pings {
-		cmd := []string{"ip", l3vpnIPVRF, l3vpnIPVRFExec, p.vrf, cmdPing, p.afFlag, "-n", "-c", "3", "-W", "2", "-I", p.src, p.dst}
+		cmd := l3vpnVRFPingCommand(p.vrf, p.src, p.dst, 3, "2s")
 		if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, 30*time.Second, time.Second, p.desc,
 			func(_ string) error { return nil }); err != nil {
 			return fmt.Errorf("%s (%s -> %s): %w", p.desc, p.src, p.dst, err)
@@ -226,7 +226,7 @@ func requireL3VPNVPPEndToEndPings(ctx context.Context, lab interoplab.CheckerLab
 		{l3vpnRedName, l3vpnRedFRRV4IP, l3vpnBlueZeV4IP},
 		{l3vpnBlueName, l3vpnBlueFRRV4IP, l3vpnRedZeV4IP},
 	} {
-		cmd := []string{"ip", l3vpnIPVRF, l3vpnIPVRFExec, isolated.vrf, cmdPing, "-4", "-n", "-c", "1", "-W", "1", "-I", isolated.src, isolated.dst}
+		cmd := l3vpnVRFPingCommand(isolated.vrf, isolated.src, isolated.dst, 1, "1s")
 		if _, err := lab.Query(ctx, peerFRR, cmd, nil); err == nil {
 			return fmt.Errorf("FRR VRF %s reached VPP sibling VRF target %s", isolated.vrf, isolated.dst)
 		}
