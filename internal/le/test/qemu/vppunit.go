@@ -816,10 +816,21 @@ peer_drv=$(basename "$(readlink "/sys/bus/pci/devices/$PEER_PCI/driver")")
 test "$peer_drv" = "virtio-pci"
 sudo grep -q '^ORIG_DRIVER=virtio-pci$' "/run/ze-vpp-cards/$DPDK_PCI"
 sudo grep -q '^ORIG_OVERRIDE=virtio-pci$' "/run/ze-vpp-cards/$DPDK_PCI"
-sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.close(os.open('/dev/vfio/vfio', os.O_RDWR)); os.close(os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR)); print('ZE_VFIO_ACL_OK')"
+sudo python3 - "$pid" "/dev/vfio/$DPDK_GRP" <<'PY'
+import glob, os, sys
+pid, want = sys.argv[1], sys.argv[2]
+fds = []
+for p in glob.glob(f"/proc/{pid}/fd/*"):
+    try:
+        fds.append(os.readlink(p))
+    except OSError:
+        pass
+assert want in fds, f"VPP pid {pid} does not hold {want}: {fds}"
+PY
+sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os, struct; os.close(os.open('/dev/vfio/vfio', os.O_RDWR)); p = '/dev/vfio/$DPDK_GRP'; assert os.access(p, os.R_OK | os.W_OK); raw = os.getxattr(p, 'system.posix_acl_access'); entries = [struct.unpack_from('<HHI', raw, o) for o in range(4, len(raw), 8)]; assert (2, 6, $uid_ze) in entries, entries; print('ZE_VFIO_ACL_OK')"
 sudo udevadm trigger --action=change "/dev/vfio/$DPDK_GRP"
 sudo udevadm settle
-sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.close(os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR)); print('ZE_VFIO_UDEV_OK')"
+sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os, struct; p = '/dev/vfio/$DPDK_GRP'; assert os.access(p, os.R_OK | os.W_OK); raw = os.getxattr(p, 'system.posix_acl_access'); entries = [struct.unpack_from('<HHI', raw, o) for o in range(4, len(raw), 8)]; assert (2, 6, $uid_ze) in entries, entries; print('ZE_VFIO_UDEV_OK')"
 if sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.open('/dev/vfio/$PEER_GRP', os.O_RDWR)" 2>/dev/null; then
   echo "UNEXPECTED_PEER_VFIO_ACL"
   exit 1
@@ -955,6 +966,22 @@ PY`
 
 	stopRestoreCmd := `set -e
 . /tmp/ze-iommu-env.sh
+hold_pid=""
+cleanup_vfio_hold() {
+  if [ -n "$hold_pid" ]; then
+    sudo kill "$hold_pid" 2>/dev/null || true
+  fi
+  sudo rm -f /tmp/vfio-hold.ready /tmp/vfio-hold.pid
+}
+trap cleanup_vfio_hold EXIT
+sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password stop ` + vppUnitUnitName + `
+sudo test ! -e "/run/ze-vpp-cards/$DPDK_PCI"
+test "$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")" = "virtio-pci"
+test "$(cat "/sys/bus/pci/devices/$DPDK_PCI/driver_override")" = "virtio-pci"
+sudo ` + vppUnitCardHelper + ` start
+test "$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")" = "vfio-pci"
+sudo -u ` + vppUnitZeUser + ` test -r "/dev/vfio/$DPDK_GRP"
+sudo -u ` + vppUnitZeUser + ` test -w "/dev/vfio/$DPDK_GRP"
 sudo rm -f /tmp/vfio-hold.ready /tmp/vfio-hold.pid
 sudo sh -c "echo \$\$ > /tmp/vfio-hold.pid; exec python3 -c \"import os, time; fd = os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR); open('/tmp/vfio-hold.ready', 'w').write('ready\\n'); time.sleep(30)\"" >/dev/null 2>&1 &
 for _i in $(seq 1 25); do
@@ -963,12 +990,14 @@ for _i in $(seq 1 25); do
 done
 test -f /tmp/vfio-hold.ready
 hold_pid=$(cat /tmp/vfio-hold.pid)
-sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password stop ` + vppUnitUnitName + ` || true
+if sudo ` + vppUnitCardHelper + ` stop; then
+  echo "UNEXPECTED_BUSY_STOP_OK"
+  exit 1
+fi
 sudo test -f "/run/ze-vpp-cards/$DPDK_PCI"
 drv=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
 test "$drv" = "vfio-pci"
-if sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR)" 2>/dev/null; then
-  sudo kill "$hold_pid" 2>/dev/null || true
+if sudo -u ` + vppUnitZeUser + ` test -r "/dev/vfio/$DPDK_GRP" || sudo -u ` + vppUnitZeUser + ` test -w "/dev/vfio/$DPDK_GRP"; then
   echo "UNEXPECTED_ACL_AFTER_STOP"
   exit 1
 fi
@@ -978,6 +1007,7 @@ for _i in $(seq 1 25); do
   sudo test ! -e "/proc/$hold_pid" && break
   sleep 0.2
 done
+hold_pid=""
 sudo rm -f /tmp/vfio-hold.ready /tmp/vfio-hold.pid /run/ze-vpp/cards
 sudo ` + vppUnitCardHelper + ` stop
 sudo systemctl reset-failed ` + vppUnitUnitName + ` 2>/dev/null || true
