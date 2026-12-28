@@ -109,7 +109,7 @@ Each finding should include:
 - [ ] `internal/component/ike/engine/register.go` - registers plugin name `ike`; current aggregate test did not fail on `ike`, likely because another imported command path pulls it in indirectly
 - [ ] `internal/component/plugin/server/rpc_register.go` - `RegisterRPCs` appends online command handlers for later wiring
 - [ ] `internal/le/functional/suites.go` - `./le test functional` runs encode, plugin, parse, decode, reload, ui, editor, managed, l2tp, firewall, policy, web
-- [ ] `internal/le/evidence/evidence.go` - `ze-evidence-release-verify` composed verify, chaos, fuzz, interop, ipsec-interop, l2tp-interop, functional-extra, perf, qemu, vpp-deployment, live. The first-release matrix of `spec-release-evidence-gate.md` is verify, chaos, fuzz, interop, ipsec-interop, l2tp-interop, functional-extra, perf, qemu, live: `vpp-deployment` left it on 2026-11-28 because VPP is post-release, owed back by AC-23 of `plan/post-release/features/spec-vpp-embedded-runtime.md`
+- [ ] `internal/le/evidence/evidence.go` - `ze-evidence-release-verify` composed verify, chaos, fuzz, interop, ipsec-interop, l2tp-interop, functional-extra, perf, qemu, vpp-deployment, live. The first-release matrix of `spec-release-evidence-gate.md` is verify, chaos, fuzz, interop, ipsec-interop, l2tp-interop, functional-extra, perf, qemu, live: `vpp-deployment` left it on 2026-11-28 because VPP is post-release, owed back by former AC-23 of `spec-vpp-embedded-runtime` (now owned by `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`)
 
 **Behavior to preserve:**
 - `./le verify current mode full` remains fast and stays distinct from heavyweight release evidence.
@@ -245,7 +245,7 @@ Inventory data enters from code and tests:
 |---------------|--------|----------|-------------|------------------|
 | Fast gate | `./le verify current mode full` | lint, vet evidence, cached unit, race-on-changed, functional, ExaBGP | all | Needs current run before release decision |
 | Functional gate | `internal/le/functional/suites.go` | encode, plugin, parse, decode, reload, ui, editor, managed, l2tp, firewall, policy, web | all | Inventory started |
-| Extra functional | `internal/le/test/functional/suites.go`, `internal/le/evidence/evidence.go` | static, traffic, l2tp-wire (the `vpp` suite is post-release evidence since 2026-11-28, AC-23 of `plan/post-release/features/spec-vpp-embedded-runtime.md`) | system-linux, plugins/RIB | Release evidence only |
+| Extra functional | `internal/le/test/functional/suites.go`, `internal/le/evidence/evidence.go` | static, traffic, l2tp-wire (the `vpp` suite is post-release evidence since 2026-11-28, formerly AC-23 of `spec-vpp-embedded-runtime`, now owned by `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`) | system-linux, plugins/RIB | Release evidence only |
 | Interop/deployment | `internal/le/integration/gates.go`, `test/interop`, `test/interop-ipsec`, `test/interop-l2tp` | BGP interop, IPsec interop, L2TP PPP Docker, QEMU (VPP deployment is post-release evidence since 2026-11-28, the same AC-23) | BGP protocol, system-linux | Release evidence only |
 | Fuzz | `internal/le/fuzz/actions.go` | fuzz targets for parsers/wire paths | resilience/security | Release evidence only |
 | Chaos | `internal/le/testchaos/actions.go`, `test/chaos-web` | chaos unit, functional, web | resilience/security | Release evidence only |

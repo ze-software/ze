@@ -120,7 +120,8 @@
 # The route table typed after `limit table-id`, not an AS number.
 1 internal/component/sysrib/register_route_value_kinds.go
 1 internal/component/traffic/config.go
-2 internal/component/vpp/config.go
+# parsePollSleep reads ms/us poll-sleep values and parseUint32 reads memory buffers, not AS numbers.
+3 internal/component/vpp/config.go
 1 internal/core/bgp/asn/asn.go
 3 internal/core/bgp/attribute/builder_parse.go
 1 internal/core/bgp/attribute/flowspec_encode.go

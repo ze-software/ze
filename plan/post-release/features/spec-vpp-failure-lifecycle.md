@@ -75,7 +75,7 @@ derivation, not his words: it binds nothing until he adopts it.
 | # | Rule | Quote |
 |---|------|-------|
 | R-1 | Ze refuses to run VPP unmanaged. If VPP is external, the operator accepts that Ze may terminate and restart it | Q-1 |
-| R-2 | Ze must know how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does with the embedded runtime (`plan/post-release/features/spec-vpp-embedded-runtime.md`) | Q-2 |
+| R-2 | Ze must know how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does with the embedded runtime (`spec-vpp-embedded-runtime`, closed) | Q-2 |
 | R-3 | After a failure: if routing (forwarding) continued, and Ze reconnects and can see the configured state, Ze continues from where it is. If the software could have crashed or stopped forwarding, Ze reflects it in its own model and makes sure IGP and BGP peers are updated. R-4 to R-7 narrow it: its continue branch holds only inside the reconnect-and-verify limit (form 1 of R-7), and Q-3 attaches the peer update to a failed recovery only | Q-1, Q-3 |
 | R-4 | Two limits (A-1, reading (b) of choice 10). The alive test and the loss declaration use the same time: a probe missed inside it is not a loss, and a failed alive test is the loss declaration. A second, separate limit then bounds the reconnect-and-verify attempt of form (1) | Q-3, Q-4, A-1 |
 | R-5 | Once the reconnect-and-verify limit expires without form (1), Ze makes sure the process is terminal, then restarts and reconfigures VPP. A-1 places the kill after the second limit, not at the declaration Q-3 names. Recorder: the mechanism (kill through the retained pidfd, SIGKILL, wait for the exit proof) is derived, not his words (review N-6) | Q-3, A-1 |
@@ -257,8 +257,8 @@ reading is named as such.
 | `vpp restart startup-conf` | absolute path, absent by default; `exec` only | An operator-written startup.conf. Ze starts VPP with this file and renders none. Verify refuses it beside any `cpu`, `memory`, `dpdk`, `stats segment-size`, `lcp` or `plugins` leaf, because Ze cannot apply those to a file it did not write (exact or refuse), and refuses a missing or unreadable file |
 | `vpp external` | removed | No mode remains where Ze only connects. Every config, fixture, lab and page that sets it converts in the same work (Changed-Wire Census) |
 
-`plan/post-release/features/spec-vpp-embedded-runtime.md` ("the packaging
-spec" below) owns the VPP files and their manifest check, the template unit
+`spec-vpp-embedded-runtime` ("the packaging
+spec" below, closed; `docs/research/vpp-deployment-reference.md` and `docs/guide/vpp.md`) owns the VPP files and their manifest check, the template unit
 `ze-vpp@<release>.service`, the single-unit polkit rule, the start command,
 and the binding of network cards. Ze writes the generated `startup.conf` under
 `/run/ze-vpp` under both methods (unless `restart startup-conf` is set under
@@ -557,7 +557,7 @@ readable, and start-record / manifest digest status.
 | `vpp-not-ours`, `doctor-vpp-not-ours` | Runtime | The VPP on `/run/ze-vpp/api.sock` is not Ze's own (no matching start record for its pidfd or unknown manifest digest): its PID, cgroup/unit when readable, that the VPP backend does not run and nothing is programmed or signalled, and the fix |
 | `vpp-port-absent`, `doctor-vpp-port-absent` | Runtime | A configured port that VPP does not have: its name, its selector, since when, and that Ze binds it when it appears (D-12) |
 
-Ownership split with `plan/post-release/features/spec-vpp-embedded-runtime.md`:
+Ownership split with `spec-vpp-embedded-runtime` (closed; `docs/architecture/cli/plugin-modes.md` and `docs/guide/vpp.md`):
 when `ze-vpp@<release>.service` is not installed (`doctor-vpp-unit-missing`) or
 when the polkit rule is absent or systemd control is refused
 (`doctor-vpp-unit-control`), those two codes from `spec-vpp-embedded-runtime`
@@ -697,7 +697,7 @@ needs a scenario of its own in which the socket opens before the ports exist:
 | BFD loops and their device | `internal/component/bfd/bfd.go`, `runtimeState.loopFor`, `resolveLoopDevices`; `internal/component/bfd/transport/udp_linux.go`, `pktinfoPin` | One loop per VRF and hop mode, created on first use and kept. `resolveLoopDevices` chooses a loop's device from the pinned sessions of one apply: the VRF name in a non-default VRF; in the default VRF, for single-hop, the interface when every pinned session names the same one, and none otherwise. `loopFor` hands back a live loop as it is: asked for another device, it logs that the socket cannot be rebound and tells the operator to restart Ze. `pktinfoPin` builds the control message that pins one packet to an ifindex and a source address, which is how a session on an unbound loop leaves by its interface | Extends, the loop reopen of D-8's rebind table (C-20): the BFD component reads `up` and `created`, and for a loop bound to that device opens a new transport on it, swaps it into the loop and closes the old one. No live socket is rebound and no session is removed. `resolveLoopDevices` and `pktinfoPin` do not change; whether the index handed to the pin is resolved at each send was not traced (A-14) (AC-39) |
 | BGP address watch | `internal/component/bgp/reactor/reactor_address_watch.go`; `reactor_iface.go`, `handleAddressRemoved` | Follows the kernel address table, stops and starts listeners, and wakes peers waiting in `address-wait` | Does not change. The kernel removes a TAP's addresses when the VPP process dies, so the watch hears the loss, closes the listeners, leaves Established sessions alone, and wakes dormant peers once addresses return (`spec-bgp-local-address-lifecycle`) |
 | Static route device move | `internal/plugins/static/link.go`, `routeManager.onLinkEvent`, the `moved` case | Reprograms a route when its device comes up with another index | Does not change. Under the VPP backend the index it compares is VPP's, which a restart can hand out again, so it is not what restores static routes after form (2): the VPP static backend applying again on `reconnected` is (D-8) |
-| Embedded runtime start | `plan/post-release/features/spec-vpp-embedded-runtime.md` | Starts VPP from the bundle Ze carries | Extends: it is the `exec` method; that spec keeps where the program comes from |
+| Embedded runtime start | `spec-vpp-embedded-runtime` (closed; `internal/component/vpp/bundle.go`, `startcommand.go`) | Starts VPP from the bundle Ze carries | Extends: it is the `exec` method; that work keeps where the program comes from |
 | PPPoE loss handling | `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, OD-2 and D-1 | Designed, not built | Does not apply here: PPPoE drains on this spec's declared-loss event |
 
 ## Design documents
@@ -784,7 +784,7 @@ phase that edits the file reads the page first.
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a withdrawal Ze keeps retrying recovery with a growing backoff. When VPP recovers, the VPP-backed interfaces come up in Ze's model and the routes return by themselves, and ze doctor reports the state throughout. This narrows the crash-loop limit: past it Ze withdraws and keeps restarting" | agrees | D-6 |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "The VPP loss itself triggers no withdrawal: no VPP-backed interface goes down in Ze's model while Ze recovers. Ze's own protocol timers (BFD detection, OSPF and IS-IS dead intervals, BGP hold) keep running during recovery, as their RFCs say" | agrees | No `down` and no `addr-removed` is published inside the limits, the restart included: the protocols move their sockets to the new TAPs on the `up` published for them, by comparing the kernel device (D-8). The timers run untouched (AC-12). The alternative that publishes `down` then `up`, and what each subscriber would then withdraw, is C-8 (b) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A process on VPP's API socket whose pidfd does not resolve to the configured systemd unit is reported, never refused or killed ("We should report but not refuse if the customers have changed the software, for example. It may mean that we have an out of date configuration. We should make sure the customer updates it but not cause a routing outage."). ze doctor names the process, the configured unit, that the configuration may be out of date, and the exact fix, and Ze keeps working with that process" | departs | His rows of 2026-12-24 narrow it. For Ze's own VPP outside the unit the design is the row while that VPP works (D-5, D-10); after a failure Ze ends it (B-4). A VPP that is not Ze's own is reported and not used (B-3). Correcting the row waits for his `decision-change` |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "no installation of Ze is without it" | agrees | Where Ze's VPP comes from is `spec-vpp-embedded-runtime.md`; this design only asks whether the running one is it. His row of 2026-12-24 on the embedding narrows this one |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "no installation of Ze is without it" | agrees | Where Ze's VPP comes from was `spec-vpp-embedded-runtime` (closed); this design only asks whether the running one is it. His row of 2026-12-24 on the embedding narrows this one |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "When Ze finds no VPP in its own folder it starts none" | agrees | `exec` starts Ze's own program only (D-1, D-5) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "that one version is used everywhere. In Thomas's words" | agrees | The labs run Ze's v26.06. The V facts were re-read at v26.06 (`c3200b88dc`); A-9 verifies them with Ze's patches |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Every appliance image carries Ze's VPP, test images included" | agrees | The appliance uses `exec` with that VPP |
@@ -1000,7 +1000,7 @@ leaf in comments only; their config comes from the Go fixtures.
 |----------|--------|
 | What breaks if this is wrong? | A healthy VPP killed (every session and subscriber over it drops), or a dead one kept (traffic blackholed with routes still advertised). A wrong withdrawal drops every route through the box |
 | How is it reverted? | By reverting the commits; the removed `external` leaf means the configs converted in the same work revert with them. Nothing is persisted |
-| Who else touches this path? | `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (depends on the events), `plan/post-release/features/spec-vpp-embedded-runtime.md` (owns where the `exec` program comes from), and every VPP backend |
+| Who else touches this path? | `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (depends on the events), `spec-vpp-embedded-runtime` (closed; `docs/guide/vpp.md` / `internal/component/vpp/startcommand.go` owns where the `exec` program comes from), and every VPP backend |
 
 ## Owned journal rows
 
@@ -1707,7 +1707,7 @@ recommended option unless Thomas changes it):
   this spec.
 - Where the VPP bundle, manifest, start command, `ze-vpp@<release>.service`,
   and single-unit polkit rule come from is
-  `plan/post-release/features/spec-vpp-embedded-runtime.md`.
+  `docs/guide/vpp.md` and `docs/research/vpp-deployment-reference.md` (`spec-vpp-embedded-runtime`, closed).
 
 ### Owed work on the reapply after a restart (2026-12-22)
 

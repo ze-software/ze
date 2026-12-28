@@ -577,7 +577,7 @@ Ze runs only its own patched VPP v26.06 bundle
   pidfd on failure so `ze-vpp@<release>.service` can take over.
 <!-- source: internal/component/vpp/register.go -- runVPPEngine, runConfiguredVPPWithRepair -->
 <!-- source: internal/component/vpp/bundle.go -- resolveVPPBundle, removeVPPBundleRuntime, vppBundleDoctorCheck -->
-<!-- source: internal/component/vpp/startcommand.go -- runVPPRuntimeExec, executeVerifiedVPP, cmdBundleInfo, StartRecord -->
+<!-- source: internal/component/vpp/startcommand.go -- runVPPRuntimeExec, executeVerifiedVPP, runVPPRuntimeInfo, StartRecord -->
 <!-- source: internal/component/vpp/unit_doctor.go -- vppUnitDoctorCheck, checkVPPUnitSetup -->
 <!-- source: internal/component/vpp/process_identity.go -- classifyUnitPeer, runOnceSystemdUnit -->
 <!-- source: internal/component/vpp/vpp.go -- VPPManager.syncCardsFile, VPPManager.removeCardsFile -->

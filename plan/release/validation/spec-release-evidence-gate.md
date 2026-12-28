@@ -234,8 +234,8 @@ post-release (owner, 2026-11-28, voice-transcribed: "VPP is for post-release",
 "we do not have the time to complete VPP before the release"), so no real-VPP
 evidence holds the first release. The release that ships Ze's VPP adds it back
 to this matrix and to the stable set of `spec-release-distribution.md`
-together, owed by AC-23 of
-`plan/post-release/features/spec-vpp-embedded-runtime.md`.
+together, owed by former AC-23 of `spec-vpp-embedded-runtime` (now owned by
+`plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`).
 
 The `vpp` functional suite (`./le test vpp`, the VPP stub suite of the
 `internal/le/test/functional/suites.go` table) left row 7 on the same day for
@@ -355,8 +355,9 @@ Additional post-wave corrections:
   functional `.ci` (as112-dot/doh, exabgp-bridge-internal, mcp-get-sse,
   test/traffic 020-026) via their existing category targets. This row also
   named `./le test deployment vpp-iface` until 2026-11-28; that real-VPP run is
-  post-release with the `vpp-deployment` category (AC-22 and AC-23 of
-  `plan/post-release/features/spec-vpp-embedded-runtime.md`).
+  real-VPP run is post-release with the `vpp-deployment` category (formerly AC-22
+  and AC-23 of `spec-vpp-embedded-runtime`, now owned by
+  `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`).
 
 Remaining work: restore the native matrix composition without changing the
 clean-clone contract, then run it on a capable host (Docker, QEMU and required

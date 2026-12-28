@@ -421,7 +421,8 @@ even for root: after transfer, offline maintenance runs as `ze` with the daemon
 stopped. Use `--dry-run` to print the unit file without root or systemd,
 `--config <dir>` to override its config directory, `--force` to overwrite an
 existing unit, and `--start` to start the service after enabling it.
-<!-- source: internal/plugins/systemd/cmd_install.go -- serviceRuntime.cmdInstall, serviceRuntime.installVPPSetup -->
+<!-- source: internal/plugins/systemd/cmd_install.go -- serviceRuntime.cmdInstall -->
+<!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.installVPPSetup -->
 <!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPUnitFile, BuildVPPCardHelper, BuildVPPPolkitRule, BuildVPPTmpfiles, BuildVPPVhstUdevRule -->
 
 The unit sets `XDG_RUNTIME_DIR=/run/ze`. Systemd creates that directory for

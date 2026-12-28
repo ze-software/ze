@@ -1,12 +1,14 @@
+> **Status (2026-12-28):** Historical handover — superseded by `plan/records/ruling-vpp-control-and-recovery.md` and completed with the closure of `spec-vpp-embedded-runtime` (`spec-vpp-embedded-runtime-deferred-proofs.md` owns only the remaining deferred live proofs).
+
 # Handover: VPP ships as files with Ze (design reopened 2026-11-28)
 
-**Update (2026-12-03):** The first-release split is done: `plan/release/delivery/spec-release-build.md` is approved and `ready` (`c0774410b8`) with release build wiring landed (`efda30d83d`), and `plan/post-release/features/spec-vpp-embedded-runtime.md` now owns the VPP artifact pieces (`493add97bf`, `e4c469b81c`). Only the post-release design judgment and approval of `spec-vpp-embedded-runtime.md` remain.
+**Update (2026-12-03):** The first-release split is done: `plan/release/delivery/spec-release-build.md` is approved and `ready` (`c0774410b8`) with release build wiring landed (`efda30d83d`), and `spec-vpp-embedded-runtime` (closed) owned the VPP artifact pieces (`493add97bf`, `e4c469b81c`). Only the post-release design judgment and approval remained at that date.
 
 ## VPP is post-release (owner ruling, 2026-11-28)
 
 Later the same day Thomas ruled (voice-transcribed): "VPP is for post-release", then "yes we do not have the time to complete VPP before the release" (`ai/META-DECISIONS.md`, Goal and scope). No first-release artifact (tarball, DEB, RPM, appliance image) requires or carries Ze's VPP. The decisions below split as follows.
 
-| Stays release work, in `plan/release/delivery/spec-release-build.md` | Post-release, in `plan/post-release/features/spec-vpp-embedded-runtime.md` |
+| Stays release work, in `plan/release/delivery/spec-release-build.md` | Post-release, in `spec-vpp-embedded-runtime` (closed) |
 |-----------------------------------------------------------------------|-------------------------------------------------------------------------------|
 | Decisions 7, 9 and 10: the `/usr/local` versioned install, the launcher, kept versions, the listing and the removal of one version | Decisions 1 to 3 and 8: Ze manages its own VPP, the bundle in the image's file system, VPP in the folder of `ze` |
 | C-2, L-3 and N-2: the real `ze` inside the version directory, a launcher script at the bin path, one layout for packages and `/usr/local` | C-1: Ze starts only its own VPP |
@@ -17,7 +19,7 @@ Later the same day Thomas ruled (voice-transcribed): "VPP is for post-release", 
 
 Of the amendments that "Remaining work" item 3 lists, those of the two release specs are made: they now state the VPP part as post-release and owned by `spec-vpp-embedded-runtime`. That spec still names `spec-release-build` as the owner of package placement and owes the matching amendment.
 
-Written from the Mac session that reopened `plan/post-release/features/spec-vpp-embedded-runtime.md`.
+Written from the Mac session that reopened `spec-vpp-embedded-runtime` (closed).
 The owner ordered the work moved to this server's main checkout. The three edited
 files were applied here by patch, byte-identical to the Mac copies, uncommitted.
 
@@ -25,7 +27,7 @@ files were applied here by patch, byte-identical to the Mac copies, uncommitted.
 
 | File | State |
 |------|-------|
-| `plan/post-release/features/spec-vpp-embedded-runtime.md` | Rewritten whole for the files-in-a-Ze-folder design. Status `design`. `./le spec design check` printed only "no judge has judged this design" on the Mac |
+| `spec-vpp-embedded-runtime` (closed) | Rewritten whole for the files-in-a-Ze-folder design. Status `design`. `./le spec design check` printed only "no judge has judged this design" on the Mac |
 | `docs/research/vpp-deployment-reference.md` | One row appended to `## Design decisions`, dated 2026-11-28. The owner has not yet been shown its wording |
 | `docs/guide/vpp.md` | Sidecar bullet removed; new subsection "Where the VPP program comes from" |
 
@@ -101,7 +103,7 @@ Decisions 7, 9 and 10 (the /usr/local versioned install, the launcher, kept vers
 
 - `./le doc check all`: anchors and links after the two docs edits.
 - `./le doc consistency`: the new design-decisions row is well formed.
-- `./le spec design check spec plan/post-release/features/spec-vpp-embedded-runtime.md`: expect only the missing-judge line.
+- `./le spec design check` on `spec-vpp-embedded-runtime` (closed): expected only the missing-judge line at that date.
 
 ## New choices found on the server
 

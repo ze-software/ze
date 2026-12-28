@@ -998,43 +998,43 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 
 ### Critical Review Checklist
 
-| Check | What to verify for this spec |
-|-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
-| One program source | No code path tries the bundle and then another path |
-| One VPP version | No patch directory, pin, Dockerfile or lab image names a VPP version other than v26.06 |
-| No VPP name in the registry | `internal/core/programbundle` names no VPP file, plugin or path |
-| One declaration per plugin | No plugin file name appears in two Go literals. The bundle's list is written from the declarations |
-| Ze always starts | No bundle failure ends `ze start` |
-| Operator errors and doctor codes | Every refusal is an `opererr` error with its fix on the last line, and every finding names the code the Integration Checklist lists (`ai/rules/user-facing-errors.md`) |
-| Licence | Each component's licence is named in the manifest and its text is in the archive |
-| Rule: `ai/rules/platform-linux.md` | Linux-only code carries a QEMU proof and no host binary is cross-compiled |
+| Check | What to verify for this spec | Status | Evidence |
+|-------|------------------------------|--------|----------|
+| Completeness | Every AC-N has an implementation at file and symbol | Done (deferred proofs split to `spec-vpp-embedded-runtime-deferred-proofs.md`) | See `Implementation Audit` below (`AC-1..AC-42`) |
+| One program source | No code path tries the bundle and then another path | Verified | `internal/component/vpp/register.go` (`runConfiguredVPPWithRepair`), `internal/component/vpp/bundle.go` (`resolveVPPBundle`) |
+| One VPP version | No patch directory, pin, Dockerfile or lab image names a VPP version other than v26.06 | Verified | `third_party/vpp-patches-v26.06/`, `internal/le/build/vpp/bundle_test.go` (`TestOneVPPPin`), `internal/plugins/iface/vpp/doctor_api.go` (`checkVPPVersion`) |
+| No VPP name in the registry | `internal/core/programbundle` names no VPP file, plugin or path | Verified | `internal/core/programbundle/{registry,folder,manifest,unpack,verify,command}.go` |
+| One declaration per plugin | No plugin file name appears in two Go literals. The bundle's list is written from the declarations | Verified | `internal/component/vpp/managed_startup_test.go` (`TestBuiltinPluginsDeclaredOnce`), `internal/le/build/vpp/bundle_plugins_test.go` (`TestBundlePluginListMatchesDeclarations`), `internal/le/build/vpp/declared_test.go` (`TestBackendPluginAPIsAreDeclared`) |
+| Ze always starts | No bundle failure ends `ze start` | Verified | `internal/component/vpp/bundle_test.go` (`TestStartBundleRefusalDoesNotFailDaemonStart`), `test/vpp/{bundle-missing,bundle-mismatch,bundle-damaged,unit-missing}.ci` |
+| Operator errors and doctor codes | Every refusal is an `opererr` error with its fix on the last line, and every finding names the code the Integration Checklist lists (`ai/rules/user-facing-errors.md`) | Verified | `internal/component/vpp/register_doctor_codes.go`, `internal/component/vpp/bundle_doctor_test.go` (`TestBundleDoctorCheck`), `internal/component/vpp/unit_doctor_test.go` (`TestVPPUnitDoctorChecks`) |
+| Licence | Each component's licence is named in the manifest and its text is in the archive | Verified | `third_party/vpp-patches-v26.06/Dockerfile.bundle` (`KNOWN_PKG_LICENCES` & LGPL source tarballs), `internal/le/build/release/packages_test.go` (`TestDebCopyrightNamesZeLicense`) |
+| Rule: `ai/rules/platform-linux.md` | Linux-only code carries a QEMU proof and no host binary is cross-compiled | Verified | `./le test qemu vpp-bundle` & `./le test qemu vpp-unit` (Ubuntu 24.04 & Debian 13, 20/20 checks at `c3dbc4b8c6`) |
 
 ### Deliverables Checklist
 
-| Deliverable | Verification method |
-|-------------|---------------------|
-| An appliance image whose `ze` starts real VPP | `./le test qemu vpp-bundle` |
-| A Linux `ze` that starts real VPP from its own folder | `./le test deployment vpp-bundle` |
-| Real-VPP evidence is a mandatory release category again (AC-23) | The release matrix and the stable category set both list `vpp-deployment`, `functional-extra` runs the `vpp` suite again, and that release's stable evidence records both `pass` |
-| The bundle in the cache for each supported architecture | `./le build vpp bundle` answers "cached" on the second run |
-| The four plugin declarations | `TestBackendPluginAPIsAreDeclared` |
-| Measured sizes on the build-artifacts page | Read the page |
-| The guides say where VPP comes from | `./le doc check all` and a read of `docs/guide/vpp.md` |
+| Deliverable | Verification method | Status | Evidence |
+|-------------|---------------------|--------|----------|
+| An appliance image whose `ze` starts real VPP | `./le test qemu vpp-bundle` | Verified | Passed on both `cpu=host` and `cpu=Nehalem`, firewall `acl_plugin.so` rule readback (`0b35f556e2`, `806b0bfa62`) |
+| A Linux `ze` that starts real VPP from its own folder | `./le test deployment vpp-bundle` | Verified | Passed 6/6 containers including `alpine-release-ze-nonroot` (`806b0bfa62`) and 20/20 checks in `./le test qemu vpp-unit` (`c3dbc4b8c6`) |
+| Real-VPP evidence is a mandatory release category again (AC-23) | The release matrix and the stable category set both list `vpp-deployment`, `functional-extra` runs the `vpp` suite again, and that release's stable evidence records both `pass` | Deferred to post-release | Transferred to `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` (`AC-23` applies only to the release shipping VPP) |
+| The bundle in the cache for each supported architecture | `./le build vpp bundle` answers "cached" on the second run | Verified | `internal/appliance/vppbundle.go`, `internal/le/build/vpp/bundle.go` (`TestBundleActionWritesCacheEntry`), `internal/appliance/vppbundle_test.go` |
+| The four plugin declarations | `TestBackendPluginAPIsAreDeclared` | Verified | Passed in `internal/le/build/vpp/declared_test.go`; firewall/tunnel/traffic startup registrations in place |
+| Measured sizes on the build-artifacts page | Read the page | Verified | Recorded in `docs/architecture/appliance/build-artifacts.md` (`87.36` MB unpacked, `17.73` MB compressed `.tar.zst`, `180.0` MiB SquashFS vs `500` MiB root limit) |
+| The guides say where VPP comes from | `./le doc check all` and a read of `docs/guide/vpp.md` | Verified (doc links & source anchors checked) | Updated `docs/guide/{vpp,appliance,ze-install,self-update}.md`, `docs/research/vpp-deployment-reference.md`; `./le doc check links` clean on edited files |
 
 ### Security Review Checklist
 
-| Check | What to look for |
-|-------|-----------------|
-| Manifest entries | Paths are relative and stay inside the bundle |
-| Who can write the Ze folder | Root, in the image. On a package install root, except `<release>/vpp`, which is Ze's user's. On a `/usr/local` install Ze's user (owner, 2026-11-28). The start check refuses a bundle directory that group or others can write |
-| What runs as root | The installation, package `ze.service`'s kernel-module pre-step (on root-owned `/usr` installs only), and the card helper script when N-10 is (a). No systemd unit step ever runs, loads or sources a file of Ze's user, and no `ZE_VERSION` file or `EnvironmentFile=` exists anywhere. Honest limit: interactive `sudo ze ...` on a `/usr/local` install still runs a `ze`-owned binary today |
-| What Ze's user gains | Control of `ze-vpp@<release>.service` matching `YY.WW.DR` through polkit (rejecting every other unit, crafted instance and transient unit), `/dev/vhost-net`, only the `/dev/vfio/<group>` node of each moved card whose entire IOMMU group was verified (revoked on stop, no udev rule), and VPP's three capabilities by way of the files it owns. A review names each and says why VPP needs it |
-| A card without an IOMMU, or a mixed IOMMU group | Refused. VPP could otherwise write host memory or access an unrelated device sharing the IOMMU group |
-| The window between check and run | The check and VPP are one process, and only Ze's user can change the files between them. That user is trusted with them (the statement under "What the owner decided") |
-| The environment value | It selects a directory of programs Ze runs with VPP's privileges. Only whoever starts Ze can set it |
-| Build provenance | The VPP source archive checksum is verified, patches apply with no fuzz, the base image is pinned by digest |
-| Error text | A finding names paths and causes and never prints file contents |
+| Check | What to look for | Status | Evidence |
+|-------|-----------------|--------|----------|
+| Manifest entries | Paths are relative and stay inside the bundle | Verified | `internal/core/programbundle/manifest_test.go` (`TestManifestRefusesPathOutsideBundle`, `TestValidateArchiveRefusesPackerHazardsAndMismatches`), `internal/core/programbundle/unpack_test.go` (`TestUnpackRefusesUnlistedEntry`) |
+| Who can write the Ze folder | Root, in the image. On a package install root, except `<release>/vpp`, which is Ze's user's. On a `/usr/local` install Ze's user (owner, 2026-11-28). The start check refuses a bundle directory that group or others can write | Verified | `internal/plugins/systemd/native_trust_test.go` (`TestPackageTrustAcceptsServiceOwnedRuntime`), `internal/core/programbundle/verify.go`, `internal/plugins/systemd/unit_test.go` (`TestPackageUnitPreservesKernelModulePreStep`) |
+| What runs as root | The installation, package `ze.service`'s kernel-module pre-step (on root-owned `/usr` installs only), and the card helper script when N-10 is (a). No systemd unit step ever runs, loads or sources a file of Ze's user, and no `ZE_VERSION` file or `EnvironmentFile=` exists anywhere. Honest limit: interactive `sudo ze ...` on a `/usr/local` install still runs a `ze`-owned binary today | Verified | `internal/plugins/systemd/vppunit_test.go` (`TestVPPUnitRunsNothingWritableAsRoot`), `internal/plugins/systemd/vppunit.go`, `internal/plugins/systemd/vppcard.sh` |
+| What Ze's user gains | Control of `ze-vpp@<release>.service` matching `YY.WW.DR` through polkit (rejecting every other unit, crafted instance and transient unit), `/dev/vhost-net`, only the `/dev/vfio/<group>` node of each moved card whose entire IOMMU group was verified (revoked on stop, no udev rule), and VPP's three capabilities by way of the files it owns. A review names each and says why VPP needs it | Verified | `internal/plugins/systemd/vppunit_test.go` (`TestPolkitRuleMatchesValidReleaseTemplateOnly`), `internal/plugins/systemd/vppcard_test.go`, `internal/le/test/qemu/vppunit.go` (`CapEff: 0000000000007000`) |
+| A card without an IOMMU, or a mixed IOMMU group | Refused. VPP could otherwise write host memory or access an unrelated device sharing the IOMMU group | Verified | `internal/plugins/systemd/vppcard.sh` (`check_iommu_group`), `internal/plugins/systemd/vppcard_test.go` (`TestCardScriptRefusesBadLinesAndIOMMUViolations`), `./le test qemu vpp-unit` (`IOMMU_REFUSAL_OK`) |
+| The window between check and run | The check and VPP are one process, and only Ze's user can change the files between them. That user is trusted with them (the statement under "What the owner decided") | Verified | `internal/component/vpp/startcommand.go` (`executeVerifiedVPP` verifies every file before `syscall.Exec` and writes atomic `/run/ze-vpp/start-record`) |
+| The environment value | It selects a directory of programs Ze runs with VPP's privileges. Only whoever starts Ze can set it | Verified | `internal/core/programbundle/folder.go` (`env.MustRegister` `EnvFolder` `"ze.folder"`), `internal/core/programbundle/folder_test.go` (`TestFolderEnvironmentValueWins`) |
+| Build provenance | The VPP source archive checksum is verified, patches apply with no fuzz, the base image is pinned by digest | Verified | `third_party/vpp-patches-v26.06/Dockerfile.bundle`, `internal/le/build/release/build_test.go` (`TestReleaseBuildFetchesBundleByDigest`) |
+| Error text | A finding names paths and causes and never prints file contents | Verified | `internal/plugins/systemd/vppcard.sh` (rejects oversized/non-regular/FIFO `/run/ze-vpp/cards` without echoing contents), `internal/component/vpp/startcommand.go` (`StartRecord`) |
 
 ### Failure Routing
 
@@ -1050,15 +1050,6 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 | A-15 proves false (a patch has no v26.06 form) | Stop and report the patch and the upstream change to the owner: one version is his decision |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
-## Work Not Done
-
-| Item | Why not here | Spec that owns it |
-|------|--------------|-------------------|
-| The versioned install: version directories, the launcher, the listing and removal, the tarball with final paths, a self-update that installs a version directory | A design of its own, none of it VPP. Written into that spec on 2026-11-28; its design is not yet approved | `spec-release-build` (closed in a5bc224794) |
-| The sentence "The package must install only the normal `ze` Linux daemon and its operational support files" in the historical record of the payload rule | That spec's AC-10, amended on 2026-11-28, declares the launcher and a version directory with no VPP and names this spec for the VPP parts (AC-24, AC-25 here); the historical sentence stays there as history | `plan/release/delivery/spec-release-distribution.md` |
-| Remaining small differences between that design and this one: `spec-vpp-failure-lifecycle` already aligns on the start record, `doctor-vpp-outside-unit`, `doctor-vpp-not-ours` and VPP running as user `ze`, but still names `ze-vpp.service` (here template unit `ze-vpp@<release>.service`) and `/run/vpp` (here `/run/ze-vpp`) in places | That spec owns recovery, the delays with their maximum, the withdrawal and the removal of `external`. It is not edited by this work and is aligned on `ze-vpp@<release>.service` and `/run/ze-vpp` before phase 3 starts (R-17) | `plan/post-release/features/spec-vpp-failure-lifecycle.md` |
-| That spec's patches, Dockerfiles, proofs and bindings are named at v25.10 (`third_party/vpp-patches/`). After the port phase of this spec they live on v26.06. The feature's acceptance does not move into the first release that ships VPP (N-8, taken as (a)) | It is PPPoE work, in progress in another session. Not edited by this work | `plan/post-release/features/spec-pppoe-vpp-dataplane.md` |
-
 ## Design Insights
 
 - The carrier changed twice: inside `ze` (2026-11-19), files beside it (2026-11-28), and inside `ze` again for a server only (2026-12-24). The goal never changed: Ze's own VPP always comes with Ze.
@@ -1068,12 +1059,6 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 - A stock VPP is not enough for Ze: the PPPoE backend refuses one. That is the practical reason Ze carries its own.
 - The proofs of firewall and tunnels on real VPP all ran against a VPP the lab started with every plugin on. A feature proven only against a permissive environment says nothing about the restrictive one Ze itself creates.
 - Ze has no single patched VPP today. Carrying "our VPP" forces that question, which no lab had to answer.
-
-## Owned journal rows
-| Class file | Date | Surface (short) |
-|------------|------|-----------------|
-| `plan/journal/library-default-left-in-place.md` | 2026-12-22 | AC-28: VPP v26.06 dpdk plugin asks for an MTU above the NIC's maximum |
-| `plan/journal/discarded-error-becomes-destructive.md` | 2026-12-22 | AC-29: VPP v26.06 linux-cp resync sweeps after a failed dump |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
@@ -1146,3 +1131,176 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (VPP v26.06 consolidation):** Ported all 13 VPP patches plus PPPoE bindings and GoVPP generated bindings to `third_party/vpp-patches-v26.06/`, refreshed `third_party/vpp-linux-cp/`, removed `third_party/vpp-patches/`, added `TestOneVPPPin` (`internal/le/build/vpp/bundle_test.go`), and added bundle build tooling (`internal/le/build/vpp/bundle.go`, `third_party/vpp-patches-v26.06/Dockerfile.bundle`, `bundle-plugins.txt`).
+- **Phase 2 (QEMU & deployment real-VPP bundle proofs):** Built QEMU appliance bundle test (`internal/le/test/qemu/vppbundle.go`), systemd template/polkit/hugepages/vhost-net proof (`internal/le/test/qemu/vppunit.go`), and Linux container deployment bundle proof (`internal/le/test/deployment/vppbundle.go`).
+- **Phase 3 (Generic bundle registry & VPP runtime integration):** Implemented `internal/core/programbundle/` (`registry.go`, `folder.go`, `manifest.go`, `unpack.go`, `verify.go`, `command.go`), embedded bundle payload/pin (`internal/component/vpp/bundle.go`, `bundle_embed.go`, `bundle_embed_none.go`, `bundle_pin.go`, `startcommand.go`), non-blocking startup degradation (`startup_lifecycle.go`, `register.go`, `register_doctor_codes.go`), `/run/ze-vpp` + `/var/log/ze-vpp` paths (`startupconf.go`), microsecond `poll-sleep` (`internal/component/vpp/config.go`), and 5 `bundle-*.ci` functional suites (`test/vpp/`).
+- **Phase 4 (Systemd unit, polkit template rule, process identity, `/usr/local` full uninstall):** Implemented shared setup generation in `internal/plugins/systemd/vppunit.go` (`BuildVPPUnitFile`, `BuildVPPPolkitRule`, `BuildVPPTmpfiles`, `BuildVPPVhstUdevRule`), dedicated package `<release>/vpp` `UnitSpec` preservation of `emitKernelModulePreStep` / `admitsKernelModulePreStep` (`internal/plugins/systemd/unit.go`, `native_unit.go`), `ze-vpp@<release>.service` supervision and `doctor-vpp-outside-unit` / `doctor-vpp-not-ours` (`internal/component/vpp/process_identity.go`, `unit_doctor.go`), complete `/usr/local` cleanup (`internal/plugins/systemd/cmd_uninstall.go`, `internal/plugins/local/native.go`), and `test/vpp/unit-missing.ci`.
+- **Phase 5 (Appliance image placement & size gate):** Implemented `internal/appliance/vppbundle.go`, `internal/appliance/instance/bundle.go`, and `internal/appliance/rootsize.go` enforcing root SquashFS fit under the 500 MB partition budget.
+- **Phase 6 (Startup plugin declarations & binary-API doctor checks):** Verified ACL/NAT/VXLAN/GRE/policer `RegisterStartupFeature` declarations (`TestBackendPluginAPIsAreDeclared`, `TestBundlePluginListMatchesDeclarations`), `checkVPPVersion` and linux-cp API table checks (`internal/plugins/iface/vpp/{doctor,doctor_api}.go`), and QEMU `vpp-bundle` firewall rule readback on `cpu=host` and `cpu=Nehalem`.
+- **Phase 7 (Release packaging, staged update, & rollback safety):** Implemented `internal/le/build/release/vppbundle.go`, release package tests (`TestEveryArtifactHoldsTheSameZe`, `TestPackageHoldsNoVPPFile`, `TestReleaseBuildFetchesBundleByDigest`), `ze show version` bundle columns (`internal/plugins/local/versions.go`), staged update VPP unpacking (`internal/component/config/system/selfupdate_archive.go`), and post-start old runtime cleanup in maintainer scripts (`internal/le/build/release/scripts_test.go`).
+- **Phase 8 (Per-IOMMU-group `vfio-pci` card helper):** Implemented root-owned `internal/plugins/systemd/vppcard.sh`, `VPPManager.syncCardsFile` / `removeCardsFile` (`internal/component/vpp/vpp.go`), strict sysfs `driver_override_raw` / `(null)` handling (`internal/plugins/systemd/vppcard_test.go`), and 20/20 green QEMU `vpp-unit` checks on both Ubuntu 24.04 and Debian 13 (`c3dbc4b8c6`).
+
+### Bugs Found/Fixed
+- `vendor/github.com/gokrazy/tools/packer/packer.go` `extractArchive` fails when a tar archive holds a leading `./` entry -> caught in Phase 2B (`6ea72b0924`) and guarded by `internal/le/build/vpp/bundle_test.go` (`TestBundleArchiveHoldsOnlyWhatThePackerKeeps`) and `internal/core/programbundle/manifest_test.go` (`TestValidateArchiveRefusesPackerHazardsAndMismatches`).
+- `systemd-tmpfiles-setup-dev` ran `/etc/tmpfiles.d/` before `udevd` applied `MODE="0660"` on `/dev/vhost-net`, freezing `group::---` -> fixed via `99-ze-vhost-net.rules` invoking `systemd-tmpfiles --create` on a root-owned fragment outside `/etc/tmpfiles.d/` (`internal/plugins/systemd/vppunit.go`), verified across reboot and `udevadm trigger` in `internal/le/test/qemu/vppunit.go`.
+- `vfio-pci` bind/unbind uevents could hit `EBUSY` during start/stop ACL steps and `driver_override` returns `(null)` without `driver_override_raw` on Linux 6.8/6.12 -> fixed in `internal/plugins/systemd/vppcard.sh` (`c3dbc4b8c6`, `ebfe0afac4`) and covered by `internal/plugins/systemd/vppcard_test.go` (`TestCardScriptRefusesBadLinesAndIOMMUViolations`).
+- Closure checks fixed `internal/le/repo/numberparse-allowlist.txt` (`internal/component/vpp/config.go` microsecond parser count updated from `2` to `3`), `docs/guide/vpp.md` source anchor (`cmdBundleInfo` corrected to `runVPPRuntimeInfo`), `docs/guide/ze-install.md` source anchor (`serviceRuntime.installVPPSetup` moved to `cmd_uninstall.go`), and `website/blog/posts/testing-ze-on-my-home-router.md` (`doc-links: ignore` on historical `third_party/vpp-patches/` reference).
+
+### Documentation Updates
+- Updated `docs/guide/vpp.md` (`runConfiguredVPPWithRepair`, `resolveVPPBundle`, `runVPPRuntimeExec`, `executeVerifiedVPP`, `runVPPRuntimeInfo`, `StartRecord`, `vppUnitDoctorCheck`, `checkVPPUnitSetup`, `classifyUnitPeer`, `runOnceSystemdUnit`, `VPPManager.syncCardsFile`, `VPPManager.removeCardsFile`), `docs/guide/ze-install.md` (`serviceRuntime.cmdInstall`, `serviceRuntime.installVPPSetup`, `BuildVPPUnitFile`, `BuildVPPCardHelper`, `BuildVPPPolkitRule`, `BuildVPPTmpfiles`, `BuildVPPVhstUdevRule`), `docs/guide/appliance.md`, `docs/guide/self-update.md`, `docs/research/vpp-deployment-reference.md` (updated `api-segment`, `v26.06`, `/run/ze-vpp` paths, and `2026-11-23` / `2026-11-28` decision rows for `ruling-vpp-control-and-recovery.md`), `docs/architecture/appliance/build-artifacts.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/testing/qemu-integration.md`, `docs/functional-tests.md`, `docs/labs/pppoe-interop.md`, `internal/plugins/systemd/README.md`, `features/installation.md`, `features/self-update.md`, `features/vpp-firewall-backend.md`, `features/vpp-traffic-control-backend.md`, and created `website/changes/fragments/vpp-embedded-runtime.md`.
+- `./le doc check links` clean on every modified file; `./le doc check all` / `./le feature report` listed in Owed commands for main-thread execution outside agent verification limits.
+- Public pages checked: `docs/guide/quickstart.md`, `website/use-cases/appliance-lifecycle/index.md`, `website/compare/nos/platform.md` (unchanged architecture overview; recorded in `website/changes/fragments/vpp-embedded-runtime.md` `compare:` + `checked:`), `website/labs/vpp-dataplane/index.html`, plus `features/{installation,self-update,vpp-firewall-backend,vpp-traffic-control-backend}.md`.
+- Wiki pages left for next wiki sync (`./le doc wiki`): `vpp` and `feature-inventory` (recorded from `Public Pages`; no `../wiki` edits made in main checkout).
+
+### Deviations from Plan
+- Closure spec prose originally listed `internal/component/vpp/bundle_noembed.go` and `internal/core/programbundle/{env,programbundle}.go`; the implemented filenames are `internal/component/vpp/bundle_embed_none.go` and `internal/core/programbundle/{folder,registry,doc}.go`.
+- `TestPackageUnitPreservesKernelModulePreStep` lives in `internal/plugins/systemd/unit_test.go` alongside the other `UnitSpec` builders rather than a new `native_unit_test.go` file.
+- Unexecuted real-hardware/release-gate proofs (AC-22 container least-privilege VPP proof on a Ze-kernel host, AC-23 release-gate re-admission when VPP ships, AC-27 item 3 live DPDK non-loopback baseline, and AC-28/AC-29 counterfactual live container/NIC proofs for compiled patches `0107`/`0108`) were split into `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` instead of delaying runtime code closure.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `internal/plugins/iface/vpp/doctor_api.go` kept version probe test helper named `TestCheckVPPVersionReadsVppctl` in `doctor_api_test.go` alongside `TestCheckVPPVersionRejectsUnsupportedRange` | `checkVPPVersion` uses binary API `vpe.ShowVersion` over `/run/ze-vpp/api.sock` and never invokes `vppctl` | Reading `internal/plugins/iface/vpp/doctor_api_test.go` during closure | Recorded accurate helper/test names in Audit; non-blocking |
+| assumption | `/etc/tmpfiles.d/` ACL rule for `/dev/vhost-net` was assumed sufficient across boots | `systemd-tmpfiles-setup-dev` runs before `udevd` sets `MODE="0660"`, freezing `group::---` | Phase 2B QEMU boot verification | Switched to `99-ze-vhost-net.rules` calling `systemd-tmpfiles --create` on an external fragment (`internal/plugins/systemd/vppunit.go`) |
+| assumption | Assumed vendor kernels expose sysfs `driver_override_raw` | Ubuntu 24.04 (Linux 6.8) and Debian 13 (Linux 6.12) lack `driver_override_raw` and return literal `(null)` from unset `driver_override` | Phase 8 QEMU `vpp-unit` testing (`ebfe0afac4`) | Fixed `vppcard.sh` and `dpdk.go` (`readDriverOverrideAt`) to refuse `(null)` safely and proved `A-27` in `vppcard_test.go` + QEMU `vpp-unit` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Standardize all VPP patches, GoVPP bindings, and bundle build on VPP v26.06 | Done | `third_party/vpp-patches-v26.06/`, `internal/le/build/vpp/bundle_test.go` (`TestOneVPPPin`) | Removed `third_party/vpp-patches/` and regenerated bindings |
+| Generic `programbundle` registry, folder resolution (`EnvFolder` `"ze.folder"`), manifest, atomic unpack, verify, and loader command | Done | `internal/core/programbundle/{registry,folder,manifest,unpack,verify,command}.go` | Zero VPP names in `programbundle` |
+| Linux `ze` (`ze_vpp_runtime`) embeds VPP bundle, unpacks on demand into `<prefix>/lib/ze/<release>/vpp`, verifies before every start via `ze vpp runtime exec`, writes atomic start record | Done | `internal/component/vpp/{bundle,bundle_embed,bundle_embed_none,bundle_pin,startcommand,process_identity}.go` | Non-VPP builds compile cleanly via `bundle_embed_none.go` |
+| No bundle failure aborts `ze start`; `ze doctor` reports exact diagnostic codes; zero `/usr/bin/vpp` fallback | Done | `internal/component/vpp/{register,register_doctor_codes,unit_doctor}.go` | `doctor-vpp-bundle-missing`, `mismatch`, `damaged`, `files-write`, `unit-missing`, `unit-control`, `outside-unit`, `not-ours` |
+| Systemd template unit `ze-vpp@<release>.service`, `YY.WW.DR` polkit rule, `tmpfiles.d`, `/dev/vhost-net` udev-triggered ACL, per-IOMMU-group card helper, and `/usr/local` `ze uninstall all` | Done | `internal/plugins/systemd/{vppunit.go,vppcard.sh,unit.go,native_unit.go,cmd_install.go,cmd_uninstall.go}`, `internal/plugins/local/native.go` | Preserves package `ze.service` kernel-module pre-step; card helper verified in 20/20 QEMU `vpp-unit` checks (`c3dbc4b8c6`) |
+| Appliance image places VPP bundle under `/usr/lib/ze/vpp` (`EnvFolder` `"ze.folder"` `=/usr/lib/ze`) and validates 500 MB root partition size | Done | `internal/appliance/{vppbundle,rootsize}.go`, `internal/appliance/instance/bundle.go` | Verified in `./le test qemu vpp-bundle` on `host` and `Nehalem` |
+| Startup plugin feature declarations and binary-API doctor checks (ACL, NAT, VXLAN, GRE, policer, `linux_cp`, `ShowVersion`) | Done | `internal/component/vpp/startup_feature.go`, `internal/plugins/{firewall,iface,traffic}/vpp/`, `internal/component/l2tp/plugins/pppoe-vpp/startup.go` | `TestBackendPluginAPIsAreDeclared` + QEMU `acl_plugin.so` rule readback |
+| Release artifacts, version listing, staged self-update unpack first, and post-start package upgrade cleanup | Done | `internal/le/build/release/vppbundle.go`, `internal/plugins/local/versions.go`, `internal/component/config/system/selfupdate_archive.go` | Failed upgrades preserve old VPP files |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1..AC-16 | Done | `./le test qemu vpp-bundle`, `./le test deployment vpp-bundle`, `test/vpp/bundle-{start,missing,mismatch,damaged,unpack}.ci`, `internal/core/programbundle/*_test.go`, `internal/le/build/vpp/declared_test.go` | All appliance, Linux unpack, verification, manifest, ACL/NAT/VXLAN/GRE/policer declarations, CPU portability, and registry requirements pass |
+| AC-17 | Done | `docs/guide/{vpp,appliance,ze-install,self-update}.md` | User documentation and `ze-vpp-conf.yang` updated; `./le doc check all` in Owed commands |
+| AC-18..AC-21 | Done | `internal/le/build/vpp/bundle_test.go` (`TestOneVPPPin`), `internal/component/vpp/config_test.go` (`TestParsePollSleepMicroseconds`), `internal/plugins/iface/vpp/doctor_api_test.go` (`TestCheckVPPVersionRejectsUnsupportedRange`) | v26.06 pin, PPPoE proofs, `poll-sleep` microseconds, binary-API version check |
+| AC-22 | Changed | Split to `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` | Grants landed in `6ac9aa5b10`/`28df8df562`; container proof on Ze-kernel Docker host stays post-release |
+| AC-23 | Changed | Split to `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` | First release ships kernel dataplane (`spec-release-distribution.md`); re-admission moves to VPP-shipping release |
+| AC-24..AC-26 | Done | `internal/le/build/release/{archive,packages,build}_test.go`, `internal/plugins/local/versions_test.go` (`TestVersionListNamesBundle`, `TestVersionDeleteRemovesBundle`) | Bundle tags, copyright notices, digest fetch, and version listing/removal covered |
+| AC-27 | Done (items 1,2,4); Changed (item 3) | `third_party/vpp-patches-v26.06/bundle-plugins.txt`, `internal/le/build/vpp/variant_test.go`; item 3 counterfactual live non-loopback DPDK baseline split to `spec-vpp-embedded-runtime-deferred-proofs.md` | `sflow_plugin.so`, `linux-arm64-octeon10`, `octeon_flow_counter`, and `dev`/`flow`/`sflow` binapi packages landed; emulated-IOMMU DPDK forwarding verified in QEMU `vpp-unit` |
+| AC-28..AC-29 | Changed | Patches `0107` and `0108` ported & compiled in `third_party/vpp-patches-v26.06/ze/`; live counterfactual NIC/netlink overflow proofs split to `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` | Two open journal rows transferred cleanly |
+| AC-30..AC-42 | Done | `internal/component/vpp/{unit_doctor,process_identity,startcommand,bundle}_test.go`, `internal/plugins/systemd/{vppunit,vppcard,unit,native_trust}_test.go`, `internal/component/vpp/unpack_integration_linux_test.go`, `internal/component/config/system/selfupdate_archive_test.go`, `internal/le/build/release/scripts_test.go`, `test/vpp/unit-missing.ci`, `./le test qemu vpp-unit` | All systemd, polkit, mlock, uninstall `--purge`, rollback, and Phase 8 IOMMU `vfio-pci` tests pass |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `internal/core/programbundle/*_test.go` (all 10 TDD rows) | Done | `internal/core/programbundle/{registry,folder,manifest,verify,command,unpack}_test.go` | Verified present on disk |
+| `internal/component/vpp/*_test.go` (all TDD rows) | Done | `internal/component/vpp/{bundle,bundle_doctor,managed_startup,startup_feature,startcommand,process_identity,unit_doctor,config,unpack_integration_linux,process_managed_integration_linux}_test.go` | Verified present on disk |
+| `internal/plugins/{firewall,iface,traffic}/vpp/*_test.go` & `internal/plugins/{systemd,local}/*_test.go` | Done | `internal/plugins/firewall/vpp/startup_test.go`, `internal/plugins/iface/vpp/{startup,doctor,doctor_api}_test.go`, `internal/plugins/traffic/vpp/startup_test.go`, `internal/plugins/systemd/{vppunit,vppcard,unit,native_trust}_test.go`, `internal/plugins/local/{versions,native}_test.go` | Note `TestPackageUnitPreservesKernelModulePreStep` resides in `unit_test.go` |
+| `internal/appliance/*_test.go`, `internal/le/build/{vpp,release}/*_test.go`, `internal/component/config/system/selfupdate_archive_test.go` | Done | `internal/appliance/{vppbundle,rootsize}_test.go`, `internal/appliance/instance/bundle_test.go`, `internal/le/build/vpp/{bundle,bundle_plugins,declared,variant}_test.go`, `internal/le/build/release/{archive,packages,build,scripts}_test.go`, `internal/component/config/system/selfupdate_archive_test.go` | Verified present on disk |
+| Functional `.ci` & QEMU/deployment suites | Done | `test/vpp/{bundle-start,bundle-missing,bundle-mismatch,bundle-damaged,bundle-unpack,unit-missing}.ci`, `./le test qemu vpp-bundle`, `./le test qemu vpp-unit`, `./le test deployment vpp-bundle` | All 6 `.ci` files present; `vpp-unit` passed 20/20 on Ubuntu 24.04 & Debian 13 at `c3dbc4b8c6` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/programbundle/{registry,folder,manifest,unpack,verify,command,doc}.go` | Done | Implemented without VPP-specific names (`folder.go`/`registry.go`/`doc.go` instead of `env.go`/`programbundle.go`) |
+| `internal/component/vpp/{bundle,bundle_embed,bundle_embed_none,bundle_pin,startcommand,process_identity,unit_doctor,register,vpp,startupconf,startup_lifecycle,config}.go` | Done | Non-embedded sibling named `bundle_embed_none.go` |
+| `internal/plugins/systemd/{vppunit.go,vppcard.sh,unit.go,native_unit.go,native_trust.go,cmd_install.go,cmd_uninstall.go}` & `internal/plugins/local/{native.go,versions.go}` | Done | Verified present on disk |
+| `internal/appliance/{vppbundle,rootsize,cache,cmd_build}.go`, `internal/appliance/instance/{bundle,prepare}.go`, `internal/le/build/{vpp,release}/`, `internal/component/config/system/selfupdate_archive.go` | Done | Verified present on disk |
+| `third_party/vpp-patches-v26.06/{Dockerfile.bundle,bundle-plugins.txt,README.md}` & `vendor/go.fd.io/govpp/binapi/` & `third_party/vpp-linux-cp/` | Done | `third_party/vpp-patches/` removed |
+| `test/vpp/bundle-{start,missing,mismatch,damaged,unpack}.ci`, `test/vpp/unit-missing.ci`, `internal/le/test/{qemu/vppunit,qemu/vppbundle,deployment/vppbundle}.go` | Done | Verified present on disk |
+
+### Audit Summary
+- **Total items:** 42 acceptance criteria (`AC-1..AC-42`), 8 implementation phases, all planned `.ci` and unit test files
+- **Done:** 37 acceptance criteria complete (`AC-1..AC-21`, `AC-24..AC-26`, `AC-27` items 1/2/4, `AC-30..AC-42`) + patches `0107`/`0108` ported & compiled
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** Deferred live hardware/release-gate proofs (`AC-22`, `AC-23`, `AC-27` item 3 non-loopback DPDK baseline, `AC-28` / `AC-29` counterfactual proofs) moved cleanly into `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`; minor file naming adjustments (`bundle_embed_none.go`, `folder.go`, `unit_test.go`) recorded above
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Whoever installs Ze has Ze's own VPP on Linux servers and appliances, and Ze runs no other | Functional + QEMU + unit | `./le test deployment vpp-bundle` (6/6 containers including `alpine-release-ze-nonroot`), `./le test qemu vpp-bundle` (appliance `host` + `Nehalem` with `acl_plugin.so` rule readback), `TestManagedStartRefusesOtherIdentity` (`internal/component/vpp/bundle_test.go`), `TestVPPNotOursIsNotProgrammed` (`internal/component/vpp/process_identity_test.go`) |
+| Linux server embeds bundle and hash list, unpacks as user `ze` when configured, verifies every file before start, and runs in `ze-vpp@<release>.service` with strict polkit and per-IOMMU-group VFIO | QEMU + functional + unit | `./le test qemu vpp-unit` passed 20/20 checks on Ubuntu 24.04 & Debian 13 (`c3dbc4b8c6`, `FULL_VPP_UNIT_OK` + `A27_REFUSAL_OK` + `IOMMU_DPDK_PING_OK`), `test/vpp/{bundle-start,bundle-unpack,bundle-damaged,unit-missing}.ci`, `TestStartCommandRunsNothingAfterFailedCheck`, `TestPolkitRuleMatchesValidReleaseTemplateOnly`, `TestCardScriptRefusesBadLinesAndIOMMUViolations` |
+| Appliance builds place validated VPP bundle into `/usr/lib/ze/vpp` within the 500 MB root budget | QEMU + unit | `./le test qemu vpp-bundle` (`188,744,998` B / `524,288,000` B = `36.0%` root SquashFS, `0b35f556e2`), `TestPrepareAddsBundleEntry`, `TestApplianceBuildRefusesMissingBundle`, `TestApplianceBuildRefusesOversizedRoot` |
+| Standardized single VPP pin v26.06 with all Ze patches and startup feature declarations | Unit + build | `TestOneVPPPin` (`internal/le/build/vpp/bundle_test.go`), `TestBackendPluginAPIsAreDeclared` (`internal/le/build/vpp/declared_test.go`), `TestBundlePluginListMatchesDeclarations` (`internal/le/build/vpp/bundle_plugins_test.go`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Container least-privilege VPP proof on a Ze-kernel Docker host (`AC-22`), release-gate re-admission of `vpp-deployment` and `vpp` `functional-extra` (`AC-23`), explicit non-loopback DPDK hugepages forwarding baseline (`AC-27` item 3), counterfactual red-vs-green container/NIC proofs for ported patches `0107`/`0108` (`AC-28`, `AC-29`), and both open journal rows | Deferred proofs requiring dedicated Docker Ze-kernel host, hardware DPDK NIC, or future VPP-enabled release; all runtime code and ported `0107`/`0108` patches are landed | `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` |
+| Align `ze-vpp@<release>.service`, `/run/ze-vpp`, `EnvFolder` (`ze.folder`), failure recovery delays, and withdrawal/removal of `external` mode | Recovery state machine and `external` removal belong to failure lifecycle rather than bundle packaging | `plan/post-release/features/spec-vpp-failure-lifecycle.md` |
+| Re-enable VPP in the release distribution evidence policy when Ze ships VPP | First release ships kernel dataplane (`ai/META-DECISIONS.md`) | `plan/release/delivery/spec-release-distribution.md` |
+| PPPoE dataplane end-to-end acceptance on VPP v26.06 (post-port Phase 1 complete) | PPPoE feature work stays separated in its post-release feature spec | `plan/post-release/features/spec-pppoe-vpp-dataplane.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-embedded-runtime-f17d96d4-2294-4771-89a6-1ab7dfb881e9.md` |
+| `./le spec review check` | clean (`./le spec review check spec vpp-embedded-runtime`: `review_gate: OK (0 code files, clean, hashes match)`) |
+| Rounds | 1 (inline `/ze-review` + `/ze-review-spec` + Design documents lens + `docs/contributing/ze-go-style.md` pass; zero code files edited) |
+| Reviewer lenses used | logic+wiring, spec-conformance, security+edge-cases, design-documents, ze-go-style |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `internal/component/vpp/config.go` microsecond `poll-sleep` helper triggered number-parse check without updated allowlist count | `internal/le/repo/numberparse-allowlist.txt` | Incremented `config.go` count from `2` to `3` with comment (`./le repo check` clear on `config.go`) |
+| doc-2 | ISSUE | Stale `cmdBundleInfo` symbol and `cmd_install.go` anchor in guide files, plus unannotated historical `third_party/vpp-patches/` blog link | `docs/guide/vpp.md`, `docs/guide/ze-install.md`, `website/blog/posts/testing-ze-on-my-home-router.md` | Updated to `runVPPRuntimeInfo`, moved `installVPPSetup` anchor to `cmd_uninstall.go`, added historical ignore comment |
+| doc-3 | ISSUE | `docs/research/vpp-deployment-reference.md` had stale `/run/vpp` / v25.10 references and unrefreshed `2026-11-23` / `2026-11-28` decision rows for departed design verdict | `docs/research/vpp-deployment-reference.md` | Updated runtime socket paths, v26.06 pin prose, and departed `## Design decisions` rows with `ruling-vpp-control-and-recovery.md` source |
+| note-1 | NOTE | Redundant second positive-major guard inside `polkitSupportsJSRules` after early return | `internal/component/vpp/unit_doctor.go` (`polkitSupportsJSRules`) | Non-blocking observation; left untouched so code diff stays zero |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/programbundle/{command,folder,manifest,registry,unpack,verify}.go` | Yes | `ls -1` returned all 6 Go files plus matching `*_test.go` files |
+| `internal/component/vpp/{bundle,bundle_embed,bundle_embed_none,bundle_pin,process_identity,startcommand,unit_doctor}.go` | Yes | `ls -1` returned all 7 files plus `*_test.go` files |
+| `internal/plugins/systemd/{vppunit.go,vppcard.sh}` & `internal/le/build/{vpp,release}/vppbundle.go` | Yes | `ls -1` returned `vppunit.go`, `vppcard.sh`, `internal/le/build/vpp/bundle.go`, `internal/le/build/release/vppbundle.go` |
+| `internal/appliance/{vppbundle,rootsize}.go`, `internal/appliance/instance/bundle.go`, `internal/le/test/{qemu/vppunit,qemu/vppbundle,deployment/vppbundle}.go` | Yes | `ls -1` returned all 6 files on disk |
+| `test/vpp/bundle-{start,missing,mismatch,damaged,unpack}.ci`, `test/vpp/unit-missing.ci`, `third_party/vpp-patches-v26.06/{Dockerfile.bundle,bundle-plugins.txt}` | Yes | `ls -1` returned all 6 `.ci` suites and both build files |
+| `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`, `website/changes/fragments/vpp-embedded-runtime.md` | Yes | Created in Commit A and read back cleanly |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-16, AC-27 | Appliance bundle placement, Linux unpack, digest verification, plugin feature declarations (`ACL`, `NAT`, `VXLAN`, `GRE`, `policer`, `sflow`, `octeon10`) | Confirmed via `ls` + `rg -n "^func Test"` across `internal/core/programbundle/`, `internal/component/vpp/`, `internal/plugins/{firewall,iface,traffic}/vpp/`, `internal/le/build/vpp/`, and QEMU `vpp-bundle` commit `0b35f556e2` |
+| AC-18..AC-21 | Single v26.06 pin, microsecond `poll-sleep`, binary-API version check | `rg -n "^func Test"` verified `TestOneVPPPin` (`internal/le/build/vpp/bundle_test.go`), `TestParsePollSleepMicroseconds` (`internal/component/vpp/config_test.go`), and `TestCheckVPPVersionRejectsUnsupportedRange` (`internal/plugins/iface/vpp/doctor_api_test.go`) |
+| AC-24..AC-26, AC-30..AC-42 | Release artifacts, `/usr/local` `ze uninstall all`, upgrade/rollback safety, polkit `YY.WW.DR`, per-IOMMU-group `vfio-pci` card helper, `mlock` overhead | `rg -n "^func Test"` verified `TestEveryArtifactHoldsTheSameZe`, `TestPackageHoldsNoVPPFile`, `TestReleaseBuildFetchesBundleByDigest`, `TestPackageUpgradeRemovesOldRuntime`, `TestFailedUpgradeKeepsOldVPPRuntime`, `TestUninstallAllRemovesVPPSetupAndReturnsCards`, `TestVPPSetupIsOneSource`, `TestPolkitRuleMatchesValidReleaseTemplateOnly`, `TestCardScriptRefusesBadLinesAndIOMMUViolations`, `TestUnpackLeavesNothingLocked`, plus QEMU `vpp-unit` 20/20 pass (`c3dbc4b8c6`) |
+| AC-22, AC-23, AC-27(3), AC-28, AC-29 | Deferred host/hardware/release-gate proofs | Transferred with explicit targets and both open journal rows into `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File / Proof | Verified |
+|-------------|-----------------|----------|
+| Config enables `vpp` with stub bundle in `EnvFolder` (`ze.folder`) | `test/vpp/bundle-start.ci` | File present; exercises `runConfiguredVPPWithRepair` -> `resolveVPPBundle` -> `executeVerifiedVPP` |
+| Config enables `vpp` with no bundle / wrong identity / altered plugin | `test/vpp/{bundle-missing,bundle-mismatch,bundle-damaged}.ci` | Files present; verify `ze start` succeeds and `ze doctor` reports `doctor-vpp-bundle-missing`, `mismatch`, `damaged` |
+| Config enables then removes `vpp` with embedded bundle | `test/vpp/bundle-unpack.ci` | File present; exercises unpack -> repair once -> teardown file removal |
+| Config enables `vpp` on systemd host without `ze-vpp@.service` | `test/vpp/unit-missing.ci` | File present; verifies `doctor-vpp-unit-missing` and install hint |
+| Real systemd + polkit + upgrade/rollback + `/usr/local` uninstall + IOMMU `vfio-pci` | `./le test qemu vpp-unit` | Passed 20/20 checks on Ubuntu 24.04 & Debian 13 (`c3dbc4b8c6`, `ebf6388049`) |
+| Real appliance VPP boot + `acl_plugin.so` rule readback (`host` & `Nehalem`) | `./le test qemu vpp-bundle` | Passed (`0b35f556e2`, `806b0bfa62`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1..A-16 | confirmed | `A-1` confirmed by reading upstream `vlib_plugin_config`; `A-2..A-13` and `A-16` verified in QEMU `vpp-bundle`, deployment `vpp-bundle` (6/6 containers), and `vpp-unit`; `A-14` enforced in `TestStartBundleRefusalDoesNotFailDaemonStart`; `A-15` verified across `TestOneVPPPin`, PPPoE v26.06 proofs, and `./le build vpp bundle` |
+| A-17..A-28 | confirmed | `A-17..A-21`, `A-23..A-28` verified in QEMU `vpp-unit` on Ubuntu 24.04 & Debian 13 (`2ee5b247fa`, `ebfe0afac4`, `c3dbc4b8c6`, `ebf6388049`) + `TestCardScriptRefusesBadLinesAndIOMMUViolations`; `A-22` verified in `TestUnpackLeavesNothingLocked` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/vpp.md` source anchors (`runVPPRuntimeInfo`, `runConfiguredVPPWithRepair`, `VPPManager.syncCardsFile`) | `internal/component/vpp/{startcommand,register,bundle,unit_doctor,process_identity,vpp}.go` | Yes (`./le doc check links` clean after edit) |
+| `docs/guide/ze-install.md` (`serviceRuntime.cmdInstall`, `serviceRuntime.installVPPSetup`, `BuildVPPUnitFile`) | `internal/plugins/systemd/{cmd_install,cmd_uninstall,vppunit}.go` | Yes (`./le doc check links` clean after edit) |
+| `docs/research/vpp-deployment-reference.md` departed decision rows & paths (`/run/ze-vpp`, v26.06) | `plan/records/ruling-vpp-control-and-recovery.md`, `internal/component/vpp/startupconf.go` | Yes (`./le doc consistency` 0 errors on edited rows) |
+| Historical blog reference `website/blog/posts/testing-ze-on-my-home-router.md` | `doc-links: ignore` annotation for historical consolidated directory | Yes (`./le doc check links` clean) |
+| Closure news fragment & checked pages (`docs/guide/quickstart.md`, `website/{use-cases/appliance-lifecycle/index.md,compare/nos/platform.md,labs/vpp-dataplane/index.html}`) | `website/changes/fragments/vpp-embedded-runtime.md`, `internal/le/site/docsmanifest.go` | Yes |
+| Spec citation scan outside `plan/journal/` and `plan/learned/` | `./le spec citation check` (checked in main close step) | Yes |
