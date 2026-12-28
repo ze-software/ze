@@ -70,21 +70,33 @@ func partsOf(source everyPart) *Parts {
 
 // testSource is a data source over the test estate of fixture_test.go. It
 // answers the questions the shell asks: the clock, the estate, the devices,
-// the declared tree views, the alarms, the tasks and the event subscription.
-// It embeds everyPart to stand in for a whole source, so a question no test
-// planned for panics on the nil embedded value instead of answering
-// something empty.
+// the facts of the four device-fact parts, the declared tree views, the
+// alarms, the tasks and the event subscription. It embeds everyPart to stand
+// in for a whole source, so a question no test planned for panics on the nil
+// embedded value instead of answering something empty.
+//
+// Its Devices fills every fact of a device, which is more than the estate part
+// may answer: the join takes the facts of the device-fact parts from their own
+// members, whatever Devices holds.
 //
 // It holds a Feed, so it is used through a pointer.
 type testSource struct {
 	everyPart
 	feed  Feed
 	tasks []Task
+	// facts answers the devices the device-fact members read their answers
+	// from. A double that declares its own Devices MUST set it to that method.
+	facts func(context.Context) ([]Device, error)
+	// hardware is the hardware every device reported.
+	hardware []HardwareItem
 }
 
 // newTestSource answers a source over the test estate.
 func newTestSource() *testSource {
-	return &testSource{tasks: testTasks()}
+	source := &testSource{tasks: testTasks()}
+	source.facts = source.Devices
+
+	return source
 }
 
 func (source *testSource) Now(context.Context) (time.Time, error) {
@@ -97,6 +109,54 @@ func (source *testSource) Estate(context.Context) (Estate, error) {
 
 func (source *testSource) Devices(context.Context) ([]Device, error) {
 	return testDevices(), nil
+}
+
+// testFacts answers what fact reads from every device of source, by name.
+func testFacts[F any](ctx context.Context, source *testSource, fact func(*Device) F) (map[string]F, error) {
+	devices, err := source.facts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	facts := make(map[string]F, len(devices))
+	for index := range devices {
+		facts[devices[index].Name] = fact(&devices[index])
+	}
+
+	return facts, nil
+}
+
+func (source *testSource) InventoryHealth(ctx context.Context) (map[string]InventoryHealth, error) {
+	return testFacts(ctx, source, func(device *Device) InventoryHealth {
+		return InventoryHealth{
+			Inventory: device.Inventory, HealthReported: device.HealthReported, Health: device.Health,
+			Hardware: source.hardware,
+		}
+	})
+}
+
+func (source *testSource) InventoryHealthOf(ctx context.Context, name string) (InventoryHealth, error) {
+	facts, err := source.InventoryHealth(ctx)
+
+	return facts[name], err
+}
+
+func (source *testSource) LatestSamples(ctx context.Context) (map[string]LatestSample, error) {
+	return testFacts(ctx, source, func(device *Device) LatestSample { return device.Latest })
+}
+
+func (source *testSource) RelayGrants(ctx context.Context) (map[string]RelayGrant, error) {
+	return testFacts(ctx, source, func(device *Device) RelayGrant {
+		return RelayGrant{
+			Reported: true, RelayGranted: device.Connection.RelayGranted, RelayProfile: device.Connection.RelayProfile,
+		}
+	})
+}
+
+func (source *testSource) Assignments(ctx context.Context) (map[string]Assignment, error) {
+	return testFacts(ctx, source, func(device *Device) Assignment {
+		return Assignment{Group: device.Group, Template: device.Config.Template}
+	})
 }
 
 func (source *testSource) TreeViews(context.Context) ([]TreeView, error) {

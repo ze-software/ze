@@ -42,8 +42,8 @@ type EstatePart interface {
 	Estate(ctx context.Context) (Estate, error)
 
 	// Devices answers every device of the estate, at most DevicesMax. It
-	// fills every field of a Device, the facts of the four device-fact parts
-	// below included, because the pages read them from this answer.
+	// leaves the fields of the four device-fact parts below zero, and a value
+	// in one is overwritten: Parts.Devices joins them, and is what a page asks.
 	// Asked by: the tree, the devices tables, the estate and group
 	// dashboards, the header search, the labels administration page.
 	// Answered by: fleet-ui-2.
@@ -51,7 +51,7 @@ type EstatePart interface {
 
 	// Device answers one device by name, filled as Devices fills it. An
 	// unknown name is DeviceUnknownError.
-	// Asked by: every device tab and the device side panel.
+	// Asked by: no page yet, each finds its device in the answer of Devices.
 	// Answered by: fleet-ui-2.
 	Device(ctx context.Context, name string) (Device, error)
 }
@@ -63,7 +63,17 @@ type EstatePart interface {
 // device answers the zero value for it, without an error: which devices exist
 // is the estate part's answer. A batch holds at most DevicesMax devices.
 //
-// No page asks these methods yet: EstatePart.Devices answers the same facts.
+// The set asks them, not the pages. Parts.Devices and Parts.Device join each
+// answer to the estate's devices by name, and ignore a name the estate does
+// not hold. A part that is absent, or that answers an error, gives no fact: its
+// fields read as not reported. No page shows the error: it is raised as a
+// doctor event, unless it refuses the account or the request was canceled.
+//
+// Inventory fills Device.Inventory, HealthReported and Health, and the hardware
+// of a DeviceSystem. The last sample fills Device.Latest. The relay grant fills
+// RelayGranted and RelayProfile of Device.Connection. The assignment fills
+// Device.Group and Device.Config.Template. A Device has no field for
+// RelayGrant.Reported, so a grant nobody reported reads as one not given.
 
 // InventoryHealthPart answers what each device reported about its identity,
 // its health and its hardware.

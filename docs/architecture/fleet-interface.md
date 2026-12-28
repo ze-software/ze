@@ -24,14 +24,16 @@ markup, reading a sample estate. No page acts on a real estate yet.
 ## The package
 
 `internal/component/web/fleetui` holds the whole interface: its handlers, its
-templates, its styles and scripts. It imports the web package for two things,
-the route registry and the username of the request. The web package never
+templates, its styles and scripts. It imports the web package for the route
+registry and for the caller of a request: its account, its address and its
+authorizer. The web package never
 imports it.
 
 | File | Holds |
 |------|-------|
 | `source.go` | `Parts`, the set with one member per part interface |
-| `source_parts.go` | The slot of each part in a build, and the registration that fills it |
+| `source_parts.go` | The slot of each part in a build, the registration that fills it, and the join of the device facts |
+| `viewer.go` | `Viewer`, who asks a request, the wrap that puts it in the request's context, and `ViewerOf`, which reads it there |
 | `source_devices.go`, `source_history.go`, `source_activity.go`, `source_config.go`, `source_views.go` | The part interfaces, with their value types and bounds. `source_devices.go` holds the estate, the device facts, the views and the label edits |
 | `source_events.go` | The live event subscription: `Event`, `Feed`, `Subscription` |
 | `source_errors.go` | The failures a source reports, and `FailureOf`, which reads the state a page shows for one |
@@ -43,6 +45,7 @@ imports it.
 | `table.go` | Sorting, paging, and the one query function of the devices table |
 | `summary.go` | The counts, rankings and lines a dashboard shows, and the reduction of a series to the width of a chart |
 | `register.go` | The route registrations and the functions that enable them |
+| `register_doctor_codes.go` | The doctor event code of device facts the pages could not read |
 | `register_tabs.go`, `register_devices.go` | The tabs, and the filter fields, sort columns and tree levels of the devices table |
 | `pages.go` | The page registry and the fragment registry, and `PageRequest`, which every builder is handed |
 | `handler_shell.go` | The page handler: an address resolved to a registered page inside the shell, and the assets handler |
@@ -82,12 +85,12 @@ whoever answers a part.
 
 | Part | Contract |
 |------|----------|
-| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. A set does not change once it is served. A nil member is a part nobody answers. No page checks for one, and a question asked of it panics, so whoever fills a set, by registration or for `NewRoutes`, fills every member |
+| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. `Devices`, `Device` and `DeviceSystem` are the exception: the set answers them itself, with the device facts joined ("The join of the device facts"). A set does not change once it is served. A nil member is a part nobody answers. A nil device-fact part gives no fact. No page checks for any other, and a question asked of it panics, so whoever fills a set, by registration or for `NewRoutes`, fills every other member |
 | An optional interface | Looked for on one member: `Stepper`, the script that can be stepped, on `EventPart`, and `SampleSource`, the sample marker, on `EstatePart` |
-| An account | No method takes one. Where an answer belongs to an account (the saved filters, the label edits, a console command), it is the account of the request's viewer. The request's context does not carry the viewer yet, and the sample source answers every account the same |
+| An account | No method takes one. Where an answer belongs to an account (the saved filters, the label edits, a console command), it is the account of the request's viewer ("The viewer of a request"). The sample source reads no viewer and answers every account the same |
 | A method | Takes the request's context and answers a value and an error. Its comment names the pages that ask it and the `fleet` spec expected to answer it for real |
 | A slice or a map answer | Bounded by a named constant of the package, such as `DevicesMax` |
-| A device-fact part | Answers its facts twice: in a batch, keyed by the device's name, and for one device. Both answer the same facts. A device the part holds nothing for is absent from the batch, and the one-device method answers the zero value, without an error. No page asks these methods yet: `Devices` and `Device` fill the same facts, and the pages read them there |
+| A device-fact part | Answers its facts twice: in a batch, keyed by the device's name, and for one device. Both answer the same facts. A device the part holds nothing for is absent from the batch, and the one-device method answers the zero value, without an error. The set asks these methods, not the pages |
 | An answer | The caller's own copy. Plain structs with exported fields, enums whose zero value is not a state, `time.Time` for every time |
 | An implementation | Safe for concurrent use. When it cannot answer it returns an operator error and never an empty answer, because the page shows the error text as it is |
 | `MustRegister<Part>`, such as `MustRegisterEstatePart` | One function per part interface, called from `init()` in the `register.go` of the package that answers the part. A nil part and a second registration of the same part panic at process start with the name of the part: each is a defect of the build's composition |
@@ -97,7 +100,7 @@ The owner is the spec that builds the part over the hub's own commands.
 
 | Interface | Answers | Owner |
 |-----------|---------|-------|
-| `EstatePart` | The hub's clock, the estate's name, every device with its facts, one device | `fleet-ui-2` |
+| `EstatePart` | The hub's clock, the estate's name, which devices exist and one device by name. For each it fills the name, the labels, whether the hub holds a secret, the connection without the relay grant, and the configuration state without the template | `fleet-ui-2` |
 | `ViewsPart` | The declared tree views, and the saved filters of the viewer's account with their three writes: save one under a name, remove it, make it the default | `fleet-ui-2` |
 | `LabelEditPart` | Two edits over named devices, set a label and remove a label key, each answering the devices staged and the devices skipped with the reason; the viewer's pending change count; and the dropping of the viewer's label edits of devices no longer declared | `fleet-ui-2` |
 | `InventoryHealthPart` (device facts) | A device's inventory, health report and hardware | `fleet-ui-2` |
@@ -113,7 +116,7 @@ The owner is the spec that builds the part over the hub's own commands.
 | `TemplatePart` | The configuration templates | `fleet-2` |
 | `AccessPart` | The access table | `fleet-ui-6` |
 | `SettingsPart` | The fleet settings | `fleet-ui-9` |
-| `DeviceViewPart` | What only the device holds: system, interfaces, BGP peers and summary, other adjacencies, logs, and one console command | `fleet-ui-4` |
+| `DeviceViewPart` | What only the device holds: its resources now and its clock, interfaces, BGP peers and summary, other adjacencies, logs, and one console command | `fleet-ui-4` |
 | `EventPart` | A subscription to what changes in the estate | `fleet-ui-9` |
 
 The sample source, `internal/component/web/fleetui/sample`, answers every part
@@ -131,6 +134,48 @@ build the real parts over the command dispatcher.
 <!-- source: internal/component/web/fleetui/source_events.go -- EventPart -->
 <!-- source: internal/component/web/fleetui/sample/source.go -- estate, newEstate, Stepper, Source, New -->
 <!-- source: internal/component/web/fleetui/sample/register/register.go -- init -->
+
+### The join of the device facts
+
+The estate part says which devices exist. Each device-fact part answers its
+facts by device name, and `Parts` joins them. The page handlers and the live
+event stream both read devices from the set, so they work on the same facts.
+
+| Point | Rule |
+|-------|------|
+| `Devices` | The devices of the estate part, in its order. Each device-fact part is asked once, for its batch |
+| `Device` | One device of the estate part, with the same facts. An unknown name is refused before a device-fact part is asked |
+| `DeviceSystem` | The resources and the clock from `DeviceViewPart`, the hardware from `InventoryHealthPart`. When the device does not answer, its error is the answer |
+| Ownership | The join writes every field a device-fact part owns, so a value another part left there reaches no page |
+| A name outside the estate | Ignored |
+| An absent part, or one that answers an error | It gives no fact: its fields are the zero values, with `Reported` or `HealthReported` false, and the page renders. With no health report a connected device is Unknown, unless its configuration diverged |
+| How an error is reported | A warning of the log subsystem `web.fleet` and an event under `doctor-fleet-facts-unreadable`, once for each part in ten minutes. An error that refuses the account, and one of a request that was canceled, are no fault of the part and leave a debug line only |
+| A fact with no `Reported` flag on the device | The relay grant, the group, the template, and the hardware of a system read as "none" when nobody reported them. The Hardware section, the group filter, the group tree level, the Console tab and the Templates page show it so |
+| A reader that does not say its fact was not reported, though the fact has a flag | It shows an empty value, or leaves the device out, and does not say that nobody reported the fact. For the inventory: the version cell of the devices table, the Quick info card of a device, the version and model filters, the version sort, the version tree level, and the line "device more than one version behind" of the Needs attention card. For the last sample: "Peers up", which adds nothing for a device with no sample |
+| Questions for one System tab | One to the device and one to the inventory part about that device, beside the batches of the snapshot. So the inventory part is asked twice: in the batch and for the one device. Every section reads the one answer (`PageRequest.deviceSystem`) |
+<!-- source: internal/component/web/fleetui/source_parts.go -- Parts.Devices, Parts.Device, Parts.DeviceSystem, joinedFacts, askPart, partFailed -->
+<!-- source: internal/component/web/fleetui/register_doctor_codes.go -- codeDoctorFleetFactsUnreadable, fleetEventCodes -->
+<!-- source: internal/component/web/fleetui/register_devices.go -- registerDeviceFields, registerDeviceColumns, registerDeviceLevels, deviceVersion -->
+<!-- source: internal/component/web/fleetui/summary.go -- Figures, versionsBehind -->
+<!-- source: internal/component/web/fleetui/handler_device_system.go -- systemAnswer, PageRequest.deviceSystem -->
+<!-- source: internal/component/web/fleetui/source_join_test.go -- TestJoinFillsDeviceFactsByName, TestJoinIgnoresNameOutsideEstate, TestAbsentHealthPartLeavesUnknown, TestDeviceFactPartErrorGivesNoFact, TestOnePartErrorKeepsTheOtherFacts, TestEachPartIsAskedOncePerRequest, TestDeviceFactPartErrorRaisesOneEvent, TestRefusedOrCanceledPartRaisesNoEvent, TestDeviceSystemJoinsHardwareFromInventoryPart -->
+
+### The viewer of a request
+
+A part is registered once and serves every account, so it holds no account and
+no dispatcher. The wrap around every fleet route (`withViewer`) puts a `Viewer`
+in the context of each request, and a part reads it with `ViewerOf(ctx)`.
+
+| Point | Rule |
+|-------|------|
+| What it holds | The caller of the request: account, remote address, and the authorizer of the session, or the hub's own when the session has none. Beside it, the web dispatcher bound to that caller, and the hub's editor manager |
+| `Dispatch(ctx, line)` | Runs one command as the viewer. It takes no identity, so a part cannot run a command as another account. A command the account's profile denies answers an operator error that names the command and wraps `ErrUnauthorized`, so the request answers 403 or the region shows the unauthorized state. Without a dispatcher, as under `NewRoutes`, it answers an operator error |
+| No viewer in the context | `ViewerOf` answers an operator error wrapping `ErrUnauthorized`, which the part returns in place of an answer |
+| A request with no account | Refused with 403 on every route, the assets included, before a handler runs. It gets no viewer |
+| The event stream | Keeps the viewer of the request that opened it until it ends, and reads the members of a group again as that viewer. It does not check the login or the rights again while it is open. It sends region names only, and each fragment the page then fetches is a request of its own, with its own login check and viewer |
+<!-- source: internal/component/web/fleetui/viewer.go -- Viewer, ViewerOf, newViewer, withViewer -->
+<!-- source: internal/component/web/rbac.go -- CallerFromRequest, authorizerForRequest -->
+<!-- source: internal/component/web/fleetui/viewer_test.go -- TestPartWithoutViewerRefuses, TestOnePartServesTwoAccounts, TestRequestRefusedToTheViewer, TestEventStreamRefusedToTheViewer -->
 
 ### The sample source
 
@@ -300,6 +345,7 @@ to the registered one.
 | `PageRequest` | The address with its view parameters, the data source (`Source`, a `*Parts`), the account name, and the `Snapshot`: the estate, the hub's clock, one `DeviceView` per device, the open alarms, the tasks and the declared tree views, read once for the request. `NewPageRequest` builds one |
 | A tab with no registered page | Renders the "not built yet" state. The shell is complete on its own |
 | A builder that fails | The content region shows the state `FailureOf` names, in the operator error's own words: its problem is the sentence, its reason the second sentence, its fix the line the operator can copy. Not found answers 404, unauthorized 403, a failure with no state of its own 500; a state that is an operating condition of a device (offline, relay refused, not supported, no answer in time) answers 200, because the page rendered |
+| A request the data layer refuses before there is anything to show | The answer is the operator error as text, under the status of `refusalStatus`: not found 404, unauthorized 403, anything else 503, and never a success status. It holds for the snapshot of a page, a fragment or an action, the entries of the audit export, and the scope, the subscription and the step of the event stream |
 | An address that names nothing | An unknown device, a group no device is in, and an address that names no page each answer 404 with the not-found state inside the shell, so the tree and the header stay. A tree view the hub does not have answers 400 with the list of views, and the tree is drawn under the default view |
 
 The shell reads its view data from named structs (`ShellView`, `HeaderView`,
@@ -354,7 +400,7 @@ link does. No script assigns the location, and the live interface needs no
 full reload. Going back and forward is htmx's: it restores the page, and the
 script reads the restored region.
 <!-- source: internal/component/web/fleetui/pages.go -- MustRegisterPage, Page, PageRequest, NewPageRequest, ReadSnapshot -->
-<!-- source: internal/component/web/fleetui/handler_shell.go -- fleetHandler.ServeHTTP, shellView, resolvePage, sidePanelOf, describeObject, failureStatus, asksPart, keepsSidebar, panelLink -->
+<!-- source: internal/component/web/fleetui/handler_shell.go -- fleetHandler.ServeHTTP, shellView, resolvePage, sidePanelOf, describeObject, refusalStatus, failureStatus, asksPart, keepsSidebar, panelLink -->
 <!-- source: internal/component/web/fleetui/shell.templ -- contentRegion, fragmentBase -->
 <!-- source: internal/component/web/fleetui/assets/fleet.js -- pageAttribute, fragmentURL, navigate, followPanel -->
 <!-- source: internal/component/web/fleetui/component_action.templ -- PanelLink, PanelLinkView -->
@@ -384,8 +430,8 @@ A fragment is the inside of one region, fetched on its own:
 `/fleet/fragment/<name>/<page path>`, with the page's view parameters and, for
 a fragment that takes one argument, `item`. `MustRegisterFragment(name,
 build)` registers one from a register file; the shell registers its own the
-same way. A fragment that fails answers the matching state under status 200,
-so the region shows it. An `item` longer than a filter may be is refused.
+same way. A fragment whose builder fails answers the matching state under
+status 200, so the region shows it. An `item` longer than a filter may be is refused.
 
 | Fragment | Answers | `item` |
 |----------|---------|--------|
@@ -434,14 +480,14 @@ waits (Hold, below).
 | Loss | The script shows a banner with the time the updates stopped, tries again after one second and then twice as long each time, up to thirty seconds and eight attempts, and fetches every region once when the stream is back |
 | Open | While the page's stream is open the root element carries `data-fleet-stream="open"`; closing the stream removes it. The hub subscribes the stream before it answers, so from then on every event reaches the page, and a browser test waits for the attribute, never for a time, before it steps the estate |
 | Stepping | `POST /fleet/prototype/step` advances a scripted source by one event and answers the kind of the event and the device it is about. `POST /fleet/prototype/hold` stops the source from advancing its script on its own and changes nothing else; there is no route that resumes it, because `Hold` is for good. Both are mounted only when the registered source implements `Stepper`, which only the sample source does, so a browser test decides when the estate changes. Asked by htmx they answer a line for the control's target and an informational toast out of band |
-| Scope refusal | A scope that names no page answers 400. A scope that cannot be built never answers a success status, because an EventSource reads any success as a stream: a group no device is in answers 404, a profile that may not read the devices 403, and a data layer that could not answer 503. The page then works without live updates |
+| Refusal | A scope that names no page answers 400. A scope that cannot be built and a subscription the source refuses never answer a success status, because an EventSource reads any success as a stream: a group no device is in answers 404, a profile that may not read the devices 403, and a data layer that could not answer 503 (`refusalStatus`). The page then works without live updates |
 | Hold | An element whose refresh would discard browser state waits instead: a field the operator is in, a field they changed (a ticked row, typed text, a changed choice), or an open dialog, which holds every region and the task panel. Each waiting element is fetched once, when what held it is gone, which the script checks after a focus change, a change, a click, a reset, a dialog close, a swap and an answered request. An element a navigation removed is dropped, since the page that replaced it is current |
 | `data-fleet-held` | While any refresh waits, the root element carries `data-fleet-held="true"`; when none waits it is removed. A browser test waits for it, never for a time, to know a refresh is held |
 | Paused mark | While the root carries `data-fleet-held`, the main pane shows, below where the lost stream banner appears, the mark "Live updates are paused while you edit" (`#fleet-held`), styled by `fleet-shell.css` with no `style` attribute, so a held page never looks live. Its Apply now fetches every waiting element at once, discarding what they held; the task panel still waits for an open dialog |
 | Bulk done | An action carried out on the rows its form posted answers the header `X-Fleet-Selection-Done: true` (`ToastView.SelectionDone`). The script unticks that form's rows, which releases the refresh they held. A refusal, an action with no row and a filter save answer no header, so the rows stay ticked for the operator to try again |
 | Back-forward | A page the browser restores from its back-forward cache runs no script again, and `pagehide` closed its stream: on `pageshow` the script opens the stream again and fetches every region once, as after any lost stream |
 | Header controls | Over a source whose event part is a `Stepper`, the header carries Step and Hold beside the "Sample data" tag (`headerScript`, ids `fleet-proto-step` and `fleet-proto-hold`), so the owner can move the estate one event at a time from any page while reviewing it. Each is a button of its own form, posting to its route with `hx-swap="none"`: the page swaps nothing, the toast lands out of band, and the event reaches every region through the page's stream. Over any other source the header draws no control, because the routes are not mounted |
-<!-- source: internal/component/web/fleetui/handler_events.go -- eventStream.ServeHTTP, eventStream.run, eventScope.stale, eventScope.settle, scopeRefusalStatus, Stepper, newStepHandler, newHoldHandler -->
+<!-- source: internal/component/web/fleetui/handler_events.go -- eventStream.ServeHTTP, eventStream.run, eventScope.stale, eventScope.settle, Stepper, newStepHandler, newHoldHandler -->
 <!-- source: internal/component/web/fleetui/assets/fleet.js -- openStream, closeStream, streamFailed, refreshRegion, refreshElement, holdsState, hold, markHeld, releaseHeld, applyHeld, HELD, STREAM_OPEN, start (pageshow) -->
 <!-- source: internal/component/web/fleetui/shell.templ -- heldBanner -->
 <!-- source: internal/component/web/fleetui/handler_action.go -- actionSelectionDoneHeader, actionHandler.ServeHTTP -->
@@ -620,7 +666,8 @@ with every request carrying that account name the way
 no login and no origin check: it is for a caller that serves the interface in
 process, le's recording of the pages and the tests. A handler takes its
 source from its builder and never from the slots, so two sources can be served
-in one process.
+in one process. Both mounts put the viewer in the context of every request ("The
+viewer of a request").
 
 | Pattern | Serves |
 |---------|--------|

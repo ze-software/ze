@@ -1,0 +1,553 @@
+package fleetui
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/report"
+)
+
+// joinTestSource is a source whose devices and device facts a test states one
+// by one. Each device-fact part answers its map, and failed beside it when it
+// is set, so a join that reads the facts of a failed part shows them. While
+// failing names a part, that part alone fails. asked counts the questions of
+// the device-fact parts and of DeviceSystem.
+type joinTestSource struct {
+	*testSource
+	devices     []Device
+	reports     map[string]InventoryHealth
+	samples     map[string]LatestSample
+	grants      map[string]RelayGrant
+	assignments map[string]Assignment
+	failed      error
+	failing     string
+	system      DeviceSystem
+	systemErr   error
+	asked       map[string]int
+}
+
+// answers counts one question of part, and answers the error beside its facts.
+func (source *joinTestSource) answers(part, question string) error {
+	source.asked[question]++
+	if source.failing != "" && source.failing != part {
+		return nil
+	}
+
+	return source.failed
+}
+
+func (source *joinTestSource) Devices(context.Context) ([]Device, error) {
+	return slices.Clone(source.devices), nil
+}
+
+func (source *joinTestSource) Device(_ context.Context, name string) (Device, error) {
+	for index := range source.devices {
+		if source.devices[index].Name == name {
+			return source.devices[index], nil
+		}
+	}
+
+	return Device{}, DeviceUnknownError(name)
+}
+
+func (source *joinTestSource) InventoryHealth(context.Context) (map[string]InventoryHealth, error) {
+	return source.reports, source.answers("InventoryHealthPart", "InventoryHealth")
+}
+
+func (source *joinTestSource) InventoryHealthOf(_ context.Context, name string) (InventoryHealth, error) {
+	return source.reports[name], source.answers("InventoryHealthPart", "InventoryHealthOf")
+}
+
+func (source *joinTestSource) LatestSamples(context.Context) (map[string]LatestSample, error) {
+	return source.samples, source.answers("LatestSamplePart", "LatestSamples")
+}
+
+func (source *joinTestSource) LatestSampleOf(_ context.Context, name string) (LatestSample, error) {
+	return source.samples[name], source.answers("LatestSamplePart", "LatestSampleOf")
+}
+
+func (source *joinTestSource) RelayGrants(context.Context) (map[string]RelayGrant, error) {
+	return source.grants, source.answers("RelayGrantPart", "RelayGrants")
+}
+
+func (source *joinTestSource) RelayGrantOf(_ context.Context, name string) (RelayGrant, error) {
+	return source.grants[name], source.answers("RelayGrantPart", "RelayGrantOf")
+}
+
+func (source *joinTestSource) Assignments(context.Context) (map[string]Assignment, error) {
+	return source.assignments, source.answers("AssignmentPart", "Assignments")
+}
+
+func (source *joinTestSource) AssignmentOf(_ context.Context, name string) (Assignment, error) {
+	return source.assignments[name], source.answers("AssignmentPart", "AssignmentOf")
+}
+
+func (source *joinTestSource) DeviceSystem(context.Context, string) (DeviceSystem, error) {
+	source.asked["DeviceSystem"]++
+
+	return source.system, source.systemErr
+}
+
+// joinOutsider is a name every device-fact part of newJoinSource answers and
+// its estate does not hold.
+const joinOutsider = "ghost-01"
+
+// newJoinSource answers a source over two connected devices, of which the
+// estate part fills its own fields only. Every device-fact part answers
+// edge-lon-01, the second device, and joinOutsider, and nothing for
+// edge-lon-02.
+func newJoinSource() *joinTestSource {
+	device := func(name, version string) Device {
+		return Device{
+			Name: name, Labels: testLabels("site=lon"), SecretSet: true,
+			Connection: Connection{
+				Connected: true, Since: testNow.Add(-time.Hour), EverConnected: true,
+				SourceAddr: netip.MustParseAddr("192.0.2.7"),
+			},
+			Config: ConfigFacts{
+				State: ConfigStateInSync, HubVersion: version, DeviceVersion: version,
+				Fetched: true, LastFetch: testNow.Add(-time.Minute), LastFetchResult: "applied",
+			},
+		}
+	}
+	told := InventoryHealth{
+		Inventory: Inventory{
+			Reported: true, Model: "ze-1000", Serial: "S-1", SoftwareVersion: "1.4.2",
+			ManagementAddr: netip.MustParseAddr("192.0.2.1"), StartedAt: testNow.Add(-24 * time.Hour),
+		},
+		HealthReported: true,
+		Health:         []HealthComponent{{Name: "bgp", State: HealthStateHealthy}},
+		Hardware:       []HardwareItem{{Kind: "processor", Description: "4 cores"}},
+	}
+	sample := LatestSample{Reported: true, At: testNow, CPUPercent: 71, PeersEstablished: 3}
+	grant := RelayGrant{Reported: true, RelayGranted: true, RelayProfile: testRelayProfile}
+	assignment := Assignment{Group: "edge", Template: "edge-standard"}
+
+	return &joinTestSource{
+		testSource:  newTestSource(),
+		asked:       map[string]int{},
+		devices:     []Device{device(edgeLon02, "b2"), device(edgeLon01, "a1")},
+		reports:     map[string]InventoryHealth{edgeLon01: told, joinOutsider: told},
+		samples:     map[string]LatestSample{edgeLon01: sample, joinOutsider: sample},
+		grants:      map[string]RelayGrant{edgeLon01: grant, joinOutsider: grant},
+		assignments: map[string]Assignment{edgeLon01: assignment, joinOutsider: assignment},
+	}
+}
+
+// joinParts is each device-fact part under its name: how a test takes it out
+// of a set, and the fields it gives a device of newJoinSource.
+var joinParts = []struct {
+	name   string
+	remove func(*Parts)
+	fill   func(*joinTestSource, *Device)
+}{
+	{
+		name:   "InventoryHealthPart",
+		remove: func(set *Parts) { set.InventoryHealthPart = nil },
+		fill: func(source *joinTestSource, device *Device) {
+			told := source.reports[device.Name]
+			device.Inventory = told.Inventory
+			device.HealthReported = told.HealthReported
+			device.Health = told.Health
+		},
+	},
+	{
+		name:   "LatestSamplePart",
+		remove: func(set *Parts) { set.LatestSamplePart = nil },
+		fill: func(source *joinTestSource, device *Device) {
+			device.Latest = source.samples[device.Name]
+		},
+	},
+	{
+		name:   "RelayGrantPart",
+		remove: func(set *Parts) { set.RelayGrantPart = nil },
+		fill: func(source *joinTestSource, device *Device) {
+			device.Connection.RelayGranted = source.grants[device.Name].RelayGranted
+			device.Connection.RelayProfile = source.grants[device.Name].RelayProfile
+		},
+	},
+	{
+		name:   "AssignmentPart",
+		remove: func(set *Parts) { set.AssignmentPart = nil },
+		fill: func(source *joinTestSource, device *Device) {
+			device.Group = source.assignments[device.Name].Group
+			device.Config.Template = source.assignments[device.Name].Template
+		},
+	},
+}
+
+// requireJoined asserts that the snapshot of set, and its answer for each one
+// device, are the devices of want, in their order and field by field.
+func requireJoined(t *testing.T, set *Parts, want []Device) {
+	t.Helper()
+
+	snapshot, err := ReadSnapshot(t.Context(), set)
+	require.NoError(t, err)
+	joined := make([]Device, 0, len(snapshot.Views))
+	for index := range snapshot.Views {
+		joined = append(joined, snapshot.Views[index].Device)
+	}
+	require.Equal(t, want, joined)
+
+	for index := range want {
+		one, oneErr := set.Device(t.Context(), want[index].Name)
+		require.NoError(t, oneErr)
+		require.Equal(t, want[index], one, "one device answers what the batch does")
+	}
+}
+
+// getSetPage answers the body of a page over set, with the pages of this
+// build. The page MUST answer 200.
+func getSetPage(t *testing.T, set *Parts, target string) string {
+	t.Helper()
+
+	answer := getFleet(t, &fleetHandler{source: set, pages: &registeredPages}, target)
+	require.Equal(t, http.StatusOK, answer.Code, "the page %s", target)
+
+	return answer.Body.String()
+}
+
+// TestJoinFillsDeviceFactsByName joins the estate with each device-fact part
+// alone, and then with the four together.
+//
+// VALIDATES: AC-13 -- a device carries exactly the fields of the part that
+// answered for its name, and no field of another part changes; a device the
+// part does not answer keeps them not reported; the devices and their order
+// are the estate's; and one device answers what the batch does.
+// PREVENTS: a fact shown on the wrong device, and a part that writes a field
+// another part answers.
+func TestJoinFillsDeviceFactsByName(t *testing.T) {
+	for kept := range joinParts {
+		t.Run(joinParts[kept].name, func(t *testing.T) {
+			source := newJoinSource()
+			set := partsOf(source)
+			for index := range joinParts {
+				if index != kept {
+					joinParts[index].remove(set)
+				}
+			}
+
+			want := slices.Clone(source.devices)
+			joinParts[kept].fill(source, &want[1])
+			require.NotEqual(t, source.devices, want, "the part gives a fact, so the comparison proves something")
+			requireJoined(t, set, want)
+		})
+	}
+
+	t.Run("every part", func(t *testing.T) {
+		source := newJoinSource()
+		want := slices.Clone(source.devices)
+		for index := range joinParts {
+			joinParts[index].fill(source, &want[1])
+		}
+		requireJoined(t, partsOf(source), want)
+	})
+
+	t.Run("a grant nobody reported", func(t *testing.T) {
+		source := newJoinSource()
+		source.grants = map[string]RelayGrant{edgeLon01: {RelayGranted: true, RelayProfile: testRelayProfile}}
+
+		device, err := partsOf(source).Device(t.Context(), edgeLon01)
+		require.NoError(t, err)
+		assert.False(t, device.Connection.RelayGranted)
+		assert.Empty(t, device.Connection.RelayProfile)
+	})
+}
+
+// TestJoinIgnoresNameOutsideEstate has every device-fact part answer a name
+// the estate does not hold.
+//
+// VALIDATES: AC-13 -- the name is no device of the snapshot, it stands nowhere
+// on the devices page, whose rows are the estate's, and asking for it as one
+// device is refused as unknown.
+// PREVENTS: a removed device that comes back through a sample the hub kept.
+func TestJoinIgnoresNameOutsideEstate(t *testing.T) {
+	set := partsOf(newJoinSource())
+
+	snapshot, err := ReadSnapshot(t.Context(), set)
+	require.NoError(t, err)
+	assert.Equal(t, []string{edgeLon02, edgeLon01}, namesOf(snapshot.Views))
+
+	body := getSetPage(t, set, devicesTestPath)
+	assert.Contains(t, body, edgeLon01)
+	assert.NotContains(t, body, joinOutsider)
+
+	_, err = set.Device(t.Context(), joinOutsider)
+	requireRefusal(t, err, ErrObjectUnknown)
+}
+
+// TestAbsentHealthPartLeavesUnknown reads the test estate with no inventory
+// and health part. Its estate part answers healthy devices all the same, which
+// is a report it may not make.
+//
+// VALIDATES: AC-9 -- without a health part every connected device is Unknown,
+// but the diverged one, whose state comes from the estate part; the offline
+// one stays offline; and the page renders.
+// PREVENTS: a device called healthy that nobody has judged.
+func TestAbsentHealthPartLeavesUnknown(t *testing.T) {
+	set := partsOf(newTestSource())
+	set.InventoryHealthPart = nil
+
+	snapshot, err := ReadSnapshot(t.Context(), set)
+	require.NoError(t, err)
+
+	states := map[string]DisplayState{}
+	for index := range snapshot.Views {
+		view := &snapshot.Views[index]
+		states[view.Device.Name] = view.State
+		assert.False(t, view.Device.HealthReported, view.Device.Name)
+		assert.False(t, view.Device.Inventory.Reported, view.Device.Name)
+		assert.False(t, view.UptimeKnown, view.Device.Name)
+	}
+	assert.Equal(t, map[string]DisplayState{
+		edgeLon01: DisplayStateUnknown,
+		edgeLon02: DisplayStateUnknown,
+		coreLon01: DisplayStateUnknown,
+		coreAms01: DisplayStateOffline,
+		rsAms01:   DisplayStateDiverged,
+		cpe0113:   DisplayStateUnknown,
+		cpe0200:   DisplayStateUnknown,
+	}, states)
+
+	getSetPage(t, set, devicesTestPath)
+}
+
+// TestAbsentHealthPartKeepsTheTreeWarning builds the tree of two healthy
+// devices, with the inventory and health part and without it.
+//
+// VALIDATES: AC-9 -- the count of a node takes the warning color when nobody
+// has judged its devices, and does not when each is healthy.
+// PREVENTS: a tree that reads as all well because the health part is absent.
+func TestAbsentHealthPartKeepsTheTreeWarning(t *testing.T) {
+	source := newJoinSource()
+	source.reports[edgeLon02] = source.reports[edgeLon01]
+	set := partsOf(source)
+
+	attention := func() bool {
+		snapshot, err := ReadSnapshot(t.Context(), set)
+		require.NoError(t, err)
+		tree, err := BuildTree(testEstateName, TreeView{Name: "flat"}, snapshot.Views)
+		require.NoError(t, err)
+
+		return tree.Root.Attention
+	}
+
+	assert.False(t, attention(), "both devices are healthy")
+	set.InventoryHealthPart = nil
+	assert.True(t, attention(), "Unknown is not healthy")
+}
+
+// TestDeviceFactPartErrorGivesNoFact has the device-fact parts answer facts
+// and an error at once.
+//
+// VALIDATES: a part that failed gives none of its facts, those beside its
+// error included, so the devices are the ones of the estate part and every
+// Reported flag is false; the snapshot does not fail and the page renders.
+// PREVENTS: one back end's failure that takes every fleet page down, and half
+// an answer shown as a whole one.
+func TestDeviceFactPartErrorGivesNoFact(t *testing.T) {
+	source := newJoinSource()
+	source.failed = opererr.New("The samples cannot be read.", "The store is closed.", "restart the hub")
+	set := partsOf(source)
+
+	requireJoined(t, set, source.devices)
+	assert.Contains(t, getSetPage(t, set, devicesTestPath), edgeLon01)
+}
+
+// TestOnePartErrorKeepsTheOtherFacts has each device-fact part fail alone.
+//
+// VALIDATES: the facts of the failed part are gone, and those of the other
+// three stay, in the batch and for one device.
+// PREVENTS: a failed sample read that blanks the health of the estate.
+func TestOnePartErrorKeepsTheOtherFacts(t *testing.T) {
+	for broken := range joinParts {
+		t.Run(joinParts[broken].name, func(t *testing.T) {
+			source := newJoinSource()
+			source.failing = joinParts[broken].name
+			source.failed = opererr.New("The facts cannot be read.", "The store is closed.", "restart the hub")
+
+			want := slices.Clone(source.devices)
+			for index := range joinParts {
+				if index != broken {
+					joinParts[index].fill(source, &want[1])
+				}
+			}
+			requireJoined(t, partsOf(source), want)
+		})
+	}
+}
+
+// TestEachPartIsAskedOncePerRequest counts the questions of one snapshot, and
+// of one System tab, whose identity, hardware and resources sections all show
+// what the device answers.
+//
+// VALIDATES: a snapshot asks each device-fact part for its batch once and for
+// no single device; the System tab adds one question to the device and one to
+// the inventory part about that device, whatever the number of its sections,
+// so the inventory part is asked twice: the batch, then the one device.
+// PREVENTS: a page whose cost grows with the devices of the estate or with the
+// sections it shows.
+func TestEachPartIsAskedOncePerRequest(t *testing.T) {
+	want := map[string]int{"InventoryHealth": 1, "LatestSamples": 1, "RelayGrants": 1, "Assignments": 1}
+
+	source := newJoinSource()
+	_, err := ReadSnapshot(t.Context(), partsOf(source))
+	require.NoError(t, err)
+	assert.Equal(t, want, source.asked)
+
+	source = newJoinSource()
+	source.system = DeviceSystem{Time: testNow}
+	getSetPage(t, partsOf(source), deviceTarget(edgeLon01, tabDeviceSystem))
+	want["DeviceSystem"] = 1
+	want["InventoryHealthOf"] = 1
+	assert.Equal(t, want, source.asked)
+}
+
+// fleetFactEvents answers the report-bus events of device facts the pages
+// could not read, by subject.
+func fleetFactEvents() map[string][]report.Issue {
+	events := map[string][]report.Issue{}
+	issues := report.Errors(0)
+	for index := range issues {
+		if issues[index].Code == codeDoctorFleetFactsUnreadable {
+			events[issues[index].Subject] = append(events[issues[index].Subject], issues[index])
+		}
+	}
+
+	return events
+}
+
+// TestDeviceFactPartErrorRaisesOneEvent reads the devices twice over parts that
+// fail, then once over parts whose error is longer than an event holds.
+//
+// VALIDATES: each failed part leaves one event, which names its facts, what
+// the pages show, the cause and the fix of the part's own error; an event with
+// a long cause is cut, not lost, and its fix is ze show doctor when the cause
+// has none.
+// PREVENTS: a failure no doctor report shows, and one that fills the event
+// ring with every page an operator opens.
+func TestDeviceFactPartErrorRaisesOneEvent(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	source := newJoinSource()
+	source.failed = opererr.Wrap(errors.New("input/output error"),
+		"The store cannot be read.", "Its facts are not available.", "ze show data check")
+	for range 2 {
+		_, err := partsOf(source).Devices(t.Context())
+		require.NoError(t, err)
+	}
+
+	events := fleetFactEvents()
+	require.Len(t, events, len(joinParts))
+	for facts, raised := range events {
+		require.Len(t, raised, 1, facts)
+		assert.Equal(t, "The fleet pages cannot read "+facts+" of the devices, so they show these facts as missing "+
+			"until the read succeeds. Cause: The store cannot be read. input/output error", raised[0].Message)
+		assert.Equal(t, "ze show data check", raised[0].Fix)
+	}
+
+	report.ResetForTest()
+	source.failed = errors.New(strings.Repeat("x", 2*report.MessageMax))
+	_, err := partsOf(source).Devices(t.Context())
+	require.NoError(t, err)
+	events = fleetFactEvents()
+	require.Len(t, events, len(joinParts))
+	for facts, raised := range events {
+		assert.Equal(t, exampleShowDoctor, raised[0].Fix, facts)
+	}
+}
+
+// TestRefusedOrCanceledPartRaisesNoEvent has every device-fact part refuse the
+// viewer, and then fail because the browser left.
+//
+// VALIDATES: neither raises an event, and neither gives a fact.
+// PREVENTS: an account with few rights, or a closed browser tab, reported to
+// the operator as a broken hub.
+func TestRefusedOrCanceledPartRaisesNoEvent(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	source := newJoinSource()
+	source.failed = opererr.Wrap(ErrUnauthorized, "You may not read samples.", "Your profile refuses it.", "ask for the right")
+	requireJoined(t, partsOf(source), source.devices)
+	assert.Empty(t, fleetFactEvents(), "a refusal")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	source.failed = ctx.Err()
+	devices, err := partsOf(source).Devices(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, source.devices, devices)
+	assert.Empty(t, fleetFactEvents(), "a request that ended")
+}
+
+// TestDeviceSystemJoinsHardwareFromInventoryPart asks for the system of a
+// device whose own answer names other hardware than its inventory.
+//
+// VALIDATES: the hardware is the inventory part's and the resources and the
+// clock are the device's; without the inventory part, or with it failing, no
+// hardware is given and the rest stands; a device that does not answer is
+// refused with its own error.
+// PREVENTS: a System tab whose hardware has two owners.
+func TestDeviceSystemJoinsHardwareFromInventoryPart(t *testing.T) {
+	answered := DeviceSystem{Time: testNow, Resources: Resources{CPUPercent: 12, MemoryTotalBytes: 8 << 30}}
+	newSource := func() *joinTestSource {
+		source := newJoinSource()
+		source.system = answered
+		source.system.Hardware = []HardwareItem{{Kind: "processor", Description: "the device's own words"}}
+
+		return source
+	}
+
+	source := newSource()
+	system, err := partsOf(source).DeviceSystem(t.Context(), edgeLon01)
+	require.NoError(t, err)
+	want := answered
+	want.Hardware = source.reports[edgeLon01].Hardware
+	assert.Equal(t, want, system)
+
+	absent := partsOf(newSource())
+	absent.InventoryHealthPart = nil
+	system, err = absent.DeviceSystem(t.Context(), edgeLon01)
+	require.NoError(t, err)
+	assert.Equal(t, answered, system)
+
+	failing := newSource()
+	failing.failed = opererr.New("The inventory cannot be read.", "The store is closed.", "restart the hub")
+	system, err = partsOf(failing).DeviceSystem(t.Context(), edgeLon01)
+	require.NoError(t, err)
+	assert.Equal(t, answered, system)
+
+	silent := newSource()
+	silent.systemErr = opererr.Wrap(ErrDeviceOffline, edgeLon01+" is offline.", "It holds no connection.", "wait for it")
+	_, err = partsOf(silent).DeviceSystem(t.Context(), edgeLon01)
+	assert.Equal(t, silent.systemErr, err)
+}
+
+// TestGroupScopeReadsJoinedFacts opens the scope of a live event stream on the
+// node of a software version, which only the inventory part answers.
+//
+// VALIDATES: the members a stream follows are those of the page it follows: a
+// node of a fact part's field holds the devices that part names.
+// PREVENTS: a group page that never updates, because its stream read devices
+// with no facts.
+func TestGroupScopeReadsJoinedFacts(t *testing.T) {
+	address := Address{
+		Kind: ObjectGroup, Tab: TabDashboard, Group: []GroupLevel{{Key: fieldVersion, Value: "1.4.2"}},
+	}
+
+	scope, err := newEventScope(t.Context(), partsOf(newJoinSource()), address)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]struct{}{edgeLon01: {}}, scope.members)
+}

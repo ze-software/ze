@@ -40,6 +40,8 @@ type Snapshot struct {
 // ReadSnapshot asks source for the hub-held state of one request. A question
 // the source cannot answer fails the whole snapshot with the source's own
 // operator error: a shell drawn over half an estate would show wrong counts.
+// The device-fact parts are the exception: one that fails gives its facts as
+// not reported (Parts.Devices), and the snapshot stands.
 func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 	now, err := source.Now(ctx)
 	if err != nil {
@@ -84,7 +86,8 @@ func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 // PageRequest is what a page builder and a fragment builder are handed: the
 // address asked for with its view parameters, the data source, the account
 // the request runs as, and the hub-held state already read for the request.
-// NewPageRequest builds one. Builders read it and MUST NOT change it.
+// NewPageRequest builds one. Builders read it and MUST NOT change it. It serves
+// one request on one goroutine, and is not safe for concurrent use.
 type PageRequest struct {
 	// Address is the page asked for. Address.View holds the view
 	// parameters: filter, sort, page, size, row, chart range, tree view.
@@ -107,6 +110,8 @@ type PageRequest struct {
 	// treeViewRefusal is set when the address names a tree view the hub
 	// does not have. The page then shows the refusal.
 	treeViewRefusal error
+	// system is the last answer of deviceSystem, nil until it is asked.
+	system *systemAnswer
 }
 
 // NewPageRequest reads the snapshot and resolves the tree view of address. It

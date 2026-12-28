@@ -109,7 +109,7 @@ func (handler *fleetHandler) serveFragment(w http.ResponseWriter, r *http.Reques
 
 	request, err := NewPageRequest(ctx, handler.source, fragment.Page, web.GetUsernameFromRequest(r))
 	if err != nil {
-		answerRefusal(w, err, http.StatusServiceUnavailable)
+		answerRefusal(w, err, refusalStatus(err))
 		return
 	}
 	request.pages = handler.pages

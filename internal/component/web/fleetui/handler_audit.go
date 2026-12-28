@@ -443,7 +443,7 @@ func (export *auditExport) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	entries, err := export.source.AuditEntries(r.Context())
 	if err != nil {
-		answerRefusal(w, err, http.StatusServiceUnavailable)
+		answerRefusal(w, err, refusalStatus(err))
 		return
 	}
 

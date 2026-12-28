@@ -37,8 +37,9 @@ type RouteDeps struct {
 	Renderer *Renderer
 	Dispatch CommandDispatcher
 	// EditorManager is the owner of the candidates, and Recorder the audit
-	// sink. The hub sets both, and no registered route reads either one: the
-	// editor's routes take theirs from their mount (EditorParts).
+	// sink. The hub sets both. The fleet routes hand EditorManager to their
+	// data source, and no registered route reads Recorder. The editor's own
+	// routes take both from their mount (EditorParts).
 	EditorManager *EditorManager
 	Recorder      audit.Recorder
 	// Authorizer is the hub's live authorizer, the fallback for a session

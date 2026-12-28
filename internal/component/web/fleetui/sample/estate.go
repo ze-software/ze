@@ -497,15 +497,12 @@ func connectedFor(row *deviceRow) time.Duration {
 	return days*24*time.Hour + hours*time.Hour
 }
 
-// connectionAt answers the connection of a device at the snapshot.
+// connectionAt answers the connection of a device at the snapshot, without its
+// relay grant, which is the relay grant part's.
 func connectionAt(row *deviceRow, snap *snapshot) fleetui.Connection {
-	grant := relayGrantOf(row)
-
 	connection := fleetui.Connection{
 		EverConnected: true,
 		SourceAddr:    hostAddr(siteTable[row.site].base, row.host+sourceHostShift),
-		RelayGranted:  grant.RelayGranted,
-		RelayProfile:  grant.RelayProfile,
 	}
 
 	if seen, offline := lastSeen(row, snap); offline {
@@ -648,22 +645,15 @@ func factOfDevice[F any](name string, fact func(row *deviceRow) F) F {
 	return unreported
 }
 
-// deviceAt answers the facts of one device at the snapshot. The facts of the
-// device-fact parts come from the functions those parts answer from.
+// deviceAt answers what the estate part holds of one device at the snapshot.
+// The facts of the device-fact parts are not in it: the set joins them.
 func deviceAt(row *deviceRow, snap *snapshot) fleetui.Device {
-	reports := inventoryHealthAt(row, snap)
-
 	return fleetui.Device{
-		Name:           row.name,
-		Labels:         labelsOf(row),
-		Group:          assignmentOf(row).Group,
-		SecretSet:      true,
-		Connection:     connectionAt(row, snap),
-		Config:         configFactsAt(row, snap),
-		HealthReported: reports.HealthReported,
-		Health:         reports.Health,
-		Inventory:      reports.Inventory,
-		Latest:         latestAt(row, snap),
+		Name:       row.name,
+		Labels:     labelsOf(row),
+		SecretSet:  true,
+		Connection: connectionAt(row, snap),
+		Config:     configFactsAt(row, snap),
 	}
 }
 

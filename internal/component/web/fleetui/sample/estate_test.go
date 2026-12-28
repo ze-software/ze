@@ -57,7 +57,7 @@ func readEstate(t *testing.T, source *estate) *estateFacts {
 	var err error
 	facts.now, err = source.Now(ctx)
 	require.NoError(t, err)
-	facts.devices, err = source.Devices(ctx)
+	facts.devices, err = source.Parts().Devices(ctx)
 	require.NoError(t, err)
 	facts.alarms, err = source.Alarms(ctx)
 	require.NoError(t, err)
@@ -608,6 +608,48 @@ func TestSamplePartsAnswerDeviceFacts(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, fleetui.Assignment{}, none)
 	})
+}
+
+// TestSampleEstatePartFillsNoDeviceFact asks the estate part of the sample for
+// its devices, apart from the set, and then the set.
+//
+// VALIDATES: the estate part leaves every field of the device-fact parts zero,
+// in its batch and for one device, and the set carries the facts for the same
+// device.
+// PREVENTS: a sample whose pages read right only because its estate part
+// answers what a real one cannot.
+func TestSampleEstatePartFillsNoDeviceFact(t *testing.T) {
+	source := newTestEstate(t)
+	set := source.Parts()
+
+	bare, err := set.EstatePart.Devices(t.Context())
+	require.NoError(t, err)
+	require.Len(t, bare, len(deviceRows))
+
+	for at := range bare {
+		device := &bare[at]
+		one, oneErr := set.EstatePart.Device(t.Context(), device.Name)
+		require.NoError(t, oneErr)
+		assert.Equal(t, *device, one)
+
+		assert.Empty(t, device.Group, device.Name)
+		assert.Empty(t, device.Config.Template, device.Name)
+		assert.False(t, device.Connection.RelayGranted, device.Name)
+		assert.Empty(t, device.Connection.RelayProfile, device.Name)
+		assert.False(t, device.HealthReported, device.Name)
+		assert.Empty(t, device.Health, device.Name)
+		assert.Equal(t, fleetui.Inventory{}, device.Inventory, device.Name)
+		assert.Equal(t, fleetui.LatestSample{}, device.Latest, device.Name)
+	}
+
+	joined, err := set.Device(t.Context(), deviceEdgeLon01)
+	require.NoError(t, err)
+	assert.NotEmpty(t, joined.Group)
+	assert.NotEmpty(t, joined.Config.Template)
+	assert.True(t, joined.Connection.RelayGranted)
+	assert.True(t, joined.HealthReported)
+	assert.True(t, joined.Inventory.Reported)
+	assert.True(t, joined.Latest.Reported)
 }
 
 // TestSampleRefusesEveryWrite asks the sample for each write of a saved

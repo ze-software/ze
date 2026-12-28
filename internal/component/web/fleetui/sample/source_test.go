@@ -56,7 +56,7 @@ func TestSamplePartsLeaveNoMemberEmpty(t *testing.T) {
 
 // TestSampleAnswersEveryQuestion asks the sample source every question a page
 // asks, for a device that can answer it. TestSamplePartsAnswerDeviceFacts and
-// TestSampleRefusesEveryWrite cover the questions no page asks yet.
+// TestSampleRefusesEveryWrite cover the questions a page does not ask itself.
 //
 // VALIDATES: every one of those questions is answered, without an error, by
 // something a page can show.
@@ -227,7 +227,7 @@ func TestSampleDeviceViewsAgreeWithTheFacts(t *testing.T) {
 	ctx := t.Context()
 
 	for _, name := range []string{deviceEdgeLon01, deviceEdgeLon04, deviceEdgeAms02, deviceCoreFra02, deviceCpeAms03} {
-		device, err := source.Device(ctx, name)
+		device, err := source.Parts().Device(ctx, name)
 		require.NoError(t, err)
 
 		peers, err := source.DevicePeers(ctx, name)
@@ -257,7 +257,7 @@ func TestSampleDeviceViewsAgreeWithTheFacts(t *testing.T) {
 		assert.Equal(t, device.Latest.InterfacesUp, up, name)
 	}
 
-	down, err := source.Device(ctx, deviceEdgeAms02)
+	down, err := source.Parts().Device(ctx, deviceEdgeAms02)
 	require.NoError(t, err)
 	assert.Zero(t, down.Latest.PeersEstablished, "the device whose BGP is down has no established peer")
 }
@@ -337,7 +337,7 @@ func TestSampleClockAdvances(t *testing.T) {
 	assert.Equal(t, before.Connection.LastSeen, after.Connection.LastSeen, "a fact does not move with the clock")
 	assert.Equal(t, 6*day+3*time.Hour, clock.Sub(after.Connection.LastSeen))
 
-	connected, err := source.Device(ctx, deviceEdgeLon01)
+	connected, err := source.Parts().Device(ctx, deviceEdgeLon01)
 	require.NoError(t, err)
 	assert.Equal(t, clock, connected.Latest.At, "a connected device's last sample follows the clock")
 }

@@ -445,6 +445,7 @@ in-process and forked plugin execution. Run `ze env list` or `ze cli -c "show lo
 | `update.apply` | Automated self-update staging and restart |
 | `update.check` | Release update manifest polling and verification |
 | `web.auth` | Web UI authentication and session cookies |
+| `web.fleet` | Fleet interface (only in a build that has it, such as `zem`) |
 | `web.server` | Web UI HTTP/TLS server and certificates |
 <!-- source: internal/core/slogutil/slogutil.go -- RegisterSubsystem, RegisteredSubsystems, LazyLoggerWithDesc, CanonicalSubsystemName -->
 <!-- source: internal/component/plugin/registry/registry.go -- Register -->

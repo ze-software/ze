@@ -5,9 +5,10 @@
 //
 // The System tab says what the device is. Identity, Health, Labels and group
 // and Management come from the facts the hub holds, so they still show for
-// an offline device, marked with when they were reported. Hardware,
-// Resources and the device's clock are asked of the device through the
-// relay, and each shows its own state when the device cannot answer.
+// an offline device, marked with when they were reported. Resources and the
+// device's clock are asked of the device through the relay, and the hardware
+// of its inventory comes in the same answer (Parts.DeviceSystem), so each of
+// the three shows its own state when the device cannot answer.
 
 package fleetui
 
@@ -126,10 +127,30 @@ func identitySection(ctx context.Context, request *PageRequest, view *DeviceView
 	return deviceFacts(DeviceFactsView{Title: titleIdentity, Reported: reportedNote(request, view), Rows: rows})
 }
 
+// systemAnswer is what the source answered for the system of one device.
+type systemAnswer struct {
+	device string
+	system DeviceSystem
+	err    error
+}
+
+// deviceSystem answers the system of the device named name, or the reason it
+// did not answer. It asks the source once per request, so the sections of one
+// page agree. That question asks the device once, and the inventory part once
+// about this device, beside the batch the snapshot already asked it for.
+func (request *PageRequest) deviceSystem(ctx context.Context, name string) (DeviceSystem, error) {
+	if request.system == nil || request.system.device != name {
+		system, err := request.Source.DeviceSystem(ctx, name)
+		request.system = &systemAnswer{device: name, system: system, err: err}
+	}
+
+	return request.system.system, request.system.err
+}
+
 // clockRows answers the device's clock and its offset from the hub's, or the
 // device's reason for not answering in place of the clock.
 func clockRows(ctx context.Context, request *PageRequest, name string) []ValueView {
-	system, err := request.Source.DeviceSystem(ctx, name)
+	system, err := request.deviceSystem(ctx, name)
 	if err != nil {
 		return []ValueView{{Label: "System time", Text: activityRefusalText(err)}}
 	}
@@ -188,9 +209,11 @@ func unitCount(text *textbuf.Buffer, count int64, unit string) *textbuf.Buffer {
 	return text
 }
 
-// hardwareSection shows the device's hardware, asked through the relay.
+// hardwareSection shows the hardware of the device's inventory. It comes with
+// what the device answers through the relay, so a device that does not answer
+// shows its reason here.
 func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
-	system, err := request.Source.DeviceSystem(ctx, view.Device.Name)
+	system, err := request.deviceSystem(ctx, view.Device.Name)
 	if err != nil {
 		return sectionState(request, titleHardware, err)
 	}
@@ -214,7 +237,7 @@ func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView
 // resourcesSection shows the device's resource use now as usage bars, asked
 // through the relay. The section is fetched again every ten seconds.
 func resourcesSection(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
-	system, err := request.Source.DeviceSystem(ctx, view.Device.Name)
+	system, err := request.deviceSystem(ctx, view.Device.Name)
 	if err != nil {
 		return sectionState(request, titleResources, err)
 	}

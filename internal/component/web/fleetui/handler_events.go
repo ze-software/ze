@@ -157,8 +157,8 @@ func groupMembers(ctx context.Context, source *Parts, path []GroupLevel) (map[st
 		return nil, err
 	}
 
-	// Membership reads labels and registry fields only, so the join needs
-	// neither the alarms nor the tasks.
+	// Membership reads labels and the facts of a device only, so the views
+	// need neither the alarms nor the tasks.
 	members, err := GroupDevices(DeriveDevices(devices, nil, nil, now), path)
 	if err != nil {
 		return nil, err
@@ -311,30 +311,10 @@ func writeFrame(w io.Writer, controller *http.ResponseController, frame string) 
 	return controller.Flush()
 }
 
-// scopeRefusalStatus is the status of a stream whose scope could not be
-// built. An EventSource treats any answer under 200 as a stream, so a
-// refusal never answers a success status: a group no device is in answers
-// 404, a profile that may not read the devices 403, and a data layer that
-// could not answer 503, under which the page works without live updates.
-func scopeRefusalStatus(err error) int {
-	switch FailureOf(err) {
-	case FailureNotFound:
-		return http.StatusNotFound
-	case FailureUnauthorized:
-		return http.StatusForbidden
-	case FailureOffline, FailureRelayRefused, FailureUnsupported, FailureDeadline, FailureFailed:
-		return http.StatusServiceUnavailable
-	case FailureUnspecified:
-		panic("BUG: fleetui: FailureOf answered no failure")
-	default:
-		panic("BUG: fleetui: FailureOf answered a failure outside its set")
-	}
-}
-
 // ServeHTTP runs one stream until the browser leaves. A scope that names no
-// page answers 400, a scope that cannot be built answers the refusal status
-// of scopeRefusalStatus, and a source that already serves its maximum of
-// streams answers 503 with the source's own operator error: the page then
+// page answers 400. A scope that cannot be built and a subscription the source
+// refuses answer refusalStatus with the source's own operator error, which is
+// 503 for a source that already serves its maximum of streams: the page then
 // works without live updates.
 func (stream *eventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -347,13 +327,13 @@ func (stream *eventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	scope, err := newEventScope(ctx, stream.source, address)
 	if err != nil {
-		answerRefusal(w, err, scopeRefusalStatus(err))
+		answerRefusal(w, err, refusalStatus(err))
 		return
 	}
 
 	subscription, err := stream.source.Subscribe(ctx)
 	if err != nil {
-		answerRefusal(w, err, http.StatusServiceUnavailable)
+		answerRefusal(w, err, refusalStatus(err))
 		return
 	}
 	defer subscription.Close()
@@ -506,7 +486,7 @@ func newStepHandler(stepper Stepper) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		event, err := stepper.Step()
 		if err != nil {
-			answerRefusal(w, err, http.StatusServiceUnavailable)
+			answerRefusal(w, err, refusalStatus(err))
 			return
 		}
 

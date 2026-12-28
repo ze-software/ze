@@ -35,7 +35,11 @@ type deviceTestSource struct {
 
 // newDeviceTestSource answers a device test source.
 func newDeviceTestSource() *deviceTestSource {
-	return &deviceTestSource{testSource: newTestSource()}
+	source := &deviceTestSource{testSource: newTestSource()}
+	source.facts = source.Devices
+	source.hardware = []HardwareItem{{Kind: "processor", Description: "4 cores", Detail: "healthy"}}
+
+	return source
 }
 
 // Devices answers the test estate, with the relay granted by every device

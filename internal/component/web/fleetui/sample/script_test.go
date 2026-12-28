@@ -76,7 +76,7 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 		case fleetui.EventDeviceChanged:
 			offline = !offline
 
-			device, deviceErr := source.Device(ctx, event.Device)
+			device, deviceErr := source.Parts().Device(ctx, event.Device)
 			require.NoError(t, deviceErr)
 			assert.Equal(t, !offline, device.Connection.Connected, "step %d", step)
 
@@ -97,7 +97,7 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 			require.True(t, open, "step %d", step)
 			assert.Equal(t, event.Device, alarm.Device)
 
-			device, deviceErr := source.Device(ctx, event.Device)
+			device, deviceErr := source.Parts().Device(ctx, event.Device)
 			require.NoError(t, deviceErr)
 			assert.Greater(t, device.Latest.MemoryPercent, float64(resourceAlarmPercent))
 
@@ -110,7 +110,7 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 			require.NotEmpty(t, history)
 			assert.True(t, history[0].Cleared)
 
-			device, deviceErr := source.Device(ctx, event.Device)
+			device, deviceErr := source.Parts().Device(ctx, event.Device)
 			require.NoError(t, deviceErr)
 			assert.Less(t, device.Latest.MemoryPercent, float64(resourceAlarmPercent))
 

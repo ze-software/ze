@@ -86,8 +86,7 @@ func decodeBackupAnswer(response *plugin.Response) (backupAnswer, error) {
 // response retains the native outcome and document for an inspection whose
 // failed or partial result remains useful. The adapter MUST render both.
 func (m *backupWorkspaces) response(ctx context.Context, r *http.Request, line string) (*plugin.Response, error) {
-	response, err := m.dispatch(ctx, plugin.CallerIdentity{Username: GetUsernameFromRequest(r), RemoteAddr: r.RemoteAddr,
-		Authorizer: authorizerForRequest(r, m.authorizer)}, line)
+	response, err := m.dispatch(ctx, CallerFromRequest(r, m.authorizer), line)
 	if err != nil {
 		var denied interface{ PermissionDenied() bool }
 		if errors.As(err, &denied) {

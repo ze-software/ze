@@ -128,8 +128,8 @@ func newActionHandler(source *Parts) *actionHandler {
 }
 
 // ServeHTTP answers one action. An address that names no registered action
-// or no page is refused with 404; everything after that is answered as a
-// toast.
+// or no page is refused with 404, and an estate that cannot be read with
+// refusalStatus. Every other answer is a toast.
 func (handler *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -153,7 +153,7 @@ func (handler *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 
 	request, err := NewPageRequest(ctx, handler.source, action.Page, web.GetUsernameFromRequest(r))
 	if err != nil {
-		answerRefusal(w, err, http.StatusServiceUnavailable)
+		answerRefusal(w, err, refusalStatus(err))
 		return
 	}
 

@@ -192,7 +192,8 @@ func deviceVersion(row *deviceRow, stage *configStage) string {
 	return versionID(row.name, stage.device)
 }
 
-// configFactsAt answers the configuration facts of a device at the snapshot.
+// configFactsAt answers the configuration facts of a device at the snapshot,
+// without its template, which is the assignment part's.
 func configFactsAt(row *deviceRow, snap *snapshot) fleetui.ConfigFacts {
 	stage := stageOf(row)
 
@@ -200,7 +201,6 @@ func configFactsAt(row *deviceRow, snap *snapshot) fleetui.ConfigFacts {
 		State:           stage.state,
 		HubVersion:      versionID(row.name, stage.hub),
 		DeviceVersion:   deviceVersion(row, stage),
-		Template:        assignmentOf(row).Template,
 		Fetched:         stage.fetched,
 		LastFetchResult: stage.result,
 	}

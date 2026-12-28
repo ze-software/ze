@@ -215,7 +215,7 @@ func (handler *fleetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	request, err := NewPageRequest(ctx, handler.source, address, web.GetUsernameFromRequest(r))
 	if err != nil {
-		answerRefusal(w, err, http.StatusServiceUnavailable)
+		answerRefusal(w, err, refusalStatus(err))
 		return
 	}
 	request.pages = handler.pages
@@ -485,16 +485,36 @@ func sidePanelOf(ctx context.Context, request *PageRequest, page Page) (SidePane
 	return view, side
 }
 
-// failureStatus answers the status of a page whose object or content failed
-// with err. A state that is an operating condition of a device (offline, a
-// refused relay, a view its software lacks, no answer in time) is a page
-// that rendered, so it answers success.
-func failureStatus(err error) int {
+// refusalStatus answers the status of a request the data layer refused with
+// err before there was anything to show: the whole answer is the operator
+// error (answerRefusal). An object the estate does not hold answers 404, an
+// account that may not read what the request needs 403, and a data layer that
+// could not answer 503. It never answers a success status, because an
+// EventSource reads any success as a stream.
+func refusalStatus(err error) int {
 	switch FailureOf(err) {
 	case FailureNotFound:
 		return http.StatusNotFound
 	case FailureUnauthorized:
 		return http.StatusForbidden
+	case FailureOffline, FailureRelayRefused, FailureUnsupported, FailureDeadline, FailureFailed:
+		return http.StatusServiceUnavailable
+	case FailureUnspecified:
+		panic("BUG: fleetui: FailureOf answered no failure")
+	default:
+		panic("BUG: fleetui: FailureOf answered a failure outside its set")
+	}
+}
+
+// failureStatus answers the status of a page that is drawn around the state of
+// err, because its object or content failed. A state that is an operating
+// condition of a device (offline, a refused relay, a view its software lacks,
+// no answer in time) is a page that rendered, so it answers success. Not found
+// and unauthorized answer as refusalStatus does.
+func failureStatus(err error) int {
+	switch FailureOf(err) {
+	case FailureNotFound, FailureUnauthorized:
+		return refusalStatus(err)
 	case FailureOffline, FailureRelayRefused, FailureUnsupported, FailureDeadline:
 		return http.StatusOK
 	case FailureFailed:

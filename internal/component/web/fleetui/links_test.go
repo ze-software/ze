@@ -31,7 +31,10 @@ type linksSource struct {
 
 // newLinksSource answers the source of the link tests.
 func newLinksSource() *linksSource {
-	return &linksSource{testSource: newTestSource()}
+	source := &linksSource{testSource: newTestSource()}
+	source.facts = source.Devices
+
+	return source
 }
 
 // Devices sets the interface counts of edge-lon-01's last sample. Its peer

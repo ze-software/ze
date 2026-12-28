@@ -40,8 +40,9 @@ const (
 
 // DeviceViewPart answers with live state only the device holds.
 type DeviceViewPart interface {
-	// DeviceSystem answers the device's hardware, its resources now and its
-	// clock.
+	// DeviceSystem answers the device's resources now and its clock. The
+	// hardware is the inventory and health part's: Parts.DeviceSystem writes it
+	// over whatever this answer holds.
 	// Asked by: the System tab. Answered by: fleet-ui-4.
 	DeviceSystem(ctx context.Context, device string) (DeviceSystem, error)
 
@@ -84,7 +85,8 @@ type DeviceViewPart interface {
 type DeviceSystem struct {
 	// Time is the device's clock when it answered.
 	Time time.Time
-	// Hardware holds the device's hardware, at most HardwareItemsMax.
+	// Hardware holds the device's hardware, at most HardwareItemsMax, from its
+	// inventory. It is empty when nobody reported it.
 	Hardware  []HardwareItem
 	Resources Resources
 }

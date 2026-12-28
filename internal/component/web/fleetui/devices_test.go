@@ -33,7 +33,10 @@ type devicesTestSource struct {
 }
 
 func newDevicesTestSource() *devicesTestSource {
-	return &devicesTestSource{testSource: newTestSource()}
+	source := &devicesTestSource{testSource: newTestSource()}
+	source.facts = source.Devices
+
+	return source
 }
 
 func (source *devicesTestSource) Devices(context.Context) ([]Device, error) {

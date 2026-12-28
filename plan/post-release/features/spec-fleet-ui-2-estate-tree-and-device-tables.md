@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | web, fleet |
 | Priority | P3 |
 | Subsystem | fleet |
@@ -1451,7 +1451,7 @@ until another spec lands:
 |-------|-------------|----------------------|
 | The device-fact methods have no reader | 1a, 1d | Every build has the sample alone, whose `Devices` still fills every field |
 | One slot holds the whole set | 1b, 1c | As above |
-| The join marks nothing | 1d; 2g, 2h, 2d and 2l, each for its fields | A field that is no `Fact` yet keeps its zero value when its part is absent. Only a test leaves a part out |
+| The join marks nothing | 1d; 2g, 2h, 2d and 2l, each for its fields | A field that is no `Fact` yet keeps its zero value when its part is absent. Only a test leaves a part out. This state covers an absent part only. The join drops the error of a part that failed or that refused the account, and the page shows its facts as missing. No real part answers one before 5b. 2d and 2l, each for its parts, MUST keep that error, so that the page shows the state of the part. They land before a real device-fact part registers |
 | The peer and interface counts stay plain numbers | 2g, 2h | The sample carries every figure |
 | `NeedsAttention` uses the plain parse | 2e, 2m | Only the sample build mounts the pages before 3 |
 | The views part answers the declared tree views and not yet the saved filters. This one reaches a real build | 6a, 7b | `SavedFilters` and its three writes answer an error that says the saved filters are not available on this hub yet, and the pages show it as the state of the part. They never answer an empty list |

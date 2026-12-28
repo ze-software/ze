@@ -6,7 +6,8 @@
 // Detail: source_views.go -- the questions only a device can answer, and the console
 // Detail: source_events.go -- the live event subscription
 // Detail: source_errors.go -- the failures a source reports, and how a page reads them
-// Detail: source_parts.go -- the slot and the registration of each part
+// Detail: source_parts.go -- the slot and the registration of each part, and the join of the device facts
+// Related: viewer.go -- the viewer of a request, which a part reads from its context
 //
 // The fleet pages never read an estate themselves. They ask a set of parts, a
 // Parts value, and a build registers each part once, from the package that
@@ -23,15 +24,17 @@ package fleetui
 
 // Parts is the data source of the fleet pages: a set with one member per part
 // interface, one part per back end of the hub. A question asked of the set is
-// answered by the member that declares it. Each method names the pages that ask
-// it and the fleet spec expected to answer it for real.
+// answered by the member that declares it, except Devices, Device and
+// DeviceSystem: the set answers these itself, and joins the facts of the four
+// device-fact parts by the device's name (source_parts.go). Each method names
+// the pages that ask it and the fleet spec expected to answer it for real.
 //
 // A build fills the set by registering each part (source_parts.go), and
-// NewRoutes takes one filled by its caller. Either way every member MUST be
-// filled: a nil member is a part nobody answers, asking it a question panics,
-// and no page checks for one. Only a nil EstatePart is refused, and keeps the
-// routes from mounting. A set MUST NOT change once it is served, because
-// requests read it without a lock.
+// NewRoutes takes one filled by its caller. A nil device-fact part gives no
+// fact. Every other member MUST be filled: a nil one is a part nobody answers,
+// asking it a question panics, and no page checks for one. Only a nil
+// EstatePart is refused, and keeps the routes from mounting. A set MUST NOT
+// change once it is served, because requests read it without a lock.
 //
 // Two optional interfaces are looked for, each on one member: Stepper on
 // EventPart, and SampleSource on EstatePart.
@@ -41,9 +44,10 @@ package fleetui
 // holding no slice or map the source still writes to. Every slice or map answer is
 // bounded by the constant its method names, and a source MUST NOT answer more.
 //
-// No method takes the name of an account. Where an answer belongs to one, it
-// is the account of the request's viewer. No ctx carries the viewer yet, and
-// the sample source, the only one there is, answers every account the same.
+// No method takes the name of an account. A part whose answer depends on one
+// MUST read the viewer from ctx (ViewerOf) and return its error when there is
+// none. The sample source, the only one there is, reads no viewer: its estate
+// is invented and the same for every account.
 //
 // When a source cannot answer, it MUST return an operator error
 // (internal/core/opererr) wrapping one of the errors of source_errors.go where

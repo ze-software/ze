@@ -33,6 +33,7 @@ same TLS rule.
 |------|---------------|
 | `server.go` | HTTPS server, TLS config, self-signed cert generation, cert persistence |
 | `auth.go` | Session store, auth middleware, login handler, Basic Auth, `GetUsernameFromRequest` |
+| `rbac.go` | The authorizer that judges a request, the edit gate, and `CallerFromRequest`, the caller identity of a request |
 | `register_login_service.go` | Registers the `"web"` login-service name in `internal/component/config/loginservice` at `init()` |
 | `handler.go` | URL parsing, content negotiation, route registration |
 | `fragment.go` | HTMX fragment handler, `FragmentData`, `FieldMeta`, sidebar builder |

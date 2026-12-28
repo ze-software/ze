@@ -184,6 +184,33 @@ func TestRouteGateRealAuthzChain(t *testing.T) {
 	}
 }
 
+// VALIDATES: the caller of a request is its account and address, judged by the
+// session's authorizer, or by the live one when the session has none. A request
+// no authentication handled has an empty account.
+// PREVENTS: a surface that reads its own mix of these and runs a command as
+// somebody else.
+func TestCallerFromRequest(t *testing.T) {
+	session, live := fakeAuthorizer{allowEdit: false}, fakeAuthorizer{allowEdit: true}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	req.RemoteAddr = "192.0.2.7:4242"
+
+	if got := CallerFromRequest(req, nil); got != (plugin.CallerIdentity{RemoteAddr: "192.0.2.7:4242"}) {
+		t.Fatalf("unauthenticated request: caller %+v, want an address alone", got)
+	}
+
+	req = req.WithContext(withUsername(req.Context(), "bob"))
+	want := plugin.CallerIdentity{Username: "bob", RemoteAddr: "192.0.2.7:4242", Authorizer: live}
+	if got := CallerFromRequest(req, live); got != want {
+		t.Fatalf("no session authorizer: caller %+v, want %+v", got, want)
+	}
+
+	req = req.WithContext(plugin.WithCallerAuthorizer(req.Context(), session))
+	want.Authorizer = session
+	if got := CallerFromRequest(req, live); got != want {
+		t.Fatalf("session authorizer: caller %+v, want %+v", got, want)
+	}
+}
+
 func TestCanEditReflectsAuthorizer(t *testing.T) {
 	// VALIDATES: AC-1 -- CanEdit (used for nav hiding) mirrors the gate decision.
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)

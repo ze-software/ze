@@ -5,6 +5,7 @@
 // Related: handler_action.go -- the action registry the action route answers
 // Related: handler_audit.go -- the audit export the export route answers
 // Related: register_device_pages.go -- the console route, registered by its family
+// Related: viewer.go -- the viewer each mount puts in the context of a request
 //
 // The fleet routes register here. Each is declared once, in declaredRoutes, and
 // read two ways: the daemon mounts them through the web route registry when
@@ -19,6 +20,9 @@
 // registration, and keep their parts for the life of the process: Parts has
 // no Close, and nothing stops a part. One that runs a worker, as the sample's
 // clock does, runs it until the process ends.
+//
+// Both mounts wrap every route in withViewer, so no request reaches a part
+// without the account it runs as.
 
 package fleetui
 
@@ -80,8 +84,10 @@ func mustRegisterRoute(route fleetRoute) {
 		Pattern: route.pattern,
 		Wrap:    route.wrap,
 		Enabled: enabled,
-		Build:   func(web.RouteDeps) http.Handler { return route.build(mountedSource()) },
-		Portal:  route.portal,
+		Build: func(deps web.RouteDeps) http.Handler {
+			return withViewer(deps, route.build(mountedSource()))
+		},
+		Portal: route.portal,
 	})
 }
 
@@ -92,7 +98,9 @@ func mustRegisterRoute(route fleetRoute) {
 // web.InsecureMiddleware gives the name "insecure", and no request is
 // authenticated or checked for its origin. It is for a caller that serves the
 // interface in process, a recording of the pages or a test; the daemon mounts
-// the same routes through the web route registry, under its own wraps.
+// the same routes through the web route registry, under its own wraps. The
+// viewer of a request holds that account, with no dispatcher, no editor manager
+// and no authorizer. An empty account is refused on every route.
 // source MUST NOT be nil, and MUST hold an estate part.
 func NewRoutes(source *Parts, account string) http.Handler {
 	if source == nil {
@@ -109,7 +117,7 @@ func NewRoutes(source *Parts, account string) http.Handler {
 		if route.stepped && !steps {
 			continue
 		}
-		mux.Handle(route.pattern, route.build(source))
+		mux.Handle(route.pattern, withViewer(web.RouteDeps{}, route.build(source)))
 	}
 
 	return web.AccountMiddleware(account, mux)

@@ -28,6 +28,18 @@ func authorizerForRequest(r *http.Request, fallback aaa.Authorizer) aaa.Authoriz
 	return fallback
 }
 
+// CallerFromRequest answers the identity r runs as: its account, the address it
+// came from, and the authorizer authorizerForRequest chooses over fallback. The
+// account is empty when no authentication wrap handled r, and the caller MUST
+// then refuse r where an answer depends on the account.
+func CallerFromRequest(r *http.Request, fallback aaa.Authorizer) plugin.CallerIdentity {
+	return plugin.CallerIdentity{
+		Username:   GetUsernameFromRequest(r),
+		RemoteAddr: r.RemoteAddr,
+		Authorizer: authorizerForRequest(r, fallback),
+	}
+}
+
 // authorizeRequest reports whether the request's authenticated user may run
 // command, judged in the run section of the user's profile when isReadOnly is
 // true and in the edit section otherwise. A nil authorizer is the guard for a

@@ -198,12 +198,14 @@ func (*estate) Estate(context.Context) (fleetui.Estate, error) {
 	return fleetui.Estate{Name: estateName}, nil
 }
 
-// Devices answers the sample devices. Each call builds its own.
+// Devices answers the sample devices, each with the fields of the estate part
+// only. A caller that wants their facts asks the set Parts answers. Each call
+// builds its own.
 func (source *estate) Devices(context.Context) ([]fleetui.Device, error) {
 	return devicesAt(source.snapshot()), nil
 }
 
-// Device answers one sample device by name.
+// Device answers one sample device by name, filled as Devices fills it.
 func (source *estate) Device(_ context.Context, name string) (fleetui.Device, error) {
 	row, err := findRow(name)
 	if err != nil {
