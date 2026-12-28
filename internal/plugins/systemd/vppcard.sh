@@ -486,7 +486,7 @@ cmd_stop() {
     fi
 
     if [ -n "$_orig_ovr" ] && [ -e "$_dev_dir/driver_override" ]; then
-      printf '%s\n' "$_orig_ovr" > "$_dev_dir/driver_override" 2>/dev/null || true
+      printf '%s' "$_orig_ovr" > "$_dev_dir/driver_override" 2>/dev/null || true
     fi
 
     rm -f "$_receipt"

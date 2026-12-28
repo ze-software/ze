@@ -472,8 +472,13 @@ func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, gu
 	if err := r.verifyRebootPersistence(ctx, session, report); err != nil {
 		return err
 	}
-	if err := r.verifyIOMMUCardLifecycle(ctx, session, manifest, report); err != nil {
+	iommuOK, err := r.verifyIOMMUCardLifecycle(ctx, session, manifest, report)
+	if err != nil {
 		return err
+	}
+	if !iommuOK {
+		report.Reason = r.collectVPPUnitFailureReason(ctx, session, report.Checks)
+		return nil
 	}
 	if err := r.verifyUninstallCleanup(ctx, session, zeBytes, report); err != nil {
 		return err
@@ -703,13 +708,13 @@ sudo -u vhostgrpprobe -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.
 	return err
 }
 
-func (r *Run) verifyIOMMUCardLifecycle(ctx context.Context, session dockerLabSession, manifest *programbundle.Manifest, report *VPPUnitGuestReport) error {
+func (r *Run) verifyIOMMUCardLifecycle(ctx context.Context, session dockerLabSession, manifest *programbundle.Manifest, report *VPPUnitGuestReport) (bool, error) {
 	if r.ops.GOARCH != ArchAMD64 {
-		return nil
+		return true, nil
 	}
 	allPlugins, err := vppUnitAllPlugins(manifest)
 	if err != nil {
-		return err
+		return false, err
 	}
 	confTemplate := buildVPPUnitStartupConfWithDPDK(manifest.PluginDir, allPlugins, "__DPDK_PCI__")
 
@@ -763,7 +768,23 @@ if sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.open('/dev/vfio/' 
   echo "UNEXPECTED_ZE_VFIO_OPEN"
   exit 1
 fi
-echo RED_VFIO_DENIED`
+echo RED_VFIO_DENIED
+if [ ! -e "/sys/bus/pci/devices/$DPDK_PCI/driver_override_raw" ] && [ "$(cat "/sys/bus/pci/devices/$DPDK_PCI/driver_override")" = "(null)" ]; then
+  printf '%s\n' "$DPDK_PCI" | sudo tee /run/ze-vpp/cards >/dev/null
+  sudo chmod 0644 /run/ze-vpp/cards
+  a27_err=""
+  if a27_err=$(sudo ` + vppUnitCardHelper + ` start 2>&1); then
+    echo "UNEXPECTED_A27_ALLOW"
+    exit 1
+  fi
+  echo "$a27_err" | grep -q 'driver_override_raw'
+  test "$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")" = "virtio-pci"
+  sudo test ! -e "/run/ze-vpp-cards/$DPDK_PCI"
+  sudo rm -f /run/ze-vpp/cards
+  echo A27_REFUSAL_OK
+else
+  echo A27_RAW_PRESENT_OK
+fi`
 
 	startCardCmd := `set -e
 . /tmp/ze-iommu-env.sh
@@ -773,6 +794,7 @@ cat <<'CONF' | sed "s/__DPDK_PCI__/$DPDK_PCI/g" | sudo tee ` + vppUnitRunDir + `
 ` + confTemplate + `CONF
 sudo chown ` + vppUnitZeUser + `:` + vppUnitZeUser + ` ` + vppUnitRunDir + `/startup.conf
 sudo chmod 0640 ` + vppUnitRunDir + `/startup.conf
+printf 'virtio-pci' | sudo tee "/sys/bus/pci/devices/$DPDK_PCI/driver_override" >/dev/null
 printf '%s\n' "$DPDK_PCI" | sudo tee /run/ze-vpp/cards >/dev/null
 sudo chmod 0644 /run/ze-vpp/cards
 sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password start ` + vppUnitUnitName + `
@@ -785,6 +807,7 @@ test "$drv" = "vfio-pci"
 peer_drv=$(basename "$(readlink "/sys/bus/pci/devices/$PEER_PCI/driver")")
 test "$peer_drv" = "virtio-pci"
 sudo grep -q '^ORIG_DRIVER=virtio-pci$' "/run/ze-vpp-cards/$DPDK_PCI"
+sudo grep -q '^ORIG_OVERRIDE=virtio-pci$' "/run/ze-vpp-cards/$DPDK_PCI"
 sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.close(os.open('/dev/vfio/vfio', os.O_RDWR)); os.close(os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR)); print('ZE_VFIO_ACL_OK')"
 sudo udevadm trigger --action=change "/dev/vfio/$DPDK_GRP"
 sudo udevadm settle
@@ -901,15 +924,17 @@ sudo systemctl reset-failed ` + vppUnitUnitName + ` 2>/dev/null || true
 sudo test ! -e "/run/ze-vpp-cards/$DPDK_PCI"
 drv_after=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
 test "$drv_after" = "virtio-pci"
+test "$(cat "/sys/bus/pci/devices/$DPDK_PCI/driver_override")" = "virtio-pci"
+printf '\n' | sudo tee "/sys/bus/pci/devices/$DPDK_PCI/driver_override" >/dev/null
 sudo rm -f /tmp/ze-iommu-env.sh
 echo CARD_STOP_RESTORE_OK`
 
 	probe := &DebianGuestReport{Verdict: RunVerdictFail, Console: report.Console}
-	_, err = probe.ask(ctx, session, []debianCheck{
+	passed, err := probe.ask(ctx, session, []debianCheck{
 		{
 			name:    "IOMMU groups isolate peer and DPDK virtio NICs and A-27 kernel driver_override probes cleanly",
 			command: isolateCmd,
-			judge:   judgeAllSubstrings("RED_VFIO_DENIED"),
+			judge:   judgeAllSubstrings("RED_VFIO_DENIED", "A27_"),
 		},
 		{
 			name:    "vpp-cards binds PCI NIC to vfio-pci, grants u:ze:rw ACL surviving udevadm change (A-25), and user ze starts VPP DPDK (A-17)",
@@ -928,7 +953,7 @@ echo CARD_STOP_RESTORE_OK`
 		},
 	})
 	report.Checks = append(report.Checks, probe.Checks...)
-	return err
+	return passed, err
 }
 
 func (r *Run) verifyUninstallCleanup(ctx context.Context, session dockerLabSession, zeBytes []byte, report *VPPUnitGuestReport) error {
