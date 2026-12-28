@@ -214,12 +214,13 @@ type dockerLabVM struct {
 func (vm dockerLabVM) argv() []string {
 	var b textbuf.Buffer
 	argv := []string{runQEMUBinary(vm.goarch)}
-	if vm.goarch == ArchARM64 {
+	switch {
+	case vm.goarch == ArchARM64:
 		argv = append(argv, "-machine", b.Str("virt,highmem=on,accel=").Str(vm.accelerator).String(),
 			"-cpu", "max", "-bios", vm.firmware)
-	} else if vm.emulatedIOMMU {
+	case vm.emulatedIOMMU:
 		argv = append(argv, "-machine", b.Str("q35,kernel-irqchip=split,accel=").Str(vm.accelerator).String(), "-cpu", "max")
-	} else {
+	default:
 		argv = append(argv, "-machine", b.Str("q35,accel=").Str(vm.accelerator).String(), "-cpu", "max")
 	}
 	b.Reset()

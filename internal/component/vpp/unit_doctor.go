@@ -286,7 +286,7 @@ func vppUnitDoctorCheck() diagnostic.DoctorCheck {
 					Fix:      w.Fix,
 				})
 			}
-			_, ok, treeErr := vppBundleDoctorSettings(ctx)
+			ok, treeErr := vppBundleDoctorSettings(ctx)
 			if treeErr != nil {
 				return findings
 			}

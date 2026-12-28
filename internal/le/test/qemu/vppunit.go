@@ -511,7 +511,7 @@ func (r *Run) buildVPPUnitGuestZe(ctx context.Context) ([]byte, error) {
 	}
 	defer r.ops.FS.RemoveAll(tmpDir) //nolint:errcheck // temp build dir cleanup
 	outBin := filepath.Join(tmpDir, "ze")
-	environ := tc.Environment(gotoolchain.EnvOptions{GOOS: "linux", GOARCH: r.ops.GOARCH})
+	environ := tc.Environment(gotoolchain.EnvOptions{GOOS: linuxTag, GOARCH: r.ops.GOARCH})
 	argv := []string{"go", "build", tagsFlag, tags, "-o", outBin, "./cmd/ze"}
 	if gaterun.Stream(argv, r.Tree, environ) != 0 {
 		return nil, fmt.Errorf("cross-build guest ze binary (%s) failed", tags)
@@ -718,16 +718,27 @@ grep -q 'intel_iommu=on' /proc/cmdline
 sudo python3 - <<'PY'
 import glob, os
 peer_pci = peer_if = dpdk_pci = dpdk_if = ""
-for p in sorted(glob.glob("/sys/bus/pci/devices/*")):
-    for addr_path in glob.glob(os.path.join(p, "net", "*", "address")):
-        mac = open(addr_path).read().strip().lower()
-        iface = os.path.basename(os.path.dirname(addr_path))
-        pci = os.path.basename(p)
-        if mac == "` + vppUnitPeerMAC + `":
-            peer_pci, peer_if = pci, iface
-        elif mac == "` + vppUnitDPDKMAC + `":
-            dpdk_pci, dpdk_if = pci, iface
-assert peer_pci and dpdk_pci, f"missing expected IOMMU test NICs: peer={peer_pci} dpdk={dpdk_pci}"
+seen = []
+for addr_path in sorted(glob.glob("/sys/class/net/*/address")):
+    mac = open(addr_path).read().strip().lower()
+    iface = os.path.basename(os.path.dirname(addr_path))
+    dev_link = os.path.join("/sys/class/net", iface, "device")
+    if not os.path.exists(dev_link):
+        continue
+    cur = os.path.realpath(dev_link)
+    pci = ""
+    while cur != "/":
+        base = os.path.basename(cur)
+        if os.path.exists(os.path.join(cur, "vendor")) and len(base) == 12:
+            pci = base
+            break
+        cur = os.path.dirname(cur)
+    seen.append((iface, mac, pci))
+    if mac == "` + vppUnitPeerMAC + `":
+        peer_pci, peer_if = pci, iface
+    elif mac == "` + vppUnitDPDKMAC + `":
+        dpdk_pci, dpdk_if = pci, iface
+assert peer_pci and dpdk_pci, f"missing expected IOMMU test NICs: peer={peer_pci} dpdk={dpdk_pci} seen={seen}"
 dpdk_grp = os.path.basename(os.readlink(f"/sys/bus/pci/devices/{dpdk_pci}/iommu_group"))
 peer_grp = os.path.basename(os.readlink(f"/sys/bus/pci/devices/{peer_pci}/iommu_group"))
 assert dpdk_grp and peer_grp and dpdk_grp != peer_grp, f"groups not isolated: dpdk={dpdk_grp} peer={peer_grp}"
@@ -767,7 +778,8 @@ sudo chmod 0644 /run/ze-vpp/cards
 sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password start ` + vppUnitUnitName + `
 test "$(systemctl is-active ` + vppUnitUnitName + `)" = "active"
 pid=$(systemctl show -p MainPID --value ` + vppUnitUnitName + `)
-grep -q '^CapEff:\t` + vppUnitCapsWant + `$' "/proc/$pid/status"
+grep '^CapEff:' "/proc/$pid/status"
+awk '/^CapEff:/ { if ($2 != "` + vppUnitCapsWant + `") { print "BAD_CAPEFF:" $2; exit 1 } }' "/proc/$pid/status"
 drv=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
 test "$drv" = "vfio-pci"
 peer_drv=$(basename "$(readlink "/sys/bus/pci/devices/$PEER_PCI/driver")")
@@ -814,6 +826,7 @@ hw = cli("show hardware-interfaces")
 cur = ""
 found = ""
 for line in hw.splitlines():
+    line = line.removeprefix("vpp# ")
     m = re.match(r'^([A-Za-z0-9./_-]+)\s+\d+\s+', line)
     if m:
         cur = m.group(1)
@@ -830,8 +843,8 @@ PY
 )
 sleep 1
 ping -c 3 -W 2 192.0.2.2
-sudo -u ` + vppUnitZeUser + ` -- python3 - <<PY
-import re, socket
+sudo -u ` + vppUnitZeUser + ` env "VPP_IF=$vpp_if" python3 - <<'PY'
+import os, re, socket
 def cli(cmd):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(5)
@@ -848,7 +861,7 @@ def cli(cmd):
         chunks.append(d)
     s.close()
     return b"".join(chunks).decode(errors="replace")
-stats = cli("show interface $vpp_if")
+stats = cli("show interface " + os.environ["VPP_IF"])
 rx_m = re.search(r'rx packets\s+(\d+)', stats)
 tx_m = re.search(r'tx packets\s+(\d+)', stats)
 assert rx_m and int(rx_m.group(1)) >= 3, stats
@@ -859,14 +872,14 @@ sudo ip addr flush dev "$PEER_IF" || true`
 
 	stopRestoreCmd := `set -e
 . /tmp/ze-iommu-env.sh
-sudo rm -f /tmp/vfio-hold.ready
-sudo python3 -c "import os, time; fd = os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR); open('/tmp/vfio-hold.ready', 'w').write('ready\n'); time.sleep(30)" >/dev/null 2>&1 &
-hold_pid=$!
+sudo rm -f /tmp/vfio-hold.ready /tmp/vfio-hold.pid
+sudo sh -c "echo \$\$ > /tmp/vfio-hold.pid; exec python3 -c \"import os, time; fd = os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR); open('/tmp/vfio-hold.ready', 'w').write('ready\\n'); time.sleep(30)\"" >/dev/null 2>&1 &
 for _i in $(seq 1 25); do
-  test -f /tmp/vfio-hold.ready && break
+  test -f /tmp/vfio-hold.ready && test -f /tmp/vfio-hold.pid && break
   sleep 0.2
 done
 test -f /tmp/vfio-hold.ready
+hold_pid=$(cat /tmp/vfio-hold.pid)
 sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password stop ` + vppUnitUnitName + ` || true
 sudo test -f "/run/ze-vpp-cards/$DPDK_PCI"
 drv=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
@@ -878,8 +891,11 @@ if sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.open('/dev/vfio/$D
 fi
 echo A28_RECEIPT_RETAINED
 sudo kill "$hold_pid" 2>/dev/null || true
-wait "$hold_pid" 2>/dev/null || true
-sudo rm -f /tmp/vfio-hold.ready /run/ze-vpp/cards
+for _i in $(seq 1 25); do
+  sudo test ! -e "/proc/$hold_pid" && break
+  sleep 0.2
+done
+sudo rm -f /tmp/vfio-hold.ready /tmp/vfio-hold.pid /run/ze-vpp/cards
 sudo ` + vppUnitCardHelper + ` stop
 sudo systemctl reset-failed ` + vppUnitUnitName + ` 2>/dev/null || true
 sudo test ! -e "/run/ze-vpp-cards/$DPDK_PCI"
@@ -1052,7 +1068,7 @@ func (r *Run) buildVPPUnitDebPackages(ctx context.Context, entry appliance.VPPBu
 			return nil, fmt.Errorf("resolve release Go toolchain for %s: %w", tag, err)
 		}
 		binPath := filepath.Join(tmpDir, "ze-"+tag)
-		environ := tc.Environment(gotoolchain.EnvOptions{GOOS: "linux", GOARCH: r.ops.GOARCH})
+		environ := tc.Environment(gotoolchain.EnvOptions{GOOS: linuxTag, GOARCH: r.ops.GOARCH})
 		args := make([]string, 0, 12)
 		args = append(args, "go", "build", "-mod=vendor", tagsFlag, tags)
 		args = append(args, tc.ReleaseBuildFlags()...)
@@ -1274,7 +1290,7 @@ func vppUnitFirstBootChecks(guest string) []debianCheck {
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password stop ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password start ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password kill --kill-whom=main --signal=SIGKILL ").Str(vppUnitUnitName).Str("\n").
-		Str("for _i in 1 2 3 4 5 6 7 8 9 10; do systemctl is-active --quiet ").Str(vppUnitUnitName).Str(" || break; sleep 0.2; done\n").
+		Str("for _i in $(seq 1 25); do systemctl is-failed --quiet ").Str(vppUnitUnitName).Str(" && break; sleep 0.2; done\n").
 		Str("systemctl is-failed --quiet ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password reset-failed ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password start ").Str(vppUnitUnitName).Str("\n").

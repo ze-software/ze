@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -32,7 +31,7 @@ func defaultPeerInSystemdUnit(pid int, expectedUnit string) (bool, error) {
 	if pid <= 0 {
 		return false, fmt.Errorf("invalid VPP pid %d", pid)
 	}
-	cgroupPath := filepath.Join("/proc", strconv.Itoa(pid), "cgroup")
+	cgroupPath := "/proc/" + strconv.Itoa(pid) + "/cgroup"
 	data, err := os.ReadFile(cgroupPath) //nolint:gosec // G304: procfs cgroup path for start-record pid
 	if err != nil {
 		return false, err
