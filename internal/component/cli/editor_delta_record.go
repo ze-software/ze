@@ -653,7 +653,7 @@ func (e *Editor) deltaCopy(parentPath []string, listName, srcKey, dstKey string)
 	if err != nil {
 		return err
 	}
-	if err := applyStructuralOps(e.tree, e.schema, []config.StructuralOp{op}, false); err != nil {
+	if err := applyStructuralOps(e.tree, e.schema, []config.StructuralOp{op}); err != nil {
 		return err
 	}
 	for _, entry := range copied {
@@ -674,7 +674,7 @@ func (e *Editor) deltaToggle(opType config.StructuralOpType, parentPath []string
 		ParentPath: slices.Clone(parentPath),
 		ListName:   name,
 	}
-	if err := applyStructuralOps(e.tree, e.schema, []config.StructuralOp{op}, false); err != nil {
+	if err := applyStructuralOps(e.tree, e.schema, []config.StructuralOp{op}); err != nil {
 		return err
 	}
 	e.deltaOps = append(e.deltaOps, op)

@@ -101,28 +101,32 @@ func TestStoredEditorRebuildViewScope(t *testing.T) {
 var errViewScopeCandidateRefused = errors.New("synthetic isolated candidate refusal")
 
 // TestIsolatedCandidateRefusalKeepsOwnView reaches SaveDraft inside candidate
-// commit, then refuses the actual private staged tree. Another owner's global
-// draft values must not appear in the retained candidate or be published.
+// commit, then refuses the actual private staged tree. Another owner's saved
+// values must not be judged with this session's changes, appear in the retained
+// candidate or be published.
 func TestIsolatedCandidateRefusalKeepsOwnView(t *testing.T) {
 	f := newViewScopeFixture(t, true)
 	editor := f.current
 	require.NoError(t, editor.SetValue([]string{"interface", "dummy", "mine"}, "description", "own-pending"))
 	before, err := editor.store.ReadFile(editor.originalPath)
 	require.NoError(t, err)
-	globalChecked := false
-	privateChecked := false
+	var checked []string
 	editor.SetPreCommitValidate(func(candidate string) error {
-		if strings.Contains(candidate, "foreign-saved") {
-			globalChecked = true
+		checked = append(checked, candidate)
+		if len(checked) == 1 {
 			return nil
 		}
-		privateChecked = true
 		return errViewScopeCandidateRefused
 	})
 	_, _, err = editor.CommitSessionCandidate(time.Now())
 	require.ErrorIs(t, err, errViewScopeCandidateRefused)
-	require.True(t, globalChecked, "the real shared draft validation must run")
-	require.True(t, privateChecked, "the staged own candidate must be refused")
+	require.Len(t, checked, 2, "the save and the staged candidate are each checked once")
+	for _, candidate := range checked {
+		assert.Contains(t, candidate, "own-pending")
+		assert.NotContains(t, candidate, "foreign-saved", "a session answers for its own changes only")
+	}
+	assert.NotNil(t, walkPath(draftMarkerSaved(t, editor), editor.schema, []string{"interface", "dummy", "mine"}),
+		"the first check was the one of the save, which passed")
 	f.checkView(t, false, true)
 	after, err := editor.store.ReadFile(editor.originalPath)
 	require.NoError(t, err)

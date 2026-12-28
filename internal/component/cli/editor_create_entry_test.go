@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -144,6 +145,9 @@ func TestSessionEmptyEntryOwnership(t *testing.T) {
 	}
 }
 
+// errDaemonRefused is the answer of a daemon that did not take a candidate.
+var errDaemonRefused = errors.New("the daemon refused the candidate")
+
 // TestSessionEmptyEntryCandidateKeepsIntent checks the failed-reload boundary:
 // staging never publishes or consumes creation; rejecting the first candidate
 // preserves intent for a second stage, and only acceptance consumes that intent.
@@ -177,8 +181,11 @@ func TestSessionEmptyEntryCandidateKeepsIntent(t *testing.T) {
 		if attempt == 0 {
 			// This is the failed-reload cleanup used by the commit command,
 			// not a second stage over an outstanding candidate.
-			if err := storage.ClearCandidate(ed.store, configPath); err != nil {
-				t.Fatal(err)
+			if _, err := ed.SettleFailedCommit(errDaemonRefused); !errors.Is(err, errDaemonRefused) {
+				t.Fatalf("a refused candidate answers %v", err)
+			}
+			if _, _, staged, err := storage.ReadCandidateConfig(ed.store, configPath); err != nil || staged {
+				t.Fatalf("a refused candidate stays staged: %v, %v", staged, err)
 			}
 			if got := ed.PendingChanges(session.ID); len(got) != 1 {
 				t.Fatalf("candidate rejection consumed creation intent: %v", got)

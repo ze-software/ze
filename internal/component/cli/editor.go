@@ -78,6 +78,7 @@ type Editor struct {
 	session            *EditSession                         // Optional: concurrent editing session
 	meta               *config.MetaTree                     // Optional: metadata tree for write-through
 	draftMtime         time.Time                            // Last known draft file mtime (for polling)
+	draftThere         bool                                 // A saved draft was there when draftMtime was recorded
 	commitWriter       func(expected, content []byte) error // Daemon-owned source publication.
 	onReload           ReloadNotifier                       // Optional: called after successful save
 	onReloadWithOrigin ReloadWithOriginNotifier             // Optional: origin-carrying daemon reload
@@ -90,6 +91,7 @@ type Editor struct {
 	showColumns        map[string]bool                      // In-memory show column preferences (sticky per session)
 	diffGutter         bool                                 // Whether diff gutter (+/-) markers are shown (default true)
 	draftSaved         bool                                 // True when changes have been persisted to draft (reset on new edits)
+	loginsUnshown      error                                // Why the last save could not show what other logins of the account typed
 	draftProblem       error                                // Why the saved draft is not in the view (LoadDraft, checkDraftChanged)
 	draftClear         string                               // Command that clears an unreadable draft (SetDraftClearCommand)
 
@@ -110,11 +112,17 @@ type Editor struct {
 	// candidate commit overrode, until MarkCommittedContent discards them. Each
 	// candidate commit resets it, so a failed reload discards nothing.
 	overridden []liveOverlap
+	// staged is the note of the candidate this session staged, until
+	// MarkCommittedContent or SettleFailedCommit says what became of it.
+	staged *stagedNote
 	// discardNoticeSeen is the stamp of the last discard notice line this
 	// session showed (AckDiscardNotice), set when the session starts past the
 	// lines another session already showed (startDiscardNotice).
 	discardNoticeSeen int64
-	stdoutSink        io.Writer // Non-nil for a stdin-sourced ("-") editor: Save emits here instead of writing a file
+	// replacedReport takes what a resume replaced, in place of the notice log
+	// of the account (SetReplacedReport).
+	replacedReport func(text string)
+	stdoutSink     io.Writer // Non-nil for a stdin-sourced ("-") editor: Save emits here instead of writing a file
 	// now supplies the wall clock for version stamps. A field rather than a
 	// direct time.Now() call so a test can pin it: the same-millisecond backup
 	// collision this guards is otherwise unreproducible on demand, and a test
@@ -211,12 +219,14 @@ func NewOfflineSessionEditor(store storage.Storage, configPath, user string) (*E
 		return nil, err
 	}
 	ed.SetSession(NewEditSession(user, "local"))
+	// Before the draft is read: a candidate in a store with no daemon is no
+	// running commit (readPublication).
+	ed.SetOfflinePromotion()
 	if ed.HasDraft() {
 		if err := ed.loadDraftAtOpen(); err != nil {
 			return nil, fmt.Errorf("load saved draft for %s: %w", configPath, err)
 		}
 	}
-	ed.SetOfflinePromotion()
 	return ed, nil
 }
 
@@ -287,7 +297,7 @@ func buildEditor(store storage.Storage, identity, content string, schema *config
 		hasPending = store.Exists(editPath)
 	}
 
-	return &Editor{
+	ed := &Editor{
 		originalPath:    identity,
 		viewScope:       editorViewShared,
 		store:           store,
@@ -301,6 +311,14 @@ func buildEditor(store storage.Storage, identity, content string, schema *config
 		diffGutter:      true,
 		now:             time.Now,
 	}
+	if store != nil {
+		// A draft that is there now is no news to checkDraftChanged. One that a
+		// colleague saves later is.
+		if draft, err := store.Stat(DraftPath(identity)); err == nil {
+			ed.sawDraft(true, draft.ModTime)
+		}
+	}
+	return ed
 }
 
 // Tree returns the parsed configuration tree.
@@ -524,7 +542,9 @@ func (e *Editor) NotifyReload() error {
 }
 
 // notifyReload clears a refused candidate only for the transactional editor
-// commands that staged it. An editor without a notifier attempted no reload.
+// commands that staged it with no session. The candidate of a session is left
+// to SettleFailedCommit, which the caller MUST call with the error. An editor
+// without a notifier attempted no reload.
 func (e *Editor) notifyReload(stagedCandidate bool) error {
 	if e.onReload == nil {
 		return nil
@@ -547,7 +567,7 @@ func (e *Editor) handleReloadResult(stagedCandidate bool, err error) error {
 		return nil
 	}
 	detail := err.Error()
-	if stagedCandidate {
+	if stagedCandidate && e.session == nil {
 		if clearErr := storage.ClearCandidate(e.store, e.originalPath); clearErr != nil {
 			detail += "\n" + clearErr.Error()
 		}
@@ -1183,12 +1203,17 @@ func (e *Editor) displaySetView() string {
 
 // SessionChanges returns the changes for a specific session, or all sessions.
 // If sessionID is empty, returns changes for all sessions (scanning change files).
+// Changes that are published already are left out (publishedSessions).
 func (e *Editor) SessionChanges(sessionID string) []config.SessionEntry {
 	seen := make(map[string]bool)
 	var all []config.SessionEntry
+	published := e.publishedSessions(e.store)
 
 	addEntries := func(entries []config.SessionEntry) {
 		for _, entry := range entries {
+			if slices.Contains(published, entry.Entry.SessionKey()) {
+				continue
+			}
 			var tb textbuf.Buffer
 			// Member distinguishes per-member leaf-list entries that share a path.
 			key := tb.Str(entry.Entry.SessionKey()).Byte('|').Str(entry.Path.String()).Byte('|').Str(entry.Entry.Member).String()
@@ -1230,6 +1255,8 @@ func (e *Editor) SessionChanges(sessionID string) []config.SessionEntry {
 // PendingChanges returns the best-effort pending inventory for a specific
 // session, or all sessions when sessionID is empty. An unreadable durable file
 // contributes no records; PendingReview instead reports that read failure.
+// Changes that are published already are pending for nobody, so they are left
+// out (publishedSessions).
 func (e *Editor) PendingChanges(sessionID string) []config.PendingChange {
 	return e.pendingChanges(e.store, sessionID)
 }
@@ -1240,8 +1267,12 @@ type pendingChangeReader interface {
 }
 
 func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []config.PendingChange {
+	published := e.publishedSessions(reader)
 	// Empty selects every owner, independently of the active session.
 	if sessionID != "" {
+		if slices.Contains(published, sessionID) {
+			return nil
+		}
 		if e.session != nil {
 			if sessionID == e.session.ID {
 				if reader == nil {
@@ -1264,6 +1295,9 @@ func (e *Editor) pendingChanges(reader pendingChangeReader, sessionID string) []
 	var changes []config.PendingChange
 
 	addChange := func(change config.PendingChange) {
+		if slices.Contains(published, change.SessionID) {
+			return
+		}
 		key := pendingChangeKey(change)
 		if seen[key] {
 			return
@@ -1379,8 +1413,9 @@ func (e *Editor) listChangeFiles(reader pendingChangeReader) []string {
 	return e.selectChangeFiles(files)
 }
 
-// selectChangeFiles applies the same config-specific selection to permissive
-// display reads and to the strict materialized-draft replay listing.
+// selectChangeFiles applies the same config-specific selection to the display
+// reads, which pass over a failed listing (listChangeFiles), and to a discard
+// that asks who else holds an entry, which such a failure refuses.
 func (e *Editor) selectChangeFiles(files []string) []string {
 	prefix := changePrefix(e.originalPath)
 
@@ -1400,8 +1435,11 @@ func (e *Editor) readChangeFileContent(reader pendingChangeReader, path string) 
 	if err != nil {
 		return nil, nil, err
 	}
-	_, meta, ops, parseErr := config.ParseCandidateChangeFile(string(data), e.schema)
-	return meta, ops, parseErr
+	_, meta, ops, err := config.ParseCandidateChangeFile(string(data), e.schema)
+	if err != nil {
+		return nil, nil, newUnreadText(data, err)
+	}
+	return meta, ops, nil
 }
 
 func pendingChangeKey(change config.PendingChange) string {

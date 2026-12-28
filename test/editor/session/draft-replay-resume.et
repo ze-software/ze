@@ -1,0 +1,71 @@
+# Test: a later session takes over a saved delete and rename, and commits them
+# QUESTION: do operations that an earlier session saved act exactly once when a
+#           later session resumes them, saves again and commits? A unit test
+#           calls the editor; this one is the login that finds the work.
+# VALIDATES: after `resume session all` the draft and the change file name the
+#            later session alone, a save leaves the draft as it was, and the
+#            commit publishes target with sibling's content and leaves no file
+# PREVENTS: a resumed operation that acts twice and loses the renamed content,
+#           or that stays under a session which can no longer commit it
+# DEPENDS: starts on two days, so a line tells its session without a colon, which
+#          a key expectation cannot hold.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+
+# This session saves and is lost.
+session=lost:user=thomas,origin=ssh,start=2026-01-01T00:00:00Z
+input=type:text=delete interface dummy target
+input=enter
+expect=error:none
+input=type:text=rename interface dummy sibling to target
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:pattern=%2026-01-01T\S+ rename interface dummy sibling to target
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1300
+
+# The next login, a day later.
+session=back:user=thomas,origin=ssh,start=2026-01-02T00:00:00Z
+input=type:text=resume session all
+input=enter
+expect=error:none
+expect=status:contains=Resumed 2 pending changes from 1 earlier session
+expect=key:path=file/active/test.conf.draft:pattern=%2026-01-02T\S+ rename interface dummy sibling to target
+expect=key:path=file/active/test.conf.draft:not-contains=%2026-01-01T
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1300
+expect=key:path=file/active/test.conf.change.thomas:pattern=%2026-01-02T\S+ rename interface dummy sibling to target
+expect=key:path=file/active/test.conf.change.thomas:not-contains=%2026-01-01T
+
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1300
+expect=key:path=file/active/test.conf.draft:not-contains=set interface dummy sibling
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=set interface dummy target description untouched
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1300
+expect=key:path=file/active/test.conf:not-contains=dummy sibling
+expect=key:path=file/active/test.conf:not-contains=original
+expect=key:path=file/active/test.conf.draft:absent
+expect=key:path=file/active/test.conf.change.thomas:absent

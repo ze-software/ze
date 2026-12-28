@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- entries only `set` created.
 // Related: editor_draft.go -- writeThroughRename and writeThroughCopy.
-// Related: editor_create_entry.go -- prepareDraftReplay and planCreations.
+// Related: editor_create_entry.go -- planCreations.
 // Related: editor_saved_replay_test.go -- the seed and the shared helpers.
 
 package cli

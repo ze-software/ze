@@ -1,0 +1,78 @@
+# Test: a forced commit takes a colleague's saved delete out of the draft
+# QUESTION: after `commit now force` over a saved delete, does the stored draft
+#           show what was published, and does the colleague's own commit keep
+#           it? A unit test drives one editor; this needs two people who type.
+# VALIDATES: the draft holds target as the forced commit published it, without
+#            marie's delete; her other saved change stays, and her commit
+#            publishes that one and leaves target in place (AC-26)
+# PREVENTS: a delete that was overridden and stays applied in the draft, or that
+#           removes the published interface at the next commit of its owner
+# NOTE: the notice to the owner is tested by daemon-forced-commit-discards.et.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+
+# Thomas replaces target and does not save. He types first, because a rename
+# is refused once a colleague has a pending change at one of its names.
+session=thomas:user=thomas,origin=ssh
+input=type:text=delete interface dummy target
+input=enter
+expect=error:none
+input=type:text=rename interface dummy sibling to target
+input=enter
+expect=error:none
+
+# Marie deletes the same interface, changes something else, and saves both.
+session=marie:user=marie,origin=ssh
+input=type:text=delete interface dummy target
+input=enter
+expect=key:path=file/active/test.conf.change.marie:contains=delete-entry interface dummy target
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=delete-entry interface dummy target
+expect=key:path=file/active/test.conf.draft:contains=set bgp router-id 5.6.7.8
+expect=key:path=file/active/test.conf.draft:not-contains=set interface dummy target
+
+session=thomas
+input=type:text=commit now
+input=enter
+expect=status:contains=conflict
+expect=key:path=file/active/test.conf:contains=original
+
+input=type:text=commit now force
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1300
+expect=key:path=file/active/test.conf:contains=1.2.3.4
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1300
+expect=key:path=file/active/test.conf.draft:contains=set bgp router-id 5.6.7.8
+expect=key:path=file/active/test.conf.draft:not-contains=delete-entry
+expect=key:path=file/active/test.conf.change.marie:absent
+
+# What marie commits now is her other change only.
+session=marie
+restart=editor
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=set bgp router-id 5.6.7.8
+expect=key:path=file/active/test.conf:contains=set interface dummy target description untouched
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1300
+expect=key:path=file/active/test.conf.draft:absent

@@ -100,10 +100,13 @@ func TestSessionActivationRefusesRemovedCommittedAncestor(t *testing.T) {
 			changePath := ChangePath(path, session.User)
 			pending, err := ed.store.ReadFile(changePath)
 			require.NoError(t, err)
-			draft, err := ed.store.ReadFile(DraftPath(path))
+			draft, err := ed.readSavedDraft(ed.store)
 			require.NoError(t, err)
+			owned := draft.meta.SessionEntries(ed.schema, session.ID)
+			require.Len(t, owned, 1, "the save must hold the counter")
+			require.Len(t, draft.record.Held, 1, "the save must hold the deactivation")
 			foreign := validBGPConfig + "\n" + foreignFirewall
-			_, err = config.NewParser(ed.schema).Parse(foreign)
+			competing, err := config.NewParser(ed.schema).Parse(foreign)
 			require.NoError(t, err, "the competing commit must be a real schema-valid tree")
 			require.NoError(t, ed.store.WriteFile(path, []byte(foreign), 0o600))
 			_, err = ed.CommitSession()
@@ -114,9 +117,29 @@ func TestSessionActivationRefusesRemovedCommittedAncestor(t *testing.T) {
 			after, readErr = ed.store.ReadFile(changePath)
 			require.NoError(t, readErr)
 			assert.Equal(t, pending, after)
-			after, readErr = ed.store.ReadFile(DraftPath(path))
+			// The commit saves first, and a save computes the draft from the
+			// configuration of that moment. Everything that is saved stays.
+			kept, readErr := ed.readSavedDraft(ed.store)
 			require.NoError(t, readErr)
-			assert.Equal(t, draft, after, "a refusal retains the saved assignments")
+			assert.Equal(t, draft.record, kept.record, "a refusal retains the saved operations")
+			assert.Equal(t, owned, kept.meta.SessionEntries(ed.schema, session.ID), "a refusal retains the saved assignments")
+			split := func(tree *config.Tree) (counter, others []string) {
+				for line := range strings.SplitSeq(config.SerializeSet(tree, ed.schema), "\n") {
+					if strings.Contains(line, "term allow then counter") {
+						counter = append(counter, line)
+						continue
+					}
+					others = append(others, line)
+				}
+				return counter, others
+			}
+			saved, _ := split(draft.tree)
+			require.Len(t, saved, 1, "the saved draft must show the counter")
+			require.True(t, strings.HasPrefix(saved[0], "nop "), "the saved draft must show it inactive: %s", saved[0])
+			counter, others := split(kept.tree)
+			assert.Equal(t, saved, counter, "a refusal retains the inactive counter in the draft")
+			assert.ElementsMatch(t, strings.Split(config.SerializeSet(competing, ed.schema), "\n"), others,
+				"beside the saved change the draft is the competing commit")
 		})
 	}
 }

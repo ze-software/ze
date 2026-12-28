@@ -357,7 +357,7 @@ func (e *Editor) prepareDeltaCommit(
 			e.applyDeltaStoredSecrets(mergedTree, myEntries)
 			return nil
 		}
-		if err := e.applyStructuralOpsAroundEntries(mergedTree, myOps, applyEntries, nil); err != nil {
+		if err := e.applyStructuralOpsAroundEntries(mergedTree, myOps, nil, applyEntries, nil); err != nil {
 			return deltaCommitPlan{}, err
 		}
 	}

@@ -219,41 +219,50 @@ func TestSavedReuseDiscardSavedMove(t *testing.T) {
 	}
 }
 
-// TestSavedReuseListingFailureRefusesSave saves a rename while the other
-// sessions' change files cannot be listed. One of them created an entry at the
-// old name.
-// VALIDATES: the save is refused with the cause, the draft keeps that entry,
-// and the save succeeds once the listing works.
-// PREVENTS: a failed listing read as "nobody else owns this entry".
-func TestSavedReuseListingFailureRefusesSave(t *testing.T) {
+// TestSavedReuseListingFailureStillSaves saves a rename while no other session's
+// change file can be listed. One of them created an entry at the old name.
+// VALIDATES: the save lists nothing and moves this session's entry alone; the
+// other session's file is untouched, and its own save adds its entry.
+// PREVENTS: a save that depends on, or swallows the failure of, a listing, and
+// one that takes another account's unsaved entry.
+func TestSavedReuseListingFailureStillSaves(t *testing.T) {
 	ed := savedReplayEditor(t)
 	fresh := savedReuseDummy("fresh")
+	final := savedReuseDummy("final")
 	require.NoError(t, ed.CreateEntry(fresh))
 	require.NoError(t, ed.SaveDraft())
 	savedReuseMove(t, ed, "rename", "fresh", "final")
-	require.NoError(t, creationReviewOther(t, ed).CreateEntry(fresh))
+	other := creationReviewOther(t, ed)
+	require.NoError(t, other.CreateEntry(fresh))
 
 	store := ed.store
-	before, err := store.ReadFile(DraftPath(ed.originalPath))
+	otherPath := ChangePath(ed.originalPath, other.session.User)
+	before, err := store.ReadFile(otherPath)
 	require.NoError(t, err)
-	failure := errors.New("injected listing failure")
-	ed.store = &savedReuseListStore{Storage: store, failure: failure}
+	failing := &savedReuseListStore{Storage: store, failure: errors.New("injected listing failure")}
+	ed.store = failing
 	err = ed.SaveDraft()
 	ed.store = store
-	require.ErrorIs(t, err, failure)
-	after, err := store.ReadFile(DraftPath(ed.originalPath))
+	require.NoError(t, err)
+	assert.Zero(t, failing.listed, "a save reads no other account's change file")
+	after, err := store.ReadFile(otherPath)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
+	saved := draftMarkerSaved(t, ed)
+	assert.NotNil(t, walkPath(saved, ed.schema, final))
+	assert.Nil(t, walkPath(saved, ed.schema, fresh))
 
-	require.NoError(t, ed.SaveDraft())
-	assert.NotNil(t, walkPath(ed.tree, ed.schema, fresh), "the other session owns this entry")
-	assert.NotNil(t, walkPath(ed.tree, ed.schema, savedReuseDummy("final")))
+	require.NoError(t, other.SaveDraft())
+	saved = draftMarkerSaved(t, ed)
+	assert.NotNil(t, walkPath(saved, ed.schema, final))
+	assert.NotNil(t, walkPath(saved, ed.schema, fresh), "the other session owns this entry")
 }
 
-// savedReuseListStore fails every listing made under its lock.
+// savedReuseListStore fails every listing made under its lock, and counts them.
 type savedReuseListStore struct {
 	storage.Storage
 	failure error
+	listed  int
 }
 
 func (s *savedReuseListStore) AcquireLock(path string) (storage.WriteGuard, error) {
@@ -261,14 +270,15 @@ func (s *savedReuseListStore) AcquireLock(path string) (storage.WriteGuard, erro
 	if err != nil {
 		return nil, err
 	}
-	return &savedReuseListGuard{WriteGuard: guard, failure: s.failure}, nil
+	return &savedReuseListGuard{WriteGuard: guard, owner: s}, nil
 }
 
 type savedReuseListGuard struct {
 	storage.WriteGuard
-	failure error
+	owner *savedReuseListStore
 }
 
 func (g *savedReuseListGuard) List(string) ([]string, error) {
-	return nil, g.failure
+	g.owner.listed++
+	return nil, g.owner.failure
 }

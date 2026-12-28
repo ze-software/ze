@@ -92,7 +92,7 @@ func savedDraftOfColleague(t *testing.T, store storage.Storage, configPath strin
 	require.NoError(t, err)
 	note, err := config.NewFirstPublishingNote(bob.SessionID(), config.DigestText([]byte("published")))
 	require.NoError(t, err)
-	record.Publishing = &note
+	record.Publishing = []config.PublishingNote{note}
 	overridden, err := config.NewSettledOverriddenChange("#dave @local %2026-12-27T11:00:00Z set system host dave-host")
 	require.NoError(t, err)
 	record.Overridden = []config.OverriddenChange{overridden}

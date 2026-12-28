@@ -196,9 +196,10 @@ func TestSavedReplayDeletedNodeSetAgain(t *testing.T) {
 				node.requireSetAgain(t, ed, ed.tree)
 				node.requireSetAgain(t, ed, creationReviewCommit(t, ed, candidate))
 				if candidate {
-					// Staging consumes nothing, so a retry after the staged candidate
-					// is dropped stages the same content.
-					require.NoError(t, ed.ClearCandidate())
+					// Staging consumes nothing, so a retry after the daemon refused
+					// the candidate stages the same content.
+					_, err := ed.SettleFailedCommit(errDaemonRefused)
+					require.ErrorIs(t, err, errDaemonRefused)
 					node.requireSetAgain(t, ed, creationReviewCommit(t, ed, candidate))
 					return
 				}

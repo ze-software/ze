@@ -125,13 +125,14 @@ func (m *Model) scheduleValidation() tea.Cmd {
 }
 
 // cmdSave persists work-in-progress. In session mode, applies changes from the
-// per-user change file to config.conf.draft. In non-session mode, writes a .edit snapshot.
+// per-user change file to config.conf.draft, and adds what saveNotice has. In non-session mode,
+// writes a .edit snapshot.
 func (m *Model) cmdSave() (commandResult, error) {
 	if m.editor.HasSession() {
 		if err := m.editor.SaveDraft(); err != nil {
 			return commandResult{}, err
 		}
-		return commandResult{statusMessage: "Changes saved to draft"}, nil
+		return commandResult{statusMessage: "Changes saved to draft", output: m.editor.saveNotice()}, nil
 	}
 	if err := m.editor.saveEditState(); err != nil {
 		return commandResult{}, err
@@ -624,7 +625,11 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 	if transactional && commitResult.Applied > 0 {
 		m.searchCache = ""
 		if err := m.editor.notifyReloadWithOrigin(true, origin); err != nil {
-			return reloadFailure(err), false, nil
+			warning, err := m.editor.SettleFailedCommit(err)
+			if err != nil {
+				return reloadFailure(err), false, nil
+			}
+			commitResult.Warnings = append(commitResult.Warnings, warning)
 		}
 		commitResult.Warnings = append(commitResult.Warnings, PostReloadCommitWarnings()...)
 		if err := m.editor.MarkCommittedContent(content); err != nil {

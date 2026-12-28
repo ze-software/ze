@@ -1190,7 +1190,9 @@ func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
 	}
 	changed, notification := m.editor.checkDraftChanged()
 	if changed {
-		m.statusMessage = notification
+		if notification != "" {
+			m.statusMessage = notification
+		}
 		if m.showingConfig {
 			m.showConfigContent()
 		}

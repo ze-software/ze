@@ -983,7 +983,7 @@ func (e *Editor) DeleteListEntry(path []string, listName, key string) error {
 func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key string) error {
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -1032,6 +1032,9 @@ func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key 
 	}
 
 	e.dropDeletedAssignments(changeMeta, op)
+	if err := e.restoreOtherAssignments(changeTree, changeMeta, op); err != nil {
+		return err
+	}
 
 	if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 		return err
@@ -1089,7 +1092,7 @@ func (e *Editor) DeleteList(path []string, name string) error {
 func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opType config.StructuralOpType, remove func(*config.Tree, string)) error {
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -1137,6 +1140,9 @@ func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opTyp
 	}
 
 	e.dropDeletedAssignments(changeMeta, op)
+	if err := e.restoreOtherAssignments(changeTree, changeMeta, op); err != nil {
+		return err
+	}
 
 	if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 		return err

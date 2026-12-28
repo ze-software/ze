@@ -77,6 +77,10 @@ func (e recoveryBlockedEditor) CommitSessionCandidateForce(time.Time) (*contract
 
 func (e recoveryBlockedEditor) MarkCommittedContent(string) error { return e.reason }
 
+func (e recoveryBlockedEditor) SettleFailedCommit(error) (string, error) { return "", e.reason }
+
+func (e recoveryBlockedEditor) UnfinishedCommitNotice() string { return e.reason.Error() }
+
 func (e recoveryBlockedEditor) VerifySession() error { return e.reason }
 
 func (e recoveryBlockedEditor) RefreshCommittedView() error { return e.reason }

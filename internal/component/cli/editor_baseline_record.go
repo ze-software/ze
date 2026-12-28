@@ -140,7 +140,7 @@ func joinedBaseline(sessions []string, saved savedDraft, changes *config.MetaTre
 		if !pending {
 			continue
 		}
-		recorded := changes.Baseline(session)
+		recorded := pendingBaseline(session, saved, changes)
 		if !found {
 			joined, found = recorded, true
 			continue
@@ -152,12 +152,23 @@ func joinedBaseline(sessions []string, saved savedDraft, changes *config.MetaTre
 	return joined
 }
 
+// pendingBaseline answers what the pending changes of session were made over.
+// The line of the change file counts. Without one, the copy that a save put in
+// the draft does: a resume that stopped before its last write took the line out
+// of the change file, and left the saved changes under the session.
+func pendingBaseline(session string, saved savedDraft, changes *config.MetaTree) config.ChangeBaseline {
+	if recorded := changes.Baseline(session); recorded != config.ChangeBaselineExisting {
+		return recorded
+	}
+	return saved.record.Baseline(session)
+}
+
 // recordJoinedBaseline answers the joinedBaseline of the pending changes that
 // sessions hold, before the current session takes them over. When some are
-// saved in the draft, it also records the answer for the current session now.
-// A resume writes the draft before the change file, so a failure between the
-// two leaves saved changes under the current session: without the record the
-// next resume would read them as made over an existing configuration.
+// saved in the draft, it also records the answer for the current session now,
+// so no later write of the resume can leave saved changes under the current
+// session without it: the next resume would read them as made over an existing
+// configuration.
 //
 // sessions MUST include the current session. saved, tree, changes and ops MUST
 // be the draft and the change file at path as read under guard, with no owner

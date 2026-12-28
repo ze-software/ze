@@ -95,7 +95,7 @@ func TestMemberReplayIgnoresNonmemberKinds(t *testing.T) {
 			op := config.StructuralOp{
 				Type: kind, ParentPath: config.EditTokens{"system", "conntrack"}, ListName: "module", NewKey: "ftp",
 			}
-			require.NoError(t, applyMemberOp(ed.tree, ed.schema, op, false))
+			require.NoError(t, applyMemberOp(ed.tree, ed.schema, op))
 			assert.Equal(t, before, config.Serialize(ed.tree, ed.schema))
 		})
 	}

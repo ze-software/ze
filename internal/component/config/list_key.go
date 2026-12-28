@@ -467,7 +467,8 @@ func readQuotedToken(line string, start int) (string, int, error) {
 		}
 		b.Byte(c)
 	}
-	return "", 0, errors.New("unterminated " + string(quote) + " quote in " + line)
+	// The line can hold a secret, so the refusal does not quote it.
+	return "", 0, errors.New("unterminated " + string(quote) + " quote")
 }
 
 // ListKeyOpeningValue returns what a brace-form opening line writes for a

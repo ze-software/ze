@@ -1,0 +1,184 @@
+// Design: docs/architecture/config/change-file-structural-ops.md -- an activation is judged by the text it was typed against
+// Related: editor_activation_baseline.go -- activationBaselines
+// Related: editor_activation_replay_test.go -- the same refusal with the first text still behind the view
+
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/cli/contract"
+)
+
+const activationTerm = "firewall table flags chain input term allow"
+
+func activationRun(t *testing.T, ed *Editor, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		_, err := ed.ExecuteConfigCommand(contract.ConfigCommandRequest{Line: line})
+		require.NoError(t, err, line)
+	}
+}
+
+// activationSession opens an editor of thomas and types lines in it.
+func activationSession(t *testing.T, lines ...string) *Editor {
+	t.Helper()
+	ed, _, _ := newLoadSessionEditor(t, validBGPConfig+"\n"+setFlagFirewall)
+	require.True(t, ed.treeValid)
+	activationRun(t, ed, lines...)
+	return ed
+}
+
+// activationColleague commits one line as another account, and refreshes the
+// view of ed, or opens the session of ed again, or resumes it from a later one.
+func activationColleague(t *testing.T, ed *Editor, line, how string) *Editor {
+	t.Helper()
+	other := creationReviewOther(t, ed)
+	activationRun(t, other, line)
+	result, err := other.CommitSession()
+	require.NoError(t, err)
+	require.Empty(t, result.Conflicts)
+
+	switch how {
+	case "same editor":
+	case "opened again":
+		opened, err := NewEditorWithStorage(ed.store, ed.originalPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { opened.Close() }) //nolint:errcheck,gosec // Best effort cleanup.
+		opened.SetSession(ed.session)
+		ed = opened
+	case "resumed":
+		ed = sessionViewLater(t, ed)
+		require.NoError(t, ed.ResumeSession())
+	default:
+		t.Fatalf("no such way to refresh: %s", how)
+	}
+	require.NoError(t, ed.RefreshCommittedView())
+	now, err := ed.store.ReadFile(ed.originalPath)
+	require.NoError(t, err)
+	require.Equal(t, string(now), ed.originalContent, "the refresh takes the new text")
+	return ed
+}
+
+// TestActivationRefusedAfterViewRefresh sets and deactivates a setting inside a
+// committed firewall term. A colleague commits the removal of the term, and the
+// view is refreshed before the commit.
+//
+// VALIDATES: the commit is refused and changes nothing, saved or not, in the
+// same editor, in one opened again and after a resume, whether the setting ends
+// deactivated or active.
+// PREVENTS: a term that a colleague removed and that comes back with one setting
+// in it, because the refreshed text no longer showed that it was there.
+func TestActivationRefusedAfterViewRefresh(t *testing.T) {
+	deactivated := []string{"set " + activationTerm + " then counter", "deactivate " + activationTerm + " then counter"}
+	activated := append(append([]string{}, deactivated...), "activate "+activationTerm+" then counter")
+	for name, lines := range map[string][]string{"deactivate": deactivated, "activate": activated} {
+		for _, how := range []string{"same editor", "opened again", "resumed"} {
+			for _, saved := range []bool{false, true} {
+				t.Run(name+"/"+how, func(t *testing.T) {
+					ed := activationSession(t, lines...)
+					if saved {
+						require.NoError(t, ed.SaveDraft())
+					}
+					ed = activationColleague(t, ed, "delete "+activationTerm, how)
+					before := ed.originalContent
+					require.NotContains(t, before, "term allow")
+
+					_, err := ed.CommitSession()
+					require.ErrorContains(t, err, "apply structural ops: path not found")
+					after, err := ed.store.ReadFile(ed.originalPath)
+					require.NoError(t, err)
+					assert.Equal(t, before, string(after))
+				})
+			}
+		}
+	}
+}
+
+// TestActivationForcedAfterViewRefresh does the same with a setting that had a
+// committed value. The commit reports a conflict, and the operator forces it.
+//
+// VALIDATES: a previous value says that the term was there, so the forced commit
+// is refused too.
+// PREVENTS: `commit now force` bringing back a part of a removed term.
+func TestActivationForcedAfterViewRefresh(t *testing.T) {
+	ed := activationSession(t, "set "+activationTerm+" when protocol udp", "deactivate "+activationTerm+" when protocol")
+	ed = activationColleague(t, ed, "delete "+activationTerm, "opened again")
+	before := ed.originalContent
+	_, err := ed.CommitSessionForce()
+	require.ErrorContains(t, err, "path not found")
+	after, err := ed.store.ReadFile(ed.originalPath)
+	require.NoError(t, err)
+	assert.Equal(t, before, string(after))
+}
+
+// TestActivationCommitsAfterViewRefresh deactivates a setting in a term that is
+// still there, in a new term, and in a term that the session deleted and made
+// again, while a colleague commits something else.
+//
+// VALIDATES: each commit goes through and publishes the deactivated setting.
+// PREVENTS: a refusal of a new entry because the chain around it is committed.
+func TestActivationCommitsAfterViewRefresh(t *testing.T) {
+	for name, lines := range map[string][]string{
+		"committed term": {"set " + activationTerm + " then counter", "deactivate " + activationTerm + " then counter"},
+		"new term": {
+			"set firewall table flags chain input term fresh when protocol udp",
+			"set firewall table flags chain input term fresh then counter",
+			"deactivate firewall table flags chain input term fresh then counter",
+		},
+		"term made again": {
+			"delete " + activationTerm,
+			"set " + activationTerm + " when protocol udp",
+			"set " + activationTerm + " then counter",
+			"deactivate " + activationTerm + " then counter",
+		},
+	} {
+		for _, how := range []string{"same editor", "opened again", "resumed"} {
+			for _, saved := range []bool{false, true} {
+				t.Run(name+"/"+how, func(t *testing.T) {
+					ed := activationSession(t, lines...)
+					if saved {
+						require.NoError(t, ed.SaveDraft())
+					}
+					ed = activationColleague(t, ed, "set bgp router-id 9.9.9.9", how)
+					result, err := ed.CommitSession()
+					require.NoError(t, err)
+					require.Empty(t, result.Conflicts)
+
+					words := strings.Fields(strings.TrimSuffix(strings.TrimPrefix(lines[len(lines)-1], "deactivate "), " counter"))
+					then := walkPath(committedLoadTree(t, ed, ed.originalPath), ed.schema, words)
+					require.NotNil(t, then)
+					_, set := then.Get("counter")
+					assert.True(t, set)
+					assert.True(t, then.IsLeafInactive("counter"))
+				})
+			}
+		}
+	}
+}
+
+// TestActivationWithoutItsTextIsRefused replaces the configuration outside Ze,
+// so the text that the change was typed against is stored nowhere.
+//
+// VALIDATES: a commit that cannot tell whether the term was removed is refused,
+// names the term, and says which command drops the change.
+// PREVENTS: a text that is not there taken for one without the term.
+func TestActivationWithoutItsTextIsRefused(t *testing.T) {
+	ed := activationSession(t, "set "+activationTerm+" then counter", "deactivate "+activationTerm+" then counter")
+	foreign := validBGPConfig + "\n" + strings.Replace(setFlagFirewall, "term allow { when { protocol tcp; destination-port 179; } }", "", 1)
+	require.NotContains(t, foreign, "term allow")
+	require.NoError(t, ed.store.WriteFile(ed.originalPath, []byte(foreign), 0o600))
+	require.NoError(t, ed.RefreshCommittedView())
+
+	_, err := ed.CommitSession()
+	require.ErrorIs(t, err, errChangeTextGone)
+	assert.ErrorContains(t, err, activationTerm)
+	assert.ErrorContains(t, err, "discard "+activationTerm)
+	after, err := ed.store.ReadFile(ed.originalPath)
+	require.NoError(t, err)
+	assert.Equal(t, foreign, string(after))
+}

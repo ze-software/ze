@@ -99,11 +99,10 @@ func TestDiscardAuditSnapshotFollowsSavedRename(t *testing.T) {
 // the guarded snapshot, including its final release, while a cached editor is
 // available. Each failure must refuse the detail, preserve all bytes, and leave
 // the actual guard released so a repaired snapshot can complete. The renamed
-// group is a committed one: the snapshot lists the other sessions' files only to
-// replay a move, and renaming a group this session created replays none.
+// group is a committed one, so the detail also needs the move to be replayed.
 func TestDiscardAuditSnapshotStorageFailuresRemainErrors(t *testing.T) {
 	committed := strings.Replace(windowCommittedConfig, "bgp {\n", "bgp {\n\tgroup saved {\n\t\tdescription committed-owner\n\t}\n", 1)
-	for _, stage := range []string{"draft", "change", "list", "release"} {
+	for _, stage := range []string{"draft", "change", "release"} {
 		t.Run(stage, func(t *testing.T) {
 			mgr, _ := newPromotingEditorManagerOver(t, committed)
 			require.NoError(t, mgr.SetValue("alice", []string{"bgp", "group", "saved"}, "description", "saved-owner"))
@@ -121,8 +120,6 @@ func TestDiscardAuditSnapshotStorageFailuresRemainErrors(t *testing.T) {
 				fault.failPath = cli.DraftPath(mgr.configPath)
 			case "change":
 				fault.failPath = cli.ChangePath(mgr.configPath, "alice")
-			case "list":
-				fault.failList = true
 			case "release":
 				fault.failRelease = true
 			}
@@ -140,6 +137,34 @@ func TestDiscardAuditSnapshotStorageFailuresRemainErrors(t *testing.T) {
 			assert.NotContains(t, detail, "foreign-owner")
 		})
 	}
+}
+
+// TestDiscardAuditSnapshotListsNoFile reads the detail of a discard while every
+// guarded listing fails. The snapshot reads the draft and the account's own file.
+// VALIDATES: the detail is complete, nothing is listed and no file changes.
+// PREVENTS: a detail that needs, or swallows the failure of, a listing.
+func TestDiscardAuditSnapshotListsNoFile(t *testing.T) {
+	committed := strings.Replace(windowCommittedConfig, "bgp {\n", "bgp {\n\tgroup saved {\n\t\tdescription committed-owner\n\t}\n", 1)
+	mgr, _ := newPromotingEditorManagerOver(t, committed)
+	require.NoError(t, mgr.SetValue("alice", []string{"bgp", "group", "saved"}, "description", "saved-owner"))
+	us, err := mgr.GetOrCreate("alice")
+	require.NoError(t, err)
+	require.NoError(t, us.editor.SaveDraft())
+	require.NoError(t, mgr.SetValue("alice", []string{"bgp", "group", "unsaved"}, "description", "unsaved-owner"))
+	require.NoError(t, mgr.SetValue("other", []string{"bgp", "group", "theirs"}, "description", "foreign-owner"))
+	require.NoError(t, mgr.RenameListEntry("alice", []string{"bgp"}, "group", "saved", []string{"moved"}))
+	original := mgr.store
+	before := discardSnapshotBytes(t, original, mgr.configPath)
+	fault := &discardSnapshotFaultStore{Storage: original, failure: errors.New("injected snapshot list failure"), failList: true}
+	mgr.store = fault
+	detail, err := mgr.discardDiff("alice")
+	mgr.store = original
+	require.NoError(t, err)
+	assert.Zero(t, fault.refused, "the snapshot must list no file")
+	assert.Contains(t, detail, "+ bgp group moved description saved-owner")
+	assert.Contains(t, detail, "unsaved-owner")
+	assert.NotContains(t, detail, "foreign-owner")
+	assert.Equal(t, before, discardSnapshotBytes(t, original, mgr.configPath))
 }
 
 // TestDiscardAuditSnapshotValidatesBeforeFactory preserves the shared identity

@@ -293,15 +293,20 @@ func TestConfigRecoveryKeepsSavedOwners(t *testing.T) {
 	assert.Equal(t, draftBefore, draftAfter)
 }
 
-// TestConfigRecoveryAuditsRemovalBeforeRefreshFailure distinguishes a
-// completed recovery from a remaining malformed saved draft.
+// TestConfigRecoveryAuditsRemovalBeforeRefreshFailure recovers a change file
+// while the committed configuration cannot be parsed, so the editor cannot be
+// reopened. A damaged draft does not stop that: TestRecoveryOverUnreadableDraft.
+//
+// VALIDATES: the removal is audited, and the page says that it happened and
+// that the remaining configuration needs a repair.
+// PREVENTS: a completed removal that is reported as failed, or not audited.
 func TestConfigRecoveryAuditsRemovalBeforeRefreshFailure(t *testing.T) {
 	mgr := newTestEditorManager(t)
 	_, err := mgr.GetOrCreate("testuser")
 	require.NoError(t, err)
 	path := cli.ChangePath(mgr.configPath, "testuser")
 	require.NoError(t, mgr.store.WriteFile(path, []byte(corruptRecoveryContent), 0o600))
-	require.NoError(t, mgr.store.WriteFile(cli.DraftPath(mgr.configPath), []byte("set bgp { malformed-saved-draft"), 0o600))
+	require.NoError(t, mgr.store.WriteFile(mgr.configPath, []byte("bgp {\n"), 0o600))
 	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	recorder, err := audit.NewMemory(100)
@@ -313,6 +318,8 @@ func TestConfigRecoveryAuditsRemovalBeforeRefreshFailure(t *testing.T) {
 		}))
 	require.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), "was discarded")
+	assert.Contains(t, response.Body.String(), "could not be reopened")
+	assert.Contains(t, response.Body.String(), "Repair the remaining configuration")
 	assert.False(t, mgr.store.Exists(path))
 	assert.Len(t, recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard}), 1)
 }

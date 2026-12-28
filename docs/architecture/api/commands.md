@@ -2142,8 +2142,10 @@ No partial configuration list is printed or published on those failures.
 <!-- source: internal/component/config/cli/config_inventory.go -- configListRows, configHistoryRows -->
 
 `show config validation file <file> pending` checks the saved `<file>.draft`
-source. The local `ze config validate --pending <file>` shares that source
-reader. The daemon confines the actual draft path, including symbolic links,
+source, applied to the committed `<file>`: what is judged is the configuration
+that a commit of every saved change would give. A committed file that does not
+exist yet counts as empty. The local `ze config validate --pending <file>` shares
+that source reader. The daemon confines the actual draft path, including symbolic links,
 before reading it; permission to read the committed file does not admit an
 outside draft. Standard input has no saved draft. `show config history file
 <file>` declares its source explicitly and retains the positional file form.

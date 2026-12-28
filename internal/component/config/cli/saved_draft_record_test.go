@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	editor "github.com/ze-software/ze/internal/component/cli"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 )
 
@@ -76,6 +78,7 @@ func TestValidatePendingDraftWithRecord(t *testing.T) {
 	require.True(t, strings.HasPrefix(draft, "# ze-draft\n# ze-held #thomas @ssh rename bgp peer peer0 to peer1\n"), draft)
 
 	path := filepath.Join(t.TempDir(), "router.conf")
+	require.NoError(t, os.WriteFile(path, []byte(validConfig), 0o600))
 	validate := func(content string) string {
 		t.Helper()
 		require.NoError(t, os.WriteFile(path+".draft", []byte(content), 0o600))
@@ -85,4 +88,44 @@ func TestValidatePendingDraftWithRecord(t *testing.T) {
 	}
 	// Two plain comments keep the numbers of the lines the same.
 	assert.Equal(t, validate("#\n#\n"+config.SerializeSet(tree, schema)), validate(draft))
+}
+
+// TestValidatePendingReadsSavedOperations moves a member of a list by a delete
+// and an insert, saves, and reads what validation judges.
+//
+// VALIDATES: AC-24: validation of a saved draft judges the configuration it
+// stands for, with the member that was inserted again.
+// PREVENTS: a verdict on the settings in the draft alone, which lack it, or on
+// the committed file, which has it at its old place.
+func TestValidatePendingReadsSavedOperations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "router.conf")
+	members := []string{"192.0.2.1/24", "192.0.2.2/30"}
+	parent := []string{"interface", "ethernet", "eth9", "unit", "0", "ipv4"}
+	committed := "set interface ethernet eth9 unit 0 ipv4 address [ " + strings.Join(members, " ") + " ]\n"
+	require.NoError(t, os.WriteFile(path, []byte(committed), 0o600))
+	store := storage.CreateMemory()
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	require.NoError(t, store.WriteFile("router.conf", []byte(committed), 0o600))
+	ed, err := editor.NewEditorWithStorage(store, "router.conf")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, ed.Close()) })
+	ed.SetSession(editor.NewEditSession("thomas", "ssh"))
+	require.NoError(t, ed.DeleteByPath(append(append([]string{}, parent...), "address", members[0])))
+	require.NoError(t, ed.InsertLeafListValue(parent, "address", members[0], config.InsertAfter, members[1]))
+	require.NoError(t, ed.SaveDraft())
+	draft, err := store.ReadFile(editor.DraftPath("router.conf"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path+".draft", draft, 0o600))
+
+	judged, _, refusal := readValidationSource(command.RouteLocal, nil, path, true)
+	require.Nil(t, refusal)
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+	tree, err := config.NewSetParser(schema).Parse(string(judged))
+	require.NoError(t, err)
+	node := tree.GetContainer("interface")
+	require.NotNil(t, node)
+	node = node.GetList("ethernet")["eth9"].GetList("unit")["0"].GetContainer("ipv4")
+	require.NotNil(t, node)
+	assert.Equal(t, []string{members[1], members[0]}, node.GetSlice("address"))
 }

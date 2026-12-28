@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -71,22 +72,26 @@ func TestSessionCreationReviewStaleAncestor(t *testing.T) {
 	}
 }
 
-// TestSessionCreationReviewDiscardRetry retains ownership when shared-draft
-// pruning fails, so a subsequent discard can finish instead of orphaning a node.
+// TestSessionCreationReviewDiscardRetry retains ownership when the write of the
+// shared draft fails, so a subsequent discard can finish instead of orphaning a
+// node. A malformed file of a colleague refuses neither discard: a creation takes
+// no entry of theirs away.
 func TestSessionCreationReviewDiscardRetry(t *testing.T) {
 	ed, session, configPath := newLoadSessionEditor(t, validBGPConfig)
 	path := []string{"interface", "dummy", "first"}
 	require.NoError(t, ed.CreateEntry(path))
 	require.NoError(t, ed.SaveDraft())
 	foreign := ChangePath(configPath, "alice")
-	// A malformed foreign change file is a real, deterministic prune failure.
 	require.NoError(t, ed.store.WriteFile(foreign, []byte("#alice @ssh %2026-10-10T01:02:03Z create-entry\n"), 0o600))
-	require.Error(t, ed.DiscardSessionPath(path))
-	assert.Len(t, ed.PendingChanges(session.ID), 1, "failed pruning must not consume the only creation record")
-	require.NoError(t, ed.store.Remove(foreign))
+	store, failure := ed.store, errors.New("injected draft write failure")
+	ed.store = &discardSavedFaultStore{Storage: store, path: DraftPath(configPath), stage: "write", failure: failure}
+	require.ErrorIs(t, ed.DiscardSessionPath(path), failure)
+	ed.store = store
+	assert.Len(t, ed.PendingChanges(session.ID), 1, "a failed draft write must not consume the only creation record")
 	require.NoError(t, ed.DiscardSessionPath(path))
 	assert.Empty(t, ed.PendingChanges(session.ID))
 	assert.Nil(t, walkPath(ed.tree, ed.schema, path), "retry must remove the materialized creation")
+	require.True(t, ed.store.Exists(foreign), "the file of the colleague is left as it is")
 }
 
 // TestSessionCreationReviewCopiedDiscard removes both uncommitted entries and
@@ -227,8 +232,9 @@ func creationReviewCommit(t *testing.T, ed *Editor, candidate bool) *config.Tree
 	return committedLoadTree(t, ed, ed.originalPath)
 }
 
-// TestSessionCreationReviewUnresolvableOwner refuses to prune while another
-// pending owner's address cannot be resolved, retaining intent for a retry.
+// TestSessionCreationReviewUnresolvableOwner refuses every commit while another
+// pending owner's address cannot be resolved, and keeps the intent. The discard
+// of the creation asks nothing about that owner, and leaves the record alone.
 func TestSessionCreationReviewUnresolvableOwner(t *testing.T) {
 	ed, session, configPath := newLoadSessionEditor(t, validBGPConfig)
 	path := []string{"interface", "dummy", "first"}
@@ -250,13 +256,16 @@ func TestSessionCreationReviewUnresolvableOwner(t *testing.T) {
 	_, _, err = ed.CommitSessionCandidate(time.Now())
 	require.Error(t, err)
 	assert.Nil(t, walkPath(committedLoadTree(t, ed, configPath), ed.schema, path))
-	assert.Error(t, ed.DiscardSessionPath(path), "an unresolved owner is not proof that the entry is unowned")
 	assert.Len(t, ed.PendingChanges(session.ID), 1, "resolution failure must preserve creation intent")
 	assert.NotNil(t, walkPath(ed.tree, ed.schema, path))
-	require.NoError(t, ed.store.Remove(foreign))
-	require.NoError(t, ed.DiscardSessionPath(path))
+	before, err := ed.store.ReadFile(foreign)
+	require.NoError(t, err)
+	require.NoError(t, ed.DiscardSessionPath(path), "the discard of a creation takes no entry of the owner away")
 	assert.Empty(t, ed.PendingChanges(session.ID))
 	assert.Nil(t, walkPath(ed.tree, ed.schema, path))
+	after, err := ed.store.ReadFile(foreign)
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "the unresolved owner keeps its record")
 }
 
 // TestSessionCreationReviewQuotedMetadataOwner keeps an unrelated user's valid

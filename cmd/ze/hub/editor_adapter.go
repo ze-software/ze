@@ -84,6 +84,10 @@ func (a *editorAdapter) CommitSessionCandidateForceWithOrigin(now time.Time, ori
 func (a *editorAdapter) MarkCommittedContent(content string) error {
 	return a.ed.MarkCommittedContent(content)
 }
+func (a *editorAdapter) SettleFailedCommit(cause error) (string, error) {
+	return a.ed.SettleFailedCommit(cause)
+}
+func (a *editorAdapter) UnfinishedCommitNotice() string        { return a.ed.UnfinishedCommitNotice() }
 func (a *editorAdapter) VerifySession() error                  { return a.ed.VerifySession() }
 func (a *editorAdapter) RefreshCommittedView() error           { return a.ed.RefreshCommittedView() }
 func (a *editorAdapter) PendingDiscardNotice() (string, int64) { return a.ed.PendingDiscardNotice() }

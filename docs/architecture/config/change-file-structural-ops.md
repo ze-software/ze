@@ -7,13 +7,30 @@ change file. It is not decomposed into leaf deletes and creates.
 
 A leaf or path activation whose target is created by pending assignments waits
 until those assignments are applied. Later activations of the same address
-keep their recorded order. The first missing ancestor is checked against the
-editor's original committed view with the session's own deletions and moves
-applied: an ancestor that exists there is still a stale removal and is refused,
-so replay cannot resurrect another operator's
-deleted entry. Saved assignments and their metadata remain in the draft; the
-per-user change file retains the structural activation program.
-<!-- source: internal/component/cli/editor_draft.go -- applyReplayOpsAroundEntries, activationTargetPath, activationTargetWasNew, SaveDraft -->
+keep their recorded order. A commit looks for the first missing ancestor in the
+texts that the session worked over, each with the session's own deletions and
+moves applied:
+
+- the committed text behind the view;
+- for each setting of the session under that ancestor, what it was typed over: the
+  text that its digest names ("What a change was typed against", below), or the
+  place of its previous value.
+
+An ancestor that one of them holds was removed by somebody else, and the commit is
+refused, so it cannot bring back an entry that another operator deleted. The text
+behind the view alone does not tell this: a refresh can have replaced the one that
+still held the entry. The text of a digest is the committed one, or one that the
+history still stores. When neither has it, nobody can tell whether the ancestor
+was there, and the commit is refused with `discard <ancestor>` as the fix. The
+changes of an API session carry no digest, so its commit looks in the text behind
+the view alone.
+
+A save does not judge this. It leaves an activation with no
+target out of the draft and keeps its line, so the commit can judge it.
+<!-- source: internal/component/cli/editor_draft.go -- applyStructuralOpsAroundEntries, activationTargetPath, activationTargetWasNew, SaveDraft -->
+<!-- source: internal/component/cli/editor_activation_baseline.go -- activationBaselines, targetIsNew, typedOver, storedText, textGone -->
+<!-- source: internal/component/config/storage/history.go -- ReadStoredTextLocked -->
+<!-- test: internal/component/cli/editor_activation_refreshed_view_test.go TestActivationRefusedAfterViewRefresh, TestActivationForcedAfterViewRefresh, TestActivationCommitsAfterViewRefresh, TestActivationWithoutItsTextIsRefused -->
 
 ## The shape
 
@@ -23,16 +40,48 @@ A rename line carries the same metadata prefix as a leaf edit:
 #user @source %time rename <parent> <list> <old> to <new>
 ```
 
-`SaveDraft()` applies address-changing operations first, then replays the leaf
-edits. Member and activation operations whose target those edits create follow
-the edits in recorded order. It then writes a materialized draft. A rename
+A commit applies its session's address-changing operations to the committed
+configuration first, then the leaf edits. Member and activation operations whose
+target those edits create follow the edits in recorded order. A rename
 chain inside one session is coalesced:
 `old -> mid -> new` becomes `old -> new`. "When two renames become one", below,
 gives the limits.
 
+`SaveDraft()` adds the changes of its session to the saved ones, and then builds
+the draft from the committed configuration and everything that is saved:
+
+1. The saved operations of every session, planned for each session on its own.
+   One whose target is not there yet waits.
+2. The saved leaves of every session. The value saved last to a leaf wins.
+   A screen adds what its account has not saved, in the order of the change file,
+   so a list entry added before a reconnection keeps its place after it.
+3. The operations that waited: a copy, a member operation or an activation, and
+   what depends on them. The leaves at and under a place that such an operation
+   changed are applied again after it.
+
+No operation meets a tree that has it already, so a save never judges whether one
+was applied, and saving again gives the same draft. An operation that does not
+fit is left out of the draft and logged. Its line stays, so the next save tries
+it again and the commit of its session judges it. A leaf with no place in the
+tree refuses the save, because it would be lost.
+
+The changes of one leaf-list, whole lists and single members, are printed in the
+order they were saved, after the committed line, and are applied in that order. A
+save puts a whole list last, so a member that was deleted before it is there when
+the list names it.
+<!-- source: internal/component/config/serialize_set.go -- writeStoredLeafListLines, writeLeafListChangeLine -->
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- saveLeaf, wholeReplaces -->
+<!-- test: internal/component/config/leaflist_stored_order_test.go TestLeafListPrintsStoredOrder, TestLeafListCommittedLineComesFirst -->
+<!-- test: internal/component/cli/editor_member_resave_test.go TestSavedMemberDeleteThenWholeList, TestWholeListAfterSavedListAndDelete, TestColleagueMemberDeleteThenWholeList -->
+
+An operation acts on the saved leaves once, at the save that adds it: a rename
+moves those of its own session, and a deletion takes them. What another session
+saved stays where that session typed it.
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- rebuildDraft, saveOperations, saveLeaf -->
+<!-- test: internal/component/cli/editor_draft_rebuild_test.go TestDraftRebuildTwoUsers, TestDraftMarkerEveryKindSavedRepeatedly, TestDraftRebuildEveryNodeKind, TestDraftRebuildSkipsWhatDoesNotFit, TestContestedLeafLastSaved -->
+
 The same recorded program covers the session editor's other structural verbs.
-Each is one line and one pending change. Both `SaveDraft()` and the commit replay
-it using the ordering above:
+Each is one line and one pending change:
 
 | Line | Recorded by | Pending change |
 |------|-------------|----------------|
@@ -47,8 +96,8 @@ it using the ordering above:
 A copy and a rename conflict with any change whose path overlaps the source or
 the target. A deactivate and an activate of the same node by two sessions
 conflict, because the kinds differ even though neither carries a value. A
-toggle that finds its node already in the asked state applies as a no-op, so a
-replayed draft does not fail.
+toggle that finds its node already in the asked state applies as a no-op, because
+another session can have asked for the same state.
 <!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, applyToggleOp, pendingChangesConflict -->
 
 An entry that `set` alone created has no creation record, and needs none
@@ -75,21 +124,21 @@ a leaf, an explicit creation, an inserted member or a copy of the entry. A
 
 The other operations stay when they can act on an entry somebody else holds.
 If the configuration holds the entry by then and a rename is left, every line
-stays. The shared draft may lack that entry, or hold it for another session, so
-the replay needs the `create-source` line, and the commit ignores it. With no
+stays. The draft and the commit both ignore the `create-source` line while the
+configuration holds its entry. With no
 rename left, only the `create-source` line is dropped. If another session saved
 the entry, the line is dropped and the toggles stay. A
 rename then goes with the line: it moved this session's own entry and left the
-other one in place. When the other sessions' change files cannot be listed or
-read, the discard is refused.
+other one in place. What another session saved is read from the draft. An entry
+that somebody else has not saved does not count, because this session never saw it.
 
 When another commit adds an entry of that name before this one, the
 configuration holds the source. The commit then ignores the `create-source`
 line, and the rename or copy takes the committed entry with this session's
 leaves over it. A pending change of another session at the source is a live
 conflict instead, whichever session commits first.
-<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation, recordedOpsProduce, creationIndex, dropIdleSources, withoutCommittedSources -->
-<!-- source: internal/component/cli/editor_commit_force.go -- discardUserChanges, discardFromChangeFile -->
+<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation, recordedOpsProduce, creationIndex, dropIdleSources, readOtherContent, withoutCommittedSources -->
+<!-- source: internal/component/cli/editor_commit_force.go -- discardUserChanges -->
 <!-- source: internal/component/cli/editor_leaflist.go -- writeThroughMemberOp -->
 
 An entry with no leaf values still needs an owner. `create-entry` retains that
@@ -110,9 +159,9 @@ An entry's complete map key is one identity boundary, so a multi-key sibling
 cannot be mistaken for an ancestor merely because its text has the same prefix.
 
 The replay plan normalizes renames and copies of entries with a creation record
-without changing the recorded intent. Operations up to the last deletion of the
-source keep their address, so a deletion recorded for a committed entry never
-follows the rename of the entry that replaced it. Creating, copying and then renaming an
+without changing the recorded intent. Operations up to the last one that deleted
+the source or renamed it away keep their address, so a deletion recorded for a
+committed entry never follows the rename of the entry that replaced it. Creating, copying and then renaming an
 entry can therefore be saved repeatedly without recreating a move's source or
 losing a copy's source dependency. The complete ordered descendant program,
 including deletions and toggles, follows an ancestor rename or copy; replay
@@ -132,33 +181,77 @@ session itself deleted or renamed away earlier is free, also for an entry the
 session created. Explicit creations
 are handled by the creation plan; the scan never invents implicit ancestors.
 Within a creation program, committed replay collapses an existing entry's
-rename chain to its original source and final destination. Stale checks still
+rename chain to its original source and final destination, unless an operation
+between two of the renames names that destination. In `rename a to b`, `delete c`,
+`rename b to c` the two stay two: joined, they would meet the `c` that the
+deletion removes. Stale checks still
 require that original source even for an identity chain; replay omits the
 effect-free move. An intermediate-name copy reads the original source before
 its producing renames and replays its copy-time descendant program at the
 destination. Later source changes therefore cannot alter the copy.
 
-Saving and reloading use a different input: the shared draft may already hold
-an intermediate or final address. The recorded existing-entry lineage locates
-its latest materialization, excluding independently owned addresses, and only
-the remaining moves are applied. Metadata follows those same effective moves.
-The shared tree is never rewound through a historical source: another session
-may have created a new entry there. Already materialized copies retain their
-earlier snapshot. A failed listing or read of the ownership records refuses
-replay; it never means that an address has no independent owner. This needs no
-saved replay cursor or new change-file syntax.
-A rename whose entry is gone from the draft, and which a later deletion of the
-same program covers, has nothing left to do and is skipped.
-<!-- source: internal/component/cli/editor_create_entry.go -- prepareDraftReplay, materializedEntrySource, entryHasIndependentOwner, copyBeforeRenames -->
+<!-- source: internal/component/cli/editor_create_entry.go -- planCreations, usesAddress, copyBeforeRenames -->
+<!-- test: internal/component/cli/editor_draft_rebuild_test.go TestDraftRebuildReplaceBesideCreation -->
 
-Stored CLI editors retain the shared materialized draft after a save or a
-session-view rebuild, including another owner's saved entries and annotations.
-The web factory explicitly constructs an isolated editor instead. Its save
-retains the live candidate, and its rebuild starts from committed configuration
-with only that session's intent. Both views retain complete ownership metadata
-for replay and conflict checks; a view choice never changes what a commit owns.
+A save uses this plan on the committed configuration, as a commit does, and so
+does the view of a session. The view is what the draft would be if each session
+of the account saved now: `readPending` adds the unsaved changes of the account
+to the saved ones in memory, through the functions of a save, and `rebuildDraft`
+computes the tree. Where two sessions of the account set one leaf, the value of
+the session that looks shows. The view is computed again:
+
+- when an editor opens and a draft exists;
+- when another session saved the draft, also the first one after the editor opened
+  with none;
+- when the draft that the view shows is gone, because the last saved change was
+  discarded or committed;
+- after a discard, a resume or a forced commit that changed what is pending.
+
+Each time, the committed text it was computed from becomes the text behind the
+screen, which the next change is typed against. A save shows the draft it wrote
+with what the other logins of the account have not saved. It does not move that
+text, because the commit compares it with the text it finds. An editor that opens
+with no draft shows the committed configuration, and not what an earlier session
+of the account left unsaved: that is what a resume takes over.
+
+An open terminal editor with a session looks at the draft every two seconds. It remembers whether the
+draft it shows was there, and when that draft was written, so it finds a first
+draft and a removed one as well as a newer one. It then says "Draft updated by
+another session". A draft that was there when the editor opened, and one that its
+own save, resume or discard wrote or removed, is not reported.
+<!-- source: internal/component/cli/editor_draft.go -- sawDraft, showChangedDraft, withOtherLogins -->
+<!-- source: internal/component/cli/editor.go -- buildEditor -->
+<!-- source: internal/component/cli/model.go -- handleDraftPoll, draftPollInterval -->
+
+A change file that does not parse does not keep its owner out: the view then
+shows what is saved, and every edit, save and commit names the file. A view that
+cannot be computed is left as it is, and the notice of an unreadable draft says
+why. No list of change files is read for a view or for the pending changes that
+a discard names.
+
+An editor that opened with no draft and has moved or deleted no entry also shows
+who committed each line. Those names are left out in every other view, because a
+draft holds none and they do not follow a rename.
+<!-- source: internal/component/cli/editor_view.go -- readPending, showPending, showSavedDraft, owners -->
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- addUnsaved -->
+<!-- source: internal/component/cli/editor_draft.go -- LoadDraft, checkDraftChanged -->
+<!-- source: internal/component/cli/editor_commit.go -- reloadSessionView -->
+<!-- test: internal/component/cli/editor_session_view_test.go TestSessionViewRefresh, TestSessionViewUnparsableChangeFile, TestPendingSnapshotFollowsUnsavedOperations -->
+
+An ordinary CLI editor shows the saved changes of every session. The web factory
+constructs an isolated editor instead: its save keeps the live candidate, and its
+rebuild leaves the other sessions out (`alone`). Both keep the owners of every
+saved change for conflict checks; a view choice never changes what a commit owns.
 <!-- source: internal/component/cli/editor.go -- NewEditorWithStorage, NewIsolatedEditorWithStorage -->
-<!-- source: internal/component/cli/editor_view.go -- workingViewMetadata, projectSessionTree -->
+<!-- source: internal/component/cli/editor_view.go -- workingViewMetadata, showPending -->
+<!-- test: internal/component/cli/editor_session_view_test.go TestDraftMarkerIsolatedEditor -->
+
+A rename is refused while another session has a pending setting in the entry, at
+its old or its new name, also when that session is of the same account. So a
+rename never moves what another session typed. A setting that another session
+types at the old name afterward stays there.
+<!-- source: internal/component/cli/editor_draft.go -- writeThroughRename, validateRenameLiveConflict -->
+<!-- test: internal/component/cli/editor_session_view_test.go TestRenameTwoSessionsOfOneAccount -->
 
 An editor refuses to open a configuration that does not exist, except one
 constructor: `NewIsolatedCreatingEditor` opens an isolated editor with an empty
@@ -207,7 +300,7 @@ The line of a session goes when:
 
 - the session commits, or discards its last change;
 - the session accepts an existing file, or a notice that left it nothing pending;
-- a later session of the account resumes it, and takes the joined baseline;
+- another session of the account resumes it, and takes the joined baseline;
 - another session drops its changes with `discard session`;
 - an unreadable change file is removed, by the recovery at `/config/recover` or by
   `discard all`. Every line in the file goes with it.
@@ -239,23 +332,21 @@ line keeps the refusal over any number of reopens. `RefreshCommittedView` ends
 it, and so does the discard of the last change, by the operator or by a forced
 commit whose notice was shown.
 
-`ResumeSession` joins every earlier session of the account and origin, and
-`ResumeSessionChanges` joins one named session with the current one. Both write
-the draft before the change file. When another session has saved changes, and the
-line of the current session does not say the joined baseline yet, the resume
-writes that line first. A failure between the draft and the change file then
-leaves the saved changes with their line. `ResumeSessionChanges` runs in an open
-editor, so it also gives that editor the joined baseline before the draft write:
-a commit there after such a failure is refused as after a reopen.
+When another session has saved changes, and the line of the current session does
+not say the joined baseline yet, a resume writes that line before anything else.
+An open editor takes the joined baseline at that point too, so a commit there
+after a resume that failed is refused as after a reopen, once it has something to
+publish. The copy of the line in the draft's record counts where the change file
+has none: a resume that stopped before its last write took the line out there.
 
 An editor that did not ask to create checks no baseline, and its commits work as
 they always did. It keeps the lines it finds, and a resume by it joins them by
 the same rule. It writes a line of its own in one case: it edits beside resumed
 `new-config` changes, over the existing file, so they become `mixed-config`.
 <!-- source: internal/component/config/change_file_new_config.go -- SetBaseline, Baseline, parseBaselineLine, writeBaselineLines -->
-<!-- source: internal/component/cli/editor_baseline_record.go -- markBaseline, takeBaseline, joinedBaseline, recordJoinedBaseline -->
-<!-- source: internal/component/cli/editor_resume.go -- resumeSession -->
-<!-- source: internal/component/cli/editor_draft.go -- ResumeSessionChanges -->
+<!-- source: internal/component/cli/editor_baseline_record.go -- markBaseline, takeBaseline, joinedBaseline, pendingBaseline, recordJoinedBaseline -->
+<!-- source: internal/component/cli/editor_resume.go -- resume -->
+<!-- test: internal/component/cli/editor_resume_unfinished_test.go TestResumeUnfinishedKeepsTheBaseline -->
 <!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath, DiscardOtherSession -->
 <!-- source: internal/component/cli/editor_commit_force.go -- AckDiscardNotice -->
 <!-- source: internal/component/cli/editor_change_recovery.go -- CorruptChangeFile.Discard -->
@@ -269,55 +360,40 @@ the check.
 <!-- test: internal/component/cli/editor_absent_test.go TestEditorOpensAbsentFile, TestEditorRefusesConfigCreatedMeanwhile, TestEditorRefusesConfigRemovedMeanwhile, TestCreatingEditorNeedsASessionToWrite -->
 <!-- test: internal/component/cli/editor_baseline_record_test.go TestReopenedEditorRefusesConfigCreatedMeanwhile, TestReopenedEditorRefusesConfigRemovedMeanwhile, TestReopenedEditorCommitsOverUnchangedBaseline, TestRebuildsThatAcceptNothing -->
 
-Browser recovery first rebinds the account's eligible web metadata and
-operations, preserving every other owner. It privately runs the same shared
-materialized replay to resolve saved addresses and list positions, then builds
-the visible candidate from committed configuration with only the resumed
-session's entries and operations. Rebinding does not consume the program.
+The browser resumes by itself when it opens the editor of an account ("A resume",
+below). The visible candidate is computed from committed configuration with only
+the entries and operations of the resumed session.
 Saving keeps this isolated candidate while writing the shared draft, and
 candidate serialization excludes other sessions' contested metadata values.
-<!-- source: internal/component/cli/editor_resume.go -- resumeSession, workingSessionMetadata -->
+<!-- source: internal/component/cli/editor_resume.go -- ResumeSession, workingSessionMetadata -->
 <!-- source: internal/component/cli/editor_draft.go -- SaveDraft -->
 
-After draft or committed replay, copied and renamed destinations owned by the creation
+After a commit's replay, copied and renamed destinations owned by the creation
 program take their positions from the candidate tree. Later renames rebase those
-destinations before positioning. The adjustment changes list order only: it
-neither copies payloads nor transfers metadata, and unrelated entries retain
-their relative order. This also preserves another user's entry at a historical
-source instead of moving that entry to repair the current session's ordering.
+destinations before positioning. In a save, every entry that a change of the
+saving session makes takes its position from that session's candidate. The entries
+that other sessions made keep the position they had in the draft. The adjustment
+changes list order only: it neither copies payloads nor transfers metadata, and
+unrelated entries retain their relative order.
 <!-- source: internal/component/cli/editor_create_entry.go -- positionCreatedEntries -->
 <!-- source: internal/component/config/tree.go -- RepositionListEntries -->
 
-Saving a previously materialized creation under a new name also prunes its
-superseded source. Only the creator's saved leaf metadata moves with that
-creation; another session's independently acquired source ownership stays put.
 Creation programs retain their ordered rename records rather than coalescing
-away intermediate names. Repeated save–rename–save cycles therefore retain
-the history needed to move the creator's saved leaves and remove every
-superseded materialization.
+away intermediate names. The draft is built from the whole program, so it never
+holds the old name of a created entry that was saved and then renamed.
 
 Creation conflicts with deletion of the entry or an ancestor, but not with an
-independent child leaf edit. Discard compares the old and remaining creation
-programs' materialized entries, including copy and rename destinations,
-superseded sources, and implicitly created list-entry ancestors. Historical
-materializations remain eligible for pruning even when a later unsaved delete
-has removed their live creation intent; discard cannot resurrect a saved entry.
-It prunes otherwise unowned draft entries before consuming change-file ownership, so
-failed pruning can be retried. A failed listing of the change files refuses the
-save or discard; it never means that nobody else owns an entry. Committed entries and entries still owned by
-other pending edits survive. Per-user ownership replacement uses the
-config-scoped user identity, since storage listings and callers may spell the
-same file as a storage key or an absolute path. Staging a candidate does not
-consume creation or publish it before reload acceptance.
+independent child leaf edit. A discarded creation leaves the draft with the
+entries it made, the entries around it included, because nothing in the record
+makes them any more. Committed entries stay, and so do entries that another
+pending change makes. A save reads no other account's file. Staging a candidate
+does not consume creation or publish it before reload acceptance.
 Unknown or malformed ownership paths fail resolution explicitly; they never
-mean non-overlap. Conflict checks and draft pruning propagate that failure
-before commit or ownership consumption. One case is exempt: a deletion in the
-remaining program that the schema cannot address (an earlier build recorded
-`delete-container <leaf> <value>`) removes no node, so it ends no creation.
-Discard keeps the creation in the remaining footprint and logs the record,
-which can only spare a materialization from pruning, so a stale record from
-another session of the account cannot block discarding this one.
-<!-- source: internal/component/cli/editor_create_entry.go -- creationFootprint -->
+mean non-overlap. Conflict checks and discards propagate that failure
+before a commit or a write. The one exempt case, a deletion that the schema cannot
+address, is in "How a change is taken out", below.
+<!-- source: internal/component/cli/editor_create_entry.go -- creationChangesConflict -->
+<!-- source: internal/component/cli/editor_take_out.go -- takeOut, settleDraft -->
 
 A session delete never records a path the schema cannot resolve, and never
 writes its op before finding the parent it removes from: a refused delete
@@ -328,10 +404,12 @@ parent therefore commits, because the deletion replays before the
 assignments that rebuild that parent. Strict replay still refuses a deletion
 whose parent the schema cannot address.
 <!-- source: internal/component/cli/editor_commands.go -- refuseUnresolvableDelete, writeThroughDeleteNamed, writeThroughDeleteListEntry -->
-<!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, deletionParentAbsent --> A resolved `EditPath` keeps canonical
+<!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, deletionParentAbsent -->
+
+A resolved `EditPath` keeps canonical
 tokens and only the multi-token entry boundaries needed by comparisons, not
 a duplicate identity-token array. Rebase resolves each operand once.
-<!-- source: internal/component/cli/editor_create_entry.go -- planCreations, structuralOpConflicts, rebaseCreatedMetadata, creationFootprint, pruneCreationMaterializations -->
+<!-- source: internal/component/cli/editor_create_entry.go -- planCreations, structuralOpConflicts, rebaseCreatedMetadata -->
 <!-- source: internal/component/config/edit_path.go -- EditTokens, CanonicalEditPath, EditPathHasPrefix, ResolveEditPath, RebaseEditPath, RebaseEditTokens, FormatEditPath, ParseEditPath -->
 <!-- source: internal/component/config/meta.go -- SessionEntries, SessionEntriesOrdered -->
 <!-- source: internal/component/cli/editor_draft.go -- writeThroughCreate, applyStructuralOpsAroundEntries, applyStructuralOpsToMeta -->
@@ -361,63 +439,54 @@ committed config never contain one. A draft names the saved operations in its
 record, as comment lines (see "The record of a saved draft").
 
 A user's change file can hold intent from several editing sessions. Saving one
-session moves only its leaf entries into the draft and retains its structural
-ops for commit. Other sessions' entries and ops remain owned by those sessions.
+session moves its leaf entries into the draft. It copies its structural ops there
+too, as lines of the record, and keeps them in the change file for the commit.
+Other sessions' entries and ops remain owned by those sessions.
 
-A leaf entry at or under a path that the session deleted is written to the draft
-and also stays in the change file until publication. The delete is replayed at
-every save, and each commit begins with a save, so the second replay runs on a
-draft that already holds what the session set after the delete. Replayed alone,
-it would remove those leaves. This holds for the deletion of a list entry, a
-container and a whole list, at the recorded path and at the path a later rename
-gave it. A later rename of an entry made after the deletion does not move the
-deletion. A rename can also bring assignments under a deletion after a save
-consumed them at the old name. The next save writes them back to the change
-file, whole leaf by whole leaf. The inventory and the review identify a change by session, kind, path
-and member, so a leaf held in both files is one change. Publication and discard
-remove both copies.
-When a replayed delete removes a node that its session set again, the saved
-leaves of other sessions below that node are replayed too, with their owners.
-They stay pending and stay out of the deleting session's commit. A delete with
-nothing set after it still removes them from the draft.
+A saved leaf is in the draft only, also one that its session set at or under a
+path it had deleted. The delete stays in the change file, and the draft is built
+with the delete first and the leaf after it. A change that a failed save left in
+both files is one change in the inventory and the review, which identify it by
+session, kind, path and member. The next save puts that right.
+
+A colleague's saved leaves below a deleted entry stay pending, with their owners,
+and stay out of the deleting session's commit. The draft holds the entry with
+those leaves, and with what the deleting session set there again.
 A delete of an entry, a container or a list takes the session's own assignments
 and earlier member operations below the node with it. A later rename or copy of
 an entry above the node, or of one made there again, does not carry them, and
 discarding the delete does not bring them back. A rename onto a name the session deleted puts the member
 operations it carries behind that deletion, so they belong to the renamed entry
 and follow the next rename or copy too. API sessions share this rule.
+
+One change file holds every login of an account. A delete of an entry, a container
+or a list in one login takes only what that login typed there. The settings that
+another login typed in it and did not save stay in the file with their owner, and
+that login can still save them.
+<!-- source: internal/component/cli/editor_saved_delete.go -- restoreOtherAssignments -->
+<!-- test: internal/component/cli/editor_delete_other_login_test.go TestDeleteKeepsWhatAnotherLoginTyped -->
 <!-- source: internal/component/cli/editor_leaflist.go -- rebaseSessionMemberOps -->
-<!-- source: internal/component/cli/editor_saved_delete.go -- assignmentsUnderDelete, retainUnderDelete, dropDeletedAssignments, dropDeletedMemberOps, entryStart, otherOwnersUnderDelete -->
+<!-- source: internal/component/cli/editor_saved_delete.go -- dropDeletedAssignments, dropDeletedMemberOps, entryStart -->
+<!-- test: internal/component/cli/editor_draft_rebuild_test.go TestDraftMarkerDeleteThenSetOneCopy, TestDeleteKeepsColleagueEdit -->
 <!-- source: internal/component/cli/editor_session_cleanup.go -- consumeChangeEntriesOf -->
 
 Accepted publication consumes only the committing session, on both the direct
 and staged-candidate paths. A failed cleanup is reported beside the commit that
 applied; it does not turn that publication into a refusal.
-Explicit discard also removes matching saved leaf metadata. Each affected leaf
-is restored from committed configuration, then its surviving saved owners are
-replayed in their stored order, so discarded values cannot remain unowned in the
-shared materialization or override another owner's saved value. Discarding a
-saved delete puts the whole committed node back in the draft, children nobody
-assigned included, and then replays the owners left below it. A delete below an
-entry the session renamed is the exception: discarding it drops the operation,
-so the commit keeps the content, but the saved draft does not show it again.
-Discarding a saved copy of a committed entry removes the new name. Discarding a
-saved rename of one removes the new name, puts the entry back under its
-committed one, the first name of a merged rename chain, and replays the owners
-left below both. The saved draft
-is written before the change-file records are consumed. Both full and path
-discard select the current session; another origin under the same account keeps
-its ownership.
+Both full and path discard select the current session; another origin under the
+same account keeps its ownership. What each of them takes, and what the draft
+shows afterward, is in "How a change is taken out", below.
 A failed saved cleanup preserves its cause in a typed operator error, tells the
 operator to keep pending files and retry after repairing the reported problem,
 and names `run show doctor` as the next check in either configuration editor.
-<!-- source: internal/component/cli/editor_discard_saved.go -- discardSavedSessionPath, discardSavedFailure -->
-<!-- source: internal/component/cli/editor_saved_delete.go -- restoreDeletedNodes, restoreMovedEntries -->
-The cleanup warning keeps the cause and tells the operator to keep the session
-files, review retained changes with `show | changes all`, and repair the reported
-failure. Repeating the commit or discarding shared files is not a recovery step:
-the commit already applied, and another session can still own those files.
-<!-- source: internal/component/cli/editor_session_cleanup.go -- consumeSessionChangeEntries, cleanupSessionFiles -->
+<!-- source: internal/component/cli/editor_discard_saved.go -- discardSavedFailure -->
+The cleanup warning keeps the cause, says that the configuration is in use, and
+names `save` as the fix. The operator has nothing to review or to repair: the note
+of the commit is still in the draft, so the next command of the account that
+changes something finishes the cleanup ("A commit that did not finish", below).
+Repeating the commit is not needed.
+<!-- source: internal/component/cli/editor_session_cleanup.go -- consumeSessionChangeEntries, cleanupSessionFiles, sessionCleanupWarning -->
+<!-- test: internal/component/cli/editor_session_cleanup_warning_test.go TestSessionCleanupWarningRecoveryAdvice -->
 
 A per-user change file holds an unvalidated candidate. API edits may store a
 leaf value or leaf-list member that commit will refuse. The editor restores
@@ -541,10 +610,12 @@ session's changes, so it never records `^pending:`.
 A save, a resume and a rename keep the mark, and so does typing again over a
 pending setting. A copy does not take the marks of its source: a copied change is
 judged at the new address, where the copy made the entry, so only an entry around
-the copy can give it a mark. An API session records none. No commit reads a mark
-yet.
+the copy can give it a mark. An API session records none. A commit reads the
+digest of a setting in one case: an activation whose target is not there (the
+start of this page). No commit reads another mark yet.
 <!-- source: internal/component/cli/editor_change_base.go -- changeBase, settingBase, deletionBase, sessionMakes, shownEntries -->
-<!-- source: internal/component/cli/editor_draft.go -- copyPendingListEntry, ResumeSessionChanges -->
+<!-- source: internal/component/cli/editor_draft.go -- copyPendingListEntry -->
+<!-- source: internal/component/cli/editor_resume.go -- resume -->
 <!-- test: internal/component/cli/editor_change_base_test.go TestDeletionDigestEveryRecorder, TestChangeBaseColleagueEntry, TestChangeBaseOwnEntry, TestChangeBaseLasts -->
 
 ## The record of a saved draft
@@ -556,26 +627,62 @@ know it skips it as a comment.
 The editor reads the draft through `readSavedDraft` alone and writes it through
 `writeSavedDraft` alone, so the settings and the record are always one write:
 
-- A save makes the held operations of its session those of its change file.
-- A commit and a discard of everything take out the operations and the baseline
-  line of their session. A discard of a path, and a forced commit, take out the
-  operations that leave the change file.
-- A resume gives them to the new session.
-- A commit, and a forced commit that overrides a saved change, remove a draft in
-  which nobody has a setting or an operation left, and which holds no
-  `# ze-publishing` and no `# ze-overridden` line. A discard writes such a draft
-  and leaves it in place until the next commit.
+- A save makes the held operations of its session those of its change file, and
+  writes the settings that "The shape" describes.
+- A commit and a discard of everything take out the settings, the operations and
+  the baseline line of their session. A discard of a path takes out the changes at
+  or under that path, and a forced commit the changes it overrides ("How a change
+  is taken out", below).
+- A resume first saves the operations of every session it joins, and then gives
+  them to the resuming one. It also writes the `# ze-joined` lines.
+- A commit, a forced commit or a discard that leaves nothing in the draft that
+  anybody needs removes it. Nothing is left when nobody has a setting or an
+  operation in it, and it holds no `# ze-publishing` and no `# ze-overridden` line.
 
-The editor does not write the last three kinds of line yet, and no commit reads
-the record.
+- A commit writes the `# ze-publishing` line of its session before it publishes or
+  stages, and its cleanup takes the line out ("A commit that did not finish",
+  below).
+
+The editor does not write the `# ze-overridden` lines yet.
+
+The settings of a draft that holds operations are not its whole content. A member
+that was deleted and inserted again has its delete among the settings and its
+insert in the record. So `show saved`, a comparison with the draft and
+`ze config validate --pending` answer the content rebuilt from the committed
+configuration, never the settings alone.
+
+A saved delete stays in the draft when nothing else is left in its container. Its
+line is printed although the settings hold no such container, because a draft that
+lost it would bring the deleted value back.
+<!-- source: internal/component/cli/editor_saved_content.go -- SavedDraftConfiguration -->
+<!-- source: internal/component/config/serialize_set.go -- writeAbsentContainerDeletes -->
 
 A draft that cannot be read is never taken for one with nothing saved. The
 session opens on the committed configuration and says so, and edits are recorded.
-A save, a commit, a resume and a discard are refused. The refusal names the draft
-and, when a line is broken, that line. It ends with the one command that removes
+A save, a commit, a resume and a discard are refused. So are `show saved` and
+every comparison with the draft: its text is never printed, because its secrets
+cannot be told from the rest. The refusal names the draft
+and, when a line is broken, the number of that line. It holds nothing of the line,
+and neither does the log. It ends with the one command that removes
 the draft from the store of this editor: the daemon's, an artifact or a backup.
-<!-- source: internal/component/cli/editor_saved_draft.go -- readSavedDraft, writeSavedDraft, idle, setHeld, dropRecordOf, giveRecordTo, unreadableDraft, SetDraftClearCommand, DraftNotice -->
+The refusal over a change file that does not parse gives the file and the number
+of the line in the same way, with `discard all` as the way out.
+
+The browser opens its editor over such a draft too. It shows the committed
+configuration with what the account has not saved, and the notification bar
+repeats the refusal. Each request and each pass of the notices compares the digest
+of the draft with that of the text that was refused, and parses nothing while they
+are equal. No time is compared, so a draft that was replaced at once is seen too.
+Another text gets one resume, and what was saved comes back when it can be read.
+<!-- source: internal/component/cli/editor_unread_text.go -- unreadText, DraftStillUnreadable -->
+<!-- test: internal/component/cli/editor_unread_text_test.go TestUnreadableDraftShowsNoText, TestUnreadableChangeFileShowsNoText -->
+<!-- test: internal/component/web/editor_unread_text_test.go TestUnreadableDraftIsParsedOnce -->
+<!-- source: internal/component/cli/editor_saved_draft.go -- readSavedDraft, writeSavedDraft, savedDraftToShow, idle, setHeld, dropRecordOf, unreadableDraft, SetDraftClearCommand, DraftNotice, UnreadDraftNotice -->
+<!-- source: internal/component/cli/editor_resume.go -- showWithoutDraft -->
+<!-- source: internal/component/web/editor.go -- GetOrCreate, resumeAgain -->
 <!-- source: internal/component/config/draft_record.go -- KeepHeld -->
+<!-- test: internal/component/cli/model_show_unreadable_test.go TestShowRefusesUnreadableDraft -->
+<!-- test: internal/component/web/editor_unreadable_draft_test.go TestEditorOverUnreadableDraft -->
 <!-- test: internal/component/cli/editor_saved_draft_test.go TestDraftMarkerEveryWriterKeepsRecord, TestDraftMarkerRenameBetweenSavesStaysTwo, TestDraftMarkerCommitKeepsOperationsOfColleague, TestUnreadableDraftRefusedNotIgnored, TestDraftRecordInvisibleToReaders, TestDeltaSessionWritesNoFile -->
 <!-- test: internal/component/config/artifact/session_unreadable_draft_test.go TestArtifactSessionUnreadableDraftNamesItsCommand -->
 <!-- test: internal/component/config/cli/saved_draft_record_test.go TestEditBackupUnreadableDraftNamesItsCommand, TestValidatePendingDraftWithRecord -->
@@ -605,13 +712,213 @@ The reader is strict, because a line it passed over would read as nothing saved:
 - Any other `#` line is refused, a comment included, and so is a record line
   below the first setting.
 - A line must be the one the writer prints for what was read.
-- There is one note at most, one baseline line for each session, and one
+- There is one note and one baseline line at most for each session, and one
   `# ze-joined` line for each setting. Saved operations can repeat.
 
 A refusal names the number of the line. The writer reads its own record back, and
 answers an error rather than a draft that could not be read.
 <!-- source: internal/component/config/draft_record.go -- DraftRecord, PublishingNote, OverriddenChange, JoinedSetting, ParseDraft, SerializeDraft, ErrDraftNoHeader -->
 <!-- test: internal/component/config/draft_record_test.go TestDraftRecordRoundTrip, TestPublishingNoteForms, TestSerializeDraftRefusesWhatCannotBeRead, TestDraftRecordKeepHeld, TestDraftRecordInvisibleToReaders -->
+
+## How a change is taken out
+
+A discard, a forced commit and the cleanup after a commit never repair the draft.
+They take lines out of the change file and out of the draft's record, and the
+draft is then built again from the committed configuration and what is still
+saved. So the draft shows a renamed entry at its committed name again, a deleted
+one with all its content, and a colleague's settings where the colleague typed
+them. When nothing is left in the draft that anybody needs, it is removed.
+<!-- source: internal/component/cli/editor_take_out.go -- takeOut, takeOutSession, settleDraft -->
+<!-- source: internal/component/cli/editor_session_cleanup.go -- cleanupSessionDraft -->
+<!-- source: internal/component/cli/editor_saved_draft.go -- idle, removeSavedDraft -->
+
+The change file and the record are judged separately, because after a write that
+failed the two do not hold the same changes. A path discard takes, from its own
+session only:
+
+- the operations whose source or target is at or under the path;
+- the settings at or under the path;
+- with a rename or a copy that goes, what the session set or did at the name it
+  made, then at the next name when that entry was renamed or copied again. A
+  deletion or a rename that takes the entry away ends this: what the session set
+  at the name after it stays;
+- the `create-source` lines that no longer serve anything.
+
+The discard of everything, and `discard session <id>`, take all that the session
+has. A forced commit takes the changes it overrides, by the same rules for a
+rename, a copy and a `create-source` line.
+<!-- source: internal/component/cli/editor_take_out.go -- takeOutPath, takeOutOverridden, takeOperations, takeAlong, takeSettings -->
+<!-- source: internal/component/cli/editor_commit.go -- structuralOpUnderDiscard, DiscardSessionPath, DiscardOtherSession -->
+
+A deletion that the schema cannot address (an earlier build recorded
+`delete-container <leaf> <value>`) lies under no path. A path discard keeps and
+logs it, so it does not block the discard of other changes. A discard of
+everything takes it.
+
+A discard that names a rename or a copy, or a whole session that has one, first
+reads the change files of the other accounts. It is refused when they cannot be
+listed, or when one cannot be read, because a colleague can have a change at the
+name that goes. Every other discard goes on without them. Settings of the
+committed configuration that this build does not know do not refuse a discard.
+<!-- source: internal/component/cli/editor_take_out.go -- writeDiscard, readColleagueFiles, settleDraft -->
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- refuseUnaddressable -->
+
+Each action writes under one lock, in this order:
+
+| Action | Writes | A stop in between leaves |
+|--------|--------|--------------------------|
+| Discard | the draft, then the change file | what the change file holds, the operations among it, still pending. The same discard, repeated, finishes. A save first puts those operations back in the draft |
+| Commit | the draft with the note of the commit, the configuration, the change file without the changes of the session, the draft without them and without the note | before the configuration, a commit nobody can tell the end of; after it, a commit that applied, with a warning. The note tells the two apart ("A commit that did not finish", below) |
+| Forced commit | the same four, then for each owner of an overridden change that owner's change file and notice, then the draft once more, without the changes of all of them | a commit that applied, with a warning that the changes it overrode stay pending |
+
+The draft goes last in a cleanup, because its note is what says that the changes in
+the change file are published. When the draft cannot take the note, the commit is
+refused and nothing is published.
+
+A commit that the daemon applies does its cleanup after the daemon accepted it. A
+draft that loses nothing is not written, except that a commit also removes one
+that holds nothing.
+
+In a forced commit, an owner whose change file cannot be read or written keeps
+every change, and the other owners lose theirs. An owner whose notice cannot be
+written loses the changes all the same, and the warning of the commit gives the
+cause.
+<!-- source: internal/component/cli/editor_take_out.go -- writeDiscard -->
+<!-- source: internal/component/cli/editor_commit.go -- commitSession, cleanupCommittedSession -->
+<!-- source: internal/component/cli/editor_session_cleanup.go -- cleanupSessionFiles, cleanupSessionDraft -->
+<!-- source: internal/component/cli/editor_commit_force.go -- discardOverridden, discardUserChanges, tellOverridden, overriddenNotDiscarded -->
+
+## A commit that did not finish
+
+The note names two texts by their digest: the one the commit was to replace, and
+the one it was to publish. Nothing else is stored about the commit. What became of
+it is judged from what is stored now, in this order:
+
+| State | How it is known | What follows |
+|-------|-----------------|--------------|
+| published | the stored configuration is the text to publish | the next action of the account cleans up, and says nothing |
+| running | that text is staged as the candidate | an edit, a save, a commit, a discard and a resume of the session are refused, and so is `discard session` of a colleague |
+| not known | anything else | an edit and a commit are refused, a save works and says so. `commit now force` applies the changes to the configuration as it is now, `discard all` drops them, and so does `discard <path>` one by one |
+
+The stored configuration is read past a rescue, which runs an earlier text than the
+stored one. The replaced text does not prove that nothing was published, because a
+rollback can have put it back. No clock takes part: *running* ends with the answer
+of the daemon, or when `ze` starts again and clears the candidate. In an artifact or
+a backup no daemon applies anything, so a candidate there is no running commit.
+<!-- source: internal/component/cli/editor_settle.go -- publication, readPublication, settleForEdit, settleForCommit -->
+<!-- test: internal/component/cli/editor_commit_note_states_test.go TestCommitNoteStates, TestCommitRunningRefuses, TestDiscardSessionOfUnfinishedCommit, TestArtifactCandidateIsNoRunningCommit -->
+<!-- test: internal/component/cli/editor_commit_note_test.go TestCommitUnfinishedInARescue -->
+
+`settle` does the cleanup under the lock of the action that needs it, before that
+action reads the change file of the account. For a commit whose end is not known it
+puts the operations that the draft lists and the change file lacks back in the
+change file, so that a forced commit never has the settings without the renames.
+It settles for every login of the account. The save of a colleague settles nothing
+of theirs. A function that only reads judges the note in memory and writes nothing.
+
+The changes of a published commit are pending for nobody: no list, count, conflict
+check or resume has them. The operations of a commit whose end is not known stay out
+of the shared draft and the view, because a second run could undo them. Its saved
+settings stay in. The check of a save has both, as the forced commit would.
+<!-- source: internal/component/cli/editor_settle.go -- settle, finishPublished, restoreUnfinished, publishedSessions, withoutPublished -->
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- leavesOut -->
+<!-- test: internal/component/cli/editor_commit_note_test.go TestCommitUnfinishedCleanup, TestCommitUnfinishedFirstCommit, TestCommitUnfinishedColleagueCommits -->
+<!-- test: internal/component/cli/editor_commit_note_readers_test.go TestPublishedChangesArePendingForNobody, TestPublishedCommitFinishedByNextLook -->
+
+A daemon can answer an error after it made the configuration active. Whoever staged
+a commit gives such an error to `SettleFailedCommit`, and never clears the
+candidate itself. In one hold of the lock it clears the candidate, when the staged
+text is that of this commit, and compares the stored text:
+
+- the text to publish: the commit goes on as a success, with the error as a warning;
+- the replaced text: nothing was published. The note goes, the changes stay
+  pending, and the next commit asks nothing;
+- another text, or a candidate that could not be cleared: the note stays.
+
+When the refused commit was itself forced over one whose end is not known, the note
+of that one comes back. A candidate is not cleared while the commit to an explicit
+configuration file is half done. The file can hold the new text by then, and the
+next start of `ze` finishes that commit from the candidate.
+<!-- source: internal/component/cli/editor_publishing_note.go -- notePublication, resolveFailedCommit, SettleFailedCommit, dropNote -->
+<!-- source: internal/component/config/storage/pointer.go -- ClearCandidateTextWithGuard, refuseHalfFileCommit -->
+<!-- test: internal/component/cli/editor_commit_note_states_test.go TestCommitRefusedAsksNothing, TestFailedCommitLeavesOtherCandidate, TestForcedCommitRefusedAsksAgain -->
+<!-- test: internal/component/cli/editor_commit_note_test.go TestCommitDaemonErrorAfterPublication, TestCommitReleaseFailsAfterStaging -->
+
+One limit: when the replaced text or a colleague's text took the place of a commit
+that was published and not cleaned up, Ze asks, although the commit happened. A
+forced commit then applies the changes once more. The question lists them and says
+that they may already have been applied.
+
+## A resume
+
+`ResumeSession` takes over every earlier session of the account and origin, and
+`ResumeSessionChanges` the sessions it is given. The browser and an artifact
+command use the first, `resume session` the second. Both are one function,
+`resume`. It takes the sessions in the order they started, the resuming one
+included:
+
+- Every operation of each session is saved, also one that was not saved before.
+  Each acts on the saved settings of its own session. The operations of the
+  oldest session go first, each session's in the order they were typed.
+- A setting that was not saved stays not saved.
+- Of two values for one setting, that of the later session stays. A saved value
+  stays saved below a later one that is not.
+- In a leaf-list the later session wins too. Its whole list replaces the member
+  changes that an earlier session did not save. One stays: the delete of a member
+  of a bracket list that the new list does not name, because the committed list
+  can hold that member deactivated. The members that the later session saved are
+  added to, or taken out of, a whole list that an earlier session did not save,
+  because the next save writes that list after them.
+- A setting at or below a name that another of the sessions deletes or renames
+  away stays at that name, and gets a `# ze-joined` line.
+- The changes of other accounts, and of this account from another origin, are not
+  touched.
+
+A resume settles first, and is refused beside a commit that still runs. The note of a
+commit whose end is not known goes to the resuming session, whose next commit then
+asks. When other changes join those of the commit, the note names no text to
+publish any more, because that text could not show that all of them are applied.
+<!-- source: internal/component/cli/editor_resume.go -- refuseRunning, joinedNote -->
+<!-- test: internal/component/cli/editor_commit_note_readers_test.go TestResumeCarriesUnfinishedNote, TestUnfinishedCommitOfAnotherOrigin -->
+
+The writes go in this order, under one lock:
+
+1. The change file with the joined baseline line, where that is due.
+2. The draft, with every operation saved under the id of its own session.
+3. The notice of the values that are replaced.
+4. The change file, under the resuming session. The settings of a session that
+   started later keep their id, because a repeat would else take them for older
+   ones.
+5. The draft, under the resuming session.
+6. The change file once more, when write 4 left settings under a later id.
+
+After a failure the resume can be repeated, in the same login or in a later one,
+also with a save in between: nothing is lost, and no operation acts twice. A
+failure between 4 and 5 leaves one operation under two sessions. The change file
+is then the newer of the two, and `FollowOwners` gives the saved operation the
+session that the change file names. A joined line can then be there for a setting
+that its own session put back after its own delete. The line of a session that has
+no change of its own, left by a resume that stopped, goes at the next one.
+
+The notice names each setting that two sessions changed, with both values, a
+secret masked, or says that one side deleted it. Equal values are not named. It is
+one entry in the notice log of the account, so the limit of that log cannot cut
+it, and a repeat adds only what does not wait there yet. When it cannot be
+written, the resume stops and both values are still pending. `resume session`
+prints it in its answer, and the browser in the notification bar. An artifact
+command writes no notice: its `warnings` have the text.
+<!-- source: internal/component/cli/editor_resume.go -- resume, saveJoinedOperations, joinChangeFile, joinDraft, leftJoined -->
+<!-- source: internal/component/cli/editor_resume_merge.go -- resumedLeaves, replaces, settle, foldSavedMembers, putLeaf, markJoined -->
+<!-- test: internal/component/cli/editor_member_resave_test.go TestResumedMemberDeleteAndWholeList -->
+<!-- source: internal/component/cli/editor_resume_notice.go -- tellReplaced, resumeNoticeText, SetReplacedReport -->
+<!-- source: internal/component/config/draft_record.go -- FollowOwners -->
+<!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionOperation -->
+<!-- test: internal/component/cli/editor_resume_unfinished_test.go TestResumeUnfinished -->
+<!-- test: internal/component/cli/editor_resume_merge_test.go TestDraftMarkerResume, TestDraftMarkerResumeSays, TestDraftMarkerResumeNoticeNotWritten, TestResumeMergesSessions, TestResumeSavesOperationsOldestFirst, TestResumeLeavesOtherAccounts -->
+<!-- test: internal/component/cli/editor_resume_secret_test.go TestDraftMarkerResumeMasksSecrets -->
+<!-- test: internal/component/config/draft_follow_owners_test.go TestDraftRecordFollowOwners -->
+<!-- test: internal/component/config/artifact/session_replaced_value_test.go TestArtifactSessionNamesReplacedValues -->
+<!-- test: internal/component/web/editor_unreadable_draft_test.go TestWindowNoticesNameReplacedValue -->
 
 ## Why not decompose into leaf edits
 

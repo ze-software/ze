@@ -1,11 +1,11 @@
 // Design: docs/architecture/web-interface.md -- read-only discard snapshots.
 // Related: editor_resume.go -- active recovery changes custody; this read does not.
+// Related: editor_view.go -- readPending, the read that a view shares.
 
 package cli
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
@@ -34,6 +34,10 @@ func (e *Editor) PendingDiscardChanges(username, origin string) ([]contract.Pend
 	if err := errors.Join(readErr, releaseErr); err != nil {
 		return nil, pendingDiscardFailure(err)
 	}
+	return contractChanges(changes), nil
+}
+
+func contractChanges(changes []config.PendingChange) []contract.PendingChange {
 	answer := make([]contract.PendingChange, len(changes))
 	for i, change := range changes {
 		answer[i] = contract.PendingChange{
@@ -42,7 +46,7 @@ func (e *Editor) PendingDiscardChanges(username, origin string) ([]contract.Pend
 			OldPath: change.OldPath, NewPath: change.NewPath, Member: change.Member,
 		}
 	}
-	return answer, nil
+	return answer
 }
 
 func pendingDiscardFailure(err error) error {
@@ -56,42 +60,20 @@ func pendingDiscardFailure(err error) error {
 }
 
 // readPendingDiscardChanges holds guard across every source of durable intent.
-// The shared materialized-draft planner rebases saved metadata through recorded
-// structural operations without publishing an editing session. Parsed entries
-// and operations bound the loops; pending-change identity deduplicates overlap.
+// readPending adds what the account has not saved to what it saved, as a save
+// does, so a saved setting is answered at the name its entry has now. No other
+// account's file is read: only this one's changes are answered. A change that
+// is in both files is answered once.
 func (e *Editor) readPendingDiscardChanges(guard storage.WriteGuard, username, origin string) ([]config.PendingChange, error) {
-	committed, err := e.readCommitted(guard)
-	if err != nil {
-		return nil, fmt.Errorf("read config %s: %w", e.originalPath, err)
-	}
-	committedTree, _, err := parseEditingConfig(string(committed), e.schema)
-	if err != nil {
-		return nil, fmt.Errorf("parse config %s: %w", e.originalPath, err)
-	}
 	saved, err := e.readSavedDraft(guard)
 	if err != nil {
 		return nil, err
 	}
-	draftTree, draftMeta := saved.tree, saved.meta
-	_, changeMeta, ops, err := e.readChangeFile(guard, ChangePath(e.originalPath, username))
+	view, err := e.readPending(guard, saved, username, "")
 	if err != nil {
 		return nil, err
 	}
-	if !saved.present {
-		draftTree = committedTree
-	}
-	if _, err := e.prepareDraftReplay(guard, draftTree, draftMeta, ops, e.allSessionEntries(changeMeta)); err != nil {
-		return nil, fmt.Errorf("prepare pending snapshot: %w", err)
-	}
-	// Unsaved entries replace the same session/member's saved assignment,
-	// including set-to-delete transitions. SetEntry preserves other sessions.
-	for _, session := range changeMeta.AllSessions() {
-		for _, entry := range changeMeta.SessionEntries(e.schema, session) {
-			parent := entry.Path[:len(entry.Path)-1]
-			leaf := entry.Path[len(entry.Path)-1]
-			walkOrCreateMeta(draftMeta, e.schema, parent).SetEntry(leaf, entry.Entry)
-		}
-	}
+	draftMeta, ops := view.saved.meta, view.operations
 	seen := make(map[string]bool)
 	var changes []config.PendingChange
 	add := func(change config.PendingChange) {

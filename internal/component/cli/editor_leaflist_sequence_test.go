@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
 )
 
 // Goal: one session's member edits on a leaf-list mean the same thing in
@@ -217,7 +218,10 @@ func (l *seqList) check(t *testing.T, st seqStart, ops []seqOp) []string {
 		if got := l.seqState(ed, tree); got != view {
 			report("candidate", got)
 		}
+		l.requireCommitWaits(t, ed, configPath, content)
 	}
+	_, err := ed.SettleFailedCommit(errDaemonRefused)
+	require.ErrorIs(t, err, errDaemonRefused)
 	l.compareCommit(t, ed, configPath, view, report)
 
 	guardEd, guardPath, _ := l.session(t, st, ops)
@@ -239,23 +243,44 @@ func (l *seqList) check(t *testing.T, st seqStart, ops []seqOp) []string {
 	if got := l.seqState(draftEd, draftEd.tree); got != view {
 		report("view after save", got)
 	}
-	// The draft file is read with the ops SaveDraft keeps in the change file,
-	// as every reader of this session's draft replays them.
-	if data, rerr := draftEd.store.ReadFile(DraftPath(draftPath)); rerr == nil {
-		tree, _, perr := config.NewSetParser(draftEd.schema).ParseWithMeta(string(data))
-		require.NoError(t, perr)
-		var ops []config.StructuralOp
-		if change, cerr := draftEd.store.ReadFile(ChangePath(draftPath, draftEd.session.User)); cerr == nil {
-			_, _, ops, perr = config.ParseChangeFile(string(change), config.NewSetParser(draftEd.schema))
-			require.NoError(t, perr)
-		}
-		require.NoError(t, applyStructuralOps(tree, draftEd.schema, ops, true))
+	// What `show saved` answers, read again from the store.
+	if tree, present, serr := draftEd.savedDraftToShow(); serr != nil {
+		report("saved draft", "error "+serr.Error())
+	} else if present {
 		if got := l.seqState(draftEd, tree); got != view {
-			report("draft file", got)
+			report("saved draft", got)
+		}
+		data, err := draftEd.store.ReadFile(DraftPath(draftPath))
+		require.NoError(t, err)
+		saved, err := draftEd.readSavedDraft(draftEd.store)
+		require.NoError(t, err)
+		want, err := config.SerializeDraft(tree, saved.meta, saved.record, draftEd.schema)
+		require.NoError(t, err)
+		if string(data) != want {
+			report("draft file", string(data)+"\nin place of\n"+want)
 		}
 	}
 	l.compareCommit(t, draftEd, draftPath, view, report)
 	return fails
+}
+
+// requireCommitWaits commits while the daemon still applies content, which is
+// staged. The commit is refused, and it leaves what is staged and stored alone.
+func (l *seqList) requireCommitWaits(t *testing.T, ed *Editor, configPath, content string) {
+	t.Helper()
+	stored, err := storage.ReadAuthorityConfig(ed.store, configPath)
+	require.NoError(t, err)
+	_, err = ed.CommitSession()
+	require.ErrorIs(t, err, errCommitRunning)
+	_, _, err = ed.CommitSessionCandidate(time.Now())
+	require.ErrorIs(t, err, errCommitRunning)
+	candidate, _, staged, err := storage.ReadCandidateConfig(ed.store, configPath)
+	require.NoError(t, err)
+	require.True(t, staged)
+	require.Equal(t, content, string(candidate))
+	after, err := storage.ReadAuthorityConfig(ed.store, configPath)
+	require.NoError(t, err)
+	require.Equal(t, string(stored), string(after))
 }
 
 func (l *seqList) compareCommit(t *testing.T, ed *Editor, configPath, view string, report func(string, string)) {

@@ -226,7 +226,9 @@ type Editor interface {
 	// SetSession assigns identity. The caller MUST finish ResumeSession before
 	// publishing this editor for requests.
 	SetSession(s EditSession)
-	// ResumeSession MUST follow SetSession; an error keeps the editor private.
+	// ResumeSession MUST follow SetSession. An error keeps the editor private,
+	// but for the refusal over a saved draft that cannot be read: the editor can
+	// then be used, and its owner MUST tell the user (cli.IsUnreadableDraft).
 	ResumeSession() error
 	SessionID() string
 	CreateEntry(path []string) error
@@ -258,6 +260,15 @@ type Editor interface {
 	// commit has landed either way: an error names what its cleanup could not
 	// do, and the caller MUST report it beside the success, never as a failure.
 	MarkCommittedContent(content string) error
+	// SettleFailedCommit judges the candidate this session staged when the
+	// daemon answered cause, and clears it. The caller MUST call it once after
+	// such an answer and MUST NOT clear the candidate itself. A nil error says
+	// the configuration was published all the same: the caller MUST go on as
+	// after a success and report warning. Otherwise err is the failure to report.
+	SettleFailedCommit(cause error) (warning string, err error)
+	// UnfinishedCommitNotice says that an earlier commit of this account and
+	// origin did not finish, and what the user can run. Empty means none.
+	UnfinishedCommitNotice() string
 	// VerifySession validates the session's view and writes nothing: the
 	// web editor's `commit verify`.
 	VerifySession() error

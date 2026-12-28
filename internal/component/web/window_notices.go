@@ -20,9 +20,11 @@ const windowNoticeInterval = time.Second
 
 // WindowNotices pushes to each web user, over the /events stream, what the
 // SSH draft poll shows that user on its status line: the daemon window's
-// countdown or owner, how a window the user saw ended, and what another
-// user's forced commit discarded from the user's changes. The words are the
-// SSH editor's: WindowWatch.Poll and Editor.PendingDiscardNotice produce both.
+// countdown or owner, how a window the user saw ended, what another user's
+// forced commit discarded from the user's changes, what a resume replaced, that
+// the saved draft cannot be read, and that a commit did not finish. The words
+// are the SSH editor's: WindowWatch.Poll, Editor.PendingDiscardNotice,
+// cli.UnreadDraftNotice and Editor.UnfinishedCommitNotice.
 //
 // Lifecycle: NewWindowNotices, then `go Run()`; Run returns when the broker
 // closes. Safe for concurrent use with the manager it reads.
@@ -57,6 +59,11 @@ func (n *WindowNotices) Run() {
 func (n *WindowNotices) push() {
 	window := n.mgr.daemonWindow()
 	for _, user := range n.broker.Users() {
+		// First, because it is said again at every pass and the page keeps the
+		// last banner.
+		if notice := n.mgr.draftNotice(user); notice != "" {
+			n.send(user, notice)
+		}
 		if window != nil {
 			n.pushWindow(window, user)
 		}
@@ -120,11 +127,11 @@ func (n *WindowNotices) send(user, line string) {
 	n.broker.SendTo(user, "config-change", banner)
 }
 
-// renderNotice renders line in the config-change banner; a failed render is
-// logged and answers false.
+// renderNotice renders line in the config-change banner, which has one line; a
+// failed render is logged and answers false.
 func renderNotice(user, line string) (string, bool) {
 	var buf bytes.Buffer
-	data := notificationBannerData{Reason: line, RefreshURL: showPathPrefix}
+	data := notificationBannerData{Reason: cli.StatusLine(line), RefreshURL: showPathPrefix}
 	if err := notificationBanner(data).Render(hubBannerContext(), &buf); err != nil {
 		serverLogger.Warn("window notice render failed", "user", user, "error", err)
 		return "", false
@@ -186,6 +193,26 @@ func (m *EditorManager) setWindowWatch(user string, watch *cli.WindowWatch) {
 	m.windowWatches[user] = watch
 }
 
+// draftNotice takes in the saved draft, once it changed and can be read, for a
+// user whose editor opened without it (resumeAgain). It answers what to say
+// while nobody can read it, and otherwise what to say of a commit of the user
+// that did not finish.
+func (m *EditorManager) draftNotice(user string) string {
+	m.mu.RLock()
+	us, ok := m.sessions[user]
+	m.mu.RUnlock()
+	// refuse-by-default: guards WindowNotices.push -- a user with no editor has none that opened without the draft
+	if !ok {
+		return ""
+	}
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	if notice := m.resumeAgain(us); notice != "" {
+		return notice
+	}
+	return us.editor.UnfinishedCommitNotice()
+}
+
 // pendingDiscardNotice is user's discard notice not yet shown, from the
 // user's editor; a user with no editor has no changes a forced commit could
 // discard.
@@ -207,6 +234,7 @@ func (m *EditorManager) ackDiscardNotice(user string, through int64) error {
 	m.mu.RLock()
 	us, ok := m.sessions[user]
 	m.mu.RUnlock()
+	// refuse-by-default: guards WindowNotices.pushDiscardNotice -- a user with no editor has no view to rebuild, and the notice stays for the next one
 	if !ok {
 		return nil
 	}

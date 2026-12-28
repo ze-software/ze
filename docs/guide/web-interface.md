@@ -697,9 +697,22 @@ your saved and unsaved web changes. Review, pending counts, save and commit
 refer to those resumed changes, including on a page that was already open
 when the daemon restarted: **Review & Commit** there lists the same changes a
 reloaded page does. Other users' changes and your SSH sessions
-remain separate. If the stored intent cannot be read or recovery cannot finish,
-the page and the review refuse to open; repair the reported problem, then
+remain separate. When two of your web sessions had changed the same setting, the
+change of the later one stays, and the notification bar names the setting with
+both values, a secret masked.
+
+If the saved draft cannot be read, the editor still opens. It shows the committed
+configuration with the changes you have not saved, and you can go on editing. The
+notification bar says so, with the command that clears the draft. It gives the
+number of a damaged line and never its text, which can hold a password.
+**Save draft**, **Discard** and a commit are refused until then. Once the draft can
+be read again, your saved changes come back. Until the draft changes, the page does
+not follow what others commit.
+
+If your pending changes cannot be read, or the recovery cannot finish for another
+reason, the page and the review refuse to open; repair the reported problem, then
 reload `/show/`.
+<!-- source: internal/component/web/editor.go -- GetOrCreate, resumeAgain -->
 <!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
 <!-- source: internal/component/web/editor.go -- Diff -->
 <!-- source: internal/component/web/handler_config_commit.go -- HandleConfigChanges -->
@@ -883,8 +896,9 @@ The web interface uses Server-Sent Events (SSE) to notify connected browsers whe
 
 The same stream carries, to each user alone, what the SSH editor's status
 line would show that user: the countdown of a `commit confirmed` window, or
-whose window is pending, how a window ended, and that another user's forced
-commit discarded one of your changes. They arrive as `config-change` events,
+whose window is pending, how a window ended, that another user's forced
+commit discarded one of your changes, which values a later session of yours
+replaced, and that the saved draft cannot be read. They arrive as `config-change` events,
 so they use the same banner. While a user's own commit is in flight, the
 window news for that user waits, so a user's own `commit accept` or
 `commit abort` is never reported as closed by another session. See "Commit
@@ -918,7 +932,8 @@ Admin command results are displayed as titled cards showing the command name, ou
 
 **Corrupt change files:** An unknown path, malformed command or invalid
 structural syntax in a stored per-user change file prevents the browser from
-reopening that candidate. The error names the file, which remains unchanged.
+reopening that candidate. The error names the file, which remains unchanged, and
+the number of the damaged line, but not its text.
 Normal web discard also stops when it cannot read the audit snapshot. Open
 `/config/recover` with an account authorized to discard configuration changes.
 Review the warning, select the confirmation checkbox, and press **Discard

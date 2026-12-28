@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -386,7 +387,12 @@ func ClearCandidate(store Storage, configPath string) (err error) {
 		return err
 	}
 	defer func() { err = releaseGuard(guard, err) }()
+	return clearCandidateLocked(store, guard, configPath)
+}
 
+// clearCandidateLocked is ClearCandidate for a caller that holds guard, the
+// config lock of configPath.
+func clearCandidateLocked(store Storage, guard WriteGuard, configPath string) error {
 	if err := refuseConfigIntentLocked(guard, zefs.KeyConfigRestoreIntent.Key(), "filter restore"); err != nil {
 		return restoreRecoveryError(configPath, err)
 	}
@@ -399,6 +405,86 @@ func ClearCandidate(store Storage, configPath string) (err error) {
 	}
 	_, err = removeVersionLocked(store, guard, configPath, stamp)
 	return err
+}
+
+// ReadCandidateConfigWithGuard reads the staged candidate under a configuration
+// guard. staged is false when there is none, and also when the version it names
+// is gone from a repaired store: that candidate holds no text, and
+// ClearCandidate clears it. The caller MUST hold a guard from store.
+// Not safe for concurrent use with another operation on that guard.
+func ReadCandidateConfigWithGuard(store Storage, guard WriteGuard, configPath string) (data []byte, staged bool, err error) {
+	stamp, staged, err := readPointerLocked(store, guard, configPath, pointerCandidate)
+	if err != nil {
+		return nil, false, err
+	}
+	if !staged {
+		return nil, false, nil
+	}
+	data, err = readVersionLocked(store, guard, configPath, stamp)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return data, true, nil
+}
+
+// ClearCandidateTextWithGuard is ClearCandidate for a caller that clears its own
+// candidate only: it does nothing unless the staged text is the one that digest
+// names, `sha256:` and 64 lowercase hex characters. The comparison and the
+// removal share the hold of guard, so the candidate of another commit stays.
+// It refuses while the commit of an explicit configuration file is half done
+// (refuseHalfFileCommit). The caller MUST hold guard, the config lock of
+// configPath.
+func ClearCandidateTextWithGuard(store Storage, guard WriteGuard, configPath, digest string) error {
+	wanted, err := entryDigest("the text of a commit", []byte(digest))
+	if err != nil {
+		return err
+	}
+	data, staged, err := ReadCandidateConfigWithGuard(store, guard, configPath)
+	if err != nil {
+		return err
+	}
+	// refuse-by-default: guards promoteCandidateLocked -- it clears the candidate that it publishes, so nothing is left to clear
+	if !staged {
+		return nil
+	}
+	if contentDigest(data) != wanted {
+		return nil
+	}
+	if err := refuseHalfFileCommit(store, guard, configPath); err != nil {
+		return err
+	}
+	return clearCandidateLocked(store, guard, configPath)
+}
+
+// refuseHalfFileCommit refuses to clear a candidate that the commit of an
+// explicit configuration file still needs. The file can hold the new text by
+// then, and the next start finishes the commit from the candidate. Once the
+// active pointer names the candidate, nothing needs it any more. The caller
+// MUST hold guard, the config lock of configPath, and a candidate MUST be staged.
+func refuseHalfFileCommit(store Storage, guard WriteGuard, configPath string) error {
+	key := zefs.KeyConfigFileCommit.Key(filepath.Base(configPath))
+	unfinished := refuseConfigIntentLocked(guard, key, "configuration file commit")
+	if unfinished == nil {
+		return nil
+	}
+	candidate, _, err := readPointerLocked(store, guard, configPath, pointerCandidate)
+	if err != nil {
+		return errors.Join(unfinished, err)
+	}
+	active, _, err := readPointerLocked(store, guard, configPath, pointerActive)
+	if err != nil {
+		return errors.Join(unfinished, err)
+	}
+	if active == candidate {
+		return nil
+	}
+	return opererr.Wrap(unfinished,
+		"the commit to "+configPath+" stopped before it was complete",
+		"the file can already hold the new configuration, and ze finishes the commit when it starts",
+		"restart ze")
 }
 
 // PromoteCandidate promotes candidate to active and stores the previous active in rollback.

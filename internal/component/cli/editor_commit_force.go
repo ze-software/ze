@@ -1,6 +1,7 @@
 // Design: docs/guide/config-editor.md -- `commit now force` over another user's conflicting change
 // Overview: editor_commit.go -- per-session commit protocol
 // Related: editor_draft.go -- liveOverlaps, checkDraftChanged
+// Related: editor_take_out.go -- takes the overridden changes out of the draft and of the change files
 
 package cli
 
@@ -8,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -63,8 +64,12 @@ func overriddenNotDiscarded(err error) error {
 	return fmt.Errorf("commit applied, but the changes it overrode were not discarded and stay pending for their owners: %w", err)
 }
 
-// discardOverridden removes each overridden change from its owner's change
-// file and leaves that owner a notice. The caller MUST hold guard.
+// discardOverridden takes each overridden change from its owner and leaves that
+// owner a notice. The change file and the notice of each owner are written
+// first, and the draft once, last, without the changes of all of them. An owner
+// whose change file fails keeps every change, and the others lose theirs. The
+// caller MUST hold guard, and MUST have written the forced commit: the draft is
+// computed on it.
 func (e *Editor) discardOverridden(guard storage.WriteGuard, overlaps []liveOverlap) error {
 	if len(overlaps) == 0 {
 		return nil
@@ -74,34 +79,75 @@ func (e *Editor) discardOverridden(guard storage.WriteGuard, overlaps []liveOver
 		user, _, _ := strings.Cut(overlaps[i].other.SessionID, "@")
 		byUser[user] = append(byUser[user], overlaps[i])
 	}
-	for user, owned := range byUser {
-		if err := e.discardUserChanges(guard, user, owned); err != nil {
-			return err
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return fmt.Errorf("forced commit: %w", err)
+	}
+	drafted := false
+	var failures []error
+	for _, user := range slices.Sorted(maps.Keys(byUser)) {
+		files := resumeFiles{saved: saved.clone(), path: ChangePath(e.originalPath, user)}
+		found, taken, err := e.discardUserChanges(guard, &files, byUser[user])
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if taken.draft {
+			saved, drafted = files.saved, true
+		}
+		if err := e.tellOverridden(guard, user, byUser[user], found); err != nil {
+			failures = append(failures, err)
 		}
 	}
-	return nil
+	if drafted {
+		if err := e.settleDraft(guard, saved); err != nil {
+			failures = append(failures, fmt.Errorf("forced commit: %w", err))
+		}
+	}
+	return errors.Join(failures...)
 }
 
-// discardUserChanges removes the overridden changes from wherever the owner
-// holds them, then appends one notice line per change it removed: the
-// conflict path and who forced. A pending change lives in the owner's change
-// file until the owner saves, and in the shared draft after (SaveDraft). One
-// saved under the owner's own delete is in both. So both are rewritten; a notice
-// for a change found in neither would be false.
-// The owner's editor rebuilds its working tree from the rewritten files when
-// it reads the notice (TakeDiscardNotice).
-func (e *Editor) discardUserChanges(guard storage.WriteGuard, user string, owned []liveOverlap) error {
-	// The draft goes first: the change file keeps a creation while the draft
-	// still holds a leaf of the entry (dropIdleSources).
-	fromDraft, err := e.discardFromDraft(guard, owned)
+// discardUserChanges takes the overridden changes of one account out of files,
+// and writes its change file. The caller MUST write the draft. found answers,
+// for each of owned, whether it was still pending. A change that is not saved is
+// in the change file, a saved leaf in the draft, a saved operation in both.
+func (e *Editor) discardUserChanges(guard storage.WriteGuard, files *resumeFiles, owned []liveOverlap) (found []bool, taken takenOut, err error) {
+	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
 	if err != nil {
-		return err
+		return nil, takenOut{}, err
 	}
-	fromChange, err := e.discardFromChangeFile(guard, user, owned)
+	found = make([]bool, len(owned))
+	rule, err := e.takeOutOverridden(owned, found)
 	if err != nil {
-		return err
+		return nil, takenOut{}, err
 	}
+	sessions := make([]string, 0, len(owned))
+	for i := range owned {
+		sessions = append(sessions, owned[i].other.SessionID)
+	}
+	slices.Sort(sessions)
+	for _, session := range slices.Compact(sessions) {
+		out, err := e.takeOut(guard, files, session, rule)
+		if err != nil {
+			return nil, takenOut{}, fmt.Errorf("forced commit: %w", err)
+		}
+		taken.draft = taken.draft || out.draft
+		taken.file = taken.file || out.file
+	}
+	if !taken.file {
+		return found, taken, nil
+	}
+	if err := e.writeChangeFileRemainder(guard, files.path, files.tree, files.meta, files.ops); err != nil {
+		return nil, takenOut{}, fmt.Errorf("forced commit: rewrite %s: %w", files.path, err)
+	}
+	return found, taken, nil
+}
 
+// tellOverridden appends one notice line for each change of owned that found
+// says was taken: the conflict path and who forced. A notice for a change that
+// was not there would be false. The owner's editor rebuilds its working tree
+// from the rewritten files when it reads the notice (TakeDiscardNotice).
+func (e *Editor) tellOverridden(guard storage.WriteGuard, user string, owned []liveOverlap, found []bool) error {
 	noticePath := DiscardNoticePath(e.originalPath, user)
 	previous, err := guard.ReadFile(noticePath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -109,16 +155,10 @@ func (e *Editor) discardUserChanges(guard storage.WriteGuard, user string, owned
 	}
 	lines := parseDiscardNotice(previous)
 
-	// The stamp is later than every line already logged, so a session that
-	// showed those never takes this commit's lines for seen ones.
-	now := time.Now()
-	stamp := now.UnixNano()
-	for _, line := range lines {
-		stamp = max(stamp, line.stamp+1)
-	}
+	stamp := nextNoticeStamp(lines)
 	added := 0
 	for i := range owned {
-		if !fromChange[i] && !fromDraft[i] {
+		if !found[i] {
 			continue
 		}
 		lines = append(lines, discardNoticeLine{stamp: stamp, path: owned[i].conflict.Path, forcer: e.session.User})
@@ -133,212 +173,10 @@ func (e *Editor) discardUserChanges(guard storage.WriteGuard, user string, owned
 	return nil
 }
 
-// discardFromChangeFile rewrites one user's change file without the
-// overridden changes. It reports, per overlap, whether the change was there.
-// The caller MUST have run discardFromDraft.
-func (e *Editor) discardFromChangeFile(guard storage.WriteGuard, user string, owned []liveOverlap) ([]bool, error) {
-	removed := make([]bool, len(owned))
-	changePath := ChangePath(e.originalPath, user)
-	tree, meta, ops, err := e.readChangeFile(guard, changePath)
-	if err != nil {
-		return nil, err
-	}
-	before := slices.Clone(ops) // removePendingChange reuses the array of ops.
-	for i := range owned {
-		ops, removed[i], err = e.removePendingChange(tree, meta, ops, owned[i].other)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if !slices.Contains(removed, true) {
-		return removed, nil
-	}
-	for i := range owned {
-		ops, err = e.dropIdleSources(guard, meta, ops, owned[i].other.SessionID)
-		if err != nil {
-			return nil, fmt.Errorf("forced commit: drop emptied entries: %w", err)
-		}
-	}
-	if err := e.pruneDiscardedCreations(guard, changePath, before, ops, meta); err != nil {
-		return nil, fmt.Errorf("forced commit: prune created entries: %w", err)
-	}
-	// The overridden operations can have been the last thing saved.
-	if err := e.removeIdleDraft(guard); err != nil {
-		return nil, fmt.Errorf("forced commit: %w", err)
-	}
-	if changeFileEmpty(meta, ops) {
-		if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("forced commit: remove %s: %w", changePath, err)
-		}
-		return removed, nil
-	}
-	output := config.SerializeChangeFile(tree, meta, ops, e.schema)
-	if err := guard.WriteFile(changePath, []byte(output), 0o600); err != nil {
-		return nil, fmt.Errorf("forced commit: rewrite %s: %w", changePath, err)
-	}
-	return removed, nil
-}
-
-// discardFromDraft takes the overridden changes the owner already saved out
-// of the shared draft. The draft holds a whole tree, so a removed change puts
-// back the committed value at its path (the forced one), where a change file
-// would simply lose the leaf. It reports, per overlap, whether the change was
-// there. A saved operation leaves the draft with its line in the change file
-// (discardFromChangeFile). The caller MUST have written the forced commit to
-// the config file.
-func (e *Editor) discardFromDraft(guard storage.WriteGuard, owned []liveOverlap) ([]bool, error) {
-	removed := make([]bool, len(owned))
-	saved, err := e.readSavedDraft(guard)
-	if err != nil {
-		return nil, fmt.Errorf("forced commit: %w", err)
-	}
-	if !saved.present {
-		return removed, nil
-	}
-	tree, meta := saved.tree, saved.meta
-	paths := make([][]string, len(owned))
-	for i := range owned {
-		paths[i], err = config.ParseEditPath(owned[i].other.Path)
-		if err != nil {
-			return nil, err
-		}
-		removed[i] = removeMetaChange(meta, e.schema, owned[i].other, paths[i])
-	}
-	if !slices.Contains(removed, true) {
-		return removed, nil
-	}
-	committed, err := e.readCommittedTreeFrom(guard)
-	if err != nil {
-		return nil, fmt.Errorf("forced commit: restore %s: %w", DraftPath(e.originalPath), err)
-	}
-	for i := range owned {
-		if removed[i] {
-			e.restoreCommittedValue(tree, committed, owned[i].other, paths[i])
-		}
-	}
-	if saved.idle() {
-		if err := e.removeSavedDraft(guard); err != nil {
-			return nil, fmt.Errorf("forced commit: %w", err)
-		}
-		return removed, nil
-	}
-	if err := e.writeSavedDraft(guard, saved); err != nil {
-		return nil, fmt.Errorf("forced commit: %w", err)
-	}
-	return removed, nil
-}
-
-// restoreCommittedValue sets the leaf or leaf-list member a discarded change
-// named back to what the committed tree holds there, absent included.
-func (e *Editor) restoreCommittedValue(tree, committed *config.Tree, change config.PendingChange, parts []string) {
-	if len(parts) == 0 {
-		return
-	}
-	leaf := parts[len(parts)-1]
-	parent := parts[:len(parts)-1]
-	target := walkPath(tree, e.schema, parent)
-	if target == nil {
-		return
-	}
-	source := walkPath(committed, e.schema, parent)
-	if change.Member != "" {
-		if source != nil && source.HasMultiValueMember(leaf, change.Member) {
-			target.AddMultiValueMember(leaf, change.Member)
-			return
-		}
-		target.RemoveMultiValueMember(leaf, change.Member)
-		return
-	}
-	if source != nil {
-		// A leaf-list is restored member by member, deactivated ones included,
-		// which its mirror alone cannot name.
-		if states := source.GetMultiValuesState(leaf); len(states) > 0 && e.bracketLeafList(parent, leaf) != nil {
-			target.SetMemberStates(leaf, states)
-			return
-		}
-		if value, ok := source.Get(leaf); ok {
-			e.storeLeaf(target, parent, leaf, value)
-			return
-		}
-	}
-	target.Delete(leaf)
-}
-
-// removePendingChange drops one pending change from a parsed change file and
-// returns the structural ops that remain, and whether the change was there. A
-// leaf entry leaves the meta and the tree; a leaf-list member entry takes only
-// its own member, so the owner's other members survive; a structural op is
-// matched by its pending-change key.
-func (e *Editor) removePendingChange(tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp, change config.PendingChange) ([]config.StructuralOp, bool, error) {
-	parts, err := config.ParseEditPath(change.Path)
-	if err != nil {
-		return nil, false, err
-	}
-	key := pendingChangeKey(change)
-	removed := false
-	kept := ops[:0]
-	for i := range ops {
-		if ops[i].SessionKey() == change.SessionID && pendingChangeKey(ops[i].PendingChange(e.schema)) == key {
-			removed = true
-			continue
-		}
-		kept = append(kept, ops[i])
-	}
-
-	if len(parts) == 0 {
-		return kept, removed, nil
-	}
-	if !removeMetaChange(meta, e.schema, change, parts) {
-		return kept, removed, nil
-	}
-	leaf := parts[len(parts)-1]
-	if treeTarget := walkPath(tree, e.schema, parts[:len(parts)-1]); treeTarget != nil {
-		if change.Member == "" {
-			treeTarget.Delete(leaf)
-		} else {
-			treeTarget.RemoveMultiValueMember(leaf, change.Member)
-		}
-	}
-	return kept, true, nil
-}
-
-// removeMetaChange removes one pending change's meta entry and reports whether
-// it was there. A leaf-list member entry takes only its own member, so the
-// owner's other members survive.
-func removeMetaChange(meta *config.MetaTree, schema *config.Schema, change config.PendingChange, parts []string) bool {
-	if len(parts) == 0 {
-		return false
-	}
-	leaf := parts[len(parts)-1]
-	metaTarget := walkMetaReadOnly(meta, schema, parts[:len(parts)-1])
-	if metaTarget == nil {
-		return false
-	}
-	found := false
-	var others []config.MetaEntry
-	for _, entry := range metaTarget.GetAllEntries(leaf) {
-		if entry.SessionKey() != change.SessionID {
-			continue
-		}
-		if entry.Member == change.Member {
-			found = true
-			continue
-		}
-		others = append(others, entry)
-	}
-	if !found {
-		return false
-	}
-	metaTarget.RemoveSessionEntry(leaf, change.SessionID)
-	for _, entry := range others {
-		metaTarget.SetEntry(leaf, entry)
-	}
-	return true
-}
-
 // The discard notice is one file per user, a log every session of that user
 // reads: each line is "<stamp>\t<shown>\t<path>\t<forcer>", stamp and
-// shown in Unix nanoseconds, shown 0 until a session first showed the line.
+// shown in Unix nanoseconds, shown 0 until a session first showed the line. An
+// entry of a resume has resumeNoticeWord for the path (editor_resume_notice.go).
 // Each session shows every line stamped after the last one it showed, so all
 // of a user's sessions are told, once each. A session starts past the lines
 // some session already showed (startDiscardNotice), so a session opened later
@@ -355,6 +193,16 @@ type discardNoticeLine struct {
 	shown  int64
 	path   string
 	forcer string
+}
+
+// nextNoticeStamp is later than every line already logged, so a session that
+// showed those never takes a new line for a seen one.
+func nextNoticeStamp(lines []discardNoticeLine) int64 {
+	stamp := time.Now().UnixNano()
+	for _, line := range lines {
+		stamp = max(stamp, line.stamp+1)
+	}
+	return stamp
 }
 
 // parseDiscardNotice reads the notice log; a line it cannot read is skipped.
@@ -396,9 +244,10 @@ func writeDiscardNotice(guard storage.WriteGuard, noticePath string, lines []dis
 }
 
 // TakeDiscardNotice returns, once for this session, what forced commits by
-// other users discarded from this user's changes, and rebuilds this editor's
-// working tree without the discarded values: PendingDiscardNotice, then
-// AckDiscardNotice. An empty answer means there is no notice.
+// other users discarded from this user's changes, and what a resume replaced,
+// one line for each value. It also rebuilds this editor's working tree without
+// the discarded values: PendingDiscardNotice, then AckDiscardNotice. An empty
+// answer means there is no notice.
 func (e *Editor) TakeDiscardNotice() string {
 	notice, through := e.PendingDiscardNotice()
 	if through == 0 {
@@ -427,7 +276,7 @@ func (e *Editor) PendingDiscardNotice() (string, int64) {
 		return "", 0
 	}
 	if err != nil {
-		return "a forced commit discarded some of your changes, and the notice could not be read: " + err.Error(), 0
+		return "a forced commit or a resume dropped some of your changes, and the notice could not be read: " + err.Error(), 0
 	}
 	var tb textbuf.Buffer
 	var through int64
@@ -439,6 +288,10 @@ func (e *Editor) PendingDiscardNotice() (string, int64) {
 			tb.Str("; ")
 		}
 		through = max(through, line.stamp)
+		if replaced, resumed := line.replaced(); resumed {
+			tb.Str(resumeNoticeText(replaced))
+			continue
+		}
 		tb.Str("Your change at ").Str(line.path).Str(" was discarded by ").Str(line.forcer).Str("'s forced commit")
 	}
 	return tb.String(), through

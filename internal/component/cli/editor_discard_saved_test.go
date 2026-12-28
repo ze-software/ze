@@ -125,3 +125,14 @@ func (g *discardSavedFaultGuard) WriteFile(path string, data []byte, mode fs.Fil
 	}
 	return g.WriteGuard.WriteFile(path, data, mode)
 }
+
+// Remove fails in the write stage too: a draft in which nobody has anything
+// saved any more is removed, not written.
+func (g *discardSavedFaultGuard) Remove(path string) error {
+	if path == g.fault.path {
+		if g.fault.stage == "write" {
+			return g.fault.failure
+		}
+	}
+	return g.WriteGuard.Remove(path)
+}

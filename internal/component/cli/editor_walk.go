@@ -301,8 +301,13 @@ func walkMetaReadOnly(meta *config.MetaTree, schema *config.Schema, path []strin
 				currentSchema = n
 				i++
 			}
-		case *config.LeafNode, *config.FreeformNode,
-			*config.MultiLeafNode, *config.BracketLeafListNode, *config.ValueOrArrayNode:
+		case *config.FreeformNode:
+			// The entries of a freeform block are its only level, as in walkPath.
+			if i+1 != len(path) {
+				return nil
+			}
+			return current.GetContainer(name)
+		case *config.LeafNode, *config.MultiLeafNode, *config.BracketLeafListNode, *config.ValueOrArrayNode:
 			return nil // Leaf-like nodes cannot be navigated into.
 		}
 	}

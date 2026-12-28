@@ -10,9 +10,7 @@ package cli
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -145,7 +143,7 @@ func (e *Editor) recordedOpsProduce(base *config.Tree, ops []config.StructuralOp
 			continue
 		}
 		before := parentHolding()
-		if err := applyStructuralOps(working, e.schema, ops[i:i+1], true); err != nil {
+		if err := applyStructuralOps(working, e.schema, ops[i:i+1]); err != nil {
 			continue
 		}
 		if creates && before == nil && ops[i].SourcePath(e.schema) != source {
@@ -218,30 +216,26 @@ func (e *Editor) creationIndex(ops []config.StructuralOp, entry config.EditPath)
 // operations can act on that one, and then they stay (spare).
 //
 // The caller MUST hold guard, and MUST have taken the discarded assignments out
-// of changeMeta and out of the saved draft. ops is not changed.
-func (e *Editor) dropIdleSources(guard storage.WriteGuard, changeMeta *config.MetaTree, ops []config.StructuralOp, sessionID string) ([]config.StructuralOp, error) {
+// of changeMeta and out of shared, the saved draft. ops is not changed. dropped
+// answers what kept leaves out.
+func (e *Editor) dropIdleSources(guard storage.WriteGuard, shared savedDraft, changeMeta *config.MetaTree, ops []config.StructuralOp, sessionID string) (kept, dropped []config.StructuralOp, err error) {
 	if !slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
 		return op.Implied && op.SessionKey() == sessionID
 	}) {
-		return ops, nil
+		return ops, nil, nil
 	}
-	shared, err := e.readSavedDraft(guard)
-	if err != nil {
-		return nil, err
-	}
-	draft, draftMeta := shared.tree, shared.meta
 	unsaved, err := e.assignedPaths(changeMeta, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	saved, err := e.assignedPaths(draftMeta, sessionID)
+	saved, err := e.assignedPaths(shared.meta, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var others *otherContent
 	// The creation of an entry precedes that of an entry below it, so the walk
 	// goes backward: a child that is dropped no longer holds its parent.
-	kept := slices.Clone(ops)
+	kept = slices.Clone(ops)
 	for i := range slices.Backward(ops) {
 		if !kept[i].Implied {
 			continue
@@ -251,47 +245,49 @@ func (e *Editor) dropIdleSources(guard storage.WriteGuard, changeMeta *config.Me
 		}
 		idle, err := idleSource(e.schema, kept[i:], unsaved, saved)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if len(idle) > 1 {
 			if others == nil {
-				others, err = e.readOtherContent(guard, draft, draftMeta, changeMeta, ops, sessionID)
+				others, err = e.readOtherContent(guard, shared, sessionID)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 			idle, err = others.spare(e.schema, kept, i, idle)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		for _, offset := range slices.Backward(idle) {
+			dropped = append(dropped, kept[i+offset])
 			kept = slices.Delete(kept, i+offset, i+offset+1)
 		}
 	}
-	return kept, nil
+	return kept, dropped, nil
 }
 
 // otherContent is what one session's operations can act on without its own
-// creations: the committed configuration, and what the shared draft holds for
-// the pending changes of other sessions.
+// creations: the committed configuration, and what other sessions saved.
 type otherContent struct {
 	committed *config.Tree
-	draft     *config.Tree
-	pending   []config.PendingChange
+	saved     []config.PendingChange
 }
 
-// readOtherContent reads what spare judges for sessionID. draft,
-// draftMeta, changeMeta and ops are the shared draft and that session's change
-// file as the caller is about to write it. A failed listing or read is an
-// error: it never means that nobody else holds an entry. The caller MUST hold
-// guard. The change files of the configuration bound the loop.
-func (e *Editor) readOtherContent(guard storage.WriteGuard, draft *config.Tree, draftMeta, changeMeta *config.MetaTree, ops []config.StructuralOp, sessionID string) (*otherContent, error) {
-	committed, err := e.readCommittedTree(guard)
+// readOtherContent answers what spare judges for sessionID. shared is the saved
+// draft. Its record says what is of somebody else; its settings can still show
+// what the caller takes out. Lines of the configuration that this build does
+// not know refuse nothing here. The caller MUST hold guard.
+func (e *Editor) readOtherContent(guard storage.WriteGuard, shared savedDraft, sessionID string) (*otherContent, error) {
+	data, err := e.readCommitted(guard)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read config %s: %w", e.originalPath, err)
 	}
-	others := &otherContent{committed: committed, draft: draft}
+	committed, _, err := parseEditingConfig(string(data), e.schema)
+	if err != nil {
+		return nil, fmt.Errorf("parse config %s: %w", e.originalPath, err)
+	}
+	others := &otherContent{committed: committed}
 	add := func(change config.PendingChange) {
 		if change.SessionID == sessionID {
 			return
@@ -299,33 +295,13 @@ func (e *Editor) readOtherContent(guard storage.WriteGuard, draft *config.Tree, 
 		if change.Kind == config.PendingChangeDelete {
 			return // A deletion puts nothing at its address.
 		}
-		others.pending = append(others.pending, change)
+		others.saved = append(others.saved, change)
 	}
-	addAll := func(meta *config.MetaTree, ops []config.StructuralOp) {
-		for _, entry := range e.allSessionEntries(meta) {
-			add(config.PendingChangeFromSessionEntry(entry))
-		}
-		for i := range ops {
-			add(ops[i].PendingChange(e.schema))
-		}
+	for _, entry := range e.allSessionEntries(shared.meta) {
+		add(config.PendingChangeFromSessionEntry(entry))
 	}
-	addAll(draftMeta, nil)
-	addAll(changeMeta, ops)
-	files, err := guard.List(filepath.Dir(e.originalPath))
-	if err != nil {
-		return nil, fmt.Errorf("list pending changes before dropping an emptied entry: %w", err)
-	}
-	user, _, _ := strings.Cut(sessionID, "@")
-	own := changeUser(e.originalPath, ChangePath(e.originalPath, user))
-	for _, path := range e.selectChangeFiles(files) {
-		if changeUser(e.originalPath, path) == own {
-			continue // changeMeta and ops are that file.
-		}
-		_, meta, pending, err := e.readChangeFile(guard, path)
-		if err != nil {
-			return nil, err
-		}
-		addAll(meta, pending)
+	for i := range shared.record.Held {
+		add(shared.record.Held[i].PendingChange(e.schema))
 	}
 	return others, nil
 }
@@ -334,12 +310,11 @@ func (e *Editor) readOtherContent(guard storage.WriteGuard, draft *config.Tree, 
 // creation ops[at], a discard drops: all of them, unless the entry is there
 // without the creation. idle holds indexes from at, the creation first.
 //
-// An entry in the configuration: with a rename left, everything stays. The
-// shared draft may not hold that entry, or hold it for another session, and then
-// the rename alone cannot be replayed on it. The creation gives it a source
-// there, and the commit ignores the creation (withoutCommittedSources). With no
-// rename the creation goes: a toggle or deletion that finds nothing in the draft
-// changes nothing there.
+// An entry in the configuration: with a rename left, everything stays, because
+// the rename moves that entry. The draft and the commit both ignore the creation
+// while the configuration holds the entry (withoutCommittedSources). With no
+// rename the creation goes, and the toggles and deletions stay: they act on the
+// entry of the configuration.
 //
 // An entry another session saved: its toggles stay. A rename goes, because it
 // moved this session's entry and left the other one in place. A change that
@@ -360,10 +335,7 @@ func (others *otherContent) spare(schema *config.Schema, ops []config.Structural
 	if renamed {
 		return idle, nil
 	}
-	if walkPath(others.draft, schema, entry) == nil {
-		return idle, nil
-	}
-	saved, err := creationHasOwner(schema, creation.SourcePath(schema), others.pending)
+	saved, err := creationHasOwner(schema, creation.SourcePath(schema), others.saved)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +363,7 @@ func entryRemains(schema *config.Schema, tree *config.Tree, ops []config.Structu
 		if ops[i].Type != config.StructuralOpCreateEntry && !movesEntry(ops[i]) && !deletesNode(ops[i]) {
 			continue
 		}
-		if err := applyStructuralOps(tree, schema, ops[i:i+1], true); err != nil {
+		if err := applyStructuralOps(tree, schema, ops[i:i+1]); err != nil {
 			continue // It found nothing to act on, so it moved nothing.
 		}
 	}
@@ -520,7 +492,7 @@ func withoutCommittedSources(schema *config.Schema, committed *config.Tree, ops 
 		if ops[i].Type != config.StructuralOpCreateEntry && !movesEntry(ops[i]) && !deletesNode(ops[i]) {
 			continue
 		}
-		if err := applyStructuralOps(working, schema, ops[i:i+1], true); err != nil {
+		if err := applyStructuralOps(working, schema, ops[i:i+1]); err != nil {
 			continue // The conflict checks and the commit judge this operation.
 		}
 	}

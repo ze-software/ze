@@ -161,7 +161,15 @@ func (m *EditorManager) recoverCorruptChangeFile(username, fingerprint string) (
 		panic("BUG: pending-change removal returned an unknown outcome")
 	}
 	if us != nil {
-		if err := us.editor.ResumeSession(); err != nil {
+		err := us.editor.ResumeSession()
+		if cli.IsUnreadableDraft(err) {
+			// The editor works without the draft, as one that opens does
+			// (GetOrCreate), and the notices tell the user.
+			us.draftUnread = err
+			return outcome, discardErr
+		}
+		us.draftUnread = nil
+		if err != nil {
 			refusal := m.recoveryRefreshFailure(errors.Join(discardErr, m.mountedRefusal(err)))
 			us.editor = blockedRecoveryEditor(refusal)
 			delete(m.sessions, username)

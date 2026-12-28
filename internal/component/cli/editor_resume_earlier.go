@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md -- resuming the pending changes of an earlier session
-// Related: editor_draft.go -- ResumeSessionChanges, the rewrite of one session's records
+// Related: editor_resume.go -- ResumeSessionChanges, the one resume
 // Related: editor_session.go -- OrphanedSessions, the account and origin match
 // Related: model_commands_resume.go -- cmdResumeSession, the operator command
 
@@ -57,23 +57,45 @@ func errResumeLockFailed(sessionID string, cause error) error {
 // learns of a dropped connection only when SSH notices, which can be long
 // after the operator reconnected. The operator decides, as for
 // `discard session`. An editor with no session answers none.
+//
+// The saved draft is read again, because another login can have saved since the
+// screen was last refreshed. The resume itself refuses one that cannot be read.
 func (e *Editor) ResumableSessions() []string {
 	if e.session == nil {
 		return nil
 	}
-	return e.session.OrphanedSessions(e.ActiveSessions())
+	pending := e.ActiveSessions()
+	if e.store != nil {
+		saved, err := e.readSavedDraft(e.store)
+		if err == nil {
+			for _, session := range saved.sessions() {
+				if saved.stateOf(session) == noteHappened {
+					continue // Its changes are published, and only wait for their cleanup.
+				}
+				if saved.holds(session) { // A baseline line alone is no change.
+					pending = append(pending, session)
+				}
+			}
+			slices.Sort(pending)
+			pending = slices.Compact(pending)
+		}
+	}
+	return e.session.OrphanedSessions(pending)
 }
 
-// ResumeEarlierSession moves every pending change of sessionID to this session,
-// so that this session's `show | changes` and `commit now` include it. It
-// refuses an id ResumableSessions does not answer. A store failure is
-// returned, never reported as a resume.
-func (e *Editor) ResumeEarlierSession(sessionID string) error {
+// ResumeEarlierSession moves every pending change of each session named to this
+// session, so that this session's `show | changes` and `commit now` include it.
+// It refuses an id ResumableSessions does not answer, and then moves nothing. A
+// store failure is returned, never reported as a resume.
+func (e *Editor) ResumeEarlierSession(sessionIDs ...string) error {
 	if e.session == nil {
 		return errNoSessionSet
 	}
-	if !slices.Contains(e.ResumableSessions(), sessionID) {
-		return errResumeNotEarlierSession(sessionID, e.session.UserAtOrigin())
+	resumable := e.ResumableSessions()
+	for _, sessionID := range sessionIDs {
+		if !slices.Contains(resumable, sessionID) {
+			return errResumeNotEarlierSession(sessionID, e.session.UserAtOrigin())
+		}
 	}
-	return e.ResumeSessionChanges(sessionID)
+	return e.ResumeSessionChanges(sessionIDs...)
 }

@@ -102,6 +102,10 @@ func (e *Editor) RefreshCommittedView() error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock
 
+	// An own commit that was published is no pending change to replay.
+	if _, err := e.settle(guard); err != nil {
+		return err
+	}
 	return e.acceptCommittedView(guard)
 }
 

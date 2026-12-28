@@ -2,10 +2,10 @@
 // Related: editor_draft.go -- SaveDraft, LoadDraft and checkDraftChanged
 // Related: editor_draft_rebuild.go -- computes the settings from the record
 // Related: editor_resume.go -- a resume moves what the draft says of a session
-// Related: editor_discard_saved.go -- a discard takes the settings of a session out
-// Related: editor_create_entry.go -- a discard takes the operations out
+// Related: editor_take_out.go -- what a discard and a forced commit take out, and settleDraft
 // Related: editor_session_cleanup.go -- a commit takes out what it published
 // Related: editor_commit_force.go -- a forced commit takes out what it overrode
+// Related: editor_settle.go -- judges the notes of commits that did not finish
 
 package cli
 
@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -39,6 +38,12 @@ type savedDraft struct {
 	tree    *config.Tree
 	meta    *config.MetaTree
 	record  *config.DraftRecord
+	// typed names each setting that addUnsaved added, in the order of the change
+	// file. It is never stored: a save keeps the order in tree.
+	typed []string
+	// against is what the notes of record are judged by (stateOf), as it was when
+	// the draft was read. It is empty when there was no note.
+	against publication
 }
 
 // savedDraftReader is a store, or a guard of one.
@@ -64,22 +69,39 @@ func (e *Editor) readSavedDraft(reader savedDraftReader) (savedDraft, error) {
 	}
 	tree, meta, record, err := config.ParseDraft(string(data), config.NewSetParser(e.schema))
 	if err != nil {
-		return savedDraft{}, e.unreadableDraft(fmt.Errorf("%w: %w", errDraftUnreadable, err))
+		return savedDraft{}, e.unreadableDraft(fmt.Errorf("%w: %w", errDraftUnreadable, newUnreadText(data, err)))
 	}
-	return savedDraft{present: true, tree: tree, meta: meta, record: record}, nil
+	saved := savedDraft{present: true, tree: tree, meta: meta, record: record}
+	if len(record.Publishing) == 0 {
+		return saved, nil
+	}
+	if saved.against, err = e.readPublication(reader); err != nil {
+		return savedDraft{}, fmt.Errorf("judge the unfinished commits in %s: %w", path, err)
+	}
+	return saved, nil
 }
 
-// savedDraftToShow reads the settings of the shared draft for a command that
-// shows or compares them. present is false when nothing was ever saved. An error
+// savedDraftToShow answers the content of the shared draft for a command that
+// shows or compares it. present is false when nothing was ever saved. An error
 // is a refusal the operator can act on.
+//
+// With operations saved, the content is rebuilt, because the settings of the
+// draft file alone are not it: a member that was deleted and inserted again has
+// its delete among them and its insert in the record.
 func (e *Editor) savedDraftToShow() (tree *config.Tree, present bool, err error) {
 	// refuse-by-default: guards Model.savedSource -- an editor with no store has nowhere to save a draft, so there is none
 	if e.store == nil {
 		return nil, false, nil
 	}
-	draft, err := e.readSavedDraft(e.store)
+	saved, err := e.readSavedDraft(e.store)
 	if err == nil {
-		return draft.tree, draft.present, nil
+		tree, present = saved.tree, saved.present
+		if len(saved.record.Held) != 0 {
+			tree, present, err = e.savedContent()
+		}
+	}
+	if err == nil {
+		return tree, present, nil
 	}
 	if errors.Is(err, errDraftUnreadable) {
 		return nil, false, err
@@ -88,10 +110,39 @@ func (e *Editor) savedDraftToShow() (tree *config.Tree, present bool, err error)
 		"the configuration store did not answer, so nobody can tell what is saved", "run show doctor")
 }
 
-// readSavedDraftForEdit reads the shared draft for an edit, which is recorded
-// even when nobody can tell what is saved. known is false then, and the draft
-// is empty.
+// savedContent rebuilds the draft from the committed configuration, both read
+// under one lock.
+func (e *Editor) savedContent() (tree *config.Tree, present bool, err error) {
+	guard, err := e.store.AcquireLock(e.originalPath)
+	if err != nil {
+		return nil, false, fmt.Errorf("lock %s to read what is saved: %w", e.originalPath, err)
+	}
+	defer guard.Release() //nolint:errcheck // Nothing was written under it.
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return nil, false, err
+	}
+	data, err := e.readCommitted(guard)
+	if err != nil {
+		return nil, false, fmt.Errorf("read config %s: %w", e.originalPath, err)
+	}
+	committed, _, err := parseEditingConfig(string(data), e.schema)
+	if err != nil {
+		return nil, false, fmt.Errorf("parse config %s: %w", e.originalPath, err)
+	}
+	tree, err = e.rebuildDraft(draftRebuild{committed: committed, saved: saved})
+	return tree, saved.present, err
+}
+
+// readSavedDraftForEdit reads what is saved and not published yet, for an edit,
+// which is recorded even when nobody can tell. known is false then, and the draft
+// is empty. The caller MUST NOT store the draft.
 func (e *Editor) readSavedDraftForEdit(guard storage.WriteGuard) (draft savedDraft, known bool) {
+	draft, known = e.readStoredDraftForEdit(guard)
+	return draft.withoutPublished(), known
+}
+
+func (e *Editor) readStoredDraftForEdit(guard storage.WriteGuard) (draft savedDraft, known bool) {
 	draft, err := e.readSavedDraft(guard)
 	if err != nil {
 		draftLogger.Warn("saved draft not read; the edit is recorded without a look at what is saved",
@@ -102,9 +153,10 @@ func (e *Editor) readSavedDraftForEdit(guard storage.WriteGuard) (draft savedDra
 }
 
 // writeSavedDraft is the only writer of the shared draft: its settings and its
-// record are always one write. The record keeps the baseline of a session only
-// while that session has something saved.
+// record are always one write. The record keeps the baseline and the note of a
+// session only while that session has something saved.
 func (e *Editor) writeSavedDraft(guard storage.WriteGuard, draft savedDraft) error {
+	draft.dropIdleNotes()
 	for _, session := range draft.record.BaselineSessions() {
 		if !draft.holds(session) {
 			draft.record.DropBaseline(session)
@@ -115,7 +167,8 @@ func (e *Editor) writeSavedDraft(guard storage.WriteGuard, draft savedDraft) err
 	if err != nil {
 		return fmt.Errorf("prepare saved draft %s: %w", path, err)
 	}
-	if err := guard.WriteFile(path, []byte(content), 0o600); err != nil {
+	err = guard.WriteFile(path, []byte(content), 0o600)
+	if err != nil {
 		return fmt.Errorf("write saved draft %s: %w", path, err)
 	}
 	return nil
@@ -134,19 +187,12 @@ func (e *Editor) removeSavedDraft(guard storage.WriteGuard) error {
 	return fmt.Errorf("remove saved draft %s: %w", path, err)
 }
 
-// removeIdleDraft removes the shared draft when it holds nothing of anybody.
-func (e *Editor) removeIdleDraft(guard storage.WriteGuard) error {
-	draft, err := e.readSavedDraft(guard)
-	if err != nil {
-		return err
-	}
-	if !draft.present {
-		return nil
-	}
-	if !draft.idle() {
-		return nil
-	}
-	return e.removeSavedDraft(guard)
+// clone answers a copy whose owners and record can change on their own. The
+// settings are shared, because only a rebuild makes others.
+func (d savedDraft) clone() savedDraft {
+	d.meta = d.meta.Clone()
+	d.record = d.record.Clone()
+	return d
 }
 
 // holds reports whether sessionID has a saved setting or a saved operation.
@@ -186,7 +232,7 @@ func (d savedDraft) idle() bool {
 	if len(d.record.Held) != 0 {
 		return false
 	}
-	if d.record.Publishing != nil {
+	if len(d.record.Publishing) != 0 {
 		return false
 	}
 	return len(d.record.Overridden) == 0
@@ -199,46 +245,18 @@ func (d savedDraft) setHeld(sessionID string, ops []config.StructuralOp) {
 	d.record.Held = append(d.record.Held, ops...)
 }
 
-// dropRecordOf takes the saved operations and the baseline of sessionID out of
-// the record, and reports whether there were any.
+// dropRecordOf takes the saved operations, the note and the baseline of
+// sessionID out of the record, and reports whether there were any.
 func (d savedDraft) dropRecordOf(sessionID string) bool {
 	dropped := d.record.KeepHeld(sessionID, nil)
+	if d.record.DropNote(sessionID) {
+		dropped = true
+	}
 	if d.record.Baseline(sessionID) == config.ChangeBaselineExisting {
 		return dropped
 	}
 	d.record.DropBaseline(sessionID)
 	return true
-}
-
-// giveRecordTo moves the saved operations of sessions to owner, each in its
-// place, and makes joined the baseline of owner's saved changes. It reports
-// whether the record has to be written for it. The settings MUST have their new
-// owner already.
-func (d savedDraft) giveRecordTo(owner config.MetaEntry, sessions []string, joined config.ChangeBaseline) bool {
-	found := false
-	before := d.record.Baseline(owner.SessionKey())
-	for i := range d.record.Held {
-		op := &d.record.Held[i]
-		if !slices.Contains(sessions, op.SessionKey()) {
-			continue
-		}
-		op.User, op.Source, op.Time = owner.User, owner.Source, owner.Time
-		found = true
-	}
-	for _, session := range d.record.BaselineSessions() {
-		if slices.Contains(sessions, session) {
-			d.record.DropBaseline(session)
-			found = true
-		}
-	}
-	d.record.SetBaseline(owner, joined)
-	if before == joined {
-		return found
-	}
-	if d.holds(owner.SessionKey()) {
-		return true
-	}
-	return found
 }
 
 // unreadableDraft refuses an action over a saved draft that cannot be read.
@@ -270,14 +288,18 @@ func (e *Editor) SetDraftClearCommand(command string) {
 }
 
 // loadDraftAtOpen shows the saved draft in an editor that opens. A session
-// opens on the committed configuration when the draft is not readable, and
-// DraftNotice says so: the operator needs the editor to see what is there. A
-// store that does not answer still refuses.
+// opens on the committed configuration when the draft is not readable, or when
+// the view cannot be rebuilt from it, and DraftNotice says so: the operator
+// needs the editor to see what is there. A store that does not answer still
+// refuses.
 func (e *Editor) loadDraftAtOpen() error {
 	if e.LoadDraft() {
 		return nil
 	}
 	if errors.Is(e.draftProblem, errDraftUnreadable) {
+		return nil
+	}
+	if errors.Is(e.draftProblem, errViewNotRebuilt) {
 		return nil
 	}
 	return e.draftProblem
@@ -290,12 +312,38 @@ func (e *Editor) DraftNotice() string {
 	if e.draftProblem == nil {
 		return ""
 	}
+	return UnreadDraftNotice(e.draftProblem)
+}
+
+// saveNotice answers what the operator has to be told after a save: that what
+// another login of the account typed is not on the screen, and that an earlier
+// commit did not finish. A save asks nothing, and the next commit will.
+func (e *Editor) saveNotice() string {
+	if e.loginsUnshown == nil {
+		return e.UnfinishedCommitNotice()
+	}
+	var notice textbuf.Buffer
+	return notice.Str("Your changes are saved. What another login of yours typed and did not save is not shown here:\n").
+		Err(e.loginsUnshown).Str("\nSave it in that login, or type discard all there.\n").
+		Str(e.UnfinishedCommitNotice()).String()
+}
+
+// UnreadDraftNotice is the text of DraftNotice for problem, which MUST be the
+// error of the operation that could not show the saved draft.
+func UnreadDraftNotice(problem error) string {
 	var notice textbuf.Buffer
 	return notice.Str("This session shows the configuration without what was saved to the draft:\n").
-		Err(e.draftProblem).Byte('\n').String()
+		Err(problem).Byte('\n').String()
+}
+
+// IsUnreadableDraft reports whether err, from ResumeSession, says that nobody
+// can read the saved draft. The editor then works without it, and its owner
+// MUST tell the operator (UnreadDraftNotice).
+func IsUnreadableDraft(err error) bool {
+	return errors.Is(err, errDraftUnreadable)
 }
 
 // draftProblemStatus is a draft problem on the one line of a status.
 func draftProblemStatus(problem error) string {
-	return strings.ReplaceAll(problem.Error(), "\n", "; ")
+	return StatusLine(problem.Error())
 }

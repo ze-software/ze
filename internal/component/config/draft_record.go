@@ -7,6 +7,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"strings"
@@ -62,9 +63,9 @@ type DraftRecord struct {
 	// Held is each saved operation, in the order it was saved. Equal ones are
 	// separate operations.
 	Held []StructuralOp
-	// Publishing is the note of a commit that was about to publish, nil when
-	// there is none.
-	Publishing *PublishingNote
+	// Publishing is the note of each commit that was about to publish, at most
+	// one for a session. SetNote and DropNote keep it so.
+	Publishing []PublishingNote
 	// Overridden is each change that a commit takes from another account.
 	Overridden []OverriddenChange
 	// Joined is each setting that a resume put into the session that deletes or
@@ -112,6 +113,180 @@ func (r *DraftRecord) KeepHeld(sessionID string, pending []StructuralOp) bool {
 	dropped := len(kept) != len(r.Held)
 	r.Held = kept
 	return dropped
+}
+
+// DropHeld drops one saved operation for each of dropped, the last whose line is
+// the same, and reports whether there was one.
+func (r *DraftRecord) DropHeld(dropped []StructuralOp) bool {
+	left := make(map[string]int, len(dropped))
+	for i := range dropped {
+		left[formatStructuralLine(dropped[i])]++
+	}
+	kept := make([]StructuralOp, 0, len(r.Held))
+	for i := range slices.Backward(r.Held) {
+		line := formatStructuralLine(r.Held[i])
+		if left[line] != 0 {
+			left[line]--
+			continue
+		}
+		kept = append(kept, r.Held[i])
+	}
+	slices.Reverse(kept)
+	found := len(kept) != len(r.Held)
+	r.Held = kept
+	return found
+}
+
+// Clone answers a copy of the record. A change to either leaves the other as it
+// is.
+func (r *DraftRecord) Clone() *DraftRecord {
+	clone := *r
+	clone.Held = slices.Clone(r.Held)
+	clone.Publishing = slices.Clone(r.Publishing)
+	clone.Overridden = slices.Clone(r.Overridden)
+	clone.Joined = slices.Clone(r.Joined)
+	clone.baselines = slices.Clone(r.baselines)
+	return &clone
+}
+
+// NewOperations answers the operations of sessionID in ops that the record does
+// not hold yet, in their order. Two operations are the same when their lines
+// are, and equal lines are counted: of three equal ones in ops, a record that
+// holds two holds the first two.
+func (r *DraftRecord) NewOperations(sessionID string, ops []StructuralOp) []StructuralOp {
+	held := make(map[string]int, len(r.Held))
+	for i := range r.Held {
+		if r.Held[i].SessionKey() == sessionID {
+			held[formatStructuralLine(r.Held[i])]++
+		}
+	}
+	var fresh []StructuralOp
+	for i := range ops {
+		if ops[i].SessionKey() != sessionID {
+			continue
+		}
+		line := formatStructuralLine(ops[i])
+		if held[line] != 0 {
+			held[line]--
+			continue
+		}
+		fresh = append(fresh, ops[i])
+	}
+	return fresh
+}
+
+// FollowOwners gives a saved operation the session that pending, the change file
+// of one account, has the same line under, when the file no longer has it under
+// the session the record names. A resume that stopped before its last write
+// leaves the two apart, and the file is then the newer one: without this the
+// operation would count as new and act a second time. The operations of an
+// account that has none in pending keep their session. Equal lines are counted.
+//
+// A note goes with the operations of its commit. The session that has them now
+// can have other changes too, so the note then names no text (WithoutPublished).
+func (r *DraftRecord) FollowOwners(pending []StructuralOp) {
+	held := make(map[string]int, len(r.Held))
+	for i := range r.Held {
+		held[formatStructuralLine(r.Held[i])]++
+	}
+	filed := make(map[string]int, len(pending))
+	// moved holds, by the line without its start time, where the lines of
+	// pending are that the record does not have.
+	moved := make(map[string][]int)
+	for i := range pending {
+		line := formatStructuralLine(pending[i])
+		filed[line]++
+		if held[line] != 0 {
+			held[line]--
+			continue
+		}
+		timeless := timelessLine(&pending[i])
+		moved[timeless] = append(moved[timeless], i)
+	}
+	if len(moved) == 0 {
+		return
+	}
+	for i := range r.Held {
+		line := formatStructuralLine(r.Held[i])
+		if filed[line] != 0 {
+			filed[line]--
+			continue
+		}
+		timeless := timelessLine(&r.Held[i])
+		if len(moved[timeless]) == 0 {
+			continue
+		}
+		before := r.Held[i].SessionKey()
+		r.Held[i].Time = pending[moved[timeless][0]].Time
+		moved[timeless] = moved[timeless][1:]
+		r.moveNote(before, r.Held[i].SessionKey())
+	}
+}
+
+// moveNote gives the note of the session from, if there is one, to the
+// session to.
+func (r *DraftRecord) moveNote(from, to string) {
+	if from == to {
+		return
+	}
+	note, found := r.NoteOf(from)
+	if !found {
+		return
+	}
+	moved, err := note.WithoutPublished().ForSession(to)
+	if err != nil {
+		return // The note stays with the session it names, which still asks.
+	}
+	r.DropNote(from)
+	r.SetNote(moved)
+}
+
+// NoteOf answers the note of a commit of sessionID, and false when there is
+// none.
+func (r *DraftRecord) NoteOf(sessionID string) (PublishingNote, bool) {
+	at := r.noteIndex(sessionID)
+	if at < 0 {
+		return PublishingNote{}, false
+	}
+	return r.Publishing[at], true
+}
+
+// SetNote makes note the one note of its session.
+func (r *DraftRecord) SetNote(note PublishingNote) {
+	if at := r.noteIndex(note.session); at >= 0 {
+		r.Publishing[at] = note
+		return
+	}
+	r.Publishing = append(r.Publishing, note)
+}
+
+// DropNote removes the note of sessionID, and reports whether there was one.
+func (r *DraftRecord) DropNote(sessionID string) bool {
+	at := r.noteIndex(sessionID)
+	if at < 0 {
+		return false
+	}
+	r.Publishing = slices.Delete(r.Publishing, at, at+1)
+	return true
+}
+
+func (r *DraftRecord) noteIndex(sessionID string) int {
+	return slices.IndexFunc(r.Publishing, func(note PublishingNote) bool { return note.session == sessionID })
+}
+
+// MayHoldPublishingNote reports whether the text of a saved draft can hold the
+// note of a commit. It parses nothing, so it is cheap enough for every edit.
+// False says that there is none, and true says that ParseDraft has to look.
+func MayHoldPublishingNote(content []byte) bool {
+	return bytes.Contains(content, []byte(draftLinePrefix+draftPublishingWord))
+}
+
+// timelessLine is the line of op without the start time of its session. It
+// still names the account and where that account connected from.
+func timelessLine(op *StructuralOp) string {
+	timeless := *op
+	timeless.Time = time.Time{}
+	return formatStructuralLine(timeless)
 }
 
 // PublishingNote says that a commit of one session was about to replace one
@@ -413,8 +588,8 @@ func SerializeDraft(tree *Tree, meta *MetaTree, record *DraftRecord, schema *Sch
 
 func (r *DraftRecord) write(b *textbuf.Buffer) {
 	b.Str(draftHeaderLine).Byte('\n')
-	if r.Publishing != nil {
-		b.Str(r.Publishing.text()).Byte('\n')
+	for i := range r.Publishing {
+		b.Str(r.Publishing[i].text()).Byte('\n')
 	}
 	for i := range r.baselines {
 		b.Str(draftLine(draftHeldWord, r.baselines[i].text())).Byte('\n')
@@ -492,10 +667,10 @@ func (r *DraftRecord) readLine(schema *Schema, line string) error {
 		if note.text() != line {
 			return errDraftNote
 		}
-		if r.Publishing != nil {
+		if r.noteIndex(note.session) >= 0 {
 			return errDraftTwice
 		}
-		r.Publishing = &note
+		r.Publishing = append(r.Publishing, note)
 		return nil
 	case draftOverriddenWord:
 		change, err := parseOverriddenChange(rest)

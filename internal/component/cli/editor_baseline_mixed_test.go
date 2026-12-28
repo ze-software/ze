@@ -183,8 +183,8 @@ func TestSessionWithNothingPendingTakesNoPart(t *testing.T) {
 // of its own over the created file the result is a mix, also after a reopen,
 // and with none it takes the baseline of the resumed changes.
 // PREVENTS: the second resume picking one of two baselines.
-// MUTATION: pass []string{oldSessionID} alone to recordJoinedBaseline in
-// ResumeSessionChanges, and the case with own changes is refused as created.
+// MUTATION: pass earlier in place of sessions to recordJoinedBaseline in
+// resume, and the case with own changes is refused as created.
 func TestResumeSessionChangesJoinsTheBaseline(t *testing.T) {
 	for _, saved := range []bool{false, true} {
 		for _, own := range []bool{false, true} {
@@ -334,13 +334,15 @@ func (g *failAfterDraftGuard) WriteFile(path string, data []byte, mode fs.FileMo
 	return g.WriteGuard.WriteFile(path, data, mode)
 }
 
-// VALIDATES: when the resume of one session fails after it moved the saved
-// changes, a commit in the same editor is refused by what those changes were
-// made over: a mix with changes of its own, else their own baseline.
-// PREVENTS: the open editor merging the moved changes into a file created
-// meanwhile, because it kept the baseline from before the resume.
-// MUTATION: set e.baseline at the end of ResumeSessionChanges, after the
-// change-file write, in place of before the writes.
+// VALIDATES: when the resume of one session fails before the change-file write,
+// the resumed changes stay with that session. A commit in the same editor is
+// refused as a mix when it has changes of its own. Else it shows, applies and
+// takes nothing, and once the resume completes the commit is refused by what
+// the resumed changes were made over.
+// PREVENTS: the open editor merging the resumed changes into a file created
+// meanwhile, or losing them to a commit that had nothing to apply.
+// MUTATION: set e.baseline at the end of resume, after the change-file write,
+// in place of before the writes, and the case with own changes commits.
 func TestCommitAfterAFailedResumeInTheSameEditor(t *testing.T) {
 	for _, own := range []bool{false, true} {
 		t.Run(map[bool]string{false: "nothing pending", true: "own changes"}[own], func(t *testing.T) {
@@ -351,15 +353,41 @@ func TestCommitAfterAFailedResumeInTheSameEditor(t *testing.T) {
 			createConfig(t, store, configPath, bobConfig)
 
 			ed := secondAliceSession(t, failAfterDraftStore{Storage: store, configPath: configPath}, configPath)
-			want := ErrConfigCreated
 			if own {
 				setDescription(t, ed, "alice-value")
-				want = ErrConfigMixed
-			}
-			require.ErrorIs(t, ed.ResumeSessionChanges(first.SessionID()), errChangeFileWrite)
+				require.ErrorIs(t, ed.ResumeSessionChanges(first.SessionID()), errChangeFileWrite)
 
-			_, err := ed.CommitSession()
-			require.ErrorIs(t, err, want)
+				_, err := ed.CommitSession()
+				require.ErrorIs(t, err, ErrConfigMixed)
+				assert.Equal(t, bobConfig, readActive(t, store, configPath))
+				return
+			}
+
+			savedOf := func(session string) []config.SessionEntry {
+				t.Helper()
+				draft, err := ed.readSavedDraft(store)
+				require.NoError(t, err)
+				return draft.meta.SessionEntries(ed.schema, session)
+			}
+			before := savedOf(first.SessionID())
+			require.Len(t, before, 1)
+			require.Equal(t, "edge-one", before[0].Entry.Value)
+
+			require.ErrorIs(t, ed.ResumeSessionChanges(first.SessionID()), errChangeFileWrite)
+			assert.NotContains(t, ed.WorkingContent(), "edge-one", "the screen does not show what did not move")
+			result, err := ed.CommitSession()
+			require.NoError(t, err)
+			require.Empty(t, result.Conflicts)
+			require.Zero(t, result.Applied, "the commit has nothing to apply")
+			assert.Equal(t, bobConfig, readActive(t, store, configPath))
+			assert.Equal(t, before, savedOf(first.SessionID()), "the change stays pending under its session")
+			assert.Empty(t, savedOf(ed.SessionID()))
+
+			ed.store = store
+			require.NoError(t, ed.ResumeSessionChanges(first.SessionID()))
+			assert.Contains(t, ed.WorkingContent(), "edge-one")
+			_, err = ed.CommitSession()
+			require.ErrorIs(t, err, ErrConfigCreated)
 			assert.Equal(t, bobConfig, readActive(t, store, configPath))
 		})
 	}

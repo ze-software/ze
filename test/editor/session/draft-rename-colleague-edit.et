@@ -1,0 +1,68 @@
+# Test: a colleague's setting in an interface you rename stays where they typed it
+# QUESTION: you rename an interface, a colleague saves a setting under its old
+#           name, you save and then discard the rename. What does the draft hold
+#           each time, and what does the colleague's commit publish? A unit test
+#           drives one editor; this needs two people who type.
+# VALIDATES: after your save the draft holds the new name with the committed
+#            content, and the old name with marie's setting alone; after your
+#            discard it holds the old name with the committed content and her
+#            setting; her commit publishes that and no new name (AC-47)
+# PREVENTS: a setting of a colleague that moves with your rename, or a new name
+#           that is left in the draft and committed by somebody else
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+
+# Thomas renames and does not save yet.
+session=thomas:user=thomas,origin=ssh
+input=type:text=rename interface dummy sibling to spare
+input=enter
+expect=error:none
+
+# Marie does not see that rename, and saves a setting under the old name.
+session=marie:user=marie,origin=ssh
+input=type:text=set interface dummy sibling mtu 1500
+input=enter
+expect=key:path=file/active/test.conf.change.marie:contains=set interface dummy sibling mtu 1500
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy sibling mtu 1500
+
+session=thomas
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy spare description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy spare mtu 1300
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy sibling mtu 1500
+expect=key:path=file/active/test.conf.draft:not-contains=set interface dummy sibling description
+
+input=type:text=discard interface dummy spare
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy sibling description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy sibling mtu 1500
+expect=key:path=file/active/test.conf.draft:not-contains=spare
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+session=marie
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=set interface dummy sibling description untouched
+expect=key:path=file/active/test.conf:contains=set interface dummy sibling mtu 1500
+expect=key:path=file/active/test.conf:not-contains=spare
+expect=key:path=file/active/test.conf.draft:absent

@@ -1,0 +1,63 @@
+# Test: discarding a saved rename puts the old name back in the saved draft
+# QUESTION: after `discard <path>` of a saved rename, what do the stored draft
+#           and the screen hold? A unit test calls the editor; this one types
+#           the commands, and reads the draft that the next login would read.
+# VALIDATES: the draft holds the interface at its committed name with all its
+#            content, and keeps the other saved change; the discard of the last
+#            saved change removes the draft (AC-8)
+# PREVENTS: a renamed interface that stays in the saved draft after its discard
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+# The second change keeps the draft in place after the first discard.
+input=type:text=rename interface dummy sibling to spare
+input=enter
+expect=error:none
+input=type:text=set bgp router-id 5.6.7.8
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=rename interface dummy sibling to spare
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy spare description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy spare mtu 1300
+expect=key:path=file/active/test.conf.draft:not-contains=set interface dummy sibling
+
+input=type:text=discard interface dummy spare
+input=enter
+expect=error:none
+expect=status:contains=Discarded: interface dummy spare
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy sibling description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy sibling mtu 1300
+expect=key:path=file/active/test.conf.draft:contains=set bgp router-id 5.6.7.8
+expect=key:path=file/active/test.conf.draft:not-contains=spare
+expect=key:path=file/active/test.conf.change.thomas:absent
+expect=content:contains=dummy sibling
+expect=content:contains=5.6.7.8
+expect=content:not-contains=spare
+
+# Nobody has anything saved after this one, so the draft goes.
+input=type:text=discard bgp router-id
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:absent
+expect=content:contains=dummy sibling
+expect=content:contains=1.2.3.4
+expect=content:not-contains=5.6.7.8
+expect=key:path=file/active/test.conf:contains=dummy sibling
+expect=key:path=file/active/test.conf:not-contains=spare

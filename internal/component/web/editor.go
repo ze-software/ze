@@ -34,6 +34,9 @@ type userSession struct {
 	editor       contract.Editor
 	mu           sync.Mutex // Serializes Editor method calls for this user.
 	lastActivity time.Time
+	// draftUnread says why editor does not show the saved draft, while nobody can
+	// read it (resumeAgain). Guarded by mu.
+	draftUnread error
 }
 
 // EditorManager manages per-user Editor instances for the web interface.
@@ -95,6 +98,23 @@ type EditorManager struct {
 	historyRetirementError error
 }
 
+// resumeAgain takes in the saved draft once it can be read, in an editor that
+// opened without it, and answers what the user has to be told until then. While
+// the draft is the text that was refused, it parses nothing. The caller MUST
+// hold us.mu.
+func (m *EditorManager) resumeAgain(us *userSession) string {
+	if us.draftUnread == nil {
+		return ""
+	}
+	if !cli.DraftStillUnreadable(m.store, m.configPath, us.draftUnread) {
+		us.draftUnread = us.editor.ResumeSession()
+	}
+	if us.draftUnread == nil {
+		return ""
+	}
+	return cli.UnreadDraftNotice(m.sessionRefusal(us.draftUnread))
+}
+
 // NewEditorManager creates an EditorManager for the given storage backend and config path.
 // Default limits: 50 concurrent sessions, 1 hour idle timeout.
 // The owner MUST join HTTP handlers, then call Close before releasing store.
@@ -152,6 +172,11 @@ func (m *EditorManager) SetConfigSource(read func() ([]byte, error), commit func
 // GetOrCreate returns the existing userSession for the given username, or creates
 // a new one backed by a fresh Editor and EditSession. When the session count exceeds
 // maxSessions, idle sessions older than idleTimeout are evicted.
+//
+// A saved draft that nobody can read does not stop the editor from opening: it
+// shows the committed configuration with what the user has not saved, and
+// WindowNotices tells the user. Each later call looks whether the draft changed,
+// and only then tries it again (resumeAgain).
 func (m *EditorManager) GetOrCreate(username string) (*userSession, error) {
 	if err := validateEditorUsername(username); err != nil {
 		return nil, err
@@ -162,6 +187,12 @@ func (m *EditorManager) GetOrCreate(username string) (*userSession, error) {
 	if us, ok := m.sessions[username]; ok {
 		us.lastActivity = time.Now()
 		m.mu.Unlock()
+		// Another request that has the editor now goes first; it, or the next
+		// notice, tries the draft in place of this one.
+		if us.mu.TryLock() {
+			m.resumeAgain(us)
+			us.mu.Unlock()
+		}
 		return us, nil
 	}
 
@@ -185,14 +216,16 @@ func (m *EditorManager) GetOrCreate(username string) (*userSession, error) {
 
 	session := m.editSessionFactory(username, "web")
 	ed.SetSession(session)
-	if err := ed.ResumeSession(); err != nil {
-		return nil, m.mountedRefusal(err)
+	resumeErr := ed.ResumeSession()
+	if resumeErr != nil && !cli.IsUnreadableDraft(resumeErr) {
+		return nil, m.mountedRefusal(resumeErr)
 	}
 
 	us := &userSession{
 		showHints:    true,
 		editor:       ed,
 		lastActivity: time.Now(),
+		draftUnread:  resumeErr,
 	}
 	m.sessions[username] = us
 
@@ -486,8 +519,11 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 		hookErr = hook()
 	}
 	if hookErr != nil {
-		_ = storage.ClearCandidate(m.store, m.configPath)
-		return nil, "", hookErr
+		warning, err := us.editor.SettleFailedCommit(hookErr)
+		if err != nil {
+			return nil, "", err
+		}
+		result.Warnings = append(result.Warnings, warning)
 	}
 	result.Warnings = append(result.Warnings, cli.PostReloadCommitWarnings()...)
 	if err := us.editor.MarkCommittedContent(content); err != nil {
@@ -906,6 +942,7 @@ func (m *EditorManager) ContentAtPath(username string, path []string) string {
 	us, ok := m.sessions[username]
 	m.mu.RUnlock()
 
+	// refuse-by-default: guards EditorManager.GetOrCreate -- it alone gives a user a session, and without one there is no candidate to show
 	if !ok {
 		return ""
 	}

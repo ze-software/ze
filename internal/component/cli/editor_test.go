@@ -5623,17 +5623,19 @@ func TestCheckDraftChangedFilesystemMtimeDetection(t *testing.T) {
 
 	// Create an initial draft by writing directly (simulating another user's save).
 	draftPath := DraftPath(configPath)
-	err = store.WriteFile(draftPath, []byte("# ze-draft\nset bgp router-id 5.6.7.8\n"), 0o600)
+	err = store.WriteFile(draftPath, []byte("# ze-draft\n#alice @ssh %2026-01-01T00:00:00Z set bgp router-id 5.6.7.8\n"), 0o600)
 	require.NoError(t, err)
 
-	// Seed mtime (first poll).
-	changed, _ := ed.checkDraftChanged()
-	assert.False(t, changed, "first poll should seed mtime, not report change")
+	// No draft was there when the editor opened, so the first one is news.
+	changed, first := ed.checkDraftChanged()
+	assert.True(t, changed, "the first poll reports a draft written after the editor opened")
+	assert.Equal(t, "Draft updated by another session", first)
+	assert.Contains(t, ed.WorkingContent(), "5.6.7.8", "the editor shows the first draft")
 
 	// Write a newer draft and poll until filesystem mtime granularity has advanced enough
 	// for CheckDraftChanged to detect it.
 	require.Eventually(t, func() bool {
-		writeErr := store.WriteFile(draftPath, []byte("# ze-draft\nset bgp router-id 9.9.9.9\n"), 0o600)
+		writeErr := store.WriteFile(draftPath, []byte("# ze-draft\n#alice @ssh %2026-01-01T00:00:00Z set bgp router-id 9.9.9.9\n"), 0o600)
 		if writeErr != nil {
 			return false
 		}

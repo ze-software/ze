@@ -1961,11 +1961,12 @@ chain, a route, the group and peer resolution, a dynamic group's template) is
 shown in the engine's words, with the key as written.
 
 The editor door runs the check over the tree the commit is about to WRITE, not
-over the draft. `Editor.SaveDraft` validates the shared draft base plus this
-session's entries; a commit writes the committed file plus this session's
-entries. The two agree only while no other session holds a saved draft, so
-`validateStagedTree` runs at each of the two commit writes and makes the checked
-config and the staged config the same config.
+over the draft. `Editor.SaveDraft` validates the committed configuration with
+this session's changes, which is what its commit would write, so a colleague's
+saved mistake never refuses a save. Another commit can still come between, and a
+save leaves out a change that does not fit, so `validateStagedTree` runs at each
+of the two commit writes and makes the checked config and the staged config the
+same config.
 
 <!-- source: internal/component/bgp/config/peers.go -- peersAndDynamicGroups -->
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validatePeerProcessCapsOnGraph -->

@@ -256,9 +256,25 @@ is, so `discard all` and `discard <path>` keep their meaning.
 session of your own account over the same access (SSH, or the attached
 console): its assignments and structural operations, saved or not. They
 become changes of your session, so `show | changes` lists them and
-`commit now` publishes them. `resume session all` takes over every such
-session, oldest first, so where two of them set the same leaf the later value
-stands. The answer lists what was taken over. Another account's session, your
+`commit now` publishes them. A change that was not saved stays not saved.
+`resume session all` takes over every such session at once. Where two sessions
+set the same leaf, the value of the session that started later stays, whichever
+of them you resume. This includes the session you are in. The answer lists what
+was taken over, and then each value that was replaced. For example, an older
+session left mtu 1400 and a later one 1500:
+
+```
+Two of your sessions had changed the same settings, and the change of the later session was kept:
+- interface dummy target mtu 1400
++ interface dummy target mtu 1500
+```
+
+A list of values works the same way: a value that the later session added or
+deleted is added to, or taken out of, the list that the earlier one typed.
+
+A secret shows as a placeholder there. A resume that fails, for example because
+a file could not be written, loses nothing and applies nothing twice: run it
+again. Another account's session, your
 own session and an id that no session holds are refused and name
 `show sessions`. `resume session all` with nothing to resume is refused the
 same way, and so is `resume` without `session`. The command needs the
@@ -267,7 +283,8 @@ typing them does.
 [Session mode](#editing-modes) describes when the editor offers it.
 <!-- source: internal/component/cli/editor_resume_earlier.go -- ResumableSessions, ResumeEarlierSession, errResumeNotEarlierSession, errResumeNoEarlierSession -->
 <!-- source: internal/component/cli/model_commands_resume.go -- cmdResumeSession -->
-<!-- source: internal/component/cli/editor_draft.go -- ResumeSessionChanges -->
+<!-- source: internal/component/cli/editor_resume.go -- ResumeSessionChanges, resume -->
+<!-- source: internal/component/cli/editor_resume_notice.go -- resumeNoticeText -->
 
 In an editing session a bare `discard` is refused and names both forms above.
 Without an editing session, a bare
@@ -510,8 +527,10 @@ In the SSH editor and the web terminal, `commit now` is refused when your
 change conflicts with another user's pending change (LIVE) or with a value
 committed since you made it (STALE). `commit now force` applies your change
 anyway. Each other user's pending change that it overrides is removed from that
-user's change file, or from the shared draft when they already ran `save`, and
-nothing else of theirs is touched. Their next commit does not bring it back. Every
+user's change file, and from the shared draft when they already ran `save`. With a
+rename or a copy go the settings that user made at its new name. Nothing else of
+theirs is touched, and the shared draft then shows what you committed there.
+Their next commit does not bring the change back. Every
 editor session of theirs, SSH or web, reports "Your change at <path> was
 discarded by <you>'s forced commit" once: an SSH session on its status line at
 its next check for changes by other sessions (every two seconds, a check that
@@ -563,6 +582,17 @@ nobody else committed.
 <!-- source: internal/component/config/change_file.go -- PendingChange.Summary -->
 <!-- source: internal/component/config/confirm/confirm.go -- ErrPending -->
 
+A commit that holds a `deactivate` or an `activate` is refused when somebody else
+removed the entry around it since you made the change. Ze does not bring the entry
+back with your setting alone, also not with `commit now force`. Sometimes Ze cannot
+tell whether the entry was removed, because the configuration you made the change
+over is not stored any more, for example after the file was replaced outside Ze.
+The commit is then refused with "Ze cannot tell whether somebody removed <entry>".
+In both cases nothing is applied and your changes stay pending: `discard <entry>`
+drops those in that entry, and you can commit the rest.
+<!-- source: internal/component/cli/editor_activation_baseline.go -- targetIsNew, textGone -->
+<!-- test: internal/component/cli/editor_activation_refreshed_view_test.go TestActivationForcedAfterViewRefresh, TestActivationWithoutItsTextIsRefused -->
+
 A newly created list entry is a pending change even when it contains no leaf
 values. `show | changes` lists it as `set <entry path>`. Loading a block such as
 an empty dummy interface or an interface-only static next hop preserves that
@@ -573,22 +603,42 @@ another pending edit or the committed configuration still owns it. Newly
 materialized list-entry ancestors are removed too when nothing still owns them;
 existing ancestors are retained.
 <!-- source: internal/component/cli/editor_draft.go -- writeThroughCreate -->
-<!-- source: internal/component/cli/editor_create_entry.go -- pruneDiscardedCreations -->
+<!-- source: internal/component/cli/editor_take_out.go -- takeOut, settleDraft -->
 
 You can delete a list entry, a container or a whole list and then set parts of
 it again. The commit replaces the committed content with what you set after the
 delete, however many times you save in between. Discarding the deleted path
-brings the committed content back whole, unless you also renamed an entry above
-it. In that case the discard still cancels the delete, so the commit keeps the
-content, but once saved your view does not show the content again before the
-commit. After the delete you can also rename or copy another entry to the
+brings the committed content back whole, saved or not, also below an entry that
+you renamed. After the delete you can also rename or copy another entry to the
 deleted name. The commit then puts that entry in place of the committed one.
+
+What another login of your account typed there and did not save stays pending in
+that login.
+<!-- source: internal/component/cli/editor_saved_delete.go -- restoreOtherAssignments -->
 
 Discarding a saved copy removes the new name and leaves the source as it is.
 Discarding a saved rename of a committed entry removes the new name and brings
-back the name the configuration holds. After `rename a to b` and `rename b to c`
-that is `a`, not `b`.
-<!-- source: internal/component/cli/editor_saved_delete.go -- restoreDeletedNodes, restoreMovedEntries -->
+back the name the configuration holds. What you set at the new name goes with it.
+A setting that another user saved at the old name stays, with its owner.
+
+`rename a to b` and `rename b to c` with no save between them are one change, and
+discarding `c` brings back `a`. With a save between them they are two changes.
+Discarding `c` then brings back `b`, and discarding `a` or `b` brings back `a`.
+
+The discard of a rename or a copy is refused when Ze cannot read the pending
+changes of another user, because that user can have a change at the name that
+goes. The message gives the cause. Nothing is discarded, and you can try again
+once it is repaired.
+<!-- source: internal/component/cli/editor_take_out.go -- takeOut, takeAlong, readColleagueFiles -->
+<!-- source: internal/component/config/change_file_merge.go -- CoalesceRenameOps -->
+
+When the last saved change of all users is discarded or committed, the saved
+draft is gone, and `show saved` answers `(no saved draft)`. An open SSH editor
+follows the draft: when another session saves, or removes the draft, the view
+changes at the next check, and the status line says "Draft updated by another
+session". Your own unsaved changes stay on the screen.
+<!-- source: internal/component/cli/editor_take_out.go -- settleDraft -->
+<!-- source: internal/component/cli/editor_draft.go -- checkDraftChanged, showChangedDraft -->
 
 An entry you created with `set` alone can be renamed or copied before you commit
 it, saved or not. `show | changes` then lists its creation as one more change,
@@ -616,7 +666,8 @@ the materialized entry without moving it back through its old name; another
 session's new entry at that old name is preserved. String keys containing spaces
 or `#` keep their boundaries through save, rename, copy, commit and discard,
 including leaf-list member toggles below those keys.
-<!-- source: internal/component/cli/editor_create_entry.go -- planCreations, prepareDraftReplay, rebaseCreatedMetadata, pruneCreationMaterializations -->
+<!-- source: internal/component/cli/editor_create_entry.go -- planCreations, rebaseCreatedMetadata -->
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- rebuildDraft, saveOperations -->
 <!-- source: internal/component/config/meta.go -- SessionEntries -->
 <!-- source: internal/component/config/change_file.go -- structural operation codecs -->
 
@@ -676,7 +727,13 @@ below. Without an active session, comparison also uses that tree view.
 `show saved` and `show | compare saved` report `(no saved draft)` when nobody saved one.
 A saved draft that cannot be read is refused with the command that clears it, as
 `save` refuses it. Its text is never printed, because it can hold the secrets of
-every user who saved.
+every user who saved. When one line is damaged, the refusal gives its number only.
+A damaged file of your own pending changes is refused in the same way.
+`discard all` removes it, with the unsaved changes of every login of your account.
+In the browser, use `/config/recover`.
+<!-- source: internal/component/cli/editor_unread_text.go -- unreadText -->
+<!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath -->
+
 An unchanged scoped comparison produces empty output. Tree comparisons can show
 a modified leaf's replacement value with a `*` marker. The line comparison used
 for flat set commands keeps separate removed and added statements: matching
@@ -1000,16 +1057,53 @@ The browser automatically resumes pending changes from your earlier web
 sessions. It keeps your SSH intent separate. Saving publishes your assignments
 into the shared draft while retaining your own live candidate; it does not
 import another session's draft values into your view or the candidate text
-used for validation.
+used for validation. Values that a later web session replaced are named in the
+notification bar.
+
+When the saved draft cannot be read, the browser still opens. It shows the
+committed configuration with the changes you did not save, and records your
+edits. The notification bar says so and gives the command that clears the
+draft. Save, commit, resume and discard are refused until then. Once the draft is
+readable or cleared, the browser resumes your changes by itself. Until the draft
+changes, your view does not follow what others commit.
+<!-- source: internal/component/web/window_notices.go -- draftNotice -->
+<!-- source: internal/component/web/editor.go -- resumeAgain -->
 <!-- source: internal/component/cli/editor_resume.go -- ResumeSession, workingSessionMetadata -->
 <!-- source: internal/component/cli/editor_draft.go -- SaveDraft -->
 
-After a commit applies, cleanup can still fail. The warning names the cause.
-The configuration is already in use; do not repeat the commit. Keep the session
-files and use `show | changes all` to review the retained changes before repairing
-the reported failure. Avoid removing the shared change file: it can still hold
-another session's pending work.
+After a commit applies, a warning can still follow. The configuration is in use, so
+do not make the changes again:
+
+- **"commit applied, but its session cleanup failed"**: the next command that
+  changes something finishes the cleanup. Type `save` to do it now.
+- **"the commit is stored as the configuration, but an error followed"**: the
+  warning gives the error. Run `show doctor`.
 <!-- source: internal/component/cli/editor_session_cleanup.go -- sessionCleanupWarning -->
+<!-- source: internal/component/cli/editor_publishing_note.go -- resolveFailedCommit -->
+
+Ze notes in the saved draft that a commit is about to be published. When a commit
+stops halfway, the note keeps the changes from being applied twice:
+
+| Ze says | It means | Type |
+|---------|----------|------|
+| "your commit is still being applied" | the daemon has not answered yet. If `ze` stopped, this ends when it starts again | wait, then the same command |
+| "an earlier commit of yours did not finish" | Ze cannot tell whether the commit was applied. The daemon stopped before it answered, or the configuration was replaced since, by a rollback for example | `commit now force` or `discard all` |
+
+In the second case `commit now` lists the changes. Compare them with the
+configuration in use, because they may already be there:
+
+- `commit now force` applies all of them to the configuration as it is now. If they
+  were applied before, this does it once more: a swap of two names is then undone.
+- `discard all` drops them and leaves the configuration as it is.
+- `discard <path>` drops one change. Do this when a forced commit says that a change
+  does not fit the configuration. After the last one, Ze stops asking.
+
+Until you choose, new edits are not recorded. `save` works and repeats the notice.
+You also see the notice when you open the editor, and in the notification bar of the
+browser. When the commit was made in an earlier session, first take its changes over
+with the `resume session` command that the notice gives.
+<!-- source: internal/component/cli/editor_settle.go -- settleForEdit, refuseUnfinished, refuseWhileCommitRuns, UnfinishedCommitNotice -->
+<!-- source: internal/component/web/window_notices.go -- draftNotice -->
 
 **Backup mode** (`ze config edit --backup <artifact> [config-name]`): the
 editor opens a config inside a backup artifact (a `.zefs` file that `ze data
@@ -1091,7 +1185,7 @@ drafts and other accounts' changes stay separate.
 <!-- source: internal/component/config/cli/cmd_show.go -- openBackupShowEditor -->
 <!-- source: internal/component/config/cli/cmd_diff.go -- readDiffSource -->
 <!-- source: internal/component/cli/editor.go -- NewEditorWithStorage -->
-<!-- source: internal/component/cli/editor_resume.go -- resumeSession -->
+<!-- source: internal/component/cli/editor_resume.go -- resume -->
 <!-- source: internal/component/cli/editor_commit.go -- commitSessionCandidate -->
 
 A stored editor's direct `Save` needs its owning publication callback when the

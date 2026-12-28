@@ -71,10 +71,16 @@ func artifactSessionOperation(action string) artifactOperation {
 			defer func() { err = errors.Join(err, ed.Close()) }()
 			ed.SetDraftClearCommand(artifactDraftClear(artifactValue(args, "artifact"), name))
 			ed.SetSession(editor.NewEditSession(user, "local"))
+			var warnings []string
+			ed.SetReplacedReport(func(text string) { warnings = append(warnings, text) })
+			// Before the resume: a candidate in an artifact is no running commit.
+			ed.SetOfflinePromotion()
 			if err := ed.ResumeSession(); err != nil {
 				return err
 			}
-			ed.SetOfflinePromotion()
+			if len(warnings) != 0 {
+				result["warnings"] = warnings
+			}
 			ed.SetPreCommitValidate(func(candidate string) error {
 				if len(candidate) > artifact.TextBytesMax {
 					return errors.New("the candidate exceeds the 4 MiB artifact text limit")
@@ -157,14 +163,18 @@ func artifactSessionOperation(action string) artifactOperation {
 				}
 				if committed.Applied > 0 {
 					if err := ed.NotifyReload(); err != nil {
-						return err
+						warning, err := ed.SettleFailedCommit(err)
+						if err != nil {
+							return err
+						}
+						committed.Warnings = append(committed.Warnings, warning)
 					}
 					if err := ed.MarkCommittedContent(content); err != nil {
 						committed.Warnings = append(committed.Warnings, err.Error())
 					}
 					result["committed"] = true
 				}
-				warnings := append([]string(nil), committed.Warnings...)
+				warnings = append(warnings, committed.Warnings...)
 				for _, issue := range validation.Warnings {
 					warnings = append(warnings, issue.Message)
 				}

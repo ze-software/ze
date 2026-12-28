@@ -1,6 +1,5 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- session-owned consumption.
 // Related: editor_draft.go -- saving moves only the current session's leaves.
-// Related: editor_saved_delete.go -- the leaves a save leaves behind.
 // Related: editor_commit.go -- accepted publication consumes its structural ops too.
 
 package cli
@@ -16,37 +15,31 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// sessionCleanupWarning reports a cleanup failure only after publication.
-// The shared change file can still belong to another origin, so recovery
-// starts with read-only inspection rather than another commit or a discard.
+// sessionCleanupWarning reports a cleanup that failed after the publication.
+// The operator has nothing to repair or to review: the note of the commit is
+// still in the draft, so the next command settles it (settle).
 func sessionCleanupWarning(err error) *opererr.Error {
 	return opererr.Wrap(err,
 		"commit applied, but its session cleanup failed",
-		"The configuration is already in use; do not repeat the commit. "+
-			"Keep the session files and review the retained changes before repairing the reported failure",
-		"show | changes all")
+		"the configuration is in use, and the next command that changes something in this session finishes the cleanup. "+
+			"What could not be written",
+		"save")
 }
 
 // consumeSessionChangeEntries removes every leaf of the current session from a
 // parsed sparse change file (consumeChangeEntriesOf).
 func (e *Editor) consumeSessionChangeEntries(tree *config.Tree, meta *config.MetaTree) error {
-	return e.consumeChangeEntriesOf(tree, meta, e.session.ID, nil)
+	return e.consumeChangeEntriesOf(tree, meta, e.session.ID)
 }
 
 // consumeChangeEntriesOf removes the leaves of sessionID from a parsed sparse
 // change file. Rebuild each affected leaf from its surviving metadata using
 // the normal entry producer: another session can own another value or member
 // at that same path. The caller MUST hold the config guard.
-// keep, when not nil, answers true for a leaf that stays with its owner, value
-// and stored secret unchanged: SaveDraft keeps what a recorded delete removes
-// again at the next replay (assignmentsUnderDelete). Publication and discard
-// end the session's operations too, so they pass nil and nothing stays.
 // Loops are bounded by the parsed change file's entries and members.
-func (e *Editor) consumeChangeEntriesOf(tree *config.Tree, meta *config.MetaTree, sessionID string, keep func(config.EditTokens) (bool, error)) error {
+func (e *Editor) consumeChangeEntriesOf(tree *config.Tree, meta *config.MetaTree, sessionID string) error {
 	entries := meta.SessionEntriesOrdered(e.schema, sessionID, tree)
-	if keep == nil {
-		meta.RemoveSession(sessionID)
-	}
+	meta.RemoveSession(sessionID)
 	seen := make(map[string]bool, len(entries))
 	for _, entry := range entries {
 		key := entry.Path.String()
@@ -54,39 +47,37 @@ func (e *Editor) consumeChangeEntriesOf(tree *config.Tree, meta *config.MetaTree
 			continue
 		}
 		seen[key] = true
-		parts := entry.Path
-		leaf := parts[len(parts)-1]
-		parent := parts[:len(parts)-1]
-		if keep != nil {
-			stays, err := keep(parts)
-			if err != nil {
-				return err
-			}
-			if stays {
-				continue
-			}
-			if owned := walkMetaReadOnly(meta, e.schema, parent); owned != nil {
-				owned.RemoveSessionEntry(leaf, sessionID)
-			}
-		}
-		target, err := e.walkOrCreateIn(tree, parent)
-		if err != nil {
+		if err := e.rebuildLeaf(tree, meta, entry.Path); err != nil {
 			return err
 		}
-		stored, hasStored := target.StoredSecret(leaf)
-		target.Delete(leaf)
-		remaining := walkMetaReadOnly(meta, e.schema, parent)
-		if remaining == nil {
-			continue
+	}
+	return nil
+}
+
+// rebuildLeaf computes one leaf of a parsed sparse change file from the changes
+// that meta still holds for it. A secret keeps the text it was stored with while
+// its value stays the same.
+func (e *Editor) rebuildLeaf(tree *config.Tree, meta *config.MetaTree, path config.EditTokens) error {
+	leaf := path[len(path)-1]
+	parent := path[:len(path)-1]
+	target, err := e.walkOrCreateIn(tree, parent)
+	if err != nil {
+		return err
+	}
+	value, _ := target.Get(leaf)
+	stored, hasStored := target.StoredSecret(leaf)
+	target.Delete(leaf)
+	for _, kept := range e.leafEntries(meta, path) {
+		if err := e.applySessionEntryToTree(tree, parent, leaf, kept); err != nil {
+			return err
 		}
-		for _, kept := range remaining.GetAllEntries(leaf) {
-			if err := e.applySessionEntryToTree(tree, parent, leaf, kept); err != nil {
-				return err
-			}
-		}
-		if hasStored {
-			target.SetStoredSecret(leaf, stored)
-		}
+	}
+	// refuse-by-default: guards Editor.putUnsaved -- a leaf with no stored secret text has none to put back
+	if !hasStored {
+		return nil
+	}
+	if rebuilt, set := target.Get(leaf); set && rebuilt == value {
+		target.SetStoredSecret(leaf, stored)
 	}
 	return nil
 }
@@ -107,16 +98,21 @@ func (e *Editor) writeChangeFileRemainder(guard storage.WriteGuard, path string,
 	return guard.WriteFile(path, []byte(content), 0o600)
 }
 
-// cleanupSessionFiles consumes only the session whose commit applied. It MUST
-// run under the existing commit guard, or cleanupCommittedSession's separately
-// acquired guard. Its error is a warning on an applied commit, never a reason
-// to roll publication back. Both files are attempted so one failure does not
-// suppress cleanup of the other.
-func (e *Editor) cleanupSessionFiles(guard storage.WriteGuard) error {
-	return errors.Join(e.cleanupSessionDraft(guard), e.cleanupSessionChanges(guard))
+// cleanupSessionFiles takes the changes of session, whose commit was published,
+// out of the change file of its account and then out of the draft. The caller
+// MUST hold guard. An error is a warning on a commit that applied, never a
+// reason to take the commit back.
+//
+// The draft goes last, and only after the change file: its note is what tells
+// the next command that these changes are published, so it has to outlive them.
+func (e *Editor) cleanupSessionFiles(guard storage.WriteGuard, session string) error {
+	if err := e.cleanupSessionChanges(guard, session); err != nil {
+		return err
+	}
+	return e.cleanupSessionDraft(guard, session)
 }
 
-func (e *Editor) cleanupSessionDraft(guard storage.WriteGuard) error {
+func (e *Editor) cleanupSessionDraft(guard storage.WriteGuard, session string) error {
 	saved, err := e.readSavedDraft(guard)
 	if err != nil {
 		return err
@@ -124,34 +120,31 @@ func (e *Editor) cleanupSessionDraft(guard storage.WriteGuard) error {
 	if !saved.present {
 		return nil
 	}
-	owned := saved.meta.HasSession(e.session.ID)
-	saved.meta.RemoveSession(e.session.ID)
-	if saved.dropRecordOf(e.session.ID) {
+	owned := saved.meta.HasSession(session)
+	saved.meta.RemoveSession(session)
+	if saved.dropRecordOf(session) {
 		owned = true
 	}
-	// A draft that nobody has anything in goes: it still shows the committed
-	// change, and a confirmed revert would reload it from there. Another
-	// session keeps the draft for its settings, and for its operations alone.
-	if saved.idle() {
-		return e.removeSavedDraft(guard)
-	}
-	if !owned {
+	if !owned && !saved.idle() {
 		return nil
 	}
-	return e.writeSavedDraft(guard, saved)
+	// A draft that nobody has anything in goes: a confirmed revert would reload
+	// the committed change from it. Another session keeps the draft for its
+	// settings, or for its operations alone, on the new committed text.
+	return e.settleDraft(guard, saved)
 }
 
-func (e *Editor) cleanupSessionChanges(guard storage.WriteGuard) error {
-	path := ChangePath(e.originalPath, e.session.User)
+func (e *Editor) cleanupSessionChanges(guard storage.WriteGuard, session string) error {
+	path := ChangePath(e.originalPath, sessionUser(session))
 	tree, meta, ops, err := e.readChangeFile(guard, path)
 	if err != nil {
 		return err
 	}
 	kept := slices.DeleteFunc(slices.Clone(ops), func(op config.StructuralOp) bool {
-		return op.SessionKey() == e.session.ID
+		return op.SessionKey() == session
 	})
-	held := meta.HasSession(e.session.ID)
-	if meta.Baseline(e.session.ID) != config.ChangeBaselineExisting {
+	held := meta.HasSession(session)
+	if meta.Baseline(session) != config.ChangeBaselineExisting {
 		held = true
 	}
 	if !held {
@@ -159,7 +152,7 @@ func (e *Editor) cleanupSessionChanges(guard storage.WriteGuard) error {
 			return nil
 		}
 	}
-	if err := e.consumeSessionChangeEntries(tree, meta); err != nil {
+	if err := e.consumeChangeEntriesOf(tree, meta, session); err != nil {
 		return err
 	}
 	if err := e.writeChangeFileRemainder(guard, path, tree, meta, kept); err != nil {

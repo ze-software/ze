@@ -7,7 +7,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -41,6 +40,9 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	if e.session == nil {
 		return nil, errNoSessionSet
 	}
+	if err := e.settleBeforeCommit(force); err != nil {
+		return nil, err
+	}
 	if err := e.checkCommitBaseline(); err != nil {
 		return nil, err
 	}
@@ -73,6 +75,10 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 		return nil, fmt.Errorf("commit lock: %w", err)
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
+	earlier, err := e.settleForCommit(guard, force)
+	if err != nil {
+		return nil, err
+	}
 
 	// Read and parse config.conf (committed).
 	committedData, err := e.readCommittedForCommit(guard)
@@ -127,7 +133,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	// Check for stale conflicts (committed changed since editing).
 	conflicts, err := structuralOpConflicts(committedTree, e.schema, myOps)
 	if err != nil {
-		return nil, fmt.Errorf("commit structural changes: %w", err)
+		return nil, e.unfitAfter(earlier, fmt.Errorf("commit structural changes: %w", err))
 	}
 	conflicts = append(conflicts, e.memberOpConflicts(committedTree, myOps, myEntries)...)
 	stale, err := e.entryStaleConflicts(committedTree, myOps, myEntries)
@@ -150,8 +156,8 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 		_, err := e.applyCommitEntries(committedTree, myEntries)
 		return err
 	}
-	if err := e.applyStructuralOpsAroundEntries(committedTree, myOps, applyEntries, nil); err != nil {
-		return nil, err
+	if err := e.applyStructuralOpsAroundEntries(committedTree, myOps, &typedChanges{entries: myEntries, guard: guard}, applyEntries, nil); err != nil {
+		return nil, e.unfitAfter(earlier, err)
 	}
 	applied := len(myEntries) + len(myOps)
 
@@ -212,13 +218,21 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 
 	// Write committed tree to config.conf.
 	committedOutput := config.FormatSchemaStamp() + committedText
+	note, err := e.notePublication(guard, []byte(committedOutput))
+	if err != nil {
+		return nil, err
+	}
 	if err := e.publishCommitted(guard, []byte(committedOutput)); err != nil {
-		return nil, fmt.Errorf("write config: %w", err)
+		warning, err := e.resolveFailedCommit(guard, note, fmt.Errorf("write config: %w", err), nil)
+		if err != nil {
+			return nil, err
+		}
+		warnings = append(warnings, warning)
 	}
 	e.markCommitted()
 
 	// Publication already happened: failed cleanup is a warning on that commit.
-	if err := e.cleanupSessionFiles(guard); err != nil {
+	if err := e.cleanupSessionFiles(guard, e.session.ID); err != nil {
 		warnings = append(warnings, sessionCleanupWarning(err).Error())
 	}
 
@@ -292,9 +306,12 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		return nil, "", errNoSessionSet
 	}
 
+	if err := e.settleBeforeCommit(force); err != nil {
+		return nil, "", err // A candidate that is still being applied keeps its note.
+	}
 	// Each candidate commit decides its own overrides: a previous forced
 	// candidate whose reload failed must not discard anything later.
-	e.overridden = nil
+	e.overridden, e.staged = nil, nil
 	if err := e.checkCommitBaseline(); err != nil {
 		return nil, "", err
 	}
@@ -329,6 +346,10 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 			guard.Release() //nolint:errcheck // Best effort unlock on all paths
 		}
 	}()
+	earlier, err := e.settleForCommit(guard, force)
+	if err != nil {
+		return nil, "", err
+	}
 
 	committedData, err := e.readCommittedForCommit(guard)
 	if err != nil {
@@ -378,7 +399,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 
 	conflicts, err := structuralOpConflicts(committedTree, e.schema, myOps)
 	if err != nil {
-		return nil, "", fmt.Errorf("commit structural changes: %w", err)
+		return nil, "", e.unfitAfter(earlier, fmt.Errorf("commit structural changes: %w", err))
 	}
 	conflicts = append(conflicts, e.memberOpConflicts(committedTree, myOps, myEntries)...)
 	stale, err := e.entryStaleConflicts(committedTree, myOps, myEntries)
@@ -400,8 +421,8 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		_, err := e.applyCommitEntries(committedTree, myEntries)
 		return err
 	}
-	if err := e.applyStructuralOpsAroundEntries(committedTree, myOps, applyEntries, nil); err != nil {
-		return nil, "", err
+	if err := e.applyStructuralOpsAroundEntries(committedTree, myOps, &typedChanges{entries: myEntries, guard: guard}, applyEntries, nil); err != nil {
+		return nil, "", e.unfitAfter(earlier, err)
 	}
 	applied := len(myEntries) + len(myOps)
 
@@ -438,16 +459,35 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		return nil, "", err
 	}
 	committedOutput := config.FormatSchemaStamp() + committedText
+	if err := e.clearLeftCandidate(guard); err != nil {
+		return nil, "", err
+	}
+	note, err := e.notePublication(guard, []byte(committedOutput))
+	if err != nil {
+		return nil, "", err
+	}
 	if _, err := storage.WriteCandidateVersionWithGuard(e.store, guard, e.originalPath, []byte(committedOutput), stamp); err != nil {
-		return nil, "", fmt.Errorf("write candidate: %w", err)
+		warning, err := e.resolveFailedCommit(guard, note, fmt.Errorf("write candidate: %w", err), nil)
+		if err != nil {
+			return nil, "", err
+		}
+		warnings = append(warnings, warning)
 	}
 
-	if err := guard.Release(); err != nil {
-		return nil, "", fmt.Errorf("commit unlock: %w", err)
-	}
+	// Release frees the lock whatever it answers. What it could not write can
+	// still count as staged for this process, so the commit is settled like one
+	// that the daemon refused: nobody else would clear its candidate.
+	releaseErr := guard.Release()
 	released = true
+	if releaseErr != nil {
+		warning, err := e.settleStaged(note, fmt.Errorf("commit unlock: %w", releaseErr))
+		if err != nil {
+			return nil, "", err
+		}
+		warnings = append(warnings, warning)
+	}
 
-	e.overridden = overlaps
+	e.overridden, e.staged = overlaps, &note
 	e.dirty.Store(true)
 
 	return &CommitResult{Applied: applied, Warnings: warnings}, committedOutput, nil
@@ -475,11 +515,9 @@ func (e *Editor) applyCommitEntries(committedTree *config.Tree, myEntries []conf
 // commit is about to write. Both CommitSession and CommitSessionCandidate call
 // it, immediately before they stage anything.
 //
-// SaveDraft validates a DIFFERENT tree: the shared draft base plus this
-// session's entries. A commit writes the COMMITTED file plus this session's
-// entries. The two agree only while no other session holds a saved draft, so
-// the draft check can answer about a config that is never written while the
-// config that IS written goes unchecked. Validating here makes the checked
+// SaveDraft validates a DIFFERENT tree, although it too is the committed
+// configuration with this session's changes alone: a save leaves out a change
+// that does not fit, and a commit refuses it. Validating here makes the checked
 // config and the staged config the same tree.
 //
 // A nil validator is a GUARD, not an empty branch left by accident. The SSH CLI
@@ -547,13 +585,14 @@ func (e *Editor) cleanupCommittedSession() error {
 	if e.session == nil {
 		return nil
 	}
+	e.staged = nil
 	guard, err := e.store.AcquireLock(e.originalPath)
 	if err != nil {
 		return fmt.Errorf("commit applied, but its session cleanup could not lock the config: %w", err)
 	}
 	defer guard.Release() //nolint:errcheck // Best effort cleanup after successful commit
 
-	cleanupErr := e.cleanupSessionFiles(guard)
+	cleanupErr := e.cleanupSessionFiles(guard, e.session.ID)
 
 	// The daemon took a forced candidate: the overridden users' entries go now.
 	// Like the rest of this cleanup it cannot fail the commit, which has landed,
@@ -583,13 +622,21 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 
-	changePath := ChangePath(e.originalPath, e.session.User)
 	canonical, err := config.CanonicalEditPath(e.schema, path)
 	if err != nil {
 		return fmt.Errorf("discard address: %w", err)
 	}
 	pathPrefix := config.FormatEditPath(canonical)
-	changeTree, changeMeta, beforeOps, err := e.readChangeFile(guard, changePath)
+	if _, err := e.settle(guard); err != nil {
+		if !errors.Is(err, errChangeFileUnparsable) {
+			return fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+		}
+		if pathPrefix != "" {
+			return err
+		}
+	}
+	files := resumeFiles{path: ChangePath(e.originalPath, e.session.User)}
+	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
 	if err != nil {
 		if pathPrefix != "" {
 			return err
@@ -597,112 +644,43 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		if !errors.Is(err, errChangeFileUnparsable) {
 			return err
 		}
-		// The CLI retains its explicit escape from a corrupt change file.
-		// Browser callers refuse the unreadable audit snapshot before this
-		// point. Unknown ownership cannot be selectively retained here.
-		if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix, nil); err != nil {
-			return fmt.Errorf("discard saved changes: %w", err)
-		}
-		if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("discard remove change: %w", err)
-		}
-		return e.acceptCommittedView(guard)
+		// The CLI retains its explicit escape from a corrupt change file, which
+		// goes whole. Browser callers refuse the unreadable audit snapshot before
+		// this point. Unknown ownership cannot be selectively retained here.
+		files.tree, files.meta, files.ops = config.NewTree(), config.NewMetaTree(), nil
 	}
-
-	if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix, beforeOps); err != nil {
-		return fmt.Errorf("discard saved changes: %w", err)
+	files.saved, err = e.readSavedDraft(guard)
+	if err != nil {
+		return fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+	}
+	if files.saved.stateOf(e.session.ID) == noteRunning {
+		return refuseWhileCommitRuns("")
 	}
 
 	startsOver := pathPrefix == ""
+	var taken takenOut
 	if startsOver {
-		if err := e.dropChangeFileSession(guard, e.session.ID, changePath, changeTree, changeMeta, beforeOps); err != nil {
-			return err
-		}
+		taken, err = e.takeOutSession(&files, e.session.ID)
 	} else {
-		// Partial discard: remove matching entries from change file.
-		changeOps := beforeOps
-
-		myEntries := changeMeta.SessionEntries(e.schema, e.session.ID)
-		for _, se := range myEntries {
-			within, err := config.EditPathHasPrefix(e.schema, se.Path.String(), pathPrefix)
-			if err != nil {
-				return err
-			}
-			if !within {
-				continue
-			}
-			pathParts := se.Path
-			if len(pathParts) == 0 {
-				continue
-			}
-			leafName := pathParts[len(pathParts)-1]
-			parentPath := pathParts[:len(pathParts)-1]
-			metaTarget := walkOrCreateMeta(changeMeta, e.schema, parentPath)
-			metaTarget.RemoveSessionEntry(leafName, e.session.ID)
-			// Also remove the value from the change tree so it is not serialized back.
-			// Member entries remove only their own member: Delete would wipe the
-			// whole leaf-list, dropping other sessions' members from the tree and
-			// leaving them to the serializer's orphan-intent fallback (which emits
-			// a duplicate line via writeDeleteMetaLines until the next round trip).
-			if treeTarget := walkPath(changeTree, e.schema, parentPath); treeTarget != nil {
-				if se.Entry.Member == "" {
-					treeTarget.Delete(leafName)
-				} else {
-					treeTarget.RemoveMultiValueMember(leafName, se.Entry.Member)
-				}
-			}
-		}
-		filteredOps := make([]config.StructuralOp, 0, len(changeOps))
-		for i := range changeOps {
-			if changeOps[i].SessionKey() != e.session.ID {
-				filteredOps = append(filteredOps, changeOps[i])
-				continue
-			}
-			discard, err := structuralOpUnderDiscard(e.schema, changeOps[i], pathPrefix)
-			if err != nil {
-				return fmt.Errorf("discard ownership: %w", err)
-			}
-			if !discard {
-				filteredOps = append(filteredOps, changeOps[i])
-			}
-		}
-		changeOps, err = e.dropIdleSources(guard, changeMeta, filteredOps, e.session.ID)
-		if err != nil {
-			return fmt.Errorf("discard emptied entries: %w", err)
-		}
-		if err := e.pruneDiscardedCreations(guard, changePath, beforeOps, changeOps, changeMeta); err != nil {
-			return fmt.Errorf("discard created entries: %w", err)
-		}
-
-		// The changes that are left keep their baseline. The discard of the
-		// last one ends it, as a discard of all does.
+		taken, err = e.takeOut(guard, &files, e.session.ID, e.takeOutPath(pathPrefix))
+	}
+	if err != nil {
+		return fmt.Errorf("discard: %w", err)
+	}
+	// The changes that are left keep their baseline. The discard of the last one
+	// ends it, as a discard of all does.
+	if !startsOver && !files.holds(e.session.ID) {
 		tracked := e.baseline != baselineRequired
 		if !tracked {
-			tracked = changeMeta.Baseline(e.session.ID) != config.ChangeBaselineExisting
+			tracked = files.meta.Baseline(e.session.ID) != config.ChangeBaselineExisting
 		}
 		if tracked {
-			pending, err := e.sessionPending(guard, changeMeta, changeOps)
-			if err != nil {
-				return fmt.Errorf("discard: %w", err)
-			}
-			if !pending {
-				changeMeta.DropBaseline(e.session.ID)
-				startsOver = true
-			}
+			files.meta.DropBaseline(e.session.ID)
+			startsOver = true
 		}
-
-		// Check if any sessions have remaining entries (not just this session —
-		// ChangePath is per-user, so multiple sessions from the same user share a file).
-		if changeFileEmpty(changeMeta, changeOps) {
-			if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("discard remove change: %w", err)
-			}
-		} else {
-			output := config.SerializeChangeFile(changeTree, changeMeta, changeOps, e.schema)
-			if err := guard.WriteFile(changePath, []byte(output), 0o600); err != nil {
-				return fmt.Errorf("discard write change: %w", err)
-			}
-		}
+	}
+	if err := e.writeDiscard(guard, &files, taken); err != nil {
+		return err
 	}
 
 	if startsOver {
@@ -713,99 +691,31 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 	return e.reloadSessionView(guard)
 }
 
-// reloadSessionView rebuilds the editor's working tree from disk: the base
-// (the draft if one exists, else the committed config) with every pending
-// change in this user's change file replayed over it. Every edit writes
-// through to the change file, so the rebuilt tree loses nothing the user did;
-// it drops what the change file no longer holds, which a partial discard or
+// reloadSessionView rebuilds the editor's view from disk (showPending). Every
+// edit writes through to the change file, so the view loses nothing the user
+// did; it drops what the files no longer hold, which a partial discard or
 // another user's forced commit (AC-32) removed. The caller MUST hold guard.
 func (e *Editor) reloadSessionView(guard storage.WriteGuard) error {
-	changePath := ChangePath(e.originalPath, e.session.User)
-
 	// A draft that is there and does not read is an error: the committed config
 	// in its place would show the saved changes as gone.
 	saved, err := e.readSavedDraft(guard)
 	if err != nil {
 		return fmt.Errorf("reload: %w", err)
 	}
-	baseTree, baseMeta := saved.tree, saved.meta
-	if !saved.present {
-		committedData, readErr := e.readCommitted(guard)
-		if readErr != nil {
-			return fmt.Errorf("reload read config: %w", readErr)
-		}
-		baseTree, baseMeta, err = parseEditingConfig(string(committedData), e.schema)
-		if err != nil {
-			return fmt.Errorf("reload parse config: %w", err)
-		}
-	}
-
-	// Replay what remains in the change file. A removed file replays nothing.
-	changeTree, changeMeta, changeOps, err := e.readChangeFile(guard, changePath)
+	published := saved.published()
+	view, err := e.showPending(guard, saved, e.session.User)
 	if err != nil {
-		return err
+		return fmt.Errorf("reload: %w", err)
 	}
-	replay, err := e.prepareDraftReplay(guard, baseTree, baseMeta, changeOps, e.allSessionEntries(changeMeta))
-	if err != nil {
-		return fmt.Errorf("reload prepare replay: %w", err)
-	}
-	applyEntries := func() error {
-		for _, se := range replay.entries {
-			parent := se.Path[:len(se.Path)-1]
-			if err := e.applySessionEntryToTree(baseTree, parent, se.Path[len(se.Path)-1], se.Entry); err != nil {
-				return err
-			}
-		}
-		for _, sid := range changeMeta.AllSessions() {
-			for _, se := range changeMeta.SessionEntriesOrdered(e.schema, sid, changeTree) {
-				pathParts := se.Path
-				if len(pathParts) == 0 {
-					continue
-				}
-				leafName := pathParts[len(pathParts)-1]
-				parentPath := pathParts[:len(pathParts)-1]
-				if err := e.applySessionEntryToTree(baseTree, parentPath, leafName, se.Entry); err != nil {
-					return err
-				}
-				metaTarget := walkOrCreateMeta(baseMeta, e.schema, parentPath)
-				metaTarget.SetEntry(leafName, se.Entry)
-			}
-		}
-		return nil
-	}
-	if err := e.applyReplayOpsAroundEntries(baseTree, replay.ops, applyEntries, true, nil); err != nil {
-		return fmt.Errorf("reload %w", err)
-	}
-	if err := e.positionCreatedEntries(baseTree, replay.positions); err != nil {
-		return fmt.Errorf("reload position creations: %w", err)
-	}
-
-	// Refresh originalContent from disk to capture external commits.
-	committedData, readErr := e.readCommitted(guard)
-	if readErr != nil {
-		return fmt.Errorf("reload read config: %w", readErr)
-	}
-	if e.viewScope.isolatesSession() {
-		committedTree, _, err := parseEditingConfig(string(committedData), e.schema)
-		if err != nil {
-			return fmt.Errorf("reload parse committed candidate: %w", err)
-		}
-		baseTree, err = e.projectSessionTree(committedTree, baseTree, baseMeta, filterStructuralOps(changeOps, e.session.ID))
-		if err != nil {
-			return err
-		}
-	}
-	e.originalContent = string(committedData)
-
-	e.tree = baseTree
-	e.meta = baseMeta
+	e.sawDraft(saved.present, time.Now())
 	// Dirty while the change file still holds entries. Use the guard's Has,
 	// not e.store.Exists: the latter re-locks the store and deadlocks while
 	// this guard holds the write lock (same class as the CommitSession bug).
 	// A file that holds only new-config or mixed-config lines holds no entry.
-	dirty := guard.Has(changePath)
-	if len(changeMeta.BaselineSessions()) != 0 {
-		dirty = changeFileHoldsIntent(changeMeta, changeOps)
+	// The view leaves out the entries of a published commit.
+	dirty := guard.Has(ChangePath(e.originalPath, e.session.User))
+	if len(view.changes.BaselineSessions()) != 0 || len(published) != 0 {
+		dirty = changeFileHoldsIntent(view.changes, view.operations)
 	}
 	e.dirty.Store(dirty)
 	return nil
@@ -934,7 +844,7 @@ func (e *Editor) memberOpConflicts(committedTree *config.Tree, ops []config.Stru
 		_, err := e.applyCommitEntries(tree, entries)
 		return err
 	}
-	if err := e.applyStructuralOpsAroundEntries(tree, ops, applyEntries, check); err != nil {
+	if err := e.applyStructuralOpsAroundEntries(tree, ops, nil, applyEntries, check); err != nil {
 		return conflicts
 	}
 	return conflicts
@@ -1066,27 +976,6 @@ func structuralOpUnderDiscard(schema *config.Schema, op config.StructuralOp, pat
 	return config.EditPathHasPrefix(schema, op.DestinationPath(schema), pathPrefix)
 }
 
-// dropChangeFileSession removes every leaf and structural operation sessionID
-// holds from a parsed change file, then publishes the remainder: the other
-// sessions of the same account share the file and keep theirs. The caller
-// MUST hold guard, and tree, meta and ops MUST be changePath as read under it.
-func (e *Editor) dropChangeFileSession(guard storage.WriteGuard, sessionID, changePath string, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) error {
-	if err := e.consumeChangeEntriesOf(tree, meta, sessionID, nil); err != nil {
-		return fmt.Errorf("discard session entries: %w", err)
-	}
-	kept := slices.DeleteFunc(slices.Clone(ops), func(op config.StructuralOp) bool {
-		return op.SessionKey() == sessionID
-	})
-	// Prune while ownership still exists, so a failed write is retryable.
-	if err := e.pruneDiscardedCreations(guard, changePath, ops, kept, meta); err != nil {
-		return fmt.Errorf("discard created entries: %w", err)
-	}
-	if err := e.writeChangeFileRemainder(guard, changePath, tree, meta, kept); err != nil {
-		return fmt.Errorf("discard remaining changes: %w", err)
-	}
-	return nil
-}
-
 // errDiscardOwnSession refuses `discard session` of the caller's own session:
 // it is for another session's changes, and `discard all` drops your own
 // while the session stays open.
@@ -1133,30 +1022,39 @@ func (e *Editor) DiscardOtherSession(sessionID string) error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 
-	changePath := ChangePath(e.originalPath, user)
-	changeTree, changeMeta, ops, err := e.readChangeFile(guard, changePath)
+	files := resumeFiles{path: ChangePath(e.originalPath, user)}
+	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
 	if err != nil {
 		return fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
-	held := changeMeta.HasSession(sessionID)
-	if !held {
-		held = slices.ContainsFunc(ops, func(op config.StructuralOp) bool { return op.SessionKey() == sessionID })
+	files.saved, err = e.readSavedDraft(guard)
+	if err != nil {
+		return fmt.Errorf("discard session %s: %w", sessionID, discardSavedFailure(err))
 	}
-	// The draft is read even when the change file holds the session: a session
-	// that saved keeps its saved changes there. A false answer wrote nothing.
-	saved, err := e.discardSavedSessionPath(guard, sessionID, "", ops)
+	// A resume that stopped can leave a saved operation under the session it was
+	// taken from. The operation belongs to the session that the change file names.
+	files.saved.record.FollowOwners(files.ops)
+	switch files.saved.stateOf(sessionID) {
+	case noteNone, noteNeither:
+	case noteRunning:
+		return refuseWhileCommitRuns(sessionID)
+	case noteHappened:
+		// Its changes are the configuration, so there is nothing to tell its owner.
+		if err := e.cleanupSessionFiles(guard, sessionID); err != nil {
+			return fmt.Errorf("discard session %s: %w", sessionID, err)
+		}
+		return e.reloadSessionView(guard)
+	default:
+		panic("BUG: unknown state of a commit note")
+	}
+	if !files.holds(sessionID) && files.saved.record.Baseline(sessionID) == config.ChangeBaselineExisting {
+		return errDiscardUnknownSession(sessionID)
+	}
+	taken, err := e.takeOutSession(&files, sessionID)
 	if err != nil {
 		return fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
-	if !held {
-		if !saved {
-			return errDiscardUnknownSession(sessionID)
-		}
-		if changeMeta.Baseline(sessionID) == config.ChangeBaselineExisting {
-			return e.reloadSessionView(guard)
-		}
-	}
-	if err := e.dropChangeFileSession(guard, sessionID, changePath, changeTree, changeMeta, ops); err != nil {
+	if err := e.writeDiscard(guard, &files, taken); err != nil {
 		return fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
 	return e.reloadSessionView(guard)
@@ -1201,7 +1099,7 @@ func buildCommitMeta(existingMeta, draftMeta *config.MetaTree, myEntries []confi
 	if existingMeta != nil {
 		commitMeta = existingMeta.Clone()
 	}
-	if _, err := applyStructuralOpsToMeta(commitMeta, schema, myOps, true, nil); err != nil {
+	if err := applyStructuralOpsToMeta(commitMeta, schema, myOps); err != nil {
 		return nil, err
 	}
 

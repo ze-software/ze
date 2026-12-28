@@ -52,7 +52,7 @@ same TLS rule.
 | `editor_name.go` | How a request names its editor once the server has more than one: `OtherEditors`, the check of a mount, and the two functions the templates write the name with |
 | `render.go` | `Renderer`: embedded assets, decorators, `OnHubEditor`, and the entry points the hub calls (`RenderLayout`, `RenderLogin`, `RenderWorkbench`, `RenderField`, `RenderDiffModal`) |
 | `sse.go` | `EventBroker`, SSE client management (each client under its user), config change broadcast, `SendTo` one user |
-| `window_notices.go` | `WindowNotices`: one worker pushing each user the confirm window status and forced-commit discard notices the SSH status line shows |
+| `window_notices.go` | `WindowNotices`: one worker pushing each user the confirm window status, the notices of a forced commit and of a resume that the SSH editor shows, and that the saved draft cannot be read |
 | `ui_mode.go` | `UIMode` selector: graphical YANG editor by default, experimental Workbench by explicit selection |
 | `handler_workbench.go` | workbench shell handler; reuses fragment data path with workbench chrome. A page that asks for a right of its own reads the authorizer from the request, so the handler puts the live one there when the identity brought none |
 | `workbench_sections.go` | Left-nav section taxonomy (Dashboard/Routing/Logs/...) |
@@ -688,19 +688,40 @@ The factory uses `NewIsolatedEditorWithStorage` explicitly. Ordinary stored CLI
 editors keep their shared draft view; isolation is a constructor choice, not an
 origin-name test. Saving and rebuilding the web candidate preserve that choice.
 <!-- source: internal/component/cli/editor.go -- NewIsolatedEditorWithStorage -->
-<!-- source: internal/component/cli/editor_view.go -- workingViewMetadata, projectSessionTree -->
+<!-- source: internal/component/cli/editor_view.go -- workingViewMetadata, showPending -->
 
 Each session has an isolated working tree, change tracking, and serialized access via per-user mutex. Operations: `SetValue`, `DeleteValue`, `ApplyFormEdits`, `Commit`, `Discard`, `Diff`, `ChangeCount`, `ReadTree`. Tree reads either run inside `ReadTree` while holding the per-user mutex or receive an isolated deep clone (`viewTree`, `snapshotTree`); `EditorManager` never returns an unlocked live `*config.Tree` pointer.
 
 A newly opened editor resumes this account's pending web intent before it enters
 the manager's cache. Recovery includes saved metadata and unsaved assignments
-and structural operations. The shared materialized replay supplies the recorded
-ordering; the visible candidate is rebuilt from committed configuration and
-only the resumed web session's intent. Other users and this account's SSH
+and structural operations. The visible candidate is rebuilt from committed
+configuration and only the resumed web session's intent, its saved entries in
+their saved order. Other users and this account's SSH
 sessions keep their own values and ownership. Candidate text excludes their
 pending metadata values, including when a leaf is contested.
-<!-- source: internal/component/cli/editor_resume.go -- ResumeSession, resumeSession, workingSessionMetadata -->
+<!-- source: internal/component/cli/editor_resume.go -- ResumeSession, workingSessionMetadata -->
 <!-- source: internal/component/web/editor.go -- GetOrCreate -->
+
+A saved draft that nobody can read does not keep the editor closed. It opens on
+the committed configuration with what the user has not saved, records edits, and
+refuses a save and a commit with the command that clears the draft.
+`WindowNotices` tells the user so at every pass. Each `GetOrCreate` and each pass
+compares the digest of the draft with that of the text that was refused
+(`resumeAgain`). While they are equal, nothing is parsed or written, and the view
+stays as it is. Another text is tried once, and the saved changes are taken in
+when it can be read. Every other error of a resume still refuses to open the
+editor.
+
+The recovery of a damaged change file at `/config/recover` ends the same way over
+such a draft: the file is removed, and an open editor stays open on the committed
+configuration. The notices show no text of the draft or of the change file, only
+the number of the line, because the line can hold a secret.
+<!-- source: internal/component/web/editor.go -- resumeAgain -->
+<!-- source: internal/component/web/window_notices.go -- draftNotice -->
+<!-- source: internal/component/web/handler_config_recovery.go -- recoverCorruptChangeFile -->
+<!-- source: internal/component/cli/editor_unread_text.go -- DraftStillUnreadable, unreadText -->
+<!-- test: internal/component/web/editor_unreadable_draft_test.go TestEditorOverUnreadableDraft -->
+<!-- test: internal/component/web/editor_unread_text_test.go TestUnreadableDraftIsParsedOnce, TestUnreadableDraftBannerShowsNoText, TestRecoveryOverUnreadableDraft -->
 
 The committed baseline uses the editor constructor's existing parse policy.
 Known fields in set or metadata-set text remain inspectable when another field
@@ -709,22 +730,24 @@ its strict reader. The draft and change-file parsers keep their existing
 refusals; the committed-view retry never applies to pending intent.
 <!-- source: internal/component/cli/editor_parse.go -- parseEditingConfig -->
 
-Identity publication holds one storage guard but consists of separate writes.
-An error can leave one file rebound. Those records retain their account and
-origin, including when the next attempt receives the same session ID. Recovery
-can retry them; a refused write, replay or final guard release never caches an
-editor or changes committed configuration.
-<!-- source: internal/component/cli/editor_resume.go -- ResumeSession, resumeSessionMetadata -->
+A resume holds one storage guard but consists of separate writes, and an error can
+leave one file with the new session and the other with the old one. The next
+attempt finishes it, also under the same session ID: nothing is lost and nothing
+applies twice (`docs/architecture/config/change-file-structural-ops.md`, "A
+resume"). A refused write, replay or final guard release never caches an editor
+or changes committed configuration.
+<!-- source: internal/component/cli/editor_resume.go -- ResumeSession, resume -->
 
 Explicit discard-all also removes this user's persisted intent from an older
 browser session. Browser discard preserves separate SSH edits under the same
 account: the shared session discard producer consumes only the resumed browser
 session's assignments and structural operations, and retains other owners in
-the per-account change file. Saved leaf cleanup removes ownership and restores the shared
-draft's affected values from committed configuration plus the surviving saved
-owners. Another account's saved value at the same leaf remains pending; reopening
-the discarding account starts from its committed value. Cleanup writes the draft
-before consuming change-file records, so a storage failure remains retryable.
+the per-account change file. The shared draft is built again from the committed
+configuration and what is still saved, and is removed when nobody has anything
+saved (`docs/architecture/config/change-file-structural-ops.md`, "How a change is
+taken out"). Another account's saved value at the same leaf remains pending; reopening
+the discarding account starts from its committed value. The draft is written
+before the change file, so a storage failure remains retryable.
 Its audit detail selects the exact account and `web` origin from metadata and uses the
 same masked change renderer as the review; it does not infer ownership from a
 formatted session identifier or claim SSH or another user's changes were dropped.
@@ -732,10 +755,11 @@ The discard snapshot reads through a private editor even when the user's cache
 entry was evicted. It never assigns a session identity, resumes custody or
 caches that reader: inspecting the audit detail leaves the stored bytes intact.
 One storage guard covers committed parsing and the saved draft and per-user
-change-file metadata. The shared materialized-draft planner follows recorded
-moves without changing ownership. A failed listing needed for that replay is
-also an error. An open, read, parse or final guard-release failure returns
-an error, and every discard transport stops before mutation or audit recording.
+change-file metadata. The unsaved changes are added to the saved ones as a save
+adds them, so a saved setting is named at the entry's present name. No other
+account's change file is listed or read. An open, read, parse or final
+guard-release failure returns an error, and every discard transport stops
+before mutation or audit recording.
 An exact owner with no stored intent may return an empty detail. When an active
 editor is cached, the snapshot takes its user lock after releasing the manager
 lock, so it also serializes with that user's edits.
@@ -904,6 +928,21 @@ Editors with a reload hook commit transactionally: `CommitSessionCandidate` stag
 An explicit-file daemon keeps that file authoritative: publication checks for external changes, updates the file and records stored history. Bare `ze start` uses the stored active configuration.
 <!-- source: cmd/ze/hub/session_editor.go -- newSessionEditor reload notifier wiring, attachedConsoleEditor -->
 <!-- source: cmd/ze/hub/main.go -- sessionReloadHolder late binding -->
+
+The hook can answer an error after it made the candidate active. The manager gives
+the error to `SettleFailedCommit` and does not clear the candidate itself. When
+the configuration is published, the commit is a success with the error as a warning,
+nothing stays pending, and the published text goes on to the archive as after any
+commit. Otherwise the error is the answer, and the changes stay pending.
+<!-- source: internal/component/web/editor.go -- commitWithOrigin -->
+<!-- source: internal/component/cli/editor_publishing_note.go -- SettleFailedCommit -->
+
+When Ze cannot tell whether a commit of the user was applied, the notification bar
+says so and names `commit now force` and `discard all`. The commit command and an
+edit give the same text as a refusal. The states are in
+[Change Files](config/change-file-structural-ops.md), "A commit that did not finish".
+<!-- source: internal/component/web/window_notices.go -- draftNotice -->
+<!-- source: internal/component/cli/editor_settle.go -- UnfinishedCommitNotice -->
 
 Configuration downloads read the daemon's selected source, including external edits to an explicit file. Uploads use the same daemon-owned publication callback and report conflict or reload failures without replacing the committed configuration. Standalone managers stage uploads as candidates and promote them only after acceptance.
 

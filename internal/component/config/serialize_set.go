@@ -256,20 +256,81 @@ func writeInactiveMemberLines(b *textbuf.Buffer, tree *Tree, name, prefix string
 	}
 }
 
-// writeBracketMemberDeleteLines writes one `delete <path> <member>` line, with
-// its session's prefix, for each member delete a session recorded on a bracket
-// leaf-list. The set parser reads the line back as a member delete
-// (walkAndRecordDeleteMeta), so a replay removes that member and never the
-// whole list. A bracket leaf-list records no member add: a session writes the
-// list whole. Caller holds meta.mu.RLock.
-func writeBracketMemberDeleteLines(b *textbuf.Buffer, name, prefix string, entries []MetaEntry) {
+// writeStoredLeafListLines writes the lines of a leaf-list on which a session
+// changed single members beside a whole list. Each change is one line, in the
+// order it was stored, with its own value: the reader applies them in that
+// order, so a member delete saved before the list was set again does not take
+// the member out of the new list. The committed line comes first. body is the
+// text of the members the list has now, and cmd is the verb of its lines.
+// Caller holds tree.mu.RLock and meta.mu.RLock.
+func writeStoredLeafListLines(b *textbuf.Buffer, node Node, cmd, name, prefix, body string, entries []MetaEntry) {
+	if body == "" {
+		body = EmptyLeafList // A line with no value deletes the list.
+	}
+	replaced, committed := false, false
 	for i := range entries {
-		if entries[i].Member == "" || entries[i].Value != "" {
+		if entries[i].Member != "" {
 			continue
 		}
-		writeMetaPrefix(b, entries[i])
-		b.Str("delete ").Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(entries[i].Member)).Byte('\n')
+		if entries[i].Source == "" {
+			committed = true
+			continue
+		}
+		replaced = true
 	}
+	if !replaced && !committed {
+		b.Str(cmd).Str(prefix).Str(name).Byte(' ').Str(bracketValue(body)).Byte('\n')
+	}
+	for i := range entries {
+		if entries[i].Member != "" {
+			continue
+		}
+		if entries[i].Source != "" {
+			continue
+		}
+		line := entries[i]
+		if !replaced || line.Value == "" {
+			// The value an annotation holds can be older than the list.
+			line.Value = body
+		}
+		writeLeafListChangeLine(b, node, cmd, name, prefix, line)
+	}
+	for i := range entries {
+		if entries[i].Member == "" && entries[i].Source == "" {
+			continue
+		}
+		writeLeafListChangeLine(b, node, cmd, name, prefix, entries[i])
+	}
+}
+
+// writeLeafListChangeLine writes one change of a leaf-list: a whole list, the
+// delete of it, or one member set or deleted. The set parser reads
+// `delete <path> <member>` back as a member delete (walkAndRecordDeleteMeta).
+func writeLeafListChangeLine(b *textbuf.Buffer, node Node, cmd, name, prefix string, entry MetaEntry) {
+	if entry.Value == "" {
+		writeDeleteMetaLine(b, name, prefix, entry)
+		return
+	}
+	writeMetaPrefix(b, entry)
+	if entry.Member != "" {
+		b.Str("set ").Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(entry.Member)).Byte('\n')
+		return
+	}
+	if _, plain := node.(*ValueOrArrayNode); plain && entry.Source != "" {
+		cmd = cmdReplaceMembers + " "
+	}
+	b.Str(cmd).Str(prefix).Str(name).Byte(' ').Str(bracketValue(entry.Value)).Byte('\n')
+}
+
+// leafListPrinted reports whether tree holds anything of the leaf-list name to
+// print a line for. writeDeleteMetaLines prints the changes of the others.
+// Caller holds tree.mu.RLock.
+func leafListPrinted(tree *Tree, name string) bool {
+	if len(tree.multiValues[name]) > 0 {
+		return true
+	}
+	_, set := tree.values[name]
+	return set
 }
 
 // bracketValue spells a bracket leaf-list value, its members as
@@ -779,7 +840,7 @@ func serializeSetMetaNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, parent 
 	}
 
 	serializeSetMetaExtraValues(b, tree, meta, parent.Children(), prefix)
-	writeDeleteMetaLines(b, tree, meta, prefix)
+	writeDeleteMetaLines(b, tree, meta, parent, prefix)
 }
 
 // serializeSetMetaChild dispatches metadata-aware serialization by node type.
@@ -811,19 +872,25 @@ func serializeSetMetaChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name s
 		}
 
 	case *BracketLeafListNode:
-		if body, ok := bracketBody(tree, name); ok {
-			leafPath := tb.Reset().Str(prefix).Str(name).String()
-			writeSetLeafLeading(b, tree, name, leafPath)
+		if !leafListPrinted(tree, name) {
+			return
+		}
+		body, _ := bracketBody(tree, name)
+		leafPath := tb.Reset().Str(prefix).Str(name).String()
+		writeSetLeafLeading(b, tree, name, leafPath)
+		if meta != nil && hasMemberEntries(meta.entries[name]) {
+			writeStoredLeafListLines(b, n, setOrNop(tree, name), name, prefix, body, meta.entries[name])
+		} else {
 			pathPfx := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
 			writeMetaLeafLineFormat(b, meta, name, setOrNop(tree, name), pathPfx, bracketValue(body), bracketValue)
-			writeSetLeafTrailing(b, tree, name, leafPath)
-			writeInactiveMemberLines(b, tree, name, prefix)
 		}
-		if meta != nil {
-			writeBracketMemberDeleteLines(b, name, prefix, meta.entries[name])
-		}
+		writeSetLeafTrailing(b, tree, name, leafPath)
+		writeInactiveMemberLines(b, tree, name, prefix)
 
 	case *ValueOrArrayNode:
+		if !leafListPrinted(tree, name) {
+			return
+		}
 		// Direct access: caller holds tree.mu.RLock (and meta.mu.RLock when
 		// meta is non-nil; see serializeSetMetaNode).
 		items, present := tree.multiValues[name]
@@ -832,20 +899,33 @@ func serializeSetMetaChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name s
 		if meta != nil {
 			entries = meta.entries[name]
 		}
-		wholeAssignment := false
-		for _, entry := range entries {
-			if entry.Member == "" && entry.Source != "" && entry.Value != "" {
-				wholeAssignment = true
+		wholeAssignment, wholeDelete := false, false
+		for i := range entries {
+			if entries[i].Member != "" {
+				continue
 			}
+			if entries[i].Source == "" {
+				continue
+			}
+			if entries[i].Value == "" {
+				wholeDelete = true
+				continue
+			}
+			wholeAssignment = true
+		}
+		if (wholeAssignment || wholeDelete) && hasMemberEntries(entries) {
+			writeSetLeafLeading(b, tree, name, leafPath)
+			writeStoredLeafListLines(b, n, "set ", name, prefix, JoinLeafListMembers(items), entries)
+			writeWholeLeafInactive(b, tree, name, prefix)
+			writeSetLeafTrailing(b, tree, name, leafPath)
+			writeInactiveMemberLines(b, tree, name, prefix)
+			return
 		}
 		if wholeAssignment {
 			writeSetLeafLeading(b, tree, name, leafPath)
 			writeValueOrArrayAssignments(b, tree, name, prefix, entries)
 			writeSetLeafTrailing(b, tree, name, leafPath)
 			writeInactiveMemberLines(b, tree, name, prefix)
-			if hasMemberEntries(entries) {
-				writeLeafListMemberLines(b, tree, name, prefix, nil, nil, entries)
-			}
 			return
 		}
 		if hasMemberEntries(entries) {
@@ -896,9 +976,10 @@ func serializeSetMetaChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name s
 // writeValueOrArrayAssignments distinguishes whole session assignments from
 // ordinary additive set lines. The explicit verb preserves that intent in a
 // change file or saved draft without changing ordinary set/bracket ownership.
+// entries MUST hold no member entry (writeStoredLeafListLines).
 // The caller holds the tree and metadata read locks.
 func writeValueOrArrayAssignments(b *textbuf.Buffer, tree *Tree, name, prefix string, entries []MetaEntry) {
-	for _, entry := range wholeLeafEntries(entries) {
+	for _, entry := range entries {
 		writeMetaPrefix(b, entry)
 		if entry.Source != "" {
 			if entry.Value == "" {
@@ -917,9 +998,15 @@ func writeValueOrArrayAssignments(b *textbuf.Buffer, tree *Tree, name, prefix st
 		}
 		b.Str(prefix).Str(name).Byte(' ').Str(bracketValue(value)).Byte('\n')
 	}
+	writeWholeLeafInactive(b, tree, name, prefix)
+}
+
+// writeWholeLeafInactive marks a deactivated leaf-list whose members were just
+// written. A whole-leaf inactive marker does not turn the replacement before it
+// into a second additive assignment or overwrite its ownership. Caller holds
+// tree.mu.RLock.
+func writeWholeLeafInactive(b *textbuf.Buffer, tree *Tree, name, prefix string) {
 	if tree.inactiveValues[name] {
-		// A whole-leaf inactive marker does not turn its replacement
-		// into a second additive assignment or overwriting its ownership.
 		b.Str(cmdInactive).Byte(' ').Str(prefix).Str(name).Byte('\n')
 	}
 }
@@ -1072,7 +1159,7 @@ func writeMetaLeafLineCmd(b *textbuf.Buffer, meta *MetaTree, name, cmd, pathPref
 func writeMetaLeafLineFormat(b *textbuf.Buffer, meta *MetaTree, name, cmd, pathPrefix, value string, entryValue func(string) string) {
 	if meta != nil {
 		// A member entry is not a value of the whole leaf: its caller writes it
-		// as its own line (writeBracketMemberDeleteLines).
+		// as its own line (writeStoredLeafListLines).
 		entries := wholeLeafEntries(meta.entries[name])
 		if len(entries) > 1 {
 			for _, e := range entries {
@@ -1140,7 +1227,11 @@ func serializeSetMetaContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, na
 			}
 			writeSetLeafTrailing(b, tree, name, blockPath)
 		}
-		if child != nil && !blockFirst {
+		if child == nil {
+			writeAbsentContainerDeletes(b, metaContainerChild(meta, name), node, tb.Reset().Str(prefix).Str(name).Byte(' ').String())
+			return
+		}
+		if !blockFirst {
 			writeBlock()
 		}
 		return
@@ -1152,7 +1243,45 @@ func serializeSetMetaContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, na
 		childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
 		serializeSetMetaNode(b, child, metaContainerChild(meta, name), node, childPrefix)
 		writeSetBlockAfter(b, child, blockPath)
+		return
 	}
+	writeAbsentContainerDeletes(b, metaContainerChild(meta, name), node, tb.Reset().Str(prefix).Str(name).Byte(' ').String())
+}
+
+// writeAbsentContainerDeletes emits the deletes that sessions made in a
+// container which the tree does not hold: a delete of the last leaf there leaves
+// none once the text is read again. A setting there is not emitted, because its
+// line would make the container again.
+func writeAbsentContainerDeletes(b *textbuf.Buffer, meta *MetaTree, node *ContainerNode, prefix string) {
+	if meta == nil {
+		return
+	}
+	meta.mu.RLock()
+	defer meta.mu.RUnlock()
+	for _, name := range node.Children() {
+		if container, ok := node.Get(name).(*ContainerNode); ok {
+			writeAbsentContainerDeletes(b, metaContainerChild(meta, name), container, prefix+name+" ")
+		}
+		for _, entry := range meta.entries[name] {
+			if entry.Source == "" {
+				continue // The author of a committed line, which deletes nothing.
+			}
+			if entry.Value == "" {
+				writeDeleteMetaLine(b, name, prefix, entry)
+			}
+		}
+	}
+}
+
+// writeDeleteMetaLine emits the line of one change that sets nothing: the delete
+// of a leaf, or of one member of a leaf-list.
+func writeDeleteMetaLine(b *textbuf.Buffer, name, prefix string, entry MetaEntry) {
+	writeMetaPrefix(b, entry)
+	b.Str("delete ").Str(prefix).Str(name)
+	if entry.Member != "" {
+		b.Byte(' ').Str(QuoteIfNeeded(entry.Member))
+	}
+	b.Byte('\n')
 }
 
 // serializeSetMetaList handles list nodes with metadata.
@@ -1457,11 +1586,10 @@ func serializeSetMetaExtraValues(b *textbuf.Buffer, tree *Tree, meta *MetaTree, 
 // When a session deletes a leaf, metadata survives in the meta tree but the tree value is gone.
 // This function serializes those entries so they round-trip through parse.
 //
-// Limitation: only handles leaf-level orphans at the current tree node. If an entire
-// container is deleted from the tree while metadata exists deeper in the meta structure,
-// those deeper entries are not emitted. This is acceptable because only leaf-level deletes
-// go through writeThroughDelete; container-level deletes don't record metadata.
-func writeDeleteMetaLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, prefix string) {
+// It handles the current tree node. writeAbsentContainerDeletes emits the deletes
+// in a container that the tree lacks. The entries of a list entry that the tree
+// lacks are not emitted: a line for them would name an entry that is not there.
+func writeDeleteMetaLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, parent ChildProvider, prefix string) {
 	if meta == nil {
 		return
 	}
@@ -1485,27 +1613,21 @@ func writeDeleteMetaLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, prefix 
 	slices.Sort(names)
 
 	for _, name := range names {
+		node := parent.Get(name)
+		leafList := node != nil && isMemberLeafList(node)
 		for _, e := range meta.entries[name] {
-			writeMetaPrefix(b, e)
 			if e.Value == "" {
-				// Session deleted the value (one member for leaf-lists,
-				// the whole leaf otherwise).
-				b.Str("delete ")
-				b.Str(prefix)
-				b.Str(name)
-				if e.Member != "" {
-					b.Str(" ")
-					b.Str(QuoteIfNeeded(e.Member))
-				}
-			} else {
-				// Session set a value, but tree lacks it (another session deleted).
-				b.Str("set ")
-				b.Str(prefix)
-				b.Str(name)
-				b.Str(" ")
-				b.Str(QuoteIfNeeded(e.Value))
+				writeDeleteMetaLine(b, name, prefix, e)
+				continue
 			}
-			b.Str("\n")
+			if leafList {
+				// Its value is several members, which one quoted word would join.
+				writeLeafListChangeLine(b, node, "set ", name, prefix, e)
+				continue
+			}
+			// Session set a value, but tree lacks it (another session deleted).
+			writeMetaPrefix(b, e)
+			b.Str("set ").Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(e.Value)).Byte('\n')
 		}
 	}
 }

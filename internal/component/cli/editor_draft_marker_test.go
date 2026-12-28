@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- what a save leaves in the draft, however often it runs.
 // Related: editor_draft.go -- SaveDraft builds the draft.
-// Related: editor_create_entry.go -- prepareDraftReplay decides which moves are still owed.
+// Related: editor_draft_rebuild.go -- rebuildDraft computes it.
 // Related: editor_saved_replay_test.go -- the seed and the shared helpers.
 
 package cli

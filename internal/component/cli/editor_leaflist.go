@@ -30,7 +30,7 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 	}
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -182,7 +182,7 @@ func (e *Editor) committedHoldsMember(guard storage.WriteGuard, changeOps []conf
 func (e *Editor) writeThroughDeleteMember(path []string, key, member string) error {
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -261,7 +261,7 @@ func (e *Editor) writeThroughDeleteMember(path []string, key, member string) err
 func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpType, leafListName, member, position, ref string) error {
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -462,10 +462,7 @@ func (e *Editor) replaceSessionMembers(changeMeta *config.MetaTree, changeOps []
 	})
 
 	dropEntry := func(entry config.MetaEntry) bool {
-		if e.isValueOrArrayLeaf(path, key) {
-			return true
-		}
-		return entry.Value != "" || slices.Contains(items, entry.Member)
+		return e.listReplaces(path, key, items, committed, &entry)
 	}
 	removed := walkOrCreateMeta(changeMeta, e.schema, path).RemoveSessionMemberEntries(key, e.session.ID, dropEntry)
 	for _, entry := range removed {
@@ -488,6 +485,29 @@ func (e *Editor) replaceSessionMembers(changeMeta *config.MetaTree, changeOps []
 		}
 	}
 	return value, changeOps, dropEntry, nil
+}
+
+// listReplaces reports whether a new whole list for the leaf-list key at path
+// leaves nothing of before, a member entry that the same session recorded
+// earlier. items are the members of the new list. base is the configuration's
+// node around the leaf-list, or nil when there is none. The delete of a member
+// that base holds deactivated stays when the list does not name it, because the
+// new list would keep that member.
+func (e *Editor) listReplaces(path []string, key string, items []string, base *config.Tree, before *config.MetaEntry) bool {
+	if before.Value != "" {
+		return true
+	}
+	if slices.Contains(items, before.Member) {
+		return true
+	}
+	if !e.isValueOrArrayLeaf(path, key) {
+		return false
+	}
+	if base == nil {
+		return true
+	}
+	_, inactive := base.MultiValueMemberState(key, before.Member)
+	return !inactive
 }
 
 // sessionSetsWholeLeaf includes a whole-leaf delete. The next addition

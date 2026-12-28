@@ -1,7 +1,6 @@
-// Design: docs/architecture/config/change-file-structural-ops.md -- assignments saved under a recorded delete.
-// Related: editor_draft.go -- SaveDraft replays a recorded delete at every save.
-// Related: editor_create_entry.go -- prepareDraftReplay keeps the other owners.
-// Related: editor_discard_saved.go -- discard puts the deleted node back.
+// Design: docs/architecture/config/change-file-structural-ops.md -- what a recorded delete takes.
+// Related: editor_draft_rebuild.go -- a delete that a save adds to the draft takes the session's saved leaves.
+// Related: editor_create_entry.go -- planCreations moves a recorded deletion with its entry.
 
 package cli
 
@@ -11,17 +10,15 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 )
 
-// recordedDeletion is one delete operation of a change file with the two
-// addresses its replay can remove. recorded is where the operator deleted.
-// current is where that address is after the session's later renames, because
-// the creation plan replays a descendant deletion at its renamed ancestor
-// (planCreations). A rename of an entry made after the deletion does not move
-// it. index is its place in the operations it was read from.
+// recordedDeletion is one delete operation of a change file with the address its
+// replay removes. current is where the deleted address is after the session's
+// later renames, because the creation plan replays a descendant deletion at its
+// renamed ancestor (planCreations). A rename of an entry made after the deletion
+// does not move it. index is its place in the operations it was read from.
 type recordedDeletion struct {
-	index    int
-	op       config.StructuralOp
-	recorded config.EditPath
-	current  config.EditPath
+	index   int
+	op      config.StructuralOp
+	current config.EditPath
 }
 
 func deletesNode(op config.StructuralOp) bool {
@@ -42,10 +39,9 @@ func recordedDeletions(schema *config.Schema, ops []config.StructuralOp) ([]reco
 		if !deletesNode(ops[i]) {
 			continue
 		}
-		recorded, err := config.ResolveEditPath(schema, ops[i].SourcePath(schema))
-		if err != nil {
+		if _, err := config.ResolveEditPath(schema, ops[i].SourcePath(schema)); err != nil {
 			// A deletion the schema cannot address removes no node, so no
-			// assignment depends on it. creationFootprint reports such a record.
+			// assignment depends on it. refuseUnaddressable logs such a record.
 			continue
 		}
 		tokens, err := config.ParseEditPath(ops[i].SourcePath(schema))
@@ -96,40 +92,9 @@ func recordedDeletions(schema *config.Schema, ops []config.StructuralOp) ([]reco
 		if err != nil {
 			return nil, err
 		}
-		deletions = append(deletions, recordedDeletion{index: i, op: ops[i], recorded: recorded, current: resolved})
+		deletions = append(deletions, recordedDeletion{index: i, op: ops[i], current: resolved})
 	}
 	return deletions, nil
-}
-
-func (deletion *recordedDeletion) removes(path config.EditPath) bool {
-	return path.HasPrefix(deletion.recorded) || path.HasPrefix(deletion.current)
-}
-
-// assignmentsUnderDelete selects the assignments SaveDraft MUST leave in the
-// change file: those a deletion in ops removes when it is replayed. A deletion
-// stays recorded until publication and runs again at every save, on a draft that
-// already holds what the session set after it. Only an assignment replayed
-// after the deletion each time survives that. ops MUST be one session's.
-func (e *Editor) assignmentsUnderDelete(ops []config.StructuralOp) (func(config.EditTokens) (bool, error), error) {
-	deletions, err := recordedDeletions(e.schema, ops)
-	if err != nil {
-		return nil, err
-	}
-	return func(path config.EditTokens) (bool, error) {
-		if len(deletions) == 0 {
-			return false, nil
-		}
-		resolved, err := config.ResolveEditPath(e.schema, path.String())
-		if err != nil {
-			return false, err
-		}
-		for i := range deletions {
-			if deletions[i].removes(resolved) {
-				return true, nil
-			}
-		}
-		return false, nil
-	}, nil
 }
 
 // entryStart answers the index after the last deletion in ops, by sessionID,
@@ -191,6 +156,42 @@ func (e *Editor) dropDeletedAssignments(meta *config.MetaTree, op config.Structu
 	parent.DeleteMetaContainer(op.ListName)
 }
 
+// restoreOtherAssignments puts back into tree the leaves that meta still holds
+// below the node op removed from it. They are what other logins of the account
+// have not saved: a line of the change file prints the value in the tree, so
+// without this their settings would go from the file with the node. The caller
+// MUST have called dropDeletedAssignments.
+func (e *Editor) restoreOtherAssignments(tree *config.Tree, meta *config.MetaTree, op config.StructuralOp) error {
+	parent := walkMetaReadOnly(meta, e.schema, op.ParentPath)
+	if parent == nil {
+		return nil
+	}
+	node := parent.GetContainer(op.ListName)
+	if node == nil {
+		return nil
+	}
+	if op.Type == config.StructuralOpDeleteEntry && node.GetListEntry(op.OldKey) == nil {
+		return nil
+	}
+	removed, err := config.ResolveEditPath(e.schema, op.SourcePath(e.schema))
+	if err != nil {
+		return err
+	}
+	for _, entry := range e.allSessionEntries(meta) {
+		under, err := e.underAny(entry.Path, []config.EditPath{removed})
+		if err != nil {
+			return err
+		}
+		if !under {
+			continue
+		}
+		if err := e.rebuildLeaf(tree, meta, entry.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // dropDeletedMemberOps answers ops without the member operations that the
 // session of deletion recorded at or under the node it removes. They went with
 // that node, as its assignments do (dropDeletedAssignments): left behind, a
@@ -219,65 +220,6 @@ func dropDeletedMemberOps(schema *config.Schema, ops []config.StructuralOp, dele
 	return kept, nil
 }
 
-// retainUnderDelete copies into the change file the assignments of this session
-// that draftMeta holds under one of its deletions and the change file lacks. A
-// rename brings saved assignments there: they were consumed at the old name,
-// and the next replay of the deletion would remove them. A leaf is copied with
-// all its assignments, so the members of a leaf-list keep their order.
-// The caller MUST write the change file afterward. The parsed draft's entries
-// bound every loop.
-func (e *Editor) retainUnderDelete(changeTree *config.Tree, changeMeta *config.MetaTree, draft *config.Tree, draftMeta *config.MetaTree, underDelete func(config.EditTokens) (bool, error)) error {
-	held := make(map[string]int)
-	for _, entry := range changeMeta.SessionEntries(e.schema, e.session.ID) {
-		held[entry.Path.String()]++
-	}
-	saved := make(map[string][]config.SessionEntry)
-	var leaves []string
-	for _, entry := range draftMeta.SessionEntriesOrdered(e.schema, e.session.ID, draft) {
-		path := entry.Path.String()
-		if len(saved[path]) == 0 {
-			leaves = append(leaves, path)
-		}
-		saved[path] = append(saved[path], entry)
-	}
-	for _, path := range leaves {
-		entries := saved[path]
-		if held[path] == len(entries) {
-			continue
-		}
-		stays, err := underDelete(entries[0].Path)
-		if err != nil {
-			return err
-		}
-		if !stays {
-			continue
-		}
-		last := len(entries[0].Path) - 1
-		parent, leaf := entries[0].Path[:last], entries[0].Path[last]
-		target, err := e.walkOrCreateChange(changeTree, parent)
-		if err != nil {
-			return err
-		}
-		owned := walkOrCreateMeta(changeMeta, e.schema, parent)
-		owned.RemoveSessionEntry(leaf, e.session.ID)
-		for _, entry := range entries {
-			owned.SetEntry(leaf, entry.Entry)
-		}
-		target.Delete(leaf)
-		for _, entry := range owned.GetAllEntries(leaf) {
-			if err := e.applySessionEntryToTree(changeTree, parent, leaf, entry); err != nil {
-				return err
-			}
-		}
-		if source := walkPath(draft, e.schema, parent); source != nil {
-			if stored, ok := source.StoredSecret(leaf); ok {
-				target.SetStoredSecret(leaf, stored)
-			}
-		}
-	}
-	return nil
-}
-
 // allSessionEntries answers the assignments of every session in meta.
 func (e *Editor) allSessionEntries(meta *config.MetaTree) []config.SessionEntry {
 	sessions := meta.AllSessions()
@@ -286,265 +228,6 @@ func (e *Editor) allSessionEntries(meta *config.MetaTree) []config.SessionEntry 
 		entries = append(entries, meta.SessionEntries(e.schema, sessionID)...)
 	}
 	return entries
-}
-
-// otherOwnersUnderDelete answers the saved assignments that a replayed deletion
-// would take from the other sessions. It answers only for a node the deleting
-// session set again: that node is in the draft after the replay, so another
-// session's edit of it is still an edit of something. ops and pending are the
-// operations and assignments of the change file about to be replayed on meta.
-func (e *Editor) otherOwnersUnderDelete(meta *config.MetaTree, ops []config.StructuralOp, pending []config.SessionEntry) ([]config.SessionEntry, error) {
-	deletions, err := recordedDeletions(e.schema, ops)
-	if err != nil {
-		return nil, err
-	}
-	setAgain := false
-	remade := make([]bool, len(deletions))
-	for i := range deletions {
-		for _, entry := range pending {
-			if entry.Entry.SessionKey() != deletions[i].op.SessionKey() {
-				continue
-			}
-			path, err := config.ResolveEditPath(e.schema, entry.Path.String())
-			if err != nil {
-				return nil, err
-			}
-			if deletions[i].removes(path) {
-				remade[i], setAgain = true, true
-				break
-			}
-		}
-	}
-	if !setAgain {
-		return nil, nil
-	}
-	var kept []config.SessionEntry
-	for _, sessionID := range meta.AllSessions() {
-		for _, entry := range meta.SessionEntriesOrdered(e.schema, sessionID, e.tree) {
-			path, err := config.ResolveEditPath(e.schema, entry.Path.String())
-			if err != nil {
-				return nil, err
-			}
-			keep := false
-			for i := range deletions {
-				if !deletions[i].removes(path) {
-					continue
-				}
-				if deletions[i].op.SessionKey() == sessionID {
-					keep = false // Its own deletion decides, whoever else set the node again.
-					break
-				}
-				keep = keep || remade[i]
-			}
-			if keep {
-				kept = append(kept, entry)
-			}
-		}
-	}
-	return kept, nil
-}
-
-// restoreDeletedNodes puts back into the draft tree the committed content of
-// each node that a discarded operation of sessionID removed or moved, then
-// replays the assignments the draft still holds below it. A leaf restored by its metadata
-// alone leaves out the children nobody assigned. It answers the addresses it
-// restored. meta MUST no longer hold the discarded assignments.
-func (e *Editor) restoreDeletedNodes(tree, committed *config.Tree, meta *config.MetaTree, ops []config.StructuralOp, sessionID, prefix string) ([]config.EditPath, error) {
-	mine := filterStructuralOps(ops, sessionID)
-	deletions, err := recordedDeletions(e.schema, mine)
-	if err != nil {
-		return nil, err
-	}
-	restored, err := e.restoreMovedEntries(tree, committed, mine, prefix)
-	if err != nil {
-		return nil, err
-	}
-	for i := range deletions {
-		op := deletions[i].op
-		if !deletions[i].recorded.Equal(deletions[i].current) {
-			continue // A later rename moved the parent, so the draft has no such address.
-		}
-		if prefix != "" {
-			discarded, err := structuralOpUnderDiscard(e.schema, op, prefix)
-			if err != nil {
-				return nil, err
-			}
-			if !discarded {
-				continue
-			}
-		}
-		original := walkPath(committed, e.schema, op.ParentPath)
-		if original == nil {
-			continue
-		}
-		if !holdsDeletedNode(original, op) {
-			continue // The session deleted a node of its own; pruning removes it.
-		}
-		working, err := e.walkOrCreateIn(tree, op.ParentPath)
-		if err != nil {
-			return nil, err
-		}
-		//exhaustive:ignore
-		switch op.Type {
-		case config.StructuralOpDeleteEntry:
-			working.RestoreListEntry(op.ListName, op.OldKey, original)
-		case config.StructuralOpDeleteContainer:
-			restoreContainer(working, original, op.ListName)
-		case config.StructuralOpDeleteList:
-			restoreList(working, original, op.ListName)
-		}
-		restored = append(restored, deletions[i].recorded)
-	}
-	if len(restored) == 0 {
-		return nil, nil
-	}
-	for _, owner := range meta.AllSessions() {
-		for _, entry := range meta.SessionEntriesOrdered(e.schema, owner, e.tree) {
-			under, err := e.underAny(entry.Path, restored)
-			if err != nil {
-				return nil, err
-			}
-			if !under {
-				continue
-			}
-			leaf := len(entry.Path) - 1
-			if err := e.applySessionEntryToTree(tree, entry.Path[:leaf], entry.Path[leaf], entry.Entry); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return restored, nil
-}
-
-// restoreMovedEntries undoes in the draft tree the renames and copies that
-// discarding prefix drops from ops, one session's operations. Each name a
-// rename left gets its committed entry back, and each name a rename or a copy
-// took becomes what the committed configuration holds there, usually nothing.
-// Moves of entries the session created are left to pruneDiscardedCreations. It
-// answers the addresses it restored.
-func (e *Editor) restoreMovedEntries(tree, committed *config.Tree, ops []config.StructuralOp, prefix string) ([]config.EditPath, error) {
-	if !slices.ContainsFunc(ops, movesEntry) {
-		return nil, nil
-	}
-	var kept []config.StructuralOp
-	if prefix != "" {
-		for i := range ops {
-			discarded, err := structuralOpUnderDiscard(e.schema, ops[i], prefix)
-			if err != nil {
-				return nil, err
-			}
-			if !discarded {
-				kept = append(kept, ops[i])
-			}
-		}
-	}
-	before, err := planCreations(e.schema, ops)
-	if err != nil {
-		return nil, err
-	}
-	after, err := planCreations(e.schema, kept)
-	if err != nil {
-		return nil, err
-	}
-	var restored []config.EditPath
-	for i := range before.ops {
-		op := &before.ops[i]
-		if !movesEntry(*op) {
-			continue
-		}
-		if slices.ContainsFunc(after.ops, func(other config.StructuralOp) bool { return sameMove(*op, other) }) {
-			continue
-		}
-		keys := []string{op.NewKey}
-		if op.Type == config.StructuralOpRename {
-			keys = append(keys, op.OldKey)
-		}
-		for _, key := range keys {
-			address, err := e.restoreMovedName(tree, committed, after.ops, *op, key)
-			if err != nil {
-				return nil, err
-			}
-			restored = append(restored, address...)
-		}
-	}
-	return restored, nil
-}
-
-func sameMove(a, b config.StructuralOp) bool {
-	if a.Type != b.Type {
-		return false
-	}
-	if a.ListName != b.ListName {
-		return false
-	}
-	if a.OldKey != b.OldKey {
-		return false
-	}
-	if a.NewKey != b.NewKey {
-		return false
-	}
-	return slices.Equal(a.ParentPath, b.ParentPath)
-}
-
-// restoreMovedName makes the entry key of move's list what the committed
-// configuration holds, and answers its address, or nothing when it leaves the
-// name alone. remaining are the operations the discard keeps: a name one of
-// them still takes stays, and a committed parent one of them renamed is read
-// at the name it was committed under.
-func (e *Editor) restoreMovedName(tree, committed *config.Tree, remaining []config.StructuralOp, move config.StructuralOp, key string) ([]config.EditPath, error) {
-	entry, err := structuralEntryTokens(e.schema, move, key)
-	if err != nil {
-		return nil, err
-	}
-	for i := range remaining {
-		if !movesEntry(remaining[i]) {
-			continue
-		}
-		taken, err := structuralEntryTokens(e.schema, remaining[i], remaining[i].NewKey)
-		if err != nil {
-			return nil, err
-		}
-		if slices.Equal(taken, entry) {
-			return nil, nil
-		}
-	}
-	parent, err := committedPathOf(e.schema, remaining, move.ParentPath)
-	if err != nil {
-		return nil, err
-	}
-	original := walkPath(committed, e.schema, parent)
-	working := walkPath(tree, e.schema, move.ParentPath)
-	if working == nil {
-		if original == nil {
-			return nil, nil // Neither tree holds the list, so nothing was moved there.
-		}
-		if original.GetList(move.ListName)[key] == nil {
-			return nil, nil
-		}
-		working, err = e.walkOrCreateIn(tree, move.ParentPath)
-		if err != nil {
-			return nil, err
-		}
-	}
-	working.RestoreListEntry(move.ListName, key, original)
-	address, err := config.ResolveEditPath(e.schema, entry.String())
-	if err != nil {
-		return nil, err
-	}
-	return []config.EditPath{address}, nil
-}
-
-func holdsDeletedNode(parent *config.Tree, op config.StructuralOp) bool {
-	entries := parent.GetList(op.ListName)
-	if op.Type == config.StructuralOpDeleteContainer {
-		// A presence or flex container can also hold a value or named entries.
-		_, hasValue := parent.Get(op.ListName)
-		return hasValue || len(entries) != 0 || parent.GetContainer(op.ListName) != nil
-	}
-	if op.Type == config.StructuralOpDeleteList {
-		return len(entries) != 0
-	}
-	return entries[op.OldKey] != nil
 }
 
 func (e *Editor) underAny(path config.EditTokens, ancestors []config.EditPath) (bool, error) {

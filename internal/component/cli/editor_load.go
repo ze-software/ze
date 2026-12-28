@@ -139,6 +139,10 @@ func (e *Editor) loadStaged(contextPath []string, loaded *config.Tree, replace b
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
+	// Before the stage exists: it refuses the writes that settling makes.
+	if err := e.settleForEdit(guard); err != nil {
+		return err
+	}
 
 	stage := &loadStage{guard: guard, changePath: ChangePath(e.originalPath, e.session.User)}
 	e.loadStage = stage
@@ -536,12 +540,24 @@ func loadErrorIf(path []string, err error) error {
 }
 
 // draftLock acquires the write-through lock, or answers the running load's
-// stage, which already holds it: the store's lock is not re-entrant.
+// stage, which already holds it: the store's lock is not re-entrant. It refuses
+// an edit beside a commit that did not finish (settleForEdit). No lock is held
+// after an error, which already says what the operator needs.
 func (e *Editor) draftLock() (storage.WriteGuard, error) {
 	if e.loadStage != nil {
 		return e.loadStage, nil
 	}
-	return e.store.AcquireLock(e.originalPath)
+	guard, err := e.store.AcquireLock(e.originalPath)
+	if err != nil {
+		return nil, fmt.Errorf("write-through lock: %w", err)
+	}
+	if err := e.settleForEdit(guard); err != nil {
+		if releaseErr := guard.Release(); releaseErr != nil {
+			return nil, errors.Join(err, releaseErr)
+		}
+		return nil, err
+	}
+	return guard, nil
 }
 
 // probeTree answers a tree a write-through step may create a path in to prove

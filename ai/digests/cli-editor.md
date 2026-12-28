@@ -177,8 +177,9 @@ keeps this: the change file has a `new-config` or `mixed-config` line
   pending changes under its own id. `Model.OfferResume` (`model_commands_resume.go`), called
   by the SSH factory and the attached console after `SetStartMode`, lists the other sessions
   of the same `user@origin` (`Editor.ResumableSessions`, `editor_resume_earlier.go`) in the opening
-  viewport; `resume session <id>` / `resume session all` (`config set`) rewrites them to this session through
-  `Editor.ResumeSessionChanges` (`editor_draft.go`). No registry of open sessions exists: the web
+  viewport; `resume session <id>` / `resume session all` (`config set`) takes them over through
+  `Editor.ResumeSessionChanges` (`editor_resume.go`): it saves their operations, leaves unsaved settings
+  unsaved, and names each value that a later session's replaced (`editor_resume_notice.go`). No registry of open sessions exists: the web
   editor instead resumes on open (`ResumeSession`), having one session per user.
 - **`tokenizeCommand` ≠ shell.** Double-quotes group tokens; there are no backslash escapes
   (`model_commands.go`). The daemon dispatcher has its own `tokenize` (`server/command.go`).

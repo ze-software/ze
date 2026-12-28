@@ -130,6 +130,12 @@ func (a *testEditorAdapter) CommitSessionCandidateForce(stamp time.Time) (*contr
 func (a *testEditorAdapter) MarkCommittedContent(content string) error {
 	return a.ed.MarkCommittedContent(content)
 }
+func (a *testEditorAdapter) SettleFailedCommit(cause error) (string, error) {
+	return a.ed.SettleFailedCommit(cause)
+}
+func (a *testEditorAdapter) UnfinishedCommitNotice() string {
+	return a.ed.UnfinishedCommitNotice()
+}
 func (a *testEditorAdapter) VerifySession() error        { return a.ed.VerifySession() }
 func (a *testEditorAdapter) RefreshCommittedView() error { return a.ed.RefreshCommittedView() }
 func (a *testEditorAdapter) PendingDiscardNotice() (string, int64) {

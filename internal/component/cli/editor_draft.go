@@ -5,6 +5,7 @@
 // Related: editor_session.go — session identity for concurrent editing
 // Related: editor_change_base.go — what a recorded change was typed against
 // Related: editor_saved_draft.go — the one reader and the one writer of the shared draft
+// Related: editor_draft_rebuild.go — computes the content of the draft for a save
 
 package cli
 
@@ -55,7 +56,7 @@ type CommitResult = contract.CommitResult
 func (e *Editor) writeThroughSet(path []string, key, value, stored string) error {
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -163,7 +164,7 @@ func (e *Editor) writeThroughCreate(path []string) error {
 	path = canonical
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -226,7 +227,7 @@ func (e *Editor) writeThroughCreate(path []string) error {
 func (e *Editor) writeThroughDelete(path []string, key string) error {
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -311,7 +312,7 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKey string) error {
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -350,6 +351,9 @@ func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKe
 		NewKey:     newKey,
 	}
 	saved, savedKnown := e.readSavedDraftForEdit(guard)
+	// This also refuses a rename of an entry in which another session of the
+	// same account has a setting, saved or not. The moves of whole entries below
+	// therefore take only settings of this session along.
 	if err := e.validateRenameLiveConflict(guard, saved.meta, proposedOp.PendingChange(e.schema)); err != nil {
 		return err
 	}
@@ -437,7 +441,7 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -489,7 +493,7 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 		return err
 	}
 
-	if err := applyStructuralOps(e.tree, e.schema, []config.StructuralOp{op}, false); err != nil {
+	if err := applyStructuralOps(e.tree, e.schema, []config.StructuralOp{op}); err != nil {
 		return fmt.Errorf("write-through apply: %w", err)
 	}
 	for _, entry := range copied {
@@ -585,7 +589,7 @@ func (e *Editor) writeThroughPathToggle(opType config.StructuralOpType, path []s
 func (e *Editor) writeThroughStructuralOp(op config.StructuralOp) error {
 	guard, err := e.draftLock()
 	if err != nil {
-		return fmt.Errorf("write-through lock: %w", err)
+		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
@@ -604,7 +608,7 @@ func (e *Editor) writeThroughStructuralOp(op config.StructuralOp) error {
 		return err
 	}
 
-	if err := applyStructuralOps(e.tree, e.schema, []config.StructuralOp{op}, false); err != nil {
+	if err := applyStructuralOps(e.tree, e.schema, []config.StructuralOp{op}); err != nil {
 		return fmt.Errorf("write-through apply: %w", err)
 	}
 	e.dirty.Store(true)
@@ -657,7 +661,7 @@ func (e *Editor) readChangeFile(guard storage.WriteGuard, changePath string) (*c
 	}
 	tree, meta, ops, err := config.ParseCandidateChangeFile(string(data), e.schema)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("change file %s %w: %w", changePath, errChangeFileUnparsable, err)
+		return nil, nil, nil, fmt.Errorf("change file %s %w: %w. To drop them, that user runs discard all", changePath, errChangeFileUnparsable, newUnreadText(data, err))
 	}
 	return tree, meta, ops, nil
 }
@@ -668,11 +672,13 @@ func (e *Editor) readChangeFile(guard storage.WriteGuard, changePath string) (*c
 // (docs/guide/web-interface.md, "Corrupt change files").
 var errChangeFileUnparsable = errors.New("does not parse, pending changes kept in it")
 
-// SaveDraft applies changes from the per-user change file to config.conf.draft.
-// It consumes only this session's leaf entries. Structural ops, the leaf
-// entries one of its deletions would remove again (assignmentsUnderDelete), and
-// every other session's intent stay in the per-user change file until
-// publication.
+// SaveDraft adds this session's changes to the shared draft. It moves the
+// session's leaves out of the per-user change file, and gives the draft a copy
+// of its structural operations, which stay in the change file until
+// publication. The content of the draft is then computed again from the
+// committed configuration and everything saved (rebuildDraft), so a save never
+// applies a change over a tree that has it. Every other session's changes stay
+// in the change file.
 func (e *Editor) SaveDraft() error {
 	if e.session == nil {
 		return errNoSessionSet
@@ -683,6 +689,14 @@ func (e *Editor) SaveDraft() error {
 		return fmt.Errorf("save lock: %w", err)
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock
+
+	state, err := e.settle(guard)
+	if err != nil {
+		return fmt.Errorf("save: %w", err)
+	}
+	if state == noteRunning {
+		return refuseWhileCommitRuns("")
+	}
 
 	// Read the change file.
 	changePath := ChangePath(e.originalPath, e.session.User)
@@ -699,68 +713,37 @@ func (e *Editor) SaveDraft() error {
 		return nil // Nothing to save.
 	}
 
-	saved, err := e.readDraftToSaveOnto(guard)
+	saved, err := e.readSavedDraft(guard)
 	if err != nil {
 		return fmt.Errorf("save: %w", err)
 	}
-	baseTree, baseMeta := saved.tree, saved.meta
-
-	underDelete, err := e.assignmentsUnderDelete(myOps)
+	committed, err := e.readCommittedTree(guard)
 	if err != nil {
-		return fmt.Errorf("save find assignments under a delete: %w", err)
+		return fmt.Errorf("save: %w, so there is no base to save onto; fix the file, then save again", err)
 	}
-	replay, err := e.prepareDraftReplay(guard, baseTree, baseMeta, myOps, myEntries)
+	if err := e.saveOperations(saved, changeOps, e.session.ID); err != nil {
+		return fmt.Errorf("save: %w", err)
+	}
+	for _, entry := range myEntries {
+		e.saveLeaf(saved.meta, entry)
+	}
+	baseline := changeMeta.Baseline(e.session.ID)
+	saved.record.SetBaseline(e.sessionOwner(), baseline)
+
+	content := draftRebuild{committed: committed, saved: saved, session: e.session.ID, candidate: e.tree}
+	rebuilt, err := e.rebuildDraft(content)
 	if err != nil {
-		return fmt.Errorf("save prepare replay: %w", err)
+		return fmt.Errorf("save: %w", err)
 	}
-	if len(replay.entries) != 0 {
-		myEntries = append(replay.entries, myEntries...)
-	}
-	// Apply changes to base, the member ops a new member waits for after them.
-	applyEntries := func() error {
-		for _, se := range myEntries {
-			pathParts := se.Path
-			if len(pathParts) == 0 {
-				continue
-			}
-			leafName := pathParts[len(pathParts)-1]
-			parentPath := pathParts[:len(pathParts)-1]
-
-			// The parent goes into the draft even when the entry deletes its
-			// last leaf, or one the committed tree no longer holds: the
-			// serializer writes the entry's line at its parent, and without the
-			// parent the draft would lose the entry.
-			if _, err := e.walkOrCreateIn(baseTree, parentPath); err != nil {
-				return fmt.Errorf("save apply %s: %w", se.Path, err)
-			}
-			if err := e.applySessionEntryToTree(baseTree, parentPath, leafName, se.Entry); err != nil {
-				return fmt.Errorf("save apply %s: %w", se.Path, err)
-			}
-
-			// Record metadata in draft.
-			metaTarget := walkOrCreateMeta(baseMeta, e.schema, parentPath)
-			// An earlier save may still name members that this whole
-			// replacement superseded in the session's change file.
-			if se.Entry.Member == "" && e.isValueOrArrayLeaf(parentPath, leafName) {
-				metaTarget.RemoveSessionEntry(leafName, e.session.ID)
-			}
-			metaTarget.SetEntry(leafName, se.Entry)
-		}
-		return nil
-	}
-	if err := e.applyReplayOpsAroundEntries(baseTree, replay.ops, applyEntries, true, nil); err != nil {
-		return fmt.Errorf("save %w", err)
-	}
-	if slices.ContainsFunc(myOps, func(op config.StructuralOp) bool { return op.Type == config.StructuralOpRename }) {
-		if _, err := e.pruneCreationMaterializations(guard, changePath, changeOps, changeOps, changeMeta, baseTree, baseMeta); err != nil {
-			return fmt.Errorf("save prune superseded creations: %w", err)
-		}
-	}
-	if err := e.positionCreatedEntries(baseTree, replay.positions); err != nil {
-		return fmt.Errorf("save position creations: %w", err)
+	// A save answers for its own changes only: another session's saved mistake
+	// is refused when that session commits.
+	content.alone, content.unfinished = true, true
+	own, err := e.rebuildDraft(content)
+	if err != nil {
+		return fmt.Errorf("save check: %w", err)
 	}
 
-	candidate := config.Serialize(baseTree, e.schema)
+	candidate := config.Serialize(own, e.schema)
 	if e.preCommitValidate == nil {
 		// The candidate reader defers leaf constraints so an edit can repair
 		// them. A caller with no semantic validator still owes the ordinary
@@ -775,32 +758,70 @@ func (e *Editor) SaveDraft() error {
 		}
 	}
 
-	if err := e.retainUnderDelete(changeTree, changeMeta, baseTree, baseMeta, underDelete); err != nil {
-		return fmt.Errorf("save retain assignments under a delete: %w", err)
-	}
-	// Write draft, tagging the modifier so CheckDraftChanged can identify the author.
-	if err := e.consumeChangeEntriesOf(changeTree, changeMeta, e.session.ID, underDelete); err != nil {
+	if err := e.consumeSessionChangeEntries(changeTree, changeMeta); err != nil {
 		return fmt.Errorf("save retain other sessions: %w", err)
 	}
+	// Only publication and a discard end what the changes were made over.
+	changeMeta.SetBaseline(e.sessionOwner(), baseline)
+	// Write draft, tagging the modifier so CheckDraftChanged can identify the author.
 	guard.SetModifier(e.session.ID)
-	saved.setHeld(e.session.ID, filterStructuralOps(changeOps, e.session.ID))
-	saved.record.SetBaseline(e.sessionOwner(), changeMeta.Baseline(e.session.ID))
+	saved.tree = rebuilt
 	if err := e.writeSavedDraft(guard, saved); err != nil {
 		return fmt.Errorf("save: %w", err)
 	}
 
+	// A failure here leaves the leaves in both files. The next save finds the
+	// operations held, and each leaf replaces itself, so it changes nothing.
 	if err := e.writeChangeFileRemainder(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 		return fmt.Errorf("save remaining changes: %w", err)
 	}
 
 	// CLI editors show the materialized shared draft. An isolated editor keeps
 	// its live candidate; both retain complete metadata for conflict checks.
-	e.tree = e.viewScope.draftTree(e.tree, baseTree)
-	e.meta = baseMeta
+	shown := saved
+	if !e.viewScope.isolatesSession() {
+		shown = e.withOtherLogins(committed, saved, changeTree, changeMeta, changeOps)
+	}
+	e.tree = e.viewScope.draftTree(e.tree, shown.tree)
+	e.meta = shown.meta
 	e.workingContent = e.WorkingContent()
-	e.draftMtime = time.Now()
+	e.sawDraft(true, time.Now())
 	e.draftSaved = true
 	return nil
+}
+
+// withOtherLogins answers saved, the draft as SaveDraft wrote it, with what the
+// other logins of the account have not saved. tree, meta and ops are the change
+// file the save left, which holds nothing unsaved of this session. saved is not
+// changed. The save is done by now, so changes that cannot be shown refuse
+// nothing: the view is saved without them, and saveNotice tells the operator.
+func (e *Editor) withOtherLogins(committed *config.Tree, saved savedDraft, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) savedDraft {
+	other := slices.ContainsFunc(ops, func(op config.StructuralOp) bool { return op.SessionKey() != e.session.ID })
+	if !other && len(meta.AllSessions()) == 0 {
+		return saved
+	}
+	shown := saved.clone()
+	e.loginsUnshown = nil
+	err := e.addUnsaved(&shown, tree, meta, ops, e.session.ID)
+	if err == nil {
+		shown.tree, err = e.rebuildDraft(draftRebuild{
+			committed: committed, saved: shown, session: e.session.ID, candidate: e.tree,
+		})
+	}
+	if err != nil {
+		e.loginsUnshown = err
+		return saved
+	}
+	return shown
+}
+
+// sawDraft records which saved draft the view shows, for checkDraftChanged. at
+// is when that draft was written, or when it was read.
+func (e *Editor) sawDraft(present bool, at time.Time) {
+	e.draftThere = present
+	if present {
+		e.draftMtime = at
+	}
 }
 
 func renameTreeListEntry(target *config.Tree, listName, oldKey, newKey string) error {
@@ -817,10 +838,7 @@ func renameTreeListEntry(target *config.Tree, listName, oldKey, newKey string) e
 // the deletion before its assignments rebuild that parent. Strict replay still
 // refuses a parent the schema cannot address, since such a record names
 // nothing a commit could ever remove.
-func deletionParentAbsent(schema *config.Schema, op config.StructuralOp, allowAlreadyApplied bool) error {
-	if allowAlreadyApplied {
-		return nil
-	}
+func deletionParentAbsent(schema *config.Schema, op config.StructuralOp) error {
 	if _, err := config.CanonicalEditPath(schema, op.ParentPath); err != nil {
 		return fmt.Errorf("path not found: %s: %w", op.ParentPath, err)
 	}
@@ -840,7 +858,11 @@ func filterStructuralOps(ops []config.StructuralOp, sessionID string) []config.S
 	return filtered
 }
 
-func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.StructuralOp, allowAlreadyApplied bool) error {
+// applyStructuralOps applies ops to tree in order and stops at the first that
+// does not fit. A caller that only follows entries on a tree of its own passes
+// one op at a time and goes on after an error, which leaves that op without
+// effect.
+func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.StructuralOp) error {
 	for i := range ops {
 		parentPath := ops[i].ParentPath
 		switch ops[i].Type {
@@ -858,15 +880,12 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 				return fmt.Errorf("path not found: %s", ops[i].ParentPath)
 			}
 			if err := target.RenameListEntry(ops[i].ListName, ops[i].OldKey, ops[i].NewKey); err != nil {
-				if allowAlreadyApplied && renameAlreadyApplied(target, ops[i].ListName, ops[i].OldKey, ops[i].NewKey) {
-					continue
-				}
 				return err
 			}
 		case config.StructuralOpDeleteEntry:
 			target := walkPath(tree, schema, parentPath)
 			if target == nil {
-				if err := deletionParentAbsent(schema, ops[i], allowAlreadyApplied); err != nil {
+				if err := deletionParentAbsent(schema, ops[i]); err != nil {
 					return err
 				}
 				continue
@@ -875,7 +894,7 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 		case config.StructuralOpDeleteContainer, config.StructuralOpDeleteList:
 			target := walkPath(tree, schema, parentPath)
 			if target == nil {
-				if err := deletionParentAbsent(schema, ops[i], allowAlreadyApplied); err != nil {
+				if err := deletionParentAbsent(schema, ops[i]); err != nil {
 					return err
 				}
 				continue
@@ -886,7 +905,7 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 				target.DeleteContainer(ops[i].ListName)
 			}
 		case config.StructuralOpInsertMember, config.StructuralOpDeactivateMember, config.StructuralOpActivateMember:
-			if err := applyMemberOp(tree, schema, ops[i], allowAlreadyApplied); err != nil {
+			if err := applyMemberOp(tree, schema, ops[i]); err != nil {
 				return err
 			}
 		case config.StructuralOpCopyEntry:
@@ -895,14 +914,11 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 				return fmt.Errorf("path not found: %s", ops[i].ParentPath)
 			}
 			if err := target.CopyListEntry(ops[i].ListName, ops[i].OldKey, ops[i].NewKey); err != nil {
-				if allowAlreadyApplied && copyAlreadyApplied(target, ops[i].ListName, ops[i].OldKey, ops[i].NewKey) {
-					continue
-				}
 				return err
 			}
 		case config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
 			config.StructuralOpDeactivatePath, config.StructuralOpActivatePath:
-			if err := applyToggleOp(tree, schema, ops[i], allowAlreadyApplied); err != nil {
+			if err := applyToggleOp(tree, schema, ops[i]); err != nil {
 				return err
 			}
 		case "":
@@ -921,43 +937,43 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 // back, and every later member op on the same list: those are applied after
 // the entries, in recorded order. An activation of a genuinely new target
 // also waits for its assignment, keeping subsequent activations in order.
-// The original committed view, with the session's own deletions and moves
-// applied, distinguishes that creation from another operator's removal of a
-// previously committed ancestor, which remains a strict refusal.
-// Committed replay uses strict operation checks; materialized drafts use the
-// prepared-plan helper below with their own replay policy.
+// The committed text behind the view, and those that typed says its settings
+// were made over, distinguish that creation from another operator's removal of
+// a previously committed ancestor, which remains a strict refusal
+// (activationBaselines). typed is nil when the changes carry no marks, and in
+// the pre-scan, which the commit follows with its own run.
+// Every operation is checked strictly. A draft and a view are computed by
+// rebuildDraft instead, which leaves out what does not fit.
 //
 // check, when not nil, sees each op against the tree it is about to apply to,
 // and an op it answers false for is skipped. The commit pre-scan
 // (memberOpConflicts) replays the commit's order on a copy through it.
-func (e *Editor) applyStructuralOpsAroundEntries(tree *config.Tree, ops []config.StructuralOp, applyEntries func() error, check func(*config.Tree, config.StructuralOp) bool) error {
+func (e *Editor) applyStructuralOpsAroundEntries(tree *config.Tree, ops []config.StructuralOp, typed *typedChanges, applyEntries func() error, check func(*config.Tree, config.StructuralOp) bool) error {
 	plan, err := creationReplayPlan(e.schema, ops)
 	if err != nil {
 		return err
 	}
-	if err := e.applyReplayOpsAroundEntries(tree, plan.ops, applyEntries, false, check); err != nil {
+	if err := e.applyPlanAroundEntries(tree, plan.ops, typed, applyEntries, check); err != nil {
 		return err
 	}
-	return e.positionCreatedEntries(tree, plan.positions)
+	return e.positionCreatedEntries(tree, e.tree, plan.positions)
 }
 
-// applyReplayOpsAroundEntries executes an already prepared plan. Committed
-// replay and materialized-draft replay share this ordering, not their inputs.
-func (e *Editor) applyReplayOpsAroundEntries(tree *config.Tree, ops []config.StructuralOp, applyEntries func() error, allowAlreadyApplied bool, check func(*config.Tree, config.StructuralOp) bool) error {
+// applyPlanAroundEntries runs the planned ops of applyStructuralOpsAroundEntries.
+func (e *Editor) applyPlanAroundEntries(tree *config.Tree, ops []config.StructuralOp, typed *typedChanges, applyEntries func() error, check func(*config.Tree, config.StructuralOp) bool) error {
 	apply := func(op config.StructuralOp) error {
 		if check != nil && !check(tree, op) {
 			return nil
 		}
-		if err := applyStructuralOps(tree, e.schema, []config.StructuralOp{op}, allowAlreadyApplied); err != nil {
-			return fmt.Errorf("apply structural ops: %w", err)
+		if err := applyStructuralOps(tree, e.schema, []config.StructuralOp{op}); err != nil {
+			return &unfitOperation{op: op, cause: fmt.Errorf("apply structural ops: %w", err)}
 		}
 		return nil
 	}
 	var held []config.StructuralOp
 	heldLists := map[string]bool{}
 	heldActivations := map[string]bool{}
-	var original *config.Tree
-	followed := 0
+	baselines := e.activationBaselines(ops, typed)
 	for i := range ops {
 		// Once one member op on a list waits, every later one on that list
 		// waits too, so the list's ops keep the order the operator typed.
@@ -977,24 +993,11 @@ func (e *Editor) applyReplayOpsAroundEntries(tree *config.Tree, ops []config.Str
 				continue
 			}
 			if walkPath(tree, e.schema, target) == nil {
-				if original == nil {
-					var err error
-					original, _, err = parseConfigWithFormat(e.originalContent, e.schema)
-					if err != nil {
-						return fmt.Errorf("read activation baseline: %w", err)
-					}
+				created, err := baselines.targetIsNew(tree, target, i)
+				if err != nil {
+					return err
 				}
-				// What the session itself removed is no concurrent removal, so
-				// the baseline follows its own deletions and moves.
-				for ; followed < i; followed++ {
-					if !deletesNode(ops[followed]) && !movesEntry(ops[followed]) {
-						continue
-					}
-					if err := applyStructuralOps(original, e.schema, ops[followed:followed+1], true); err != nil {
-						continue // It found nothing to act on, so the baseline stays.
-					}
-				}
-				if activationTargetWasNew(tree, original, e.schema, target) {
+				if created {
 					heldActivations[targetAddress] = true
 					held = append(held, ops[i])
 					continue
@@ -1103,31 +1106,15 @@ func memberOpWaitsForEntries(tree *config.Tree, schema *config.Schema, op config
 	return false
 }
 
-// copyAlreadyApplied reports whether a replayed copy finds both entries in
-// place, which is what a draft replay over its own earlier save looks like.
-func copyAlreadyApplied(target *config.Tree, listName, sourceKey, targetKey string) bool {
-	entries := target.GetList(listName)
-	if entries == nil {
-		return false
-	}
-	if entries[sourceKey] == nil {
-		return false
-	}
-	return entries[targetKey] != nil
-}
-
 // applyToggleOp applies one leaf or path deactivate/activate op. The desired
-// state already reached is success, as for the member toggles: a draft replay
-// or a second session asking for the same state changes nothing. A path that
-// no longer resolves is an error at commit and skipped on replay.
-func applyToggleOp(tree *config.Tree, schema *config.Schema, op config.StructuralOp, allowAlreadyApplied bool) error {
+// state already reached is success, as for the member toggles: a second session
+// asking for the same state changes nothing. A path that does not resolve is an
+// error, which refuses a commit and leaves the op out of a draft.
+func applyToggleOp(tree *config.Tree, schema *config.Schema, op config.StructuralOp) error {
 	parentPath := op.ParentPath
 	if op.Type == config.StructuralOpDeactivateLeaf || op.Type == config.StructuralOpActivateLeaf {
 		target := walkPath(tree, schema, parentPath)
 		if target == nil {
-			if allowAlreadyApplied {
-				return nil
-			}
 			return fmt.Errorf("%w: %s", ErrPathNotFound, op.ParentPath)
 		}
 		if op.Type == config.StructuralOpDeactivateLeaf {
@@ -1140,9 +1127,6 @@ func applyToggleOp(tree *config.Tree, schema *config.Schema, op config.Structura
 	path := append(slices.Clip(parentPath), op.ListName)
 	target := walkPath(tree, schema, path)
 	if target == nil {
-		if allowAlreadyApplied {
-			return nil
-		}
 		return fmt.Errorf("%w: %s", ErrPathNotFound, op.SourcePath(schema))
 	}
 	inactive := op.Type == config.StructuralOpDeactivatePath
@@ -1157,15 +1141,12 @@ func applyToggleOp(tree *config.Tree, schema *config.Schema, op config.Structura
 
 // applyMemberOp applies one leaf-list member structural op. Desired state
 // already reached (member present for insert, already inactive for
-// deactivate, already active for activate) is treated as success so draft
-// replays and concurrent idempotent sessions do not fail the apply.
-func applyMemberOp(tree *config.Tree, schema *config.Schema, op config.StructuralOp, allowAlreadyApplied bool) error {
+// deactivate, already active for activate) is treated as success, so two
+// sessions that ask for the same state do not fail the apply.
+func applyMemberOp(tree *config.Tree, schema *config.Schema, op config.StructuralOp) error {
 	parentPath := op.ParentPath
 	target := walkPath(tree, schema, parentPath)
 	if target == nil {
-		if allowAlreadyApplied {
-			return nil
-		}
 		return fmt.Errorf("path not found: %s", op.ParentPath)
 	}
 
@@ -1175,27 +1156,12 @@ func applyMemberOp(tree *config.Tree, schema *config.Schema, op config.Structura
 		if present {
 			return nil
 		}
-		if allowAlreadyApplied &&
-			(op.Position == config.InsertBefore || op.Position == config.InsertAfter) {
-			// Replay onto a base whose reference member was removed
-			// concurrently: keep the member by appending so the draft never
-			// loses data. The commit pre-scan (memberOpConflicts) surfaces
-			// the lost position to the user as a stale conflict. A
-			// deactivated reference still holds its place in the list, so
-			// the insert goes beside it, as in the view.
-			if refPresent, _ := target.MultiValueMemberState(op.ListName, op.OldKey); !refPresent {
-				return target.InsertMultiValue(op.ListName, op.NewKey, config.InsertLast, "")
-			}
-		}
 		return target.InsertMultiValue(op.ListName, op.NewKey, op.Position, op.OldKey)
 	case config.StructuralOpDeactivateMember:
 		if present && inactive {
 			return nil
 		}
 		if !present {
-			if allowAlreadyApplied {
-				return nil
-			}
 			return fmt.Errorf("%q not found in %s", op.NewKey, op.ListName)
 		}
 		return target.DeactivateMultiValue(op.ListName, op.NewKey)
@@ -1204,9 +1170,6 @@ func applyMemberOp(tree *config.Tree, schema *config.Schema, op config.Structura
 			return nil
 		}
 		if !present {
-			if allowAlreadyApplied {
-				return nil
-			}
 			return fmt.Errorf("%q not found in %s", op.NewKey, op.ListName)
 		}
 		return target.ActivateMultiValue(op.ListName, op.NewKey)
@@ -1219,25 +1182,20 @@ func applyMemberOp(tree *config.Tree, schema *config.Schema, op config.Structura
 	}
 }
 
-func applyStructuralOpsToMeta(meta *config.MetaTree, schema *config.Schema, ops []config.StructuralOp, allowAlreadyApplied bool, order *config.Tree) ([]config.SessionEntry, error) {
-	if meta == nil {
-		return nil, nil
-	}
+// applyStructuralOpsToMeta moves and removes, in the metadata of the committed
+// configuration, what a commit moves and removes in its tree. A rename whose
+// new name is there without the old one is done already. meta MUST NOT be nil.
+func applyStructuralOpsToMeta(meta *config.MetaTree, schema *config.Schema, ops []config.StructuralOp) error {
 	plan, err := planCreations(schema, ops)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var movedSessions map[string]bool
 	nextCreated := 0
 	for i := range ops {
 		if nextCreated < len(plan.createdRenames) && plan.createdRenames[nextCreated].index == i {
 			if err := rebaseCreatedMetadata(meta, schema, ops[i]); err != nil {
-				return nil, err
+				return err
 			}
-			if movedSessions == nil {
-				movedSessions = make(map[string]bool)
-			}
-			movedSessions[ops[i].SessionKey()] = true
 			nextCreated++
 			continue
 		}
@@ -1249,10 +1207,10 @@ func applyStructuralOpsToMeta(meta *config.MetaTree, schema *config.Schema, ops 
 				continue
 			}
 			if err := target.RenameListEntry(ops[i].ListName, ops[i].OldKey, ops[i].NewKey); err != nil {
-				if allowAlreadyApplied && renameMetaAlreadyApplied(target, ops[i].ListName, ops[i].OldKey, ops[i].NewKey) {
+				if renameMetaAlreadyApplied(target, ops[i].ListName, ops[i].OldKey, ops[i].NewKey) {
 					continue
 				}
-				return nil, err
+				return err
 			}
 		case config.StructuralOpDeleteEntry:
 			target := walkMetaReadOnly(meta, schema, parentPath)
@@ -1278,27 +1236,12 @@ func applyStructuralOpsToMeta(meta *config.MetaTree, schema *config.Schema, ops 
 			// the attributed change, retained in the per-user change file.
 			continue
 		case "":
-			return nil, fmt.Errorf("unsupported structural op %q", ops[i].Type)
+			return fmt.Errorf("unsupported structural op %q", ops[i].Type)
 		default:
 			panic("BUG: invalid structural metadata operation")
 		}
 	}
-	var moved []config.SessionEntry
-	for sessionID := range movedSessions {
-		moved = append(moved, meta.SessionEntriesOrdered(schema, sessionID, order)...)
-	}
-	return moved, nil
-}
-
-func renameAlreadyApplied(target *config.Tree, listName, oldKey, newKey string) bool {
-	entries := target.GetList(listName)
-	if entries == nil {
-		return false
-	}
-	if entries[oldKey] != nil {
-		return false
-	}
-	return entries[newKey] != nil
+	return nil
 }
 
 func renameMetaAlreadyApplied(target *config.MetaTree, listName, oldKey, newKey string) bool {
@@ -1312,30 +1255,28 @@ func renameMetaAlreadyApplied(target *config.MetaTree, listName, oldKey, newKey 
 	return listMeta.GetListEntry(newKey) != nil
 }
 
-// LoadDraft reads the shared draft into the view. It answers false when there
-// is none, and when it cannot be read: the view then stays as it is, and
-// DraftNotice says why.
+// LoadDraft shows what is saved, with what this account has not saved yet
+// (showPending). It answers false when nothing was ever saved, and when the
+// view cannot be computed: the view then stays as it is, and DraftNotice says
+// why.
 func (e *Editor) LoadDraft() bool {
 	draftPath := DraftPath(e.originalPath)
-	saved, err := e.readSavedDraft(e.store)
+	// The time comes before the read: a save between the two is then reported
+	// by the next checkDraftChanged, never missed.
+	stored, statErr := e.store.Stat(draftPath)
+	e.sawDraft(statErr == nil, stored.ModTime)
+	shown, err := e.showSavedDraft(false)
 	e.draftProblem = err
 	if err != nil {
 		draftLogger.Warn("saved draft not loaded; the session shows the configuration without it",
 			"code", diagnostic.CodeDoctorStoreIntegrity, "path", draftPath, "error", err)
 		return false
 	}
-	if !saved.present {
+	if !shown {
 		return false
 	}
-	e.tree = saved.tree
-	e.meta = saved.meta
 	e.treeValid = true
 	e.draftSaved = true
-
-	// Set draftMtime so CheckDraftChanged doesn't false-trigger.
-	if fi, statErr := e.store.Stat(draftPath); statErr == nil {
-		e.draftMtime = fi.ModTime
-	}
 	return true
 }
 
@@ -1556,28 +1497,6 @@ func pathOverlaps(schema *config.Schema, a, b string) (bool, error) {
 	return first.HasPrefix(second) || second.HasPrefix(first), nil
 }
 
-// readDraftToSaveOnto answers the shared draft, over the committed tree when
-// nothing was saved yet. A draft that cannot be read holds other sessions' saved
-// changes, so it is an error: replacing it would drop them.
-func (e *Editor) readDraftToSaveOnto(guard storage.WriteGuard) (savedDraft, error) {
-	saved, err := e.readSavedDraft(guard)
-	if err != nil {
-		return savedDraft{}, err
-	}
-	if saved.present {
-		return saved, nil
-	}
-	// The session's changes are replayed onto the committed tree, the same
-	// replay the commit runs. The view already holds those changes, and
-	// replaying them onto it applies each twice, which a delete followed by a
-	// re-add of the same member does not survive.
-	saved.tree, err = e.readCommittedTree(guard)
-	if err != nil {
-		return savedDraft{}, fmt.Errorf("%w, so there is no base to save onto; fix the file, then save again", err)
-	}
-	return saved, nil
-}
-
 // readCommittedTree reads and parses config.conf under lock.
 // Re-reads each time to capture external commits between write-through calls.
 // A load holds the lock for all its steps, so no commit lands between them,
@@ -1610,193 +1529,72 @@ func (e *Editor) readCommittedTreeFrom(guard storage.WriteGuard) (*config.Tree, 
 	return tree, nil
 }
 
-// ResumeSessionChanges rewrites all entries belonging to oldSessionID to the current session.
-// Used when a user reconnects and wants to take over an orphaned session's changes.
-// It moves what the old session saved to the draft, and what it left unsaved
-// in this account's change file: its assignments and its structural
-// operations. A session that never ran `save` has no draft, and an SSH drop
-// leaves exactly that, so a missing draft is an empty one here. Which sessions
-// an operator may resume is ResumeEarlierSession's question (editor_resume_earlier.go).
-func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
-	if e.session == nil {
-		return errNoSessionSet
-	}
-
-	guard, err := e.store.AcquireLock(e.originalPath)
-	if err != nil {
-		return errResumeLockFailed(oldSessionID, err)
-	}
-	defer guard.Release() //nolint:errcheck // Best effort unlock
-
-	saved, err := e.readSavedDraft(guard)
-	if err != nil {
-		return err
-	}
-	tree, meta := saved.tree, saved.meta
-
-	// Find all entries for the old session and rewrite to current session.
-	oldEntries := meta.SessionEntries(e.schema, oldSessionID)
-	changePath := ChangePath(e.originalPath, e.session.User)
-	changeTree, changeMeta, changeOps, err := e.readChangeFile(guard, changePath)
-	if err != nil {
-		return err
-	}
-	oldOps := filterStructuralOps(changeOps, oldSessionID)
-	unsavedEntries := changeMeta.SessionEntriesOrdered(e.schema, oldSessionID, changeTree)
-	if !saved.holds(oldSessionID) && len(oldOps) == 0 && len(unsavedEntries) == 0 {
-		return nil // Nothing to resume.
-	}
-	joined, err := e.recordJoinedBaseline(guard, changePath, []string{e.session.ID, oldSessionID}, saved, changeTree, changeMeta, changeOps)
-	if err != nil {
-		return fmt.Errorf("write change file: %w", err)
-	}
-	// Set before the writes below: one that fails can leave the resumed changes
-	// with this session, and the editor stays open.
-	if e.baseline != baselineRequired {
-		e.baseline = baselineRecorded(joined)
-	}
-
-	// The unsaved assignments move whole, in their recorded order. Only the
-	// owner changes: SetEntry replaces an assignment this session already
-	// made to the same leaf, as resumeSessionMetadata does.
-	for _, se := range unsavedEntries {
-		if len(se.Path) == 0 {
-			continue
-		}
-		leafName := se.Path[len(se.Path)-1]
-		entry := se.Entry
-		entry.User = e.session.User
-		entry.Source = e.session.Origin
-		entry.Time = e.session.StartTime
-		metaTarget := walkOrCreateMeta(changeMeta, e.schema, se.Path[:len(se.Path)-1])
-		metaTarget.RemoveSessionEntry(leafName, oldSessionID)
-		metaTarget.SetEntry(leafName, entry)
-	}
-
-	for _, se := range oldEntries {
-		pathParts := se.Path
-		if len(pathParts) == 0 {
-			continue
-		}
-		leafName := pathParts[len(pathParts)-1]
-		parentPath := pathParts[:len(pathParts)-1]
-
-		metaTarget := walkOrCreateMeta(meta, e.schema, parentPath)
-		metaTarget.RemoveSessionEntry(leafName, oldSessionID)
-		entry := se.Entry
-		entry.User = e.session.User
-		entry.Source = e.session.Origin
-		entry.Time = e.session.StartTime
-		metaTarget.SetEntry(leafName, entry)
-	}
-
-	rewroteOps := false
-	for i := range changeOps {
-		if changeOps[i].SessionKey() != oldSessionID {
-			continue
-		}
-		changeOps[i].User = e.session.User
-		changeOps[i].Source = e.session.Origin
-		changeOps[i].Time = e.session.StartTime
-		rewroteOps = true
-	}
-	// The saved operations move first: one is found among the operations of the
-	// change file by its line, which names its owner.
-	movedSaved := saved.giveRecordTo(e.sessionOwner(), []string{oldSessionID}, joined)
-	if len(oldEntries) > 0 {
-		movedSaved = true
-	}
-	changeOps = config.CoalesceRenameOps(changeOps, saved.record.Held)
-	changeMeta.DropBaseline(oldSessionID)
-	changeMeta.SetBaseline(e.sessionOwner(), joined)
-
-	// A session that saved nothing changed no saved ownership, so no draft is
-	// written for it, or created.
-	if movedSaved {
-		if err := e.writeSavedDraft(guard, saved); err != nil {
-			return fmt.Errorf("resume: %w", err)
-		}
-	}
-	changeOutput := config.SerializeChangeFile(changeTree, changeMeta, changeOps, e.schema)
-	if rewroteOps || strings.TrimSpace(changeOutput) != "" {
-		if err := guard.WriteFile(changePath, []byte(changeOutput), 0o600); err != nil {
-			return fmt.Errorf("write change file: %w", err)
-		}
-	} else {
-		_ = guard.Remove(changePath)
-	}
-
-	// Update in-memory state. Resumed unsaved assignments live in the change
-	// file, so the working tree is rebuilt from the draft and that file, as
-	// after `discard session`. The same holds when no saved entry moved: the draft
-	// read above may be the empty stand-in of a missing one, which is no
-	// working tree. Saved ownership alone is the draft just written.
-	if len(unsavedEntries) > 0 {
-		return e.reloadSessionView(guard)
-	}
-	if len(oldEntries) == 0 {
-		return e.reloadSessionView(guard)
-	}
-	e.tree = tree
-	e.meta = meta
-	e.dirty.Store(true)
-	return nil
-}
-
 // checkDraftChanged checks if the draft file has been modified by another session.
 // Uses Storage.Stat for both filesystem (OS mtime) and blob (tracked mtime).
 // Returns true if the draft mtime is newer than the last known mtime.
-// Also re-reads and re-parses the draft on change to update in-memory state.
+// On a change it also rebuilds the view (showPending). The notification is empty
+// when this session wrote the draft itself.
 func (e *Editor) checkDraftChanged() (changed bool, notification string) {
 	if e.session == nil {
 		return false, ""
 	}
 
 	// A forced commit by another user discarded some of this user's changes
-	// (AC-32): say so before anything else, once.
+	// (AC-32), or a resume replaced some: say so before anything else, once.
 	if notice := e.TakeDiscardNotice(); notice != "" {
-		return true, notice
+		return true, StatusLine(notice)
 	}
 
 	draftPath := DraftPath(e.originalPath)
 	meta, err := e.store.Stat(draftPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		if !e.draftThere {
+			return false, ""
+		}
+		// The last saved change was discarded or committed.
+		e.sawDraft(false, time.Time{})
+		return e.showChangedDraft(true, "")
+	}
 	if err != nil || meta.ModTime.IsZero() {
 		return false, ""
 	}
 
-	if e.draftMtime.IsZero() {
-		e.draftMtime = meta.ModTime
+	if e.draftThere && !meta.ModTime.After(e.draftMtime) {
 		return false, ""
 	}
 
-	if !meta.ModTime.After(e.draftMtime) {
-		return false, ""
-	}
+	e.sawDraft(true, meta.ModTime)
 
-	e.draftMtime = meta.ModTime
+	changed, notification = e.showChangedDraft(false, meta.ModifiedBy)
+	if meta.ModifiedBy != e.session.ID {
+		return changed, notification
+	}
+	if e.draftProblem != nil {
+		return changed, notification
+	}
+	// The commit of this session wrote it for the others, and then showed the
+	// configuration alone. What they saved is on the screen again, and is no news.
+	return changed, ""
+}
 
-	// If the current session made the change, silently update mtime and skip notification.
-	if meta.ModifiedBy != "" && meta.ModifiedBy == e.session.ID {
-		return false, ""
+// showChangedDraft shows what is saved now beside what this account has not
+// saved, and answers the notice for the operator. removed says that no draft is
+// left. author is the session that wrote the draft, when the storage knows it. A
+// failure leaves the view as it is, and the operator is told once.
+func (e *Editor) showChangedDraft(removed bool, author string) (changed bool, notification string) {
+	shown, err := e.showSavedDraft(removed)
+	e.draftProblem = err
+	if err != nil {
+		return true, draftProblemStatus(err)
 	}
-
-	// Re-read and re-parse the draft to update in-memory state. One that cannot
-	// be read leaves the view as it is, and the operator is told once.
-	saved, readErr := e.readSavedDraft(e.store)
-	e.draftProblem = readErr
-	if readErr != nil {
-		return true, draftProblemStatus(readErr)
+	if !shown {
+		return false, "" // Removed since the Stat, so the next look reports it.
 	}
-	if !saved.present {
-		return false, "" // Removed since the Stat above.
-	}
-	e.tree = saved.tree
-	e.meta = saved.meta
 
 	var tb textbuf.Buffer
 	tb.Str("Draft updated by another session")
-	if meta.ModifiedBy != "" {
-		tb.Str(" (").Str(meta.ModifiedBy).Byte(')')
+	if author != "" {
+		tb.Str(" (").Str(author).Byte(')')
 	}
 	return true, tb.String()
 }

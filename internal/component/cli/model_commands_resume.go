@@ -36,10 +36,10 @@ func writePendingChangeCount(b *textbuf.Buffer, count int) {
 
 // cmdResumeSession answers `resume session <id>` and `resume session all`: it
 // takes over the pending changes of an earlier session of this account and
-// origin, or of every such session, oldest first, so that a later session's
-// assignment to a leaf replaces an earlier one. The editor refuses any other
-// id (Editor.ResumeEarlierSession). The answer lists what was taken over,
-// secrets masked. Who may run it is the profile's `edit` section under the set
+// origin, or of every such session in one step: the value that a later session
+// set for a leaf replaces an earlier one. The editor refuses any other id
+// (Editor.ResumeEarlierSession). The answer lists what was taken over, and then
+// each value that was replaced, secrets masked. Who may run it is the profile's `edit` section under the set
 // permission (ConfigPermission): resuming puts changes into this session's
 // candidate, as typing them does.
 func (m *Model) cmdResumeSession(args []string) (commandResult, error) {
@@ -60,13 +60,16 @@ func (m *Model) cmdResumeSession(args []string) (commandResult, error) {
 	var output, status textbuf.Buffer
 	total := 0
 	for _, sid := range targets {
-		changes := m.editor.PendingChanges(sid)
-		if err := m.editor.ResumeEarlierSession(sid); err != nil {
-			return commandResult{}, err
-		}
+		changes := m.editor.PendingChanges(sid) // Once resumed they are this session's.
 		total += len(changes)
 		output.Str("Resumed from ").Str(sid).Str(":\n")
 		m.writeResumableChanges(&output, changes)
+	}
+	if err := m.editor.ResumeEarlierSession(targets...); err != nil {
+		return commandResult{}, err
+	}
+	if replaced := m.editor.TakeDiscardNotice(); replaced != "" {
+		output.Str(replaced).Byte('\n')
 	}
 	status.Str("Resumed ")
 	writePendingChangeCount(&status, total)
@@ -89,7 +92,8 @@ func (m *Model) cmdResumeSession(args []string) (commandResult, error) {
 // editing session has nothing to offer.
 //
 // A saved draft that the session could not read is said first, whatever the
-// profile allows: the configuration on screen then lacks what was saved.
+// profile allows: the configuration on screen then lacks what was saved. So is a
+// commit of this account and origin that did not finish.
 //
 // The owner MUST call it after SetConfigAuthorizer and SetStartMode and
 // before the program runs: the offer goes to the viewport of the mode the
@@ -99,7 +103,7 @@ func (m *Model) OfferResume() {
 		return
 	}
 	var b textbuf.Buffer
-	b.Str(m.editor.DraftNotice())
+	b.Str(m.editor.DraftNotice()).Str(m.editor.UnfinishedCommitNotice())
 	m.writeSessionOffer(&b)
 	text := b.String()
 	if text == "" {

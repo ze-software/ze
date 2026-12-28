@@ -56,12 +56,12 @@ func TestDraftRecordRoundTrip(t *testing.T) {
 		assert.Equal(t, ChangeBaselineMixed, record.Baseline("marie@local%2026-12-27T11:00:00Z"))
 		assert.Equal(t, ChangeBaselineExisting, record.Baseline(draftTestSession))
 
-		require.NotNil(t, record.Publishing)
-		assert.Equal(t, draftTestSession, record.Publishing.Session())
-		replaced, named := record.Publishing.Replaced()
+		require.Len(t, record.Publishing, 1)
+		assert.Equal(t, draftTestSession, record.Publishing[0].Session())
+		replaced, named := record.Publishing[0].Replaced()
 		assert.True(t, named)
 		assert.Equal(t, DigestText([]byte("old")), replaced)
-		published, named := record.Publishing.Published()
+		published, named := record.Publishing[0].Published()
 		assert.True(t, named)
 		assert.Equal(t, DigestText([]byte("new")), published)
 
@@ -170,12 +170,12 @@ func TestPublishingNoteForms(t *testing.T) {
 	resumed, err := first.WithoutPublished().ForSession(draftTestZoned)
 	require.NoError(t, err)
 	for _, note := range []PublishingNote{first, overEmpty, resumed} {
-		content, err := SerializeDraft(NewTree(), NewMetaTree(), &DraftRecord{Publishing: &note}, baseTestSchema())
+		content, err := SerializeDraft(NewTree(), NewMetaTree(), &DraftRecord{Publishing: []PublishingNote{note}}, baseTestSchema())
 		require.NoError(t, err)
 		_, _, record, err := ParseDraft(content, NewSetParser(baseTestSchema()))
 		require.NoError(t, err)
-		require.NotNil(t, record.Publishing)
-		assert.Equal(t, note, *record.Publishing)
+		require.Len(t, record.Publishing, 1)
+		assert.Equal(t, note, record.Publishing[0])
 	}
 	_, named = resumed.Published()
 	assert.False(t, named)
@@ -193,7 +193,7 @@ func TestPublishingNoteForms(t *testing.T) {
 func TestSerializeDraftRefusesWhatCannotBeRead(t *testing.T) {
 	records := map[string]*DraftRecord{
 		"no record":           nil,
-		"a zero note":         {Publishing: &PublishingNote{}},
+		"a zero note":         {Publishing: []PublishingNote{{}}},
 		"a zero change":       {Overridden: []OverriddenChange{{}}},
 		"a zero setting":      {Joined: []JoinedSetting{{}}},
 		"an ownerless rename": {Held: []StructuralOp{{Type: StructuralOpRename, ParentPath: EditTokens{"interface"}, ListName: "dummy", OldKey: "a", NewKey: "b"}}},
@@ -229,6 +229,25 @@ func TestDraftRecordKeepHeld(t *testing.T) {
 
 	assert.True(t, record.KeepHeld(draftTestSession, nil))
 	assert.Equal(t, all[5:], record.Held)
+}
+
+// VALIDATES: the new operations of a session are those whose line the draft
+// lacks, repeats counted, in order, and no other session's.
+// PREVENTS: a second toggle taken for the one that is saved, and a saved one
+// applied to the saved settings again.
+func TestDraftRecordNewOperations(t *testing.T) {
+	_, _, record, err := ParseDraft(draftTestFull(), NewSetParser(baseTestSchema()))
+	require.NoError(t, err)
+	held := slices.Clone(record.Held)
+	require.Equal(t, held[3], held[4], "the same operation twice")
+	other := held[2]
+	other.User = "marie"
+
+	assert.Empty(t, record.NewOperations(draftTestSession, held))
+	again := append(slices.Clone(held), other, held[3], held[2])
+	assert.Equal(t, []StructuralOp{held[3], held[2]}, record.NewOperations(draftTestSession, again))
+	assert.Equal(t, []StructuralOp{other}, record.NewOperations(other.SessionKey(), again))
+	assert.Equal(t, held, record.Held, "nothing is changed")
 }
 
 // VALIDATES: a reader that does not know the record answers the same settings

@@ -148,6 +148,24 @@ func readVersionEntry(read func(string) ([]byte, error), entryKey string) ([]byt
 	return data, nil
 }
 
+// ReadStoredTextLocked answers the bytes that digest names, `sha256:` and 64
+// lowercase hex characters, when the history of any configuration still holds
+// them. A digest whose bytes are not stored keeps fs.ErrNotExist in the chain.
+func ReadStoredTextLocked(guard WriteGuard, digest string) ([]byte, error) {
+	hexSum, err := entryDigest("a recorded change", []byte(digest))
+	if err != nil {
+		return nil, err
+	}
+	data, err := guard.ReadKey(objectKey(hexSum))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", objectKey(hexSum), err)
+	}
+	if err := verifyObject("a recorded change", hexSum, data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
 // sweepObject deletes object/<digest> when no dated history entry of any
 // config name still names it. It MUST run under the guard that deleted the
 // entry, and only after that entry was really deleted. It enumerates through
