@@ -1241,6 +1241,10 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 				denied = true
 			case staleModify, staleKeep:
 				candidate = finalBody
+			case staleDivided:
+				// The offer names one route, and one route is never divided
+				// (staleLossOf).
+				return errStaleBatchDivided
 			default:
 				return errors.New("stale export policy evaluation failed")
 			}

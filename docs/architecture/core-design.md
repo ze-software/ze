@@ -2161,7 +2161,14 @@ before opted members with existing stale final safeguards and one prefiltered
 write; when no opted rail applies, the ordinary full export path handles the
 reoffer, and a continued denial over W emits no withdrawal. A chain that rejects
 a held route withdraws it (RFC 4271 Section 9.1.3): holding back the
-readvertisement would leave the peer an unmarked copy until the purge. An owned
+readvertisement would leave the peer an unmarked copy until the purge. A chain
+that treats the routes of one batch differently (it edits some in another way, or
+rejects some and accepts others) has no one body to send. Nothing is written, and
+Ze judges that batch again one NLRI at a time, the framing a peer with
+`group-updates false` always gets, so each route is sent or withdrawn on its own
+verdict (`staleLossOf`, `errStaleBatchDivided`). A batch whose routes are all
+treated alike stays one unit, and so does one whose missing routes the result
+already withdraws (`libraryResult.removals`, on the originated rail). An owned
 stale batch (`SentOwnerMessage != 0`) withdraws only the exact matching revision
 through `adjOutExpected` (`entry.revision == SentOwnerMessage`). A stale-rail
 withdrawal or partial stale policy removal naming no sent receipt
@@ -2170,8 +2177,9 @@ and cannot distinguish two locally originated routes under one prefix key; it
 therefore fails closed (`sendStaleWithdrawal`, `applyStaleOutcome`,
 `sendStalePolicyRemovals`, `sendBatchUpdatePreFiltered`) and emits no wire
 withdrawal, sparing received, selected local, and originated routes alike.
-<!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, runStaleChainWithMeta, buildStaleOriginatedPrePolicy, evaluateStaleForwardWholeChain -->
-<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleWithdrawal, applyStaleOutcome, sendStalePolicyRemovals, sendBatchUpdatePreFiltered -->
+<!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, staleLossOf, runStaleChainWithMeta, buildStaleOriginatedPrePolicy, evaluateStaleForwardWholeChain -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertise, sendStaleForwardWithoutOptedRail, sendStaleWithdrawal, applyStaleOutcome, sendStalePolicyRemovals, sendBatchUpdatePreFiltered -->
+<!-- test: internal/component/bgp/reactor/stale_split_batch_test.go TestStaleBatchSplitByPolicySendsEveryRoute, TestStaleBatchPartlyRejectedWithdrawsTheRest, TestStaleBatchSplitTowardInternalNeighborDepreferencesEveryRoute, TestStaleBatchTreatedAlikeStaysOneUpdate, TestUnownedStaleBatchPartlyRejectedWithdrawsNothing, TestSplitStaleBatchRetriesOneRouteAlone, TestStaleLossOf -->
 <!-- test: internal/component/bgp/reactor/stale_export_change_test.go TestStaleRailReadsPrePolicyOnWholeRun, TestStaleDenialWithdrawsHeldRoute, TestStaleDenialOnNewSessionSendsNothing -->
 <!-- test: internal/component/bgp/reactor/unowned_stale_withdrawal_fence_test.go TestUnownedStaleWithdrawalSparesFresherOriginatedRoute, TestUnownedStalePolicyRemovalSparesFresherOriginatedRoute, TestUnownedStaleExplicitWithdrawalInModifyBodySparesRoutes -->
 
@@ -2431,7 +2439,7 @@ is registered and an operator's removal stands.
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- noteExportPolicyChangeLocked, noteExportWrite -->
 <!-- source: internal/component/bgp/reactor/egress_inject_filter.go -- egressGate -->
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runFinalJudges -->
-<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress, lostLLGRStale -->
+<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress, lacksLLGRStale -->
 <!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
 <!-- source: internal/component/bgp/reactor/filter_raw_preserve.go -- restorePreservedCommunities -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.SameDecisions -->

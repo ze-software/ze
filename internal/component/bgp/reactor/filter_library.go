@@ -100,6 +100,10 @@ type libraryResult struct {
 	// failed is set when the chain accepted and its sets could not be applied:
 	// a guard miss, never a policy decision.
 	failed bool
+	// divided is set by the stale rail alone (runStaleChainWithMeta): the policy
+	// told the routes of the batch apart, so no one body answers for all of them
+	// and the caller judges the batch again one route at a time.
+	divided bool
 	// modifiedPayload is the rewritten body, nil when the sets change nothing.
 	modifiedPayload []byte
 	// extraGroups holds rewritten UPDATE groups beyond index 0 when a

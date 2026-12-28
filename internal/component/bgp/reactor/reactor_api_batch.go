@@ -3268,10 +3268,14 @@ func staleWithdrawalUnencodable(err error) bool {
 // policy that already ran. A route sent before that policy changed runs the whole
 // chain (staleChainFor), since the policy that passed it is no longer the one in force.
 //
+// A whole-chain judgment that treats the routes of a unit differently has no one
+// body to send (errStaleBatchDivided). It wrote nothing, so the loop judges the
+// batch again from there one NLRI at a time, the framing of `group-updates false`.
+//
 // Returns (sent, failErr). sent counts the messages accepted for sending, which
-// is one for a peer that groups updates and one per NLRI for a peer carrying
-// `group-updates false`. failErr joins the error of every message that could not
-// be carried out. A refusal of one route alone (staleRouteRefused) does not stop
+// is one for a peer that groups updates, and one per NLRI for a peer carrying
+// `group-updates false` or a batch the policy divided. failErr joins the error of
+// every message that could not be carried out. A refusal of one route alone (staleRouteRefused) does not stop
 // the batch, so sent can count messages beside a failErr. Any other failure stops
 // it: the session, the export policy generation, or a filter that could not
 // answer. failErr exists so the caller does not report a defect in Ze as a peer
@@ -3297,7 +3301,7 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 	// which the peer still holds without the LLGR_STALE community, so the batch goes
 	// on (staleRouteRefused).
 	var refused staleBatchRefusals
-	for off := 0; ; off += unitLen {
+	for off := 0; ; {
 		if err := ctx.Err(); err != nil {
 			refused.stopped = err
 			break
@@ -3307,6 +3311,10 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 		unit.NLRIs = batch.NLRIs[off:end]
 
 		unitSent, unitErr := a.sendStaleReadvertiseUnit(ctx, target, &unit, facts, maxMsgSize, attrHandle.Buf, nlriHandle.Buf)
+		if errors.Is(unitErr, errStaleBatchDivided) {
+			unitLen = 1 // a unit of one route is never divided (staleLossOf)
+			continue
+		}
 		if unitErr != nil {
 			if !staleUnitRefused(unitErr) {
 				refused.stopped = unitErr
@@ -3321,6 +3329,7 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 		if end >= len(batch.NLRIs) {
 			break
 		}
+		off = end
 	}
 	return sent, refused.err()
 }
@@ -3329,7 +3338,8 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 // destination that carries no readvertise-opted plugin filter, running the
 // ordinary full forwarding transformation once over the recorded pre-policy
 // input with the same pre-write exportGeneration check and bounded retry cap.
-// A refused route does not stop the batch, as in sendStaleReadvertise.
+// A refused route does not stop the batch, and a batch the policy divides is judged
+// again one route at a time, as in sendStaleReadvertise.
 func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context, target announceTarget, batch *bgptypes.NLRIBatch, nextHop netip.Addr, isIBGP bool, nc *NegotiatedCapabilities) (sent int, failErr error) {
 	peer := target.peer
 	facts := announceFactsFor(peer, batch.Family, nextHop, isIBGP, nc)
@@ -3341,7 +3351,7 @@ func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context
 	// which the peer still holds without the LLGR_STALE community, so the batch goes
 	// on (staleRouteRefused).
 	var refused staleBatchRefusals
-	for off := 0; ; off += unitLen {
+	for off := 0; ; {
 		if err := ctx.Err(); err != nil {
 			refused.stopped = err
 			break
@@ -3351,6 +3361,10 @@ func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context
 		unit.NLRIs = batch.NLRIs[off:end]
 
 		unitSent, unitErr := a.sendStaleForwardUnitWithoutOpted(ctx, target, &unit, facts, maxMsgSize)
+		if errors.Is(unitErr, errStaleBatchDivided) {
+			unitLen = 1 // a unit of one route is never divided (staleLossOf)
+			continue
+		}
 		if unitErr != nil {
 			if !staleUnitRefused(unitErr) {
 				refused.stopped = unitErr
@@ -3364,6 +3378,7 @@ func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context
 		if end >= len(batch.NLRIs) {
 			break
 		}
+		off = end
 	}
 	return sent, refused.err()
 }
@@ -3576,6 +3591,8 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 		return false, a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, errStaleReadvertiseBuildFailed)
 	case staleSuppress:
 		return false, nil // filter suppressed the route for this peer
+	case staleDivided:
+		return false, errStaleBatchDivided // the batch loop judges its routes one at a time
 	case staleWithdraw:
 		if chain.pendingRestore {
 			// W names an already-absent route; a continued denial emits no withdrawal.
@@ -3707,7 +3724,8 @@ type staleOutcome int
 // Exactly one of these is a policy decision. staleSuppress is the filter saying
 // no; the two failure outcomes are this speaker saying "I could not". All three
 // withhold the route, and telling them apart is what stops a defect in Ze being
-// reported to the operator as a peer's policy.
+// reported to the operator as a peer's policy. staleDivided decides nothing yet:
+// the routes of the unit need one decision each.
 const (
 	staleKeep         staleOutcome = iota // send the stale route unchanged (LLGR-capable peer)
 	staleModify                           // send with attribute mods (non-LLGR iBGP depreference)
@@ -3715,6 +3733,7 @@ const (
 	staleSuppress                         // a filter rejected the route for this peer
 	staleFilterFailed                     // a filter could not run: nothing was decided for this peer
 	staleBuildFailed                      // a filter decided, but its modifications could not be built
+	staleDivided                          // the policy treats the routes of the unit differently: judge them one at a time
 )
 
 // decideStaleReadvertise runs the readvertise filters for one destination peer
@@ -3774,6 +3793,8 @@ func (a *reactorAPIAdapter) decideStaleReadvertiseWithMeta(dest filterapi.PeerFi
 		// staleSuppress, the filter asked for the Section 4.6 depreference
 		// and what failed is realizing it.
 		return staleBuildFailed, nil, nil
+	case res.divided:
+		return staleDivided, nil, nil
 	case res.modifiedPayload != nil:
 		return staleModify, res.modifiedPayload, res.removals
 	default:

@@ -45,6 +45,11 @@ var (
 	// errStaleReadvertiseRetryExhausted reports that export policy reloads
 	// superseded every allowed retry attempt on the stale readvertise rail.
 	errStaleReadvertiseRetryExhausted = fmt.Errorf("%w: export policy changed across %d retry attempts", errStaleReadvertiseWithheld, staleExportRetryMax)
+
+	// errStaleBatchDivided reports that the export policy told the routes of one
+	// stale unit apart. Nothing was written for the unit, and the batch loop judges
+	// it again one route at a time, so no caller of the rail sees this error.
+	errStaleBatchDivided = errors.New("stale re-advertise: the export policy treats the routes of the batch differently")
 )
 
 // staleChain is the destination's export chain as the stale readvertise rail
@@ -76,6 +81,10 @@ type staleChain struct {
 	// applyStaleOutcome) so two locally originated routes under one prefix key
 	// cannot collide.
 	unowned bool
+	// routes is how many routes the judged body names, zero where the caller
+	// judges one route at a time (the replay transition). Only a body of several
+	// can be divided (staleLossOf).
+	routes int
 }
 
 // staleChainFor answers the stale readvertise chain toward peer for a route whose
@@ -103,11 +112,134 @@ func staleChainFor(peer *Peer, message uint64) staleChain {
 // outbound route filtering policy."
 func staleChainForBatch(peer *Peer, batch *bgptypes.NLRIBatch) staleChain {
 	chain := staleChainFor(peer, batch.SentOwnerMessage)
+	chain.routes = len(batch.NLRIs)
 	if batch.ReplayControl.DenialReceipt != "" {
 		chain.judgeAll = true
 		chain.pendingRestore = true
 	}
 	return chain
+}
+
+// staleLoss is what an accepting whole-chain judgment left out of its one body.
+type staleLoss uint8
+
+const (
+	staleLossNone staleLoss = iota // the body answers for every route
+	staleLossSome                  // some routes need an answer of their own
+	staleLossAll                   // the policy accepted and left no route
+)
+
+// staleBody is an UPDATE body and the context its routes are framed in.
+type staleBody struct {
+	bytes []byte
+	ctxID bgpctx.ContextID
+}
+
+// staleLossOf reports which routes of input an accepting run does not answer
+// for. judged is the body the run left, with nil bytes when it rewrote nothing,
+// which costs nothing here. A route goes missing from judged when its edits put
+// it in another group (extraGroups), or when the chain rejected it alone. The
+// prefiltered writer withdraws only what its caller names, so nothing behind this
+// rail settles either. A route that judged or removals withdraws is answered for.
+//
+// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
+// Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be
+// withdrawn from service by means of an UPDATE message (see 9.2)."
+func staleLossOf(chain *staleChain, input, judged staleBody, extraGroups []libraryGroupResult, removals [][]byte) staleLoss {
+	if !chain.judgeAll {
+		return staleLossNone
+	}
+	several := chain.routes > 1
+	if several && len(extraGroups) != 0 {
+		return staleLossSome
+	}
+	if judged.bytes == nil {
+		return staleLossNone
+	}
+	offered, _, err := input.routes()
+	if err != nil {
+		return staleLossNone
+	}
+	kept, withdrawn, err := judged.routes()
+	if err != nil {
+		// The writer's own parse refuses this body, and that refusal withdraws the
+		// held routes (applyStaleOutcome).
+		return staleLossNone
+	}
+	if kept >= offered {
+		return staleLossNone
+	}
+	// A filter that answered a whole UPDATE can withdraw a route in it.
+	answered := kept + withdrawn
+	if answered == 0 {
+		return staleLossAll
+	}
+	if !several {
+		return staleLossNone
+	}
+	for _, removal := range removals {
+		_, withdrawn, err = staleBody{bytes: removal, ctxID: input.ctxID}.routes()
+		if err != nil {
+			continue // it answers for no route
+		}
+		answered += withdrawn
+	}
+	if answered < offered {
+		return staleLossSome
+	}
+	return staleLossNone
+}
+
+// routes counts the routes b announces and the routes it withdraws.
+func (b staleBody) routes() (announced, withdrawn int, err error) {
+	ctx := bgpctx.Registry.Get(b.ctxID)
+	err = fwdBodySections(b.bytes, func(raw []byte, fam family.Family, withdraw, _ bool) error {
+		count := countPrefixEntries(familyKey(fam), raw, ctx.AddPath(fam), withdraw)
+		if withdraw {
+			withdrawn += count
+		} else {
+			announced += count
+		}
+		return nil
+	})
+	return announced, withdrawn, err
+}
+
+// settleStaleLoss answers the result that stands in for res when res does not
+// answer for every route of input (staleLossOf), and settled false when it does.
+// Where no route is left, all of them are withdrawn.
+func settleStaleLoss(chain *staleChain, res *libraryResult, input []byte) (instead libraryResult, settled bool) {
+	if res.failed {
+		return libraryResult{}, false
+	}
+	if res.outcome.Action != policychain.OutcomeAccept {
+		return libraryResult{}, false
+	}
+	before := staleBody{bytes: input, ctxID: chain.ctxID}
+	after := staleBody{bytes: res.modifiedPayload, ctxID: chain.ctxID}
+	switch staleLossOf(chain, before, after, res.extraGroups, res.removals) {
+	case staleLossSome:
+		return libraryResult{outcome: res.outcome, divided: true}, true
+	case staleLossAll:
+		return libraryResult{outcome: policychain.Outcome{Action: policychain.OutcomeWithdraw}}, true
+	case staleLossNone:
+	}
+	return libraryResult{}, false
+}
+
+// staleForwardLoss maps staleLossOf to the outcome of a whole-chain stale
+// forward step, done false when judged answers for every route. It credits no
+// removal: those of the first pass are framed for the source, and a later pass
+// replaces them, so a batch of several that lost a route is always divided.
+func staleForwardLoss(chain *staleChain, input, judged staleBody, extraGroups []libraryGroupResult) (outcome staleOutcome, done bool) {
+	switch staleLossOf(chain, input, judged, extraGroups, nil) {
+	case staleLossSome:
+		return staleDivided, true
+	case staleLossAll:
+		return staleWithdraw, true
+	case staleLossNone:
+	}
+	return staleKeep, false
 }
 
 // exportPolicyNewerThan reports whether the decision a sent receipt records may
@@ -285,6 +417,11 @@ func (r *Reactor) runStaleChain(chain staleChain, dest filterapi.PeerFilterInfo,
 
 // runStaleChainWithMeta is the shared body of runStaleChain that accepts
 // merged export metadata (registered pre-policy metadata plus meta["stale"]).
+// A whole-chain run that treats the routes of the body differently answers
+// res.divided and no body, and the caller MUST judge them one at a time. The first
+// pass is checked before anything reads its body, because the passes behind it
+// see one group alone. The last result is checked too, because those passes can
+// leave routes out.
 //
 // RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the
 // route is further advertised"
@@ -324,6 +461,9 @@ func (r *Reactor) runStaleChainWithMeta(chain staleChain, dest filterapi.PeerFil
 	intent.skipReadvertise, intent.readvertise = chain.judgeAll, !chain.judgeAll
 	intent.skipRPKIValidation = rpkiExport
 	res = run(body)
+	if instead, settled := settleStaleLoss(&chain, &res, body); settled {
+		return instead, true
+	}
 	if chain.judgeAll && res.outcome.Action == policychain.OutcomeAccept && !res.failed {
 		judged := body
 		if res.modifiedPayload != nil {
@@ -365,6 +505,9 @@ func (r *Reactor) runStaleChainWithMeta(chain staleChain, dest filterapi.PeerFil
 		// egress policy and final judges over the effective outgoing body.
 		res = r.runPostEgressRPKIValidation(library, res, body, chain.ctxID, &session, intent,
 			modifySiteStaleReadvertise, address, nil)
+	}
+	if instead, settled := settleStaleLoss(&chain, &res, body); settled {
+		return instead, true
 	}
 	return res, true
 }
@@ -566,7 +709,9 @@ func buildStaleForwardSourcePayload(batch *bgptypes.NLRIBatch, src *relaySource)
 // genuine source identity, original MED/LOCAL_PREF/next-hop baselines,
 // raw-override baseline comparison, trailing next-hop:auto, and AS_PATH intent,
 // then running opted-in readvertise members last (when runOpted is true) with
-// existing stale final-judge and post-egress RPKI safeguards.
+// existing stale final-judge and post-egress RPKI safeguards. A run that treats
+// the routes of the batch differently answers staleDivided and no body, checked
+// at the two places runStaleChainWithMeta checks.
 //
 // RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to that
 // peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
@@ -689,6 +834,10 @@ func (a *reactorAPIAdapter) evaluateStaleForwardWholeChain(
 		res := a.r.runLibraryChain(library, &sourceWire, sourcePayload, &policySession, pass1Intent,
 			directionExport, modifySiteStaleReadvertise, address, nil)
 		if outcome, done := staleForwardStepOutcome(res); done {
+			return outcome, nil, nil, nil
+		}
+		if outcome, done := staleForwardLoss(&chain, staleBody{bytes: sourcePayload, ctxID: srcCtxID},
+			staleBody{bytes: res.modifiedPayload, ctxID: srcCtxID}, res.extraGroups); done {
 			return outcome, nil, nil, nil
 		}
 		treatments = res.treatments
@@ -896,6 +1045,10 @@ func (a *reactorAPIAdapter) evaluateStaleForwardWholeChain(
 		if outcome, done := staleForwardStepOutcome(res); done {
 			return outcome, nil, nil, nil
 		}
+	}
+	if outcome, done := staleForwardLoss(&chain, staleBody{bytes: sourcePayload, ctxID: srcCtxID},
+		staleBody{bytes: res.modifiedPayload, ctxID: chain.ctxID}, res.extraGroups); done {
+		return outcome, nil, nil, nil
 	}
 	if res.modifiedPayload != nil {
 		forwardedBody = res.modifiedPayload
