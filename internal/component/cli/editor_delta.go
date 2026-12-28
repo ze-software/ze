@@ -372,7 +372,16 @@ func (e *Editor) prepareDeltaCommit(
 	warnings = append(warnings, config.PasswordWeaknessWarnings(hashed)...)
 	myEntries = dropPlaintextPasswordEntries(myEntries)
 
+	rtChanged, err := e.expandRouteTargetBoth(mergedTree)
+	if err != nil {
+		return deltaCommitPlan{}, fmt.Errorf("expand route-target both: %w", err)
+	}
+	myEntries = dropEphemeralRouteTargetBothEntries(myEntries, e.schema)
+
 	if len(hashed) > 0 {
+		noOp = false
+	}
+	if rtChanged {
 		noOp = false
 	}
 

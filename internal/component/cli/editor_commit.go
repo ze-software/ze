@@ -177,6 +177,11 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	warnings = append(warnings, config.PasswordWeaknessWarnings(hashed)...)
 	myEntries = dropPlaintextPasswordEntries(myEntries)
 
+	if _, err := e.expandRouteTargetBoth(committedTree); err != nil {
+		return nil, fmt.Errorf("expand route-target both: %w", err)
+	}
+	myEntries = dropEphemeralRouteTargetBothEntries(myEntries, e.schema)
+
 	if err := e.validateStagedTree(committedTree); err != nil {
 		return nil, err
 	}
@@ -409,6 +414,11 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	}
 	warnings = append(warnings, config.PasswordWeaknessWarnings(hashed)...)
 	myEntries = dropPlaintextPasswordEntries(myEntries)
+
+	if _, err := e.expandRouteTargetBoth(committedTree); err != nil {
+		return nil, "", fmt.Errorf("expand route-target both: %w", err)
+	}
+	myEntries = dropEphemeralRouteTargetBothEntries(myEntries, e.schema)
 
 	if err := e.validateStagedTree(committedTree); err != nil {
 		return nil, "", err

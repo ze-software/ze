@@ -3453,6 +3453,7 @@ bytes each) from the process's `stderrTailRing`. `Process.monitorCmd` clears
 | `cancel-request` | `CancelRequestInput` | `CancelRequestOutput` | Cancel and join an opt-in request on the same authenticated connection |
 | `route-install` | `RouteInstallInput` | `RouteInstallOutput` | Insert a batch of computed routes into the engine Loc-RIB (forked route-installing plugin) |
 | `route-remove` | `RouteRemoveInput` | `RouteRemoveOutput` | Withdraw a batch of routes from the engine Loc-RIB (forked route-installing plugin) |
+| `ze-plugin:mpls-fib-apply` | `MPLSFIBApplyInput` | `MPLSFIBApplyOutput` | Synchronously apply, replay, or withdraw `mpls-fib` entries against the active forwarding owner (`fib-kernel` / `fib-vpp`), returning once acknowledged |
 | `route-metrics` | `RouteMetricsInput` (mandatory `table-id`) | `RouteMetricsOutput` | Read recursive next-hop costs and the engine Loc-RIB revision for the requested `table-id` (`254` or `1000..1999`) |
 | `inject-wire-route` | `InjectWireRouteInput` (mandatory `table-id`) | - | Inject a raw BGP UPDATE body into the RIB for the requested `table-id` (`254` or `1000..1999`); VRF-pinned external endpoints are restricted to their pinned instance's table |
 | `batch-validate` | `BatchValidateInput` | `BatchValidateResult` | Apply a batch of RPKI validation decisions |
@@ -3477,6 +3478,9 @@ bytes each) from the process's `stderrTailRing`. `Process.monitorCmd` clears
 | `decode-update` | `DecodeUpdateInput` | `DecodeUpdateOutput` | Decode full UPDATE |
 
 All methods are prefixed with `ze-plugin-engine:`.
+<!-- source: pkg/plugin/rpc/mplsfib.go -- MethodMPLSFIBApply, MPLSFIBApplyInput, MPLSFIBApplyOutput -->
+<!-- source: pkg/plugin/sdk/mplsfib.go -- Plugin.ApplyMPLSEntries, Plugin.ApplyMPLSReplayEntries, Plugin.RemoveMPLSLabelSource -->
+<!-- source: internal/component/plugin/server/dispatch_mpls.go -- opMPLSFIBApply -->
 <!-- source: pkg/plugin/rpc/exit_disposition.go -- MethodSetExitDisposition, SetExitDispositionInput -->
 <!-- source: pkg/plugin/sdk/sdk_exit_disposition.go -- Plugin.SetExitDisposition -->
 <!-- source: internal/component/plugin/process/exit_disposition.go -- Process.SetExitDisposition, Process.EffectiveOnExit, Process.KeepsOnExit -->
