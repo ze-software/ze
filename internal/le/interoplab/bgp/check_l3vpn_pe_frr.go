@@ -461,6 +461,14 @@ func l3vpnDataPlaneDiagnostics(ctx context.Context, lab interoplab.CheckerLab) s
 		{"frr table 1001 v4", peerFRR, []string{"ip", "-4", ipObjectRoute, ipActionShow, ipOptionTable, l3vpnRedTable}},
 		{"frr table 1001 v6", peerFRR, []string{"ip", "-6", ipObjectRoute, ipActionShow, ipOptionTable, l3vpnRedTable}},
 		{"frr sysctl", peerFRR, []string{"sysctl", "net.mpls.conf.eth0.input", "net.mpls.conf.lo.input", "net.ipv4.conf.all.rp_filter", "net.ipv4.conf.eth0.rp_filter", "net.ipv4.conf.red.rp_filter"}},
+		{"frr bgp ipv4 vpn", peerFRR, []string{cmdVtysh, "-c", "show bgp ipv4 vpn"}},
+		{"frr bgp vrf red v4", peerFRR, []string{cmdVtysh, "-c", "show bgp vrf red ipv4 unicast 10.201.1.0/24"}},
+		{"frr bgp vrf red v6", peerFRR, []string{cmdVtysh, "-c", "show bgp vrf red ipv6 unicast fd00:201:1::/64"}},
+		{"frr bgp nexthop", peerFRR, []string{cmdVtysh, "-c", "show bgp nexthop"}},
+		{"frr ip route vrf red", peerFRR, []string{cmdVtysh, "-c", "show ip route vrf red"}},
+		{"frr ip route default", peerFRR, []string{cmdVtysh, "-c", "show ip route 10.255.0.2/32"}},
+		{"frr ldp binding", peerFRR, []string{cmdVtysh, "-c", "show mpls ldp ipv4 binding"}},
+		{"frr log tail", peerFRR, []string{"sh", "-c", "tail -n 60 " + frrLogPath}},
 	}
 	var out textbuf.Buffer
 	out.Str("--- l3vpn data-plane diagnostics ---")
