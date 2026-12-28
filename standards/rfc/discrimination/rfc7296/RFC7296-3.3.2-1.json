@@ -2,6 +2,17 @@
   {
     "rid": "RFC7296-3.3.2-1",
     "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go::TestResponderRefusesIKESAProposalWithESN",
+    "unit-sha": "5f27ab5be0e57d4c",
+    "claim-sha": "f5e9b4105c1669e1",
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/proposal.go::TransformTypeUnderstoodIKE",
+    "producer-sha": "edd674dbfcf4bebf",
+    "break": "line 108: \"transformTypeUnderstood(protoIKE, tt)\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC7296-3.3.2-1",
+    "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_proposal_mandatory_test.go::TestRFC7296PeerIKEProposalMissingAMandatoryTypeIsRefused",
     "unit-sha": "21a4438b64e7cdb2",
     "claim-sha": "be63470cf75d147c",

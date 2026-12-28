@@ -20,5 +20,38 @@
     "producer": "internal/component/ike/engine/responder.go::espProposalMatches",
     "producer-sha": "6a205e2f2f9e5798",
     "break": "body of espProposalMatches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7296-3.3.6-4",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go::TestResponderIKERekeyRefusesProposalWithESN",
+    "unit-sha": "ac38b26ef2b1dd15",
+    "claim-sha": "2e439e6d0bceed4f",
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/proposal.go::TransformTypeUnderstoodIKE",
+    "producer-sha": "edd674dbfcf4bebf",
+    "break": "line 108: \"transformTypeUnderstood(protoIKE, tt)\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC7296-3.3.6-4",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go::TestResponderIKERekeyRefusesProposalWithESN",
+    "unit-sha": "ac38b26ef2b1dd15",
+    "claim-sha": "b105cb63b4c2389d",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/rekey.go::acceptIKERekeyOffer",
+    "producer-sha": "df762d843c9fe630",
+    "break": "line 1531: \"continue\" -\u003e \"return crypto.IKEProposal{}, [8]byte{}, refusal\""
+  },
+  {
+    "rid": "RFC7296-3.3.6-4",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go::TestResponderRefusesIKESAProposalWithESN",
+    "unit-sha": "5f27ab5be0e57d4c",
+    "claim-sha": "79ba97841bfa163a",
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/proposal.go::negotiateIKE",
+    "producer-sha": "ac5863854a6c6b04",
+    "break": "line 470: \"continue\" -\u003e \"return IKEProposal{}, err\""
   }
 ]

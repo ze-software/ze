@@ -1,8 +1,9 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- IKE_SA_INIT and IKE SA rekey proposal selection
 // Related: rfc7296_transformtype_test.go -- crypto.NegotiateIKE unit tests for foreign Transform Types
 //
-// VALIDATES: handleSAInitRequest (over UDP loopback) and acceptIKERekeyOffer refuse any
-// IKE_SA proposal carrying Transform Type 5 (ESN, RFC 7296 Sections 3.3.2, 3.3.3, 3.3.6),
+// VALIDATES: handleSAInitRequest (over UDP loopback) and CREATE_CHILD_SA IKE rekey
+// (handleOwnedInbound -> respondIKERekey -> acceptIKERekeyOffer) refuse any IKE_SA
+// proposal carrying Transform Type 5 (ESN, RFC 7296 Sections 3.3.2, 3.3.3, 3.3.6),
 // log ErrTransformTypeNotUnderstood, send NO_PROPOSAL_CHOSEN when no clean proposal remains,
 // and fall back to Proposal 2 when a clean proposal follows in the same SA payload.
 // PREVENTS: silent acceptance or silent error dropping when a peer sends ESN inside an IKE
@@ -11,7 +12,7 @@ package engine
 
 import (
 	"bytes"
-	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	ikecrypto "github.com/ze-software/ze/internal/component/ike/crypto"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
+	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/ike/wire"
 )
 
@@ -156,37 +158,127 @@ func TestResponderRefusesIKESAProposalWithESN(t *testing.T) {
 	})
 }
 
-// RFC requirement: RFC7296-3.3.6-4 negative & positive -- CREATE_CHILD_SA IKE SA rekey offers
-// carrying Transform Type 5 (ESN) are rejected per-proposal via acceptIKERekeyOffer while later
-// clean proposals succeed.
+// RFC requirement: RFC7296-3.3.6-4 negative -- CREATE_CHILD_SA IKE SA rekey offers carrying
+// Transform Type 5 (ESN) are refused via handleOwnedInbound/respondIKERekey with
+// NO_PROPOSAL_CHOSEN while keeping the established IKE SA and staging no pending swap.
+// RFC requirement: RFC7296-3.3.6-4 positive -- later clean proposals in the same rekey SA
+// payload succeed via handleOwnedInbound/respondIKERekey, selecting Proposal 2's SPI.
 func TestResponderIKERekeyRefusesProposalWithESN(t *testing.T) {
-	ikeGroup := testIKEGroup()
-	local := buildIKEProposals(ikeGroup)
-	base := buildWireIKEProposals(ikeGroup)[0]
-	base.SPISize = 8
-	base.SPI = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	driveRekey := func(t *testing.T, mutate func(base wire.Proposal) []wire.Proposal) (errPair, []byte, uint32, [8]byte, string) {
+		t.Helper()
+		var logBuf bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		link := errLink(t)
+		reqBytes, pending, err := initiateIKERekey(link.ini, testIKEGroup())
+		if err != nil {
+			t.Fatalf("initiateIKERekey: %v", err)
+		}
+		defer pending.clear()
+		reqMsg := parseMsg(t, reqBytes)
+		inner, err := decryptAndParse(link.resp, reqMsg, reqBytes)
+		if err != nil {
+			t.Fatalf("decryptAndParse rekey request: %v", err)
+		}
+
+		var spiA, spiB [8]byte
+		copy(spiA[:], []byte{1, 2, 3, 4, 5, 6, 7, 8})
+		copy(spiB[:], []byte{0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18})
+		for i, pe := range inner {
+			sa, ok := pe.Payload.(*wire.PayloadSA)
+			if !ok {
+				continue
+			}
+			cp := *sa
+			props := mutate(sa.Proposals[0])
+			if len(props) >= 1 {
+				props[0].SPI = append([]byte(nil), spiA[:]...)
+			}
+			if len(props) >= 2 {
+				props[1].SPI = append([]byte(nil), spiB[:]...)
+			}
+			cp.Proposals = props
+			inner[i].Payload = &cp
+			break
+		}
+
+		sealed, err := buildEncryptedMessageEx(link.ini, inner, reqMsg.Header.MessageID,
+			wire.ExchangeCreateChildSA, wire.FlagInitiator)
+		if err != nil {
+			t.Fatalf("buildEncryptedMessageEx: %v", err)
+		}
+		link.ps.handleOwnedInbound(link.resp, transport.Packet{Data: sealed, RemoteAddr: link.remote}, link.myTr, nil, log)
+		rawReply := rtxRecv(t, link.peerTr)
+		if rawReply == nil {
+			t.Fatal("handleOwnedInbound emitted no CREATE_CHILD_SA response")
+		}
+		return link, rawReply, reqMsg.Header.MessageID, spiB, logBuf.String()
+	}
 
 	for _, esnID := range []uint16{0, 1} {
-		bad := ikeESNAppendType5(base, esnID)
-		bad.Number = 1
-		if _, _, err := acceptIKERekeyOffer(&wire.PayloadSA{Proposals: []wire.Proposal{bad}}, local); !errors.Is(err, ikecrypto.ErrTransformTypeNotUnderstood) || !errors.Is(err, ikecrypto.ErrNoProposalChosen) {
-			t.Errorf("rekey ESN ID %d err = %v, want ErrTransformTypeNotUnderstood wrapping ErrNoProposalChosen", esnID, err)
-		}
+		t.Run(fmt.Sprintf("refused-esn-%d", esnID), func(t *testing.T) {
+			link, rawReply, wantMsgID, _, logged := driveRekey(t, func(base wire.Proposal) []wire.Proposal {
+				bad := ikeESNAppendType5(base, esnID)
+				bad.Number = 1
+				return []wire.Proposal{bad}
+			})
+			replyMsg := parseMsg(t, rawReply)
+			if replyMsg.Header.ExchangeType != wire.ExchangeCreateChildSA || replyMsg.Header.Flags&wire.FlagResponse == 0 {
+				t.Fatalf("reply header = exchange %d flags %08b, want CREATE_CHILD_SA response", replyMsg.Header.ExchangeType, replyMsg.Header.Flags)
+			}
+			if replyMsg.Header.MessageID != wantMsgID {
+				t.Fatalf("reply MessageID = %d, want %d", replyMsg.Header.MessageID, wantMsgID)
+			}
+			notifies := errNotifyIn(t, link.ini, rawReply)
+			if len(notifies) != 1 || notifies[0] != wire.NotifyNoProposalChosen {
+				t.Fatalf("notifies = %v, want [NO_PROPOSAL_CHOSEN]", notifies)
+			}
+			if link.resp.State != StateEstablished {
+				t.Errorf("existing IKE SA state = %v, want established", link.resp.State)
+			}
+			if link.ps.pendingIKESwap != nil {
+				t.Error("refused IKE rekey unexpectedly staged pendingIKESwap")
+			}
+			wantCause := ikecrypto.ErrTransformTypeNotUnderstood.Error()
+			if !strings.Contains(logged, wantCause) {
+				t.Errorf("rekey refusal log = %q, want cause %q", logged, wantCause)
+			}
+		})
 	}
 
-	bad := ikeESNAppendType5(base, 1)
-	bad.Number = 1
-	good := base
-	good.Number = 2
-	good.SPI = []byte{0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18}
-	chosen, newSPI, err := acceptIKERekeyOffer(&wire.PayloadSA{Proposals: []wire.Proposal{bad, good}}, local)
-	if err != nil {
-		t.Fatalf("fallback acceptIKERekeyOffer unexpected error: %v", err)
-	}
-	if chosen.Number != 2 {
-		t.Errorf("chosen proposal = %d, want 2", chosen.Number)
-	}
-	if !bytes.Equal(newSPI[:], good.SPI) {
-		t.Errorf("chosen SPI = %x, want %x", newSPI, good.SPI)
-	}
+	t.Run("fallback-to-proposal-2", func(t *testing.T) {
+		link, rawReply, wantMsgID, spiB, _ := driveRekey(t, func(base wire.Proposal) []wire.Proposal {
+			bad := ikeESNAppendType5(base, 1)
+			bad.Number = 1
+			good := base
+			good.Number = 2
+			good.Transforms = append([]wire.Transform(nil), base.Transforms...)
+			return []wire.Proposal{bad, good}
+		})
+		replyMsg := parseMsg(t, rawReply)
+		if replyMsg.Header.ExchangeType != wire.ExchangeCreateChildSA || replyMsg.Header.Flags&wire.FlagResponse == 0 {
+			t.Fatalf("reply header = exchange %d flags %08b, want CREATE_CHILD_SA response", replyMsg.Header.ExchangeType, replyMsg.Header.Flags)
+		}
+		if replyMsg.Header.MessageID != wantMsgID {
+			t.Fatalf("reply MessageID = %d, want %d", replyMsg.Header.MessageID, wantMsgID)
+		}
+		inner, err := decryptAndParse(link.ini, replyMsg, rawReply)
+		if err != nil {
+			t.Fatalf("decrypt fallback response: %v", err)
+		}
+		saResp := pnmSAPayload(t, inner)
+		if len(saResp.Proposals) != 1 || saResp.Proposals[0].Number != 2 {
+			t.Fatalf("accepted proposal = %+v, want single Proposal 2", saResp.Proposals)
+		}
+		for _, tr := range saResp.Proposals[0].Transforms {
+			if tr.Type == wire.TransformTypeESN {
+				t.Errorf("accepted IKE SA rekey proposal carries unexpected ESN transform")
+			}
+		}
+		if link.resp.State != StateEstablished {
+			t.Errorf("old IKE SA state = %v, want established pending delete", link.resp.State)
+		}
+		if link.ps.pendingIKESwap == nil || link.ps.pendingIKESwap.InitiatorSPI != spiB {
+			t.Errorf("pendingIKESwap = %+v, want InitiatorSPI %x", link.ps.pendingIKESwap, spiB)
+		}
+	})
 }

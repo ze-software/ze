@@ -1,6 +1,6 @@
 # Functional test: the IKEv2 responder refuses an IKE_SA proposal carrying
 # Transform Type 5 (ESN) with NO_PROPOSAL_CHOSEN.
-# Spec: plan/post-release/features/spec-ike-responder-refuses-esn-in-ike-sa-proposal.md
+# Spec: spec-ike-responder-refuses-esn-in-ike-sa-proposal (AC-1). Design: docs/architecture/ike/ipsec-14-responder.md.
 #
 # THE ONE QUESTION. When a real peer daemon sends an IKE_SA_INIT whose Proposal 1
 # carries Transform Type 5 (ESN), does the live Ze responder daemon reject it with
