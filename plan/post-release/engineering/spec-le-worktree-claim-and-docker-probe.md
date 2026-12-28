@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Two `le` tooling defects were recorded in `plan/handover/42-container-support-implementation.md` ("Owed housekeeping") during container implementation and carried as F-7 in `spec-container-7-followup` before being split here:
+Two `le` tooling defects were recorded in `git show 256f2babb4:plan/handover/42-container-support-implementation.md` ("Owed housekeeping") during container implementation and carried as F-7 in `spec-container-7-followup` before being split here:
 
 | # | Defect | Where observed today | Expected behavior |
 |---|--------|----------------------|-------------------|
