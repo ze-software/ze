@@ -11,17 +11,17 @@ import (
 
 // importFiltersPattern is the data path of an import rule's filters leaf-list,
 // each list key a wildcard: redistribute destination * import * filters.
-var importFiltersPattern = []string{configRoot, "destination", "*", "import", "*", "filters"}
+var importFiltersPattern = []string{configRoot, "destination", "*", importLeaf, "*", filtersLeaf}
 
 // instanceImportFiltersPattern is the path of the same leaf-list in the block of a
 // network instance.
 var instanceImportFiltersPattern = append([]string{ni.ConfigRoot, ni.InstanceListKey, "*"}, importFiltersPattern...)
 
 var (
-	defaultV4InstanceImportFiltersPattern = []string{ni.ConfigRoot, "import", "from", "*", "ipv4", "filters"}
-	defaultV6InstanceImportFiltersPattern = []string{ni.ConfigRoot, "import", "from", "*", "ipv6", "filters"}
-	namedV4InstanceImportFiltersPattern   = []string{ni.ConfigRoot, ni.InstanceListKey, "*", "import", "from", "*", "ipv4", "filters"}
-	namedV6InstanceImportFiltersPattern   = []string{ni.ConfigRoot, ni.InstanceListKey, "*", "import", "from", "*", "ipv6", "filters"}
+	defaultV4InstanceImportFiltersPattern = []string{ni.ConfigRoot, importLeaf, fromLeaf, "*", "ipv4", filtersLeaf}
+	defaultV6InstanceImportFiltersPattern = []string{ni.ConfigRoot, importLeaf, fromLeaf, "*", "ipv6", filtersLeaf}
+	namedV4InstanceImportFiltersPattern   = []string{ni.ConfigRoot, ni.InstanceListKey, "*", importLeaf, fromLeaf, "*", "ipv4", filtersLeaf}
+	namedV6InstanceImportFiltersPattern   = []string{ni.ConfigRoot, ni.InstanceListKey, "*", importLeaf, fromLeaf, "*", "ipv6", filtersLeaf}
 )
 
 func init() {

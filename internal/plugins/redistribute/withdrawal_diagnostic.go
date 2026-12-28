@@ -41,7 +41,7 @@ var unconfirmedWithdrawalMeta = diagnostic.CodeMeta{
 	Code:        unconfirmedWithdrawalCode,
 	Title:       "Redistribution could not confirm a route withdrawal",
 	Description: "A destination consumer answered a redistributed route's withdrawal with an error, so the orchestrator keeps the route held at the consumer instance that accepted it and withdraws it there again at the next removal of the route or the next change of the redistribute rules. Inspect the destination's own failure (for BGP, ze show errors lists doctor-bgp-redistribution with the peer and cause), restore it, then retry the source change.",
-	Examples:    []string{unconfirmedWithdrawalFix, "ze show errors"},
+	Examples:    []string{unconfirmedWithdrawalFix, showErrorsCmd},
 }
 
 // errWithdrawalSourceUnregistered answers a withdrawal that named no registered

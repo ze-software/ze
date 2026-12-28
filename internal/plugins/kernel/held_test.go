@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/routewatch"
 )
@@ -115,14 +116,14 @@ func TestKernelImporterDropsNothingOnAnUnclearRemoval(t *testing.T) {
 	importer := newRouteObserver(bus)
 	importer.handleRouteEvent(mainTableAdd(replayPrefixA, "192.0.2.1", 100))
 	importer.handleRouteEvent(mainTableAdd(replayPrefixA, "192.0.2.2", 100))
-	require.False(t, importer.readOwed(false))
+	require.False(t, importer.readOwedFor(networkinstance.DefaultTableID, false))
 
 	unclear := removalOf(mainTableAdd(replayPrefixA, "192.0.2.1", 100))
 	unclear.NextHop = netip.Addr{}
 	importer.handleRouteEvent(unclear)
 
 	require.Equal(t, []announcement{added(replayPrefixA, "192.0.2.1", 100)}, bus.recorded())
-	require.True(t, importer.readOwed(false))
+	require.True(t, importer.readOwedFor(networkinstance.DefaultTableID, false))
 }
 
 // VALIDATES: a route limited to a TOS is another route than the one of the same
@@ -179,7 +180,7 @@ func TestKernelImporterFollowsAChangedNexthopObject(t *testing.T) {
 		added(replayPrefixA, "192.0.2.1", 100),
 		added(replayPrefixA, "192.0.2.2", 100),
 	}, bus.recorded())
-	require.False(t, importer.readOwed(false))
+	require.False(t, importer.readOwedFor(networkinstance.DefaultTableID, false))
 
 	importer.handleRouteEvent(removalOf(after))
 	require.False(t, bus.held(replayPrefixA))

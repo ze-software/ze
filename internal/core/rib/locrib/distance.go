@@ -30,6 +30,12 @@ func resolvedDistance(p Path) uint8 {
 	return PreferenceFor(PreferenceSource{Protocol: DistanceProtocol(p), Metric: p.Metric, DistanceOverride: p.DistanceOverride, HasDistanceOverride: p.HasDistanceOverride}, ribdistance.Resolve).Distance
 }
 
+const (
+	bgpDistanceProtocol  = "bgp"
+	ebgpDistanceProtocol = "ebgp"
+	ibgpDistanceProtocol = "ibgp"
+)
+
 // DistanceProtocol returns the name `rib { distance { } }` declares p's
 // protocol under. BGP is one source with two leaves, so the eBGP/iBGP class the
 // producer carries on the path picks between them; every other source is
@@ -38,27 +44,27 @@ func DistanceProtocol(p Path) string {
 	name := redistevents.ProtocolName(p.Source)
 	if name == redistevents.VRFLeakProtocolName {
 		if p.IsEBGP {
-			return "ebgp"
+			return ebgpDistanceProtocol
 		}
 		if p.IsBGP {
-			return "ibgp"
+			return ibgpDistanceProtocol
 		}
 		origName := redistevents.ProtocolName(redistevents.ProtocolID(p.Instance & 0xffff))
-		if origName == "bgp" {
-			return "ibgp"
+		if origName == bgpDistanceProtocol {
+			return ibgpDistanceProtocol
 		}
 		if origName != "" {
 			return origName
 		}
 	}
 	if p.IsEBGP {
-		return "ebgp"
+		return ebgpDistanceProtocol
 	}
 	if p.IsBGP {
-		return "ibgp"
+		return ibgpDistanceProtocol
 	}
-	if name == "bgp" {
-		return "ibgp"
+	if name == bgpDistanceProtocol {
+		return ibgpDistanceProtocol
 	}
 	return name
 }

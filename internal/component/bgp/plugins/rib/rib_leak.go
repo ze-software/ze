@@ -164,7 +164,8 @@ func (s *vrfLeakStore) releaseAllLocked() {
 	if s == nil {
 		return
 	}
-	for k, e := range s.entries {
+	for k := range s.entries {
+		e := s.entries[k]
 		e.entry.Release()
 		delete(s.entries, k)
 	}
@@ -669,11 +670,12 @@ func (r *RIBManager) gatherLeakedCandidatesLocked(
 
 		nh := entryNextHopAddr(fam, retained)
 		var nhDist igpcost.Distance
-		if !nh.IsValid() {
+		switch {
+		case !nh.IsValid():
 			nhDist = igpcost.Distance{Resolved: true}
-		} else if r.resolveSourceTableDistance != nil {
+		case r.resolveSourceTableDistance != nil:
 			nhDist = r.resolveSourceTableDistance(sourceTable, nh)
-		} else {
+		default:
 			nhDist = igpcost.Distance{Resolved: true}
 		}
 		if nhDist.Resolved {
@@ -748,13 +750,16 @@ func (r *RIBManager) selectsLeakedMemberLocked(sel *selector.Selector, owner uin
 	case selector.KindASN:
 		sourceTable := leakedSourceTable(owner)
 		if r.vrfLeaks != nil {
-			for k, leak := range r.vrfLeaks.entries {
-				if k.sourceTable == sourceTable && leak.peerAddr == peerAddr {
-					return sel.MatchesPeerAS(leak.peerASN, leak.peerASN != 0)
+			for k := range r.vrfLeaks.entries {
+				if k.sourceTable == sourceTable && r.vrfLeaks.entries[k].peerAddr == peerAddr {
+					peerASN := r.vrfLeaks.entries[k].peerASN
+					return sel.MatchesPeerAS(peerASN, peerASN != 0)
 				}
 			}
 		}
 		return false
+	case selector.KindAddr, selector.KindAddrs, selector.KindGlob:
+		return sel.MatchesPeerKey(peerAddr)
 	default:
 		return sel.MatchesPeerKey(peerAddr)
 	}
@@ -805,7 +810,8 @@ func (rp *ribPlugin) projectLeakChange(snap leakSnapshot) {
 		return
 	}
 	if !snap.present {
-		for _, tr := range targets {
+		for i := range targets {
+			tr := &targets[i]
 			tr.mgr.applyLeakToTarget(&tr.rule, snap)
 		}
 		return
@@ -813,7 +819,8 @@ func (rp *ribPlugin) projectLeakChange(snap leakSnapshot) {
 
 	// Each target owns an independent clone so mutating MED on one target
 	// never mutates another target's or the source's Bundle handle.
-	for i, tr := range targets {
+	for i := range targets {
+		tr := &targets[i]
 		perTarget := snap
 		if i < len(targets)-1 {
 			cloned := snap.entry.Clone()
@@ -866,9 +873,10 @@ func (rp *ribPlugin) withdrawAllLeaksFrom(sourceTable uint32) {
 func (rp *ribPlugin) reconcileImportRules(rules []configredist.InstanceImportRule) {
 	bySource := make(map[string][]configredist.InstanceImportRule)
 	byTarget := make(map[string][]configredist.InstanceImportRule)
-	for _, r := range rules {
-		bySource[r.SourceInstance] = append(bySource[r.SourceInstance], r)
-		byTarget[normalizeInstanceName(r.TargetInstance)] = append(byTarget[normalizeInstanceName(r.TargetInstance)], r)
+	for i := range rules {
+		r := &rules[i]
+		bySource[r.SourceInstance] = append(bySource[r.SourceInstance], *r)
+		byTarget[normalizeInstanceName(r.TargetInstance)] = append(byTarget[normalizeInstanceName(r.TargetInstance)], *r)
 	}
 
 	rp.mu.Lock()
@@ -913,9 +921,10 @@ func (rp *ribPlugin) reconcileImportRules(rules []configredist.InstanceImportRul
 		targetMgr := mgrSnapshot[targetInst]
 		targetRules := byTarget[targetInst]
 		activeRulesByTable := make(map[uint32]configredist.InstanceImportRule, len(targetRules))
-		for _, rule := range targetRules {
+		for i := range targetRules {
+			rule := &targetRules[i]
 			if mgrSnapshot[normalizeInstanceName(rule.SourceInstance)] != nil {
-				activeRulesByTable[rule.SourceTable] = rule
+				activeRulesByTable[rule.SourceTable] = *rule
 			}
 		}
 
@@ -932,6 +941,7 @@ func (rp *ribPlugin) reconcileImportRules(rules []configredist.InstanceImportRul
 					famEnabled = rule.IPv4.Enabled
 				case family.AFIIPv6:
 					famEnabled = rule.IPv6.Enabled
+				case family.AFIL2VPN, family.AFIBGPLS:
 				}
 			}
 			if !stillActive || !famEnabled {
@@ -947,11 +957,12 @@ func (rp *ribPlugin) reconcileImportRules(rules []configredist.InstanceImportRul
 
 		// 2. Track keys present before applying updated rules so any route now
 		//    denied by a modified filter/final is withdrawn cleanly.
-		for _, rule := range targetRules {
+		for i := range targetRules {
+			rule := &targetRules[i]
 			snaps := sourceSnaps[rule.SourceInstance]
 			desiredKeys := make(map[vrfLeakKey]struct{}, len(snaps))
-			for i := range snaps {
-				s := &snaps[i]
+			for j := range snaps {
+				s := &snaps[j]
 				desiredKeys[vrfLeakKey{sourceTable: s.sourceTable, fam: s.fam, pfx: s.pfx}] = struct{}{}
 				cloned := s.entry.Clone()
 				if cloned == nil {
@@ -959,7 +970,7 @@ func (rp *ribPlugin) reconcileImportRules(rules []configredist.InstanceImportRul
 				}
 				perTarget := *s
 				perTarget.entry = *cloned
-				targetMgr.applyLeakToTarget(&rule, perTarget)
+				targetMgr.applyLeakToTarget(rule, perTarget)
 			}
 
 			var staleWithdraw []vrfLeakPrefixKey

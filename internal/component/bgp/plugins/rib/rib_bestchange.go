@@ -1485,10 +1485,10 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 		nextHop = entryNextHopAddr(fam, newBest.entry)
 		isEBGP = r.protocolType(newBest) == routeaction.ProtocolEBGP
 		if fam.SAFI == family.SAFIMPLSLabel {
-			if newBest.leakedFromTable != 0 {
-				bestLabels = newBest.leakedLabels
-			} else {
+			if newBest.leakedFromTable == 0 {
 				bestLabels = pool.ResolveLabels(newBest.labelHandle)
+			} else {
+				bestLabels = newBest.leakedLabels
 			}
 		}
 		if fam.SAFI != family.SAFIMPLSLabel {

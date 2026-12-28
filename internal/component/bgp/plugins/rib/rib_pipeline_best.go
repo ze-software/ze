@@ -205,8 +205,8 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 		collect(peerRIB)
 	}
 	if r.vrfLeaks != nil {
-		for k, leak := range r.vrfLeaks.entries {
-			if !r.selectsLeakedMemberLocked(sel, leakedStoreOwner(k.sourceTable), leak.peerAddr) {
+		for k := range r.vrfLeaks.entries {
+			if !r.selectsLeakedMemberLocked(sel, leakedStoreOwner(k.sourceTable), r.vrfLeaks.entries[k].peerAddr) {
 				continue
 			}
 			var nlriBuf [cidrKeyOctetsMax]byte
@@ -380,11 +380,12 @@ func (r *RIBManager) bestRecordedEntry(
 	// this construction happened to see.
 	var peerRIB *storage.PeerRIB
 	var leakedFromTable uint32
-	if isLeakedStoreOwner(member.owner) {
+	switch {
+	case isLeakedStoreOwner(member.owner):
 		leakedFromTable = leakedSourceTable(member.owner)
-	} else if member.owner == 0 {
+	case member.owner == 0:
 		peerRIB = r.ribInPool[bgpProtocolID][member.peer]
-	} else {
+	default:
 		peerRIB = r.bgpPeers[member.owner]
 	}
 	item := RouteItem{

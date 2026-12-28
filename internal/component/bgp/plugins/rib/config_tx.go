@@ -168,7 +168,7 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 		if err != nil {
 			return ribPluginConfig{}, false, err
 		}
-		policyCfg, err := parsePolicySubtree(section.Data)
+		policyCfg, _, err := parseConfigSubtree(section.Data, policy.RootName, "policy")
 		if err != nil {
 			return ribPluginConfig{}, false, err
 		}
@@ -184,11 +184,15 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 		if section.Root != ni.ConfigRoot {
 			continue
 		}
-		networkMap, err := parseNetworkSubtree(section.Data)
+		networkMap, hasNetwork, err := parseConfigSubtree(section.Data, ni.ConfigRoot, "network")
 		if err != nil {
 			return ribPluginConfig{}, false, err
 		}
-		next.rawNetwork = networkMap
+		if hasNetwork {
+			next.rawNetwork = networkMap
+		} else {
+			next.rawNetwork = nil
+		}
 		readNetwork = true
 	}
 
@@ -276,42 +280,28 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 	return ribPluginConfig{}, false, nil
 }
 
-func parsePolicySubtree(data string) (map[string]any, error) {
+func parseConfigSubtree(data, root, label string) (map[string]any, bool, error) {
 	if data == "" {
-		return nil, nil
+		return nil, false, nil
 	}
 	if data == "{}" {
-		return nil, nil
+		return nil, false, nil
 	}
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(data), &raw); err != nil {
-		return nil, fmt.Errorf("bgp-rib: invalid policy config JSON: %w", err)
+		return nil, false, fmt.Errorf("bgp-rib: invalid %s config JSON: %w", label, err)
 	}
-	m, _ := raw[policy.RootName].(map[string]any)
-	return m, nil
-}
-
-func parseNetworkSubtree(data string) (map[string]any, error) {
-	if data == "" {
-		return nil, nil
-	}
-	if data == "{}" {
-		return nil, nil
-	}
-	var raw map[string]any
-	if err := json.Unmarshal([]byte(data), &raw); err != nil {
-		return nil, fmt.Errorf("bgp-rib: invalid network config JSON: %w", err)
-	}
-	m, _ := raw[ni.ConfigRoot].(map[string]any)
-	return m, nil
+	m, _ := raw[root].(map[string]any)
+	return m, true, nil
 }
 
 func parsePluginInstanceImports(networkMap map[string]any, instances map[string]instanceRIBConfig, policyCfg map[string]any) ([]configredist.InstanceImportRule, error) {
 	instanceTables := make(map[string]uint32, len(instances)+1)
 	instanceTables[ni.DefaultName] = ni.DefaultTableID
-	for inst, instCfg := range instances {
-		if inst != "" && instCfg.tableID != 0 {
-			instanceTables[inst] = instCfg.tableID
+	for inst := range instances {
+		tableID := instances[inst].tableID
+		if inst != "" && tableID != 0 {
+			instanceTables[inst] = tableID
 		}
 	}
 	for _, entry := range configvalue.ListEntries(networkMap[ni.InstanceListKey]) {

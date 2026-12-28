@@ -71,10 +71,10 @@ func TestNextTableEncapRoundtripAndEquality(t *testing.T) {
 	assert.False(t, enc.Equal(&nextTableEncap{TableID: 1001}))
 	assert.False(t, enc.Equal(&netlink.SEG6Encap{}))
 
-	var nilEnc *nextTableEncap
+	var nilEnc, otherNil *nextTableEncap
 	assert.False(t, nilEnc.Equal(enc))
 	assert.False(t, enc.Equal(nilEnc))
-	assert.True(t, nilEnc.Equal(nilEnc))
+	assert.True(t, nilEnc.Equal(otherNil))
 
 	_, err = (&nextTableEncap{}).Encode()
 	assert.Error(t, err)

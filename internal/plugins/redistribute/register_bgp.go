@@ -5,5 +5,5 @@
 package redistribute
 
 func bgpConfigReadRoots() []string {
-	return []string{"bgp"}
+	return []string{bgpDestination}
 }

@@ -28,7 +28,7 @@ var instanceImportSinkMeta = diagnostic.CodeMeta{
 	Code:        instanceImportSinkCode,
 	Title:       "Cross-instance route leak skipped an unavailable target Loc-RIB",
 	Description: "The redistribute orchestrator could not open the target network instance Loc-RIB or had no active evaluator when applying a cross-instance import batch. Inspect `ze show doctor` and verify that sysrib and network-instance initialization succeeded, then trigger a config reload or restart.",
-	Examples:    []string{"ze show diagnostic doctor-redistribute-instance-leak-sink", "ze show errors"},
+	Examples:    []string{"ze show diagnostic doctor-redistribute-instance-leak-sink", showErrorsCmd},
 }
 
 // leakSink writes leaked paths into one target routing table's Loc-RIB
@@ -236,7 +236,7 @@ func (m *leakManager) applyBatch(ev *configredist.Evaluator, b *redistevents.Rou
 				prefix:      entry.Prefix,
 			}
 			// Phase 5 Option B2 bgp-rib handles BGP-to-BGP leaking zero-copy with full attributes.
-			if origName == "bgp" && m.targetHasBGP(rule.TargetTable) {
+			if origName == bgpDestination && m.targetHasBGP(rule.TargetTable) {
 				if sink, removed := m.removeHeldLocked(key, vrfLeakID); removed {
 					flushed[sink] = struct{}{}
 				}
@@ -253,7 +253,8 @@ func (m *leakManager) applyBatch(ev *configredist.Evaluator, b *redistevents.Rou
 					continue
 				}
 				path := buildLeakedPath(vrfLeakID, origName, b.Protocol, entry, sets)
-				if sink, changed := m.upsertHeldLocked(key, leakRecord{route: route, entry: *entry, path: path}); changed {
+				rec := leakRecord{route: route, entry: *entry, path: path}
+				if sink, changed := m.upsertHeldLocked(key, &rec); changed {
 					flushed[sink] = struct{}{}
 				}
 			case redistevents.ActionRemove:
@@ -270,11 +271,11 @@ func (m *leakManager) applyBatch(ev *configredist.Evaluator, b *redistevents.Rou
 	}
 }
 
-func (m *leakManager) upsertHeldLocked(key leakKey, rec leakRecord) (leakSink, bool) {
+func (m *leakManager) upsertHeldLocked(key leakKey, rec *leakRecord) (leakSink, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if prev, ok := m.held[key]; ok && prev.path.Equal(rec.path) {
-		m.held[key] = rec
+		m.held[key] = *rec
 		return nil, false
 	}
 	sink, err := m.sinkForLocked(key.targetTable)
@@ -284,7 +285,7 @@ func (m *leakManager) upsertHeldLocked(key leakKey, rec leakRecord) (leakSink, b
 			"target_table", key.targetTable, "source_table", key.sourceTable, "prefix", key.prefix, "error", err)
 		return nil, false
 	}
-	m.held[key] = rec
+	m.held[key] = *rec
 	sink.InsertForward(key.fam, key.prefix, rec.path)
 	return sink, true
 }
@@ -336,7 +337,7 @@ func (m *leakManager) reconcile(ev *configredist.Evaluator) {
 			}
 			continue
 		}
-		if origName == "bgp" && hasBGP {
+		if origName == bgpDestination && hasBGP {
 			if sink, removed := m.removeHeldLocked(key, vrfLeakID); removed {
 				flushed[sink] = struct{}{}
 			}
@@ -352,7 +353,7 @@ func (m *leakManager) reconcile(ev *configredist.Evaluator) {
 		updated := buildLeakedPath(vrfLeakID, origName, key.origProto, &rec.entry, sets)
 		if !updated.Equal(rec.path) {
 			rec.path = updated
-			if sink, changed := m.upsertHeldLocked(key, rec); changed {
+			if sink, changed := m.upsertHeldLocked(key, &rec); changed {
 				flushed[sink] = struct{}{}
 			}
 		}

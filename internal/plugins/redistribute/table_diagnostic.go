@@ -24,7 +24,7 @@ var noTableMeta = diagnostic.CodeMeta{
 	Code:        noTableCode,
 	Title:       "Redistribution dropped a route that names no routing table",
 	Description: "A source announced or withdrew a route and did not state its routing table, so Ze gave the change to no destination. A new route is then missing at the destinations, and a withdrawn one stays there. Each source states the table of its routes, 254 for the main table, so this is a defect in the source that the event names. If that source is a plugin of your own, state the table on each announcement, replay and withdrawal. Otherwise report the event to the Ze maintainers. Restart Ze with the corrected source to read its routes again.",
-	Examples:    []string{noTableFix, "ze show errors"},
+	Examples:    []string{noTableFix, showErrorsCmd},
 }
 
 // reportNoTable reports the entries of one batch from source that state no

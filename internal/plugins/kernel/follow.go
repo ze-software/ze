@@ -134,12 +134,6 @@ func (tf *tableFollower) oweCheck(v6 bool) {
 	tf.owed.v4.check = true
 }
 
-// startFollowing owes full reads, for a table that was just opened. What was held
-// before stays announced until they decide.
-func (o *routeObserver) startFollowing() {
-	o.startFollowingFor(networkinstance.DefaultTableID)
-}
-
 func (o *routeObserver) startFollowingFor(tableID uint32) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -147,11 +141,6 @@ func (o *routeObserver) startFollowingFor(tableID uint32) {
 	tf.read = currentRead{}
 	tf.dropping = false
 	tf.oweFullReads()
-}
-
-// noteLostEvents owes full reads, because any route may have changed.
-func (o *routeObserver) noteLostEvents() {
-	o.noteLostEventsFor(networkinstance.DefaultTableID)
 }
 
 func (o *routeObserver) noteLostEventsFor(tableID uint32) {
@@ -164,12 +153,6 @@ func (o *routeObserver) noteLostEventsFor(tableID uint32) {
 	tf.oweFullReads()
 }
 
-// noteLinkChange owes a check of the routes held in IPv4, and in IPv6 when the
-// kernel may have dropped routes of it with no event.
-func (o *routeObserver) noteLinkChange(ipv6 bool) {
-	o.noteLinkChangeFor(networkinstance.DefaultTableID, ipv6)
-}
-
 func (o *routeObserver) noteLinkChangeFor(tableID uint32, ipv6 bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -180,25 +163,12 @@ func (o *routeObserver) noteLinkChangeFor(tableID uint32, ipv6 bool) {
 	}
 }
 
-func (o *routeObserver) readOwed(v6 bool) bool {
-	return o.readOwedFor(networkinstance.DefaultTableID, v6)
-}
-
 func (o *routeObserver) readOwedFor(tableID uint32, v6 bool) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	tf := o.tableFollowerLocked(tableID)
 	owed := tf.owed.of(v6)
 	return owed.check || owed.full > 0
-}
-
-// takeRound returns the reads of a family to make now, none when no held route
-// needs one. A check reads each protocol held in IPv4, so the kernel does not send
-// Ze's own routes for it. In IPv6 it is a full read, because the routes of one
-// multipath route can have several protocols, and a read of one protocol would
-// show the route in parts.
-func (o *routeObserver) takeRound(v6 bool) []tableRead {
-	return o.takeRoundFor(networkinstance.DefaultTableID, v6)
 }
 
 func (o *routeObserver) takeRoundFor(tableID uint32, v6 bool) []tableRead {
@@ -234,12 +204,6 @@ func (o *routeObserver) takeRoundFor(tableID uint32, v6 bool) []tableRead {
 		*tf.faults.of(v6) = nil
 	}
 	return round
-}
-
-// endRound ends a round of reads of a family. When all of them succeeded, what is
-// held is true to the kernel again.
-func (o *routeObserver) endRound(v6 bool) {
-	o.endRoundFor(networkinstance.DefaultTableID, v6)
 }
 
 func (o *routeObserver) endRoundFor(tableID uint32, v6 bool) {

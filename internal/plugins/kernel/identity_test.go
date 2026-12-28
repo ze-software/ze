@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/routewatch"
 )
 
@@ -64,7 +65,7 @@ func TestKernelImporterKeepsARouteOfAnotherTypeThanTheRemoved(t *testing.T) {
 	importer.handleRouteEvent(blackhole)
 
 	require.True(t, bus.held(replayPrefixA))
-	require.True(t, importer.readOwed(false))
+	require.True(t, importer.readOwedFor(networkinstance.DefaultTableID, false))
 }
 
 // VALIDATES: a route whose nexthop object became a blackhole is held once, and
@@ -82,7 +83,7 @@ func TestKernelImporterFollowsANexthopObjectTurnedBlackhole(t *testing.T) {
 
 	importer.handleRouteEvent(before)
 	importer.handleRouteEvent(after)
-	require.False(t, importer.readOwed(false))
+	require.False(t, importer.readOwedFor(networkinstance.DefaultTableID, false))
 
 	importer.handleRouteEvent(removalOf(after))
 	require.False(t, bus.held(replayPrefixA))

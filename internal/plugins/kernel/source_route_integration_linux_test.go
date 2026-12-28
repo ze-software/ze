@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/vishvananda/netlink"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
@@ -91,7 +92,7 @@ func TestIntegration_KernelImporterLeavesOutARouteLimitedToASource(t *testing.T)
 	// The announcement of the IPv4 route says that the reads began. The importer
 	// then owes no IPv6 read once it made both.
 	waitForAnnouncements(t, bus, added(replayPrefixOther, sourceRouteGatewayV4, wiredMetric))
-	require.Eventually(t, func() bool { return !importer.readOwed(true) }, announceTimeout, 20*time.Millisecond)
+	require.Eventually(t, func() bool { return !importer.readOwedFor(networkinstance.DefaultTableID, true) }, announceTimeout, 20*time.Millisecond)
 	requireNoneOf(t, bus, replayPrefixV6, "a route limited to a source was read and announced")
 
 	ipRouteV6(t, limited("add", "2001:db8:3::/48")...)

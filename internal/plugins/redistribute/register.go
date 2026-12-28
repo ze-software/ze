@@ -77,8 +77,10 @@ func init() {
 		panic("BUG: redistribution instance-leak event registration: " + err.Error())
 	}
 
-	configReads := []string{policy.RootName, ni.ConfigRoot}
-	configReads = append(configReads, bgpConfigReadRoots()...)
+	bgpRoots := bgpConfigReadRoots()
+	configReads := make([]string, 0, 2+len(bgpRoots))
+	configReads = append(configReads, policy.RootName, ni.ConfigRoot)
+	configReads = append(configReads, bgpRoots...)
 
 	reg := registry.Registration{
 		Name:        Name,
@@ -100,7 +102,7 @@ func init() {
 		// starts no bgp: redistribution between other protocols needs none, and
 		// a rule naming BGP without the block is refused before startup
 		// (config.RefuseRedistributeRules).
-		StartAfter: []string{"bgp"},
+		StartAfter: []string{bgpDestination},
 		Sends:      redistributeSends(),
 		Receives:   redistributeReceives(),
 		RunEngine:  runPlugin,
@@ -134,7 +136,7 @@ func init() {
 		panic("BUG: " + Name + ": config need of the network instances: " + err.Error())
 	}
 	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
-		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, "import"},
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, importLeaf},
 		Value:     registry.AnyValue,
 		Providers: []string{Name},
 	}); err != nil {
@@ -270,8 +272,10 @@ func runPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	wantsConfig := []string{configRoot, instanceRoot, importRoot, instanceImportRoot, policy.RootName, ni.ConfigRoot}
-	wantsConfig = append(wantsConfig, bgpConfigReadRoots()...)
+	bgpWantsRoots := bgpConfigReadRoots()
+	wantsConfig := make([]string, 0, 6+len(bgpWantsRoots))
+	wantsConfig = append(wantsConfig, configRoot, instanceRoot, importRoot, instanceImportRoot, policy.RootName, ni.ConfigRoot)
+	wantsConfig = append(wantsConfig, bgpWantsRoots...)
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig: wantsConfig,
 		Sends:       redistributeSends(),

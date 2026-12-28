@@ -400,8 +400,7 @@ func TestSysribUnicastNextHopTableAllowed(t *testing.T) {
 			t.Fatal("routeViewUnicastMissingTarget = false for NextHopTableID=0 with no target, want true")
 		}
 		err := routeViewValidateOutputEntry(family.IPv4Unicast, &entry)
-		var missingTarget *routeViewMissingTargetError
-		if !errors.As(err, &missingTarget) {
+		if _, ok := errors.AsType[*routeViewMissingTargetError](err); !ok {
 			t.Fatalf("routeViewValidateOutputEntry err = %v, want *routeViewMissingTargetError", err)
 		}
 	})

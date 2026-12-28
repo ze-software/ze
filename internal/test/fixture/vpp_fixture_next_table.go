@@ -118,11 +118,11 @@ func vppNextTableProducer(ctx context.Context, args []string) error {
 			TableID: routeTableInstance, NextHop: vppLeakNextHop, NextHopTableID: networkinstance.DefaultTableID,
 		}
 		staticRedirect := tableRoute{
-			Protocol: "static", AFI: 1, SAFI: 1, Prefix: vppDefaultPrefix,
+			Protocol: busTagSourceStatic, AFI: 1, SAFI: 1, Prefix: vppDefaultPrefix,
 			TableID: routeTableInstance, NextHopTableID: networkinstance.DefaultTableID,
 		}
 		reverseRedirect := tableRoute{
-			Protocol: "static", AFI: 1, SAFI: 1, Prefix: vppOverlapPrefix,
+			Protocol: busTagSourceStatic, AFI: 1, SAFI: 1, Prefix: vppOverlapPrefix,
 			TableID: networkinstance.DefaultTableID, NextHopTableID: routeTableInstance,
 		}
 

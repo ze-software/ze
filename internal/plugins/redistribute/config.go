@@ -20,8 +20,14 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// configRoot is the config root this plugin owns and is auto-loaded by.
-const configRoot = "redistribute"
+const (
+	// configRoot is the config root this plugin owns and is auto-loaded by.
+	configRoot    = "redistribute"
+	importLeaf    = "import"
+	fromLeaf      = "from"
+	filtersLeaf   = "filters"
+	showErrorsCmd = "ze show errors"
+)
 
 // chainAttachment is the filter attachment an import rule's chain compiles
 // against, registered in register.go with the fields a redistributed route
@@ -115,12 +121,12 @@ func extractSectionMetadata(sections []sdk.ConfigSection) (policyCfg map[string]
 				return nil, nil, nil, err
 			}
 			policyCfg, _ = data[policy.RootName].(map[string]any)
-		case "bgp":
+		case bgpDestination:
 			data, err := sectionData(section)
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			if bgpMap, ok := data["bgp"].(map[string]any); ok && len(bgpMap) > 0 {
+			if bgpMap, ok := data[bgpDestination].(map[string]any); ok && len(bgpMap) > 0 {
 				bgpTables[mainTable] = true
 			}
 		case ni.ConfigRoot:

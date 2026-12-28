@@ -152,8 +152,9 @@ func routeCommandPath(r staticRoute) string {
 func detectNextTableCycle(prefix netip.Prefix, edges []nextTableEdge) error {
 	adj := make(map[string]nextTableEdge, len(edges))
 	nodes := make([]string, 0, len(edges))
-	for _, e := range edges {
-		adj[e.from] = e
+	for i := range edges {
+		e := &edges[i]
+		adj[e.from] = *e
 		nodes = append(nodes, e.from)
 	}
 	slices.Sort(nodes)

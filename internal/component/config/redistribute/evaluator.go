@@ -145,7 +145,8 @@ func (e *Evaluator) InstanceImports() []InstanceImportRule {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	out := make([]InstanceImportRule, len(e.instanceImports))
-	for i, r := range e.instanceImports {
+	for i := range e.instanceImports {
+		r := &e.instanceImports[i]
 		out[i] = InstanceImportRule{
 			TargetInstance: r.TargetInstance,
 			TargetTable:    r.TargetTable,
