@@ -3,6 +3,7 @@
 // Related: reconnect.go — backoff for connection retries
 // Related: heartbeat.go — liveness detection
 // Related: client_wait.go -- a fetch the hub answers with no configuration
+// Related: first_wait.go -- a first start that waits, with the same heartbeat and fetch
 // Related: baseline.go — BaselineAccess and Diverged, which decide a hold
 // Related: report.go — per-session fleet inventory and health reporter
 // Related: sample.go — per-session fleet metric sample sender
@@ -19,7 +20,9 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -435,7 +438,7 @@ func RunManagedClient(ctx context.Context, config *ClientConfig) {
 			noBaselineDefect, "ze show errors")
 		return
 	}
-	backoff := newBackoff(1*time.Second, 60*time.Second, 0.1)
+	backoff := newHubBackoff()
 
 	for {
 		// Check managed flag before each connection attempt (AC-17).
@@ -643,31 +646,41 @@ func runConnection(ctx context.Context, cfg *ClientConfig, backoff *Backoff) err
 		sampler.UpdateInterval(outcome.sampleIntervalSeconds)
 	}
 
-	// Start heartbeat.
+	// The defer runs before mc.Close, so no ping outlives runConnection or
+	// touches borrowed state after shutdown (R-5, R-6).
+	hbDone, stopHeartbeat := startSessionHeartbeat(ctx, mc, cfg, driftCh)
+	defer stopHeartbeat()
+
+	// Notification loop: handle hub-initiated RPCs and ping-triggered drift.
+	return notificationLoopWithDrift(ctx, mc, cfg, hbDone, sampler, driftCh)
+}
+
+// startSessionHeartbeat starts the heartbeat of one session: a worker sends
+// VerbPing every heartbeatInterval with this device's chain head, bounded by
+// pingTimeout, and signals driftCh on a mismatch. dead is closed when the hub
+// answered no ping for heartbeatMissed intervals. The caller MUST call stop
+// before it closes mc: it cancels and joins the worker.
+func startSessionHeartbeat(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, driftCh chan<- string) (dead <-chan struct{}, stop func()) {
 	hbDone := make(chan struct{})
 	hb := NewHeartbeat(heartbeatInterval, heartbeatMissed, func() {
 		close(hbDone)
 	})
 	hb.Start()
-	defer hb.Stop()
-
-	// Joined ping sender: sends VerbPing every heartbeatInterval carrying our
-	// current chain head with pingTimeout and signals driftCh on mismatch.
-	// Canceled and joined BEFORE hb.Stop() and mc.Close() so no ping outlives
-	// runConnection or touches borrowed state after shutdown (R-5, R-6).
 	pingCtx, pingCancel := context.WithCancel(ctx)
 	pingDone := make(chan struct{})
-	go func() {
-		defer close(pingDone)
-		runPingLoop(pingCtx, mc, cfg, hb, hbDone, driftCh)
-	}()
-	defer func() {
+	go runSessionPings(pingCtx, mc, cfg, hb, hbDone, driftCh, pingDone)
+	return hbDone, func() {
 		pingCancel()
 		<-pingDone
-	}()
+		hb.Stop()
+	}
+}
 
-	// Notification loop: handle hub-initiated RPCs and ping-triggered drift.
-	return notificationLoopWithDrift(ctx, mc, cfg, hbDone, sampler, driftCh)
+// runSessionPings is the ping worker of one session. It closes done when it
+// ends, which is what startSessionHeartbeat's stop joins.
+func runSessionPings(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, hb *Heartbeat, hbDone <-chan struct{}, driftCh chan<- string, done chan<- struct{}) {
+	defer close(done)
+	runPingLoop(ctx, mc, cfg, hb, hbDone, driftCh)
 }
 
 // runPingLoop sends periodic VerbPing heartbeats carrying the client's current
@@ -1569,6 +1582,9 @@ func fetchConfigWithin(ctx context.Context, mc *rpc.MuxConn, version, chainHash,
 	defer cancel()
 	result, err := mc.CallRPC(fetchCtx, fleet.VerbConfigFetch, req)
 	if err != nil {
+		if refusal, ok := errors.AsType[*rpc.RPCCallError](err); ok {
+			err = &rpc.RPCCallError{Code: hubRefusalText(refusal.Code), Message: hubRefusalText(refusal.Message)}
+		}
 		return fleet.ConfigFetchResponse{}, fmt.Errorf("config-fetch RPC: %w", err)
 	}
 
@@ -1578,6 +1594,19 @@ func fetchConfigWithin(ctx context.Context, mc *rpc.MuxConn, version, chainHash,
 	}
 
 	return resp, nil
+}
+
+// hubRefusalText answers the words of a hub's refusal in a form that is safe to
+// print: at most fleet.AckErrorMax bytes, with a blank for each control
+// character. A first start prints them on the console, where an escape sequence
+// could rewrite the lines above it.
+func hubRefusalText(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, fleet.BoundAckError(text))
 }
 
 // SendConfigAck sends a config-ack RPC to the hub confirming receipt. The

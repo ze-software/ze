@@ -29,6 +29,13 @@ func newBackoff(initial, max time.Duration, jitter float64) *Backoff {
 	}
 }
 
+// newHubBackoff is the delay between two connections to the hub, for a running
+// client and for a first start that waits: 1 second, doubled up to a minute,
+// with 10% of jitter.
+func newHubBackoff() *Backoff {
+	return newBackoff(1*time.Second, 60*time.Second, 0.1)
+}
+
 // Next returns the current delay and advances to the next.
 func (b *Backoff) Next() time.Duration {
 	delay := b.current

@@ -451,7 +451,8 @@ func isManaged(store storage.Storage) bool {
 
 // cmdStartManaged handles ze start for managed clients.
 // With cached config: starts BGP immediately, connects to hub in background for updates.
-// Without cached config (first boot): requires hub connection to fetch initial config.
+// Without cached config (first boot): requires hub connection to fetch initial config,
+// and waits in it while the hub has none for this device (ze_core_start_wait.go).
 func cmdStartManaged(store storage.Storage, plugins []string, chaosSeed int64, chaosRate float64) int {
 	configName, err := internalresolve.DefaultConfig(store)
 	if err != nil {
@@ -490,6 +491,12 @@ func cmdStartManaged(store storage.Storage, plugins []string, chaosSeed int64, c
 	notice.Str("managed: first boot, connecting to hub ").Str(boot.server).Str(" as ").Str(boot.name).Byte('\n').
 		StdErr() //nolint:errcheck // stderr progress notice
 	configData, kept, err := fetchInitialConfig(boot)
+	if errors.Is(err, errFirstStartStopped) {
+		var stopped textbuf.Buffer
+		stopped.Str("managed: stopped while waiting for a configuration from the hub, and wrote none; start again with: ze start\n").
+			StdErr() //nolint:errcheck // stderr notice
+		return 0
+	}
 	if err != nil {
 		return firstStartRefused(fetchRefusal(boot, err))
 	}
@@ -721,6 +728,9 @@ type managedBootstrap struct {
 	// firstUse says the operator asked for the root the hub presents to be
 	// kept (ze init --hub-trust-first-use) and none is stored yet.
 	firstUse bool
+	// keepRoot stores the authority a first-use connection kept. It MUST be
+	// set when firstUse is: a first start that waits stores it before the wait.
+	keepRoot func(root *x509.Certificate) error
 	// dnsServers holds validated first-start DNS servers used ONLY during
 	// fetchInitialConfig and cleared before hub startup.
 	dnsServers []resolveDNS.Server
@@ -816,6 +826,9 @@ func readManagedBootstrap(store storage.Storage) (managedBootstrap, error) {
 		return managedBootstrap{}, err
 	}
 	boot.firstUse = trust == zefs.ManagedHubTrustFirstUse
+	boot.keepRoot = func(root *x509.Certificate) error {
+		return keepHubRoot(store, root)
+	}
 	return boot, nil
 }
 
@@ -980,12 +993,12 @@ func keepHubRoot(store storage.Storage, root *x509.Certificate) error {
 // connection kept, and nil on every other connection: the caller MUST store it
 // before any later connection is made.
 //
-// ze.managed.connect.timeout bounds reaching the hub only: the dial, the TLS
-// handshake, the auth line and the read of its answer. The fetch runs under a
-// context not derived from that bound, so managed.FetchConfig's own bound
-// (configFetchTimeout, 30 seconds) alone ends it, as it ends every fetch of a
-// running client: a large first configuration on an ordinary link takes
-// longer than reaching the hub does.
+// A hub that answers that it has no configuration for this device makes it wait
+// here (waitForFirstConfig) until the hub has one. The authority a first-use
+// connection kept is stored through boot.keepRoot before that wait, so its next
+// connection is no first use, and the second return value is then nil. A first
+// fetch that fails or gets no answer stores nothing. errFirstStartStopped says
+// that a stop signal ended the wait.
 func fetchInitialConfig(boot managedBootstrap) ([]byte, *x509.Certificate, error) {
 	if dnsErr := checkFirstStartDNS(boot); dnsErr != nil {
 		return nil, nil, dnsErr
@@ -993,8 +1006,51 @@ func fetchInitialConfig(boot managedBootstrap) ([]byte, *x509.Certificate, error
 	restoreDNS := installFirstStartDNS(boot)
 	defer restoreDNS()
 
+	session, kept, err := openFirstSession(context.Background(), boot)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Not under the connect bound, which would cut a large first fetch.
+	resp, err := managed.FetchConfig(context.Background(), session.Conn, "")
+	if err != nil {
+		session.Close()
+		return nil, nil, err
+	}
+	if resp.Status == fleet.FetchStatusNoConfig {
+		if kept != nil {
+			if keepErr := boot.keepRoot(kept); keepErr != nil {
+				session.Close()
+				return nil, nil, keepErr
+			}
+			boot.root, boot.firstUse, kept = kept, false, nil
+		}
+		resp, err = waitForFirstConfig(boot, session, resp)
+		if err != nil {
+			return nil, nil, err
+		}
+	} else {
+		session.Close()
+	}
+	data, err := firstConfigBytes(resp)
+	if err != nil {
+		return nil, nil, err
+	}
+	return data, kept, nil
+}
+
+// openFirstSession connects to the hub and authenticates both sides. The second
+// return value is the authority a first-use connection kept, and nil on every
+// other connection. The caller MUST call the session's Close.
+//
+// ze.managed.connect.timeout bounds all of it: the dial, the TLS handshake, the
+// auth line and the read of its answer. The end of ctx ends it too. The caller
+// MUST NOT fetch under that bound: managed.FetchConfig has its own
+// (configFetchTimeout, 30 seconds), as every fetch of a running client has,
+// because a large first configuration on an ordinary link takes longer than
+// reaching the hub does.
+func openFirstSession(ctx context.Context, boot managedBootstrap) (managed.FirstSession, *x509.Certificate, error) {
 	server, name, token := boot.server, boot.name, boot.token
-	connectCtx, cancel := context.WithTimeout(context.Background(), env.GetDuration("ze.managed.connect.timeout", 5*time.Second))
+	connectCtx, cancel := context.WithTimeout(ctx, env.GetDuration("ze.managed.connect.timeout", 5*time.Second))
 	defer cancel()
 
 	// The SAME rules RunManagedClient uses, through managed.ClientTLSConfig
@@ -1018,69 +1074,85 @@ func fetchInitialConfig(boot managedBootstrap) ([]byte, *x509.Certificate, error
 			TLSInsecure: env.GetBool("ze.managed.tls.insecure", false),
 		})
 		if tlsErr != nil {
-			return nil, nil, fmt.Errorf("hub trust anchor: %w", tlsErr)
+			return managed.FirstSession{}, nil, fmt.Errorf("hub trust anchor: %w", tlsErr)
 		}
 	}
 
 	conn, err := dialManagedBootstrapTLS(connectCtx, server, tlsConf)
 	if err != nil {
 		if refusal, ok := errors.AsType[*opererr.Error](err); ok && refusal.Why() == managedFirstStartNoDNSWhy {
-			return nil, nil, refusal
+			return managed.FirstSession{}, nil, refusal
 		}
-		return nil, nil, fmt.Errorf("connect to %s: %w", server, err)
+		return managed.FirstSession{}, nil, fmt.Errorf("connect to %s: %w", server, err)
 	}
-	defer conn.Close() //nolint:errcheck // cleanup
-
-	if err := pluginipc.SendAuth(connectCtx, conn, token, name); err != nil {
-		return nil, nil, fmt.Errorf("auth: %w", err)
+	if err := authenticateFirstSession(connectCtx, conn, token, name); err != nil {
+		_ = conn.Close() //nolint:errcheck // the session was never opened
+		return managed.FirstSession{}, nil, err
 	}
 
-	authDeadline, _ := connectCtx.Deadline() // Always set: WithTimeout above.
+	mc := rpc.NewMuxConn(rpc.NewConn(conn, conn))
+	return managed.FirstSession{Conn: mc, Close: func() {
+		_ = mc.Close()   //nolint:errcheck // cleanup
+		_ = conn.Close() //nolint:errcheck // cleanup
+	}}, keptRoot(), nil
+}
+
+// authenticateFirstSession sends the client's secret over conn and reads the
+// hub's verdict. ctx MUST carry a deadline, which bounds the read. The end of
+// ctx before it interrupts the read by closing conn. The caller MUST close conn
+// on an error.
+func authenticateFirstSession(ctx context.Context, conn net.Conn, token, name string) error {
+	if err := pluginipc.SendAuth(ctx, conn, token, name); err != nil {
+		return fmt.Errorf("auth: %w", err)
+	}
+
+	authDeadline, _ := ctx.Deadline() // Always set: the caller's contract.
 	_ = conn.SetReadDeadline(authDeadline)
+	release := context.AfterFunc(ctx, func() {
+		_ = conn.Close() //nolint:errcheck // interrupts the read below
+	})
 	authLine, readErr := readAuthLine(conn, 512)
+	if !release() {
+		return fmt.Errorf("read auth response: %w", ctx.Err())
+	}
 	if readErr != nil {
-		return nil, nil, fmt.Errorf("read auth response: %w", readErr)
+		return fmt.Errorf("read auth response: %w", readErr)
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 
 	_, verb, _, parseErr := rpc.ParseLine(authLine)
 	if parseErr != nil || verb != "ok" {
-		return nil, nil, errAuthRejected
+		return errAuthRejected
 	}
+	return nil
+}
 
-	rc := rpc.NewConn(conn, conn)
-	mc := rpc.NewMuxConn(rc)
-	defer mc.Close() //nolint:errcheck // cleanup
-
-	// Not connectCtx: the connect bound would cut a large first fetch.
-	resp, err := managed.FetchConfig(context.Background(), mc, "")
-	if err != nil {
-		return nil, nil, err
-	}
-
+// firstConfigBytes reads the configuration out of the hub's answer to a first
+// fetch. It refuses one that is empty, that does not decode, or whose bytes are
+// not the ones its version or chain hash names.
+func firstConfigBytes(resp fleet.ConfigFetchResponse) ([]byte, error) {
 	if resp.Config == "" {
-		return nil, nil, errHubReturnedEmptyConfig
+		return nil, errHubReturnedEmptyConfig
 	}
 
 	data, err := base64.StdEncoding.DecodeString(resp.Config)
 	if err != nil {
-		return nil, nil, fmt.Errorf("decode config: %w", err)
+		return nil, fmt.Errorf("decode config: %w", err)
 	}
 	if resp.Version != "" {
 		if got := fleet.VersionHash(data); got != resp.Version {
-			return nil, nil, fmt.Errorf("hub config version mismatch: got %s, hub declared %s", got, resp.Version)
+			return nil, fmt.Errorf("hub config version mismatch: got %s, hub declared %s", got, resp.Version)
 		}
 	}
 	if resp.ChainHash != "" {
 		if !fleet.ValidChainHash(resp.ChainHash) {
-			return nil, nil, fmt.Errorf("hub returned invalid chain hash %q", resp.ChainHash)
+			return nil, fmt.Errorf("hub returned invalid chain hash %q", resp.ChainHash)
 		}
 		if got := fleet.FoldFull(data); got != resp.ChainHash {
-			return nil, nil, fmt.Errorf("hub config chain hash mismatch: got %s, hub declared %s", got, resp.ChainHash)
+			return nil, fmt.Errorf("hub config chain hash mismatch: got %s, hub declared %s", got, resp.ChainHash)
 		}
 	}
-
-	return data, keptRoot(), nil
+	return data, nil
 }
 
 // readAuthLine reads from conn byte-by-byte until newline or maxSize.

@@ -13,10 +13,15 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"io/fs"
 	"net"
+	"os"
+	"os/signal"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -267,8 +272,8 @@ func TestFirstStartAgainstAHubWithItsOwnAuthority(t *testing.T) {
 // PREVENTS: a first boot that can never fetch a configuration the hub takes
 // longer than 5 seconds to send, a large one on an ordinary link.
 //
-// MUTATION: pass connectCtx to managed.FetchConfig in fetchInitialConfig: the
-// fetch fails on the connect deadline.
+// MUTATION: bound the context of managed.FetchConfig in fetchInitialConfig with
+// ze.managed.connect.timeout: the fetch fails on the connect deadline.
 func TestFirstBootFetchOutlivesConnectTimeout(t *testing.T) {
 	const connectBound = 500 * time.Millisecond
 	if err := env.Set("ze.managed.connect.timeout", connectBound.String()); err != nil {
@@ -703,6 +708,7 @@ func TestFirstBootPersistsInitialChainAnchor(t *testing.T) {
 			t.Fatalf("extractManagedClientConfig: %v", err)
 		}
 		clientCfg.Server = addr
+		clientCfg.SourceAddress = "auto"
 		clientCfg.Token = bootToken
 		clientCfg.CA = ""
 		clientCfg.HubRoot = root.Certificate()
@@ -749,6 +755,530 @@ func TestFirstBootPersistsInitialChainAnchor(t *testing.T) {
 			t.Fatalf("steady-state current fetch sent %d unexpected config-ack RPCs", unexpectedRPC.Load())
 		}
 	})
+}
+
+// bootWaitBound bounds each wait of a first-start test for a state. It covers
+// the two delays a refused reconnect costs, about 3 seconds, on a loaded machine.
+const bootWaitBound = 20 * time.Second
+
+// waitHub is a TLS hub that admits every client and answers nothing itself: the
+// test drives each session it admitted.
+type waitHub struct {
+	addr       string
+	root       *pki.Root
+	handshakes *atomic.Int32
+	sessions   chan *rpc.MuxConn
+}
+
+// startWaitHub starts a waitHub. present answers the chain of each handshake,
+// counted from 1. Nil presents a certificate of the hub's authority followed by
+// that authority, as a real hub does.
+func startWaitHub(t *testing.T, present func(handshake int32, root *pki.Root) (*tls.Certificate, error)) waitHub {
+	t.Helper()
+	root, err := pki.LoadOrGenerateRootFor(bootStore(t), bootRootValidity)
+	if err != nil {
+		t.Fatalf("hub authority: %v", err)
+	}
+	if present == nil {
+		present = func(_ int32, root *pki.Root) (*tls.Certificate, error) { return hubChain(root, true) }
+	}
+	hub := waitHub{root: root, handshakes: &atomic.Int32{}, sessions: make(chan *rpc.MuxConn, 4)}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return present(hub.handshakes.Add(1), root)
+		},
+	})
+	if err != nil {
+		t.Fatalf("tls.Listen: %v", err)
+	}
+	hub.addr = ln.Addr().String()
+	var opened []net.Conn // Written by the accept worker only; read after it joined.
+	done := make(chan struct{})
+	go func() { // The accept worker: it ends when the cleanup closes the listener.
+		defer close(done)
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			opened = append(opened, conn)
+			_ = conn.SetDeadline(time.Now().Add(bootWaitBound))
+			if _, readErr := readAuthLine(conn, 512); readErr != nil {
+				_ = conn.Close() // The client refused the certificate.
+				continue
+			}
+			if _, writeErr := conn.Write([]byte("#0 ok\n")); writeErr != nil {
+				_ = conn.Close()
+				continue
+			}
+			_ = conn.SetDeadline(time.Time{})
+			hub.sessions <- rpc.NewMuxConn(rpc.NewConn(conn, conn))
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-done
+		for _, conn := range opened {
+			_ = conn.Close()
+		}
+	})
+	return hub
+}
+
+// hubChain is a certificate root issues for the test hub, followed by root when
+// withRoot is set.
+func hubChain(root *pki.Root, withRoot bool) (*tls.Certificate, error) {
+	leaf, err := root.IssueLeaf("ze-managed-hub", []string{"127.0.0.1"})
+	if err != nil {
+		return nil, err
+	}
+	leaf.Certificate = leaf.Certificate[:1]
+	if withRoot {
+		leaf.Certificate = append(leaf.Certificate, root.Certificate().Raw)
+	}
+	return &leaf, nil
+}
+
+// nextSession waits for the next client the hub admits.
+func (h waitHub) nextSession(t *testing.T) *rpc.MuxConn {
+	t.Helper()
+	select {
+	case session := <-h.sessions:
+		return session
+	case <-time.After(bootWaitBound):
+		t.Fatal("the device did not connect to its hub")
+		return nil
+	}
+}
+
+// nextBootFetch waits for the device's next request, which MUST be the fetch of
+// a device that has nothing to run.
+func nextBootFetch(t *testing.T, session *rpc.MuxConn) *rpc.Request {
+	t.Helper()
+	select {
+	case req, open := <-session.Requests():
+		if !open {
+			t.Fatal("the device closed the session before its fetch")
+		}
+		var asked fleet.ConfigFetchRequest
+		if req.Method != fleet.VerbConfigFetch {
+			t.Fatalf("the device sent %s, want %s", req.Method, fleet.VerbConfigFetch)
+		}
+		if err := json.Unmarshal(req.Params, &asked); err != nil {
+			t.Fatalf("decode the fetch: %v", err)
+		}
+		if asked != (fleet.ConfigFetchRequest{}) {
+			t.Fatalf("a device with nothing to run fetched with %+v", asked)
+		}
+		return req
+	case <-time.After(bootWaitBound):
+		t.Fatal("the device sent no fetch")
+		return nil
+	}
+}
+
+func answerBootFetch(t *testing.T, session *rpc.MuxConn, fetch *rpc.Request, answer fleet.ConfigFetchResponse) {
+	t.Helper()
+	if err := session.SendResult(t.Context(), fetch.ID, answer); err != nil {
+		t.Fatalf("answer the fetch: %v", err)
+	}
+}
+
+// announceConfig sends a config-changed, and returns once the device answered
+// it. Only a device that waits answers one.
+func announceConfig(t *testing.T, session *rpc.MuxConn) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), bootWaitBound)
+	defer cancel()
+	if _, err := session.CallRPC(ctx, fleet.VerbConfigChanged, fleet.ConfigChanged{Version: "0123456789abcdef"}); err != nil {
+		t.Fatalf("the device did not answer a config-changed: %v", err)
+	}
+}
+
+func noConfigAnswer(t *testing.T, reason, label string) fleet.ConfigFetchResponse {
+	t.Helper()
+	answer, err := fleet.NoConfigAnswer(reason, label)
+	if err != nil {
+		t.Fatalf("NoConfigAnswer: %v", err)
+	}
+	return answer
+}
+
+func bootConfigAnswer() fleet.ConfigFetchResponse {
+	return fleet.ConfigFetchResponse{
+		Mode:      fleet.FetchModeFull,
+		Version:   fleet.VersionHash([]byte(bootConfig)),
+		Config:    base64.StdEncoding.EncodeToString([]byte(bootConfig)),
+		ChainHash: fleet.FoldFull([]byte(bootConfig)),
+	}
+}
+
+// firstUseStore is what ze init --managed --hub-trust-first-use leaves for a hub
+// at addr.
+func firstUseStore(t *testing.T, addr string) storage.Storage {
+	t.Helper()
+	store := bootStore(t)
+	writeKey(t, store, zefs.KeyInstanceName.Pattern, bootClient)
+	writeKey(t, store, zefs.KeyInstanceManaged.Pattern, "true\n")
+	writeKey(t, store, zefs.KeyManagedHubAddress.Pattern, addr)
+	writeKey(t, store, zefs.KeyManagedHubToken.Pattern, bootToken)
+	writeKey(t, store, zefs.KeyManagedHubTrust.Pattern, zefs.ManagedHubTrustFirstUse)
+	return store
+}
+
+// requireNothingWritten fails when store holds any part of a configuration.
+func requireNothingWritten(t *testing.T, store storage.Storage) {
+	t.Helper()
+	if store.Exists(bootClient + ".conf") {
+		t.Error("a configuration was written while the hub had none")
+	}
+	baseline, err := managed.BaselineVersion(store)
+	if err != nil {
+		t.Fatalf("BaselineVersion: %v", err)
+	}
+	if baseline.Recorded() {
+		t.Error("a baseline was recorded while the hub had no configuration")
+	}
+	_, present, err := managed.NewChainAccess(store).Read()
+	if err != nil {
+		t.Fatalf("NewChainAccess.Read: %v", err)
+	}
+	if present {
+		t.Error("a chain anchor was recorded while the hub had no configuration")
+	}
+}
+
+// requireStoredRoot fails unless store holds root as the authority of the hub.
+func requireStoredRoot(t *testing.T, store storage.Storage, root *pki.Root) {
+	t.Helper()
+	if !store.Exists(zefs.KeyManagedHubCA.Pattern) {
+		t.Fatal("the authority accepted at first use is not in the store")
+	}
+	if got := mustRead(t, store, zefs.KeyManagedHubCA.Pattern); !bytes.Equal(got, root.CertificatePEM()) {
+		t.Errorf("the stored authority is not the hub's:\n%s", got)
+	}
+}
+
+// tapStderr takes os.Stderr until the returned function is called, which gives
+// it back and answers what was written. The end of the test gives it back too.
+func tapStderr(t *testing.T) func() string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	saved := os.Stderr
+	os.Stderr = w
+	written := make(chan string, 1)
+	go func() { // The reader: it ends when w is closed.
+		data, _ := io.ReadAll(r)
+		written <- string(data)
+	}()
+	stop := sync.OnceValue(func() string {
+		os.Stderr = saved
+		_ = w.Close()
+		text := <-written
+		_ = r.Close()
+		return text
+	})
+	t.Cleanup(func() { stop() })
+	return stop
+}
+
+// firstStart is a first start that runs in a worker.
+type firstStart struct {
+	done chan struct{} // Closed when the start returned; the fields below are then set.
+	data []byte
+	kept *x509.Certificate
+	err  error
+	code int
+}
+
+// runFirstStart runs start in a worker. When the test ends first, its cleanup
+// sends this process SIGTERM, which ends a wait, until the worker returned.
+func runFirstStart(t *testing.T, start func(*firstStart)) *firstStart {
+	t.Helper()
+	// Keeps a SIGTERM that no wait takes from ending the test process.
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, syscall.SIGTERM)
+	run := &firstStart{done: make(chan struct{})}
+	go func() { // The first start: it ends when start returns.
+		defer close(run.done)
+		start(run)
+	}()
+	t.Cleanup(func() {
+		defer signal.Stop(guard)
+		retry := time.NewTicker(100 * time.Millisecond)
+		defer retry.Stop()
+		bound := time.After(bootWaitBound)
+		for {
+			select {
+			case <-run.done:
+				return
+			case <-retry.C:
+				terminateSelf(t)
+			case <-bound:
+				t.Error("the first start did not end on SIGTERM")
+				return
+			}
+		}
+	})
+	return run
+}
+
+// terminateSelf sends this process SIGTERM.
+func terminateSelf(t *testing.T) {
+	t.Helper()
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Errorf("find this process: %v", err)
+		return
+	}
+	if err := self.Signal(syscall.SIGTERM); err != nil {
+		t.Errorf("send SIGTERM: %v", err)
+	}
+}
+
+// fetchAsFirstStart reads what store holds and fetches the first configuration
+// with it, as cmdStartManaged does.
+func fetchAsFirstStart(t *testing.T, store storage.Storage) *firstStart {
+	t.Helper()
+	boot, err := readManagedBootstrap(store)
+	if err != nil {
+		t.Fatalf("readManagedBootstrap: %v", err)
+	}
+	return runFirstStart(t, func(run *firstStart) {
+		run.data, run.kept, run.err = fetchInitialConfig(boot)
+	})
+}
+
+// wait waits until the first start returned.
+func (f *firstStart) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-f.done:
+	case <-time.After(bootWaitBound):
+		t.Fatal("the first start did not return")
+	}
+}
+
+// requireBootConfig fails unless the first start got bootConfig, with nothing
+// left for its caller to store.
+func (f *firstStart) requireBootConfig(t *testing.T) {
+	t.Helper()
+	f.wait(t)
+	if f.err != nil {
+		t.Fatalf("the first start failed: %v", f.err)
+	}
+	if string(f.data) != bootConfig {
+		t.Errorf("config = %q, want %q", f.data, bootConfig)
+	}
+	if f.kept != nil {
+		t.Error("the authority was stored before the wait and returned to be stored again")
+	}
+}
+
+// TestFirstStartWaits runs first starts against a hub that has no configuration
+// for the device: one for each reason, one whose session ends, and one that is
+// stopped and started again.
+//
+// VALIDATES: spec-fleet-2 AC-28. The operator reads the reason and the command
+// to run on the hub. The authority accepted at first use is stored before the
+// wait, and authenticates the second connection. SIGTERM ends the wait and the
+// command with exit code 0. Nothing of a configuration is written before the
+// hub has one, and the start then gets exactly that one.
+// PREVENTS: a device that gives up because its hub's operator is not done yet,
+// a second first use, and a stopped wait that leaves a partial start.
+//
+// MUTATION: drop the FetchStatusNoConfig branch in fetchInitialConfig: each
+// start fails with an empty configuration. Drop boot.keepRoot there: the
+// authority is missing at the second fetch. Keep boot.firstUse true: the
+// impostor at handshake 2 is admitted. Drop signal.Notify in
+// waitForFirstConfig: the stopped start does not return.
+func TestFirstStartWaits(t *testing.T) {
+	// Not parallel: it takes os.Stderr and the signals of the process.
+	for _, tc := range []struct {
+		name, reason, label string
+	}{
+		{"template not rendered", fleet.NoConfigTemplateNotRendered, "site"},
+		{"nothing assigned", fleet.NoConfigNothingAssigned, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hub := startWaitHub(t, nil)
+			store := firstUseStore(t, hub.addr)
+			answer := noConfigAnswer(t, tc.reason, tc.label)
+			printed := tapStderr(t)
+			start := fetchAsFirstStart(t, store)
+
+			session := hub.nextSession(t)
+			answerBootFetch(t, session, nextBootFetch(t, session), answer)
+			announceConfig(t, session)
+			fetch := nextBootFetch(t, session)
+			requireStoredRoot(t, store, hub.root)
+			requireNothingWritten(t, store)
+
+			answerBootFetch(t, session, fetch, bootConfigAnswer())
+			start.requireBootConfig(t)
+			text := printed()
+			wants := []string{tc.reason, answer.Text, "fix: ze show fleet assignment on the hub at " + hub.addr, "the wait is over"}
+			if tc.label != "" {
+				wants = append(wants, "The label that is not set is "+tc.label)
+			}
+			for _, want := range wants {
+				if !strings.Contains(text, want) {
+					t.Errorf("the operator does not read %q:\n%s", want, text)
+				}
+			}
+			if req, open := <-session.Requests(); open {
+				t.Errorf("the device sent %s after it got its configuration", req.Method)
+			}
+		})
+	}
+
+	t.Run("a second connection", func(t *testing.T) {
+		impostor, err := pki.LoadOrGenerateRootFor(bootStore(t), bootRootValidity)
+		if err != nil {
+			t.Fatalf("impostor authority: %v", err)
+		}
+		// Handshake 2 is another hub, which only a first use would believe. The
+		// next ones present no authority, which only a stored root accepts.
+		hub := startWaitHub(t, func(handshake int32, root *pki.Root) (*tls.Certificate, error) {
+			if handshake == 2 {
+				return hubChain(impostor, true)
+			}
+			return hubChain(root, handshake == 1)
+		})
+		store := firstUseStore(t, hub.addr)
+		printed := tapStderr(t)
+		start := fetchAsFirstStart(t, store)
+
+		first := hub.nextSession(t)
+		answerBootFetch(t, first, nextBootFetch(t, first), noConfigAnswer(t, fleet.NoConfigNothingAssigned, ""))
+		announceConfig(t, first)
+		if err := first.Close(); err != nil {
+			t.Fatalf("end the first session: %v", err)
+		}
+
+		second := hub.nextSession(t)
+		if got := hub.handshakes.Load(); got != 3 {
+			t.Errorf("the second session came at handshake %d, want 3: another authority must be refused", got)
+		}
+		requireStoredRoot(t, store, hub.root)
+		requireNothingWritten(t, store)
+		answerBootFetch(t, second, nextBootFetch(t, second), bootConfigAnswer())
+		start.requireBootConfig(t)
+		if text := printed(); !strings.Contains(text, "managed: still waiting, and connecting to the hub again in ") {
+			t.Errorf("the operator does not read that the device connects again:\n%s", text)
+		} else if !strings.Contains(text, "fix: stop this start with Ctrl+C") {
+			t.Errorf("ze init cannot run beside the wait, and the operator does not read to stop it first:\n%s", text)
+		}
+	})
+
+	t.Run("a stop, and a start after it", func(t *testing.T) {
+		hub := startWaitHub(t, nil)
+		store := firstUseStore(t, hub.addr)
+		printed := tapStderr(t)
+		stopped := runFirstStart(t, func(run *firstStart) {
+			run.code = cmdStartManaged(store, nil, 0, 0)
+		})
+		session := hub.nextSession(t)
+		answerBootFetch(t, session, nextBootFetch(t, session), noConfigAnswer(t, fleet.NoConfigNothingAssigned, ""))
+		announceConfig(t, session)
+		// The device waits, and its fetch has no answer yet.
+		nextBootFetch(t, session)
+		terminateSelf(t)
+		stopped.wait(t)
+		if stopped.code != 0 {
+			t.Errorf("a stopped wait exits %d, want 0", stopped.code)
+		}
+		if text := printed(); !strings.Contains(text, "managed: stopped while waiting") {
+			t.Errorf("the operator does not read that the wait was stopped:\n%s", text)
+		}
+		requireNothingWritten(t, store)
+
+		again := fetchAsFirstStart(t, store)
+		session = hub.nextSession(t)
+		answerBootFetch(t, session, nextBootFetch(t, session), bootConfigAnswer())
+		again.requireBootConfig(t)
+		requireStoredRoot(t, store, hub.root)
+	})
+}
+
+// TestFirstStartWaitRefusesABrokenConfig ends a wait with a configuration whose
+// bytes are not the ones its version names.
+//
+// VALIDATES: spec-fleet-2 AC-28. The answer that ends a wait is checked as the
+// answer of an ordinary first fetch is.
+// PREVENTS: a device that waited and then starts with a damaged configuration.
+//
+// MUTATION: return the bytes of the answer that ended the wait without
+// firstConfigBytes: the start gets the damaged configuration.
+func TestFirstStartWaitRefusesABrokenConfig(t *testing.T) {
+	hub := startWaitHub(t, nil)
+	store := firstUseStore(t, hub.addr)
+	tapStderr(t)
+	start := fetchAsFirstStart(t, store)
+	session := hub.nextSession(t)
+	answerBootFetch(t, session, nextBootFetch(t, session), noConfigAnswer(t, fleet.NoConfigNothingAssigned, ""))
+	announceConfig(t, session)
+	broken := bootConfigAnswer()
+	broken.Version = "0000000000000000"
+	answerBootFetch(t, session, nextBootFetch(t, session), broken)
+
+	start.wait(t)
+	if start.err == nil || !strings.Contains(start.err.Error(), "version mismatch") {
+		t.Errorf("err = %v, want a version mismatch", start.err)
+	}
+	requireNothingWritten(t, store)
+}
+
+// TestFirstStartKeepsNoTrustWithoutAnAnswer ends the first fetch of a first use
+// with an error of the hub, and with the end of the connection.
+//
+// VALIDATES: the first start ends, as before the wait existed, and the store
+// holds no authority: only an answer to the fetch makes a first use final.
+// PREVENTS: a device that trusts for good a hub that never served it.
+//
+// MUTATION: call boot.keepRoot in fetchInitialConfig before the fetch: the
+// store holds the authority.
+func TestFirstStartKeepsNoTrustWithoutAnAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail func(t *testing.T, session *rpc.MuxConn, fetch *rpc.Request)
+	}{
+		{"the hub answers an error", func(t *testing.T, session *rpc.MuxConn, fetch *rpc.Request) {
+			t.Helper()
+			if err := session.SendError(t.Context(), fetch.ID, "no configuration"); err != nil {
+				t.Fatalf("answer the fetch: %v", err)
+			}
+		}},
+		{"the connection ends", func(t *testing.T, session *rpc.MuxConn, _ *rpc.Request) {
+			t.Helper()
+			if err := session.Close(); err != nil {
+				t.Fatalf("end the session: %v", err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hub := startWaitHub(t, nil)
+			store := firstUseStore(t, hub.addr)
+			start := fetchAsFirstStart(t, store)
+			session := hub.nextSession(t)
+			tc.fail(t, session, nextBootFetch(t, session))
+			start.wait(t)
+			if start.err == nil {
+				t.Fatal("a first fetch with no answer did not end the start")
+			}
+			if start.kept != nil {
+				t.Error("a failed first fetch gave an authority to store")
+			}
+			if store.Exists(zefs.KeyManagedHubCA.Pattern) {
+				t.Error("a failed first fetch left an authority in the store")
+			}
+			requireNothingWritten(t, store)
+		})
+	}
 }
 
 func startTestDNSServer(t *testing.T, answerHost, answerIP string) (addr string, queries *atomic.Int32) {

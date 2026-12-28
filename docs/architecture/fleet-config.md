@@ -247,7 +247,8 @@ first-start DNS server strictly as `--system-name-server` (CLI) >
 `meta/managed/hub/dns-server` (store). If the hub address is a hostname and no
 DNS server is available (such as on a legacy provisioned device), `ze start`
 refuses before dialing and names the `--system-name-server` command to run. The
-temporary DNS client is installed only for `fetchInitialConfig` and cleared
+temporary DNS client is installed only for `fetchInitialConfig`, the wait of a
+first start included, and cleared
 before the daemon starts, so the first-start DNS server is never queried again
 once the fetched configuration takes over.
 <!-- source: internal/plugins/init/main.go -- managedInitFromFlags, resolveInitSystemNameServer, runInitPublishedProfile -->
@@ -1729,9 +1730,12 @@ answer and not an error, and a running client waits (`answeredNoConfig`):
   would fetch what the hub announced.
 - An edit made on the device while it waits reaches the hub at its next fetch.
 
+A first start gets the same answer and has nothing to run, so it waits in
+another way (see "A first start that waits").
+
 No hub sends this answer yet: a hub with no configuration for a client answers the
-fetch with an error. The client then ends the session and tries again, after a
-delay that grows to a minute.
+fetch with an error. A running client then ends the session and tries again, after a
+delay that grows to a minute. A first start ends with that error.
 
 Any other answer to a fetch ends the wait and clears the warning. So does the
 end of the session: the next session's first fetch says again whether the client
@@ -1753,11 +1757,47 @@ waits.
 | 1 | `ze start` |
 | 2 | Read store: `meta/instance/name`, `meta/instance/managed`=true, `meta/managed/hub/address`, `meta/managed/hub/token`, `meta/managed/hub/ca` or `meta/managed/hub/trust`. A flag or its env var replaces the stored value. A value neither gives stops the start with an error naming it |
 | 3 | Connect to hub, authenticate it (see "First start trust"), then authenticate to it, all within `ze.managed.connect.timeout` (default 5 seconds) |
-| 4 | Fetch config (includes `server local { }` + `client edge-01 { }` + `bgp { }`), within the fetch's own 30-second bound (see "Connection Lifecycle"), not the connect bound. A hub that does not answer in time ends the first start with the fetch's deadline error, and nothing is written |
+| 4 | Fetch config (includes `server local { }` + `client edge-01 { }` + `bgp { }`), within the fetch's own 30-second bound (see "Connection Lifecycle"), not the connect bound. A hub that does not answer in time ends the first start with the fetch's deadline error, and nothing is written. A hub that answers `no-config` makes the first start wait (see "A first start that waits") |
 | 5 | Write config to the local tree |
 | 6 | Start local hub server for plugins, start BGP |
 
 The store now has the cached config. On subsequent boots, the config itself provides hub connection info.
+
+### A first start that waits
+
+When the hub answers the first fetch with `no-config`, `ze start` does not end. It
+waits until the hub has a configuration for the device:
+
+- It prints on standard error why the hub has none, with the reason, its text and
+  the label that is not set, and the command to run on the hub. It prints the same
+  reason once for each session.
+- It keeps the session. It sends the heartbeat itself, answers the hub's `ping`,
+  and drops a request it does not know, as a running client does.
+- It fetches again at each `config-changed`, and names no version. When that fetch
+  gets no answer, it ends the session.
+- When the session ends, for any cause, it says so and connects again, with the
+  delay of a running client (see "Reconnect"). A hub that refuses the login or
+  presents a certificate the device cannot verify is tried again too.
+- It writes no configuration, no baseline and no chain anchor. It starts no
+  daemon, and sends no report and no `config-ack`. An SSH login or a web page is
+  therefore not available on the device while it waits.
+
+Two things end the wait, which has no time limit. The first is an answer other than
+`no-config`: the device checks it as it checks any first fetch, and starts with the
+configuration or refuses the start. The second is SIGINT or SIGTERM, and `ze start`
+then exits with code 0. A stop wins over a configuration that arrives with it.
+
+A stopped wait leaves no part of a configuration, so the next `ze start` is a first
+start again. It does keep the certificate authority it accepted at first use (see
+"First start trust").
+
+The waiting process holds the lock of the store. Stop it before a command that
+writes the store, such as `ze init --managed --force`.
+<!-- source: internal/component/managed/first_wait.go -- FirstWait, Run, waitIn, answerWhileWaiting, reconnect -->
+<!-- source: cmd/ze/ze_core_start_wait.go -- waitForFirstConfig, cancelOnSignal -->
+<!-- source: cmd/ze/ze_core_start.go -- fetchInitialConfig, cmdStartManaged -->
+<!-- test: internal/component/managed/first_wait_test.go TestFirstWaitStaysInSession, TestFirstWaitConnectsAgain, TestFirstWaitStops -->
+<!-- test: cmd/ze/ze_core_start_bootstrap_test.go TestFirstStartWaits, TestFirstStartWaitRefusesABrokenConfig -->
 
 ### Subsequent Boots
 
@@ -1775,6 +1815,8 @@ The store now has the cached config. On subsequent boots, the config itself prov
 | Hub | Cached config | Behavior |
 |-----|--------------|----------|
 | Reachable | Any | Fetch from hub, update the store, start BGP |
+| Reachable, answers `no-config` | Exists | Start from cached config, stay connected and wait |
+| Reachable, answers `no-config` | Missing | Stay connected and wait, with nothing started (see "A first start that waits") |
 | Unreachable | Exists | Start from cached config, reconnect in background |
 | Unreachable | Missing | First boot after init: exit with error (hub required) |
 
@@ -1789,7 +1831,9 @@ The store now has the cached config. On subsequent boots, the config itself prov
 
 The delay starts again from its initial value when the hub answers the
 session's first fetch, and not at the login. A hub that admits a client and
-then fails is therefore dialed less and less often.
+then fails is therefore dialed less and less often. A first start that waits uses
+the same delays. Before it waits, a failure ends the start and nothing is tried
+again.
 
 | How the session's first fetch ends | The delay |
 |------------------------------------|-----------|
@@ -1844,7 +1888,11 @@ then fails is therefore dialed less and less often.
 | `bus/hub/alarms/max-episodes-hub` | uint32 (`1..65536`, default `65536`) | Maximum closed alarm episodes retained across the hub |
 | `bus/hub/audit` | container | Hub-side centralized fleet audit log retention settings |
 | `bus/hub/audit/max-entries` | uint32 (`100..100000`, default `10000`) | Maximum centralized fleet audit entries retained on the hub |
+| `bus/hub/tree-view` | list, keyed by name (max 32) | Ways to group the devices in the tree of the fleet pages. Only a build with the fleet interface has it ([fleet-interface.md](fleet-interface.md#the-tree-views-of-a-hub)) |
+| `bus/hub/tree-view/<name>/title` | string (`1..64`), required | Text of the view in the menu above the tree |
+| `bus/hub/tree-view/<name>/level` | leaf-list (1 to 8 keys) | Label keys to group by, from the top of the tree down, or `version`, `state` or `group` |
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container bus -->
+<!-- source: internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang -- tree-view -->
 
 ### Client Side
 
@@ -1894,6 +1942,14 @@ Trust on first use is for a network the operator trusts at provisioning time.
 It moves the question "is this my hub" from every connection to the first one,
 and it does not answer it: compare the printed SHA-256 with the hub's root
 (`ze show pki local-ca pem` on the hub) to answer it.
+
+The authority of a first use is stored once the first fetch gave a configuration
+that matches its version and chain hash. A first start that waits stores it before
+the wait, so its next connection is verified against it and is no second first use.
+A first fetch that fails or gets no answer stores nothing: the next start is then
+the first use.
+<!-- source: cmd/ze/ze_core_start.go -- fetchInitialConfig, managedBootstrap -->
+<!-- test: cmd/ze/ze_core_start_bootstrap_test.go TestFirstStartWaits, TestFirstStartKeepsNoTrustWithoutAnAnswer -->
 
 For first use to have an authority to keep, the hub presents its root after
 the certificate it issues. A client that already holds the root ignores it. A

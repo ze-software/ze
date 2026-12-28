@@ -1,6 +1,7 @@
 // Design: docs/architecture/fleet-config.md -- a client whose hub has no configuration for it
 // Related: client.go -- both fetch paths hand each answer to answeredNoConfig first
 // Related: chain.go -- chainRuntime keeps the wait, because the ping loop reads it too
+// Related: first_wait.go -- the same wait for a device that has nothing to run yet
 // Related: handler.go -- the warning of a refused configuration, which a wait clears
 
 package managed
@@ -63,24 +64,46 @@ func answeredNoConfig(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, a
 // line and one report-bus warning. The same reason and label again says
 // nothing: only a change is news to the operator.
 func (cfg *ClientConfig) startConfigWait(resp fleet.ConfigFetchResponse) {
-	wait := configWait{reason: boundResyncAlarmText(resp.Reason, configWaitingNoReason)}
-	missing := ""
-	if resp.Label != "" {
-		wait.label = boundResyncAlarmText(resp.Label, configWaitingNoReason)
-		missing = ". The label that is not set is " + wait.label
-	}
+	wait, text := configWaitOf(resp)
 	if !cfg.chain().startWait(wait) {
 		return
 	}
-	text := boundResyncAlarmText(resp.Text, configWaitingNoText)
-	fix := "ze show fleet assignment on the hub at " + cfg.Server
+	fix := configWaitFix(cfg.Server)
 	logger().Warn("the hub has no configuration for this device now; this device keeps the configuration it runs and waits for one",
 		"code", codeDoctorManagedConfigWaiting, "name", cfg.Name, "server", cfg.Server,
 		"reason", wait.reason, "text", text, "label", wait.label, "fix", fix)
 	report.RaiseWarningFix(doctorComponent, codeDoctorManagedConfigWaiting, configWaitingSubject,
-		report.FitMessage("the hub has no configuration for this device now: "+text+" (reason "+wait.reason+")"+missing+
+		report.FitMessage(wait.problem(text)+
 			". This device keeps the configuration it runs, stays connected and fetches again when its hub announces a configuration"),
 		fix)
+}
+
+// configWaitOf reads why the hub has no configuration out of a no-config
+// answer: the reason and the label, and the text that says the reason in
+// words. All three come from the hub, so they are bounded and hold no control
+// character. The reason and the text are never empty.
+func configWaitOf(resp fleet.ConfigFetchResponse) (wait configWait, text string) {
+	wait.reason = boundResyncAlarmText(resp.Reason, configWaitingNoReason)
+	if resp.Label != "" {
+		wait.label = boundResyncAlarmText(resp.Label, configWaitingNoReason)
+	}
+	return wait, boundResyncAlarmText(resp.Text, configWaitingNoText)
+}
+
+// problem says what is wrong in the operator's words, for a running device and
+// for a first start alike. text is the one configWaitOf answered.
+func (w configWait) problem(text string) string {
+	said := "the hub has no configuration for this device now: " + text + " (reason " + w.reason + ")"
+	if w.label == "" {
+		return said
+	}
+	return said + ". The label that is not set is " + w.label
+}
+
+// configWaitFix is what an operator runs to see the cause and correct it. It
+// runs on the hub: nothing on the device is wrong.
+func configWaitFix(server string) string {
+	return "ze show fleet assignment on the hub at " + server
 }
 
 // endConfigWait ends the wait and clears its warning. It does nothing for a

@@ -267,7 +267,20 @@ ze --system-name-server "192.0.2.53 source-address auto" start
 
 When the first start lacks a value, it stops and names the value and the flag
 that gives it.
+
+A hub can answer that it has no configuration for this client. `ze start` then
+prints the reason, stays connected and waits. Correct the cause on the hub: the
+client starts by itself when the hub has a configuration for it. Press Ctrl+C to
+stop the wait. No configuration was written, and `ze start` asks the hub again.
+With `--hub-trust-first-use`, the client keeps the authority it accepted. If that
+was the wrong hub, run `ze init --managed --force` again before `ze start`.
+
+A hub of this version does not send that answer yet. When it has no
+configuration for the client, it answers with an error, and the first start
+stops with it. Give the hub the client's configuration, then run `ze start`
+again.
 <!-- source: cmd/ze/ze_core_start.go -- cmdStartManaged, readManagedBootstrap, fetchInitialConfig -->
+<!-- source: cmd/ze/ze_core_start_wait.go -- waitForFirstConfig -->
 
 ## Change a Client's Configuration
 
@@ -381,6 +394,7 @@ A client does not need its hub to run.
 | The client starts and the hub is down | It starts from the copy it kept, and tries the hub in the background |
 | The hub comes back | The client reconnects and fetches the configuration if it changed |
 | The first start, with no copy yet, and the hub is down | It stops with an error: it has no configuration to run |
+| The hub goes down while a first start waits for a configuration | It keeps waiting and tries the hub again |
 
 The client waits 1 second before the first new attempt, then twice as long
 each time, up to 60 seconds. The wait starts again from 1 second once the hub
@@ -1174,6 +1188,8 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | The client logs `doctor-hub-unreachable` after a change, with `context deadline exceeded` | The hub did not send the configuration within 30 seconds: a large configuration on a slow link, or a hub that stalls. The client keeps the configuration it runs | Check the link to the hub and the hub's load. The client fetches again at the next change, or when it reconnects |
 | The client reconnects again and again, with `fetch: ... context deadline exceeded` in its log | The same, when the client connects: each connection ends when the fetch reaches its 30 seconds | The same. The client keeps running its configuration meanwhile |
 | The first start fails with `context deadline exceeded` after 30 seconds | The hub did not send the first configuration in time. The client writes no configuration | Check the link to the hub, then run `ze start` again |
+| `ze start` prints `managed: the hub has no configuration for this device now` and does not return | The hub has no configuration for this client, which has none of its own to run. The text gives the reason, and the label that is not set when that is the cause | Correct the cause on the hub. The client starts by itself then. Before you run `ze init --managed --force` on the client, stop the wait with Ctrl+C |
+| `ze start` prints `managed: still waiting, and connecting to the hub again in ...` | The connection to the hub ended while the client waited for its first configuration. The lines after it give the cause | Follow the `fix:` line. The client tries again by itself, except when it cannot verify the certificate of the hub: stop the wait first, then run `ze init` as the line says, then `ze start` |
 | `doctor-hub-client-missing` on the client | The client applied a configuration with no `client` block, so it follows no hub | Add the `client` block to its configuration on the hub. Then run `ze init --managed --force` on the client, and start it |
 | `doctor-managed-diverged` on the client | The client runs a configuration that is not the last one its hub gave it, so it holds | See [When a Client Holds](#when-a-client-holds) |
 | `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs | Run `ze show log recent \| limit level warn \| limit component daemon.managed` on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, when the hub holds the configuration the client runs, or when the hub has no configuration for the client any more |
