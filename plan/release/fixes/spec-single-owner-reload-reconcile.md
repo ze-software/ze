@@ -267,7 +267,7 @@ The 7 genuinely open rows moved to Children 1 to 5 (one owner each). The 2 rows 
 ## Work Not Done
 
 All remaining implementation work is carried by the five child specs:
-- `spec-single-owner-reload-reconcile-1-tx-conformance` (closed; `vpp`/`fib-vpp` fixtures deferred to `plan/post-release/features/spec-vpp-reload-conformance.md`)
+- `spec-single-owner-reload-reconcile-1-tx-conformance` (closed; `vpp`/`fib-vpp` fixtures landed in `spec-vpp-reload-conformance`, closed)
 - `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md`
 - `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md`
 - `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md`

@@ -157,7 +157,7 @@ must be run manually:
 | Static routes | `./le test functional static` | Separate route-installation fixture |
 | Traffic control | `./le test functional traffic` | Requires traffic-control platform support |
 | Flow export | `./le test functional flow-export` | Requires Linux packet-sampling support for release evidence |
-| VPP | `./le test functional vpp` | Uses the Go VPP stub in `internal/test/cli/cmd_vpp_stub.go` |
+| VPP | `./le test functional vpp` | Uses the Go VPP stub in `internal/test/vppstub/` (wrapped by `internal/test/cli/cmd_vpp_stub.go`) |
 | PPPoE | `./le test functional pppoe` | Discovery/data-plane tests retain the PPPoE runner's netns/runtime-kernel requirements; use `./le test qemu pppoe` for that evidence |
 | L2TP wire | `./le test functional l2tp-wire` | Wire-level fixture separate from release-gate L2TP daemon scenarios |
 | OSPFv2 wire | `./le test functional ospf-wire` | Wire-level codec fixture separate from release-gate OSPF runtime scenarios |
@@ -3961,25 +3961,29 @@ Bond/LACP/L2/IPsec/PPPoE/VRRP (`bond_*`, `bridge_domain_*`,
 `sw_interface_set_l2_bridge`, `ipsec_*`, `pppoe_*`, `vrrp_vr_*`). WireGuard and
 IPsec private/preshared/crypto/integrity key bytes are redacted from the stub's
 JSONL log. Pass `--strict` to exit non-zero on shutdown if any request hit the
-generic fallback rather than an explicit handler. `./le repo check`
-(`checkVPPStubParity`) walks all `api.RequestMessage` structs constructed under
-`internal/` (outside tests and `le`) and fails if any lacks a stub handler or
-binapi import under `internal/test/cli`.
-<!-- source: internal/test/cli/cmd_vpp_stub.go -- CmdVPPStub, runVPPStub -->
-<!-- source: internal/test/cli/cmd_vpp_stub_acl.go -- vppStubACLTable, serveACLDump -->
-<!-- source: internal/test/cli/cmd_vpp_stub_interfaces.go -- vppStubInterfaceTable.mutate, serveInterfaceDump -->
-<!-- source: internal/test/cli/cmd_vpp_stub_srv6.go -- vppStubSRv6Table, serveSRv6Dump -->
-<!-- source: internal/test/cli/cmd_vpp_stub_routes.go -- vppStubRouteTable, serveRouteOrNeighborDump -->
-<!-- source: internal/test/cli/cmd_vpp_stub_tunnels.go -- vppStubTunnelTable, serveTunnelDump, serveLCPPairGetV2 -->
-<!-- source: internal/test/cli/cmd_vpp_stub_traffic_nat.go -- vppStubTrafficTable, serveTrafficDump -->
-<!-- source: internal/test/cli/cmd_vpp_stub_nat44.go -- vppStubNAT44Table, serveNAT44Dump -->
-<!-- source: internal/test/cli/cmd_vpp_stub_protocols.go -- vppStubProtocolTable, serveProtocolDump -->
-<!-- source: internal/test/cli/cmd_vpp_stub_ipsec_pppoe_vrrp.go -- vppStubProtocolTable.ipsecSADAddDel, vppStubProtocolTable.pppoeAddDelSession, vppStubProtocolTable.vrrpVRAddDel, serveIPsecPPPoEVRRPDump -->
+generic fallback rather than an explicit handler. The emulator core lives in
+`internal/test/vppstub`, backing both `le test vpp stub` (`CmdVPPStub` in
+`internal/test/cli/cmd_vpp_stub.go`) and in-process `ze_vpp` reload conformance
+tests (`internal/component/plugin/all/reload_conformance_vpp_test.go`).
+`./le repo check` (`checkVPPStubParity`) walks all `api.RequestMessage` structs
+constructed under `internal/` (outside tests and `le`) and fails if any lacks
+a stub handler or binapi import under `internal/test/vppstub/vppstub*.go`.
+<!-- source: internal/test/cli/cmd_vpp_stub.go -- CmdVPPStub -->
+<!-- source: internal/test/vppstub/vppstub.go -- Start, RunCLI, runVPPStub -->
+<!-- source: internal/test/vppstub/vppstub_acl.go -- vppStubACLTable, serveACLDump -->
+<!-- source: internal/test/vppstub/vppstub_interfaces.go -- vppStubInterfaceTable.mutate, serveInterfaceDump -->
+<!-- source: internal/test/vppstub/vppstub_srv6.go -- vppStubSRv6Table, serveSRv6Dump -->
+<!-- source: internal/test/vppstub/vppstub_routes.go -- vppStubRouteTable, serveRouteOrNeighborDump -->
+<!-- source: internal/test/vppstub/vppstub_tunnels.go -- vppStubTunnelTable, serveTunnelDump, serveLCPPairGetV2 -->
+<!-- source: internal/test/vppstub/vppstub_traffic_nat.go -- vppStubTrafficTable, serveTrafficDump -->
+<!-- source: internal/test/vppstub/vppstub_nat44.go -- vppStubNAT44Table, serveNAT44Dump -->
+<!-- source: internal/test/vppstub/vppstub_protocols.go -- vppStubProtocolTable, serveProtocolDump -->
+<!-- source: internal/test/vppstub/vppstub_ipsec_pppoe_vrrp.go -- vppStubProtocolTable.ipsecSADAddDel, vppStubProtocolTable.pppoeAddDelSession, vppStubProtocolTable.vrrpVRAddDel, serveIPsecPPPoEVRRPDump -->
 <!-- source: internal/le/repo/vpp_stub_parity.go -- checkVPPStubParity -->
-<!-- test: internal/test/cli/cmd_vpp_stub_test.go TestVPPStubRoutesAndInterfaceEvents -->
-<!-- test: internal/test/cli/cmd_vpp_stub_acl_test.go TestVPPStubACLRoundTripAndLogging, TestVPPStubACLEdgeCasesAndInterfaceDeleteCleanup, TestVPPStubVLANSubifIPIPAndClassifyTableIDs -->
-<!-- test: internal/test/cli/cmd_vpp_stub_srv6_test.go TestVPPStubSRv6PolicySteeringAndDump, TestVPPStubSRv6FaultInjectionAndMalformedBodies -->
-<!-- test: internal/test/cli/cmd_vpp_stub_protocols_test.go TestVPPStubTunnelsWireguardTrafficNAT44Protocols -->
+<!-- test: internal/test/vppstub/vppstub_test.go TestVPPStubRoutesAndInterfaceEvents -->
+<!-- test: internal/test/vppstub/vppstub_acl_test.go TestVPPStubACLRoundTripAndLogging, TestVPPStubACLEdgeCasesAndInterfaceDeleteCleanup, TestVPPStubVLANSubifIPIPAndClassifyTableIDs -->
+<!-- test: internal/test/vppstub/vppstub_srv6_test.go TestVPPStubSRv6PolicySteeringAndDump, TestVPPStubSRv6FaultInjectionAndMalformedBodies -->
+<!-- test: internal/test/vppstub/vppstub_protocols_test.go TestVPPStubTunnelsWireguardTrafficNAT44Protocols -->
 <!-- test: internal/le/repo/vpp_stub_parity_test.go TestVPPStubParityFailsOnMissingAndIgnoresNonRequest -->
 <!-- source: internal/test/cli/cmd_vpp.go -- CmdVpp -->
 
@@ -4003,8 +4007,8 @@ another message. The stub refuses to start on a message it does not know, on one
 without a `<message>_reply` (a dump ends with a ping the stub answers, so a
 silent dump reads as an empty one), or on a `:refuse` or `:retval=` target whose reply carries
 no `Retval` field.
-<!-- source: internal/test/cli/cmd_vpp_stub_inject.go -- vppStubSilence, parseVPPStubRetvalAfterFault, refusalReplyBody, refusalReplyBodyWithRetval -->
-<!-- test: internal/test/cli/cmd_vpp_stub_inject_test.go TestVPPStubInjectWithholdsOneReplyWhileItsFileExists, TestVPPStubInjectRefusesOneReplyWhileItsFileExists, TestVPPStubInjectRefusesWhatItCannotMake, TestVPPStubStrictAndRetvalAfterInjection -->
+<!-- source: internal/test/vppstub/vppstub_inject.go -- vppStubSilence, parseVPPStubRetvalAfterFault, refusalReplyBody, refusalReplyBodyWithRetval -->
+<!-- test: internal/test/vppstub/vppstub_inject_test.go TestVPPStubInjectWithholdsOneReplyWhileItsFileExists, TestVPPStubInjectRefusesOneReplyWhileItsFileExists, TestVPPStubInjectRefusesWhatItCannotMake, TestVPPStubStrictAndRetvalAfterInjection -->
 
 Three tests of the plugin suite use it: `vpp-wedged-fib-reports`,
 `vpp-wedged-static-reports` and `vpp-wedged-iface-commit-reports`. Each sets the
@@ -4064,7 +4068,7 @@ host-unique locally-administered unicast MAC derived from `(machine-id, name)`
 SIGHUP removing `mac { address }` on `lo1` to prove `sw_interface_set_mac_address`
 and `show interface | json` restore `lo1` to its derived MAC.
 <!-- source: internal/test/fixture/vpp_loopback_mac_fixture.go -- vppLoopbackMACDriver -->
-<!-- test: internal/test/cli/cmd_vpp_stub_test.go TestVPPStubSetMACAddress -->
+<!-- test: internal/test/vppstub/vppstub_test.go TestVPPStubSetMACAddress -->
 
 Two additional FIB scenarios in `test/vpp/` verify VPP route path encoding against
 the stub: `test/vpp/vpp-blackhole-drop.ci` proves an authorized RFC 7999

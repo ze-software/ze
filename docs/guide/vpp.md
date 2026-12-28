@@ -718,7 +718,8 @@ Use this for:
   connects to its API socket on startup.
 - **Functional tests:** `./le test functional vpp` drives the compiled Go VPP
   stub instead of a real VPP. See `docs/functional-tests.md` for the harness.
-<!-- source: internal/test/cli/cmd_vpp_stub.go -- runVPPStub -->
+<!-- source: internal/test/cli/cmd_vpp_stub.go -- CmdVPPStub -->
+<!-- source: internal/test/vppstub/vppstub.go -- RunCLI, runVPPStub -->
 
 The real-VPP deployment action, `./le test deployment vpp`, stops each Ze
 daemon by signalling its exact command inside the container, not the host

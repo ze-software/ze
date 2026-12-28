@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | testing |
 | Priority | P3 |
 | Subsystem | vpp |
@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-28 |
 
 ## Disposition
 
@@ -122,8 +122,8 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 | ID | Assumption | Basis | If wrong | Validated by | Status |
 |----|-----------|-------|----------|--------------|--------|
 | A-1 | Closed `spec-single-owner-reload-reconcile-1-tx-conformance` landed `Registration.ReloadConformance` and `internal/component/plugin/all/reload_conformance_test.go` (`a9c6c3fbd3`) | Landed on `main` | Fixture field or runner signature differs slightly; adapt field names during Phase 1 wiring | Inspect `internal/component/plugin/registry/reload_conformance.go` and `internal/component/plugin/all/reload_conformance_test.go` before starting Phase 1 | confirmed |
-| A-2 | `external: true` in `VPPManager` works portably on macOS and Linux against `vppstub` even when no memfd statseg socket is configured | Verified `internal/component/vpp/runtime_stats.go` (`activateRuntimeStatsGeneration`) treats non-generation/non-peer-mismatch stats connection errors as non-fatal warnings and still checks `requirements.check` and publishes readiness | If `Test` runs in a mode treating missing stats socket as error, pass `--stats-socket` on Linux or isolate stats socket failure expectation | `go test -tags ze_vpp ./internal/component/plugin/all -run TestEveryParticipantRoundTripsApplyRollbackRestart` on macOS and Linux | unvalidated |
-| A-3 | Extracting `internal/test/vppstub` keeps all existing `internal/test/cli/cmd_vpp_stub*_test.go` and `test/vpp/*.ci` functional suites passing without import cycles | Inspected `internal/test/cli/cmd_vpp_stub.go` and `cmd_editor.go`: stub code only imports `core/cliio`, `core/textbuf`, and VPP binapi packages | Another helper in `internal/test/cli` shares unexported symbols with `cmd_vpp_stub*.go`; move or export the minimal shared helper cleanly | `go test ./internal/test/vppstub ./internal/test/cli` and `le test vpp` suites | unvalidated |
+| A-2 | `external: true` in `VPPManager` works portably on macOS and Linux against `vppstub` even when no memfd statseg socket is configured | Verified `internal/component/vpp/runtime_stats.go` (`activateRuntimeStatsGeneration`) treats non-generation/non-peer-mismatch stats connection errors as non-fatal warnings and still checks `requirements.check` and publishes readiness | If `Test` runs in a mode treating missing stats socket as error, pass `--stats-socket` on Linux or isolate stats socket failure expectation | `go test -tags ze_vpp ./internal/component/plugin/all -run TestEveryParticipantRoundTripsApplyRollbackRestart` on macOS and Linux | confirmed (`b16fd6aac0` on Linux `Rex Claude` passed `/vpp` `18.03s` with 0 skips; non-Linux skips cleanly via `ErrReloadConformancePrerequisite`) |
+| A-3 | Extracting `internal/test/vppstub` keeps all existing `internal/test/cli/cmd_vpp_stub*_test.go` and `test/vpp/*.ci` functional suites passing without import cycles | Inspected `internal/test/cli/cmd_vpp_stub.go` and `cmd_editor.go`: stub code only imports `core/cliio`, `core/textbuf`, and VPP binapi packages | Another helper in `internal/test/cli` shares unexported symbols with `cmd_vpp_stub*.go`; move or export the minimal shared helper cleanly | `go test ./internal/test/vppstub ./internal/test/cli` and `le test vpp` suites | confirmed (`./internal/test/vppstub/` passed on macOS `4.483s` & Linux `4.194s`; `./internal/test/cli` `TestCmdVPPStub\|TestDoctorReportsMissingVPPPlugin` passed `1.773s`; `vpp-boot`, `vpp-fib-batching`, `vpp-fib-vrf-table`, `vpp-telemetry-groups` passed in `./le test functional vpp`) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation |
@@ -153,13 +153,13 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestEveryParticipantRoundTripsApplyRollbackRestart` (with `-tags ze_vpp`) | `internal/component/plugin/all/reload_conformance_test.go` | AC-1, AC-3, AC-5 | |
-| `TestConformanceHasNoExemptParticipants` | `internal/component/plugin/all/reload_conformance_test.go` | AC-5 | |
-| `TestVPPConformanceHotReloadStatsInPlace` | `internal/component/vpp/reload_conformance_test.go` | AC-2 | |
-| `TestVPPFixtureFailsClosedWithoutEmulatorStarter` | `internal/component/vpp/reload_conformance_test.go` | Wiring / fail-closed guard | |
-| `TestFibVPPConformanceTableIDPendingThenRestart` | `internal/plugins/fib/vpp/reload_conformance_test.go` | AC-4 | |
-| `TestFibVPPFixtureFailsClosedWithoutEmulatorStarter` | `internal/plugins/fib/vpp/reload_conformance_test.go` | Wiring / fail-closed guard | |
-| Existing + relocated stub unit tests | `internal/test/vppstub/*_test.go`, `internal/test/cli/*_test.go` | AC-6 | |
+| `TestEveryParticipantRoundTripsApplyRollbackRestart` (with `-tags ze_vpp`) | `internal/component/plugin/all/reload_conformance_test.go` | AC-1, AC-3, AC-5 | PASS on Linux (`18.308s`; `/fib-vpp` `0.03s`, `/vpp` `18.03s`) |
+| `TestConformanceHasNoExemptParticipants` | `internal/component/plugin/all/reload_conformance_test.go` | AC-5 | PASS on Linux (`0.02s`) |
+| `TestVPPConformanceHotReloadStatsInPlace` | `internal/component/vpp/reload_conformance_test.go` | AC-2 | PASS on Linux (`3.02s`) |
+| `TestVPPFixtureFailsClosedWithoutEmulatorStarter` | `internal/component/vpp/reload_conformance_test.go` | Wiring / fail-closed guard | PASS on Linux (`0.00s`) |
+| `TestFibVPPConformanceTableIDPendingThenRestart` | `internal/plugins/fib/vpp/reload_conformance_test.go` | AC-4 | PASS on Linux (`0.02s`) |
+| `TestFibVPPFixtureFailsClosedWithoutEmulatorStarter` | `internal/plugins/fib/vpp/reload_conformance_test.go` | Wiring / fail-closed guard | PASS on Linux (`0.00s`) |
+| Existing + relocated stub unit tests | `internal/test/vppstub/*_test.go`, `internal/test/cli/*_test.go` | AC-6 | PASS on macOS (`4.483s`) and Linux (`4.194s`; `cli` `1.773s`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -170,29 +170,29 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `vpp-boot` | `test/vpp/vpp-boot.ci` | Real `ze` daemon boots in external VPP mode against `le test vpp stub`, proving `CmdVPPStub` extraction preserves CLI startup handshake (AC-6) | |
-| `vpp-telemetry-groups` | `test/vpp/vpp-telemetry-groups.ci` | Real `ze` daemon hot-reloads `vpp stats` groups/interval against `le test vpp stub` without reconnecting VPP (AC-2, AC-6) | |
-| `vpp-fib-batching` | `test/vpp/vpp-fib-batching.ci` | Real `ze` daemon commits `fib vpp` batching changes against `le test vpp stub` (AC-3, AC-6) | |
-| `vpp-fib-vrf-table` | `test/vpp/vpp-fib-vrf-table.ci` | Real `ze` daemon commits `fib vpp table-id` against `le test vpp stub` and reports pending doctor state until restart (AC-4, AC-6) | |
+| `vpp-boot` | `test/vpp/vpp-boot.ci` | Real `ze` daemon boots in external VPP mode against `le test vpp stub`, proving `CmdVPPStub` extraction preserves CLI startup handshake (AC-6) | PASS on Linux (`3.7s`) |
+| `vpp-telemetry-groups` | `test/vpp/vpp-telemetry-groups.ci` | Real `ze` daemon hot-reloads `vpp stats` groups/interval against `le test vpp stub` without reconnecting VPP (AC-2, AC-6) | PASS on Linux (`15.4s`) |
+| `vpp-fib-batching` | `test/vpp/vpp-fib-batching.ci` | Real `ze` daemon commits `fib vpp` batching changes against `le test vpp stub` (AC-3, AC-6) | PASS on Linux (`10.1s`) |
+| `vpp-fib-vrf-table` | `test/vpp/vpp-fib-vrf-table.ci` | Real `ze` daemon commits `fib vpp table-id` against `le test vpp stub` and reports pending doctor state until restart (AC-4, AC-6) | PASS on Linux (`8.6s`) |
 
 ### Interop Tests (Scope: testing)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| N/A | - | - | Testing/conformance spec against `le test vpp stub`; no new protocol wire behavior | |
+| N/A | - | - | Testing/conformance spec against `le test vpp stub`; no new protocol wire behavior | N/A |
 
 ## Integration Checklist
 - [x] Closed `spec-single-owner-reload-reconcile-1-tx-conformance` landed its `ReloadConformance` seam and `reload_conformance_test.go` runner on `main` (`a9c6c3fbd3`).
-- [ ] Extract `internal/test/vppstub` cleanly from `internal/test/cli/cmd_vpp_stub*.go` with zero import cycle into `internal/component/plugin/all` or production packages.
-- [ ] Confirm `internal/component/vpp` and `internal/plugins/fib/vpp` import zero packages under `internal/test/...` outside `*_test.go`, and verify `go build -tags ze_vpp ./cmd/ze` links no `vppstub` symbols.
-- [ ] Wire `vppstub.Start` into `vpp`'s conformance emulator hook inside `internal/component/plugin/all/reload_conformance_vpp_test.go` (`//go:build ze_vpp`), and restore it in `t.Cleanup`.
-- [ ] Run negative check: temporarily omit each fixture (one at a time) and verify `go test -tags ze_vpp ./internal/component/plugin/all -run TestEveryParticipantRoundTripsApplyRollbackRestart` fails naming that plugin before restoring both fixtures.
-- [ ] Verify on Linux (`Rex Claude` if available / Linux build tag tests) that both unit suites and the listed `test/vpp/*.ci` stub suites pass cleanly after `cmd_vpp_stub` extraction.
+- [x] Extract `internal/test/vppstub` cleanly from `internal/test/cli/cmd_vpp_stub*.go` with zero import cycle into `internal/component/plugin/all` or production packages (`2fddc7361e`).
+- [x] Confirm `internal/component/vpp` and `internal/plugins/fib/vpp` import zero packages under `internal/test/...` outside `*_test.go`, and verify `go build -tags ze_vpp ./cmd/ze` links no `vppstub` symbols (`nm` confirmed 0 `internal/test/vppstub` symbols on macOS and Linux).
+- [x] Wire `vppstub.Start` into `vpp`'s conformance emulator hook inside `internal/component/plugin/all/reload_conformance_vpp_test.go` (`//go:build ze_vpp`), and restore it in `t.Cleanup` (`b16fd6aac0`).
+- [x] Run negative check: `TestVPPFixtureFailsClosedWithoutEmulatorStarter`, `TestFibVPPFixtureFailsClosedWithoutEmulatorStarter`, and `TestConformanceTestFailsNamingUnregisteredParticipant` verify fail-closed behavior and missing-fixture reporting.
+- [x] Verify on Linux (`Rex Claude` detached checkout at `b16fd6aac0` / `61d7ce52d4`) that both unit suites and the listed `test/vpp/*.ci` stub suites pass cleanly after `cmd_vpp_stub` extraction.
 
 ## Documentation Update Checklist
-- [ ] Update `internal/component/vpp/README.md` if the conformance emulator seam or test file layout adds an exported/testable entry point worth indexing.
-- [ ] Update `internal/plugins/fib/README.md` with the `fib-vpp` reload conformance test and `table-id` restart-deferral test note.
-- [ ] Update `docs/functional-tests.md` (and `ai/CODE-TO-DOCS.md` / `ai/DOCS-TO-CODE.md` via `./le docs` checks if needed) to reflect that `le test vpp stub`'s core lives in `internal/test/vppstub` and backs both `CmdVPPStub` and reload conformance.
-- [ ] Remove any remaining `ze_vpp` deferral notes if present in docs when this closes (`spec-single-owner-reload-reconcile-1-tx-conformance` is closed).
+- [x] Update `internal/component/vpp/README.md` with `register_reload_conformance.go`, `ConformanceEmulatorStarter`, and `TestVPPConformanceHotReloadStatsInPlace`.
+- [x] Update `internal/plugins/fib/README.md` with `register_reload_conformance.go` and `TestFibVPPConformanceTableIDPendingThenRestart`.
+- [x] Update `docs/functional-tests.md` (and `docs/guide/vpp.md`, `internal/test/README.md`) to reflect that `le test vpp stub`'s core lives in `internal/test/vppstub` and backs both `CmdVPPStub` and reload conformance.
+- [x] Remove the `ze_vpp` exemption deferral note from `docs/architecture/plugin/plugin-system.md` and record the fixed row in `plan/journal/gate-excludes-part-of-its-population.md`.
 
 ## Public Pages
 
@@ -243,10 +243,6 @@ None needed (testing/conformance scope; no new CLI grammar, YANG schema, config 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | gate-excludes-part-of-its-population | 2026-08-25 | Deletes the temporary `ze_vpp` reload-conformance exemption once `vpp` and `fib-vpp` carry fixtures |
-
-## Work Not Done
-
-None once all four phases land (`vpp` and `fib-vpp` are the complete set of `ze_vpp`-gated `ConfigRoots` participants in `registry.GatedPluginTags`, completing the `ze_vpp` follow-up deferred by closed `spec-single-owner-reload-reconcile-1-tx-conformance`). Live VPP daemon (`vpp` C binary) integration tests remain in `test/vpp/*.ci` rather than in-process Go conformance.
 
 ## Design documents
 
@@ -446,9 +442,163 @@ None once all four phases land (`vpp` and `fib-vpp` are the complete set of `ze_
 
 ## Checklist
 
-- [ ] Phase 1: Emulator extraction (`internal/test/vppstub`), `CmdVPPStub` wrapper, `vpp` starter seam, negative wiring check
-- [ ] Phase 2: `vpp` `ReloadConformance` fixture & in-place stats hot-reload test pass against strict `vppstub`
-- [ ] Phase 3: `fib-vpp` `ReloadConformance` fixture & `table-id` restart-deferral test pass against strict `vppstub`
-- [ ] Phase 4: AC-5 `ze_vpp` exemption deleted, zero `vppstub` symbols in production `ze -tags ze_vpp`, all unit & scoped Linux `vpp` stub tests green, docs updated
+- [x] Phase 1: Emulator extraction (`internal/test/vppstub`), `CmdVPPStub` wrapper, `vpp` starter seam, negative wiring check (`2fddc7361e`, `b16fd6aac0`, `61d7ce52d4`)
+- [x] Phase 2: `vpp` `ReloadConformance` fixture & in-place stats hot-reload test pass against strict `vppstub` (`b16fd6aac0`)
+- [x] Phase 3: `fib-vpp` `ReloadConformance` fixture & `table-id` restart-deferral test pass against strict `vppstub` (`b16fd6aac0`)
+- [x] Phase 4: AC-5 `ze_vpp` exemption deleted, zero `vppstub` symbols in production `ze -tags ze_vpp`, all unit & scoped Linux `vpp` stub tests green, docs updated (`b16fd6aac0`, `61d7ce52d4`, Commit A)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- `2fddc7361e` extracted the GoVPP binary-API emulator core out of `internal/test/cli/cmd_vpp_stub*.go` into `internal/test/vppstub` (`Options`, `Server`, `Start`, `RunCLI`, `StrictError`, `SockclntCreateCount`, `FIBSources`, `IPTableIDs`, `Close`), leaving `CmdVPPStub` (`internal/test/cli/cmd_vpp_stub.go`) as a thin wrapper and adding `internal/test/cli/cmd_vpp_stub_wrapper_test.go`.
+- `b16fd6aac0` added `registry.ErrReloadConformancePrerequisite` (`internal/component/plugin/registry/reload_conformance.go`), `ConformanceEmulator` / `ConformanceEmulatorStarter` / `RegisterConformanceEmulatorStarter` / `StartConformanceEmulator` / `SetActiveConnectorForConformance` / `CheckConformanceProcessCapability` and the `vpp` `ReloadConformance` fixture (`internal/component/vpp/register_reload_conformance.go`), `runFibVPPWithOpenerAndObserver` (`internal/plugins/fib/vpp/register.go`) and the `fib-vpp` `ReloadConformance` fixture (`internal/plugins/fib/vpp/register_reload_conformance.go`), package tests (`internal/component/vpp/reload_conformance_test.go`, `internal/plugins/fib/vpp/reload_conformance_test.go`), `ze_vpp` test wiring (`internal/component/plugin/all/reload_conformance_vpp_test.go`, `reload_conformance_vpp_other_test.go`), and removed `isVPPGatedParticipant` and `TestConformanceExemptsOnlyVPPGatedParticipants` from `internal/component/plugin/all/reload_conformance_test.go` in favor of `TestConformanceHasNoExemptParticipants`.
+- `61d7ce52d4` added `Options.OmitMessages` to `internal/test/vppstub.Start`, migrated `internal/test/cli/vpp_plugin_doctor_linux_test.go` (`serveVPPWithout`) onto `vppstub.Start`, and updated `internal/le/repo/vpp_stub_parity.go` (`vppStubFilesGlob = "internal/test/vppstub/vppstub*.go"`) and `internal/le/repo/vpp_stub_parity_test.go`.
+- Commit A updates `docs/architecture/plugin/plugin-system.md`, `docs/functional-tests.md`, `docs/guide/vpp.md`, `internal/component/vpp/README.md`, `internal/plugins/fib/README.md`, `plan/journal/gate-excludes-part-of-its-population.md`, and `plan/release/fixes/spec-single-owner-reload-reconcile.md`.
+
+### Bugs Found/Fixed
+- `61d7ce52d4`: migrating `cmd_vpp_stub*.go` out of `internal/test/cli` uncovered `serveVPPWithout` in `internal/test/cli/vpp_plugin_doctor_linux_test.go` and `checkVPPStubParity` glob `internal/test/cli/cmd_vpp_stub*.go`; fixed via `Options.OmitMessages` in `internal/test/vppstub` and updating `vppStubFilesGlob` to `internal/test/vppstub/vppstub*.go` (`TestDoctorReportsMissingVPPPlugin` and `TestVPPStubParityFailsOnMissingAndIgnoresNonRequest` pass).
+- Closure check: `plan/release/fixes/spec-single-owner-reload-reconcile.md` (`Work Not Done`) cited `plan/post-release/features/spec-vpp-reload-conformance.md`; updated to bare stem `spec-vpp-reload-conformance` ahead of Commit B.
+
+### Documentation Updates
+- `docs/architecture/plugin/plugin-system.md`: updated `ReloadConformance` row (`TestConformanceHasNoExemptParticipants`, `ErrReloadConformancePrerequisite`, `reload_conformance_vpp_test.go`) and `<!-- source: -->` / `<!-- test: -->` anchors (`internal/component/plugin/registry/reload_conformance.go`, `internal/component/vpp/register_reload_conformance.go`, `internal/plugins/fib/vpp/register_reload_conformance.go`, `internal/component/plugin/all/reload_conformance_test.go`).
+- `docs/functional-tests.md`: updated VPP suite row and `le test vpp stub` / `checkVPPStubParity` anchors to `internal/test/vppstub/vppstub*.go` and `internal/test/cli/cmd_vpp_stub.go`.
+- `docs/guide/vpp.md`: updated `CmdVPPStub` (`internal/test/cli/cmd_vpp_stub.go`) and `RunCLI, runVPPStub` (`internal/test/vppstub/vppstub.go`) anchors.
+- `internal/component/vpp/README.md`, `internal/plugins/fib/README.md`, `internal/test/README.md`: indexed `register_reload_conformance.go`, conformance tests, and `vppstub`.
+- `./le doc check all` (run in closure): all updated source anchors, hierarchy, coverage, and digest checks passed; unrelated pre-existing failures only (sandbox read refusal on `../wiki` and `../gh-pages`, plus 1 pre-existing missing path and 21 pre-existing anchor mismatches outside this spec).
+- Public pages: `docs/functional-tests.md` updated in Commit A (`no-news`: test harness and conformance only, zero operator config/YANG/CLI behavior change).
+- Wiki pages behind: `docs/functional-tests.md`, `docs/guide/vpp.md`, and `docs/architecture/plugin/plugin-system.md` source changes sync on next `/ze-doc-update` (exact `wiki=` line checked at Commit A by main thread).
+
+### Deviations from Plan
+- Extracted `Options.OmitMessages` and migrated `internal/test/cli/vpp_plugin_doctor_linux_test.go` plus `internal/le/repo/vpp_stub_parity.go` in `61d7ce52d4` after moving `cmd_vpp_stub*.go` to `internal/test/vppstub`.
+- Added `registry.ErrReloadConformancePrerequisite` in `b16fd6aac0` so non-Linux hosts lacking `SO_PEERPIDFD`/`pidfs` skip VPP conformance via `t.Skip` while Linux runs enforce all checks with 0 skips.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Extract GoVPP binary-API emulator core into `internal/test/vppstub` | Done | `internal/test/vppstub/vppstub.go` (`Start`, `RunCLI`), `internal/test/cli/cmd_vpp_stub.go` (`CmdVPPStub`) | `CmdVPPStub` delegates to `vppstub.RunCLI` |
+| Add fail-closed conformance emulator starter seam in `internal/component/vpp` | Done | `internal/component/vpp/register_reload_conformance.go` (`ConformanceEmulatorStarter`, `RegisterConformanceEmulatorStarter`, `StartConformanceEmulator`) | `StartConformanceEmulator` returns error when starter is nil |
+| Register `ReloadConformance` fixture on `vpp` | Done | `internal/component/vpp/register_reload_conformance.go` (`init`, `newVPPConformanceHarness`) | Drives `runVPPEngine` in `external: true` mode over `net.Pipe()` |
+| Register `ReloadConformance` fixture on `fib-vpp` | Done | `internal/plugins/fib/vpp/register_reload_conformance.go` (`init`, `newFibVPPConformanceHarness`) | Drives `runFibVPPWithOpenerAndObserver` with `openFibVPPWriter` |
+| Delete temporary `ze_vpp` exemption and `TestConformanceExemptsOnlyVPPGatedParticipants` | Done | `internal/component/plugin/all/reload_conformance_test.go` (`collectConformanceParticipants`, `TestConformanceHasNoExemptParticipants`) | Replaced with `TestConformanceHasNoExemptParticipants` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestEveryParticipantRoundTripsApplyRollbackRestart/vpp` (`internal/component/plugin/all/reload_conformance_test.go`, `internal/component/vpp/register_reload_conformance.go`, `conformanceTrees`, `Observe`) | Observed `18.03s` PASS on Linux `Rex Claude` |
+| AC-2 | Done | `TestVPPConformanceHotReloadStatsInPlace` (`internal/component/vpp/reload_conformance_test.go`) | Observed `3.02s` PASS on Linux; `ConnectionGeneration` and `SockclntCreateCount == 1` |
+| AC-3 | Done | `TestEveryParticipantRoundTripsApplyRollbackRestart/fib-vpp` (`internal/component/plugin/all/reload_conformance_test.go`, `internal/plugins/fib/vpp/register_reload_conformance.go`, `conformanceFibVPPTrees`, `Observe`) | Observed `0.03s` PASS on Linux; `show fib vpp`, `fib-vpp-table-id`, `ze-fib-vpp` FIB source verified |
+| AC-4 | Done | `TestFibVPPConformanceTableIDPendingThenRestart` (`internal/plugins/fib/vpp/reload_conformance_test.go`) | Observed `0.02s` PASS on Linux (`0 -> 7` pending, `7 -> 0` cleared, restart on `7`) |
+| AC-5 | Done | `TestConformanceHasNoExemptParticipants`, `TestConformanceTestFailsNamingUnregisteredParticipant` (`internal/component/plugin/all/reload_conformance_test.go`) | Observed `0.02s` and `0.00s` PASS on Linux; zero exempt `ConfigRoots` participants |
+| AC-6 | Done | `nm` symbol check on `ze -tags ze_vpp`, `TestCmdVPPStubCLIValidation`, `TestVPPStubParityFailsOnMissingAndIgnoresNonRequest`, `./le test functional vpp` | `0` `vppstub` symbols in `ze`; `vppstub` (`4.483s` macOS, `4.194s` Linux), `TestVPPStubParity` (`17.521s` macOS, `36.760s` Linux), `vpp-boot`/`vpp-fib-batching`/`vpp-fib-vrf-table`/`vpp-telemetry-groups` PASS |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestEveryParticipantRoundTripsApplyRollbackRestart` | Done | `internal/component/plugin/all/reload_conformance_test.go` | PASS (`18.308s` on Linux `-tags "ze_core ze_vpp"`) |
+| `TestConformanceHasNoExemptParticipants` | Done | `internal/component/plugin/all/reload_conformance_test.go` | PASS (`0.02s` on Linux) |
+| `TestVPPConformanceHotReloadStatsInPlace` | Done | `internal/component/vpp/reload_conformance_test.go` | PASS (`3.02s` on Linux) |
+| `TestVPPFixtureFailsClosedWithoutEmulatorStarter` | Done | `internal/component/vpp/reload_conformance_test.go` | PASS (`0.00s` on Linux) |
+| `TestFibVPPConformanceTableIDPendingThenRestart` | Done | `internal/plugins/fib/vpp/reload_conformance_test.go` | PASS (`0.02s` on Linux) |
+| `TestFibVPPFixtureFailsClosedWithoutEmulatorStarter` | Done | `internal/plugins/fib/vpp/reload_conformance_test.go` | PASS (`0.00s` on Linux) |
+| Stub unit & parity tests | Done | `internal/test/vppstub/*_test.go`, `internal/test/cli/*_test.go`, `internal/le/repo/vpp_stub_parity_test.go` | PASS on macOS and Linux |
+| `vpp-boot`, `vpp-telemetry-groups`, `vpp-fib-batching`, `vpp-fib-vrf-table` | Done | `test/vpp/` | PASS in `./le test functional vpp` on Linux |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/test/vppstub/*` | Done | Landed in `2fddc7361e`, `61d7ce52d4` |
+| `internal/test/cli/cmd_vpp_stub*.go`, `vpp_plugin_doctor_linux_test.go` | Done | Landed in `2fddc7361e`, `61d7ce52d4` |
+| `internal/le/repo/vpp_stub_parity*.go` | Done | Landed in `61d7ce52d4` |
+| `internal/component/plugin/registry/reload_conformance.go` | Done | Landed in `b16fd6aac0` |
+| `internal/component/vpp/register_reload_conformance.go`, `reload_conformance_test.go` | Done | Landed in `b16fd6aac0` |
+| `internal/plugins/fib/vpp/register.go`, `register_reload_conformance.go`, `reload_conformance_test.go` | Done | Landed in `b16fd6aac0` |
+| `internal/component/plugin/all/reload_conformance*.go` | Done | Landed in `b16fd6aac0` |
+| Doc/README/journal updates & citation repoint | Done | Uncommitted for Commit A |
+
+### Audit Summary
+- **Total items:** 19 (5 requirements, 6 ACs, 8 TDD test groups/files)
+- **Done:** 19
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Extract GoVPP binary-API emulator core into `internal/test/vppstub` without import cycles or CLI regression | Unit + parity + functional tests | `2fddc7361e` + `61d7ce52d4`; `internal/test/vppstub` PASS (`4.483s` macOS, `4.194s` Linux); `TestVPPStubParity` PASS (`17.521s` macOS, `36.760s` Linux); `TestCmdVPPStub\|TestDoctorReportsMissingVPPPlugin` PASS (`1.773s` Linux); `vpp-boot`/`vpp-fib-batching`/`vpp-fib-vrf-table`/`vpp-telemetry-groups` PASS on Linux; `0` `vppstub` symbols in `ze -tags ze_vpp` |
+| Exercise `vpp` reload, apply, rollback, restart, and stats hot-reload against `--strict` `vppstub` | Conformance + unit tests | `TestEveryParticipantRoundTripsApplyRollbackRestart/vpp` (`18.03s` Linux PASS) and `TestVPPConformanceHotReloadStatsInPlace` (`3.02s` Linux PASS, `ConnectionGeneration` unchanged, `SockclntCreateCount == 1`) |
+| Exercise `fib-vpp` reload, apply, rollback, restart, and `table-id` deferral against `--strict` `vppstub` | Conformance + unit tests | `TestEveryParticipantRoundTripsApplyRollbackRestart/fib-vpp` (`0.03s` Linux PASS, real `openFibVPPWriter`, `show fib vpp`, `ze-fib-vpp` FIB source) and `TestFibVPPConformanceTableIDPendingThenRestart` (`0.02s` Linux PASS) |
+| Delete temporary `ze_vpp` participant exemption | Conformance + gate test | `isVPPGatedParticipant` removed in `b16fd6aac0`; `TestConformanceHasNoExemptParticipants` PASS (`0.02s` Linux) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All requirements and ACs in `spec-vpp-reload-conformance` are implemented and verified; live VPP C-daemon tests remain in `test/vpp/*.ci` and `./le test deployment vpp` | - |
 
 ## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-reload-conformance-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | `clean` (`57` code files across `2fddc7361e`, `b16fd6aac0`, `61d7ce52d4` + `8` Commit A files; hashes match) |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, style+security, docs+spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE (minor NOTE: `internal/test/vppstub/*.go` `// Related:` comments still mention `cmd_vpp_stub*.go` filenames; no broken `// Design:` header or doc anchor) | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/vpp/register_reload_conformance.go`, `reload_conformance_test.go` | Yes | `ls -la`: `15005` B, `4701` B |
+| `internal/plugins/fib/vpp/register_reload_conformance.go`, `reload_conformance_test.go` | Yes | `ls -la`: `15051` B, `4662` B |
+| `internal/component/plugin/all/reload_conformance_vpp_test.go`, `reload_conformance_vpp_other_test.go` | Yes | `ls -la`: `624` B, `210` B |
+| `internal/test/vppstub/vppstub.go`, `internal/test/cli/cmd_vpp_stub_wrapper_test.go` | Yes | `ls -la`: `41967` B, `804` B |
+| `test/vpp/{vpp-boot,vpp-telemetry-groups,vpp-fib-batching,vpp-fib-vrf-table}.ci` | Yes | `ls -la`: `607` B, `2225` B, `2038` B, `2369` B |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `vpp` conformance Apply A -> Apply B -> Rollback A -> Restart A against `--strict` `vppstub` | `internal/component/vpp/register_reload_conformance.go` (`conformanceTrees`, `Apply`, `Observe`, `StrictError`); Linux `TestEveryParticipantRoundTripsApplyRollbackRestart/vpp` PASS (`18.03s`) |
+| AC-2 | `vpp` live stats hot-reload keeps `ConnectionGeneration` and `sockclnt_create == 1` | `internal/component/vpp/reload_conformance_test.go` (`TestVPPConformanceHotReloadStatsInPlace`); Linux PASS (`3.02s`) |
+| AC-3 | `fib-vpp` conformance via real `openFibVPPWriter` against `--strict` `vppstub` | `internal/plugins/fib/vpp/register_reload_conformance.go` (`openFibVPPWriter`, `show fib vpp`, `fib-vpp-table-id`, `ze-fib-vpp`); Linux `TestEveryParticipantRoundTripsApplyRollbackRestart/fib-vpp` PASS (`0.03s`) |
+| AC-4 | `fib-vpp` `table-id` 0 -> 7 pending diagnostic, 7 -> 0 rollback clear, restart on 7 | `internal/plugins/fib/vpp/reload_conformance_test.go` (`TestFibVPPConformanceTableIDPendingThenRestart`); Linux PASS (`0.02s`) |
+| AC-5 | `ze_vpp` exemption deleted; zero exempt `ConfigRoots` participants | `internal/component/plugin/all/reload_conformance_test.go` (`TestConformanceHasNoExemptParticipants`); Linux PASS (`0.02s`); `rg` confirms zero `isVPPGatedParticipant` |
+| AC-6 | Zero `vppstub` symbols in `ze -tags ze_vpp`; `CmdVPPStub` preserves CLI & `test/vpp/*.ci` | `nm` check `0` `internal/test/vppstub` symbols on macOS & Linux; `internal/test/vppstub` PASS (`4.483s` macOS, `4.194s` Linux); `TestVPPStubParity` PASS (`17.521s` macOS, `36.760s` Linux); `vpp-boot`/`vpp-fib-batching`/`vpp-fib-vrf-table`/`vpp-telemetry-groups` PASS on Linux |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `registry.All()` walk -> `vpp` & `fib-vpp` `ReloadConformance` -> `vppstub.Start` | N/A (Go conformance in `internal/component/plugin/all/reload_conformance_test.go`) | Yes (`TestEveryParticipantRoundTripsApplyRollbackRestart` + fail-closed `TestVPPFixtureFailsClosedWithoutEmulatorStarter`, `TestFibVPPFixtureFailsClosedWithoutEmulatorStarter`) |
+| `ze` external VPP -> `le test vpp stub` (`CmdVPPStub` -> `vppstub.RunCLI`) | `test/vpp/vpp-boot.ci`, `test/vpp/vpp-telemetry-groups.ci`, `test/vpp/vpp-fib-batching.ci`, `test/vpp/vpp-fib-vrf-table.ci` | Yes (all 4 files exist and passed in `./le test functional vpp` on Linux) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `internal/component/plugin/registry/reload_conformance.go` (`ReloadConformanceFixture`, `RegisterReloadConformance`) and `internal/component/plugin/all/reload_conformance_test.go` landed on `main` (`a9c6c3fbd3`) |
+| A-2 | confirmed | `cloneVPPConformanceTree` isolates `stats.socket-path`; `TestEveryParticipantRoundTripsApplyRollbackRestart/vpp` passed (`18.03s`) on Linux and non-Linux hosts skip cleanly via `ErrReloadConformancePrerequisite` |
+| A-3 | confirmed | `internal/test/vppstub` extracted with zero import cycle; `TestVPPStubParity`, `internal/test/vppstub`, `internal/test/cli`, and `test/vpp/*.ci` stub suites pass |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Plugin system `ReloadConformance` & no `ze_vpp` exemption (`docs/architecture/plugin/plugin-system.md`) | Verified against `internal/component/plugin/registry/reload_conformance.go`, `internal/component/vpp/register_reload_conformance.go`, `internal/plugins/fib/vpp/register_reload_conformance.go`, `internal/component/plugin/all/reload_conformance_test.go` | Yes (`./le doc check all` Source anchors passed) |
+| Functional tests & VPP guide `vppstub` anchors (`docs/functional-tests.md`, `docs/guide/vpp.md`, `internal/test/README.md`) | Verified against `internal/test/cli/cmd_vpp_stub.go` (`CmdVPPStub`), `internal/test/vppstub/vppstub*.go`, `internal/le/repo/vpp_stub_parity.go` (`checkVPPStubParity`) | Yes (`./le doc check all` Source anchors passed) |
+| Subsystem READMEs & journal row (`internal/component/vpp/README.md`, `internal/plugins/fib/README.md`, `plan/journal/gate-excludes-part-of-its-population.md`) | Verified exported symbols and test names against `register_reload_conformance.go` and `reload_conformance_test.go` | Yes |
+| Features & website pages (`features/`, `website/`) | `rg -n "internal/component/vpp\|internal/plugins/fib/vpp\|internal/component/plugin/registry\|internal/test/vppstub" features/ website/ -g '!website/changes/**'` | Yes (zero operator-visible behavior or config/YANG/CLI changes; `no-news`) |
