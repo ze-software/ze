@@ -79,6 +79,11 @@ type Options struct {
 
 	// Arch is the image's GOARCH. The kernel in KernelTree MUST be built for it.
 	Arch string
+
+	// VPPBundleArchive is the optional path to the cached VPP bundle archive
+	// (`vpp-bundle.tar.zst`). When non-empty, Prepare adds ExtraFilePaths
+	// `/usr/lib/ze/vpp` and `ZE_FOLDER=/usr/lib/ze` to the Ze package config.
+	VPPBundleArchive string
 }
 
 // deriveConfigJSON reads a gokrazy instance config.json and returns a copy with
@@ -166,6 +171,12 @@ func Prepare(srcParent string, opts Options) (string, func(), error) {
 	patched, err = addKernelManifest(patched, srcConfig, opts.KernelTree, opts.Arch)
 	if err != nil {
 		return "", nil, err
+	}
+	if opts.VPPBundleArchive != "" {
+		patched, err = addVPPBundle(patched, srcConfig, opts.VPPBundleArchive)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 
 	// Project tmp/, never the system temp dir (ai/rules/testing.md). Resolve the

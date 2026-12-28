@@ -163,12 +163,17 @@ func resolveBuildParentDir(cfg *applianceConfig) (string, func(), error) {
 	if err != nil {
 		return "", noop, fmt.Errorf("resolve the %s runtime kernel: %w", cfg.Image.Arch, err)
 	}
+	bundle, err := vppBundleReachableFn(repoRoot, cfg.Image.Arch)
+	if err != nil {
+		return "", noop, err
+	}
 	prepared, cleanup, err := instance.Prepare(parentDir, instance.Options{
-		RepoRoot:        repoRoot,
-		Instance:        instance.Name,
-		ExtraKernelArgs: extraArgs,
-		KernelTree:      tree,
-		Arch:            cfg.Image.Arch,
+		RepoRoot:         repoRoot,
+		Instance:         instance.Name,
+		ExtraKernelArgs:  extraArgs,
+		KernelTree:       tree,
+		Arch:             cfg.Image.Arch,
+		VPPBundleArchive: bundle.ArchivePath,
 	})
 	if err != nil {
 		return "", noop, fmt.Errorf("prepare gokrazy instance: %w", err)

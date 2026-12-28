@@ -7,7 +7,6 @@ package testqemu
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,17 +20,19 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/appliance/instance"
 	"github.com/ze-software/ze/internal/appliance/permformat"
-	"github.com/ze-software/ze/internal/core/gptdisk"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
-	setupdockerhost "github.com/ze-software/ze/internal/le/setup/docker/host"
 	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 	"github.com/ze-software/ze/internal/test/runner"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 const (
@@ -39,22 +40,31 @@ const (
 	vppBundleProbePkg         = "github.com/ze-software/ze/internal/le/test/qemu/vppbundleprobe"
 	vppBundleZePkg            = "github.com/ze-software/ze/cmd/ze"
 	vppBundleDest             = "/usr/lib/ze/vpp"
-	vppBundleArchiveExt       = ".tar.zst"
+	vppBundleDebugFSTool      = "debugfs"
 	vppBundleProofPrefix      = "ZE_VPP_BUNDLE_PROOF="
 	vppBundleTargetBytes      = 2 << 30
-	vppBundleRootPartNum      = 2
 	vppBundleRootMaxBytes     = 500 << 20
 	vppBundleBootWait         = 120 * time.Second
 	vppBundleBootPoll         = 200 * time.Millisecond
 	vppBundleMemoryMiB        = 1024
-	vppBundleSquashMagic      = "hsqs"
-	vppBundleSquashUsedAt     = 40
 	vppBundleArchKey          = "arch"
 	vppBundleCommandStub      = "true"
 	vppBundleProcessComm      = "vpp_main"
 	vppBundleProcessCommShort = "vpp"
 	vppBundleProcessArgv0     = "vpp"
+	vppBundleAdminUser        = "admin"
+	vppBundleAdminPass        = "vpp-bundle-probe" //nolint:gosec // G101: isolated QEMU test credential
 )
+
+const vppBundleSeedConfig = "set system log level info\n" +
+	"set environment ssh enabled true\n" +
+	"set environment ssh server default ip 127.0.0.1\n" +
+	"set environment ssh server default port 2222\n" +
+	"set vpp enabled true\n" +
+	"set vpp memory main-heap 128M\n" +
+	"set vpp memory hugepage-size default\n" +
+	"set vpp memory buffers 16384\n" +
+	"set vpp plugins dpdk false\n"
 
 // cachedVPPBundleFn is the VPP bundle cache lookup called before building an
 // appliance image; overridden in unit tests to verify cold-cache refusal.
@@ -98,7 +108,9 @@ type VPPBundleProbeReport struct {
 	VPPVersion         string   `json:"vpp-version,omitempty"`
 	LoadedPlugins      []string `json:"loaded-plugins,omitempty"`
 	LoopbackCreated    bool     `json:"loopback-created"`
-	StoppedCleanly     bool     `json:"stopped-cleanly"`
+	ZeFolderEnvPresent bool     `json:"ze-folder-env-present"`
+	ZeStartedVPP       bool     `json:"ze-started-vpp"`
+	ZeConnected        bool     `json:"ze-connected"`
 	Error              string   `json:"error,omitempty"`
 	StartupLogs        string   `json:"startup-logs,omitempty"`
 }
@@ -161,7 +173,9 @@ type vppBundleProbeWire struct {
 	VPPVersion         string   `json:"vpp_version,omitempty"`
 	LoadedPlugins      []string `json:"loaded_plugins,omitempty"`
 	LoopbackCreated    bool     `json:"loopback_created"`
-	StoppedCleanly     bool     `json:"stopped_cleanly"`
+	ZeFolderEnvPresent bool     `json:"ze_folder_env_present"`
+	ZeStartedVPP       bool     `json:"ze_started_vpp"`
+	ZeConnected        bool     `json:"ze_connected"`
 	Error              string   `json:"error,omitempty"`
 	StartupLogs        string   `json:"startup_logs,omitempty"`
 }
@@ -251,7 +265,7 @@ func (r *Run) vppBundleAdmits(arch string) error {
 				vppBundleLine(arch))
 		}
 	}
-	for _, tool := range []string{permformat.FormatTool, permformat.QuotaTool, permformat.CheckTool} {
+	for _, tool := range []string{permformat.FormatTool, vppBundleDebugFSTool, permformat.QuotaTool, permformat.CheckTool} {
 		if e2fsToolFn(tool) == "" {
 			return opererr.New("missing e2fsprogs tool "+tool,
 				"formatting the appliance /perm partition requires "+tool,
@@ -301,7 +315,7 @@ func (r *Run) vppBundleInSlot(ctx context.Context, arch string) (VPPBundleReport
 	}
 	report.ImagePath = imgPath
 
-	rootBytes, rootPartBytes, err := measureRootSquashfsBytes(imgPath)
+	rootBytes, rootPartBytes, err := appliance.MeasureRootSquashfsBytes(imgPath)
 	if err != nil {
 		keepWork = true
 		return report, err
@@ -315,12 +329,9 @@ func (r *Run) vppBundleInSlot(ctx context.Context, arch string) (VPPBundleReport
 			"root squashfs size exceeds 500 MiB",
 			"reduce placed bundle or package binaries before shipping")
 	}
-	if rootBytes > rootPartBytes {
+	if err := appliance.ValidateRootSize(rootBytes, rootPartBytes, imgPath); err != nil {
 		keepWork = true
-		return report, opererr.New(
-			"appliance root squashfs exceeds partition budget",
-			"root squashfs size exceeds root-A partition bytes",
-			"reduce placed bundle or package binaries before shipping")
+		return report, err
 	}
 
 	accel := accelerator()
@@ -356,11 +367,6 @@ func (r *Run) buildVPPBundleImage(
 	bundle appliance.VPPBundleEntry,
 	imgPath string,
 ) error {
-	archivePrefix := strings.TrimSuffix(bundle.ArchivePath, vppBundleArchiveExt)
-	if archivePrefix == bundle.ArchivePath {
-		return errors.New("unexpected bundle archive filename: " + bundle.ArchivePath)
-	}
-
 	savedEnv := os.Environ()
 	defer func() {
 		_ = restoreVPPBundleEnviron(savedEnv)
@@ -391,10 +397,11 @@ func (r *Run) buildVPPBundleImage(
 	}
 
 	prepared, cleanup, err := instance.Prepare(filepath.Join(r.Tree, "deploy", "appliance"), instance.Options{
-		RepoRoot:   r.Tree,
-		Instance:   instance.Name,
-		KernelTree: kernelTree,
-		Arch:       arch,
+		RepoRoot:         r.Tree,
+		Instance:         instance.Name,
+		KernelTree:       kernelTree,
+		Arch:             arch,
+		VPPBundleArchive: bundle.ArchivePath,
 	})
 	if err != nil {
 		return fmt.Errorf("prepare appliance instance: %w", err)
@@ -402,7 +409,7 @@ func (r *Run) buildVPPBundleImage(
 	defer cleanup()
 
 	cfgPath := filepath.Join(prepared, instance.Name, "config.json")
-	if err := patchVPPBundleConfig(cfgPath, archivePrefix); err != nil {
+	if err := patchVPPBundleConfig(cfgPath); err != nil {
 		return err
 	}
 	var targetBuf textbuf.Buffer
@@ -416,10 +423,43 @@ func (r *Run) buildVPPBundleImage(
 	}); err != nil && !appliance.IsGokHelperCompletion(err) {
 		return fmt.Errorf("gok overwrite failed: %w", err)
 	}
-	return setupdockerhost.FormatPerm(imgPath)
+
+	passHash, err := bcrypt.GenerateFromPassword([]byte(vppBundleAdminPass), bcrypt.MinCost)
+	if err != nil {
+		return fmt.Errorf("hash probe password: %w", err)
+	}
+	seedDBPath := filepath.Join(filepath.Dir(imgPath), "database.zefs")
+	defer os.Remove(seedDBPath) //nolint:errcheck // temp database cleanup
+	store, err := storage.CreateBlobPopulated(seedDBPath, func(st storage.Storage) error {
+		for _, entry := range []struct{ key, value string }{
+			{zefs.KeyFileActive.Key("ze.conf"), vppBundleSeedConfig},
+			{zefs.KeyLocalAdminUsername.Pattern, vppBundleAdminUser},
+			{zefs.KeyLocalAdminPassword.Pattern, string(passHash)},
+			{zefs.KeySSHUsername.Key("127.0.0.1", "2222"), vppBundleAdminUser},
+			{zefs.KeySSHPassword.Key("127.0.0.1", "2222"), string(passHash)},
+			{zefs.KeySSHDefault.Pattern, "127.0.0.1/2222"},
+		} {
+			if writeErr := st.WriteFile(entry.key, []byte(entry.value), 0); writeErr != nil {
+				return writeErr
+			}
+		}
+		return nil
+	}, true, zefs.Spare(0))
+	if err != nil {
+		return fmt.Errorf("create seed ZeFS %s: %w", seedDBPath, err)
+	}
+	if closeErr := store.Close(); closeErr != nil {
+		return fmt.Errorf("close seed ZeFS %s: %w", seedDBPath, closeErr)
+	}
+	return appliance.InjectDatabase(ctx, imgPath, seedDBPath, execVPPBundleCommand)
 }
 
-func patchVPPBundleConfig(configPath, archivePrefix string) error {
+func execVPPBundleCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // controlled e2fsprogs invocation
+	return cmd.Output()
+}
+
+func patchVPPBundleConfig(configPath string) error {
 	raw, err := os.ReadFile(configPath) //nolint:gosec // G304: prepared temp config.json
 	if err != nil {
 		return fmt.Errorf("read prepared config.json: %w", err)
@@ -443,38 +483,6 @@ func patchVPPBundleConfig(configPath, archivePrefix string) error {
 		return err
 	}
 	doc["Packages"] = encodedPkgs
-
-	pkgCfg := map[string]map[string]json.RawMessage{}
-	if rawPkgCfg, ok := doc["PackageConfig"]; ok {
-		if err := json.Unmarshal(rawPkgCfg, &pkgCfg); err != nil {
-			return fmt.Errorf("parse PackageConfig in config.json: %w", err)
-		}
-	}
-	zeEntry := pkgCfg[vppBundleZePkg]
-	if zeEntry == nil {
-		zeEntry = map[string]json.RawMessage{}
-	}
-	extraPaths := map[string]string{}
-	if rawExtra, ok := zeEntry["ExtraFilePaths"]; ok {
-		if err := json.Unmarshal(rawExtra, &extraPaths); err != nil {
-			return fmt.Errorf("parse ExtraFilePaths for %s: %w", vppBundleZePkg, err)
-		}
-	}
-	if existing, exists := extraPaths[vppBundleDest]; exists {
-		return errors.New("ExtraFilePaths already defines " + vppBundleDest + "=" + existing)
-	}
-	extraPaths[vppBundleDest] = archivePrefix
-	encodedExtra, err := json.Marshal(extraPaths)
-	if err != nil {
-		return err
-	}
-	zeEntry["ExtraFilePaths"] = encodedExtra
-	pkgCfg[vppBundleZePkg] = zeEntry
-	encodedPkgCfg, err := json.Marshal(pkgCfg)
-	if err != nil {
-		return err
-	}
-	doc["PackageConfig"] = encodedPkgCfg
 
 	out, err := json.MarshalIndent(doc, "", "    ")
 	if err != nil {
@@ -507,41 +515,6 @@ func restoreVPPBundleEnviron(saved []string) error {
 		}
 	}
 	return nil
-}
-
-func measureRootSquashfsBytes(imgPath string) (usedBytes, partBytes uint64, err error) {
-	file, err := os.Open(imgPath) //nolint:gosec // G304: generated raw image under work dir
-	if err != nil {
-		return 0, 0, fmt.Errorf("open image %s: %w", imgPath, err)
-	}
-	defer func() { _ = file.Close() }()
-
-	info, err := file.Stat()
-	if err != nil {
-		return 0, 0, fmt.Errorf("stat image %s: %w", imgPath, err)
-	}
-	if info.Size() < 0 {
-		return 0, 0, fmt.Errorf("stat image %s: negative size", imgPath)
-	}
-	table, err := gptdisk.Parse(file, uint64(info.Size()))
-	if err != nil {
-		return 0, 0, fmt.Errorf("parse GPT in %s: %w", imgPath, err)
-	}
-	rootPart, ok := table.Partition(vppBundleRootPartNum)
-	if !ok {
-		return 0, 0, fmt.Errorf("GPT partition %d (root-A) missing in %s", vppBundleRootPartNum, imgPath)
-	}
-	partBytes = rootPart.SizeBytes()
-	offset := int64(rootPart.OffsetBytes()) //nolint:gosec // bounded by image size
-	sb := make([]byte, gptdisk.SectorBytes)
-	if _, err := file.ReadAt(sb, offset); err != nil {
-		return 0, 0, fmt.Errorf("read squashfs superblock at offset %d: %w", offset, err)
-	}
-	if string(sb[:4]) != vppBundleSquashMagic {
-		return 0, 0, fmt.Errorf("partition %d at offset %d lacks squashfs magic %q", vppBundleRootPartNum, offset, vppBundleSquashMagic)
-	}
-	usedBytes = binary.LittleEndian.Uint64(sb[vppBundleSquashUsedAt : vppBundleSquashUsedAt+8])
-	return usedBytes, partBytes, nil
 }
 
 type vppBundleCPUProfile struct {
@@ -655,7 +628,7 @@ func (r *Run) vppBundleQEMUArgs(imgPath, arch, accel, cpuModel string) ([]string
 func waitForVPPBundleProof(ctx context.Context, consolePath string, vmDone <-chan struct{}) (vppBundleProbeWire, error) {
 	deadline := time.Now().Add(vppBundleBootWait)
 	for time.Now().Before(deadline) {
-		if wire, ok, err := readVPPBundleProofLine(consolePath); err != nil {
+		if wire, ok, err := readVPPBundleProofLine(consolePath, true); err != nil {
 			return vppBundleProbeWire{}, err
 		} else if ok {
 			return wire, nil
@@ -664,7 +637,7 @@ func waitForVPPBundleProof(ctx context.Context, consolePath string, vmDone <-cha
 		case <-ctx.Done():
 			return vppBundleProbeWire{}, ctx.Err()
 		case <-vmDone:
-			if wire, ok, parseErr := readVPPBundleProofLine(consolePath); parseErr == nil && ok {
+			if wire, ok, parseErr := readVPPBundleProofLine(consolePath, false); parseErr == nil && ok {
 				return wire, nil
 			}
 			return vppBundleProbeWire{}, errors.New("QEMU exited before " + vppBundleProofPrefix + " appeared")
@@ -674,13 +647,20 @@ func waitForVPPBundleProof(ctx context.Context, consolePath string, vmDone <-cha
 	return vppBundleProbeWire{}, errors.New("timed out waiting for " + vppBundleProofPrefix + " on serial console")
 }
 
-func readVPPBundleProofLine(consolePath string) (vppBundleProbeWire, bool, error) {
+func readVPPBundleProofLine(consolePath string, completeOnly bool) (vppBundleProbeWire, bool, error) {
 	raw, err := os.ReadFile(consolePath) //nolint:gosec // G304: bounded serial console log under work dir
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return vppBundleProbeWire{}, false, nil
 		}
 		return vppBundleProbeWire{}, false, err
+	}
+	if completeOnly {
+		lastNL := bytes.LastIndexByte(raw, '\n')
+		if lastNL < 0 {
+			return vppBundleProbeWire{}, false, nil
+		}
+		raw = raw[:lastNL]
 	}
 	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
 		trimmed := strings.TrimRight(string(line), "\r")
@@ -731,8 +711,14 @@ func validateVPPBundleProbe(wire vppBundleProbeWire) error {
 	if !wire.LoopbackCreated {
 		return errors.New("VPP did not create loopback interface loop0")
 	}
-	if !wire.StoppedCleanly {
-		return errors.New("VPP did not exit cleanly on SIGTERM")
+	if !wire.ZeFolderEnvPresent {
+		return errors.New("/user/ze missing ZE_FOLDER=/usr/lib/ze in environ")
+	}
+	if !wire.ZeStartedVPP {
+		return errors.New("/user/ze did not start VPP as its child process")
+	}
+	if !wire.ZeConnected {
+		return errors.New("ze show vpp did not report connected=true")
 	}
 	return nil
 }

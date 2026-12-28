@@ -34,6 +34,14 @@ var runtimeKernelTreeFn = appliance.RuntimeKernelTree
 // variable so a test can play a host whose cache holds the kernel.
 var runtimeKernelReachableFn = appliance.GokrazyRuntimeKernelReachable
 
+var vppBundleArchiveFn = func(root, arch string) (string, error) {
+	entry, err := appliance.CachedVPPBundle(root, arch, appliance.VPPBundlePlatformDefault)
+	if err != nil {
+		return "", err
+	}
+	return entry.ArchivePath, nil
+}
+
 // ensureYANGCacheFn prepares the checkout's compiled YANG cache before gok
 // compiles Ze packages. A package var so unit tests can assert it runs before
 // kernel resolution without compiling a whole checkout.
@@ -177,7 +185,20 @@ func prepareArgs(root string, args []string) ([]string, func(), error) {
 		if err != nil {
 			return nil, noop, err
 		}
-		prepared, cleanup, err := instance.Prepare(abs, instance.Options{RepoRoot: root, Instance: name, KernelTree: tree, Arch: arch})
+		var bundleArchive string
+		if name == instance.Name {
+			bundleArchive, err = vppBundleArchiveFn(root, arch)
+			if err != nil {
+				return nil, noop, fmt.Errorf("resolve the %s VPP bundle: %w", arch, err)
+			}
+		}
+		prepared, cleanup, err := instance.Prepare(abs, instance.Options{
+			RepoRoot:         root,
+			Instance:         name,
+			KernelTree:       tree,
+			Arch:             arch,
+			VPPBundleArchive: bundleArchive,
+		})
 		if err != nil {
 			return nil, noop, fmt.Errorf("prepare gokrazy instance from %s: %w", abs, err)
 		}

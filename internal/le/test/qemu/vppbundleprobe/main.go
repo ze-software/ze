@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/programbundle"
@@ -26,17 +25,17 @@ const (
 	bundleRoot      = "/usr/lib/ze/vpp"
 	runDir          = "/run/ze-vpp"
 	logDir          = "/var/log/ze-vpp"
-	startupConfPath = "/run/ze-vpp/startup.conf"
 	cliSockPath     = "/run/ze-vpp/cli.sock"
 	apiSockPath     = "/run/ze-vpp/api.sock"
-	statsSockPath   = "/run/ze-vpp/stats.sock"
-	vppStderrPath   = "/var/log/ze-vpp/vpp-stderr.log"
+	zeBinaryPath    = "/user/ze"
+	zeAdminUser     = "admin"
+	zeAdminPassEnv  = "ZE_SSH_PASSWORD=vpp-bundle-probe" //nolint:gosec // G101: isolated QEMU test credential
+	zeFolderEnv     = "ZE_FOLDER=/usr/lib/ze"
 	proofPrefix     = "ZE_VPP_BUNDLE_PROOF="
 	dpdkPluginName  = "dpdk_plugin.so"
 	gokExitNoRetry  = 125
-	vppStartWait    = 30 * time.Second
-	vppStopWait     = 5 * time.Second
-	sockPollWait    = 100 * time.Millisecond
+	vppStartWait    = 60 * time.Second
+	vppPollInterval = 250 * time.Millisecond
 )
 
 // probeReport is emitted on one console line for `./le test qemu vpp-bundle`.
@@ -55,7 +54,9 @@ type probeReport struct {
 	VPPVersion         string   `json:"vpp_version,omitempty"`
 	LoadedPlugins      []string `json:"loaded_plugins,omitempty"`
 	LoopbackCreated    bool     `json:"loopback_created"`
-	StoppedCleanly     bool     `json:"stopped_cleanly"`
+	ZeFolderEnvPresent bool     `json:"ze_folder_env_present"`
+	ZeStartedVPP       bool     `json:"ze_started_vpp"`
+	ZeConnected        bool     `json:"ze_connected"`
 	Error              string   `json:"error,omitempty"`
 	StartupLogs        string   `json:"startup_logs,omitempty"`
 }
@@ -101,11 +102,18 @@ func runProbe() probeReport {
 		return rep
 	}
 
-	if err := checkNoAutoStart(); err != nil {
+	if err := checkNoPID1AutoStart(); err != nil {
 		rep.Error = err.Error()
 		return rep
 	}
 	rep.NoAutoStart = true
+
+	zePID, vppPID, err := waitForZeStartedVPP(&rep)
+	if err != nil {
+		rep.Error = err.Error()
+		rep.StartupLogs = readStartupLogs()
+		return rep
+	}
 
 	if err := checkWritableDir(runDir); err != nil {
 		rep.Error = err.Error()
@@ -119,18 +127,18 @@ func runProbe() probeReport {
 	}
 	rep.LogDirWritable = true
 
-	plugins, err := nonDPDKPlugins(manifest)
+	if err := checkProcComm(vppPID, zePID, &rep); err != nil {
+		rep.Error = err.Error()
+		rep.StartupLogs = readStartupLogs()
+		return rep
+	}
+
+	plugins, err := expectedCorePlugins(manifest)
 	if err != nil {
 		rep.Error = err.Error()
 		return rep
 	}
-	conf := buildStartupConf(manifest.PluginDir, plugins)
-	if err := os.WriteFile(startupConfPath, []byte(conf), 0o640); err != nil { //nolint:gosec // G306: runtime config in /run/ze-vpp
-		rep.Error = "write startup.conf: " + err.Error()
-		return rep
-	}
-
-	if err := runBundledVPP(manifest, plugins, &rep); err != nil {
+	if err := queryBundledVPP(manifest.Version, plugins, &rep); err != nil {
 		rep.Error = err.Error()
 		rep.StartupLogs = readStartupLogs()
 		return rep
@@ -170,7 +178,9 @@ func loadAndCheckBundle(rep *probeReport) (*programbundle.Manifest, error) {
 	return manifest, nil
 }
 
-func checkNoAutoStart() error {
+// checkNoPID1AutoStart proves gokrazy init never launched any file under
+// /usr/lib/ze/vpp directly (PPid == 1); only ze may start VPP.
+func checkNoPID1AutoStart() error {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return errors.New("read /proc: " + err.Error())
@@ -181,7 +191,15 @@ func checkNoAutoStart() error {
 		if name == self {
 			continue
 		}
-		if !isDigits(name) {
+		pid, ok := parsePID(name)
+		if !ok {
+			continue
+		}
+		ppid, ppidErr := readProcPPid(pid)
+		if ppidErr != nil {
+			continue
+		}
+		if ppid != 1 {
 			continue
 		}
 		cmdline, err := os.ReadFile("/proc/" + name + "/cmdline") //nolint:gosec // G304: bounded /proc/<pid>/cmdline read
@@ -190,25 +208,179 @@ func checkNoAutoStart() error {
 		}
 		if bytes.Contains(cmdline, []byte(bundleRoot)) {
 			cleaned := strings.ReplaceAll(string(cmdline), "\x00", " ")
-			return errors.New("unexpected process using " + bundleRoot + " before start: pid " + name + " (" + cleaned + ")")
+			return errors.New("gokrazy PID 1 directly started process using " + bundleRoot + ": pid " + name + " (" + cleaned + ")")
 		}
 	}
 	return nil
 }
 
-func isDigits(s string) bool {
+func waitForZeStartedVPP(rep *probeReport) (zePID, vppPID int, err error) {
+	deadline := time.Now().Add(vppStartWait)
+	lastErr := errors.New("timed out waiting for ze to start VPP")
+	for time.Now().Before(deadline) {
+		zpid, zerr := findZeProcessWithFolderEnv()
+		if zerr != nil {
+			lastErr = zerr
+			time.Sleep(vppPollInterval)
+			continue
+		}
+		rep.ZeFolderEnvPresent = true
+
+		vpid, verr := findVPPChildProcess(zpid)
+		if verr != nil {
+			lastErr = verr
+			time.Sleep(vppPollInterval)
+			continue
+		}
+		rep.ZeStartedVPP = true
+
+		if _, statErr := os.Stat(cliSockPath); statErr != nil {
+			lastErr = statErr
+			time.Sleep(vppPollInterval)
+			continue
+		}
+		connOK, connErr := queryZeShowVPPConnected()
+		if !connOK {
+			lastErr = connErr
+			time.Sleep(vppPollInterval)
+			continue
+		}
+		rep.ZeConnected = true
+		return zpid, vpid, nil
+	}
+	return 0, 0, lastErr
+}
+
+func findZeProcessWithFolderEnv() (int, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0, errors.New("read /proc: " + err.Error())
+	}
+	for _, entry := range entries {
+		pid, ok := parsePID(entry.Name())
+		if !ok {
+			continue
+		}
+		cmdline, err := os.ReadFile("/proc/" + entry.Name() + "/cmdline") //nolint:gosec // G304: bounded procfs read
+		if err != nil {
+			continue
+		}
+		args := strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
+		if len(args) < 2 {
+			continue
+		}
+		if args[0] != zeBinaryPath {
+			continue
+		}
+		if args[1] != "start" {
+			continue
+		}
+		environ, err := os.ReadFile("/proc/" + entry.Name() + "/environ") //nolint:gosec // G304: bounded procfs read
+		if err != nil {
+			continue
+		}
+		if !slices.Contains(strings.Split(string(environ), "\x00"), zeFolderEnv) {
+			return 0, errors.New("/user/ze pid " + entry.Name() + " missing " + zeFolderEnv + " in environ")
+		}
+		return pid, nil
+	}
+	return 0, errors.New("/user/ze start process not found yet")
+}
+
+func findVPPChildProcess(zePID int) (int, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0, errors.New("read /proc: " + err.Error())
+	}
+	for _, entry := range entries {
+		pid, ok := parsePID(entry.Name())
+		if !ok {
+			continue
+		}
+		cmdline, err := os.ReadFile("/proc/" + entry.Name() + "/cmdline") //nolint:gosec // G304: bounded procfs read
+		if err != nil {
+			continue
+		}
+		if !bytes.Contains(cmdline, []byte(bundleRoot)) {
+			continue
+		}
+		ppid, err := readProcPPid(pid)
+		if err != nil {
+			continue
+		}
+		if ppid == zePID {
+			return pid, nil
+		}
+	}
+	return 0, errors.New("VPP child process of /user/ze (pid " + strconv.Itoa(zePID) + ") not running yet")
+}
+
+func readProcPPid(pid int) (int, error) {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status") //nolint:gosec // G304: bounded procfs status read
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if val, ok := strings.CutPrefix(line, "PPid:"); ok {
+			return strconv.Atoi(strings.TrimSpace(val))
+		}
+	}
+	return 0, errors.New("PPid missing from /proc status")
+}
+
+func parsePID(s string) (int, bool) {
 	if s == "" {
-		return false
+		return 0, false
 	}
 	for i := range len(s) {
 		if s[i] < '0' {
-			return false
+			return 0, false
 		}
 		if s[i] > '9' {
-			return false
+			return 0, false
 		}
 	}
-	return true
+	pid, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, false
+	}
+	if pid <= 0 {
+		return 0, false
+	}
+	return pid, true
+}
+
+func queryZeShowVPPConnected() (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, zeBinaryPath, "--user", zeAdminUser, "show", "vpp", "|", "json") //nolint:gosec // fixed diagnostic invocation
+	cmd.Env = append(os.Environ(), zeAdminPassEnv)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return false, errors.New("ze show vpp failed: " + err.Error() + " (" + strings.TrimSpace(string(out)) + ")")
+	}
+	var payload struct {
+		Enabled   bool   `json:"enabled"`
+		External  bool   `json:"external"`
+		Connected bool   `json:"connected"`
+		APISocket string `json:"api-socket"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out), &payload); err != nil {
+		return false, errors.New("decode ze show vpp JSON: " + err.Error() + " (" + strings.TrimSpace(string(out)) + ")")
+	}
+	if !payload.Enabled {
+		return false, errors.New("ze show vpp enabled=false: " + strings.TrimSpace(string(out)))
+	}
+	if payload.External {
+		return false, errors.New("ze show vpp external=true: " + strings.TrimSpace(string(out)))
+	}
+	if !payload.Connected {
+		return false, errors.New("ze show vpp not connected: " + strings.TrimSpace(string(out)))
+	}
+	if payload.APISocket != apiSockPath {
+		return false, errors.New("ze show vpp api-socket=" + payload.APISocket + ", want " + apiSockPath)
+	}
+	return true, nil
 }
 
 func checkWritableDir(dir string) error {
@@ -223,7 +395,7 @@ func checkWritableDir(dir string) error {
 	return nil
 }
 
-func nonDPDKPlugins(manifest *programbundle.Manifest) ([]string, error) {
+func expectedCorePlugins(manifest *programbundle.Manifest) ([]string, error) {
 	prefix := manifest.PluginDir + "/"
 	var plugins []string
 	for _, f := range manifest.Files {
@@ -243,121 +415,15 @@ func nonDPDKPlugins(manifest *programbundle.Manifest) ([]string, error) {
 	return plugins, nil
 }
 
-func buildStartupConf(pluginDir string, plugins []string) string {
-	var tb textbuf.Buffer
-	tb.Str("unix {\n")
-	tb.Str("  nodaemon\n")
-	tb.Str("  cli-no-pager\n")
-	tb.Str("  log ").Str(logDir).Str("/vpp.log\n")
-	tb.Str("  cli-listen ").Str(cliSockPath).Str("\n")
-	tb.Str("  runtime-dir ").Str(runDir).Str("\n")
-	tb.Str("}\n")
-	tb.Str("api-segment {\n")
-	tb.Str("  prefix ze-vpp\n")
-	tb.Str("}\n")
-	tb.Str("socksvr {\n")
-	tb.Str("  socket-name ").Str(apiSockPath).Str("\n")
-	tb.Str("}\n")
-	tb.Str("statseg {\n")
-	tb.Str("  size 32M\n")
-	tb.Str("  page-size 4K\n")
-	tb.Str("  socket-name ").Str(statsSockPath).Str("\n")
-	tb.Str("}\n")
-	tb.Str("buffers {\n")
-	tb.Str("  buffers-per-numa 16384\n")
-	tb.Str("  default data-size 2048\n")
-	tb.Str("  page-size 4K\n")
-	tb.Str("}\n")
-	tb.Str("memory {\n")
-	tb.Str("  main-heap-size 128M\n")
-	tb.Str("}\n")
-	tb.Str("plugins {\n")
-	tb.Str("  path ").Str(filepath.ToSlash(filepath.Join(bundleRoot, pluginDir))).Str("\n")
-	tb.Str("  plugin default { disable }\n")
-	for _, plug := range plugins {
-		tb.Str("  plugin ").Str(plug).Str(" { enable }\n")
-	}
-	tb.Str("}\n")
-	return tb.String()
-}
-
-func buildLaunchArgs(manifest *programbundle.Manifest) (bin string, args []string) {
-	entryPath := filepath.ToSlash(filepath.Join(bundleRoot, manifest.Entry))
-	if manifest.Loader == "" {
-		return entryPath, []string{"-c", startupConfPath}
-	}
-	loaderPath := filepath.ToSlash(filepath.Join(bundleRoot, manifest.Loader))
-	argv := []string{
-		"--library-path",
-		filepath.ToSlash(filepath.Join(bundleRoot, manifest.LibDir)),
-	}
-	if manifest.LoaderArgv0 != "" {
-		argv = append(argv, manifest.LoaderArgv0, "vpp")
-	}
-	return loaderPath, append(argv, entryPath, "-c", startupConfPath)
-}
-
-func waitVPPProcessExit(cmd *exec.Cmd, done chan<- error) {
-	done <- cmd.Wait()
-}
-
-func runBundledVPP(manifest *programbundle.Manifest, plugins []string, rep *probeReport) (retErr error) {
-	bin, argv := buildLaunchArgs(manifest)
-	logFile, err := os.OpenFile(vppStderrPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640) //nolint:gosec // G304: fixed log path under /var/log/ze-vpp
+func checkProcComm(pid, wantPPID int, rep *probeReport) error {
+	ppid, err := readProcPPid(pid)
 	if err != nil {
-		return errors.New("open " + vppStderrPath + ": " + err.Error())
-	}
-	defer func() { _ = logFile.Close() }()
-
-	vppCtx, vppCancel := context.WithTimeout(context.Background(), vppStartWait+vppStopWait+15*time.Second)
-	defer vppCancel()
-	cmd := exec.CommandContext(vppCtx, bin, argv...) //nolint:gosec // G204: fixed validated bundle entry and startup.conf
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	if err := cmd.Start(); err != nil {
-		return errors.New("start VPP: " + err.Error())
-	}
-	done := make(chan error, 1)
-	go waitVPPProcessExit(cmd, done)
-	defer func() {
-		if stopErr := stopVPPProcess(cmd, done); stopErr != nil {
-			if retErr == nil {
-				retErr = stopErr
-			}
-			return
-		}
-		rep.StoppedCleanly = true
-	}()
-
-	if err := waitCLISock(done); err != nil {
 		return err
 	}
-	if err := checkProcComm(cmd.Process.Pid, rep); err != nil {
-		return err
+	if ppid != wantPPID {
+		return errors.New("VPP pid " + strconv.Itoa(pid) + " PPid=" + strconv.Itoa(ppid) + ", want ze pid " + strconv.Itoa(wantPPID))
 	}
-	return queryBundledVPP(manifest.Version, plugins, rep)
-}
 
-func waitCLISock(done <-chan error) error {
-	deadline := time.Now().Add(vppStartWait)
-	for time.Now().Before(deadline) {
-		select {
-		case waitErr := <-done:
-			if waitErr == nil {
-				return errors.New("VPP exited before cli.sock appeared")
-			}
-			return errors.New("VPP exited before cli.sock appeared: " + waitErr.Error())
-		default:
-		}
-		if _, err := os.Stat(cliSockPath); err == nil {
-			return nil
-		}
-		time.Sleep(sockPollWait)
-	}
-	return errors.New("timed out waiting for " + cliSockPath)
-}
-
-func checkProcComm(pid int, rep *probeReport) error {
 	pidStr := strconv.Itoa(pid)
 	commPath := "/proc/" + pidStr + "/comm"
 	raw, err := os.ReadFile(commPath) //nolint:gosec // G304: fixed /proc/<pid>/comm read
@@ -404,7 +470,7 @@ func queryBundledVPP(wantVersion string, plugins []string, rep *probeReport) err
 	if err != nil {
 		return errors.New("show plugins: " + err.Error())
 	}
-	for _, want := range []string{"linux_cp_plugin.so", "linux_nl_plugin.so", "acl_plugin.so", "nat_plugin.so", "vxlan_plugin.so", "gre_plugin.so", "policer_plugin.so"} {
+	for _, want := range []string{"linux_cp_plugin.so", "linux_nl_plugin.so", "tap_plugin.so"} {
 		if !strings.Contains(plugOut, want) {
 			return errors.New("required plugin " + want + " missing from show plugins")
 		}
@@ -448,34 +514,9 @@ func queryCLISock(command string) (string, error) {
 	return string(data), nil
 }
 
-func stopVPPProcess(cmd *exec.Cmd, done <-chan error) error {
-	if cmd.Process == nil {
-		return errors.New("VPP process handle is nil")
-	}
-	_ = cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case err := <-done:
-		if err != nil {
-			return errors.New("VPP exited with error on SIGTERM: " + err.Error())
-		}
-		return nil
-	case <-time.After(vppStopWait):
-	}
-	if killErr := cmd.Process.Kill(); killErr != nil {
-		if waitErr := <-done; waitErr != nil {
-			return errors.New("VPP ignored SIGTERM and SIGKILL failed: " + killErr.Error() + "; wait: " + waitErr.Error())
-		}
-		return errors.New("VPP ignored SIGTERM and SIGKILL failed: " + killErr.Error())
-	}
-	if waitErr := <-done; waitErr != nil {
-		return errors.New("VPP ignored SIGTERM and required SIGKILL (" + waitErr.Error() + ")")
-	}
-	return errors.New("VPP ignored SIGTERM and required SIGKILL")
-}
-
 func readStartupLogs() string {
 	var tb textbuf.Buffer
-	for _, path := range []string{vppStderrPath, filepath.Join(logDir, "vpp.log")} {
+	for _, path := range []string{filepath.Join(logDir, "vpp.log"), filepath.Join(runDir, "startup.conf")} {
 		data, err := os.ReadFile(path) //nolint:gosec // G304: bounded probe diagnostic log
 		if err != nil {
 			continue

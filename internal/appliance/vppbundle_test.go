@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/programbundle"
 )
 
@@ -268,4 +270,72 @@ func writeTestFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// VALIDATES: AC-7: buildOne for another architecture with a cold VPP bundle
+// cache refuses before writing any image, naming the cache directory and exact
+// `./le build vpp bundle arch <arch>` command.
+// PREVENTS: appliance builds proceeding without a cached VPP bundle or hiding
+// the cross-host build command.
+func TestApplianceBuildRefusesMissingBundle(t *testing.T) {
+	cacheHome := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repoRoot)
+
+	otherArch := archARM64
+	if runtime.GOARCH == archARM64 {
+		otherArch = archAMD64
+	}
+	entries, err := defaultRuntimeKernelEntries(repoRoot, otherArch)
+	if err != nil {
+		t.Fatalf("defaultRuntimeKernelEntries: %v", err)
+	}
+	writeRuntimeKernelTree(t, entries[0], otherArch)
+
+	dir := initTestAppliance(t, "cold-vpp", nil)
+	cfgPath := ConfigPath(dir, "cold-vpp")
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Image.Arch = otherArch
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	gokCalled := false
+	oldBuild := gokBuildFn
+	gokBuildFn = func([]string) error {
+		gokCalled = true
+		return nil
+	}
+	t.Cleanup(func() { gokBuildFn = oldBuild })
+
+	var code buildOutcome
+	stderr := captureStderr(t, func() {
+		code = buildOne("cold-vpp")
+	})
+	if code != exitError {
+		t.Fatalf("buildOne(%q) returned %d, want exitError (%d); stderr:\n%s", "cold-vpp", code, exitError, stderr)
+	}
+	if gokCalled {
+		t.Fatal("gokBuildFn ran despite missing VPP bundle cache")
+	}
+	if !strings.Contains(stderr, vppBundleCacheDir) {
+		t.Errorf("stderr missing bundle cache path %q:\n%s", vppBundleCacheDir, stderr)
+	}
+	wantCmd := "./le build vpp bundle arch " + otherArch
+	if !strings.Contains(stderr, wantCmd) {
+		t.Errorf("stderr missing build command %q:\n%s", wantCmd, stderr)
+	}
+	_ = kernelbuilder.HostArch()
 }

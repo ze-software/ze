@@ -252,6 +252,13 @@ func writeGokrazyFixture(t *testing.T) (root string) {
 	}
 	write(filepath.Join(kernelMod, "go.mod"), "module gokrazy/build/ze\n\ngo 1.26\n\nrequire "+instance.KernelModule+" v0.0.0\n")
 	setTestRuntimeKernelTree(t)
+	oldBundleFn := vppBundleReachableFn
+	vppBundleReachableFn = func(_, arch string) (VPPBundleEntry, error) {
+		return VPPBundleEntry{
+			ArchivePath: filepath.Join(t.TempDir(), "vpp-bundle-"+arch+".tar.zst"),
+		}, nil
+	}
+	t.Cleanup(func() { vppBundleReachableFn = oldBundleFn })
 	write(filepath.Join(root, "deploy", "appliance", "ze", "config.json"), `{"Hostname":"ze"}`)
 	t.Chdir(root)
 	return root

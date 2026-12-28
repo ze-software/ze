@@ -25,14 +25,16 @@ func TestVPPBundlePatchConfigMergesWithoutClobbering(t *testing.T) {
   "PackageConfig": {
     "github.com/ze-software/ze/cmd/ze": {
       "CommandLineFlags": ["start"],
-      "ExtraFileContents": {"/etc/linux-gpl-notice": "notice"}
+      "Environment": ["ZE_FOLDER=/usr/lib/ze"],
+      "ExtraFileContents": {"/etc/linux-gpl-notice": "notice"},
+      "ExtraFilePaths": {"/usr/lib/ze/vpp": "/cache/vpp-bundle/vpp-bundle"}
     }
   }
 }`
 	if err := os.WriteFile(cfgPath, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := patchVPPBundleConfig(cfgPath, "/cache/vpp-bundle/vpp-bundle"); err != nil {
+	if err := patchVPPBundleConfig(cfgPath); err != nil {
 		t.Fatalf("patchVPPBundleConfig: %v", err)
 	}
 
@@ -45,6 +47,7 @@ func TestVPPBundlePatchConfigMergesWithoutClobbering(t *testing.T) {
 		Packages      []string `json:"Packages"`
 		PackageConfig map[string]struct {
 			CommandLineFlags  []string          `json:"CommandLineFlags"`
+			Environment       []string          `json:"Environment"`
 			ExtraFileContents map[string]string `json:"ExtraFileContents"`
 			ExtraFilePaths    map[string]string `json:"ExtraFilePaths"`
 		} `json:"PackageConfig"`
@@ -62,12 +65,11 @@ func TestVPPBundlePatchConfigMergesWithoutClobbering(t *testing.T) {
 	if zeCfg.ExtraFileContents["/etc/linux-gpl-notice"] != "notice" {
 		t.Fatalf("ExtraFileContents clobbered: %v", zeCfg.ExtraFileContents)
 	}
+	if !slices.Contains(zeCfg.Environment, "ZE_FOLDER=/usr/lib/ze") {
+		t.Fatalf("Environment clobbered: %v", zeCfg.Environment)
+	}
 	if got := zeCfg.ExtraFilePaths[vppBundleDest]; got != "/cache/vpp-bundle/vpp-bundle" {
 		t.Fatalf("ExtraFilePaths[%q] = %q, want /cache/vpp-bundle/vpp-bundle", vppBundleDest, got)
-	}
-
-	if err := patchVPPBundleConfig(cfgPath, "/other"); err == nil {
-		t.Fatal("expected refusal when destination is already set, got nil")
 	}
 }
 
@@ -98,16 +100,16 @@ func TestVPPBundleMeasureRootSquashfsBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	sb := make([]byte, gptfixture.SectorBytes)
-	copy(sb, vppBundleSquashMagic)
+	copy(sb, "hsqs")
 	const wantUsed uint64 = 12345678
-	binary.LittleEndian.PutUint64(sb[vppBundleSquashUsedAt:], wantUsed)
+	binary.LittleEndian.PutUint64(sb[40:], wantUsed)
 	if _, err := file.WriteAt(sb, int64(rootStartLBA*gptfixture.SectorBytes)); err != nil {
 		t.Fatal(err)
 	}
 
-	used, partBytes, err := measureRootSquashfsBytes(img)
+	used, partBytes, err := appliance.MeasureRootSquashfsBytes(img)
 	if err != nil {
-		t.Fatalf("measureRootSquashfsBytes: %v", err)
+		t.Fatalf("MeasureRootSquashfsBytes: %v", err)
 	}
 	if used != wantUsed {
 		t.Fatalf("usedBytes = %d, want %d", used, wantUsed)
@@ -154,7 +156,7 @@ func TestVPPBundleColdCacheRefusesBeforeBuild(t *testing.T) {
 }
 
 func TestVPPBundleProofConsoleParsingAndValidation(t *testing.T) {
-	line := "boot banner\n" + vppBundleProofPrefix + `{"passed":true,"machine_id_present":true,"linux_notice_present":true,"bundle_present":true,"no_auto_start":true,"run_dir_writable":true,"log_dir_writable":true,"process_comm":"vpp_main","process_argv0":"vpp","loopback_created":true,"stopped_cleanly":true}` + "\n"
+	line := "boot banner\n" + vppBundleProofPrefix + `{"passed":true,"machine_id_present":true,"linux_notice_present":true,"bundle_present":true,"no_auto_start":true,"run_dir_writable":true,"log_dir_writable":true,"process_comm":"vpp_main","process_argv0":"vpp","loopback_created":true,"ze_folder_env_present":true,"ze_started_vpp":true,"ze_connected":true}` + "\n"
 	wire, err := readVPPBundleProbeFromReader(bytes.NewBufferString(line))
 	if err != nil {
 		t.Fatalf("readVPPBundleProbeFromReader: %v", err)
@@ -226,5 +228,28 @@ func TestVPPBundleReportTextIncludesRootAndBoots(t *testing.T) {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("Text() missing %q:\n%s", want, txt)
 		}
+	}
+}
+
+func TestReadVPPBundleProofLineWaitsForNewline(t *testing.T) {
+	console := filepath.Join(t.TempDir(), "console.log")
+	if err := os.WriteFile(console, []byte("boot\n"+vppBundleProofPrefix+"{\"passed\":true"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := readVPPBundleProofLine(console, true); err != nil || ok {
+		t.Fatalf("partial line: ok=%v err=%v, want ok=false err=nil", ok, err)
+	}
+	if err := os.WriteFile(console, []byte("boot\n"+vppBundleProofPrefix+"{\"passed\":true}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wire, ok, err := readVPPBundleProofLine(console, true)
+	if err != nil {
+		t.Fatalf("complete line returned error: %v", err)
+	}
+	if !ok {
+		t.Fatal("complete line returned ok=false")
+	}
+	if !wire.Passed {
+		t.Fatalf("wire.Passed = false, want true")
 	}
 }

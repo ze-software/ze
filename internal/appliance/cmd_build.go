@@ -42,13 +42,17 @@ const (
 var (
 	// Each e2fsprogs tool is resolved on its own; see ResolveE2FSTool for why a
 	// single shared directory was the wrong assumption.
-	e2fsMkfs      = ResolveE2FSTool(permformat.FormatTool)
-	e2fsDebugfs   = ResolveE2FSTool(e2fsDebugfsTool)
-	e2fsTune2fs   = ResolveE2FSTool(permformat.QuotaTool)
-	e2fsE2fsck    = ResolveE2FSTool(permformat.CheckTool)
-	runExternalFn = runExternal
-	gokBuildFn    = runGokInProcess
-	gokExecuteFn  = ExecuteGok
+	e2fsMkfs             = ResolveE2FSTool(permformat.FormatTool)
+	e2fsDebugfs          = ResolveE2FSTool(e2fsDebugfsTool)
+	e2fsTune2fs          = ResolveE2FSTool(permformat.QuotaTool)
+	e2fsE2fsck           = ResolveE2FSTool(permformat.CheckTool)
+	runExternalFn        = runExternal
+	gokBuildFn           = runGokInProcess
+	gokExecuteFn         = ExecuteGok
+	vppBundleReachableFn = func(root, arch string) (VPPBundleEntry, error) {
+		return CachedVPPBundle(root, arch, VPPBundlePlatformDefault)
+	}
+	checkApplianceRootSizeFn = CheckApplianceRootSize
 )
 
 func missingE2FSTools() []string {
@@ -252,6 +256,13 @@ func buildAppliance(name, command string) buildOutcome {
 		fmt.Fprintln(os.Stderr, "error:", err) //nolint:errcheck // CLI output
 		return exitError
 	}
+	if _, err := vppBundleReachableFn(root, cfg.Image.Arch); err != nil {
+		printApplianceOperErr(err,
+			"VPP bundle missing for appliance "+name,
+			"every appliance image carries Ze's VPP bundle for its target architecture",
+			"./le build vpp bundle arch "+cfg.Image.Arch)
+		return exitError
+	}
 
 	var passphrase []byte
 	if isEncrypted(dir, name) {
@@ -295,6 +306,14 @@ func buildAppliance(name, command string) buildOutcome {
 	defer ZeroBytes(update.key)
 	if code := runGokBuild(cfg, imgPath, update); code != exitOK {
 		return code
+	}
+	if err := checkApplianceRootSizeFn(imgPath); err != nil {
+		_ = os.Remove(imgPath) //nolint:errcheck // remove oversized image on refusal
+		printApplianceOperErr(err,
+			"appliance root file system exceeds partition size",
+			"the root squashfs image is larger than the appliance root partition budget",
+			kernelbuilder.HostDriver+" appliance --dir "+shellArg(dir)+" build "+shellArg(name))
+		return exitError
 	}
 
 	// Bake an identity manifest into the image so `ze version` on the installed
@@ -881,4 +900,12 @@ func buildAll() buildOutcome {
 		return exitError
 	}
 	return exitOK
+}
+
+func printApplianceOperErr(err error, problem, why, fix string) {
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		fmt.Fprintln(os.Stderr, opErr) //nolint:errcheck // CLI output
+		return
+	}
+	fmt.Fprintln(os.Stderr, opererr.Wrap(err, problem, why, fix)) //nolint:errcheck // CLI output
 }

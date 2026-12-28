@@ -80,6 +80,11 @@ func fakeRuntimeKernel(t *testing.T) *[]string {
 	oldReachable := runtimeKernelReachableFn
 	runtimeKernelReachableFn = func(string, string, []string) error { return nil }
 	t.Cleanup(func() { runtimeKernelReachableFn = oldReachable })
+	oldBundle := vppBundleArchiveFn
+	vppBundleArchiveFn = func(_, arch string) (string, error) {
+		return filepath.Join(t.TempDir(), "vpp-bundle-"+arch+".tar.zst"), nil
+	}
+	t.Cleanup(func() { vppBundleArchiveFn = oldBundle })
 	return asked
 }
 
