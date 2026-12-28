@@ -528,8 +528,15 @@ a view:
 
 In the SSH editor and the web terminal, `commit now` is refused when your
 change conflicts with another user's pending change (LIVE) or with a value
-committed since you made it (STALE). `commit now force` applies your change
-anyway. Each other user's pending change that it overrides is removed from that
+committed since your session last read the committed configuration (STALE). That
+can be before you typed your change: when a colleague commits a leaf after you
+opened the editor, and you then set or delete that leaf, the commit asks and
+shows both values. Your session reads the committed configuration again when it
+opens, after your own commit or `discard`, and when it shows a colleague's newly
+saved change. Typing the change again is not an answer. `discard <path>` drops it
+and shows the committed value, and what you type after that commits.
+`commit now force` applies your change anyway.
+Each other user's pending change that it overrides is removed from that
 user's change file, and from the shared draft when they already ran `save`. With a
 rename or a copy go the settings that user made at its new name. Nothing else of
 theirs is touched, and the shared draft then shows what you committed there.
@@ -1023,11 +1030,15 @@ line.
 owning daemon gives each session an identity (`user@origin%timestamp`) and a
 per-user change file. Commit applies the session's changes with conflict
 detection. The same store holds draft recovery and history for every surface.
-Each `set` and `delete` reads the committed configuration to record the value
-it replaces, which commit's conflict detection compares against. When the
-committed configuration no longer reads or parses, the edit is refused and the
-change file is left as it was: it is never treated as an empty configuration.
+Each `set` and `delete` records the value it replaces, which commit's conflict
+detection compares against. That is the value in the committed configuration as
+your session last read it, not one that somebody committed since, so the commit
+asks about the newer value (STALE). When the committed configuration no longer
+reads or parses, the edit is refused and the change file is left as it was: it is
+never treated as an empty configuration.
 <!-- source: internal/component/cli/editor_draft.go -- readCommittedTreeFrom, writeThroughSet, writeThroughDelete -->
+<!-- source: internal/component/cli/editor_change_base.go -- openedValue -->
+<!-- test: internal/component/cli/editor_contested_typing_test.go TestContestedLeafCommittedBeforeTyping, TestContestedLeafTypedAgain -->
 
 The committed configuration is written as `set` lines, and each leaf a session
 committed carries the user and time of its last commit. A later commit of the

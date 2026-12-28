@@ -2220,42 +2220,63 @@ func TestEditorConflictBlocksEntireCommit(t *testing.T) {
 	assert.NotContains(t, string(configData), "65002", "local as should not be in config.conf")
 }
 
-// TestEditorConflictResetAfterSet verifies that re-setting a value updates Previous.
+// TestEditorConflictResetAfterSet verifies what setting a value again does
+// after somebody else committed the leaf.
 //
-// VALIDATES: Re-setting refreshes Previous from config.conf, clearing stale conflicts.
-// PREVENTS: Stale conflicts persisting after user re-confirms their intent.
+// VALIDATES: AC-32: setting again keeps Previous, the value the session opened, so
+// the commit asks. After RefreshCommittedView, Previous is the committed value and
+// the commit applies.
+// PREVENTS: a colleague's committed value replaced without a question, and a
+// stale conflict that stays after the operator looked at the new value
+// and set theirs again.
 func TestEditorConflictResetAfterSet(t *testing.T) {
-	configPath := writeTestConfig(t, validBGPConfig)
+	for _, refreshed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "set again", true: "refreshed, set again"}[refreshed], func(t *testing.T) {
+			configPath := writeTestConfig(t, validBGPConfig)
+			store := newTestTreeStore(t, configPath)
+			ed, err := NewEditorWithStorage(store, configPath)
+			require.NoError(t, err)
+			defer ed.Close() //nolint:errcheck,gosec // Best effort cleanup in test
+			ed.SetSession(NewEditSession("alice", "ssh"))
 
-	// Read original router-id from config.
-	store := newTestTreeStore(t, configPath)
-	ed, err := NewEditorWithStorage(store, configPath)
-	require.NoError(t, err)
-	defer ed.Close() //nolint:errcheck,gosec // Best effort cleanup in test
+			// First set: Previous is 1.2.3.4, the value the session opened.
+			require.NoError(t, ed.SetValue([]string{"bgp"}, "router-id", "10.0.0.1"))
 
-	session := NewEditSession("alice", "ssh")
-	ed.SetSession(session)
+			// Externally modify config.conf (simulating another user's commit).
+			origData, err := store.ReadFile(configPath)
+			require.NoError(t, err)
+			newData := strings.Replace(string(origData), "1.2.3.4", "9.9.9.9", 1)
+			require.NoError(t, store.WriteFile(configPath, []byte(newData), 0o644))
 
-	// First set: Previous captured from original config.conf.
-	err = ed.SetValue([]string{"bgp"}, "router-id", "10.0.0.1")
-	require.NoError(t, err)
+			if refreshed {
+				require.NoError(t, ed.RefreshCommittedView())
+			}
+			require.NoError(t, ed.SetValue([]string{"bgp"}, "router-id", "10.0.0.1"))
 
-	// Externally modify config.conf (simulating another user's commit).
-	origData, err := store.ReadFile(configPath)
-	require.NoError(t, err)
-	newData := strings.Replace(string(origData), "1.2.3.4", "9.9.9.9", 1)
-	err = store.WriteFile(configPath, []byte(newData), 0o644)
-	require.NoError(t, err)
-
-	// Re-set: Previous should now reflect 9.9.9.9.
-	err = ed.SetValue([]string{"bgp"}, "router-id", "10.0.0.1")
-	require.NoError(t, err)
-
-	// Commit should succeed: Previous matches current config.conf.
-	result, err := ed.CommitSession()
-	require.NoError(t, err)
-	assert.Empty(t, result.Conflicts, "re-set should clear stale conflict")
-	assert.Equal(t, 1, result.Applied)
+			result, err := ed.CommitSession()
+			require.NoError(t, err)
+			if refreshed {
+				assert.Empty(t, result.Conflicts, "the operator typed over 9.9.9.9")
+				assert.Equal(t, 1, result.Applied)
+				data, err := store.ReadFile(configPath)
+				require.NoError(t, err)
+				assert.Contains(t, string(data), "10.0.0.1")
+				assert.NotContains(t, string(data), "9.9.9.9")
+				return
+			}
+			require.Len(t, result.Conflicts, 1)
+			c := result.Conflicts[0]
+			assert.Equal(t, ConflictStale, c.Type)
+			assert.Equal(t, "bgp router-id", c.Path)
+			assert.Equal(t, "10.0.0.1", c.MyValue)
+			assert.Equal(t, "9.9.9.9", c.OtherValue)
+			assert.Equal(t, "1.2.3.4", c.PreviousValue)
+			assert.Equal(t, 0, result.Applied)
+			data, err := store.ReadFile(configPath)
+			require.NoError(t, err)
+			assert.Equal(t, newData, string(data), "nothing was committed")
+		})
+	}
 }
 
 // TestEditorDiscardNewlyAdded verifies discarding a newly-added leaf removes it from change file.
@@ -3629,7 +3650,8 @@ func TestSequentialCommits(t *testing.T) {
 // TestWriteThroughPreviousTracksCommits verifies that after a commit, the next
 // write-through records the newly committed value as Previous (not the original).
 //
-// VALIDATES: readCommittedTree re-reads from disk after commit (line 75, 132).
+// VALIDATES: a session's own commit becomes the committed text behind its view
+// (Editor.originalContent), and openedValue reads the next Previous from that text.
 // PREVENTS: Stale Previous values from before the commit.
 func TestWriteThroughPreviousTracksCommits(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
@@ -3670,9 +3692,7 @@ func TestWriteThroughPreviousTracksCommits(t *testing.T) {
 //
 // VALIDATES: readCommittedTreeFrom answers its parse error and writeThroughSet
 // and writeThroughDelete return it, so the change file is left as it was.
-// PREVENTS: a committed config that does not parse read as one that holds
-// nothing: the edit recorded an empty Previous value, so commit's conflict
-// detection (editor_commit.go) judged it against an empty committed value.
+// PREVENTS: an edit recorded over a committed config that nobody can read.
 func TestWriteThroughRefusesUnreadableCommitted(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 

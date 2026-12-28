@@ -444,10 +444,10 @@ the new key. The snapshot includes edits already saved to the draft, not just
 those remaining in the change file, and never duplicates another session's
 ownership. It also records the ordered member-operation program at the copy's
 address, independently of subsequent source rebasing or member deletion.
-A copied edit carries no previous value: the committed config holds
+A copied edit carries no previous value: the committed text behind the view holds
 nothing at the target, so keeping the source's previous value would read as
-stale at commit. When the session deleted or renamed away the target first, the
-committed config still holds it, and the copied edit records that value.
+stale at commit. When the session deleted or renamed away the target first, that
+text still holds it, and the copied edit records its value there.
 <!-- source: internal/component/cli/editor_draft.go -- writeThroughCopy, copyPendingListEntry -->
 <!-- source: internal/component/cli/editor_leaflist.go -- copySessionMemberOps -->
 
@@ -640,6 +640,21 @@ start of this page). No commit reads another mark yet.
 <!-- source: internal/component/cli/editor_draft.go -- copyPendingListEntry -->
 <!-- source: internal/component/cli/editor_resume.go -- resume -->
 <!-- test: internal/component/cli/editor_change_base_test.go TestDeletionDigestEveryRecorder, TestChangeBaseColleagueEntry, TestChangeBaseOwnEntry, TestChangeBaseLasts -->
+
+The previous value comes from the same committed text, at the address the leaf had
+before this session's renames. A value that somebody committed after the session
+read that text is not recorded, so the commit finds another value than the
+recorded one and reports a stale conflict with both. Typing again records the same
+previous value. After the view is built again over the newer text (a refresh, a
+discard, a resume, a poll that finds a changed draft) or the session commits, a
+change records the newer value. A `save` does not move the text: in the terminal
+editor it shows the colleague's committed values, and a change typed over one of
+them is still reported. An edit is refused while the committed config on disk does
+not read or parse, although no previous value is taken from it.
+<!-- source: internal/component/cli/editor_change_base.go -- openedValue, openedText -->
+<!-- source: internal/component/cli/editor_draft.go -- writeThroughSet, writeThroughDelete, copyPendingListEntry -->
+<!-- source: internal/component/cli/editor_view.go -- showView -->
+<!-- test: internal/component/cli/editor_contested_typing_test.go TestContestedLeafCommittedBeforeTyping, TestContestedLeafTypedAgain -->
 
 ## The record of a saved draft
 

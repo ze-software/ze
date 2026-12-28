@@ -70,6 +70,21 @@ type Conflict struct {
 	// Empty means the operator re-sets the contested value, the resolution
 	// every whole-leaf conflict shares.
 	Fix string
+
+	// The editor (package cli) fills the fields below. The terminal and the web
+	// print them.
+
+	// Problem says why the change is refused, as one sentence with no
+	// "commit refused: " in front.
+	Problem string
+	// Changes lists what the other side changed, as the lines
+	// cli.RenderPendingChanges writes. They are already masked, and the editor
+	// MUST NOT store a raw secret here. Empty means there is nothing to list,
+	// and Problem then says why.
+	Changes string
+	// Unforceable marks a conflict that `commit now force` does not pass: the
+	// change no longer fits the committed configuration.
+	Unforceable bool
 }
 
 const conflictErrorFallback = "configuration commit conflict"

@@ -43,6 +43,23 @@ func (e *Editor) openedText() (openedConfig, error) {
 	return e.opened, nil
 }
 
+// openedValue answers the previous value of a change to the leaf at path: what
+// the committed text behind the view holds there, empty when it holds nothing.
+// A value that somebody committed since is not in that text, so the commit
+// (entryStaleConflicts) asks about it. ops are the session's operations, and the
+// value is read at the path its renames started from, as the commit reads it.
+func (e *Editor) openedValue(ops []config.StructuralOp, path []string) (string, error) {
+	opened, err := e.openedText()
+	if err != nil {
+		return "", err
+	}
+	original, err := committedPathOf(e.schema, ops, path)
+	if err != nil {
+		return "", err
+	}
+	return getValueAtPath(opened.tree, e.schema, original), nil
+}
+
 // deletionBase answers the base of the deletion of an entry, a container or a
 // list: the committed text the operator looked at, wherever the node came from.
 func (e *Editor) deletionBase() (config.ChangeBase, error) {

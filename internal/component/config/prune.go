@@ -1,4 +1,5 @@
 // Design: docs/architecture/config/syntax.md — inactive node pruning
+// Detail: prune_difference.go -- SubtreeDifference names what SubtreesEqual refuses
 // Related: tree.go — Tree data structure
 // Related: schema.go — ListNode.UserOrdered selects semantic entry order
 

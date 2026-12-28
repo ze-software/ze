@@ -105,16 +105,9 @@ func (e *Editor) writeThroughSet(path []string, key, value, stored string) error
 	// Build the YANG path for metadata recording.
 	metaPath := append(path, key) //nolint:gocritic // intentional new slice
 
-	// Read committed value for Previous field, at the path the session's
-	// renames started from: the commit check (entryStaleConflicts) reads the
-	// committed value there, and the two must name one path.
-	previous := ""
-	if committedTree != nil {
-		original, err := committedPathOf(e.schema, changeOps, metaPath)
-		if err != nil {
-			return err
-		}
-		previous = getValueAtPath(committedTree, e.schema, original)
+	previous, err := e.openedValue(changeOps, metaPath)
+	if err != nil {
+		return err
 	}
 
 	// Record metadata in change file.
@@ -245,18 +238,16 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 		return err
 	}
 
-	// Read committed value for Previous field, at the path the session's
-	// renames started from, as writeThroughSet does.
 	metaPath := append(path, key) //nolint:gocritic // intentional new slice
-	committedTree, err := e.readCommittedTree(guard)
+	// Only its error counts here: no edit is recorded over a committed config
+	// that does not read or parse.
+	if _, err := e.readCommittedTree(guard); err != nil {
+		return err
+	}
+	previous, err := e.openedValue(changeOps, metaPath)
 	if err != nil {
 		return err
 	}
-	original, err := committedPathOf(e.schema, changeOps, metaPath)
-	if err != nil {
-		return err
-	}
-	previous := getValueAtPath(committedTree, e.schema, original)
 	base, err := e.settingBase(path, key, "", e.shownEntries(metaPath), changeMeta, changeOps)
 	if err != nil {
 		return err
@@ -465,7 +456,11 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 	if err != nil {
 		return fmt.Errorf("copy source creation: %w", err)
 	}
-	committed, err := e.readCommittedTree(guard)
+	// Only its error counts here, as in writeThroughDelete.
+	if _, err := e.readCommittedTree(guard); err != nil {
+		return err
+	}
+	opened, err := e.openedText()
 	if err != nil {
 		return err
 	}
@@ -479,7 +474,7 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 	if err != nil {
 		return err
 	}
-	copied, err := e.copyPendingListEntry(changeTree, changeMeta, committed, changeOps, op, base)
+	copied, err := e.copyPendingListEntry(changeTree, changeMeta, opened.tree, changeOps, op, base)
 	if err != nil {
 		return err
 	}
@@ -508,12 +503,13 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 // copyPendingListEntry snapshots only this session's source edits. Saved edits
 // live in e.meta rather than the change file, and an unrelated owner's metadata
 // must not acquire a second address merely because this session made a copy.
-// A copied edit has no previous value, because the committed configuration holds
-// nothing at the destination. The exception is a destination that ops, the
-// operations recorded before the copy, deleted or renamed away: committed still
-// holds it, and that value is the one the commit check compares with. Where
-// there is none, base takes its place, never the base of the source.
-func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, committed *config.Tree, ops []config.StructuralOp, op config.StructuralOp, base config.ChangeBase) ([]config.SessionEntry, error) {
+// A copied edit has no previous value, because opened, the committed text behind
+// the view (openedText), holds nothing at the destination. The exception is a
+// destination that ops, the operations recorded before the copy, deleted or
+// renamed away: opened still holds it, and that value is the one the commit
+// check compares with. Where there is none, base takes its place, never the base
+// of the source.
+func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, opened *config.Tree, ops []config.StructuralOp, op config.StructuralOp, base config.ChangeBase) ([]config.SessionEntry, error) {
 	source, err := structuralEntryTokens(e.schema, op, op.OldKey)
 	if err != nil {
 		return nil, err
@@ -524,7 +520,7 @@ func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, 
 	}
 	reused := op
 	reused.OldKey = op.NewKey
-	vacated := !e.recordedOpsProduce(committed, ops, reused, destination.String())
+	vacated := !e.recordedOpsProduce(opened, ops, reused, destination.String())
 	var copied []config.SessionEntry
 	for _, entry := range e.meta.SessionEntriesOrdered(e.schema, e.session.ID, e.tree) {
 		path, err := config.RebaseEditTokens(e.schema, entry.Path, source, destination)
@@ -541,7 +537,7 @@ func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, 
 			if err != nil {
 				return nil, err
 			}
-			entry.Entry.Previous = getValueAtPath(committed, e.schema, original)
+			entry.Entry.Previous = getValueAtPath(opened, e.schema, original)
 		}
 		entry.Entry.Base = config.ChangeBase{}
 		if entry.Entry.Previous == "" {
@@ -1515,8 +1511,8 @@ func (e *Editor) readCommittedTree(guard storage.WriteGuard) (*config.Tree, erro
 // A config that does not read or parse is an error, never an empty answer:
 // an open session editor always has a committed config (NewEditorWithStorage
 // refuses one that does not read or parse), so no caller may take its absence
-// as a config that holds nothing. Doing so would record a wrong Previous
-// value, or judge a committed member absent. The one exception asked for it:
+// as a config that holds nothing. Doing so would record an edit over a config
+// nobody can read, or judge a committed member absent. The one exception asked for it:
 // NewIsolatedCreatingEditor reads a config that does not exist as empty.
 func (e *Editor) readCommittedTreeFrom(guard storage.WriteGuard) (*config.Tree, error) {
 	data, err := e.readCommitted(guard)
