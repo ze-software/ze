@@ -367,6 +367,9 @@ func (b *vppBackendImpl) xcVLANInfo(endIdx interface_types.InterfaceIndex) (xcVL
 }
 
 func (b *vppBackendImpl) basePipeByEnd(idx interface_types.InterfaceIndex) (pipePair, bool) {
+	if bviMeta, isBVI := b.pipeBVIByLoopIndex(idx); isBVI {
+		idx = bviMeta.pipeEnd
+	}
 	if _, isVLAN := b.xcVLANInfo(idx); isVLAN {
 		return pipePair{}, false
 	}
@@ -403,11 +406,15 @@ func (b *vppBackendImpl) createXCVLANLocked(spec iface.VLANSpec, parentIdx inter
 		return baseErr
 	}
 
+	baseParentIdx := parentIdx
+	if bviMeta, isBVI := b.pipeBVIByLoopIndex(parentIdx); isBVI {
+		baseParentIdx = bviMeta.pipeEnd
+	}
 	partnerBaseIdx := basePair.ends[0]
-	if partnerBaseIdx == parentIdx {
+	if partnerBaseIdx == baseParentIdx {
 		partnerBaseIdx = basePair.ends[1]
 	}
-	partnerBaseName, ok := b.names.lookupName(uint32(partnerBaseIdx))
+	partnerBaseName, ok := b.names.lookupName(uint32(b.reportedPipePeer(partnerBaseIdx)))
 	if !ok {
 		return fmt.Errorf("ifacevpp: CreateVLAN(%s): partner cross-connect port at index %d has no Ze name", vlanName, partnerBaseIdx)
 	}
@@ -437,7 +444,7 @@ func (b *vppBackendImpl) createXCVLANLocked(spec iface.VLANSpec, parentIdx inter
 		vlanParent: pair.parent,
 		partnerEnd: pair.ends[1],
 		baseParent: basePair.parent,
-		parentBase: parentIdx,
+		parentBase: baseParentIdx,
 		vlanID:     uint16(spec.VLANID),
 	})
 	b.recordXCVLAN(pair.ends[1], xcVLANMeta{
@@ -504,7 +511,7 @@ func (b *vppBackendImpl) findDormantXCVLANPartner(
 		if partnerIdx == details[i].SwIfIndex {
 			partnerIdx = candidatePair.ends[1]
 		}
-		partnerTag, ours := madeName(tagsByIdx[partnerIdx])
+		partnerTag, ours := xcVLANPartnerTagName(tagsByIdx[partnerIdx])
 		if !ours {
 			continue
 		}
@@ -542,14 +549,18 @@ func (b *vppBackendImpl) promoteDormantXCVLANLocked(
 		}
 	}
 
+	baseParentIdx := parentIdx
+	if bviMeta, isBVI := b.pipeBVIByLoopIndex(parentIdx); isBVI {
+		baseParentIdx = bviMeta.pipeEnd
+	}
 	b.recordXCVLAN(dormantIdx, xcVLANMeta{
 		vlanParent: pair.parent,
 		partnerEnd: partnerEnd,
 		baseParent: baseParent,
-		parentBase: parentIdx,
+		parentBase: baseParentIdx,
 		vlanID:     uint16(spec.VLANID),
 	})
-	b.recordVLANParent(uint32(dormantIdx), uint32(parentIdx))
+	b.recordVLANParent(uint32(dormantIdx), uint32(baseParentIdx))
 	b.names.Add(vlanName, uint32(dormantIdx), vppName)
 	b.recordXCVLANDeleter(vlanName, dormantIdx)
 
@@ -578,12 +589,19 @@ func (b *vppBackendImpl) setInterfaceTagLocked(idx interface_types.InterfaceInde
 	return err
 }
 
+func xcVLANPartnerTagName(tag string) (string, bool) {
+	if name, ours := madeName(tag); ours {
+		return name, true
+	}
+	return strings.CutPrefix(trimCString(tag), pipeBVIPipeTagPrefix)
+}
+
 func (b *vppBackendImpl) deleteXCVLANEndLocked(endName string, endIdx interface_types.InterfaceIndex) error {
 	meta, ok := b.xcVLANInfo(endIdx)
 	if !ok {
 		return fmt.Errorf("ifacevpp: missing cross-connect VLAN metadata for %q (index %d)", endName, endIdx)
 	}
-	partnerName, partnerActive := b.names.lookupName(uint32(meta.partnerEnd))
+	partnerName, partnerActive := b.names.lookupName(uint32(b.reportedPipePeer(meta.partnerEnd)))
 	if partnerActive && partnerName != "" {
 		if bviMeta, hasBVI := b.pipeBVIByEndIndex(endIdx); hasBVI {
 			if err := b.teardownPipeBVILocked(bviMeta); err != nil {
@@ -772,7 +790,7 @@ func (b *vppBackendImpl) reconstructXCVLANs(details []interfaces.SwInterfaceDeta
 		valid := true
 		for slot := range 2 {
 			tag := tagsByIdx[p.ends[slot]]
-			name, isActive := madeName(tag)
+			name, isActive := xcVLANPartnerTagName(tag)
 			if !isActive {
 				name, _ = dormantXCPeerName(tag)
 			}
@@ -786,7 +804,11 @@ func (b *vppBackendImpl) reconstructXCVLANs(details []interfaces.SwInterfaceDeta
 				valid = false
 				break
 			}
-			basePair, isPipe := b.pipeByEnd(interface_types.InterfaceIndex(baseIdx))
+			baseEndIdx := interface_types.InterfaceIndex(baseIdx)
+			if bviMeta, isBVI := b.pipeBVIByLoopIndex(baseEndIdx); isBVI {
+				baseEndIdx = bviMeta.pipeEnd
+			}
+			basePair, isPipe := b.pipeByEnd(baseEndIdx)
 			if !isPipe {
 				valid = false
 				break
@@ -800,7 +822,7 @@ func (b *vppBackendImpl) reconstructXCVLANs(details []interfaces.SwInterfaceDeta
 				break
 			}
 			matchedBaseParent = basePair.parent
-			baseIdxs[slot] = interface_types.InterfaceIndex(baseIdx)
+			baseIdxs[slot] = baseEndIdx
 			vids[slot] = vid
 		}
 		if !valid {

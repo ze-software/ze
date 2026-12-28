@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/iface/ifacekind"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -244,6 +245,36 @@ func linuxSides(active *config.Tree) ([]linuxSide, error) {
 	ifaceTree := active.GetContainer(interfaceRoot)
 	var sides []linuxSide
 	for _, of := range iface.HostSideLists() {
+		portList := ifacekind.Of(of.Name).PortList
+		if portList != "" {
+			for _, xcName := range activeEntryNames(ifaceTree, of.Name) {
+				xc := ifaceTree.GetList(of.Name)[xcName]
+				if xc == nil {
+					continue
+				}
+				ports := xc.GetList(portList)
+				for _, name := range activeEntryNames(xc, portList) {
+					if barred[name] {
+						continue
+					}
+					side := linuxSide{name: name, kind: of.Kind}
+					for _, unit := range enabledUnits(ports[name]) {
+						addresses := prefixAddresses(unitPrefixes(unit))
+						id, tagged := unitVLAN(unit)
+						if !tagged {
+							side.addresses = append(side.addresses, addresses...)
+							continue
+						}
+						vlan := linuxSide{name: name + "." + strconv.Itoa(id), kind: of.Kind, addresses: addresses}
+						if !barred[vlan.name] {
+							sides = append(sides, vlan)
+						}
+					}
+					sides = append(sides, side)
+				}
+			}
+			continue
+		}
 		entries := ifaceTree.GetList(of.Name)
 		for _, name := range activeEntryNames(ifaceTree, of.Name) {
 			if barred[name] {

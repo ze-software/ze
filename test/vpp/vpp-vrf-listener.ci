@@ -277,6 +277,15 @@ interface {
 			}
 		}
 	}
+	cross-connect xc1 {
+		port xc-c {
+		}
+		port xc-d {
+		}
+	}
+	bridge br0 {
+		member [ xc-a xc-c ];
+	}
 }
 network {
 	instance red {

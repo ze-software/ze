@@ -130,7 +130,7 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 			if partnerIdx == idx {
 				partnerIdx = pair.ends[1]
 			}
-			partnerName, _ := b.names.lookupName(uint32(partnerIdx))
+			partnerName, _ := b.names.lookupName(uint32(b.reportedPipePeer(partnerIdx)))
 			b.recordPipeDeleterForEnd(name, partnerName, pair.parent, idx, partnerIdx)
 		}
 	default: // A bridge BVI or promoted pipe BVI retains its custom deleter recorded in reconstructBridgeDomains; loopbacks and VLANs delete by index.
@@ -149,7 +149,7 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 				if partnerIdx == bviMeta.pipeEnd {
 					partnerIdx = pair.ends[1]
 				}
-				partnerName, _ := b.names.lookupName(uint32(partnerIdx))
+				partnerName, _ := b.names.lookupName(uint32(b.reportedPipePeer(partnerIdx)))
 				b.recordPipeDeleterForEnd(name, partnerName, pair.parent, bviMeta.pipeEnd, partnerIdx)
 			}
 		}

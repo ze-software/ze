@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -57,6 +58,7 @@ func hostSideTrees(cfg *ifaceConfig, devices map[string]string) []hostSideTree {
 				side:     HostSideRequest{Interface: device, Configured: e.Name, HostName: e.Name, Kind: kind.HostSide},
 				disabled: e.Disable,
 			}
+			var xcVLANs []hostSideTree
 			for j := range e.Units {
 				u := &e.Units[j]
 				if u.Disable {
@@ -66,28 +68,74 @@ func hostSideTrees(cfg *ifaceConfig, devices map[string]string) []hostSideTree {
 					continue
 				}
 				name := unitOSName(e.Name, u)
+				if kind.Name == zeTypeCrossConnect {
+					// On VPP each cross-connect VLAN unit is an independent pipe pair
+					// promoted to its own BVI loopback, not a Linux sub-interface over
+					// the base port's TAP. Emit each enabled unit as a standalone
+					// HostSideTunnel tree so its LCP TAP does not depend on auto-subint
+					// or an unbridged base port.
+					xcVLANs = append(xcVLANs, hostSideTree{
+						side: HostSideRequest{
+							Interface: unitOSName(device, u), Configured: name, HostName: name, Kind: kind.HostSide,
+						},
+						disabled: e.Disable,
+					})
+					continue
+				}
 				tree.vlans = append(tree.vlans, hostSideVLAN{unit: u, side: HostSideRequest{
 					Interface: unitOSName(device, u), Configured: name, HostName: name,
 					Kind: HostSideVLAN, Parent: device,
 				}})
 			}
 			trees = append(trees, tree)
+			trees = append(trees, xcVLANs...)
 		}
 	}
 	return trees
 }
 
 // hostSideBarred answers the devices of cfg that get no Linux side because they carry the traffic
-// of another interface: the members of a bond and the destinations of a mirror.
+// of another interface: the members of a bond, the members of a bridge, and the destinations of a mirror.
 func hostSideBarred(cfg *ifaceConfig, devices map[string]string) map[string]bool {
 	barred := make(map[string]bool)
-	for device := range bondMemberDevices(cfg, newInterfaceTargets(cfg, devices)) {
+	targets := newInterfaceTargets(cfg, devices)
+	for device := range bondMemberDevices(cfg, targets) {
+		barred[device] = true
+	}
+	for device := range bridgeMemberDevices(cfg, targets) {
 		barred[device] = true
 	}
 	for _, mirror := range indexMirrorSpecs(cfg, devices) {
 		barred[mirror.ingress], barred[mirror.egress] = true, true
 	}
 	return barred
+}
+
+func bridgeMemberDevices(cfg *ifaceConfig, targets interfaceTargets) map[string]bool {
+	if cfg == nil {
+		return nil
+	}
+	if len(cfg.Bridge) == 0 {
+		return nil
+	}
+	var members map[string]bool
+	for i := range cfg.Bridge {
+		e := &cfg.Bridge[i]
+		if e.Disable {
+			continue
+		}
+		for _, member := range e.Members {
+			device, bound := targets.device(member)
+			if !bound {
+				continue
+			}
+			if members == nil {
+				members = make(map[string]bool)
+			}
+			members[device] = true
+		}
+	}
+	return members
 }
 
 // hostSideBackend answers the capability of b, for a config whose data plane is outside Linux.
@@ -249,7 +297,8 @@ func (p *hostSidePass) release(previous *ifaceConfig, devices, previousDevices m
 		if stays[tree.side.Interface] != "" {
 			continue
 		}
-		if tree.side.Kind == HostSidePort || p.barred[tree.side.Interface] {
+		if tree.side.Kind == HostSidePort || p.barred[tree.side.Interface] ||
+			(tree.side.Kind == HostSideTunnel && tree.disabled && p.before[tree.side.Interface]) {
 			leaving = append(leaving, tree)
 		}
 	}
@@ -258,7 +307,8 @@ func (p *hostSidePass) release(previous *ifaceConfig, devices, previousDevices m
 		if stays[tree.side.Interface] == tree.side.HostName {
 			continue
 		}
-		if tree.side.Kind == HostSidePort || p.barred[tree.side.Interface] {
+		if tree.side.Kind == HostSidePort || p.barred[tree.side.Interface] ||
+			(tree.side.Kind == HostSideTunnel && strings.ContainsRune(tree.side.Interface, '.')) {
 			leaving = append(leaving, tree)
 		}
 	}

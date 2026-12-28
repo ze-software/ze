@@ -10,6 +10,7 @@ Primary design document for the BGP engine subsystem (`internal/component/bgp`),
 
 - **No policy or RIB state in the engine:** Adj-RIB-In, Loc-RIB, best-path selection, route server, route reflector, Graceful Restart state, RPKI, and BMP live in removable plugins under `internal/component/bgp/plugins/`.
 - **Compile-out feature gate:** `internal/component/bgp` compiles under build tag `ze_bgp` through the generated `internal/component/plugin/all/all_ze_bgp.go`. Always-on code never imports it.
+- **VPP `cross-connect` BGP admission:** When `interface backend vpp` is active with host LCP mirroring enabled (`vpp.lcp.enabled` true and `vpp.lcp.netns` empty), unbridged `cross-connect` ports and per-VLAN `cross-connect` units receive BVI-wrapped LCP TAPs (`HostSideTunnel`) in Ze's mirrored Linux VRFs, so `validateBGPVPPCrossConnect` admits single-hop eBGP/iBGP across them while continuing to refuse sessions over non-LCP or bridged `cross-connect` ports.
 - **Core wire leaves stay separate:** Pure wire codecs, registries, and encoding contexts with no config lifecycle live in `internal/core/bgp/` (documented in [../wire/README.md](../wire/README.md)).
 
 ## Architecture Overview

@@ -9,7 +9,7 @@
 | Release reason | Option A (owner choice, 2026-12-21) keeps unproven VPP v26.06 behaviors refused at verify in Phase 3/Phase 7; this spec tracks the spike, design, and implementation to support them properly. |
 | RFC gaps | - |
 | Depends | spec-vrf (closed), spec-vrf-7-firewall-and-conntrack (closed) |
-| Phase | 5/6 |
+| Phase | 6/6 |
 | Disposition | REWORK against HEAD (`fcad0851cd`, baseline `ff05e60682` 2026-12-21, checked `2026-12-27`): Phase 3 landed untagged `pipe` cross-connects (`pipe.go`) and Option A refusals split across `cross_connect_vpp.go`, `vpp_cross_connect.go`, and `listener_address.go`; `vpp-deployment-reference.md` recorded pinned `v26.06` `pipe.c` and BVI L2FIB facts; `spec-vrf-7-firewall-and-conntrack` placed NAT44-ED planner checks in `nat_plan.go`/`tree_check.go`. Design reworked onto concrete VPP primitives, Phase 1 `ze-vpp-deployment` spike gates, and complete `## Design documents`. |
 | Handoff | - |
 | Updated | 2026-12-28 |
@@ -555,8 +555,8 @@ Verified directly against producing files at `HEAD`:
 - [x] Lift Phase 7 non-default NAT44-ED and `refuseNonZeroNATVRF` refusals for Ze VRF tables, pass `test/vpp/vpp-nat44-multi-ni.ci` (`20/20` on `Rex Claude`), and update `docs/architecture/firewall/fw-6-firewall-vpp.md` and `docs/guide/firewall.md`
 
 ### Phase 5: Item 3 — BGP / LCP Across VPP `cross-connect` (`internal/plugins/iface/vpp`, `internal/component/bgp/config`, `internal/plugins/networkinstance`)
-- [ ] Apply the Phase-1-settled LCP cross-connect mechanism (`pipe` `HostSideOwned` LCP TAP + mirrored Linux VRF; plus optional `0111` VPP patch or TAP+L2-xconnect fallback if resolved) and lift `validateBGPVPPCrossConnect` + `refuseNonLCPAddressListener`
-- [ ] Pass `test/vpp/vpp-cc-bgp.ci` (`20/20` on `Rex Claude`), update `docs/features/interfaces.md` and `docs/architecture/bgp/README.md`
+- [x] Apply the Phase-1-settled LCP cross-connect mechanism (`pipe` `HostSideOwned` LCP TAP + mirrored Linux VRF; plus optional `0111` VPP patch or TAP+L2-xconnect fallback if resolved) and lift `validateBGPVPPCrossConnect` + `refuseNonLCPAddressListener`
+- [x] Pass `test/vpp/vpp-cc-bgp.ci` (`20/20` on `Rex Claude`), update `docs/features/interfaces.md` and `docs/architecture/bgp/README.md`
 
 ### Phase 6: Public Pages, Source Anchors & Final Closure Verification
 - [ ] Update `features/network-instance.md`, `docs/guide/network-instances.md`, `docs/guide/vpp.md`, READMEs, and verify `./le spec citation anchors` + `ai/INDEX.md`

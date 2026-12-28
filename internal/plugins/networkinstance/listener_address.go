@@ -190,7 +190,7 @@ func (j *listenerJudge) refuseVPPListener(entry *config.ListenerEntry) error {
 		var why, fix textbuf.Buffer
 		why.Str("network instance ").Str(entry.Instance).
 			Str(" has no enabled interface with an LCP host shadow, so no Linux VRF device can carry the listener")
-		fix.Str("assign an enabled LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, or bond) to network instance ").
+		fix.Str("assign an enabled LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, bond, or cross-connect) to network instance ").
 			Str(entry.Instance)
 		return listenerOnVPPWith(entry, why.String(), fix.String())
 	}
@@ -198,8 +198,8 @@ func (j *listenerJudge) refuseVPPListener(entry *config.ListenerEntry) error {
 }
 
 // refuseNonLCPAddressListener rejects a VPP listener whose explicit bind IP is
-// held solely by interfaces with no LCP host shadow (such as cross-connect
-// pipe ports in default or a named instance).
+// held solely by interfaces with no Linux LCP host shadow in Ze's host
+// namespace (such as bridge interfaces or un-mirrored cross-connect ports).
 func (j *listenerJudge) refuseNonLCPAddressListener(
 	entry *config.ListenerEntry,
 	address netip.Addr,
@@ -216,7 +216,7 @@ func (j *listenerJudge) refuseNonLCPAddressListener(
 		why.Str("address ").Str(address.String()).Str(" is configured only on ").Str(holders[0].Interface).
 			Str(", which has no LCP host shadow on VPP")
 		fix.Str("move ").Str(address.String()).
-			Str(" to an LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, or bond) in network instance ").
+			Str(" to an LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, bond, or cross-connect) in network instance ").
 			Str(entry.Instance)
 		return listenerOnVPPWith(entry, why.String(), fix.String())
 	}
@@ -224,21 +224,35 @@ func (j *listenerJudge) refuseNonLCPAddressListener(
 	if len(xcPorts) == 0 {
 		return nil
 	}
+	lcpEnabled, lcpNetns := vppLCPHostSettings(j.root)
+	bridgeMembers := vppBridgeMemberSet(j.root)
 	for _, h := range holders {
 		if !xcPorts[h.Interface] {
 			return nil
 		}
+		if lcpEnabled && lcpNetns == "" && !bridgeMembers[h.Interface] {
+			return nil
+		}
 	}
-	var problem, fix textbuf.Buffer
+	var problem, why, fix textbuf.Buffer
 	problem.Str(entry.Path).Str(": a listener cannot bind ").Str(address.String()).
 		Str(" on cross-connect port ").Str(holders[0].Interface).Str(" with interface backend vpp")
 	fix.Str("move ").Str(address.String()).
-		Str(" to an LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, or bond)")
-	return opererr.New(
-		problem.String(),
-		"VPP pipe cross-connect ports have no Linux LCP host shadow, so host listeners cannot bind their addresses",
-		fix.String(),
-	)
+		Str(" to an LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, bond, or cross-connect)")
+	switch {
+	case !lcpEnabled:
+		why.Str("VPP cross-connect port ").Str(holders[0].Interface).
+			Str(" has no Linux LCP host shadow while vpp lcp enabled is false, so host listeners cannot bind its addresses")
+		fix.Str(", or set vpp lcp enabled true")
+	case lcpNetns != "":
+		why.Str("with vpp lcp netns ").Str(lcpNetns).
+			Str(" set, LCP mirrors live in that namespace instead of Ze's host namespace where listeners open")
+		fix.Str(", or delete vpp lcp netns")
+	default:
+		why.Str("cross-connect port ").Str(holders[0].Interface).
+			Str(" is enslaved to a bridge and has no Linux LCP host shadow on VPP, so host listeners cannot bind its addresses")
+	}
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 func vppCrossConnectPortSet(root map[string]any) map[string]bool {
@@ -254,9 +268,37 @@ func vppCrossConnectPortSet(root map[string]any) map[string]bool {
 	for _, entry := range entries {
 		for _, port := range configvalue.ListEntries(entry.Fields["port"]) {
 			ports[port.Key] = true
+			for _, unit := range configvalue.ListEntries(port.Fields["unit"]) {
+				if _, unitDisabled := unit.Fields["disable"]; unitDisabled {
+					continue
+				}
+				if vlanID, _ := unit.Fields["vlan-id"].(string); vlanID != "" {
+					ports[port.Key+"."+vlanID] = true
+				}
+			}
 		}
 	}
 	return ports
+}
+
+func vppBridgeMemberSet(root map[string]any) map[string]bool {
+	section, _ := root[interfaceSection].(map[string]any)
+	if len(section) == 0 {
+		return nil
+	}
+	var members map[string]bool
+	for _, br := range configvalue.ListEntries(section["bridge"]) {
+		if _, disabled := br.Fields["disable"]; disabled {
+			continue
+		}
+		for _, member := range configvalue.LeafList(br.Fields["member"]) {
+			if members == nil {
+				members = make(map[string]bool)
+			}
+			members[member] = true
+		}
+	}
+	return members
 }
 
 // listenerOnVPPWith builds the VPP named-instance listener refusal with a
@@ -323,8 +365,8 @@ func (j *listenerJudge) hasLCPShadowedInterface(instance string) bool {
 
 // lcpEligibleInterfaces returns the set of configured interface names (and
 // VLAN unit names `<entry>.<vlan-id>`) in root that are enabled, not bond
-// members, not mirror destinations, and belong to a kind with an LCP host
-// shadow (ifacekind.Names.HostSide).
+// members, not bridge members, not mirror destinations, and belong to a kind
+// with an LCP host shadow (ifacekind.Names.HostSide).
 func lcpEligibleInterfaces(root map[string]any, kinds []string) map[string]bool {
 	section, _ := root[interfaceSection].(map[string]any)
 	if len(section) == 0 {
@@ -332,7 +374,18 @@ func lcpEligibleInterfaces(root map[string]any, kinds []string) map[string]bool 
 	}
 	excluded := make(map[string]bool)
 	for _, bond := range configvalue.ListEntries(section["bond"]) {
+		if _, disabled := bond.Fields["disable"]; disabled {
+			continue
+		}
 		for _, member := range configvalue.LeafList(bond.Fields["member"]) {
+			excluded[member] = true
+		}
+	}
+	for _, br := range configvalue.ListEntries(section["bridge"]) {
+		if _, disabled := br.Fields["disable"]; disabled {
+			continue
+		}
+		for _, member := range configvalue.LeafList(br.Fields["member"]) {
 			excluded[member] = true
 		}
 	}
@@ -355,13 +408,12 @@ func lcpEligibleInterfaces(root map[string]any, kinds []string) map[string]bool 
 		}
 		for _, entry := range configvalue.ListEntries(section[kind]) {
 			for _, dev := range ifacekind.Devices(kind, entry.Key, entry.Fields) {
-				if excluded[dev.Name] {
-					continue
-				}
 				if _, disabled := dev.Fields["disable"]; disabled {
 					continue
 				}
-				eligible[dev.Name] = true
+				if !excluded[dev.Name] {
+					eligible[dev.Name] = true
+				}
 				for _, unit := range configvalue.ListEntries(dev.Fields["unit"]) {
 					vlanID, _ := unit.Fields["vlan-id"].(string)
 					if vlanID == "" {

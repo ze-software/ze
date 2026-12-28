@@ -1,0 +1,347 @@
+# Test: BGP and LCP TAP mirroring across VPP cross-connect ports and VLANs
+#
+# QUESTION: under `backend vpp`, does `ze config validate` accept BGP sessions
+# and named-instance host listeners across unbridged `cross-connect` ports and
+# per-VLAN `cross-connect` units when host LCP mirroring is active (while
+# refusing when `vpp.lcp.enabled` is false, `vpp.lcp.netns` is set, or the
+# port is a `bridge` member), and does the stubbed daemon promote unbridged
+# `cross-connect` ends to private BVI loopbacks (`ze-xc-bvi:<port>`) before
+# creating LCP pairs, adopt on restart, and tear down cleanly on reload?
+# WHY NOT A UNIT TEST: `ze config validate` runs multi-component validation across
+# iface, bgp/config, and networkinstance, while LCP host-side pairing requires
+# Linux netlink discovery alongside strict GoVPP sequencing across start,
+# restart, and SIGHUP reload.
+#
+# VALIDATES: spec-vrf-vpp-advanced Phase 5 (AC-4)
+# PREVENTS: spurious refusal of LCP-mirrored VPP cross-connect BGP/listeners,
+#           calling lcp_itf_pair_add_del directly on raw pipe sub-interfaces,
+#           creating LCP pairs for bridged pipe ends, or leaking BVIs/LCPs/pipes
+#           on reload removal.
+#
+# RUN: ./le test vpp -a --pattern vpp-cc-bgp
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.test.kernelcap.force:value=iface-vrf=present
+
+tmpfs=cc-bgp-valid.conf:terminator=EOF_CC_BGP_OK
+vpp {
+	enabled true;
+	external true;
+	lcp {
+		enabled true;
+	}
+}
+fib {
+	vpp { }
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.1/30 ];
+				}
+			}
+			unit 10 {
+				vlan-id 10;
+				ipv4 {
+					address [ 10.254.10.1/30 ];
+				}
+			}
+		}
+		port xc-b {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.2/30 ];
+				}
+			}
+			unit 10 {
+				vlan-id 10;
+				ipv4 {
+					address [ 10.254.10.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ xc-a xc-a.10 ];
+		bgp {
+			router-id 10.254.0.1;
+			session {
+				asn {
+					local 65001;
+				}
+			}
+			peer to-blue {
+				session {
+					asn {
+						local 65001;
+						remote 65002;
+					}
+				}
+				connection {
+					local {
+						ip 10.254.0.1;
+					}
+					remote {
+						ip 10.254.0.2;
+					}
+				}
+			}
+			peer to-blue-v10 {
+				session {
+					asn {
+						local 65001;
+						remote 65002;
+					}
+				}
+				connection {
+					local {
+						ip 10.254.10.1;
+					}
+					remote {
+						ip 10.254.10.2;
+					}
+				}
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ xc-b xc-b.10 ];
+	}
+}
+EOF_CC_BGP_OK
+
+tmpfs=cc-bgp-lcp-disabled.conf:terminator=EOF_CC_BGP_NO_LCP
+vpp {
+	enabled true;
+	external true;
+	lcp {
+		enabled false;
+	}
+}
+fib {
+	vpp { }
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.1/30 ];
+				}
+			}
+		}
+		port xc-b {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ xc-a ];
+		bgp {
+			router-id 10.254.0.1;
+			session {
+				asn {
+					local 65001;
+				}
+			}
+			peer to-blue {
+				session {
+					asn {
+						local 65001;
+						remote 65002;
+					}
+				}
+				connection {
+					local {
+						ip 10.254.0.1;
+					}
+					remote {
+						ip 10.254.0.2;
+					}
+				}
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ xc-b ];
+	}
+}
+EOF_CC_BGP_NO_LCP
+
+tmpfs=cc-bgp-netns-set.conf:terminator=EOF_CC_BGP_NETNS
+vpp {
+	enabled true;
+	external true;
+	lcp {
+		enabled true;
+		netns dataplane;
+	}
+}
+fib {
+	vpp { }
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.1/30 ];
+				}
+			}
+		}
+		port xc-b {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ xc-a ];
+		bgp {
+			router-id 10.254.0.1;
+			session {
+				asn {
+					local 65001;
+				}
+			}
+			peer to-blue {
+				session {
+					asn {
+						local 65001;
+						remote 65002;
+					}
+				}
+				connection {
+					local {
+						ip 10.254.0.1;
+					}
+					remote {
+						ip 10.254.0.2;
+					}
+				}
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ xc-b ];
+	}
+}
+EOF_CC_BGP_NETNS
+
+tmpfs=cc-bgp-bridged-refused.conf:terminator=EOF_CC_BGP_BR
+vpp {
+	enabled true;
+	external true;
+	lcp {
+		enabled true;
+	}
+}
+fib {
+	vpp { }
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.1/30 ];
+				}
+			}
+		}
+		port xc-b {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.2/30 ];
+				}
+			}
+		}
+	}
+	cross-connect xc1 {
+		port xc-c {
+		}
+		port xc-d {
+		}
+	}
+	bridge br0 {
+		member [ xc-a xc-c ];
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ xc-a ];
+		bgp {
+			router-id 10.254.0.1;
+			session {
+				asn {
+					local 65001;
+				}
+			}
+			peer to-blue {
+				session {
+					asn {
+						local 65001;
+						remote 65002;
+					}
+				}
+				connection {
+					local {
+						ip 10.254.0.1;
+					}
+					remote {
+						ip 10.254.0.2;
+					}
+				}
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ xc-b ];
+	}
+}
+EOF_CC_BGP_BR
+
+cmd=foreground:seq=1:exec=ze config validate cc-bgp-valid.conf:exit=0
+
+cmd=foreground:seq=2:exec=ze config validate cc-bgp-lcp-disabled.conf:exit=1
+expect=stdout:contains=cross-connect
+expect=stdout:contains=set vpp lcp enabled true
+
+cmd=foreground:seq=3:exec=ze config validate cc-bgp-netns-set.conf:exit=1
+expect=stdout:contains=cross-connect
+expect=stdout:contains=delete vpp lcp netns
+
+cmd=foreground:seq=4:exec=ze config validate cc-bgp-bridged-refused.conf:exit=1
+expect=stdout:contains=cross-connect
+expect=stdout:contains=bridge
+
+cmd=foreground:seq=5:exec=le test fixture vpp/vpp-cc-bgp $PORT:timeout=100s:exit=0
+expect=stderr:pattern=OK: VPP cross-connect BGP LCP BVI wrapping, bridged-port exclusion, restart adoption, and teardown verified with zero unhandled

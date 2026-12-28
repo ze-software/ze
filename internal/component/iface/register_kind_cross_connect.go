@@ -48,7 +48,8 @@ func init() {
 		Supported:      true,
 		SupportedOrder: 32,
 		Manageable:     true,
-		Names:          ifacekind.Names{PortList: crossConnectPort},
+		HostSide:       HostSideTunnel,
+		Names:          ifacekind.Names{PortList: crossConnectPort, HostSide: true},
 		FurtherDevices: func(cfg *ifaceConfig) []furtherDevice {
 			further := make([]furtherDevice, 0, len(cfg.CrossConnect))
 			for i := range cfg.CrossConnect {

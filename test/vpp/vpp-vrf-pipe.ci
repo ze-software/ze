@@ -115,6 +115,9 @@ tmpfs=pipe-bgp-refused.conf:terminator=EOF_PIPE_BGP
 vpp {
 	enabled true;
 	external true;
+	lcp {
+		enabled false;
+	}
 }
 interface {
 	backend vpp;

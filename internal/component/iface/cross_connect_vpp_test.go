@@ -22,8 +22,8 @@ import (
 // maps / CoS profiles on per-VLAN pipes (unsupported without 802.1Q tags)
 // slipping past verify.
 func TestCrossConnectVPPVerifyRefusals(t *testing.T) {
-	t.Run("cross-connect has no LCP host shadow", func(t *testing.T) {
-		assert.False(t, ifacekind.Of(zeTypeCrossConnect).HostSide)
+	t.Run("cross-connect exposes LCP host shadow capability", func(t *testing.T) {
+		assert.True(t, ifacekind.Of(zeTypeCrossConnect).HostSide)
 	})
 
 	t.Run("allows vlan-id unit on cross-connect port under vpp", func(t *testing.T) {

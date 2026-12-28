@@ -532,11 +532,11 @@ func (b *vppBackendImpl) populateNameMap() error {
 		}
 		b.names.Add(name, uint32(details[i].SwIfIndex), vppName)
 	}
-	b.reconstructXCVLANs(details)
 	errs := make([]error, 0, len(kept))
 	if err := b.reconstructBridgeDomains(details); err != nil {
 		errs = append(errs, err)
 	}
+	b.reconstructXCVLANs(details)
 	for name, found := range kept {
 		errs = append(errs, b.adoptKept(name, found))
 	}

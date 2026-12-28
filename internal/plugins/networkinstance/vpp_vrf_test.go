@@ -216,54 +216,81 @@ func TestVPPListenerAdmissionConditions(t *testing.T) {
 		_ = netip.IPv4Unspecified()
 	})
 
-	t.Run("refuses listener bound to cross-connect port IP in mixed LCP instance and default", func(t *testing.T) {
+	t.Run("admits cross-connect ports under host LCP and refuses when bridged or LCP disabled", func(t *testing.T) {
 		mixedReg, err := ni.NewRegistry([]ni.Instance{
 			{Name: "mgmt", TableID: 1000, Interfaces: []string{"wan0", "xc-a"}},
 			{Name: "xconly", TableID: 1007, Interfaces: []string{"xc-b"}},
 		})
 		require.NoError(t, err)
-		root := baseRoot()
-		mustMap(t, root, "interface")["cross-connect"] = map[string]any{
-			"xc0": map[string]any{
-				"port": map[string]any{
-					"xc-a": map[string]any{
-						"unit": map[string]any{
-							"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.1/30"}}},
+		makeXCRoot := func() map[string]any {
+			root := baseRoot()
+			mustMap(t, root, "interface")["cross-connect"] = map[string]any{
+				"xc0": map[string]any{
+					"port": map[string]any{
+						"xc-a": map[string]any{
+							"unit": map[string]any{
+								"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.1/30"}}},
+							},
 						},
-					},
-					"xc-b": map[string]any{
-						"unit": map[string]any{
-							"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.2/30"}}},
+						"xc-b": map[string]any{
+							"unit": map[string]any{
+								"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.2/30"}}},
+							},
 						},
-					},
-					"xc-def": map[string]any{
-						"unit": map[string]any{
-							"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.5/30"}}},
+						"xc-def": map[string]any{
+							"unit": map[string]any{
+								"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.5/30"}}},
+							},
 						},
 					},
 				},
-			},
+			}
+			return root
 		}
 		allKinds := append(slices.Clone(kinds), "cross-connect")
-		j := listenerJudge{instances: mixedReg, root: root, kinds: allKinds, vpp: true, addresses: map[string]*ni.InstanceAddresses{}}
+		j := listenerJudge{instances: mixedReg, root: makeXCRoot(), kinds: allKinds, vpp: true, addresses: map[string]*ni.InstanceAddresses{}}
 
-		// Named instance holding only cross-connect port xc-b is rejected.
+		// Named instance holding only unbridged cross-connect port xc-b is admitted under host LCP.
 		xcOnly := entryFor("xconly", "0.0.0.0")
-		err = j.refuse(&xcOnly)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "LCP host shadow")
+		assert.NoError(t, j.refuse(&xcOnly))
 
-		// Named instance with both wan0 (LCP) and xc-a rejects explicit bind to xc-a's IP.
+		// Named instance explicit bind to xc-a's IP and default explicit bind to xc-def's IP are admitted.
 		onXCAddr := entryFor("mgmt", "203.0.113.1")
-		err = j.refuse(&onXCAddr)
+		assert.NoError(t, j.refuse(&onXCAddr))
+
+		onDefaultXC := entryFor(ni.DefaultName, "203.0.113.5")
+		assert.NoError(t, j.refuse(&onDefaultXC))
+
+		// Bridging a cross-connect port bars its LCP host shadow in both named and default instances.
+		bridgedRoot := makeXCRoot()
+		mustMap(t, bridgedRoot, "interface")["bridge"] = map[string]any{
+			"br0": map[string]any{
+				"member": []any{"xc-a", "xc-b", "xc-def"},
+			},
+		}
+		jBridged := listenerJudge{instances: mixedReg, root: bridgedRoot, kinds: allKinds, vpp: true, addresses: map[string]*ni.InstanceAddresses{}}
+		require.Error(t, jBridged.refuse(&xcOnly))
+		err = jBridged.refuse(&onXCAddr)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no LCP host shadow")
-
-		// Default instance rejects explicit bind to cross-connect port xc-def's IP.
-		onDefaultXC := entryFor(ni.DefaultName, "203.0.113.5")
-		err = j.refuse(&onDefaultXC)
+		err = jBridged.refuse(&onDefaultXC)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "cross-connect port xc-def")
+
+		// Default-instance explicit bind to a cross-connect IP is still refused when vpp.lcp.enabled is false or netns is set.
+		disabledRoot := makeXCRoot()
+		mustMap(t, mustMap(t, disabledRoot, "vpp"), "lcp")["enabled"] = "false"
+		jDisabled := listenerJudge{instances: mixedReg, root: disabledRoot, kinds: allKinds, vpp: true, addresses: map[string]*ni.InstanceAddresses{}}
+		err = jDisabled.refuse(&onDefaultXC)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "set vpp lcp enabled true")
+
+		netnsRoot := makeXCRoot()
+		mustMap(t, mustMap(t, netnsRoot, "vpp"), "lcp")["netns"] = "dataplane"
+		jNetns := listenerJudge{instances: mixedReg, root: netnsRoot, kinds: allKinds, vpp: true, addresses: map[string]*ni.InstanceAddresses{}}
+		err = jNetns.refuse(&onDefaultXC)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "delete vpp lcp netns")
 	})
 }
 

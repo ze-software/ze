@@ -685,7 +685,17 @@ func (v *vppWithMirroredInstances) SetInterfaceTable(name string, id uint32) err
 	return nil
 }
 func (v *vppWithMirroredInstances) TableCreatorIn(_ uint32, _ func(string) uint32) DeviceCreator {
-	return v.hostSideVPP
+	return v
+}
+
+func (v *vppWithMirroredInstances) CreateVeth(name, peerName string) error {
+	v.ensureMaps()
+	v.nextIndex += 2
+	idx0 := v.nextIndex - 1
+	idx1 := v.nextIndex
+	v.ifaces[name] = fakeIface{name: name, linkType: TypeVeth, index: idx0, peerIndex: idx1}
+	v.ifaces[peerName] = fakeIface{name: peerName, linkType: TypeVeth, index: idx1, peerIndex: idx0}
+	return nil
 }
 
 func (v *vppWithMirroredInstances) EnsureHostSide(req HostSideRequest) (HostSideResult, error) {
@@ -783,4 +793,98 @@ func TestVPPHostSideVRFMirrorAndEnslavement(t *testing.T) {
 			})
 		}
 	})
+}
+
+// VALIDATES: spec-vrf-vpp-advanced Phase 5 (AC-4): VPP cross-connect ports and
+// per-VLAN cross-connect units receive standalone HostSideTunnel LCP TAPs
+// regardless of auto-subint, active bridge members are barred from LCP
+// pairing, and disabling a port or removing a cross-connect VLAN unit cleans up
+// its LCP TAP and VRF enslavement before Phase 2 DeleteVLAN.
+// PREVENTS: bridged cross-connect ports getting LCP TAPs, cross-connect VLANs
+// failing LCP pairing under auto-subint false, or leaked LCP pairs on reload.
+func TestCrossConnectHostSideTreesAndBridgeExclusion(t *testing.T) {
+	reg, err := networkinstance.NewRegistry([]networkinstance.Instance{
+		{Name: "red", TableID: 1001, Interfaces: []string{"xc-a", "xc-a.10"}},
+		{Name: "blue", TableID: 1002, Interfaces: []string{"xc-b", "xc-b.10"}},
+	})
+	require.NoError(t, err)
+
+	baseCfg := func(withBridge, withVLAN, disablePortA bool) *ifaceConfig {
+		portA := ifaceEntry{
+			Name:    "xc-a",
+			Disable: disablePortA,
+			Units:   []unitEntry{{Label: "0", Addresses: []string{"10.254.0.1/30"}}},
+		}
+		if withVLAN {
+			portA.Units = append(portA.Units, unitEntry{Label: "10", VLANID: 10, Addresses: []string{"10.254.10.1/30"}})
+		}
+		portB := ifaceEntry{
+			Name:  "xc-b",
+			Units: []unitEntry{{Label: "0", Addresses: []string{"10.254.0.2/30"}}},
+		}
+		if withVLAN {
+			portB.Units = append(portB.Units, unitEntry{Label: "10", VLANID: 10, Addresses: []string{"10.254.10.2/30"}})
+		}
+		cfg := &ifaceConfig{
+			Backend: vppBackendName,
+			CrossConnect: []crossConnect{{
+				Name:  "xc0",
+				Ports: [2]ifaceEntry{portA, portB},
+			}},
+			Instances: reg,
+		}
+		if withBridge {
+			cfg.Bridge = []bridgeEntry{{
+				Name:    "br0",
+				Members: []string{"xc-a"},
+			}}
+		}
+		return cfg
+	}
+
+	trees := hostSideTrees(baseCfg(false, true, false), map[string]string{
+		"xc-a": "xc-a",
+		"xc-b": "xc-b",
+	})
+	gotKinds := make(map[string]HostSideKind, len(trees))
+	for i := range trees {
+		assert.Empty(t, trees[i].vlans, "cross-connect VLANs must emit standalone HostSideTunnel trees, not child HostSideVLANs")
+		gotKinds[trees[i].side.Interface] = trees[i].side.Kind
+	}
+	assert.Equal(t, map[string]HostSideKind{
+		"xc-a":    HostSideTunnel,
+		"xc-a.10": HostSideTunnel,
+		"xc-b":    HostSideTunnel,
+		"xc-b.10": HostSideTunnel,
+	}, gotKinds)
+
+	// Bridged cross-connect base port is barred, while unbridged ports and
+	// independent per-VLAN pipe ends stay unbarred.
+	cfgBridged := baseCfg(true, true, false)
+	barred := hostSideBarred(cfgBridged, map[string]string{"xc-a": "xc-a", "xc-b": "xc-b"})
+	assert.True(t, barred["xc-a"])
+	assert.False(t, barred["xc-b"])
+	assert.False(t, barred["xc-a.10"])
+
+	vpp := &vppWithMirroredInstances{hostSideVPP: newHostSideVPP(t)}
+	require.Empty(t, applyConfig(baseCfg(false, true, false), nil, vpp))
+	assert.Equal(t, "xc-a", vpp.lcpPairs["xc-a"])
+	assert.Equal(t, "xc-a.10", vpp.lcpPairs["xc-a.10"])
+	assert.Equal(t, "xc-b", vpp.lcpPairs["xc-b"])
+	assert.Equal(t, "xc-b.10", vpp.lcpPairs["xc-b.10"])
+
+	// Removing VLAN 10 removes its LCP pair cleanly on reload.
+	cfgV10 := baseCfg(false, true, false)
+	cfgNoV10 := baseCfg(false, false, false)
+	vpp.steps = nil
+	require.Empty(t, applyConfig(cfgNoV10, cfgV10, vpp))
+	assert.NotContains(t, vpp.lcpPairs, "xc-a.10")
+	assert.NotContains(t, vpp.lcpPairs, "xc-b.10")
+	assert.Equal(t, "xc-a", vpp.lcpPairs["xc-a"])
+
+	// Disabling xc-a removes xc-a's LCP pair.
+	cfgDisabledA := baseCfg(false, false, true)
+	require.Empty(t, applyConfig(cfgDisabledA, cfgNoV10, vpp))
+	assert.NotContains(t, vpp.lcpPairs, "xc-a")
+	assert.Equal(t, "xc-b", vpp.lcpPairs["xc-b"])
 }

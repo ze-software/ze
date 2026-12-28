@@ -192,6 +192,21 @@ func (b *vppBackendImpl) EnsureHostSide(req iface.HostSideRequest) (iface.HostSi
 	if err != nil {
 		return iface.HostSideResult{}, fmt.Errorf("lcp pair %q: %w", req.Interface, err)
 	}
+	if req.Kind != iface.HostSideOwned && b.hostSides.pluginAbsent() {
+		return iface.HostSideResult{}, nil // doctor-vpp-lcp-plugin says why, once for all of them.
+	}
+	if _, isPipe := b.pipeByEnd(index); isPipe {
+		if err := b.ensurePipeEndBVILocked(req.Interface); err != nil {
+			return iface.HostSideResult{}, fmt.Errorf("lcp pair %q: promote pipe to BVI: %w", req.Interface, err)
+		}
+		index, _, err = b.resolveVerifiedLocked(req.Interface)
+		if err != nil {
+			return iface.HostSideResult{}, fmt.Errorf("lcp pair %q: %w", req.Interface, err)
+		}
+		if _, stillPipe := b.pipeByEnd(index); stillPipe {
+			return b.refusePair(&req, fmt.Errorf("ifacevpp: pipe end %q cannot carry an LCP pair directly without BVI wrapping", req.Interface))
+		}
+	}
 	if err := b.readPairsOnce(); err != nil {
 		return iface.HostSideResult{}, err
 	}
@@ -294,7 +309,13 @@ func (b *vppBackendImpl) makePair(req *iface.HostSideRequest, index interface_ty
 		return b.refusePair(req, fmt.Errorf("ifacevpp: lcp host name %q already used by interface %q", req.HostName, b.nameAt(other)))
 	}
 
-	place, err := b.placeOfPair(netns, configured)
+	var place pairPlace
+	var err error
+	if netns == "" {
+		place, err = b.currentPairPlace(configured)
+	} else {
+		place, err = b.placeOfPair(netns, configured)
+	}
 	if err != nil {
 		return iface.HostSideResult{}, err
 	}
