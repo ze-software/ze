@@ -14,7 +14,7 @@
 | Interop | bgp/bgp-rfc9774-as-set-frr |
 | RFCs | rfc9774 |
 | Docs | docs/features/bgp-protocol.md |
-| Doc review | 2026-11-28: Compared the receive exception in applyASSetPolicy, the send path in session_rfc9774.go, and the protocol guide’s explicit raw-injection exception. |
+| Doc review | 2026-12-28: judged the two AS_SET rows and the aggregation section of `docs/features/bgp-protocol.md`, and this declaration, against code. Receive: `ASPathSetSegment`, `validateASPathPolicy`, `validateAS4PathPolicy`, `applyASSetPolicy`. Send: `transmittedPathHoldsSet` and `writeUpdateBodyWithOptions`. Aggregation: aggregate.go, aggregate_peers.go, aggregate_standing.go and aggregate_retry.go of `bgp-rib`, and `selectBest`. Corrected in the page: the send row named raw injection as the only exemption, and a route from a verified `ze exabgp plugin` process is exempt too. This declaration already said so. Not judged: what `ze exabgp migrate` writes. The other changes to the page since 2026-11-28 are outside this subject |
 | Defect review | 2026-10-19: the one defect met (static UPDATE grouping key omitting raw attributes) is fixed in f3cb2fe96f, journal row key-omits-a-fact-the-builder-uses marked fixed; no plan/immediate spec names RFC 9774 |
 
 ## Description

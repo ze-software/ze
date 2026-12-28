@@ -918,18 +918,19 @@ The rule applies to a route ze RECEIVED from a peer. A route ze originates and t
 
 Two properties are worth knowing before you write policy around this.
 
-**The check reads the received route, so an egress policy that strips these values does not restore advertisement.** The value ze reads is the one the route arrived with. Removing `NO_EXPORT` in an export chain changes the bytes on the wire. It does not change what the peer asked for, and RFC 1997 states the prohibition as a MUST NOT. FRR and BIRD also check these communities before the export policy by default, so a strip in the export policy does not restore advertisement there either. An operator policy cannot grant what the RFC refuses. If a route must leave the AS, ask the peer to stop tagging it.
+**The check runs before the export policy, so an egress policy that strips these values does not restore advertisement.** The value ze reads is the one the route holds after the import chain and before the export chain. A value that the import chain removes is not seen, and one that the import chain adds is honored. Removing `NO_EXPORT` in an export chain changes the bytes on the wire. It does not change what the peer asked for, and RFC 1997 states the prohibition as a MUST NOT. FRR and BIRD also check these communities before the export policy by default, so a strip in the export policy does not restore advertisement there either. An export policy cannot grant what the RFC refuses. If a route must leave the AS, ask the peer to stop tagging it.
 
 **Withdrawals are not affected.** All three clauses forbid ADVERTISING the route. One UPDATE can carry withdrawn routes and an announcement together. A peer refused the announcement still receives the withdrawals, so it never keeps a prefix ze can no longer take back.
 
-A refused announcement produces a withdrawal of its destinations as well. The
-forwarding rails do not retain a per-destination advertised inventory, so they
-cannot prove that the peer never held an earlier generation. Withdrawing it
-prevents a newly restricted route from remaining usable. This is not an
+A refused announcement becomes a withdrawal of its destinations as well, so a
+newly restricted route does not stay usable at the peer. The session writer knows
+what it advertised to each peer. It drops the withdrawal for a peer that was never
+sent the route, or that holds a route from another source. A withdrawal is not an
 advertisement: wire assertions must distinguish reachable NLRI from Withdrawn
 Routes and MP_UNREACH_NLRI, rather than reject a prefix anywhere in an UPDATE.
 <!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- forwardUpdateCore -->
 <!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSection -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- adjOutWrite.allow -->
 
 Each suppression increments `ze_bgp_wellknown_community_suppressed_total` with the community as its label. Nothing else reports it: there is no per-route log line and no configuration switch, because a switch here would be a switch to violate the RFC.
 

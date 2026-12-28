@@ -12,7 +12,7 @@
 | Components | internal/component/bgp/reactor/capture_replay.go, internal/core/capture, internal/test/cli/cmd_replay.go |
 | Real-path tests | test/plugin/bgp-capture-replay.ci |
 | Docs | docs/guide/configuration.md, docs/features/bgp-protocol.md |
-| Doc review | 2026-11-28: Both session_read.go and session_coalesce.go call `teeCapture`. `capture.Writer` bounds complete JSONL records and `CmdReplay` reads them through the replay path documented on the protocol page. |
+| Doc review | 2026-12-28: re-read the capture section of `docs/features/bgp-protocol.md` and the capture settings table of `docs/guide/configuration.md`. Both read paths now reach `teeCapture` through `observeReceivedFrame`, called in session_read.go and session_coalesce.go. The long-lived graceful restart text added to the protocol page makes no claim about capture. The rest of the configuration guide was not read. Earlier, 2026-11-28: Both session_read.go and session_coalesce.go call `teeCapture`. `capture.Writer` bounds complete JSONL records and `CmdReplay` reads them through the replay path documented on the protocol page. |
 | Defect review | 2026-10-07: no journal row or immediate spec names capture_replay.go or internal/core/capture |
 | Extra criteria | supported: rotation at the maximum-size cap = test/plugin/bgp-capture-rotate.ci |
 
