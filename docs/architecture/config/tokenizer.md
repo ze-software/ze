@@ -314,8 +314,11 @@ not configuration: `ToMap`, the diff and the set printers ignore them.
 <!-- source: internal/component/config/template_text.go -- CheckTemplateSource, RenderTemplate, CheckTemplateSources, TemplateRefusal -->
 
 A template is a configuration text with placeholders, which Ze renders for one
-device at a time. Today the parser can check and render a template, and nothing
-in Ze calls it: no configuration leaf holds a template yet.
+device at a time. No shipped configuration leaf holds a template yet, so nothing
+in Ze checks or renders one. The display masks and the commit guard already read
+a `ze:config-template` leaf with this parser, to find the secrets in its text
+([secrets inside a template](../ssh/fixit-bcrypt-hash-credential.md)).
+<!-- source: internal/component/config/template_mask.go -- MaskTemplateSource, RejectMaskedTemplateSources -->
 
 | Placeholder | Stands for |
 |-------------|------------|

@@ -586,9 +586,10 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 	// Fail closed if a secret leaf carries the display placeholder: a masked
 	// `show config` pasted into a file (or a web upload) must not clobber the
 	// stored secret with the placeholder. The guard reads config.LeafHoldsSecret,
-	// so it covers a ze:sensitive leaf as well as a ze:bcrypt one. This guards
-	// the web upload path (ValidateContent) and `ze config validate` at once.
-	if maskErr := config.RejectMaskedSecretLeaves(tree, schema); maskErr != nil {
+	// so it covers a ze:sensitive leaf as well as a ze:bcrypt one, and it reads
+	// the secrets inside a template. This guards the web upload path
+	// (ValidateContent) and `ze config validate` at once.
+	if maskErr := config.RejectMaskedEdit(tree, schema); maskErr != nil {
 		result.addError("config-secret-masked", maskErr.Error())
 	}
 

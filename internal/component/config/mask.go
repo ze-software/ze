@@ -32,9 +32,17 @@ func LeafHoldsSecret(leaf *LeafNode) bool {
 	return leaf != nil && (leaf.Sensitive || leaf.Bcrypt)
 }
 
+// leafHidesLine reports whether a record of a typed line, or a refusal, hides
+// everything written at this leaf: a secret, or a template, whose text can hold
+// secrets and can be too wrong for MaskTemplateSource to find them.
+func leafHidesLine(leaf *LeafNode) bool {
+	return leaf != nil && (leaf.ConfigTemplate || LeafHoldsSecret(leaf))
+}
+
 // secretAtPath reports whether the schema marks the leaf named by a path of CLI
-// tokens as holding a secret. It is the path-shaped reading of LeafHoldsSecret,
-// for the command that holds an operator's path and value and no tree at all.
+// tokens as one whose value is hidden whole. It is the path-shaped reading of
+// leafHidesLine, for the command that holds an operator's path and value and no
+// tree at all.
 //
 // It FAILS CLOSED on the two answers it cannot give. A nil schema resolves
 // nothing, and a path that names no node resolves nothing, so neither can be
@@ -43,11 +51,11 @@ func LeafHoldsSecret(leaf *LeafNode) bool {
 // mask, which is the fourth time this defect class reopened.
 //
 // A node that is not a LeafNode answers false, and that is the SCHEMA
-// answering rather than a failure: ze:sensitive and ze:bcrypt are fields of
-// LeafNode, so no other node kind can carry the marking, and maskWalk makes the
-// same judgement over a tree. A leaf-list that could hold a secret would need
-// the marking on its own node kind first, and this function then has to read
-// it.
+// answering rather than a failure: ze:sensitive, ze:bcrypt and
+// ze:config-template are fields of LeafNode, so no other node kind can carry
+// the marking, and maskWalk makes the same judgement over a tree. A leaf-list
+// that could hold a secret would need the marking on its own node kind first,
+// and this function then has to read it.
 func secretAtPath(schema *Schema, path []string) bool {
 	node := schema.LookupTokenPath(path)
 	if node == nil {
@@ -57,11 +65,12 @@ func secretAtPath(schema *Schema, path []string) bool {
 	if !isLeaf {
 		return false
 	}
-	return LeafHoldsSecret(leaf)
+	return leafHidesLine(leaf)
 }
 
 // DisplayValueAtPath answers the text a command may echo back for the value the
-// operator supplied at path. A secret reads as SecretDataPlaceholder.
+// operator supplied at path. A secret reads as SecretDataPlaceholder, and a
+// template reads with only its secrets hidden (MaskTemplateSource).
 //
 // This is the shape no tree mask fits. MaskSecrets, MaskSecretsInPlace and
 // Editor.DisplayTreeAtPath each clean a tree, and an acknowledgement is written
@@ -71,6 +80,9 @@ func secretAtPath(schema *Schema, path []string) bool {
 //
 // An empty value stays empty, so an unset leaf echoes no placeholder.
 func DisplayValueAtPath(schema *Schema, path []string, value string) string {
+	if leaf, isLeaf := schema.LookupTokenPath(path).(*LeafNode); isLeaf && leaf.ConfigTemplate {
+		return MaskTemplateSource(value, schema, DisplayStrip)
+	}
 	if value == "" || !secretAtPath(schema, path) {
 		return value
 	}
@@ -162,7 +174,7 @@ type configStatement struct {
 // display answers the statement as a record may hold it. It resolves the path
 // word by word, and what follows the last word the schema answers for decides:
 //
-//   - After a leaf that holds a secret, everything is masked. A delete needs no
+//   - After a leaf that leafHidesLine names, everything is masked. A delete needs no
 //     value, so one that ends on the leaf is shown whole.
 //   - After any other leaf, its one value is shown. The rest of the line belongs
 //     to no path, so it is masked unless harmlessTail accepts it.
@@ -205,7 +217,7 @@ func (s configStatement) display(input string, schema *Schema) string {
 	if !s.tokens.readWhole() {
 		return closed
 	}
-	if leaf, isLeaf := node.(*LeafNode); isLeaf && LeafHoldsSecret(leaf) {
+	if leaf, isLeaf := node.(*LeafNode); isLeaf && leafHidesLine(leaf) {
 		if s.isDelete && strings.TrimSpace(input[end:]) == "" {
 			return input
 		}
@@ -304,7 +316,8 @@ func valueEnd(tokens *tokenizer, leafEnd int) int {
 	return tokens.pos
 }
 
-// holdsSecretLeaf reports whether a secret leaf sits directly under node.
+// holdsSecretLeaf reports whether a leaf that leafHidesLine names sits directly
+// under node.
 func holdsSecretLeaf(node Node) bool {
 	parent, hasChildren := node.(ChildProvider)
 	if !hasChildren {
@@ -312,7 +325,7 @@ func holdsSecretLeaf(node Node) bool {
 	}
 	return slices.ContainsFunc(parent.Children(), func(name string) bool {
 		leaf, isLeaf := parent.Get(name).(*LeafNode)
-		return isLeaf && LeafHoldsSecret(leaf)
+		return isLeaf && leafHidesLine(leaf)
 	})
 }
 
@@ -424,7 +437,7 @@ type openNode struct {
 // gives them, and a word that names nothing (a list key, a value, prose) is
 // passed over. A stated path can hide more than its secret, never less.
 //
-// Three things introduce a secret: the name of a leaf LeafHoldsSecret marks,
+// Three things introduce a secret: the name of a leaf leafHidesLine names,
 // the position of that leaf in a one-line list entry, and a credential keyword
 // of redact.Command joined to its value by `=` or `:`, which redact.Command
 // reads as one word.
@@ -454,7 +467,7 @@ func statedSecretStart(text string, contextPath []string, schema *Schema, byPosi
 		var named []ChildProvider // opened after the loop, so none reads its own name
 		for i := range open {
 			child := open[i].node.Get(word.name)
-			if leaf, isLeaf := child.(*LeafNode); isLeaf && LeafHoldsSecret(leaf) {
+			if leaf, isLeaf := child.(*LeafNode); isLeaf && leafHidesLine(leaf) {
 				return word.end, true
 			}
 			if node, hasChildren := child.(ChildProvider); hasChildren {
@@ -554,7 +567,7 @@ func rowSecretField(node ChildProvider) int {
 		if _, hasChildren := child.(ChildProvider); hasChildren {
 			return 0
 		}
-		if leaf, isLeaf := child.(*LeafNode); isLeaf && LeafHoldsSecret(leaf) {
+		if leaf, isLeaf := child.(*LeafNode); isLeaf && leafHidesLine(leaf) {
 			return i + 2
 		}
 	}
@@ -675,11 +688,15 @@ func MaskSecretInMessage(message, value string) string {
 		masked = strings.ReplaceAll(masked, quoted[1:len(quoted)-1], SecretDataPlaceholder)
 	}
 
-	return masked
+	// A fix line writes the value in the quoting of the configuration, which
+	// escapes fewer characters than %q. The quotes go with the value.
+	return strings.ReplaceAll(masked, QuoteIfNeeded(value), SecretDataPlaceholder)
 }
 
 // SecretKeys answers the NAME of every leaf the schema marks as holding a
-// secret. It reads LeafHoldsSecret, so it names what MaskSecrets hides.
+// secret. It reads LeafHoldsSecret, so it names what MaskSecrets hides whole. A
+// template is not among them: a surface that masks by name also asks
+// MaskTemplateSources, because another leaf can have the name of a template leaf.
 //
 // A caller that masks a TREE walks the schema beside it and needs no name set.
 // This is for map-shaped data whose paths no longer address a schema node:
@@ -712,14 +729,15 @@ func leafIsBcrypt(leaf *LeafNode) bool {
 // and the parser refuses it on a bcrypt leaf. A ze:sensitive value does have
 // one, and `ze config dump` writes it as $9$ so the dump reloads. That dump
 // calls this function first, so widening it here would replace an encoded
-// secret with the placeholder and break the round trip.
+// secret with the placeholder and break the round trip. Inside a template it
+// hides the same half, and a clear secret too (DisplayEncode).
 //
 // The persistence serializers must run against the original unmasked tree, so
 // the on-disk config keeps the real hash.
 //
 // Nil-safe: returns tree unchanged when tree or schema is nil.
 func MaskBcrypt(tree *Tree, schema *Schema) *Tree {
-	return maskClone(tree, schema, leafIsBcrypt)
+	return maskClone(tree, schema, leafIsBcrypt, DisplayEncode)
 }
 
 // MaskSecretsInPlace is MaskSecrets over a tree the caller already owns, with no
@@ -737,10 +755,12 @@ func MaskSecretsInPlace(tree *Tree, schema *Schema) {
 		return
 	}
 	maskWalk(tree, schema.root, LeafHoldsSecret)
+	MaskTemplateSources(tree, schema, DisplayStrip)
 }
 
 // MaskSecrets returns a deep clone of tree in which every secret leaf holding a
-// non-empty value reads as SecretDataPlaceholder. The input tree is never
+// non-empty value reads as SecretDataPlaceholder, and every template reads with
+// its secrets hidden (MaskTemplateSource). The input tree is never
 // modified, so the caller's working tree keeps the real value. A pending
 // plaintext bcrypt input displays under its canonical credential name.
 //
@@ -750,16 +770,43 @@ func MaskSecretsInPlace(tree *Tree, schema *Schema) {
 //
 // Nil-safe: returns tree unchanged when tree or schema is nil.
 func MaskSecrets(tree *Tree, schema *Schema) *Tree {
-	return maskClone(tree, schema, LeafHoldsSecret)
+	return maskClone(tree, schema, LeafHoldsSecret, DisplayStrip)
 }
 
-func maskClone(tree *Tree, schema *Schema, holdsSecret func(*LeafNode) bool) *Tree {
+func maskClone(tree *Tree, schema *Schema, holdsSecret func(*LeafNode) bool, templates DisplayMode) *Tree {
 	if tree == nil || schema == nil {
 		return tree
 	}
 	clone := tree.Clone()
 	maskWalk(clone, schema.root, holdsSecret)
+	MaskTemplateSources(clone, schema, templates)
 	return clone
+}
+
+// walkLeaves calls visit for each leaf the schema declares in a block that tree
+// holds, set or not. holder is the tree of that block, and path is the dotted
+// path of the leaf from node. It descends the node kinds maskWalk descends. The
+// recursion is bounded by the depth of the schema.
+func walkLeaves(tree *Tree, node Node, prefix string, visit func(holder *Tree, name, path string, leaf *LeafNode)) {
+	parent, hasChildren := node.(ChildProvider)
+	if !hasChildren {
+		return
+	}
+	for _, name := range parent.Children() {
+		path := joinDotPath(prefix, name)
+		switch child := parent.Get(name).(type) {
+		case *LeafNode:
+			visit(tree, name, path, child)
+		case *ContainerNode, *FlexNode:
+			if sub := tree.GetContainer(name); sub != nil {
+				walkLeaves(sub, child, path, visit)
+			}
+		case *ListNode, *InlineListNode:
+			for key, entry := range tree.GetList(name) {
+				walkLeaves(entry, child, joinDotPath(path, key), visit)
+			}
+		}
+	}
 }
 
 // bcryptDisplayPair identifies the two schema leaves that display as one credential.
@@ -848,28 +895,26 @@ func maskWalk(tree *Tree, node Node, holdsSecret func(*LeafNode) bool) {
 //
 // The answer is sorted, because a list projects to a map.
 //
+// A template is reported when its two texts differ in a secret that the display
+// hides (templateSecretChanged).
+//
 // Nil-safe: returns nil when a tree or the schema is nil.
 func ChangedSecretPaths(base, work *Tree, schema *Schema) []string {
 	if schema == nil {
 		return nil
 	}
-	return changedSecretPaths(base, work, schema.root)
+	return ChangedSecretPathsSubtree(base, work, schema, schema.root)
 }
 
 // ChangedSecretPathsSubtree is ChangedSecretPaths under one schema node, for a
 // caller that already walked to a subtree. The paths it returns are relative to
-// node. Serialize and SerializeSubtree are the same pair, for the same reason:
-// the schema root is not a Node, so the two cases need two doors.
-func ChangedSecretPathsSubtree(base, work *Tree, node Node) []string {
-	return changedSecretPaths(base, work, node)
-}
-
-func changedSecretPaths(base, work *Tree, node Node) []string {
+// node. schema is the whole schema, which reads the text of a template.
+func ChangedSecretPathsSubtree(base, work *Tree, schema *Schema, node Node) []string {
 	if base == nil || work == nil || node == nil {
 		return nil
 	}
 	var changed []string
-	changedSecretWalk(base, work, node, "", &changed)
+	changedSecretWalk(base, work, schema, node, "", &changed)
 	slices.Sort(changed)
 	return changed
 }
@@ -877,7 +922,7 @@ func changedSecretPaths(base, work *Tree, node Node) []string {
 // changedSecretWalk descends the two trees together and keeps the paths where
 // they disagree. It walks the same node kinds as maskWalk, so a secret the mask
 // hides cannot fall outside the report that names it.
-func changedSecretWalk(base, work *Tree, node Node, prefix string, changed *[]string) {
+func changedSecretWalk(base, work *Tree, schema *Schema, node Node, prefix string, changed *[]string) {
 	cp, ok := node.(ChildProvider)
 	if !ok {
 		return
@@ -887,6 +932,13 @@ func changedSecretWalk(base, work *Tree, node Node, prefix string, changed *[]st
 		path := joinDotPath(prefix, childName)
 		if leaf, ok := child.(*LeafNode); ok {
 			if !LeafHoldsSecret(leaf) {
+				if leaf.ConfigTemplate {
+					baseText, _ := base.Get(childName) // empty on a side that does not set it
+					workText, _ := work.Get(childName)
+					if templateSecretChanged(baseText, workText, schema) {
+						*changed = append(*changed, path)
+					}
+				}
 				continue
 			}
 			canonical, input := bcryptDisplayPair(cp, childName, leaf)
@@ -904,13 +956,13 @@ func changedSecretWalk(base, work *Tree, node Node, prefix string, changed *[]st
 		case *ContainerNode, *FlexNode:
 			baseSub, workSub := base.GetContainer(childName), work.GetContainer(childName)
 			if baseSub != nil && workSub != nil {
-				changedSecretWalk(baseSub, workSub, child, path, changed)
+				changedSecretWalk(baseSub, workSub, schema, child, path, changed)
 			}
 		case *ListNode, *InlineListNode:
 			workEntries := work.GetList(childName)
 			for key, baseEntry := range base.GetList(childName) {
 				if workEntry := workEntries[key]; workEntry != nil {
-					changedSecretWalk(baseEntry, workEntry, child, joinDotPath(path, key), changed)
+					changedSecretWalk(baseEntry, workEntry, schema, child, joinDotPath(path, key), changed)
 				}
 			}
 		}
@@ -951,7 +1003,16 @@ func RejectMaskedSecretLeaves(tree *Tree, schema *Schema) error {
 		return nil
 	}
 	var masked []string
-	rejectMaskedSecretWalk(tree, schema.root, "", &masked)
+	walkLeaves(tree, schema.root, "", func(holder *Tree, name, path string, leaf *LeafNode) {
+		if !LeafHoldsSecret(leaf) {
+			return
+		}
+		value, _ := holder.Get(name) // a leaf that is not set holds no placeholder
+		switch value {
+		case SecretDataPlaceholder, redact.Placeholder:
+			masked = append(masked, path)
+		}
+	})
 	if len(masked) == 0 {
 		return nil
 	}
@@ -963,45 +1024,13 @@ func RejectMaskedSecretLeaves(tree *Tree, schema *Schema) error {
 	)
 }
 
-func rejectMaskedSecretWalk(tree *Tree, node Node, prefix string, masked *[]string) {
-	cp, ok := node.(ChildProvider)
-	if !ok {
-		return
+// RejectMaskedEdit is the whole masked-secret guard, for each place that accepts
+// an edit: RejectMaskedSecretLeaves and RejectMaskedTemplateSources. The caller
+// MUST give it the candidate before deactivated blocks are pruned, because a
+// commit writes them to the file too. A load asks the first one only.
+func RejectMaskedEdit(tree *Tree, schema *Schema) error {
+	if err := RejectMaskedSecretLeaves(tree, schema); err != nil {
+		return err
 	}
-	for _, childName := range cp.Children() {
-		child := cp.Get(childName)
-		path := joinDotPath(prefix, childName)
-		if leaf, ok := child.(*LeafNode); ok {
-			if !LeafHoldsSecret(leaf) {
-				continue
-			}
-			val, present := tree.Get(childName)
-			if !present {
-				continue
-			}
-			switch val {
-			case SecretDataPlaceholder, redact.Placeholder:
-				*masked = append(*masked, path)
-			}
-			continue
-		}
-		switch n := child.(type) {
-		case *ContainerNode:
-			if sub := tree.GetContainer(childName); sub != nil {
-				rejectMaskedSecretWalk(sub, n, path, masked)
-			}
-		case *FlexNode:
-			if sub := tree.GetContainer(childName); sub != nil {
-				rejectMaskedSecretWalk(sub, n, path, masked)
-			}
-		case *ListNode:
-			for key, entry := range tree.GetList(childName) {
-				rejectMaskedSecretWalk(entry, n, joinDotPath(path, key), masked)
-			}
-		case *InlineListNode:
-			for key, entry := range tree.GetList(childName) {
-				rejectMaskedSecretWalk(entry, n, joinDotPath(path, key), masked)
-			}
-		}
-	}
+	return RejectMaskedTemplateSources(tree, schema)
 }

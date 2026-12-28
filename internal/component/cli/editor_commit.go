@@ -34,7 +34,8 @@ func (e *Editor) CommitSessionWithOrigin(origin sourceaccess.CommitOrigin) (*Com
 }
 
 // commitSession is CommitSession, and with force CommitSessionForce: a LIVE or
-// STALE conflict then applies instead of refusing (AC-32).
+// STALE conflict then applies instead of refusing (AC-32), except over a change
+// that does not fit the committed configuration (AC-33).
 //
 //nolint:cyclop // commit protocol has inherently many steps
 func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*CommitResult, error) {
@@ -130,7 +131,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	// Fail closed if a secret leaf holds the display placeholder: a masked
 	// `show config` pasted back must never clobber the stored secret. The guard
 	// reads config.LeafHoldsSecret, so ze:sensitive counts as well as ze:bcrypt.
-	if err := config.RejectMaskedSecretLeaves(committedTree, e.schema); err != nil {
+	if err := config.RejectMaskedEdit(committedTree, e.schema); err != nil {
 		return nil, err
 	}
 
@@ -365,7 +366,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	}
 	applied := len(myEntries) + len(myOps)
 
-	if err := config.RejectMaskedSecretLeaves(committedTree, e.schema); err != nil {
+	if err := config.RejectMaskedEdit(committedTree, e.schema); err != nil {
 		return nil, "", err
 	}
 	hashed, err := e.applyPasswordHashing(committedTree)

@@ -116,7 +116,7 @@ func isSetFormatLine(line string) bool {
 // emitted as `comment <slot> ...` statements so SetParser round-trips them.
 func SerializeSet(tree *Tree, schema *Schema) string {
 	var b textbuf.Buffer
-	printed := EncodeSecrets(tree, schema)
+	printed := encodedForPrint(tree, schema)
 	writeSetRootHeadComments(&b, printed)
 	serializeSetNode(&b, printed, schema.root, "")
 	writeSetRootClosingComments(&b, printed)
@@ -739,7 +739,7 @@ func serializeSetExtraValues(b *textbuf.Buffer, tree *Tree, children []string, p
 // so SetParser.ParseWithMeta round-trips them alongside metadata prefixes.
 func SerializeSetWithMeta(tree *Tree, meta *MetaTree, schema *Schema) string {
 	var b textbuf.Buffer
-	printed := EncodeSecrets(tree, schema)
+	printed := encodedForPrint(tree, schema)
 	writeSetRootHeadComments(&b, printed)
 	serializeSetMetaNode(&b, printed, encodeSecretMeta(printed, meta, schema), schema.root, "")
 	writeSetRootClosingComments(&b, printed)

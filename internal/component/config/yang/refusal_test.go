@@ -59,6 +59,10 @@ const refusalProbeModule = `module ze-test-refusal-conf {
             type string { length "8..64"; }
             ze:sensitive;
         }
+        leaf template-text {
+            type string { length "8..64"; }
+            ze:config-template;
+        }
         leaf rate { type rate; }
         leaf described { type described; }
         leaf bare-help { type bare; ze:help "An upper-case word"; }
@@ -231,6 +235,15 @@ func TestValidationErrorOperatorError(t *testing.T) {
 			"secret-key accepts 8..64 characters\nfix: set probe secret-key <8..64 characters>"
 		if got := refusal.Error(); got != want {
 			t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+		}
+	})
+
+	// A template holds secrets inside its text, so a refusal quotes none of it.
+	// MUTATION: remove HasConfigTemplateExtension from attachRefusal.
+	t.Run("template length", func(t *testing.T) {
+		refusal := walkRefusal(t, v, "template-text", "hunter2")
+		if strings.Contains(refusal.Error(), "hunter2") || !refusal.Secret() {
+			t.Fatalf("the refusal quotes the text of a template:\n%s", refusal.Error())
 		}
 	})
 

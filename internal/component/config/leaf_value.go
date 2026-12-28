@@ -92,9 +92,9 @@ func ValidateListKey(node *ListNode, listPath []string, key string) error {
 }
 
 // leafSubject names what a refusal of value refuses: where, which leaf, and
-// whether the leaf holds a secret, which the refusal then masks.
+// whether the value is or can hold a secret, which the refusal then masks.
 func leafSubject(node *LeafNode, path []string, leaf, value string) configyang.RefusedValue {
-	return configyang.RefusedValue{Path: path, Leaf: leaf, Value: value, Secret: LeafHoldsSecret(node)}
+	return configyang.RefusedValue{Path: path, Leaf: leaf, Value: value, Secret: leafHidesLine(node)}
 }
 
 // lastWord answers the last element of path, the leaf a path ends at.

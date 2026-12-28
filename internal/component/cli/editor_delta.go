@@ -362,7 +362,7 @@ func (e *Editor) prepareDeltaCommit(
 		}
 	}
 
-	if err := config.RejectMaskedSecretLeaves(mergedTree, e.schema); err != nil {
+	if err := config.RejectMaskedEdit(mergedTree, e.schema); err != nil {
 		return deltaCommitPlan{}, err
 	}
 	hashed, err := e.applyPasswordHashing(mergedTree)

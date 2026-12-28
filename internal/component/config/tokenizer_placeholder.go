@@ -52,6 +52,9 @@ type placeholderOption struct {
 	// text, each after placeholderAwaited, and the parser does not judge that
 	// text as a value.
 	values *TemplateValues
+	// secrets collects the secrets of the template for a display and for the
+	// commit guard (template_mask.go). It is nil for a check and for a render.
+	secrets *templateSecrets
 }
 
 // missingLabelError is the cause of a render refused because the device has no

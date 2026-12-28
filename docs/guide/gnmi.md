@@ -221,6 +221,12 @@ config file. A value the config file already holds in `$9$` form is answered
 with that same text. The echo goes to every subscriber, so the key one client sent
 is never shown to another.
 
+A leaf marked `ze:config-template` holds the text of a configuration, which can
+hold secrets. The answer keeps the `$9$` text in it and shows
+`/* SECRET-DATA */` in place of a password hash or a clear secret. A Set that
+sends this placeholder back is refused, with the line that holds it. No shipped
+module has such a leaf yet.
+
 Set accepts a sensitive value either in clear or in the `$9$` form a Get
 returned. A `$9$` value is decoded to the key the daemon uses, and the config
 keeps the `$9$` text exactly as written, so a value read with Get and sent

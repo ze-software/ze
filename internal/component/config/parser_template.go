@@ -249,13 +249,17 @@ func isEphemeralNode(node Node) bool {
 // ze:sensitive leaf holds its $9$ form: Ze encodes a clear value with a random
 // salt, so each render would give the device another configuration. A ze:bcrypt
 // leaf holds its hash. Neither takes a placeholder. No refusal here quotes the
-// value.
+// value. A parse that collects the secrets of the template (template_mask.go)
+// records the value here and does not judge it.
 func (p *Parser) refuseTemplateSecret(tok token, name string, leaf *LeafNode) error {
 	if p.placeholders == nil {
 		return nil
 	}
 	if !LeafHoldsSecret(leaf) {
 		return nil
+	}
+	if p.placeholders.secrets != nil {
+		return p.placeholders.secrets.record(tok, leaf)
 	}
 	fix := "write the text that `ze secret encode` prints for the value"
 	if leaf.Bcrypt {

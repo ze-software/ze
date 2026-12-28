@@ -224,7 +224,7 @@ func (e *Editor) changedSecretsBetween(base, work *config.Tree, path []string) [
 	baseSub, node := e.walkPathWithSchemaFrom(base, path)
 	workSub, _ := e.walkPathWithSchemaFrom(work, path)
 	if baseSub != nil && workSub != nil && node != nil {
-		return config.ChangedSecretPathsSubtree(baseSub, workSub, node)
+		return config.ChangedSecretPathsSubtree(baseSub, workSub, e.schema, node)
 	}
 	// A path that resolves neither to a subtree nor to a bare list in both
 	// trees holds no comparable secret leaves.
@@ -244,7 +244,7 @@ func (e *Editor) changedSecretsBetween(base, work *config.Tree, path []string) [
 			if workEntry == nil {
 				continue
 			}
-			for _, subPath := range config.ChangedSecretPathsSubtree(baseEntry, workEntry, listNode) {
+			for _, subPath := range config.ChangedSecretPathsSubtree(baseEntry, workEntry, e.schema, listNode) {
 				changed = append(changed, tb.Reset().Str(item.Key).Byte('.').Str(subPath).String())
 			}
 		}
@@ -256,7 +256,8 @@ func (e *Editor) changedSecretsBetween(base, work *config.Tree, path []string) [
 }
 
 // changedSecretAtLeaf checks a path that ends directly on a secret leaf (for
-// example `show bgp peer edge connection md5-password`), delegating to
+// example `show bgp peer edge connection md5-password`), or on a leaf that holds
+// a configuration template, whose text can hold secrets. It delegates to
 // ChangedSecretPaths or ChangedSecretPathsSubtree on its parent so bcrypt
 // canonical/ephemeral pairs follow the same rule.
 func (e *Editor) changedSecretAtLeaf(base, work *config.Tree, path []string) []string {
@@ -265,7 +266,7 @@ func (e *Editor) changedSecretAtLeaf(base, work *config.Tree, path []string) []s
 	if !isLeaf {
 		return nil
 	}
-	if !config.LeafHoldsSecret(leaf) {
+	if !config.LeafHoldsSecret(leaf) && !leaf.ConfigTemplate {
 		return nil
 	}
 	leafName := path[len(path)-1]
@@ -284,7 +285,7 @@ func (e *Editor) changedSecretAtLeaf(base, work *config.Tree, path []string) []s
 		if parentNode == nil {
 			return nil
 		}
-		parentChanged = config.ChangedSecretPathsSubtree(baseParent, workParent, parentNode)
+		parentChanged = config.ChangedSecretPathsSubtree(baseParent, workParent, e.schema, parentNode)
 	}
 	if slices.Contains(parentChanged, leafName) {
 		return []string{leafName}

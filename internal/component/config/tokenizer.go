@@ -72,6 +72,10 @@ type token struct {
 	// carries one is a tokenString whatever its quoting, so the parser never
 	// reads it as a keyword (tokenizer_placeholder.go).
 	written string
+	// start and end are the bytes of the input that hold the token, its quotes
+	// included. Only a tokenizer that reads a template sets them, and end is 0
+	// for every token without a place (template_mask.go).
+	start, end int
 }
 
 // comment is one `#` comment, kept as trivia for the parser to attach to the
@@ -211,7 +215,11 @@ func (t *tokenizer) scan() token {
 		return token{kind: tokenSemicolon, value: ";", line: semiLine, col: semiCol}
 	}
 
+	start := t.pos
 	tok := t.scanToken()
+	if t.placeholders != nil {
+		tok.start, tok.end = start, t.pos
+	}
 	tok.comments, tok.blankBefore = t.trivia, t.newlines >= 2
 	t.trivia, t.newlines, t.scanned = nil, 0, true
 	return tok

@@ -111,16 +111,31 @@ func holdsValueNamed(tree *Tree, names map[string]bool) bool {
 	return false
 }
 
-// EncodeSecrets is encodeSecrets for a writer whose signature carries no
-// error: the printers here, and every surface outside this package that
-// publishes values read from a tree holding decoded keys (gNMI Get and
-// Subscribe read the running tree). Such a surface reads the copy this
-// answers, never tree itself. secret.Encode fails only when crypto/rand.Read
-// does, and since Go 1.24 crypto/rand.Read never returns an error: it ends
-// the program instead. Safe for concurrent use: Tree locks every read, and
-// the one write to tree, the memoized stored text, goes through
-// Tree.SetStoredSecret.
+// EncodeSecrets is encodedForPrint for a surface outside this package that
+// publishes values read from a tree holding decoded keys (gNMI Get and Subscribe
+// read the running tree). Such a surface reads the copy this answers, never tree
+// itself. In a template the $9$ text stays, and a hash or a clear secret is
+// hidden (MaskTemplateSource). The answer MUST NOT be written to a
+// configuration, because it would write the placeholder in place of that secret.
 func EncodeSecrets(tree *Tree, schema *Schema) *Tree {
+	published := encodedForPrint(tree, schema)
+	if !holdsTemplateSource(tree, schema) {
+		return published
+	}
+	if published == tree {
+		published = tree.Clone() // encodeSecrets found nothing to encode
+	}
+	MaskTemplateSources(published, schema, DisplayEncode)
+	return published
+}
+
+// encodedForPrint is encodeSecrets for a printer of configuration text, whose
+// signature carries no error. It answers a template as it is stored.
+// secret.Encode fails only when crypto/rand.Read does, and since Go 1.24
+// crypto/rand.Read never returns an error: it ends the program instead. Safe
+// for concurrent use: Tree locks every read, and the one write to tree, the
+// memoized stored text, goes through Tree.SetStoredSecret.
+func encodedForPrint(tree *Tree, schema *Schema) *Tree {
 	printed, err := encodeSecrets(tree, schema)
 	if err != nil {
 		panic("impossible: " + err.Error())
@@ -133,12 +148,16 @@ func EncodeSecrets(tree *Tree, schema *Schema) *Tree {
 // its $9$ form (secretSpelling), every other value as DisplayValueAtPath
 // answers it. So a one-way hash reads as the placeholder, and a path that
 // resolves to no leaf reads as the placeholder too: that path cannot be told
-// from one that names a credential. It serves a surface that echoes a value
-// a client wrote, with no tree to encode (a gNMI Set notification).
+// from one that names a credential. A template reads as EncodeSecrets answers
+// it. It serves a surface that echoes a value a client wrote, with no tree to
+// encode (a gNMI Set notification).
 func SecretValueAtPath(schema *Schema, path []string, value string) string {
 	leaf, isLeaf := schema.LookupTokenPath(path).(*LeafNode)
 	if isLeaf && reversibleSecret(leaf) {
 		return secretSpelling("", value)
+	}
+	if isLeaf && leaf.ConfigTemplate {
+		return MaskTemplateSource(value, schema, DisplayEncode)
 	}
 	return DisplayValueAtPath(schema, path, value)
 }

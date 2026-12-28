@@ -413,7 +413,7 @@ func attachRefusal(refusal *ValidationError, leaf *model.Node, yt *model.Type, v
 		Path:   pathWords(refusal.Path),
 		Leaf:   leaf.Name,
 		Value:  refusal.Got,
-		Secret: EntryHoldsSecret(leaf),
+		Secret: EntryHoldsSecret(leaf) || HasConfigTemplateExtension(leaf),
 	}}
 	switch refusal.Type {
 	case ErrTypeEnum:

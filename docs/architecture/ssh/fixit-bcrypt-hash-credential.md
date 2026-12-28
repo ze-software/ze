@@ -99,6 +99,34 @@ at every commit and validate entry point, which is also what backs the web
 upload. The web value setter no-ops a resubmitted placeholder as a
 user-interface backstop.
 
+**A template is masked inside its text.** A `ze:config-template` leaf holds a
+configuration text, and that text can hold secrets. `LeafHoldsSecret` answers no
+for it, because a display must still show the rest. `MaskTemplateSource` finds
+each secret with the template parser and puts the placeholder in its place.
+Every other byte stays, except that a word without quotes gets quotes. It also
+hides every other `$9$` text and password hash, in a comment too. A clear secret
+in a comment, or in a leaf that is not marked, looks like any other word and is
+shown. A text that does not parse is hidden whole, because no secret in it can be
+found.
+
+| Surface | `$9$` text | Hash, clear value |
+|---------|------------|-------------------|
+| `MaskSecrets`, `MaskSecretsInPlace`, `DisplayValueAtPath` | hidden | hidden |
+| `MaskBcrypt` (config dump), `EncodeSecrets`, `SecretValueAtPath` (gNMI) | kept | hidden |
+| A refusal, and the record of a command | the whole text is hidden | the whole text is hidden |
+| `Serialize`, `SerializeSet`, `SerializeSetWithMeta` | kept | kept: they write the stored text |
+
+`ChangedSecretPaths` reports a template when a secret in it changed and the
+display hides the change. `RejectMaskedEdit` is the commit guard: it asks
+`RejectMaskedSecretLeaves`, and then `RejectMaskedTemplateSources`, which refuses
+a template that holds a placeholder and names its line. The session commit, the
+commit of the working text, the delta commit that REST, gRPC and gNMI use, and
+the two validators ask it. A load asks `RejectMaskedSecretLeaves` only.
+<!-- source: internal/component/config/template_mask.go -- MaskTemplateSource, MaskTemplateSources, RejectMaskedTemplateSources, templateSecretChanged -->
+<!-- source: internal/component/config/mask.go -- RejectMaskedEdit, leafHidesLine, ChangedSecretPaths -->
+<!-- source: internal/component/config/secret_text.go -- EncodeSecrets, encodedForPrint, SecretValueAtPath -->
+<!-- source: internal/component/cli/editor_delta.go -- prepareDeltaCommit -->
+
 **The redaction regex has one home.** The core redact package owns the
 bcrypt-shape pattern and the config helper delegates to it. `redact.IsPasswordHash`
 answers for every stored format Ze accepts: bcrypt, and the SHA-crypt `$5$` and

@@ -545,7 +545,7 @@ func Serialize(tree *Tree, schema *Schema) string {
 // parser read from line 1 stays on line 1 for ScanStampRelease.
 func (f Form) Serialize(tree *Tree, schema *Schema) string {
 	var b textbuf.Buffer
-	encoded := EncodeSecrets(tree, schema)
+	encoded := encodedForPrint(tree, schema)
 	writeBlockBody(&b, "", encoded.commentsOfBlock(), func(body *textbuf.Buffer) {
 		f.serializeTree(body, encoded, schema.root, 0)
 	})

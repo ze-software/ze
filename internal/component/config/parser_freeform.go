@@ -431,7 +431,11 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 
 			// Validate attribute (skip for arrays since values are joined).
 			if leaf, ok := fieldNode.(*LeafNode); ok {
-				if err := p.refuseTemplateSecret(token{value: attrValue, written: tok.written, line: attrTok.line}, attrName, leaf); err != nil {
+				given := token{value: attrValue, written: tok.written, line: attrTok.line}
+				if attrValue == tok.value {
+					given.start, given.end = tok.start, tok.end // one word, so it has a place
+				}
+				if err := p.refuseTemplateSecret(given, attrName, leaf); err != nil {
 					return err
 				}
 				// Only validate non-array simple values

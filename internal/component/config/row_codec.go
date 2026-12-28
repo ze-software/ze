@@ -399,7 +399,7 @@ func (n *ListNode) compactRow(key string, entry *Tree) ([]string, bool) {
 	if SubtreesEqual(entry, parsed, n) {
 		return words, true
 	}
-	// Serialize runs EncodeSecrets before calling compactRow, so entry may
+	// Serialize runs encodedForPrint before calling compactRow, so entry may
 	// hold $9$ text while checkRowFields decoded parsed back to plaintext and
 	// recorded the same $9$ text in parsed.storedSecrets. Re-encode parsed
 	// with those stored encodings and compare once more.

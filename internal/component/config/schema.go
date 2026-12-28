@@ -303,6 +303,23 @@ type Schema struct {
 	// sensitiveNames caches SensitiveKeys for the printers, which ask on
 	// every print (encodeSecrets). Define and ExtendCapability clear it.
 	sensitiveNames atomic.Pointer[map[string]bool]
+	// templateNames caches the names of the ze:config-template leaves for the
+	// display masks. Define and ExtendCapability clear it.
+	templateNames atomic.Pointer[map[string]bool]
+}
+
+// templateLeafNames answers the name of every leaf the schema marks
+// ze:config-template, computed once until the next Define or ExtendCapability.
+// Another leaf can have such a name, so it only says that a tree without one
+// holds no template. Safe for concurrent use.
+func (s *Schema) templateLeafNames() map[string]bool {
+	if names := s.templateNames.Load(); names != nil {
+		return *names
+	}
+	names := make(map[string]bool)
+	collectLeafNames(s.root, func(leaf *LeafNode) bool { return leaf.ConfigTemplate }, names)
+	s.templateNames.Store(&names)
+	return names
 }
 
 // sensitiveKeyNames answers SensitiveKeys(s), computed once until the next
@@ -332,6 +349,7 @@ func (s *Schema) Define(name string, node Node) {
 		panic("BUG: config.Schema.Define called twice for " + name)
 	}
 	s.sensitiveNames.Store(nil)
+	s.templateNames.Store(nil)
 	s.root.children[name] = node
 	s.root.order = append(s.root.order, name)
 }
@@ -479,6 +497,7 @@ func (s *Schema) Lookup(path string) (Node, error) {
 // and group-level capability (bgp.group).
 func (s *Schema) ExtendCapability(name string, fields ...FieldDef) error {
 	s.sensitiveNames.Store(nil)
+	s.templateNames.Store(nil)
 	bgpNode := s.Get("bgp")
 	if bgpNode == nil {
 		return errBgpNodeNotFoundInSchema

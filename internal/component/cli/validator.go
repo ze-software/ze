@@ -560,8 +560,9 @@ func (v *ConfigValidator) validateCore(content string) (ConfigValidationResult, 
 
 	// Fail closed on a masked secret leaf: the display placeholder must never be
 	// accepted as a real value on commit. The guard reads config.LeafHoldsSecret,
-	// so it covers a ze:sensitive leaf as well as a ze:bcrypt one.
-	if maskErr := config.RejectMaskedSecretLeaves(tree, v.schema); maskErr != nil {
+	// so it covers a ze:sensitive leaf as well as a ze:bcrypt one, and it reads
+	// the secrets inside a template.
+	if maskErr := config.RejectMaskedEdit(tree, v.schema); maskErr != nil {
 		result.Errors = append(result.Errors, ConfigValidationError{
 			Message:  maskErr.Error(),
 			Severity: severityError,

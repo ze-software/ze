@@ -252,8 +252,8 @@ func TestChangedSecretPathsSubtreeIsRelativeToItsNode(t *testing.T) {
 	require.NotNil(t, node)
 
 	assert.Equal(t, []string{"authentication.user.alice.password"},
-		ChangedSecretPathsSubtree(base.GetContainer("system"), work.GetContainer("system"), node))
-	assert.Nil(t, ChangedSecretPathsSubtree(base, work, nil))
+		ChangedSecretPathsSubtree(base.GetContainer("system"), work.GetContainer("system"), schema, node))
+	assert.Nil(t, ChangedSecretPathsSubtree(base, work, schema, nil))
 }
 
 func maskPINSchema(inputFirst bool) *Schema {

@@ -1738,7 +1738,7 @@ func (e *Editor) commitContent(dropUnknown bool) (string, []string, error) {
 	// Hash any plaintext-password siblings of ze:bcrypt leaves before
 	// serialization. Mirrors the commit-time hashing done in CommitSession.
 	if e.treeValid && e.tree != nil && e.schema != nil {
-		if err := config.RejectMaskedSecretLeaves(e.tree, e.schema); err != nil {
+		if err := config.RejectMaskedEdit(e.tree, e.schema); err != nil {
 			return "", nil, err
 		}
 		hashed, err := e.applyPasswordHashing(e.tree)
