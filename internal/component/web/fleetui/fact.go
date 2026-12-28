@@ -5,6 +5,8 @@
 
 package fleetui
 
+import "strings"
+
 // A fact nobody reported must never read as an empty or a zero value. So what
 // a part answers is a Fact, which says whether it holds a value and why not,
 // and what a place draws is a Shown, which says the same of a text. Their
@@ -155,6 +157,19 @@ type Shown struct {
 	// part names the part a missing text would have come from.
 	part  string
 	state factState
+	// name is what a title says before the state of a missing text, or empty:
+	// two states then stay apart (named).
+	name string
+}
+
+// named answers a missing text that a title shows under name, as "version" and
+// then the state: a title that held the state alone would not say what is
+// missing. shown MUST be missing.
+func (shown Shown) named(name string) Shown {
+	named := shown
+	named.name = name
+
+	return named
 }
 
 // Own answers a text that needs no origin: the page's own words, a fact of the
@@ -235,8 +250,25 @@ func (shown Shown) Value() (string, bool) {
 
 // Words answers the text, or the words of the state of a missing one, for a
 // place that holds text and no markup: a document title, a tooltip, an
-// accessible name.
+// accessible name. A missing text that has a name says it first: "version, not
+// available on this hub yet", or "version, " and the error of a part that failed
+// or refused the account.
 func (shown Shown) Words() string {
+	words := shown.stateWords()
+	if shown.name == "" {
+		return words
+	}
+	if shown.state == factNotAvailable {
+		// The sentence goes on after the name.
+		words = strings.TrimSuffix(strings.ToLower(words[:1])+words[1:], ".")
+	}
+
+	return shown.name + ", " + words
+}
+
+// stateWords answers the text, or the whole words of the state of a missing one,
+// without its name.
+func (shown Shown) stateWords() string {
 	switch shown.state {
 	case factGiven, factFailed:
 		return shown.text
@@ -247,18 +279,19 @@ func (shown Shown) Words() string {
 	case factNotAvailable:
 		return wordNotAvailable
 	default:
-		panic("BUG: fleetui: Shown.Words met a state neither Own nor a fact sets")
+		panic("BUG: fleetui: Shown.stateWords met a state neither Own nor a fact sets")
 	}
 }
 
 // absence answers the words of a Shown that a place draws no text for. An
-// empty text is no value.
+// empty text is no value. The name of a missing text is no part of it, because
+// the place draws that name beside it.
 func (shown Shown) absence() string {
 	if shown.state == factGiven {
 		return wordNoValue
 	}
 
-	return shown.Words()
+	return shown.stateWords()
 }
 
 // partClass answers the class that names the part of a missing value, with a

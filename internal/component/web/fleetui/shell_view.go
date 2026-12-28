@@ -313,15 +313,20 @@ func deviceAddress(request *PageRequest, name string) Address {
 
 // groupTitle answers what a group node shows for one level of its path: the
 // value its devices share, or "(no <key>)" for the devices that lack the key.
-// It is the wording BuildTree gives the node.
-func groupTitle(level GroupLevel) string {
+// It is the wording BuildTree gives the node. While the part of the level gave no
+// answer it is the key and the state of the part, for a level with a value too:
+// nobody can say then that a device shares the value. views are the devices of
+// the estate.
+func groupTitle(views []DeviceView, level GroupLevel) Shown {
+	treeLevel := levelOf(level.Key)
+	if missing := treeLevel.missing(views); missing != nil {
+		return *missing
+	}
 	if level.Missing {
-		return "(no " + level.Key + ")"
+		return Own(lackingTitle(level.Key))
 	}
 
-	treeLevel := levelOf(level.Key)
-
-	return treeLevel.title(level.Value)
+	return Own(treeLevel.title(level.Value))
 }
 
 // devicePath answers the path of the node a device sits under in the tree
@@ -492,7 +497,7 @@ func groupCrumbs(request *PageRequest, path []GroupLevel, last bool) []CrumbView
 	crumbs := make([]CrumbView, 0, len(path))
 	for index, level := range path {
 		crumbs = append(crumbs, CrumbView{
-			Title:   Own(groupTitle(level)),
+			Title:   groupTitle(request.Snapshot.Views, level),
 			Href:    groupAddress(request, path[:index+1]).String(),
 			Current: last && index == len(path)-1,
 		})

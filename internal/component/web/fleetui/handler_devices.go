@@ -442,13 +442,16 @@ func devicesSavedMenu(ctx context.Context, request *PageRequest, base ViewParams
 // belong to, the actions of a selection, and the filter, posted along so
 // that "every match" names the rows the table matched. The filter is the one the
 // address holds, a refused one included: the action then refuses it too, where an
-// empty filter would act on every device the table shows in its place.
+// empty filter would act on every device the table shows in its place. The levels
+// of the group nobody can tell go along too: the action then sees whether the
+// address still means the devices the table was drawn over.
 func devicesBulk(request *PageRequest, table *devicesTable) *BulkView {
 	return &BulkView{
 		Form:    devicesFormID,
 		Action:  devicesActionAddress(request.Address),
 		Filter:  request.Address.View.Filter,
 		Refused: table.unfiltered,
+		Untold:  untoldKeys(request.Snapshot.Views, request.Address.Group),
 		Noun:    devicesSubject,
 		Actions: devicesActionViews(request.Source, devicesPlaceBar),
 		More: &MenuView{

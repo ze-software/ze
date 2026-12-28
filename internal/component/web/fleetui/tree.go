@@ -2,6 +2,7 @@
 // Related: derive.go -- the device views the tree groups
 // Related: url.go -- GroupLevel, the path of a group node in an address
 // Related: register_devices.go -- the tree levels that read a registry field
+// Related: table_part.go -- the part a level names, and what became of it
 //
 // The tree is computed, never stored. A tree view is an ordered list of level
 // keys, and each key is one level of the tree: the devices that share a value
@@ -9,6 +10,13 @@
 // registered under that name, which then reads a field of the device, as the
 // software version and the display state do. The devices that lack the key of
 // a level sit under one node of their own, listed last.
+//
+// A level names the part of the data source it reads. While that part gives no
+// answer, nobody knows which device lacks the key, so the level has one node: it
+// has the address of the node of the devices that lack the key, it holds every
+// device, and it shows the name of the level with the state of the part. An
+// address that names a value of such a level is refused with an error of its own
+// (groupUntoldError), because nobody knows the members of that group.
 
 package fleetui
 
@@ -79,8 +87,11 @@ type TreeLevel struct {
 	// takes precedence over a label of the same key.
 	Key string
 	// Value answers the value a device has for the level, or false for a
-	// device that has none.
+	// device that has none. While the part gives no answer it MUST answer false
+	// for every device.
 	Value func(view *DeviceView) (string, bool)
+	// part is the part of the data source Value reads. It is required.
+	part *rowPart[DeviceView]
 	// Compare orders the nodes of the level by their values. A nil Compare
 	// orders them as text.
 	Compare func(a, b string) int
@@ -107,15 +118,18 @@ const bugTreeLevel = "the tree level"
 const treeSubject = "the estate tree"
 
 // MustRegisterTreeLevel adds a tree level that reads a field of the device.
-// Call it from init() in a register file. It panics on a level with no key or
-// no value function and on a key already registered: each is a defect of the
-// build's composition.
+// Call it from init() in a register file. It panics on a level with no key, no
+// value function or no part, and on a key already registered: each is a defect
+// of the build's composition.
 func MustRegisterTreeLevel(level TreeLevel) {
 	if level.Key == "" {
 		registrationBug(bugTreeLevel, level.Key, treeSubject, bugUnnamed)
 	}
 	if level.Value == nil {
 		registrationBug(bugTreeLevel, level.Key, treeSubject, "has no value function")
+	}
+	if level.part == nil {
+		registrationBug(bugTreeLevel, level.Key, treeSubject, bugNoPart)
 	}
 
 	treeLevels.mu.Lock()
@@ -143,7 +157,8 @@ func levelRegistered(key string) bool {
 }
 
 // levelOf answers the level a key names: the registered level of that key,
-// or the level that reads the label of that key.
+// or the level that reads the label of that key. The labels come with the
+// devices, from the estate part.
 func levelOf(key string) TreeLevel {
 	treeLevels.mu.RLock()
 	level, registered := treeLevels.levels[key]
@@ -156,7 +171,23 @@ func levelOf(key string) TreeLevel {
 	return TreeLevel{
 		Key:   key,
 		Value: func(view *DeviceView) (string, bool) { return view.Label(key) },
+		part:  deviceFromEstate,
 	}
+}
+
+// missing answers what the one node of the level shows while its part gave no
+// answer, the key and the state of the part, or nil when the part answered.
+// views are the devices of the estate. With no device it answers nil: the tree
+// then has no node that could claim anything, and says that no device is
+// declared.
+func (level *TreeLevel) missing(views []DeviceView) *Shown {
+	state := level.part.missing(views)
+	if state == nil {
+		return nil
+	}
+	named := state.named(level.Key)
+
+	return &named
 }
 
 // compare orders two values of the level.
@@ -177,7 +208,8 @@ func (level *TreeLevel) title(value string) string {
 	return level.Title(value)
 }
 
-// holds reports whether a device belongs under the node a group level names.
+// holds reports whether a device belongs under the node a group level names. A
+// level with no value holds every device while its part gives no answer.
 func (group GroupLevel) holds(view *DeviceView) bool {
 	level := levelOf(group.Key)
 	value, present := level.Value(view)
@@ -203,8 +235,13 @@ type TreeNode struct {
 	// the root.
 	Level GroupLevel
 	// Title is what the row shows: the estate's name, the value the devices
-	// share, or "(no <key>)" for the devices that lack the key.
+	// share, or "(no <key>)" for the devices that lack the key. It is the key
+	// alone while Missing is set.
 	Title string
+	// Missing is what the row shows in place of Title while the part of the
+	// level gave no answer, or nil. The node then holds every device its parent
+	// holds.
+	Missing *Shown
 	// Path is the node's path from the root, one level per tree level, as a
 	// group address carries it. It is empty for the root.
 	Path []GroupLevel
@@ -244,9 +281,10 @@ func BuildTree(estate string, view TreeView, views []DeviceView) (Tree, error) {
 			"remove levels from the tree view until it has "+textbuf.StringInt(TreeLevelsMax)+" or fewer")
 	}
 
-	levels := make([]TreeLevel, 0, len(view.Levels))
+	levels := make([]builtLevel, 0, len(view.Levels))
 	for _, key := range view.Levels {
-		levels = append(levels, levelOf(key))
+		level := levelOf(key)
+		levels = append(levels, builtLevel{TreeLevel: level, untold: level.missing(views)})
 	}
 
 	members := make([]*DeviceView, len(views))
@@ -260,11 +298,19 @@ func BuildTree(estate string, view TreeView, views []DeviceView) (Tree, error) {
 	return tree, nil
 }
 
+// builtLevel is one level of the tree being built.
+type builtLevel struct {
+	TreeLevel
+	// untold is what the one node of the level shows while its part gave no
+	// answer, or nil.
+	untold *Shown
+}
+
 // buildNode fills one node from the devices below it, then builds its
 // children for the next level. It recurses once per level of the view, and
 // BuildTree refuses a view deeper than TreeLevelsMax, so the depth is bounded
 // by that constant.
-func buildNode(node *TreeNode, members []*DeviceView, levels []TreeLevel) {
+func buildNode(node *TreeNode, members []*DeviceView, levels []builtLevel) {
 	node.Total = len(members)
 	for _, member := range members {
 		if member.Device.Connection.Connected {
@@ -281,7 +327,7 @@ func buildNode(node *TreeNode, members []*DeviceView, levels []TreeLevel) {
 	}
 
 	level := &levels[0]
-	branches := branchesOf(members, level)
+	branches := branchesOf(members, &level.TreeLevel)
 
 	node.Children = make([]TreeNode, len(branches))
 	for index := range branches {
@@ -291,12 +337,22 @@ func buildNode(node *TreeNode, members []*DeviceView, levels []TreeLevel) {
 		child.Level = GroupLevel{Key: level.Key, Value: branch.value, Missing: branch.missing}
 		child.Title = level.title(branch.value)
 		if branch.missing {
-			child.Title = "(no " + level.Key + ")"
+			child.Title = lackingTitle(level.Key)
+		}
+		if level.untold != nil {
+			child.Title = level.Key
+			child.Missing = level.untold
 		}
 		child.Path = append(slices.Clone(node.Path), child.Level)
 
 		buildNode(child, branch.members, levels[1:])
 	}
+}
+
+// lackingTitle answers what the node of the devices that lack a key shows. It is
+// true only when the part of the level answered.
+func lackingTitle(key string) string {
+	return "(no " + key + ")"
 }
 
 // branch is the devices that share one value of a level, or that lack it.
@@ -381,8 +437,22 @@ func (node *TreeNode) child(level GroupLevel) (*TreeNode, bool) {
 // views: the devices that hold every level of the path. A group node exists
 // only while it holds a device, so a path no device holds is refused with an
 // error wrapping ErrObjectUnknown, as is the empty path.
+//
+// A path that names a value of a level whose part gave no answer is refused with
+// an error wrapping errGroupUntold: nobody knows its members, so it answers none.
+// views MUST be the devices of the whole estate.
 func GroupDevices(views []DeviceView, path []GroupLevel) ([]DeviceView, error) {
 	if len(path) == 0 {
+		return nil, groupUnknown(path)
+	}
+	if untold := groupUntold(views, path); untold != nil {
+		// The levels that did answer still tell that no device can be there.
+		for index := range views {
+			if holdsEvery(&views[index], untold.node) {
+				return nil, untold
+			}
+		}
+
 		return nil, groupUnknown(path)
 	}
 
@@ -410,8 +480,87 @@ func holdsEvery(view *DeviceView, path []GroupLevel) bool {
 	return true
 }
 
-// groupUnknown is the refusal for a group path no device of the estate holds.
-func groupUnknown(path []GroupLevel) error {
+// untoldKeys answers the keys of the levels of path whose part gave no answer, in
+// the order of path. A level of path with no value holds every device while its key
+// is among them, and the devices that lack the key otherwise. views MUST be the
+// devices of the whole estate.
+func untoldKeys(views []DeviceView, path []GroupLevel) []string {
+	var keys []string
+	for index := range path {
+		level := levelOf(path[index].Key)
+		if _, unanswered := level.part.unanswered(views); unanswered {
+			keys = append(keys, level.Key)
+		}
+	}
+
+	return keys
+}
+
+// errGroupUntold means a group address names a value of a level whose part gave
+// no answer, so nobody can tell which devices are in the group.
+var errGroupUntold = errors.New("nobody can tell which devices are in the group")
+
+// groupUntoldError is the refusal of a group whose members nobody can tell. It
+// wraps an operator error that wraps errGroupUntold.
+type groupUntoldError struct {
+	refusal error
+	// state is the state of the part that would have told the members, and cause
+	// its error, or nil for a part this hub does not have.
+	state Shown
+	cause error
+	// node is the path of the group with no value for the levels nobody can
+	// tell. That group holds every device the refused one can hold.
+	node []GroupLevel
+}
+
+// Error answers the words of the refusal.
+func (untold *groupUntoldError) Error() string {
+	return untold.refusal.Error()
+}
+
+// Unwrap answers the operator error.
+func (untold *groupUntoldError) Unwrap() error {
+	return untold.refusal
+}
+
+// groupUntold answers the refusal of a path that names a value of a level whose
+// part gave no answer, or nil when every value of the path can be told. The
+// refusal names the first such part.
+func groupUntold(views []DeviceView, path []GroupLevel) *groupUntoldError {
+	var untold *groupUntoldError
+	facts := ""
+	node := slices.Clone(path)
+
+	for index := range path {
+		if path[index].Missing {
+			continue
+		}
+		level := levelOf(path[index].Key)
+		state, unanswered := level.part.unanswered(views)
+		if !unanswered {
+			continue
+		}
+		node[index] = GroupLevel{Key: path[index].Key, Missing: true}
+		if untold == nil {
+			untold = &groupUntoldError{state: *state.missing(), cause: state.failed()}
+			facts = level.part.facts
+		}
+	}
+	if untold == nil {
+		return nil
+	}
+
+	open := Address{Kind: ObjectGroup, Group: node, Tab: TabDashboard}
+	untold.node = node
+	untold.refusal = partRefused(errGroupUntold, textbuf.New().Str("The group ").Quoted(groupName(path)), facts, untold.cause,
+		"Without these facts nobody can tell which devices are in the group, so none is shown and nothing was done.",
+		"open "+open.String()+" for every device the group can hold")
+
+	return untold
+}
+
+// groupName answers a group path as a refusal names it.
+func groupName(path []GroupLevel) string {
 	name := textbuf.New()
 	for index, level := range path {
 		if index > 0 {
@@ -423,7 +572,12 @@ func groupUnknown(path []GroupLevel) error {
 		}
 	}
 
-	problem := textbuf.New().Str("No device of the estate is in the group ").Quoted(name.String()).Str(".").Slice()
+	return name.String()
+}
+
+// groupUnknown is the refusal for a group path no device of the estate holds.
+func groupUnknown(path []GroupLevel) error {
+	problem := textbuf.New().Str("No device of the estate is in the group ").Quoted(groupName(path)).Str(".").Slice()
 
 	return opererr.Wrap(ErrObjectUnknown, problem,
 		"A group exists only while a device carries its labels, so there is nothing to show.",

@@ -106,11 +106,19 @@ type eventScope struct {
 	kind   ObjectKind
 	device string
 	group  []GroupLevel
-	// members holds the names of the devices of a group scope.
+	// members holds the names of the devices of a group scope. It is empty after
+	// a read that answered none, so the next read that answers some differs from
+	// it.
 	members map[string]struct{}
-	// recheck reports that a device outside members changed. It may have
-	// joined the group, so the members are read again before the next
-	// write.
+	// untold reports that nobody can tell the members, because the part of a
+	// level of the group gave no answer. members is then empty, and any event has
+	// the group read again, so the page learns that the part answers.
+	untold bool
+	// recheck reports that an event arrived since the members of a group were
+	// read, so they are read again before the next write. A device outside
+	// members may have joined the group. A change of a member, or a task, makes
+	// the page fetch its content again, which then shows the state of a part
+	// that stopped answering, so the scope has to learn of that too.
 	recheck bool
 }
 
@@ -168,7 +176,8 @@ func groupMembers(ctx context.Context, source *Parts, path []GroupLevel) (map[st
 }
 
 // newEventScope builds the scope of the page at address. It refuses a group
-// no device is in, with the data layer's own error.
+// no device is in, with the data layer's own error. A group whose members nobody
+// can tell has a page, so it has a scope.
 func newEventScope(ctx context.Context, source *Parts, address Address) (*eventScope, error) {
 	scope := &eventScope{kind: address.Kind, device: address.Device, group: address.Group}
 	if address.Kind != ObjectGroup {
@@ -176,6 +185,10 @@ func newEventScope(ctx context.Context, source *Parts, address Address) (*eventS
 	}
 
 	members, err := groupMembers(ctx, source, address.Group)
+	if errors.Is(err, errGroupUntold) {
+		scope.untold = true
+		return scope, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -185,8 +198,8 @@ func newEventScope(ctx context.Context, source *Parts, address Address) (*eventS
 }
 
 // holds reports whether a change of the device named name is inside the
-// scope. For a group scope it notes a device outside the members, which may
-// have joined the group.
+// scope. For a group scope it answers from the members last read: settle finds a
+// device that joined since.
 func (scope *eventScope) holds(name string) bool {
 	switch scope.kind {
 	case ObjectEstate, ObjectTasks, ObjectAdmin:
@@ -194,12 +207,9 @@ func (scope *eventScope) holds(name string) bool {
 	case ObjectDevice:
 		return name == scope.device
 	case ObjectGroup:
-		if _, member := scope.members[name]; member {
-			return true
-		}
-		scope.recheck = true
+		_, member := scope.members[name]
 
-		return false
+		return member
 	case ObjectUnspecified:
 		panic(bugAddressKind)
 	default:
@@ -207,8 +217,13 @@ func (scope *eventScope) holds(name string) bool {
 	}
 }
 
-// stale answers the regions one event makes stale for a page of this scope.
+// stale answers the regions one event makes stale for a page of this scope. Any
+// event has the members of a group read again (recheck).
 func (scope *eventScope) stale(event Event) regionSet {
+	if scope.kind == ObjectGroup {
+		scope.recheck = true
+	}
+
 	switch event.Kind {
 	case EventDeviceChanged, EventAlarmOpened, EventAlarmCleared:
 		// The tree shows every device's state and alarm count.
@@ -236,9 +251,10 @@ func (scope *eventScope) stale(event Event) regionSet {
 	}
 }
 
-// settle reads the members of a group scope again when a device outside them
-// changed, and answers the regions that makes stale: the content, when the
-// members differ or cannot be read.
+// settle reads the members of a group scope again when an event arrived since
+// they were read, and answers the regions that makes stale: the content, when the
+// members differ or cannot be read, and when the hub starts or stops being able
+// to tell them.
 func (scope *eventScope) settle(ctx context.Context, source *Parts) regionSet {
 	if !scope.recheck {
 		return 0
@@ -246,9 +262,25 @@ func (scope *eventScope) settle(ctx context.Context, source *Parts) regionSet {
 	scope.recheck = false
 
 	members, err := groupMembers(ctx, source, scope.group)
+	if errors.Is(err, errGroupUntold) {
+		if scope.untold {
+			return 0
+		}
+		scope.untold, scope.members = true, nil
+
+		return regionContent
+	}
+	if err == nil && scope.untold {
+		scope.untold, scope.members = false, members
+		return regionContent
+	}
 	if err != nil {
 		// The group cannot be read, or holds no device now. Either way
-		// what the page shows is no longer known to be current.
+		// what the page shows is no longer known to be current. The page then
+		// shows the failure, so the read that answers the same members again
+		// must differ from the ones held.
+		scope.untold, scope.members = false, nil
+
 		return regionContent
 	}
 

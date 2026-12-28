@@ -181,6 +181,39 @@ func TestNumberReadsAPercentage(t *testing.T) {
 	}
 }
 
+// TestNamedMissingWords reads the words of a missing title that has a name.
+//
+// VALIDATES: a place of text alone, such as the title of the browser tab and the
+// name of a menu, says the name and the state. A part that failed or refused the
+// account says its error there, as it does in the tooltip of the dash.
+// PREVENTS: a tab title and a menu name that do not say why the value is missing.
+func TestNamedMissingWords(t *testing.T) {
+	refusal := refusingPart("The peers are refused.")
+
+	cases := []struct {
+		name    string
+		fact    Fact[int]
+		words   string
+		tooltip string
+	}{
+		{"not available", notAvailableFact[int](testFactPart), "version, not available on this hub yet", "Not available on this hub yet."},
+		{"failed", failedFact[int](testFactPart, testFactFailure()), "version, " + testFactFailedWords, testFactFailedWords},
+		{
+			"refused", failedFact[int](testFactPart, refusal),
+			"version, The peers are refused. The hub denied the command. Fix: ask an administrator",
+			"The peers are refused. The hub denied the command. Fix: ask an administrator",
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			shown := test.fact.Shown(countText).named("version")
+			assert.Equal(t, test.words, shown.Words())
+			assert.Contains(t, componentMarkup(t, cellText(shown, shownPlace{})), `title="`+test.tooltip+`"`)
+		})
+	}
+}
+
 // TestShownDrawsEachState draws a text and each missing state in the three
 // kinds of place.
 //

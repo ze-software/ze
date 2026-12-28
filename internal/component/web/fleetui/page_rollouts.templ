@@ -38,18 +38,27 @@ type BatchStripView struct {
 // filter of the address chooses, Choices the targets to choose from, Missing
 // the state of the saved filters when Choices lacks them, or nil, and Preview
 // the batches of the default batch size. PreviewURL is the preview fragment,
-// asked again when the batch size changes.
+// asked again when the batch size changes. Untold stands in place of the groups
+// of the tree view while nobody can tell them, or is nil.
 type RolloutFormView struct {
 	Back       LinkView
 	Target     string
 	Choices    []LinkView
 	Missing    *Shown
+	Untold     *RolloutUntoldView
 	Query      QueryRowView
 	Percent    int
 	Percents   []int
 	PreviewURL string
 	Preview    RolloutPreviewView
 	Form       ManageFormView
+}
+
+// RolloutUntoldView is a tree level with no group to offer as a target, because
+// the part it reads gave no answer: the key of the level, and the state.
+type RolloutUntoldView struct {
+	Level string
+	State Shown
 }
 
 // RolloutPreviewView is what a target resolves to: the connected devices it
@@ -154,6 +163,12 @@ templ RolloutForm(v RolloutFormView) {
 				if v.Missing != nil {
 					<li>
 						@cellText(*v.Missing, shownPlace{long: true})
+					</li>
+				}
+				if v.Untold != nil {
+					<li>
+						{ "Groups by " + v.Untold.Level + ": " }
+						@cellText(v.Untold.State, shownPlace{long: true})
 					</li>
 				}
 			</ul>

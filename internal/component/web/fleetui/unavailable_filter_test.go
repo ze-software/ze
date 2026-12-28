@@ -770,12 +770,13 @@ func TestDivergenceResolutionNeedsBothSides(t *testing.T) {
 }
 
 // TestFieldWithoutPartPanics registers a filter field, a filter flag and a sort
-// column of the devices table that name no part of the data source.
+// column of the devices table, and a tree level, that name no part of the data
+// source.
 //
 // VALIDATES: each registration panics with a message that names it, and leaves
-// the table as it was.
+// the table and the tree as they were.
 // PREVENTS: a field whose part can be missing with nobody told, so its filter
-// reads every device as empty.
+// reads every device as empty, or its tree level says that every device lacks it.
 func TestFieldWithoutPartPanics(t *testing.T) {
 	const reason = " names no part of the data source"
 
@@ -790,7 +791,11 @@ func TestFieldWithoutPartPanics(t *testing.T) {
 	assert.PanicsWithValue(t, `BUG: fleetui: the sort column "speed" of devices`+reason, func() {
 		DeviceColumns().MustRegister(Column[DeviceView]{Key: "speed", Compare: func(_, _ *DeviceView) int { return 0 }})
 	})
+	assert.PanicsWithValue(t, `BUG: fleetui: the tree level "speed" of the estate tree`+reason, func() {
+		MustRegisterTreeLevel(TreeLevel{Key: "speed", Value: func(*DeviceView) (string, bool) { return "", false }})
+	})
 
+	assert.False(t, levelRegistered("speed"))
 	assert.Equal(t, fields, DeviceFilters().Fields())
 	assert.Equal(t, flags, DeviceFilters().Flags())
 	assert.Equal(t, columns, DeviceColumns().Keys())

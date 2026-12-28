@@ -27,6 +27,9 @@ const (
 	iconOpen  = "chevron-right"
 )
 
+// lineNameCommand names the line of a state that holds a command to type.
+const lineNameCommand = "the command"
+
 // The first lines of the good news a state shows when nothing is wrong.
 const (
 	goodNewsAllGood  = "All good"
@@ -71,8 +74,13 @@ func deviceAction(request *PageRequest, tab, label, icon string) *ActionView {
 }
 
 // failureHeroView answers the state a pane shows for err, which MUST be
-// non-nil: the kind FailureOf names, in the operator error's own words.
+// non-nil: the kind FailureOf names, in the operator error's own words. A group
+// whose members nobody can tell has a state of its own.
 func failureHeroView(request *PageRequest, err error) StateHeroView {
+	if untold, is := errors.AsType[*groupUntoldError](err); is {
+		return groupUntoldHeroView(request, untold)
+	}
+
 	refusal := refusalOf(err)
 
 	view := StateHeroView{Sentence: refusal.Problem(), Detail: refusal.Why()}
@@ -98,13 +106,41 @@ func failureHeroView(request *PageRequest, err error) StateHeroView {
 	case FailureDeadline, FailureFailed:
 		view.Kind = HeroFailed
 		view.Line = refusal.Fix()
-		view.LineName = "the command"
+		view.LineName = lineNameCommand
 		view.Action = retryAction(request)
 	case FailureUnspecified:
 		panic("BUG: fleetui: FailureOf answered no failure")
 	default:
 		panic("BUG: fleetui: FailureOf answered a failure outside its set")
 	}
+
+	return view
+}
+
+// groupUntoldHeroView answers the state of a group address with a value while the
+// part of its level gives no answer. Its action opens the same tab of the group
+// with no value, which holds every device the group can hold.
+func groupUntoldHeroView(request *PageRequest, untold *groupUntoldError) StateHeroView {
+	refusal := refusalOf(untold)
+	node := Address{Kind: ObjectGroup, Group: untold.node, Tab: request.Address.Tab, View: linkView(request)}
+
+	view := StateHeroView{
+		Kind:     HeroNoData,
+		Sentence: refusal.Problem(),
+		Detail:   refusal.Why(),
+		Action:   &ActionView{Label: "Show every device the group can hold", Icon: iconOpen, Href: node.String()},
+		Missing:  &untold.state,
+	}
+	if untold.cause == nil {
+		return view
+	}
+	if FailureOf(untold.cause) == FailureUnauthorized {
+		view.Kind = HeroUnauthorized
+		return view
+	}
+	view.Kind = HeroFailed
+	view.Line = refusalOf(untold.cause).Fix()
+	view.LineName = lineNameCommand
 
 	return view
 }

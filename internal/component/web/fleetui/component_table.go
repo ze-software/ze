@@ -64,12 +64,16 @@ func (v QueryRowView) matches() Shown {
 // the id of the form the row checkboxes and the actions belong to, and Action
 // the address it posts to. Filter is the table's filter, posted along so that
 // "every match" names the same rows. Refused means the filter was refused, so the
-// rows shown do not match it. Total counts the rows of every page.
+// rows shown do not match it. Total counts the rows of every page. Untold holds
+// the keys of the levels of the page's group nobody could tell when the table was
+// drawn, posted along so that the action can refuse "every match" once the group
+// means other rows.
 type BulkView struct {
 	Form    string
 	Action  string
 	Filter  string
 	Noun    string
+	Untold  []string
 	Actions []ActionView
 	More    *MenuView
 	Refused bool
@@ -302,6 +306,8 @@ const (
 	shownFormSentence
 	// shownFormWords is the words of the state.
 	shownFormWords
+	// shownFormNamed is the name of what is missing, then shownFormSentence.
+	shownFormNamed
 )
 
 // form answers how the place draws v. A value known to be absent is a dash in
@@ -328,6 +334,9 @@ func (place shownPlace) form(v Shown) shownForm {
 	case factNotAvailable, factFailed:
 		if place.long {
 			return shownFormWords
+		}
+		if v.name != "" {
+			return shownFormNamed
 		}
 		if place.told {
 			return shownFormDash

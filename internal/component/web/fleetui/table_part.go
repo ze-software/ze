@@ -9,7 +9,9 @@
 // empty or 0. So version:!1.4.2 would match every device while no part answers
 // the versions, and a sort by processor use would move nothing. A field, a flag
 // and a sort column therefore name the part they read, and one whose part gave no
-// answer is refused before any row is tested.
+// answer is refused before any row is tested. A tree level names its part too:
+// tree.go draws the state of a part that gave no answer, and refuses the address
+// of one of its values.
 
 package fleetui
 

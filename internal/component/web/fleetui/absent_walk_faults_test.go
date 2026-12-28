@@ -48,7 +48,10 @@ func walkTestParse(t *testing.T, markup string) walkPlaces {
 // device may not. A fact of another part may stand in place of the state only
 // where an exemption names the card and every word, and with no other word. The
 // Management card may lose its link without the inventory-health part, and may
-// then say its heading alone.
+// then say its heading alone. A card "Tasks" that a state replaced is judged by
+// that state, and not by the task panel of the same name, and one that nothing
+// replaced is refused. The title of the document holds the error of
+// a part that failed, and one that hides it is refused.
 // PREVENTS: one state mark that clears everything around it, and a walk that
 // refuses a correct page.
 func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
@@ -114,6 +117,31 @@ func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
 		findings := walk.checkPart(t.Context(), walkTestPart)
 		for _, run := range both {
 			assert.True(t, walkFound(findings, run, ` > card "Once"`), "%s: %v", run, findings)
+		}
+	})
+
+	t.Run("a card with the name of the task panel", func(t *testing.T) {
+		// Every page of the shell has the task panel, named "Tasks" too.
+		page := func(marked bool) fleetui.Page {
+			return walkTestMarkup(func(actor, state string, _ int) string {
+				if actor != "" {
+					return `<section class="fleet-card" aria-label="Tasks">` + actor + `</section>`
+				}
+				if marked {
+					return `<div class="fleet-hero">` + state + `</div>`
+				}
+
+				return ""
+			})
+		}
+
+		walk, _, _ := newTestWalk(t, page(true))
+		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart), "a state took the place of the card")
+
+		walk, _, _ = newTestWalk(t, page(false))
+		findings := walk.checkPart(t.Context(), walkTestPart)
+		for _, run := range both {
+			assert.True(t, walkFound(findings, run, `page > card "Tasks"`), "%s: %v", run, findings)
 		}
 	})
 
@@ -234,6 +262,10 @@ func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
 		const title = "page > document"
 		assert.True(t, walkTestParse(t, "<title>version, not available on this hub yet</title>")[title].holds(walkTestPart, false))
 		assert.False(t, walkTestParse(t, "<title>(no version)</title>")[title].holds(walkTestPart, false))
+
+		assert.True(t, walkTestParse(t, "<title>version, "+walkFailedWords+"</title>")[title].holds(walkTestPart, true))
+		assert.False(t, walkTestParse(t, "<title>version, could not be read</title>")[title].holds(walkTestPart, true), "a title that hides the error")
+		assert.False(t, walkTestParse(t, "<title>(no version)</title>")[title].holds(walkTestPart, true))
 	})
 
 	t.Run("the icon of a tree row", func(t *testing.T) {

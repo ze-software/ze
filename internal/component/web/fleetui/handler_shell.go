@@ -311,12 +311,17 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 	case ObjectGroup:
 		members, err := GroupDevices(views, address.Group)
 		if err != nil {
-			return ObjectHeaderView{}, nil, err
+			// A group whose members nobody can tell keeps its header and its tabs.
+			// Each builder of its content is refused the members, and draws the
+			// state of the part.
+			if !errors.Is(err, errGroupUntold) {
+				return ObjectHeaderView{}, nil, err
+			}
 		}
 
 		header := ObjectHeaderView{
 			Icon: ObjectIconView{Icon: iconGroup},
-			Name: Own(groupTitle(address.Group[len(address.Group)-1])),
+			Name: groupTitle(views, address.Group[len(address.Group)-1]),
 		}
 		for index := range members {
 			if members[index].busy() {
@@ -510,9 +515,14 @@ func refusalStatus(err error) int {
 // failureStatus answers the status of a page that is drawn around the state of
 // err, because its object or content failed. A state that is an operating
 // condition of a device (offline, a refused relay, a view its software lacks,
-// no answer in time) is a page that rendered, so it answers success. Not found
-// and unauthorized answer as refusalStatus does.
+// no answer in time) is a page that rendered, so it answers success. So is the
+// state of a group whose members nobody can tell. Not found and unauthorized
+// answer as refusalStatus does.
 func failureStatus(err error) int {
+	if errors.Is(err, errGroupUntold) {
+		return http.StatusOK
+	}
+
 	switch FailureOf(err) {
 	case FailureNotFound, FailureUnauthorized:
 		return refusalStatus(err)

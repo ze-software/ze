@@ -336,13 +336,14 @@ func rolloutDevices(request *PageRequest, detail *RolloutDetail) TableSectionVie
 func rolloutForm(ctx context.Context, request *PageRequest) (templ.Component, error) {
 	saved := partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters)
 	filters, _ := saved.Value() // none while missing: the view then holds the state
-	choices, err := rolloutTargets(request, filters)
+	choices, untold, err := rolloutTargets(request, filters)
 	if err != nil {
 		return nil, err
 	}
 
 	target := request.Address.View.Filter
 	view := RolloutFormView{
+		Untold:   untold,
 		Back:     LinkView{Label: "All rollouts", Href: rolloutsAddress(request, "", "").String()},
 		Target:   targetWords(target),
 		Percent:  rolloutBatchPercentDefault,
@@ -388,8 +389,10 @@ func targetWords(filter string) string {
 
 // rolloutTargets answers the targets the form offers: the whole estate, the
 // operator's saved filters and the group nodes of the first level of the
-// tree view in hand.
-func rolloutTargets(request *PageRequest, saved []SavedFilter) ([]LinkView, error) {
+// tree view in hand. While the part of that level gives no answer there is no
+// group to offer, and it answers what the form says in place of them. It is nil
+// otherwise.
+func rolloutTargets(request *PageRequest, saved []SavedFilter) ([]LinkView, *RolloutUntoldView, error) {
 	choices := []LinkView{{Label: "Every device", Href: rolloutFormAddress(request, "").String()}}
 	for _, filter := range saved {
 		choices = append(choices, LinkView{
@@ -400,10 +403,14 @@ func rolloutTargets(request *PageRequest, saved []SavedFilter) ([]LinkView, erro
 
 	tree, err := BuildTree(request.Snapshot.Estate.Name, request.treeView, request.Snapshot.Views)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	var untold *RolloutUntoldView
 	for index := range tree.Root.Children {
 		node := &tree.Root.Children[index]
+		if node.Missing != nil {
+			untold = &RolloutUntoldView{Level: node.Title, State: *node.Missing}
+		}
 		if node.Level.Missing {
 			continue
 		}
@@ -417,7 +424,7 @@ func rolloutTargets(request *PageRequest, saved []SavedFilter) ([]LinkView, erro
 		})
 	}
 
-	return choices, nil
+	return choices, untold, nil
 }
 
 // groupFilter answers the filter that names the devices under a group node,

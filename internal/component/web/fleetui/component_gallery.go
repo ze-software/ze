@@ -670,7 +670,7 @@ func galleryStates() *GalleryStatesView {
 			{
 				Kind: HeroFailed, Sentence: "The peers of edge-lon-04 could not be read: the device did not answer within 5 seconds",
 				Detail: "The same data at the command line:",
-				Line:   "ze show bgp | summary", LineName: "the command", Action: retry,
+				Line:   "ze show bgp | summary", LineName: lineNameCommand, Action: retry,
 			},
 		},
 		Stale: StaleBannerView{

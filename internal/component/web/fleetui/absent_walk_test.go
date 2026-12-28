@@ -64,22 +64,20 @@ func (entry *walkOpen) covers(finding *walkFinding) bool {
 // pages show its state, and an entry whose places all pass fails the test. The
 // rows named here are those of the Work Packages of spec fleet-ui-2.
 //
-// The inventory-health part is open for a node of a tree level that is not found
-// without the part, a software version or a display state, until row 2f. It is
-// open until row 2m for the Software card, which counts every device as not
-// reported, and for the Needs attention card, which loses its line about old
-// software. The assignment part is open for a node of the group level, which is
-// not found without the part, until row 2f. Every other place of the two is
-// judged. No page the walk opens carries a filter or a sort over a missing part, so
-// TestAbsentPartFilterAndSortRefused alone proves that each is refused. The walk
-// judges the controls that lead to one: the menu of versions, the headers that
-// sort and the choices of the Busiest devices card. The event part is not on the
-// list: the exemption table excuses the whole of it.
+// The inventory-health part is open until row 2m for the Software card, which
+// counts every device as not reported, and for the Needs attention card, which
+// loses its line about old software. Every other place of the part is judged. The
+// walk opens the address of a value of each tree level. It does not open the node
+// of a level whose part gave no answer, because no page of a whole run links to
+// it: TestAbsentLevelTitleCrumbAndCard does. No page the walk opens carries a
+// filter or a sort over a missing part, so TestAbsentPartFilterAndSortRefused
+// alone proves that each is refused. The walk judges the controls that lead to
+// one: the menu of versions, the headers that sort and the choices of the Busiest
+// devices card. The event part is not on the list: the exemption table excuses
+// the whole of it.
 var walkOpenParts = []walkOpen{
-	{part: "inventory-health", kinds: []walkKind{walkLevel}},
 	{part: "inventory-health", kinds: []walkKind{walkCard, walkLegend, walkDonut}, within: `card "Software"`},
 	{part: "inventory-health", kinds: []walkKind{walkCard, walkCount}, within: `card "Needs attention"`},
-	{part: "assignment", kinds: []walkKind{walkLevel}},
 }
 
 // walkExemption excuses the places of one part that show no state by rule. A

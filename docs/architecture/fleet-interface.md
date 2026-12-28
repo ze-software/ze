@@ -44,7 +44,7 @@ imports it.
 | `filter.go` | The filter language of the tables |
 | `tree.go` | The estate tree: tree views, grouping, lookup of a node by its address |
 | `table.go` | Sorting, paging, and the one query function of the devices table |
-| `table_part.go` | The part a filter field, a flag or a sort column reads, and the refusal of one whose part gave no answer |
+| `table_part.go` | The part a filter field, a flag, a sort column or a tree level reads, and the refusal of a term or a sort whose part gave no answer |
 | `summary.go` | The counts, rankings and lines a dashboard shows, and the reduction of a series to the width of a chart |
 | `register.go` | The route registrations and the functions that enable them |
 | `register_doctor_codes.go` | The doctor event code of device facts the pages could not read |
@@ -69,11 +69,12 @@ imports it.
 | `register_manage_pages.go`, `handler_config.go`, `handler_rollouts.go`, `handler_audit.go`, `handler_admin.go`, `page_config.templ`, `page_rollouts.templ`, `page_admin.templ`, `assets/fleet-manage.css` | A device's Config tab, the rollouts, the audit trail and its export, and the administration pages |
 | `guard_test.go`, `style_test.go`, `golden_test.go` | The markup guards, the style rule and the golden capture, run over this package |
 | `golden_<family>_test.go` | The capture plan of each family's templates, which `golden_test.go` joins |
-| `absent_walk_test.go`, `absent_walk_parts_test.go`, `absent_walk_places_test.go`, `absent_walk_named_test.go`, `absent_walk_judge_test.go`, `absent_walk_faults_test.go`, `export_test.go` | The registry walk: every page, tab, card and fragment over the sample source, with one part changed, left out or failing. `walkOpenParts` lists the parts whose pages are not judged, whole or for the kinds of place an entry names, which it can narrow to part of the name of a place. A part can have several such entries. An entry whose places all pass fails the test. `walkNamedPlaces` lists the places that show each part, and one the walk does not judge for its part fails the test. A place that came from the part holds its state and no other word of the part, the state may stand in a row that took the place of the part's rows, and an alarm badge or a spinner is not drawn at all. A control that opens the confirm dialog is a place, which holds the state the dialog would show. `walkExemptions` holds the exceptions, each with its reason. Where a fact of another part shows in place of the state, the row lists every word of that fact, and the place is refused when it says less or more. `export_test.go` shows the walk the private registries |
+| `absent_walk_test.go`, `absent_walk_parts_test.go`, `absent_walk_places_test.go`, `absent_walk_named_test.go`, `absent_walk_judge_test.go`, `absent_walk_faults_test.go`, `export_test.go` | The registry walk: every page, tab, card and fragment over the sample source, with one part changed, left out or failing. `walkOpenParts` lists the parts whose pages are not judged, whole or for the kinds of place an entry names, which it can narrow to part of the name of a place. A part can have several such entries. An entry whose places all pass fails the test. `walkNamedPlaces` lists the places that show each part, and one the walk does not judge for its part fails the test. A place that came from the part holds its state and no other word of the part, the state may stand in a row that took the place of the part's rows, and an alarm badge or a spinner is not drawn at all. The task panel of the shell is a kind of place of its own, so it never stands for a card "Tasks" that a page lost. A control that opens the confirm dialog is a place, which holds the state the dialog would show. `walkExemptions` holds the exceptions, each with its reason. Where a fact of another part shows in place of the state, the row lists every word of that fact, and the place is refused when it says less or more. `export_test.go` shows the walk the private registries |
 | `unavailable_test.go` | What an operator reads while a part is missing or fails, where the walk does not judge it: the audit export, a task action, the paused rollouts of the Needs attention card, the counts of the snapshot, and the pages of an account the activity part refuses. Also each place of the latest-sample and the relay-grant parts, in the words of an operator, and that only a refused grant sends the probe of the Console |
 | `unavailable_device_test.go` | The same for the parts behind one device: the device tabs, the console, the divergence, the configuration text, the dialog of a label edit and the event stream. Also each place of the inventory-health part, while it gives no answer and while a report lacks a value, and the explanation of a health state the hub does not know |
 | `unavailable_admin_test.go` | The same for the assignment part: each place of the group and the template of a device, and the devices that use a template. Also a device known to have neither, and one nobody reported |
 | `unavailable_filter_test.go` | Each filter field, flag and sort column whose part gave no answer is refused: on the table, by a bulk action and by the target of a rollout |
+| `unavailable_tree_test.go` | A tree level whose part gave no answer: its one node in every place that names it, the address of one of its values, and the same addresses once the part answers |
 | `<family>_test.go`, `fixture_test.go`, `fixture_source_test.go` | The tests of each page family, over a fixed test source |
 
 The package embeds its own assets, so a build without the package carries none
@@ -162,8 +163,8 @@ event stream both read devices from the set, so they work on the same facts.
 | The group and the template of a device | `Device.Group` and `ConfigFacts.Template`, each a `Fact`. Given is the name. None is a device in no group, or one that holds its own configuration. One that nobody reported is "Not reported". The join reads an empty name as None (`assignedName`) |
 | The relay grant of a device | `Connection.RelayProfile`, one `Fact`. Given is the profile the device grants. None is a device that grants no profile, and so refuses every relayed command. A grant the device did not report is "Not reported", and is never drawn as a refusal. A grant that names no profile reads "granted, with no profile name reported" |
 | How an error is reported | For each of the four parts, and beside what the pages show: a warning of the log subsystem `web.fleet` and an event under `doctor-fleet-facts-unreadable`, once for each part in ten minutes. An error that refuses the account, and one of a request that was canceled, are no fault of the part and leave a debug line only |
-| A reader that does not tell an unknown group from no group | The group filter reads a group nobody reported as an empty text, and is refused while the assignment part gives no answer. The group tree level still puts the device among those in no group: package 2f of the spec `fleet-ui-2` owns it |
-| A reader that does not say that the inventory-health part gave no answer | It reads the version or the model as an empty text: the version tree level, the Software card, and the line "device more than one version behind" of the Needs attention card. Packages 2f and 2m of the spec `fleet-ui-2` own them |
+| A reader that does not tell an unknown group from no group | The group filter reads a group nobody reported as an empty text, and is refused while the assignment part gives no answer. The group tree level puts a device whose group nobody reported among those in no group, when the part answered. While the part gives no answer, the level has one node that says so ("A tree level whose part gave no answer") |
+| A reader that does not say that the inventory-health part gave no answer | It reads the version as an empty text: the Software card, and the line "device more than one version behind" of the Needs attention card. Package 2m of the spec `fleet-ui-2` owns them |
 | Questions for one System tab | One to the device and one to the inventory part about that device, beside the batches of the snapshot. So the inventory part is asked twice: in the batch and for the one device. Every section reads the one answer (`PageRequest.deviceSystem`) |
 <!-- source: internal/component/web/fleetui/source_parts.go -- Parts.Devices, Parts.Device, Parts.DeviceSystem, joinedFacts, joinedReport, reportedValue, Inventory.unanswered, joinedHardware, joinedSample, joinedRelayProfile, joinedAssignment, assignedName, joinFact, partFailed -->
 <!-- source: internal/component/web/fleetui/register_doctor_codes.go -- codeDoctorFleetFactsUnreadable, fleetEventCodes -->
@@ -289,6 +290,54 @@ term: package 2m of the spec `fleet-ui-2` owns that card.
 <!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- busiestCardView, busiestHref -->
 <!-- source: internal/component/web/fleetui/unavailable_filter_test.go -- TestAbsentPartFilterAndSortRefused, TestAbsentPartControlsShowTheState, TestAlarmsHeaderFollowsTheAlarms, TestDivergenceResolutionNeedsBothSides -->
 <!-- source: internal/component/web/fleetui/register_devices.go -- deviceFromInventory, deviceFromSamples, deviceFromAssignments, deviceFromAlarms, deviceFromTasks -->
+
+#### A tree level whose part gave no answer
+
+A tree level names the part it reads too, and a registration that names none
+panics: `version` reads the inventory-health part, and `group` the assignment
+part. `state` and every level over a label read the estate part, so they always
+have their nodes: while nobody can read the health, a connected device that has
+not diverged stands under Unknown. While the part of a level gives no answer, the
+level has one node with every device its parent holds, and the levels below it go
+on:
+
+| Place | What it shows |
+|-------|---------------|
+| The address of the node | The key with no value, `/fleet/group/version/dashboard/`. It is the address of the devices that lack the key once the part answers, because each request decides. The browser keeps the expanded row under the same key |
+| The row of the tree, the object header, the breadcrumb of the node and of each device under it | The key, then a dash that holds the state: "version" and the dash. So two such levels stay apart. "(no version)" stands only when the part answered |
+| The title of the browser tab, and the names a screen reader says: the Actions menu, the tab row, the control that expands the tree row | The key and the state in words: "version, not available on this hub yet", or "version, " and the error of a part that failed or refused the account |
+| The tag of the Group card | The key and the state. "(none)" stands only when the part answered |
+| The new rollout form | No group. The list of targets ends with "Groups by version:" and the state |
+| The devices table of the node, its bulk actions, and its other tabs | Every device: the node does hold them all |
+
+An address with a value, such as `/fleet/group/version=1.4.2/devices/`, answers
+200 with the title of the level and its tabs. Nobody knows the members, so
+`GroupDevices` answers none and an error of its own (`groupUntoldError`). Each tab
+shows the state in place of its content, with a link to the same tab of the node. A
+bulk action and the Save control answer an error toast, and nothing is done. No row
+of the tree is selected. A path that the other levels rule out is still not found,
+and so are the rows under it (`tree-branch`).
+
+The address of the node means every device while the part gives no answer, and the
+devices that lack the key once it does. So "every match" of its table can change its
+meaning between the page and the action. The bulk form posts the key of each level
+nobody could tell when the table was drawn, in the field `untold`. The action
+refuses every match when the levels nobody can tell now are others
+(`devicesGroupAsDrawn`), in both directions, and also when a form does not say. The
+toast gives the reason and says to reload the page. Rows ticked by name are acted on
+as usual.
+
+An estate with no device has no row to read a state from. Its tree has no node
+and says that no device is declared, and a group address is not found, which is
+true whatever became of the part.
+<!-- source: internal/component/web/fleetui/tree.go -- TreeLevel.missing, BuildTree, GroupDevices, groupUntold, groupUntoldError, untoldKeys -->
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesGroupAsDrawn -->
+<!-- source: internal/component/web/fleetui/fact.go -- Shown.named, Shown.Words -->
+<!-- source: internal/component/web/fleetui/shell_view.go -- groupTitle, groupCrumbs -->
+<!-- source: internal/component/web/fleetui/shell_states.go -- groupUntoldHeroView -->
+<!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- groupCardView -->
+<!-- source: internal/component/web/fleetui/handler_rollouts.go -- rolloutTargets -->
+<!-- source: internal/component/web/fleetui/unavailable_tree_test.go -- TestAbsentLevelTitleCrumbAndCard, TestAbsentLevelValueAddress, TestAbsentLevelValueBulkAction, TestAbsentLevelEveryMatchAsDrawn, TestTwoAbsentLevelsEveryMatchAsDrawn, TestTwoAbsentLevelsStayApart, TestAbsentLevelComesBack, TestAbsentLevelRolloutTargets, TestStateLevelIsNeverAbsent, TestAbsentLevelOfAnEmptyEstate -->
 
 An address can name a declared tree view while the views part is missing or
 fails. Nobody can then say whether the hub has that view, so the page answers
@@ -519,7 +568,7 @@ to the registered one.
 | A tab with no registered page | Renders the "not built yet" state. The shell is complete on its own |
 | A builder that fails | The content region shows the state `FailureOf` names, in the operator error's own words: its problem is the sentence, its reason the second sentence, its fix the line the operator can copy. Not found answers 404, unauthorized 403, a failure with no state of its own 500; a state that is an operating condition of a device (offline, relay refused, not supported, no answer in time) answers 200, because the page rendered |
 | A request the data layer refuses before there is anything to show | The answer is the operator error as text, under the status of `refusalStatus`: not found 404, unauthorized 403, anything else 503, and never a success status. It holds for the snapshot of a page, a fragment or an action, the entries of the audit export, and the scope, the subscription and the step of the event stream |
-| An address that names nothing | An unknown device, a group no device is in, and an address that names no page each answer 404 with the not-found state inside the shell, so the tree and the header stay. A tree view the hub does not have answers 400 with the list of views, and the tree is drawn under the default view. While the declared views cannot be read, it answers 200 ("A part that is missing or fails") |
+| An address that names nothing | An unknown device, a group no device is in, and an address that names no page each answer 404 with the not-found state inside the shell, so the tree and the header stay. A tree view the hub does not have answers 400 with the list of views, and the tree is drawn under the default view. While the declared views cannot be read, it answers 200 ("A part that is missing or fails"). So does a group whose members nobody can tell, because the part of its level gave no answer |
 
 The shell reads its view data from named structs (`ShellView`, `HeaderView`,
 `SidebarView`, `TreePaneView`, `TreeRowView`, `MainView`, `ObjectHeaderView`,
@@ -645,7 +694,7 @@ waits (Hold, below).
 
 | Rule | Detail |
 |------|--------|
-| Scope | The content region is stale for a change of a device the page shows: every device for the estate, the task list and the administration; the devices of the node for a group, read again when a device outside it changes, because it may have joined; the device itself for a device. The tree, the task panel and the header show the whole estate on every page, so a device change always names the tree, and a task event names every region |
+| Scope | The content region is stale for a change of a device the page shows: every device for the estate, the task list and the administration; the devices of the node for a group; the device itself for a device. The members of a group are read again after any event, at most once a second: a device outside it may have joined, and a page that fetched its content again may show the state of a part that stopped answering. The stream of a group whose members nobody can tell opens with no member, and the content is stale once the hub starts or stops being able to tell them. The tree, the task panel and the header show the whole estate on every page, so a device change always names the tree, and a task event names every region |
 | Coalescing | Events are collected and written once a second, so a burst is one event per stale region per second |
 | Bounds | One subscription per stream, whose buffer the feed bounds (`EventBufferSize`). The feed serves `EventSubscriptionsMax` streams; one more answers 503 with the feed's operator error, and the page works without live updates |
 | Ending | The stream ends when the browser leaves, when a write does not complete in ten seconds, and when the feed ends the subscription. In the last case it first names every region, so the page fetches them again and subscribes anew |
@@ -741,7 +790,8 @@ then reads "44 devices, unfiltered". Rows are selected for the bulk actions,
 which post to the action registry with the filter of the address, refused or not.
 The action judges that filter first, for checked rows too, so "every match" never
 means every device because the filter was refused. Every match posted with no
-filter field is refused too. The Saved filters menu lists what the views
+filter field is refused too, and so is one over a group that means other devices
+than when the table was drawn ("A tree level whose part gave no answer"). The Saved filters menu lists what the views
 part answers for the account. The side panel shows the identity, labels,
 connection, health, the last sample and the open alarms of the opened row. Its
 Connection card holds the profile the device grants to relayed commands.

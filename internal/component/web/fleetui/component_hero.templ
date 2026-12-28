@@ -68,19 +68,32 @@ func (kind HeroKind) Illustration() string {
 
 // StateHeroView is one state of a pane: the sentence saying what is missing,
 // an optional second sentence, an optional line the operator can copy (a
-// configuration line, a command), and the one action offered.
+// configuration line, a command), and the one action offered. Missing is the
+// state of the part the whole pane would have come from, whose class the pane
+// then carries, or nil.
 type StateHeroView struct {
 	Sentence string
 	Detail   string
 	Line     string
 	LineName string
 	Action   *ActionView
+	Missing  *Shown
 	Kind     HeroKind
+}
+
+// class answers the classes of the pane.
+func (v StateHeroView) class() string {
+	class := "fleet-hero fleet-hero--" + v.Kind.Key()
+	if v.Missing == nil {
+		return class
+	}
+
+	return class + v.Missing.partClass()
 }
 
 // StateHero draws a state: a centred picture, the sentence, and one action.
 templ StateHero(v StateHeroView) {
-	<div class={ "fleet-hero", "fleet-hero--" + v.Kind.Key() } role="status">
+	<div class={ v.class() } role="status">
 		@Illustration(v.Kind.Illustration())
 		<p class="fleet-hero-sentence">{ v.Sentence }</p>
 		if v.Detail != "" {

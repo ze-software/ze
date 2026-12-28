@@ -25,17 +25,21 @@ type walkKind string
 // The kinds of place. An entry of the open list that names kinds names the
 // level, the figure, the menu, the sort or the filter.
 const (
-	walkPage       walkKind = "page"
-	walkTitle      walkKind = "title"
-	walkDocument   walkKind = "document"
-	walkCrumb      walkKind = "crumb"
-	walkTab        walkKind = "tab"
-	walkLevel      walkKind = "level"
-	walkTreeCount  walkKind = "tree-count"
-	walkTreeColor  walkKind = "tree-color"
-	walkBadge      walkKind = "alarm-badge"
-	walkSpinner    walkKind = "spinner"
-	walkCard       walkKind = "card"
+	walkPage      walkKind = "page"
+	walkTitle     walkKind = "title"
+	walkDocument  walkKind = "document"
+	walkCrumb     walkKind = "crumb"
+	walkTab       walkKind = "tab"
+	walkLevel     walkKind = "level"
+	walkTreeCount walkKind = "tree-count"
+	walkTreeColor walkKind = "tree-color"
+	walkBadge     walkKind = "alarm-badge"
+	walkSpinner   walkKind = "spinner"
+	walkCard      walkKind = "card"
+	// walkDock is the task panel every page of the shell has. It is no card: the
+	// content of a page can have a card "Tasks" too, and by one name the panel
+	// would stand for that card in an answer that lost it.
+	walkDock       walkKind = "task-panel"
 	walkTable      walkKind = "table"
 	walkRow        walkKind = "row"
 	walkCell       walkKind = "cell"
@@ -298,11 +302,11 @@ func (from walkPlaces) open(kind walkKind, name, label, parent string) string {
 	return unique
 }
 
-// section answers the name of the nearest card or table around a place, which
-// tells two labels of one word apart.
+// section answers the name of the nearest card, table or task panel around a
+// place, which tells two labels of one word apart.
 func (from walkPlaces) section(name string) string {
 	for place := from[name]; place != nil; place = from[name] {
-		if place.kind == walkTable || place.kind == walkCard {
+		if slices.Contains([]walkKind{walkTable, walkCard, walkDock}, place.kind) {
 			return name
 		}
 		name = place.parent
@@ -423,7 +427,7 @@ var walkOpeners = map[string]walkKind{
 	"fleet-manage-section":    walkCard,
 	"fleet-panel-card":        walkCard,
 	"fleet-side-panel":        walkCard,
-	"fleet-task-panel":        walkCard,
+	"fleet-task-panel":        walkDock,
 	"fleet-table":             walkTable,
 	"fleet-table-row":         walkRow,
 	"fleet-dashboard-row":     walkRow,

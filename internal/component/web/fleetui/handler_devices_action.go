@@ -12,18 +12,21 @@ package fleetui
 import (
 	"context"
 	"net/url"
+	"slices"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // The fields the bulk form posts. TableActions names the selection fields:
-// row once per checked row, and all, set while the selection is every row
-// the filter matches.
+// row once per checked row, all, set while the selection is every row the
+// filter matches, and untold once per level of the page's group whose part gave
+// no answer when the form was drawn.
 const (
 	devicesFieldAction = "action"
 	devicesFieldRow    = "row"
 	devicesFieldAll    = "all"
+	devicesFieldUntold = "untold"
 	// devicesAllMatches is the value of devicesFieldAll while the selection
 	// is every match.
 	devicesAllMatches = "1"
@@ -204,6 +207,12 @@ func devicesActionToast(request *PageRequest, form url.Values) (ToastView, error
 		return ToastView{}, err
 	}
 
+	if form.Get(devicesFieldAll) == devicesAllMatches {
+		if err := devicesGroupAsDrawn(request, form[devicesFieldUntold]); err != nil {
+			return ToastView{}, err
+		}
+	}
+
 	targets, skipped, err := devicesTargets(scope, form)
 	if err != nil {
 		return ToastView{}, err
@@ -229,6 +238,43 @@ func devicesActionToast(request *PageRequest, form url.Values) (ToastView, error
 		Level: ToastInformational, Message: devicesPrototypeWord, Detail: detail.Slice(),
 		SelectionDone: true,
 	}, nil
+}
+
+// devicesGroupAsDrawn refuses every match of a group address that means other
+// devices than it did when the table was drawn. A level with no value holds every
+// device while its part gives no answer, and the devices that lack the key
+// otherwise, so one address names two sets. drawn holds the keys of the levels
+// nobody could tell then, as the form posts them. A form that posts none is
+// refused while a level cannot be told now, so a field left out never widens an
+// action. Checked rows are named, so they need no such check.
+func devicesGroupAsDrawn(request *PageRequest, drawn []string) error {
+	group := request.Address.Group
+	now := untoldKeys(request.Snapshot.Views, group)
+
+	for index := range group {
+		key := group[index].Key
+		untold := slices.Contains(now, key)
+		if untold == slices.Contains(drawn, key) {
+			continue
+		}
+
+		why := textbuf.New()
+		if untold {
+			why.Str("The hub cannot tell the ").Str(key).
+				Str(" of any device now, so the group holds every device it could hold, and the table did not say so when it was read.")
+		} else {
+			why.Str("The hub could not tell the ").Str(key).
+				Str(" of any device when the table was read, and it can now, so the group holds only the devices that have none.")
+		}
+
+		return opererr.New(
+			textbuf.New().Str("Every match in the group ").Quoted(groupName(group)).
+				Str(" may no longer be the devices this table listed.").Slice(),
+			why.Str(" Nothing was done.").Slice(),
+			"reload the page, check the devices it lists, then select every match and choose the action again")
+	}
+
+	return nil
 }
 
 // devicesNames writes at most devicesToastNamesMax names, each as echoText

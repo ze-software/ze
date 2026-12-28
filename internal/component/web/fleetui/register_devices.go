@@ -7,8 +7,8 @@
 // The devices table registers its filter fields, its filter flags and its
 // sortable columns here, and the tree registers the levels that read a field
 // of the device. A later feature that adds a field, a column or a level
-// registers it from its own register file. Each field, flag and column names the
-// part of the data source it reads, and one that names none panics.
+// registers it from its own register file. Each field, flag, column and level
+// names the part of the data source it reads, and one that names none panics.
 
 package fleetui
 
@@ -49,12 +49,13 @@ var (
 	deviceColumns = NewColumnSet[DeviceView](devicesSubject).namingParts()
 )
 
-// The parts of the data source a device view holds facts of, as a field, a flag
-// or a column names the one it reads.
+// The parts of the data source a device view holds facts of, as a field, a flag,
+// a column or a tree level names the one it reads.
 var (
 	// deviceFromEstate is the part the devices come from. The display state is
 	// read as one of its facts: while nobody can read the health, the state is
-	// Unknown, and a filter and a sort then agree with the rows shown.
+	// Unknown, and a filter, a sort and a tree level then agree with the rows
+	// shown.
 	deviceFromEstate = &rowPart[DeviceView]{facts: "the devices"}
 
 	deviceFromInventory = &rowPart[DeviceView]{
@@ -178,21 +179,24 @@ func registerDeviceLevels() {
 			version := deviceVersion(view)
 			return version, version != ""
 		},
+		part: deviceFromInventory,
 		// The newest version comes first.
 		Compare: func(a, b string) int { return compareVersions(b, a) },
 	})
 	MustRegisterTreeLevel(TreeLevel{
 		Key:   fieldState,
 		Value: func(view *DeviceView) (string, bool) { return deviceStateKey(view), true },
+		part:  deviceFromEstate,
 		// The worst state comes first.
 		Compare: func(a, b string) int { return cmp.Compare(stateKeySeverity(b), stateKeySeverity(a)) },
 		Title:   stateKeyWord,
 	})
 	MustRegisterTreeLevel(TreeLevel{
 		Key: fieldGroup,
-		// A level holds no state: a device whose group nobody could tell stands
-		// among those in no group.
+		// While the part answers, a device whose group nobody reported stands among
+		// those in no group.
 		Value: func(view *DeviceView) (string, bool) { return view.Device.Group.Value() },
+		part:  deviceFromAssignments,
 	})
 }
 
@@ -209,7 +213,8 @@ func deviceStateKey(view *DeviceView) string {
 // deviceVersion answers the software version the device reported, for a filter,
 // a sort, a tree level and a count, which hold no state. It is empty until the
 // device reports its version, and while the inventory-health part gives no
-// answer: a filter and a sort are then refused before they read it. A place that
+// answer: a filter and a sort are then refused before they read it, and a tree
+// level has one node that holds the state of the part. A place that
 // shows the version reads the fact itself.
 func deviceVersion(view *DeviceView) string {
 	version, _ := view.Device.Inventory.SoftwareVersion.Value()

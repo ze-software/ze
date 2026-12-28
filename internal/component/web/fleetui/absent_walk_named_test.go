@@ -132,6 +132,8 @@ var walkNamedPlaces = []walkNamed{
 	{part: "activity", on: "/fleet/estate/alarms/", within: `table "Open alarms"`},
 	{part: "activity", on: "/fleet/group/", within: `table "Open alarms"`},
 	{part: "activity", within: `header-tasks`},
+	{part: "activity", within: `task-panel`},
+	{part: "activity", within: `task-panel > count`},
 	{part: "activity", within: `card "Tasks" > count`},
 	{part: "activity", on: "/fleet/tasks/", within: `card "Tasks"`},
 	{part: "activity", within: `card "Details" > card "Open alarms"`},

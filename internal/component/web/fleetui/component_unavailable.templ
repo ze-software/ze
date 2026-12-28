@@ -6,7 +6,8 @@ package fleetui
 
 // cellText draws a Shown in the form its place has room for: the text, or the
 // state of a missing one, as words, as a dash with the words as its tooltip,
-// or as that dash with the words for a screen reader too. Every place that can
+// or as that dash with the words for a screen reader too, which follows the name
+// of what is missing when the Shown has one. Every place that can
 // meet a missing value draws it here, so each state looks the same on every
 // page, and the class that names the part of an absent or a failed one is
 // written in one place.
@@ -27,5 +28,11 @@ templ cellText(v Shown, place shownPlace) {
 			</span>
 		case shownFormWords:
 			<span class={ place.missingClass() + v.partClass() }>{ v.absence() }</span>
+		case shownFormNamed:
+			{ v.name + " " }
+			<span class={ place.missingClass() + v.partClass() } title={ v.absence() }>
+				<span aria-hidden="true">-</span>
+				<span class="fleet-visually-hidden">{ v.absence() }</span>
+			</span>
 	}
 }

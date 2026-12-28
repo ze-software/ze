@@ -288,13 +288,18 @@ func dashboardGroupCard(_ context.Context, request *PageRequest, scope *dashboar
 	return dashboardGroup(groupCardView(request, scope, frame)), nil
 }
 
-// groupCardView answers the Group card.
+// groupCardView answers the Group card. The tag of a level whose part gave no
+// answer holds the state of the part, and "(none)" says that the part answered.
 func groupCardView(request *PageRequest, scope *dashboardScope, frame CardView) DashboardGroupView {
 	labels := make([]TagView, 0, len(scope.object.Group))
 	for _, level := range scope.object.Group {
 		tag := TagView{Key: level.Key, Value: Own(level.Value)}
 		if level.Missing {
 			tag.Value = Own("(none)")
+		}
+		treeLevel := levelOf(level.Key)
+		if missing := treeLevel.part.missing(request.Snapshot.Views); missing != nil {
+			tag.Value = *missing
 		}
 		labels = append(labels, tag)
 	}

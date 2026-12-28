@@ -69,6 +69,9 @@ templ TableActions(v BulkView) {
 	<form class="fleet-table-actions" id={ v.Form } method="post" action={ templ.URL(v.Action) } hx-post={ v.Action } hx-target="this" hx-swap="none" data-fleet-bulk-form="true">
 		<input type="hidden" name="q" value={ v.Filter }/>
 		<input type="hidden" name="all" value="" data-fleet-select-matches-field="true"/>
+		for _, key := range v.Untold {
+			<input type="hidden" name="untold" value={ key }/>
+		}
 		<span class="fleet-table-actions-caption">Table actions</span>
 		for _, action := range v.Actions {
 			@ActionLink(action)
