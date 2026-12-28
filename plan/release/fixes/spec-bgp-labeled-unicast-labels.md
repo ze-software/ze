@@ -49,7 +49,7 @@ that next hop (2). The phases below can still land one at a time.
 - several labels in one route (the Multiple Labels Capability) and the other
   open rows of `standards/rfc/short/rfc8277.md`;
 - forwarding for VPN routes (SAFI 128), which `spec-vrf-8a-l3vpn-dataplane.md` and
-  `spec-vrf-8b-l3vpn-pe.md` own. The announcement of a VPN route with a changed
+  `spec-vrf-8b-l3vpn-pe` (closed) own. The announcement of a VPN route with a changed
   next hop is in scope, because `RFC8277-3.2.2-1` covers both families (C-7);
 - the same behavior on VPP, which is planned after the release;
 - SRv6 for labeled unicast (`spec-srv6-labeled-unicast.md`).
@@ -176,7 +176,7 @@ and the label field of an announced route changes)
 |----------|--------|
 | What breaks if this is wrong? | Labeled traffic is lost or misdirected, or a labeled route is no longer announced. R-6 would stop all route installation |
 | How is it reverted? | Each phase is one commit that can be reverted. No configuration is migrated, unless C-3 adds a label range |
-| Who else touches this path? | `spec-vrf-8a-l3vpn-dataplane.md` and `spec-vrf-8b-l3vpn-pe.md` need the same tunnel label and local labels; `spec-fib-lfa-backup-takeover.md` rewrites installed routes with repair labels |
+| Who else touches this path? | `spec-vrf-8a-l3vpn-dataplane.md` and `spec-vrf-8b-l3vpn-pe` (closed) need the same tunnel label and local labels; `spec-fib-lfa-backup-takeover.md` rewrites installed routes with repair labels |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

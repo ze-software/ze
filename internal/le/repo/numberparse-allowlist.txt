@@ -125,6 +125,8 @@
 3 internal/core/bgp/attribute/builder_parse.go
 1 internal/core/bgp/attribute/flowspec_encode.go
 4 internal/core/bgp/attribute/prefixsid.go
+# validateAssignedDigits parses a Route Target 32-bit local administrator decimal integer, not an AS number; AS numbers use asn.Parse.
+1 internal/core/bgp/attribute/route_target.go
 4 internal/core/bgp/attribute/text.go
 1 internal/core/bgp/nlri/rd.go
 1 internal/core/parse/pathid.go

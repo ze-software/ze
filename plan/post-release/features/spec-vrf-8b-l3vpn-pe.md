@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | bgp |
 | Release reason | MPLS L3VPN PE control plane is post-release (`spec-vrf-0-umbrella.md`); Phase 8b builds on the closed Phase 6 cross-instance leaking (`spec-vrf-6-redistribution`) and the closed Phase 8a L3VPN dataplane (`spec-vrf-8a-l3vpn-dataplane`). |
 | RFC gaps | RFC4364-4.3.1-1, RFC4364-4.3.1-2, RFC4364-4.3.2-1, RFC4364-4.3.2-2, RFC4659-3.2-1, RFC4659-4-1, RFC4659-4-2, RFC4659-4-3, RFC4659-4-6, RFC4659-4-7 |
 | Depends | - |
-| Phase | 8b |
+| Phase | 4/4 |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -420,10 +420,10 @@ Phase 8b child of `plan/post-release/features/spec-vrf-0-umbrella.md` implementi
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Phase 6 (`spec-vrf-6-redistribution`, closed) lands `rib_leak.go`, `config_tx.go`, `rib_vrf_runtime.go`, and `redistevents.RouteChangeEntry.NextHopTableID` in substantially the current form | Working tree `git diff` of Phase 6 files and instructions | Merge conflict or minor refactor in `bgp-rib` before Phase 8b claims | Inspect `git log -n 5` once `spec-vrf-6-redistribution` closes before claiming | unvalidated |
-| A-2 | `update hex attr set <raw> nhop self nlri ipv4/mpls-vpn\|ipv6/mpls-vpn add <nlri>` in `update_wire.go` + `reactor` admits raw attributes (`OtherAttrs`), computes per-peer `ExportPolicy` and `nhop self` (`RD=0`, `::ffff:` for VPNv6 over IPv4), and withdraws cleanly on `del` | Read `update_wire.go`, `origin_build.go`, `selected_origin.go`, `mpnlri.go`, and `update_build_vpn.go` | Originating VPNv4/VPNv6 or CE BGP routes via `update hex` would fail or lose attributes on wire | Dedicated reactor + `bgp-rib` integration unit tests in Stage C Phase 3 | unvalidated |
-| A-3 | VPP DEAG `OpPop` requires separate VPN labels per `(VRF, AF)` (`0.0.0.0/0` vs `::/0`) while Linux `l3mdev` accepts both seamlessly | `docs/architecture/mpls/mpls-kernel.md` Facts table & `internal/plugins/fib/vpp/mplsentry.go` | Could waste a second label on Linux (harmless; 1M-label space) vs broken IPv6 on VPP | Unit tests + `vpp-ni-l3vpn-pe.ci` + FRR VPP interop on `Rex Claude` | unvalidated |
-| A-4 | Non-BGP VRFs when `bgp-rib` runs forked can observe local VRF routes accurately via `(redistribute, route-change)` (`redistevents.RouteChangeBatch` carrying `Table` and `NextHopTableID`) + `(redistribute, replay-request)` | `internal/core/redistevents/events.go` and `internal/plugins/redistribute/instance_import.go` | Forked non-BGP VRF could see multiple protocols for one prefix without `locrib` AD resolution | Unit test comparing in-process `locrib` vs forked `redistevents` best-protocol selection | unvalidated |
+| A-1 | Phase 6 (`spec-vrf-6-redistribution`, closed) lands `rib_leak.go`, `config_tx.go`, `rib_vrf_runtime.go`, and `redistevents.RouteChangeEntry.NextHopTableID` in substantially the current form | Working tree `git diff` of Phase 6 files and instructions | Merge conflict or minor refactor in `bgp-rib` before Phase 8b claims | Closed on `main` across `ef56d16ff3`, `5c83a4c38b`, `2da7c6a23a`, `8e32cb9e3b`, `3595acc52b`, `5bb03b03f4`; exact symbols verified present (`ribPlugin`, `vrfLeakStore`, `ExtractInstanceImportRules`, `NextHopTableID`) | confirmed |
+| A-2 | `update hex attr set <raw> nhop self nlri ipv4/mpls-vpn\|ipv6/mpls-vpn add <nlri>` in `update_wire.go` + `reactor` admits raw attributes (`OtherAttrs`), computes per-peer `ExportPolicy` and `nhop self` (`RD=0`, `::ffff:` for VPNv6 over IPv4), and withdraws cleanly on `del` | Read `update_wire.go`, `origin_build.go`, `selected_origin.go`, `mpnlri.go`, and `update_build_vpn.go` | Originating VPNv4/VPNv6 or CE BGP routes via `update hex` would fail or lose attributes on wire | Dedicated reactor + `bgp-rib` integration unit tests in Stage C Phase 3 | confirmed |
+| A-3 | VPP DEAG `OpPop` requires separate VPN labels per `(VRF, AF)` (`0.0.0.0/0` vs `::/0`) while Linux `l3mdev` accepts both seamlessly | `docs/architecture/mpls/mpls-kernel.md` Facts table & `internal/plugins/fib/vpp/mplsentry.go` | Could waste a second label on Linux (harmless; 1M-label space) vs broken IPv6 on VPP | `TestL3VPNLabelAllocatorCollisionAndReplay`, `test/vpp/vpp-ni-l3vpn-pe.ci` (80/80 under load), and `l3vpn-pe-vpp-frr` interop PASS on `Rex Claude` (per-`(VRF, AF)` VPP DEAG `OpPop` labels `100000..100003` confirmed in `vppctl show mpls fib`) | confirmed |
+| A-4 | Non-BGP VRFs when `bgp-rib` runs forked can observe local VRF routes accurately via `(redistribute, route-change)` (`redistevents.RouteChangeBatch` carrying `Table` and `NextHopTableID`) + `(redistribute, replay-request)` | `internal/core/redistevents/events.go` and `internal/plugins/redistribute/instance_import.go` | Forked non-BGP VRF could see multiple protocols for one prefix without `locrib` AD resolution | `TestL3VPNNonBGPVRFInProcessAndForked` (`rib_l3vpn_pe_test.go`) comparing in-process `locrib` vs forked `redistevents` parity + `test/plugin/ni-l3vpn-pe.ci` (80/80 under load including forked mode) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -473,15 +473,15 @@ Phase 8b child of `plan/post-release/features/spec-vrf-0-umbrella.md` implementi
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestParseAndFormatRouteTarget` | RFC 4360 / 5668 / 5396 Type 0/1/2 RT parsing, validation, canonical formatting (`internal/core/bgp/attribute/`) | |
-| `TestExpandRouteTargetBothCanonicalLists` | `both` expands to separate `import`/`export` lists, subsequent `export` edit preserves `import`, `both` absent in output (`internal/component/config/`, `internal/component/cli/`) | |
-| `TestL3VPNConfigValidationRefusals` | Duplicate RD across VRFs, `export` without RD, malformed RT/RD (`internal/component/bgp/plugins/rib/`) | |
-| `TestMPLSFIBApplyRPCAcknowledgedInProcessAndForked` | `ze-plugin:mpls-fib-apply` works identically over DirectBridge and external RPC, fails closed without writer, handles replay/remove (`pkg/plugin/sdk/`, `internal/component/plugin/server/`) | |
-| `TestL3VPNLabelAllocatorCollisionAndReplay` | Distinct per-`(VRF, AF)` labels (`0.0.0.0/0`, `::/0`), `EEXIST` retry, `(mpls-fib, replay-request)` restoration, `doctor-bgp-l3vpn-label` on exhaustion/refusal (`internal/component/bgp/plugins/rib/`) | |
-| `TestL3VPNPEImportExportEndToEnd` | AC-1: export origination, RT-matched import only, multi-RD election, live reload teardown (`internal/component/bgp/plugins/rib/`) | |
-| `TestL3VPNPEZeroCopyAttributesAndCEBGP` | AC-2: zero-copy `attrpool.Handle` identity across export/import, `OtherAttrs` preservation across CE BGP, §4.3.1 strip & `allow-ce` filter, §4.3.6 same-PE VRF-to-VRF (`internal/component/bgp/plugins/rib/`) | |
-| `TestL3VPNIPv6OverIPv4MappedNextHopResolution` | `RFC4659` `::ffff:a.b.c.d` unmapping in `bgp-rib` and `sysrib` `nhResolver.ResolveWithTransport` producing `[ldp, vpn]` stack | |
-| `TestL3VPNNonBGPVRFInProcessAndForked` | AC-3: non-BGP VRF (connected/static/OSPF, no `bgp { }`) export/import in-process and forked via `redistevents`/`routeinstall`, loop suppression (`internal/component/bgp/plugins/rib/`) | |
+| `TestParseAndFormatRouteTarget` | RFC 4360 / 5668 / 5396 Type 0/1/2 RT parsing, validation, canonical formatting (`internal/core/bgp/attribute/`) | PASS |
+| `TestExpandRouteTargetBothCanonicalLists` | `both` expands to separate `import`/`export` lists, subsequent `export` edit preserves `import`, `both` absent in output (`internal/component/config/`, `internal/component/cli/`) | PASS |
+| `TestL3VPNConfigValidationRefusals` | Duplicate RD across VRFs, `export` without RD, malformed RT/RD (`internal/component/bgp/plugins/rib/`) | PASS |
+| `TestMPLSFIBApplyRPCAcknowledgedInProcessAndForked` | `ze-plugin:mpls-fib-apply` works identically over DirectBridge and external RPC, fails closed without writer, handles replay/remove (`pkg/plugin/sdk/`, `internal/component/plugin/server/`) | PASS |
+| `TestL3VPNLabelAllocatorCollisionAndReplay` | Distinct per-`(VRF, AF)` labels (`0.0.0.0/0`, `::/0`), `EEXIST` retry, `(mpls-fib, replay-request)` restoration, `doctor-bgp-l3vpn-label` on exhaustion/refusal (`internal/component/bgp/plugins/rib/`) | PASS |
+| `TestL3VPNPEImportExportEndToEnd` | AC-1: export origination, RT-matched import only, multi-RD election, live reload teardown (`internal/component/bgp/plugins/rib/`) | PASS |
+| `TestL3VPNPEZeroCopyAttributesAndCEBGP` | AC-2: zero-copy `attrpool.Handle` identity across export/import, `OtherAttrs` preservation across CE BGP, §4.3.1 strip & `allow-ce` filter, §4.3.6 same-PE VRF-to-VRF (`internal/component/bgp/plugins/rib/`) | PASS |
+| `TestL3VPNIPv6OverIPv4MappedNextHopResolution` | `RFC4659` `::ffff:a.b.c.d` unmapping in `bgp-rib` and `sysrib` `nhResolver.ResolveWithTransport` producing `[ldp, vpn]` stack | PASS |
+| `TestL3VPNNonBGPVRFInProcessAndForked` | AC-3: non-BGP VRF (connected/static/OSPF, no `bgp { }`) export/import in-process and forked via `redistevents`/`routeinstall`, loop suppression (`internal/component/bgp/plugins/rib/`) | PASS |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -493,14 +493,14 @@ Phase 8b child of `plan/post-release/features/spec-vrf-0-umbrella.md` implementi
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ni-l3vpn-pe` | `test/plugin/ni-l3vpn-pe.ci` | Kernel PE: RD/RT `both` config expansion, `show network instance`, VRF `OpPop` + IPv4/IPv6 VPN origination, CE BGP + non-BGP VRF, live reload, forked `bgp-rib` (`option=needs-linux`) | |
-| `vpp-ni-l3vpn-pe` | `test/vpp/vpp-ni-l3vpn-pe.ci` | VPP PE: dual-stack per-`(VRF, AF)` DEAG `OpPop`, `[transport, vpn]` push, `show mpls forwarding` (`option=needs-linux`) | |
+| `ni-l3vpn-pe` | `test/plugin/ni-l3vpn-pe.ci` | Kernel PE: RD/RT `both` config expansion, `show network instance`, VRF `OpPop` + IPv4/IPv6 VPN origination, CE BGP + non-BGP VRF, live reload, forked `bgp-rib` (`option=needs-linux`) | PASS (80/80 under load, `35s`) |
+| `vpp-ni-l3vpn-pe` | `test/vpp/vpp-ni-l3vpn-pe.ci` | VPP PE: dual-stack per-`(VRF, AF)` DEAG `OpPop`, `[transport, vpn]` push, `show mpls forwarding` (`option=needs-linux`) | PASS (80/80 under load, `2m31s`) |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `l3vpn-pe-frr` | `test/interop/scenarios/l3vpn-pe-frr/` | FRR 10.7.1 | AC-4 (Kernel): IPv4 & IPv6 L3VPN forwarding between two customer VRFs via Ze PE + LDP/MPLS backbone + FRR PE; fails red with RT import reverted | |
-| `l3vpn-pe-vpp-frr` | `test/interop/scenarios/l3vpn-pe-vpp-frr/` | FRR 10.7.1 + VPP v26.06 | AC-4 (VPP): IPv4 & IPv6 L3VPN forwarding on `interface backend vpp`; fails red with RT import reverted | |
+| `l3vpn-pe-frr` | `test/interop/scenarios/l3vpn-pe-frr/` | FRR 10.7.1 | AC-4 (Kernel): IPv4 & IPv6 L3VPN forwarding between two customer VRFs via Ze PE + LDP/MPLS backbone + FRR PE; fails red with RT import reverted | PASS (`2m49s`); vacuity RED PASS (`4m10s`) |
+| `l3vpn-pe-vpp-frr` | `test/interop/scenarios/l3vpn-pe-vpp-frr/` | FRR 10.7.1 + VPP v26.06 | AC-4 (VPP): IPv4 & IPv6 L3VPN forwarding on `interface backend vpp`; fails red with RT import reverted | PASS (`42s`) |
 
 ## Subsystems changed
 - `internal/core/bgp/attribute` - Shared RFC 4360 / RFC 5668 / RFC 5396 Route-Target parser, predicate, and canonical formatter
@@ -688,34 +688,178 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-5 all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread (`./le verify` is never run)
-- [ ] Feature code integrated (`internal/*`, `cmd/*`, `pkg/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes and `ai/rules/quality.md` is satisfied
-- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [x] AC-1..AC-5 all demonstrated
+- [x] Every user story has a working path and a passing test
+- [x] Wiring Test table complete: every row a concrete test name, none deferred
+- [x] The targeted tests for what changed pass, run in the main checkout by the main thread (`./le verify` is never run)
+- [x] Feature code integrated (`internal/*`, `cmd/*`, `pkg/*`), not library-only
+- [x] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [x] Architectural Verification table filled, including registration over hardcoding
+- [x] Critical Review passes and `ai/rules/quality.md` is satisfied
+- [x] Every A-N confirmed or broken, none `unvalidated`
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features
+- [x] Tests written
+- [x] Tests FAIL (paste output)
+- [x] Tests PASS (paste output)
+- [x] Boundary tests for all numeric inputs
+- [x] Functional `.ci` tests for end-to-end behavior
+- [x] Interop tests for protocol features
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vrf-8b-l3vpn-pe.md` only, in the same `./le commit create` script
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Shared Route-Target parser/predicate/formatter (`internal/core/bgp/attribute/route_target.go`), per-instance L3VPN config parser (`internal/core/networkinstance/l3vpn.go`), `mplsfib.SourceL3VPN` (`internal/core/mplsfib/events.go`), `ze-types.yang` `route-target` + `route-target-policy` grouping, `ExpandRouteTargetBoth` normalization (`internal/component/config/route_target_both.go`), CLI ephemeral `both` stripping (`internal/component/cli/editor_route_target.go`), and `show network instance` RD/RT fields (`internal/plugins/networkinstance/cmd_show.go`).
+- Synchronous `ze-plugin:mpls-fib-apply` RPC across `pkg/plugin/rpc/mplsfib.go`, `pkg/plugin/sdk/mplsfib.go`, and `internal/component/plugin/server/dispatch_mpls.go`.
+- `bgp-rib` L3VPN PE controller (`internal/component/bgp/plugins/rib/rib_l3vpn_pe.go`, `rib_l3vpn_label.go`, `rib_l3vpn_import.go`, `rib_l3vpn_export.go`, `rib_l3vpn_config.go`, `rib_l3vpn_doctor.go`, `rib_l3vpn_nonbgp.go`, `internal/component/bgp/plugins/rib/yang/ze-rib.yang`): per-`(VRF, AF)` label allocator (`100000..1048575`), synchronous `OpPop` installation & replay recovery, `doctor-bgp-l3vpn-label` diagnostic + `ze_bgp_rib_l3vpn_*` Prometheus metrics, `(RD, family, prefix)` `vpnImportStore`, zero-copy `attrpool.Handle` attribute preservation, RFC 4364 §4.3.1 CE RT strip/`allow-ce` filtering, RFC 4364 §4.3.6 same-PE VRF-to-VRF exchange, non-BGP VRF `locrib`/`redistevents` support, and IPv4-mapped IPv6 next-hop unmapping in `bgp-rib` and `internal/component/sysrib/nhresolver.go`.
+- Kernel + VPP functional `.ci` suites (`test/plugin/ni-l3vpn-pe.ci`, `test/vpp/vpp-ni-l3vpn-pe.ci`) and live FRR 10.7.1 / VPP v26.06 interop scenarios (`l3vpn-pe-frr`, `l3vpn-pe-vpp-frr`).
+
+### Bugs Found/Fixed
+- `::ffff:a.b.c.d` next-hop unmapping in `rib_bestchange.go` / `nhresolver.go` for RFC 4659 §3.2.1.2 IPv6-VPN-over-IPv4 LDP tunnels (`TestL3VPNBestChangeUnmapsIPv4MappedNextHop`, `TestL3VPNIPv6OverIPv4MappedNextHopResolution`).
+- Per-`(VRF, AF)` MPLS VPN label split (`0.0.0.0/0` & `::/0`) so VPP v26.06 `mpls_route_add_del` sets distinct `mr_eos_proto` DEAG targets cleanly (`TestL3VPNLabelAllocatorCollisionAndReplay`, `vpp-ni-l3vpn-pe.ci`, `l3vpn-pe-vpp-frr`).
+- `./le repo check` flagged `internal/core/bgp/attribute/route_target.go` (`validateAssignedDigits` parsing the 32-bit Route Target local administrator decimal integer, not an AS number); added entry to `internal/le/repo/numberparse-allowlist.txt`.
+- Fixed in `368a519280`: `internal/component/sysrib/sysrib.go` (`resolvedFibEntry` returns `fibForbidden` for unresolved cross-table L3VPN routes so unproved `::ffff:` next hops wait for table 254 resolution, with strengthened cascade barrier and `NextHopTableID` assertion in `internal/component/sysrib/l3vpn_unmap_test.go`); `internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go` (`resolveAdminDistanceLocked` drops redundant `ribdistance.Resolve` fallback); `internal/component/bgp/plugins/rib/rib_l3vpn_pe.go`, `rib_commands.go`, `rib_pipeline_bestfact.go` (`ceRouteTargetsAllowed` in `candidateAdmissionExclusion` enforces RFC 4364 Section 4.3.1 `allow-ce` filtering at VRF best-path candidacy so unauthorized CE routes cannot install in VRF Loc-RIB or shadow valid competing routes).
+
+### Documentation Updates
+- Updated in `Spec-work: vrf-8b-l3vpn-pe` commits and Commit A: `docs/features/bgp-protocol.md`, `docs/guide/command-reference.md`, `docs/architecture/testing/interop.md` (rows `l3vpn-pe-frr` and `l3vpn-pe-vpp-frr` updated with verified FRR 10.7.1 + VPP v26.06 Linux pass & RED control), `docs/plugin-development/protocol.md`, `docs/plugin-development/metrics.md`, `docs/architecture/config/syntax.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/rib/unified-locrib.md`, `docs/comparison.md`, `website/compare/{bgp.md,nos.md,nos/routing.md}`, `website/data/comparisons/{bgp.json,nos.json}`, `standards/rfc/short/{rfc4364.md,rfc4659.md}` (cleared `{gap}` annotations on `RFC4364-4.3.1-1`, `RFC4364-4.3.1-2`, `RFC4364-4.3.2-1`, `RFC4364-4.3.2-2`, `RFC4659-4-1`, `RFC4659-4-2`, `RFC4659-4-6`, and `RFC4659-4-7` backed by `internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go`, `internal/component/sysrib/rfc4364_ldp_transport_test.go`, `internal/plugins/ldp/rfc4364_du_mode_test.go`, `internal/plugins/ldp/rfc4364_ldp_binding_test.go`, `internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go`, `internal/plugins/ldp/rfc4659_ldp_lsp_test.go`, and `internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go`, leaving `RFC4659-4-3` homed in `plan/post-release/features/spec-ldp-ipv6-and-rfc4659-ipv6-tunneling.md`), `standards/rfc/discrimination/{rfc4364,rfc4659}/`, `standards/rfc/audit/{rfc4364,rfc4659}/`, and `features/network-instance.md` (`Doc review` renewed 2026-12-28).
+- `./le doc check all`: 0 stale anchors or missing symbols in `vrf-8b-l3vpn-pe` files; Command validation, Command usage, Command help shape, Rules, Hierarchy, Coverage baseline, Digest anchors all pass (only unrelated `docs/guide/dataplane-features.md`, sandbox-blocked `../wiki` & `../gh-pages`, and pre-existing sibling dirty anchors reported).
+- Public Pages & `checked`: `website/changes/fragments/vrf-8b-l3vpn-pe.md` names all 10 edited published `docs/` pages under `pages:`, all 3 comparison pages under `compare:`, and lists `docs/guide/network-instances.md` (updated in commit `81a1523e3b`), `docs/guide/{firewall,operations,redistribution,static-routes,policy-routing,route-policy,vpp}.md`, `docs/architecture/cli/command-namespacing.md`, `website/labs/bgp-interop/index.html`, and `website/use-cases/transit-edge-rpki/index.md` under `checked:`.
+- Wiki sync owed (`./le doc pages list spec vrf-8b-l3vpn-pe`, 14 pages): `address-families.md`, `bgp-llnh.md`, `bgp.md`, `peers.md` (follow `docs/features/bgp-protocol.md`); `bgp-rib.md`, `bgp-watchdog.md`, `cli.md`, `command-reference.md`, `fib-p4.md`, `host-inventory.md`, `show-commands.md`, `sysrib.md` (follow `docs/guide/command-reference.md`); `comparison.md` (follows `docs/comparison.md`); `external-plugins.md` (follows `docs/plugin-development/protocol.md`).
+
+### Deviations from Plan
+- Live `docs/guide/network-instances.md` L3VPN PE sections had already landed in commit `81a1523e3b` (`Spec-work: vrf-5-dynamic`) and remain cleanly untouched (read and verified accurate in `website/changes/fragments/vrf-8b-l3vpn-pe.md` `checked:`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| YANG `route-distinguisher` + `route-target` (`import`, `export`, `both`, `allow-ce`) & `both` canonical normalization | Done | `internal/component/config/yang/coreyang/ze-types.yang`, `internal/component/bgp/plugins/rib/yang/ze-rib.yang`, `internal/component/config/route_target_both.go`, `internal/component/cli/editor_route_target.go` | `ze_bgp`-free `ze-network-instance-conf.yang` preserved |
+| Synchronous `ze-plugin:mpls-fib-apply` + per-`(VRF, AF)` label allocator + replay + doctor + metrics | Done | `pkg/plugin/rpc/mplsfib.go`, `pkg/plugin/sdk/mplsfib.go`, `internal/component/plugin/server/dispatch_mpls.go`, `internal/component/bgp/plugins/rib/rib_l3vpn_label.go`, `internal/component/bgp/plugins/rib/rib_l3vpn_doctor.go` | Labels `100000..1048575`, `SourceL3VPN` |
+| RT import (`(RD, fam, pfx)` store) & export (zero-copy `attrpool.Handle`, RFC 4364 §4.3.1/§4.3.6, `::ffff:` unmap) | Done | `internal/component/bgp/plugins/rib/rib_l3vpn_import.go`, `internal/component/bgp/plugins/rib/rib_l3vpn_export.go`, `internal/component/bgp/plugins/rib/rib_l3vpn_pe.go`, `internal/component/sysrib/nhresolver.go` | Multi-RD BGP best-path preserved |
+| Non-BGP customer VRF parity (in-process `locrib` & forked `redistevents`/`routeinstall`) | Done | `internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go`, `internal/core/networkinstance/l3vpn.go` | Loop suppression via `NextHopTableID != 0` exclusion |
+| FRR kernel & VPP L3VPN interop + `.ci` tests | Done | `internal/le/interoplab/bgp/` (`checkL3VPNPEFRR`, `checkL3VPNPEVPPFRR`, `prepareL3VPNPEFRRPeers`, `prepareL3VPNPEVPPFRRPeers`), `test/plugin/ni-l3vpn-pe.ci`, `test/vpp/vpp-ni-l3vpn-pe.ci` | Verified live on `Rex Claude` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestL3VPNLabelAllocatorCollisionAndReplay`, `TestL3VPNPEImportExportEndToEnd`, `test/plugin/ni-l3vpn-pe.ci`, `test/vpp/vpp-ni-l3vpn-pe.ci` | Synchronous `OpPop` before advertise; RT filter & multi-RD election |
+| AC-2 | Done | `TestL3VPNPEZeroCopyAttributesAndCEBGP`, `TestL3VPNBestChangeUnmapsIPv4MappedNextHop`, `TestL3VPNIPv6OverIPv4MappedNextHopResolution` | `attrpool.Handle` identity, `OtherAttrs`, §4.3.1 strip/`allow-ce`, §4.3.6 same-PE |
+| AC-3 | Done | `TestL3VPNNonBGPVRFInProcessAndForked`, `TestL3VPNNonBGPSkipsLinkLocalExport`, `test/plugin/ni-l3vpn-pe.ci` | In-process + forked `redistevents` parity |
+| AC-4 | Done | `INTEROP_SCENARIO=l3vpn-pe-frr ./le test integration interop` (`2m49s` PASS + vacuity RED `4m10s`), `INTEROP_SCENARIO=l3vpn-pe-vpp-frr ./le test integration interop` (`42s` PASS) | Kernel + VPP v26.06 against FRR 10.7.1 |
+| AC-5 | Done | `TestExpandRouteTargetBothCanonicalLists`, `TestExpandRouteTargetBothOnEditorTree`, `TestL3VPNConfigValidationRefusals`, `TestL3VPNMPLSReplayRequestRecoversMissingVRFLabelsAndExports`, `TestShowNetworkInstanceSurfacesL3VPNFields` | Live reload, replay, doctor, `show network instance` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestParseAndFormatRouteTarget` | PASS | `internal/core/bgp/attribute/route_target_test.go` | + `TestParseAndFormatRouteTargetInvalid` |
+| `TestExpandRouteTargetBothCanonicalLists` | PASS | `internal/component/config/route_target_both_test.go` | + `TestExpandRouteTargetBothErrorsAndEmpty`, `editor_route_target_test.go` |
+| `TestL3VPNConfigValidationRefusals` | PASS | `internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go` | Duplicate RD, export without RD, malformed RT |
+| `TestMPLSFIBApplyRPCAcknowledgedInProcessAndForked` | PASS | `internal/component/plugin/server/dispatch_mpls_test.go` | In-process + external transport |
+| `TestL3VPNLabelAllocatorCollisionAndReplay` | PASS | `internal/component/bgp/plugins/rib/rib_l3vpn_label_test.go` | + replay & doctor failure tests in `rib_l3vpn_pe_test.go` |
+| `TestL3VPNPEImportExportEndToEnd` | PASS | `internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go` | AC-1 multi-RD, import/export, live reload |
+| `TestL3VPNPEZeroCopyAttributesAndCEBGP` | PASS | `internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go` | AC-2 `attrpool`, §4.3.1, §4.3.6 |
+| `TestL3VPNIPv6OverIPv4MappedNextHopResolution` | PASS | `internal/component/sysrib/l3vpn_unmap_test.go` | + `internal/core/rib/igpcost/l3vpn_unmap_test.go` |
+| `TestL3VPNNonBGPVRFInProcessAndForked` | PASS | `internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go` | AC-3 in-process + forked parity |
+| `RFC4364-4.3.1-1/2`, `RFC4364-4.3.2-1/2`, `RFC4659-4-1/2/6/7` proof tests | PASS | `internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go`, `internal/component/sysrib/rfc4364_ldp_transport_test.go`, `internal/plugins/ldp/rfc4364_du_mode_test.go`, `internal/plugins/ldp/rfc4364_ldp_binding_test.go`, `internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go`, `internal/plugins/ldp/rfc4659_ldp_lsp_test.go`, `internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go` | Standalone positive/negative tests + verified mutant discrimination & blind `enforced` audits (`368a519280`; `RFC4659-4-3` homed in `spec-ldp-ipv6-and-rfc4659-ipv6-tunneling.md`) |
+| `ni-l3vpn-pe`, `vpp-ni-l3vpn-pe` | PASS | `test/plugin/ni-l3vpn-pe.ci`, `test/vpp/vpp-ni-l3vpn-pe.ci` | 80/80 stressed (`35s` and `2m31s`) |
+| `l3vpn-pe-frr`, `l3vpn-pe-vpp-frr` | PASS | `test/interop/scenarios/l3vpn-pe-frr/`, `test/interop/scenarios/l3vpn-pe-vpp-frr/` | Verified against FRR 10.7.1 + VPP v26.06 + vacuity RED |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/{bgp/attribute,networkinstance,mplsfib}`, `internal/component/{config,cli,plugin/server,sysrib,bgp/plugins/rib}`, `internal/plugins/{networkinstance,fib/kernel,fib/vpp,ldp}`, `pkg/plugin/{rpc,sdk}`, `test/{plugin,vpp,interop}` | Done | `Spec-work: vrf-8b-l3vpn-pe` (`81035df4b5..368a519280`) + Commit A closure/doc/allowlist/fragment files |
+
+### Audit Summary
+- **Total items:** 21
+- **Done:** 21
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`docs/guide/network-instances.md` updated earlier in `81a1523e3b`, verified intact)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Kernel L3VPN PE control plane + LDP/MPLS dual-stack forwarding against FRR remote PE | Interop + vacuity RED | `INTEROP_SCENARIO=l3vpn-pe-frr ./le test integration interop` -> PASS (`2m49s`); mutated `applyDefaultVPNBestSnapshot` RED control -> FAIL exit 1 (`4m10s`: `ze kernel VRF red table lacks 10.201.2.0/24`) |
+| VPP v26.06 DEAG L3VPN PE forwarding + `[ldp, vpn]` stack against FRR | Interop + 80x functional | `INTEROP_SCENARIO=l3vpn-pe-vpp-frr ./le test integration interop` -> PASS (`42s`); `vpp-ni-l3vpn-pe` stress 80/80 PASS (`2m31s`) |
+| Forked/in-process PE plugin isolation, non-BGP VRF, reload, replay & doctor | 80x functional + unit | `ni-l3vpn-pe` stress 80/80 PASS (`35s`); `TestL3VPNNonBGPVRFInProcessAndForked`, `TestL3VPNMPLSReplayRequestRecoversMissingVRFLabelsAndExports` PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| `RFC4659-4-3` native IPv6 LDP LSP tunneling | `internal/plugins/ldp` currently establishes IPv4 LDP sessions only (RFC 7552 IPv6 LDP is not implemented yet); `sysrib` (`nhResolver.ResolveWithTransport`) and `fib-kernel` (`buildGatewayForEncap`) / `fib-vpp` already handle native IPv6 next hops | `plan/post-release/features/spec-ldp-ipv6-and-rfc4659-ipv6-tunneling.md` (`Status: skeleton`) |
+| Out-of-scope sibling items (OSPF PE-CE DN bit, EVPN instance RTs) | Explicitly outside Phase 8b scope and already owned by separate specs | `plan/post-release/features/spec-ospf-ext-13-l3vpn-dn-bit.md`, `plan/post-release/features/spec-bgp-evpn-instance-route-targets.md` |
+
 ## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-8b-l3vpn-pe-7ac6227b-0a8b-4039-926e-a224b10d7773.md` (169 files, `verdict=clean`) |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | Inline `/ze-review` (code/logic/locking/security/Ze Go style 7 questions across `81035df4b5..368a519280`) + `/ze-review-spec` + Design decisions + `./le repo check` + `./le test weakened check` + `./le doc check all` |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | `./le repo check` flagged `strconv.ParseUint(..., 32)` in `validateAssignedDigits` missing from allowlist (parses 32-bit RT local administrator, not ASN) | `internal/core/bgp/attribute/route_target.go`, `internal/le/repo/numberparse-allowlist.txt` | Added explanatory entry `1 internal/core/bgp/attribute/route_target.go` to `internal/le/repo/numberparse-allowlist.txt` |
+| doc-1 | ISSUE | `interop.md` rows `l3vpn-pe-frr` and `l3vpn-pe-vpp-frr` still carried `Live Docker-lab run owed on Linux host.` after verified Linux FRR/VPP runs | `docs/architecture/testing/interop.md`, `l3vpn-pe-frr` / `l3vpn-pe-vpp-frr` rows | Updated rows with verified FRR 10.7.1 / VPP v26.06 Linux pass & vacuity RED control evidence |
+| doc-2 | ISSUE | `features/network-instance.md` `Doc review` lacked Phase 8b L3VPN PE verification stamp | `features/network-instance.md`, `Doc review` row | Prepended `2026-12-28` Phase 8b L3VPN PE `Doc review` entry naming updated docs & producing symbols |
 
 ### Run 1
 
 | Gate / Aspect | Agent Role | Verdict | Findings & Resolution |
 |---------------|------------|---------|-----------------------|
-| | | | |
+| `/ze-review` (logic, locking, security, Ze Go style 7-question check) | Inline closure reviewer | CLEAN (0 BLOCKER, 0 ISSUE across `368a519280` & prior commits after allowlist fix) | Verified `368a519280` (`ceRouteTargetsAllowed` lock-free atomic `allowCE` inside `candidateAdmissionExclusion` / `markHiddenFacts`, `resolvedFibEntry` `fibForbidden` guard for unresolved cross-table L3VPN routes, `rib_l3vpn_nonbgp.go` `ribdistance.Resolve` removal, plus all 7 RFC proof test files: `rfc4364_ce_rt_test.go`, `rfc4364_ldp_transport_test.go`, `rfc4364_du_mode_test.go`, `rfc4364_ldp_binding_test.go`, `rfc4659_vpnv6_tunnel_test.go`, `rfc4659_ldp_lsp_test.go`, `rfc4659_mpls_encap_test.go`), lock discipline, `attrpool.Handle` refcounting, `mplsfib.ValidateEntry` IPC bounds, and bounded errors |
+| `/ze-review-spec` (AC-1..AC-5, Design decisions, TDD tests, RFC proofs) | Inline spec reviewer | CLEAN (after doc fixes) | All 160 `Spec-work: vrf-8b-l3vpn-pe` files + 9 Commit A additions (`169 files`), ACs 1–5, TDD tests, and RFC 4364/4659 proof records (`standards/rfc/{short,audit,discrimination}/{rfc4364,rfc4659}/`) verified; `RFC4659-4-3` cleanly homed in `spec-ldp-ipv6-and-rfc4659-ipv6-tunneling.md`; updated `interop.md` & `features/network-instance.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/ni-l3vpn-pe.ci`, `test/vpp/vpp-ni-l3vpn-pe.ci`, `internal/core/bgp/attribute/route_target.go`, `internal/core/networkinstance/l3vpn.go`, `internal/component/config/route_target_both.go`, `internal/component/bgp/plugins/rib/rib_l3vpn_pe.go`, `pkg/plugin/rpc/mplsfib.go`, `pkg/plugin/sdk/mplsfib.go`, `internal/component/plugin/server/dispatch_mpls.go`, `website/changes/fragments/vrf-8b-l3vpn-pe.md` | Yes | Read directly in session; listed in `git log --grep="Spec-work: vrf-8b-l3vpn-pe" --name-only` (128 files) + working tree |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Synchronous per-`(VRF, AF)` `OpPop`, RT filtering, multi-RD selection | `TestL3VPNLabelAllocatorCollisionAndReplay`, `TestL3VPNPEImportExportEndToEnd`, `test/plugin/ni-l3vpn-pe.ci` (80/80 PASS), `test/vpp/vpp-ni-l3vpn-pe.ci` (80/80 PASS) |
+| AC-2 | Zero-copy `attrpool.Handle`, `OtherAttrs`, §4.3.1, §4.3.6, `::ffff:` unmap | `TestL3VPNPEZeroCopyAttributesAndCEBGP`, `TestL3VPNBestChangeUnmapsIPv4MappedNextHop`, `TestL3VPNIPv6OverIPv4MappedNextHopResolution` PASS |
+| AC-3 | Non-BGP customer VRF parity (in-process & forked) | `TestL3VPNNonBGPVRFInProcessAndForked` (`rib_l3vpn_pe_test.go`) PASS; `ni-l3vpn-pe.ci` exercises connected/static non-BGP VRF |
+| AC-4 | FRR 10.7.1 + VPP v26.06 live interop & RED control | `l3vpn-pe-frr` PASS (`2m49s`), vacuity RED FAIL (`4m10s`), `l3vpn-pe-vpp-frr` PASS (`42s`) on `Rex Claude` |
+| AC-5 | Validation, `both` normalization, reload, replay, doctor | `TestExpandRouteTargetBothCanonicalLists`, `TestL3VPNConfigValidationRefusals`, `TestL3VPNMPLSReplayRequestRecoversMissingVRFLabelsAndExports`, `TestShowNetworkInstanceSurfacesL3VPNFields` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `route-distinguisher` + `route-target { both; }` -> `ze-rib` -> `OpPop` -> VPNv4/VPNv6 -> `locrib.Table(1001)` -> `sysrib` `[ldp, vpn]` | `test/plugin/ni-l3vpn-pe.ci` | Read full file (`TestL3VPN` unit + 80/80 stressed PASS in forked & in-process modes) |
+| `interface backend vpp` DEAG `OpPop` (`0.0.0.0/0`, `::/0`) + `[transport, vpn]` push + `show mpls forwarding` | `test/vpp/vpp-ni-l3vpn-pe.ci` | Read full file (80/80 stressed PASS on `Rex Claude`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Phase 6 closed (`ef56d16ff3..5bb03b03f4`), `rib_leak.go` / `config_tx.go` / `NextHopTableID` integrated |
+| A-2 | confirmed | `TestL3VPNPEZeroCopyAttributesAndCEBGP` (`rib_l3vpn_pe_test.go`) proves `update hex` preserves `OtherAttrs` + RD=0/::ffff: |
+| A-3 | confirmed | `TestL3VPNLabelAllocatorCollisionAndReplay`, `vpp-ni-l3vpn-pe.ci` (80/80), `l3vpn-pe-vpp-frr` (`vppctl show mpls fib` DEAG `100000..100003`) |
+| A-4 | confirmed | `TestL3VPNNonBGPVRFInProcessAndForked` (`rib_l3vpn_pe_test.go`) + `ni-l3vpn-pe.ci` (80/80 forked `bgp-rib`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `./le doc check all` & `features/network-instance.md` + `docs/architecture/testing/interop.md` + `website/changes/fragments/vrf-8b-l3vpn-pe.md` | Checked `features/network-instance.md`, `interop.md` (`l3vpn-pe-frr`, `l3vpn-pe-vpp-frr`), `bgp-protocol.md`, `command-reference.md`, `comparison.md`, `website/compare/{bgp,nos,nos/routing}.md`, `website/labs/bgp-interop/index.html`, `website/use-cases/transit-edge-rpki/index.md`, `docs/guide/{firewall,operations,redistribution,static-routes,policy-routing,route-policy,vpp,network-instances}.md`, `docs/architecture/cli/command-namespacing.md`; `./le repo check` + `./le test weakened check` + `./le doc check all` clean | Yes |
