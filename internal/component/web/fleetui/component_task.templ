@@ -145,23 +145,30 @@ templ TaskRow(v TaskRowView) {
 }
 
 // TaskListView is a list of tasks or events. Empty is what the list says when
-// it holds none.
+// it holds none. Missing is the state of the part the tasks come from, drawn
+// under the rows there are and in place of Empty, and nil when the part answered.
 type TaskListView struct {
-	Rows  []TaskRowView
-	Empty GoodNewsView
+	Rows    []TaskRowView
+	Empty   GoodNewsView
+	Missing *Shown
 }
 
 // TaskList draws tasks or events as a list, not a grid. It is the list of
 // the task panel and of the Tasks tabs.
 templ TaskList(v TaskListView) {
-	if len(v.Rows) == 0 {
-		@GoodNews(v.Empty)
-	} else {
+	if len(v.Rows) > 0 {
 		<ul class="fleet-task-list">
 			for _, row := range v.Rows {
 				@TaskRow(row)
 			}
 		</ul>
+	} else if v.Missing == nil {
+		@GoodNews(v.Empty)
+	}
+	if v.Missing != nil {
+		<p class="fleet-list-missing">
+			@cellText(*v.Missing, shownPlace{long: true})
+		</p>
 	}
 }
 
@@ -264,17 +271,23 @@ type AlarmRowView struct {
 }
 
 // AlarmListView is the list of alarms on a card. Empty is the good news shown
-// when no alarm is open.
+// when no alarm is open. Missing is the state of the part the alarms come from,
+// drawn in place of Empty, and nil when the part answered.
 type AlarmListView struct {
-	Rows  []AlarmRowView
-	Empty GoodNewsView
+	Rows    []AlarmRowView
+	Empty   GoodNewsView
+	Missing *Shown
 }
 
 // AlarmList draws open alarms, one per row: the severity word with its mark,
 // the device as a link, the summary, and since when. With none open it says
 // so as good news.
 templ AlarmList(v AlarmListView) {
-	if len(v.Rows) == 0 {
+	if v.Missing != nil {
+		<p class="fleet-list-missing">
+			@cellText(*v.Missing, shownPlace{long: true})
+		</p>
+	} else if len(v.Rows) == 0 {
 		@GoodNews(v.Empty)
 	} else {
 		<ul class="fleet-alarm-list">

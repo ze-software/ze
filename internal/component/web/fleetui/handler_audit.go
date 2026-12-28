@@ -6,6 +6,8 @@
 // Its filter takes the fields actor, event, device and result, and the time
 // terms after and before, which the time range menu writes. The export
 // answers the same filtered entries as CSV or JSON, at most auditExportMax.
+// Without the config-history part the page shows its state and no export link,
+// and the export is refused: an empty file would say that nothing happened.
 
 package fleetui
 
@@ -182,12 +184,12 @@ func (query *auditQuery) apply(entries []AuditEntry) []AuditEntry {
 }
 
 // auditContent builds the audit page: the filtered table, newest first, with
-// the time range menu and the export links.
+// the time range menu and the export links. While the entries are missing, their
+// state stands in place of the rows, the counts and the export links.
 func auditContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	entries, err := request.Source.AuditEntries(ctx)
-	if err != nil {
-		return nil, err
-	}
+	held := partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory, ConfigHistoryPart.AuditEntries)
+	entries, given := held.Value()
+	missing := held.missing()
 
 	view := request.Address.View
 	query := &QueryRowView{
@@ -195,6 +197,7 @@ func auditContent(ctx context.Context, request *PageRequest) (templ.Component, e
 		Placeholder: "Filter entries: actor:alice event:config-push device:edge-lon-01 result:failed after:2026-11-18",
 		Hidden:      treeViewHidden(request),
 		Menus:       []MenuView{auditRangeMenu(request)},
+		Missing:     missing,
 	}
 
 	matched := []AuditEntry{}
@@ -214,12 +217,21 @@ func auditContent(ctx context.Context, request *PageRequest) (templ.Component, e
 		rows = append(rows, auditRow(request, &shown[index]))
 	}
 
+	pager := auditPager(request, page)
+	pager.Missing = missing
+
+	exports := []LinkView{}
+	if given {
+		exports = auditExports(view.Filter)
+	}
+
 	return AdminPage(AdminPageView{
-		Exports: auditExports(view.Filter),
+		Exports:       exports,
+		ExportMissing: missing,
 		ExportNote: textbuf.New().Str("An export holds the filtered entries, newest first, at most ").
 			Int(auditExportMax).Str(".").String(),
 		Table: TableSectionView{
-			Title: "Audit trail", Query: query, Pager: auditPager(request, page),
+			Title: "Audit trail", Query: query, Pager: pager,
 			Table: TableView{
 				Name: "Audit trail",
 				Headers: []ColumnHeaderView{
@@ -228,6 +240,7 @@ func auditContent(ctx context.Context, request *PageRequest) (templ.Component, e
 					{Label: auditWordResult, Kind: ColumnKindState}, {Label: wordSummary, Kind: ColumnKindText},
 				},
 				Rows:     rows,
+				Missing:  missing,
 				Controls: true,
 				Empty:    &StateHeroView{Kind: HeroNoData, Sentence: "No audit entry matches the filter."},
 			},
@@ -312,11 +325,14 @@ func auditExports(filter string) []LinkView {
 // auditPanel builds the side panel of an entry: the whole entry, the task it
 // belongs to, and the diff when it changed a device's configuration, which
 // is when the device's history holds a version recorded at the entry's time.
+// While the entries are missing, nobody can say what the address names, so the
+// panel holds their state alone.
 func auditPanel(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	entries, err := request.Source.AuditEntries(ctx)
-	if err != nil {
-		return nil, err
+	held := partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory, ConfigHistoryPart.AuditEntries)
+	if missing := held.missing(); missing != nil {
+		return PanelContent(PanelView{CloseHref: rowAddress(request, ""), Missing: missing}), nil
 	}
+	entries, _ := held.Value()
 
 	wanted := request.Address.View.Row
 	index := -1
@@ -353,50 +369,48 @@ func auditPanel(ctx context.Context, request *PageRequest) (templ.Component, err
 		Cards: []PanelCardView{{Title: "Entry", Rows: rows}},
 	}}
 
-	diff, changed, err := auditDiff(ctx, request, entry)
+	var err error
+	view.Diff, view.Missing, err = auditDiff(ctx, request, entry)
 	if err != nil {
 		return nil, err
-	}
-	if changed {
-		view.Diff = &diff
 	}
 
 	return PanelWithDiff(view), nil
 }
 
-// auditDiff answers the configuration diff of an entry, and false for an
-// entry that changed no configuration: one about no single device of the
-// estate, or one whose device's history holds no version recorded at the
-// entry's time. The oldest version has no earlier one, and answers false.
-func auditDiff(ctx context.Context, request *PageRequest, entry *AuditEntry) (DiffView, bool, error) {
+// auditDiff answers the configuration diff of an entry, and nil for an entry
+// that changed no configuration: one about no single device of the estate, or
+// one whose device's history holds no version recorded at the entry's time. The
+// oldest version has no earlier one, and answers nil. When the versions or their
+// texts cannot be read, it answers their state.
+func auditDiff(ctx context.Context, request *PageRequest, entry *AuditEntry) (*DiffView, *Shown, error) {
 	_, err := FindDevice(request.Snapshot.Views, entry.Target)
 	if errors.Is(err, ErrObjectUnknown) {
-		return DiffView{}, false, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return DiffView{}, false, err
+		return nil, nil, err
 	}
 
-	versions, err := request.Source.ConfigVersions(ctx, entry.Target)
-	if err != nil {
-		return DiffView{}, false, err
+	held := configVersions(ctx, request, entry.Target)
+	if missing := held.missing(); missing != nil {
+		return nil, missing, nil
 	}
+	versions, _ := held.Value()
 
 	for index := range versions {
 		if !versions[index].At.Equal(entry.At) {
 			continue
 		}
-		diff, _, diffErr := versionDiff(ctx, request, entry.Target, versions, versions[index].Version)
+		compared, diffErr := versionDiff(ctx, request, entry.Target, versions, versions[index].Version)
 		if diffErr != nil {
-			return DiffView{}, false, diffErr
+			return nil, nil, diffErr
 		}
-		if diff == nil {
-			return DiffView{}, false, nil
-		}
-		return *diff, true, nil
+
+		return compared.diff, compared.missing, nil
 	}
 
-	return DiffView{}, false, nil
+	return nil, nil, nil
 }
 
 // auditExport answers the filtered audit entries as CSV or JSON. It is the
@@ -441,6 +455,11 @@ func (export *auditExport) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if export.source.ConfigHistoryPart == nil {
+		refusal := partNotAvailable("The audit export")
+		answerRefusal(w, refusal, refusalStatus(refusal))
+		return
+	}
 	entries, err := export.source.AuditEntries(r.Context())
 	if err != nil {
 		answerRefusal(w, err, refusalStatus(err))

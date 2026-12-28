@@ -1056,7 +1056,8 @@
 }
 
 .fleet-panel-empty-sentence,
-.fleet-panel-missing {
+.fleet-panel-missing,
+.fleet-list-missing {
   margin: 0;
 }
 

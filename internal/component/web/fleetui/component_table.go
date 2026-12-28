@@ -34,7 +34,8 @@ type HiddenFieldView struct {
 // each item is a link whose address already holds the filter with its term
 // written in (SetFilterTerm). Saved lists the saved filters. Matches is the
 // count of rows the filter keeps ("4 of 44 devices"). Refusal is the reason a
-// filter was refused, shown under the field.
+// filter was refused, shown under the field. Missing is the state of the part
+// the rows come from, drawn in place of Matches, and nil when the part answered.
 type QueryRowView struct {
 	ID          string
 	Action      string
@@ -46,6 +47,17 @@ type QueryRowView struct {
 	Menus       []MenuView
 	Saved       *MenuView
 	Save        *ActionView
+	Missing     *Shown
+}
+
+// matches answers what the count of the query row draws: the count, or the state
+// of the missing rows.
+func (v QueryRowView) matches() Shown {
+	if v.Missing != nil {
+		return *v.Missing
+	}
+
+	return Own(v.Matches)
 }
 
 // BulkView is the selection of a table and what can be done with it. Form is
@@ -368,6 +380,8 @@ func tableColumns(v TableView) string {
 // four addresses open the first, previous, next and last page; the page
 // handler renders each. Action and Hidden are the page's path and its other
 // view parameters, for the page size form, which asks the path with size.
+// Missing is the state of the part the rows come from, drawn in place of the
+// whole row, and nil when the part answered.
 type PagerView struct {
 	Noun      string
 	FirstHref string
@@ -377,6 +391,7 @@ type PagerView struct {
 	Action    string
 	Hidden    []HiddenFieldView
 	Page      PageWindow
+	Missing   *Shown
 }
 
 // PagerRange answers the range of rows a page shows: "1 - 24 of 49 objects".

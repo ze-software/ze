@@ -265,17 +265,12 @@ func shellView(ctx context.Context, request *PageRequest, outcome *pageOutcome, 
 	panel := outcome.panel
 	panel.PageAddress = main.PageAddress
 
-	tasks, err := taskPanelView(ctx, request)
-	if err != nil {
-		return ShellView{}, err
-	}
-
 	return ShellView{
 		Header:  headerView(request),
 		Sidebar: sidebar,
 		Main:    main,
 		Panel:   panel,
-		Tasks:   tasks,
+		Tasks:   taskPanelView(ctx, request),
 	}, nil
 }
 
@@ -321,7 +316,7 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 			Name: Own(groupTitle(address.Group[len(address.Group)-1])),
 		}
 		for index := range members {
-			if members[index].TasksActive > 0 {
+			if members[index].busy() {
 				header.Busy = true
 			}
 		}
@@ -341,7 +336,7 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 			Name:   Own(view.Device.Name),
 			Stated: true,
 			State:  view.State,
-			Busy:   view.TasksActive > 0,
+			Busy:   view.busy(),
 		}
 
 		crumbs := append([]CrumbView{estateCrumb(request)}, groupCrumbs(request, devicePath(request, view), false)...)

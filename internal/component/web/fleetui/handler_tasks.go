@@ -200,9 +200,10 @@ func activityDevices(request *PageRequest) ([]DeviceView, error) {
 }
 
 // scopedTasks answers the tasks the page lists: every task the hub keeps for
-// the task list, and the tasks that targeted the object for a Tasks tab.
+// the task list, and the tasks that targeted the object for a Tasks tab. While
+// the tasks are missing it lists none, and the caller shows their state.
 func scopedTasks(request *PageRequest) ([]Task, error) {
-	tasks := request.Snapshot.Tasks
+	tasks, _ := request.Snapshot.Tasks.Value()
 	if request.Address.Kind == ObjectTasks {
 		return tasks, nil
 	}
@@ -218,7 +219,8 @@ func scopedTasks(request *PageRequest) ([]Task, error) {
 // tasksContent builds the content of a Tasks tab and of the task list: the
 // table stack over the tasks of the object, filtered and paged by the
 // address. A filter the grammar refuses is shown under the field, and the
-// rows are then the unfiltered ones.
+// rows are then the unfiltered ones. While the tasks are missing, the list, the
+// counts and the menu of their kinds hold their state.
 func tasksContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
 	tasks, err := scopedTasks(request)
 	if err != nil {
@@ -239,29 +241,27 @@ func tasksContent(ctx context.Context, request *PageRequest) (templ.Component, e
 	page := Paginate(len(kept), view.Page, view.Size)
 	rows := PageRows(kept, page)
 
-	list := TaskListView{Rows: make([]TaskRowView, 0, len(rows)), Empty: tasksEmpty(view.Filter)}
+	missing := request.Snapshot.Tasks.missing()
+	list := TaskListView{Rows: make([]TaskRowView, 0, len(rows)), Empty: tasksEmpty(view.Filter), Missing: missing}
 	for index := range rows {
-		row, rowErr := activityTaskRow(ctx, request, &rows[index], activityRowHref(request.Address, rows[index].ID))
-		if rowErr != nil {
-			return nil, rowErr
-		}
-		list.Rows = append(list.Rows, row)
+		list.add(activityTaskRow(ctx, request, &rows[index], activityRowHref(request.Address, rows[index].ID)))
 	}
 
 	matches := activityMatches(len(kept), len(tasks), tasksSubject)
-	kinds := taskKindsInUse(tasks)
+	inUse := taskKindsInUse(tasks)
+	kinds := activityFilterMenu(request, wordKind, activityFieldKind, inUse, taskKindWordsOf(inUse))
+	kinds.Missing = missing
 	menus := []MenuView{
-		activityFilterMenu(request, columnWordState, fieldState, taskStateKeys[1:], taskStateWords[1:]),
-		activityFilterMenu(request, wordKind, activityFieldKind, kinds, taskKindWordsOf(kinds)),
+		activityFilterMenu(request, columnWordState, fieldState, taskStateKeys[1:], taskStateWords[1:]), kinds,
 	}
 
-	return tasksSection(TasksSectionView{
-		Title: tasksTitle,
-		Query: activityQuery(request, "fleet-tasks-filter",
-			"Filter tasks, as in state:failed kind:config-push device:edge-lon-01", matches, refusal, menus),
-		Pager: activityPager(request.Address, page, tasksSubject),
-		List:  list,
-	}), nil
+	query := activityQuery(request, "fleet-tasks-filter",
+		"Filter tasks, as in state:failed kind:config-push device:edge-lon-01", matches, refusal, menus)
+	query.Missing = missing
+	pager := activityPager(request.Address, page, tasksSubject)
+	pager.Missing = missing
+
+	return tasksSection(TasksSectionView{Title: tasksTitle, Query: query, Pager: pager, List: list}), nil
 }
 
 // tasksEmpty is what a task table with no row says: no match for a filter,
@@ -297,12 +297,12 @@ func taskKindWordsOf(kinds []string) []string {
 
 // activityTaskRow answers one task as a task and event row: the row of the
 // header task panel, with the time it took once ended, its eye opening it at
-// eye, and one result per device that answered, which the row expands to.
-func activityTaskRow(ctx context.Context, request *PageRequest, task *Task, eye string) (TaskRowView, error) {
-	detail, err := request.Source.Task(ctx, task.ID)
-	if err != nil {
-		return TaskRowView{}, err
-	}
+// eye, and one result per device that answered, which the row expands to. When
+// the results cannot be read, the row has none, and their state is answered
+// beside it for the list to show.
+func activityTaskRow(ctx context.Context, request *PageRequest, task *Task, eye string) (TaskRowView, *Shown) {
+	answer := taskDetail(ctx, request, task.ID)
+	detail, _ := answer.Value()
 
 	row := taskRowView(request, task)
 	if !task.State.Active() {
@@ -311,7 +311,27 @@ func activityTaskRow(ctx context.Context, request *PageRequest, task *Task, eye 
 	row.EyeHref = eye
 	row.Results = taskResultViews(request, &detail)
 
-	return row, nil
+	return row, answer.missing()
+}
+
+// add puts a row at the end of the list. missing is the state of the results of
+// the row, or nil. The list says it once, whatever number of rows lack theirs.
+func (list *TaskListView) add(row TaskRowView, missing *Shown) {
+	list.Rows = append(list.Rows, row)
+	if missing != nil {
+		list.Missing = missing
+	}
+}
+
+// askTask answers the question about the task id, for partFact and partObject.
+func askTask(id string) func(ActivityPart, context.Context) (TaskDetail, error) {
+	return func(part ActivityPart, ctx context.Context) (TaskDetail, error) { return part.Task(ctx, id) }
+}
+
+// taskDetail answers one task with its results, or the state of the activity
+// part.
+func taskDetail(ctx context.Context, request *PageRequest, id string) Fact[TaskDetail] {
+	return partFact(ctx, request.Source.ActivityPart, partActivity, askTask(id))
 }
 
 // taskResultViews answers the result of each device of a task, each linking
@@ -353,12 +373,18 @@ func answerText(result *TaskResult) string {
 }
 
 // taskSidePanel builds the side panel of the task the address names: its
-// fields, the result of each device, and the actions its state allows.
+// fields, the result of each device, and the actions its state allows. While the
+// tasks are missing, nobody can say what the address names, so the panel holds
+// their state alone. A task the hub does not keep is the not-found state.
 func taskSidePanel(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	detail, err := request.Source.Task(ctx, request.Address.View.Row)
+	answer, err := partObject(ctx, request.Source.ActivityPart, partActivity, askTask(request.Address.View.Row))
 	if err != nil {
 		return nil, err
 	}
+	if missing := answer.missing(); missing != nil {
+		return PanelContent(PanelView{CloseHref: activityRowHref(request.Address, ""), Missing: missing}), nil
+	}
+	detail, _ := answer.Value()
 
 	return taskSide(taskSideView(request, &detail)), nil
 }
@@ -498,6 +524,9 @@ func taskActionToast(ctx context.Context, request *PageRequest, item string) Toa
 		return refusalToast(taskActionUnknown(item), list)
 	}
 
+	if request.Source.ActivityPart == nil {
+		return refusalToast(partNotAvailable("The task action"), list)
+	}
 	detail, err := request.Source.Task(ctx, id)
 	if err != nil {
 		return refusalToast(err, list)

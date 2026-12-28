@@ -130,11 +130,15 @@ var walkNamedPlaces = []walkNamed{
 	{part: "activity", within: `card "Tasks" > count`},
 	{part: "activity", on: "/fleet/tasks/", within: `card "Tasks"`},
 	{part: "activity", within: `card "Details" > card "Open alarms"`},
+	{part: "activity", on: "/estate/alarms/", within: `card "Details"`},
+	{part: "activity", on: "/fleet/tasks/", within: `card "Details"`},
 
 	{part: "device-config", within: `card "config-text"`},
 	{part: "config-history", within: `card "config-history"`},
 	{part: "config-history", within: `card "Recent changes"`},
 	{part: "config-history", within: `table "Audit trail"`},
+	{part: "config-history", on: "/admin/audit/", within: `card "Details"`},
+	{part: "config-history", on: "/config/", within: `card "Details"`},
 	{part: "divergence", within: `card "config-divergence"`},
 	{part: "divergence", on: "/dashboard/", within: `card "Configuration" > callout`},
 

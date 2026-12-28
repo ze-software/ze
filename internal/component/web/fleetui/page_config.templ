@@ -50,11 +50,13 @@ type DivergenceView struct {
 }
 
 // PanelDiffView is a side panel followed by a diff, and a note under it.
-// Diff is nil for a row with nothing to compare.
+// Diff is nil for a row with nothing to compare. Missing is the state of the
+// versions a diff would compare, drawn in its place, or nil.
 type PanelDiffView struct {
-	Panel PanelView
-	Diff  *DiffView
-	Note  string
+	Panel   PanelView
+	Diff    *DiffView
+	Missing *Shown
+	Note    string
 }
 
 // manageSection draws one section with its title.
@@ -115,6 +117,11 @@ templ DivergenceSection(v DivergenceView) {
 // PanelWithDiff draws a side panel's content with a diff under its cards.
 templ PanelWithDiff(v PanelDiffView) {
 	@PanelContent(v.Panel)
+	if v.Missing != nil {
+		<p class="fleet-list-missing">
+			@cellText(*v.Missing, shownPlace{long: true})
+		</p>
+	}
 	if v.Diff != nil {
 		<div class="fleet-manage-panel-diff">
 			@Diff(*v.Diff)

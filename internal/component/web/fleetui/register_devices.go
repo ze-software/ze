@@ -88,8 +88,8 @@ func registerDeviceFields() {
 		return view.Device.Inventory.Model
 	}))
 
-	deviceFilters.MustRegisterFlag(flagAlarm, func(view *DeviceView) bool { return view.AlarmsOpen > 0 })
-	deviceFilters.MustRegisterFlag(flagTask, func(view *DeviceView) bool { return view.TasksActive > 0 })
+	deviceFilters.MustRegisterFlag(flagAlarm, func(view *DeviceView) bool { return view.alarms() > 0 })
+	deviceFilters.MustRegisterFlag(flagTask, (*DeviceView).busy)
 }
 
 // registerDeviceColumns registers the columns the devices table sorts by.
@@ -120,7 +120,7 @@ func registerDeviceColumns() {
 		return compareSampled(a, b, deviceMemory)
 	}})
 	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldAlarms, Compare: func(a, b *DeviceView) int {
-		return cmp.Compare(a.AlarmsOpen, b.AlarmsOpen)
+		return cmp.Compare(a.alarms(), b.alarms())
 	}})
 }
 

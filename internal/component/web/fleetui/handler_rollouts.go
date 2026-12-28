@@ -125,17 +125,19 @@ func rolloutsContent(ctx context.Context, request *PageRequest) (templ.Component
 }
 
 // rolloutsTable builds the table of every rollout the hub keeps, filtered.
+// While the rollouts are missing, their state stands in place of the rows and of
+// the count.
 func rolloutsTable(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	rollouts, err := request.Source.Rollouts(ctx)
-	if err != nil {
-		return nil, err
-	}
+	held := partFact(ctx, request.Source.RolloutPart, partRollout, RolloutPart.Rollouts)
+	rollouts, _ := held.Value()
+	missing := held.missing()
 
 	text := request.Address.View.Filter
 	query := &QueryRowView{
 		ID: "fleet-rollouts-query", Action: request.Address.Path(), Text: text,
 		Placeholder: "Filter rollouts: state:paused actor:alice target:site=lon",
 		Hidden:      treeViewHidden(request),
+		Missing:     missing,
 	}
 
 	matched := []Rollout{}
@@ -174,8 +176,9 @@ func rolloutsTable(ctx context.Context, request *PageRequest) (templ.Component, 
 				{Label: columnWordState, Kind: ColumnKindState}, {Label: rolloutsWordProgress, Kind: ColumnKindNumber},
 				{Label: auditWordActor, Kind: ColumnKindText}, {Label: rolloutsWordStarted, Kind: ColumnKindTime},
 			},
-			Rows:  rows,
-			Empty: &StateHeroView{Kind: HeroNoData, Sentence: "No rollout matches the filter."},
+			Rows:    rows,
+			Missing: missing,
+			Empty:   &StateHeroView{Kind: HeroNoData, Sentence: "No rollout matches the filter."},
 		},
 	}), nil
 }
@@ -188,16 +191,25 @@ func rolloutProgress(rollout *Rollout) string {
 }
 
 // rolloutPage builds the page of one rollout: its header and controls, the
-// pause banner, the batch strip and the devices table.
+// pause banner, the batch strip and the devices table. While the rollouts are
+// missing, the page holds their state under the name the address gives. A rollout
+// the hub does not keep is the not-found state.
 func rolloutPage(ctx context.Context, request *PageRequest, name string) (templ.Component, error) {
-	detail, err := request.Source.Rollout(ctx, name)
+	held, err := partObject(ctx, request.Source.RolloutPart, partRollout,
+		func(part RolloutPart, ctx context.Context) (RolloutDetail, error) { return part.Rollout(ctx, name) })
 	if err != nil {
 		return nil, err
 	}
+
+	back := LinkView{Label: "All rollouts", Href: rolloutsAddress(request, "", "").String()}
+	if missing := held.missing(); missing != nil {
+		return RolloutPage(RolloutPageView{Back: back, Name: name, Missing: missing}), nil
+	}
+	detail, _ := held.Value()
 	rollout := &detail.Rollout
 
 	view := RolloutPageView{
-		Back:   LinkView{Label: "All rollouts", Href: rolloutsAddress(request, "", "").String()},
+		Back:   back,
 		Name:   rollout.Name,
 		Status: rolloutStatus(rollout.State),
 		Facts: QuickInfoView{Card: CardView{Title: "Rollout", Span: 12}, Items: []ValueView{

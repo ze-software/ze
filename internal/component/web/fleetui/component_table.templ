@@ -17,7 +17,8 @@ templ hiddenFields(fields []HiddenFieldView) {
 // QueryRow draws the query row: the caption, the filter field bound to q,
 // the filled Search button, the assisted filter menus, the saved filters and
 // the count of matches. It is a form that asks the page's own address, so a
-// filter is always in the address and reproduces the view.
+// filter is always in the address and reproduces the view. The state of missing
+// rows stands in place of the count.
 templ QueryRow(v QueryRowView) {
 	<form class="fleet-query" role="search" method="get" action={ templ.URL(v.Action) } hx-get={ v.Action } hx-target={ contentTarget } hx-swap="innerHTML" hx-push-url="true">
 		@hiddenFields(v.Hidden)
@@ -50,7 +51,9 @@ templ QueryRow(v QueryRowView) {
 		if v.Save != nil {
 			@ActionButton(*v.Save)
 		}
-		<span class="fleet-query-count">{ v.Matches }</span>
+		<span class="fleet-query-count">
+			@cellText(v.matches(), shownPlace{bare: true})
+		</span>
 		if v.Refusal != "" {
 			<p class="fleet-query-refusal" role="alert" id={ v.ID + "-refusal" }>{ v.Refusal }</p>
 		}
@@ -109,26 +112,33 @@ templ pagerStep(v pagerStepView) {
 // Pager draws the pagination row, right aligned: the range of rows shown,
 // the first, previous, next and last controls, then the page size select.
 // The select is a form that asks the page's address with size; the script
-// submits it on change, and its button does without the script.
+// submits it on change, and its button does without the script. Rows that are
+// missing have no page, so their state is all the row holds.
 templ Pager(v PagerView) {
-	<nav class="fleet-pager" aria-label="Pages">
-		<span class="fleet-pager-range">{ PagerRange(v.Page, v.Noun) }</span>
-		for _, step := range pagerSteps(v) {
-			@pagerStep(step)
-		}
-		<form class="fleet-pager-size" method="get" action={ templ.URL(v.Action) } hx-get={ v.Action } hx-target={ contentTarget } hx-swap="innerHTML" hx-push-url="true">
-			@hiddenFields(v.Hidden)
-			<label class="fleet-pager-size-label">
-				Show by
-				<select class="fleet-select" name="size" data-fleet-submit="true">
-					for _, size := range PageSizes() {
-						<option value={ strconv.Itoa(size) } selected?={ size == v.Page.Size }>{ strconv.Itoa(size) }</option>
-					}
-				</select>
-			</label>
-			<button type="submit" class="fleet-text-button" data-fleet-submit-fallback="true">Apply</button>
-		</form>
-	</nav>
+	if v.Missing != nil {
+		<div class="fleet-pager">
+			@cellText(*v.Missing, shownPlace{})
+		</div>
+	} else {
+		<nav class="fleet-pager" aria-label="Pages">
+			<span class="fleet-pager-range">{ PagerRange(v.Page, v.Noun) }</span>
+			for _, step := range pagerSteps(v) {
+				@pagerStep(step)
+			}
+			<form class="fleet-pager-size" method="get" action={ templ.URL(v.Action) } hx-get={ v.Action } hx-target={ contentTarget } hx-swap="innerHTML" hx-push-url="true">
+				@hiddenFields(v.Hidden)
+				<label class="fleet-pager-size-label">
+					Show by
+					<select class="fleet-select" name="size" data-fleet-submit="true">
+						for _, size := range PageSizes() {
+							<option value={ strconv.Itoa(size) } selected?={ size == v.Page.Size }>{ strconv.Itoa(size) }</option>
+						}
+					</select>
+				</label>
+				<button type="submit" class="fleet-text-button" data-fleet-submit-fallback="true">Apply</button>
+			</form>
+		</nav>
+	}
 }
 
 // headerCell draws one header cell: the icon naming the kind of value, then

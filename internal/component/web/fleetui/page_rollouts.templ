@@ -7,7 +7,8 @@ import "strconv"
 
 // RolloutPageView is the page of one rollout. Controls are the routine
 // controls valid for its state and Destructive the ones drawn apart. Pause
-// is set only for a paused rollout.
+// is set only for a paused rollout. Missing is the state of the part the rollout
+// comes from, drawn under the name in place of all the rest, or nil.
 type RolloutPageView struct {
 	Back        LinkView
 	Name        string
@@ -19,6 +20,7 @@ type RolloutPageView struct {
 	Batches     []BatchSegmentView
 	Devices     TableSectionView
 	Form        ManageFormView
+	Missing     *Shown
 }
 
 // BatchSegmentView is one segment of the batch strip.
@@ -68,7 +70,9 @@ type RolloutBatchPreview struct {
 	Devices string
 }
 
-// RolloutPage draws a rollout across the whole content region.
+// RolloutPage draws a rollout across the whole content region. The pause
+// callout stands outside the branches on Missing, because templ writes a space
+// after an if that something follows inside the block of another if.
 templ RolloutPage(v RolloutPageView) {
 	<div class="fleet-manage fleet-manage--wide">
 		<p class="fleet-manage-back">
@@ -76,29 +80,38 @@ templ RolloutPage(v RolloutPageView) {
 				{ v.Back.Label }
 			}
 		</p>
-		<header class="fleet-manage-head">
+		if v.Missing != nil {
 			<h2 class="fleet-manage-title">{ v.Name }</h2>
-			@StatusWord(v.Status)
-			<div class="fleet-manage-controls">
-				for _, control := range v.Controls {
-					@ActionButton(control)
-				}
-			</div>
-			if len(v.Destructive) > 0 {
-				<div class="fleet-manage-controls fleet-manage-controls--apart">
-					for _, control := range v.Destructive {
+			<p class="fleet-list-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else {
+			<header class="fleet-manage-head">
+				<h2 class="fleet-manage-title">{ v.Name }</h2>
+				@StatusWord(v.Status)
+				<div class="fleet-manage-controls">
+					for _, control := range v.Controls {
 						@ActionButton(control)
 					}
 				</div>
-			}
-		</header>
-		@QuickInfo(v.Facts)
+				if len(v.Destructive) > 0 {
+					<div class="fleet-manage-controls fleet-manage-controls--apart">
+						for _, control := range v.Destructive {
+							@ActionButton(control)
+						}
+					</div>
+				}
+			</header>
+			@QuickInfo(v.Facts)
+		}
 		if v.Pause != nil {
 			@Callout(*v.Pause)
 		}
-		@batchStrip(BatchStripView{Segments: v.Batches})
-		@TableSection(v.Devices)
-		@ManageForm(v.Form)
+		if v.Missing == nil {
+			@batchStrip(BatchStripView{Segments: v.Batches})
+			@TableSection(v.Devices)
+			@ManageForm(v.Form)
+		}
 	</div>
 }
 

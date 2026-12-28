@@ -112,11 +112,13 @@ templ dashboardAlarms(v DashboardAlarmsView) {
 }
 
 // DashboardLineView is one line of the Needs attention card: a count, what
-// it counts, and the filtered view of exactly those rows.
+// it counts, and the filtered view of exactly those rows. Missing is the state
+// of the part that did not answer the count, drawn in its place, or nil.
 type DashboardLineView struct {
-	Count int
-	Text  string
-	Href  string
+	Count   int
+	Text    string
+	Href    string
+	Missing *Shown
 }
 
 // DashboardAttentionView is the Needs attention card.
@@ -138,8 +140,13 @@ templ dashboardAttention(v DashboardAttentionView) {
 				for _, line := range v.Lines {
 					<li class="fleet-dashboard-line">
 						@NavLink(NavLinkView{Href: line.Href, Class: "fleet-dashboard-line-link"}) {
-							<span class="fleet-pill fleet-dashboard-line-count">{ countText(line.Count) }</span>
-							<span class="fleet-dashboard-line-text" title={ line.Text }>{ line.Text }</span>
+							if line.Missing != nil {
+								<span class="fleet-dashboard-line-text" title={ line.Text }>{ line.Text }</span>
+								@cellText(*line.Missing, shownPlace{long: true})
+							} else {
+								<span class="fleet-pill fleet-dashboard-line-count">{ countText(line.Count) }</span>
+								<span class="fleet-dashboard-line-text" title={ line.Text }>{ line.Text }</span>
+							}
 						}
 					</li>
 				}
@@ -158,11 +165,13 @@ type DashboardRolloutView struct {
 }
 
 // DashboardRolloutsView is the Rollouts card: the running rollouts first,
-// then the recently finished ones. Empty is the line shown when none ran.
+// then the recently finished ones. Empty is the line shown when none ran, and
+// Missing the state drawn in its place on a hub without the part, or nil.
 type DashboardRolloutsView struct {
-	Card  CardView
-	Rows  []DashboardRolloutView
-	Empty string
+	Card    CardView
+	Rows    []DashboardRolloutView
+	Empty   string
+	Missing *Shown
 }
 
 // dashboardRollouts draws the Rollouts card, one aligned row per rollout:
@@ -171,7 +180,11 @@ type DashboardRolloutsView struct {
 // its title.
 templ dashboardRollouts(v DashboardRolloutsView) {
 	@Card(v.Card) {
-		if len(v.Rows) == 0 {
+		if v.Missing != nil {
+			<p class="fleet-list-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else if len(v.Rows) == 0 {
 			<p class="fleet-dashboard-note">{ v.Empty }</p>
 		} else {
 			<ul class="fleet-dashboard-rows">
@@ -204,11 +217,14 @@ type DashboardChangeView struct {
 	Href    string
 }
 
-// DashboardChangesView is the Recent changes card.
+// DashboardChangesView is the Recent changes card. Empty is the line shown when
+// nothing changed, and Missing the state drawn in its place on a hub without the
+// part, or nil.
 type DashboardChangesView struct {
-	Card  CardView
-	Rows  []DashboardChangeView
-	Empty string
+	Card    CardView
+	Rows    []DashboardChangeView
+	Empty   string
+	Missing *Shown
 }
 
 // dashboardChanges draws the last audit entries, the newest first, one
@@ -216,7 +232,11 @@ type DashboardChangesView struct {
 // right, how many devices it reached.
 templ dashboardChanges(v DashboardChangesView) {
 	@Card(v.Card) {
-		if len(v.Rows) == 0 {
+		if v.Missing != nil {
+			<p class="fleet-list-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else if len(v.Rows) == 0 {
 			<p class="fleet-dashboard-note">{ v.Empty }</p>
 		} else {
 			<ul class="fleet-dashboard-rows">

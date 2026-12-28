@@ -209,8 +209,8 @@ func TestTaskPanelCountsEqualTheRows(t *testing.T) {
 
 	request, err := NewPageRequest(context.Background(), partsOf(source), testAddress(t, pathEstate), testUser)
 	require.NoError(t, err)
-	panel, err := taskPanelTab(context.Background(), request, taskTabAll, true)
-	require.NoError(t, err)
+	panel := taskPanelTab(context.Background(), request, taskTabAll, true)
+	require.Nil(t, panel.List.Missing, "the part answered the results of every task")
 
 	filters := map[string]string{
 		"Running":   "state:pending,running",

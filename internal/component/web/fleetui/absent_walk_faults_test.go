@@ -42,7 +42,9 @@ func walkTestParse(t *testing.T, markup string) walkPlaces {
 // menu, and a card whose rows the part names. It refuses a place only the
 // second whole run has, and a mark that is drawn without the part. It accepts
 // the state in a row that took the place of the part's rows, in the title of
-// the document, and the word Unknown in the icon of a tree row.
+// the document, and the word Unknown in the icon of a tree row. The icon of the
+// estate or of a group may say nothing without the activity part, and that of a
+// device may not.
 // PREVENTS: one state mark that clears everything around it, and a walk that
 // refuses a correct page.
 func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
@@ -151,6 +153,26 @@ func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
 			require.Contains(t, places, icon)
 			assert.Equal(t, []string{word}, places[icon].words)
 			assert.Equal(t, excused, walk.excuses("inventory-health", walkState, icon, places[icon].words), word)
+		}
+	})
+
+	t.Run("the icon of a row with no state", func(t *testing.T) {
+		walk := &absentWalk{exempt: walkExemptions, excused: map[int]bool{}}
+		for _, tc := range []struct {
+			key, text string
+			excused   bool
+		}{
+			{key: "estate", excused: true},
+			{key: "group/site=lon/dashboard/", excused: true},
+			{key: "estate", text: "A task is running."},
+			{key: "group/site=lon/dashboard/", text: "A task is running."},
+			{key: "device/edge-lon-01"},
+		} {
+			places := walkTestParse(t, `<ul><li class="fleet-tree-item" data-fleet-key="group/role=edge/dashboard/">`+
+				`<ul><li class="fleet-tree-item" data-fleet-key="`+tc.key+`"><span class="fleet-tree-icon">`+tc.text+`</span></li></ul></li></ul>`)
+			icon := `page > level "group/role=edge/dashboard/" > level "` + tc.key + `" > state`
+			require.Contains(t, places, icon)
+			assert.Equal(t, tc.excused, walk.excuses("activity", walkState, icon, places[icon].words), "%s says %q", tc.key, tc.text)
 		}
 	})
 }

@@ -674,18 +674,19 @@ func devicesAlarmsLink(request *PageRequest, name string) string {
 }
 
 // devicesAlarmsCell fills the Alarms cell: the count of open alarms, a link
-// to them when there is one.
+// to them when there is one, or the state of the missing alarms.
 func devicesAlarmsCell(request *PageRequest, view *DeviceView) CellView {
-	if view.AlarmsOpen == 0 {
-		return NumberCell(Own(countText(0)))
+	text := view.AlarmsOpen.Shown(countText)
+	if view.alarms() == 0 {
+		return NumberCell(text)
 	}
 
 	link := devicesAlarmsLink(request, view.Device.Name)
 	if link == "" {
-		return NumberCell(Own(countText(view.AlarmsOpen)))
+		return NumberCell(text)
 	}
 
-	return LinkCell(Own(countText(view.AlarmsOpen)), link)
+	return LinkCell(text, link)
 }
 
 // devicesTabLink answers the address of one tab of a device.
@@ -854,12 +855,17 @@ func devicesUsageBar(name string, percent float64, reported bool) *UsageBarView 
 }
 
 // devicesAlarmRows fills the Open alarms card: the most severe open alarms of
-// the device, the most severe first.
+// the device, the most severe first, or the state of the missing alarms.
 func devicesAlarmRows(request *PageRequest, name string) []ValueView {
+	alarms, given := request.Snapshot.Alarms.Value()
+	if !given {
+		return []ValueView{{Label: devicesWordAlarms, Text: *request.Snapshot.Alarms.missing()}}
+	}
+
 	own := make([]Alarm, 0, devicesPanelAlarmsMax)
-	for index := range request.Snapshot.Alarms {
-		if request.Snapshot.Alarms[index].Device == name {
-			own = append(own, request.Snapshot.Alarms[index])
+	for index := range alarms {
+		if alarms[index].Device == name {
+			own = append(own, alarms[index])
 		}
 	}
 	if len(own) == 0 {

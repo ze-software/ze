@@ -129,7 +129,7 @@ func testTasks() []Task {
 
 // testViews answers the views of the test estate as of testNow.
 func testViews() []DeviceView {
-	return DeriveDevices(testDevices(), testAlarms(), testTasks(), testNow)
+	return DeriveDevices(testDevices(), Given(testAlarms()), Given(testTasks()), testNow)
 }
 
 // namesOf answers the device names of views, in their order.

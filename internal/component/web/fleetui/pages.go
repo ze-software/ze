@@ -29,9 +29,12 @@ type Snapshot struct {
 	// Now is the hub's clock. Every age on the page is measured against it.
 	Now time.Time
 	// Views holds one view per device of the estate, in the source's order.
-	Views  []DeviceView
-	Alarms []Alarm
-	Tasks  []Task
+	Views []DeviceView
+	// Alarms and Tasks hold what the activity part answers. Without the part,
+	// or when it fails, each holds the state of the part, and so do the counts
+	// of Views.
+	Alarms Fact[[]Alarm]
+	Tasks  Fact[[]Task]
 	// TreeViews holds the tree views the hub declares. The built-in views
 	// are not among them. Without the views part, or when it fails, it holds
 	// the state of the part, and the built-in views are all there is.
@@ -41,9 +44,10 @@ type Snapshot struct {
 // ReadSnapshot asks source for the hub-held state of one request. A question
 // the source cannot answer fails the whole snapshot with the source's own
 // operator error: a shell drawn over half an estate would show wrong counts.
-// The device-fact parts and the views part are the exceptions: a device-fact
-// part that fails gives its facts as not reported (Parts.Devices), the views
-// part gives its state in TreeViews, and the snapshot stands.
+// The device-fact parts, the views part and the activity part are the
+// exceptions: a device-fact part that fails gives its facts as not reported
+// (Parts.Devices), the views part gives its state in TreeViews and the activity
+// part in Alarms and Tasks, and the snapshot stands.
 func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 	now, err := source.Now(ctx)
 	if err != nil {
@@ -60,15 +64,8 @@ func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 		return nil, err
 	}
 
-	alarms, err := source.Alarms(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	tasks, err := source.Tasks(ctx)
-	if err != nil {
-		return nil, err
-	}
+	alarms := partFact(ctx, source.ActivityPart, partActivity, ActivityPart.Alarms)
+	tasks := partFact(ctx, source.ActivityPart, partActivity, ActivityPart.Tasks)
 
 	return &Snapshot{
 		Estate:    estate,

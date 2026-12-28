@@ -183,14 +183,15 @@ func alarmLabel(row *alarmRow, key string) (string, bool) {
 
 // scopedAlarms answers the alarms the page lists, joined with their devices:
 // every open alarm on the estate, the hub's own included, and the alarms of
-// the group's devices on a group node. It refuses a group no device is in.
+// the group's devices on a group node. It refuses a group no device is in. While
+// the alarms are missing it lists none, and the caller shows their state.
 func scopedAlarms(request *PageRequest) ([]alarmRow, []DeviceView, error) {
 	devices, err := activityDevices(request)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	alarms := request.Snapshot.Alarms
+	alarms, _ := request.Snapshot.Alarms.Value()
 	if request.Address.Kind != ObjectEstate {
 		alarms = ScopeAlarms(alarms, devices)
 	}
@@ -215,7 +216,8 @@ func scopedAlarms(request *PageRequest) ([]alarmRow, []DeviceView, error) {
 // alarmsContent builds the content of an Alarms tab: the table stack over the
 // open alarms of the object, filtered, sorted and paged by the address. A
 // filter or a sort the table refuses is shown under the field, and the rows
-// are then those before it.
+// are then those before it. While the alarms are missing, the table, the counts
+// and the menu of their kinds hold their state.
 func alarmsContent(_ context.Context, request *PageRequest) (templ.Component, error) {
 	rows, devices, err := scopedAlarms(request)
 	if err != nil {
@@ -243,20 +245,24 @@ func alarmsContent(_ context.Context, request *PageRequest) (templ.Component, er
 	}
 
 	page := Paginate(len(sorted), view.Page, view.Size)
+	missing := request.Snapshot.Alarms.missing()
 
 	matches := activityMatches(len(sorted), len(rows), alarmsSubject)
+	kinds := activityFilterMenu(request, wordKind, activityFieldKind, alarmKindsInUse(rows), alarmKindsInUse(rows))
+	kinds.Missing = missing
 	menus := []MenuView{
-		activityFilterMenu(request, "Severity", activityFieldSeverity, alarmSeverityKeys[1:], alarmSeverityWords[1:]),
-		activityFilterMenu(request, wordKind, activityFieldKind, alarmKindsInUse(rows), alarmKindsInUse(rows)),
+		activityFilterMenu(request, "Severity", activityFieldSeverity, alarmSeverityKeys[1:], alarmSeverityWords[1:]), kinds,
 	}
 
-	return TableSection(TableSectionView{
-		Title: wordOpenAlarms,
-		Query: activityQuery(request, "fleet-alarms-filter",
-			"Filter alarms, as in severity:critical kind:component-down device:edge-lon-04", matches, refusalsText(refused), menus),
-		Pager: activityPager(request.Address, page, alarmsSubject),
-		Table: alarmTable(request, PageRows(sorted, page)),
-	}), nil
+	query := activityQuery(request, "fleet-alarms-filter",
+		"Filter alarms, as in severity:critical kind:component-down device:edge-lon-04", matches, refusalsText(refused), menus)
+	query.Missing = missing
+	pager := activityPager(request.Address, page, alarmsSubject)
+	pager.Missing = missing
+	table := alarmTable(request, PageRows(sorted, page))
+	table.Missing = missing
+
+	return TableSection(TableSectionView{Title: wordOpenAlarms, Query: query, Pager: pager, Table: table}), nil
 }
 
 // alarmKindsInUse answers the kinds of alarms, each once, in text order.
@@ -385,11 +391,19 @@ func alarmsEmpty(request *PageRequest) *StateHeroView {
 
 // alarmSidePanel builds the side panel of the alarm the address names: the
 // alarm, its history on its device over the last week, and the link to the
-// device tab where its condition can be examined.
+// device tab where its condition can be examined. While the alarms are missing,
+// nobody can say what the address names, so the panel holds their state alone.
 func alarmSidePanel(ctx context.Context, request *PageRequest) (templ.Component, error) {
 	rows, _, err := scopedAlarms(request)
 	if err != nil {
 		return nil, err
+	}
+
+	closed := request.Address
+	closed.View.Row = ""
+
+	if missing := request.Snapshot.Alarms.missing(); missing != nil {
+		return PanelContent(PanelView{CloseHref: closed.String(), Missing: missing}), nil
 	}
 
 	id := request.Address.View.Row
@@ -404,9 +418,6 @@ func alarmSidePanel(ctx context.Context, request *PageRequest) (templ.Component,
 		return nil, alarmUnknown(id)
 	}
 
-	closed := request.Address
-	closed.View.Row = ""
-
 	panel := PanelView{
 		Title:     row.Alarm.Summary,
 		CloseHref: closed.String(),
@@ -418,10 +429,10 @@ func alarmSidePanel(ctx context.Context, request *PageRequest) (templ.Component,
 		return PanelContent(panel), nil
 	}
 
-	history, err := request.Source.AlarmHistory(ctx, row.Alarm.Device)
-	if err != nil {
-		return nil, err
-	}
+	history := partFact(ctx, request.Source.ActivityPart, partActivity,
+		func(part ActivityPart, ctx context.Context) ([]AlarmEvent, error) {
+			return part.AlarmHistory(ctx, row.Alarm.Device)
+		})
 	panel.Cards = append(panel.Cards, alarmHistoryCard(request, row, history))
 
 	return PanelContent(panel), nil
@@ -466,12 +477,14 @@ func alarmCard(request *PageRequest, row *alarmRow) PanelCardView {
 
 // alarmHistoryCard answers the alarms that opened or were still open on the
 // alarm's device over the last week, newest first as the source answers
-// them, and the link to the device tab where the condition is examined.
-func alarmHistoryCard(request *PageRequest, row *alarmRow, history []AlarmEvent) PanelCardView {
+// them, and the link to the device tab where the condition is examined. A
+// missing history shows its state.
+func alarmHistoryCard(request *PageRequest, row *alarmRow, answer Fact[[]AlarmEvent]) PanelCardView {
 	now := request.Snapshot.Now
 	since := now.Add(-alarmHistorySpan)
 
-	rows := make([]ValueView, 0, len(history))
+	history, _ := answer.Value()
+	rows := make([]ValueView, 0, len(history)+1)
 	for index := range history {
 		event := &history[index]
 		if event.Cleared && event.ClearedAt.Before(since) {
@@ -489,7 +502,8 @@ func alarmHistoryCard(request *PageRequest, row *alarmRow, history []AlarmEvent)
 		rows = append(rows, ValueView{Label: "Opened " + RelativeTime(now.Sub(event.Opened)), Text: Own(text.String())})
 	}
 	if len(rows) == 0 {
-		rows = append(rows, ValueView{Label: "Last week", Text: Own("No alarm opened on this device.")})
+		text := answer.Shown(func([]AlarmEvent) string { return "No alarm opened on this device." })
+		rows = append(rows, ValueView{Label: "Last week", Text: text})
 	}
 
 	return PanelCardView{

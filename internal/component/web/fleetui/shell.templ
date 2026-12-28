@@ -156,9 +156,10 @@ templ shellHeader(view HeaderView) {
 
 // headerTasks renders the Tasks button: an icon with the count of the tasks
 // that are not over, and a dot in the error colour when a task failed. The
-// dot is never the only carrier: the button's name says it in words.
+// dot is never the only carrier: the button's name says it in words. While the
+// tasks are missing it draws neither, and its name and tooltip hold their state.
 templ headerTasks(view HeaderTasksView) {
-	<button type="button" class="fleet-header-button fleet-tasks-button" data-fleet-toggle={ taskPanelID } aria-controls={ taskPanelID } aria-label={ view.Label } title={ view.Label }>
+	<button type="button" class={ headerTasksClass(view) } data-fleet-toggle={ taskPanelID } aria-controls={ taskPanelID } aria-label={ view.Label } title={ view.Label }>
 		@Icon("tasks")
 		if view.Running > 0 {
 			<span class="fleet-tasks-count">{ countText(view.Running) }</span>

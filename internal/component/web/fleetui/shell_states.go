@@ -253,15 +253,16 @@ func taskRowView(request *PageRequest, task *Task) TaskRowView {
 
 // taskPanelTab answers the task panel with one tab open. open says whether
 // the panel is drawn shown. Each row is the task list's row, so it expands
-// to its per-device results and its eye opens the task; a task the source
-// cannot answer fails the panel.
-func taskPanelTab(ctx context.Context, request *PageRequest, active taskTab, open bool) (TaskPanelView, error) {
-	tasks := request.Snapshot.Tasks
+// to its per-device results and its eye opens the task. While the tasks are
+// missing, the list and the count of each tab hold their state.
+func taskPanelTab(ctx context.Context, request *PageRequest, active taskTab, open bool) TaskPanelView {
+	answer := request.Snapshot.Tasks
+	tasks, _ := answer.Value()
 	page := estateAddress(request)
 
 	view := TaskPanelView{
 		Tabs:    make([]TaskTabView, 0, len(taskTabs)),
-		List:    TaskListView{Empty: taskTabEmpty[active]},
+		List:    TaskListView{Empty: taskTabEmpty[active], Missing: answer.missing()},
 		AllHref: Address{Kind: ObjectTasks, View: linkView(request)}.String(),
 		Open:    open,
 	}
@@ -277,7 +278,7 @@ func taskPanelTab(ctx context.Context, request *PageRequest, active taskTab, ope
 		view.Tabs = append(view.Tabs, TaskTabView{
 			Label:  taskTabLabels[tab],
 			Href:   FragmentLink(fragmentTasks, page, taskTabKeys[tab]),
-			Count:  Own(countText(count)),
+			Count:  answer.Shown(func([]Task) string { return countText(count) }),
 			Active: tab == active,
 		})
 	}
@@ -292,19 +293,15 @@ func taskPanelTab(ctx context.Context, request *PageRequest, active taskTab, ope
 
 		eye := linkView(request)
 		eye.Row = tasks[index].ID
-		row, err := activityTaskRow(ctx, request, &tasks[index], Address{Kind: ObjectTasks, View: eye}.String())
-		if err != nil {
-			return TaskPanelView{}, err
-		}
-		view.List.Rows = append(view.List.Rows, row)
+		view.List.add(activityTaskRow(ctx, request, &tasks[index], Address{Kind: ObjectTasks, View: eye}.String()))
 	}
 
-	return view, nil
+	return view
 }
 
 // taskPanelView answers the task panel as a page first draws it: closed, on
 // the tab of the tasks that are not over.
-func taskPanelView(ctx context.Context, request *PageRequest) (TaskPanelView, error) {
+func taskPanelView(ctx context.Context, request *PageRequest) TaskPanelView {
 	return taskPanelTab(ctx, request, taskTabRunning, false)
 }
 
@@ -313,7 +310,7 @@ func taskPanelView(ctx context.Context, request *PageRequest) (TaskPanelView, er
 // refreshed with. A named tab is the panel shown, on that tab.
 func taskPanelItem(ctx context.Context, request *PageRequest, item string) (TaskPanelView, error) {
 	if item == "" {
-		return taskPanelView(ctx, request)
+		return taskPanelView(ctx, request), nil
 	}
 
 	tab, err := parseTaskTab(item)
@@ -321,5 +318,5 @@ func taskPanelItem(ctx context.Context, request *PageRequest, item string) (Task
 		return TaskPanelView{}, err
 	}
 
-	return taskPanelTab(ctx, request, tab, true)
+	return taskPanelTab(ctx, request, tab, true), nil
 }

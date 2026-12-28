@@ -56,7 +56,7 @@ func devicesTestViews(t *testing.T) []DeviceView {
 	devices, err := newDevicesTestSource().Devices(context.Background())
 	require.NoError(t, err)
 
-	return DeriveDevices(devices, testAlarms(), testTasks(), testNow)
+	return DeriveDevices(devices, Given(testAlarms()), Given(testTasks()), testNow)
 }
 
 // devicesTestHandler answers the page handler over the larger estate, with a

@@ -316,17 +316,15 @@ func configTextFragment(ctx context.Context, request *PageRequest, _ string) (te
 }
 
 // configHistoryFragment answers the versions the hub has held for the
-// device, newest first.
+// device, newest first, or the state of the missing versions.
 func configHistoryFragment(ctx context.Context, request *PageRequest, _ string) (templ.Component, error) {
 	device, err := configDevice(request)
 	if err != nil {
 		return nil, err
 	}
 
-	versions, err := request.Source.ConfigVersions(ctx, device.Device.Name)
-	if err != nil {
-		return nil, err
-	}
+	held := configVersions(ctx, request, device.Device.Name)
+	versions, _ := held.Value()
 
 	rows := make([]RowView, 0, len(versions))
 	for index := range versions {
@@ -362,9 +360,28 @@ func configHistoryFragment(ctx context.Context, request *PageRequest, _ string) 
 			{Label: "Result on the device", Kind: ColumnKindState},
 		},
 		Rows:     rows,
+		Missing:  held.missing(),
 		Controls: true,
 		Empty:    &StateHeroView{Kind: HeroNoData, Sentence: "The hub holds no earlier version of this configuration."},
 	}}), nil
+}
+
+// configVersions answers the versions the hub has held for device, newest
+// first, or the state of the config-history part.
+func configVersions(ctx context.Context, request *PageRequest, device string) Fact[[]ConfigVersion] {
+	return partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory,
+		func(part ConfigHistoryPart, ctx context.Context) ([]ConfigVersion, error) {
+			return part.ConfigVersions(ctx, device)
+		})
+}
+
+// configVersionText answers the configuration of device at version, or the
+// state of the config-history part.
+func configVersionText(ctx context.Context, request *PageRequest, device, version string) Fact[string] {
+	return partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory,
+		func(part ConfigHistoryPart, ctx context.Context) (string, error) {
+			return part.ConfigText(ctx, device, version)
+		})
 }
 
 // divergenceOpened reports whether the address shows the difference of a
@@ -448,7 +465,8 @@ func changesWord(count int) string {
 
 // configPanel builds the side panel of the Config tab: the divergence facts
 // for the divergence row, and a version with its diff against the version
-// before it for any other row.
+// before it for any other row. While the versions are missing, the panel holds
+// their state under the version the address names.
 func configPanel(ctx context.Context, request *PageRequest) (templ.Component, error) {
 	device, err := configDevice(request)
 	if err != nil {
@@ -474,15 +492,18 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 		}}), nil
 	}
 
-	versions, err := request.Source.ConfigVersions(ctx, name)
-	if err != nil {
-		return nil, err
+	wanted := request.Address.View.Row
+	held := configVersions(ctx, request, name)
+	if missing := held.missing(); missing != nil {
+		return PanelContent(PanelView{Title: "Version " + wanted, CloseHref: closeHref, Missing: missing}), nil
 	}
+	versions, _ := held.Value()
 
-	diff, version, err := versionDiff(ctx, request, name, versions, request.Address.View.Row)
+	compared, err := versionDiff(ctx, request, name, versions, wanted)
 	if err != nil {
 		return nil, err
 	}
+	version := &compared.version
 
 	rows := []ValueView{
 		{Label: configWordVersion, Text: Own(version.Version), Mono: true, Copy: true},
@@ -500,41 +521,57 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 			Title: "Version " + version.Version, CloseHref: closeHref,
 			Cards: []PanelCardView{{Title: configWordVersion, Rows: rows}},
 		},
-		Diff: diff,
+		Diff:    compared.diff,
+		Missing: compared.missing,
 	}), nil
 }
 
-// versionDiff answers the diff of one version of a device's configuration
-// against the version before it, and the version. The oldest version has no
-// earlier one, and its diff is nil.
-func versionDiff(ctx context.Context, request *PageRequest, device string, versions []ConfigVersion, wanted string) (*DiffView, ConfigVersion, error) {
+// comparedVersion is one version of a device's configuration, compared with the
+// version before it.
+type comparedVersion struct {
+	version ConfigVersion
+	// diff is nil for the oldest version, which has no earlier one, and while
+	// a text is missing.
+	diff *DiffView
+	// missing is the state of a text that could not be read, or nil.
+	missing *Shown
+}
+
+// versionDiff compares the version wanted of a device's configuration with the
+// version before it. It refuses a version that is not among versions.
+func versionDiff(ctx context.Context, request *PageRequest, device string, versions []ConfigVersion, wanted string) (comparedVersion, error) {
 	for index := range versions {
 		if versions[index].Version != wanted {
 			continue
 		}
 
-		version := versions[index]
+		compared := comparedVersion{version: versions[index]}
 		if index+1 >= len(versions) {
-			return nil, version, nil
+			return compared, nil
 		}
-		previous := versions[index+1]
+		previous := versions[index+1].Version
 
-		text, err := request.Source.ConfigText(ctx, device, version.Version)
-		if err != nil {
-			return nil, version, err
+		held := configVersionText(ctx, request, device, wanted)
+		if compared.missing = held.missing(); compared.missing != nil {
+			return compared, nil
 		}
-		before, err := request.Source.ConfigText(ctx, device, previous.Version)
-		if err != nil {
-			return nil, version, err
-		}
+		text, _ := held.Value()
 
-		return &DiffView{
-			LeftTitle: "Version " + previous.Version, RightTitle: "Version " + version.Version,
+		held = configVersionText(ctx, request, device, previous)
+		if compared.missing = held.missing(); compared.missing != nil {
+			return compared, nil
+		}
+		before, _ := held.Value()
+
+		compared.diff = &DiffView{
+			LeftTitle: "Version " + previous, RightTitle: "Version " + wanted,
 			Rows: DiffLines(before, text),
-		}, version, nil
+		}
+
+		return compared, nil
 	}
 
-	return nil, ConfigVersion{}, versionUnknown(device, wanted)
+	return comparedVersion{}, versionUnknown(device, wanted)
 }
 
 // versionUnknown is the refusal for a version the hub does not hold.

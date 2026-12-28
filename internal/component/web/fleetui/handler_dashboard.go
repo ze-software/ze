@@ -160,8 +160,9 @@ type dashboardScope struct {
 	// views holds the devices of the object: every device for the estate,
 	// the devices of the node for a group, the device for a device.
 	views []DeviceView
-	// alarms holds the open alarms of those devices.
-	alarms []Alarm
+	// alarms holds the open alarms of those devices, or the state of the
+	// missing alarms.
+	alarms Fact[[]Alarm]
 	// device is the device of a device dashboard. It is nil otherwise.
 	device *DeviceView
 }
@@ -183,7 +184,7 @@ func dashboardScopeOf(request *PageRequest) (dashboardScope, error) {
 			return dashboardScope{}, err
 		}
 
-		return dashboardScope{object: object, views: views, alarms: ScopeAlarms(snapshot.Alarms, views)}, nil
+		return dashboardScope{object: object, views: views, alarms: scopedOpenAlarms(snapshot, views)}, nil
 	case ObjectDevice:
 		device, err := FindDevice(snapshot.Views, address.Device)
 		if err != nil {
@@ -191,12 +192,18 @@ func dashboardScopeOf(request *PageRequest) (dashboardScope, error) {
 		}
 		views := []DeviceView{*device}
 
-		return dashboardScope{object: object, views: views, alarms: ScopeAlarms(snapshot.Alarms, views), device: &views[0]}, nil
+		return dashboardScope{object: object, views: views, alarms: scopedOpenAlarms(snapshot, views), device: &views[0]}, nil
 	case ObjectUnspecified, ObjectTasks, ObjectAdmin:
 		return dashboardScope{}, dashboardKindRefused(address.Kind)
 	}
 
 	return dashboardScope{}, dashboardKindRefused(address.Kind)
+}
+
+// scopedOpenAlarms answers the open alarms about the devices of views, or the
+// state of the missing alarms.
+func scopedOpenAlarms(snapshot *Snapshot, views []DeviceView) Fact[[]Alarm] {
+	return factOf(snapshot.Alarms, func(alarms []Alarm) []Alarm { return ScopeAlarms(alarms, views) })
 }
 
 // dashboardKindRefused is the refusal of a dashboard asked for a kind of

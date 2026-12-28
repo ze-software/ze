@@ -99,8 +99,22 @@ type HeaderView struct {
 type HeaderTasksView struct {
 	Running int
 	Failed  bool
-	// Label names the button for assistive technology, count included.
+	// Label names the button for assistive technology and in its tooltip,
+	// with the count, or the state of the missing tasks.
 	Label string
+	// Missing is the state of the missing tasks, or nil. The button then
+	// carries no number and the class of the state.
+	Missing *Shown
+}
+
+// headerTasksClass answers the classes of the Tasks button.
+func headerTasksClass(view HeaderTasksView) string {
+	const class = "fleet-header-button fleet-tasks-button"
+	if view.Missing == nil {
+		return class
+	}
+
+	return class + view.Missing.partClass()
 }
 
 // SidebarView is the sidebar region: its two tabs and what each shows.
@@ -366,11 +380,16 @@ func headerScriptView(source *Parts) *HeaderScriptView {
 }
 
 // headerTasksView counts the tasks that are not over, which is the figure the
-// Tasks button shows, and looks for a task that failed, which is its dot.
+// Tasks button shows, and looks for a task that failed, which is its dot. While
+// the tasks are missing the button shows neither, and its label says why.
 func headerTasksView(request *PageRequest) HeaderTasksView {
+	if missing := request.Snapshot.Tasks.missing(); missing != nil {
+		return HeaderTasksView{Label: tasksTitle + ". " + missing.Words(), Missing: missing}
+	}
+
 	view := HeaderTasksView{}
 
-	tasks := request.Snapshot.Tasks
+	tasks, _ := request.Snapshot.Tasks.Value()
 	for index := range tasks {
 		state := tasks[index].State
 		if state.Active() {

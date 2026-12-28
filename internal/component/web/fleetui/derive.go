@@ -27,11 +27,12 @@ type DeviceView struct {
 	Device Device
 	// State is the display state, the same wherever the device is shown.
 	State DisplayState
-	// AlarmsOpen counts the open alarms about the device.
-	AlarmsOpen int
+	// AlarmsOpen counts the open alarms about the device, or holds the state
+	// of the part that did not answer them.
+	AlarmsOpen Fact[int]
 	// TasksActive counts the pending and running tasks that target the
-	// device.
-	TasksActive int
+	// device, or holds the state of the part that did not answer them.
+	TasksActive Fact[int]
 	// UptimeKnown reports whether the device is connected and has reported
 	// when its daemon started. Uptime means nothing while it is false.
 	UptimeKnown bool
@@ -45,16 +46,19 @@ type DeviceView struct {
 }
 
 // DeriveDevices joins the three lists a source answers into one view per
-// device, in the order of devices, as of now.
-func DeriveDevices(devices []Device, alarms []Alarm, tasks []Task, now time.Time) []DeviceView {
-	alarmsOpen := make(map[string]int, len(alarms))
-	for index := range alarms {
-		alarmsOpen[alarms[index].Device]++
+// device, in the order of devices, as of now. Missing alarms or tasks give each
+// view their state in place of a count.
+func DeriveDevices(devices []Device, alarms Fact[[]Alarm], tasks Fact[[]Task], now time.Time) []DeviceView {
+	open, _ := alarms.Value()
+	alarmsOpen := make(map[string]int, len(open))
+	for index := range open {
+		alarmsOpen[open[index].Device]++
 	}
 
+	kept, _ := tasks.Value()
 	tasksActive := make(map[string]int)
-	for index := range tasks {
-		task := &tasks[index]
+	for index := range kept {
+		task := &kept[index]
 		if !task.State.Active() {
 			continue
 		}
@@ -70,13 +74,32 @@ func DeriveDevices(devices []Device, alarms []Alarm, tasks []Task, now time.Time
 
 		view.Device = *device
 		view.State = DeviceDisplayState(device)
-		view.AlarmsOpen = alarmsOpen[device.Name]
-		view.TasksActive = tasksActive[device.Name]
+		view.AlarmsOpen = factOf(alarms, func([]Alarm) int { return alarmsOpen[device.Name] })
+		view.TasksActive = factOf(tasks, func([]Task) int { return tasksActive[device.Name] })
 		view.Uptime, view.UptimeKnown = deviceUptime(device, now)
 		view.SeenAgo, view.SeenKnown = deviceSeenAgo(device, now)
 	}
 
 	return views
+}
+
+// alarms answers the count of open alarms known of the device: 0 while the
+// alarms are missing. It is for an alarm badge, whose absence claims nothing,
+// and for the filter flag and the sort. A place that draws the count asks
+// AlarmsOpen itself.
+func (view *DeviceView) alarms() int {
+	count, _ := view.AlarmsOpen.Value()
+
+	return count
+}
+
+// busy reports whether a task is known to target the device: false while the
+// tasks are missing. It is for a spinner, whose absence claims nothing, and for
+// the filter flag.
+func (view *DeviceView) busy() bool {
+	count, _ := view.TasksActive.Value()
+
+	return count > 0
 }
 
 // deviceUptime answers how long the device's daemon has run, or false when

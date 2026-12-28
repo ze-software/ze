@@ -40,6 +40,9 @@ var (
 	// ErrFeedClosed means the event feed was closed, which a source does when
 	// it stops.
 	ErrFeedClosed = errors.New("the event feed is closed")
+	// ErrPartNotAvailable means no part of the data source answers the
+	// question on this hub.
+	ErrPartNotAvailable = errors.New("no part of this hub answers the question")
 )
 
 // Failure is the state a page shows for an answer a source could not give.
@@ -103,6 +106,15 @@ func FailureOf(err error) Failure {
 	}
 
 	return FailureFailed
+}
+
+// partNotAvailable is the refusal of an operation that draws no page and needs a
+// part this hub does not have. what names the operation, as "The audit export". A
+// page shows the state of the part in place of the refusal.
+func partNotAvailable(what string) error {
+	return opererr.Wrap(ErrPartNotAvailable, what+" is not available on this hub yet.",
+		"This hub runs a release with no data source behind it, so there is nothing to answer with, and nothing was done.",
+		"upgrade the hub to a release that answers it, then try again")
 }
 
 // DeviceUnknownError is the refusal for a device name the estate does not

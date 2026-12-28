@@ -121,8 +121,8 @@ func TestTaskRowShowsKindWordsAndTarget(t *testing.T) {
 		Devices: []string{edgeLon01, edgeLon02}, Started: testNow.Add(-time.Minute),
 	}
 
-	row, err := activityTaskRow(context.Background(), request, &task, "")
-	require.NoError(t, err)
+	row, missing := activityTaskRow(context.Background(), request, &task, "")
+	require.Nil(t, missing, "the part answered the results of the task")
 
 	assert.Equal(t, "Config push", row.Name)
 	assert.Equal(t, "role:edge", row.Target)

@@ -467,6 +467,8 @@ func walkOpens(node *html.Node) (kind walkKind, name, label string) {
 		return kind, walkAttribute(node, "data-fleet-key"), ""
 	case walkCard, walkTable:
 		return kind, walkSectionName(node), ""
+	case walkLine:
+		return kind, walkLineName(node), ""
 	case walkRow:
 		return kind, walkRowName(node), ""
 	case walkCell:
@@ -511,6 +513,19 @@ func walkAttribute(node *html.Node, key string) string {
 func walkSectionName(node *html.Node) string {
 	for _, key := range []string{walkLabel, "data-fleet-name", "id"} {
 		if name := walkAttribute(node, key); name != "" {
+			return name
+		}
+	}
+
+	return ""
+}
+
+// walkLineName answers the name of a line of the Needs attention card: the text
+// of its condition, which the line also has as a tooltip. By its number alone, a
+// line would change its name when another one before it comes or goes.
+func walkLineName(node *html.Node) string {
+	for child := range node.Descendants() {
+		if name := walkAttribute(child, "title"); name != "" {
 			return name
 		}
 	}

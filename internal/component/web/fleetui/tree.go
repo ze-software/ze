@@ -341,8 +341,8 @@ func treeDevices(members []*DeviceView) []TreeDevice {
 		rows = append(rows, TreeDevice{
 			Name:       member.Device.Name,
 			State:      member.State,
-			AlarmsOpen: member.AlarmsOpen,
-			Busy:       member.TasksActive > 0,
+			AlarmsOpen: member.alarms(),
+			Busy:       member.busy(),
 		})
 	}
 	slices.SortFunc(rows, func(a, b TreeDevice) int { return cmp.Compare(a.Name, b.Name) })

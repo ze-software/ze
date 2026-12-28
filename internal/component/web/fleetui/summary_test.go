@@ -93,7 +93,7 @@ func TestCountByVersionGroupsTheOlderOnes(t *testing.T) {
 		{Bucket: VersionBucketNamed, Versions: []string{"1.9.0"}, Count: 1},
 		{Bucket: VersionBucketNamed, Versions: []string{"1.3.0"}, Count: 1},
 		{Bucket: VersionBucketOlder, Versions: []string{"1.2.0", "1.1.0"}, Count: 3},
-	}, CountByVersion(DeriveDevices(devices, nil, nil, testNow)))
+	}, CountByVersion(DeriveDevices(devices, Given([]Alarm{}), Given([]Task{}), testNow)))
 }
 
 // TestCompareVersions orders pairs of versions.
@@ -226,7 +226,7 @@ func TestOfflineLongBoundary(t *testing.T) {
 		device := testConnected("edge", "1.4.2", 1, 1)
 		device.Connection = Connection{EverConnected: true, LastSeen: testNow.Add(-ago)}
 
-		return DeriveDevices([]Device{device}, nil, nil, testNow)
+		return DeriveDevices([]Device{device}, Given([]Alarm{}), Given([]Task{}), testNow)
 	}
 
 	recent, err := NeedsAttention(offlineFor(OfflineLongAfter-time.Minute), nil)

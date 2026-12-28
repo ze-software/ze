@@ -184,12 +184,12 @@ func TestDeriveDevicesJoinsAlarmsAndTasks(t *testing.T) {
 
 	down, err := FindDevice(views, coreLon01)
 	require.NoError(t, err)
-	assert.Equal(t, 2, down.AlarmsOpen)
-	assert.Equal(t, 0, down.TasksActive, "the task that targeted it has ended")
+	assert.Equal(t, Given(2), down.AlarmsOpen)
+	assert.Equal(t, Given(0), down.TasksActive, "the task that targeted it has ended")
 
 	busy, err := FindDevice(views, edgeLon01)
 	require.NoError(t, err)
-	assert.Equal(t, 1, busy.TasksActive)
+	assert.Equal(t, Given(1), busy.TasksActive)
 	assert.True(t, busy.UptimeKnown)
 	assert.Equal(t, 41*24, int(busy.Uptime.Hours()))
 

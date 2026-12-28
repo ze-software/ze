@@ -31,7 +31,8 @@ const (
 // Fact is one value a part answers, or the reason there is none. The zero
 // value is a fact nobody reported. A part answers Given or None. Only partFact
 // answers notAvailableFact and failedFact, because it asks the part and so
-// knows what became of it. Both are private to this package.
+// knows what became of it. Both are private to this package. A fact derived from
+// another keeps its state (factOf).
 type Fact[T any] struct {
 	value   T
 	failure error
@@ -94,6 +95,18 @@ func (fact Fact[T]) missing() *Shown {
 	state := fact.Shown(nil)
 
 	return &state
+}
+
+// factOf answers the fact read makes of the value of fact, or the state of the
+// missing one, for a fact derived from another: the alarms of one device out of
+// those of the estate. read is called for a given fact only.
+func factOf[T, U any](fact Fact[T], read func(T) U) Fact[U] {
+	derived := Fact[U]{failure: fact.failure, part: fact.part, state: fact.state}
+	if value, given := fact.Value(); given {
+		derived.value = read(value)
+	}
+
+	return derived
 }
 
 // Shown is what a place of a page draws: a text, or the state of a missing

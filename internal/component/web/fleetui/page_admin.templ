@@ -6,14 +6,17 @@ package fleetui
 // AdminPageView is one administration page: the note on how a change is
 // made, the page's facts with their action, the export links, the table and
 // the hidden form its actions submit. Each part but the table is optional.
+// ExportMissing is the state of the part the export reads, drawn in place of the
+// links, or nil.
 type AdminPageView struct {
-	Note        *CalloutView
-	Facts       *QuickInfoView
-	FactsAction *ActionView
-	Exports     []LinkView
-	ExportNote  string
-	Table       TableSectionView
-	Form        ManageFormView
+	Note          *CalloutView
+	Facts         *QuickInfoView
+	FactsAction   *ActionView
+	Exports       []LinkView
+	ExportMissing *Shown
+	ExportNote    string
+	Table         TableSectionView
+	Form          ManageFormView
 }
 
 // DeviceJoinView is the side panel of a device being added: the form that
@@ -44,7 +47,11 @@ templ AdminPage(v AdminPageView) {
 				}
 			</section>
 		}
-		if len(v.Exports) > 0 {
+		if v.ExportMissing != nil {
+			<p class="fleet-manage-exports">
+				@cellText(*v.ExportMissing, shownPlace{long: true})
+			</p>
+		} else if len(v.Exports) > 0 {
 			<p class="fleet-manage-exports">
 				for _, export := range v.Exports {
 					<a class="fleet-link" href={ templ.URL(export.Href) } download>{ export.Label }</a>

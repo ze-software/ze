@@ -210,9 +210,11 @@ func dashboardEstateCard(_ context.Context, request *PageRequest, scope *dashboa
 // card: devices, sites, BGP peers up (established) of those configured, and
 // open alarms. The caption is short so it holds on one line and the two by
 // two grid keeps its baselines. The peers live on each device's routing tab, so their figure
-// links nowhere.
+// links nowhere. While the alarms are missing, their figure holds their state.
 func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
-	figures := Figures(scope.views, scope.alarms, dashboardSiteKey)
+	alarms, _ := scope.alarms.Value()
+	figures := Figures(scope.views, alarms, dashboardSiteKey)
+	open := scope.alarms.Shown(func([]Alarm) string { return strconv.Itoa(figures.AlarmsOpen) })
 	labels := Address{Kind: ObjectAdmin, Tab: dashTabLabels, View: linkView(request)}
 
 	return []FigureView{
@@ -223,7 +225,7 @@ func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
 			Value:   Own(strconv.Itoa(figures.PeersEstablished)),
 			Unit:    "of " + strconv.Itoa(figures.PeersConfigured),
 		},
-		{Caption: wordOpenAlarms, Value: Own(strconv.Itoa(figures.AlarmsOpen)), Href: scope.alarmsHref()},
+		{Caption: wordOpenAlarms, Value: open, Href: scope.alarmsHref()},
 	}
 }
 
@@ -278,10 +280,12 @@ func dashboardAlarmsCard(_ context.Context, request *PageRequest, scope *dashboa
 	return dashboardAlarms(alarmsCardView(request, scope, frame)), nil
 }
 
-// alarmsCardView answers the Alarms card.
+// alarmsCardView answers the Alarms card. While the alarms are missing, the card
+// holds their state and its title carries no count.
 func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView) DashboardAlarmsView {
 	now := request.Snapshot.Now
-	top := TopAlarms(scope.alarms, dashboardAlarmsMax)
+	alarms, given := scope.alarms.Value()
+	top := TopAlarms(alarms, dashboardAlarmsMax)
 
 	rows := make([]AlarmRowView, 0, len(top))
 	for index := range top {
@@ -302,35 +306,43 @@ func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView)
 
 	href := scope.alarmsHref()
 	frame.TitleHref = href
-	frame.Counted = true
-	frame.Count = len(scope.alarms)
+	frame.Counted = given
+	frame.Count = len(alarms)
 	frame.Link = &LinkView{Label: wordSeeAll, Href: href}
 
 	return DashboardAlarmsView{
 		Card: frame,
-		List: AlarmListView{Rows: rows, Empty: GoodNewsView{First: "No open alarms.", Second: "Every device is quiet."}},
+		List: AlarmListView{
+			Rows: rows, Missing: scope.alarms.missing(),
+			Empty: GoodNewsView{First: "No open alarms.", Second: "Every device is quiet."},
+		},
 	}
 }
 
 // dashboardAttentionCard is the Needs attention card. The estate counts the
 // paused rollouts too; a rollout belongs to no group, so a group counts its
-// devices only.
+// devices only. While the rollouts are missing, the first line names the paused
+// rollouts and holds their state, and the lines about devices stay.
 func dashboardAttentionCard(ctx context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
-	rollouts := []Rollout{}
+	held := Given([]Rollout{})
 	if scope.object.Kind == ObjectEstate {
-		answer, err := request.Source.Rollouts(ctx)
-		if err != nil {
-			return nil, err
-		}
-		rollouts = answer
+		held = partFact(ctx, request.Source.RolloutPart, partRollout, RolloutPart.Rollouts)
 	}
+	rollouts, _ := held.Value()
 
 	lines, err := NeedsAttention(scope.views, rollouts)
 	if err != nil {
 		return nil, err
 	}
 
-	return dashboardAttention(attentionCardView(scope, lines, frame)), nil
+	view := attentionCardView(scope, lines, frame)
+	if missing := held.missing(); missing != nil {
+		view.Lines = slices.Insert(view.Lines, 0, DashboardLineView{
+			Text: AttentionRolloutPaused.String(), Href: scope.tab(dashTabRollouts, "").String(), Missing: missing,
+		})
+	}
+
+	return dashboardAttention(view), nil
 }
 
 // attentionCardView answers the Needs attention card: each line links to the
@@ -355,12 +367,14 @@ func attentionCardView(scope *dashboardScope, lines []AttentionLine, frame CardV
 	}
 }
 
-// dashboardRolloutsCard is the Rollouts card of the estate.
+// dashboardRolloutsCard is the Rollouts card of the estate. On a hub without the
+// rollout part it holds that state.
 func dashboardRolloutsCard(ctx context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
-	rollouts, err := request.Source.Rollouts(ctx)
+	held, err := partCard(ctx, request.Source.RolloutPart, partRollout, RolloutPart.Rollouts)
 	if err != nil {
 		return nil, err
 	}
+	rollouts, _ := held.Value()
 
 	ordered := slices.Clone(rollouts)
 	slices.SortStableFunc(ordered, func(a, b Rollout) int {
@@ -391,7 +405,9 @@ func dashboardRolloutsCard(ctx context.Context, request *PageRequest, scope *das
 
 	frame.TitleHref = scope.tab(dashTabRollouts, "").String()
 
-	return dashboardRollouts(DashboardRolloutsView{Card: frame, Rows: rows, Empty: "No rollout has run yet."}), nil
+	return dashboardRollouts(DashboardRolloutsView{
+		Card: frame, Rows: rows, Missing: held.missing(), Empty: "No rollout has run yet.",
+	}), nil
 }
 
 // rolloutActive reports whether a rollout has not finished.
@@ -430,12 +446,14 @@ func rolloutStatus(state RolloutState) Status {
 }
 
 // dashboardChangesCard is the Recent changes card of the estate: the last
-// audit entries, the newest first.
+// audit entries, the newest first. On a hub without the config-history part it
+// holds that state.
 func dashboardChangesCard(ctx context.Context, request *PageRequest, _ *dashboardScope, frame CardView) (templ.Component, error) {
-	entries, err := request.Source.AuditEntries(ctx)
+	held, err := partCard(ctx, request.Source.ConfigHistoryPart, partConfigHistory, ConfigHistoryPart.AuditEntries)
 	if err != nil {
 		return nil, err
 	}
+	entries, _ := held.Value()
 
 	ordered := slices.Clone(entries)
 	slices.SortStableFunc(ordered, func(a, b AuditEntry) int { return b.At.Compare(a.At) })
@@ -465,7 +483,9 @@ func dashboardChangesCard(ctx context.Context, request *PageRequest, _ *dashboar
 
 	frame.TitleHref = audit.String()
 
-	return dashboardChanges(DashboardChangesView{Card: frame, Rows: rows, Empty: "Nothing has changed yet."}), nil
+	return dashboardChanges(DashboardChangesView{
+		Card: frame, Rows: rows, Missing: held.missing(), Empty: "Nothing has changed yet.",
+	}), nil
 }
 
 // dashboardDevicesText answers "1 device" or "4 devices".

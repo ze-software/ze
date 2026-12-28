@@ -183,6 +183,12 @@ func (walk *absentWalk) excuses(part string, kind walkKind, name string, words [
 		if !strings.Contains(name, row.within) {
 			continue
 		}
+		if !strings.HasPrefix(walkDirectlyAround(name), row.under) {
+			continue
+		}
+		if row.silent && len(words) > 0 {
+			continue
+		}
 		if len(row.reads) > 0 && (len(words) == 0 ||
 			slices.ContainsFunc(words, func(word string) bool { return !slices.Contains(row.reads, word) })) {
 			continue
@@ -193,6 +199,14 @@ func (walk *absentWalk) excuses(part string, kind walkKind, name string, words [
 	}
 
 	return false
+}
+
+// walkDirectlyAround answers the name of the place directly around the place
+// name, without the places around that one. The whole page is around itself.
+func walkDirectlyAround(name string) string {
+	steps := strings.Split(name, " > ")
+
+	return steps[max(len(steps)-2, 0)]
 }
 
 // excusesWhole reports whether a row of the exemption table excuses the whole

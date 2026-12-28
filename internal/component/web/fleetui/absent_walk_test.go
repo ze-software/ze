@@ -53,18 +53,18 @@ type walkOpen struct {
 
 // walkOpenParts is the open list of the interface. Each part leaves it when its
 // pages show its state, and an entry whose places all pass fails the test. The
-// event part is not on it: the exemption table excuses the whole of it.
+// activity part is open for the filters and the sorts, on every page, and every
+// other place of it is judged. The event part is not on it: the
+// exemption table excuses the whole of it.
 var walkOpenParts = []walkOpen{
 	{part: "label-edit"},
 	{part: "inventory-health"},
 	{part: "latest-sample"},
 	{part: "relay-grant"},
 	{part: "assignment"},
-	{part: "activity"},
+	{part: "activity", kinds: []walkKind{walkFilter, walkSort}},
 	{part: "device-config"},
-	{part: "config-history"},
 	{part: "divergence"},
-	{part: "rollout"},
 	{part: "device-view"},
 }
 
@@ -77,9 +77,15 @@ type walkExemption struct {
 	kind walkKind
 	// within is part of the name of the places. Empty is every name.
 	within string
+	// under starts the name of the place directly around the places, without
+	// the places around that one. Empty is any place.
+	under string
 	// reads lists the words the place may say without the part. It says one
 	// of them and nothing else. Empty is anything.
 	reads []string
+	// silent says that the place says no word at all without the part: one
+	// that says any is not excused.
+	silent bool
 	// gone says that the places are marks, whose absence is their state: one
 	// that is drawn without the part is refused, whatever it says.
 	gone   bool
@@ -102,6 +108,8 @@ var walkExemptions = []walkExemption{
 	{part: "activity", kind: walkBadge, gone: true, reason: "a missing alarm badge claims nothing"},
 	{part: "activity", kind: walkSpinner, gone: true, reason: "a missing spinner claims nothing"},
 	{part: "activity", kind: walkState, within: " > level ", reads: walkStateWords(), reason: "with no spinner in it, the icon of a row says the state alone"},
+	{part: "activity", kind: walkState, under: `level "estate"`, silent: true, reason: "the estate has no state word, and the one text of its icon is the spinner's"},
+	{part: "activity", kind: walkState, under: `level "group/`, silent: true, reason: "a group has no state word, and the one text of its icon is the spinner's"},
 	{part: "activity", kind: walkLine, reason: "the lines of the Needs attention card have a test of their own"},
 	{part: "inventory-health", kind: walkLine, reason: "the lines of the Needs attention card have a test of their own"},
 	{part: "rollout", kind: walkLine, reason: "the lines of the Needs attention card have a test of their own"},
@@ -262,7 +270,7 @@ func (walk *absentWalk) choose(t *testing.T) {
 			if diverged == nil {
 				diverged = view
 			}
-		case view.AlarmsOpen == 0 && view.TasksActive == 0:
+		case view.AlarmsOpen == fleetui.Given(0) && view.TasksActive == fleetui.Given(0):
 			if quiet == nil {
 				quiet = view
 			}

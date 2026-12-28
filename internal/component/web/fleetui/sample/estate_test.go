@@ -66,7 +66,7 @@ func readEstate(t *testing.T, source *estate) *estateFacts {
 	facts.rollouts, err = source.Rollouts(ctx)
 	require.NoError(t, err)
 
-	facts.views = fleetui.DeriveDevices(facts.devices, facts.alarms, facts.tasks, facts.now)
+	facts.views = fleetui.DeriveDevices(facts.devices, fleetui.Given(facts.alarms), fleetui.Given(facts.tasks), facts.now)
 
 	return facts
 }
@@ -230,7 +230,9 @@ func TestSampleEstateInvariants(t *testing.T) {
 			assertAlarmFitsDevice(t, alarm, facts.view(t, alarm.Device))
 		}
 		for at := range facts.views {
-			open += facts.views[at].AlarmsOpen
+			count, given := facts.views[at].AlarmsOpen.Value()
+			require.True(t, given, facts.views[at].Device.Name)
+			open += count
 		}
 
 		assert.Equal(t, map[fleetui.AlarmSeverity]int{
@@ -260,7 +262,7 @@ func TestSampleEstateInvariants(t *testing.T) {
 					uncleared++
 				}
 			}
-			assert.Equal(t, facts.view(t, device).AlarmsOpen, uncleared, device)
+			assert.Equal(t, facts.view(t, device).AlarmsOpen, fleetui.Given(uncleared), device)
 		}
 	})
 

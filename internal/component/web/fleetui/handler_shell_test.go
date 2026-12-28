@@ -493,7 +493,9 @@ func TestFleetHeaderCountsTasks(t *testing.T) {
 	assert.Equal(t, 1, quiet.Running)
 	assert.False(t, quiet.Failed)
 
-	request.Snapshot.Tasks = append(request.Snapshot.Tasks, Task{ID: "t3", Kind: "upgrade", State: TaskStatePartlyFailed})
+	tasks, given := request.Snapshot.Tasks.Value()
+	require.True(t, given)
+	request.Snapshot.Tasks = Given(append(tasks, Task{ID: "t3", Kind: "upgrade", State: TaskStatePartlyFailed}))
 	failed := headerTasksView(request)
 	assert.Equal(t, 1, failed.Running)
 	assert.True(t, failed.Failed)

@@ -159,7 +159,7 @@ func groupMembers(ctx context.Context, source *Parts, path []GroupLevel) (map[st
 
 	// Membership reads labels and the facts of a device only, so the views
 	// need neither the alarms nor the tasks.
-	members, err := GroupDevices(DeriveDevices(devices, nil, nil, now), path)
+	members, err := GroupDevices(DeriveDevices(devices, Fact[[]Alarm]{}, Fact[[]Task]{}, now), path)
 	if err != nil {
 		return nil, err
 	}

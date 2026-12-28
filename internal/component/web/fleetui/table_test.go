@@ -214,7 +214,7 @@ func TestQueryDevicesPagesTheMatches(t *testing.T) {
 		name := "edge-" + string(rune('a'+index/26)) + string(rune('a'+index%26))
 		devices = append(devices, testConnected(name, "1.4.2", 10, 10, "site=lon"))
 	}
-	views := DeriveDevices(devices, nil, nil, testNow)
+	views := DeriveDevices(devices, Given([]Alarm{}), Given([]Task{}), testNow)
 
 	second, err := QueryDevices(views, DeviceQuery{Page: 2, Size: 25})
 	require.NoError(t, err)

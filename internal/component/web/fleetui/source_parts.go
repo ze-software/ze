@@ -211,11 +211,14 @@ func askPart[P, F any](ctx context.Context, part P, facts string, ask func(P, co
 // The names of the parts whose answers partFact marks, as the class of a missing
 // value writes them.
 const (
-	partViews    = "views"
-	partHistory  = "history"
-	partTemplate = "template"
-	partAccess   = "access"
-	partSettings = "settings"
+	partViews         = "views"
+	partHistory       = "history"
+	partTemplate      = "template"
+	partAccess        = "access"
+	partSettings      = "settings"
+	partActivity      = "activity"
+	partConfigHistory = "config-history"
+	partRollout       = "rollout"
 )
 
 // partFact answers what ask answers of part, as a fact that says what became of
@@ -233,6 +236,34 @@ func partFact[P, F any](ctx context.Context, part P, name string, ask func(P, co
 	}
 
 	return Given(answer)
+}
+
+// partObject is partFact for a question about one object an address names: a
+// task, a rollout. An object the part does not hold is no failure of the part. It
+// is answered as the error, which the page shows as the not-found state.
+func partObject[P, F any](
+	ctx context.Context, part P, name string, ask func(P, context.Context) (F, error),
+) (Fact[F], error) {
+	fact := partFact(ctx, part, name, ask)
+	if errors.Is(fact.failure, ErrObjectUnknown) {
+		return Fact[F]{}, fact.failure
+	}
+
+	return fact, nil
+}
+
+// partCard is partFact for a dashboard card whose every line comes from one
+// part. The card of a part that fails is the failed state with its retry, as for
+// any source of a card, so a failure is answered as the error.
+func partCard[P, F any](
+	ctx context.Context, part P, name string, ask func(P, context.Context) (F, error),
+) (Fact[F], error) {
+	fact := partFact(ctx, part, name, ask)
+	if fact.failure != nil {
+		return Fact[F]{}, fact.failure
+	}
+
+	return fact, nil
 }
 
 // partEventWindow is how long one failing device-fact part stays one event.
