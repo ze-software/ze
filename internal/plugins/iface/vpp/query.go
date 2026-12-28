@@ -109,12 +109,22 @@ func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
 		if pipeParents[details[i].SwIfIndex] {
 			continue
 		}
+		if isDormantXCPeerTag(details[i].Tag) {
+			continue
+		}
 		info := detailsToInfo(&details[i])
 		if peerIdx, ok := pipePeers[details[i].SwIfIndex]; ok {
-			info.Type = iface.TypeVeth
-			info.PeerIndex = int(peerIdx)
-			info.ParentIndex = 0
-			info.VlanID = 0
+			if meta, isXCVLAN := b.xcVLANInfo(details[i].SwIfIndex); isXCVLAN {
+				info.Type = iface.TypeVLAN
+				info.ParentIndex = int(meta.parentBase)
+				info.VlanID = int(meta.vlanID)
+				info.PeerIndex = int(meta.partnerEnd)
+			} else {
+				info.Type = iface.TypeVeth
+				info.PeerIndex = int(peerIdx)
+				info.ParentIndex = 0
+				info.VlanID = 0
+			}
 		}
 		zeName, ok := b.names.lookupName(uint32(details[i].SwIfIndex))
 		if ok {
@@ -148,6 +158,9 @@ func (b *vppBackendImpl) learnLateNative(d *interfaces.SwInterfaceDetails, nativ
 		return
 	}
 	if nativeName == "" {
+		return
+	}
+	if isDormantXCPeerTag(d.Tag) {
 		return
 	}
 	if _, ours := madeName(d.Tag); ours {
@@ -321,6 +334,9 @@ func (b *vppBackendImpl) detailsByNameLocked(name string) (*interfaces.SwInterfa
 		return nil, err
 	}
 	for i := range details {
+		if isDormantXCPeerTag(details[i].Tag) {
+			continue
+		}
 		if trimCString(details[i].InterfaceName) == name {
 			b.names.learnNativeName(uint32(details[i].SwIfIndex), name)
 			return &details[i], nil
@@ -459,6 +475,9 @@ func (b *vppBackendImpl) populateNameMap() error {
 		if pipeParents[details[i].SwIfIndex] {
 			continue
 		}
+		if isDormantXCPeerTag(details[i].Tag) {
+			continue
+		}
 		vppName := trimCString(details[i].InterfaceName)
 		if vppName == "" {
 			continue
@@ -470,6 +489,7 @@ func (b *vppBackendImpl) populateNameMap() error {
 		}
 		b.names.Add(name, uint32(details[i].SwIfIndex), vppName)
 	}
+	b.reconstructXCVLANs(details)
 	errs := make([]error, 0, len(kept))
 	for name, found := range kept {
 		errs = append(errs, b.adoptKept(name, found))

@@ -468,7 +468,7 @@ func (table *vppStubInterfaceTable) mutate(
 		} else {
 			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
 		}
-		fields[vppStubFieldSwIfIndex], fields["tag"] = request.SwIfIndex, request.Tag
+		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsAdd], fields["tag"] = request.SwIfIndex, request.IsAdd, request.Tag
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, 0, nil, err
 	case "sw_interface_add_del_address":

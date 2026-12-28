@@ -76,8 +76,12 @@ func heldIn(infos []InterfaceInfo) heldInterfaces {
 	read := time.Now()
 	for i := range infos {
 		info := &infos[i]
+		peer := ""
+		if info.Type == TypeVeth {
+			peer = names[info.PeerIndex]
+		}
 		device := heldInterface{
-			kind: infoToZeType(info), peer: names[info.PeerIndex], master: names[info.MasterIndex],
+			kind: infoToZeType(info), peer: peer, master: names[info.MasterIndex],
 			mac: info.MAC, admin: info.AdminState, stp: info.BridgeSTP, loose: info.LooseBinding, learned: map[string]bool{},
 			leased: map[string]bool{}, settings: map[string]string{},
 		}

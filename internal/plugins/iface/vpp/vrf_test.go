@@ -99,14 +99,18 @@ func (c *vrfMockChannel) SendRequest(msg api.Message) api.RequestCtx {
 	case *interfaces.SwInterfaceAddDelAddress:
 		addr, _ := vppAddrToNetip(m.Prefix.Address)
 		pfx := netip.PrefixFrom(addr, int(m.Prefix.Len))
-		if m.IsAdd {
+		switch {
+		case m.IsAdd:
 			c.rpcSeq = append(c.rpcSeq, "addr_add")
 			tbl := c.ifTables[vrfIfKey{swIfIndex: m.SwIfIndex, isIP6: pfx.Addr().Is6()}]
 			if code := c.addrAddErr[vrfAddrAddKey{swIfIndex: m.SwIfIndex, tableID: tbl, prefix: pfx}]; code != 0 {
 				return &vrfReqCtx{reply: &interfaces.SwInterfaceAddDelAddressReply{Retval: int32(code)}}
 			}
 			c.ifAddrs[m.SwIfIndex] = append(c.ifAddrs[m.SwIfIndex], pfx)
-		} else {
+		case m.DelAll:
+			c.rpcSeq = append(c.rpcSeq, "addr_del_all")
+			delete(c.ifAddrs, m.SwIfIndex)
+		default:
 			c.rpcSeq = append(c.rpcSeq, "addr_del")
 			filtered := c.ifAddrs[m.SwIfIndex][:0]
 			for _, cur := range c.ifAddrs[m.SwIfIndex] {

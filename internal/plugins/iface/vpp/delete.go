@@ -83,6 +83,14 @@ func (b *vppBackendImpl) deleteAtIndexLocked(name string, idx interface_types.In
 		// to each new TAP.
 		return errors.Join(err, b.restorePairsLocked(pairs), restore())
 	}
+	// When a per-VLAN cross-connect end was demoted to dormant instead of
+	// deleting its VPP pipe, keep the live VPP index off names.released and
+	// preserve b.xcVLANs so the still-active partner or a future promotion can
+	// match it.
+	if _, keptXCVLAN := b.xcVLANInfo(idx); keptXCVLAN {
+		b.evictDemotedXCVLANLocked(name, idx)
+		return nil
+	}
 	b.untrackWireguard(idx)
 	b.forgetDeleted(idx, subs)
 	for _, sub := range subs {
@@ -92,6 +100,23 @@ func (b *vppBackendImpl) deleteAtIndexLocked(name string, idx interface_types.In
 	b.dad.clearIndex(idx)
 	b.clearMonitorAddresses(idx)
 	return nil
+}
+
+func (b *vppBackendImpl) evictDemotedXCVLANLocked(name string, idx interface_types.InterfaceIndex) {
+	rawIdx := uint32(idx)
+	b.names.evictNameOnly(name, rawIdx)
+	b.delMu.Lock()
+	delete(b.made, name)
+	delete(b.deleters, name)
+	delete(b.vlanParents, rawIdx)
+	b.hostSides.forget(idx)
+	b.delMu.Unlock()
+	b.recordInterfaceTable(idx, 0)
+	b.dad.clearIndex(idx)
+	b.clearMonitorAddresses(idx)
+	b.forgetWaitedBeforeMonitor(rawIdx)
+	b.clearMonitorSeenUp(rawIdx)
+	b.linkHold().OnDeleted(rawIdx)
 }
 
 // removedPair is a pair DeleteInterface took from the interface called name.

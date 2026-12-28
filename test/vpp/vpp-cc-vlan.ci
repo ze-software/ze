@@ -1,0 +1,125 @@
+# Test: VPP cross-connect VLAN multiplexing lifecycle, VRF binding, and teardown
+#
+# QUESTION: under `backend vpp`, does `ze config validate` accept `vlan-id`
+# units on `cross-connect` ports while refusing `ingress-qos-map`/
+# `egress-qos-map`/`class-of-service` on cross-connect VLAN units, and does
+# the stubbed daemon allocate distinct `user_instance >= 1` pipes, bind each
+# VLAN pipe end to VRF 1001..1004 before addressing, report `vlan` + `vlan-id`
+# in `show interface | json compact`, adopt on restart via `pipe_dump`, and
+# remove child and base pipes atomically via `pipe_delete`?
+# WHY NOT A UNIT TEST: end-to-end YANG verify, multi-VRF placement ordering, CLI
+# reporting, daemon restart adoption, and reload teardown span iface,
+# network-instance, and vpp stub RPC sequencing together.
+#
+# VALIDATES: spec-vrf-vpp-advanced Phase 2
+# PREVENTS: pipe0 all-zero MACs, wrong QoS-over-pipe acceptance, addressing
+#           before VRF binding, duplicate pipes across restart, or leaked
+#           child VLAN pipes on cross-connect removal.
+#
+# RUN: ./le test functional vpp --draft -a --pattern vpp-cc-vlan
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=cc-vlan-valid.conf:terminator=EOF_CC_VLAN_OK
+vpp {
+	enabled true;
+	external true;
+	lcp {
+		enabled false;
+	}
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+			unit 10 {
+				vlan-id 10;
+				ipv4 {
+					address [ 10.10.0.1/30 ];
+				}
+			}
+			unit 20 {
+				vlan-id 20;
+				ipv4 {
+					address [ 10.20.0.1/30 ];
+				}
+			}
+		}
+		port xc-b {
+			unit 10 {
+				vlan-id 10;
+				ipv4 {
+					address [ 10.10.0.2/30 ];
+				}
+			}
+			unit 20 {
+				vlan-id 20;
+				ipv4 {
+					address [ 10.20.0.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red-10 {
+		table 1001;
+		interface [ xc-a.10 ];
+	}
+	instance blue-10 {
+		table 1002;
+		interface [ xc-b.10 ];
+	}
+	instance red-20 {
+		table 1003;
+		interface [ xc-a.20 ];
+	}
+	instance blue-20 {
+		table 1004;
+		interface [ xc-b.20 ];
+	}
+}
+EOF_CC_VLAN_OK
+
+tmpfs=cc-vlan-qos-refused.conf:terminator=EOF_CC_VLAN_QOS
+vpp {
+	enabled true;
+	external true;
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+			unit 10 {
+				vlan-id 10;
+				ingress-qos-map 0 {
+					priority 0;
+				}
+				ipv4 {
+					address [ 10.10.0.1/30 ];
+				}
+			}
+		}
+		port xc-b {
+			unit 10 {
+				vlan-id 10;
+				ipv4 {
+					address [ 10.10.0.2/30 ];
+				}
+			}
+		}
+	}
+}
+EOF_CC_VLAN_QOS
+
+cmd=foreground:seq=1:exec=ze config validate cc-vlan-valid.conf:exit=0
+
+cmd=foreground:seq=2:exec=ze config validate cc-vlan-qos-refused.conf:exit=1
+expect=stdout:contains=unknown field
+expect=stdout:contains=ingress-qos-map
+
+cmd=foreground:seq=3:exec=le test fixture vpp/vpp-cc-vlan $PORT:timeout=100s:exit=0
+expect=stderr:pattern=OK: VPP cross-connect VLAN pipe_create \(instance >= 1\), per-VLAN VRF 1001\.\.1004 binding, json vlan reporting, restart adoption, and atomic pipe_delete verified

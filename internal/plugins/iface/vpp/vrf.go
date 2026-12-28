@@ -313,6 +313,9 @@ func (b *vppBackendImpl) ListInterfaceTableBindings() ([]iface.InterfaceTableBin
 		if pipeParents[idx] {
 			continue
 		}
+		if isDormantXCPeerTag(details[i].Tag) {
+			continue
+		}
 		osName := trimCString(details[i].InterfaceName)
 		if osName == "local0" {
 			continue

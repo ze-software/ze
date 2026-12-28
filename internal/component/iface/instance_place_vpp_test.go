@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -257,7 +258,9 @@ func (c *vppFakeTableCreator) CreateVLAN(spec VLANSpec) error {
 	if err := c.v.CreateVLAN(spec); err != nil {
 		return err
 	}
-	return c.bind(spec.Parent)
+	var tb textbuf.Buffer
+	tb.Str(spec.Parent).Byte('.').Int(int64(spec.VLANID))
+	return c.bind(tb.String())
 }
 func (c *vppFakeTableCreator) CreateTunnel(spec TunnelSpec) error {
 	if err := c.v.CreateTunnel(spec); err != nil {

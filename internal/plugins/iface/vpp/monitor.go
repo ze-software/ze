@@ -722,6 +722,9 @@ func (m *monitor) seedAddresses() ([]interfaces.SwInterfaceDetails, error) {
 		return nil, err
 	}
 	for i := range details {
+		if isDormantXCPeerTag(details[i].Tag) {
+			continue
+		}
 		var info iface.InterfaceInfo
 		if err := m.b.fillAddresses(&info, details[i].SwIfIndex); err != nil {
 			return nil, err

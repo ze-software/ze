@@ -155,10 +155,11 @@ type backendState struct {
 	// DeleteInterface looks the name up here before falling back to the
 	// loopback/sub-interface delete path.
 	delMu          sync.Mutex
-	deleters       map[string]deleter                          // ze name -> kind-specific delete
-	denyACLTunnels map[uint32]bool                             // sw_if_index -> tunnel requiring deny ACL while waiting
-	vlanParents    map[uint32]uint32                           // sub-interface sw_if_index -> parent sw_if_index
-	pipes          map[interface_types.InterfaceIndex]pipePair // parent sw_if_index -> pipe pair
+	deleters       map[string]deleter                            // ze name -> kind-specific delete
+	denyACLTunnels map[uint32]bool                               // sw_if_index -> tunnel requiring deny ACL while waiting
+	vlanParents    map[uint32]uint32                             // sub-interface sw_if_index -> parent sw_if_index
+	pipes          map[interface_types.InterfaceIndex]pipePair   // parent sw_if_index -> pipe pair
+	xcVLANs        map[interface_types.InterfaceIndex]xcVLANMeta // per-VLAN pipe end -> cross-connect VLAN metadata
 
 	// monLifecycleMu serializes StartMonitor and StopMonitor outside addressMu.
 	monLifecycleMu sync.Mutex
@@ -746,6 +747,9 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 	parentIdx, _, err := b.resolveVerifiedLocked(spec.Parent)
 	if err != nil {
 		return err
+	}
+	if basePair, isPipe := b.basePipeByEnd(parentIdx); isPipe {
+		return b.createXCVLANLocked(spec, parentIdx, basePair)
 	}
 	req := &interfaces.CreateVlanSubif{
 		SwIfIndex: parentIdx,

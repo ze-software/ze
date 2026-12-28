@@ -82,7 +82,7 @@ func (b *vppBackendImpl) finishCreateLocked(name, kind string, idx interface_typ
 func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceDetails) error {
 	idx := details.SwIfIndex
 	b.recordMade(name)
-	if details.Type == interface_types.IF_API_TYPE_SUB && details.SupSwIfIndex != uint32(idx) {
+	if details.Type == interface_types.IF_API_TYPE_SUB && details.SupSwIfIndex != uint32(idx) && !isPipeEndDetails(details) {
 		b.recordVLANParent(uint32(idx), details.SupSwIfIndex)
 	}
 	if tunnelDetailsNeedsDenyACL(details) {
@@ -120,6 +120,11 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 			}
 		}
 	case iface.TypeVeth:
+		if meta, isXCVLAN := b.xcVLANInfo(idx); isXCVLAN {
+			b.recordVLANParent(uint32(idx), uint32(meta.parentBase))
+			b.recordXCVLANDeleter(name, idx)
+			return nil
+		}
 		if pair, ok := b.pipeByEnd(idx); ok {
 			partnerIdx := pair.ends[0]
 			if partnerIdx == idx {
@@ -174,6 +179,7 @@ func (b *vppBackendImpl) forgetDeleted(idx interface_types.InterfaceIndex, subs 
 		}
 		delete(b.denyACLTunnels, raw)
 		delete(b.vlanParents, raw)
+		delete(b.xcVLANs, gone)
 		b.names.release(raw)
 	}
 	for _, sub := range subs {

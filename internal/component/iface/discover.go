@@ -40,6 +40,8 @@ const (
 	// The configuration has no list of that name: a VLAN is a unit of its
 	// parent.
 	linkTypeVLAN = "vlan"
+	// TypeVLAN is the exported Ze link type name for a VLAN sub-interface.
+	TypeVLAN = linkTypeVLAN
 	// linkTypePPP is the link type of a PPP session device, the interface of a
 	// `pppoe-client` entry included: Ze creates it with the rtnetlink kind
 	// "ppp" (originalPPPUnitRequest, l2tp/ppp/kernel/created_unit_linux.go).

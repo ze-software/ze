@@ -1159,3 +1159,308 @@ network {
 	fmt.Fprintln(os.Stderr, "OK: VPP pipe cross-connect creation, per-port VRF 1001/1002 binding, restart pipe_dump adoption, and atomic pipe_delete verified with zero unhandled")
 	return nil
 }
+
+// vppVRFStubCCVLANDriver verifies VPP per-VLAN pipe cross-connect creation
+// (UserInstance >= 1), per-VLAN VRF 1001..1004 table binding before addresses,
+// CLI vlan/vlan-id reporting, restart pipe_dump adoption without duplicate
+// pipe_create, and atomic child-then-base pipe_delete on teardown.
+func vppVRFStubCCVLANDriver(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: vpp/vpp-cc-vlan <ssh-port>, got %d args", len(args))
+	}
+	sshPort, err := strconv.Atoi(args[0])
+	if err != nil {
+		return fmt.Errorf("invalid ssh port %q: %w", args[0], err)
+	}
+	dir, socket, log, err := vppWorkPaths("vpp-cc-vlan-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
+
+	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	if err != nil {
+		return err
+	}
+	defer stopFixtureProcess(stub, 2*time.Second)
+
+	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
+	if err != nil {
+		return err
+	}
+
+	ccVLANBody := `interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+			unit 10 {
+				vlan-id 10;
+				ipv4 {
+					address [ 10.10.0.1/30 ];
+				}
+			}
+			unit 20 {
+				vlan-id 20;
+				ipv4 {
+					address [ 10.20.0.1/30 ];
+				}
+			}
+		}
+		port xc-b {
+			unit 10 {
+				vlan-id 10;
+				ipv4 {
+					address [ 10.10.0.2/30 ];
+				}
+			}
+			unit 20 {
+				vlan-id 20;
+				ipv4 {
+					address [ 10.20.0.2/30 ];
+				}
+			}
+		}
+	}
+}
+
+network {
+	instance red-10 {
+		table 1001;
+		interface [ xc-a.10 ];
+	}
+	instance blue-10 {
+		table 1002;
+		interface [ xc-b.10 ];
+	}
+	instance red-20 {
+		table 1003;
+		interface [ xc-a.20 ];
+	}
+	instance blue-20 {
+		table 1004;
+		interface [ xc-b.20 ];
+	}
+}
+`
+	cfgWithCCVLAN := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ccVLANBody)
+	cfgWithoutCCVLAN := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, `interface {
+	backend vpp;
+}
+`)
+
+	ze, err := startVPPZe(ctx, cfgWithCCVLAN, vppVRFSSHStartEnv(dir))
+	if err != nil {
+		return err
+	}
+	defer stopFixtureProcess(ze, 3*time.Second)
+
+	if err := vppWaitConnected(ctx, ze, log); err != nil {
+		return err
+	}
+
+	// Expect three pipe_create RPCs: base xc0 + VLAN 10 + VLAN 20, all with user_instance >= 1.
+	type createdPipe struct {
+		parent int
+		end0   int
+		end1   int
+	}
+	var created []createdPipe
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		entries, rErr := plugin16ReadVPPLog(log)
+		if rErr != nil {
+			return rErr
+		}
+		created = created[:0]
+		for _, e := range entries {
+			if pIdx, e0, e1, ok := vppPipeIndices(e); ok {
+				inst, hasInst := vppNumberField(e, "user_instance")
+				if !hasInst {
+					return fmt.Errorf("pipe_create missing user_instance field: %v", e.Fields)
+				}
+				if inst < 1 {
+					return fmt.Errorf("pipe_create used invalid user_instance %v (want >= 1)", e.Fields["user_instance"])
+				}
+				created = append(created, createdPipe{parent: pIdx, end0: e0, end1: e1})
+			}
+		}
+		if len(created) >= 3 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(120 * time.Millisecond):
+		}
+	}
+	if len(created) != 3 {
+		return fmt.Errorf("expected 3 pipe_create calls (base + VLAN 10 + VLAN 20), got %d", len(created))
+	}
+
+	// Resolve each VLAN end's sw_if_index from its active Ze tag instead of assuming
+	// pipe_create order (unit config map iteration order is unspecified), then verify
+	// all 4 ends belong to created[1]/created[2] and bind VRFs 1001..1004 before addresses.
+	waitTagIdx := func(tag string) (int, error) {
+		entry, err := vppWaitEntryAfter(ctx, log, 0, 20, 120, "cc-vlan tag "+tag, func(e plugin16VPPEntry) bool {
+			if e.Message != "sw_interface_tag_add_del" {
+				return false
+			}
+			isAdd, addOK := vppBoolField(e, vppFieldIsAdd)
+			if !addOK {
+				return false
+			}
+			if !isAdd {
+				return false
+			}
+			gotTag, _ := e.Fields["tag"].(string)
+			return gotTag == tag
+		})
+		if err != nil {
+			return 0, err
+		}
+		idx, ok := vppNumberField(entry, vppFieldSwIfIndex)
+		if !ok {
+			return 0, fmt.Errorf("sw_interface_tag_add_del missing sw_if_index for %q: %v", tag, entry.Fields)
+		}
+		return idx, nil
+	}
+	xcA10, err := waitTagIdx("ze:xc-a.10")
+	if err != nil {
+		return err
+	}
+	xcB10, err := waitTagIdx("ze:xc-b.10")
+	if err != nil {
+		return err
+	}
+	xcA20, err := waitTagIdx("ze:xc-a.20")
+	if err != nil {
+		return err
+	}
+	xcB20, err := waitTagIdx("ze:xc-b.20")
+	if err != nil {
+		return err
+	}
+	samePair := func(p createdPipe, a, b int) bool {
+		return (p.end0 == a && p.end1 == b) || (p.end0 == b && p.end1 == a)
+	}
+	switch {
+	case samePair(created[1], xcA10, xcB10) && samePair(created[2], xcA20, xcB20):
+	case samePair(created[2], xcA10, xcB10) && samePair(created[1], xcA20, xcB20):
+	default:
+		return fmt.Errorf("unexpected VLAN pipe end assignment: created=%+v xc-a.10=%d xc-b.10=%d xc-a.20=%d xc-b.20=%d", created, xcA10, xcB10, xcA20, xcB20)
+	}
+
+	// Each per-VLAN pipe ends in 1001..1004; wait until all 4 VRFs have address installs.
+	vlanEnds := []struct {
+		idx int
+		vrf int
+	}{
+		{xcA10, 1001},
+		{xcB10, 1002},
+		{xcA20, 1003},
+		{xcB20, 1004},
+	}
+	for _, pair := range vlanEnds {
+		cur := pair
+		if _, err := vppWaitEntryAfter(ctx, log, 0, 20, 120, "cc-vlan sw_interface_set_table", func(e plugin16VPPEntry) bool {
+			return vppIsSetTableOK(e, cur.idx, cur.vrf, false)
+		}); err != nil {
+			return err
+		}
+		if _, err := vppWaitEntryAfter(ctx, log, 0, 20, 120, "cc-vlan sw_interface_add_del_address", func(e plugin16VPPEntry) bool {
+			return vppIsAddrDelta(e, cur.idx, true)
+		}); err != nil {
+			return err
+		}
+	}
+
+	entries, err := plugin16ReadVPPLog(log)
+	if err != nil {
+		return err
+	}
+	if err := vppAssertNoSetTableErrors(entries); err != nil {
+		return err
+	}
+	for _, pair := range vlanEnds {
+		if err := vppAssertBindBeforeAddr(entries, pair.idx, pair.vrf, false, "cc-vlan"); err != nil {
+			return err
+		}
+	}
+
+	const (
+		ccVLANRed10IfJSON  = `"xc-a.10"`
+		ccVLANBlue10IfJSON = `"xc-b.10"`
+		ccVLANRed20IfJSON  = `"xc-a.20"`
+		ccVLANBlue20IfJSON = `"xc-b.20"`
+	)
+	if err := vppPollSSHContains(ctx, cliEnv, "show interface | json compact",
+		[]string{ccVLANRed10IfJSON, ccVLANBlue10IfJSON, ccVLANRed20IfJSON, ccVLANBlue20IfJSON, `"type":"vlan"`, `"vlan-id":10`, `"vlan-id":20`},
+		nil); err != nil {
+		return err
+	}
+	if err := vppPollSSHContains(ctx, cliEnv, "show network instance | json compact",
+		[]string{`"red-10"`, ccVLANRed10IfJSON, `"blue-10"`, ccVLANBlue10IfJSON, `"red-20"`, ccVLANRed20IfJSON, `"blue-20"`, ccVLANBlue20IfJSON},
+		nil); err != nil {
+		return err
+	}
+
+	// Restart ze against the running stub -> verify pipe_dump adoption and zero duplicate pipe_create.
+	stopFixtureProcess(ze, 3*time.Second)
+	beforeRestart, err := plugin16ReadVPPLog(log)
+	if err != nil {
+		return err
+	}
+	restartOff := len(beforeRestart)
+	ze2, err := startVPPZe(ctx, cfgWithCCVLAN, vppVRFSSHStartEnv(dir))
+	if err != nil {
+		return err
+	}
+	defer stopFixtureProcess(ze2, 3*time.Second)
+	if err := vppWaitConnected(ctx, ze2, log); err != nil {
+		return err
+	}
+	if _, err := vppWaitEntryAfter(ctx, log, restartOff, 20, 120, vppMsgPipeDump, func(e plugin16VPPEntry) bool {
+		return e.Message == vppMsgPipeDump
+	}); err != nil {
+		return err
+	}
+	if err := vppPollSSHContains(ctx, cliEnv, "show interface | json compact",
+		[]string{ccVLANRed10IfJSON, ccVLANBlue10IfJSON, ccVLANRed20IfJSON, ccVLANBlue20IfJSON, `"type":"vlan"`, `"vlan-id":10`, `"vlan-id":20`},
+		nil); err != nil {
+		return err
+	}
+	afterRestart, err := plugin16ReadVPPLog(log)
+	if err != nil {
+		return err
+	}
+	if dupCreate := vppFindEntryIndex(afterRestart, restartOff, func(e plugin16VPPEntry) bool {
+		return e.Message == vppMsgPipeCreate
+	}); dupCreate >= 0 {
+		return fmt.Errorf("unexpected duplicate pipe_create after daemon restart at log entry %d", dupCreate)
+	}
+
+	// Reload removing cross-connect xc0 -> verify atomic pipe_delete on all 3 pipe parents.
+	delOff := len(afterRestart)
+	if err := vppReloadConfig(ctx, ze2, dir, cfgWithoutCCVLAN, false); err != nil {
+		return err
+	}
+	for _, pipeItem := range created {
+		wantParent := pipeItem.parent
+		if _, err := vppWaitEntryAfter(ctx, log, delOff, 20, 120, vppMsgPipeDelete, func(e plugin16VPPEntry) bool {
+			if e.Message != vppMsgPipeDelete {
+				return false
+			}
+			idx, idxOK := vppNumberField(e, vppFieldSwIfIndex)
+			return idxOK && idx == wantParent
+		}); err != nil {
+			return err
+		}
+	}
+
+	stopFixtureProcess(ze2, 3*time.Second)
+	if err := stopStrictVPPStub(stub, log); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "OK: VPP cross-connect VLAN pipe_create (instance >= 1), per-VLAN VRF 1001..1004 binding, json vlan reporting, restart adoption, and atomic pipe_delete verified")
+	return nil
+}

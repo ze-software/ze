@@ -413,7 +413,7 @@ func (l *bgpLab) proveVPPVRF() error {
 				return l.commit(vrfPipeAcrossVRFsConfig())
 			},
 			states: []bgpState{
-				l.vppPipeUp("pipe0", "pipe0.0", "pipe0.1"),
+				l.vppPipeUp("pipe1", "pipe1.0", "pipe1.1"),
 				l.vppTableHoldsPrefix(vrfRedTable, "10.254.0.0/30"),
 				l.vppTableHoldsPrefix(vrfBlueTable, "10.254.0.0/30"),
 				l.vppTableHoldsPrefix(vrfRedTable, bgpSideNet),

@@ -13,10 +13,11 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// verifyCrossConnectVPP enforces VPP bridge STP and Option A cross-connect
+// verifyCrossConnectVPP enforces VPP bridge STP and cross-connect
 // restrictions at config verification time: VPP refuses bridge stp true,
-// rejects 802.1Q VLAN units on cross-connect ports, and forbids bridges on
-// cross-connect ports.
+// rejects QoS maps and class-of-service profiles on VLAN units of
+// cross-connect ports (per-VLAN pipe sub-interfaces carry no QoS map table),
+// and forbids bridges referencing cross-connect ports.
 func verifyCrossConnectVPP(cfg *ifaceConfig) error {
 	if cfg == nil {
 		return nil
@@ -38,21 +39,9 @@ func verifyCrossConnectVPP(cfg *ifaceConfig) error {
 			port := &entry.Ports[j]
 			xcPorts[port.Name] = port.path
 			for k := range port.Units {
-				unit := &port.Units[k]
-				if unit.VLANID == 0 {
-					continue
+				if err := verifyCrossConnectVLANUnitVPP(port.path, &port.Units[k]); err != nil {
+					return err
 				}
-				var unitPath textbuf.Buffer
-				unitPath.Str(port.path).Str(" unit ").Str(configtext.QuoteCommandWord(unit.Label))
-				pathStr := unitPath.String()
-				var problem, fix textbuf.Buffer
-				problem.Str(pathStr).Str(": VLAN sub-interfaces on a cross-connect port are not supported on VPP")
-				fix.Str("delete ").Str(pathStr).Str(" vlan-id")
-				return opererr.New(
-					problem.String(),
-					"VPP pipe cross-connects carry untagged traffic only and reject 802.1Q VLAN sub-interfaces",
-					fix.String(),
-				)
 			}
 		}
 	}
@@ -61,6 +50,43 @@ func verifyCrossConnectVPP(cfg *ifaceConfig) error {
 		return err
 	}
 	return nil
+}
+
+func verifyCrossConnectVLANUnitVPP(portPath string, unit *unitEntry) error {
+	if unit.VLANID == 0 {
+		return nil
+	}
+	fix := crossConnectVLANQoSFix(portPath, unit)
+	if fix == "" {
+		return nil
+	}
+	var unitPath, problem textbuf.Buffer
+	unitPath.Str(portPath).Str(" unit ").Str(configtext.QuoteCommandWord(unit.Label))
+	problem.Str(unitPath.String()).Str(": VLAN QoS maps on a cross-connect port are not supported on VPP")
+	return opererr.New(
+		problem.String(),
+		"VPP cross-connect VLANs use per-VLAN pipe pairs, which carry no 802.1Q PCP QoS map table",
+		fix,
+	)
+}
+
+func crossConnectVLANQoSFix(portPath string, unit *unitEntry) string {
+	var unitPath textbuf.Buffer
+	unitPath.Str(portPath).Str(" unit ").Str(configtext.QuoteCommandWord(unit.Label))
+	var fix textbuf.Buffer
+	if unit.CoSRef.unit != "" && unit.CoSRef.unit != "none" {
+		return fix.Str("delete ").Str(unitPath.String()).Str(" class-of-service").String()
+	}
+	if unit.CoSRef.unit == "" && unit.CoSRef.parent != "" && unit.CoSRef.parent != "none" {
+		return fix.Str("delete ").Str(portPath).Str(" class-of-service").String()
+	}
+	if len(unit.IngressQoSMap) > 0 {
+		return fix.Str("delete ").Str(unitPath.String()).Str(" ingress-qos-map").String()
+	}
+	if len(unit.EgressQoSMap) > 0 {
+		return fix.Str("delete ").Str(unitPath.String()).Str(" egress-qos-map").String()
+	}
+	return ""
 }
 
 func verifyBridgeSTPVPP(bridges []bridgeEntry) error {

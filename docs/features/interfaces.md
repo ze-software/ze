@@ -28,7 +28,7 @@ addresses, or report-bus warnings.
 | **Interface Types** | Ethernet (physical) | have | |
 | | Dummy (virtual) | have | |
 | | Veth pairs | have | |
-| | Cross-connect (a pair of connected ports) | have | `veth` pairs on `kernel`, untagged `pipe` pairs on `vpp` (`vlan-id`, `bridge`, and BGP/host listeners over `cross-connect` ports refused on `vpp`) <!-- source: internal/component/iface/cross_connect_apply.go -- applyCrossConnects --> <!-- source: internal/component/iface/cross_connect_vpp.go -- verifyCrossConnectVPP --> <!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, deletePipeLocked --> |
+| | Cross-connect (a pair of connected ports) | have | `veth` pairs on `kernel`, `pipe` pairs on `vpp` (untagged `pipe` pairs for ports and per-VLAN `pipe` pairs for `vlan-id` units; QoS maps/`class-of-service` on `vlan-id` units, `bridge`, and BGP/host listeners over `cross-connect` ports refused on `vpp`) <!-- source: internal/component/iface/cross_connect_apply.go -- applyCrossConnects --> <!-- source: internal/component/iface/cross_connect_vpp.go -- verifyCrossConnectVPP --> <!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, createXCVLANLocked, deletePipeLocked --> |
 | | Bridge (basic) | have | |
 | | VLAN 802.1Q | have | |
 | | VLAN 802.1p QoS maps (ingress/egress PCP-priority) | have | |
