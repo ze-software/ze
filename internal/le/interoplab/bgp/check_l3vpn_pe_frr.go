@@ -1,0 +1,412 @@
+// Design: docs/architecture/testing/interop.md -- RFC 4364 / RFC 4659 dual-stack L3VPN PE interop against FRR 10.7.1.
+// Related: register_l3vpn_pe_frr.go -- capability and peer preparation registration.
+// Related: prepare_l3vpn_pe_frr.go -- FRR VRF setup and MPLS sysctls.
+package bgp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ze-software/ze/internal/le/interoplab"
+)
+
+const l3vpnWaitTimeout = 90 * time.Second
+
+// l3vpnZeLDPNeighborRow is one entry returned by `show ldp neighbor | format json`.
+type l3vpnZeLDPNeighborRow struct {
+	LSRID         string `json:"lsr-id"`
+	TransportAddr string `json:"transport-address"`
+	State         string `json:"state"`
+}
+
+// l3vpnZeBGPPeerRow is one entry returned by `show bgp peer | format json`.
+type l3vpnZeBGPPeerRow struct {
+	Name         string                 `json:"name"`
+	Address      string                 `json:"address"`
+	PeerState    string                 `json:"peer-state"`
+	State        string                 `json:"state"`
+	Capabilities l3vpnZeBGPCapabilities `json:"capabilities"`
+}
+
+type l3vpnZeBGPCapabilities struct {
+	Families []string `json:"families"`
+}
+
+// l3vpnMPLSForwardingEnvelope decodes `show mpls forwarding | format json`.
+type l3vpnMPLSForwardingEnvelope struct {
+	Entries []l3vpnMPLSForwardingRow `json:"entries"`
+}
+
+type l3vpnMPLSForwardingRow struct {
+	InLabel   int     `json:"in-label"`
+	FEC       string  `json:"fec"`
+	TableID   *uint32 `json:"table-id"`
+	Operation string  `json:"operation"`
+	OutLabels []int   `json:"out-labels"`
+	NextHop   string  `json:"next-hop"`
+	Device    string  `json:"device"`
+}
+
+// l3vpnFRRNeighbor is one neighbor object inside FRR's `show bgp neighbors <ip> json`.
+type l3vpnFRRNeighbor struct {
+	BGPState string `json:"bgpState"`
+}
+
+// checkL3VPNPEFRR validates RFC 4364 and RFC 4659 L3VPN PE behavior on Linux
+// against FRR 10.7.1. It verifies LDP, VPNv4/VPNv6 BGP, MPLS OpPop, VRF
+// isolation, and MPLS pings.
+//
+// MUTATION: revert RT import or omit VRF OpPop install. Ze fails to learn FRR
+// customer routes into tables 1001 and 1002 (assertion 4). End-to-end VRF
+// pings fail (assertion 5).
+func checkL3VPNPEFRR(ctx context.Context, check *interoplab.CheckContext) error {
+	fail := func(assertion int, cause error) error {
+		return checkerFailure(ctx, check.Lab, l3vpnPEFRRScenario, assertion, cause)
+	}
+	if !check.Network.IPv4.IsValid() {
+		return fail(1, errors.New("l3vpn-pe-frr requires an IPv4 lab subnet"))
+	}
+	if !check.Network.IPv6.IsValid() {
+		return fail(1, errors.New("l3vpn-pe-frr requires an IPv6 lab subnet"))
+	}
+	zeBackbone := networkHostAddress(check.Network, zeHostNumber)
+	frrBackbone := networkHostAddress(check.Network, frrHostNumber)
+
+	// RFC4364-4.3.2-1: L3VPN PE MUST establish an operational LDP session with
+	// the remote PE over eth0 so backbone MPLS transport is ready.
+	if err := waitL3VPNLDPOperational(ctx, check.Lab, zeBackbone, frrBackbone); err != nil {
+		return fail(1, err)
+	}
+
+	// RFC4364-4.3.3-1: MP-BGP VPNv4 and RFC4659-3.2-1 VPNv6 session MUST reach
+	// Established on both Ze and FRR with both VPN families negotiated.
+	if err := waitL3VPNBGPEstablished(ctx, check.Lab, l3vpnFRRLoopbackIP, l3vpnZeLoopbackIP); err != nil {
+		return fail(2, err)
+	}
+
+	// RFC4364-4.1-1 / RFC4659-3.2-1: MPLS forwarding MUST hold both LDP transport
+	// labels and distinct VRF OpPop entries for red (1001) and blue (1002).
+	if err := waitL3VPNZeMPLSForwarding(ctx, check.Lab, 1001, 1002); err != nil {
+		return fail(3, err)
+	}
+
+	// RFC4364-4.3.1-1 / RFC4659-3.2.1.2-1: RT-matched VPNv4 and VPNv6 routes MUST
+	// land exclusively in their owning VRF tables (and FRR VRFs) with strict
+	// isolation and overlapping customer prefix support.
+	if err := waitL3VPNFRRVRFConvergence(ctx, check.Lab); err != nil {
+		return fail(4, err)
+	}
+	if err := waitL3VPNKernelVRFIsolation(ctx, check.Lab); err != nil {
+		return fail(4, err)
+	}
+
+	// RFC4364-4.3.2-1 / RFC4659-4-1: Real end-to-end IPv4 and IPv6 packet
+	// forwarding across MPLS MUST succeed inside red and blue (distinct and
+	// overlapping customer subnets) and MUST fail across VRF boundaries.
+	if err := requireL3VPNKernelEndToEndPings(ctx, check.Lab); err != nil {
+		return fail(5, err)
+	}
+	return nil
+}
+
+func waitL3VPNLDPOperational(ctx context.Context, lab interoplab.CheckerLab, zeTransport, frrTransport string) error {
+	if err := waitPeerVerdict(ctx, lab, peerFRR, frrShowLDPNeighborJSON, l3vpnWaitTimeout, time.Second,
+		"FRR LDP neighbor OPERATIONAL at "+zeTransport,
+		func(output string) error {
+			neighbor, err := frrLDPNeighborAt(output, zeTransport)
+			if err != nil {
+				return err
+			}
+			if !strings.EqualFold(neighbor.state, "OPERATIONAL") {
+				return fmt.Errorf("FRR LDP neighbor %s state = %q, want OPERATIONAL", zeTransport, neighbor.state)
+			}
+			return nil
+		}); err != nil {
+		return err
+	}
+	return waitPeerVerdict(ctx, lab, "ze", zeCommand(zeShowLDPNeighbor), l3vpnWaitTimeout, time.Second,
+		"Ze LDP neighbor OPERATIONAL at "+frrTransport,
+		func(output string) error {
+			return requireZeLDPNeighborOperational(output, frrTransport)
+		})
+}
+
+func requireZeLDPNeighborOperational(output, wantTransport string) error {
+	var rows []l3vpnZeLDPNeighborRow
+	if err := json.Unmarshal([]byte(output), &rows); err != nil {
+		return fmt.Errorf("decode Ze show ldp neighbor: %w", err)
+	}
+	for _, row := range rows {
+		if row.TransportAddr != wantTransport {
+			continue
+		}
+		if strings.EqualFold(row.State, "OPERATIONAL") {
+			return nil
+		}
+		return fmt.Errorf("Ze LDP neighbor %s state = %q, want OPERATIONAL", wantTransport, row.State)
+	}
+	return fmt.Errorf("Ze lists no LDP neighbor at transport address %s", wantTransport)
+}
+
+func waitL3VPNBGPEstablished(ctx context.Context, lab interoplab.CheckerLab, remoteLoopback, localLoopback string) error {
+	if err := waitPeerVerdict(ctx, lab, peerFRR,
+		[]string{cmdVtysh, "-c", "show bgp neighbors " + localLoopback + frrJSONSuffix},
+		l3vpnWaitTimeout, time.Second, "FRR MP-BGP VPN session Established to "+localLoopback,
+		func(output string) error {
+			return requireFRRBGPNeighborEstablished(output, localLoopback)
+		}); err != nil {
+		return err
+	}
+	return waitPeerVerdict(ctx, lab, "ze", zeCommand("show bgp peer"),
+		l3vpnWaitTimeout, time.Second, "Ze MP-BGP VPNv4+VPNv6 session Established to "+remoteLoopback,
+		func(output string) error {
+			return requireZeVPNPeerEstablished(output, remoteLoopback)
+		})
+}
+
+func requireFRRBGPNeighborEstablished(output, peerIP string) error {
+	var envelope map[string]l3vpnFRRNeighbor
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		return fmt.Errorf("decode FRR BGP neighbors JSON: %w", err)
+	}
+	entry, ok := envelope[peerIP]
+	if !ok {
+		return fmt.Errorf("FRR lists no BGP neighbor %s", peerIP)
+	}
+	if !strings.EqualFold(entry.BGPState, "Established") {
+		return fmt.Errorf("FRR BGP neighbor %s state = %q, want Established", peerIP, entry.BGPState)
+	}
+	return nil
+}
+
+func requireZeVPNPeerEstablished(output, remoteIP string) error {
+	var rows []l3vpnZeBGPPeerRow
+	if err := json.Unmarshal([]byte(output), &rows); err != nil {
+		return fmt.Errorf("decode Ze show bgp peer JSON: %w", err)
+	}
+	for _, row := range rows {
+		if row.Address != remoteIP {
+			continue
+		}
+		if !strings.EqualFold(row.PeerState, "established") && !strings.EqualFold(row.State, "established") {
+			return fmt.Errorf("Ze BGP peer %s state = %q/%q, want established", remoteIP, row.PeerState, row.State)
+		}
+		if !slices.Contains(row.Capabilities.Families, "ipv4/mpls-vpn") {
+			return fmt.Errorf("Ze BGP peer %s missing negotiated ipv4/mpls-vpn family: %v", remoteIP, row.Capabilities.Families)
+		}
+		if !slices.Contains(row.Capabilities.Families, "ipv6/mpls-vpn") {
+			return fmt.Errorf("Ze BGP peer %s missing negotiated ipv6/mpls-vpn family: %v", remoteIP, row.Capabilities.Families)
+		}
+		return nil
+	}
+	return fmt.Errorf("Ze lists no BGP peer at %s", remoteIP)
+}
+
+func waitL3VPNZeMPLSForwarding(ctx context.Context, lab interoplab.CheckerLab, redTable, blueTable uint32) error {
+	return waitPeerVerdict(ctx, lab, "ze", zeCommand("show mpls forwarding"),
+		l3vpnWaitTimeout, time.Second, "Ze MPLS forwarding holds LDP and red/blue VRF OpPop labels",
+		func(output string) error {
+			_, err := requireZeMPLSForwardingL3VPN(output, redTable, blueTable)
+			return err
+		})
+}
+
+type l3vpnMPLSLabels struct {
+	redPop  []int
+	bluePop []int
+}
+
+func requireZeMPLSForwardingL3VPN(output string, redTable, blueTable uint32) (l3vpnMPLSLabels, error) {
+	var envelope l3vpnMPLSForwardingEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		return l3vpnMPLSLabels{}, fmt.Errorf("decode Ze show mpls forwarding: %w", err)
+	}
+	var found l3vpnMPLSLabels
+	hasLDPLabel := false
+	for _, row := range envelope.Entries {
+		if row.Operation != "pop" {
+			continue
+		}
+		if row.InLabel < 16 {
+			continue
+		}
+		if row.TableID == nil {
+			hasLDPLabel = true
+			continue
+		}
+		if *row.TableID == 0 {
+			hasLDPLabel = true
+			continue
+		}
+		if *row.TableID == 254 {
+			hasLDPLabel = true
+			continue
+		}
+		switch *row.TableID {
+		case redTable:
+			found.redPop = append(found.redPop, row.InLabel)
+		case blueTable:
+			found.bluePop = append(found.bluePop, row.InLabel)
+		}
+	}
+	if !hasLDPLabel {
+		return l3vpnMPLSLabels{}, errors.New("Ze MPLS forwarding holds no LDP pop label")
+	}
+	// Dual-stack VRFs require both an IPv4 and an IPv6 OpPop label per VRF (FEC 0.0.0.0/0 and ::/0).
+	if len(found.redPop) < 2 {
+		return l3vpnMPLSLabels{}, fmt.Errorf("Ze MPLS forwarding holds %d VRF red (table %d) OpPop labels, want at least 2 (IPv4 + IPv6)", len(found.redPop), redTable)
+	}
+	if len(found.bluePop) < 2 {
+		return l3vpnMPLSLabels{}, fmt.Errorf("Ze MPLS forwarding holds %d VRF blue (table %d) OpPop labels, want at least 2 (IPv4 + IPv6)", len(found.bluePop), blueTable)
+	}
+	return found, nil
+}
+
+func waitL3VPNFRRVRFConvergence(ctx context.Context, lab interoplab.CheckerLab) error {
+	for _, want := range []struct {
+		vrf, af, present, absent string
+	}{
+		{l3vpnRedName, "ipv4", l3vpnRedZeV4Prefix, l3vpnBlueZeV4Prefix},
+		{l3vpnRedName, "ipv4", l3vpnOverlapZeV4Prefix, ""},
+		{l3vpnRedName, "ipv6", l3vpnRedZeV6Prefix, l3vpnBlueZeV6Prefix},
+		{l3vpnRedName, "ipv6", l3vpnOverlapZeV6Prefix, ""},
+		{l3vpnBlueName, "ipv4", l3vpnBlueZeV4Prefix, l3vpnRedZeV4Prefix},
+		{l3vpnBlueName, "ipv4", l3vpnOverlapZeV4Prefix, ""},
+		{l3vpnBlueName, "ipv6", l3vpnBlueZeV6Prefix, l3vpnRedZeV6Prefix},
+		{l3vpnBlueName, "ipv6", l3vpnOverlapZeV6Prefix, ""},
+	} {
+		cmd := []string{cmdVtysh, "-c", "show bgp vrf " + want.vrf + " " + want.af + " unicast json"}
+		desc := "FRR VRF " + want.vrf + " " + want.af + " holds " + want.present
+		if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, l3vpnWaitTimeout, time.Second, desc,
+			func(output string) error {
+				return requireFRRVRFTableRoutes(output, want.vrf, want.present, want.absent)
+			}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func requireFRRVRFTableRoutes(output, vrf, present, absent string) error {
+	var envelope niBGPFRRTableEnvelope
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		return fmt.Errorf("decode FRR VRF %s BGP table: %w", vrf, err)
+	}
+	if _, ok := envelope.Routes[present]; !ok {
+		return fmt.Errorf("FRR VRF %s lacks %s", vrf, present)
+	}
+	if absent != "" {
+		if _, leaked := envelope.Routes[absent]; leaked {
+			return fmt.Errorf("FRR VRF %s leaked sibling prefix %s", vrf, absent)
+		}
+	}
+	return nil
+}
+
+func waitL3VPNKernelVRFIsolation(ctx context.Context, lab interoplab.CheckerLab) error {
+	checks := []struct {
+		family, table, vrf, present, absent string
+	}{
+		{"-4", l3vpnRedTable, l3vpnRedName, l3vpnRedFRRV4Prefix, l3vpnBlueFRRV4Prefix},
+		{"-4", l3vpnRedTable, l3vpnRedName, l3vpnOverlapFRRV4Prefix, ""},
+		{"-6", l3vpnRedTable, l3vpnRedName, l3vpnRedFRRV6Prefix, l3vpnBlueFRRV6Prefix},
+		{"-6", l3vpnRedTable, l3vpnRedName, l3vpnOverlapFRRV6Prefix, ""},
+		{"-4", l3vpnBlueTable, l3vpnBlueName, l3vpnBlueFRRV4Prefix, l3vpnRedFRRV4Prefix},
+		{"-4", l3vpnBlueTable, l3vpnBlueName, l3vpnOverlapFRRV4Prefix, ""},
+		{"-6", l3vpnBlueTable, l3vpnBlueName, l3vpnBlueFRRV6Prefix, l3vpnRedFRRV6Prefix},
+		{"-6", l3vpnBlueTable, l3vpnBlueName, l3vpnOverlapFRRV6Prefix, ""},
+	}
+	for _, c := range checks {
+		cmd := []string{"ip", c.family, ipObjectRoute, ipActionShow, ipOptionTable, c.table}
+		desc := "Ze kernel VRF " + c.vrf + " holds " + c.present + " with MPLS encap"
+		if err := waitPeerVerdict(ctx, lab, "ze", cmd, l3vpnWaitTimeout, time.Second, desc,
+			func(output string) error {
+				return requireKernelVRFRouteMPLS(output, c.vrf, c.present, c.absent)
+			}); err != nil {
+			return err
+		}
+	}
+	main4, err := lab.Exec(ctx, "ze", []string{"ip", "-4", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain}, nil)
+	if err != nil {
+		return err
+	}
+	for _, forbidden := range []string{l3vpnRedFRRV4Prefix, l3vpnBlueFRRV4Prefix, l3vpnOverlapFRRV4Prefix} {
+		if strings.Contains(main4.Stdout, forbidden) {
+			return fmt.Errorf("Ze kernel main table leaked L3VPN prefix %s", forbidden)
+		}
+	}
+	main6, err := lab.Exec(ctx, "ze", []string{"ip", "-6", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain}, nil)
+	if err != nil {
+		return err
+	}
+	for _, forbidden := range []string{l3vpnRedFRRV6Prefix, l3vpnBlueFRRV6Prefix, l3vpnOverlapFRRV6Prefix} {
+		if strings.Contains(main6.Stdout, forbidden) {
+			return fmt.Errorf("Ze kernel main table leaked L3VPN prefix %s", forbidden)
+		}
+	}
+	return nil
+}
+
+func requireKernelVRFRouteMPLS(output, vrf, present, absent string) error {
+	var matchedLine string
+	for line := range strings.Lines(output) {
+		if strings.Contains(line, present) {
+			matchedLine = line
+			break
+		}
+	}
+	if matchedLine == "" {
+		return fmt.Errorf("Ze kernel VRF %s table lacks %s", vrf, present)
+	}
+	if !strings.Contains(matchedLine, "encap mpls") {
+		return fmt.Errorf("Ze kernel VRF %s route %s lacks MPLS encapsulation: %q", vrf, present, strings.TrimSpace(matchedLine))
+	}
+	if absent != "" && strings.Contains(output, absent) {
+		return fmt.Errorf("Ze kernel VRF %s table leaked sibling prefix %s", vrf, absent)
+	}
+	return nil
+}
+
+func requireL3VPNKernelEndToEndPings(ctx context.Context, lab interoplab.CheckerLab) error {
+	pings := []struct {
+		peer, vrf, afFlag, src, dst, desc string
+	}{
+		{"ze", l3vpnRedName, "-4", l3vpnRedZeV4IP, l3vpnRedFRRV4IP, "Ze->FRR VRF red IPv4 distinct"},
+		{"ze", l3vpnRedName, "-6", l3vpnRedZeV6IP, l3vpnRedFRRV6IP, "Ze->FRR VRF red IPv6 distinct"},
+		{"ze", l3vpnRedName, "-4", l3vpnOverlapZeV4IP, l3vpnOverlapFRRV4IP, "Ze->FRR VRF red IPv4 overlap"},
+		{"ze", l3vpnRedName, "-6", l3vpnOverlapZeV6IP, l3vpnOverlapFRRV6IP, "Ze->FRR VRF red IPv6 overlap"},
+		{"ze", l3vpnBlueName, "-4", l3vpnBlueZeV4IP, l3vpnBlueFRRV4IP, "Ze->FRR VRF blue IPv4 distinct"},
+		{"ze", l3vpnBlueName, "-6", l3vpnBlueZeV6IP, l3vpnBlueFRRV6IP, "Ze->FRR VRF blue IPv6 distinct"},
+		{"ze", l3vpnBlueName, "-4", l3vpnOverlapZeV4IP, l3vpnOverlapFRRV4IP, "Ze->FRR VRF blue IPv4 overlap"},
+		{"ze", l3vpnBlueName, "-6", l3vpnOverlapZeV6IP, l3vpnOverlapFRRV6IP, "Ze->FRR VRF blue IPv6 overlap"},
+		{peerFRR, l3vpnRedName, "-4", l3vpnRedFRRV4IP, l3vpnRedZeV4IP, "FRR->Ze VRF red IPv4 distinct"},
+		{peerFRR, l3vpnRedName, "-6", l3vpnRedFRRV6IP, l3vpnRedZeV6IP, "FRR->Ze VRF red IPv6 distinct"},
+		{peerFRR, l3vpnBlueName, "-4", l3vpnBlueFRRV4IP, l3vpnBlueZeV4IP, "FRR->Ze VRF blue IPv4 distinct"},
+		{peerFRR, l3vpnBlueName, "-6", l3vpnBlueFRRV6IP, l3vpnBlueZeV6IP, "FRR->Ze VRF blue IPv6 distinct"},
+	}
+	for _, p := range pings {
+		cmd := []string{"ip", "vrf", "exec", p.vrf, cmdPing, p.afFlag, "-n", "-c", "3", "-W", "2", "-I", p.src, p.dst}
+		if err := waitPeerVerdict(ctx, lab, p.peer, cmd, 30*time.Second, time.Second, p.desc,
+			func(_ string) error { return nil }); err != nil {
+			return fmt.Errorf("%s (%s -> %s): %w", p.desc, p.src, p.dst, err)
+		}
+	}
+	// Negative isolation check: cross-VRF traffic MUST fail.
+	for _, isolated := range []struct {
+		vrf, src, dst string
+	}{
+		{l3vpnRedName, l3vpnRedZeV4IP, l3vpnBlueFRRV4IP},
+		{l3vpnBlueName, l3vpnBlueZeV4IP, l3vpnRedFRRV4IP},
+	} {
+		cmd := []string{"ip", "vrf", "exec", isolated.vrf, cmdPing, "-4", "-n", "-c", "1", "-W", "1", "-I", isolated.src, isolated.dst}
+		if _, err := lab.Query(ctx, "ze", cmd, nil); err == nil {
+			return fmt.Errorf("VRF %s leaked packet to sibling VRF destination %s", isolated.vrf, isolated.dst)
+		}
+	}
+	return nil
+}

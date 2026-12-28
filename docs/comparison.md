@@ -99,6 +99,17 @@ routes, and it does not use them to limit which VPN routes a peer receives.
 <!-- source: internal/component/bgp/plugins/nlri/srpolicy/register.go -- init -->
 <!-- source: internal/component/bgp/plugins/nlri/mup/register.go -- init -->
 
+**L3VPN PE (RFC 4364 and RFC 4659):** Ze supports `route-distinguisher` and
+`route-target` (`import`, `export`, `both`, `allow-ce`) on named network
+instances. Backbone peers carry `ipv4/mpls-vpn` and `ipv6/mpls-vpn` over
+per-`(VRF, AF)` MPLS `OpPop` labels and `[transport, vpn]` label stacks. Ze
+supports CE BGP and non-BGP customer VRFs plus same-PE VRF exchange. Inter-AS
+Option A/B/C ASBR paths and OSPF PE-CE DN-bit handling remain unimplemented.
+EVPN and VPLS exchange routes without MAC-VRF or VXLAN forwarding.
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_pe.go -- l3vpnPEController, vpnLocRIBInstance -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_label.go -- l3vpnLabelAllocator, EnsureVRFLabels -->
+<!-- source: internal/component/sysrib/nhresolver.go -- unmapNextHop, ResolveWithTransport -->
+
 ## Core Protocol
 
 A Yes indicates the operation in the row. It does not certify every requirement

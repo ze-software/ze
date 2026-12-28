@@ -506,3 +506,53 @@ func TestBuildKitRefusalNamesTheDockerConfigInUse(t *testing.T) {
 		t.Errorf("the refusal names ~/.docker/config.json although DOCKER_CONFIG moves it:\n%v", err)
 	}
 }
+
+// VALIDATES: PeerConfig.Devices and PeerConfig.WritableNetSysctl emit --device
+// and NetSysctlSecurityArguments into docker create. Empty device paths fail
+// before docker runs.
+// PREVENTS: VPP or FRR lab peers silently missing /dev/net/tun, /dev/vhost-net,
+// or writable /proc/sys/net under Docker.
+func TestRunPeerContainerDevicesAndWritableNetSysctl(t *testing.T) {
+	network := Network{Name: "ze-net", IPv4: netip.MustParsePrefix("172.30.0.0/24")}
+
+	runner := labDaemon(t, withAppArmor, NetSysctlAppArmorProfileName+" (enforce)\n")
+	if _, err := newDocker(runner).runContainer(t.Context(), network, PeerConfig{
+		Name:              "ze",
+		Container:         "ze-vpp-pe",
+		Image:             "ze-vpp-deployment",
+		Host:              2,
+		Capabilities:      []string{"NET_ADMIN"},
+		Devices:           []string{"/dev/net/tun", "/dev/vhost-net"},
+		WritableNetSysctl: true,
+		Command:           []string{"start"},
+	}); err != nil {
+		t.Fatalf("runContainer: %v", err)
+	}
+	create := runArgv(runner)
+	if create == nil {
+		t.Fatal("no docker create recorded")
+	}
+	joined := strings.Join(create, " ")
+	for _, want := range []string{
+		"--device /dev/net/tun --device /dev/vhost-net",
+		strings.Join(NetSysctlWriteArguments(), " "),
+		"--security-opt apparmor=" + NetSysctlAppArmorProfileName,
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("docker create argv = %q, missing %q", joined, want)
+		}
+	}
+
+	emptyRunner := &recordingRunner{}
+	if _, err := newDocker(emptyRunner).runContainer(t.Context(), network, PeerConfig{
+		Name:      "ze",
+		Container: "ze-vpp-pe",
+		Image:     "ze-vpp-deployment",
+		Host:      2,
+		Devices:   []string{" "},
+	}); err == nil {
+		t.Fatal("runContainer accepted an empty device path")
+	} else if len(emptyRunner.commands) != 0 {
+		t.Errorf("docker ran %v for an empty device path", emptyRunner.commands)
+	}
+}

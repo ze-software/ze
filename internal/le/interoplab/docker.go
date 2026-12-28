@@ -259,16 +259,23 @@ type ReadyProbe struct {
 
 // PeerConfig declares one participant without assigning it a protocol role.
 type PeerConfig struct {
-	Name         string                `json:"name"`
-	Container    string                `json:"container"`
-	Image        string                `json:"image"`
-	Host         uint8                 `json:"host"`
-	Mounts       []Mount               `json:"mounts,omitempty"`
-	Capabilities []string              `json:"capabilities,omitempty"`
-	Environment  []EnvironmentVariable `json:"environment,omitempty"`
-	Arguments    []string              `json:"arguments,omitempty"`
-	Command      []string              `json:"command,omitempty"`
-	Ready        *ReadyProbe           `json:"ready,omitempty"`
+	Name         string   `json:"name"`
+	Container    string   `json:"container"`
+	Image        string   `json:"image"`
+	Host         uint8    `json:"host"`
+	Mounts       []Mount  `json:"mounts,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	// Devices are host device nodes passed through unchanged, such as
+	// /dev/net/tun or /dev/vhost-net.
+	Devices []string `json:"devices,omitempty"`
+	// WritableNetSysctl makes /proc/sys/net writable at run time through
+	// NetSysctlSecurityArguments (systempaths=unconfined, confined under
+	// NetSysctlAppArmorProfileName when the daemon applies AppArmor).
+	WritableNetSysctl bool                  `json:"writable-net-sysctl,omitempty"`
+	Environment       []EnvironmentVariable `json:"environment,omitempty"`
+	Arguments         []string              `json:"arguments,omitempty"`
+	Command           []string              `json:"command,omitempty"`
+	Ready             *ReadyProbe           `json:"ready,omitempty"`
 	// AppArmorProfile names the registered Ze profile the container runs
 	// under on a daemon that applies AppArmor; empty keeps docker-default.
 	AppArmorProfile string `json:"apparmor-profile,omitempty"`
@@ -922,10 +929,13 @@ func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerCon
 	if err != nil {
 		return containerPhases{}, err
 	}
-	argvCapacity := 26 + 2*len(peer.Capabilities) + 2*len(peer.Mounts) +
+	argvCapacity := 26 + 2*len(peer.Capabilities) + 2*len(peer.Devices) + 2*len(peer.Mounts) +
 		2*len(peer.Environment) + len(peer.Arguments) + len(peer.Command)
 	if network.IPv6.IsValid() {
 		argvCapacity += 2
+	}
+	if peer.WritableNetSysctl {
+		argvCapacity += 4
 	}
 	argv := make([]string, 0, argvCapacity)
 	argv = append(argv, DockerExecutable, dockerCreateVerb, dockerPullNever, "--name", peer.Container,
@@ -940,6 +950,12 @@ func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerCon
 	argv = append(argv, d.owner.labelArguments(resourceContainer)...)
 	for _, capability := range peer.Capabilities {
 		argv = append(argv, "--cap-add", capability)
+	}
+	for _, device := range peer.Devices {
+		if strings.TrimSpace(device) == "" {
+			return containerPhases{}, errors.New("peer device is empty")
+		}
+		argv = append(argv, "--device", device)
 	}
 	for _, mount := range peer.Mounts {
 		value, mountErr := mountArgument(mount)
@@ -963,6 +979,13 @@ func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerCon
 		}
 		argv = append(argv, option...)
 		confined = len(option) > 0
+	}
+	if peer.WritableNetSysctl {
+		netSysctlArgs, netSysctlErr := d.NetSysctlSecurityArguments(ctx)
+		if netSysctlErr != nil {
+			return containerPhases{}, netSysctlErr
+		}
+		argv = append(argv, netSysctlArgs...)
 	}
 	argv = append(argv, peer.Arguments...)
 	argv = append(argv, peer.Image)
@@ -1067,6 +1090,13 @@ func (e *containerPhaseError) Unwrap() error { return e.err }
 // profile the start itself is where an unloaded profile shows, because the
 // profile list was unreadable or the daemon's kernel differs from this one.
 func (d *Docker) runContainerFailure(peer PeerConfig, confined bool, err error) error {
+	if peer.WritableNetSysctl {
+		if profile, registered := LookupAppArmorProfile(NetSysctlAppArmorProfileName); registered {
+			if unapplied := labAppArmorUnapplied(d.owner.goos, profile, err); unapplied != nil {
+				return unapplied
+			}
+		}
+	}
 	if !confined {
 		return err
 	}

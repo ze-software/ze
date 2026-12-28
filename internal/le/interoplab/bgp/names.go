@@ -1101,3 +1101,12 @@ const (
 // descFRRISISAdjacencyUp describes the wait for FRR's IS-IS adjacency to
 // reach Up, which every IS-IS scenario performs.
 const descFRRISISAdjacencyUp = "FRR IS-IS adjacency Up"
+
+// The L3VPN PE interop scenario names (`l3vpn-pe-frr` for Linux kernel PE and
+// `l3vpn-pe-vpp-frr` for VPP v26.06 PE) and the VPP startup configuration file
+// name that selects VPP deployment image resolution on demand.
+const (
+	l3vpnPEFRRScenario    = "l3vpn-pe-frr"
+	l3vpnPEVPPFRRScenario = "l3vpn-pe-vpp-frr"
+	vppStartupConfigFile  = "vpp-startup.conf"
+)

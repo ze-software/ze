@@ -840,7 +840,7 @@ func (n *netlinkBackend) buildOneMemberSpec(
 	if !namesATarget(addr, ifaceName, nextHopTableID) {
 		return nhMemberSpec{}, fmt.Errorf("next hop for %s has no gateway, device, or next-table target", prefix)
 	}
-	if _, _, err := buildGateway(prefix, addr); err != nil {
+	if _, _, err := buildGatewayForEncap(prefix, addr, !sid.Is6() && len(labels) > 0); err != nil {
 		return nhMemberSpec{}, err
 	}
 	lookupTable := nextHopTableID

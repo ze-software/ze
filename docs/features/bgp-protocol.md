@@ -89,6 +89,32 @@ announcement with no Tunnel Encapsulation attribute is treat-as-withdraw
 <!-- source: internal/component/bgp/plugins/nlri/rtc/register.go -- RTC family registration -->
 <!-- source: internal/component/bgp/plugins/nlri/rtc/encode.go -- EncodeNLRIHex -->
 
+### L3VPN PE integration (`ipv4/mpls-vpn` and `ipv6/mpls-vpn`)
+
+Backbone peers in the `default` instance negotiate `ipv4/mpls-vpn` (`1/128`)
+and `ipv6/mpls-vpn` (`2/128`). Named customer VRFs bind to those tables with
+`route-distinguisher` and `route-target` (`ze_bgp` builds). The `route-target`
+block accepts `import`, `export`, ephemeral `both`, and `allow-ce` inside
+`network { instance <name> }`.
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- augment /network-instance:network/network-instance:instance -->
+
+Inside `bgp-rib`, one VRF-aware process allocates per-`(VRF, AF)` MPLS `OpPop`
+labels (`mplsfib.SourceL3VPN`). It installs them through
+`ze-plugin:mpls-fib-apply` before it originates VPN routes. Target VRF tables
+import only RT-matched routes (`vpnImportStore` keyed by `(rd, fam, pfx)`).
+Routes share `attrpool.Handle` values zero-copy and enforce RFC 4364 Section
+4.3.1 CE RT stripping or `allow-ce` filtering. Co-located VRFs exchange routes
+with no MPLS labels under RFC 4364 Section 4.3.6. Non-BGP VRFs use `locrib`
+in-process or `redistevents` and `routeinstall` forked, and `bgp-rib` and
+`sysrib` unmap `::ffff:a.b.c.d` next hops.
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_pe.go -- l3vpnPEController, vpnLocRIBInstance -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_export.go -- overrideEntryExtCommunities, sanitizeCEExtCommunities -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_import.go -- vpnImportStore, applyDefaultVPNBestSnapshot -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_label.go -- l3vpnLabelAllocator, EnsureVRFLabels -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go -- ensureNonBGPVRF, applyNonBGPRouteBatch -->
+<!-- source: internal/component/sysrib/nhresolver.go -- unmapNextHop, ResolveWithTransport -->
+<!-- source: pkg/plugin/sdk/mplsfib.go -- ApplyMPLSEntries -->
+
 ### Capabilities
 
 | Capability | Code | RFC | Description |

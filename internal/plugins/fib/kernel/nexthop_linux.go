@@ -383,7 +383,8 @@ func buildRichRoute(r RichRoute) (*netlink.Route, error) {
 			return nil, err
 		}
 	} else {
-		route.Gw, route.Via, err = buildGateway(r.Prefix, r.NextHop)
+		hasMPLS := !r.SRv6SID.Is6() && len(r.Labels) > 0
+		route.Gw, route.Via, err = buildGatewayForEncap(r.Prefix, r.NextHop, hasMPLS)
 		if err != nil {
 			return nil, err
 		}
@@ -494,7 +495,7 @@ func routeTypeToLinux(rt events.RouteType) int {
 func buildMultiPath(r RichRoute, ecmpPaths []events.ECMPPath) ([]*netlink.NexthopInfo, error) {
 	paths := make([]*netlink.NexthopInfo, 0, len(ecmpPaths)+1)
 	if namesATarget(r.NextHop, r.Interface, r.NextHopTableID) {
-		primary, err := buildNexthopInfo(r.Prefix, r.NextHop, r.Interface, r.Weight, r.OnLink, r.NextHopTableID)
+		primary, err := buildNexthopInfo(r.Prefix, r.NextHop, r.Interface, r.Weight, r.OnLink, r.NextHopTableID, !r.SRv6SID.Is6() && len(r.Labels) > 0)
 		if err != nil {
 			return nil, err
 		}
@@ -502,7 +503,7 @@ func buildMultiPath(r RichRoute, ecmpPaths []events.ECMPPath) ([]*netlink.Nextho
 		paths = append(paths, primary)
 	}
 	for _, p := range ecmpPaths {
-		nhi, err := buildNexthopInfo(r.Prefix, p.NextHop, p.Interface, p.Weight, p.OnLink, p.NextHopTableID)
+		nhi, err := buildNexthopInfo(r.Prefix, p.NextHop, p.Interface, p.Weight, p.OnLink, p.NextHopTableID, !r.SRv6SID.Is6() && len(p.Labels) > 0)
 		if err != nil {
 			return nil, err
 		}
@@ -530,11 +531,11 @@ func namesATarget(addr netip.Addr, ifaceName string, nextHopTableID uint32) bool
 // A member without a gateway, device, or next-table target rejects the whole
 // route, because silently removing it would change the producer's forwarding
 // decision.
-func buildNexthopInfo(prefix netip.Prefix, addr netip.Addr, ifaceName string, weight uint8, onLink bool, nextHopTableID uint32) (*netlink.NexthopInfo, error) {
+func buildNexthopInfo(prefix netip.Prefix, addr netip.Addr, ifaceName string, weight uint8, onLink bool, nextHopTableID uint32, hasMPLSEncap bool) (*netlink.NexthopInfo, error) {
 	if !namesATarget(addr, ifaceName, nextHopTableID) {
 		return nil, fmt.Errorf("next hop for %s has no gateway, device, or next-table target", prefix)
 	}
-	gw, via, err := buildGateway(prefix, addr)
+	gw, via, err := buildGatewayForEncap(prefix, addr, hasMPLSEncap)
 	if err != nil {
 		return nil, err
 	}
@@ -564,6 +565,13 @@ func buildNexthopInfo(prefix netip.Prefix, addr netip.Addr, ifaceName string, we
 // buildGateway selects the gateway attribute for the destination family.
 // Linux supports IPv4 forwarding through IPv6 gateways with RTA_VIA.
 func buildGateway(prefix netip.Prefix, addr netip.Addr) (net.IP, netlink.Destination, error) {
+	return buildGatewayForEncap(prefix, addr, false)
+}
+
+// buildGatewayForEncap selects the gateway attribute, also allowing IPv4
+// gateways via RTA_VIA (AF_INET) when an IPv6 route carries MPLS
+// encapsulation (RFC 4659 Section 4 VPNv6 over an IPv4 MPLS LSP).
+func buildGatewayForEncap(prefix netip.Prefix, addr netip.Addr, hasMPLSEncap bool) (net.IP, netlink.Destination, error) {
 	if !addr.IsValid() {
 		return nil, nil, nil
 	}
@@ -573,6 +581,9 @@ func buildGateway(prefix netip.Prefix, addr netip.Addr) (net.IP, netlink.Destina
 	}
 	if addr.Is6() {
 		return nil, &netlink.Via{AddrFamily: unix.AF_INET6, Addr: addr.AsSlice()}, nil
+	}
+	if hasMPLSEncap {
+		return nil, &netlink.Via{AddrFamily: unix.AF_INET, Addr: addr.AsSlice()}, nil
 	}
 	return nil, nil, fmt.Errorf("IPv6 route %s cannot use IPv4 gateway %s", prefix, addr)
 }

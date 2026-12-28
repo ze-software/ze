@@ -73,3 +73,34 @@ func TestBuildRichRouteGatewayRefusalNamesTheGateway(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: RFC 4659 Section 4 -- an IPv6 route carrying MPLS encapsulation
+// admits an IPv4 gateway via RTA_VIA (AF_INET), while an IPv6 route with SRv6
+// SID alone (no MPLS encap) still refuses an IPv4 gateway.
+// PREVENTS: fib-kernel rejecting IPv6 VPN routes resolved over an IPv4 LDP/MPLS
+// backbone in Linux VRF tables.
+func TestBuildRichRouteIPv6WithMPLSOverIPv4Gateway(t *testing.T) {
+	route, err := buildRichRoute(RichRoute{
+		Prefix:  netip.MustParsePrefix("fd00:201:2::/64"),
+		NextHop: netip.MustParseAddr("172.30.0.3"),
+		Labels:  []uint32{80},
+	})
+	if err != nil {
+		t.Fatalf("IPv6 MPLS route over IPv4 gateway failed: %v", err)
+	}
+	if route.Via == nil {
+		t.Fatal("route.Via = nil, want AF_INET Via")
+	}
+	if route.Encap == nil {
+		t.Fatal("route.Encap = nil, want MPLS encap")
+	}
+
+	if _, srv6Err := buildRichRoute(RichRoute{
+		Prefix:  netip.MustParsePrefix("fd00:201:2::/64"),
+		NextHop: netip.MustParseAddr("172.30.0.3"),
+		Labels:  []uint32{80},
+		SRv6SID: netip.MustParseAddr("fc00:0:1::1"),
+	}); srv6Err == nil {
+		t.Fatal("IPv6 route with SRv6 SID over IPv4 gateway was accepted")
+	}
+}

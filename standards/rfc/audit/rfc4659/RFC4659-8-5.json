@@ -1,11 +1,12 @@
 {
   "code": {
     "internal/component/bgp/message/update_build_vpn.go::UpdateBuilder.buildMPReachVPN": "26fa730dd0989689",
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.checkRouteBestChange": "dbb84631edd5f259",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.checkRouteBestChange": "22670f0f4617011d",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.checkRouteBestChangeLocked": "6edcb5df187739ef",
     "internal/component/bgp/reactor/filter_delta_handlers.go::mpReachNextHopHandler": "78069bc35afd3afe",
     "internal/component/sysrib/projection_path.go::selectedProjection.prepare": "600ac212fc4e82d9"
   },
-  "note": "Re-judged 2026-12-22 against RFC 4659 Section 8, approach (b): \"When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.\" The verdict was stale because selectedProjection.prepare now requires each entry to name a valid route table and keys it by table, family and prefix. That gives a selected route a table and adds no VPN service: checkRouteBestChange still returns before the Loc-RIB insert for every family that is not CIDR, so no native VPN-IPv6 route reaches the Loc-RIB or the FIB, and no ASBR-local label binding exists. buildMPReachVPN and mpReachNextHopHandler are unchanged. No test tags this row, and the {gap} stands. Its text cites internal/component/sysrib/sysrib.go::processEvent, which HEAD no longer has; the missing behaviour it describes is still missing.",
+  "note": "Re-judged 2026-12-28 against RFC 4659 Section 8, approach (b): \"When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.\" Stale because RIBManager.checkRouteBestChange was refactored to delegate to electRoute and RIBManager.checkRouteBestChangeLocked, and Phase 8b added single-AS L3VPN PE VRF import/export (rib_l3vpn_pe.go). Multi-AS Option (b) inter-ASBR VPN-IPv6 over IPv6 tunneling remains unimplemented: UpdateBuilder.buildMPReachVPN encodes 24- and 48-octet VPNv6 next hops for origination and mpReachNextHopHandler validates/rewrites MP_REACH next hops on cross-peer forwarding, while checkRouteBestChange / checkRouteBestChangeLocked still skip mirrorToLocRIB for non-CIDR families (if !cidr) and Phase 8b adds single-AS PE VRF import/export with per-(VRF, AF) OpPop labels rather than ASBR label allocation/swap or inter-AS LSP forwarding, and selectedProjection.prepare only projects IP-prefix routes per table. All four cited code keys remain valid top-level symbols (with checkRouteBestChangeLocked added for the inner decision boundary); no test tags RFC4659-8-5 and the {gap} stands.",
   "requirement_sha": "acd4f58ba30443ce",
   "verdict": "unimplemented"
 }

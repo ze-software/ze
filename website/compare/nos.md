@@ -51,12 +51,15 @@ The matrices summarize each task. Open the evidence tables on each page for conf
 In a VRF, which Ze calls a network instance, Ze supports connected routes,
 static routes (including BFD-tracked next hops and `next-table` lookup
 redirection), IS-IS, OSPF, unicast BGP (`ipv4/unicast` and `ipv6/unicast`),
-cross-VRF route leaking (`import { from <instance> }` over EventBus and
-zero-copy BGP-to-BGP inside `bgp-rib`), management listeners (SSH, web, looking
-glass, gRPC, gNMI, MCP, and Prometheus), and outbound management clients
-(RADIUS, TACACS+, NTP, syslog, DNS, IRR, RPKI, and BMP sender), while
-non-unicast BGP families in a VRF (EVPN, L3VPN, FlowSpec) and L3VPN route
-targets are not available yet.
+L3VPN PE `route-distinguisher` and `route-target` (`import`, `export`, `both`,
+`allow-ce`) distribution over `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, and MPLS
+`[transport, vpn]` label stacking for CE BGP and non-BGP VRFs, cross-VRF route
+leaking (`import { from <instance> }` over EventBus and zero-copy BGP-to-BGP
+inside `bgp-rib`), management listeners (SSH, web, looking glass, gRPC, gNMI,
+MCP, and Prometheus), and outbound management clients (RADIUS, TACACS+, NTP,
+syslog, DNS, IRR, RPKI, and BMP sender), while non-unicast BGP families inside
+a VRF (EVPN, FlowSpec) and L3VPN inter-AS Option A/B/C ASBR are not available
+yet.
 VyOS and freeRtr both expose VRF configuration. For remote changes, Ze and
 VyOS support a timer that reverts an unconfirmed change. The freeRtr
 session-drop safeguard uses a different trigger.
@@ -70,6 +73,8 @@ those routes.
 <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime -->
 <!-- source: internal/component/bgp/reactor/instance.go -- instanceBGPConfig -->
 <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_pe.go -- l3vpnPEController -->
+<!-- source: internal/component/sysrib/nhresolver.go -- unmapNextHop, ResolveWithTransport -->
 <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->
 <!-- source: internal/component/bgp/plugins/nlri/evpn/register.go -- init -->
 <!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildVxlan -->

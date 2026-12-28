@@ -384,7 +384,7 @@ func prepareScenario(root, producer, suffix string, prepare interoplab.PrepareCo
 	if err != nil {
 		return interoplab.PreparedScenario{Peers: peers, Cleanup: cleanup}, err
 	}
-	peers, err = prepareRegisteredPeers(peers, rendered, prepare.Source.Name)
+	peers, err = prepareRegisteredPeersWithRoot(peers, root, rendered, prepare.Source.Name)
 	if err != nil {
 		return interoplab.PreparedScenario{Peers: peers, Cleanup: cleanup}, err
 	}

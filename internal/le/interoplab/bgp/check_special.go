@@ -94,6 +94,8 @@ var specialCheckers = map[string]interoplab.Checker{
 	"ospf-te-interas-frr":            checkOSPFInterASBGPLS,
 	"bgp-max-prefix-per-family-frr":  checkMaxPrefixPerFamily,
 	"gtsm-related-icmp-ttl":          checkGTSMRelatedICMPTTL,
+	l3vpnPEFRRScenario:               checkL3VPNPEFRR,
+	l3vpnPEVPPFRRScenario:            checkL3VPNPEVPPFRR,
 }
 
 func checkBFDFailover(ctx context.Context, check *interoplab.CheckContext) (resultErr error) {

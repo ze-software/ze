@@ -123,6 +123,8 @@
     "ze-config": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/yang/ze-bgp-conf.yang",
     "ze-instance-import-yang": "https://github.com/ze-software/ze/blob/ef56d16ff3527d2e5317dc44f306301b157aad62/internal/component/config/redistribute/yang/ze-instance-import-conf.yang",
     "ze-rib-leak-go": "https://github.com/ze-software/ze/blob/ef56d16ff3527d2e5317dc44f306301b157aad62/internal/component/bgp/plugins/rib/rib_leak.go",
+    "ze-rib-l3vpn-pe-go": "https://github.com/ze-software/ze/blob/847cf89e02/internal/component/bgp/plugins/rib/rib_l3vpn_pe.go",
+    "ze-nhresolver-go": "https://github.com/ze-software/ze/blob/27f9d533c2/internal/component/sysrib/nhresolver.go",
     "ze-drain": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/drain.go",
     "ze-fuzz": "https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/test/interop",
     "ze-lab": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/deploy/netlab/ze.yml",
@@ -1428,7 +1430,7 @@
           "feature": "VPNv4 (RFC 4364) route exchange",
           "example": "go-cli-command-syntax",
           "cells": {
-            "ze": {"status": "Partial", "source": "ze-register-go-l17-l31", "reviewed": "2026-12-26", "qualification": "(route exchange only, no VRF import or forwarding)", "explanation": "Ze exchanges these routes with its peers. It has no BGP import into a VRF and installs no VPN forwarding. The row asks for route exchange only. We give Ze the lower answer because no VPN service follows from it."},
+            "ze": {"status": "Yes", "source": "ze-rib-l3vpn-pe-go", "references": ["ze-register-go-l17-l31", "ze-nhresolver-go"], "reviewed": "2026-12-28", "qualification": "(PE VRF route-distinguisher/route-target import/export, same-PE exchange, and MPLS forwarding; inter-AS ASBR absent)", "explanation": "Ze exchanges VPNv4 routes on default backbone peers and runs L3VPN PE VRFs with route-distinguisher, route-target (import, export, both, allow-ce), per-(VRF, AF) MPLS OpPop labels, zero-copy CE BGP attribute preservation, non-BGP VRF support, and [transport, vpn] label stacking."},
             "bird3": {"status": "Yes", "reviewed": "2026-12-22", "source": "bird3-bird-3-4-1-tar-gz"},
             "bird2": {"status": "Yes", "reviewed": "2026-12-22", "source": "bird2-bird-2-20-1-tar-gz"},
             "frr": {"status": "Yes", "reviewed": "2026-12-21", "source": "frr-bgp-packet-c-l317-l334"},
@@ -1446,7 +1448,7 @@
           "feature": "VPNv6 route exchange",
           "example": "go-cli-command-syntax",
           "cells": {
-            "ze": {"status": "Partial", "source": "ze-register-go-l17-l31", "reviewed": "2026-12-26", "qualification": "(route exchange only, no VRF import or forwarding)", "explanation": "Ze exchanges these routes with its peers. It has no BGP import into a VRF and installs no VPN forwarding. The row asks for route exchange only. We give Ze the lower answer because no VPN service follows from it."},
+            "ze": {"status": "Yes", "source": "ze-rib-l3vpn-pe-go", "references": ["ze-register-go-l17-l31", "ze-nhresolver-go"], "reviewed": "2026-12-28", "qualification": "(PE VRF route-distinguisher/route-target import/export, ::ffff:a.b.c.d IPv4-mapped unmapping, and MPLS forwarding; inter-AS ASBR absent)", "explanation": "Ze exchanges VPNv6 routes on default backbone peers, distributes them across L3VPN PE VRFs with per-(VRF, AF) MPLS OpPop labels, and unmaps RFC 4659 Section 3.2.1.2 ::ffff:a.b.c.d next hops for IPv4 LDP transport stacking (note fib-kernel buildGateway still rejects IPv6 prefixes with IPv4 gateways; VPP DEAG OpPop and fib-vpp support IPv6-over-IPv4 MPLS)."},
             "bird3": {"status": "Yes", "reviewed": "2026-12-22", "source": "bird3-bird-3-4-1-tar-gz"},
             "bird2": {"status": "Yes", "reviewed": "2026-12-22", "source": "bird2-bird-2-20-1-tar-gz"},
             "frr": {"status": "Yes", "reviewed": "2026-12-21", "source": "frr-bgp-packet-c-l317-l334"},

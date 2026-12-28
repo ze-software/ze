@@ -53,8 +53,8 @@ management access, DNS, flow export and system diagnostics. [IGP](../igp/) cover
 - **Privilege separation** in [OpenBGPD][ob-daemon] separates session handling and route decisions. With `ze.user` set, [Ze drops privileges](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/ze_core_start.go#L224-L235) before it forks plugins. The [Linux launcher](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/sysproc_linux.go#L47-L52) does not assign them separate users.
 - **BFD** can track BGP peers. [Ze's BFD record][ze-bfd-guide] lists outstanding requirements, including Demand mode.
 - **Embedding and policy** differ. [GoBGP][go-lib] documents an embedding interface. Ze exposes [Go interfaces for extensions](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/ze/README.md#L1-L4). The [BGP reactor constructor](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/reactor.go#L649-L664) is internal. [BIRD][bird3] and [rustbgpd][tour] offer policy languages.
-- **VRFs**: Named network instances run independent unicast BGP (`ipv4/unicast`, `ipv6/unicast`) sessions, GTSM, CoPP, TCP-MD5, BFD, redistribution, planned graceful restart, and cross-VRF route leaking (`import { from <instance> }` preserving BGP attributes zero-copy via `bgp-rib`) inside their own routing tables. L3VPN `route-distinguisher` / `route-target` distribution is not implemented yet. [BIRD][bird3], [FRR][frr] and [GoBGP][go-cli-command-syntax] support both local VRF leaking and L3VPN route targets.
-- **VPN, EVPN and VPLS** stop at the routes. Ze exchanges them and builds no VPN service from them.
+- **VRFs**: Named network instances run independent unicast BGP (`ipv4/unicast`, `ipv6/unicast`) sessions, GTSM, CoPP, TCP-MD5, BFD, redistribution, planned graceful restart, cross-VRF route leaking (`import { from <instance> }` preserving BGP attributes zero-copy via `bgp-rib`), and L3VPN PE `route-distinguisher` / `route-target` (`import`, `export`, `both`, `allow-ce`) distribution over `ipv4/mpls-vpn` and `ipv6/mpls-vpn` with per-`(VRF, AF)` MPLS `OpPop` labels and `[transport, vpn]` stacking. Inter-AS Option A/B/C ASBR paths and OSPF PE-CE DN-bit handling are not implemented yet. [BIRD][bird3], [FRR][frr] and [GoBGP][go-cli-command-syntax] support both local VRF leaking and L3VPN route targets.
+- **EVPN and VPLS** stop at the routes. Ze exchanges them and builds no L2VPN service from them.
 - **Labeled unicast** can carry the wrong label when Ze becomes the next hop.
 - **Restart behavior** has gaps. After its own restart Ze can lose routes unless `bgp update-delay` is set. Stale routes may remain after an enhanced route refresh.
 - **Graceful shutdown (RFC 8326)** covers a stop of the whole daemon. Ze cannot mark the routes of one neighbor, and it takes no action on a community that it receives. [FRR][frr] can mark the routes of one neighbor. rustbgpd can mark the routes it sends while it keeps running.
@@ -65,6 +65,8 @@ management access, DNS, flow export and system diagnostics. [IGP](../igp/) cover
 - **Operational experience** is limited. Ze is pre-release. The [published propagation run][perf] covers two peers on one host.
 <!-- source: internal/core/privilege/drop_linux.go -- Drop -->
 <!-- source: internal/component/plugin/sysproc_linux.go -- NewSysProcAttr -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_pe.go -- l3vpnPEController -->
+<!-- source: internal/component/sysrib/nhresolver.go -- unmapNextHop, ResolveWithTransport -->
 
 ## FAQ
 

@@ -90,17 +90,21 @@ func suiteFor(root string, options Options) (interoplab.Suite, error) {
 	if err != nil {
 		return interoplab.Suite{}, err
 	}
+	vppImages, err := vppDeploymentImages(root, sources)
+	if err != nil {
+		return interoplab.Suite{}, err
+	}
 	return interoplab.Suite{
 		SuffixVariable:     environment.SuffixVariable,
 		Docker:             interoplab.NewDocker(),
 		Preflight:          interoplab.StageBinaries(root, options.NoBuild, LabBinaries()...),
 		StagedZe:           interoplab.StagedZePath(root, LabBinaries()),
 		KernelCapabilities: interoplab.KernelCapabilitiesNone(),
-		// The registered images (register_images.go), then the FRR this run
-		// names, each FRR release a selected scenario pins, and freeRouter
-		// when a selected scenario runs it.
+		// Image order: registered suite images, the configured FRR image,
+		// per-scenario pinned FRR images, freeRouter when selected, and VPP when
+		// a selected scenario uses VPP.
 		Images: slices.Concat(interoplab.SuiteImages(imageOwner, interoplab.ImageContext{Root: root}),
-			[]interoplab.ImageBuild{{Name: peerFRR, Tag: environment.Image, Pull: true, Required: true}}, pinned, freeRtr),
+			[]interoplab.ImageBuild{{Name: peerFRR, Tag: environment.Image, Pull: true, Required: true}}, pinned, freeRtr, vppImages),
 		Scenarios:      plans,
 		NoBuild:        options.NoBuild,
 		ImagesOnDemand: options.Scenario != "",
