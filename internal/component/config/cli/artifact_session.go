@@ -158,6 +158,10 @@ func artifactSessionOperation(action string) artifactOperation {
 				if err := ed.SaveDraft(); err != nil {
 					return err
 				}
+				if notice := strings.TrimSpace(ed.SaveNotice()); notice != "" {
+					warnings = append(warnings, notice)
+					result["warnings"] = warnings
+				}
 			case "discard":
 				if err := ed.DiscardSessionPath(nil); err != nil {
 					return err

@@ -68,6 +68,10 @@ func executeTerminalEditorCommand(mgr *EditorManager, username string, path []st
 			answer.notice = result.Feedback
 		case verbOption, verbLoad:
 			answer.output = result.Feedback + "\n" + result.Output
+		case verbSave:
+			// A save can have a notice: the next commit is refused over what it
+			// says (cli.Editor.SaveNotice).
+			answer.output = strings.TrimSpace(result.Feedback + "\n" + result.Output)
 		default:
 			answer.output = result.Feedback
 		}

@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- what a save shows of the other logins of the account
 // Related: editor_draft.go -- withOtherLogins
-// Related: editor_saved_draft.go -- saveNotice
+// Related: editor_save_notice.go -- SaveNotice
 
 package cli
 
@@ -32,12 +32,12 @@ func TestSaveNoticeNamesUnshownLogin(t *testing.T) {
 
 	shown := ed.withOtherLogins(committed, saved, config.NewTree(), config.NewMetaTree(), []config.StructuralOp{broken})
 	assert.Same(t, saved.tree, shown.tree)
-	notice := ed.saveNotice()
+	notice := ed.SaveNotice()
 	assert.Contains(t, notice, "Your changes are saved.")
 	assert.Contains(t, notice, "Save it in that login, or type discard all there.")
 
 	require.NoError(t, noteSetRouter(ed, noteFirstRouter))
 	require.NoError(t, noteSetRouter(other, noteSecondRouter))
 	require.NoError(t, ed.SaveDraft())
-	assert.Empty(t, ed.saveNotice())
+	assert.Empty(t, ed.SaveNotice())
 }

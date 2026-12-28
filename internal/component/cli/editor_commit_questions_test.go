@@ -353,8 +353,8 @@ func TestUnreadableColleagueCommit(t *testing.T) {
 // TestQuestionWithUnfittingChangeNamesNoForce commits a contested setting
 // together with a change that no longer fits the committed configuration.
 //
-// VALIDATES: the commit lists both, or the one it can describe, and no fix names
-// force. The forced commit does fail.
+// VALIDATES: the commit lists both, and no fix names force. AC-33: the forced
+// commit is refused over the change that does not fit, with the same text.
 // PREVENTS: advice to force a commit that force cannot pass.
 func TestQuestionWithUnfittingChangeNamesNoForce(t *testing.T) {
 	t.Run("a rename without its source", func(t *testing.T) {
@@ -383,9 +383,10 @@ func TestQuestionWithUnfittingChangeNamesNoForce(t *testing.T) {
 			require.NotEqual(t, seed, without)
 			require.NoError(t, ed.store.WriteFile(ed.originalPath, []byte(without), 0o600))
 
-			assert.NotContains(t, questionRefused(t, ed, staged), commitNowForce)
-			_, err := ed.CommitSessionForce()
-			require.ErrorContains(t, err, "path not found")
+			text := questionRefused(t, ed, staged)
+			assert.Equal(t, staleHeading+activationProtocolUnfit+activationProtocolContested, text)
+			assert.NotContains(t, text, commitNowForce)
+			assert.Equal(t, staleHeading+activationProtocolUnfit, unfittingForced(t, ed, staged))
 		})
 	})
 }

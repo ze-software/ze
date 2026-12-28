@@ -125,14 +125,14 @@ func (m *Model) scheduleValidation() tea.Cmd {
 }
 
 // cmdSave persists work-in-progress. In session mode, applies changes from the
-// per-user change file to config.conf.draft, and adds what saveNotice has. In non-session mode,
+// per-user change file to config.conf.draft, and adds what SaveNotice has. In non-session mode,
 // writes a .edit snapshot.
 func (m *Model) cmdSave() (commandResult, error) {
 	if m.editor.HasSession() {
 		if err := m.editor.SaveDraft(); err != nil {
 			return commandResult{}, err
 		}
-		return commandResult{statusMessage: "Changes saved to draft", output: m.editor.saveNotice()}, nil
+		return commandResult{statusMessage: "Changes saved to draft", output: m.editor.SaveNotice()}, nil
 	}
 	if err := m.editor.saveEditState(); err != nil {
 		return commandResult{}, err

@@ -19,7 +19,7 @@ const (
 	activationTerm    = "firewall table flags chain input term allow"
 	activationSetting = activationTerm + " then counter"
 	// activationWayOut ends both questions. It names no force, because the
-	// activation does not fit and a forced commit fails too.
+	// activation does not fit and a forced commit is refused too.
 	activationWayOut = "    + " + activationSetting + " true\n" +
 		"    fix: discard " + activationSetting + " drops it\n"
 	activationRemoved = "commit refused: " + activationTerm +
@@ -27,16 +27,37 @@ const (
 	activationCannotTell = "commit refused: " + activationTerm +
 		" is not in the configuration, and Ze cannot tell whether it was removed, " +
 		"because the configuration you typed over is not stored any more\n" + activationWayOut
+
+	// activationUnfit is the refusal of the activation itself, which force does
+	// not pass, and activationUnfitUntold the one when the older text is gone.
+	activationUnfit = "  STALE " + activationSetting + ": you=deactivate " + activationSetting + ", committed=path removed\n" +
+		"    fix: discard " + activationSetting + " drops your changes there\n"
+	activationUnfitUntold = "commit refused: deactivate " + activationSetting +
+		" cannot be applied: Ze cannot tell whether somebody removed " + activationTerm +
+		", because the configuration a pending change was made over is not stored any more\n" +
+		"    fix: discard " + activationSetting + " drops your changes there\n"
+
+	// activationProtocol had a committed value in the term, so a commit also asks
+	// about that value.
+	activationProtocol      = activationTerm + " when protocol"
+	activationProtocolUnfit = "  STALE " + activationProtocol + ": you=deactivate " + activationProtocol + ", committed=path removed\n" +
+		"    fix: discard " + activationProtocol + " drops your changes there\n"
+	activationProtocolContested = "  STALE " + activationProtocol + ": you=udp, committed= (was tcp)\n" +
+		"    fix: discard " + activationProtocol + " drops your changes there\n"
 )
 
-// activationAsked commits ed directly and staged. Each commit asks question,
-// names no force, applies nothing and writes no file.
-func activationAsked(t *testing.T, ed *Editor, question string) {
+// activationAsked commits ed directly and staged, without force and with it.
+// Without force it asks question, and refuses unfit after it. A forced commit is
+// refused with unfit alone. Neither names force, applies anything or writes a file.
+func activationAsked(t *testing.T, ed *Editor, question, unfit string) {
 	t.Helper()
 	for _, staged := range []bool{false, true} {
 		text := questionRefused(t, ed, staged)
-		assert.Equal(t, staleHeading+question, text)
-		assert.NotContains(t, text, "commit now force")
+		assert.Equal(t, staleHeading+question+unfit, text)
+		assert.NotContains(t, text, commitNowForce)
+		forced := unfittingForced(t, ed, staged)
+		assert.Equal(t, staleHeading+unfit, forced)
+		assert.NotContains(t, forced, commitNowForce)
 	}
 }
 
@@ -134,9 +155,10 @@ func activationRefreshed(t *testing.T, ed *Editor, how string) *Editor {
 //
 // VALIDATES: AC-52: the commit asks, names the term and lists the setting, saved
 // or not, in the same editor, in one opened again and after a resume, whether the
-// setting ends deactivated or active. The question names no force, and a forced
-// commit is refused too. Neither changes the configuration. The discard that the
-// question names ends it.
+// setting ends deactivated or active. AC-33: it also refuses the activation, with
+// its cause, and a forced commit is refused with that same text. No text names
+// force, and no commit changes the configuration. The discard that the question
+// names ends it.
 // PREVENTS: a term that was removed and that comes back with one setting
 // in it, because the refreshed text no longer showed that it was there.
 func TestActivationRefusedAfterViewRefresh(t *testing.T) {
@@ -154,9 +176,7 @@ func TestActivationRefusedAfterViewRefresh(t *testing.T) {
 					before := ed.originalContent
 					require.NotContains(t, before, "term allow")
 
-					activationAsked(t, ed, activationRemoved)
-					_, err := ed.CommitSessionForce()
-					require.ErrorContains(t, err, "apply structural ops: path not found")
+					activationAsked(t, ed, activationRemoved, activationUnfit)
 					after, err := ed.store.ReadFile(ed.originalPath)
 					require.NoError(t, err)
 					assert.Equal(t, before, string(after))
@@ -170,15 +190,18 @@ func TestActivationRefusedAfterViewRefresh(t *testing.T) {
 // TestActivationForcedAfterViewRefresh does the same with a setting that had a
 // committed value. The commit reports a conflict, and the operator forces it.
 //
-// VALIDATES: a previous value says that the term was there, so the forced commit
-// is refused too.
+// VALIDATES: AC-33: a previous value says that the term was there, so the commit
+// refuses the activation beside the value that moved, and the forced commit
+// refuses it too, with the same text. Neither changes the configuration.
 // PREVENTS: `commit now force` bringing back a part of a removed term.
 func TestActivationForcedAfterViewRefresh(t *testing.T) {
-	ed := activationSession(t, "set "+activationTerm+" when protocol udp", "deactivate "+activationTerm+" when protocol")
+	ed := activationSession(t, "set "+activationProtocol+" udp", "deactivate "+activationProtocol)
 	ed = activationTermRemoved(t, ed, "opened again")
 	before := ed.originalContent
-	_, err := ed.CommitSessionForce()
-	require.ErrorContains(t, err, "path not found")
+	for _, staged := range []bool{false, true} {
+		assert.Equal(t, staleHeading+activationProtocolUnfit+activationProtocolContested, questionRefused(t, ed, staged))
+		assert.Equal(t, staleHeading+activationProtocolUnfit, unfittingForced(t, ed, staged))
+	}
 	after, err := ed.store.ReadFile(ed.originalPath)
 	require.NoError(t, err)
 	assert.Equal(t, before, string(after))
@@ -234,8 +257,8 @@ func TestActivationCommitsAfterViewRefresh(t *testing.T) {
 //
 // VALIDATES: AC-52: a commit that cannot tell whether the term was removed asks,
 // says so, names the term and the command that drops the change, and names no
-// force. A forced commit is refused for the same reason. Neither changes the
-// configuration.
+// force. AC-33: a forced commit is refused for the same reason, with that command.
+// Neither changes the configuration.
 // PREVENTS: a text that is not there taken for one without the term.
 func TestActivationWithoutItsTextIsRefused(t *testing.T) {
 	ed := activationSession(t, "set "+activationSetting, "deactivate "+activationSetting)
@@ -244,11 +267,7 @@ func TestActivationWithoutItsTextIsRefused(t *testing.T) {
 	require.NoError(t, ed.store.WriteFile(ed.originalPath, []byte(foreign), 0o600))
 	require.NoError(t, ed.RefreshCommittedView())
 
-	activationAsked(t, ed, activationCannotTell)
-	_, err := ed.CommitSessionForce()
-	require.ErrorIs(t, err, errChangeTextGone)
-	assert.ErrorContains(t, err, activationTerm)
-	assert.ErrorContains(t, err, "discard "+activationTerm)
+	activationAsked(t, ed, activationCannotTell, activationUnfitUntold)
 	after, err := ed.store.ReadFile(ed.originalPath)
 	require.NoError(t, err)
 	assert.Equal(t, foreign, string(after))

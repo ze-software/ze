@@ -793,7 +793,7 @@ func (e *Editor) SaveDraft() error {
 // other logins of the account have not saved. tree, meta and ops are the change
 // file the save left, which holds nothing unsaved of this session. saved is not
 // changed. The save is done by now, so changes that cannot be shown refuse
-// nothing: the view is saved without them, and saveNotice tells the operator.
+// nothing: the view is saved without them, and SaveNotice tells the operator.
 func (e *Editor) withOtherLogins(committed *config.Tree, saved savedDraft, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) savedDraft {
 	e.loginsUnshown = nil // Of an earlier save: that login can have saved or discarded since.
 	other := slices.ContainsFunc(ops, func(op config.StructuralOp) bool { return op.SessionKey() != e.session.ID })

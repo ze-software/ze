@@ -655,7 +655,7 @@ Every other conflict has a `fix:` line too, with the commands that end it:
 | STALE, on a setting | `commit now force applies your change, or discard <path> drops your changes there` |
 | LIVE | `commit now force applies your change and discards theirs, or discard <path> drops your changes there` |
 | a colleague's changes cannot be read | `commit now force applies your changes and discards none of theirs, or <user> runs discard all, which drops what cannot be read` |
-| STALE, on a rename whose source is gone or whose new name is taken | `discard <path> drops your changes there` |
+| STALE, on a change that no longer fits: a rename or a copy whose source is gone or whose new name is taken, or an activation in a removed entry | `discard <path> drops your changes there`. Force does not pass it |
 | an entry you delete changed since | `commit now force deletes it anyway, or discard <path> keeps it` |
 | an entry you set something in is not in the configuration | `commit now force publishes <entry> with that only, or discard <path> drops it` |
 
@@ -680,16 +680,50 @@ conflict when nobody else committed.
 <!-- source: internal/component/config/change_file.go -- PendingChange.Summary -->
 <!-- source: internal/component/config/confirm/confirm.go -- ErrPending -->
 
-A commit that holds a `deactivate` or an `activate` is refused when somebody else
-removed the entry around it since you made the change. Ze does not bring the entry
-back with your setting alone, also not with `commit now force`. Sometimes Ze cannot
-tell whether the entry was removed, because the configuration you made the change
-over is not stored any more, for example after the file was replaced outside Ze.
-The commit is then refused with "Ze cannot tell whether somebody removed <entry>".
-In both cases nothing is applied and your changes stay pending: `discard <entry>`
-drops those in that entry, and you can commit the rest.
+A rename, a copy, a `deactivate`, an `activate` and a change to one member of a list
+can stop fitting the configuration, because somebody committed something else since.
+`commit now force` is then refused too, with the same text about that change, and it
+does not ask about anything else. Nothing is applied, and your changes stay pending.
+For example, you set and deactivated a setting, and somebody removed the term around
+it:
+
+```
+Commit blocked by conflicts:
+commit refused: firewall table flags chain input term allow was removed from the configuration while you were editing
+    + firewall table flags chain input term allow then counter true
+    fix: discard firewall table flags chain input term allow then counter drops it
+  STALE firewall table flags chain input term allow then counter: you=deactivate firewall table flags chain input term allow then counter, committed=path removed
+    fix: discard firewall table flags chain input term allow then counter drops your changes there
+```
+
+Sometimes Ze cannot tell whether the entry was removed, because the configuration you
+made the change over is not stored any more, for example after the file was replaced
+outside Ze. The answer then says "Ze cannot tell whether somebody removed <entry>",
+and the same `discard` ends it.
+<!-- source: internal/component/cli/editor_commit_unfitting.go -- unfittingChanges, copyStaleConflict, toggleStaleConflict -->
 <!-- source: internal/component/cli/editor_activation_baseline.go -- targetIsNew, textGone -->
-<!-- test: internal/component/cli/editor_activation_refreshed_view_test.go TestActivationForcedAfterViewRefresh, TestActivationWithoutItsTextIsRefused -->
+<!-- test: internal/component/cli/editor_commit_unfitting_test.go TestUnfittingChangeNoticeAndRefusal, TestUnfittingChangesAreAllNamed, TestForcedCommitRefusesRenameThatDoesNotFit -->
+
+`save` never asks, and it always saves. When the next commit would be refused over a
+change that no longer fits, over an entry that was removed while you were editing, or
+over an entry that is only a colleague's pending change, each `save` says so, also when
+there is nothing new to save:
+
+```
+As things stand now, the next commit is refused:
+  STALE interface dummy target: you=rename interface dummy target to interface dummy moved, committed=rename source missing
+    fix: discard interface dummy target drops your changes there
+```
+
+The other questions wait for the commit. In an artifact, the same text is in the
+`warnings` of `ze request config artifact session save`. The web editor shows
+it after `save` in its terminal and after the save button.
+<!-- source: internal/component/cli/editor_save_notice.go -- SaveNotice, refusedNext -->
+<!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionOperation -->
+<!-- test: internal/component/cli/editor_commit_unfitting_test.go TestUnfittingChangeNoticeAndRefusal, TestSaveNoticeNamesColleaguesPendingEntry -->
+<!-- test: internal/component/config/cli/artifact_session_notice_test.go TestArtifactSaveWarnsOfUnfittingChange -->
+<!-- source: internal/component/web/cli_editor.go -- executeTerminalEditorCommand -->
+<!-- test: internal/component/web/graphical_actions_test.go TestWebSaveTellsWhatTheNextCommitRefuses -->
 
 A newly created list entry is a pending change even when it contains no leaf
 values. `show | changes` lists it as `set <entry path>`. Loading a block such as
@@ -713,7 +747,7 @@ deleted name. The commit then puts that entry in place of the committed one.
 What another login of your account typed there and did not save stays pending in
 that login. When you save and Ze cannot show it on your screen, the answer says why:
 your own changes are saved, and you save or discard the others in that login.
-<!-- source: internal/component/cli/editor_saved_draft.go -- saveNotice -->
+<!-- source: internal/component/cli/editor_save_notice.go -- SaveNotice -->
 <!-- source: internal/component/cli/editor_saved_delete.go -- restoreOtherAssignments -->
 
 Discarding a saved copy removes the new name and leaves the source as it is.

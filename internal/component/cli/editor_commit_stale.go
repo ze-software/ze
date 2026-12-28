@@ -28,6 +28,7 @@ type ownQuestion struct {
 	forced   string
 	discard  string
 	dropped  string
+	noticed  bool // A save tells about it already (SaveNotice).
 }
 
 // ownFix answers what ends question. force is that of conflictFix.
@@ -621,7 +622,9 @@ func (c *ownChanges) askMissing(entry *missingEntry) error {
 	}
 	var problem textbuf.Buffer
 	problem.Str(entry.present.String()).Str(why)
-	c.asked.own = append(c.asked.own, c.settingsQuestion(ConflictStale, entry.present, settings, problem.String()))
+	question := c.settingsQuestion(ConflictStale, entry.present, settings, problem.String())
+	question.noticed = true
+	c.asked.own = append(c.asked.own, question)
 	return nil
 }
 

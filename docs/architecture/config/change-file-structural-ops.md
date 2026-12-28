@@ -21,7 +21,8 @@ refused, so it cannot bring back an entry that another operator deleted. The tex
 behind the view alone does not tell this: a refresh can have replaced the one that
 still held the entry. The text of a digest is the committed one, or one that the
 history still stores. When neither has it, nobody can tell whether the ancestor
-was there, and the commit is refused with `discard <ancestor>` as the fix. The
+was there, and the commit is refused as well. Both refusals are the question about a
+change that does not fit, with `discard <path>` of the activation as the fix. The
 changes of an API session carry no digest, so its commit looks in the text behind
 the view alone.
 
@@ -903,11 +904,36 @@ created nor removed meanwhile, and then asks about:
 | an entry you set something in is only a colleague's pending change (LIVE), or was one and is not committed (STALE) | names the colleague, and lists everything you set in it | publishes the entry with that only. The colleague's changes stay pending, except a setting that both of you set |
 | a resume joined your deletion or rename of an entry with a setting of another session in it (LIVE) | lists the setting | publishes the entry with that only |
 
+A LIVE question about another login of the same account says "another login of yours"
+in place of the account name.
+
+A change that no longer fits is a rename, a copy, an activation, a deactivation or a
+change to one member of a leaf-list. The commit is run on a copy of the configuration
+to find it, and again without what the first `discard` would drop, so one refusal
+names every such change. The fix is the `discard <path>` that drops it, or
+`discard all` where no path does. An activation in an entry that was removed, with a
+setting there, gives two questions: one for the setting and one for the activation.
+
 A forced commit takes the pairs of changes that the last look found, and nothing
 else. It applies every change of the session or none. So when one of them does not
-fit, no question of that commit names `force`, also when the list has no line about
-the change that does not fit. A commit through the API asks none of this about
-colleagues: it checks its own changes against the committed configuration.
+fit, no question of that commit names `force`, and the forced commit is refused with
+the text of that change alone, as conflicts and not as an error. Over a commit that did
+not finish it is an error, which says that the change may already have been applied. A
+commit through the API asks none of this about colleagues: it checks its own changes
+against the committed configuration.
+
+A save asks nothing. `SaveNotice` tells what the next commit is refused over, at each
+save, also with nothing new to save. It has the changes that do not fit, the settings in
+a removed entry and those in a colleague's pending entry. It leaves the other rows to
+the commit. A session with an unfinished commit is told of that one instead. The
+terminal prints the notice, an artifact session has it in `warnings`, and the web editor
+shows it as the answer of `save`, in its terminal and with the button.
+<!-- source: internal/component/cli/editor_commit_unfitting.go -- unfittingChanges, unfittingNow, unfitConflict -->
+<!-- source: internal/component/cli/editor_save_notice.go -- SaveNotice, refusedNext -->
+<!-- test: internal/component/cli/editor_commit_unfitting_test.go TestUnfittingChangeNoticeAndRefusal, TestUnfittingChangesAreAllNamed, TestForcedCommitRefusesRenameThatDoesNotFit, TestSaveNoticeNamesColleaguesPendingEntry, TestLiveQuestionNamesOwnLogin -->
+<!-- test: internal/component/config/cli/artifact_session_notice_test.go TestArtifactSaveWarnsOfUnfittingChange -->
+<!-- source: internal/component/web/cli_editor.go -- executeTerminalEditorCommand -->
+<!-- test: internal/component/web/graphical_actions_test.go TestWebSaveTellsWhatTheNextCommitRefuses -->
 <!-- source: internal/component/cli/editor_commit_questions.go -- askForCommit, commitQuestions, refusedQuestions, colleagueChanges -->
 <!-- test: internal/component/cli/editor_commit_questions_test.go TestDeleteKeepsColleagueEditCommit, TestRenameKeepsColleagueLeafCommit, TestContestedLeafLastSavedCommit, TestUnreadableColleagueCommit, TestQuestionWithUnfittingChangeNamesNoForce -->
 <!-- test: internal/component/cli/editor_commit_own_changes_test.go TestCommitIsJudgedByItsOwnChanges -->

@@ -54,7 +54,8 @@ func (e *Editor) activationBaselines(ops []config.StructuralOp, typed *typedChan
 // targetIsNew reports whether the first ancestor of target that tree lacks was
 // in none of the texts that the session worked over: the one behind the view,
 // and those that its changes in that ancestor were typed against. until counts
-// the operations that ran.
+// the operations that ran, so ops has the activation there. It does not fit when
+// one of those texts is gone, because nobody can tell then.
 func (b *activationBaselines) targetIsNew(tree *config.Tree, target []string, until int) (bool, error) {
 	schema := b.editor.schema
 	opened, err := b.editor.openedText()
@@ -84,6 +85,9 @@ func (b *activationBaselines) targetIsNew(tree *config.Tree, target []string, un
 			continue
 		}
 		over, err := b.typedOver(entry, missing)
+		if errors.Is(err, errChangeTextGone) {
+			return false, &unfitOperation{op: b.ops[until], cause: err}
+		}
 		if err != nil {
 			return false, err
 		}

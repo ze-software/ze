@@ -109,28 +109,27 @@ func TestSessionActivationRefusesRemovedCommittedAncestor(t *testing.T) {
 			competing, err := config.NewParser(ed.schema).Parse(foreign)
 			require.NoError(t, err, "the competing commit must be a real schema-valid tree")
 			require.NoError(t, ed.store.WriteFile(path, []byte(foreign), 0o600))
-			commit := ed.CommitSession
+			// AC-33: the activation does not fit, so each commit is refused before it
+			// saves, forced or not, and writes nothing. AC-52: where the term itself
+			// is gone, the commit also asks about the setting in it.
+			question := ""
 			if lost == "list ancestor" {
-				// AC-52: the term is gone, so the commit asks before it saves. A
-				// forced commit saves, and is refused because the activation does
-				// not fit. What follows holds after both.
-				activationAsked(t, ed, activationCannotTell)
-				commit = ed.CommitSessionForce
+				question = activationCannotTell
 			}
-			_, err = commit()
-			require.ErrorContains(t, err, "path not found")
+			activationAsked(t, ed, question, activationUnfit)
+			// A save goes through, and computes the draft from the configuration of
+			// that moment. Everything that is saved stays.
+			require.NoError(t, ed.SaveDraft())
 			after, readErr := ed.store.ReadFile(path)
 			require.NoError(t, readErr)
 			assert.Equal(t, foreign, string(after), "activation cannot resurrect a removed committed ancestor")
 			after, readErr = ed.store.ReadFile(changePath)
 			require.NoError(t, readErr)
 			assert.Equal(t, pending, after)
-			// The commit saves first, and a save computes the draft from the
-			// configuration of that moment. Everything that is saved stays.
 			kept, readErr := ed.readSavedDraft(ed.store)
 			require.NoError(t, readErr)
-			assert.Equal(t, draft.record, kept.record, "a refusal retains the saved operations")
-			assert.Equal(t, owned, kept.meta.SessionEntries(ed.schema, session.ID), "a refusal retains the saved assignments")
+			assert.Equal(t, draft.record, kept.record, "a refusal and a save retain the saved operations")
+			assert.Equal(t, owned, kept.meta.SessionEntries(ed.schema, session.ID), "a refusal and a save retain the saved assignments")
 			split := func(tree *config.Tree) (counter, others []string) {
 				for line := range strings.SplitSeq(config.SerializeSet(tree, ed.schema), "\n") {
 					if strings.Contains(line, "term allow then counter") {

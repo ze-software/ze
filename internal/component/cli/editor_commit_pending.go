@@ -29,7 +29,9 @@ func (c *ownChanges) askPending(entry *missingEntry, settings []config.PendingCh
 		} else {
 			problem.Str(name).Str(" was another user's pending change when you typed, and it is not in the configuration")
 		}
-		c.asked.own = append(c.asked.own, c.settingsQuestion(ConflictStale, entry.present, settings, problem.String()))
+		question := c.settingsQuestion(ConflictStale, entry.present, settings, problem.String())
+		question.noticed = true
+		c.asked.own = append(c.asked.own, question)
 		return nil
 	}
 
@@ -55,7 +57,7 @@ func (c *ownChanges) askPending(entry *missingEntry, settings []config.PendingCh
 		problem.Str(". You both set ").Str(contested[i].Path).Str(", to different values")
 	}
 	question := c.settingsQuestion(ConflictLive, entry.present, slices.Concat(settings, contested), problem.String())
-	question.conflict.OtherUser = users[0]
+	question.conflict.OtherUser, question.noticed = c.editor.names(users[:1]), true
 	if len(contested) != 0 {
 		var forced textbuf.Buffer
 		forced.Str("publishes ").Str(name).Str(" with your settings only and discards theirs to ")
@@ -145,7 +147,7 @@ func (c *ownChanges) joinMoves(entry *missingEntry, settings []config.PendingCha
 		if !meets {
 			continue
 		}
-		joined = true
+		joined, question.noticed = true, true
 		if c.editor.publishesPart(c.view.committed, question.met) {
 			continue // It says so already.
 		}

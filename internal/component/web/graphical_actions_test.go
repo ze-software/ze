@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -167,6 +168,35 @@ func TestGraphicalActionsRestoreAStableRevision(t *testing.T) {
 	before := config.Serialize(mgr.snapshotTree("testuser"), schema)
 	requireStatus(t, http.StatusBadRequest, graphicalActionRequest(t, handler, "rollback", "", url.Values{"revision": {"/not-in-this-history"}}))
 	assert.Equal(t, before, config.Serialize(mgr.snapshotTree("testuser"), schema))
+}
+
+// TestWebSaveTellsWhatTheNextCommitRefuses renames an interface and saves in the
+// web terminal and with the button, before and after the interface goes from the
+// configuration.
+//
+// VALIDATES: AC-33 in the browser: each save succeeds, and names the rename, the
+// cause and the discard that drops it. With nothing to tell it says one line.
+// PREVENTS: a notice that the web drops, so its user learns only at the commit.
+func TestWebSaveTellsWhatTheNextCommitRefuses(t *testing.T) {
+	const saved = "Changes saved to draft"
+	mgr, schema, tree, configPath := setupCLITerminalYANGTest(t)
+	terminal := HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr, schema, tree, nil, nil, nil)
+	button := HandleGraphicalAction(mgr, schema, nil, nil, nil, nil)
+	rename := graphicalActionRequest(t, button, "rename", "interface/ethernet/eth0", url.Values{"target": {"uplink"}})
+	requireStatus(t, http.StatusOK, rename)
+	assert.Equal(t, saved, runTerminalCommand(t, terminal, "save").Output)
+
+	gone := strings.Replace(terminalScopedConfig, "ethernet eth0", "ethernet eth9", 1)
+	require.NotEqual(t, terminalScopedConfig, gone)
+	require.NoError(t, mgr.store.WriteFile(configPath, []byte(gone), 0o600))
+
+	want := saved + "\nAs things stand now, the next commit is refused:\n" +
+		"  STALE interface ethernet eth0: you=rename interface ethernet eth0 to interface ethernet uplink, committed=rename source missing\n" +
+		"    fix: discard interface ethernet eth0 drops your changes there"
+	assert.Equal(t, want, runTerminalCommand(t, terminal, "save").Output)
+	pressed := graphicalActionRequest(t, button, "save", "", nil)
+	requireStatus(t, http.StatusOK, pressed)
+	assert.Equal(t, want, pressed.Body.String())
 }
 
 // TestGraphicalActionsRefreshEntryNavigation proves successful structural

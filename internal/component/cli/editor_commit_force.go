@@ -25,7 +25,8 @@ import (
 // conflicts LIVE is removed from that user's change file, or from the shared
 // draft when that user already saved it, no other change of
 // theirs is touched, and that user's editor is told who discarded what. A STALE
-// conflict involves no other user's pending change, so it discards nothing.
+// conflict involves no other user's pending change, so it discards nothing. A
+// change that does not fit the configuration still refuses, as in CommitSession.
 func (e *Editor) CommitSessionForce() (*CommitResult, error) {
 	return e.commitSession(true, sourceaccess.LocalCommitOrigin())
 }

@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -71,6 +72,9 @@ func TestSessionCopiedEntryRenameCommit(t *testing.T) {
 
 // TestSessionCopiedEntryRenameConcurrentCommit refuses foreign committed
 // collisions and a removed original source without consuming saved intent.
+//
+// VALIDATES: AC-33: the commit names the change that does not fit, the cause and
+// the discard that drops it, and a forced commit is refused with the same text.
 func TestSessionCopiedEntryRenameConcurrentCommit(t *testing.T) {
 	for _, candidate := range []bool{false, true} {
 		for _, foreign := range []string{"source removed", "copied", "final"} {
@@ -108,19 +112,21 @@ func TestSessionCopiedEntryRenameConcurrentCommit(t *testing.T) {
 				} else {
 					result, err = ed.CommitSession()
 				}
-				switch foreign {
-				case "final":
-					require.NoError(t, err)
-					require.NotNil(t, result)
-					require.Len(t, result.Conflicts, 1)
-					assert.Equal(t, ConflictStale, result.Conflicts[0].Type)
-					assert.Equal(t, "rename destination already exists", result.Conflicts[0].OtherValue)
-					assert.Zero(t, result.Applied)
-				case "copied":
-					require.ErrorContains(t, err, "already exists")
-				default:
-					require.ErrorContains(t, err, "not found")
-				}
+				want := map[string]struct{ path, change, cause string }{
+					"source removed": {"interface dummy copied", "copy interface dummy source to interface dummy copied", "copy source missing"},
+					"copied":         {"interface dummy copied", "copy interface dummy source to interface dummy copied", "copy destination already exists"},
+					"final":          {"interface dummy final", "rename interface dummy copied to interface dummy final", "rename destination already exists"},
+				}[foreign]
+				require.NoError(t, err)
+				require.NotNil(t, result)
+				require.Len(t, result.Conflicts, 1)
+				assert.Equal(t, ConflictStale, result.Conflicts[0].Type)
+				assert.Equal(t, want.cause, result.Conflicts[0].OtherValue)
+				assert.Zero(t, result.Applied)
+				text := staleHeading + "  STALE " + want.path + ": you=" + want.change + ", committed=" + want.cause + "\n" +
+					"    fix: discard " + want.path + " drops your changes there\n"
+				assert.Equal(t, text, commitConflictsText(result.Conflicts))
+				assert.Equal(t, text, unfittingForced(t, ed, candidate), "force does not pass it")
 				assert.Empty(t, content, "a refusal cannot stage a candidate")
 				after, readErr := ed.store.ReadFile(configPath)
 				require.NoError(t, readErr)
@@ -128,6 +134,8 @@ func TestSessionCopiedEntryRenameConcurrentCommit(t *testing.T) {
 				after, readErr = ed.store.ReadFile(changePath)
 				require.NoError(t, readErr)
 				assert.Equal(t, string(before), string(after), "a refusal must retain the complete structural program")
+				require.NoError(t, ed.DiscardSessionPath(strings.Fields(want.path)))
+				assert.Empty(t, ed.SaveNotice(), "the discard that the refusal names ends it")
 			})
 		}
 	}

@@ -29,11 +29,11 @@ func TestSaveNoticeEndsWithItsReason(t *testing.T) {
 	store, _, configPath := noteStopStore(t, "versioned")
 	ed := resumeAt(t, store, configPath, 1)
 	ed.loginsUnshown = errors.New("the rename does not fit")
-	require.Contains(t, ed.saveNotice(), "What another login of yours typed")
+	require.Contains(t, ed.SaveNotice(), "What another login of yours typed")
 
 	require.NoError(t, noteSetRouter(ed, noteFirstRouter))
 	require.NoError(t, ed.SaveDraft())
-	assert.Empty(t, ed.saveNotice())
+	assert.Empty(t, ed.SaveNotice())
 }
 
 // TestOfflineCommitClearsCandidateWithoutVersion commits in a store that no

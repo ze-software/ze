@@ -418,6 +418,9 @@ func (e *Editor) refuseUnfinished(guard storage.WriteGuard) error {
 type unfitOperation struct {
 	op    config.StructuralOp
 	cause error
+	// tree is the configuration when op did not fit. The checks that ask about
+	// op set it (structuralOpConflicts, dryRun), and it is nil elsewhere.
+	tree *config.Tree
 }
 
 func (u *unfitOperation) Error() string { return u.cause.Error() }
@@ -434,7 +437,12 @@ func (e *Editor) unfitAfter(earlier noteState, err error) error {
 	if !found {
 		return err
 	}
-	path := unfit.op.SourcePath(e.schema) // A member operation has its member in it.
+	return e.unfitUnfinished(unfit.op.SourcePath(e.schema), err) // A member operation has its member in it.
+}
+
+// unfitUnfinished says that the change at path, from a commit that did not
+// finish, does not fit. err is the cause.
+func (e *Editor) unfitUnfinished(path string, err error) error {
 	var problem textbuf.Buffer
 	problem.Str("your change at ").Str(path).Str(" does not fit the configuration as it is now, so nothing was committed")
 	return opererr.Wrap(err, problem.String(),

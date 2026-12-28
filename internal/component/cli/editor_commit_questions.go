@@ -6,6 +6,8 @@
 // Related: editor_commit_stale.go -- askOwnChanges, what moved under the changes of the session
 // Related: editor_commit_pending.go -- askPending, an entry that only a colleague's pending change makes
 // Related: editor_commit_joined.go -- askJoined, the changes that a resume joined
+// Related: editor_commit_unfitting.go -- unfittingChanges, the changes that force does not pass
+// Related: editor_save_notice.go -- SaveNotice, which tells some of it at a save
 // Related: editor_set_again.go -- a deletion whose entry was set again
 // Related: conflicts_text.go -- prints the questions, and writes their fixes
 
@@ -38,11 +40,11 @@ type commitQuestions struct {
 	// unfitting holds the changes of the session that no longer fit the committed
 	// configuration, and contested its settings whose committed value moved.
 	unfitting, contested []Conflict
-	// unfit is the first operation that cannot be applied, when no conflict
-	// describes it.
+	// unfit is the first operation that cannot be applied and that no discard of a
+	// path drops, so no conflict describes it.
 	unfit error
-	// blocked says that a forced commit would fail as well, for a change that
-	// none of the questions is about.
+	// blocked says that a forced commit would fail as well, for a reason that none
+	// of the questions is about.
 	blocked bool
 	// own asks what became of the entries that the session changed. A forced
 	// commit takes nothing from a colleague for one of these.
@@ -59,6 +61,8 @@ type liveQuestion struct {
 	conflict Conflict
 	discard  string
 	met      *meeting
+	// noticed says that a save tells about it already (SaveNotice).
+	noticed bool
 }
 
 // asks counts the questions, those about a contested value and those about a
@@ -154,69 +158,46 @@ func (e *Editor) commitQuestions(guard storage.WriteGuard, merge *commitMerge) (
 		}
 		merge = &commitMerge{tree: tree, entries: entries, ops: withoutCommittedSources(e.schema, tree, ops)}
 	}
-	if err := e.askCommitted(asked, merge); err != nil {
+	if err := e.askCommitted(guard, asked, merge); err != nil {
 		return nil, err
 	}
 	if err := e.askOwnChanges(guard, asked, &view, stored, entries, ops); err != nil {
 		return nil, fmt.Errorf("commit conflict check: %w", err)
-	}
-	if len(asked.unfitting) == 0 && asked.unfit == nil && asked.asks()+len(asked.contested) != 0 {
-		asked.blocked = !e.commitFits(guard, merge)
 	}
 	return asked, nil
 }
 
 // askCommitted asks about each change of merge that the committed configuration
 // has moved under.
-func (e *Editor) askCommitted(asked *commitQuestions, merge *commitMerge) error {
-	var err error
-	asked.unfitting, err = structuralOpConflicts(merge.tree, e.schema, merge.ops)
+func (e *Editor) askCommitted(guard storage.WriteGuard, asked *commitQuestions, merge *commitMerge) error {
+	asked.unfitting, asked.unfit = e.unfittingChanges(guard, merge)
+	contested, err := e.entryStaleConflicts(merge.tree, merge.ops, merge.entries)
 	if err != nil {
-		asked.unfitting, asked.unfit = nil, fmt.Errorf("commit structural changes: %w", err)
-		return nil
-	}
-	asked.unfitting = append(asked.unfitting, e.memberOpConflicts(merge.tree, merge.ops, merge.entries)...)
-	asked.contested, err = e.entryStaleConflicts(merge.tree, merge.ops, merge.entries)
-	return err
-}
-
-// commitFits runs the merge on a copy, and reports whether every operation
-// applies. An activation that cannot be judged does not. An error of another kind
-// is the commit's own to report.
-func (e *Editor) commitFits(guard storage.WriteGuard, merge *commitMerge) bool {
-	tree := merge.tree.Clone()
-	applyEntries := func() error {
-		_, err := e.applyCommitEntries(tree, merge.entries)
+		if asked.unfit != nil {
+			return nil //nolint:nilerr // The same operation fails both, and unfit reports it.
+		}
 		return err
 	}
-	err := e.applyStructuralOpsAroundEntries(tree, merge.ops, &typedChanges{entries: merge.entries, guard: guard}, applyEntries, nil)
-	if errors.Is(err, errChangeTextGone) {
-		return false
-	}
-	_, unfit := errors.AsType[*unfitOperation](err)
-	return !unfit
+	asked.contested = contested
+	return nil
 }
 
 // refusedQuestions answers the conflicts that refuse the commit. A forced commit
-// passes them all, but not an operation that cannot be applied.
+// passes them all, except those about a change that does not fit: that one is
+// refused with the text of a plain commit, and nothing else is asked beside it.
 //
 // Force is named only where it helps. A forced commit applies every change of the
 // session or none, so one change that does not fit takes force out of the fix of
 // every other question.
 func (e *Editor) refusedQuestions(asked *commitQuestions, force bool, earlier noteState) ([]Conflict, error) {
+	if force {
+		return e.refusedForced(asked, earlier)
+	}
 	if asked.unfit != nil {
-		if force {
-			return nil, e.unfitAfter(earlier, asked.unfit)
-		}
-		if asked.asks() == 0 {
+		if asked.asks()+len(asked.contested)+len(asked.unfitting) == 0 {
 			return nil, e.unfitAfter(earlier, asked.unfit)
 		}
 		asked.blocked = true
-	}
-	if force {
-		// A forced commit that still has something in unfitting fails when it
-		// applies it. A question in place of that error belongs here.
-		return nil, nil
 	}
 
 	commands := e.sessionCommands()
@@ -244,6 +225,23 @@ func (e *Editor) refusedQuestions(asked *commitQuestions, force bool, earlier no
 		asked.contested[i].Unforceable = asked.blocked
 	}
 	return append(conflicts, e.refusedStale(asked.unfitting, asked.contested).Conflicts...), nil
+}
+
+// refusedForced answers what refuses a forced commit. Over a commit that did not
+// finish, the operator has to know that the change can be applied already, so the
+// answer is that error.
+func (e *Editor) refusedForced(asked *commitQuestions, earlier noteState) ([]Conflict, error) {
+	if len(asked.unfitting) == 0 {
+		if asked.unfit != nil {
+			return nil, e.unfitAfter(earlier, asked.unfit)
+		}
+		return nil, nil
+	}
+	if earlier == noteNeither {
+		first := &asked.unfitting[0]
+		return nil, e.unfitUnfinished(first.Path, errors.New(first.OtherValue))
+	}
+	return e.refusedStale(asked.unfitting, nil).Conflicts, nil
 }
 
 // changesFrom answers entries and ops as pending changes, each once.
@@ -496,6 +494,7 @@ func (e *Editor) meetingQuestion(guard storage.WriteGuard, stored savedDraft, co
 	first := &met.pairs[0]
 	if met.kind == meetingPlain {
 		conflict := first.conflict
+		conflict.OtherUser = e.names([]string{conflict.OtherUser})
 		conflict.Changes = e.listChanges([]config.PendingChange{first.other})
 		return liveQuestion{conflict: conflict, discard: discardPathOf(first.mine), met: met}
 	}
@@ -519,15 +518,16 @@ func (e *Editor) meetingQuestion(guard storage.WriteGuard, stored savedDraft, co
 			discard = met.at
 		}
 	}
-	conflict.Problem = met.problem(e.publishesPart(committed, met))
+	conflict.OtherUser = e.names([]string{conflict.OtherUser})
+	conflict.Problem = met.problem(conflict.OtherUser, e.publishesPart(committed, met))
 	conflict.Changes = e.listChanges(listed)
 	return liveQuestion{conflict: conflict, discard: discard, met: met}
 }
 
-// problem says how the two sides meet. part says that the new name of the
-// colleague's rename or copy would be published without what it was made from.
-func (m *meeting) problem(part bool) string {
-	user := m.pairs[0].conflict.OtherUser
+// problem says how the two sides meet. user names the other one (Editor.names).
+// part says that the new name of the colleague's rename or copy would be
+// published without what it was made from.
+func (m *meeting) problem(user string, part bool) string {
 	var b textbuf.Buffer
 	if m.kind == meetingDeletion {
 		if m.yours {

@@ -321,19 +321,6 @@ func (e *Editor) DraftNotice() string {
 	return UnreadDraftNotice(e.draftProblem)
 }
 
-// saveNotice answers what the operator has to be told after a save: that what
-// another login of the account typed is not on the screen, and that an earlier
-// commit did not finish. A save asks nothing, and the next commit will.
-func (e *Editor) saveNotice() string {
-	if e.loginsUnshown == nil {
-		return e.UnfinishedCommitNotice()
-	}
-	var notice textbuf.Buffer
-	return notice.Str("Your changes are saved. What another login of yours typed and did not save is not shown here:\n").
-		Err(e.loginsUnshown).Str("\nSave it in that login, or type discard all there.\n").
-		Str(e.UnfinishedCommitNotice()).String()
-}
-
 // UnreadDraftNotice is the text of DraftNotice for problem, which MUST be the
 // error of the operation that could not show the saved draft.
 func UnreadDraftNotice(problem error) string {

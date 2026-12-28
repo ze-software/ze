@@ -17,7 +17,8 @@ import (
 // validate. It first finishes what earlier commits of the account left behind,
 // so it refuses as the commit would: beside one that the daemon still applies,
 // and, unless force is set, over one that did not finish. What the commit would
-// ask about comes next, as a *contract.ConflictError. A caller that
+// ask about comes next, as a *contract.ConflictError, and with force that is only
+// a change that does not fit the configuration. A caller that
 // validates before it commits MUST call it with the force of that commit, and
 // MUST read OriginalContent after it, because finishing an earlier commit can
 // move the committed text. The commit repeats these checks under its own lock.

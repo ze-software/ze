@@ -424,14 +424,14 @@ func structuralOpConflicts(tree *config.Tree, schema *config.Schema, ops []confi
 		switch op.Type {
 		case config.StructuralOpRename, config.StructuralOpCopyEntry:
 			if err := applyStructuralOps(working, schema, []config.StructuralOp{*op}); err != nil {
-				return nil, &unfitOperation{op: *op, cause: err}
+				return nil, &unfitOperation{op: *op, cause: err, tree: working}
 			}
 		case config.StructuralOpDeleteEntry, config.StructuralOpDeleteContainer, config.StructuralOpDeleteList:
 			if refuseUnaddressable(schema, op) != nil {
 				continue // Logged. It removes nothing, and the commit refuses it.
 			}
 			if err := applyStructuralOps(working, schema, []config.StructuralOp{*op}); err != nil {
-				return nil, &unfitOperation{op: *op, cause: err}
+				return nil, &unfitOperation{op: *op, cause: err, tree: working}
 			}
 		}
 	}

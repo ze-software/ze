@@ -478,7 +478,7 @@ func (e *Editor) deltaToggleTargetConflicts(
 			Path:          pathKey,
 			Type:          ConflictStale,
 			MyValue:       op.PendingChange(e.schema).Summary(e.schema),
-			OtherValue:    "path removed",
+			OtherValue:    conflictPathRemoved,
 			PreviousValue: deltaConflictPresent,
 		})
 	}
