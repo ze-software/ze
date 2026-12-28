@@ -93,7 +93,12 @@ func prepareL3VPNPEVPPFRRPeers(peers []interoplab.PeerConfig, root, rendered str
 	)
 	zePeer.Arguments = append(stripEntrypointArguments(zePeer.Arguments), dockerEntrypointFlag, l3vpnVPPZeBinaryTarget)
 	zePeer.Command = []string{niBGPZeStartVerb, l3vpnVPPZeRunConfig}
-	zePeer.Prestart = l3vpnVPPPrestartScript() + zePeer.Prestart
+	if zePeer.Prestart != "" {
+		if !strings.HasSuffix(zePeer.Prestart, "\n") {
+			zePeer.Prestart += "\n"
+		}
+	}
+	zePeer.Prestart += l3vpnVPPPrestartScript()
 	zePeer.LogFiles = append(slices.Clone(zePeer.LogFiles), l3vpnVPPLogFile, l3vpnVPPStdoutLogFile)
 	zePeer.DiagnosticCommands = append(slices.Clone(zePeer.DiagnosticCommands),
 		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "interface"},

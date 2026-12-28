@@ -165,7 +165,7 @@ func TestPrepareL3VPNPEVPPFRRPeers(t *testing.T) {
 	const fakeRendered = "/tmp/rendered/l3vpn-pe-vpp-frr"
 
 	peers, err := prep([]interoplab.PeerConfig{
-		{Name: "ze"},
+		{Name: "ze", Prestart: "ip link add link eth0 name eth1 type vlan id 103\n"},
 		{Name: peerFRR},
 	}, fakeRoot, fakeRendered)
 	if err != nil {
@@ -203,6 +203,11 @@ func TestPrepareL3VPNPEVPPFRRPeers(t *testing.T) {
 		if !strings.Contains(ze.Prestart, wantPre) {
 			t.Errorf("ze.Prestart missing %q:\n%s", wantPre, ze.Prestart)
 		}
+	}
+	vlanPos := strings.Index(ze.Prestart, "type vlan id 103")
+	hostPos := strings.Index(ze.Prestart, "create host-interface name eth1")
+	if vlanPos < 0 || hostPos < 0 || vlanPos > hostPos {
+		t.Errorf("ze.Prestart created host-interface before VLAN link (vlan=%d, host=%d):\n%s", vlanPos, hostPos, ze.Prestart)
 	}
 
 	frr := peers[1]
