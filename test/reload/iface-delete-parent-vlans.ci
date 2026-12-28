@@ -1,0 +1,77 @@
+# Can one live commit remove a dummy and both its VLANs while keeping other links?
+# The pruneOrder unit test checks the names. Only a running daemon can prove
+# that the editor commits the change and Linux removes the intended devices.
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=zdforeign
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.interface:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=reload.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+interface {
+	backend kernel;
+	dummy zdparent {
+		unit 100 { vlan-id 100; }
+		unit 200 { vlan-id 200; }
+	}
+	dummy zdkeep { mtu 1400; }
+}
+EOF_CONF
+
+tmpfs=edit.script:terminator=EOF_SCRIPT
+send delete interface dummy zdparent
+send commit now
+wait Session committed:
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start reload.conf:ready=Ze running.
+reject=stderr:pattern=panic
+# The transaction removes the dummy through remove-interface. Linux takes
+# its VLANs with it. The separate pruneOrder test covers the reconcile path.
+expect=stderr:contains=interface config operation journal committed
+
+cmd=foreground:seq=3:exec=ip link show:exit=0
+expect=stdout:contains=: zdparent:
+expect=stdout:contains=: zdkeep:
+expect=stdout:contains=: zdforeign:
+cmd=foreground:seq=4:exec=ip -d link show dev zdparent.100:exit=0
+expect=stdout:contains=zdparent.100@zdparent:
+expect=stdout:pattern=vlan .*id 100\b
+cmd=foreground:seq=5:exec=ip -d link show dev zdparent.200:exit=0
+expect=stdout:contains=zdparent.200@zdparent:
+expect=stdout:pattern=vlan .*id 200\b
+
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT reload.conf edit.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=7:exec=ip link show:exit=0
+expect=stdout:contains=: zdkeep:
+expect=stdout:contains=: zdforeign:
+reject=stdout:pattern=(?m)^\d+: zdparent(\.(100|200))?[@:]
+cmd=stop:seq=8:name=daemon:signal=term

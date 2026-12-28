@@ -8,10 +8,10 @@
 | Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release (IEEE 802.1ad stacked VLANs). Single-tag 802.1Q units stay shipped and required |
 | RFC gaps | - |
-| Depends | spec-iface-delete-parent-before-vlan-rolls-back.md |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-08 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -39,8 +39,8 @@ vif-c <id>`; Ze offers one 802.1Q tag per unit only.
   → Constraint: a VLAN sub-interface inherits its parent's MAC and must not answer the parent's `mac match`; a second level inherits too
 - [ ] `docs/architecture/iface/vlan-qos-map.md` - per-unit PCP maps
   → Constraint: QoS maps apply to the tag the unit creates; which tag (outer or inner) carries the map is a design decision
-- [ ] `plan/release/fixes/spec-iface-delete-parent-before-vlan-rolls-back.md` - deleting a parent with VLAN units fails by map order
-  → Constraint: QinQ deepens the same ordering problem; teardown must be deepest first, and that fix lands first
+- [ ] `test/reload/iface-delete-parent-vlans.ci` and `internal/component/iface/config_apply.go` (`pruneOrder`)
+  → Constraint: keep single-tag deletion working and remove inner VLANs before outer VLANs during reconciliation.
 
 ## Current Behavior (MANDATORY)
 
@@ -64,7 +64,7 @@ vif-c <id>`; Ze offers one 802.1Q tag per unit only.
 | VLAN unit create | `config_apply.go` unit loop, `Backend.CreateVLAN`, `VLANSpec` | Creates `<parent>.<id>` 802.1Q, journaled | Extends: `VLANSpec` gains the tag protocol; the S-VLAN is a VLAN on the parent and the C-VLAN a VLAN on the S-VLAN |
 | Unit device naming | `config_apply.go` `unitOSName` | Composes the kernel name of a unit | Extends: two-level names must fit IFNAMSIZ (15); `enp3s0f1.4094.4094` does not |
 | VLAN QoS maps | `UpdateVLANQoSMap`, `vlan-qos-map.md` | PCP maps per unit | Extends to the chosen tag |
-| Parent-before-VLAN teardown fix | `spec-iface-delete-parent-before-vlan-rolls-back.md` | Skeleton: ordering defect for one level | Depends on it; this spec adds the second level |
+| VLAN removal order | `config_apply.go` `pruneOrder` | Reconciliation sorts VLANs before other devices | Extend the order to remove inner VLANs before their outer VLANs. |
 | DHCP client per unit | `internal/plugins/iface/dhcp` | Runs a client per configured unit device | Extends: stopped before its device is deleted |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
