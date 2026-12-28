@@ -1,6 +1,7 @@
 // Design: docs/architecture/fleet-interface.md -- the device Config tab, its divergence resolution, and what the manage pages share
 // Related: page_config.templ -- draws the tab, its sections and the side panel with a diff
 // Related: handler_rollouts.go, handler_audit.go, handler_admin.go -- the other pages of the manage family
+// Related: table.go -- deviceFilterOver, which judges the target of a rollout
 // Related: register_manage_pages.go -- registers the pages, tabs and fragments of this family
 //
 // The Config tab reads the configuration the hub holds for one device, its
@@ -77,7 +78,7 @@ var manageActions = map[string]string{
 	"resume":          "Resume the rollout",
 	"abort":           "Abort the rollout",
 	"force-complete":  "Force the rollout complete",
-	"start-rollout":   "Start the rollout",
+	rolloutStartKey:   "Start the rollout",
 	"add-device":      "Add the device",
 	"edit-device":     "Edit the device",
 	"remove-device":   "Remove the device",
@@ -119,8 +120,9 @@ func manageForm(request *PageRequest) ManageFormView {
 // manageActionAnswer answers the toast of one prototype action. The item
 // field is the action's key and its target. An action nobody declared
 // answers an error toast that names it, since the form's answer is swapped
-// nowhere else.
-func manageActionAnswer(_ context.Context, _ *PageRequest, form url.Values) (ToastView, error) {
+// nowhere else. A rollout over a refused target answers the refusal: the page can
+// have been drawn while the part its filter reads still answered.
+func manageActionAnswer(_ context.Context, request *PageRequest, form url.Values) (ToastView, error) {
 	key, target, _ := strings.Cut(form.Get(paramItem), manageActionSep)
 
 	word, known := manageActions[key]
@@ -130,6 +132,11 @@ func manageActionAnswer(_ context.Context, _ *PageRequest, form url.Values) (Toa
 			Message: textbuf.New().Str("The fleet interface has no action named ").Quoted(echoText(key)).Str(".").String(),
 			Detail:  "Nothing was done. Reload the page to get its current actions.",
 		}, nil
+	}
+	if key == rolloutStartKey {
+		if _, err := deviceFilterOver(request.Snapshot.Views, request.Address.View.Filter); err != nil {
+			return ToastView{}, err
+		}
 	}
 
 	detail := textbuf.New().Str(word)

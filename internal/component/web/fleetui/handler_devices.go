@@ -168,12 +168,16 @@ type devicesTable struct {
 	// where the address was refused.
 	query   DeviceQuery
 	refusal string
+	// unfiltered means the filter was refused, so the rows are every device of
+	// the object and none of them is known to match.
+	unfiltered bool
 }
 
 // queryDevicesTable answers the page of the table over scope that view asks
-// for. A filter the grammar refuses is dropped and a sort column the table
-// lacks is the default one, each with its refusal, so the operator sees rows
-// and the reason: the refusal names the bad term and the valid fields.
+// for. A refused filter is dropped and a refused sort is the default one, each
+// with its refusal, so the operator sees rows and the reason: the refusal names
+// the bad term and the valid fields, or the part of the data source that gave no
+// answer.
 func queryDevicesTable(scope []DeviceView, view ViewParams) (devicesTable, error) {
 	table := devicesTable{query: DeviceQuery{Filter: view.Filter, Sort: view.Sort, Page: view.Page, Size: view.Size}}
 	refusals := make([]string, 0, 2)
@@ -182,6 +186,7 @@ func queryDevicesTable(scope []DeviceView, view ViewParams) (devicesTable, error
 	if errors.Is(err, ErrFilterRefused) {
 		refusals = append(refusals, devicesRefusalText(err, devicesUnfiltered))
 		table.query.Filter = ""
+		table.unfiltered = true
 		answer, err = QueryDevices(scope, table.query)
 	}
 	if errors.Is(err, ErrSortRefused) {
@@ -290,12 +295,17 @@ func devicesCount(count int) string {
 
 // devicesQueryRow fills the query row: the filter as the address holds it,
 // the assisted menus that write a term into it, the saved filters, and the
-// count of the rows the filter keeps out of the object's devices.
+// count of the rows the filter keeps out of the object's devices. For a refused
+// filter the count says that the devices are not filtered: "44 of 44" would read
+// as if each matched.
 func devicesQueryRow(
 	ctx context.Context, request *PageRequest, scope []DeviceView, base ViewParams, table *devicesTable,
 ) *QueryRowView {
 	matches := textbuf.New().Int(int64(table.answer.Page.Total)).Str(" of ").
 		Int(int64(len(scope))).Byte(' ').Str(devicesSubject).Slice()
+	if table.unfiltered {
+		matches = devicesCount(len(scope)) + ", unfiltered"
+	}
 
 	saved := devicesSavedMenu(ctx, request, base)
 
@@ -427,12 +437,15 @@ func devicesSavedMenu(ctx context.Context, request *PageRequest, base ViewParams
 
 // devicesBulk fills the selection of the table: the form the checkboxes
 // belong to, the actions of a selection, and the filter, posted along so
-// that "every match" names the rows the table matched.
+// that "every match" names the rows the table matched. The filter is the one the
+// address holds, a refused one included: the action then refuses it too, where an
+// empty filter would act on every device the table shows in its place.
 func devicesBulk(request *PageRequest, table *devicesTable) *BulkView {
 	return &BulkView{
 		Form:    devicesFormID,
 		Action:  devicesActionAddress(request.Address),
-		Filter:  table.query.Filter,
+		Filter:  request.Address.View.Filter,
+		Refused: table.unfiltered,
 		Noun:    devicesSubject,
 		Actions: devicesActionViews(request.Source, devicesPlaceBar),
 		More: &MenuView{

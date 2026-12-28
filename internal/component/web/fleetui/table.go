@@ -2,6 +2,7 @@
 // Related: filter.go -- the filter a table applies before it sorts
 // Related: url.go -- the view parameters these values travel in
 // Related: register_devices.go -- the columns of the devices table
+// Related: table_part.go -- the part a column reads, and the refusal of one that gave no answer
 //
 // A table shows one page of the rows that match its filter, in the order of
 // one column. The three steps are pure functions over the rows a handler
@@ -97,9 +98,10 @@ func (spec SortSpec) String() string {
 	return spec.Column
 }
 
-// ErrSortRefused means an address names a sort column its table does not
-// have.
-var ErrSortRefused = errors.New("the sort column is not one of the table's")
+// ErrSortRefused means the rows were not sorted by the column an address names:
+// its table does not have the column, or the column of the devices table reads a
+// part of the data source that gave no answer. The error says which.
+var ErrSortRefused = errors.New("the sort was refused")
 
 // Column is one sortable column of a table over rows of type T.
 type Column[T any] struct {
@@ -107,6 +109,9 @@ type Column[T any] struct {
 	Key string
 	// Compare orders two rows by the column: negative when a sorts first.
 	Compare func(a, b *T) int
+	// part is the part of the data source Compare reads, or nil for a column
+	// of a table that names none.
+	part *rowPart[T]
 }
 
 // ColumnSet is the sortable columns of one table, a registered set: the
@@ -114,6 +119,10 @@ type Column[T any] struct {
 // without an edit to the table. The first column registered is the default
 // sort. Build one with NewColumnSet. Safe for concurrent use.
 type ColumnSet[T any] struct {
+	// partsNamed makes a column that names no part a defect (namingParts). It
+	// never changes once the set is built.
+	partsNamed bool
+
 	mu      sync.RWMutex
 	subject string
 	columns []Column[T]
@@ -125,15 +134,28 @@ func NewColumnSet[T any](subject string) *ColumnSet[T] {
 	return &ColumnSet[T]{subject: subject}
 }
 
+// namingParts makes set refuse to register a column that names no part of the
+// data source, and answers it. It is for a table whose rows join several parts.
+// Call it where the set is built.
+func (set *ColumnSet[T]) namingParts() *ColumnSet[T] {
+	set.partsNamed = true
+
+	return set
+}
+
 // MustRegister adds a sortable column. Call it from init() in a register
-// file. It panics on a column with no key or no comparison and on a key the
-// set already holds: each is a defect of the build's composition.
+// file. It panics on a column with no key or no comparison, on a key the set
+// already holds, and on a column that names no part in a set that asks for one
+// (namingParts): each is a defect of the build's composition.
 func (set *ColumnSet[T]) MustRegister(column Column[T]) {
 	if column.Key == "" {
 		registrationBug(bugSortColumn, column.Key, set.subject, bugUnnamed)
 	}
 	if column.Compare == nil {
 		registrationBug(bugSortColumn, column.Key, set.subject, "has no comparison")
+	}
+	if set.partsNamed && column.part == nil {
+		registrationBug(bugSortColumn, column.Key, set.subject, bugNoPart)
 	}
 
 	set.mu.Lock()
@@ -209,9 +231,34 @@ func (set *ColumnSet[T]) column(spec SortSpec) (Column[T], error) {
 // in either direction. It refuses a column the set does not hold with an
 // error wrapping ErrSortRefused that lists the columns.
 func (set *ColumnSet[T]) Sort(rows []T, spec SortSpec) ([]T, error) {
+	return set.sortOver(nil, rows, spec)
+}
+
+// answered answers the keys of the columns whose part answered, as scope tells.
+func (set *ColumnSet[T]) answered(scope []T) []string {
+	set.mu.RLock()
+	defer set.mu.RUnlock()
+
+	keys := make([]string, 0, len(set.columns))
+	for _, column := range set.columns {
+		if _, missing := column.part.unanswered(scope); !missing {
+			keys = append(keys, column.Key)
+		}
+	}
+
+	return keys
+}
+
+// sortOver is Sort for rows a filter kept out of scope. It also refuses a column
+// that reads a part which gave no answer, as the first row of scope tells
+// (rowPart.unanswered), so a filter that kept no row changes no refusal.
+func (set *ColumnSet[T]) sortOver(scope, rows []T, spec SortSpec) ([]T, error) {
 	column, err := set.column(spec)
 	if err != nil {
 		return nil, err
+	}
+	if state, missing := column.part.unanswered(scope); missing {
+		return nil, sortPartRefused(column.Key, column.part.facts, state.failed(), set.answered(scope))
 	}
 
 	// The sort moves pointers, never the rows, which can be large.
@@ -306,23 +353,33 @@ type DeviceAnswer struct {
 	Page PageWindow
 }
 
+// deviceFilterOver parses a filter that will be applied to views, the devices of
+// the object in hand. The devices table, a bulk action, a filter to save and the
+// target of a rollout all parse with it, so each refuses the same filters: one
+// the grammar does not accept, and one with a term that reads a part of the data
+// source which gave no answer.
+func deviceFilterOver(views []DeviceView, text string) (Filter[DeviceView], error) {
+	return DeviceFilters().parseOver(views, text, LabelKeys(views))
+}
+
 // QueryDevices answers one page of the devices table over views, which are
 // the devices of the object the table belongs to: the estate's or a group
 // node's. It filters, then sorts, then pages.
 //
-// It refuses a filter the grammar does not accept with an error wrapping
-// ErrFilterRefused, and a sort column the table does not have with one
-// wrapping ErrSortRefused. The table then keeps its previous rows.
+// It refuses a filter with an error wrapping ErrFilterRefused, and a sort with
+// one wrapping ErrSortRefused: text the grammar does not accept, a column the
+// table does not have, and a term or a column that reads a part of the data
+// source which gave no answer.
 //
 // This is the one function a handler calls for the devices table, so a hub
 // that does the three steps on its side replaces it alone.
 func QueryDevices(views []DeviceView, query DeviceQuery) (DeviceAnswer, error) {
-	filter, err := DeviceFilters().Parse(query.Filter, LabelKeys(views))
+	filter, err := deviceFilterOver(views, query.Filter)
 	if err != nil {
 		return DeviceAnswer{}, err
 	}
 
-	sorted, err := DeviceColumns().Sort(filter.Apply(views), query.Sort)
+	sorted, err := DeviceColumns().sortOver(views, filter.Apply(views), query.Sort)
 	if err != nil {
 		return DeviceAnswer{}, err
 	}

@@ -2,11 +2,13 @@
 // Related: filter.go -- the filter grammar these fields join
 // Related: table.go -- the column set these columns join
 // Related: tree.go -- the tree levels these levels join
+// Related: table_part.go -- the parts these registrations name, and the refusal of one that gave no answer
 //
 // The devices table registers its filter fields, its filter flags and its
 // sortable columns here, and the tree registers the levels that read a field
 // of the device. A later feature that adds a field, a column or a level
-// registers it from its own register file.
+// registers it from its own register file. Each field, flag and column names the
+// part of the data source it reads, and one that names none panics.
 
 package fleetui
 
@@ -43,9 +45,47 @@ const (
 // The filter grammar and the sortable columns of the devices table. init()
 // fills both, and nothing removes from either.
 var (
-	deviceFilters = NewFilterSchema[DeviceView](devicesSubject, (*DeviceView).contains, (*DeviceView).Label)
-	deviceColumns = NewColumnSet[DeviceView](devicesSubject)
+	deviceFilters = NewFilterSchema[DeviceView](devicesSubject, (*DeviceView).contains, (*DeviceView).Label).namingParts()
+	deviceColumns = NewColumnSet[DeviceView](devicesSubject).namingParts()
 )
+
+// The parts of the data source a device view holds facts of, as a field, a flag
+// or a column names the one it reads.
+var (
+	// deviceFromEstate is the part the devices come from. The display state is
+	// read as one of its facts: while nobody can read the health, the state is
+	// Unknown, and a filter and a sort then agree with the rows shown.
+	deviceFromEstate = &rowPart[DeviceView]{facts: "the devices"}
+
+	deviceFromInventory = &rowPart[DeviceView]{
+		facts: joinedInventory.facts,
+		// Every field of an inventory no part answered holds the state of the part.
+		state: func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Inventory.SoftwareVersion) },
+	}
+	deviceFromSamples = &rowPart[DeviceView]{
+		facts: joinedSamples.facts,
+		// Every figure of a sample no part answered holds the state of the part.
+		state: func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Latest.StartedAt) },
+	}
+	deviceFromAssignments = &rowPart[DeviceView]{
+		facts: joinedAssignments.facts,
+		state: func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Group) },
+	}
+
+	// One part answers the alarms and the tasks, each at a question of its own,
+	// so either can fail alone.
+	deviceFromAlarms = &rowPart[DeviceView]{
+		facts: activityFacts,
+		state: func(view *DeviceView) Fact[struct{}] { return partState(view.AlarmsOpen) },
+	}
+	deviceFromTasks = &rowPart[DeviceView]{
+		facts: activityFacts,
+		state: func(view *DeviceView) Fact[struct{}] { return partState(view.TasksActive) },
+	}
+)
+
+// activityFacts is what the activity part answers, in the words of a refusal.
+const activityFacts = "the alarms and tasks"
 
 // DeviceFilters answers the filter grammar of the devices table.
 func DeviceFilters() *FilterSchema[DeviceView] {
@@ -67,63 +107,63 @@ func init() {
 // registerDeviceFields registers the fields and the flags a devices filter
 // may name.
 func registerDeviceFields() {
-	deviceFilters.MustRegisterField(TextField(fieldName, nil, deviceName))
-	deviceFilters.MustRegisterField(TextField(fieldState, displayStateKeys[1:], deviceStateKey))
-	deviceFilters.MustRegisterField(TextField(fieldVersion, nil, deviceVersion))
+	deviceFilters.MustRegisterField(TextField(fieldName, nil, deviceName).reading(deviceFromEstate))
+	deviceFilters.MustRegisterField(TextField(fieldState, displayStateKeys[1:], deviceStateKey).reading(deviceFromEstate))
+	deviceFilters.MustRegisterField(TextField(fieldVersion, nil, deviceVersion).reading(deviceFromInventory))
 	deviceFilters.MustRegisterField(TextField(fieldConfig, configStateKeys[1:], func(view *DeviceView) string {
 		return view.Device.Config.State.Key()
-	}))
+	}).reading(deviceFromEstate))
 	deviceFilters.MustRegisterField(TextField(fieldGroup, nil, func(view *DeviceView) string {
 		group, _ := view.Device.Group.Value()
 
 		return group
-	}))
-	deviceFilters.MustRegisterField(NumberField(fieldCPU, deviceCPU))
-	deviceFilters.MustRegisterField(NumberField(fieldMemory, deviceMemory))
+	}).reading(deviceFromAssignments))
+	deviceFilters.MustRegisterField(NumberField(fieldCPU, deviceCPU).reading(deviceFromSamples))
+	deviceFilters.MustRegisterField(NumberField(fieldMemory, deviceMemory).reading(deviceFromSamples))
 	deviceFilters.MustRegisterField(DurationField(fieldUptime, func(view *DeviceView) (float64, bool) {
 		return view.Uptime.Seconds(), view.UptimeKnown
-	}))
+	}).reading(deviceFromSamples))
 	deviceFilters.MustRegisterField(DurationField(fieldLastSeen, func(view *DeviceView) (float64, bool) {
 		return view.SeenAgo.Seconds(), view.SeenKnown
-	}))
+	}).reading(deviceFromEstate))
 	deviceFilters.MustRegisterField(TextField(fieldModel, nil, func(view *DeviceView) string {
 		model, _ := view.Device.Inventory.Model.Value()
 
 		return model
-	}))
+	}).reading(deviceFromInventory))
 
-	deviceFilters.MustRegisterFlag(flagAlarm, func(view *DeviceView) bool { return view.alarms() > 0 })
-	deviceFilters.MustRegisterFlag(flagTask, (*DeviceView).busy)
+	deviceFilters.mustRegisterFlagReading(flagAlarm, deviceFromAlarms, func(view *DeviceView) bool { return view.alarms() > 0 })
+	deviceFilters.mustRegisterFlagReading(flagTask, deviceFromTasks, (*DeviceView).busy)
 }
 
 // registerDeviceColumns registers the columns the devices table sorts by.
 // The name comes first, so it is the default sort.
 func registerDeviceColumns() {
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldName, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldName, part: deviceFromEstate, Compare: func(a, b *DeviceView) int {
 		return strings.Compare(deviceName(a), deviceName(b))
 	}})
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldState, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldState, part: deviceFromEstate, Compare: func(a, b *DeviceView) int {
 		return cmp.Compare(a.State.Severity(), b.State.Severity())
 	}})
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldVersion, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldVersion, part: deviceFromInventory, Compare: func(a, b *DeviceView) int {
 		return compareVersions(deviceVersion(a), deviceVersion(b))
 	}})
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldConfig, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldConfig, part: deviceFromEstate, Compare: func(a, b *DeviceView) int {
 		return cmp.Compare(a.Device.Config.State, b.Device.Config.State)
 	}})
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldUptime, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldUptime, part: deviceFromSamples, Compare: func(a, b *DeviceView) int {
 		return compareReported(a.Uptime, a.UptimeKnown, b.Uptime, b.UptimeKnown)
 	}})
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldLastSeen, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldLastSeen, part: deviceFromEstate, Compare: func(a, b *DeviceView) int {
 		return compareReported(a.SeenAgo, a.SeenKnown, b.SeenAgo, b.SeenKnown)
 	}})
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldCPU, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldCPU, part: deviceFromSamples, Compare: func(a, b *DeviceView) int {
 		return compareSampled(a, b, deviceCPU)
 	}})
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldMemory, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldMemory, part: deviceFromSamples, Compare: func(a, b *DeviceView) int {
 		return compareSampled(a, b, deviceMemory)
 	}})
-	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldAlarms, Compare: func(a, b *DeviceView) int {
+	deviceColumns.MustRegister(Column[DeviceView]{Key: fieldAlarms, part: deviceFromAlarms, Compare: func(a, b *DeviceView) int {
 		return cmp.Compare(a.alarms(), b.alarms())
 	}})
 }
@@ -169,7 +209,8 @@ func deviceStateKey(view *DeviceView) string {
 // deviceVersion answers the software version the device reported, for a filter,
 // a sort, a tree level and a count, which hold no state. It is empty until the
 // device reports its version, and while the inventory-health part gives no
-// answer. A place that shows the version reads the fact itself.
+// answer: a filter and a sort are then refused before they read it. A place that
+// shows the version reads the fact itself.
 func deviceVersion(view *DeviceView) string {
 	version, _ := view.Device.Inventory.SoftwareVersion.Value()
 

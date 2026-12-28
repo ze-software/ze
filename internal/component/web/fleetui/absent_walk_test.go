@@ -66,16 +66,18 @@ func (entry *walkOpen) covers(finding *walkFinding) bool {
 //
 // The activity, the latest-sample and the inventory-health parts are open for the
 // filters and the sorts, and the last for the menu of the versions too, on every
-// page, until row 2e refuses a filter and a sort over a missing part. The
+// page, until the second half of row 2e: a filter and a sort over a missing part
+// are refused, and the menu of values, the headers that sort and the choices of
+// the Busiest devices card do not hold its state yet. The
 // inventory-health part is open for a node of a tree level that is not found
 // without the part, a software version or a display state, until row 2f. It is
 // open until row 2m for the Software card, which counts every device as not
 // reported, and for the Needs attention card, which loses its line about old
 // software. The assignment part is open for a node of the group level, which is
-// not found without the part, until row 2f. The filter on the group reads a missing
-// group as empty until row 2e, and has no entry, because no page the walk opens
-// carries that filter. Every other place of the four is judged. The event part is
-// not on it: the exemption table excuses the whole of it.
+// not found without the part, until row 2f. No page the walk opens carries a filter
+// on the group, so TestAbsentPartFilterAndSortRefused alone proves that it is
+// refused. Every other place of the four is judged. The event part is not on it:
+// the exemption table excuses the whole of it.
 var walkOpenParts = []walkOpen{
 	{part: "inventory-health", kinds: []walkKind{walkFilter, walkSort, walkMenu}},
 	{part: "inventory-health", kinds: []walkKind{walkLevel}},

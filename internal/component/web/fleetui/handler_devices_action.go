@@ -266,13 +266,22 @@ func devicesActionOf(key string) (*devicesAction, error) {
 // the checked rows. A checked row the table no longer holds, a device
 // removed meanwhile, is skipped and answered apart, so the rest of the
 // action still goes ahead.
+//
+// A refused filter refuses the whole selection, checked rows included: the
+// operator chose them on a page whose rows do not match the filter it shows.
+// Every match with no filter field is refused: read as an empty filter, it would
+// name every device of the table.
 func devicesTargets(scope []DeviceView, form url.Values) ([]string, []string, error) {
-	if form.Get(devicesFieldAll) == devicesAllMatches {
-		filter, err := DeviceFilters().Parse(form.Get(paramFilter), LabelKeys(scope))
-		if err != nil {
-			return nil, nil, err
-		}
+	everyMatch := form.Get(devicesFieldAll) == devicesAllMatches
+	if everyMatch && !form.Has(paramFilter) {
+		return nil, nil, devicesNoFilterPosted()
+	}
 
+	filter, err := deviceFilterOver(scope, form.Get(paramFilter))
+	if err != nil {
+		return nil, nil, err
+	}
+	if everyMatch {
 		matched := filter.Apply(scope)
 		names := make([]string, 0, len(matched))
 		for index := range matched {
@@ -311,6 +320,15 @@ func devicesTargets(scope []DeviceView, form url.Values) ([]string, []string, er
 	return targets, skipped, nil
 }
 
+// devicesNoFilterPosted is the refusal of every match without the filter that
+// says what matches.
+func devicesNoFilterPosted() error {
+	return opererr.New(
+		"The action asks for every match, and names no filter.",
+		"Without the filter nobody can tell which devices were meant, so nothing was done.",
+		textbuf.New().Str("post the filter as the field ").Quoted(paramFilter).Str(", empty for every device of the table").Slice())
+}
+
 // devicesSelectionTooLarge is the refusal of a selection of more rows than
 // an estate holds.
 func devicesSelectionTooLarge(count int) error {
@@ -335,7 +353,7 @@ func devicesFilterSaveToast(request *PageRequest, filter string) (ToastView, err
 	if err != nil {
 		return ToastView{}, err
 	}
-	if _, err := DeviceFilters().Parse(filter, LabelKeys(scope)); err != nil {
+	if _, err := deviceFilterOver(scope, filter); err != nil {
 		return ToastView{}, err
 	}
 

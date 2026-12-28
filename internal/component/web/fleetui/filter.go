@@ -1,6 +1,7 @@
 // Design: docs/architecture/fleet-interface.md -- the filter language of the fleet tables
 // Related: table.go -- QueryDevices, which applies a filter before it sorts
 // Related: register_devices.go -- the fields of the devices table
+// Related: table_part.go -- the part a field or a flag reads, and the refusal of one that gave no answer
 //
 // One text box and one small grammar serve every fleet table. A filter is
 // terms separated by spaces, and a row matches when every term holds:
@@ -54,11 +55,12 @@ const (
 	filterBelow          = '<'
 )
 
-// ErrFilterRefused means the filter text is not one the grammar accepts. The
-// table then keeps its previous rows and shows the refusal.
+// ErrFilterRefused means the filter was not applied: its text is not one the
+// grammar accepts, or a term of a devices filter reads a part of the data
+// source that gave no answer (deviceFilterOver). The error says which.
 var ErrFilterRefused = errors.New("the filter was refused")
 
-// filterWhy is the consequence every filter refusal states.
+// filterWhy is the consequence every refusal of the grammar states.
 const filterWhy = "The filter was not applied, so the table still shows its previous rows."
 
 // wordClearFilter labels the action that drops a table's filter, offered
@@ -78,6 +80,16 @@ type FilterField[T any] struct {
 	// compile turns the value of a term that names the field into the test
 	// of that term.
 	compile func(schema *FilterSchema[T], term, value string) (rowTest[T], error)
+	// part is the part of the data source the field reads (reading), or nil
+	// for a field of a table that names none.
+	part *rowPart[T]
+}
+
+// reading answers field with the part of the data source it reads.
+func (field FilterField[T]) reading(part *rowPart[T]) FilterField[T] {
+	field.part = part
+
+	return field
 }
 
 // Name answers the field's name in a term.
@@ -124,10 +136,12 @@ func DurationField[T any](name string, seconds func(row *T) (float64, bool)) Fil
 	}
 }
 
-// filterFlag is one thing a has: term may ask for.
+// filterFlag is one thing a has: term may ask for. part is the part of the data
+// source the test reads, or nil for a flag of a table that names none.
 type filterFlag[T any] struct {
 	name string
 	test rowTest[T]
+	part *rowPart[T]
 }
 
 // FilterSchema is the filter grammar of one table: its fields, its flags and
@@ -140,6 +154,9 @@ type FilterSchema[T any] struct {
 	// label answers a label of a row, or nil for a table whose rows carry no
 	// labels: the label forms are then not part of its grammar.
 	label func(row *T, key string) (string, bool)
+	// partsNamed makes a field or a flag that names no part a defect
+	// (namingParts). It never changes once the schema is built.
+	partsNamed bool
 
 	mu     sync.RWMutex
 	fields []FilterField[T]
@@ -162,10 +179,20 @@ func NewFilterSchema[T any](
 	return &FilterSchema[T]{subject: subject, bare: bare, label: label}
 }
 
+// namingParts makes schema refuse to register a field or a flag that names no
+// part of the data source, and answers it. It is for a table whose rows join
+// several parts. Call it where the schema is built.
+func (schema *FilterSchema[T]) namingParts() *FilterSchema[T] {
+	schema.partsNamed = true
+
+	return schema
+}
+
 // MustRegisterField adds a field to the grammar. Call it from init() in a
 // register file. It panics on a field built without a constructor, on a name
-// the grammar reserves, and on a name already registered: each is a defect of
-// the build's composition.
+// the grammar reserves, on a name already registered, and on a field that names
+// no part in a schema that asks for one (namingParts): each is a defect of the
+// build's composition.
 func (schema *FilterSchema[T]) MustRegisterField(field FilterField[T]) {
 	if field.compile == nil {
 		registrationBug(bugFilterField, field.name, schema.subject, "was built without a constructor")
@@ -178,6 +205,9 @@ func (schema *FilterSchema[T]) MustRegisterField(field FilterField[T]) {
 	}
 	if field.name == filterFlagKey {
 		registrationBug(bugFilterField, field.name, schema.subject, bugReserved)
+	}
+	if schema.partsNamed && field.part == nil {
+		registrationBug(bugFilterField, field.name, schema.subject, bugNoPart)
 	}
 
 	schema.mu.Lock()
@@ -198,13 +228,22 @@ const (
 
 // MustRegisterFlag adds a flag, which a has: term names. Call it from init()
 // in a register file. It panics on an unnamed flag, a flag with no test and a
-// duplicate.
+// duplicate, and in a schema whose flags name a part (namingParts), where
+// mustRegisterFlagReading adds one.
 func (schema *FilterSchema[T]) MustRegisterFlag(name string, test func(row *T) bool) {
+	schema.mustRegisterFlagReading(name, nil, test)
+}
+
+// mustRegisterFlagReading is MustRegisterFlag for a flag whose test reads part.
+func (schema *FilterSchema[T]) mustRegisterFlagReading(name string, part *rowPart[T], test func(row *T) bool) {
 	if name == "" {
 		registrationBug(bugFilterFlag, name, schema.subject, bugUnnamed)
 	}
 	if test == nil {
 		registrationBug(bugFilterFlag, name, schema.subject, "has no test")
+	}
+	if schema.partsNamed && part == nil {
+		registrationBug(bugFilterFlag, name, schema.subject, bugNoPart)
 	}
 
 	schema.mu.Lock()
@@ -213,7 +252,7 @@ func (schema *FilterSchema[T]) MustRegisterFlag(name string, test func(row *T) b
 	if slices.ContainsFunc(schema.flags, func(held filterFlag[T]) bool { return held.name == name }) {
 		registrationBug(bugFilterFlag, name, schema.subject, bugTwice)
 	}
-	schema.flags = append(schema.flags, filterFlag[T]{name: name, test: test})
+	schema.flags = append(schema.flags, filterFlag[T]{name: name, test: test, part: part})
 }
 
 // Fields answers the names of the registered fields, in registration order.
@@ -272,22 +311,23 @@ func (schema *FilterSchema[T]) field(name string) (FilterField[T], bool) {
 	return FilterField[T]{}, false
 }
 
-// flag answers the test of the registered flag named name, or false.
-func (schema *FilterSchema[T]) flag(name string) (rowTest[T], bool) {
+// flag answers the registered flag named name, or false.
+func (schema *FilterSchema[T]) flag(name string) (filterFlag[T], bool) {
 	schema.mu.RLock()
 	defer schema.mu.RUnlock()
 
 	for _, flag := range schema.flags {
 		if flag.name == name {
-			return flag.test, true
+			return flag, true
 		}
 	}
 
-	return nil, false
+	return filterFlag[T]{}, false
 }
 
 // Filter is a parsed filter over rows of type T. The zero value is the empty
-// filter, which every row matches. Only FilterSchema.Parse builds any other.
+// filter, which every row matches. Only FilterSchema builds any
+// other.
 type Filter[T any] struct {
 	text  string
 	tests []rowTest[T]
@@ -329,7 +369,18 @@ func (filter Filter[T]) Apply(rows []T) []T {
 // It refuses, with an operator error wrapping ErrFilterRefused, a filter
 // longer than FilterLengthMax characters or FilterTermsMax terms, a term that
 // names an unknown field, and a term the grammar does not accept.
+//
+// It judges the text alone. A term over a part of the data source that gave no
+// answer compiles, and then reads each fact of that part as empty or 0, so a
+// filter of devices is parsed by deviceFilterOver, which refuses such a term.
 func (schema *FilterSchema[T]) Parse(text string, labelKeys []string) (Filter[T], error) {
+	return schema.parseOver(nil, text, labelKeys)
+}
+
+// parseOver is Parse for a filter that will be applied to rows. It also refuses
+// a term that reads a part which gave no answer, as the first of rows tells
+// (rowPart.unanswered). With no row there is no part to judge.
+func (schema *FilterSchema[T]) parseOver(rows []T, text string, labelKeys []string) (Filter[T], error) {
 	if utf8.RuneCountInString(text) > FilterLengthMax {
 		return Filter[T]{}, schema.refuse(
 			"The filter is longer than "+strconv.Itoa(FilterLengthMax)+" characters.",
@@ -348,9 +399,12 @@ func (schema *FilterSchema[T]) Parse(text string, labelKeys []string) (Filter[T]
 		tests: make([]rowTest[T], 0, len(terms)),
 	}
 	for _, term := range terms {
-		test, err := schema.compileTerm(term, labelKeys)
+		test, part, err := schema.compileTerm(term, labelKeys)
 		if err != nil {
 			return Filter[T]{}, err
+		}
+		if state, missing := part.unanswered(rows); missing {
+			return Filter[T]{}, termPartRefused(term, part.facts, state.failed())
 		}
 		filter.tests = append(filter.tests, test)
 	}
@@ -358,26 +412,46 @@ func (schema *FilterSchema[T]) Parse(text string, labelKeys []string) (Filter[T]
 	return filter, nil
 }
 
-// compileTerm turns one term into its test.
-func (schema *FilterSchema[T]) compileTerm(term string, labelKeys []string) (rowTest[T], error) {
-	name, value, fielded := strings.Cut(term, filterFieldSeparator)
-	if !fielded {
-		needle := strings.ToLower(term)
-		return func(row *T) bool { return schema.bare(row, needle) }, nil
+// compileTerm turns one term into its test, and answers the part the test
+// reads: nil for a bare word and a label, which are facts of the rows
+// themselves, and for a field or a flag that names no part.
+func (schema *FilterSchema[T]) compileTerm(term string, labelKeys []string) (rowTest[T], *rowPart[T], error) {
+	if name, value, fielded := strings.Cut(term, filterFieldSeparator); fielded {
+		return schema.compileFielded(term, name, value, labelKeys)
 	}
+	needle := strings.ToLower(term)
+
+	return func(row *T) bool { return schema.bare(row, needle) }, nil, nil
+}
+
+// compileFielded is compileTerm for a term with a colon, cut at the first one
+// into name and value.
+func (schema *FilterSchema[T]) compileFielded(
+	term, name, value string, labelKeys []string,
+) (rowTest[T], *rowPart[T], error) {
 	if name == "" {
-		return nil, schema.malformed(term, "names no field before the colon")
+		return nil, nil, schema.malformed(term, "names no field before the colon")
 	}
 	if value == "" {
-		return nil, schema.malformed(term, "gives no value after the colon")
+		return nil, nil, schema.malformed(term, "gives no value after the colon")
 	}
 
 	if field, known := schema.field(name); known {
-		return field.compile(schema, term, value)
+		test, err := field.compile(schema, term, value)
+		return test, field.part, err
 	}
 	if name == filterFlagKey {
 		return schema.compileFlag(term, value)
 	}
+
+	test, err := schema.compileLabelTerm(term, name, value, labelKeys)
+
+	return test, nil, err
+}
+
+// compileLabelTerm turns a term that names neither a field nor has into the
+// test of a label: label:key=value, or key:value for a key of labelKeys.
+func (schema *FilterSchema[T]) compileLabelTerm(term, name, value string, labelKeys []string) (rowTest[T], error) {
 	if schema.label == nil {
 		return nil, schema.unknownField(term, name)
 	}
@@ -400,19 +474,20 @@ func (schema *FilterSchema[T]) labelText(key string) func(row *T) string {
 	}
 }
 
-// compileFlag turns the value of a has: term into the test of its flag.
-func (schema *FilterSchema[T]) compileFlag(term, name string) (rowTest[T], error) {
-	test, known := schema.flag(name)
+// compileFlag turns the value of a has: term into the test of its flag, and
+// answers the part the test reads, or nil for a flag that names none.
+func (schema *FilterSchema[T]) compileFlag(term, name string) (rowTest[T], *rowPart[T], error) {
+	flag, known := schema.flag(name)
 	if known {
-		return test, nil
+		return flag.test, flag.part, nil
 	}
 
 	flags := schema.Flags()
 	if len(flags) == 0 {
-		return nil, schema.unknownField(term, filterFlagKey)
+		return nil, nil, schema.unknownField(term, filterFlagKey)
 	}
 
-	return nil, schema.refuse(
+	return nil, nil, schema.refuse(
 		termProblem(term).Str(" asks for ").Quoted(name).
 			Str(", which is not something the table of ").Str(schema.subject).Str(" can test for.").Slice(),
 		textbuf.New().Str("write ").Str(filterFlagKey).Str(filterFieldSeparator).

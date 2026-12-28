@@ -55,13 +55,15 @@ type RolloutFormView struct {
 // RolloutPreviewView is what a target resolves to: the connected devices it
 // changes, the offline ones it skips, and its batches at Percent. Start is
 // the action that starts it, confirmed with these batches: it is drawn with
-// the preview, so a batch size the operator chooses swaps both.
+// the preview, so a batch size the operator chooses swaps both. Refusal says that
+// the target was refused, in place of the counts and the batches, or is empty.
 type RolloutPreviewView struct {
 	Connected int
 	Offline   int
 	Percent   int
 	Batches   []RolloutBatchPreview
 	Start     ActionView
+	Refusal   string
 }
 
 // RolloutBatchPreview is one batch of the preview and its devices.
@@ -190,16 +192,24 @@ templ RolloutForm(v RolloutFormView) {
 }
 
 // RolloutPreview draws what a target resolves to, its batches, and the
-// Start action confirmed with them.
+// Start action confirmed with them. A refused target has no count and no batch,
+// so its refusal stands in their place. The branches stand side by side, because
+// templ writes a space after an if inside another one.
 templ RolloutPreview(v RolloutPreviewView) {
 	<h3 class="fleet-manage-section-title">Preview</h3>
-	<p class="fleet-manage-counts">
-		<span class="fleet-manage-count">{ countText(v.Connected) }</span> connected devices change;
-		<span class="fleet-manage-count">{ countText(v.Offline) }</span> offline devices are skipped.
-	</p>
-	if len(v.Batches) == 0 {
+	if v.Refusal != "" {
+		<p class="fleet-manage-note">{ v.Refusal }</p>
+	}
+	if v.Refusal == "" {
+		<p class="fleet-manage-counts">
+			<span class="fleet-manage-count">{ countText(v.Connected) }</span> connected devices change;
+			<span class="fleet-manage-count">{ countText(v.Offline) }</span> offline devices are skipped.
+		</p>
+	}
+	if v.Refusal == "" && len(v.Batches) == 0 {
 		<p class="fleet-manage-note">No connected device matches the target, so there is no batch.</p>
-	} else {
+	}
+	if len(v.Batches) > 0 {
 		<ol class="fleet-manage-preview" aria-label="Batches">
 			for _, batch := range v.Batches {
 				<li>

@@ -438,13 +438,15 @@ func TestManageActionQuotesAtMostAnEcho(t *testing.T) {
 	long := strings.Repeat("x", 4096)
 	echo := strings.Repeat("x", echoMax) + echoEllipsis
 
-	unknown, err := manageActionAnswer(t.Context(), nil, url.Values{paramItem: {long}})
+	request := manageRequest(t, "/fleet/estate/rollouts/?sub="+newRolloutSub)
+
+	unknown, err := manageActionAnswer(t.Context(), request, url.Values{paramItem: {long}})
 	require.NoError(t, err)
 	assert.Contains(t, unknown.Message, echo)
 	assert.Less(t, len(unknown.Message), 200)
 
 	for key := range manageActions {
-		known, err := manageActionAnswer(t.Context(), nil, url.Values{paramItem: {key + manageActionSep + long}})
+		known, err := manageActionAnswer(t.Context(), request, url.Values{paramItem: {key + manageActionSep + long}})
 		require.NoError(t, err)
 		assert.Contains(t, known.Detail, echo)
 		assert.NotContains(t, known.Detail, echo[:echoMax]+"x")

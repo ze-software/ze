@@ -192,7 +192,8 @@ var devicesRefusal = regexp.MustCompile(`(?s)<p class="fleet-query-refusal"[^>]*
 
 // TestDevicesMalformedFilterIsRefused checks that a filter the grammar
 // refuses names the bad term and every valid field, says the table is
-// unfiltered, and that the table then shows every device.
+// unfiltered, and that the table then shows every device and counts none of them
+// as a match.
 func TestDevicesMalformedFilterIsRefused(t *testing.T) {
 	body := devicesGet(t, devicesTestPath+"?q="+url.QueryEscape("color:red"))
 
@@ -207,7 +208,9 @@ func TestDevicesMalformedFilterIsRefused(t *testing.T) {
 	assert.Contains(t, refusal, "unfiltered")
 
 	assert.Len(t, devicesRows(body), PageSizeDefault)
-	assert.Contains(t, body, "120 of 120 devices")
+	assert.Contains(t, body, "120 devices, unfiltered")
+	assert.NotContains(t, body, "120 of 120 devices", "no count says that every device matches")
+	assert.NotContains(t, body, "Select every match (120)")
 }
 
 // postDevicesAction posts form to the action route of the table at page,

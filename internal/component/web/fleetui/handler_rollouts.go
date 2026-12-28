@@ -40,6 +40,10 @@ const newRolloutSub = "new"
 // the operator chose.
 const rolloutNewFormID = "fleet-rollout-new"
 
+// rolloutStartKey is the manage action that starts a rollout. The filter of the
+// page it is posted from is the target.
+const rolloutStartKey = "start-rollout"
+
 // The batch sizes the new rollout form offers, as a percentage of the
 // connected devices of the target, and the one it starts with.
 var rolloutBatchPercents = []int{10, 25, 50, 100}
@@ -357,13 +361,21 @@ func rolloutForm(ctx context.Context, request *PageRequest) (templ.Component, er
 	preview, err := rolloutPreview(request.Snapshot.Views, target, rolloutBatchPercentDefault)
 	if err != nil {
 		view.Query.Refusal = refusalText(err)
-		view.Preview.Start = ActionView{Label: "Start", Disabled: true, Reason: "The target filter is refused, so it names no device."}
+		view.Preview = RolloutPreviewView{
+			Refusal: rolloutTargetRefused,
+			Start:   ActionView{Label: "Start", Disabled: true, Reason: rolloutTargetRefused},
+		}
+
 		return RolloutForm(view), nil
 	}
 	view.Preview = preview
 
 	return RolloutForm(view), nil
 }
+
+// rolloutTargetRefused is what the preview and the Start action of a refused
+// target say. The query row above them says why it is refused.
+const rolloutTargetRefused = "The target filter is refused, so it names no device."
 
 // targetWords answers the target as the form names it.
 func targetWords(filter string) string {
@@ -435,7 +447,7 @@ func rolloutStart(target string, preview *RolloutPreviewView) ActionView {
 	detail := textbuf.New().Int(int64(preview.Offline)).
 		Str(" offline devices are skipped. One task is created per batch.").String()
 
-	start := manageAction("start-rollout", "Start", targetWords(target), &ConfirmView{
+	start := manageAction(rolloutStartKey, "Start", targetWords(target), &ConfirmView{
 		Action: "Start the rollout", Targets: targets, Detail: detail,
 	})
 	start.Icon = glyphPlus
@@ -446,9 +458,10 @@ func rolloutStart(target string, preview *RolloutPreviewView) ActionView {
 // rolloutPreview resolves a target filter over the estate's devices and
 // splits its connected devices into batches of percent of them: the count it
 // changes, the count it skips as offline, the devices of each batch, and the
-// Start action confirmed with those batches.
+// Start action confirmed with those batches. It refuses the targets the devices
+// table refuses as a filter (deviceFilterOver).
 func rolloutPreview(views []DeviceView, target string, percent int) (RolloutPreviewView, error) {
-	filter, err := DeviceFilters().Parse(target, LabelKeys(views))
+	filter, err := deviceFilterOver(views, target)
 	if err != nil {
 		return RolloutPreviewView{}, err
 	}

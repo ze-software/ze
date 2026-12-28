@@ -89,7 +89,7 @@ templ SelectionRow(v BulkView) {
 			{ " " + SelectionText(v.Total, v.Noun) }
 		</span>
 		<button type="button" class="fleet-text-button" data-fleet-select="page">Select all</button>
-		<button type="button" class="fleet-text-button" data-fleet-select="matches">{ "Select every match (" + countText(v.Total) + ")" }</button>
+		<button type="button" class="fleet-text-button" data-fleet-select="matches">{ v.everyMatch() }</button>
 		<button type="button" class="fleet-text-button" data-fleet-select="none">Unselect all</button>
 	</div>
 }

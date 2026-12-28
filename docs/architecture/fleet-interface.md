@@ -44,6 +44,7 @@ imports it.
 | `filter.go` | The filter language of the tables |
 | `tree.go` | The estate tree: tree views, grouping, lookup of a node by its address |
 | `table.go` | Sorting, paging, and the one query function of the devices table |
+| `table_part.go` | The part a filter field, a flag or a sort column reads, and the refusal of one whose part gave no answer |
 | `summary.go` | The counts, rankings and lines a dashboard shows, and the reduction of a series to the width of a chart |
 | `register.go` | The route registrations and the functions that enable them |
 | `register_doctor_codes.go` | The doctor event code of device facts the pages could not read |
@@ -72,6 +73,7 @@ imports it.
 | `unavailable_test.go` | What an operator reads while a part is missing or fails, where the walk does not judge it: the audit export, a task action, the paused rollouts of the Needs attention card, the counts of the snapshot, and the pages of an account the activity part refuses. Also each place of the latest-sample and the relay-grant parts, in the words of an operator, and that only a refused grant sends the probe of the Console |
 | `unavailable_device_test.go` | The same for the parts behind one device: the device tabs, the console, the divergence, the configuration text, the dialog of a label edit and the event stream. Also each place of the inventory-health part, while it gives no answer and while a report lacks a value, and the explanation of a health state the hub does not know |
 | `unavailable_admin_test.go` | The same for the assignment part: each place of the group and the template of a device, and the devices that use a template. Also a device known to have neither, and one nobody reported |
+| `unavailable_filter_test.go` | Each filter field, flag and sort column whose part gave no answer is refused: on the table, by a bulk action and by the target of a rollout |
 | `<family>_test.go`, `fixture_test.go`, `fixture_source_test.go` | The tests of each page family, over a fixed test source |
 
 The package embeds its own assets, so a build without the package carries none
@@ -160,8 +162,8 @@ event stream both read devices from the set, so they work on the same facts.
 | The group and the template of a device | `Device.Group` and `ConfigFacts.Template`, each a `Fact`. Given is the name. None is a device in no group, or one that holds its own configuration. One that nobody reported is "Not reported". The join reads an empty name as None (`assignedName`) |
 | The relay grant of a device | `Connection.RelayProfile`, one `Fact`. Given is the profile the device grants. None is a device that grants no profile, and so refuses every relayed command. A grant the device did not report is "Not reported", and is never drawn as a refusal. A grant that names no profile reads "granted, with no profile name reported" |
 | How an error is reported | For each of the four parts, and beside what the pages show: a warning of the log subsystem `web.fleet` and an event under `doctor-fleet-facts-unreadable`, once for each part in ten minutes. An error that refuses the account, and one of a request that was canceled, are no fault of the part and leave a debug line only |
-| A reader that does not tell an unknown group from no group | The group filter reads an unknown group as an empty text, and the group tree level puts the device among those in no group. Packages 2e and 2f of the spec `fleet-ui-2` own them |
-| A reader that does not say that the inventory-health part gave no answer | It reads the version or the model as an empty text: the version and model filters, the version sort and menu, the version tree level, the Software card, and the line "device more than one version behind" of the Needs attention card. Packages 2e, 2f and 2m of the spec `fleet-ui-2` own them |
+| A reader that does not tell an unknown group from no group | The group filter reads a group nobody reported as an empty text, and is refused while the assignment part gives no answer. The group tree level still puts the device among those in no group: package 2f of the spec `fleet-ui-2` owns it |
+| A reader that does not say that the inventory-health part gave no answer | It reads the version or the model as an empty text: the menu of versions, the version tree level, the Software card, and the line "device more than one version behind" of the Needs attention card. Packages 2e, 2f and 2m of the spec `fleet-ui-2` own them |
 | Questions for one System tab | One to the device and one to the inventory part about that device, beside the batches of the snapshot. So the inventory part is asked twice: in the batch and for the one device. Every section reads the one answer (`PageRequest.deviceSystem`) |
 <!-- source: internal/component/web/fleetui/source_parts.go -- Parts.Devices, Parts.Device, Parts.DeviceSystem, joinedFacts, joinedReport, reportedValue, Inventory.unanswered, joinedHardware, joinedSample, joinedRelayProfile, joinedAssignment, assignedName, joinFact, partFailed -->
 <!-- source: internal/component/web/fleetui/register_doctor_codes.go -- codeDoctorFleetFactsUnreadable, fleetEventCodes -->
@@ -218,7 +220,7 @@ the state of the device ("Failures").
 What draws no page is refused in place of showing a state. The audit export
 answers 503 with an operator error while its part is missing or fails, and never
 an empty file. The event stream answers 503 too. A task action answers an error
-toast. A console command answers a terminal entry, and without the device view
+toast, and so do a bulk action and the Start of a rollout over a refused filter. A console command answers a terminal entry, and without the device view
 part nothing is sent to the device.
 <!-- source: internal/component/web/fleetui/source_parts.go -- missingPart, joinFact -->
 <!-- source: internal/component/web/fleetui/handler_dashboard_device.go -- dashboardSampleNote -->
@@ -234,20 +236,41 @@ part nothing is sent to the device.
 <!-- source: internal/component/web/fleetui/unavailable_admin_test.go -- TestAssignmentMissing, TestAssignmentKnown, TestTemplatePanelCountsWhatIsKnown -->
 <!-- source: internal/component/web/fleetui/handler_admin.go -- templateUse, templateUseOf -->
 
-The filter flags `alarm` and `task` and the sort by alarms of the devices table
-do not say yet that the activity part is missing: they read a missing count as 0.
-The bulk actions over every match and the target of a new rollout read the same
-filter. While the part is missing, a filter with one of these flags selects no
-device there, and never more devices than it should. The filter fields `cpu`,
-`memory` and `uptime` and the sorts by these columns do not say yet that the
-latest-sample part is missing: they read each figure as one no sample carried, so
-the filter matches no device and the sort moves none. The filter fields `version`
-and `model`, the sort by version and the menu of versions do not say yet that the
-inventory-health part is missing: they read each text as empty, so the menu names
-no version and the sort moves no device. The filter field `group` does not say yet
-that the assignment part is missing: it reads each group as empty. A negated term
-over an empty text, such as `group:!edge` or `version:!1.4.2`, then matches every
-device. Package 2e of the spec `fleet-ui-2` replaces all of them with a refusal.
+A test over a row holds no state: it would read a fact nobody answered as empty
+or 0, so `version:!1.4.2` would match every device. Each filter field, flag and
+sort column of the devices table therefore names, where it is registered, the
+part it reads, and a registration that names none panics:
+
+| Part | Fields and flags | Sort columns |
+|------|------------------|--------------|
+| Inventory-health | `version`, `model` | `version` |
+| Latest-sample | `cpu`, `memory`, `uptime` | the same |
+| Assignment | `group` | none |
+| Activity | `has:alarm`, `has:task` | `alarms` |
+
+The others are refused for no part. They read the estate part, without which there
+is no row, and `state` reads the health too: while nobody can read it, a connected
+device that has not diverged is Unknown. The filter agrees with that word, so
+`state:healthy` matches none of these devices and `state:!degraded` matches all of
+them, though some may be degraded. A term or a sort
+whose part gave no answer is refused before any row is tested, negated or not,
+alone or among other terms. The refusal names the term and the part and says to
+remove the term. For a part that failed or refused the account it holds the error
+of the part too. The table, the bulk actions, the Save control, and the target,
+the preview and the Start of a rollout all refuse. The Needs attention card does
+not yet: package 2m of the spec `fleet-ui-2` owns it.
+
+The state is read from the first device of the scope, because a part is asked once
+for all of them. In a scope with no device nothing is refused: no row can match by
+mistake. A part that answered refuses nothing, though it reported nothing of some
+device: a negated term then matches that device.
+
+The menu of versions, the links of the column headers and the choices of the
+Busiest devices card do not show the state of the part yet. The second half of
+package 2e owns them.
+<!-- source: internal/component/web/fleetui/table_part.go -- rowPart, termPartRefused, sortPartRefused -->
+<!-- source: internal/component/web/fleetui/table.go -- deviceFilterOver, sortOver -->
+<!-- source: internal/component/web/fleetui/register_devices.go -- deviceFromInventory, deviceFromSamples, deviceFromAssignments, deviceFromAlarms, deviceFromTasks -->
 
 An address can name a declared tree view while the views part is missing or
 fails. Nobody can then say whether the hub has that view, so the page answers
@@ -393,9 +416,9 @@ state in that section and keeps its others.
 | Fragment | `/fleet/fragment/<name>/<page path>`, read by `ParseFragment`. It carries the page it belongs to with its view, and `item` for a fragment a page holds several of or that takes one argument. "Fragments" lists the ones the shell registers |
 | Tabs | A registered set per kind of object (`MustRegisterTab`, `Tabs`). The parser accepts only a registered tab, so a page family adds a tab from its own register file |
 | View parameters | `q`, `sort`, `page`, `size`, `id`, `range`, `view`, `sub`. `sub` names a sub-view of the page, which the page judges: a device tab's sub-tab, the opened divergence diff (`sub=divergence`), the new-rollout form (`sub=new`). A page size other than 25, 50 or 100 is 50; a page below one is one; a chart range other than `hour`, `day` or `week` is `day`; an absent tree view is `site-role`. A default is left out of a rendered address |
-| Filter | `FilterSchema` holds the grammar of one table: bare word, `field:value`, `field:a,b`, `field:!value`, `field:>n`, `field:<n`, `label:key=value`, a label key in use as a field, `has:<flag>`, terms ANDed. Fields and flags are registered. A filter is at most 512 characters and 32 terms. A refusal wraps `ErrFilterRefused`, names the term and lists the fields. `SetFilterTerm` writes the choice of an assisted menu into the filter text, and answers false, writing nothing, for a field or value the grammar cannot carry (empty, holding a space or comma, or opening with `!`, `>` or `<`), so a menu offers no item for it and a link that would name it is not drawn |
+| Filter | `FilterSchema` holds the grammar of one table: bare word, `field:value`, `field:a,b`, `field:!value`, `field:>n`, `field:<n`, `label:key=value`, a label key in use as a field, `has:<flag>`, terms ANDed. Fields and flags are registered. A filter is at most 512 characters and 32 terms. A refusal wraps `ErrFilterRefused` and names the term, with the list of the fields or the part that gave no answer. `SetFilterTerm` writes the choice of an assisted menu into the filter text, and answers false, writing nothing, for a field or value the grammar cannot carry (empty, holding a space or comma, or opening with `!`, `>` or `<`), so a menu offers no item for it and a link that would name it is not drawn |
 | Tree | A tree view is an ordered list of level keys. A key is a label key, unless a tree level is registered under it (`version`, `state`, `group`), which reads a field of the device. Built-in views: `site-role`, `role`, `version`, `state`. At most eight levels |
-| Sort | `ColumnSet` holds the sortable columns of one table, registered. The sort is stable; `sort=-column` is descending; an unknown column wraps `ErrSortRefused`. The state column sorts by severity: down, offline, diverged, degraded, unknown, healthy |
+| Sort | `ColumnSet` holds the sortable columns of one table, registered. The sort is stable; `sort=-column` is descending; an unknown column, or one whose part gave no answer, wraps `ErrSortRefused`. The state column sorts by severity: down, offline, diverged, degraded, unknown, healthy |
 | Page | `Paginate` clamps the page to the last one and answers the figures "first to last of total" |
 
 The task state the fleet specs spell "Cancelled" is `Canceled` in the code and
@@ -695,9 +718,12 @@ for that card alone, and every other card renders.
 
 The Devices tab of the estate and of a group node is one table over the
 devices of the scope, queried by `QueryDevices` through `queryDevicesTable`.
-A filter the schema refuses is shown with the refusal, naming the term and
-the fields, over the unfiltered table. Rows are selected for the bulk actions,
-which post to the action registry. The Saved filters menu lists what the views
+A refused filter is shown with the refusal over the unfiltered table, whose count
+then reads "44 devices, unfiltered". Rows are selected for the bulk actions,
+which post to the action registry with the filter of the address, refused or not.
+The action judges that filter first, for checked rows too, so "every match" never
+means every device because the filter was refused. Every match posted with no
+filter field is refused too. The Saved filters menu lists what the views
 part answers for the account. The side panel shows the identity, labels,
 connection, health, the last sample and the open alarms of the opened row. Its
 Connection card holds the profile the device grants to relayed commands.
@@ -747,7 +773,7 @@ answers the event's line and a toast naming it.
 | Page | Shows |
 |------|-------|
 | A device's Config tab | The configuration state, the text the hub holds, its versions, and a divergence with the diff opened by `sub=divergence`. Edit answers the prototype toast |
-| Rollouts | The table of rollouts, one rollout's page at `id=<name>`, and the new-rollout form at `sub=new`, whose preview is the `rollout-preview` fragment |
+| Rollouts | The table of rollouts, one rollout's page at `id=<name>`, and the new-rollout form at `sub=new`, whose preview is the `rollout-preview` fragment. A refused target has no count and no batch, its Start is disabled, and a Start posted all the same is refused |
 | Audit | The audit trail, filtered by actor, event, device, result and time, and exported by `GET /fleet/export/audit` as CSV or JSON, at most `AuditEntriesMax` entries. Without its part the page links no export, and the export answers 503 |
 | Administration | Devices (with the join panel), labels, tree views, saved filters, templates, access, audit, history, settings, and the prototype's States page last |
 

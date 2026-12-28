@@ -85,8 +85,8 @@ func DeriveDevices(devices []Device, alarms Fact[[]Alarm], tasks Fact[[]Task], n
 
 // alarms answers the count of open alarms known of the device: 0 while the
 // alarms are missing. It is for an alarm badge, whose absence claims nothing,
-// and for the filter flag and the sort. A place that draws the count asks
-// AlarmsOpen itself.
+// and for the filter flag and the sort, which are refused while the part gives no
+// answer (deviceFromAlarms). A place that draws the count asks AlarmsOpen itself.
 func (view *DeviceView) alarms() int {
 	count, _ := view.AlarmsOpen.Value()
 
@@ -95,7 +95,8 @@ func (view *DeviceView) alarms() int {
 
 // busy reports whether a task is known to target the device: false while the
 // tasks are missing. It is for a spinner, whose absence claims nothing, and for
-// the filter flag.
+// the filter flag, which is refused while the part gives no answer
+// (deviceFromTasks).
 func (view *DeviceView) busy() bool {
 	count, _ := view.TasksActive.Value()
 

@@ -63,7 +63,8 @@ func (v QueryRowView) matches() Shown {
 // BulkView is the selection of a table and what can be done with it. Form is
 // the id of the form the row checkboxes and the actions belong to, and Action
 // the address it posts to. Filter is the table's filter, posted along so that
-// "every match" names the same rows. Total counts the rows of every page.
+// "every match" names the same rows. Refused means the filter was refused, so the
+// rows shown do not match it. Total counts the rows of every page.
 type BulkView struct {
 	Form    string
 	Action  string
@@ -71,7 +72,19 @@ type BulkView struct {
 	Noun    string
 	Actions []ActionView
 	More    *MenuView
+	Refused bool
 	Total   int
+}
+
+// everyMatch answers the words of the control that selects every match, with how
+// many there are. A refused filter has no known match, so no count is given for
+// it.
+func (v BulkView) everyMatch() string {
+	if v.Refused {
+		return "Select every match (filter refused)"
+	}
+
+	return "Select every match (" + countText(v.Total) + ")"
 }
 
 // SortMark says how a column is sorted. The zero value is a column the table
