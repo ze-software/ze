@@ -1,0 +1,724 @@
+// Design: docs/architecture/plugin/rib-storage-design.md -- non-BGP VRF L3VPN parity (in-process Loc-RIB and forked route-change)
+// Design: docs/architecture/rib/unified-locrib.md -- Loc-RIB TableSet subscription and routeinstall sink parity
+// RFC: standards/rfc/short/rfc4364.md -- non-BGP PE VRF import/export and loop prevention
+// Related: rib_l3vpn_pe.go -- l3vpnPEController lifecycle
+// Related: rib_l3vpn_import.go -- selectBestFromVPNEntries and buildImportLocRIBPath
+// Related: rib_l3vpn_export.go -- exportCustomerRoute and withdrawCustomerRoute
+
+package rib
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"hash/fnv"
+	"net/netip"
+	"sync"
+
+	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/replay"
+	ribdistance "github.com/ze-software/ze/internal/core/rib/distance"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/routeinstall"
+)
+
+type nonBGPLocEvent struct {
+	tableID uint32
+	fam     family.Family
+	pfx     netip.Prefix
+}
+
+type nonBGPForkEntry struct {
+	proto      redistevents.ProtocolID
+	protoName  string
+	metric     uint32
+	nextHop    netip.Addr
+	distance   uint8
+	hasDistOvr bool
+	distOvr    uint8
+	sourceInst uint32
+}
+
+type nonBGPVRFState struct {
+	tableID      uint32
+	vrfName      string
+	unsub        func()
+	imported     *vpnImportStore
+	installed    map[vpnPrefixKey]locrib.Path
+	protoEntries map[vpnPrefixKey]map[redistevents.ProtocolID]nonBGPForkEntry
+}
+
+func newNonBGPVRFState(vcfg *l3vpnVRFConfig) *nonBGPVRFState {
+	return &nonBGPVRFState{
+		tableID:      vcfg.tableID,
+		vrfName:      vcfg.name,
+		imported:     newVPNImportStore(),
+		installed:    make(map[vpnPrefixKey]locrib.Path),
+		protoEntries: make(map[vpnPrefixKey]map[redistevents.ProtocolID]nonBGPForkEntry),
+	}
+}
+
+// nonBGPQueueState coalesces in-process locrib.OnChange callbacks without ever
+// blocking under locrib's shard lock or dropping notifications during bursts.
+type nonBGPQueue struct {
+	mu      sync.Mutex
+	pending map[nonBGPLocEvent]struct{}
+	order   []nonBGPLocEvent
+	wake    chan struct{}
+}
+
+var l3vpnNonBGPQueues sync.Map
+
+func queueForController(ctrl *l3vpnPEController) *nonBGPQueue {
+	if v, ok := l3vpnNonBGPQueues.Load(ctrl); ok {
+		if q, ok := v.(*nonBGPQueue); ok {
+			return q
+		}
+	}
+	q := &nonBGPQueue{
+		pending: make(map[nonBGPLocEvent]struct{}),
+		wake:    make(chan struct{}, 1),
+	}
+	actual, _ := l3vpnNonBGPQueues.LoadOrStore(ctrl, q)
+	if q, ok := actual.(*nonBGPQueue); ok {
+		return q
+	}
+	return q
+}
+
+func deleteQueueForController(ctrl *l3vpnPEController) {
+	l3vpnNonBGPQueues.Delete(ctrl)
+}
+
+func (ctrl *l3vpnPEController) enqueueNonBGPLocChange(tableID uint32, fam family.Family, pfx netip.Prefix) {
+	if !isL3VPNUnicastFamily(fam) {
+		return
+	}
+	if !pfx.IsValid() {
+		return
+	}
+	q := queueForController(ctrl)
+	ev := nonBGPLocEvent{tableID: tableID, fam: fam, pfx: pfx}
+	q.mu.Lock()
+	if _, dup := q.pending[ev]; !dup {
+		q.pending[ev] = struct{}{}
+		q.order = append(q.order, ev)
+	}
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (ctrl *l3vpnPEController) runNonBGPWorker() {
+	defer ctrl.wg.Done()
+	defer deleteQueueForController(ctrl)
+	q := queueForController(ctrl)
+
+	for {
+		for {
+			q.mu.Lock()
+			if len(q.order) == 0 {
+				q.mu.Unlock()
+				break
+			}
+			batch := q.order
+			q.order = nil
+			clear(q.pending)
+			q.mu.Unlock()
+
+			for _, ev := range batch {
+				if ctrl.ctx.Err() != nil {
+					return
+				}
+				ctrl.processNonBGPLocChange(ev.tableID, ev.fam, ev.pfx)
+			}
+		}
+
+		select {
+		case <-ctrl.ctx.Done():
+			return
+		case <-q.wake:
+		}
+	}
+}
+
+func isL3VPNUnicastFamily(fam family.Family) bool {
+	if fam == family.IPv4Unicast {
+		return true
+	}
+	return fam == family.IPv6Unicast
+}
+
+func (ctrl *l3vpnPEController) ensureNonBGPVRF(vcfg *l3vpnVRFConfig) {
+	ctrl.mu.Lock()
+	st, ok := ctrl.nonBGP[vcfg.tableID]
+	if ok {
+		st.vrfName = vcfg.name
+	} else {
+		st = newNonBGPVRFState(vcfg)
+		ctrl.nonBGP[vcfg.tableID] = st
+	}
+	ctrl.startNonBGPWorkerLocked()
+	alreadySubscribed := st.unsub != nil
+	forkFactory := ctrl.forkSinkFactory
+	ctrl.mu.Unlock()
+
+	if forkFactory != nil {
+		return
+	}
+	if tables := locrib.DefaultTables(); tables != nil {
+		tbl, err := tables.Table(vcfg.tableID)
+		if err != nil {
+			return
+		}
+		if tbl == nil {
+			return
+		}
+		if !alreadySubscribed {
+			tableID := vcfg.tableID
+			unsub := tbl.OnChange(func(ch locrib.Change) {
+				ctrl.enqueueNonBGPLocChange(tableID, ch.Family, ch.Prefix)
+			})
+			ctrl.mu.Lock()
+			if cur, still := ctrl.nonBGP[vcfg.tableID]; still {
+				if cur.unsub == nil {
+					cur.unsub = unsub
+					unsub = nil
+				}
+			}
+			ctrl.mu.Unlock()
+			if unsub != nil {
+				unsub()
+			}
+		}
+		// Snapshot any pre-existing connected/static/IGP routes already in table.
+		ctrl.scanLocRIBTable(vcfg.tableID, tbl, family.IPv4Unicast)
+		ctrl.scanLocRIBTable(vcfg.tableID, tbl, family.IPv6Unicast)
+	}
+}
+
+func (ctrl *l3vpnPEController) scanLocRIBTable(tableID uint32, tbl *locrib.RIB, fam family.Family) {
+	var pfxs []netip.Prefix
+	tbl.Iterate(fam, func(pfx netip.Prefix, _ locrib.PathGroup) bool {
+		pfxs = append(pfxs, pfx)
+		return true
+	})
+	for _, pfx := range pfxs {
+		ctrl.processNonBGPLocChange(tableID, fam, pfx)
+	}
+}
+
+func (ctrl *l3vpnPEController) teardownNonBGPVRF(tableID uint32) {
+	ctrl.mu.Lock()
+	st, ok := ctrl.nonBGP[tableID]
+	if ok {
+		delete(ctrl.nonBGP, tableID)
+	}
+	sink := ctrl.forkSinks[tableID]
+	delete(ctrl.forkSinks, tableID)
+	ctrl.mu.Unlock()
+
+	if !ok {
+		return
+	}
+	if st.unsub != nil {
+		st.unsub()
+	}
+
+	installedKeys := make([]vpnPrefixKey, 0, len(st.installed))
+	for pk := range st.installed {
+		installedKeys = append(installedKeys, pk)
+	}
+	entries := st.imported.clearLocked()
+	for i := range entries {
+		entries[i].entry.Release()
+	}
+	for _, pk := range installedKeys {
+		ctrl.applyNonBGPLocInstall(tableID, sink, pk.fam, pk.pfx, locrib.Path{}, false)
+	}
+}
+
+func (ctrl *l3vpnPEController) processNonBGPLocChange(tableID uint32, fam family.Family, pfx netip.Prefix) {
+	if !isL3VPNUnicastFamily(fam) {
+		return
+	}
+	if !pfx.IsValid() {
+		return
+	}
+	vcfg, ok := ctrl.lookupVRFByTable(tableID)
+	if !ok {
+		return
+	}
+	if vcfg.hasBGP {
+		return
+	}
+	tables := locrib.DefaultTables()
+	if tables == nil {
+		return
+	}
+	tbl, err := tables.Table(tableID)
+	if err != nil {
+		return
+	}
+	if tbl == nil {
+		return
+	}
+
+	best, hasBest := tbl.Best(fam, pfx)
+	if !hasBest {
+		ctrl.withdrawCustomerRoute(vcfg.name, fam, pfx)
+		return
+	}
+	if isNonExportableLocRIBPath(best) {
+		ctrl.withdrawCustomerRoute(vcfg.name, fam, pfx)
+		return
+	}
+
+	entry, err := buildSyntheticLocalEntry(best.Metric, best.NextHop)
+	if err != nil {
+		return
+	}
+	defer entry.Release()
+
+	key := localCustomerKey{vrfName: vcfg.name, fam: fam, pfx: pfx}
+	if cloned := entry.Clone(); cloned != nil {
+		ctrl.recordLocalBest(key, *cloned, false)
+	}
+	ctrl.exportCustomerRoute(vcfg.name, fam, pfx, &entry, false)
+}
+
+func isNonExportableLocRIBPath(p locrib.Path) bool {
+	if p.NextHopTableID != 0 {
+		// Prevent multi-hop re-export of leaked or imported VPN routes.
+		return true
+	}
+	if p.Instance == vpnLocRIBInstance {
+		return true
+	}
+	if p.Source == bgpProtocolID {
+		return true
+	}
+	if vrfLeakID, ok := redistevents.ProtocolIDOf(redistevents.VRFLeakProtocolName); ok {
+		if p.Source == vrfLeakID {
+			return true
+		}
+	}
+	return false
+}
+
+func buildSyntheticLocalEntry(metric uint32, nh netip.Addr) (storage.RouteEntry, error) {
+	b := storage.NewBundle()
+	origH, err := pool.Origin.Intern([]byte{byte(attribute.OriginIGP)})
+	if err != nil {
+		return storage.RouteEntry{}, err
+	}
+	b.Origin = origH
+
+	if metric != 0 {
+		var medBuf [4]byte
+		binary.BigEndian.PutUint32(medBuf[:], metric)
+		medH, err := pool.MED.Intern(medBuf[:])
+		if err != nil {
+			b.Origin = attrpool.InvalidHandle
+			_ = pool.Origin.Release(origH)
+			return storage.RouteEntry{}, err
+		}
+		b.MED = medH
+	}
+
+	if nh.IsValid() {
+		if nh.Is4() {
+			a := nh.As4()
+			nhH, err := pool.NextHop.Intern(a[:])
+			if err != nil {
+				releasePartialBundle(&b)
+				return storage.RouteEntry{}, err
+			}
+			b.NextHop = nhH
+		} else {
+			a := nh.As16()
+			nhH, err := pool.NextHop.Intern(a[:])
+			if err != nil {
+				releasePartialBundle(&b)
+				return storage.RouteEntry{}, err
+			}
+			b.NextHop = nhH
+		}
+	}
+
+	bh := storage.Bundles.Intern(b)
+	// Bundles.Intern holds its own refcounts or copies the bundle's handles.
+	// Note that NewBundle starts with each inner handle refcount=1 owned by entry;
+	// Bundle Interning keeps the handle values cleanly tracked under storage.Bundles.
+	entry := storage.RouteEntry{
+		Bundle: bh,
+		ASPath: attrpool.InvalidHandle,
+	}
+	if wireBytes, err := entry.ToWireBytes(); err == nil {
+		h := fnv.New64a()
+		_, _ = h.Write(wireBytes)
+		entry.AttrFingerprint = h.Sum64()
+		entry.AttrLen = uint32(len(wireBytes))
+	}
+	return entry, nil
+}
+
+func releasePartialBundle(b *storage.Bundle) {
+	if b.Origin.IsValid() {
+		_ = pool.Origin.Release(b.Origin)
+		b.Origin = attrpool.InvalidHandle
+	}
+	if b.MED.IsValid() {
+		_ = pool.MED.Release(b.MED)
+		b.MED = attrpool.InvalidHandle
+	}
+	if b.NextHop.IsValid() {
+		_ = pool.NextHop.Release(b.NextHop)
+		b.NextHop = attrpool.InvalidHandle
+	}
+}
+
+func (ctrl *l3vpnPEController) installNonBGPImportedRoute(vcfg *l3vpnVRFConfig, item vpnImportEntry) {
+	pk := vpnPrefixKey{fam: item.key.fam, pfx: item.key.pfx}
+
+	ctrl.mu.Lock()
+	st, ok := ctrl.nonBGP[vcfg.tableID]
+	if !ok {
+		st = newNonBGPVRFState(vcfg)
+		ctrl.nonBGP[vcfg.tableID] = st
+	}
+	oldEntry, stale := st.imported.upsertLocked(item)
+	var items []vpnImportEntry
+	if !stale {
+		for _, k := range st.imported.byPrefix[pk] {
+			if it, exists := st.imported.byKey[k]; exists {
+				items = append(items, it)
+			}
+		}
+	}
+	ctrl.mu.Unlock()
+
+	if oldEntry != nil {
+		oldEntry.Release()
+	}
+	if stale {
+		item.entry.Release()
+		return
+	}
+
+	incL3VPNImported()
+	ctrl.reconcileNonBGPImportedPrefix(vcfg.tableID, pk, items)
+}
+
+func (ctrl *l3vpnPEController) removeNonBGPImportedRoute(vcfg *l3vpnVRFConfig, key vpnImportKey) {
+	pk := vpnPrefixKey{fam: key.fam, pfx: key.pfx}
+
+	ctrl.mu.Lock()
+	st, ok := ctrl.nonBGP[vcfg.tableID]
+	if !ok {
+		ctrl.mu.Unlock()
+		return
+	}
+	oldEntry, removed := st.imported.deleteLocked(key)
+	var items []vpnImportEntry
+	if removed {
+		for _, k := range st.imported.byPrefix[pk] {
+			if it, exists := st.imported.byKey[k]; exists {
+				items = append(items, it)
+			}
+		}
+	}
+	ctrl.mu.Unlock()
+
+	if oldEntry != nil {
+		oldEntry.Release()
+	}
+	if !removed {
+		return
+	}
+	ctrl.reconcileNonBGPImportedPrefix(vcfg.tableID, pk, items)
+}
+
+func (ctrl *l3vpnPEController) reconcileNonBGPImportedPrefix(tableID uint32, pk vpnPrefixKey, items []vpnImportEntry) {
+	sink, _, _ := ctrl.ensureForkSink(tableID)
+
+	if len(items) == 0 {
+		ctrl.mu.Lock()
+		if st, ok := ctrl.nonBGP[tableID]; ok {
+			delete(st.installed, pk)
+		}
+		ctrl.mu.Unlock()
+		ctrl.applyNonBGPLocInstall(tableID, sink, pk.fam, pk.pfx, locrib.Path{}, false)
+		return
+	}
+
+	winner, ok := selectBestFromVPNEntries(items)
+	if !ok {
+		return
+	}
+	path := buildImportLocRIBPath(winner)
+
+	ctrl.mu.Lock()
+	if st, ok := ctrl.nonBGP[tableID]; ok {
+		prev, existed := st.installed[pk]
+		if existed && prev.Equal(path) {
+			ctrl.mu.Unlock()
+			return
+		}
+		st.installed[pk] = path
+	}
+	ctrl.mu.Unlock()
+
+	ctrl.applyNonBGPLocInstall(tableID, sink, pk.fam, pk.pfx, path, true)
+}
+
+func (ctrl *l3vpnPEController) ensureForkSink(tableID uint32) (*routeinstall.Sink, bool, error) {
+	ctrl.mu.Lock()
+	factory := ctrl.forkSinkFactory
+	if factory == nil && locrib.DefaultTables() != nil {
+		ctrl.mu.Unlock()
+		return nil, false, nil
+	}
+	if sink, ok := ctrl.forkSinks[tableID]; ok {
+		ctrl.mu.Unlock()
+		return sink, true, nil
+	}
+	var client routeinstall.Client
+	if ctrl.rp != nil {
+		if ctrl.rp.plugin != nil {
+			client = ctrl.rp.plugin
+		}
+	}
+	ctrl.mu.Unlock()
+
+	var sink *routeinstall.Sink
+	var err error
+	if factory != nil {
+		sink, err = factory(tableID)
+		if err != nil {
+			return nil, false, err
+		}
+	} else if client != nil {
+		sink = routeinstall.NewForTable(ctrl.ctx, client, tableID)
+	}
+	if sink == nil {
+		return nil, false, nil
+	}
+
+	ctrl.mu.Lock()
+	if existing, ok := ctrl.forkSinks[tableID]; ok {
+		ctrl.mu.Unlock()
+		return existing, true, nil
+	}
+	ctrl.forkSinks[tableID] = sink
+	ctrl.mu.Unlock()
+	return sink, true, nil
+}
+
+func (ctrl *l3vpnPEController) applyNonBGPLocInstall(tableID uint32, sink *routeinstall.Sink, fam family.Family, pfx netip.Prefix, path locrib.Path, insert bool) {
+	if sink != nil {
+		if insert {
+			sink.InsertForward(fam, pfx, path)
+		} else {
+			sink.Remove(fam, pfx, bgpProtocolID, vpnLocRIBInstance)
+		}
+		sink.Flush()
+		return
+	}
+	if tables := locrib.DefaultTables(); tables != nil {
+		tbl, err := tables.Table(tableID)
+		if err != nil {
+			return
+		}
+		if tbl == nil {
+			return
+		}
+		if insert {
+			tbl.InsertForward(fam, pfx, path, nil)
+		} else {
+			tbl.Remove(fam, pfx, bgpProtocolID, vpnLocRIBInstance)
+		}
+	}
+}
+
+// applyNonBGPRouteBatch consumes a forked `(proto, route-change)` batch for
+// non-BGP customer VRFs, selecting the lowest-AD/metric native route and
+// exporting it to VPNv4/VPNv6 and same-PE VRFs while ignoring leaked routes.
+func (ctrl *l3vpnPEController) applyNonBGPRouteBatch(batch *redistevents.RouteChangeBatch) {
+	if batch == nil {
+		return
+	}
+	fam := family.Family{AFI: family.AFI(batch.AFI), SAFI: family.SAFI(batch.SAFI)}
+	if !isL3VPNUnicastFamily(fam) {
+		return
+	}
+	protoName := redistevents.ProtocolName(batch.Protocol)
+	if protoName == "" {
+		return
+	}
+	if batch.Protocol == bgpProtocolID {
+		return
+	}
+	if protoName == redistevents.VRFLeakProtocolName {
+		return
+	}
+
+	type changedKey struct {
+		tableID uint32
+		vrfName string
+		pfx     netip.Prefix
+	}
+	var changed []changedKey
+	changedSet := make(map[changedKey]struct{})
+
+	for i := range batch.Entries {
+		e := &batch.Entries[i]
+		if e.Table == 0 {
+			continue
+		}
+		if e.Table == ni.DefaultTableID {
+			continue
+		}
+		if !e.Prefix.IsValid() {
+			continue
+		}
+		vcfg, ok := ctrl.lookupVRFByTable(e.Table)
+		if !ok {
+			continue
+		}
+		if vcfg.hasBGP {
+			continue
+		}
+
+		pk := vpnPrefixKey{fam: fam, pfx: e.Prefix}
+		remove := e.Action == redistevents.ActionRemove
+		if e.NextHopTableID != 0 {
+			// Suppress multi-hop export of routes imported/leaked from another table.
+			remove = true
+		}
+
+		ctrl.mu.Lock()
+		st, ok := ctrl.nonBGP[e.Table]
+		if !ok {
+			st = newNonBGPVRFState(&vcfg)
+			ctrl.nonBGP[e.Table] = st
+		}
+		byProto := st.protoEntries[pk]
+		if remove {
+			if byProto != nil {
+				delete(byProto, batch.Protocol)
+				if len(byProto) == 0 {
+					delete(st.protoEntries, pk)
+				}
+			}
+		} else {
+			if byProto == nil {
+				byProto = make(map[redistevents.ProtocolID]nonBGPForkEntry)
+				st.protoEntries[pk] = byProto
+			}
+			byProto[batch.Protocol] = nonBGPForkEntry{
+				proto:      batch.Protocol,
+				protoName:  protoName,
+				metric:     e.Metric,
+				nextHop:    e.NextHop,
+				distance:   ctrl.resolveAdminDistanceLocked(protoName, e.HasDistanceOverride, e.DistanceOverride),
+				hasDistOvr: e.HasDistanceOverride,
+				distOvr:    e.DistanceOverride,
+				sourceInst: e.SourceInstance,
+			}
+		}
+		ctrl.mu.Unlock()
+
+		ck := changedKey{tableID: e.Table, vrfName: vcfg.name, pfx: e.Prefix}
+		if _, seen := changedSet[ck]; !seen {
+			changedSet[ck] = struct{}{}
+			changed = append(changed, ck)
+		}
+	}
+
+	for _, ck := range changed {
+		ctrl.reconcileForkedNonBGPPrefix(ck.tableID, ck.vrfName, fam, ck.pfx)
+	}
+}
+
+func (ctrl *l3vpnPEController) resolveAdminDistanceLocked(protoName string, hasOvr bool, ovr uint8) uint8 {
+	if hasOvr {
+		return ovr
+	}
+	if d, ok := ctrl.distances[protoName]; ok {
+		return d
+	}
+	if d, ok := ribdistance.Resolve(protoName); ok {
+		return d
+	}
+	return 255
+}
+
+func (ctrl *l3vpnPEController) reconcileForkedNonBGPPrefix(tableID uint32, vrfName string, fam family.Family, pfx netip.Prefix) {
+	pk := vpnPrefixKey{fam: fam, pfx: pfx}
+
+	ctrl.mu.Lock()
+	st, ok := ctrl.nonBGP[tableID]
+	var winner nonBGPForkEntry
+	haveWinner := false
+	if ok {
+		for _, cand := range st.protoEntries[pk] {
+			if !haveWinner {
+				winner = cand
+				haveWinner = true
+				continue
+			}
+			if cand.distance < winner.distance {
+				winner = cand
+				continue
+			}
+			if cand.distance == winner.distance && cand.metric < winner.metric {
+				winner = cand
+				continue
+			}
+			if cand.distance == winner.distance && cand.metric == winner.metric && cand.proto < winner.proto {
+				winner = cand
+			}
+		}
+	}
+	ctrl.mu.Unlock()
+
+	if !haveWinner {
+		ctrl.withdrawCustomerRoute(vrfName, fam, pfx)
+		return
+	}
+
+	entry, err := buildSyntheticLocalEntry(winner.metric, winner.nextHop)
+	if err != nil {
+		return
+	}
+	defer entry.Release()
+
+	key := localCustomerKey{vrfName: vrfName, fam: fam, pfx: pfx}
+	if cloned := entry.Clone(); cloned != nil {
+		ctrl.recordLocalBest(key, *cloned, false)
+	}
+	ctrl.exportCustomerRoute(vrfName, fam, pfx, &entry, false)
+}
+
+func (ctrl *l3vpnPEController) requestNonBGPRedistReplay() {
+	if ctrl.rp == nil {
+		return
+	}
+	if ctrl.rp.plugin == nil {
+		return
+	}
+	req := replay.Request{ReplayID: replay.Broadcast}
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return
+	}
+	_, _ = ctrl.rp.plugin.EmitEvent(ctrl.ctx, redistevents.ReplayNamespace, redistevents.ReplayRequestEventType, "", "", string(raw))
+}

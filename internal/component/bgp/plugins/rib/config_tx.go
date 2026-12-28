@@ -67,6 +67,8 @@ type ribPluginConfig struct {
 	defaultCfg       ribConfig
 	instances        map[string]instanceRIBConfig
 	imports          []configredist.InstanceImportRule
+	l3vpn            map[string]l3vpnVRFConfig
+	isRouteReflector bool
 }
 
 // unconfiguredRIB is what the rib runs before any config: one best path, no
@@ -211,6 +213,7 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 				return ribPluginConfig{}, false, err
 			}
 			next.defaultCfg = parsed
+			next.isRouteReflector = parseDefaultRouteReflector(bgpCfg)
 		case instanceRootBGP:
 			hasInstanceBGP = true
 		}
@@ -259,6 +262,21 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 				return ribPluginConfig{}, false, err
 			}
 			next.imports = imports
+		}
+	}
+	if readNetwork || hasInstanceBGP {
+		if next.rawNetwork == nil {
+			next.l3vpn = nil
+		} else {
+			l3vpnCfg, hasL3VPN, err := parseL3VPNPluginConfig(next.rawNetwork, next.instances)
+			if err != nil {
+				return ribPluginConfig{}, false, err
+			}
+			if hasL3VPN {
+				next.l3vpn = l3vpnCfg
+			} else {
+				next.l3vpn = nil
+			}
 		}
 	}
 

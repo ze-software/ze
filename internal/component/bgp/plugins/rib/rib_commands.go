@@ -1817,6 +1817,10 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 			candidates, unresolved, unresolvedSRv6, selfExcluded,
 		)
 	}
+	candidates, unresolved, unresolvedSRv6, selfExcluded = r.gatherVPNImportedCandidatesLocked(
+		fam, pfx, requiresResolution, recordSideEffects, selfNextHops,
+		candidates, unresolved, unresolvedSRv6, selfExcluded,
+	)
 	if recordSideEffects {
 		// RFC 4271 Section 9.1.2.1: log each path that mutual recursion newly excludes.
 		logNextHopLoops(fam, r.unresolvedNextHops.reconcilePrefixRoute(fam, pfx, unresolved))

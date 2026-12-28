@@ -731,6 +731,8 @@ func (r *RIBManager) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, erro
 		return r.runtimeHealthDoctorCheck(), nil
 	case aggregateSuppressedDoctorName:
 		return r.aggregateSuppressedDoctorCheck(), nil
+	case l3vpnLabelDoctorName:
+		return r.l3vpnLabelDoctorCheck(), nil
 	default:
 		return nil, opererr.New("The BGP RIB has no doctor check named "+strconv.Quote(name),
 			"The requested check is not declared by this BGP RIB.", "ze show doctor")

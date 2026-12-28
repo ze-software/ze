@@ -1249,7 +1249,12 @@ func parseNextHopAddr(data []byte) netip.Addr {
 	case 16:
 		var a [16]byte
 		copy(a[:], data)
-		return netip.AddrFrom16(a)
+		addr := netip.AddrFrom16(a)
+		// RFC 4659 Section 3.2.1.2: "IPv4-mapped format: ::ffff:a.b.c.d where a.b.c.d is the IPv4 address"
+		if addr.Is4In6() {
+			return addr.Unmap()
+		}
+		return addr
 	}
 	return netip.Addr{}
 }
@@ -1372,7 +1377,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 	fs := r.bestPrev.familyShards(fam, false)
 	if fs == nil {
 		r.peerMu.RLock()
-		havePeers := len(r.bgpPeers) != 0 || len(r.ribInPool[bgpProtocolID]) != 0 || (r.vrfLeaks != nil && len(r.vrfLeaks.entries) != 0)
+		havePeers := len(r.bgpPeers) != 0 || len(r.ribInPool[bgpProtocolID]) != 0 || (r.vrfLeaks != nil && len(r.vrfLeaks.entries) != 0) || r.hasL3VPNImportedLocked()
 		r.peerMu.RUnlock()
 		if !havePeers {
 			r.clearAllUnresolved()
@@ -1386,14 +1391,21 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 	} else {
 		sh = fs.shardForNLRI(routeKey)
 	}
-	entry, changed, leakSnap, hasLeak := r.checkRouteBestChangeLocked(sh, fam, routeKey, pfx, cidr, forward)
-	r.dispatchLeakSnapshot(leakSnap, hasLeak)
+	entry, changed, snaps := r.checkRouteBestChangeLocked(sh, fam, routeKey, pfx, cidr, forward)
+	r.dispatchLeakSnapshot(snaps.leak, snaps.hasLeak)
+	r.dispatchL3VPNSnapshot(snaps.l3vpn, snaps.hasL3VPN)
 	return entry, changed
 }
 
-func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Family, routeKey []byte, pfx netip.Prefix, cidr bool, forward locrib.ForwardHandle) (bestChangeEntry, bool, leakSnapshot, bool) {
-	var leakSnap leakSnapshot
-	var hasLeak bool
+type bestChangeSnapshots struct {
+	leak     leakSnapshot
+	hasLeak  bool
+	l3vpn    *l3vpnBestSnapshot
+	hasL3VPN bool
+}
+
+func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Family, routeKey []byte, pfx netip.Prefix, cidr bool, forward locrib.ForwardHandle) (bestChangeEntry, bool, bestChangeSnapshots) {
+	var snaps bestChangeSnapshots
 	var candidates []*Candidate
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
@@ -1491,6 +1503,11 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 				bestLabels = newBest.leakedLabels
 			}
 		}
+		if newBest.vpnImported {
+			nextHop = newBest.vpnNextHop
+			leakedTable = newBest.vpnNextHopTableID
+			bestLabels = newBest.vpnLabels
+		}
 		if fam.SAFI != family.SAFIMPLSLabel {
 			srv6SID = entrySRv6SID(fam, winnerPath, newBest.entry)
 		}
@@ -1523,7 +1540,8 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 
 	if newBest == nil {
 		if havePrev {
-			leakSnap, hasLeak = r.captureLeakSnapshot(fam, pfx, nil, true)
+			snaps.leak, snaps.hasLeak = r.captureLeakSnapshot(fam, pfx, nil, true)
+			snaps.l3vpn, snaps.hasL3VPN = r.captureL3VPNSnapshotLocked(fam, routeKey, pfx, nil, nil, true)
 		}
 		releaseCandidates(candidates)
 		r.peerMu.RUnlock()
@@ -1531,7 +1549,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 		sh.store.clearUnrecorded(pfx, routeKey)
 		// No candidates remain -- withdraw if we had a previous best.
 		if !havePrev {
-			return bestChangeEntry{}, false, leakSnap, hasLeak
+			return bestChangeEntry{}, false, snaps
 		}
 		var oldCIDRSibs []bestPrevSibling
 		var oldOpaqueSibs []opaqueBestPrevSibling
@@ -1555,6 +1573,9 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 		// readers observing the withdrawal never see a stale Routing Table entry.
 		if cidr {
 			r.removeLocRIB(fam, pfx)
+			if r.networkInstance != "" {
+				r.removeLocRIBInstance(fam, pfx, vpnLocRIBInstance)
+			}
 		}
 		r.removeAdvertise(fam, pfx, routeKey)
 		if !cidr {
@@ -1563,14 +1584,14 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 				NLRI:    framedRouteNLRI(nil, prevRoute, prev.pathID, prev.addPath),
 				AddPath: prev.addPath,
 				PathID:  prev.pathID,
-			}, true, leakSnap, hasLeak
+			}, true, snaps
 		}
 		return bestChangeEntry{
 			Action:  ribevents.BestChangeWithdraw,
 			Prefix:  pfx,
 			AddPath: prev.addPath,
 			PathID:  prev.pathID,
-		}, true, leakSnap, hasLeak
+		}, true, snaps
 	}
 
 	// All prior interner values were resolved before taking peerMu. An unchanged
@@ -1604,7 +1625,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 			releaseCandidates(candidates)
 			r.peerMu.RUnlock()
 			peerLocked = false
-			return bestChangeEntry{}, false, leakSnap, hasLeak
+			return bestChangeEntry{}, false, snaps
 		}
 	}
 	var newCIDRSiblings []bestPrevSibling
@@ -1626,7 +1647,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 					releaseCandidates(candidates)
 					r.peerMu.RUnlock()
 					peerLocked = false
-					return bestChangeEntry{}, false, leakSnap, hasLeak
+					return bestChangeEntry{}, false, snaps
 				}
 				newCIDRSiblings = append(newCIDRSiblings, bestPrevSibling{
 					pathID:  s.PathID,
@@ -1647,7 +1668,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 					releaseCandidates(candidates)
 					r.peerMu.RUnlock()
 					peerLocked = false
-					return bestChangeEntry{}, false, leakSnap, hasLeak
+					return bestChangeEntry{}, false, snaps
 				}
 				newOpaqueSiblings = append(newOpaqueSiblings, opaqueBestPrevSibling{
 					pathID:  s.PathID,
@@ -1698,7 +1719,10 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 		}
 	}
 	if !sameBest && r.hasImporters.Load() {
-		leakSnap, hasLeak = r.captureLeakSnapshot(fam, pfx, newBest, havePrev)
+		snaps.leak, snaps.hasLeak = r.captureLeakSnapshot(fam, pfx, newBest, havePrev)
+	}
+	if !sameBest || fam.SAFI == family.SAFIVPN {
+		snaps.l3vpn, snaps.hasL3VPN = r.captureL3VPNSnapshotLocked(fam, routeKey, pfx, winnerPath.nlri, newBest, havePrev)
 	}
 	releaseCandidates(candidates)
 	r.peerMu.RUnlock()
@@ -1731,6 +1755,28 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 		locMetric := winnerMED
 		if leakedSets.HasMetric {
 			locMetric = leakedSets.Metric
+		}
+		if newBest.vpnImported {
+			r.removeLocRIBInstance(fam, pfx, bgpLocRIBInstance)
+			r.insertLocRIBInstance(fam, pfx, locrib.Path{
+				Source:         bgpProtocolID,
+				Instance:       vpnLocRIBInstance,
+				NextHop:        nextHop,
+				NextHopTableID: leakedTable,
+				IsEBGP:         isEBGP,
+				IsBGP:          true,
+				AIGP:           winnerAIGP,
+				AIGPPresent:    winnerHasAIGP,
+				Metric:         locMetric,
+				Labels:         newBest.vpnLabels,
+				SRv6SID:        srv6SID,
+				ECMP:           ecmpNextHops,
+				RouteType:      blackholeType,
+			}, forward)
+			return
+		}
+		if r.networkInstance != "" {
+			r.removeLocRIBInstance(fam, pfx, vpnLocRIBInstance)
 		}
 		r.insertLocRIB(fam, pfx, locrib.Path{
 			Source:         bgpProtocolID,
@@ -1785,7 +1831,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 		// publishing to Adj-RIB-Out so advertised destinations are forwardable.
 		mirrorToLocRIB()
 		r.commitReceivedAdvertise(fam, pfx, routeKey, learnedBest, selected)
-		return bestChangeEntry{}, false, leakSnap, hasLeak
+		return bestChangeEntry{}, false, snaps
 	}
 
 	nhIdx, ok := r.bestPathInterner.internNextHop(nextHop)
@@ -1796,7 +1842,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 			r.releaseOpaqueSiblingPeers(newOpaqueSiblings)
 		}
 		sh.store.markUnrecorded(pfx, routeKey)
-		return bestChangeEntry{}, false, leakSnap, hasLeak
+		return bestChangeEntry{}, false, snaps
 	}
 	metricIdx, ok := r.bestPathInterner.internMetric(bestPathMetrics{MED: newBest.MED, AIGP: newBest.AIGP, HasAIGP: newBest.HasAIGP})
 	if !ok {
@@ -1806,7 +1852,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 			r.releaseOpaqueSiblingPeers(newOpaqueSiblings)
 		}
 		sh.store.markUnrecorded(pfx, routeKey)
-		return bestChangeEntry{}, false, leakSnap, hasLeak
+		return bestChangeEntry{}, false, snaps
 	}
 	var flags uint16
 	if isEBGP {
@@ -1875,7 +1921,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 	// The owned AS_PATH and attribute snapshots were made before releasing the
 	// peer admission; DOWN may already have released the original pool handles.
 	setEntryPath(&entry, asPath, attrs)
-	return entry, true, leakSnap, hasLeak
+	return entry, true, snaps
 }
 
 // setEntryPath records the winner's AS_PATH, the origin AS it ends with, and
@@ -1950,6 +1996,22 @@ func (r *RIBManager) replayPath(fam family.Family, pfx netip.Prefix, routeKey []
 	defer r.peerMu.RUnlock()
 	if isLeakedStoreOwner(owner) && routeKey == nil {
 		entry, ok := r.vrfLeaks.getRetainedLocked(leakedSourceTable(owner), fam, pfx)
+		if !ok {
+			return nil, nil, 0, 0, false
+		}
+		defer entry.Release()
+		asPath, held = storedASPath(entry.ASPath)
+		if held {
+			var attrsErr error
+			attrs, attrsErr = storedAttributes(&entry)
+			held = attrsErr == nil
+			peerOwner = entry.SourcePeerOwner()
+			connectionID = entry.SourceConnectionID()
+		}
+		return asPath, attrs, peerOwner, connectionID, held
+	}
+	if isVPNImportedOwner(owner) && routeKey == nil {
+		entry, ok := r.lookupVPNImportedRetainedLocked(owner, fam, pfx)
 		if !ok {
 			return nil, nil, 0, 0, false
 		}
@@ -2558,7 +2620,7 @@ func (r *RIBManager) collectBestPaths() map[family.Family][]bestChangeEntry {
 			}
 			owner := r.bestPathInterner.ownerAt(rec.peerIdx())
 			peerAddr := r.bestPathInterner.peerAt(rec.peerIdx())
-			askValidate := validate && !isLeakedStoreOwner(owner)
+			askValidate := validate && !isLeakedStoreOwner(owner) && !isVPNImportedOwner(owner)
 			var peer netip.Addr
 			if askValidate {
 				parsed, err := netip.ParseAddr(peerAddr)

@@ -138,6 +138,9 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_rib_routes_out` | GaugeVec | peer, network_instance | bgp-rib |
 | `ze_rib_route_inserts_total` | CounterVec | peer, family, network_instance | bgp-rib |
 | `ze_rib_route_withdrawals_total` | CounterVec | peer, family, network_instance | bgp-rib |
+| `ze_rib_l3vpn_labels_active` | Gauge | | bgp-rib: active per-`(VRF, AF)` L3VPN MPLS `OpPop` labels acknowledged in the data plane <!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_label.go -- SetL3VPNMetricsRegistry, l3vpnLabelMetrics --> |
+| `ze_rib_l3vpn_label_collisions_total` | Counter | | bgp-rib: MPLS `EEXIST` label collisions skipped while allocating L3VPN VRF labels |
+| `ze_rib_l3vpn_apply_errors_total` | Counter | | bgp-rib: synchronous `ze-plugin:mpls-fib-apply` errors while installing, replaying, or removing L3VPN VRF labels |
 | `ze_adjribin_routes_filtered` | GaugeVec | peer, network_instance | bgp-adj-rib-in: import-filtered pre-policy routes retained per peer (RFC 7947 Section 2.1) <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, setFilteredRoutesMetricInInstance --> |
 | `ze_adjribin_nlri_key_errors_total` | CounterVec | peer, family, operation, network_instance | bgp-adj-rib-in: complex NLRI announcements (`install`) or withdrawals (`remove`) whose route key failed. Warnings are rate-limited per peer, family, and operation under `doctor-bgp-adj-rib-in-nlri-key-failed` <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, incNLRIKeyErrorMetricInInstance --> |
 | `ze_bmp_route_inject_errors_total` | CounterVec | peer | bgp-bmp: BMP receiver Route Monitoring UPDATEs that failed injection into the BGP RIB. Warnings are rate-limited per peer key under `doctor-bmp-rib-sync-failed` <!-- source: internal/component/bgp/plugins/bmp/metrics.go -- SetMetricsRegistry, incRouteInjectErrorMetric --> |

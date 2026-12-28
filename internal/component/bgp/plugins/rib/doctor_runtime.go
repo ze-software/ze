@@ -278,6 +278,7 @@ func ribDoctorDeclarations() []rpc.DoctorCheckDecl {
 		receivedDropDoctorDeclaration(),
 		runtimeHealthDoctorDeclaration(),
 		aggregateSuppressedDoctorDeclaration(),
+		l3vpnLabelDoctorCheckDecl(),
 	}
 }
 

@@ -164,6 +164,15 @@ type Candidate struct {
 	leakedFromTable uint32
 	leakedLabels    []uint32
 	leakedSets      ribpolicy.Sets
+
+	// vpnImported marks an L3VPN PE imported route (from default VPNv4/VPNv6
+	// or RFC 4364 Section 4.3.6 same-PE VRF-to-VRF distribution). Imported VPN
+	// candidates participate in best-path selection inside the target VRF and
+	// mirror into Loc-RIB under vpnLocRIBInstance without re-exporting.
+	vpnImported       bool
+	vpnNextHop        netip.Addr
+	vpnNextHopTableID uint32
+	vpnLabels         []uint32
 }
 
 // partitionReceivedCandidates uses the existing caller-owned pointer scratch and retains

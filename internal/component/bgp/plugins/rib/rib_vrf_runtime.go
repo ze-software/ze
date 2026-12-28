@@ -388,6 +388,7 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 		}
 	}
 	rp.reconcileImportRules(cfg.imports)
+	rp.reconcileL3VPN(cfg)
 	return nil
 }
 
@@ -475,6 +476,7 @@ func (rp *ribPlugin) shutdown() {
 	clear(rp.tableToInstance)
 	rp.mu.Unlock()
 
+	rp.shutdownL3VPN()
 	if cancel != nil {
 		cancel()
 	}
@@ -635,6 +637,16 @@ func (rp *ribPlugin) dispatchText(jsonStr string) {
 		reportErr := raiseTransientIssue(rp.issues, diagnostic.CodeDoctorInternalDefect, "replay-request", msg, fixShowErrors)
 		logger().Warn("bgp-rib: replay-request refused",
 			"code", diagnostic.CodeDoctorInternalDefect, "error", replayErr, issuequeue.Outcome(reportErr))
+		return
+	} else if handled {
+		return
+	}
+
+	if handled, l3vpnErr := rp.dispatchL3VPNEvent(jsonStr); l3vpnErr != nil {
+		msg := textbuf.New().Str("bgp-rib: l3vpn event refused: ").Err(l3vpnErr).String()
+		reportErr := raiseTransientIssue(rp.issues, diagnostic.CodeDoctorInternalDefect, "l3vpn-event", msg, fixShowErrors)
+		logger().Warn("bgp-rib: l3vpn event refused",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", l3vpnErr, issuequeue.Outcome(reportErr))
 		return
 	} else if handled {
 		return

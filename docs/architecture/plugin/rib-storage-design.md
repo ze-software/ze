@@ -5182,6 +5182,53 @@ replay settles an engine refusal with `failure-cause` 1 counts as refused at
 once, never as refreshed.
 <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, capture, selected, resend, resendExcludedSent, buildFailureError -->
 
+### L3VPN PE Control Plane
+
+Inside the single multi-VRF `bgp-rib` process, `l3vpnPEController` implements RFC
+4364 / RFC 4659 PE VPNv4 (`1/128`) and VPNv6 (`2/128`) control-plane import
+and export across both BGP-enabled and non-BGP customer VRFs.
+
+**RT Import (`vpnImportStore`):** Best-path VPN winners in `default` are
+captured under `peerMu` and dispatched outside all locks (`applyDefaultVPNBestSnapshot`).
+Each VRF stores imported candidates in `vpnImportStore` keyed by `(rd, fam, pfx)`
+so identical customer prefixes under distinct PEs/RDs participate in BGP
+best-path selection without overwriting one another. Non-matching Route Targets
+are discarded from every VRF (and from `defaultVPN` unless the default instance
+is an explicit RFC 4456 Route Reflector). Matching routes install into the VRF's
+Loc-RIB under `vpnLocRIBInstance` (`bgpLocRIBInstance + 3`) with `Labels: [vpnLabel]`,
+`NextHopTableID: 254`, and unmapped RFC 4659 Section 3.2.1.2 next-hops
+(`parseNextHopAddr` / `mpNextHopAddr` calling `addr.Unmap()`), and originate into
+CE BGP peers via `update hex attr set <raw> nhop set self`.
+
+**Export & RFC 4364 Security:** Customer routes from CE BGP peers and non-BGP
+VRFs share zero-copy `attrpool.Handle` attribute bundles (`overrideEntryExtCommunities`
+keeps `ASPath`, `Origin`, `Communities`, `LargeCommunities`, and unknown
+transitive `OtherAttrs` untouched while replacing `ExtCommunities`). Default
+export strips CE-supplied Route Targets, preserves non-RT extended communities
+such as Site-of-Origin (Section 7), enforces `allow-ce` when non-empty by
+dropping unauthorized CE routes, and gates VPNv4/VPNv6 origination on
+synchronous `l3vpnLabelAllocator.EnsureVRFLabels` installation. Co-located VRF
+matches distribute directly on the PE with `NextHopTableID: srcTableID` and no
+MPLS label (Section 4.3.6), while skipping imported VPN paths and `vrf-leak`
+entries (`NextHopTableID != 0`) to prevent forwarding loops.
+
+**Non-BGP VRF Parity:** Instances with `route-distinguisher` or `route-target`
+and no `bgp { }` block autoload `bgp-rib` via `AddConfigNeed` on `network-instance`
+and run a coalescing worker over `locrib.Table(tableID)` in-process or
+`<proto>:route-change` batches (`redistevents.RouteChangeBatch`) +
+`routeinstall.NewForTable(tableID)` when forked.
+
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_config.go -- parseL3VPNPluginConfig, parseDefaultRouteReflector -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_pe.go -- l3vpnPEController, reconcileL3VPN, handleL3VPNBusEvent -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_import.go -- vpnImportStore, parseVPNWireNLRI, syncCEOrigination -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_export.go -- overrideEntryExtCommunities, sanitizeCEExtCommunities, distributeSamePE -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go -- ensureNonBGPVRF, applyNonBGPRouteBatch, reconcileNonBGPImportedPrefix -->
+<!-- test: internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go TestL3VPNPEImportExportEndToEnd -->
+<!-- test: internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go TestL3VPNPEZeroCopyAttributesAndCEBGP -->
+<!-- test: internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go TestL3VPNNonBGPVRFInProcessAndForked -->
+<!-- test: internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go TestL3VPNConfigValidationRefusals -->
+<!-- test: internal/component/bgp/plugins/rib/rib_l3vpn_pe_test.go TestL3VPNBestChangeUnmapsIPv4MappedNextHop -->
+
 ## Design decisions
 
 | Decision | It forbids | Source | Date |

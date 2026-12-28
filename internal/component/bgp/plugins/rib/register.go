@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/mplsfib"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -50,6 +51,8 @@ func ribBusSends() []rpc.MessageSendDecl {
 		{Message: bgpevents.Namespace + ":" + bgpevents.SendRefresh},
 		{Message: sysribevents.Namespace + ":" + sysribevents.EventRouteInstall},
 		{Message: sysribevents.Namespace + ":" + sysribevents.EventRouteMetrics},
+		{Message: mplsfib.Namespace + ":" + mplsfib.EventEntry},
+		{Message: redistevents.ReplayNamespace + ":" + redistevents.ReplayRequestEventType},
 	}
 }
 
@@ -81,11 +84,19 @@ func ribBusReceives() []rpc.MessageReceiveDecl {
 		{Message: ribevents.Namespace + ":" + ribevents.EventGateQuery},
 		{Message: ribevents.Namespace + ":" + ribevents.EventReplayRequest},
 		{Message: redistevents.ReplayNamespace + ":" + redistevents.ReplayRequestEventType},
+		{Message: redistevents.ReplayNamespace + ":" + redistevents.EventType},
+		{Message: "connected:" + redistevents.EventType},
+		{Message: "static:" + redistevents.EventType},
+		{Message: "ospf:" + redistevents.EventType},
+		{Message: "isis:" + redistevents.EventType},
+		{Message: "kernel:" + redistevents.EventType},
+		{Message: mplsfib.Namespace + ":" + mplsfib.EventReplayRequest},
 	}
 }
 
 func init() {
 	registerDoctorCodes()
+	registerL3VPNDoctorCodes()
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codeRemoteMetricFailure,
 		Title:       "BGP next-hop reachability lookup failed",
@@ -143,7 +154,7 @@ func init() {
 		ConfigReads:             []string{configRootRIB, policy.RootName, ni.ConfigRoot},
 		Dependencies:            []string{policy.PluginName},
 		InProcessConfigVerifier: verifyRIBConfig,
-		DoctorChecks:            []registry.DoctorCheckDef{familyConfigDoctorCheck},
+		DoctorChecks:            []registry.DoctorCheckDef{familyConfigDoctorCheck, l3vpnLabelConfigDoctorCheck},
 		YANG:                    ribyang.ZeRib,
 		RunEngine:               runRIBPlugin,
 		Commands:                commandDecls(),
@@ -166,6 +177,8 @@ func init() {
 		},
 		ConfigureMetrics: func(reg metrics.Registry) {
 			SetMetricsRegistry(reg)
+			SetL3VPNMetricsRegistry(reg)
+			SetL3VPNPEMetricsRegistry(reg)
 		},
 		ConfigureEventBus: func(eb ze.EventBus) {
 			SetEventBus(eb)
@@ -188,5 +201,19 @@ func init() {
 		Providers: []string{pluginName},
 	}); err != nil {
 		panic("BUG: bgp-rib: config need of the network instances: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, ni.RouteDistinguisherLeaf},
+		Value:     registry.AnyValue,
+		Providers: []string{pluginName},
+	}); err != nil {
+		panic("BUG: bgp-rib: config need of network instance route-distinguisher: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, ni.RouteTargetContainer},
+		Value:     registry.AnyValue,
+		Providers: []string{pluginName},
+	}); err != nil {
+		panic("BUG: bgp-rib: config need of network instance route-target: " + err.Error())
 	}
 }

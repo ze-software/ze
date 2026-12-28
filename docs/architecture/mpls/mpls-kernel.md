@@ -207,6 +207,26 @@ synchronously. Publishing a batch without an accepting writer is an error, as
 is a rejected kernel or VPP operation. Callers must not advertise forwarding
 that the writer refused.
 
+For L3VPN PE customer VRFs, `bgp-rib` allocates one distinct MPLS VPN label per
+`(VRF table, AF)` (`"0.0.0.0/0"` for IPv4 and `"::/0"` for IPv6) from the
+partitioned range `100000..1048575` under `mplsfib.SourceL3VPN` (`6`), so Linux
+`l3mdev` and VPP DEAG `OpPop` (which binds `mr_eos_proto` from `e.FEC`) share
+one control-plane allocator. Both in-process and forked `bgp-rib` deployments
+install, replay on `(mpls-fib, replay-request)`, and retire those `OpPop`
+entries synchronously through `ze-plugin:mpls-fib-apply` (`mpls-fib:entry`),
+skipping `EEXIST` collisions up to a bounded retry count and raising
+`doctor-bgp-l3vpn-label` on exhaustion or writer refusal without holding
+allocator locks across RPCs.
+
+<!-- source: internal/core/mplsfib/events.go -- SourceL3VPN -->
+<!-- source: pkg/plugin/rpc/mplsfib.go -- MethodMPLSFIBApply, MPLSFIBEntry -->
+<!-- source: pkg/plugin/sdk/mplsfib.go -- ApplyMPLSEntries, ApplyMPLSReplayEntries, RemoveMPLSLabelSource -->
+<!-- source: internal/component/plugin/server/dispatch_mpls.go -- opMPLSFIBApply -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_label.go -- l3vpnLabelAllocator, EnsureVRFLabels, HandleReplayRequest, ReleaseVRFLabels, ReleaseAllLabels -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_doctor.go -- codeDoctorBGPL3VPNLabel, l3vpnLabelConfigDoctorCheck -->
+<!-- test: internal/component/plugin/server/dispatch_mpls_test.go TestMPLSFIBApplyRPCAcknowledgedInProcessAndForked -->
+<!-- test: internal/component/bgp/plugins/rib/rib_l3vpn_label_test.go TestL3VPNLabelAllocatorCollisionAndReplay -->
+
 A writer that opens late holds none of the entries: VPP connects after LDP has
 already programmed its egress pops or reconnects after losing its FIB, or a
 reload starts `fib-kernel` or `fib-dummy` while label sources already run. Such
