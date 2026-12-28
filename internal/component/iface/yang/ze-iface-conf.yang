@@ -8,6 +8,10 @@ module ze-iface-conf {
 
     description "Network interface configuration for Ze";
 
+    revision 2026-12-28 {
+        description "Remove the unused interface monitor container and its loopback leaf.";
+    }
+
     revision 2026-12-22 {
         description "Add the cross-connect list, a pair of connected ports inside the router.";
     }
@@ -2207,20 +2211,6 @@ Ze sends a priority with no entry as PCP 0.";
             ze:help "The system loopback interface (lo).";
 
             uses interface-unit;
-        }
-
-        container monitor {
-            description "Ze reads no value under this container, so nothing below it changes the
-                         behavior of the daemon.";
-            ze:help "Interface monitoring settings";
-
-            leaf loopback {
-                type boolean;
-                default false;
-                description "Ze reads no value under the monitor container, so this leaf changes no
-                             behavior whether it is true or false. The default is false.";
-                ze:help "Monitor loopback interface";
-            }
         }
     }
 }

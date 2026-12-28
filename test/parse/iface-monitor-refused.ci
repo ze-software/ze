@@ -1,0 +1,31 @@
+# Test: Does Ze refuse interface monitor in both config formats while
+# accepting a real loopback unit?
+# A parser unit test cannot check which schema the built command loads
+# or which parser it selects for each input.
+
+stdin=block:refused=config-parse:terminator=EOF_BLOCK
+interface { monitor { loopback true; } }
+EOF_BLOCK
+
+stdin=set-line:refused=config-parse:terminator=EOF_SET
+set interface monitor loopback false
+EOF_SET
+
+stdin=loopback:terminator=EOF_LOOPBACK
+interface {
+    loopback {
+        unit 0 {
+            ipv4 { address [ 192.0.2.1/32 ]; }
+        }
+    }
+}
+EOF_LOOPBACK
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=block:exit=1
+expect=stdout:contains=unknown field in interface: monitor
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=set-line:exit=1
+expect=stdout:contains=unknown field: monitor
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=loopback:exit=0
+expect=stdout:contains=configuration valid

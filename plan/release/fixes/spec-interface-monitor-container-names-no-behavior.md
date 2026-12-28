@@ -1,18 +1,16 @@
 # Spec: interface-monitor-container-names-no-behavior
 
 | Field | Value |
-|-------|-------|
-| Status | skeleton |
+|---|---|
+| Status | in-progress |
 | Priority | P1 |
 | Subsystem | forwarding |
-| Release reason | Resolve or remove the accepted monitoring promise without inventing undefined product behavior. |
+| Release reason | Refuse a setting that has never affected interface monitoring. |
 | Scope | config |
 | Depends | - |
-| Phase | - |
+| Phase | 1/1 |
 | Handoff | - |
-| Updated | 2026-11-24 |
-
-Recovery after compaction: `.claude/rules/post-compaction.md`.
+| Updated | 2026-12-28 |
 
 ## Owner decisions (2026-11-24)
 
@@ -22,352 +20,377 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-**What the operator is promised.**
-`internal/component/iface/yang/ze-iface-conf.yang` declares `container monitor`
-as a child of `container interface`, beside `container loopback`, with the
-description "Interface monitoring settings". It holds one leaf, `loopback`, a
-boolean defaulting to false, described as "Monitor loopback interface". A reader
-takes `interface { monitor { loopback true } }` to turn some form of monitoring
-on for the loopback interface.
-
-**What Ze does instead.** Nothing reads either node. `parseIfaceConfig`
-(`internal/component/iface/config.go`) unmarshals the interface subtree into
-`ifaceMap` and reads `backend`, `dhcp-auto`, each interface-kind map, and
-`loopback` from it. It never reads `ifaceMap["monitor"]`. No file under
-`internal/component/iface/` or `internal/plugins/iface/` names `"monitor"` as a
-config key. The hits for that string elsewhere in the tree are the CLI verb table
-(`internal/component/command/verbs.go`) and the netlink link monitor
-(`internal/plugins/iface/netlink/`), and neither reads this path. Both nodes
-parse, validate, commit, and appear in `show configuration`, and neither changes
-one line of daemon behavior. The `ze:help` text on both already states this.
-
-**What closing it means.** This gap is unlike the others in its class, and the
-difference decides the work. Elsewhere the leaf name says what the behavior
-should be, so an implementer can build it: `pd length` names a DHCPv6 prefix
-request, `ttl` names an outer header field, `vti bind` names an XFRM interface.
-Here the intent is undecidable from the tree. "Monitor loopback interface" does
-not say what is watched, what is reported, where the report goes, or what changes
-when the value is false. No other node, comment, or document in the repository
-supplies the missing definition. So the implementer cannot pick between building
-and refusing, because there is no behavior to build. The choice is a definition
-from the owner, which then becomes the spec's Task, or removal of both nodes.
-Removal is not the deletion alone. The comment on `unimplementedVRFValidator`
-(`internal/component/config/validators.go`) records why: nothing in the config
-walk emits `ErrTypeUnknown`, so a leaf deleted from the schema is skipped and the
-same config still loads silently. Removal therefore means deleting the nodes and
-refusing the old path at commit, the way that validator refuses `vrf`, or
-accepting that a config carrying `monitor` keeps loading with no message.
+Remove the unused interface monitor container and its loopback leaf. An operator with an old configuration must remove the monitor block. Keep the actual loopback interface and event monitor unchanged.
 
 ## Required Reading
 
-<!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.
-     Capture what you learned as -> Decision: / -> Constraint: annotations, which
-     survive compaction; track reading progress in the session state file. -->
+- `ai/doors/system.md`, `internal/component/iface/README.md`, `docs/architecture/iface/management.md` and `docs/architecture/config/yang-config-design.md`
+  → Constraint: change the registered schema, preserve the interface monitor that watches the backend.
+- `docs/architecture/config/syntax.md`, `docs/architecture/testing/ci-format.md`
+  → Decision: check the two input grammars with the normal configuration command.
 
-### Architecture Docs
-- [ ] `docs/architecture/<doc>.md` - [why relevant]
-  → Decision: [specific architectural decision that constrains this spec]
-  → Constraint: [specific rule from the doc that applies here]
+## Current Behavior
 
-### RFC Summaries (Scope: protocol)
-- [ ] `rfc/short/rfcNNNN.md` - [why relevant]
-  → Constraint: [specific RFC rule that applies here]
+The 2026-11-24 decision covers two unused nodes at the end of `ze-iface-conf.yang`. `parseIfaceConfigWithOptions` in `config.go` reads the sibling loopback and its units. It never reads monitor. The original concern about silent acceptance after removal predates the current parser. The hierarchical and set parsers now refuse unknown keys before plugin validation. Check both with a real command.
 
-**Key insights:** (minimal context to resume after compaction)
-- [insight from docs]
+## Existing Mechanisms
 
-## Current Behavior (MANDATORY)
+| Mechanism | Where | Current role | Use |
+|---|---|---|---|
+| Interface schema | `ze-iface-conf.yang` | Declares the monitor container and unrelated loopback | Remove just the two unused nodes. |
+| Unknown field | `internal/component/config/parser.go` and `setparser.go` | Both call `unknownNodeLinef` for unknown fields | Reuse this refusal. |
+| Unit configuration | `config.go`, `parseIfaceConfigWithOptions` | Reads `ifaceMap["loopback"]` and parses units | Keep a valid loopback control. |
 
-**Source files read:** (must read BEFORE you write this spec)
-- [ ] `path/to/file.go` - [what it currently does]
+## Design documents
 
-**Behavior to preserve:** (unless the user explicitly said to change it)
-- [output format, function signature, or `.ci` expectation callers depend on]
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|---|---|---|---|---|---|
+| `docs/architecture/iface/management.md` | Facts | Old schema | "In `ba1a94c8be`, the schema accepted `interface monitor loopback`, but the interface plugin read only the separate `interface loopback` container for loopback units. No registered interface kind consumed `monitor`." | agrees | Remove only the unused setting. |
+| `docs/architecture/config/syntax.md` | Unknown keys | Parser | "The keys come from the schema of the running build" | agrees | Use the normal unknown key refusal and verify the key it names. |
+| `standards/rfc/short/rfc7950.md` | Compliance Checklist | Revision | "[RFC7950-11-1] [MUST] For any published change, a new" | agrees | The project is pre-release under `ai/META-DECISIONS.md`. Add a dated revision before the others. Preserve the module name and namespace. This is an incompatible correction before release, not a procedure for removing definitions from published modules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-01 | "we should use/store the hash of" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-01 | "A fresh download generates the built-in" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-02 | "The interactive CLI and config editor" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-10-12 | "The settings a client gives feature" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-11-24 | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`):" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-11-24 | "BFD client grammar across BGP, OSPFv2/OSPFv3," | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-08 | "A session editor (SSH, attached console)" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-08 | "The adoption offer is by identity" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-08 | "Adopting requires the `config set` permission," | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-08 | "Only the sessions of the same" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-09 | "The config editor's session verbs are" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-11 | "The allow and deny source lists" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-11 | "WireGuard, whose socket the kernel holds," | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-11 | "`policy { address-group <name> }` is" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-11 | "Refuse the commit: a deny, drop" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-11 | "One keyword, `none`, may stand alone" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-11 | "A deny, drop or reject rule" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-11 | "The row above that begins "One" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "Every named definition a config references" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "An address group names each source" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "A list may name a defined" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "Keep `address-group` with `cidr`, `port-group` with" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "A nonempty group with no address" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "The longest matching prefix wins across" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "Equal-length matches on both service lists" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "A management access change that would" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "Protect the entire `policy` root against" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "Investigate chained set lookups and XFRM" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "An address group has at most" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "An address group `url` accepts HTTP" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "Use the group-level `invert yes` modifier" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-12 | "`invert yes` applies to `cidr`, `dns`," | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-14 | "The 2026-12-12 row above is narrowed" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-18 | "Add `policy { address-pair-group <name> { pair <id> { source <cidr\|host>; destination <cidr\|host>; } } }`" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-18 | "Add `external` as a 6th mutually" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-20 | "The two 2026-12-18 rows above are" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-21 | "When the same YANG structure or" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-21 | "Use `tcp-mss` for the fixed MSS" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-22 | "Every service that contacts a configured" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-22 | "The source address of the row" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-22 | "Ze has no built-in server. It" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-22 | "An IPsec peer that Ze connects" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-22 | "Completion lists the well-known public DNS" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-24 | "On a service that binds its" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-24 | "The 2026-12-12 `policy` root protection row" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-27 | "The shared draft of the session" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-27 | "Pending changes carry no numbers: a" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-27 | "When Ze cannot tell what the" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-27 | "An entry renamed, saved, and renamed" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-27 | "When you delete an entry in" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-27 | "`discard saved all` clears a shared" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-27 | "`discard force <path>` confirms a discard" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | 2026-12-27 | "Resuming a session that clashes with" | agrees | The schema remains the single source of accepted fields. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | 2026-11-23 | "Every engine operation names the message" | agrees | No plugin message changes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | 2026-11-25 | "Engine-to-plugin event delivery never drops events" | agrees | No plugin message changes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | 2026-11-28 | "At boot, a plugin that only" | agrees | No plugin message changes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | 2026-12-06 | "Narrow exception to the 2026-11-23 bus-filter" | agrees | No plugin message changes. |
+| `docs/architecture/address-group-owner.md` | Design decisions | 2026-12-11 | "Replace `firewall domain-group` with an address" | agrees | This change leaves the documented contract in place. |
+| `docs/architecture/address-group-owner.md` | Design decisions | 2026-12-14 | "Move the bounded change log for" | agrees | This change leaves the documented contract in place. |
 
-**Behavior to change:** (only what the user asked for)
-- [list, or "None - preserve all existing behavior"]
+## Data Flow
 
-## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
-
-### Entry Point
-- [Where data enters: wire bytes, API command, config, plugin message]
-- [Format at entry]
-
-### Transformation Path
-1. [Stage 1: for example "Wire parsing in internal/component/bgp/message/"]
-2. [Stage 2: ...]
-
-### Boundaries Crossed
-| Boundary | How | Verified |
-|----------|-----|----------|
-| Engine ↔ Plugin | [JSON format, command syntax] | No |
-
-### Integration Points
-- [Existing function/type this connects to] - [how it integrates]
-
-### Architectural Verification
-| Check | Holds? | Evidence |
-|-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
+Configuration input → registered YANG schema → parser → validation. An unknown field must stop the load before the interface plugin runs.
 
 ## Risks & Assumptions
 
-<!-- LIVE: written during RESEARCH/DESIGN, statuses updated during implementation.
-     Gate answers from /ze-spec (assumption challenge, Failure Mode Analysis)
-     land HERE, not only in conversation. -->
+| ID | Assumption | Basis | Check | Status |
+|---|---|---|---|---|
+| A-1 | Both parsers reject the old path once the schema omits it | Both parsers have unknown field refusals | `test/parse/iface-monitor-refused.ci` checks the field and exit status for each syntax | confirmed |
 
-### Assumptions
-<!-- Every row needs a validation method. `unvalidated` is not a valid final
-     status: closure re-checks each one. A broken assumption also gets a
-     Mistake Log row and a Deviations entry. -->
-| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
-|----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | [what this design assumes] | [where the assumption comes from] | [impact on design] | [test/grep/user confirmation] | unvalidated |
+| ID | Risk | Mitigation |
+|---|---|---|
+| R-1 | An overbroad removal could break real loopback units | Require a valid control with a unit and an address. |
 
-### Risks
-| ID | Risk | Early signal | Mitigation / fallback |
-|----|------|--------------|----------------------|
-| R-1 | [what goes wrong] | [how we notice it] | [what we do about it] |
+## Wiring Test
 
-## Blast Radius
-
-<!-- What a wrong landing costs, and how to get out. A reviewer reads this first. -->
-| Question | Answer |
-|----------|--------|
-| What breaks if this is wrong? | [live sessions dropped / routes mis-encoded / config rejected / nothing user-visible] |
-| How is it reverted? | [single commit revert / needs config migration / not revertible once peers see it] |
-| Who else touches this path? | [other plugins, components, or specs working the same files] |
-
-## Wiring Test (MANDATORY -- NOT deferrable)
-
-<!-- BLOCKING: proves the feature is reachable from its intended entry point.
-     Without it the feature exists in isolation: unit tests pass, nothing calls it.
-     Every row needs a concrete test name. "Deferred"/"TODO"/empty is rejected
-     by `internal/le/hookruntime/lifecycle.go`, which is the point: an unedited row fails. -->
-| Entry Point | → | Feature Code | Test |
-|-------------|---|--------------|------|
-| [config/CLI/event that triggers it] | → | [function that actually runs] | [test name proving the chain] |
+| Entry point | → | Feature code | Test |
+|---|---|---|---|
+| `ze config validate` | → | Registered interface schema and configuration parsers | `test/parse/iface-monitor-refused.ci` |
 
 ## Acceptance Criteria
 
-<!-- Define BEFORE implementation. Each row is a testable assertion, stated as
-     observable behavior, never as the mechanism used to reach it. -->
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | [what triggers the behavior] | [observable outcome] |
-
-## End-to-End User Stories
-
-<!-- One row per user-facing operation the feature enables. ACs verify that
-     components work; stories verify the chain is connected. A broken link in a
-     path is a spec gap: add the missing component to ACs, Files, and Test Plan
-     before proceeding. Delete this section when Scope is tooling or docs. -->
-| # | User does | Path through system | Test proving it works |
-|---|-----------|--------------------|-----------------------|
-| 1 | [for example "receives SR-Policy UPDATE from peer"] | [wire -> mpnlri -> splitter -> Parse -> RIB] | [test name] |
+| AC ID | Input or condition | Expected behavior |
+|---|---|---|
+| AC-1 | Hierarchical `interface { monitor { loopback true; } }` | Validation fails at monitor under interface. |
+| AC-2 | `set interface monitor loopback false` | Validation refuses monitor even when the leaf has its former default value. |
+| AC-3 | Configure a real loopback unit | Validation succeeds. No CLI command or kernel event changes. |
 
 ## 🧪 TDD Test Plan
 
-### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| `TestXxx` | `internal/.../xxx_test.go` | [description] | |
+Run the new draft before removing the schema nodes. Check the old acceptance. Remove the nodes and run all three checks with the rebuilt schema. Stress the draft and promote it, then run the parse suite.
 
-### Boundary Tests (numeric inputs)
-| Field | Range | Last Valid | Invalid Below | Invalid Above |
-|-------|-------|------------|---------------|---------------|
-| [field] | [min-max] | [value] | [value or N/A] | [value or N/A] |
+## Subsystems changed
 
-### Functional Tests
-<!-- REQUIRED: a unit test proves the algorithm, a .ci proves the user can reach
-     the feature. New RPCs/APIs are never covered by unit tests alone.
-     Structure: ai/patterns/functional-test.md -->
-| Test | Location | End-User Scenario | Status |
-|------|----------|-------------------|--------|
-| `test-xxx` | `test/.../*.ci` | [what the user expects to happen] | |
-
-### Interop Tests (Scope: protocol)
-<!-- REQUIRED when wire-visible behavior changes. See
-     ai/rules/interop-and-goal-validation.md, including the vacuity traps: prove
-     the test FAILS when the behavior under test is reverted. -->
-| Scenario | Directory | Peer Daemon | What It Proves | Status |
-|----------|-----------|-------------|----------------|--------|
-| `NN-feature-peer` | `test/interop/scenarios/` | [FRR/BIRD/GoBGP/strongSwan] | [protocol behavior validated] | |
-
-## Files to Modify
-<!-- MUST include feature code (internal/*, cmd/*), not only test files.
-     Check each file's // Design: annotation: if the change alters behavior the
-     referenced architecture doc describes, list that doc here too. -->
-- `internal/...` - [feature changes]
-
-## Files to Create
-- `internal/...` - [new feature file]
-- `test/.../*.ci` - [functional test for end-user behavior]
+- `internal/component/iface/yang/` owns the declaration.
+- `test/parse/` covers the command.
 
 ### Integration Checklist
-<!-- Answer every row Yes / No / N-A. Never leave a bare marker: an unanswered
-     row is indistinguishable from a forgotten one. N-A needs a reason. -->
-| Integration Point | Applies? | File / reason |
-|-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | | `internal/component/<name>/yang/` or the owning plugin's `yang/`. Read `ai/rules/config.md` (YANG vs env var) and `ai/rules/config.md` (naming) |
-| YANG validation constraints | | Every leaf takes maximum native validation: `range`, `length`, `pattern`, `enumeration`, `type` from `ze-types.yang`. See `ai/patterns/config-option.md` |
-| YANG custom validators | | Where native constraints are insufficient: `ze:validate` + `ValidateFn` + `CompleteFn` for completion |
-| CLI commands/flags | | `cmd/ze/*/main.go` or subcommand files |
-| CLI grammar (keyword before value) | | `ai/rules/cli.md` |
-| Editor autocomplete | | Automatic for YANG enum/type leaves. Dynamic values need `CompleteFn` |
-| Functional test for new RPC/API | | `test/plugin/*.ci` or `test/decode/*.ci` |
-| Pipe completeness | | Route output through `ApplyPipes`/`ProcessPipes` per `ai/rules/cli.md` |
-| Env var registration | | YANG leaves under `environment/` need a matching `ze.<name>.<leaf>` via `env.MustRegister()` |
-| Doctor check for runtime dependencies | | Any new file path, socket, service, kernel module, listen port, procfs/sysctl, netlink socket, binary, or certificate: owning-package check + `internal/core/diagnostic/codes.go` + unit and functional test (`ai/rules/repo-maintenance.md`) |
-| Prometheus counters/metrics | | Observable state: define, register, and list the metric names and labels here |
-| BGP family surface (new SAFI / capability / attribute) | | The 12-section checklist in `ai/patterns/bgp-family.md` -- read it and record the answers there, not inline |
 
-### Documentation Update Checklist (BLOCKING)
-<!-- Answer every row Yes / No / N-A. A No must be backed by a source-aware
-     check, not a guess: at minimum grep docs/ for source anchors pointing at the
-     files you changed. Any factual doc change carries a source anchor. -->
-| # | Question | Applies? | File to update |
-|---|----------|----------|---------------|
-| 1 | New user-facing feature? | | `docs/features.md` |
-| 2 | Config syntax changed? | | `docs/guide/configuration.md`, `docs/architecture/config/syntax.md` |
-| 3 | CLI command added/changed? | | `docs/guide/command-reference.md` |
-| 4 | API/RPC added/changed? | | `docs/architecture/api/commands.md` |
-| 5 | Plugin added/changed? | | `docs/guide/plugins.md` |
-| 6 | Has a user guide page? | | `docs/guide/<topic>.md` |
-| 7 | Wire format changed? | | `docs/architecture/wire/*.md` |
-| 8 | Plugin SDK/protocol changed? | | `ai/rules/plugins.md`, `docs/architecture/api/process-protocol.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | | `rfc/short/rfcNNNN.md` and the `docs/features/rfc-status.md` row, with source anchors |
-| 10 | Test infrastructure changed? | | `docs/functional-tests.md` |
-| 11 | Affects daemon comparison? | | `docs/comparison.md` |
-| 12 | Internal architecture changed? | | `docs/architecture/core-design.md` or subsystem doc |
-| 13 | Route metadata keys added/changed? | | `docs/architecture/meta/README.md`, `docs/architecture/meta/<plugin>.md` |
-| 14 | Prometheus counters added/changed? | | `docs/plugin-development/metrics.md` or subsystem telemetry doc |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | `docs/plugin-overview.md`, `docs/features/plugins.md`, `docs/guide/status.md` |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED, do not answer from memory: `./le spec citation anchors spec plan/<this-spec>.md` lists them. A doc DECLARED by a changed file's `// Design:` header BLOCKS until named here; a doc that only `<!-- source: -->` mentions it is advisory. Naming it as unaffected, with the reason, satisfies the check |
-| 17 | Existing docs show config/CLI/API examples for this area? | | Verify examples against YANG/parser/handler and update stale syntax |
+| Surface | Applies | Reason |
+|---|---|---|
+| Schema, completion and config | Yes | Regenerate the schema through the normal build and verify both grammars. |
+| Protocol, backend, APIs and CLI verbs | No | No event or command changes. |
+
+### Documentation Update Checklist
+
+| Surface | Applies | Evidence |
+|---|---|---|
+| Feature and release note | Yes | This change adds the regression to Real-path tests and updates Defect review in `features/interfaces.md`. The After section of `website/changes/fragments/interface-monitor-container-names-no-behavior.md` gives the removal steps. |
+| Architecture | Yes | Commit `35a1a0925a` records the old schema and absence of a consumer in Facts in `docs/architecture/iface/management.md`. |
+| Guide and syntax | No | `docs/guide/configuration.md` and `docs/features/interfaces.md` describe the real loopback. The grammars in `docs/architecture/config/syntax.md` already reject unknown keys. |
+| CLI, API, RPC, SDK, wire, RFC, metadata and counters | No | The only product change is in `ze-iface-conf.yang`. The two command modules and the event bus do not read this setting. |
+| Tests and agent discovery | No | The regression uses existing `stdin`, `cmd` and `expect` directives from `docs/architecture/testing/ci-format.md`. |
+| Website, wiki and comparison pages | No | The pages below make no claim about the old setting. |
+
+### Public Pages
+
+| Surface | Page, or search | What the change makes wrong or missing | Phase |
+|---------|-----------------|----------------------------------------|-------|
+| Feature declaration | `features/interfaces.md` | Record the last fix from the October review and the command test. | Closure |
+| User documentation | `docs/features/interfaces.md` | Loopback units and backend event monitoring remain separate. | Checked |
+| User documentation | `docs/guide/pppoe.md` | The PPPoE keepalive and IPv6 settings are unchanged. | Checked |
+| User documentation | `docs/guide/configuration.md` | Its interface table documents the sibling loopback. | Checked |
+| Website-only | `website/use-cases/fttp-cpe/index.md` | The example uses PPPoE, delegated prefixes and router advertisements. | Checked |
+| Website-only | `website/use-cases/site-to-site-vpn/index.md` | The example uses XFRM and WireGuard. | Checked |
+| Comparison | `website/compare/nos/interfaces.md` | The comparison describes link state and supported kinds. No comparison claims this switch controls events. | Checked |
+| Wiki | None. Searched `../wiki` for interface monitor, monitor loopback and both former help strings. | No matching page. | Wiki sync |
+
+## Design presentation
+
+### What changes
+
+Remove the unused interface monitor container and its loopback leaf. An operator with an old configuration must remove the monitor block. Keep the actual loopback interface and event monitor unchanged.
+
+### Before and after
+
+1. `interface { monitor { loopback true; } }` was accepted with no effect. Validation now names `monitor` as unknown.
+2. `interface { loopback { unit 0 { ipv4 { address [ 192.0.2.1/32 ]; } } } }` remains valid.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|---|---|
+| Add a dedicated validator | The parsers already refuse a field outside the schema. |
+| Implement a new monitoring feature | The owner explicitly chose removal. |
+
+### Documents departed from
+
+None.
+
+### Choices for Thomas
+
+None.
 
 ## Implementation Steps
 
-<!-- Concrete phases of work, not a restatement of the /ze-implement stages
-     (those live in the skill). Phase 1 is ALWAYS wiring. Order by dependency:
-     schema before resolution, resolution before CLI. Each phase follows TDD
-     (write test -> fail -> implement -> pass) and ends with a self-critical
-     review; fix what it finds before starting the next phase. -->
-
-1. **Phase: Wiring (MANDATORY FIRST)** -- register entry points, write failing wiring tests
-   - Tests: [wiring test names from the Wiring Test table]
-   - Files: [register.go, handler skeleton, route registration]
-   - Verify: the entry point exists and is reachable. The wiring test fails because the feature is a stub
-2. **Phase: [name]** -- [what to implement]
-   - Tests: [test names from the TDD Plan]
-   - Files: [files from Files to Modify]
-   - Verify: tests fail → implement → tests pass → wiring test progresses
-
-### Critical Review Checklist
-
-<!-- Feature-SPECIFIC checks. The generic ones in ai/rules/quality.md always
-     apply and are not repeated here. A row that would read the same on any spec
-     is not worth a row. -->
-| Check | What to verify for this spec |
-|-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
-| Feature completeness | Every user story has a working path, no broken links |
-| Correctness | [feature-specific, for example "merge order correct", "error messages name the offending value"] |
-| Naming | [feature-specific, for example "JSON keys kebab-case", "YANG leaf matches env var leaf"] |
-| Data flow | [feature-specific, for example "resolution in X only, reactor unaware of Y"] |
-| Rule: [relevant rule] | [what to check] |
+1. Add the command regression and confirm it fails.
+2. Add a revision dated 2026-12-28 and delete the two nodes, verify schema, run the regression and update guidance.
 
 ### Deliverables Checklist
 
-<!-- Every deliverable with a command that proves it. "Looks done" is not a
-     verification method. -->
 | Deliverable | Verification method |
-|-------------|---------------------|
-| [concrete thing that must exist] | [grep/ls/test command] |
+|---|---|
+| Schema and regression | The 2026-12-28 revision removes only the unused subtree. The Linux regression checks status 1, 1 and 0 and the corresponding diagnostic or success text. |
 
 ### Security Review Checklist
 
-<!-- Feature-specific: untrusted input, injection, resource exhaustion, error
-     leakage, authorization that could fail open. -->
-| Check | What to look for |
-|-------|-----------------|
-| Input validation | [what inputs need validation and how] |
+| Boundary | Verification method |
+|---|---|
+| Invalid input | `Parser.parseContainer` and `SetParser.unknownField` reject the removed key at schema lookup. The change adds no runtime operation, allocation, external input path, privilege or dependency. |
 
-### Failure Routing
+### Critical Review Checklist
 
-| Failure | Route To |
-|---------|----------|
-| Compilation error | Fix in the phase that introduced it |
-| Test fails for the wrong reason | Fix the test assertion or setup |
-| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| Lint failure | Fix inline. If architectural → DESIGN |
-| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
-| Audit finds a missing AC | Back to the relevant phase and implement |
-| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+| Check | What to verify |
+|---|---|
+| AC-1 and AC-2 | The unknown field is monitor in both cases. Do not accept a generic failure. |
+| AC-3 | Verify the real loopback sibling, command verbs and event monitoring remain intact. |
 
-## Design Insights
-<!-- LIVE: write immediately when you learn something. At closure these route to
-     a subsystem arch doc, a rule, or the learned summary. -->
+## Owned journal rows
 
-## Key Design Decisions
-<!-- "Chose X over Y because Z." The rejected alternative is the valuable half. -->
-| Decision | Alternatives Considered | Rationale |
-|----------|------------------------|-----------|
+None.
 
-## Known Limitations
-<!-- Deliberate scope boundaries. Anything here that is actually outstanding work
-     is not a limitation: write it as its own spec, in the bucket that item
-     belongs to, and name that spec here (ai/rules/planning.md). -->
-- [What was deliberately not done and why]
+## Implementation Summary
 
-## RFC Documentation (Scope: protocol)
+### What Was Implemented
 
-Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
-MUST document: validation rules, error conditions, state transitions, timer
-constraints, message ordering, and every MUST/MUST NOT.
+The 2026-12-28 revision of `ze-iface-conf.yang` removes the `monitor`
+container under `interface` and its boolean `loopback` leaf. The sibling
+`loopback` still uses `interface-unit`. No parser or backend changed.
 
-## Checklist
+### Bugs Found/Fixed
 
-### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
-- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
-- [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
-- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
-- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
-- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
+The former schema let operators set a value that the interface plugin never
+used. `test/parse/iface-monitor-refused.ci` now checks the rejection in
+both formats and verifies that a loopback address still validates.
 
-### Goal Gates (MUST pass)
-- [ ] AC-1..AC-N all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] `./le verify worktree` passes. It runs every stage against a COMMIT in a throwaway worktree, which is the pre-commit gate (`ai/rules/git-safety.md`). An in-place `./le verify current` is void the moment the tree moves under it
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes (all 6 checks in `ai/rules/quality.md`)
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+### Documentation Updates
 
-### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (or N-A with a reason)
+- `features/interfaces.md` lists the command test and closes the finding.
+  Row 77 in `plan/records/release-user-defects-by-impact.md` records the fix.
+- `docs/architecture/iface/management.md` records the prior behavior in
+  Facts at `35a1a0925a`, citing `parseIfaceConfigWithOptions` and the kind
+  registry. The news fragment tells operators which lines to remove.
+- The work had no earlier commit attributed to this spec. The page lists for
+  `internal/component/iface/yang` and `test/parse` and a search of `docs/`,
+  `website/` and the wiki for `interface monitor`, `monitor loopback` and the
+  former help strings yielded the Public Pages table above. No wiki page
+  needs correction.
+- The main session ran `./le doc check all` and `./le feature report`
+  through `agy-compile run`. The documentation check reported unrelated
+  source references and could not build the live catalog during the
+  concurrent VPP changes. It reported no issue with this change. The
+  feature report lists Interfaces as complete in scope and experimental.
 
-### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/session/review.go`
-- [ ] Learned summary written to `plan/learned/NNN-<name>.md`
-- [ ] **Commit A:** code + tests + docs + spec + learned summary
-- [ ] **Commit B:** `git rm plan/<spec>` only (commit A preserves the spec in history)
+### Deviations from Plan
+
+None.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Remove the unused subtree | Done | `internal/component/iface/yang/ze-iface-conf.yang` | Removed the container, leaf and default together. |
+| Preserve real loopback and monitoring | Done | `internal/component/iface/config.go` and `register.go` | `parseIfaceConfigWithOptions` reads loopback units. The `runEngine` configure callback still calls `StartMonitor` after backend setup. |
+| Explain removal | Done | `website/changes/fragments/interface-monitor-container-names-no-behavior.md` | Covers both file formats. |
+
+### Acceptance Criteria
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `iface-monitor-refused`, block | Names the parent and key. |
+| AC-2 | Done | `iface-monitor-refused`, set-line | Rejects the former default too. |
+| AC-3 | Done | `iface-monitor-refused`, loopback | Accepts unit 0 with 192.0.2.1/32. The command modules are unchanged. |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Discrimination | Done | `ze config validate -` | Both old inputs returned `configuration valid: -` and status 0. The draft failed on the block with expected exit code 1 and actual 0. |
+| Linux regression | Done | `test/parse/iface-monitor-refused.ci` | With the revised schema the draft passed once, then 80 of 80 runs in the Linux arm64 QEMU guest with parallelism 4. |
+| Promoted test and parse suite | Done | Linux arm64 QEMU, parse suite | `PASS 283 iface-monitor-refused` alone and in the suite. The suite reported 622 passes, 8 other failures and 2 skips. |
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/iface/yang/ze-iface-conf.yang` | Done | Dated revision and subtree removal. |
+| `test/parse/iface-monitor-refused.ci` | Done | Promoted from draft after stress. |
+
+### Audit Summary
+
+The audit covers 11 items. All three acceptance criteria passed. The
+suite result above is for the full parse group and includes failures
+outside the new test.
+
+The first `TestRepositoryConfigsValidate` attempt stopped at compilation.
+Concurrent changes to `internal/plugins/iface/vpp/bond.go` referenced
+`GetActiveVPPStartMethod` and `StartMethodExec` before
+`internal/component/vpp` defined them. That attempt gives no evidence
+about repository configurations. The rerun compiled and examined 5,807 Ze configurations and 262 migrated ExaBGP configurations. It reported 83 findings, including unavailable plugin validators and invalid bus endpoints. None named the removed setting, the loopback control or the new test.
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Refuse the unused configuration | Functional | `iface-monitor-refused` runs `ze config validate -` with the old hierarchy and set syntax. Both exit 1 and name `monitor`. |
+| Keep real loopback and monitoring | Functional and source | The same test accepts `interface loopback` with a unit. `runEngine` in `internal/component/iface/register.go` starts the backend monitor via the event bus. No event code changed. |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/interface-monitor-container-names-no-behavior-01a2be35-dc2e-7e23-a840-6c156c2b4f21.md` |
+| `./le spec review check` | `review_gate: OK` (2 code files, clean, hashes match) via `agy-compile run` |
+| Rounds | 1 |
+| Reviewer lenses used | Schema and command wiring, input validation and edge cases, regression coverage and public documentation |
+
+### Run 1
+
+The independent review found 0 BLOCKER and 0 ISSUE in the schema change
+and test. Both grammars check the field name before reading its value.
+The test checks the exact field in each refusal, including the former
+default value, and exercises the sibling loopback through the same command.
+The old declaration supplied no runtime guard. Its removal leaves the
+command registrations, backend monitoring and message contracts intact.
+
+The main session ran the automated checks through `agy-compile run`.
+`./le repo check` reported 48 issues outside this change.
+`./le test weakened check` reported two findings in
+`internal/le/test/qemu/install_ota_health_test.go`. This work adds one
+test and changes no existing test.
+
+### Findings fixed
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| Regression | Yes | `test/parse/iface-monitor-refused.ci` |
+| News | Yes | `website/changes/fragments/interface-monitor-container-names-no-behavior.md` |
+
+### AC Verified (grep/test)
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Unknown block | `iface-monitor-refused` PASS, exit 1 and `unknown field in interface: monitor` from `Parser.parseContainer` in `internal/component/config/parser.go`. |
+| AC-2 | Unknown set key | `iface-monitor-refused` PASS, exit 1 and `unknown field: monitor` from `SetParser.unknownField` in `internal/component/config/setparser.go`. |
+| AC-3 | Real loopback | `iface-monitor-refused` PASS, exit 0 and `configuration valid`. In the generated interface schema the only remaining `monitor` nodes belong to `ze-iface-interface-cmd` and `ze-iface-monitor-cmd`. |
+
+### Wiring Verified (end-to-end)
+
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate -` | `test/parse/iface-monitor-refused.ci` | Three foreground commands use separate inputs. `runValidationUnansweredWithContext` in `internal/component/config/cli/cmd_validate.go` loads the schema and selects `ParseSetDiagnostics` or `Parser.ParseDiagnostics`. Each assertion checks stdout and exit status. |
+
+### Assumptions Resolved
+
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Both grammars refused the removed name in the Linux guest. The successful unit case covers R-1. |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature, release note and architectural fact | The old schema declared a default of false. `parseIfaceConfigWithOptions` and `register_kind_*.go` have no consumer for that setting. | Yes |
+| No change to published instructions | A search for `ze-iface-conf.yang` source links and the old path found real loopback units, backend events and the historical Fact. The two use cases and the comparison cite other fields. | Yes |
+| Other contracts and test infrastructure | The schema diff adds a revision and removes only the unused configuration. No command, protocol, SDK, event, test runner or runtime dependency changed. | Yes |
