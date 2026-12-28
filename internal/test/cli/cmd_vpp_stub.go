@@ -31,6 +31,7 @@ import (
 	_ "go.fd.io/govpp/binapi/bond"
 	_ "go.fd.io/govpp/binapi/classify"
 	_ "go.fd.io/govpp/binapi/fib"
+	"go.fd.io/govpp/binapi/fib_types"
 	_ "go.fd.io/govpp/binapi/gre"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
@@ -89,6 +90,8 @@ const (
 	vppStubFieldFlags         = "flags"
 	vppStubFieldMTU           = "mtu"
 	vppStubFieldBdID          = "bd_id"
+	vppStubFieldPreference    = "preference"
+	vppStubFieldType          = "type"
 	vppStubFieldReplySuffix   = "_reply"
 	vppStubErrPrefix          = "vpp stub: "
 	vppStubReqFlagsErr        = "--socket and --log are required"
@@ -867,20 +870,23 @@ const vppStubFibSourceID = 20
 // rpf_id (4), weight (1), preference (1), type (4), flags (4), proto (4),
 // nh (28: 16-octet address + 3 u32), n_labels (1), label_stack[16] (16*7=112).
 const (
-	ipRoutePathsV1      = 29
-	ipRoutePathsV2      = 30
-	fibPathSize         = 167
-	fibPathWeightOffset = 12
-	fibPathProtoOffset  = 22
-	fibPathAddrOffset   = 26
-	fibPathAddrEnd      = 42
-	fibPathLabelsOffset = 54
+	ipRoutePathsV1          = 29
+	ipRoutePathsV2          = 30
+	fibPathSize             = 167
+	fibPathWeightOffset     = 12
+	fibPathPreferenceOffset = 13
+	fibPathTypeOffset       = 14
+	fibPathTypeEnd          = 18
+	fibPathProtoOffset      = 22
+	fibPathAddrOffset       = 26
+	fibPathAddrEnd          = 42
+	fibPathLabelsOffset     = 54
 )
 
 // decodeIPRoute decodes an ip_route_add_del or ip_route_add_del_v2 body
 // whose first path starts at pathOffset. Every decodable fib_path is logged
-// under "paths", while top-level "next_hop" and "labels" keep path 0's values
-// for existing stub log consumers.
+// under "paths", while top-level "next_hop", "preference", "type", and
+// "labels" keep path 0's values for existing stub log consumers.
 func decodeIPRoute(body []byte, pathOffset int) map[string]any {
 	fields := make(map[string]any)
 	if len(body) < pathOffset {
@@ -908,6 +914,8 @@ func decodeIPRoute(body []byte, pathOffset int) map[string]any {
 	if len(paths) > 0 {
 		fields["paths"] = paths
 		fields["next_hop"] = paths[0]["next_hop"]
+		fields[vppStubFieldPreference] = paths[0][vppStubFieldPreference]
+		fields[vppStubFieldType] = paths[0][vppStubFieldType]
 	}
 	if len(body) >= pathOffset+fibPathLabelsOffset+1 {
 		fields["labels"] = vppLabels(body, pathOffset)
@@ -916,13 +924,19 @@ func decodeIPRoute(body []byte, pathOffset int) map[string]any {
 }
 
 func decodeFIBPath(body []byte, at int) (map[string]any, bool) {
+	if at < 0 {
+		return nil, false
+	}
 	if at+fibPathAddrEnd > len(body) {
 		return nil, false
 	}
+	pathType := fib_types.FibPathType(binary.BigEndian.Uint32(body[at+fibPathTypeOffset : at+fibPathTypeEnd]))
 	proto := byte(binary.BigEndian.Uint32(body[at+fibPathProtoOffset : at+fibPathAddrOffset]))
 	entry := map[string]any{
-		"next_hop": vppAddress(proto, body[at+fibPathAddrOffset:at+fibPathAddrEnd]),
-		"weight":   body[at+fibPathWeightOffset],
+		"next_hop":             vppAddress(proto, body[at+fibPathAddrOffset:at+fibPathAddrEnd]),
+		"weight":               body[at+fibPathWeightOffset],
+		vppStubFieldPreference: body[at+fibPathPreferenceOffset],
+		vppStubFieldType:       pathType.String(),
 	}
 	if labels := vppLabels(body, at); len(labels) > 0 {
 		entry["labels"] = labels

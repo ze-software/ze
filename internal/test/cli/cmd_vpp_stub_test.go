@@ -248,6 +248,232 @@ func TestVPPStubDecodesMultipathIPRouteV2(t *testing.T) {
 	}
 }
 
+func handleVPPStubRouteLog(t *testing.T, msgName string, body []byte) map[string]any {
+	t.Helper()
+	logPath := filepath.Join(t.TempDir(), "stub.jsonl")
+	state, err := newVPPStubState(logPath, false)
+	if err != nil {
+		t.Fatalf("new stub state: %v", err)
+	}
+	_, _, _, handleErr := state.handle(msgName, 1, body)
+	closeErr := state.log.Close()
+	if handleErr != nil {
+		t.Fatalf("handle %s: %v", msgName, handleErr)
+	}
+	if closeErr != nil {
+		t.Fatalf("close stub log: %v", closeErr)
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read stub log: %v", err)
+	}
+	var logged struct {
+		Msg    string         `json:"msg"`
+		Fields map[string]any `json:"fields"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &logged); err != nil {
+		t.Fatalf("unmarshal stub log: %v", err)
+	}
+	if logged.Msg != msgName {
+		t.Fatalf("msg = %q, want %q", logged.Msg, msgName)
+	}
+	return logged.Fields
+}
+
+// VALIDATES: spec-fib-nexthop-objects-vpp-metric AC-11, AC-12 -- decodeFIBPath and decodeIPRoute log exact preference (offset 13) and FibPathType name (offsets 14..18) for normal, drop, and backup paths.
+// PREVENTS: stub JSONL route logs omitting path preference or path type when marshaled via real fib_types.FibPath wire frames.
+func TestVPPStubDecodesFIBPathPreferenceAndType(t *testing.T) {
+	prefix := ip_types.Prefix{
+		Address: ip_types.Address{Af: ip_types.ADDRESS_IP4},
+		Len:     24,
+	}
+	prefix.Address.Un.SetIP4(ip_types.IP4Address{203, 0, 113, 0})
+
+	primaryPath := fib_types.FibPath{
+		SwIfIndex:  ^uint32(0),
+		Weight:     1,
+		Preference: 0,
+		Type:       fib_types.FIB_API_PATH_TYPE_NORMAL,
+		Proto:      fib_types.FIB_API_PATH_NH_PROTO_IP4,
+	}
+	primaryPath.Nh.Address.SetIP4(ip_types.IP4Address{10, 0, 0, 1})
+
+	backupPath := fib_types.FibPath{
+		SwIfIndex:  ^uint32(0),
+		Weight:     1,
+		Preference: 1,
+		Type:       fib_types.FIB_API_PATH_TYPE_NORMAL,
+		Proto:      fib_types.FIB_API_PATH_NH_PROTO_IP4,
+		NLabels:    1,
+	}
+	backupPath.Nh.Address.SetIP4(ip_types.IP4Address{10, 0, 0, 2})
+	backupPath.LabelStack[0] = fib_types.FibMplsLabel{IsUniform: 1, Label: 24001}
+
+	dropPath := fib_types.FibPath{
+		SwIfIndex:  ^uint32(0),
+		Weight:     1,
+		Preference: 0,
+		Type:       fib_types.FIB_API_PATH_TYPE_DROP,
+		Proto:      fib_types.FIB_API_PATH_NH_PROTO_IP4,
+	}
+
+	unreachPath := fib_types.FibPath{
+		SwIfIndex:  ^uint32(0),
+		Weight:     1,
+		Preference: 255,
+		Type:       fib_types.FIB_API_PATH_TYPE_ICMP_UNREACH,
+		Proto:      fib_types.FIB_API_PATH_NH_PROTO_IP4,
+	}
+
+	prohibitPath := fib_types.FibPath{
+		SwIfIndex:  ^uint32(0),
+		Weight:     1,
+		Preference: 7,
+		Type:       fib_types.FIB_API_PATH_TYPE_ICMP_PROHIBIT,
+		Proto:      fib_types.FIB_API_PATH_NH_PROTO_IP4,
+	}
+
+	localPath := fib_types.FibPath{
+		SwIfIndex:  ^uint32(0),
+		Weight:     1,
+		Preference: 0,
+		Type:       fib_types.FIB_API_PATH_TYPE_LOCAL,
+		Proto:      fib_types.FIB_API_PATH_NH_PROTO_IP4,
+	}
+
+	unknownPath := fib_types.FibPath{
+		SwIfIndex:  ^uint32(0),
+		Weight:     1,
+		Preference: 42,
+		Type:       fib_types.FibPathType(99),
+		Proto:      fib_types.FIB_API_PATH_NH_PROTO_IP4,
+	}
+
+	type wantPath struct {
+		nextHop    string
+		weight     float64
+		preference float64
+		pathType   string
+		labels     []any
+	}
+	cases := []struct {
+		name  string
+		v1    bool
+		paths []fib_types.FibPath
+		want  []wantPath
+	}{
+		{
+			name:  "normal primary and backup path with repair label",
+			paths: []fib_types.FibPath{primaryPath, backupPath},
+			want: []wantPath{
+				{nextHop: "10.0.0.1", weight: 1, preference: 0, pathType: "FIB_API_PATH_TYPE_NORMAL"},
+				{nextHop: "10.0.0.2", weight: 1, preference: 1, pathType: "FIB_API_PATH_TYPE_NORMAL", labels: []any{float64(24001)}},
+			},
+		},
+		{
+			name:  "drop path",
+			paths: []fib_types.FibPath{dropPath},
+			want: []wantPath{
+				{nextHop: "0.0.0.0", weight: 1, preference: 0, pathType: "FIB_API_PATH_TYPE_DROP"},
+			},
+		},
+		{
+			name:  "v1 route with local unreach prohibit and unknown types",
+			v1:    true,
+			paths: []fib_types.FibPath{localPath, unreachPath, prohibitPath, unknownPath},
+			want: []wantPath{
+				{nextHop: "0.0.0.0", weight: 1, preference: 0, pathType: "FIB_API_PATH_TYPE_LOCAL"},
+				{nextHop: "0.0.0.0", weight: 1, preference: 255, pathType: "FIB_API_PATH_TYPE_ICMP_UNREACH"},
+				{nextHop: "0.0.0.0", weight: 1, preference: 7, pathType: "FIB_API_PATH_TYPE_ICMP_PROHIBIT"},
+				{nextHop: "0.0.0.0", weight: 1, preference: 42, pathType: "FibPathType(99)"},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				msgName string
+				body    []byte
+				err     error
+			)
+			if tc.v1 {
+				msgName = "ip_route_add_del"
+				req := &ip.IPRouteAddDel{
+					IsAdd: true,
+					Route: ip.IPRoute{
+						Prefix: prefix,
+						NPaths: uint8(len(tc.paths)), //nolint:gosec // test slices contain at most 4 elements
+						Paths:  tc.paths,
+					},
+				}
+				body, err = req.Marshal(nil)
+			} else {
+				msgName = "ip_route_add_del_v2"
+				req := &ip.IPRouteAddDelV2{
+					IsAdd: true,
+					Route: ip.IPRouteV2{
+						Prefix: prefix,
+						NPaths: uint8(len(tc.paths)), //nolint:gosec // test slices contain at most 4 elements
+						Src:    vppStubFibSourceID,
+						Paths:  tc.paths,
+					},
+				}
+				body, err = req.Marshal(nil)
+			}
+			if err != nil {
+				t.Fatalf("marshal %s: %v", msgName, err)
+			}
+
+			fields := handleVPPStubRouteLog(t, msgName, body)
+			if fields[vppStubFieldPreference] != tc.want[0].preference {
+				t.Fatalf("top-level %s = %v, want %v", vppStubFieldPreference, fields[vppStubFieldPreference], tc.want[0].preference)
+			}
+			if fields[vppStubFieldType] != tc.want[0].pathType {
+				t.Fatalf("top-level %s = %v, want %q", vppStubFieldType, fields[vppStubFieldType], tc.want[0].pathType)
+			}
+			gotPaths, ok := fields["paths"].([]any)
+			if !ok {
+				t.Fatalf("paths = %T, want []any", fields["paths"])
+			}
+			if len(gotPaths) != len(tc.want) {
+				t.Fatalf("len(paths) = %d, want %d", len(gotPaths), len(tc.want))
+			}
+			for i, want := range tc.want {
+				got, isMap := gotPaths[i].(map[string]any)
+				if !isMap {
+					t.Fatalf("paths[%d] = %T, want map[string]any", i, gotPaths[i])
+				}
+				if got["next_hop"] != want.nextHop {
+					t.Fatalf("paths[%d].next_hop = %v, want %q", i, got["next_hop"], want.nextHop)
+				}
+				if got["weight"] != want.weight {
+					t.Fatalf("paths[%d].weight = %v, want %v", i, got["weight"], want.weight)
+				}
+				if got[vppStubFieldPreference] != want.preference {
+					t.Fatalf("paths[%d].%s = %v, want %v", i, vppStubFieldPreference, got[vppStubFieldPreference], want.preference)
+				}
+				if got[vppStubFieldType] != want.pathType {
+					t.Fatalf("paths[%d].%s = %v, want %q", i, vppStubFieldType, got[vppStubFieldType], want.pathType)
+				}
+				if len(want.labels) > 0 {
+					gotLabels, hasLabels := got["labels"].([]any)
+					if !hasLabels || !slices.Equal(gotLabels, want.labels) {
+						t.Fatalf("paths[%d].labels = %v, want %v", i, got["labels"], want.labels)
+					}
+				}
+			}
+		})
+	}
+
+	if _, ok := decodeFIBPath(make([]byte, fibPathAddrEnd-1), 0); ok {
+		t.Fatal("decodeFIBPath accepted short buffer, want false")
+	}
+	if _, ok := decodeFIBPath(make([]byte, fibPathSize), -1); ok {
+		t.Fatal("decodeFIBPath accepted negative offset, want false")
+	}
+}
+
 // VALIDATES: spec-vpp-loopback-mac AC-7 -- VPP stub sw_interface_set_mac_address updates details.L2Address verbatim, logs sw_if_index and mac_address, returns INVALID_SW_IF_INDEX for unknown indices without mutating other interfaces, and rejects truncated bodies.
 // PREVENTS: sw_interface_set_mac_address falling through to errVPPStubUnhandled and leaving sw_interface_dump stale during MAC override and restore functional tests.
 func TestVPPStubSetMACAddress(t *testing.T) {
