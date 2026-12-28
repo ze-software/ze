@@ -1,0 +1,93 @@
+From: Ze contributors
+Subject: [PATCH] wireguard: look up peer table_id on control packets
+
+Type: fix
+
+In VPP v26.06, wg_send_handshake, wg_send_keepalive, and
+wg_send_handshake_response (src/plugins/wireguard/wireguard_send.c) all enqueue
+encapsulated control packets to ip4_lookup_node / ip6_lookup_node via
+ip46_enqueue_packet without setting vnet_buffer(b0)->sw_if_index[VLIB_TX].
+
+When a WireGuard peer's underlay endpoint lives in a non-zero VRF table
+(peer->table_id != 0, e.g. fib.vpp.table-id 7), ip4-lookup / ip6-lookup uses
+fib_index 0 (default table 0) instead of peer->table_id, so WireGuard
+handshakes and keepalives are dropped instead of reaching the underlay port.
+
+Pass peer->table_id (and 0 for handshake cookies, matching upstream table 0
+cookie sends) into ip46_enqueue_packet, resolve fib_index via fib_table_find,
+free the buffer and return 0 if that table does not exist, and set
+vnet_buffer(b0)->sw_if_index[VLIB_TX] = fib_index before enqueueing.
+
+This change is released under the Apache License, Version 2.0, the licence
+of the VPP code it modifies (LICENSE in this directory).
+
+Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980b
+(tag v26.06).
+
+diff --git a/src/plugins/wireguard/wireguard_send.c b/src/plugins/wireguard/wireguard_send.c
+--- a/src/plugins/wireguard/wireguard_send.c
++++ b/src/plugins/wireguard/wireguard_send.c
+@@ -5,16 +5,26 @@
+ 
+ #include <vnet/vnet.h>
+ #include <vnet/ip/ip6_link.h>
++#include <vnet/fib/fib_table.h>
+ #include <vppinfra/error.h>
+ #include <vlibmemory/api.h>
+ #include <wireguard/wireguard.h>
+ #include <wireguard/wireguard_send.h>
+ 
+ static int
+-ip46_enqueue_packet (vlib_main_t *vm, u32 bi0, int is_ip4)
++ip46_enqueue_packet (vlib_main_t *vm, u32 bi0, u32 table_id, int is_ip4)
+ {
+   vlib_frame_t *f = 0;
++  vlib_buffer_t *b0 = vlib_get_buffer (vm, bi0);
++  fib_protocol_t fproto = is_ip4 ? FIB_PROTOCOL_IP4 : FIB_PROTOCOL_IP6;
++  u32 fib_index = fib_table_find (fproto, table_id);
++  if (fib_index == ~0)
++    {
++      vlib_buffer_free (vm, &bi0, 1);
++      return 0;
++    }
++  vnet_buffer (b0)->sw_if_index[VLIB_TX] = fib_index;
+   u32 lookup_node_index =
+     is_ip4 ? ip4_lookup_node.index : ip6_lookup_node.index;
+ 
+   f = vlib_get_frame_to_node (vm, lookup_node_index);
+@@ -186,7 +196,7 @@ wg_send_handshake (vlib_main_t * vm, wg_peer_t * peer, bool is_retry)
+ 			 &bi0, is_ip4))
+     return false;
+ 
+-  ip46_enqueue_packet (vm, bi0, is_ip4);
++  ip46_enqueue_packet (vm, bi0, peer->table_id, is_ip4);
+   return true;
+ }
+ 
+@@ -280,7 +290,7 @@ wg_send_keepalive (vlib_main_t * vm, wg_peer_t * peer)
+       goto out;
+     }
+ 
+-  ip46_enqueue_packet (vm, bi0, is_ip4);
++  ip46_enqueue_packet (vm, bi0, peer->table_id, is_ip4);
+ 
+   wg_timers_any_authenticated_packet_sent (peer);
+   wg_timers_any_authenticated_packet_traversal (peer);
+@@ -320,7 +330,7 @@ wg_send_handshake_response (vlib_main_t * vm, wg_peer_t * peer)
+ 				 sizeof (packet), &bi0, is_ip4))
+ 	    return false;
+ 
+-	  ip46_enqueue_packet (vm, bi0, is_ip4);
++	  ip46_enqueue_packet (vm, bi0, peer->table_id, is_ip4);
+ 	  return true;
+ 	}
+       return false;
+@@ -357,7 +367,7 @@ wg_send_handshake_cookie (vlib_main_t *vm, u32 sender_index,
+   if (!ret)
+     return false;
+ 
+-  ip46_enqueue_packet (vm, bi0, is_ip4);
++  ip46_enqueue_packet (vm, bi0, 0, is_ip4);
+ 
+   return true;
+ }

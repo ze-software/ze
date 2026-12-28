@@ -33,6 +33,7 @@ them.
 | 0109 (Ze) | Match protocol and L4 ports on inbound BYPASS and DISCARD entries in priority order, classify RFC 3948 UDP 4500 packets, and exclude BYPASS/DISCARD from `ipsec4_in_spd_hash_tbl` |
 | 0110 (Ze) | Update the outer IPv4 header checksum with `outer->flags_and_fragment_offset` (not `outer->tos`) in `tunnel_encap_fixup_4o4_w_chksum` when copying the DF bit |
 | 0111 (Ze) | Skip IPv6 DAD NS transmission on non-Ethernet interfaces (`src/vnet/ip6-nd/ip6_dad.c`), preventing `adj_l2_midchain_node_fn` SIGSEGV on L3 tunnels |
+| 0112 (Ze) | Route WireGuard handshake/keepalive control packets via `peer->table_id` (`src/plugins/wireguard/wireguard_send.c`) when the underlay lives in a non-zero FIB table |
 | `ze/0100` (Ze) | Add a lab-only regression of control binding validation (`test pppoe cp-binding`), leaving the binding producer unchanged |
 | `ze/0101` (Ze) | Validate control binding software indices and refuse deletion unless both mappings identify the exact pair |
 | `ze/0102` (Ze) | Exercise the three receive lanes and control dispatch through the native graph (`test pppoe receive-bounds`) |
@@ -178,6 +179,21 @@ With the patch, `ip6_dad_start` checks `ethernet_get_interface` on the super
 hardware interface and skips DAD on non-Ethernet interfaces, emitting
 `IP6_DAD_STATE_PREFERRED` immediately; `send_dad_ns` repeats the check as
 defense in depth. Ethernet and TAP interfaces retain full RFC 4862 DAD.
+
+## What 0112 changes
+
+`wg_send_handshake`, `wg_send_keepalive`, and `wg_send_handshake_response`
+(`src/plugins/wireguard/wireguard_send.c`) call `ip46_enqueue_packet` to
+dispatch WireGuard control packets to `ip4-lookup` / `ip6-lookup` without
+setting `vnet_buffer(b0)->sw_if_index[VLIB_TX]`. When a WireGuard peer's
+underlay endpoint lives in a non-zero VPP table (`peer->table_id != 0`, such as
+`fib.vpp.table-id 7`), VPP always looks up the control packet in default table
+`0` instead of `peer->table_id` and drops every handshake.
+
+With the patch, `ip46_enqueue_packet` resolves `fib_index` via
+`fib_table_find` for `peer->table_id` (`0` for cookie packets), frees the
+buffer if that table does not exist, and sets
+`vnet_buffer(b0)->sw_if_index[VLIB_TX] = fib_index` before enqueueing.
 
 ## Building and using it
 
