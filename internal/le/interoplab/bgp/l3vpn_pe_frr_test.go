@@ -317,4 +317,18 @@ func TestL3VPNCheckerPredicates(t *testing.T) {
 	if err := requireFRRLDPBindingInUse(ldpInactive, "10.255.0.2/32"); err == nil {
 		t.Error("requireFRRLDPBindingInUse accepted inactive binding")
 	}
+	zebraRecursive := "B>  10.201.1.0/24 [200/0] via 10.255.0.2 (vrf default), label 100002, 00:00:05\n" +
+		"  *                       via 172.30.1.2, eth0 (vrf default), label 16/100002\n"
+	if err := requireFRRZebraRouteInstalled(zebraRecursive, "10.201.1.0/24"); err != nil {
+		t.Errorf("requireFRRZebraRouteInstalled recursive failed: %v", err)
+	}
+	zebraDirect := "B>* fd00:201:1::/64 [200/0] via fd00:1e:1::2, eth0, label 16/100003\n"
+	if err := requireFRRZebraRouteInstalled(zebraDirect, "fd00:201:1::/64"); err != nil {
+		t.Errorf("requireFRRZebraRouteInstalled direct failed: %v", err)
+	}
+	zebraRejected := "B>r fd00:201:1::/64 [200/0] via ::ffff:10.255.0.2 (recursive), label 100003\n" +
+		"  r                           via 172.30.1.2, eth0, label 16/100003\n"
+	if err := requireFRRZebraRouteInstalled(zebraRejected, "fd00:201:1::/64"); err == nil {
+		t.Error("requireFRRZebraRouteInstalled accepted rejected route")
+	}
 }

@@ -429,15 +429,45 @@ func waitL3VPNFRRZebraVRFRoutes(ctx context.Context, lab interoplab.CheckerLab) 
 		desc := "FRR Zebra " + want.showCmd + " holds " + want.prefix
 		if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, l3vpnWaitTimeout, time.Second, desc,
 			func(output string) error {
-				if !strings.Contains(output, want.prefix) {
-					return fmt.Errorf("FRR Zebra route %s missing in %s", want.prefix, want.showCmd)
-				}
-				return nil
+				return requireFRRZebraRouteInstalled(output, want.prefix)
 			}); err != nil {
 			return fmt.Errorf("%w\n%s", err, l3vpnDataPlaneDiagnostics(ctx, lab))
 		}
 	}
 	return nil
+}
+
+// requireFRRZebraRouteInstalled verifies that prefix appears in FRR's Zebra
+// BGP VRF table as a selected FIB route ("B>*" or recursive "B>" followed by an
+// indented "*" nexthop line) rather than rejected ("B>r") or queued.
+func requireFRRZebraRouteInstalled(output, prefix string) error {
+	lines := strings.Split(output, "\n")
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if !strings.HasPrefix(line, "B>") {
+			continue
+		}
+		if !strings.Contains(line, prefix) {
+			continue
+		}
+		if strings.HasPrefix(line, "B>r") {
+			return fmt.Errorf("FRR Zebra rejected route %s in kernel FIB", prefix)
+		}
+		if strings.HasPrefix(line, "B>*") {
+			return nil
+		}
+		for j := i + 1; j < len(lines); j++ {
+			next := lines[j]
+			if !strings.HasPrefix(next, " ") {
+				break
+			}
+			if strings.Contains(next, "*") {
+				return nil
+			}
+		}
+		return fmt.Errorf("FRR Zebra route %s not installed in kernel FIB", prefix)
+	}
+	return fmt.Errorf("FRR Zebra route %s missing", prefix)
 }
 
 func l3vpnConvergenceDiagnostics(ctx context.Context, lab interoplab.CheckerLab) string {
