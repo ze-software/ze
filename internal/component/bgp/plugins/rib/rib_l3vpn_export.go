@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -328,11 +329,13 @@ func (ctrl *l3vpnPEController) originateVPNRoute(vrfName string, vcfg *l3vpnVRFC
 		// If RD or allocated VPN label changed for this key, withdraw the old NLRI first.
 		if !slices.Equal(prev.nlri, nlriBytes) {
 			delCmd := formatHexWithdrawCommand(prev.fam, prev.nlri)
-			_ = sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
+			if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
 				NetworkInstance: "",
 				PeerSelector:    "*",
 				Command:         delCmd,
-			})
+			}); err != nil {
+				ctrl.reportUpdateRouteError("withdraw-before-relabel", vrfName, prev.fam, pfx, err)
+			}
 		}
 	}
 
@@ -342,6 +345,7 @@ func (ctrl *l3vpnPEController) originateVPNRoute(vrfName string, vcfg *l3vpnVRFC
 		PeerSelector:    "*",
 		Command:         cmd,
 	}); err != nil {
+		ctrl.reportUpdateRouteError("vpn-announce", vrfName, vpnFam, pfx, err)
 		return
 	}
 
@@ -446,12 +450,34 @@ func (ctrl *l3vpnPEController) withdrawOriginatedVPNOnly(vrfName string, fam fam
 		return
 	}
 	cmd := formatHexWithdrawCommand(prev.fam, prev.nlri)
-	_ = sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
+	if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
 		NetworkInstance: "",
 		PeerSelector:    "*",
 		Command:         cmd,
-	})
+	}); err != nil {
+		ctrl.reportUpdateRouteError("vpn-withdraw", vrfName, prev.fam, pfx, err)
+	}
 	incL3VPNWithdrawn()
+}
+
+func (ctrl *l3vpnPEController) reportUpdateRouteError(op, vrfName string, fam family.Family, pfx netip.Prefix, err error) {
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("l3vpn: UpdateRoute ").Str(op).Str(" failed for vrf ").Str(vrfName).
+		Byte(' ').Str(fam.String()).Byte(' ').Str(pfx.String()).Str(": ").Err(err)
+	msg := msgBuf.String()
+	if ctrl.rp != nil {
+		if ctrl.rp.issues != nil {
+			_ = raiseTransientIssue(ctrl.rp.issues, codeDoctorBGPForwardRefused, vrfName, msg, fixShowErrors)
+		}
+	}
+	logger().Warn(msg,
+		"code", codeDoctorBGPForwardRefused,
+		"op", op,
+		"vrf", vrfName,
+		"family", fam.String(),
+		"prefix", pfx.String(),
+		"fix", fixShowErrors,
+		"error", err)
 }
 
 func (ctrl *l3vpnPEController) withdrawSamePEOnly(vrfName string, fam family.Family, pfx netip.Prefix) {

@@ -2367,6 +2367,15 @@ func (p *Peer) resolveNextHopIntent(session *Session, nh bgptypes.RouteNextHop, 
 		if !addr.IsValid() {
 			return netip.Addr{}, false, ErrNextHopSelfNoLocal
 		}
+		// RFC 4659 Section 3.2.1.2: when VPN-IPv6 runs over an IPv4 transport
+		// session, next-hop self encodes the local IPv4 address as an IPv4-mapped
+		// IPv6 address (::ffff:a.b.c.d).
+		if addr.Is4() {
+			profile := attribute.MPNextHopProfile(attribute.AFI(fam.AFI), attribute.SAFI(fam.SAFI))
+			if profile.EncodeIPv4Mapped {
+				addr = profile.SelectAddress(addr, true)
+			}
+		}
 		if !p.canUseNextHopFor(addr, fam) {
 			return netip.Addr{}, false, p.nextHopIncompatible(session, addr, fam)
 		}

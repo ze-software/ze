@@ -7,6 +7,7 @@ package fixture
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -130,6 +131,7 @@ func vppL3VPNPEDriver(ctx context.Context, args []string) error {
 
 	popLabels, err := awaitVPPL3VPNPEStubEvidence(ctx, logPath)
 	if err != nil {
+		dumpVPPStubSummary(logPath)
 		dumpVPPStubLog(logPath)
 		return err
 	}
@@ -294,4 +296,33 @@ func awaitVPPL3VPNPEStubEvidence(ctx context.Context, logPath string) ([]uint32,
 		return nil, lastErr
 	}
 	return popLabels, nil
+}
+
+func dumpVPPStubSummary(logPath string) {
+	entries, err := plugin16ReadVPPLog(logPath)
+	if err != nil {
+		return
+	}
+	var dump textbuf.Buffer
+	dump.Str("--- stub FIB summary (mpls_table_add_del / mpls_route_add_del / ip_route_add_del_v2) ---\n")
+	for _, entry := range entries {
+		switch entry.Message {
+		case vppMsgMPLSTableAddDel, vppMsgMPLSRouteAddDel, vppMsgIPRouteAddDelV2:
+			dump.Str(entry.Message).Byte(' ')
+			if encoded, err := entryFieldsJSON(entry.Fields); err == nil {
+				dump.Str(encoded)
+			}
+			dump.Byte('\n')
+		}
+	}
+	dump.Str("--- end FIB summary ---\n")
+	_ = dump.StdErr() //nolint:errcheck // diagnostic output for an error already being returned
+}
+
+func entryFieldsJSON(fields map[string]any) (string, error) {
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
 }

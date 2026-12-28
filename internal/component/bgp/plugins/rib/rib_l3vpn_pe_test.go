@@ -1054,3 +1054,131 @@ func TestL3VPNMPLSReplayRequestRecoversMissingVRFLabelsAndExports(t *testing.T) 
 	require.NotEmpty(t, cmds, "withheld customer route must export after mpls-fib replay recovery")
 	assert.Contains(t, cmds[len(cmds)-1], "nhop set self nlri ipv4/mpls-vpn add ")
 }
+
+// VALIDATES: shutdownL3VPN detaches every named VRF RIBManager attached to the
+// PE controller even if rp.ribs was already cleared before shutdownL3VPN ran,
+// releasing all cloned RouteEntry handles so shutdownReceivedSources().releaseLocal()
+// sees zero retained SourceReference counts.
+// PREVENTS: panic "BUG: RIB shutdown retained an original source reference" when
+// bgp-rib exits with active imported L3VPN PE routes in a VRF.
+func TestL3VPNShutdownDetachesClearedInstanceManagers(t *testing.T) {
+	const tableID = uint32(1009)
+	tables := locrib.DefaultTables()
+	locMain := tables.Main()
+	locVRF, err := tables.Table(tableID)
+	require.NoError(t, err)
+
+	connProto := redistevents.RegisterProtocol("connected")
+	transPfx := netip.MustParsePrefix("192.0.2.0/24")
+	locMain.Insert(family.IPv4Unicast, transPfx, locrib.Path{Source: connProto, Interface: "eth0"})
+	t.Cleanup(func() {
+		locMain.Remove(family.IPv4Unicast, transPfx, connProto, 0)
+		locVRF.Remove(family.IPv4Unicast, netip.MustParsePrefix("10.92.0.0/24"), bgpProtocolID, vpnLocRIBInstance)
+	})
+
+	vrfs := map[string]l3vpnTestVRFSpec{
+		"cust-shutdown": {tableID: tableID, hasBGP: true, rd: "65000:9", imp: []string{"65000:900"}, exp: []string{"65000:900"}},
+	}
+	rp := setupTestL3VPNPlugin(t, buildL3VPNTestSections(false, vrfs), &fakeL3VPNMPLSClient{}, &recordingL3VPNUpdateSink{})
+	mgrVRF, ok := rp.ribForInstance("cust-shutdown")
+	require.True(t, ok)
+
+	rp.dispatchStructured(&rpc.StructuredEvent{EventType: rpc.EventKindState, PeerOwner: 1, DestinationSession: 1, PeerAddress: "192.0.2.2", State: rpc.SessionStateUp})
+	custPfx := netip.MustParsePrefix("10.92.0.0/24")
+	rp.dispatchStructured(vpnUpdateEvent(t, 1, 1, netip.MustParseAddr("192.0.2.2"), netip.MustParseAddr("192.0.2.2"), "65001:9", 210, custPfx, 100, []string{"65000:900"}))
+
+	_, loaded := loadL3VPNManagerState(mgrVRF)
+	require.True(t, loaded, "VRF RIBManager must be attached after L3VPN import")
+	_, found := locVRF.Best(family.IPv4Unicast, custPfx)
+	require.True(t, found, "VRF Loc-RIB must hold imported route before shutdown")
+
+	// Simulate rp.shutdown() clearing rp.ribs before calling rp.shutdownL3VPN().
+	rp.mu.Lock()
+	clear(rp.ribs)
+	rp.mu.Unlock()
+	rp.shutdownL3VPN()
+
+	_, stillLoaded := loadL3VPNManagerState(mgrVRF)
+	assert.False(t, stillLoaded, "shutdownL3VPN must detach VRF RIBManager even after rp.ribs is cleared")
+	assert.NotPanics(t, func() {
+		mgrVRF.shutdownReceivedSources()
+	})
+}
+
+// VALIDATES: When a VPN route is imported into a BGP VRF before its table-254
+// transport next-hop becomes reachable, adding the transport route into table
+// 254 triggers automatic re-selection and Loc-RIB installation inside the VRF.
+// PREVENTS: imported VPNv4/VPNv6 routes staying permanently un-installed if
+// default-table connected/IGP/LDP reachability settles after BGP UPDATE arrival.
+func TestL3VPNBGPVRFReselectsImportedRouteWhenDefaultTableResolves(t *testing.T) {
+	const tableID = uint32(1010)
+	tables := locrib.DefaultTables()
+	locMain := tables.Main()
+	locVRF, err := tables.Table(tableID)
+	require.NoError(t, err)
+
+	connProto := redistevents.RegisterProtocol("connected")
+	transPfx := netip.MustParsePrefix("198.51.100.0/24")
+	custPfx := netip.MustParsePrefix("10.93.0.0/24")
+	locMain.Remove(family.IPv4Unicast, transPfx, connProto, 0)
+	t.Cleanup(func() {
+		locMain.Remove(family.IPv4Unicast, transPfx, connProto, 0)
+		locVRF.Remove(family.IPv4Unicast, custPfx, bgpProtocolID, vpnLocRIBInstance)
+	})
+
+	vrfs := map[string]l3vpnTestVRFSpec{
+		"cust-nh-watch": {tableID: tableID, hasBGP: true, rd: "65000:101", imp: []string{"65000:1010"}, exp: []string{"65000:1010"}},
+	}
+	rp := setupTestL3VPNPlugin(t, buildL3VPNTestSections(false, vrfs), &fakeL3VPNMPLSClient{}, &recordingL3VPNUpdateSink{})
+	mgrVRF, ok := rp.ribForInstance("cust-nh-watch")
+	require.True(t, ok)
+
+	rp.dispatchStructured(&rpc.StructuredEvent{EventType: rpc.EventKindState, PeerOwner: 1, DestinationSession: 1, PeerAddress: "192.0.2.2", State: rpc.SessionStateUp})
+	rp.dispatchStructured(vpnUpdateEvent(t, 1, 1, netip.MustParseAddr("192.0.2.2"), netip.MustParseAddr("198.51.100.1"), "65001:101", 211, custPfx, 100, []string{"65000:1010"}))
+
+	// Import record directly into st.imported as though default elected it before
+	// cust-nh-watch's own next-hop check saw table 254 populated, ensuring the
+	// imported route is present while table 254 still lacks 198.51.100.0/24.
+	ctrl := rp.l3vpnController(false)
+	require.NotNil(t, ctrl)
+	rd, err := nlri.ParseRDString("65001:101")
+	require.NoError(t, err)
+	localEntry, err := buildSyntheticLocalEntry(0, netip.MustParseAddr("198.51.100.1"))
+	require.NoError(t, err)
+	ctrl.installImportedRouteInVRF(
+		&l3vpnVRFConfig{name: "cust-nh-watch", tableID: tableID, hasBGP: true, rd: rd},
+		&defaultVPNBest{
+			fam:      family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIVPN},
+			rd:       rd,
+			pfx:      custPfx,
+			labels:   []uint32{211},
+			nextHop:  netip.MustParseAddr("198.51.100.1"),
+			entry:    localEntry,
+			hasEntry: true,
+			peerAddr: "192.0.2.2",
+			peerIP:   netip.MustParseAddr("192.0.2.2"),
+			seq:      nextL3VPNSeq(),
+		},
+		family.IPv4Unicast,
+		ni.DefaultTableID,
+		false,
+	)
+	localEntry.Release()
+
+	_, beforeFound := locVRF.Best(family.IPv4Unicast, custPfx)
+	require.False(t, beforeFound, "VRF Loc-RIB must not install imported VPN route before table-254 transport resolves")
+	_, importedHeld := loadL3VPNManagerState(mgrVRF)
+	require.True(t, importedHeld)
+
+	// Install table-254 reachability to 198.51.100.0/24; default-table watch
+	// must trigger VRF re-selection and install custPfx with label 211.
+	locMain.Insert(family.IPv4Unicast, transPfx, locrib.Path{Source: connProto, Interface: "eth0"})
+
+	require.Eventually(t, func() bool {
+		best, found := locVRF.Best(family.IPv4Unicast, custPfx)
+		if !found {
+			return false
+		}
+		return slices.Equal(best.Labels, []uint32{211}) && best.NextHopTableID == ni.DefaultTableID
+	}, 2*time.Second, 10*time.Millisecond, "VRF Loc-RIB must install imported VPN route once table 254 resolves its next hop")
+}

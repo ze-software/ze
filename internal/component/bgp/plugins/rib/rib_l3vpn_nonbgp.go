@@ -66,10 +66,12 @@ func newNonBGPVRFState(vcfg *l3vpnVRFConfig) *nonBGPVRFState {
 // nonBGPQueueState coalesces in-process locrib.OnChange callbacks without ever
 // blocking under locrib's shard lock or dropping notifications during bursts.
 type nonBGPQueue struct {
-	mu      sync.Mutex
-	pending map[nonBGPLocEvent]struct{}
-	order   []nonBGPLocEvent
-	wake    chan struct{}
+	mu                sync.Mutex
+	pending           map[nonBGPLocEvent]struct{}
+	order             []nonBGPLocEvent
+	reevaluateExports bool
+	reevaluateImports bool
+	wake              chan struct{}
 }
 
 var l3vpnNonBGPQueues sync.Map
@@ -116,6 +118,31 @@ func (ctrl *l3vpnPEController) enqueueNonBGPLocChange(tableID uint32, fam family
 	}
 }
 
+func (ctrl *l3vpnPEController) enqueueExportReevaluation() {
+	ctrl.mu.Lock()
+	ctrl.startNonBGPWorkerLocked()
+	ctrl.mu.Unlock()
+	q := queueForController(ctrl)
+	q.mu.Lock()
+	q.reevaluateExports = true
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (ctrl *l3vpnPEController) enqueueDefaultTableImportReeval() {
+	q := queueForController(ctrl)
+	q.mu.Lock()
+	q.reevaluateImports = true
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (ctrl *l3vpnPEController) runNonBGPWorker() {
 	defer ctrl.wg.Done()
 	defer deleteQueueForController(ctrl)
@@ -124,20 +151,30 @@ func (ctrl *l3vpnPEController) runNonBGPWorker() {
 	for {
 		for {
 			q.mu.Lock()
-			if len(q.order) == 0 {
-				q.mu.Unlock()
-				break
-			}
+			doExports := q.reevaluateExports
+			doImports := q.reevaluateImports
+			q.reevaluateExports = false
+			q.reevaluateImports = false
 			batch := q.order
 			q.order = nil
 			clear(q.pending)
 			q.mu.Unlock()
+
+			if !doExports && !doImports && len(batch) == 0 {
+				break
+			}
 
 			for _, ev := range batch {
 				if ctrl.ctx.Err() != nil {
 					return
 				}
 				ctrl.processNonBGPLocChange(ev.tableID, ev.fam, ev.pfx)
+			}
+			if doExports && ctrl.ctx.Err() == nil {
+				ctrl.reevaluateLocalExports()
+			}
+			if doImports && ctrl.ctx.Err() == nil {
+				ctrl.reevaluateDefaultTableBGPVRFImports()
 			}
 		}
 

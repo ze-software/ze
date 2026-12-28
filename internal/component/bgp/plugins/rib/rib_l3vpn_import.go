@@ -823,11 +823,13 @@ func (ctrl *l3vpnPEController) syncCEOrigination(vrfName string, fam family.Fami
 			return
 		}
 		cmd := formatHexWithdrawCommand(fam, prev.nlri)
-		_ = sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
+		if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
 			NetworkInstance: vrfName,
 			PeerSelector:    "*",
 			Command:         cmd,
-		})
+		}); err != nil {
+			ctrl.reportUpdateRouteError("ce-withdraw", vrfName, fam, pfx, err)
+		}
 		return
 	}
 
@@ -866,6 +868,7 @@ func (ctrl *l3vpnPEController) syncCEOrigination(vrfName string, fam family.Fami
 		PeerSelector:    "*",
 		Command:         cmd,
 	}); err != nil {
+		ctrl.reportUpdateRouteError("ce-announce", vrfName, fam, pfx, err)
 		return
 	}
 
@@ -899,11 +902,13 @@ func (ctrl *l3vpnPEController) clearVRFCEOriginations(vrfName string) {
 	}
 	for _, item := range todo {
 		cmd := formatHexWithdrawCommand(item.state.fam, item.state.nlri)
-		_ = sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
+		if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
 			NetworkInstance: vrfName,
 			PeerSelector:    "*",
 			Command:         cmd,
-		})
+		}); err != nil {
+			ctrl.reportUpdateRouteError("ce-clear", vrfName, item.state.fam, item.key.pfx, err)
+		}
 	}
 }
 

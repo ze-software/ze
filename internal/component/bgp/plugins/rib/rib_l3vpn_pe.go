@@ -21,8 +21,10 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -233,11 +235,12 @@ type l3vpnPEController struct {
 	// samePESent tracks RFC 4364 Section 4.3.6 same-PE deliveries from srcVRF -> dstVRFs.
 	samePESent map[localCustomerKey][]string
 
-	nonBGP        map[uint32]*nonBGPVRFState
-	forkSinks     map[uint32]*routeinstall.Sink
-	nonBGPWorkers atomic.Bool
-	ready         atomic.Bool
-	nonBGPCh      chan nonBGPLocEvent
+	nonBGP            map[uint32]*nonBGPVRFState
+	forkSinks         map[uint32]*routeinstall.Sink
+	defaultTableUnsub func()
+	nonBGPWorkers     atomic.Bool
+	ready             atomic.Bool
+	nonBGPCh          chan nonBGPLocEvent
 }
 
 type localCustomerKey struct {
@@ -511,6 +514,16 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 
 	// Allocate or retry MPLS labels for every export-enabled VRF.
 	vrfsSnap, _ := ctrl.snapshotVRFs()
+	hasBGPVRF := false
+	for i := range vrfsSnap {
+		if vrfsSnap[i].hasBGP {
+			hasBGPVRF = true
+			break
+		}
+	}
+	if hasBGPVRF {
+		ctrl.ensureDefaultTableWatch()
+	}
 	recoveredLabels := ctrl.ensureAndRecoverVRFLabels(ctrl.ctx, vrfsSnap)
 
 	if len(needReplay) > 0 {
@@ -566,18 +579,105 @@ func (rp *ribPlugin) startL3VPN(ctx context.Context) {
 	_ = ctrl.ensureAndRecoverVRFLabels(ctx, vrfs)
 
 	hasNonBGP := false
+	hasBGP := false
 	for i := range vrfs {
 		vcfg := &vrfs[i]
-		if !vcfg.hasBGP {
-			ctrl.ensureNonBGPVRF(vcfg)
-			hasNonBGP = true
+		if vcfg.hasBGP {
+			hasBGP = true
+			continue
 		}
+		ctrl.ensureNonBGPVRF(vcfg)
+		hasNonBGP = true
+	}
+	if hasBGP {
+		ctrl.ensureDefaultTableWatch()
 	}
 	if hasNonBGP {
 		ctrl.requestNonBGPRedistReplay()
 	}
 	ctrl.reevaluateDefaultVPNImports()
 	ctrl.reevaluateLocalExports()
+}
+
+// ensureDefaultTableWatch subscribes once to table 254 (default) Loc-RIB
+// changes so BGP VRF imported VPN routes whose transport next-hop is resolved in
+// table 254 are re-selected whenever table 254 reachability changes.
+func (ctrl *l3vpnPEController) ensureDefaultTableWatch() {
+	ctrl.mu.Lock()
+	already := ctrl.defaultTableUnsub != nil
+	if !already {
+		ctrl.startNonBGPWorkerLocked()
+	}
+	ctrl.mu.Unlock()
+	if already {
+		return
+	}
+	tables := locrib.DefaultTables()
+	if tables == nil {
+		return
+	}
+	tbl, err := tables.Table(ni.DefaultTableID)
+	if err != nil {
+		return
+	}
+	if tbl == nil {
+		return
+	}
+	unsub := tbl.OnChange(func(_ locrib.Change) {
+		ctrl.enqueueDefaultTableImportReeval()
+	})
+	ctrl.mu.Lock()
+	if ctrl.defaultTableUnsub == nil {
+		ctrl.defaultTableUnsub = unsub
+		unsub = nil
+	}
+	ctrl.mu.Unlock()
+	if unsub != nil {
+		unsub()
+	}
+}
+
+// reevaluateDefaultTableBGPVRFImports re-runs best-path selection on every BGP
+// VRF prefix that currently holds an imported VPN candidate resolving via table
+// 254 (`DefaultTableID`).
+func (ctrl *l3vpnPEController) reevaluateDefaultTableBGPVRFImports() {
+	vrfs, _ := ctrl.snapshotVRFs()
+	for i := range vrfs {
+		vcfg := &vrfs[i]
+		if !vcfg.hasBGP {
+			continue
+		}
+		mgr := ctrl.ribManagerForVRF(vcfg.name)
+		if mgr == nil {
+			continue
+		}
+		st, ok := loadL3VPNManagerState(mgr)
+		if !ok {
+			continue
+		}
+		var seen map[vpnPrefixKey]struct{}
+		st.mu.Lock()
+		for pk, keys := range st.imported.byPrefix {
+			for _, k := range keys {
+				item, exists := st.imported.byKey[k]
+				if !exists {
+					continue
+				}
+				if item.nextHopTableID != ni.DefaultTableID {
+					continue
+				}
+				if seen == nil {
+					seen = make(map[vpnPrefixKey]struct{})
+				}
+				seen[pk] = struct{}{}
+				break
+			}
+		}
+		st.mu.Unlock()
+		for pk := range seen {
+			mgr.reselectVPNImportedPrefix(pk.fam, pk.pfx)
+		}
+	}
 }
 
 // shutdownL3VPN tears down L3VPN PE workers, releases allocated MPLS labels, and
@@ -598,6 +698,14 @@ func (rp *ribPlugin) shutdownL3VPN() {
 }
 
 func (ctrl *l3vpnPEController) shutdown() {
+	ctrl.mu.Lock()
+	defaultUnsub := ctrl.defaultTableUnsub
+	ctrl.defaultTableUnsub = nil
+	ctrl.mu.Unlock()
+	if defaultUnsub != nil {
+		defaultUnsub()
+	}
+
 	ctrl.cancel()
 	ctrl.wg.Wait()
 
@@ -635,6 +743,27 @@ func (ctrl *l3vpnPEController) shutdown() {
 		localSnap[i].entry.Release()
 	}
 	_ = ctrl.allocator.ReleaseAllLabels(context.Background())
+
+	var attached []*RIBManager
+	l3vpnManagerRegistry.Range(func(k, v any) bool {
+		st, ok := v.(*l3vpnManagerState)
+		if !ok {
+			return true
+		}
+		st.mu.Lock()
+		belongs := st.ctrl == ctrl
+		st.mu.Unlock()
+		if !belongs {
+			return true
+		}
+		if mgr, ok := k.(*RIBManager); ok {
+			attached = append(attached, mgr)
+		}
+		return true
+	})
+	for _, mgr := range attached {
+		detachManagerFromL3VPN(mgr)
+	}
 
 	if ctrl.rp != nil {
 		ctrl.rp.mu.RLock()
@@ -765,7 +894,15 @@ func (rp *ribPlugin) handleL3VPNBusEvent(ctx context.Context, ns, eventType, pay
 			if ctrl.ready.Load() {
 				vrfs, _ := ctrl.snapshotVRFs()
 				if ctrl.ensureAndRecoverVRFLabels(ctx, vrfs) {
-					ctrl.reevaluateLocalExports()
+					isMock := ctrl.rp == nil
+					if !isMock {
+						isMock = ctrl.rp.plugin == nil
+					}
+					if isMock {
+						ctrl.reevaluateLocalExports()
+					} else {
+						ctrl.enqueueExportReevaluation()
+					}
 				}
 			}
 			return true, nil

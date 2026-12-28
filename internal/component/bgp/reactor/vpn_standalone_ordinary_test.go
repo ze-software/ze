@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/family"
@@ -172,4 +173,41 @@ func vpnStandaloneOrdinaryBody(t *testing.T, afi family.AFI, kind string) []byte
 	value = append(value, nlri...)
 	attrs := append(mixedAttr(14, value), 0x40, 1, 1, 0, 0x40, 2, 6, 2, 1, 0, 0, 0xfd, 0xe8)
 	return makeUpdateBody(nil, attrs, nil)
+}
+
+// VALIDATES: RFC 4659 Section 3.2.1.2 next-hop self over an IPv4 BGP transport
+// session promotes the session's local IPv4 address to an IPv4-mapped IPv6
+// address (::ffff:a.b.c.d) for ipv6/mpls-vpn and passes ValidateFamilyNextHop.
+// PREVENTS: originating VPNv6 routes from local VRFs over an IPv4 iBGP PE-PE
+// session failing resolution with nextHopIncompatible.
+func TestResolveNextHopSelfVPNv6OverIPv4Session(t *testing.T) {
+	peer, _ := rawOriginatedNextHopPeer(t)
+	localV4 := netip.MustParseAddr("10.255.0.2")
+	peer.settings.Address = netip.MustParseAddr("10.255.0.3")
+	peer.settings.LocalAddress = localV4
+	peer.session.transport.Store(&sessionTransport{local: localV4, localString: localV4.String()})
+
+	local := []capability.Capability{
+		&capability.ASN4{ASN: peer.settings.LocalAS},
+		&capability.Multiprotocol{AFI: capability.AFIIPv4, SAFI: family.SAFIVPN},
+		&capability.Multiprotocol{AFI: capability.AFIIPv6, SAFI: family.SAFIVPN},
+	}
+	remote := []capability.Capability{
+		&capability.ASN4{ASN: peer.settings.PeerAS},
+		&capability.Multiprotocol{AFI: capability.AFIIPv4, SAFI: family.SAFIVPN},
+		&capability.Multiprotocol{AFI: capability.AFIIPv6, SAFI: family.SAFIVPN},
+	}
+	negotiated := capability.Negotiate(local, remote, capability.PeerIdentity{
+		LocalASN: peer.settings.LocalAS, PeerASN: peer.settings.PeerAS,
+	})
+	peer.session.negotiated = negotiated
+	peer.negotiated.Store(NewNegotiatedCapabilities(negotiated))
+	peer.setEncodingContexts(negotiated)
+
+	vpnV6 := family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIVPN}
+	nh, err := peer.resolveNextHop(peer.session, bgptypes.NewNextHopSelf(), vpnV6)
+	require.NoError(t, err)
+	require.True(t, nh.Is4In6(), "VPNv6 next-hop self over IPv4 session must be IPv4-mapped IPv6, got %v", nh)
+	require.Equal(t, localV4, nh.Unmap())
+	require.NoError(t, message.ValidateFamilyNextHop(vpnV6, nh, netip.Addr{}))
 }
