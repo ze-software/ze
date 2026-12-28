@@ -708,7 +708,7 @@ func validateVPPBundleProbe(wire vppBundleProbeWire) error {
 		return errors.New("guest missing /etc/machine-id")
 	}
 	if !wire.LinuxNoticePresent {
-		return errors.New("guest missing /LINUX-NOTICE")
+		return errors.New("guest missing /etc/linux-gpl-notice")
 	}
 	if !wire.BundlePresent {
 		return errors.New("guest missing VPP bundle under " + vppBundleDest)

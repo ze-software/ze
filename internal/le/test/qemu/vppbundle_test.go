@@ -25,7 +25,7 @@ func TestVPPBundlePatchConfigMergesWithoutClobbering(t *testing.T) {
   "PackageConfig": {
     "github.com/ze-software/ze/cmd/ze": {
       "CommandLineFlags": ["start"],
-      "ExtraFileContents": {"/LINUX-NOTICE": "notice"}
+      "ExtraFileContents": {"/etc/linux-gpl-notice": "notice"}
     }
   }
 }`
@@ -59,7 +59,7 @@ func TestVPPBundlePatchConfigMergesWithoutClobbering(t *testing.T) {
 		t.Fatalf("Packages missing probe %q: %v", vppBundleProbePkg, parsed.Packages)
 	}
 	zeCfg := parsed.PackageConfig[vppBundleZePkg]
-	if zeCfg.ExtraFileContents["/LINUX-NOTICE"] != "notice" {
+	if zeCfg.ExtraFileContents["/etc/linux-gpl-notice"] != "notice" {
 		t.Fatalf("ExtraFileContents clobbered: %v", zeCfg.ExtraFileContents)
 	}
 	if got := zeCfg.ExtraFilePaths[vppBundleDest]; got != "/cache/vpp-bundle/vpp-bundle" {

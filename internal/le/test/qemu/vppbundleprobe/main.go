@@ -85,13 +85,13 @@ func runProbe() probeReport {
 	var rep probeReport
 
 	rep.MachineIDPresent = nonEmptyFile("/etc/machine-id")
-	rep.LinuxNoticePresent = nonEmptyFile("/LINUX-NOTICE")
+	rep.LinuxNoticePresent = nonEmptyFile("/etc/linux-gpl-notice")
 	if !rep.MachineIDPresent {
 		rep.Error = "/etc/machine-id missing or empty"
 		return rep
 	}
 	if !rep.LinuxNoticePresent {
-		rep.Error = "/LINUX-NOTICE missing or empty"
+		rep.Error = "/etc/linux-gpl-notice missing or empty"
 		return rep
 	}
 
