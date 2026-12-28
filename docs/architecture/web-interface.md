@@ -139,7 +139,9 @@ candidate editing. Labels and CLI commands continue to show the literal key.
 The fleet interface owns one more prefix, `/fleet/`. Its package registers
 its routes through the web route registry, and the server mounts them only in
 a build that links the estate part of the fleet data source, so a standard
-build answers `/fleet/` as it answers any address no route owns.
+build answers `/fleet/` as it answers any address no route owns. In a build that
+mounts them, every route answers 404 with the reason while the accepted
+configuration declares no managed device.
 
 | Pattern | Serves |
 |---------|--------|
@@ -1592,6 +1594,9 @@ While a service is not available:
   pushed to it, and its next request gets the new answer.
 - The service's own address is not refused by this. The handler of that route
   must refuse the request itself.
+
+`Fleet` is such a service: it is listed only while the hub declares a managed
+device, and its routes ask the same question (`fleet-interface.md`, "Routes").
 
 <!-- source: internal/component/web/handler_portal.go -- PortalService.Available, PortalServices, portalTarget, HandlePortal -->
 <!-- source: internal/component/web/webroute.go -- WebRoute.Enabled -->

@@ -837,7 +837,11 @@ it is changed.
 On the hub, `show fleet devices` lists every declared device plus any removed
 device whose history record still exists. Each row shows connection state,
 configuration state (`in-sync`, `pending`, `rejected`, `diverged`,
-`never-fetched`), labels, versions, fetch timestamps, and remote address. Managed devices also push bounded hardware inventory
+`never-fetched`), labels, versions, fetch timestamps, and remote address.
+`running-version` is the version the device last said it runs, on a fetch or
+when it acknowledged a configuration as applied. `unreadable` is true when the
+hub cannot read its saved record of the device, so an empty time in that row
+does not mean that the device never connected. Managed devices also push bounded hardware inventory
 summaries (on connect and every 24 hours, excluding raw SMART data and
 block-device serials), per-component health reports (on connect and every 5
 minutes, matching `/health`), and a fixed set of 15 operational metric figures

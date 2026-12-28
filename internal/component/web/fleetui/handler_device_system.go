@@ -408,7 +408,7 @@ func managementSection(_ context.Context, request *PageRequest, view *DeviceView
 		Title: titleManagement,
 		Rows: []ValueView{
 			{Label: devicesWordAddress, Text: device.Inventory.ManagementAddr.Shown(devicesAddress), Mono: true, Copy: true},
-			{Label: "Connected since", Text: Own(connectedText(request, connection))},
+			{Label: "Connected since", Text: Own(connectedText(request, view))},
 			{Label: "Connection from", Text: Own(source), Mono: true, Copy: true},
 			relayProfileRow(connection),
 		},
@@ -432,13 +432,13 @@ func relayProfileRow(connection *Connection) ValueView {
 
 // connectedText writes since when the device is connected, or when it was
 // last seen.
-func connectedText(request *PageRequest, connection *Connection) string {
-	now := request.Snapshot.Now
+func connectedText(request *PageRequest, view *DeviceView) string {
+	now, connection := request.Snapshot.Now, &view.Device.Connection
 	if connection.Connected {
 		return RelativeTime(now.Sub(connection.Since)) + " (" + exactTime(connection.Since) + ")"
 	}
 	if connection.LastSeen.IsZero() {
-		return "Never connected"
+		return view.recorded("", "Never connected")
 	}
 
 	return "Offline, last seen " + RelativeTime(now.Sub(connection.LastSeen)) + " (" + exactTime(connection.LastSeen) + ")"

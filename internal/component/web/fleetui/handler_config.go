@@ -288,7 +288,7 @@ func configContent(ctx context.Context, request *PageRequest) (templ.Component, 
 
 // offlineBanner answers the banner of a device the hub cannot reach.
 func offlineBanner(request *PageRequest, device *DeviceView) CalloutView {
-	seen := "The hub has never seen it."
+	seen := device.neverSeen("The hub has never seen it.")
 	if device.SeenKnown {
 		seen = textbuf.New().Str("It was last seen ").Str(RelativeTime(device.SeenAgo)).Str(", at ").
 			Str(request.Snapshot.Now.Add(-device.SeenAgo).Format(exactTimeLayout)).Str(".").String()
@@ -317,16 +317,23 @@ func configStateFragment(_ context.Context, request *PageRequest, _ string) (tem
 func configStateRows(request *PageRequest, device *DeviceView) []ValueView {
 	facts := &device.Device.Config
 
-	fetch := wordNever
+	fetch := ""
 	if facts.Fetched {
 		fetch = textbuf.New().Str(whenText(request, facts.LastFetch)).Str(": ").Str(facts.LastFetchResult).String()
 	}
+	// A device that fetched and whose running version the hub does not hold runs
+	// one the hub was not told of: it is not a device with none.
+	noVersion := versionText("")
+	if facts.Fetched {
+		noVersion = wordNotReported
+	}
+	runs := device.recorded(facts.DeviceVersion, noVersion)
 
 	rows := []ValueView{
-		{Label: wordConfigTitle, Status: ConfigStatus(facts.State)},
-		{Label: "Device runs", Text: Own(versionText(facts.DeviceVersion)), Mono: true, Copy: facts.DeviceVersion != ""},
+		{Label: wordConfigTitle, Status: device.configStatus()},
+		{Label: "Device runs", Text: Own(runs), Mono: true, Copy: facts.DeviceVersion != ""},
 		{Label: "Hub holds", Text: Own(versionText(facts.HubVersion)), Mono: true, Copy: facts.HubVersion != ""},
-		{Label: "Last fetch", Text: Own(fetch)},
+		{Label: "Last fetch", Text: Own(device.recorded(fetch, wordNever))},
 	}
 
 	if facts.Template.none() {

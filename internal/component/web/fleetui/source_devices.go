@@ -216,9 +216,13 @@ type Device struct {
 	Group Fact[string]
 	// SecretSet reports whether the hub holds a secret for the device. The
 	// secret itself never leaves the hub.
-	SecretSet  bool
-	Connection Connection
-	Config     ConfigFacts
+	SecretSet bool
+	// RecordUnreadable reports that the hub holds a record of the device and
+	// cannot read it. A connection or a fetch the hub then holds nothing about is
+	// not known to have never happened, so no place may say "never" for it.
+	RecordUnreadable bool
+	Connection       Connection
+	Config           ConfigFacts
 	// HealthReported reports whether a health report has arrived. Health
 	// means nothing while it is false. It is false too when the inventory-health
 	// part gave no answer, which Inventory.unanswered tells apart.
@@ -263,8 +267,8 @@ type ConfigFacts struct {
 	State ConfigState
 	// HubVersion is the version the hub holds for the device.
 	HubVersion string
-	// DeviceVersion is the version the device runs. It is empty when the
-	// device never fetched one.
+	// DeviceVersion is the version the device last said it runs. It is empty
+	// when the device never said so.
 	DeviceVersion string
 	// Template is the name of the template the configuration comes from. It
 	// is None when the configuration is the device's own, and it holds the state

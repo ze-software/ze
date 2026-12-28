@@ -594,7 +594,7 @@ func devicesCells(request *PageRequest, view *DeviceView) []CellView {
 		StatusCell(DisplayStatus(view.State)),
 		TagsCell(devicesRowTags(device)),
 		MonoCell(device.Inventory.SoftwareVersion.Shown(ownText)),
-		StatusCell(ConfigStatus(device.Config.State)),
+		StatusCell(view.configStatus()),
 		TextCell(view.uptimeShown(devicesDuration)),
 		devicesSeenCell(request, view),
 		UsageCell(devicesWordCPU, sampledPercent(device.Latest.CPUPercent)),
@@ -653,7 +653,8 @@ func devicesExact(at time.Time) string {
 }
 
 // devicesSeenCell fills the Last seen cell: "now" for a connected device,
-// how long ago for one that is not, and a dash for one never seen.
+// how long ago for one that is not, and a dash for one never seen. When the hub
+// cannot read its record of the device, the cell says so in place of the dash.
 func devicesSeenCell(request *PageRequest, view *DeviceView) CellView {
 	now := request.Snapshot.Now
 
@@ -664,7 +665,7 @@ func devicesSeenCell(request *PageRequest, view *DeviceView) CellView {
 		return TimeCell(Own(RelativeTime(view.SeenAgo)), devicesExact(now.Add(-view.SeenAgo)))
 	}
 
-	return TimeCell(Own(""), "")
+	return TimeCell(Own(view.recorded("", "")), "")
 }
 
 // sampledPercent answers what a usage bar draws for a percentage of a last
@@ -820,7 +821,7 @@ func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 		if view.SeenKnown {
 			seen = devicesExact(request.Snapshot.Now.Add(-view.SeenAgo))
 		}
-		rows = append(rows, ValueView{Label: devicesWordLastSeen, Text: Own(seen)})
+		rows = append(rows, ValueView{Label: devicesWordLastSeen, Text: Own(view.recorded(seen, ""))})
 	}
 
 	fetched := ""
@@ -831,9 +832,9 @@ func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 	return append(rows,
 		ValueView{Label: "Source address", Text: Own(devicesAddress(connection.SourceAddr)), Mono: true, Copy: true},
 		relayProfileRow(connection),
-		ValueView{Label: "Last configuration fetch", Text: Own(fetched)},
-		ValueView{Label: "Fetch result", Text: Own(config.LastFetchResult)},
-		ValueView{Label: wordConfigTitle, Status: ConfigStatus(config.State)},
+		ValueView{Label: "Last configuration fetch", Text: Own(view.recorded(fetched, ""))},
+		ValueView{Label: "Fetch result", Text: Own(view.recorded(config.LastFetchResult, ""))},
+		ValueView{Label: wordConfigTitle, Status: view.configStatus()},
 	)
 }
 

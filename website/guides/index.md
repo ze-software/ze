@@ -127,6 +127,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [Web interface](web-interface/) <!-- feature-guide -->
 - [Looking glass](looking-glass/) <!-- feature-guide -->
 - [Fleet configuration](fleet-config/) <!-- feature-guide -->
+- [Fleet interface](fleet-interface/) explains when a hub serves web pages for its devices.
 - [REST and gRPC](api/) <!-- feature-guide -->
 - [Plugins](plugins/) <!-- feature-guide -->
 - [Modular deployment](plugins/#config-driven-loading) <!-- feature-guide -->

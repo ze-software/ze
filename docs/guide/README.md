@@ -134,6 +134,7 @@ Parent: [Ze Documentation](../README.md)
 | [Migrating from VyOS](migrating-from-vyos.md) | Procedure and conversion record for converting a VyOS home-CPE config |
 | [Chaos Testing](chaos-testing.md) | Fault injection, deterministic replay, property validation |
 | [Fleet Configuration](fleet-config.md) | Centralized config management for multi-node deployments |
+| [Fleet Interface](fleet-interface.md) | Web pages for the devices a hub manages, and when a hub serves them |
 | [TACACS+ AAA](tacacs.md) | RFC 8907 SSH authentication and command accounting |
 | [RADIUS admin AAA](radius.md) | RFC 2865 operator login (SSH, web, gNMI, looking glass) with Filter-Id profile mapping |
 | [Documentation Review Log](REVIEW-LOG.md) | Discrepancies found when cross-referencing guides against schemas and code |

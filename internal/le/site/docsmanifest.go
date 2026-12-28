@@ -182,6 +182,7 @@ var docsManifest = []docsManifestRow{
 	{Source: "guide/developer-setup.md", Category: categoryPlatform},
 	{Source: "guide/environment-variables.md", Category: categoryOperate},
 	{Source: "guide/fleet-config.md", Category: categoryAutomate},
+	{Source: "guide/fleet-interface.md", Category: categoryAutomate},
 	{Source: "guide/gnmi.md", Category: categoryAutomate},
 	{Source: "guide/graceful-restart.md", Category: categoryRouting},
 	{Source: "guide/healthcheck.md", Category: categoryObserve},

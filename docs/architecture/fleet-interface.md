@@ -7,8 +7,10 @@ that decide whether it is linked and whether it is served, and how `./zem`
 builds and starts the fleet manager, and `./zem-demo` the same manager with
 the sample estate to review the pages.
 
-The interface is being built as a prototype first: the real routes, shell and
-markup, reading a sample estate. No page acts on a real estate yet.
+The interface was built as a prototype first: the real routes, shell and
+markup, reading a sample estate. On a real hub it lists the devices the hub
+declares. Every page that needs another part of the data says that it is not
+available on this hub yet, and no page changes a real estate yet.
 
 ## Design decisions
 
@@ -47,6 +49,7 @@ imports it.
 | `table_part.go` | The part a filter field, a flag, a sort column or a tree level reads, and the refusal of a term or a sort whose part gave no answer |
 | `summary.go` | The counts, rankings and lines a dashboard shows, and the reduction of a series to the width of a chart |
 | `register.go` | The route registrations and the functions that enable them |
+| `served.go` | Whether this Ze serves the interface now: the question a hub build registers, and the check around every mounted route ("Routes") |
 | `register_doctor_codes.go` | The doctor event code of device facts the pages could not read |
 | `register_tabs.go`, `register_devices.go` | The tabs, and the filter fields, sort columns and tree levels of the devices table |
 | `pages.go` | The page registry and the fragment registry, and `PageRequest`, which every builder is handed |
@@ -128,9 +131,11 @@ The owner is the spec that builds the part over the hub's own commands.
 | `EventPart` | A subscription to what changes in the estate | `fleet-ui-9` |
 
 The sample source, `internal/component/web/fleetui/sample`, answers every part
-from a fixed estate and exists so the interface can be judged before a real
-estate does. No other package registers a part. The specs of the Owner column
-build the real parts over the command dispatcher.
+from a fixed estate, so the interface can be judged with every part filled. The
+estate package, `internal/component/web/fleetui/estate`, answers the estate part
+of a real hub ("The estate of a hub"). No other package registers a part. The
+specs of the Owner column build the other real parts over the command
+dispatcher.
 <!-- source: internal/component/web/fleetui/source.go -- Parts -->
 <!-- source: internal/component/web/fleetui/source_parts.go -- partSlots, mustRegisterPart, MustRegisterEstatePart -->
 <!-- source: internal/component/web/fleetui/source_parts_test.go -- TestEstatePartRequiredToMount, TestSecondPartRegistrationPanics -->
@@ -410,6 +415,47 @@ When a part refuses the account, the answer depends on what asked it:
 <!-- source: internal/component/web/fleetui/viewer.go -- Viewer, ViewerOf, newViewer, withViewer -->
 <!-- source: internal/component/web/rbac.go -- CallerFromRequest, authorizerForRequest -->
 <!-- source: internal/component/web/fleetui/viewer_test.go -- TestPartWithoutViewerRefuses, TestOnePartServesTwoAccounts, TestRequestRefusedToTheViewer, TestEventStreamRefusedToTheViewer -->
+
+### The estate of a hub
+
+`internal/component/web/fleetui/estate` answers the estate part over two
+commands of the hub, run as the viewer. So the account's authorization profile
+decides which devices a page shows. The package reads the JSON of the commands
+as any client does, and shares no type with them.
+
+| Question | Answer |
+|----------|--------|
+| `Now` | The clock of the hub's process |
+| `Estate` | The host name of the machine the hub runs on. One that is blank or cannot be read is an operator error |
+| `Devices` | `show fleet devices`, without the rows marked `removed`. The labels are ordered by key |
+| `Device` | `show fleet device \| limit name <name>`. When the hub refuses it, the part reads the device list. A name that is not in the list is an unknown device. In every other case the hub's own refusal stands |
+| Whether the hub holds a secret | Always yes, because the hub refuses a configuration that declares a device without one |
+| When a disconnected device was last seen | The later of `last-seen` and `connected-since`. The hub writes `last-seen` when a connection ends, so a hub that stopped without ending its connections left only the start of the last one |
+| The version the device runs | `running-version`: what the device last presented on a fetch or acknowledged as applied. `device-version` is not read, because it is what the device ran before its last fetch |
+| Whether the hub can read its record of the device | `unreadable`. The row is served, and `Device.RecordUnreadable` is set. The pages then write "Record unreadable", or a sentence that names `ze show doctor`, where they would say that the device never connected or never fetched. A fact the hub does hold is still shown |
+
+An answer the part cannot read in full is an operator error, and never a shorter
+list, an empty estate or a 0:
+
+| What happens | What a page answers |
+|--------------|---------------------|
+| The profile denies `show fleet devices` | 403, which names the command |
+| The hub refuses the command, or no device registry runs | 503, in the hub's own words |
+| A row lacks a key the part reads, or holds a state, a time or an address it cannot read | 503, which names the command, the device when the row holds its name, and what is wrong with the row |
+| More than `DevicesMax` declared devices | 503. The hub accepts no more than that (`ManagedClientsMax`), and a test keeps the two bounds equal |
+
+A hub that declares no device serves no fleet page ("Routes"), so its estate is
+not asked.
+<!-- source: internal/component/web/fleetui/estate/estate.go -- Part, declaredDevices, declaredDevice, unknownOrRefused, run -->
+<!-- source: internal/component/web/fleetui/estate/row.go -- deviceRow, missingKey, device, connection, config -->
+<!-- source: internal/component/web/fleetui/derive.go -- recorded, neverSeen, configStatus -->
+<!-- source: internal/component/web/fleetui/record_unreadable_test.go -- TestUnreadableRecordIsNotNever, TestUnreadableRecordKeepsWhatTheHubHolds -->
+<!-- source: internal/component/web/fleetui/estate/register.go -- init -->
+<!-- source: internal/component/managed/cmd_devices.go -- fleetDeviceRow, handleFleetDevices, handleFleetDevice -->
+<!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
+<!-- source: internal/component/web/fleetui/estate/estate_test.go -- TestEstatePartMapsRowsToDevices, TestEstatePartDispatchErrorIsOperatorError, TestEstatePartLastSeenAfterHubCrash -->
+<!-- source: cmd/ze/hub/fleet_ui_estate_test.go -- TestFleetPagesListTheDevicesOfTheHub, TestFleetPagesFollowTheProfile, TestFleetPagesWithoutARegistry -->
+<!-- source: cmd/ze/hub/fleet_ui_bounds_test.go -- TestFleetDevicesMaxAgreesWithManagedClientsMax -->
 
 ### The sample source
 
@@ -899,7 +945,8 @@ estate posts to `/fleet/action/<name>/<page path>` (`ActionAddress`,
 `ParseAction`). `MustRegisterAction(name, build)` registers the builder of one
 action, which answers the toast saying the prototype changed nothing, naming
 the action and its targets, or a toast saying why the action is refused. The
-handler reads a form of at most `actionBytesMax` bytes, and answers 404 for an
+Save control of a devices table answers that the filter was not saved, because no
+hub can store a filter yet. The handler reads a form of at most `actionBytesMax` bytes, and answers 404 for an
 action or a page it does not know. The registered actions are `devices`, `task`
 and `manage`. A destructive action is confirmed first, by typing the name or
 the count.
@@ -943,10 +990,38 @@ and its portal entry is not registered.
 The portal entry, `Fleet`, rides the shell route and opens `/fleet/` directly,
 because the interface has its own shell and the server forbids framing a page.
 
+A mounted route serves only while this Ze declares a device. The hub build
+registers one function that answers this (`MustRegisterServedQuestion`), and every
+route the daemon mounts asks it before each request (`whileServed`, which
+`mustRegisterRoute` puts around the handler, so a new route cannot forget it).
+The `Available` function of the portal entry asks the same question each time a
+menu is drawn. A reload that declares the first device, or removes the last one,
+therefore needs no restart. `NewRoutes` never asks, and a build that registers no
+question, as one with the sample estate, always serves.
+
+The hub reads its accepted configuration tree and looks for a client in any
+`bus hub server` block. It keeps the answer for the last tree it read, so it
+reads each accepted configuration once. When it refuses, a route answers 404
+with the reason:
+
+| State | What the message says |
+|-------|-----------------------|
+| No configuration is accepted: `--web-only`, or a daemon that is still starting | That Ze runs no configuration, and how to start the daemon. It says nothing about devices, because the stored configuration can declare some |
+| The accepted configuration declares no client | To declare a client under `bus hub server` and commit |
+| The hub block cannot be read | `ze show doctor` |
+
+The answer is a text, except on two routes whose text nobody would see: an action
+answers an error toast, and the console answers a terminal entry. A request with
+no account is refused with 403 before the question is asked. An event stream that
+is already open is not ended.
+
 A default `ze` build does not link `internal/component/web/fleetui` at all. A
-build that sets `ze_fleet_ui` and links no estate part (`./zem` today, or an opt-in `ze`
-build with `ze_fleet_ui`) links the package and serves no fleet route and lists
-no fleet entry.
+build that sets `ze_fleet_ui` (`./zem`, or an opt-in `ze` build) links the estate
+part of a hub too, so it mounts every fleet route but the two prototype-only
+ones.
+<!-- source: internal/component/web/fleetui/served.go -- MustRegisterServedQuestion, whileServed, servedNow -->
+<!-- source: cmd/ze/hub/register_fleet_ui_declared.go -- fleetDeclaration, fleetDevicesDeclared, fleetNoConfiguration -->
+<!-- source: cmd/ze/hub/fleet_ui_declared_test.go -- TestFleetServedOnlyWithDeclaredDevices -->
 <!-- source: internal/component/web/fleetui/register.go -- init, fleetRoute, mustRegisterRoute, NewRoutes, sourceRegistered, stepperRegistered, stepperOf -->
 <!-- source: internal/component/web/fleetui/register_device_pages.go -- the console route -->
 <!-- source: internal/component/web/auth.go -- AccountMiddleware -->
@@ -957,7 +1032,7 @@ no fleet entry.
 
 | Tag | In `feature-gates.txt` | Links | Set by |
 |-----|------------------------|-------|--------|
-| `ze_fleet_ui` | No | `internal/component/web/fleetui`, through `cmd/ze/hub/register_fleet_ui.go` (`//go:build ze_web && ze_fleet_ui`) | `./zem`, `./zem-demo`, or an opt-in `-tags` build of `ze` |
+| `ze_fleet_ui` | No | `internal/component/web/fleetui`, through `cmd/ze/hub/register_fleet_ui.go` (`//go:build ze_web && ze_fleet_ui`). Without the sample tag also `fleetui/estate`, through `cmd/ze/hub/register_fleet_ui_estate.go` (`//go:build ze_web && ze_fleet_ui && !ze_fleet_ui_sample`): a build has one estate part, and a second registration panics at start. Under the same constraint, `cmd/ze/hub/register_fleet_ui_declared.go` answers whether the hub declares a device | `./zem`, `./zem-demo`, or an opt-in `-tags` build of `ze` |
 | `ze_fleet_ui_sample` | No | `internal/component/web/fleetui/sample/register`, and through it the sample, by `cmd/ze/hub/register_fleet_ui_sample.go` (`//go:build ze_web && ze_fleet_ui && ze_fleet_ui_sample`) | A review build only, such as `./zem-demo` |
 
 Both tags stay outside `feature-gates.txt` because every manifest tag is set by
@@ -979,6 +1054,7 @@ sample packages directly under `ze_web`, never `sample/register`, to record the
 pages: le is development tooling, and no shipped `ze` links le.
 <!-- source: feature-gates.txt -- comment on ze_fleet_ui and ze_fleet_ui_sample -->
 <!-- source: cmd/ze/hub/register_fleet_ui.go -- the tagged blank import -->
+<!-- source: cmd/ze/hub/register_fleet_ui_estate.go -- the tagged blank import -->
 <!-- source: cmd/ze/hub/register_fleet_ui_sample.go -- the tagged blank import -->
 <!-- source: cmd/ze/fleet_sample_absent_test.go -- TestShippedZeLinksNoFleetSample, TestFleetUITagLinksFleetUIWithoutSample -->
 <!-- source: internal/le/site/fleetdemo/render.go -- recordTour -->
@@ -999,10 +1075,11 @@ and no protocol. Both are developer builds and are never shipped.
 ./zem-demo
 ```
 
-`./zem` links no data source for the fleet pages, so it serves no `/fleet/`
-route and lists no `Fleet` portal entry until the hub's own source is built,
-while its web server and every `./zem show fleet` command work. `./zem-demo` adds
-the sample tag, so its pages read the built-in sample estate. A review build
+The fleet pages of `./zem` list the devices its hub declares ("The estate of a
+hub"), and say of every other part that it is not available on this hub yet.
+They are served only while that hub declares a device, which its starter
+configuration does.
+`./zem-demo` adds the sample tag, so its pages read the built-in sample estate. A review build
 is any build that carries that tag. The two use different stores and ports,
 so both run at once.
 
@@ -1051,7 +1128,8 @@ checkout root disables the managed listener (`docs/architecture/pki/pki-store.md
 | `ZE_CONFIG_DIR` | The `ze.config.dir` setting. The directory must hold a store, which `ze init` creates: the web server does not start without one |
 
 The sample estate's fleet pages are then at `https://127.0.0.1:7444/fleet/`,
-served by `./zem-demo`. The hub's own devices are listed by
+served by `./zem-demo`, and those of the hub's own devices at
+`https://127.0.0.1:7443/fleet/`, served by `./zem`. The same devices are listed by
 `./zem show fleet devices` and the other `./zem show fleet` commands, which
 log in with the stored account. The browser test harness starts a web-only
 server (`--web-only`) and seeds its store itself.

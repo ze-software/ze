@@ -77,10 +77,11 @@ func TestDocsManifestNamesEachSourceOnce(t *testing.T) {
 	}
 	// 115 recovered rows, plus ai-development.md, the Docker deployment guide,
 	// the AI agent guide, the features-by-data-plane guide, the SSH-forwarded
-	// AI assistant guide, the network instances guide and the 11 guides
+	// AI assistant guide, the network instances guide, the fleet interface guide
+	// and the 11 guides
 	// TestEveryGuideIsPublished found left off the site.
-	if len(docsManifest) != 132 {
-		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md, guide/ssh-ai-assistant.md, guide/network-instances.md and 11 more guides", len(docsManifest))
+	if len(docsManifest) != 133 {
+		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md, guide/ssh-ai-assistant.md, guide/network-instances.md, guide/fleet-interface.md and 11 more guides", len(docsManifest))
 	}
 }
 
@@ -190,11 +191,11 @@ func TestEveryDocsProducerSourceExists(t *testing.T) {
 	// reference/feature-status/ (owned by their dedicated producers), plus
 	// legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP
 	// use cases, guides/dataplane-features/, guides/ssh-ai-assistant/,
-	// guides/network-instances/ and 11
+	// guides/network-instances/, guides/fleet-interface/ and 11
 	// more guides, plus compare/igp/ and the 25 section pages of the
 	// comparisons.
-	if len(pages) != 193 {
-		t.Errorf("the docs producer publishes %d pages, want 193 (144 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, compare/igp/, 25 comparison sections and 11 more guides)", len(pages))
+	if len(pages) != 194 {
+		t.Errorf("the docs producer publishes %d pages, want 194 (144 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, guides/fleet-interface/, compare/igp/, 25 comparison sections and 11 more guides)", len(pages))
 	}
 	destinations := map[string]string{}
 	for _, page := range pages {
@@ -302,7 +303,7 @@ func publishedArtifactRoutes(t *testing.T) []string {
 	if len(routes) != 735 {
 		t.Fatalf("the published route fixture holds %d routes, want the 712 at 2fa8fa2ad plus /legal/, /project/ai-development/, /guides/docker/, /guides/netlab/, /guides/ai-agent/, the 5 non-BGP use-case routes, /guides/dataplane-features/, /project/first-release/ and 11 more guides", len(routes))
 	}
-	routes = append(routes, "/guides/ssh-ai-assistant/", "/guides/network-instances/", "/compare/igp/")
+	routes = append(routes, "/guides/ssh-ai-assistant/", "/guides/network-instances/", "/guides/fleet-interface/", "/compare/igp/")
 	for _, page := range comparisonSectionPages {
 		routes = append(routes, "/"+page)
 	}

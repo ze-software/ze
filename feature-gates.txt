@@ -297,7 +297,8 @@ ze_radius  internal/component/l2tp/plugins/authradius
 # build (and ze_fleet_ui_sample only in review builds such as ./zem-demo). The
 # hub links them through cmd/ze/hub/register_fleet_ui.go
 # (//go:build ze_web && ze_fleet_ui) and cmd/ze/hub/register_fleet_ui_sample.go
-# (//go:build ze_web && ze_fleet_ui && ze_fleet_ui_sample).
+# (//go:build ze_web && ze_fleet_ui && ze_fleet_ui_sample). Without the sample
+# tag, cmd/ze/hub/register_fleet_ui_estate.go links the hub's own devices.
 
 # MRT routing-information export (RFC 6396) is a BGP plugin under ze_bgp, with
 # no tag of its own: every MRT stream is BGP data, and its TABLE_DUMP_V2 RIB

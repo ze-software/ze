@@ -12,22 +12,24 @@ package hub
 // linked (the blank import dropped from register_fleet_ui.go).
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	zeweb "github.com/ze-software/ze/internal/component/web"
 )
 
-// fleetRoutePrefix is the method and path every fleet route pattern starts
-// with.
-const fleetRoutePrefix = "GET /fleet/"
+// fleetRoutePrefix is the path every fleet route pattern holds after its
+// method.
+const fleetRoutePrefix = "/fleet/"
 
 // registeredFleetRoutes answers the fleet routes the web route registry
-// holds, which are the ones startWebServer iterates.
+// holds, whatever their method. They are the ones startWebServer iterates.
 func registeredFleetRoutes() []zeweb.WebRoute {
 	var found []zeweb.WebRoute
 	for _, route := range zeweb.RegisteredWebRoutes() {
-		if strings.HasPrefix(route.Pattern, fleetRoutePrefix) {
+		_, path, _ := strings.Cut(route.Pattern, " ")
+		if strings.HasPrefix(path, fleetRoutePrefix) {
 			found = append(found, route)
 		}
 	}
@@ -36,7 +38,8 @@ func registeredFleetRoutes() []zeweb.WebRoute {
 }
 
 func TestBuildTag_FleetUI_Present(t *testing.T) {
-	if len(registeredFleetRoutes()) == 0 {
-		t.Fatal("ze_web && ze_fleet_ui build: no fleet route registered")
+	shell := func(route zeweb.WebRoute) bool { return route.Pattern == "GET /fleet/" }
+	if !slices.ContainsFunc(registeredFleetRoutes(), shell) {
+		t.Fatal("ze_web && ze_fleet_ui build: the fleet page route GET /fleet/ is not registered")
 	}
 }

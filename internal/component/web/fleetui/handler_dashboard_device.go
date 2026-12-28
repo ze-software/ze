@@ -85,7 +85,7 @@ func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 	case device.SeenKnown:
 		seen = RelativeTime(device.SeenAgo)
 	default:
-		seen = "never"
+		seen = device.recorded("", wordNever)
 	}
 
 	inventory := &facts.Inventory
@@ -99,7 +99,7 @@ func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 		{Label: devicesWordSerial, Text: inventory.Serial.Shown(ownText), Mono: true, Copy: true},
 		{Label: devicesWordSoftware, Text: inventory.SoftwareVersion.Shown(ownText), Mono: true},
 		{Label: devicesWordUptime, Text: device.uptimeShown(durationWords)},
-		{Label: wordConfigTitle, Status: ConfigStatus(facts.Config.State)},
+		{Label: wordConfigTitle, Status: device.configStatus()},
 		{Label: "Configuration version", Text: Own(facts.Config.HubVersion), Mono: true, Copy: true},
 		{Label: devicesWordLastSeen, Text: Own(seen)},
 		{Label: devicesWordAddress, Text: inventory.ManagementAddr.Shown(devicesAddress), Mono: true, Copy: true},
@@ -165,9 +165,10 @@ const titleDivergedCallout = "Configuration diverged"
 
 // deviceConfigView answers the Configuration card without its callout.
 func deviceConfigView(request *PageRequest, scope *dashboardScope, frame CardView) DashboardConfigView {
-	config := &scope.device.Device.Config
+	device := scope.device
+	config := &device.Device.Config
 
-	fetched := "never"
+	fetched := ""
 	if config.Fetched {
 		fetched = RelativeTime(request.Snapshot.Now.Sub(config.LastFetch))
 	}
@@ -175,12 +176,12 @@ func deviceConfigView(request *PageRequest, scope *dashboardScope, frame CardVie
 	frame.TitleHref = scope.tab(dashTabConfig, "").String()
 
 	return DashboardConfigView{Card: frame, Rows: []ValueView{
-		{Label: devicesWordState, Status: ConfigStatus(config.State)},
+		{Label: devicesWordState, Status: device.configStatus()},
 		{Label: "Hub version", Text: Own(config.HubVersion), Mono: true},
-		{Label: "Device version", Text: Own(config.DeviceVersion), Mono: true},
+		{Label: "Device version", Text: Own(device.recorded(config.DeviceVersion, "")), Mono: true},
 		{Label: "Template", Text: config.Template.Shown(ownText)},
-		{Label: "Last fetch", Text: Own(fetched)},
-		{Label: "Fetch result", Text: Own(config.LastFetchResult)},
+		{Label: "Last fetch", Text: Own(device.recorded(fetched, wordNever))},
+		{Label: "Fetch result", Text: Own(device.recorded(config.LastFetchResult, ""))},
 	}}
 }
 

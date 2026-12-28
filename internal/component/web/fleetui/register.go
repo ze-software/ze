@@ -6,6 +6,7 @@
 // Related: handler_audit.go -- the audit export the export route answers
 // Related: register_device_pages.go -- the console route, registered by its family
 // Related: viewer.go -- the viewer each mount puts in the context of a request
+// Related: served.go -- the question the daemon's mount asks before each request
 //
 // The fleet routes register here. Each is declared once, in declaredRoutes, and
 // read two ways: the daemon mounts them through the web route registry when
@@ -22,12 +23,16 @@
 // clock does, runs it until the process ends.
 //
 // Both mounts wrap every route in withViewer, so no request reaches a part
-// without the account it runs as.
+// without the account it runs as. The daemon's mount also asks before each
+// request whether this Ze serves the interface now (served.go), because a
+// mounted route stays mounted while a reload removes the last device.
 
 package fleetui
 
 import (
 	"net/http"
+
+	"github.com/a-h/templ"
 
 	"github.com/ze-software/ze/internal/component/web"
 )
@@ -62,6 +67,10 @@ type fleetRoute struct {
 	build   func(*Parts) http.Handler
 	// portal is the portal entry the route carries, or nil.
 	portal *web.PortalService
+	// refused draws the refusal of a request while this Ze serves no fleet
+	// page (whileServed). A route sets it when what shows its answer cannot
+	// show a text. Nil answers the text.
+	refused func(error) templ.Component
 }
 
 // declaredRoutes is every route of the interface. A family adds its own from
@@ -85,7 +94,9 @@ func mustRegisterRoute(route fleetRoute) {
 		Wrap:    route.wrap,
 		Enabled: enabled,
 		Build: func(deps web.RouteDeps) http.Handler {
-			return withViewer(deps, route.build(mountedSource()))
+			// The viewer is outermost, so a request with no account is refused
+			// before it learns whether this Ze declares a device.
+			return withViewer(deps, whileServed(route.refused, route.build(mountedSource())))
 		},
 		Portal: route.portal,
 	})
@@ -145,6 +156,8 @@ func init() {
 		pattern: actionPattern,
 		wrap:    web.WrapMutation,
 		build:   func(source *Parts) http.Handler { return newActionHandler(source) },
+		// The form of an action swaps nothing, so only a toast is seen.
+		refused: func(err error) templ.Component { return ToastOOB(refusalToast(err, nil)) },
 	})
 	mustRegisterRoute(fleetRoute{
 		pattern: auditExportPattern,
@@ -169,7 +182,7 @@ func init() {
 		build:   func(source *Parts) http.Handler { return newFleetHandler(source) },
 		// Direct, because the fleet interface has its own shell and the web
 		// server forbids framing a page.
-		portal: &web.PortalService{Key: "fleet", Title: "Fleet", Path: fleetPath, Direct: true},
+		portal: &web.PortalService{Key: "fleet", Title: "Fleet", Path: fleetPath, Direct: true, Available: servedNow},
 	})
 }
 

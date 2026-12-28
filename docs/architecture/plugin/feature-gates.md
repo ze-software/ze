@@ -522,6 +522,11 @@ web routes, not a plugin, a schema, an RPC or a command, so no generator
 discovers it. The hub links it from the hand-written
 `cmd/ze/hub/register_fleet_ui.go`, which holds the blank import only and
 carries the compound constraint by hand: `//go:build ze_web && ze_fleet_ui`.
+A second file, `cmd/ze/hub/register_fleet_ui_estate.go`, links the data source
+over the hub's own commands (`fleetui/estate`) while `ze_fleet_ui_sample` is not
+set, because a build has one estate part. A third file under the same
+constraint, `cmd/ze/hub/register_fleet_ui_declared.go`, answers whether the hub
+declares a device, without which no fleet page is served.
 It requires no build line inside the package: a file under `fleetui` sits under
 the `ze_web` directory, so it is a same-feature importer of
 `internal/component/web` and imports the web package untagged, as the web
@@ -533,6 +538,7 @@ still linted. The present and dormant build-tag tests carry the compound
 constraint, and the absent test builds `ze_core ze_web` and requires a web
 symbol and no fleet symbol.
 <!-- source: cmd/ze/hub/register_fleet_ui.go -- the tagged blank import -->
+<!-- source: cmd/ze/hub/register_fleet_ui_estate.go -- the tagged blank import -->
 <!-- source: internal/le/arch/tier/gates.go -- disableableViolations, sameFeatureImporter, fileRequiresTag -->
 <!-- source: internal/le/plugin/imports/pluginimports.go -- pluginDirs, discoverPlugins -->
 <!-- source: internal/le/go/lint/matrix.go -- flavorMatrix -->

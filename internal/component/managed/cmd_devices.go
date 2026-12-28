@@ -32,6 +32,7 @@ type fleetDeviceRow struct {
 	Labels          map[string]string `json:"labels"`
 	HubVersion      string            `json:"hub-version"`
 	DeviceVersion   string            `json:"device-version"`
+	RunningVersion  string            `json:"running-version"`
 	LastFetch       string            `json:"last-fetch"`
 	LastFetchResult string            `json:"last-fetch-result"`
 	ConnectedSince  string            `json:"connected-since"`
@@ -40,6 +41,9 @@ type fleetDeviceRow struct {
 	EverConnected   bool              `json:"ever-connected"`
 	Diverged        bool              `json:"diverged"`
 	Removed         bool              `json:"removed"`
+	// Unreadable reports that the hub holds a history of the device and cannot
+	// read it, so an empty time or version above is not a "never".
+	Unreadable bool `json:"unreadable"`
 }
 
 type fleetDeviceDetail struct {
@@ -52,7 +56,6 @@ type fleetDeviceDetail struct {
 	AckError       string `json:"ack-error"`
 	LastFetchError string `json:"last-fetch-error"`
 	Persisted      bool   `json:"persisted"`
-	Unreadable     bool   `json:"unreadable"`
 	RemovedAt      string `json:"removed-at"`
 }
 
@@ -90,11 +93,12 @@ func rowForDevice(device *managedhub.ManagedDevice) fleetDeviceRow {
 	return fleetDeviceRow{
 		Name: device.Name, Connected: device.Connected, ConfigState: deviceConfigState(device),
 		Labels: labels, HubVersion: device.HubVersion, DeviceVersion: device.DeviceVersion,
-		LastFetch: deviceTime(device.LastFetch), LastFetchResult: device.LastFetchResult.String(),
+		RunningVersion: device.RunningVersion,
+		LastFetch:      deviceTime(device.LastFetch), LastFetchResult: device.LastFetchResult.String(),
 		ConnectedSince: deviceTime(device.ConnectedSince), LastSeen: deviceTime(device.LastSeen),
 		SourceAddress: addr, EverConnected: device.Connected || !device.FirstConnected.IsZero() ||
 			!device.ConnectedSince.IsZero() || !device.LastSeen.IsZero(),
-		Diverged: device.Diverged, Removed: !device.Declared,
+		Diverged: device.Diverged, Removed: !device.Declared, Unreadable: device.Unreadable,
 	}
 }
 
@@ -316,7 +320,7 @@ func handleFleetDevice(ctx *plugindispatch.CommandContext, validated command.Val
 		fleetDeviceRow: rowForDevice(&device), FirstConnected: deviceTime(device.FirstConnected),
 		LastAck: deviceTime(device.LastAck), AckResult: device.AckResult.String(),
 		AckVersion: device.AckVersion, AckError: device.AckError, LastFetchError: device.LastFetchError,
-		Persisted: device.Persisted, Unreadable: device.Unreadable, RemovedAt: deviceTime(device.RemovedAt),
+		Persisted: device.Persisted, RemovedAt: deviceTime(device.RemovedAt),
 	}
 	return plugin.NewResponse(plugin.StatusDone, detail), nil
 }

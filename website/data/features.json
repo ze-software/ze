@@ -100,6 +100,7 @@
     "environment-variables": { "label": "Environment settings", "href": "guides/environment-variables/", "desc": "Find the variable and its default." },
     "firewall": { "label": "Apply firewall rules", "href": "guides/firewall/", "desc": "Match traffic and choose the action." },
     "firewall-control-plane-protection-copp": { "label": "Protect the control plane", "href": "guides/firewall/#control-plane-protection-copp", "desc": "Rate-limit new connections to BGP ports." },
+    "fleet-interface": { "label": "Watch a fleet in the browser", "href": "guides/fleet-interface/", "desc": "See when a hub serves web pages for its devices." },
     "flow-export": { "label": "Export flows", "href": "guides/flow-export/", "desc": "Choose a collector and an export format." },
     "flowspec-protected-router": { "label": "Apply FlowSpec", "href": "guides/flowspec-protected-router/", "desc": "Translate a received rule into a firewall action." },
     "flowspec-route-reflector": { "label": "Reflect FlowSpec rules", "href": "guides/flowspec-route-reflector/", "desc": "Distribute rules to iBGP routers." },
@@ -652,7 +653,7 @@
       "summary": "Distribute each router’s configuration from a central hub.",
       "aliases": ["hub", "managed nodes", "managed config"],
       "href": "guides/fleet-config/",
-      "related": ["configuration-model-tls-certificates-from-the-pki-store", "config-reload", "system-readiness-runtime-show-health"],
+      "related": ["configuration-model-tls-certificates-from-the-pki-store", "config-reload", "system-readiness-runtime-show-health", "fleet-interface"],
       "external": false,
       "chips": [
         { "text": "Managed config", "mode": false },

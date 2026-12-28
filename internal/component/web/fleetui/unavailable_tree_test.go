@@ -252,6 +252,7 @@ func TestAbsentLevelValueBulkAction(t *testing.T) {
 				assert.Contains(t, toast, "nothing was done", "%v", form)
 				assert.Contains(t, toast, "Fix: open "+level.node("dashboard"), "%v", form)
 				assert.NotContains(t, toast, devicesPrototypeWord, "%v", form)
+				assert.NotContains(t, toast, devicesFilterNotSaved, "%v", form)
 				assert.NotContains(t, toast, edgeLon01, "%v", form)
 				assert.Empty(t, answer.Header().Get(actionSelectionDoneHeader), "%v", form)
 			}

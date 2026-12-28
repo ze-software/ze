@@ -207,6 +207,7 @@ func publishedEyebrows(t *testing.T) map[string]string {
 	}
 	labels["guides/ssh-ai-assistant/index.html"] = "Guide"
 	labels["guides/network-instances/index.html"] = "Guide"
+	labels["guides/fleet-interface/index.html"] = "Guide"
 	labels["compare/igp/index.html"] = "Compare"
 	for _, page := range comparisonSectionPages {
 		labels[page+pageIndexFile] = "Compare"

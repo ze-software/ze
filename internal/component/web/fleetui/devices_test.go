@@ -488,6 +488,25 @@ func TestDevicesActionsQuoteAtMostAnEcho(t *testing.T) {
 	assert.Contains(t, saved.Body.String(), "Save filter")
 }
 
+// TestDevicesFilterSaveSaysNothingWasStored saves a filter the table takes.
+//
+// VALIDATES: the toast says that the filter was not saved, and why, in words
+// that are true of a hub and of the sample estate alike.
+// PREVENTS: an operator of a real hub told about samples in a prototype.
+// MUTATION: the message of the bulk actions on the save.
+func TestDevicesFilterSaveSaysNothingWasStored(t *testing.T) {
+	answer := postDevicesAction(t, "estate/devices/", url.Values{
+		devicesFieldAction: {devicesActionFilterSave}, paramFilter: {"state:offline"},
+	})
+	require.Equal(t, http.StatusOK, answer.Code)
+
+	body := answer.Body.String()
+	assert.Contains(t, body, "The filter was not saved.")
+	assert.Contains(t, body, "this hub cannot store a filter yet, so nothing was stored.")
+	assert.NotContains(t, strings.ToLower(body), "prototype")
+	assert.NotContains(t, strings.ToLower(body), "sample")
+}
+
 // TestDevicesBulkDoneClearsTheSelection posts a bulk action carried out on
 // its rows, one refused, one with no row, and a filter save.
 //

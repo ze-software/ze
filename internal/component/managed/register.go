@@ -90,14 +90,14 @@ func init() {
 	command.RegisterShape([]string{fleetDeviceInventoryPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetDeviceHealthPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetHealthPath}, command.ShapeDoc)
-	rowColumns := make(command.ColumnOrder, 0, 23)
+	rowColumns := make(command.ColumnOrder, 0, 24)
 	rowColumns = append(rowColumns,
-		"name", connectionUp, "config-state", colLabels, "hub-version", "device-version", "last-fetch", "last-fetch-result",
-		"connected-since", "last-seen", "source-address", "ever-connected", colDiverged, colRemoved,
+		"name", connectionUp, "config-state", colLabels, "hub-version", "device-version", "running-version", "last-fetch", "last-fetch-result",
+		"connected-since", "last-seen", "source-address", "ever-connected", colDiverged, colRemoved, "unreadable",
 	)
 	command.RegisterColumns([]string{fleetDevicesPath}, rowColumns)
 	command.RegisterColumns([]string{fleetDevicePath}, append(rowColumns,
-		"first-connected", "last-ack", "ack-version", "ack-result", "ack-error", "last-fetch-error", "persisted", "unreadable", "removed-at"))
+		"first-connected", "last-ack", "ack-version", "ack-result", "ack-error", "last-fetch-error", "persisted", "removed-at"))
 	command.RegisterColumns([]string{fleetDeviceInventoryPath}, command.ColumnOrder{
 		"name", connectionUp, "reported", colStatus, colReceivedAt, "collected-at",
 		"software-version", "model", "serial", "cpu", "nic", "memory", "storage", "dmi", colRemoved,

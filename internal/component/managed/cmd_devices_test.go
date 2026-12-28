@@ -81,9 +81,35 @@ func TestShowFleetDevicesAnswersRows(t *testing.T) {
 	require.Equal(t, map[string]any{
 		"name": "edge-01", "connected": false, "config-state": "never-fetched",
 		"labels": map[string]any{"site": "lon", "role": "core"}, "hub-version": fleet.VersionHash([]byte("edge-01")),
-		"device-version": "", "last-fetch": "", "last-fetch-result": "", "connected-since": "", "last-seen": "",
-		"source-address": "", "ever-connected": false, "diverged": false, "removed": false,
+		"device-version": "", "running-version": "", "last-fetch": "", "last-fetch-result": "", "connected-since": "", "last-seen": "",
+		"source-address": "", "ever-connected": false, "diverged": false, "removed": false, "unreadable": false,
 	}, rows[0])
+}
+
+// TestFleetDeviceRowTellsRunningVersionAndUnreadableRecord fills the row of a
+// device that applied a configuration after its last fetch, and of one whose
+// record the hub cannot read.
+//
+// VALIDATES: the row holds the version presented on the fetch and the version
+// the device runs apart, and says that the record cannot be read.
+// PREVENTS: a list that cannot tell a device the hub never saw from one it lost
+// the history of.
+// MUTATION: running-version filled from the version of the last fetch, or a row
+// that leaves unreadable out.
+func TestFleetDeviceRowTellsRunningVersionAndUnreadableRecord(t *testing.T) {
+	applied := managedhub.ManagedDevice{
+		Declared: true, DeviceVersion: "before", RunningVersion: "applied",
+	}
+	row := rowForDevice(&applied)
+	require.Equal(t, "before", row.DeviceVersion)
+	require.Equal(t, "applied", row.RunningVersion)
+	require.False(t, row.Unreadable)
+
+	lost := managedhub.ManagedDevice{Declared: true, Unreadable: true}
+	row = rowForDevice(&lost)
+	require.True(t, row.Unreadable)
+	require.False(t, row.EverConnected)
+	require.Empty(t, row.RunningVersion)
 }
 
 func TestShowFleetDevicesLabelFilter(t *testing.T) {
@@ -155,8 +181,8 @@ func TestShowFleetDeviceAnswersDetail(t *testing.T) {
 	}
 	require.Equal(t, map[string]any{"first-connected": "", "last-ack": "", "ack-version": "",
 		"ack-result": "", "ack-error": "", "last-fetch-error": "", "persisted": false,
-		"unreadable": false, "removed-at": "",
-		"pipe": []any{map[string]any{"op": "limit", "arg": "name edge-02"}}}, detail)
+		"removed-at": "",
+		"pipe":       []any{map[string]any{"op": "limit", "arg": "name edge-02"}}}, detail)
 }
 
 func TestShowFleetDeviceUnknownName(t *testing.T) {

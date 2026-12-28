@@ -134,7 +134,7 @@ func consoleContent(ctx context.Context, request *PageRequest) (templ.Component,
 func consoleOfflineHero(request *PageRequest, view *DeviceView) StateHeroView {
 	connection := &view.Device.Connection
 
-	detail := "The hub has never seen it, so there is no console to open."
+	detail := view.neverSeen("The hub has never seen it, so there is no console to open.")
 	if !connection.LastSeen.IsZero() {
 		detail = textbuf.New().Str("It was last seen ").
 			Str(RelativeTime(request.Snapshot.Now.Sub(connection.LastSeen))).Str(" (").

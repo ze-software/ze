@@ -61,13 +61,21 @@ func (s *ManagedHealthSnapshot) Clone() *ManagedHealthSnapshot {
 // and Health hold pointers to immutable snapshots so the struct remains
 // comparable and each accepted report installs a distinct reference.
 type ManagedDeviceRecord struct {
-	Name            string                    `json:"name"`
-	FirstConnected  time.Time                 `json:"first-connected,omitzero"`
-	ConnectedSince  time.Time                 `json:"connected-since,omitzero"`
-	LastSeen        time.Time                 `json:"last-seen,omitzero"`
-	SourceAddress   netip.Addr                `json:"source-address,omitzero"`
-	LastFetch       time.Time                 `json:"last-fetch,omitzero"`
-	DeviceVersion   string                    `json:"device-version,omitempty"`
+	Name           string     `json:"name"`
+	FirstConnected time.Time  `json:"first-connected,omitzero"`
+	ConnectedSince time.Time  `json:"connected-since,omitzero"`
+	LastSeen       time.Time  `json:"last-seen,omitzero"`
+	SourceAddress  netip.Addr `json:"source-address,omitzero"`
+	LastFetch      time.Time  `json:"last-fetch,omitzero"`
+	// DeviceVersion is the version the device presented on its last fetch, so
+	// before it applied what that fetch answered.
+	DeviceVersion string `json:"device-version,omitempty"`
+	// RunningVersion is the version the device last said it runs: the one it
+	// presented on a fetch, or the one it acknowledged as applied, whichever
+	// came last. It is stored and not derived from the last fetch and the last
+	// acknowledgement, because an acknowledgement that applied nothing replaces
+	// the applied one before it and does not change what the device runs.
+	RunningVersion  string                    `json:"running-version,omitempty"`
 	LastFetchResult ManagedFetchResult        `json:"last-fetch-result,omitzero"`
 	LastFetchError  string                    `json:"last-fetch-error,omitempty"`
 	LastAck         time.Time                 `json:"last-ack,omitzero"`
@@ -294,6 +302,7 @@ func (s *ManagedServer) recordFetch(name string, mc *rpc.MuxConn, version string
 	}
 	device.LastFetch = s.now().UTC()
 	device.DeviceVersion = version
+	device.RunningVersion = version
 	device.LastFetchError = ""
 	switch {
 	case fetchErr != nil:
@@ -320,7 +329,9 @@ func (s *ManagedServer) recordAck(name string, mc *rpc.MuxConn, ack fleet.Config
 	device.AckResult = result
 	device.AckError = ""
 	device.AckRejectKind = ""
-	if result != ManagedAckApplied {
+	if result == ManagedAckApplied {
+		device.RunningVersion = ack.Version
+	} else {
 		device.AckError = boundedManagedDetail(ack.Error)
 		device.AckRejectKind = ack.RejectKind
 	}

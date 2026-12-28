@@ -385,8 +385,11 @@ func devicesSelectionTooLarge(count int) error {
 		"select every match instead of selecting rows")
 }
 
-// devicesFilterSaveToast answers the toast of the Save control: saved
-// filters are fixed samples in the prototype, so nothing is stored. A filter
+// devicesFilterNotSaved is what the Save control answers for a filter it takes.
+const devicesFilterNotSaved = "The filter was not saved."
+
+// devicesFilterSaveToast answers the toast of the Save control. No source
+// stores a filter, so the toast says that nothing was stored. A filter
 // the devices table would refuse, one longer than FilterLengthMax characters
 // included, is refused as the table refuses it, since a saved filter is one
 // the table applies.
@@ -404,9 +407,9 @@ func devicesFilterSaveToast(request *PageRequest, filter string) (ToastView, err
 	}
 
 	detail := textbuf.New().Str("Save filter ").Quoted(echoText(filter)).
-		Str(": the saved filters are fixed samples in the prototype, so it was not stored.").Slice()
+		Str(": this hub cannot store a filter yet, so nothing was stored.").Slice()
 
-	return ToastView{Level: ToastInformational, Message: devicesPrototypeWord, Detail: detail}, nil
+	return ToastView{Level: ToastInformational, Message: devicesFilterNotSaved, Detail: detail}, nil
 }
 
 // devicesUnknownTab is the refusal of an action posted for a page that has

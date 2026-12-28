@@ -4,11 +4,12 @@ set -eu
 root=$(CDPATH= cd "$(dirname "$0")" && pwd)
 
 # zem-demo is the fleet manager of ./zem with the built-in sample estate as the
-# data source of its fleet pages, for judging those pages before the hub's own
-# source lands. It builds bin/zem-demo, keeps its own store and listens on its
-# own ports, so it runs beside ./zem. It is a developer build and is never
-# shipped. TestZemDemoLinksOnlyItsOwnGates reads the tag line below, so the
-# list is declared there and nowhere else.
+# data source of its fleet pages, for judging those pages with every part of
+# them filled. The pages of ./zem show the hub's own devices instead. It builds
+# bin/zem-demo, keeps its own store and listens on its own ports, so it runs
+# beside ./zem. It is a developer build and is never shipped.
+# TestZemDemoLinksOnlyItsOwnGates reads the tag line below, so the list is
+# declared there and nowhere else.
 zem_demo_tags=ze_core,ze_web,ze_ssh,ze_fleet_ui,ze_fleet_ui_sample
 binary=$root/bin/zem-demo
 

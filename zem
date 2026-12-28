@@ -5,11 +5,11 @@ root=$(CDPATH= cd "$(dirname "$0")" && pwd)
 
 # zem is the fleet manager: the same cmd/ze as ze, built into bin/zem with
 # only the core, the web and SSH servers and the fleet interface, and no
-# protocol. It is a developer build and is never shipped. The fleet pages mount
-# only when a data source is registered, and zem links none until the hub's own
-# source lands, so it serves no /fleet/ yet; ./zem-demo builds the same manager
-# with the sample estate. TestZemLinksOnlyItsOwnGates reads the tag line below,
-# so the list is declared there and nowhere else.
+# protocol. It is a developer build and is never shipped. Its pages at /fleet/
+# show the devices this hub declares, and it serves them only while its running
+# configuration declares at least one. ./zem-demo builds the same manager with
+# the sample estate. TestZemLinksOnlyItsOwnGates reads the tag line below, so
+# the list is declared there and nowhere else.
 zem_tags=ze_core,ze_web,ze_ssh,ze_fleet_ui
 binary=$root/bin/zem
 
@@ -28,7 +28,7 @@ ZE_CONFIG_DIR=$root/tmp/zem
 export ZE_CONFIG_DIR
 if [ "$#" -eq 0 ]; then
 	manager_start zem "$binary" "$ZE_CONFIG_DIR" 7022 7790 7791 7443 \
-		"zem: the web interface is at https://127.0.0.1:7443/. The fleet pages appear once the hub's own data source is built; ./zem show fleet devices lists this hub's own devices."
+		"zem: the fleet pages are at https://127.0.0.1:7443/fleet/. They show the devices declared as a client under bus hub server, and are served only while at least one is declared. To add a device, declare a client under bus hub server remote-fleet at https://127.0.0.1:7443/ and commit."
 fi
 
 exec "$binary" "$@"

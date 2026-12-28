@@ -455,6 +455,7 @@ func TestBulkActionOnAbsentPartFilterRefused(t *testing.T) {
 				assert.Contains(t, toast, missing.termProblemWant(term), "%v", form)
 				assert.Contains(t, toast, missing.termFixWant(term), "%v", form)
 				assert.NotContains(t, toast, devicesPrototypeWord, "%v", form)
+				assert.NotContains(t, toast, devicesFilterNotSaved, "%v", form)
 				assert.NotContains(t, toast, edgeLon01, "%v names no device", form)
 				assert.Empty(t, answer.Header().Get(actionSelectionDoneHeader), "%v keeps the selection", form)
 			}

@@ -12,7 +12,8 @@
 // The fleet pages never read an estate themselves. They ask a set of parts, a
 // Parts value, and a build registers each part once, from the package that
 // answers it. Under the ze_fleet_ui_sample tag the sample estate registers as
-// every part, and no other build registers one. The pages and their markup
+// every part. Any other build that links this package registers the parts of
+// the estate package, over the hub's own commands. The pages and their markup
 // stay the same whoever answers a part.
 //
 // A source answers facts. Everything a page derives from them (the display
@@ -53,8 +54,8 @@ package fleetui
 //
 // No method takes the name of an account. A part whose answer depends on one
 // MUST read the viewer from ctx (ViewerOf) and return its error when there is
-// none. The sample source, the only one there is, reads no viewer: its estate
-// is invented and the same for every account.
+// none. The sample source reads no viewer: its estate is invented and the same
+// for every account.
 //
 // When a source cannot answer, it MUST return an operator error
 // (internal/core/opererr) wrapping one of the errors of source_errors.go where

@@ -37,8 +37,9 @@ type DeviceView struct {
 	// says when its daemon started. Uptime means nothing while it is false.
 	UptimeKnown bool
 	Uptime      time.Duration
-	// SeenKnown reports whether the hub has ever seen the device. SeenAgo
-	// means nothing while it is false.
+	// SeenKnown reports whether the hub holds when it saw the device. SeenAgo
+	// means nothing while it is false. The hub never saw the device then, unless
+	// Device.RecordUnreadable says that it cannot tell.
 	SeenKnown bool
 	// SeenAgo is how long ago the device was last seen: zero for a connected
 	// device.
@@ -167,6 +168,56 @@ func deviceSeenAgo(device *Device, now time.Time) (time.Duration, bool) {
 	}
 
 	return now.Sub(device.Connection.LastSeen), true
+}
+
+// What a place says of a fact the hub's record of a device would hold, while
+// the hub cannot read that record: the short form for a row or a cell, and the
+// sentence for a banner, which names the command that says what is wrong.
+const (
+	wordRecordUnreadable     = "Record unreadable"
+	sentenceRecordUnreadable = "The hub cannot read its record of this device, so it cannot say when it last saw it. " +
+		"The command ze show doctor on the hub names the record."
+)
+
+// recorded answers what a row draws for a fact out of the hub's record: text
+// when the hub holds one, never when it knows that there is none, and that the
+// record cannot be read when it knows nothing.
+func (view *DeviceView) recorded(text, never string) string {
+	if text != "" {
+		return text
+	}
+	if view.Device.RecordUnreadable {
+		return wordRecordUnreadable
+	}
+
+	return never
+}
+
+// neverSeen answers what a banner says of a device the hub holds no connection
+// of: never, or that the record of the device cannot be read.
+func (view *DeviceView) neverSeen(never string) string {
+	if view.Device.RecordUnreadable {
+		return sentenceRecordUnreadable
+	}
+
+	return never
+}
+
+// configStatus answers how the configuration state of the device is drawn. The
+// hub answers "never fetched" for a device whose record it cannot read, because
+// it holds no fetch of it, and that is then not known.
+func (view *DeviceView) configStatus() Status {
+	if view.fetchUntold() {
+		return Status{Tone: ToneNeutral, Word: wordRecordUnreadable}
+	}
+
+	return ConfigStatus(view.Device.Config.State)
+}
+
+// fetchUntold reports whether nobody can say that the device ever fetched its
+// configuration: the hub holds no fetch, and cannot read its record.
+func (view *DeviceView) fetchUntold() bool {
+	return view.Device.RecordUnreadable && view.Device.Config.State == ConfigStateNeverFetched
 }
 
 // Label answers the value of the device's label key, or false when the device

@@ -1,0 +1,15 @@
+// Design: docs/architecture/fleet-interface.md -- the estate part of a real hub
+// Related: estate.go -- the part this file registers
+//
+// Linking this package turns the fleet routes on, because they mount only when
+// an estate part is registered. cmd/ze/hub/register_fleet_ui_estate.go is the
+// importer. A second estate part panics at start, so a build that links the
+// sample estate MUST NOT link this package.
+
+package estate
+
+import "github.com/ze-software/ze/internal/component/web/fleetui"
+
+func init() {
+	fleetui.MustRegisterEstatePart(New())
+}

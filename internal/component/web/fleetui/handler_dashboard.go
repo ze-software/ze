@@ -390,7 +390,7 @@ func dashboardOfflineSlot(request *PageRequest, scope *dashboardScope) templ.Com
 	device := scope.device
 	name := device.Device.Name
 
-	detail := "It has never connected, so it has reported nothing."
+	detail := device.neverSeen("It has never connected, so it has reported nothing.")
 	if device.SeenKnown {
 		detail = textbuf.New().
 			Str("It was last seen ").Str(RelativeTime(device.SeenAgo)).

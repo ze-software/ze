@@ -87,6 +87,9 @@ func init() {
 		pattern: consolePattern,
 		wrap:    web.WrapMutation,
 		build:   func(source *Parts) http.Handler { return newConsoleHandler(source) },
+		// The terminal appends only an entry, and calls any other answer one
+		// with no output (answerConsoleRefusal).
+		refused: func(err error) templ.Component { return TerminalEntry(refusedEntry("", err)) },
 	})
 }
 
@@ -197,7 +200,7 @@ func reportedNote(request *PageRequest, view *DeviceView) string {
 		return ""
 	}
 	if connection.LastSeen.IsZero() {
-		return "The device is offline and was never seen: these values are the last the hub holds."
+		return view.neverSeen("The device is offline and was never seen: these values are the last the hub holds.")
 	}
 
 	return textbuf.New().Str("The device is offline. These values were reported before it was last seen, ").

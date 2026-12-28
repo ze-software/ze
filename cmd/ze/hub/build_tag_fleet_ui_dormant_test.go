@@ -1,31 +1,37 @@
-// Design: ai/rules/plugins.md -- ze_fleet_ui dormant-without-a-source validation
+// Design: ai/rules/plugins.md -- the fleet routes of a ze_fleet_ui build with no sample estate
 //
 //go:build ze_web && ze_fleet_ui && !ze_fleet_ui_sample
 
 package hub
 
-// VALIDATES: AC-7 at the hub -- a build with the fleet package and no data
-// source (e.g., ./zem or an opt-in ze build with ze_fleet_ui and without
-// ze_fleet_ui_sample) holds the fleet routes dormant. startWebServer skips a
-// route whose Enabled answers false, so it mounts none of them and registers no
-// fleet portal entry.
-// PREVENTS: a build with ze_fleet_ui serving a fleet page, or listing Fleet in
-// the portal menu, with no estate behind it.
+// VALIDATES: a real ze_fleet_ui build (./zem, or a ze built with the tag)
+// mounts the fleet routes, because it links the estate part over the hub's own
+// commands. The two routes that step the sample script stay dormant:
+// startWebServer skips a route whose Enabled answers false.
+// PREVENTS: a manager that links the fleet interface and serves no page of it,
+// and one that offers the prototype controls over a real estate.
 
-import "testing"
+import (
+	"testing"
 
-func TestBuildTag_FleetUI_DormantWithoutSource(t *testing.T) {
+	"github.com/stretchr/testify/require"
+)
+
+func TestFleetRoutesMountOnRealBuild(t *testing.T) {
 	routes := registeredFleetRoutes()
-	if len(routes) == 0 {
-		t.Fatal("ze_web && ze_fleet_ui build: no fleet route registered, so this test proves nothing")
+	require.NotEmpty(t, routes, "this build links the fleet interface")
+
+	var mounted, dormant []string
+	for _, route := range routes {
+		require.NotNil(t, route.Enabled, "the route %q carries no Enabled gate, so every build mounts it", route.Pattern)
+		if route.Enabled() {
+			mounted = append(mounted, route.Pattern)
+			continue
+		}
+		dormant = append(dormant, route.Pattern)
 	}
 
-	for _, route := range routes {
-		if route.Enabled == nil {
-			t.Fatalf("fleet route %q carries no Enabled gate, so every build mounts it", route.Pattern)
-		}
-		if route.Enabled() {
-			t.Fatalf("fleet route %q is enabled in a build that links no data source", route.Pattern)
-		}
-	}
+	require.Contains(t, mounted, "GET /fleet/")
+	require.ElementsMatch(t, []string{"POST /fleet/prototype/step", "POST /fleet/prototype/hold"}, dormant,
+		"every other route mounts, and these two step no real estate")
 }
