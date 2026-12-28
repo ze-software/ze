@@ -604,8 +604,10 @@ func vppUnitFirstBootChecks(guest string) []debianCheck {
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password is-active ").Str(vppUnitUnitName).Str("\n").
 		Str("echo ===ALLOW_RESTART===\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password restart ").Str(vppUnitUnitName).Str("\n").
-		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password kill --signal=0 ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password stop ").Str(vppUnitUnitName).Str("\n").
+		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password start ").Str(vppUnitUnitName).Str("\n").
+		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password kill --signal=SIGTERM ").Str(vppUnitUnitName).Str("\n").
+		Str("for _i in 1 2 3 4 5 6 7 8 9 10; do systemctl is-active --quiet ").Str(vppUnitUnitName).Str(" || break; sleep 0.2; done\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password reset-failed ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password start ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password is-active ").Str(vppUnitUnitName).Str("\n")
@@ -636,6 +638,7 @@ test -n "$pid" && test "$pid" -gt 0
 uid_ze=$(id -u ze)
 awk -v want_uid="$uid_ze" '/^Uid:/ { if ($2 != want_uid) { print "BAD_UID:" $2; exit 1 } }' "/proc/$pid/status"
 grep '^CapEff:' "/proc/$pid/status"
+echo "PROC_COMM=$(cat "/proc/$pid/comm")"
 cat "/proc/$pid/cmdline" | tr '\0' ' '; echo`
 
 	vppAndHugepagesCmd := `set -e
