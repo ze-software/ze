@@ -1663,6 +1663,31 @@ firewall table contribution").
 <!-- source: internal/component/iface/owned_bridge_link.go -- ReplaceOwnedBridges, CreateOwnedLink, WithdrawOwnedDevices -->
 <!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables -->
 
+### Synchronous MPLS FIB label installation (`ze-plugin:mpls-fib-apply`)
+
+Plugins that allocate and terminate MPLS labels across both in-process
+DirectBridge and forked TLS transports (such as `bgp-rib` for L3VPN PE VRF
+egress `OpPop` labels) install, remove, and replay MPLS forwarding entries
+synchronously via `ze-plugin:mpls-fib-apply`, gated on bus send message
+`mpls-fib:entry`. Every entry is validated via `mplsfib.ValidateEntry`
+(including 20-bit label bounds `0..1048575`, nonzero `source`, valid `fec` and
+`next-hop` literals, and disallowing replay mixing or extra fields on
+`remove-label-source`) before touching the engine event bus, and the RPC returns
+`{"applied": <count>}` only after the active data-plane writer (`fib-kernel` or
+`fib-vpp`) acknowledges the batch. If no writer acknowledges or any entry fails,
+the RPC fails closed with an error.
+
+| SDK method | Wire RPC | Purpose |
+|------------|----------|---------|
+| `ApplyMPLSEntries` | `ze-plugin:mpls-fib-apply` | Install or remove a batch of `MPLSFIBEntry` values synchronously |
+| `ApplyMPLSReplayEntries` | `ze-plugin:mpls-fib-apply` | Re-apply active MPLS entries tagged with a nonzero `replay-token` from `(mpls-fib, replay-request)` |
+| `RemoveMPLSLabelSource` | `ze-plugin:mpls-fib-apply` | Retire all retained swap/pop labels for a nonzero `source` |
+<!-- source: pkg/plugin/rpc/mplsfib.go -- MethodMPLSFIBApply, MPLSFIBEntry, MPLSFIBApplyInput, MPLSFIBApplyOutput -->
+<!-- source: pkg/plugin/sdk/mplsfib.go -- Plugin.ApplyMPLSEntries, Plugin.ApplyMPLSReplayEntries, Plugin.RemoveMPLSLabelSource -->
+<!-- source: internal/component/plugin/server/dispatch_mpls.go -- Server.opMPLSFIBApply -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- busMsgMPLSFIBEntry -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- engineOps -->
+
 ### Interactive command sessions
 
 Commands declared with `"interactive": true` and `"interactive-one-shot": "bounded"`

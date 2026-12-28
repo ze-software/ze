@@ -256,6 +256,11 @@ var engineOps = []engineOp{
 		handle:     (*Server).opRouteMetrics,
 	},
 	{
+		method:     rpc.MethodMPLSFIBApply,
+		BusMessage: busMsgMPLSFIBEntry,
+		handle:     (*Server).opMPLSFIBApply,
+	},
+	{
 		method:     rpc.MethodInjectWireRoute,
 		BusMessage: busMsgBGPRaw,
 		handle:     (*Server).opInjectWireRoute,

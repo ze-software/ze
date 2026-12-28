@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -49,6 +50,7 @@ const (
 	busMsgBGPRaw           = "bgp:raw"
 	busMsgSystemRIBInstall = "system-rib:route-install"
 	busMsgSystemRIBMetrics = "system-rib:route-metrics"
+	busMsgMPLSFIBEntry     = mplsfib.Namespace + ":" + mplsfib.EventEntry
 	busMsgResolveDNS       = "resolve:dns"
 	busMsgBatchValidate    = busCLIPrefix + rpc.BatchValidateCommand
 
