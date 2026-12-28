@@ -449,6 +449,10 @@ type RPCRegistration struct {
 	// audit entry. The owner declares it here, so the dispatcher never names a
 	// command by its text to decide what is audited.
 	AuditAction string
+	// ObserveRefusal is told of each line that names this command and that Ze
+	// refused before anything ran it (RefusalObserver). Nil means that nobody is
+	// told. The owner declares it here, so the dispatcher names no command.
+	ObserveRefusal RefusalObserver
 	// HandlerTimeout optionally returns the execution timeout budget for a
 	// single invocation of this command. Nil uses the dispatcher's default
 	// operator timeout.

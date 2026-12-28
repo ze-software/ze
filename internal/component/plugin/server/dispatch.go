@@ -953,17 +953,9 @@ func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc
 	}
 	// The bare command is what the bus permission of the plugin names, what the
 	// authorizer judges first and what runs. full is what is accounted.
+	named := command
 	command, instance := dispatch.SplitInstanceName(command)
 	matchMsg, reportMsg := cliMessagesForCommandArgs(command, args)
-	if err := checkEngineOpBusSendCLI(s, proc, matchMsg, reportMsg); err != nil {
-		return nil, err
-	}
-	// ForwardToPlugin finds the command without regard to case, so accounting
-	// and authorization read it as it is registered, as on a line Dispatch read.
-	if s.dispatcher != nil {
-		command = s.dispatcher.CommandSpelling(command)
-	}
-	full := dispatch.InstanceCommandName(command, instance)
 	if peer == "" {
 		peer = "*"
 	}
@@ -979,6 +971,23 @@ func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc
 		Instance:            instance,
 		NetworkInstance:     resolvedInstance,
 	}
+	// This form passes no Dispatch, so it tells the command of a refusal itself,
+	// with the words of the command and never an argument.
+	handedOn, refusedAs := false, dispatch.RefusalAuthorization
+	defer func() {
+		if !handedOn {
+			s.dispatcher.ReportRefusedLine(cmdCtx, named, refusedAs)
+		}
+	}()
+	if err := checkEngineOpBusSendCLI(s, proc, matchMsg, reportMsg); err != nil {
+		return nil, err
+	}
+	// ForwardToPlugin finds the command without regard to case, so accounting
+	// and authorization read it as it is registered, as on a line Dispatch read.
+	if s.dispatcher != nil {
+		command = s.dispatcher.CommandSpelling(command)
+	}
+	full := dispatch.InstanceCommandName(command, instance)
 	// The typed path bypasses Dispatch. Only the accounting copy is rendered;
 	// policy and forwarding continue to receive the original argument slice.
 	if s.dispatcher != nil {
@@ -992,8 +1001,14 @@ func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc
 		}, dispatch.ErrUnauthorized
 	}
 	if refusal := s.dispatcher.InstanceRefusal(cmdCtx, instance, command, aaa.CanonicalCommand(command, args, "")); refusal != nil {
+		refusedAs = dispatch.RefusalLine
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
+
+	// ForwardToPlugin runs a plugin's command alone. One that names a builtin is
+	// refused there, because this place cannot run it.
+	refusedAs = dispatch.RefusalEndpoint
+	handedOn = s.dispatcher.Registry().Lookup(command) != nil
 
 	resp, dispatchErr := s.dispatcher.ForwardToPlugin(cmdCtx, command, args, peer)
 	if dispatchErr != nil {
@@ -1070,10 +1085,17 @@ func (s *Server) dispatchCommandPeerResponseInInstance(ctx context.Context, proc
 	// A bus permission names the bare command of an instance form.
 	bare, _ := dispatch.SplitInstanceLine(command)
 	cliMsg := busCLIPrefix + normalizeBusCommandPath(bare)
+	sender := plugin.SenderOf(proc.Name())
 	if err := checkEngineOpBusSend(s, proc, cliMsg); err != nil {
+		// The line never reaches Dispatch, which reports every later refusal.
+		s.dispatcher.ReportRefusedLine(&dispatch.CommandContext{
+			Process:        proc,
+			RequestContext: ctx,
+			Username:       internalPluginIdentity(proc.Name()),
+			Sender:         sender,
+		}, command, dispatch.RefusalAuthorization)
 		return nil, err
 	}
-	sender := plugin.SenderOf(proc.Name())
 	if destinationOwner != 0 {
 		var err error
 		sender, err = sender.WithDestination(destinationOwner, destinationSession)

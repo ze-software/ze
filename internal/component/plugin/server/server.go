@@ -278,6 +278,15 @@ func (s *Server) wrapHandler(handler dispatch.Handler, cliCommand string, readOn
 		// Username is NOT read from client params — identity must be injected
 		// by the transport layer (see loader.go SSH wiring, dispatch.go plugin wiring).
 
+		// A call refused below reaches no Dispatch, so it is reported here to the
+		// observer the command declares. The params are never part of it.
+		handedOn, refusedAs := false, dispatch.RefusalAuthorization
+		defer func() {
+			if !handedOn {
+				s.dispatcher.ReportRefusedLine(ctx, cliCommand, refusedAs)
+			}
+		}()
+
 		// Authorization check — same path as Dispatch() in command.go.
 		if s.dispatcher != nil {
 			if cmd := s.dispatcher.Lookup(cliCommand); cmd != nil && cmd.RequireExplicitAuthz {
@@ -303,6 +312,7 @@ func (s *Server) wrapHandler(handler dispatch.Handler, cliCommand string, readOn
 		if rpcParams.Selector != "" {
 			bound = map[string]string{dispatch.SelectorLeaf: rpcParams.Selector}
 		}
+		refusedAs = dispatch.RefusalLine
 		validated, argErr := command.ValidateModelArgs(cliCommand, rpcParams.Args, bound)
 		input := strings.Join(append([]string{cliCommand}, rpcParams.Args...), " ")
 		// A flag is the client's, and the daemon reads none, so a flag-shaped
@@ -326,8 +336,10 @@ func (s *Server) wrapHandler(handler dispatch.Handler, cliCommand string, readOn
 		// A wire call answers once, as Dispatch does, so a streaming-only
 		// command is refused here the same way.
 		if refusal := dispatch.StreamingOnlyRefusal(cliCommand, input); refusal != nil {
+			refusedAs = dispatch.RefusalEndpoint
 			return nil, rpc.NewCodedError("streaming-only", refusal.Error())
 		}
+		handedOn = true
 
 		// The operations the judgment staged (a view word, a default
 		// selector's value) are this call's declared list, as Dispatch sets

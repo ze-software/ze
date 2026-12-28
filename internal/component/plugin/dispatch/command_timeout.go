@@ -232,7 +232,10 @@ type handlerCallResult struct {
 // and the process keeps running. The InvocationWatch the caller's context
 // carries is told when the handler really ended, which can be after the answer.
 // A command refused before its handler starts is not counted.
-func (d *Dispatcher) invokeHandlerBounded(ctx *CommandContext, cmd *Command, validated command.ValidatedArgs) (*plugin.Response, error) {
+//
+// handoff is told when the handler starts, for the report of a refusal
+// (reportRefusal).
+func (d *Dispatcher) invokeHandlerBounded(handoff *lineHandoff, ctx *CommandContext, cmd *Command, validated command.ValidatedArgs) (*plugin.Response, error) {
 	parentCtx := context.Background()
 	var opID, surface, actor string
 	if ctx != nil {
@@ -245,6 +248,7 @@ func (d *Dispatcher) invokeHandlerBounded(ctx *CommandContext, cmd *Command, val
 
 	timeout := d.ResolveHandlerTimeout(ctx, cmd, validated)
 	if timeout <= 0 {
+		handoff.started = true
 		return invokeHandlerUnbounded(ctx, cmd, validated, opID, watch)
 	}
 
@@ -254,8 +258,10 @@ func (d *Dispatcher) invokeHandlerBounded(ctx *CommandContext, cmd *Command, val
 			"earlier invocations of this command handler are still blocked past their execution deadline",
 			hungHandlerFix,
 		)
+		handoff.kind = RefusalUnavailable
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
+	handoff.started = true
 
 	limit := &limitCause{InvocationLimit{Command: cmd.Name, Limit: timeout}}
 	timedCtx, cancel := context.WithTimeoutCause(parentCtx, timeout, limit)

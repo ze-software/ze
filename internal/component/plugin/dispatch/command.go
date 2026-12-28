@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"net/netip"
 	"slices"
 	"sort"
@@ -121,6 +122,7 @@ func LoadBuiltins(d *Dispatcher, wireToPath, pathToDesc, pathToHelp map[string]s
 			Owner:                     reg.WireMethod,
 			Complete:                  reg.Complete,
 			AuditAction:               reg.AuditAction,
+			ObserveRefusal:            reg.ObserveRefusal,
 			HandlerTimeout:            reg.HandlerTimeout,
 			ProxyTimeout:              d.ProxyHandlerTimeout(&reg),
 		}); err != nil {
@@ -186,6 +188,7 @@ func LoadBuiltinsWithAliases(d *Dispatcher, regs []RPCRegistration, wireToPaths 
 				Owner:                     reg.WireMethod,
 				Complete:                  reg.Complete,
 				AuditAction:               reg.AuditAction,
+				ObserveRefusal:            reg.ObserveRefusal,
 				HandlerTimeout:            reg.HandlerTimeout,
 				ProxyTimeout:              d.ProxyHandlerTimeout(&reg),
 			}); err != nil {
@@ -802,6 +805,9 @@ type Command struct {
 	// (recordCommandAudit), from its builtin RPC registration. Empty means the
 	// command records no audit entry.
 	AuditAction string
+	// ObserveRefusal is told of each refusal of this command (reportRefusal),
+	// from its builtin RPC registration. Nil means that nobody is told.
+	ObserveRefusal RefusalObserver
 	// HandlerTimeout optionally returns the execution timeout budget for a
 	// single invocation of this command. Nil uses the dispatcher default.
 	HandlerTimeout func(command.ValidatedArgs) time.Duration
@@ -854,6 +860,7 @@ type RegisterOptions struct {
 	Owner                     string                                    // The wire method of the builtin RPC registering the command (empty = none declared)
 	Complete                  ArgCompleter                              // The argument completer the builtin RPC declares (nil = none declared)
 	AuditAction               string                                    // The audit action a successful run records (empty = no audit entry)
+	ObserveRefusal            RefusalObserver                           // The observer of the command's refusals (nil = none declared)
 	HandlerTimeout            func(command.ValidatedArgs) time.Duration // Optional per-command execution timeout hook
 	ProxyTimeout              func() time.Duration                      // The budget a plugin proxy's declared bound needs (nil = proxies to no plugin command)
 }
@@ -884,6 +891,7 @@ type Dispatcher struct {
 	subsystems       SubsystemRouter                  // Forked subsystem processes
 	sessions         *SessionManager                  // Interactive command sessions
 	hungHandlers     HungHandlerTracker               // Timed-out builtin handler ring and active counter
+	refusals         refusalReporter                  // Refusals on their way to the commands' observers
 	authorizer       aaa.Authorizer                   // Authorization checker (nil = allow all)
 	accountant       aaa.Accountant                   // Accounting recorder (nil = disabled)
 	audit            audit.Recorder                   // Local audit recorder (nil = disabled)
@@ -981,6 +989,7 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 		ArgDefs:                   opts.ArgDefs,
 		Complete:                  opts.Complete,
 		AuditAction:               opts.AuditAction,
+		ObserveRefusal:            opts.ObserveRefusal,
 		HandlerTimeout:            opts.HandlerTimeout,
 		ProxyTimeout:              opts.ProxyTimeout,
 	}
@@ -1744,11 +1753,26 @@ func (d *Dispatcher) IsAuthorizedCommandArgs(ctx *CommandContext, command string
 // command.ValidatedArgs.PipeOperations). The residual chain runs over the
 // answer, through the same ApplyPipes the operator surfaces run, unless the
 // caller said it renders the chain itself (CommandContext.RendersResidualChain).
-func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Response, error) {
+//
+// A line refused before anything ran it is reported to the observer its command
+// declares (RPCRegistration.ObserveRefusal), whatever refused it, and the report
+// never delays the answer.
+func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (resp *plugin.Response, err error) {
+	// The report reads the line as typed, and the peer the caller gave: both are
+	// written over below.
+	typed := input
+	var read lineReading
+	var handoff lineHandoff
 	if ctx != nil {
 		enrichedCtx, _ := opid.Ensure(ctx.Context())
 		ctx.RequestContext = enrichedCtx
+		read.peer = ctx.Peer
 	}
+	defer func() {
+		if !handoff.started {
+			d.reportRefusal(ctx, typed, handoff.refusal(err), &read)
+		}
+	}()
 	// The line is read once (command.ReadDispatchLineWith): the words after
 	// the command this dispatcher runs (resolveLine) judged and a view word or
 	// default-selector value rewritten into its pipe stage, the command part
@@ -1767,22 +1791,17 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 	var match lineMatch
 	line, err := command.ReadDispatchLineWith(input, func(words []string) (command.CommandResolution, error) {
 		resolved, resolveErr := d.resolveLine(words, &match)
-		if resolveErr != nil {
-			return resolved, resolveErr
+		if resolveErr == nil {
+			guardAwaitedSelector(ctx, &resolved, &match)
 		}
-		if match.builtin && selectorAwaited(match.cmd, match.selectors, ctx) {
-			resolved.GuardedLeaf = SelectorLeaf
-		}
-		return resolved, nil
+		read.done, read.match, read.resolved = true, match, resolved
+		return resolved, resolveErr
 	})
 	if err == nil {
-		// The selector moves to the place the command's usage shows, so one
-		// entry of an authorization profile covers every spelling of it.
-		err = placeSelector(ctx, &line, &match)
-	}
-	if err == nil {
-		// So does every other value the usage shows between the command's words.
-		err = placePathValues(&line, &match)
+		// The selector, and every other value the usage shows between the
+		// command's words, moves to its place there, so one entry of an
+		// authorization profile covers every spelling of the line.
+		err = placeValues(ctx, &line, &match)
 	}
 	if err == nil {
 		// Accounting, authorization, audit and every refusal below name the
@@ -1813,7 +1832,7 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 			return &plugin.Response{Status: plugin.StatusError, Error: refusal.Error()}, refusal
 		}
 	}
-	resp, err := d.dispatchLine(ctx, &line, match, input)
+	resp, err = d.dispatchLine(ctx, &line, match, input, &handoff)
 	if !engineApplies {
 		return resp, err
 	}
@@ -1896,12 +1915,17 @@ func (r renderedAnswer) MarshalJSON() ([]byte, error) {
 // (resolveLine), so the line is matched once; its arguments are the words of
 // the line as read after the words that name it. input is the line as read
 // (DispatchLine.Text): what authorization, audit and the refusals name.
-func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLine, match lineMatch, input string) (*plugin.Response, error) {
+//
+// handoff tells Dispatch, which reports a refusal, whether anything ran the
+// command. Every route that starts one MUST set started just before it does, and
+// a refusal that is no fault of the line sets its kind.
+func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLine, match lineMatch, input string, handoff *lineHandoff) (*plugin.Response, error) {
 	tokens := line.Words()
 	if len(tokens) == 0 {
 		return nil, ErrEmptyCommand
 	}
 	if match.consumed > len(tokens) {
+		handoff.kind = RefusalUnavailable
 		return nil, errors.New("BUG: the builtin matched on the typed line names more words than the line as read holds")
 	}
 	declared := line.DeclaredOperations()
@@ -1943,6 +1967,7 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 				return nil, errors.New("this command cannot bind an original physical peer; dispatch an explicitly registered physical peer command")
 			}
 			if !matchedCmd.AcceptsPeerConnection {
+				handoff.kind = RefusalEndpoint
 				return nil, errors.New("this command does not accept a physical peer constraint; dispatch an explicitly registered physical peer command")
 			}
 		}
@@ -1954,6 +1979,7 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 				return nil, errors.New("command cannot bind an original destination; use a registered destination command")
 			}
 			if !matchedCmd.AcceptsDestinationSession {
+				handoff.kind = RefusalEndpoint
 				return nil, errors.New("command does not accept an original destination; use a registered destination command")
 			}
 		}
@@ -2003,10 +2029,14 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		adopted := ""
 		if selectorAwaited(matchedCmd, selectors, ctx) {
 			if value, found := adoptablePositional(validated, argErr); found {
-				if selectors == nil {
-					selectors = make(map[string]string, 1)
+				// A copy: the report of a refusal reads the bindings of the
+				// match (lineReading), and this word is an argument.
+				bound := maps.Clone(selectors)
+				if bound == nil {
+					bound = make(map[string]string, 1)
 				}
-				selectors[SelectorLeaf] = value
+				bound[SelectorLeaf] = value
+				selectors = bound
 				adopted = value
 			}
 		}
@@ -2085,11 +2115,13 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		// A protocol provider's hidden command answers a line that selects
 		// its protocol; typed by the operator, it is refused with that line.
 		if refusal := hiddenProviderRefusal(ctx, matchedCmd.Name); refusal != nil {
+			handoff.kind = RefusalEndpoint
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
 		// An internal plugin-only plumbing command is reached through provider
 		// forwarding or cross-plugin dispatch, never typed directly by an operator.
 		if refusal := internalOnlyCommandRefusal(ctx, matchedCmd.Name); refusal != nil {
+			handoff.kind = RefusalEndpoint
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
 
@@ -2158,6 +2190,7 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		// where every one-shot surface dispatches, rather than run a handler
 		// whose reply would carry no data.
 		if refusal := StreamingOnlyRefusal(matchedCmd.Name, input); refusal != nil {
+			handoff.kind = RefusalEndpoint
 			return &plugin.Response{
 				Status: plugin.StatusError,
 				Error:  refusal.Error(),
@@ -2168,23 +2201,25 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		// dispatch routes. SessionManager records session-start/session-end
 		// audit entries, so recordCommandAudit does not run again here.
 		if isInteractive {
-			return d.dispatchInteractiveBounded(ctx, matchedCmd.Name, input, validated)
+			return d.dispatchInteractiveBounded(handoff, ctx, matchedCmd.Name, input, validated)
 		}
 
 		// A line that selects a protocol provider is answered by the
 		// provider's hidden command, never by the command's own handler.
 		if protocol, hidden, selected := line.Provider(); selected {
-			resp, forwardErr := d.forwardToProvider(ctx, matchedCmd.Name, protocol, hidden, declared)
+			resp, forwardErr := d.forwardToProvider(handoff, ctx, matchedCmd.Name, protocol, hidden, declared)
 			d.recordCommandAudit(ctx, matchedCmd, input, resp, forwardErr)
 			return resp, forwardErr
 		}
 
 		// Execute handler.
 		if matchedCmd.Handler == nil {
+			// Answered as done, so it was not refused.
+			handoff.started = true
 			return &plugin.Response{Status: plugin.StatusDone}, nil
 		}
 
-		resp, handlerErr := d.invokeHandlerBounded(ctx, matchedCmd, validated)
+		resp, handlerErr := d.invokeHandlerBounded(handoff, ctx, matchedCmd, validated)
 		d.recordCommandAudit(ctx, matchedCmd, input, resp, handlerErr)
 		if shapeErr := checkOverrideAnswer(matchedCmd.Name, declared, resp, handlerErr); shapeErr != nil {
 			return plugin.OperatorErrorResponse(shapeErr), shapeErr
@@ -2235,7 +2270,7 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 						Error:  argErr.Error(),
 					}, argErr
 				}
-				return d.dispatchInteractiveBounded(ctx, prefix, input, validated)
+				return d.dispatchInteractiveBounded(handoff, ctx, prefix, input, validated)
 			}
 			// Refused, and not looked up again: nothing authorized this line.
 			return nil, d.unmatchedLineRefusal(pluginInput, pluginLower)
@@ -2287,16 +2322,17 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 				Error:  argErr.Error(),
 			}, argErr
 		}
-		return d.dispatchInteractiveBounded(ctx, dynamicInteractivePrefix, input, validated)
+		return d.dispatchInteractiveBounded(handoff, ctx, dynamicInteractivePrefix, input, validated)
 	}
 	if protocol, hidden, selected := line.Provider(); selected {
 		name := commandPart
 		if matchedPlugin != nil {
 			name = matchedPlugin.Name
 		}
-		return d.forwardToProvider(ctx, name, protocol, hidden, declared)
+		return d.forwardToProvider(handoff, ctx, name, protocol, hidden, declared)
 	}
 
+	handoff.started = true
 	if subsystemHandler != nil {
 		return d.DispatchSubsystem(ctx, subsystemHandler, commandPart)
 	}
@@ -2321,6 +2357,26 @@ func selectorAwaited(cmd *Command, selectors map[string]string, ctx *CommandCont
 		return true
 	}
 	return ctx.Peer == ""
+}
+
+// guardAwaitedSelector tells the line reader, in resolved, that the selector
+// guard answers for the line match names (CommandResolution.GuardedLeaf).
+func guardAwaitedSelector(ctx *CommandContext, resolved *command.CommandResolution, match *lineMatch) {
+	if !match.builtin {
+		return
+	}
+	if selectorAwaited(match.cmd, match.selectors, ctx) {
+		resolved.GuardedLeaf = SelectorLeaf
+	}
+}
+
+// placeValues moves each value of the command match names to the place its usage
+// shows: the selector (placeSelector), then every other (placePathValues).
+func placeValues(ctx *CommandContext, line *command.DispatchLine, match *lineMatch) error {
+	if err := placeSelector(ctx, line, match); err != nil {
+		return err
+	}
+	return placePathValues(line, match)
 }
 
 // adoptablePositional answers the value command.ValidateArgs bound to the

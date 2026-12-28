@@ -45,8 +45,10 @@ const (
 // the finisher the owner of name registered completes the answer
 // (finishProviderAnswer, provider_finish.go) before any caller reads it.
 // Nothing here names a command or a protocol.
-func (d *Dispatcher) forwardToProvider(ctx *CommandContext, name, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
-	resp, err := d.providerAnswer(ctx, name, protocol, hidden, declared)
+//
+// handoff is told whether the provider got the line, for the report of a refusal.
+func (d *Dispatcher) forwardToProvider(handoff *lineHandoff, ctx *CommandContext, name, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
+	resp, err := d.providerAnswer(handoff, ctx, name, protocol, hidden, declared)
 	finishProviderAnswer(name, resp, err)
 	return resp, err
 }
@@ -56,7 +58,7 @@ func (d *Dispatcher) forwardToProvider(ctx *CommandContext, name, protocol, hidd
 //
 // The provider answers in the instance of the line when its hidden command
 // declares that it does, and refuses the line otherwise.
-func (d *Dispatcher) providerAnswer(ctx *CommandContext, name, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
+func (d *Dispatcher) providerAnswer(handoff *lineHandoff, ctx *CommandContext, name, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
 	if ctx == nil {
 		// The context carries the operations to the hidden command; without
 		// one the provider would answer an unnarrowed table with no error.
@@ -75,7 +77,10 @@ func (d *Dispatcher) providerAnswer(ctx *CommandContext, name, protocol, hidden 
 	operations := withoutProviderSelection(declared, protocol)
 	ctx.pipeOperations = operations
 	builtin := d.Lookup(hidden)
+	// A provider that cannot answer is no fault of the line.
+	handoff.kind = RefusalUnavailable
 	if builtin == nil {
+		handoff.started = d.registry.Lookup(hidden) != nil
 		resp, err := d.ForwardToPluginWithPipe(ctx, hidden, nil, operations, ctx.PeerSelector())
 		if shapeErr := checkOverrideAnswer(hidden, operations, resp, err); shapeErr != nil {
 			return plugin.OperatorErrorResponse(shapeErr), shapeErr
@@ -90,9 +95,10 @@ func (d *Dispatcher) providerAnswer(ctx *CommandContext, name, protocol, hidden 
 		return &plugin.Response{Status: plugin.StatusError, Error: argErr.Error()}, argErr
 	}
 	if builtin.Handler == nil {
+		handoff.started = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	resp, err := d.invokeHandlerBounded(ctx, builtin, validated.WithPipeOperations(operations))
+	resp, err := d.invokeHandlerBounded(handoff, ctx, builtin, validated.WithPipeOperations(operations))
 	if shapeErr := checkOverrideAnswer(builtin.Name, operations, resp, err); shapeErr != nil {
 		return plugin.OperatorErrorResponse(shapeErr), shapeErr
 	}

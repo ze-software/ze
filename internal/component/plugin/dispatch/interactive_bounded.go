@@ -120,7 +120,11 @@ func ParseBoundedTimeout(args command.ValidatedArgs) (time.Duration, *opererr.Er
 // dispatchInteractiveBounded executes the derived bounded run for an
 // interactive command reached through Dispatcher.Dispatch. Accounting,
 // authorization (readOnly=false), and argument validation have already run.
+//
+// A line that reaches the session manager counts as started in handoff: the
+// manager reports what it refuses itself, so one refusal is reported once.
 func (d *Dispatcher) dispatchInteractiveBounded(
+	handoff *lineHandoff,
 	ctx *CommandContext,
 	prefix, input string,
 	args command.ValidatedArgs,
@@ -133,6 +137,7 @@ func (d *Dispatcher) dispatchInteractiveBounded(
 	if ctx != nil {
 		srv = ctx.Server
 	}
+	handoff.started = true
 	return d.sessions.RunBounded(ctx, srv, d, prefix, input, args, timeout, InteractiveBoundedStreamLimitBytes)
 }
 

@@ -431,7 +431,7 @@ func watchProxyLimitDuringWalk(t *testing.T) {
 		g := newGate()
 		cmd := streamingPlugin(t, g)
 		caller, watch, _ := watchedCaller(t, d)
-		resp, err := d.invokeHandlerBounded(caller, &Command{
+		resp, err := d.invokeHandlerBounded(&lineHandoff{}, caller, &Command{
 			Name: watchedCommand,
 			Handler: func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 				return d.RouteToProcess(ctx, cmd, nil, "*")
@@ -638,7 +638,7 @@ func watchUnboundedHandler(t *testing.T) {
 	d := NewDispatcher()
 	caller, watch := unboundedCaller(t, d)
 	during := 0
-	resp, err := d.invokeHandlerBounded(caller, &Command{
+	resp, err := d.invokeHandlerBounded(&lineHandoff{}, caller, &Command{
 		Name: watchedCommand,
 		Handler: func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			during = watch.Running()
@@ -743,7 +743,7 @@ func watchPanicUnbounded(t *testing.T) {
 	t.Cleanup(crashlog.SetCrashDirForTest(t.TempDir()))
 	d := NewDispatcher()
 	caller, watch := unboundedCaller(t, d)
-	resp, err := d.invokeHandlerBounded(caller, &Command{
+	resp, err := d.invokeHandlerBounded(&lineHandoff{}, caller, &Command{
 		Name:    watchedCommand,
 		Handler: func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) { panic(panicSecret) },
 	}, command.ValidatedArgs{})
@@ -812,7 +812,7 @@ func TestProxiedStreamedAnswerIsWhole(t *testing.T) {
 				caller.RequestContext = context.Background()
 			}
 			var handlerCtx context.Context
-			resp, err := d.invokeHandlerBounded(caller, &Command{
+			resp, err := d.invokeHandlerBounded(&lineHandoff{}, caller, &Command{
 				Name: watchedCommand,
 				Handler: func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 					handlerCtx = ctx.Context()

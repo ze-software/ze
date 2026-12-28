@@ -1,6 +1,7 @@
 // Design: docs/architecture/diagnostics/crash-capture.md -- panic containment per command handler call
 // Related: command_timeout.go -- invokeHandlerBounded, whose handler calls stand under this boundary
 // Related: plugin_call_watch.go -- the goroutine of a watched plugin call, which stands under it too
+// Related: refusal_reporter.go -- the calls of a command's refusal observer, each under its own task
 
 package dispatch
 
@@ -17,10 +18,12 @@ import (
 )
 
 // The labels of a command handler call in
-// ze_task_panics_total{component="command",task="handler"}.
+// ze_task_panics_total{component="command",task="handler"}, and the task label of
+// a refusal observer.
 const (
-	panicComponent = "command"
-	taskHandler    = "handler"
+	panicComponent      = "command"
+	taskHandler         = "handler"
+	taskRefusalObserver = "refusal-observer"
 )
 
 // lockMayBeHeld is what a contained panic can leave behind. The boundary cannot
@@ -34,10 +37,17 @@ const lockMayBeHeld = "This command may have left a lock held: " + hungHandlerFi
 const handlerRestart = "only this command ended, with an error to its caller; Ze and every other command keep running. " +
 	"Changes the command had begun can be partly made. " + lockMayBeHeld
 
-// commandPanicTask is the panic boundary of one command handler call.
+// observerRestart tells the operator what a contained panic of a refusal
+// observer does.
+const observerRestart = "only the report of one refused command was lost, so an audit log that lists refused commands can miss it; " +
+	"the command had already been refused, and Ze keeps running"
+
+// commandPanicTask is the panic boundary of one command handler call, and of one
+// call of a refusal observer.
 type commandPanicTask struct {
-	guard   *taskguard.Guard
-	handler taskguard.Task
+	guard    *taskguard.Guard
+	handler  taskguard.Task
+	observer taskguard.Task
 }
 
 // commandPanics builds the command guard once, on the first handler call or
@@ -45,7 +55,11 @@ type commandPanicTask struct {
 // it logs through the one SetLogger installed last.
 var commandPanics = sync.OnceValue(func() *commandPanicTask {
 	guard := taskguard.New(panicComponent, slogutil.Follow(func() *slog.Logger { return logger() }))
-	return &commandPanicTask{guard: guard, handler: guard.Task(taskHandler, handlerRestart)}
+	return &commandPanicTask{
+		guard:    guard,
+		handler:  guard.Task(taskHandler, handlerRestart),
+		observer: guard.Task(taskRefusalObserver, observerRestart),
+	}
 })
 
 // SetPanicMetrics publishes the command handler boundary's count on reg. The

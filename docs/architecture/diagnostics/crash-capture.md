@@ -178,6 +178,11 @@ other user of it.
 <!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics -->
 <!-- source: internal/component/plugin/dispatch/command_timeout.go -- invokeHandlerBounded -->
 
+The observer that a command declares for its refused lines runs under the task
+`command`/`refusal-observer`. A panic there loses the report of that one line. The
+line had already been refused, and the reports behind it are still delivered.
+<!-- source: internal/component/plugin/dispatch/refusal_reporter.go -- refusalReport.deliver -->
+
 **A contained panic can leave a lock held.** A lock that the handler releases
 with `defer` is released as the panic unwinds. One that it releases by a plain
 call further down stays held, and so does a change that was half made. The

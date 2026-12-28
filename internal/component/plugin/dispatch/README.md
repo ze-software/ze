@@ -30,7 +30,8 @@ Owns Ze's command dispatcher (`Dispatcher`), command execution context (`Command
 - `command_events.go` — `ensure-exists` rollback failure reporting
 - `command_timeout.go` — `HungHandlerRecord`, `HungHandlerTracker`, and handler invocation, bounded or not
 - `invocation_watch.go`, `plugin_call_watch.go` — `InvocationWatch`, which tells a caller when a handler or a forwarded plugin command really ended, and the forwarded calls it counts
-- `panic_guard.go` — The panic boundary of a command handler call (`command`/`handler`) and `SetPanicMetrics`
+- `panic_guard.go` — The panic boundary of a command handler call (`command`/`handler`) and of a refusal observer (`command`/`refusal-observer`), and `SetPanicMetrics`
+- `refusal_observer.go`, `refusal_reporter.go` — `RefusalObserver`, `RefusedCommand`, `RefusalKind`, `ReportRefusedLine`, and the worker that calls the observers away from the refused caller
 - `handler.go` — `StreamingHandler`, `OneShot`, `MonitorProvider`, `RPCRegistration`, `GetStreamingHandlerRendered`, `SetVersion`/`GetVersion`
 - `rpc_register.go` — `RegisterRPCs`, `OwnerPrefix`, `RegisterPluginCleanup`, `PeerSubcommandKeywords`
 - `interactive.go`, `interactive_bounded.go`, `interactive_plugin.go` — Interactive session registry, `SessionManager`, `InteractiveSession`, derived bounded runs, and plugin-hosted interactive sessions

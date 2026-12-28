@@ -599,11 +599,20 @@ func (m *SessionManager) Open(ctx *CommandContext, opts InteractiveOpenOptions) 
 	return m.openWithDispatcher(ctx, srv, d, opts)
 }
 
-func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv Runtime, d *Dispatcher, opts InteractiveOpenOptions) (*InteractiveSession, error) {
+// openWithDispatcher opens the session opts asks for. A line refused before the
+// handler of its command starts is reported to the observer the command declares,
+// here and nowhere else.
+func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv Runtime, d *Dispatcher, opts InteractiveOpenOptions) (_ *InteractiveSession, refused error) {
 	input := strings.TrimSpace(opts.CommandLine)
 	if input == "" {
 		return nil, ErrEmptyCommand
 	}
+	var handoff lineHandoff
+	defer func() {
+		if !handoff.started {
+			d.ReportRefusedLine(ctx, input, handoff.refusal(refused))
+		}
+	}()
 	surface := sessionSurface(ctx, opts.surfaceOverride)
 
 	stopAccounting := func() {}
@@ -635,9 +644,11 @@ func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv Runtime, d 
 
 	reg, prefix := m.lookupInteractive(opts.matchedPrefix, commandPart)
 	if prefix == "" {
+		handoff.kind = RefusalEndpoint
 		return nil, fmt.Errorf("%w: %s", ErrUnknownCommand, input)
 	}
 	if reg.handler == nil {
+		handoff.kind = RefusalEndpoint
 		return nil, fmt.Errorf("%w: %s", ErrUnknownCommand, input)
 	}
 
@@ -680,12 +691,14 @@ func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv Runtime, d 
 
 	if srv != nil {
 		if err := srv.CheckAdmission(); err != nil {
+			handoff.kind = RefusalUnavailable
 			return nil, err
 		}
 	}
 	m.mu.Lock()
 	if m.stopped {
 		m.mu.Unlock()
+		handoff.kind = RefusalUnavailable
 		return nil, ErrServerStopped
 	}
 	m.mu.Unlock()
@@ -740,6 +753,7 @@ func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv Runtime, d 
 	// startGate prevents any output byte from leaving before ActionSessionStart
 	// is written to the audit log.
 	ioSink := &sessionIO{session: sess}
+	handoff.started = true
 	handle, openErr := reg.handler(runCtx, srv, req, ioSink)
 	if openErr != nil {
 		close(sess.startGate)

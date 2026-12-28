@@ -2032,6 +2032,61 @@ not audited: the dispatcher never picks the audited commands by their text.
 declaration: `pkg/plugin/sdk` carries none, so the audit log records no plugin
 command.
 
+A builtin that must also know which lines Ze refused declares `ObserveRefusal`
+beside it. Ze calls that observer once for each line that names the command and
+that nothing ran: no handler, streaming handler, protocol provider or interactive
+session started. A command that started and then failed or timed out is not
+reported. The observer gets the registered path, the values typed in the path,
+the authenticated caller, the surface, the operation identifier, the time of the
+refusal and one of four kinds:
+
+| Kind | The line was refused because |
+|------|------------------------------|
+| `authorization` | a policy, a scope or a bus permission does not allow it |
+| `line` | a word is missing, wrong or left over, or a flag or a pipe is not accepted |
+| `endpoint` | the place it was given to cannot run this kind of command, such as a monitor on a surface that answers once |
+| `unavailable` | the line has no fault, but Ze cannot run it now, such as when four handlers of the command hang |
+
+It never gets the typed line or a word of the argument. A path value that its leaf
+refuses is left out, and a credential reads as the placeholder. A line that names
+no builtin is reported to nobody, and Ze does not look it up a second time: that
+covers a misspelt word, an open quote and a plugin's command.
+<!-- source: internal/component/plugin/dispatch/refusal_observer.go -- RefusalObserver, RefusedCommand, RefusalKind, reportRefusal, refusedPathValues -->
+<!-- test: internal/component/plugin/dispatch/refusal_observer_test.go TestCommandRefusalObserver -->
+
+The dispatcher queues the report before it returns the refusal, and a goroutine of
+its own calls the observer afterwards. So the observer can neither delay nor change
+the answer, and the caller can read the refusal before the observer got the report.
+A record takes its time from the report (`RefusedAt`), not from the call. The
+observer must return at once, because it gets one report at a time and the others
+wait behind it.
+
+Some reports are lost, and the refusal itself never is:
+
+| What is lost | When | What the operator sees |
+|--------------|------|------------------------|
+| A new report | 256 reports wait, or 64 of the same account. Callers with no account name count as one account | A warning in the log at the first loss, with the command and the account of that report. A second one when the queue is empty, with the number lost. `ze show errors` lists one `doctor-internal-defect` event about `refusal-observer` in a minute at most |
+| One report | The observer panics on it | The crash record ([crash capture](../diagnostics/crash-capture.md#recovered-panics)) |
+| Every report that still waits | Ze stops | Nothing |
+<!-- source: internal/component/plugin/dispatch/refusal_reporter.go -- refusalReporter, refusalQueueMax, refusalAccountMax, warnReportsLost -->
+<!-- source: internal/component/plugin/dispatch/refusal_observer.go -- RefusedCommand -->
+<!-- test: internal/component/plugin/dispatch/refusal_observer_test.go TestRefusalObserverNeverHoldsACommand -->
+<!-- test: internal/component/plugin/dispatch/refusal_observer_test.go TestRefusalQueueSharesItsRoomAndSaysWhatItDrops -->
+<!-- test: internal/component/plugin/dispatch/refusal_observer_test.go TestRefusalCarriesItsOwnTime -->
+
+`Dispatch` and the interactive session manager report what they refuse. A place
+that refuses a line before it hands it to either calls
+`Dispatcher.ReportRefusedLine`, once: the two forms in which a plugin runs a
+command do, and so does the wire call. The stream entry points, SSH exec, the web
+pages, REST, gRPC, MCP and the console model do not report yet. Every function that
+resolves a line to its command has a row in `lineCallers`, which says who reports
+for it, and a new one without a row fails `TestEveryLineCallerIsDeclared`.
+<!-- source: internal/component/plugin/dispatch/refusal_observer.go -- ReportRefusedLine -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponseInInstance, dispatchCommandArgsResponseInInstance -->
+<!-- source: internal/component/plugin/server/server.go -- wrapHandler -->
+<!-- test: internal/component/plugin/dispatch/line_callers_test.go TestEveryLineCallerIsDeclared -->
+<!-- test: internal/component/plugin/server/refused_line_observer_test.go TestServerRefusedLineObserver -->
+
 A command that needs bytes held on the caller's side takes them base64-encoded
 in an argument named `content`, as `update data key <key> content <base64>`,
 `update data config name <name> content <base64>` and the
