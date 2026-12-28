@@ -56,7 +56,8 @@ func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, before
 		if !ok {
 			return false
 		}
-		return beforeGraph.MaySend(p.addrString, producer, bgpevents.SendUpdate) && !afterGraph.MaySend(p.addrString, producer, bgpevents.SendUpdate)
+		inst := p.networkInstance()
+		return beforeGraph.MaySendInInstance(inst, p.addrString, producer, bgpevents.SendUpdate) && !afterGraph.MaySendInInstance(inst, p.addrString, producer, bgpevents.SendUpdate)
 	}
 	store := r.originReceipts
 	store.mu.Lock()

@@ -37,7 +37,7 @@ func (a *reactorAPIAdapter) SelectRoutes(ctx context.Context, batch *plugin.Sele
 	if err := validateSelectedOwner(owner); err != nil {
 		return nil, err
 	}
-	peer, session, err := a.selectedDestination(batch.Destination(), input.DestinationSession, owner)
+	peer, session, err := a.selectedDestination(input.NetworkInstance, batch.Destination(), input.DestinationSession, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -76,12 +76,12 @@ func (a *reactorAPIAdapter) SelectRoutes(ctx context.Context, batch *plugin.Sele
 // errAdjOutSession refusals of SelectRoutes and SelectRefresh are not it
 // either, because a reload can change the owner snapshot of a session that is
 // still established.
-func (a *reactorAPIAdapter) selectedDestination(address netip.Addr, receipt uint64, owner plugin.SelectedOwner) (*Peer, *Session, error) {
+func (a *reactorAPIAdapter) selectedDestination(networkInstance string, address netip.Addr, receipt uint64, owner plugin.SelectedOwner) (*Peer, *Session, error) {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
 	// Receipt comparison disambiguates configured peers sharing an address;
 	// choosing the first address match would authorize a different TCP session.
-	for _, peer := range a.r.peers {
+	for _, peer := range a.r.peerMapLocked(networkInstance) {
 		if peer.Settings().Address != address {
 			continue
 		}
@@ -223,7 +223,19 @@ func (a *reactorAPIAdapter) selectedCurrent(ctx context.Context, work *selectedW
 	if err := work.output.owner.Current(); err != nil {
 		return err
 	}
-	input := rpc.CurrentSelectionInput{Destination: work.session.settings.Address.String(),
+	var inst string
+	if work.snapshot != nil {
+		if work.snapshot.peer != nil {
+			inst = work.snapshot.peer.networkInstance()
+		}
+	}
+	if inst == "" {
+		if work.session != nil && work.session.settings != nil {
+			inst = canonicalInstance(work.session.settings.NetworkInstance)
+		}
+	}
+	input := rpc.CurrentSelectionInput{NetworkInstance: inst,
+		Destination:        work.session.settings.Address.String(),
 		DestinationSession: work.destinationSession,
 		Keys:               []rpc.CurrentSelectionKey{{Family: work.route.Family, KeyNLRI: work.route.KeyNLRI, Revision: work.route.Revision}}}
 	answer, err := work.output.owner.CurrentSelection(ctx, input)

@@ -473,7 +473,7 @@ func originIntakeValue(producer originProducer, source *originSource, build *ori
 	if name, named := producer.sender().Issuer(); named {
 		origin = rpc.OriginProducer{Kind: rpc.OriginProducerProcess, Name: name}
 	}
-	value := rpc.OriginIntakeInput{Operation: operation, Destination: peer.addrString, PeerOwner: peer.sourceOwner, OriginReceipt: receipt,
+	value := rpc.OriginIntakeInput{NetworkInstance: peer.networkInstance(), Operation: operation, Destination: peer.addrString, PeerOwner: peer.sourceOwner, OriginReceipt: receipt,
 		Producer: origin, Source: rpc.OriginSource{Kind: rpc.OriginSourceKind(source.identity.kind), Instance: source.identity.instance,
 			Metric: source.metric, Distance: source.distance, HasDistance: source.hasDistance},
 		Route: rpc.OriginBuild{Family: build.family.String(), KeyNLRI: build.native, SourcePathID: build.pathID, SourceAddPath: build.hasPathID,

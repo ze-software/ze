@@ -34,7 +34,7 @@ func (a *reactorAPIAdapter) SelectRefresh(ctx context.Context, request *plugin.S
 	work, stop := context.WithCancel(ctx)
 	release := context.AfterFunc(lifetime, stop)
 	defer func() { release(); stop() }()
-	peer, session, err := a.selectedDestination(request.Destination(), input.DestinationSession, owner)
+	peer, session, err := a.selectedDestination(input.NetworkInstance, request.Destination(), input.DestinationSession, owner)
 	if err != nil {
 		return nil, err
 	}
