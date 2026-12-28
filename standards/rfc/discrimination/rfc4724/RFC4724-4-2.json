@@ -24,6 +24,39 @@
   {
     "rid": "RFC4724-4-2",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc4724_notification_prior_cycle_test.go::TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart",
+    "unit-sha": "efd916204a5e1c2a",
+    "claim-sha": "98efc086a0dbdbb2",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "f650409d81790042",
+    "break": "line 415: \"plan.purgeAllPrevious = true\" -\u003e \"plan.purgeAllPrevious = false\""
+  },
+  {
+    "rid": "RFC4724-4-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
+    "unit-sha": "36a506119970c290",
+    "claim-sha": "bcf66553efa09db3",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_stats.go::incrNotificationSent",
+    "producer-sha": "ad2821a923eee139",
+    "break": "line 571: \"p.notificationExchanged.Store(true)\" -\u003e \"p.notificationExchanged.Store(false)\""
+  },
+  {
+    "rid": "RFC4724-4-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
+    "unit-sha": "36a506119970c290",
+    "claim-sha": "8f1f09d8b4befd06",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_close.go::sessionCloseFor",
+    "producer-sha": "3547a03382fd5c36",
+    "break": "line 141: \"rpc.ReasonTCPFailure\" -\u003e \"rpc.ReasonNotification\""
+  },
+  {
+    "rid": "RFC4724-4-2",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheNotificationTheNeighborSent",
     "unit-sha": "3ab17403fe5f660c",
     "claim-sha": "75e4c5f1f23fc90f",

@@ -92,6 +92,17 @@ func closeCauseCases() []closeCauseCase {
 // PREVENTS: every down reading as one reason with the cause lost, as when the reactor
 // sent "connection lost" for every exit from Established
 // (plan/journal/constant-reported-as-measured-state.md, 2026-10-13).
+//
+// RFC requirement: RFC4724-4-2 positive -- a running Peer whose session ends by an
+// operator teardown or a hold timer expiry, each recorded as a NOTIFICATION sent, or by
+// a Cease the neighbor sends, reports the close with reason rpc.ReasonNotification; that
+// close, handed to the production state observer, reaches a subscribed process as a down
+// with that reason and the NOTIFICATION's direction, code and subcode.
+//
+// RFC requirement: RFC4724-4-2 negative -- a running Peer whose neighbor closes the
+// transport with no NOTIFICATION reports the close with reason rpc.ReasonTCPFailure; that
+// close, handed to the production state observer, reaches a subscribed process as a down
+// with that reason and no "notification" member.
 func TestCloseCauseReachesTheStateEvent(t *testing.T) {
 	for _, tc := range closeCauseCases() {
 		t.Run(tc.name, func(t *testing.T) {

@@ -3,16 +3,20 @@
     "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "fe01d151a4782513",
     "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "27ae850dbda6ea47",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "1d4e8b8b90b22df3",
-    "internal/component/bgp/reactor/peer_close.go::sessionCloseFor": "77c4c0befb43a191"
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "22784506913c0d02",
+    "internal/component/bgp/reactor/peer_close.go::sessionCloseFor": "77c4c0befb43a191",
+    "internal/component/bgp/reactor/peer_stats.go::incrNotificationSent": "c15833addad27d79"
   },
-  "note": "Re-judged after commit 0dc0ccfc7c against RFC 4724 Section 4 (\"It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message.\"). Commit 0dc0ccfc7c introduced no compliance defect in handleStructuredState: it only partitioned state per network instance (ensureStateForInstanceLocked, mgr := st.state, clearOpenDecodeFailureForConnectionInInstance, dropEarlierRetainedInInstance) while leaving rpc.ReasonForbidsRetention, onSessionDownPlan's cap==nil||wasNotification guard, and sessionCloseFor intact. Verdict is weak under audit question 4 (whole requirement): all six tagged tests prove the received-NOTIFICATION path and the GR/state-manager bypass accurately against TCP-failure/local-close negatives, but no tagged test drives a running Peer to send a NOTIFICATION (that path is split across untagged peer_stats_test.go::TestIncrNotificationSentRaisesReport and peer_close_test.go::TestSessionCloseForCoversEveryCause), and no tagged test checks that a NOTIFICATION terminating a reconnected session purges a prior retained GR cycle (plan.purgeAllPrevious).",
+  "note": "Independent re-judgement 2026-12-28 (second round), by reading; no test was run. RFC 4724 Section 4: \"It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message.\" Both gaps that kept this row weak are closed. SENDING: TestCloseCauseReachesTheStateEvent ends a running Peer by an operator teardown and by a hold-timer expiry, reads rpc.ReasonNotification with direction sent, and reads the same reason in the state event a subscribed process receives; its negative is a transport failure, read as tcp-failure. The recorded mutant stops incrNotificationSent marking the exchange. PRIOR CYCLE: TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart retains two routes over a TCP loss, reconnects, sends one again and delivers a NOTIFICATION down to bgp-gr. The route still stale from the first connection is gone from the real bgp-rib and bgp-adj-rib-in before either handles that down, and neither store holds either route afterwards. The recorded mutant drops purgeAllPrevious in the NOTIFICATION branch of onSessionDownPlan. The checks before the stores' own down are what isolate bgp-gr's part. CHAIN: the two halves meet at rpc.ReasonNotification, the value the first test reads out of the event and the second hands to bgp-gr, whose reaction does not depend on the direction. Limits: no single test goes from a NOTIFICATION Ze sends to deleted routes, and no tag of this row covers bgp-gr's decoding of the event envelope; gr-notification-retains-no-route.ci does that through the daemon for a received NOTIFICATION, tagged RFC4724-4.2-3. The new test file and the new tags were judged uncommitted.",
   "requirement_sha": "27edc6747b36ca46",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNotificationBypass": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRouteRetention": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724NotificationCloseRetainsNothing": "6995cc4478d02e58",
     "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724TransportCloseRetains": "6995cc4478d02e58",
+    "internal/component/bgp/plugins/gr/rfc4724_notification_prior_cycle_test.go::TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart": "2a3ead1fa1f98731",
+    "internal/component/bgp/reactor/peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent": "da4814440a440c32",
+    "internal/component/bgp/reactor/peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent#2": "da4814440a440c32",
     "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheNotificationTheNeighborSent": "3ed1b320856853b8",
     "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheTransportLoss": "3ed1b320856853b8"
   },
@@ -21,8 +25,11 @@
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRouteRetention": "5ec332dd16d3b2f6",
     "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724NotificationCloseRetainsNothing": "0b995e0302fddcb0",
     "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724TransportCloseRetains": "d8bd344565c7dd72",
+    "internal/component/bgp/plugins/gr/rfc4724_notification_prior_cycle_test.go::TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart": "756a901d363e208b",
+    "internal/component/bgp/reactor/peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent": "4e612cb353e9c465",
+    "internal/component/bgp/reactor/peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent#2": "4e612cb353e9c465",
     "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheNotificationTheNeighborSent": "63e4547fe047cb11",
     "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheTransportLoss": "4d5ca2f74e71e068"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }
