@@ -21,7 +21,7 @@ func TestVPPManagerCleanupRunOnceCanceledBeforeStart(t *testing.T) {
 	}
 	manager := newCleanupOutcomeManager(t)
 	manager.settings.External = false
-	manager.vppBinary = executable
+	manager.vppCommand = []string{executable}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	err = manager.runOnce(ctx, filepath.Join(t.TempDir(), "startup.conf"))
@@ -38,7 +38,7 @@ func TestVPPManagerCleanupRunOnceCanceledBeforeStart(t *testing.T) {
 func TestVPPManagerCleanupRunOnceRefusedStartKeepsCause(t *testing.T) {
 	manager := newCleanupOutcomeManager(t)
 	manager.settings.External = false
-	manager.vppBinary = filepath.Join(t.TempDir(), "missing-vpp")
+	manager.vppCommand = []string{filepath.Join(t.TempDir(), "missing-vpp")}
 	err := manager.runOnce(t.Context(), filepath.Join(t.TempDir(), "startup.conf"))
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("ordinary no-child startup refusal lost its cause: %v", err)
