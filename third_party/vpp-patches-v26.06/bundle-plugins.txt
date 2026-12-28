@@ -1,0 +1,19 @@
+# Exact VPP plugin shared objects built into Ze's self-contained product bundle.
+# Verified against internal/component/vpp (built-in plugins + registered startup
+# features) plus sflow_plugin.so by TestBundlePluginListMatchesDeclarations.
+acl_plugin.so
+af_packet_plugin.so
+dpdk_plugin.so
+gre_plugin.so
+lacp_plugin.so
+linux_cp_plugin.so
+linux_nl_plugin.so
+nat_plugin.so
+policer_plugin.so
+pppoe_plugin.so
+sflow_plugin.so
+tap_plugin.so
+urpf_plugin.so
+vrrp_plugin.so
+vxlan_plugin.so
+wireguard_plugin.so

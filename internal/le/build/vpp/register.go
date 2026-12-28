@@ -48,6 +48,31 @@ var actions = leaction.New(area, leaction.Action{
 	Summary: "generate the patched VPP PPPoE Go bindings",
 	Why:     "Generate the PPPoE binary API from the pinned patched VPP source without compiling VPP. Only the six canonical generated PPPoE, Feature and memclnt files are published.",
 	Answer:  answerGenerate,
+}, leaction.Action{
+	Verb: "bundle", Does: "build", Heavy: true, Writes: true,
+	Summary: "build and cache the self-contained VPP v26.06 bundle",
+	Why:     "Build VPP v26.06 with DPDK and every Ze patch and plugin into a portable zstd-compressed tar archive, manifest, and LGPL source set in the XDG cache.",
+	Parameters: []leaction.Parameter{
+		{
+			Keyword: archKeyword, Kind: leaction.KindEnum,
+			Value: "arch", Values: []string{"amd64", "arm64"},
+			ValueHelp: map[string]string{
+				"amd64": "build the linux-amd64 bundle on an amd64 host",
+				"arm64": "build the linux-arm64 bundle on an arm64 host",
+			},
+			Help: "target CPU architecture (default: host architecture)", Requirement: leaction.Optional,
+		},
+		{
+			Keyword: platformKeyword, Kind: leaction.KindEnum,
+			Value: "name", Values: []string{"default", "octeon10"},
+			ValueHelp: map[string]string{
+				"default":  "portable generic bundle without vendor platform plugins",
+				"octeon10": "arm64 octeon10 bundle with Marvell octeon-roc",
+			},
+			Help: "target hardware platform variant (default: default)", Requirement: leaction.Optional,
+		},
+	},
+	AnswerArgs: answerBundle,
 })
 
 // imageOwner names this package as the owner of the images it registers.

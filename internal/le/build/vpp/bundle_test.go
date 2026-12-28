@@ -2,6 +2,12 @@
 package buildvpp
 
 import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -10,6 +16,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/klauspost/compress/zstd"
+
+	"github.com/ze-software/ze/internal/appliance"
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/le/interoplab"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -156,6 +167,195 @@ func assertBindingHeaders(t *testing.T, dir, want, forbidden string) {
 	}
 	if count == 0 {
 		t.Fatalf("no .ba.go files found under %s", dir)
+	}
+}
+
+func TestBundleActionWritesCacheEntry(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostArch := kernelbuilder.HostArch()
+	calls := 0
+	runner := fakeBundleBuilder{
+		fn: func(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey) error {
+			calls++
+			if _, err := os.Stat(filepath.Join(contextDir, "Dockerfile.bundle")); err != nil {
+				t.Fatalf("staged context missing Dockerfile.bundle: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(contextDir, "bundle-plugins.txt")); err != nil {
+				t.Fatalf("staged context missing bundle-plugins.txt: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(contextDir, "proof")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("bundle Docker context leaked proof directory: %v", err)
+			}
+			writeFakeBundleOutput(t, stagingDir, key, nil)
+			return nil
+		},
+	}
+
+	first, err := buildBundle(t.Context(), root, hostArch, "", runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Cached || calls != 1 {
+		t.Fatalf("first build Cached=%v calls=%d, want Cached=false calls=1", first.Cached, calls)
+	}
+	for _, p := range []string{first.Archive, first.Manifest, first.SourcesDir} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("expected bundle artifact %s: %v", p, err)
+		}
+	}
+
+	second, err := buildBundle(t.Context(), root, hostArch, "", runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.Cached || calls != 1 || second.Key != first.Key {
+		t.Fatalf("second build Cached=%v calls=%d key=%s, want Cached=true calls=1 key=%s",
+			second.Cached, calls, second.Key, first.Key)
+	}
+}
+
+func TestBundleArchiveHoldsOnlyWhatThePackerKeeps(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostArch := kernelbuilder.HostArch()
+
+	for _, tc := range []struct {
+		name    string
+		extra   func(*tar.Writer)
+		wantErr string
+	}{
+		{
+			name: "hard link refused",
+			extra: func(tw *tar.Writer) {
+				if err := tw.WriteHeader(&tar.Header{
+					Name: "lib/hardlink.so", Typeflag: tar.TypeLink, Mode: 0o755, Linkname: "bin/vpp",
+				}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: "hard link",
+		},
+		{
+			name: "empty file refused",
+			extra: func(tw *tar.Writer) {
+				if err := tw.WriteHeader(&tar.Header{
+					Name: "lib/empty", Typeflag: tar.TypeReg, Mode: 0o644, Size: 0,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: "empty file",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cacheHome := t.TempDir()
+			t.Setenv("XDG_CACHE_HOME", cacheHome)
+			runner := fakeBundleBuilder{
+				fn: func(_ context.Context, _ string, stagingDir string, key appliance.VPPBundleKey) error {
+					writeFakeBundleOutput(t, stagingDir, key, tc.extra)
+					return nil
+				},
+			}
+			_, err := buildBundle(t.Context(), root, hostArch, "", runner)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("buildBundle error = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+type fakeBundleBuilder struct {
+	fn func(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey) error
+}
+
+func (f fakeBundleBuilder) BuildBundle(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey) error {
+	return f.fn(ctx, contextDir, stagingDir, key)
+}
+
+func writeFakeBundleOutput(t *testing.T, stagingDir string, key appliance.VPPBundleKey, extra func(*tar.Writer)) {
+	t.Helper()
+	payload := []byte("fake-vpp-elf")
+	sum := sha256.Sum256(payload)
+	hexSum := hex.EncodeToString(sum[:])
+
+	manifest := &programbundle.Manifest{
+		SchemaVersion: programbundle.ManifestSchemaVersion,
+		Name:          "vpp",
+		Version:       "26.06",
+		SourceCommit:  key.Commit,
+		PatchDigest:   key.PatchDigest,
+		Arch:          key.Arch,
+		Platform:      key.Platform,
+		Entry:         "bin/vpp",
+		Loader:        "lib/ld-linux.so.2",
+		LibDir:        "lib",
+		PluginDir:     "lib/vpp_plugins",
+		Files: []programbundle.ManifestFile{
+			{Path: "bin/vpp", Type: programbundle.EntryTypeFile, Mode: 0o755, Size: int64(len(payload)), SHA256: hexSum},
+			{Path: "lib/ld-linux.so.2", Type: programbundle.EntryTypeFile, Mode: 0o755, Size: int64(len(payload)), SHA256: hexSum},
+			{Path: "lib/vpp_plugins/pppoe_plugin.so", Type: programbundle.EntryTypeSymlink, Mode: 0o777, Target: "../libvpp.so"},
+			{Path: "lib/libvpp.so", Type: programbundle.EntryTypeFile, Mode: 0o644, Size: int64(len(payload)), SHA256: hexSum},
+		},
+	}
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, item := range []struct {
+		name     string
+		typeflag byte
+		mode     int64
+		body     []byte
+		linkname string
+	}{
+		{name: "bin/vpp", typeflag: tar.TypeReg, mode: 0o755, body: payload},
+		{name: "lib/ld-linux.so.2", typeflag: tar.TypeReg, mode: 0o755, body: payload},
+		{name: "lib/vpp_plugins/pppoe_plugin.so", typeflag: tar.TypeSymlink, mode: 0o777, linkname: "../libvpp.so"},
+		{name: "lib/libvpp.so", typeflag: tar.TypeReg, mode: 0o644, body: payload},
+		{name: appliance.VPPBundleManifestName, typeflag: tar.TypeReg, mode: 0o644, body: manifestBytes},
+	} {
+		hdr := &tar.Header{
+			Name: item.name, Typeflag: item.typeflag, Mode: item.mode, Size: int64(len(item.body)), Linkname: item.linkname,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if item.typeflag == tar.TypeReg {
+			if _, err := tw.Write(item.body); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if extra != nil {
+		extra(tw)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compressed := enc.EncodeAll(buf.Bytes(), nil)
+	_ = enc.Close()
+
+	if err := os.WriteFile(filepath.Join(stagingDir, appliance.VPPBundleArchiveName), compressed, 0o644); err != nil { //nolint:gosec // G306: test fixture.
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stagingDir, appliance.VPPBundleManifestName), manifestBytes, 0o644); err != nil { //nolint:gosec // G306: test fixture.
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(stagingDir, appliance.VPPBundleSourcesDir), 0o755); err != nil { //nolint:gosec // G301: test fixture.
+		t.Fatal(err)
 	}
 }
 

@@ -1,0 +1,288 @@
+# Self-contained, portable FD.io VPP v26.06 product bundle with DPDK, Ze's
+# baseline patches, every declared Ze plugin, runtime shared libraries, the C
+# dynamic loader, and licence/LGPL-source attribution.
+# Output stage is `FROM scratch` containing:
+#   /vpp-bundle.tar.zst
+#   /manifest.json
+#   /sources/*
+FROM ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289 AS build
+
+ARG VPP_COMMIT=c3200b88dc46bd380f00a49ca3392a102cc1980b
+ARG VPP_SHA256=ee226ca1336c69ebe8b1e14535bd09bcab3ab46fbf341a69fa57e16d340af305
+ARG VPP_PLATFORM=default
+ARG VPP_PATCH_DIGEST=""
+
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+      sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources; \
+    fi \
+    && apt-get update && apt-get install -y --no-install-recommends \
+      autoconf automake binutils bzip2 ca-certificates clang cmake curl dpkg-dev \
+      file flex bison g++ gcc git libelf-dev libmnl-dev libnl-3-dev \
+      libnl-route-3-dev libnuma-dev libpcap-dev libssl-dev libtool \
+      libunwind-dev make meson nasm ninja-build patch pkg-config \
+      python3-dev python3-jsonschema python3-pip python3-ply \
+      python3-pyelftools python3-setuptools python3-venv python3-wheel \
+      python3-yaml tar xz-utils zstd
+
+RUN printf '%s\n' '#!/bin/sh' \
+    'awk -v cpus="$(nproc)" '"'"'/^MemAvailable:/ { j = int($2 / 1572864); if (j > cpus) j = cpus; if (j < 1) j = 1; print j }'"'"' /proc/meminfo' \
+    > /usr/local/bin/vpp-build-jobs \
+    && chmod 0755 /usr/local/bin/vpp-build-jobs \
+    && vpp-build-jobs
+
+WORKDIR /src/vpp
+RUN curl -fSL --connect-timeout 30 --max-time 300 \
+      "https://codeload.github.com/FDio/vpp/tar.gz/${VPP_COMMIT}" -o /src/vpp.tar.gz \
+    && echo "${VPP_SHA256}  /src/vpp.tar.gz" | sha256sum -c - \
+    && tar -xzf /src/vpp.tar.gz --strip-components=1 \
+    && rm /src/vpp.tar.gz \
+    && printf 'v26.06-0-g%s\n' "${VPP_COMMIT}" > src/scripts/.version
+
+COPY *.patch /patches/
+RUN cat /patches/*.patch | patch --batch --forward --fuzz=0 -p1
+
+COPY ze/*.patch /patches/ze/
+RUN cat /patches/ze/*.patch | patch --batch --forward --fuzz=0 -p1
+
+# Build external DPDK for a generic portable CPU (and octeon-roc only on octeon10).
+RUN make -C build/external DPDK_MACHINE=generic dpdk-install \
+    && if [ "${VPP_PLATFORM}" = "octeon10" ]; then \
+         test "$(uname -m)" = "aarch64"; \
+         make -C build/external octeon-roc-install; \
+       fi
+
+COPY bundle-plugins.txt /tmp/bundle-plugins.txt
+RUN VPP_PLUGINS="$(grep -v '^#' /tmp/bundle-plugins.txt | sed -e '/^[[:space:]]*$/d' -e 's/_plugin\.so$//' | paste -sd, -)" \
+    && set -- -S src -B build -G Ninja \
+       -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX=/usr \
+       -DCMAKE_INSTALL_LIBDIR=lib \
+       "-DCMAKE_PREFIX_PATH=/src/vpp/build/external/install-native" \
+       -DVPP_BUILD_NATIVE_ONLY=OFF -DVPP_PPPOE_FRAME_TESTS=OFF \
+       "-DVPP_PLUGINS=${VPP_PLUGINS}"; \
+    if [ "${VPP_PLATFORM}" = "octeon10" ]; then \
+      set -- "$@" "-DVPP_PLATFORM_NAME=octeon10"; \
+    fi; \
+    cmake "$@" && cmake --build build --parallel "$(vpp-build-jobs)"
+
+RUN crc_output="$(build/bin/test_crc32c_scalar 2>&1)" \
+    && printf '%s\n' "$crc_output" \
+    && test "$crc_output" = 'VPP CRC32C scalar helpers: 29 cases passed'
+
+RUN DESTDIR=/stage cmake --install build
+
+RUN mkdir -p /out && VPP_COMMIT="${VPP_COMMIT}" VPP_PLATFORM="${VPP_PLATFORM}" VPP_PATCH_DIGEST="${VPP_PATCH_DIGEST}" python3 - <<'PY'
+import hashlib, json, os, pathlib, re, shutil, subprocess
+
+stage = pathlib.Path("/stage")
+bundle = pathlib.Path("/bundle")
+out_dir = pathlib.Path("/out")
+sources_dir = out_dir / "sources"
+for d in [bundle / "bin", bundle / "lib", bundle / "lib" / "vpp_plugins", bundle / "licences", sources_dir]:
+    d.mkdir(parents=True, exist_ok=True)
+
+vpp_bin = bundle / "bin" / "vpp"
+shutil.copy2(stage / "usr" / "bin" / "vpp", vpp_bin)
+os.chmod(vpp_bin, 0o755)
+
+want_plugins = [
+    l.strip() for l in pathlib.Path("/tmp/bundle-plugins.txt").read_text().splitlines()
+    if l.strip() and not l.strip().startswith("#")
+]
+stage_plugins = stage / "usr" / "lib" / "vpp_plugins"
+for plug in want_plugins:
+    src = stage_plugins / plug
+    if not src.exists():
+        raise SystemExit(f"missing requested bundle plugin: {src}")
+    shutil.copy2(src, bundle / "lib" / "vpp_plugins" / plug)
+
+for opt_dir in ["vpp_crypto_engines", "vpp_drivers"]:
+    src_dir = stage / "usr" / "lib" / opt_dir
+    if src_dir.is_dir():
+        dst_dir = bundle / "lib" / opt_dir
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for p in sorted(src_dir.iterdir()):
+            if p.is_file() or p.is_symlink():
+                dst = dst_dir / p.name
+                if p.is_symlink():
+                    os.symlink(os.readlink(p), dst)
+                else:
+                    shutil.copy2(p, dst)
+
+stage_lib = stage / "usr" / "lib"
+for p in sorted(stage_lib.iterdir()):
+    if ".so" in p.name and (p.is_file() or p.is_symlink()):
+        dst = bundle / "lib" / p.name
+        if p.is_symlink():
+            target = os.readlink(p)
+            if os.path.isabs(target):
+                shutil.copy2(p.resolve(), dst)
+            else:
+                os.symlink(target, dst)
+        else:
+            shutil.copy2(p, dst)
+
+elf_targets = [vpp_bin] + [p for p in (bundle / "lib").rglob("*.so*") if p.is_file() and not p.is_symlink()]
+needed_sys_libs = {}
+loader_src = None
+env = os.environ.copy()
+env["LD_LIBRARY_PATH"] = f"{bundle / 'lib'}:{stage_lib}"
+for elf in elf_targets:
+    res = subprocess.run(["ldd", str(elf)], env=env, capture_output=True, text=True, check=False)
+    for line in res.stdout.splitlines():
+        if "linux-vdso" in line:
+            continue
+        m_map = re.search(r"=>\s+(/\S+)", line)
+        m_abs = re.match(r"^\s*(/lib\S*/ld-linux\S*|/usr/lib\S*/ld-linux\S*|/lib\S*\.so\S*)\s+\(", line)
+        path_str = m_map.group(1) if m_map else (m_abs.group(1) if m_abs else "")
+        if not path_str:
+            continue
+        p = pathlib.Path(path_str)
+        if str(p).startswith(str(bundle)) or str(p).startswith(str(stage)):
+            continue
+        needed_sys_libs[p.name] = p
+        if "ld-linux" in p.name:
+            loader_src = p
+
+if loader_src is None:
+    raise SystemExit("failed to locate C dynamic loader via ldd")
+
+sys_owners = {}
+for name, src_path in sorted(needed_sys_libs.items()):
+    real = src_path.resolve()
+    dst = bundle / "lib" / name
+    if not dst.exists():
+        shutil.copy2(real, dst)
+    q = None
+    for candidate in (str(src_path), str(real), "/usr" + str(real)):
+        res_q = subprocess.run(["dpkg-query", "-S", candidate], capture_output=True, text=True, check=False)
+        if res_q.returncode == 0 and ":" in res_q.stdout:
+            q = res_q
+            break
+    if q is not None:
+        pkg = q.stdout.splitlines()[0].split(":")[0].strip()
+        sys_owners[pkg] = True
+
+# Strip debug sections while preserving dynamic symbol tables for VPP plugins.
+# Note: move ENV above so Python sees VPP_COMMIT/VPP_PLATFORM/VPP_PATCH_DIGEST.
+for p in bundle.rglob("*"):
+    if p.is_file() and not p.is_symlink():
+        if p.parent.name in ("bin", "lib", "vpp_plugins", "vpp_crypto_engines", "vpp_drivers"):
+            subprocess.run(["strip", "--strip-debug", str(p)], check=False)
+
+# Test loader --argv0 support.
+loader_path = bundle / "lib" / loader_src.name
+argv0_flag = ""
+probe = subprocess.run([str(loader_path), "--argv0", "ze-probe", str(pathlib.Path("/bin/true"))],
+                       capture_output=True, text=True, check=False)
+if probe.returncode == 0:
+    argv0_flag = "--argv0"
+
+# Copy licences and fetch exact LGPL/GPL source archives for bundled system packages.
+shutil.copy2("/src/vpp/LICENSE", bundle / "licences" / "vpp-LICENSE")
+licences = [{
+    "component": "vpp",
+    "licence": "Apache-2.0",
+    "text_path": "licences/vpp-LICENSE",
+}]
+downloaded_src_pkgs = set()
+for pkg in sorted(sys_owners):
+    cpath = pathlib.Path(f"/usr/share/doc/{pkg}/copyright")
+    if not cpath.is_file():
+        continue
+    rel_lic = f"licences/{pkg}-copyright"
+    shutil.copy2(cpath, bundle / rel_lic)
+    ctext = cpath.read_text(errors="replace")
+    lic_name = "LGPL-2.1+" if "LGPL" in ctext or "Lesser General Public" in ctext else (
+        "GPL" if "General Public License" in ctext else "BSD/Permissive"
+    )
+    entry = {
+        "component": pkg,
+        "licence": lic_name,
+        "text_path": rel_lic,
+    }
+    if "LGPL" in lic_name or lic_name == "GPL":
+        src_pkg = subprocess.check_output(
+            ["dpkg-query", "-f=${source:Package}\n", "-W", pkg], text=True
+        ).strip() or pkg
+        if src_pkg not in downloaded_src_pkgs:
+            subprocess.run(
+                ["apt-get", "-qq", "source", "--download-only", src_pkg],
+                cwd=sources_dir, check=True,
+            )
+            downloaded_src_pkgs.add(src_pkg)
+        tars = sorted(sources_dir.glob(f"{src_pkg}_*.orig.tar.*")) + sorted(sources_dir.glob(f"{src_pkg}_*.tar.*"))
+        if tars:
+            entry["source_tar"] = f"sources/{tars[0].name}"
+    licences.append(entry)
+
+if not any(sources_dir.iterdir()):
+    # glibc/LGPL sources are mandatory when libc is bundled.
+    raise SystemExit("expected downloaded LGPL source archives in /out/sources")
+
+# Compute patch digest from /patches if not provided explicitly.
+patch_digest = os.environ.get("VPP_PATCH_DIGEST", "").strip()
+if not patch_digest:
+    h = hashlib.sha256()
+    for p in sorted(pathlib.Path("/patches").rglob("*.patch")):
+        h.update(p.read_bytes())
+    patch_digest = h.hexdigest()
+
+arch_map = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+machine = os.uname().machine
+go_arch = arch_map.get(machine, os.environ.get("TARGETARCH", machine))
+
+manifest_files = []
+for p in sorted(bundle.rglob("*"), key=lambda x: x.relative_to(bundle).as_posix()):
+    rel = p.relative_to(bundle).as_posix()
+    if rel == "manifest.json" or p.is_dir():
+        continue
+    st = p.lstat()
+    mode = st.st_mode & 0o7777
+    if p.is_symlink():
+        manifest_files.append({
+            "path": rel,
+            "type": "symlink",
+            "mode": mode,
+            "target": os.readlink(p),
+        })
+    elif p.is_file():
+        data = p.read_bytes()
+        if len(data) == 0:
+            raise SystemExit(f"empty regular file in bundle refused: {rel}")
+        manifest_files.append({
+            "path": rel,
+            "type": "file",
+            "mode": mode,
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        })
+
+manifest = {
+    "schema_version": 1,
+    "name": "vpp",
+    "version": "26.06",
+    "source_commit": os.environ["VPP_COMMIT"] if "VPP_COMMIT" in os.environ else "",
+    "patch_digest": patch_digest,
+    "arch": go_arch,
+    "platform": os.environ.get("VPP_PLATFORM", "default") or "default",
+    "entry": "bin/vpp",
+    "loader": f"lib/{loader_src.name}",
+    "loader_argv0": argv0_flag,
+    "lib_dir": "lib",
+    "plugin_dir": "lib/vpp_plugins",
+    "files": manifest_files,
+    "licences": licences,
+}
+manifest_bytes = json.dumps(manifest, indent=2).encode() + b"\n"
+(bundle / "manifest.json").write_bytes(manifest_bytes)
+(out_dir / "manifest.json").write_bytes(manifest_bytes)
+PY
+
+RUN tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --format=gnu -C /bundle -cf - . \
+    | zstd -19 --threads=0 -o /out/vpp-bundle.tar.zst
+
+FROM scratch
+COPY --from=build /out/ /

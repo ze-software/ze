@@ -32,6 +32,7 @@ const (
 	cacheSubdir           = "ze"
 	kernelCacheDir        = "installer-kernel"
 	runtimeKernelCacheDir = "runtime-kernel"
+	vppBundleCacheDir     = "vpp-bundle"
 	initrdCacheDir        = "installer-initrd"
 	kernelFileName        = "Image"
 	initrdFileName        = "initrd.img.gz"
@@ -119,7 +120,11 @@ func resolveCacheDir() string {
 // within one of them or holds one, so the clean and the trim read this list.
 func KernelCacheNamespaces() []string {
 	root := resolveCacheDir()
-	return []string{filepath.Join(root, kernelCacheDir), filepath.Join(root, runtimeKernelCacheDir)}
+	return []string{
+		filepath.Join(root, kernelCacheDir),
+		filepath.Join(root, runtimeKernelCacheDir),
+		filepath.Join(root, vppBundleCacheDir),
+	}
 }
 
 func kernelCachePath(version, variant string) string {
