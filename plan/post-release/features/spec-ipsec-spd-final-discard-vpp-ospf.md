@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | ipsec |
@@ -10,9 +10,9 @@
 | RFC gaps | RFC4301-4.4.1-3, RFC4301-5.2-1, RFC4301-5.2-9 |
 | Depends | `spec-ipsec-spd-selection` (closed — XFRM node-wide and per-interface final entries; design in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`); `spec-ipsec-vpp-policy-interface` (closed `f894fbe1dd` — bound VPP's one SPD to `vpn ipsec interface` with patches `0106`/`0109`); `spec-ipsec-dataplane-selector` (closed `5abcd40596` — `BackendCapabilities` and `vpn ipsec backend vpp`) |
 | Disposition | REWORK against HEAD (`71c1a08846`, baseline `3b485fdeef`, checked `2026-12-27`): `spec-ipsec-vpp-policy-interface` (`f894fbe1dd`) and `spec-ipsec-dataplane-selector` (`5abcd40596`) both closed since skeleton creation (adding `register_vpp.go` static `BackendCapabilities`, `SetPolicyInterface` WAN IKE bypasses, `PolicyRoleTunnelEncapBypass`, `apply.go` deferred startup & `retryPolicyInterface`, and patches `0109`/`0110`), while owner rulings (`3b485fdeef`, 2026-12-27) settled both open scope choices (OSPFv3 proto-89 per-interface DISCARD and VPP bound-SPD honoring `unmatched`). Reworked onto concrete code changes, validated `A-1`..`A-4` facts, and complete `## Design documents`. |
-| Phase | - |
+| Phase | 4/4 |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 

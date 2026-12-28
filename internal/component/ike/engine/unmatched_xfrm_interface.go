@@ -342,9 +342,10 @@ func exemptionSource(p *dataplane.SPParams) (netip.Addr, bool) {
 // installed for that interface in the same pass: an exemption would hand traffic on to
 // the SPD that lacks its final entry.
 //
-// A backend that declares it holds no SPD entry bound to no interface
-// (catchAllUnsupported, the VPP backend) gets no interface catch-all: such a backend
-// keeps no if_id SPD for the entry to close.
+// A backend that binds a single WAN SPD (RequiresPolicyInterface, such as VPP) or
+// declares no catch-all support (catchAllUnsupported) keeps no XFRM if_id SPD: VPP
+// skips XFRM interface entries without logging warnNoInterfaceCatchAll, and a backend
+// returning ErrNoNodeWideSPD skips the interface catch-all with a warning.
 //
 // The tunnel-source guards go in between the interface catch-alls and the exemptions,
 // and a source exemption whose address the guard does not hold is not installed: no
@@ -366,6 +367,13 @@ func (s *ikeEngineState) installXFRMInterfaceEntries(dp dataplane.Dataplane, pla
 func (s *ikeEngineState) placeXFRMInterfaceEntries(dp dataplane.Dataplane, plan xfrmInterfacePlan) map[string]error {
 	if dp == nil {
 		// refuse-by-default: guards installUnmatched -- every apply refuses a missing dataplane there
+		return nil
+	}
+	if dp.RequiresPolicyInterface() {
+		// A per-interface WAN SPD backend (such as VPP) keeps no XFRM if_id SPDs,
+		// so skip XFRM interface entries cleanly without logging warnNoInterfaceCatchAll.
+		clear(s.interfaceCatchAllRefused)
+		s.interfaceExemptionRefused = nil
 		return nil
 	}
 	next := plan.entries

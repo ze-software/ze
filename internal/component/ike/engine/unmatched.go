@@ -139,12 +139,12 @@ func spdCatchAllEntries(family net.IP, action dataplane.SPAction, ifID uint32) [
 // installUnmatchedAtStart).
 //
 // One case is not installed and not refused: a BYPASS on a backend that declares,
-// ahead of any install, that it holds no entry bound to no interface (the VPP backend,
-// dataplane.ErrNoNodeWideSPD, vppBackend.CatchAllSupported). verifyUnmatchedEnforceable refuses a DISCARD there,
-// and a bypass is the only disposition such a backend runs under. Packets no entry
-// matches meet no SPD-I entry on it, which rfc/short/rfc4301.md records as one of the
-// two open gaps of RFC4301-5.2-1 and RFC4301-5.2-9 (the other is OSPFv3 manual keying,
-// which installs its entries outside this engine with no catch-all).
+// ahead of any install, that it cannot hold a catch-all entry (dataplane.ErrNoNodeWideSPD,
+// CatchAllSupported). verifyUnmatchedEnforceable refuses a DISCARD there, and a
+// bypass is the only disposition such a backend runs under. VPP's bound-WAN SPD
+// declares CatchAllSupported() == nil and enforces IN and OUT final entries (`DISCARD`
+// or `BYPASS`), skipping SADirFwd because VPP has no separate forward lookup
+// (omitsCatchAllForward).
 //
 // This is the form every reload uses: it stops at the first refusal and takes back the
 // namespace FWD claim, because the apply is refused. The daemon's start uses
@@ -212,7 +212,7 @@ func installUnmatchedEntries(dp dataplane.Dataplane, action dataplane.SPAction, 
 		}
 		for i := range policies {
 			p := &policies[i]
-			if usesDefault && p.Dir == dataplane.SADirFwd {
+			if omitsCatchAllForward(dp, usesDefault) && p.Dir == dataplane.SADirFwd {
 				continue
 			}
 			// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry
@@ -288,6 +288,20 @@ func unmatchedStartRefusal(action dataplane.SPAction, cause error) *opererr.Erro
 	return opererr.Wrap(cause, problem, why, xfrmRequest.fix(cause, ""))
 }
 
+// omitsCatchAllForward reports whether dp enforces no separate SADirFwd catch-all
+// policy: either a ForwardDefaultInstaller handles FWD via its namespace default, or a
+// per-interface policy backend (RequiresPolicyInterface) with no separate forward lookup
+// enforces IN and OUT on its bound interface.
+//
+// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that matches
+// anything that is otherwise unmatched, and discards it."
+func omitsCatchAllForward(dp dataplane.Dataplane, usesDefault bool) bool {
+	if usesDefault {
+		return true
+	}
+	return dp.RequiresPolicyInterface() && !dp.RequiresForwardPolicy()
+}
+
 // Wrappers may expose this optional interface even when their wrapped backend does
 // not use namespace defaults, so the strategy declaration participates in selection.
 func forwardDefaultInstaller(dp dataplane.Dataplane) (dataplane.ForwardDefaultInstaller, bool) {
@@ -295,8 +309,8 @@ func forwardDefaultInstaller(dp dataplane.Dataplane) (dataplane.ForwardDefaultIn
 	return defaults, ok && defaults.UsesForwardDefault()
 }
 
-// catchAllUnsupported answers the backend's own declaration that it has no node-wide
-// SPD (dataplane.ErrNoNodeWideSPD, the VPP backend), and nil otherwise. Any other
+// catchAllUnsupported answers a backend's own declaration that it cannot hold a
+// catch-all SPD entry (dataplane.ErrNoNodeWideSPD), and nil otherwise. Any other
 // refusal, a platform without XFRM included, is not this declaration: the install is
 // attempted and its failure refuses the apply.
 func catchAllUnsupported(dp dataplane.Dataplane) error {
@@ -473,30 +487,41 @@ func countBypassEntries(cfg *ipsec.IPsecConfig) int {
 }
 
 // removeUnmatched releases the catch-all for every address family, on every exit
-// of the engine, because the entries are node-wide: a DISCARD that outlives the
-// process keeps dropping traffic for a daemon that is no longer running.
+// of the engine, because the entries outlive the process: a DISCARD that outlives
+// the process keeps dropping traffic for a daemon that is no longer running.
 //
-// The disposition does not matter to a removal, because the kernel identifies a
-// policy by its selector alone, so the bypass form is built and its selector used.
 // A namespace FWD claim is restored only after every explicit final entry is gone;
 // releaseSPD already withheld this call while another Ze policy remained installed.
 // raiser reaches the daemon's report bus, and is nil where none exists (a test).
 func removeUnmatched(dp dataplane.Dataplane, log *slog.Logger, raiser espFormIssueRaiser) {
+	removeUnmatchedWithAction(dp, dataplane.SPActionBypass, log, raiser)
+}
+
+// removeUnmatchedWithAction releases the catch-all using action (falling back to
+// SPActionBypass when action is neither discard nor bypass), skipping SADirFwd when
+// omitsCatchAllForward(dp, usesDefault) holds.
+//
+// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that matches
+// anything that is otherwise unmatched, and discards it."
+func removeUnmatchedWithAction(dp dataplane.Dataplane, action dataplane.SPAction, log *slog.Logger, raiser espFormIssueRaiser) {
 	if dp == nil {
 		return
+	}
+	if action != dataplane.SPActionDiscard && action != dataplane.SPActionBypass {
+		action = dataplane.SPActionBypass
 	}
 	defaults, usesDefault := forwardDefaultInstaller(dp)
 	removed := true
 	var refusal *opererr.Error
 	for _, family := range spdFamilies {
-		policies, err := unmatchedPolicies(family, dataplane.SPActionBypass)
+		policies, err := unmatchedPolicies(family, action)
 		if err != nil {
 			log.Error("ike: could not build the SPD catch-all entry for removal", "error", err)
 			return
 		}
 		for i := range policies {
 			p := &policies[i]
-			if usesDefault && p.Dir == dataplane.SADirFwd {
+			if omitsCatchAllForward(dp, usesDefault) && p.Dir == dataplane.SADirFwd {
 				continue
 			}
 			if err := dp.RemovePolicyParams(*p); !policyGone(err) {

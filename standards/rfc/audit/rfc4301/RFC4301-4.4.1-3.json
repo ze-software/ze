@@ -1,28 +1,23 @@
 {
-  "code": {
-    "internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface": "00554018ad645f31",
-    "internal/component/ike/engine/apply.go::applyConfig": "fbb51c54309e104a",
-    "internal/component/ike/engine/apply.go::releaseSPD": "d598badebcbe60d6",
-    "internal/component/ike/engine/unmatched.go::installUnmatched": "a1d68410eaf4feee",
-    "internal/component/ike/engine/unmatched.go::unmatchedPolicies": "28bf090b63bd47f3",
-    "internal/component/ike/engine/unmatched_xfrm_interface.go::installXFRMInterfaceEntries": "3c38785e3e65004f",
-    "internal/component/ike/engine/unmatched_xfrm_interface.go::interfaceSPDCatchAll": "01e6b008b5e2723d",
-    "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies": "60a7b4ef74bf7c48",
-    "internal/plugins/ospf/ipsec_install.go::defaultDataplaneSource": "4443b893dd0cc611"
-  },
-  "note": "Re-judged 2026-12-21 (independent judge) against RFC 4301 Section 4.4.1 in standards/rfc/full/rfc4301.txt: 'Every SPD SHOULD have a nominal, final entry that matches anything that is otherwise unmatched, and discards it.' Tested: \"a nominal, final entry that matches anything that is otherwise unmatched, and discards it\". Gap: \"Every SPD\". Producer: internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface. What changed under this verdict is internal/plugins/ospf/ipsec_install.go::defaultDataplaneSource, which now calls dataplane.GetOrLoad(\"xfrm\") in place of Get, Load and Get. It still hands the OSPFv3 installer the active backend and loads xfrm only when there is none; the look and the load are now one step. buildIPsecPolicies is unchanged: out, in and fwd PROTECT entries for protocol 89 on one interface, with no final entry beneath them. The new per-socket requirement (dataplane.RequireSocketIPsec) covers only what the OSPFv3 socket receives, so it is no final entry of an SPD either, and the leftover sweep deletes only PROTECT policies with OSPF's own marks, never a catch-all. Both gaps stand as the summary states them: the OSPFv3 entries outside the IKE engine's applied configuration, and the VPP SPDs (vppPolicyInterface refuses an entry bound to no interface, CatchAllSupported answers ErrNoNodeWideSPD). Re-read, and unchanged, the eight tagged units over the scoped text: the default final entry is a wildcard DISCARD in every direction and family at the last rank, it is under every other Ze entry from first install to last removal, a bound XFRM interface's SPD gets its own, a refused one fails the apply, a failed removal keeps the node-wide one, and on a real kernel an unmatched clear datagram is dropped inbound and an unmatched write is blocked at the interface. Scoped evidence only; zero whole-requirement credit.",
-  "requirement_sha": "3a35f5ad6de38f99",
+  "note": "Re-judged 2026-12-28 (independent /ze-rfc-audit mode rejudge) against RFC 4301 Section 4.4.1 in standards/rfc/full/rfc4301.txt: 'Every SPD SHOULD have a nominal, final entry that matches anything that is otherwise unmatched, and discards it.' All four SPD paths Ze produces are now covered in both polarities with verified discrimination records (9 mutant, 3 revert): (1) Linux XFRM node-wide (if_id 0): TestRFC4301DefaultFinalSPDEntryDiscards (pos), TestRFC4301FinalEntryIsUnderEveryZeSPDEntry (pos), and real-kernel netns TestRFC4301InboundClearPacketIsDiscardedByTheDefaultFinalEntry (neg, asserts XfrmInPolBlock += 1 and no delivery); (2) Linux XFRM bound-interface (if_id != 0): TestInterfaceSPDCatchAllEntries (pos), TestApplyInstallsInterfaceSPDCatchAllAndGuard (pos), TestReleaseRemovesInterfaceSPDAndGuard (pos), TestInterfaceSPDCatchAllInstallFailureFailsTheApply (neg), and real-kernel netns TestRFC4301InterfaceSPDDiscardsUnmatchedInKernel (pos, IPv4/IPv6 blocked and outranked by Child SA); (3) VPP bound WAN SPD: TestRFC4301VPPFinalSPDEntryHonorsUnmatchedLeaf (pos, checks CatchAllSupported() == nil, DISCARD/BYPASS install and upsert at math.MinInt32, selector-based RemovePolicyParams, ListPolicies readback, and IfIndex != 0 refusal) and TestRFC4301VPPFinalSPDEntryRefusesInvalidDisposition (neg, refuses PROTECT/RESOLVE/unknown/SADirFwd with ErrNotSupported and 0 VPP API messages); (4) OSPFv3 RFC 4552 manual-key per-interface proto-89 SPD: TestRFC4301OSPFv3FinalSPDEntryInstalledFirstRemovedLast (pos, checks socket -> PolicyRoleOSPFCatchAll DISCARD -> SAs -> PROTECT install order and reverse removal order, PriorityUnmatched, proto 89, IfIndex) and TestRFC4301OSPFv3FinalSPDEntryRefusesFailedCatchAll (neg, asserts EPERM rollback and zero SAs/PROTECT installed).",
+  "requirement_sha": "79a186b4ae7a6067",
   "tests": {
+    "internal/component/ike/dataplane/rfc4301_final_entry_vpp_test.go::TestRFC4301VPPFinalSPDEntryHonorsUnmatchedLeaf": "ffffe95cc690c478",
+    "internal/component/ike/dataplane/rfc4301_final_entry_vpp_test.go::TestRFC4301VPPFinalSPDEntryRefusesInvalidDisposition": "ffffe95cc690c478",
     "internal/component/ike/dataplane/rfc4301_xfrm_xfrmi_catchall_integration_linux_test.go::TestRFC4301InterfaceSPDDiscardsUnmatchedInKernel": "09c20a946e025391",
     "internal/component/ike/engine/rfc4301_final_entry_test.go::TestRFC4301DefaultFinalSPDEntryDiscards": "ce1822d5a225982c",
-    "internal/component/ike/engine/rfc4301_inbound_steps_linux_test.go::TestRFC4301InboundClearPacketIsDiscardedByTheDefaultFinalEntry": "4435e48bf55e049f",
+    "internal/component/ike/engine/rfc4301_inbound_steps_linux_test.go::TestRFC4301InboundClearPacketIsDiscardedByTheDefaultFinalEntry": "2ddc7ed6ff6bd77f",
     "internal/component/ike/engine/rfc4301_spd_lifecycle_test.go::TestRFC4301FinalEntryIsUnderEveryZeSPDEntry": "8eb6f510d11745c5",
     "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestApplyInstallsInterfaceSPDCatchAllAndGuard": "d0bbe89ed6a4b3eb",
     "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestInterfaceSPDCatchAllEntries": "d0bbe89ed6a4b3eb",
     "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestInterfaceSPDCatchAllInstallFailureFailsTheApply": "d0bbe89ed6a4b3eb",
-    "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestReleaseRemovesInterfaceSPDAndGuard": "d0bbe89ed6a4b3eb"
+    "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestReleaseRemovesInterfaceSPDAndGuard": "d0bbe89ed6a4b3eb",
+    "internal/plugins/ospf/rfc4301_ospf_final_entry_test.go::TestRFC4301OSPFv3FinalSPDEntryInstalledFirstRemovedLast": "86be38311fac3467",
+    "internal/plugins/ospf/rfc4301_ospf_final_entry_test.go::TestRFC4301OSPFv3FinalSPDEntryRefusesFailedCatchAll": "86be38311fac3467"
   },
   "units": {
+    "internal/component/ike/dataplane/rfc4301_final_entry_vpp_test.go::TestRFC4301VPPFinalSPDEntryHonorsUnmatchedLeaf": "66da14f7a19b9cfc",
+    "internal/component/ike/dataplane/rfc4301_final_entry_vpp_test.go::TestRFC4301VPPFinalSPDEntryRefusesInvalidDisposition": "f6a2742c23283396",
     "internal/component/ike/dataplane/rfc4301_xfrm_xfrmi_catchall_integration_linux_test.go::TestRFC4301InterfaceSPDDiscardsUnmatchedInKernel": "5fbbaa8fd394329f",
     "internal/component/ike/engine/rfc4301_final_entry_test.go::TestRFC4301DefaultFinalSPDEntryDiscards": "e893ce566eb615a8",
     "internal/component/ike/engine/rfc4301_inbound_steps_linux_test.go::TestRFC4301InboundClearPacketIsDiscardedByTheDefaultFinalEntry": "de15886febbe79a1",
@@ -30,7 +25,10 @@
     "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestApplyInstallsInterfaceSPDCatchAllAndGuard": "225a9e9939af1e00",
     "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestInterfaceSPDCatchAllEntries": "f785e1b59415aa5d",
     "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestInterfaceSPDCatchAllInstallFailureFailsTheApply": "856e7ecde1b150da",
-    "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestReleaseRemovesInterfaceSPDAndGuard": "957cd03d58e5f940"
+    "internal/component/ike/engine/rfc4301_unmatched_xfrm_interface_test.go::TestReleaseRemovesInterfaceSPDAndGuard": "957cd03d58e5f940",
+    "internal/plugins/ospf/rfc4301_ospf_final_entry_test.go::TestRFC4301OSPFv3FinalSPDEntryInstalledFirstRemovedLast": "dea1ea9fcde0590a",
+    "internal/plugins/ospf/rfc4301_ospf_final_entry_test.go::TestRFC4301OSPFv3FinalSPDEntryRefusesFailedCatchAll": "42626d31313fbc23"
   },
-  "verdict": "partial"
+  "upgrade_reason": "spec-ipsec-spd-final-discard-vpp-ospf closed the {partial} gap on both remaining SPD paths (VPP bound WAN SPD via CatchAllSupported() == nil, math.MinInt32, IN+OUT final DISCARD/BYPASS entries; and OSPFv3 RFC 4552 manual keying via per-interface protocol-89 PolicyRoleOSPFCatchAll DISCARD entries installed first and removed last), added positive and negative tagged tests with mutant discrimination records for both paths, and removed {partial} from the requirement row.",
+  "verdict": "enforced"
 }

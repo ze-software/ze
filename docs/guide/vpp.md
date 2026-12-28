@@ -1143,9 +1143,11 @@ refused at `ze config validate`, commit, and reload with the fix
 `doctor-dataplane-mismatch`).
 
 Because VPP has no node-wide SPD, Ze binds its single VPP SPD to
-`vpn ipsec interface` and enforces VPP's capability limits at validate, commit,
-and reload (`vpn ipsec interface`, `unmatched bypass`, per-peer
-`icmp-error-check false`, no `df-bit set`, and no `esp-group` volume lifetimes).
+`vpn ipsec interface`, installs the final `catch-all` disposition there
+(`unmatched discard` by default, or `unmatched bypass`), and enforces VPP's
+capability limits at validate, commit, and reload (`vpn ipsec interface`,
+per-peer `icmp-error-check false`, no `df-bit set`, and no `esp-group` volume
+lifetimes).
 See [Native IKEv2 and IPsec](ipsec.md#configuration) for a full VPP IPsec
 configuration example and [Features by data plane](dataplane-features.md) for
 the full capability matrix.

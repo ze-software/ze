@@ -1,13 +1,13 @@
 {
-  "note": "automated half: createFirstChildSA installs IKE-keyed SAs; manual half: OSPFv3 installs static SPI+key SAs; single-polarity annotated",
+  "note": "Re-judged 2026-12-28 (independent /ze-rfc-audit mode rejudge) against RFC 4301 Section 4.5 in standards/rfc/full/rfc4301.txt: 'All IPsec implementations MUST support both manual and automated SA and cryptographic key management.' Automated keying is proved by TestChildSAInstallsInDataplane (createFirstChildSA derives ESP keys from negotiated IKE SA and installs inbound/outbound Child SAs and PROTECT policies). Manual keying is proved by updated TestIPsecInstallOnInterfaceUp (OSPFv3 static SPI+key config installs 3 transport-mode ESP SAs for ff02::5, ff02::6, and link-local alongside 3 PolicyRoleOSPF PROTECT and 3 PolicyRoleOSPFCatchAll DISCARD policies, with mutant discrimination record on setConfig). Single-polarity positive per annotation (capability-presence MUST).",
   "requirement_sha": "7ace33c19c76dd42",
   "tests": {
-    "internal/component/ike/engine/child_test.go::TestChildSAInstallsInDataplane": "3ecdcbdea3c4458f",
-    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecInstallOnInterfaceUp": "2d85085ce25538e9"
+    "internal/component/ike/engine/child_test.go::TestChildSAInstallsInDataplane": "cbdde5358773e168",
+    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecInstallOnInterfaceUp": "28a49145afb5a31a"
   },
   "units": {
     "internal/component/ike/engine/child_test.go::TestChildSAInstallsInDataplane": "2a472ab8d65d410d",
-    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecInstallOnInterfaceUp": "a145323c432300dc"
+    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecInstallOnInterfaceUp": "86aa8f80fb3af441"
   },
   "verdict": "enforced"
 }

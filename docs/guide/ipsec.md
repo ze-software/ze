@@ -77,7 +77,7 @@ Under `vpn ipsec backend vpp`, `ze config validate`, commit, and reload enforce 
 
 - `interface backend vpp` (with `vpp { enabled true; }`) must be selected.
 - `vpn ipsec interface <name>` must be set so Ze can bind VPP's single SPD to that WAN interface.
-- `vpn ipsec unmatched bypass` must be set (VPP has no node-wide catch-all SPD).
+- `vpn ipsec unmatched` accepts `discard` (the default) or `bypass`, enforcing the final `catch-all` `IN` and `OUT` entries on that bound WAN SPD.
 - Every peer must set `icmp-error-check false` (VPP does not perform RFC 4301 Section 6.2 ICMP error checks) and must not set `df-bit set`.
 - Every `esp-group` must omit volume lifetimes (`life-bytes` and `life-packets`).
 
@@ -2142,11 +2142,11 @@ VPP backend:
 
 | Situation | `discard` | `bypass` |
 |---|---|---|
-| The VPP backend, which holds no entry bound to no interface | Refused at commit. A configuration the daemon starts with is not verified, so a start with `unmatched` unset (or `discard`) runs without the discard instead: installing the entry fails, the daemon logs it at Error and `ze doctor` reports the default discard not in force. Fix: `set vpn ipsec unmatched bypass` in the configuration file, then start again | Accepted; no entry is installed, and the traffic crosses in the clear. This is an open RFC 4301 gap on VPP |
+| The VPP backend, whose single SPD is bound to `vpn ipsec interface <name>` | Accepted; Ze installs the `catch-all` `IN` and `OUT` `DISCARD` entries at `PriorityUnmatched` (`math.MinInt32` in VPP) on that bound WAN SPD | Accepted; Ze installs the `catch-all` `IN` and `OUT` `BYPASS` entries at `PriorityUnmatched` on that bound WAN SPD, passing unmatched traffic in the clear. This is an open RFC 4301 gap |
 | A build off Linux, or a kernel without XFRM | Refused at commit; a start runs without the entry and reports it, as in the row above | A commit is refused; a start runs without the entry, logs it at Error and `ze doctor` reports it. Fix: run Ze on a Linux kernel with XFRM (`CONFIG_XFRM_USER`) |
 | No dataplane loaded (the daemon logged that the load failed) | Refused at commit, and a start fails: the configure step returns the error | The apply fails, at start too. Fix: the cause the daemon logged |
 | The install itself fails when the configuration is applied, which includes a daemon without `CAP_NET_ADMIN`: it can open the XFRM socket, so the commit check passes, and the kernel refuses the install | A commit fails with the error and is not reported applied. A start installs every entry the kernel accepts, logs the failure at Error, and `ze doctor` reports that the default discard is not in force | Same as `discard`, the finding naming the bypass entry. Fix: the one for the kernel's answer, in the table below |
-| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Two exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), and OSPFv3 authentication with manual keys installs its own SAs and policies with no catch-all, an open RFC 4301 gap | Same |
+| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Two exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
 
 The catch-all is installed before the `policy` entries, the peers and the
 cookie threshold of the same configuration, so a refused apply leaves the
@@ -3353,11 +3353,11 @@ Set `vpn ipsec backend vpp` alongside `interface backend vpp` in a `ze_vpp`
 build to program VPP's IPsec SPD and SAD instead of Linux kernel XFRM (`kernel`
 is the default and the first-release production path). VPP has no node-wide
 policy database: Ze binds its single VPP SPD to the interface `vpn ipsec
-interface` names and installs both Child SA policies and operator `vpn ipsec
+interface` names and installs the `catch-all` disposition (`unmatched discard`
+by default, or `unmatched bypass`), Child SA policies, and operator `vpn ipsec
 policy` entries there. Offline `ze config validate`, commit, and reload enforce
-VPP's static capability limits (`vpn ipsec interface`, `unmatched bypass`,
-`icmp-error-check false`, no `df-bit set`, and no `life-bytes` or
-`life-packets`). The private `ze.test.ike.dataplane` environment override still
+VPP's capability limits (`vpn ipsec interface`, `icmp-error-check false`, no
+`df-bit set`, and no `life-bytes` or `life-packets`). The private `ze.test.ike.dataplane` environment override still
 takes precedence over `vpn ipsec backend` for unprivileged control-plane tests.
 
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface -->
@@ -3384,7 +3384,7 @@ the kernel refused, a state it expired, and a policy that outlived its owner.
 | Command | What it reads |
 |---|---|
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, `esn`, counters, and timestamps. Each row also reports `df-bit`, `dscp-map`, and `icmp-error-check`. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
-| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
+| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `operator`, `ospf`, `ospf-catch-all`). A policy Ze did not install reports its owner and its role as unknown |
 | `show vpn ipsec dataplane drift` | Each expected Child SA identity absent from the kernel. The command exits non-zero when it finds drift, so a script can test it |
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift, parseIPsecSPI -->
 <!-- source: internal/component/ike/dataplane/policy_role.go -- PolicyRoleTunnelEncapBypass, policyRoleNames, PolicyInfo.SPDName -->

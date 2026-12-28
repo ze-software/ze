@@ -328,12 +328,13 @@ func TestIPsecSurvivesAnUnreachableKernel(t *testing.T) {
 	inst.onNeighborLost("eth0", ridOf("10.0.0.2"))
 	inst.onInterfaceDown(3, "eth0")
 	reachable = true
-	// The neighbor's SA, the interface's three SAs and its three policies.
-	if got := len(warnLines(sink.String())); got != 7 {
-		t.Errorf("%d WARN lines, want 7, one for each entry that stays:\n%s", got, sink.String())
+	// The neighbor's SA, the interface's three SAs, its three PROTECT policies and its
+	// three catch-all DISCARD policies.
+	if got := len(warnLines(sink.String())); got != 10 {
+		t.Errorf("%d WARN lines, want 10, one for each entry that stays:\n%s", got, sink.String())
 	}
-	if got := len(raised.withCode(codeOSPFv3IPsecEntryLeft)); got != 7 {
-		t.Errorf("%d events for the entries that stay, want 7", got)
+	if got := len(raised.withCode(codeOSPFv3IPsecEntryLeft)); got != 10 {
+		t.Errorf("%d events for the entries that stay, want 10", got)
 	}
 
 	if err := inst.secure(4, "eth1"); err != nil {

@@ -571,6 +571,11 @@ func (b *vppBackend) policyInfoFromVPP(
 		ifIndex = int(b.policySwIfIndex)
 	}
 
+	priority := -int(entry.Priority)
+	if entry.Priority == math.MinInt32 {
+		priority = PriorityUnmatched
+	}
+
 	info := PolicyInfo{
 		Src:          srcNet,
 		Dst:          dstNet,
@@ -582,7 +587,7 @@ func (b *vppBackend) policyInfoFromVPP(
 		DstPortRange: dstPortRange,
 		Dir:          dir,
 		UpperProto:   upperProto,
-		Priority:     -int(entry.Priority),
+		Priority:     priority,
 		IfIndex:      ifIndex,
 		IfID:         0,
 		Action:       action,

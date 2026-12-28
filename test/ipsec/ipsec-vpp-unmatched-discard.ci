@@ -1,0 +1,186 @@
+# Test: `vpn ipsec backend vpp` accepts `unmatched discard` (explicit and default)
+#       and `unmatched bypass` when `vpn ipsec interface` is configured, while
+#       refusing missing `vpn ipsec interface` and cross-plane mismatches.
+#
+# Question: on a `ze_vpp` + `ze_ike` build, does `ze config validate` accept
+#           `vpn ipsec backend vpp` with `interface wan0` and `unmatched discard`
+#           (explicit and default) through the real composition root and
+#           static `BackendCapabilities` (`CatchAllUnavailable: false`) while
+#           still refusing missing `vpn ipsec interface` and cross-plane
+#           mismatches?
+# Why a unit test cannot decide it: unit tests invoke `validateIPsecSections` and
+#           `verifyIPsecCommit` in isolation; only `ze config validate` exercises
+#           the real `ze_vpp` + `ze_ike` composition root, `DataPlaneSelector`,
+#           `ConfigNeeds`, and `verifyStaticBackendCapabilities` end to end.
+#
+# Spec: ipsec-spd-final-discard-vpp-ospf (AC-1, AC-2). Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md.
+# VALIDATES: spec-ipsec-spd-final-discard-vpp-ospf AC-1, AC-2 -- `ze config validate`
+#            accepts explicit and default `unmatched discard` as well as
+#            `unmatched bypass` on `vpn ipsec backend vpp` when `interface` is
+#            set, while still refusing missing `vpn ipsec interface` and
+#            `interface backend kernel` cross-plane mismatches.
+# PREVENTS:  VPP continuing to refuse `unmatched discard` via stale static
+#            capabilities or dropping the `vpn ipsec interface` requirement.
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=needs-build-tag:value=ze_ike:state=present
+
+# 1. Explicit `unmatched discard` accepted under `vpn ipsec backend vpp` with `interface`.
+stdin=vpp_explicit_discard:terminator=EOF_VPP_EXPLICIT_DISCARD
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched discard;
+		ike-group IKE-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group ESP-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-VPP;
+				esp-group ESP-VPP;
+				local-address auto;
+				remote-address 203.0.113.2;
+				icmp-error-check false;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_EXPLICIT_DISCARD
+
+# 2. Default omitted `unmatched` (defaults to discard) accepted statically with `interface`.
+stdin=vpp_default_discard:terminator=EOF_VPP_DEFAULT_DISCARD
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		ike-group IKE-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group ESP-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-VPP;
+				esp-group ESP-VPP;
+				local-address auto;
+				remote-address 203.0.113.2;
+				icmp-error-check false;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_DEFAULT_DISCARD
+
+# 3. `unmatched bypass` remains accepted under `vpn ipsec backend vpp` with `interface`.
+stdin=vpp_bypass:terminator=EOF_VPP_BYPASS
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched bypass;
+	}
+}
+EOF_VPP_BYPASS
+
+# 4. Missing `vpn ipsec interface` with `unmatched discard` still refused.
+stdin=vpp_discard_no_iface:terminator=EOF_VPP_NO_IFACE
+interface {
+	backend vpp;
+}
+vpn {
+	ipsec {
+		backend vpp;
+		unmatched discard;
+	}
+}
+EOF_VPP_NO_IFACE
+
+# 5. Cross-plane mismatch with `unmatched discard` still refused.
+stdin=vpp_discard_cross_plane:terminator=EOF_VPP_CROSS_PLANE
+interface {
+	backend kernel;
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched discard;
+	}
+}
+EOF_VPP_CROSS_PLANE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp_explicit_discard
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp_default_discard
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=vpp_bypass
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=vpp_discard_no_iface
+expect=exit:code=1
+expect=stdout:contains=vpn ipsec interface
+expect=stdout:contains=set vpn ipsec interface
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=vpp_discard_cross_plane
+expect=exit:code=1
+expect=stdout:contains=set vpn ipsec backend kernel

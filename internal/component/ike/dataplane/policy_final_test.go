@@ -464,3 +464,63 @@ func TestInterfaceCatchAllDisplacementPreservesSPDInterfaceName(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: PolicyRoleOSPFCatchAll renders as "ospf-catch-all", qualifies as
+// finalEntry (yielding to and reinstating under PolicyRoleOSPF PROTECT), and does not
+// yield to the ICMP error reverse check (OSPF is protocol 89, not ICMP).
+// PREVENTS: OSPF manual-key DISCARD catch-all colliding with PolicyRoleOSPF PROTECT
+// or misclassifying OSPF protocol-89 entries under ICMP reverse-check rules.
+func TestPolicyRoleOSPFCatchAllFinalEntry(t *testing.T) {
+	if got := PolicyRoleOSPFCatchAll.String(); got != "ospf-catch-all" {
+		t.Fatalf("PolicyRoleOSPFCatchAll.String() = %q, want %q", got, "ospf-catch-all")
+	}
+
+	wide6 := overlapTestNet(t, "::/0")
+	ospfCatchAll := SPParams{
+		Src: wide6, Dst: wide6, Dir: SADirIn, UpperProto: 89, IfIndex: 5,
+		Action: SPActionDiscard, Role: PolicyRoleOSPFCatchAll,
+		Priority: PriorityUnmatched, SrcPort: AnyPortMatch(), DstPort: AnyPortMatch(),
+	}
+	if !finalEntry(ospfCatchAll) {
+		t.Fatal("finalEntry(PolicyRoleOSPFCatchAll) = false, want true")
+	}
+	if catchAllYieldsToICMPErrorCheck(ospfCatchAll) {
+		t.Fatal("catchAllYieldsToICMPErrorCheck(PolicyRoleOSPFCatchAll) = true, want false")
+	}
+
+	ospfProtect := SPParams{
+		Src: wide6, Dst: wide6, Dir: SADirIn, UpperProto: 89, IfIndex: 5,
+		Action: SPActionProtect, Mode: ModeTransport, Owner: "ospf",
+		Role: PolicyRoleOSPF, Priority: 0, SrcPort: AnyPortMatch(), DstPort: AnyPortMatch(),
+	}
+	var o policyOwners
+	if _, err := o.claim(ospfCatchAll); err != nil {
+		t.Fatalf("claim(ospfCatchAll) = %v", err)
+	}
+	o.label(ospfCatchAll)
+	if _, err := o.claim(ospfProtect); err != nil {
+		t.Fatalf("claim(ospfProtect) = %v", err)
+	}
+	o.label(ospfProtect)
+
+	row := finalTestDisplaced(&o, ospfProtect)
+	if row.Role != PolicyRoleOSPF || !row.Displaced.Held() ||
+		row.Displaced.Role != PolicyRoleOSPFCatchAll || row.Displaced.Action != SPActionDiscard {
+		t.Fatalf("displaced row = %+v, want PolicyRoleOSPF displacing PolicyRoleOSPFCatchAll DISCARD", row)
+	}
+	if !o.yieldFinal(ospfCatchAll) {
+		t.Fatal("yieldFinal(ospfCatchAll) = false under PolicyRoleOSPF PROTECT")
+	}
+
+	var reinstated []SPParams
+	handled, err := o.reinstateFinal(ospfProtect, func(final SPParams) error {
+		reinstated = append(reinstated, final)
+		return nil
+	})
+	if !handled || err != nil {
+		t.Fatalf("reinstateFinal(ospfProtect) = (%v, %v), want (true, nil)", handled, err)
+	}
+	if len(reinstated) != 1 || reinstated[0].Role != PolicyRoleOSPFCatchAll || reinstated[0].Action != SPActionDiscard {
+		t.Fatalf("reinstated = %+v, want single PolicyRoleOSPFCatchAll DISCARD", reinstated)
+	}
+}

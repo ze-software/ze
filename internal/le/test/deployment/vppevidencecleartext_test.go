@@ -1,9 +1,12 @@
 package testdeployment
 
 import (
+	"bytes"
 	"encoding/binary"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/test/vppcleartext"
 )
 
 // The readers of the cleartext probe judge text VPP prints. These tests feed them
@@ -166,6 +169,7 @@ func TestCleartextProbeStreamNamesFitShowPacketGenerator(t *testing.T) {
 		vppCleartextProbeFrames,
 		vppAC10ProbeFrames,
 		vppDualFormProbeFrames,
+		vppCatchAllProbeFrames,
 	}
 	for _, group := range slicesToCheck {
 		for _, frame := range group {
@@ -182,5 +186,72 @@ func TestCleartextProbeStreamNamesFitShowPacketGenerator(t *testing.T) {
 		"ct-protect           No             1       limit 1, rate 0.00e0 pps\n"
 	if got := pgGenerated(listing, "ct-protect"); got != 1 {
 		t.Errorf("pgGenerated on a sent stream = %d, want 1", got)
+	}
+}
+
+// VALIDATES: parseCatchAllStageProbe accepts only non-skipped output holding
+// the exact catchall-<stage>-ok report line for the requested stage.
+// PREVENTS: skipped probes, silent failures, or wrong-stage lines from passing
+// the live VPP catch-all deployment check.
+func TestParseCatchAllStageProbe(t *testing.T) {
+	for _, stage := range []string{"discard", "bypass", "remove"} {
+		good := "=== RUN TestVPPRealCleartextCatchAllProbe\nze-vpp-cleartext: catchall-" + stage + "-ok\n--- PASS"
+		if err := parseCatchAllStageProbe(good, stage); err != nil {
+			t.Fatalf("parseCatchAllStageProbe(%q) returned unexpected error: %v", stage, err)
+		}
+	}
+	badCases := []struct {
+		name   string
+		output string
+		stage  string
+	}{
+		{"skipped test", "--- SKIP: TestVPPRealCleartextCatchAllProbe\nze-vpp-cleartext: catchall-discard-ok", "discard"},
+		{"wrong stage", "ze-vpp-cleartext: catchall-bypass-ok\n", "discard"},
+		{"wrong prefix", "ze-vpp-ipsec: catchall-discard-ok\n", "discard"},
+		{"empty output", "", "remove"},
+	}
+	for _, tc := range badCases {
+		if err := parseCatchAllStageProbe(tc.output, tc.stage); err == nil {
+			t.Errorf("%s: expected error for output %q stage %q", tc.name, tc.output, tc.stage)
+		}
+	}
+}
+
+// VALIDATES: vppCatchAllProbeFrames builds identical valid IPv4 ICMP echo
+// packets from vppAC10UnmatchedSource to vppcleartext.Host for both the
+// DISCARD and BYPASS catch-all stages.
+// PREVENTS: catch-all stages from probing different packets or malformed frames
+// that drop before ipsec4-input-feature.
+func TestCatchAllProbePacketsAreValidICMPDatagrams(t *testing.T) {
+	if len(vppCatchAllProbeFrames) != 2 {
+		t.Fatalf("vppCatchAllProbeFrames len = %d, want 2", len(vppCatchAllProbeFrames))
+	}
+	var packets [2][vppCleartextFrameLen]byte
+	for i, frame := range vppCatchAllProbeFrames {
+		if frame.kind != vppProbePacketICMP {
+			t.Fatalf("%s: kind = %d, want vppProbePacketICMP", frame.check, frame.kind)
+		}
+		if frame.source != vppAC10UnmatchedSource {
+			t.Fatalf("%s: source = %q, want %q", frame.check, frame.source, vppAC10UnmatchedSource)
+		}
+		if frame.target != vppcleartext.Host {
+			t.Fatalf("%s: target = %q, want %q", frame.check, frame.target, vppcleartext.Host)
+		}
+		if err := cleartextProbePacket(packets[i][:], frame); err != nil {
+			t.Fatalf("%s: cleartextProbePacket: %v", frame.check, err)
+		}
+		ip := packets[i][14:34]
+		if residual := ipv4HeaderChecksum(ip); residual != 0 {
+			t.Fatalf("%s: IPv4 header checksum residual = %#x, want 0", frame.check, residual)
+		}
+		if ip[9] != 1 {
+			t.Fatalf("%s: IPv4 protocol = %d, want ICMP (1)", frame.check, ip[9])
+		}
+		if packets[i][34] != 8 {
+			t.Fatalf("%s: ICMP type = %d, want Echo Request (8)", frame.check, packets[i][34])
+		}
+	}
+	if !bytes.Equal(packets[0][:], packets[1][:]) {
+		t.Fatal("discard and bypass catch-all probe packets differ on the wire; both stages must probe the exact same packet")
 	}
 }

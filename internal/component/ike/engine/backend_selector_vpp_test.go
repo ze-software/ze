@@ -68,14 +68,17 @@ vpn {
 	}
 }
 
-// VALIDATES: spec-ipsec-dataplane-selector AC-4 -- offline validateIPsecSections
+// VALIDATES: spec-ipsec-dataplane-selector AC-4 and
+// spec-ipsec-spd-final-discard-vpp-ospf AC-2 -- offline validateIPsecSections
 // enforces VPP's registered static BackendCapabilities: refuses missing
-// `vpn ipsec interface`, `unmatched discard` (explicit and default), non-zero
-// `life-bytes`/`life-packets`, `icmp-error-check true` (explicit and default),
-// and `df-bit set`, while accepting a valid VPP configuration and preserving
-// kernel offline `dscp-map 63` validation (test/parse/ipsec-dscp-map.ci).
-// PREVENTS: VPP-unsupported options slipping past `ze config validate` or
-// breaking kernel offline validation.
+// `vpn ipsec interface`, non-zero `life-bytes`/`life-packets`,
+// `icmp-error-check true` (explicit and default), and `df-bit set`, while
+// accepting `unmatched discard` (explicit and default) and `unmatched bypass`
+// on VPP, and preserving kernel offline `dscp-map 63` validation
+// (test/parse/ipsec-dscp-map.ci).
+// PREVENTS: VPP-unsupported options slipping past `ze config validate`, VPP
+// refusing `unmatched discard` statically, or breaking kernel offline
+// validation.
 func TestValidateIPsecSectionsEnforcesVPPBackendCapabilities(t *testing.T) {
 	origOverride := ikeDataplaneFn
 	ikeDataplaneFn = func() string { return "" }
@@ -103,7 +106,7 @@ func TestValidateIPsecSectionsEnforcesVPPBackendCapabilities(t *testing.T) {
 		t.Errorf("missing interface error = %v, want *opererr.Error with fix `set vpn ipsec interface <name>`", err)
 	}
 
-	// 2. Explicit and default `unmatched discard` refused.
+	// 2. Explicit and default `unmatched discard` accepted on VPP bound SPD.
 	for _, tc := range []struct {
 		name string
 		body string
@@ -111,16 +114,8 @@ func TestValidateIPsecSectionsEnforcesVPPBackendCapabilities(t *testing.T) {
 		{name: "explicit unmatched discard", body: `{"backend":"vpp","interface":"wan0","unmatched":"discard"}`},
 		{name: "default unmatched discard", body: `{"backend":"vpp","interface":"wan0"}`},
 	} {
-		err := validateIPsecSections(sectionOf(tc.body))
-		if err == nil {
-			t.Errorf("%s: accepted, want refusal", tc.name)
-			continue
-		}
-		if !errors.Is(err, dataplane.ErrNoNodeWideSPD) {
-			t.Errorf("%s: error %v does not wrap ErrNoNodeWideSPD", tc.name, err)
-		}
-		if opErr, ok := errors.AsType[*opererr.Error](err); !ok || opErr.Fix() != "set vpn ipsec unmatched bypass" {
-			t.Errorf("%s: error = %v, want fix `set vpn ipsec unmatched bypass`", tc.name, err)
+		if err := validateIPsecSections(sectionOf(tc.body)); err != nil {
+			t.Errorf("%s: refused: %v", tc.name, err)
 		}
 	}
 

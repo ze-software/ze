@@ -661,3 +661,69 @@ func TestVPPOperatorEntryLandsInTheWANSPD(t *testing.T) {
 		}
 	})
 }
+
+// VALIDATES: spec-ipsec-spd-final-discard-vpp-ospf AC-1 -- vppPriority maps
+// PriorityUnmatched (1<<32 - 1) to math.MinInt32 (-2147483648), ranking strictly
+// below the highest operator order (2147483647 -> -2147483647), and
+// policyInfoFromVPP reads math.MinInt32 back as PriorityUnmatched.
+// PREVENTS: PriorityUnmatched clamping to -math.MaxInt32 and tying with operator
+// `order 2147483647` where VPP patch 0109 breaks ties in favor of DISCARD.
+func TestVPPPriorityUnmatchedRanksBelowMaxOperatorOrder(t *testing.T) {
+	maxOperatorVPP := vppPriority(math.MaxInt32)
+	if maxOperatorVPP != -math.MaxInt32 {
+		t.Fatalf("vppPriority(math.MaxInt32) = %d, want %d", maxOperatorVPP, -math.MaxInt32)
+	}
+	catchAllVPP := vppPriority(PriorityUnmatched)
+	if catchAllVPP != math.MinInt32 {
+		t.Fatalf("vppPriority(PriorityUnmatched) = %d, want %d (math.MinInt32)", catchAllVPP, math.MinInt32)
+	}
+	if catchAllVPP >= maxOperatorVPP {
+		t.Fatalf("catch-all VPP priority %d must be strictly less than max operator order %d", catchAllVPP, maxOperatorVPP)
+	}
+
+	_, anyNet, _ := net.ParseCIDR("0.0.0.0/0")
+	ch := &readbackTestChannel{}
+	b := &vppBackend{
+		ch:                    ch,
+		resolveVPPIndex:       func(string) (uint32, error) { return 3, nil },
+		resolveInterfaceAddrs: func(string) ([]netip.Addr, error) { return []netip.Addr{netip.MustParseAddr("192.0.2.1")}, nil },
+	}
+	if err := b.SetPolicyInterface("wan0"); err != nil {
+		t.Fatalf("SetPolicyInterface: %v", err)
+	}
+	if err := b.InstallPolicy(SPParams{
+		Src: anyNet, Dst: anyNet, Dir: SADirIn, Action: SPActionDiscard,
+		Role: PolicyRoleCatchAll, Priority: PriorityUnmatched,
+	}); err != nil {
+		t.Fatalf("InstallPolicy(catch-all): %v", err)
+	}
+	var storedCatchAll *ipsec_types.IpsecSpdEntryV2
+	for i := range ch.spdEntries {
+		if ch.spdEntries[i].Policy == ipsec_types.IPSEC_API_SPD_ACTION_DISCARD {
+			storedCatchAll = &ch.spdEntries[i]
+		}
+	}
+	if storedCatchAll == nil || storedCatchAll.Priority != math.MinInt32 {
+		t.Fatalf("stored VPP catch-all entry = %+v, want Priority %d", storedCatchAll, math.MinInt32)
+	}
+
+	policies, err := b.ListPolicies()
+	if err != nil {
+		t.Fatalf("ListPolicies: %v", err)
+	}
+	var gotCatchAll *PolicyInfo
+	for i := range policies {
+		if policies[i].Role == PolicyRoleCatchAll {
+			gotCatchAll = &policies[i]
+		}
+	}
+	if gotCatchAll == nil {
+		t.Fatalf("ListPolicies missing PolicyRoleCatchAll row in %+v", policies)
+	}
+	if gotCatchAll.Priority != PriorityUnmatched {
+		t.Errorf("readback Priority = %d, want %d (PriorityUnmatched)", gotCatchAll.Priority, int(PriorityUnmatched))
+	}
+	if gotCatchAll.Action != SPActionDiscard {
+		t.Errorf("readback Action = %v, want SPActionDiscard", gotCatchAll.Action)
+	}
+}

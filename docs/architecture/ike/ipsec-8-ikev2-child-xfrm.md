@@ -95,10 +95,13 @@ Backends declare static validation metadata through `RegisterCapabilities` and
 queries `BackendCapabilitiesFor` during offline `ze config validate` and
 cross-backend reload verification. That check runs directly against the
 metadata, so the engine never instantiates the target backend or switches on
-backend names. VPP registers all four static checks (`vppValidateSAOptions`
-shared with `vppBackend.SAOptionsSupported`). Linux kernel XFRM registers no
-static capabilities, so offline validation keeps its existing DSCP parse
-contract while online commits check live kernel capabilities.
+backend names. VPP registers `PolicyInterfaceRequired: true`,
+`CatchAllUnavailable: false` (it enforces both `unmatched discard` and
+`unmatched bypass` on its bound WAN SPD), `SACountersUnavailable: true`, and
+`SAOptionsCheck: vppValidateSAOptions` (shared with
+`vppBackend.SAOptionsSupported`). Linux kernel XFRM registers no static
+capabilities, so offline validation keeps its existing DSCP parse contract while
+online commits check live kernel capabilities.
 
 The engine selects the active backend by `Load(ikeDataplaneNameFor(cfg))` at
 Stage 2 configuration, not by auto-detection. On reload,
@@ -1631,28 +1634,53 @@ outbound tunnel `PROTECT` entry also installs one refcounted, outbound-only
 `(local/32 -> remote/32, proto=ESP/AH)` BYPASS entry (`ensureTunnelEncapBypass`,
 `PolicyRoleTunnelEncapBypass`). Outer packets from `esp4/6-encrypt` then pass
 `ipsec4/6-output-feature`, while inbound AC-10 filtering stays strict. Every
-Child SA policy and every operator `vpn ipsec policy` entry carries
-`SPParams.IfIndex` 0 and lands in that bound WAN SPD, while non-zero kernel
-indexes (OSPF RFC 4552, `xfrmInterfaceExemptions`) stay refused with
-`dataplane.ErrNotSupported`. Because `vppBackend` declares
-`RequiresPolicyInterface`, `spdPlatformUnavailable` never treats a VPP refusal
-as a missing-OS stub: constrained non-TCP/UDP/SCTP selectors
-(`ErrSAOptionRefused`), unbound or conflicting WAN interfaces
-(`ErrPolicyInterfaceUnresolvable`, `ErrPolicyInterfaceSPDConflict`), VPP API
-errors, and `ErrNotSupported` all fail reload (`reconcileSPDPolicies`) and
-follow the install-log-doctor start-up rule (`installSPDPoliciesAtStart`).
+Child SA policy, operator `vpn ipsec policy` entry, and `PolicyRoleCatchAll`
+final entry carries `SPParams.IfIndex` 0 and lands in that bound WAN SPD, while
+non-zero kernel indexes (OSPF RFC 4552, `xfrmInterfaceExemptions`) stay refused
+with `dataplane.ErrNotSupported`.
+
+VPP declares `CatchAllSupported() == nil` and `CatchAllUnavailable: false` and
+omits `SADirFwd` (`!RequiresForwardPolicy()`, checked by `omitsCatchAllForward`),
+so `installUnmatched` and `removeUnmatchedWithAction` program and clean up `IN`
+and `OUT` `PolicyRoleCatchAll` entries for IPv4 and IPv6 on the bound WAN SPD.
+`vppPriority` maps `PriorityUnmatched` (`p > math.MaxInt32`) to `math.MinInt32`
+(`-2147483648`), strictly below the maximum operator `order 2147483647`
+(`-2147483647`), and `policyInfoFromVPP` reads `math.MinInt32` back as
+`PriorityUnmatched`. Template-free entries (`BYPASS`/`DISCARD`) upsert and match
+by selector (`vppSameSPDSelector`) in `recordedEntry` so changing or tearing
+down a `PolicyRoleCatchAll` entry succeeds cleanly even if the removal probe
+carries a different disposition. On an empty `vpn ipsec {}` block under
+`RequiresPolicyInterface()`, `applyConfigLocked` skips catch-all installation
+and calls `teardownEmptyPolicyInterfaceCatchAll`; when a deferred WAN interface
+binds at runtime, `retryPolicyInterface` re-runs `assertUnmatched` before
+`retryRefusedSPDPolicies` so the final entry sits in force ahead of deferred
+operator rules. Because `vppBackend` declares `RequiresPolicyInterface`,
+`spdPlatformUnavailable` never treats a VPP refusal as a missing-OS stub:
+constrained non-TCP/UDP/SCTP selectors (`ErrSAOptionRefused`), unbound or
+conflicting WAN interfaces (`ErrPolicyInterfaceUnresolvable`,
+`ErrPolicyInterfaceSPDConflict`), VPP API errors, and `ErrNotSupported` all
+fail reload (`reconcileSPDPolicies`) and follow the install-log-doctor
+start-up rule (`installSPDPoliciesAtStart`).
 VPP patch `0109`
 (`third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch`,
 `third_party/vpp-patches-v26.06/README.md`) enforces inbound BYPASS and DISCARD
 L4 matching, RFC 3948 UDP 4500 classification, priority ties, and hash-table
-exclusion. `TestVPPRealCleartextProbe` proves patch `0109` live. VPP patch
-`0110` (`third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch`)
+exclusion. `TestVPPRealCleartextProbe` and `TestVPPRealCleartextCatchAllProbe`
+prove patch `0109` and live `PolicyRoleCatchAll` `DISCARD`/`BYPASS`/removal
+end-to-end. VPP patch `0110`
+(`third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch`)
 fixes outer IPv4 checksum updates under `ENCAP_COPY_DF` (RFC 4301 Section 8.1
 `df-bit copy`). The `ipsec-vpp-tunnel` scenario proves it end to end
 (`docs/architecture/testing/interop.md`).
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface, SetPolicyInterface, ensureIKEBypass, ensureTunnelEncapBypass -->
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface, SetPolicyInterface, ensureIKEBypass, ensureTunnelEncapBypass, vppBackend.CatchAllSupported, vppPriority, vppBackend.recordedEntry, vppSameSPDSelector -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- vppBackend.policyInfoFromVPP -->
+<!-- source: internal/component/ike/engine/unmatched.go -- omitsCatchAllForward, removeUnmatchedWithAction -->
+<!-- source: internal/component/ike/engine/apply.go -- ikeEngineState.applyConfigLocked, ikeEngineState.teardownEmptyPolicyInterfaceCatchAll, ikeEngineState.retryPolicyInterface -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart, spdPlatformUnavailable -->
 <!-- source: internal/component/ike/engine/child.go -- isXFRMUnsupported -->
+<!-- test: internal/component/ike/dataplane/rfc4301_final_entry_vpp_test.go TestRFC4301VPPFinalSPDEntryHonorsUnmatchedLeaf, TestRFC4301VPPFinalSPDEntryRefusesInvalidDisposition -->
+<!-- test: internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go TestVPPRealCleartextProbe, TestVPPRealCleartextCatchAllProbe -->
+<!-- test: internal/component/ike/engine/vpp_unmatched_test.go TestVPPUnmatchedDiscardAcceptedAtVerifyAndApplied, TestVPPFinalEntryInstalledFirstRemovedLastAndEmptyConfigCleanup -->
 
 **Flat XFRM pair projection for operator SPD entries (`MaxSPDPolicyPairs = 256`).**
 An operator `vpn ipsec policy` entry accepts `policy:address-member` on both
@@ -1696,31 +1724,34 @@ migration proceeds.
 
 `unmatchedPolicies` (`engine/unmatched.go`) is the catch-all of RFC 4301 Section
 5: wildcard selectors at `PriorityUnmatched`, the largest u32 the kernel
-holds, so they are searched last. XFRM installs IN and OUT and explicitly sets
-the namespace FWD default; the optional backend strategy above explains its
-ownership and restoration. Other backends receive the builder's three-direction
-policy set. Ze establishes the final disposition rather than inherits the
-kernel's initial accept default. VPP has no node-wide SPD (`CatchAllSupported` returns
-`dataplane.ErrNoNodeWideSPD`), so it installs no node-wide catch-all yet. A DISCARD catch-all that is not installed is never a warning:
-config verify refuses `unmatched discard` when the loaded backend's
-`CatchAllSupported` (`dataplane.CatchAllInstaller`) says no, or when no
-dataplane is loaded, and `installUnmatched` returns an error for a discard
-install that fails, which fails a reload before the operator's entries, the
-cookie threshold or any peer change. A BYPASS catch-all that is not installed
-fails a reload the same way (no dataplane, no XFRM, a failed install), because
-without the entry an inbound packet meets no SPD-I entry at all (RFC 4301
-Section 5.2). The daemon's start is never refused for a failed install, of
-either disposition: it installs what the dataplane accepts, logs the rest at
-Error and `ze doctor` reports the catch-all not in force (the decision
-"A catch-all that fails to install at boot follows the start-up rule" above).
-Only a start with no dataplane loaded is refused. The one bypass neither installed nor refused is on a backend whose
-`CatchAllSupported` answers `dataplane.ErrNoNodeWideSPD` (VPP), one of the two open gaps on
-RFC4301-5.2-1 and RFC4301-5.2-9. On upstream VPP no inbound entry judges cleartext
-at all, catch-all or not, because VPP's SPD never examines it. Ze provides that
-verdict through VPP patches `0106` and `0109` (Decisions, option B; built and
-proven on real VPP, `third_party/vpp-patches-v26.06/README.md`, implemented
-under `spec-ipsec-vpp-policy-interface`; operator selection via
-`vpn ipsec backend vpp` under `ze_vpp` landed in `spec-ipsec-dataplane-selector`).
+holds (mapped to `math.MinInt32` on VPP), so they are searched last. XFRM
+installs IN and OUT and explicitly sets the namespace FWD default; the optional
+backend strategy above explains its ownership and restoration. VPP declares
+`CatchAllSupported() == nil` and `CatchAllUnavailable: false` for its bound WAN
+SPD, installing IN and OUT (`omitsCatchAllForward` skips `SADirFwd` when
+`RequiresPolicyInterface() && !RequiresForwardPolicy()`). Other backends receive
+the builder's three-direction policy set. Ze establishes the final disposition
+rather than inherits the kernel's initial accept default. A DISCARD catch-all
+that is not installed is never a warning: config verify refuses `unmatched
+discard` when the loaded backend's `CatchAllSupported`
+(`dataplane.CatchAllInstaller`) says no, or when no dataplane is loaded, and
+`installUnmatched` returns an error for a discard install that fails, which
+fails a reload before the operator's entries, the cookie threshold or any peer
+change. A BYPASS catch-all that is not installed fails a reload the same way
+(no dataplane, no XFRM, a failed install), because without the entry an inbound
+packet meets no SPD-I entry at all (RFC 4301 Section 5.2). The daemon's start
+is never refused for a failed install, of either disposition: it installs what
+the dataplane accepts, logs the rest at Error and `ze doctor` reports the
+catch-all not in force (the decision "A catch-all that fails to install at boot
+follows the start-up rule" above). Only a start with no dataplane loaded is
+refused. On upstream VPP no inbound entry judges cleartext at all, catch-all or
+not, because VPP's SPD never examines it. Ze provides that verdict through VPP
+patches `0106` and `0109` (Decisions, option B; built and proven on real VPP,
+`third_party/vpp-patches-v26.06/README.md`, implemented under
+`spec-ipsec-vpp-policy-interface`; operator selection via
+`vpn ipsec backend vpp` under `ze_vpp` landed in `spec-ipsec-dataplane-selector`,
+and bound-WAN catch-all enforcement landed in
+`spec-ipsec-spd-final-discard-vpp-ospf`).
 
 The catch-all sits at if_id 0, and a `vti bind` peer's Child SA policies sit at
 its XFRM interface's if_id (`resolveIfID`). Linux keeps one database per if_id
@@ -1747,11 +1778,13 @@ values of `unmatched`: an XFRM interface has no cleartext path, since
 `xfrmi_xmit` drops a packet whose lookup returns no state and
 `__xfrm_policy_check` rejects a tunnel-mode packet a template-free entry matched,
 so a BYPASS there would be listed as bypass while the kernel drops. The if_id
-comes from `boundInterfaceIfID`, the resolution `resolveIfID` uses for the Child
-SA policies, which refuses 0 (the node-wide SPD, and what a metadata-mode
-interface reports). A backend whose `CatchAllSupported` answers
-`dataplane.ErrNoNodeWideSPD` (VPP) keeps no if_id SPD and gets no interface
-catch-all.
+comes from `boundInterfaceIfID`, the resolution `resolveIfID` uses for the Child SA
+policies, which refuses 0 (the node-wide SPD, and what a metadata-mode interface
+reports). A backend that binds a single WAN SPD (`RequiresPolicyInterface`, VPP)
+or whose `CatchAllSupported` answers `dataplane.ErrNoNodeWideSPD` keeps no XFRM
+`if_id` SPD: `placeXFRMInterfaceEntries` checks `dp.RequiresPolicyInterface()`
+first and skips XFRM interface entries cleanly without logging
+`warnNoInterfaceCatchAll`.
 
 `planXFRMInterfaceEntries` reads the interface through the iface resolver
 (`readXFRMInterface` calling `iface.ResolveForBackend("kernel", name)` and
@@ -1773,7 +1806,7 @@ catch-all on a reload and prunes stale ones after it; the address worker
 (`followAddress`, on `addr-added`, `addr-removed` and `created`) rebuilds them,
 and `releaseSPD` removes them through the SPD ledger after the Child SA policies
 (`stopAllPeers` ran first) and before the node catch-all.
-<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- readXFRMInterface, planXFRMInterfaceEntries -->
+<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- readXFRMInterface, planXFRMInterfaceEntries, placeXFRMInterfaceEntries -->
 
 The IPv6 source entry would also pass a packet from that address routed out of
 another interface, so under DISCARD each source address gets a tunnel-source
@@ -1836,9 +1869,11 @@ deferred cleanup for a clean and an error return alike: `reEstablishFn` is
 cleared and the IKE sockets closed after the peers stop and before the release,
 so no session can install a policy behind it. This lifetime is the IKE engine's
 SPD only: OSPFv3 RFC 4552 manual keying (`internal/plugins/ospf/ipsec_install.go`)
-installs its own SAs and transport policies with no catch-all, and they are not
-released by the IKE engine. The
-engine records whether configuration reached the SPD writers (`spdApplied`);
+installs its own per-interface protocol-89 `PolicyRoleOSPFCatchAll` final
+`DISCARD` entries (`buildIPsecCatchAll`, `PriorityUnmatched`) first after
+protecting the socket and removes them last (`uninstallLocked`) via
+`policyOwners` (`yieldFinal` / `reinstateFinal`, `sharedPolicyKey` with `role`),
+outside IKE's `releaseSPD`. The engine records whether configuration reached the
 an SDK startup failure before it removes nothing, so a pre-existing policy it
 never managed survives.
 

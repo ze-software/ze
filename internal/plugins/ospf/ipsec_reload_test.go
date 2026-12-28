@@ -206,6 +206,12 @@ func TestIPsecInterfacesShareOneSA(t *testing.T) {
 		t.Fatalf("the sockets require %+v and %+v, want the one SA", asked["eth0"], asked["eth1"])
 	}
 	for _, policy := range kernel.pols {
+		if policy.Role == dataplane.PolicyRoleOSPFCatchAll {
+			if policy.ReqID != 0 {
+				t.Errorf("catch-all policy of interface index %d has reqid %#x, want 0", policy.IfIndex, policy.ReqID)
+			}
+			continue
+		}
 		if policy.ReqID != asked["eth0"].ReqID {
 			t.Errorf("a policy of interface index %d has reqid %#x, want %#x", policy.IfIndex, policy.ReqID, asked["eth0"].ReqID)
 		}

@@ -156,9 +156,23 @@ func TestIPsecInstallOnInterfaceUp(t *testing.T) {
 		}
 	}
 	// RFC requirement: RFC4552-11-3 positive -- an IPsec-enabled interface installs the
-	// out/in/fwd protect (require) policies into the SPD (installLocked, ipsec_install.go:329-337).
-	if len(fake.pols) != 3 {
-		t.Fatalf("InstallPolicy count = %d, want 3 (out/in/fwd)", len(fake.pols))
+	// out/in/fwd protect (require) policies into the SPD over out/in/fwd final DISCARD policies.
+	var protectCount, catchAllCount int
+	for _, p := range fake.pols {
+		if p.Role == dataplane.PolicyRoleOSPFCatchAll {
+			if p.Action != dataplane.SPActionDiscard {
+				t.Fatalf("catch-all policy dir=%d action = %d, want discard (%d)", p.Dir, p.Action, dataplane.SPActionDiscard)
+			}
+			catchAllCount++
+			continue
+		}
+		if p.Role != dataplane.PolicyRoleOSPF {
+			t.Fatalf("unexpected policy role %v (%+v)", p.Role, p)
+		}
+		protectCount++
+	}
+	if protectCount != 3 || catchAllCount != 3 {
+		t.Fatalf("InstallPolicy counts protect=%d catchAll=%d (total %d), want 3 protect + 3 catch-all (out/in/fwd)", protectCount, catchAllCount, len(fake.pols))
 	}
 }
 
@@ -183,8 +197,18 @@ func TestIPsecRemoveOnInterfaceDown(t *testing.T) {
 	inst.onInterfaceUp(testIfIndex, "eth1")
 	inst.onInterfaceDown(testIfIndex, "eth1")
 
-	if len(fake.removedPols) != 3 {
-		t.Errorf("RemovePolicyParams count = %d, want 3", len(fake.removedPols))
+	if len(fake.removedPols) != 6 {
+		t.Errorf("RemovePolicyParams count = %d, want 6 (3 protect then 3 catch-all)", len(fake.removedPols))
+	}
+	for idx := range 3 {
+		if idx < len(fake.removedPols) && fake.removedPols[idx].Role != dataplane.PolicyRoleOSPF {
+			t.Errorf("removed policy %d role = %v, want %v first", idx, fake.removedPols[idx].Role, dataplane.PolicyRoleOSPF)
+		}
+	}
+	for idx := 3; idx < len(fake.removedPols); idx++ {
+		if fake.removedPols[idx].Role != dataplane.PolicyRoleOSPFCatchAll {
+			t.Errorf("removed policy %d role = %v, want %v last", idx, fake.removedPols[idx].Role, dataplane.PolicyRoleOSPFCatchAll)
+		}
 	}
 	if len(fake.removedSAs) != 3 {
 		t.Errorf("RemoveSA count = %d, want 3 (ff02::5, ff02::6, link-local)", len(fake.removedSAs))
@@ -407,24 +431,39 @@ func TestIPsecPoliciesInterfaceScopedWildcard(t *testing.T) {
 	// RFC requirement: RFC4552-11-1 positive -- the IPsec barrier is around all OSPF traffic: the out/in/
 	// fwd proto-89 policies cover every inbound and outbound OSPF flow on the interface (all three
 	// directions asserted below; buildIPsecPolicies, ipsec_install.go:447-451).
-	dirs := map[dataplane.SADir]bool{}
+	protectDirs := map[dataplane.SADir]bool{}
+	catchAllDirs := map[dataplane.SADir]bool{}
 	for _, p := range fake.pols {
-		dirs[p.Dir] = true
 		if p.UpperProto != ospfv3transport.Protocol {
 			t.Errorf("policy dir=%d UpperProto = %d, want %d (OSPF)", p.Dir, p.UpperProto, ospfv3transport.Protocol)
 		}
 		if p.IfIndex != testIfIndex {
 			t.Errorf("policy dir=%d IfIndex = %d, want %d (RFC 4552 §6 interface scope)", p.Dir, p.IfIndex, testIfIndex)
 		}
+		assertWildcardV6(t, "policy src", p.Src)
+		assertWildcardV6(t, "policy dst", p.Dst)
+		if p.Role == dataplane.PolicyRoleOSPFCatchAll {
+			catchAllDirs[p.Dir] = true
+			if p.Action != dataplane.SPActionDiscard || p.Priority != dataplane.PriorityUnmatched {
+				t.Errorf("catch-all policy dir=%d action=%v priority=%d, want discard at PriorityUnmatched", p.Dir, p.Action, p.Priority)
+			}
+			continue
+		}
+		if p.Role != dataplane.PolicyRoleOSPF {
+			t.Errorf("unexpected policy role %v (%+v)", p.Role, p)
+			continue
+		}
+		protectDirs[p.Dir] = true
 		if p.Mode != dataplane.ModeTransport {
 			t.Errorf("policy dir=%d mode = %d, want transport", p.Dir, p.Mode)
 		}
-		assertWildcardV6(t, "policy src", p.Src)
-		assertWildcardV6(t, "policy dst", p.Dst)
 	}
 	for _, d := range []dataplane.SADir{dataplane.SADirOut, dataplane.SADirIn, dataplane.SADirFwd} {
-		if !dirs[d] {
-			t.Errorf("missing policy direction %d (want out/in/fwd)", d)
+		if !protectDirs[d] {
+			t.Errorf("missing protect policy direction %d (want out/in/fwd)", d)
+		}
+		if !catchAllDirs[d] {
+			t.Errorf("missing catch-all policy direction %d (want out/in/fwd)", d)
 		}
 	}
 }
@@ -709,9 +748,10 @@ func TestOSPFIPsecRemovalFailureIsReported(t *testing.T) {
 
 	log := sink.String()
 	lines := warnLines(log)
-	// Three policies, the three interface states and the neighbor's state.
-	if len(lines) != 7 {
-		t.Fatalf("WARN lines = %d, want 7 (3 policies, 3 interface states, 1 neighbor state):\n%s", len(lines), log)
+	// Three PROTECT policies, three catch-all DISCARD policies, three interface states and
+	// the neighbor's state.
+	if len(lines) != 10 {
+		t.Fatalf("WARN lines = %d, want 10 (3 protect, 3 catch-all, 3 interface states, 1 neighbor state):\n%s", len(lines), log)
 	}
 	for _, want := range []string{
 		`msg="OSPF IPsec could not remove the out security policy of interface eth1"`,

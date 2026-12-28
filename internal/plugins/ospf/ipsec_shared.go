@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
+	ospfv3transport "github.com/ze-software/ze/internal/plugins/ospf/v3/transport"
 )
 
 // ipsecSAIdentity is what every SA of one ipsec block has. Interfaces with the same one
@@ -59,11 +60,14 @@ type sharedState struct {
 	users  int
 }
 
-// sharedPolicyKey is the part of buildIPsecPolicies' selector that differs between two of
-// its policies. A second policy with it replaces the first in the kernel.
+// sharedPolicyKey is the part of an OSPF policy's identity that differs across
+// directions, interfaces, and policy roles (PolicyRoleOSPF PROTECT vs
+// PolicyRoleOSPFCatchAll DISCARD). Including role keeps PROTECT and DISCARD refcounted
+// independently even though they share the same kernel (dir, ifindex, proto 89) selector.
 type sharedPolicyKey struct {
 	dir     dataplane.SADir
 	ifindex int
+	role    dataplane.PolicyRole
 }
 
 type sharedPolicy struct {
@@ -194,11 +198,27 @@ func (s *sharedIPsecDataplane) removeLeftoverPoliciesLocked(dp ipsecDataplane) e
 		if !ours {
 			continue
 		}
-		if _, held := s.policies[sharedPolicyKey{dir: policy.Dir, ifindex: policy.IfIndex}]; held {
+		if _, held := s.policies[sharedPolicyKey{dir: policy.Dir, ifindex: policy.IfIndex, role: policy.Role}]; held {
 			continue
 		}
 		if err := dp.RemovePolicyParams(policy); err != nil && !ipsecEntryAbsent(err) {
 			return fmt.Errorf("delete the %s security policy of interface index %d, which nothing uses: %w", xfrmDirName(policy.Dir), policy.IfIndex, err)
+		}
+		// If removing a leftover PROTECT policy in-process reinstated its displaced
+		// OSPF catch-all DISCARD, remove that catch-all too unless held by an instance.
+		if installed[i].Displaced.Role == dataplane.PolicyRoleOSPFCatchAll {
+			catchAllKey := sharedPolicyKey{dir: policy.Dir, ifindex: policy.IfIndex, role: dataplane.PolicyRoleOSPFCatchAll}
+			if _, catchAllHeld := s.policies[catchAllKey]; !catchAllHeld {
+				catchAll := buildIPsecCatchAll(policy.IfIndex)
+				for j := range catchAll {
+					if catchAll[j].Dir != policy.Dir {
+						continue
+					}
+					if err := dp.RemovePolicyParams(catchAll[j]); err != nil && !ipsecEntryAbsent(err) {
+						return fmt.Errorf("delete the %s catch-all security policy of interface index %d, which nothing uses: %w", xfrmDirName(catchAll[j].Dir), catchAll[j].IfIndex, err)
+					}
+				}
+			}
 		}
 	}
 	return nil
@@ -218,26 +238,44 @@ func isOSPFIPsecSA(sa *dataplane.SAInfo) bool {
 	return hasOSPFMarks(sa.ReqID, sa.Mode) && sa.Src.IsUnspecified()
 }
 
-// ospfIPsecPolicy reports whether a listed policy is one that buildIPsecPolicies makes, and
-// answers what deletes it. Such a policy protects, is for one interface, and has the marks
-// of OSPF and the whole selector of an OSPF policy. The kernel deletes by the selector
-// alone, so the answer names ESP also for a policy that requires AH.
+// ospfIPsecPolicy reports whether a listed policy is one that buildIPsecPolicies or
+// buildIPsecCatchAll makes, and answers what deletes it.
+//
+// PROTECT policies carry OSPF marks (reqid in 0x054F0000..0x054FFFFF, transport mode),
+// interface scope, proto 89, and ::/0 -> ::/0. Template-free PolicyRoleOSPFCatchAll
+// DISCARD policies carry ReqID == 0, Mode == 0, and Role == PolicyRoleUnspecified across
+// restarts, so they are matched directly by selector (Action == SPActionDiscard,
+// Priority == PriorityUnmatched, UpperProto == 89, IfIndex > 0, IfID == 0, ::/0 -> ::/0).
 func ospfIPsecPolicy(p *dataplane.PolicyInfo) (dataplane.SPParams, bool) {
 	if p.PerSocket {
 		return dataplane.SPParams{}, false // The requirement on a socket, which goes with it.
 	}
-	if p.IfIndex == 0 {
+	if p.IfIndex <= 0 {
 		return dataplane.SPParams{}, false // For every interface, as those of IKE.
+	}
+	if p.IfID != 0 {
+		return dataplane.SPParams{}, false // XFRM interface policies carry a non-zero if_id.
+	}
+	listed := dataplane.SPParams{
+		Src: p.Src, Dst: p.Dst, SrcPort: p.SrcPort, DstPort: p.DstPort, Dir: p.Dir,
+		UpperProto: p.UpperProto, IfIndex: p.IfIndex, IfID: p.IfID,
+	}
+	if p.Action == dataplane.SPActionDiscard &&
+		p.Priority == dataplane.PriorityUnmatched &&
+		p.UpperProto == ospfv3transport.Protocol {
+		catchAll := buildIPsecCatchAll(p.IfIndex)
+		for i := range catchAll {
+			if dataplane.PolicySelectorsEqual(catchAll[i], listed) {
+				return catchAll[i], true
+			}
+		}
+		return dataplane.SPParams{}, false
 	}
 	if p.Action != dataplane.SPActionProtect {
 		return dataplane.SPParams{}, false
 	}
 	if !hasOSPFMarks(p.ReqID, p.Mode) {
 		return dataplane.SPParams{}, false
-	}
-	listed := dataplane.SPParams{
-		Src: p.Src, Dst: p.Dst, SrcPort: p.SrcPort, DstPort: p.DstPort, Dir: p.Dir,
-		UpperProto: p.UpperProto, IfIndex: p.IfIndex, IfID: p.IfID,
 	}
 	policies := buildIPsecPolicies(p.IfIndex, ipsecInterfaceConfig{})
 	for i := range policies {
@@ -364,7 +402,7 @@ func (s *sharedIPsecDataplane) InstallPolicy(p dataplane.SPParams) error {
 	if err != nil {
 		return err
 	}
-	key := sharedPolicyKey{dir: p.Dir, ifindex: p.IfIndex}
+	key := sharedPolicyKey{dir: p.Dir, ifindex: p.IfIndex, role: p.Role}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	held, ok := s.policies[key]
@@ -386,7 +424,7 @@ func (s *sharedIPsecDataplane) InstallPolicy(p dataplane.SPParams) error {
 // it counts the instance out also when the kernel cannot be reached, and removeLeftovers
 // looks again for a policy that stays.
 func (s *sharedIPsecDataplane) RemovePolicyParams(p dataplane.SPParams) error {
-	key := sharedPolicyKey{dir: p.Dir, ifindex: p.IfIndex}
+	key := sharedPolicyKey{dir: p.Dir, ifindex: p.IfIndex, role: p.Role}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if held, ok := s.policies[key]; ok {

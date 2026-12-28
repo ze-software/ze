@@ -2,6 +2,28 @@
   {
     "rid": "RFC4301-4.4.1-3",
     "polarity": "positive",
+    "unit": "internal/component/ike/dataplane/rfc4301_final_entry_vpp_test.go::TestRFC4301VPPFinalSPDEntryHonorsUnmatchedLeaf",
+    "unit-sha": "6fd753f4050c2bb9",
+    "claim-sha": "e7b5a59aa6e0b264",
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/vpp_policy.go::CatchAllSupported",
+    "producer-sha": "97b6859f57a57bb2",
+    "break": "line 536: \"return nil\" -\u003e \"return ErrNoNodeWideSPD\""
+  },
+  {
+    "rid": "RFC4301-4.4.1-3",
+    "polarity": "negative",
+    "unit": "internal/component/ike/dataplane/rfc4301_final_entry_vpp_test.go::TestRFC4301VPPFinalSPDEntryRefusesInvalidDisposition",
+    "unit-sha": "4c35577162aa4a23",
+    "claim-sha": "f575bf5bf8553b59",
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/vpp_policy.go::vppSPDSelector",
+    "producer-sha": "020b7fb42377fdff",
+    "break": "line 1856: \"!p.Action.isTemplateFree()\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC4301-4.4.1-3",
+    "polarity": "positive",
     "unit": "internal/component/ike/dataplane/rfc4301_xfrm_xfrmi_catchall_integration_linux_test.go::TestRFC4301InterfaceSPDDiscardsUnmatchedInKernel",
     "unit-sha": "743707e6208a58cc",
     "claim-sha": "46c01f36c5612b87",
@@ -86,5 +108,27 @@
     "producer": "internal/component/ike/engine/apply.go::releaseSPD",
     "producer-sha": "bc25c58957720449",
     "break": "line 1088: \"warnSPDLeft(dp, log)\" -\u003e \"warnSPDLeft(dp, log) \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC4301-4.4.1-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc4301_ospf_final_entry_test.go::TestRFC4301OSPFv3FinalSPDEntryInstalledFirstRemovedLast",
+    "unit-sha": "f4280088ed2ff5b6",
+    "claim-sha": "a72f48aa63720836",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecCatchAll",
+    "producer-sha": "72161420d8d8c6aa",
+    "break": "line 1029: \"Action:     dataplane.SPActionDiscard,\" -\u003e \"Action:     dataplane.SPActionBypass,\""
+  },
+  {
+    "rid": "RFC4301-4.4.1-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc4301_ospf_final_entry_test.go::TestRFC4301OSPFv3FinalSPDEntryRefusesFailedCatchAll",
+    "unit-sha": "d980469624de766b",
+    "claim-sha": "fb11cddeed4976e7",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ipsec_install.go::installLocked",
+    "producer-sha": "ee77b01db911d65a",
+    "break": "line 559: \"return fmt.Errorf(\\\"add the %s catch-all security policy: %w\\\", xfrmDirName(catchAll[index].Dir), err)\" -\u003e \"continue\""
   }
 ]

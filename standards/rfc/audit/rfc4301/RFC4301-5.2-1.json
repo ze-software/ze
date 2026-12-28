@@ -1,10 +1,13 @@
 {
   "code": {
-    "internal/component/ike/engine/apply.go::applyConfig": "fbb51c54309e104a",
-    "internal/component/ike/engine/unmatched.go::installUnmatched": "a1d68410eaf4feee",
-    "internal/component/ike/engine/unmatched_xfrm_interface.go::installXFRMInterfaceEntries": "3c38785e3e65004f"
+    "internal/component/ike/engine/apply.go::applyConfig": "50ba805a7121c77e",
+    "internal/component/ike/engine/apply.go::assertUnmatched": "2dcdf26cc9209a2d",
+    "internal/component/ike/engine/unmatched.go::installUnmatched": "8da8051d7b777c15",
+    "internal/component/ike/engine/unmatched.go::installUnmatchedAtStart": "80dd8de7bbf35344",
+    "internal/component/ike/engine/unmatched_xfrm_interface.go::installXFRMInterfaceEntries": "9dc6774babfd69bf",
+    "internal/component/ike/engine/unmatched_xfrm_interface.go::recordInterfaceCatchAllAtStart": "de125c69e0327cd9"
   },
-  "note": "Rejudged 2026-12-20 after e491218213 changed only a comment in applyConfig (apply.go), naming OnRoutingActivate in place of coord.OnPostStartup. Re-read RFC 4301 Section 4.4.1: 'if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded.' installUnmatched and installXFRMInterfaceEntries are unchanged. All three disclosed gap paths remain: VPP holds no node-wide SPD (vppPolicyInterface; CatchAllSupported answers ErrNoNodeWideSPD), OSPFv3 RFC 4552 manual-key entries (defaultDataplaneSource, buildIPsecPolicies) have no final DISCARD outside the IKE engine's window, and daemon startup continues after a refused catch-all, leaving unmatched inbound traffic delivered in a refused direction until restart or commit. Gap stands.",
+  "note": "Re-judged 2026-12-28 (independent /ze-rfc-audit mode rejudge) against RFC 4301 Section 4.4.1: 'Since the SPD-I is just a part of the SPD, if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded.' Under spec-ipsec-spd-final-discard-vpp-ospf, both VPP bound WAN SPD (CatchAllSupported() == nil, IN+OUT final DISCARD/BYPASS, empty-config teardown via teardownEmptyPolicyInterfaceCatchAll) and OSPFv3 RFC 4552 manual keying (per-interface proto-89 PolicyRoleOSPFCatchAll DISCARD via buildIPsecCatchAll) are closed. Consistent with the narrowed {gap} annotation, two gaps remain in code and no test tags this row: (1) operator-configured `unmatched bypass` passes unmatched inbound traffic in clear; (2) daemon startup catch-all refusal under owner ruling 5c of 2026-11-20 (assertUnmatched -> installUnmatchedAtStart, recordInterfaceCatchAllAtStart) continues startup with a doctor finding (doctor-ipsec-spd-catch-all-missing) instead of refusing, leaving unmatched inbound traffic delivered in a refused direction until restart or commit.",
   "requirement_sha": "627457a03bb75173",
   "verdict": "unimplemented"
 }

@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
-// VALIDATES: spec-ipsec-dataplane-selector AC-1 / AC-4 -- under ze_vpp builds,
-// "vpp" is registered as a production backend alongside "kernel" and declares
-// static BackendCapabilities matching vppBackend's runtime refusals (policy
-// interface required, catch-all unavailable, SA counters unavailable,
+// VALIDATES: spec-ipsec-dataplane-selector AC-1 / AC-4 and
+// spec-ipsec-spd-final-discard-vpp-ospf AC-2 -- under ze_vpp builds, "vpp" is
+// registered as a production backend alongside "kernel" and declares static
+// BackendCapabilities matching vppBackend's runtime refusals (policy interface
+// required, catch-all available on bound WAN SPD, SA counters unavailable,
 // ICMPErrorCheck refused, DFSet refused, while DFCopy/DFClear and copy/fixed
 // DSCP are accepted).
 // PREVENTS: offline `ze config validate` and cross-backend reload verification
@@ -37,8 +38,8 @@ func TestVPPBackendCapabilitiesStatic(t *testing.T) {
 	if !caps.PolicyInterfaceRequired {
 		t.Error("vpp PolicyInterfaceRequired = false, want true")
 	}
-	if !caps.CatchAllUnavailable {
-		t.Error("vpp CatchAllUnavailable = false, want true")
+	if caps.CatchAllUnavailable {
+		t.Error("vpp CatchAllUnavailable = true, want false")
 	}
 	if !caps.SACountersUnavailable {
 		t.Error("vpp SACountersUnavailable = false, want true")

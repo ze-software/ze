@@ -526,11 +526,14 @@ func (b *vppBackend) bindSPDToInterface(name string, swIfIndex uint32) error {
 	return nil
 }
 
-// CatchAllSupported refuses, for the reason vppPolicyInterface gives: a VPP SPD takes
-// effect only on the interfaces it is bound to, so VPP holds no entry bound to no
-// interface, and the engine's catch-all is exactly that entry.
+// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that matches
+// anything that is otherwise unmatched, and discards it."
+//
+// CatchAllSupported returns nil: VPP binds its single SPD to the configured WAN
+// interface (`vpn ipsec interface`) and enforces IN and OUT final entries (`DISCARD`
+// or `BYPASS`) on that bound SPD at math.MinInt32 (vppPriority).
 func (b *vppBackend) CatchAllSupported() error {
-	return fmt.Errorf("%w: vpp: an SPD entry applies only to the interfaces its SPD is bound to", ErrNoNodeWideSPD)
+	return nil
 }
 
 // AttachOverrideGuard declares there is nothing to guard: VPP's SPD lives in VPP, and
@@ -1452,6 +1455,15 @@ func (b *vppBackend) recordedEntry(p SPParams) (ipsec_types.IpsecSpdEntryV2, err
 				return held, nil
 			}
 		}
+		// Template-free entries (BYPASS/DISCARD) on the same bound WAN SPD and
+		// direction are uniquely identified by selector, so deletions and upserts
+		// match by selector even if the caller passes a differing disposition or
+		// priority (for example removing a DISCARD catch-all via a BYPASS template).
+		for _, held := range b.spdEntries {
+			if held.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT && vppSameSPDSelector(held, probe) {
+				return held, nil
+			}
+		}
 		return probe, fmt.Errorf(
 			"%w: vpp: this backend holds no SPD entry for this policy in SPD %d, so it never installed it or has removed it; list the SPD with 'vppctl show ipsec spd %d'",
 			ErrNotSupported, b.spdID, b.spdID)
@@ -1836,6 +1848,16 @@ func vppSPDSelector(p SPParams) (ipsec_types.IpsecSpdEntryV2, error) {
 			"%w: vpp: resolve action is a foreign VPP SPD disposition and cannot be installed",
 			ErrNotSupported)
 	}
+	// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that
+	// matches anything that is otherwise unmatched, and discards it."
+	//
+	// A final catch-all SPD entry must use a template-free disposition (BYPASS or
+	// DISCARD), never PROTECT or an unknown action.
+	if (p.Role == PolicyRoleCatchAll || p.Role == PolicyRoleInterfaceCatchAll || p.Role == PolicyRoleOSPFCatchAll) && !p.Action.isTemplateFree() {
+		return entry, fmt.Errorf(
+			"%w: vpp: final catch-all SPD entry must use a template-free disposition (bypass or discard), got action %d",
+			ErrNotSupported, p.Action)
+	}
 	action := vppSPDAction(p.Action)
 	priority := vppPriority(p.Priority)
 	// No entry a caller asks for ranks with or ahead of this backend's IKE BYPASS
@@ -1993,14 +2015,21 @@ func vppSPDAction(a SPAction) ipsec_types.IpsecSpdAction {
 // (VPP -100) is listed AHEAD of the Child SA policy (Ze 2000, VPP -2000), and two
 // policies added afterwards at VPP priority 7 and 8 sort ahead of both, highest first.
 // The chain is sorted DESCENDING, so the negation preserves the ranking.
+// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that matches
+// anything that is otherwise unmatched, and discards it."
+//
+// Operator `order` ranges from 1 to math.MaxInt32 (2147483647 -> -2147483647 in
+// VPP). Mapping PriorityUnmatched (and any priority above math.MaxInt32) to
+// math.MinInt32 (-2147483648) ensures the final catch-all ranks strictly below
+// every operator entry.
 func vppPriority(p int) int32 {
-	switch {
-	case p > math.MaxInt32:
-		p = math.MaxInt32
-	case p < -math.MaxInt32:
+	if p > math.MaxInt32 {
+		return math.MinInt32
+	}
+	if p < -math.MaxInt32 {
 		p = -math.MaxInt32
 	}
-	return int32(-p) //nolint:gosec // clamped to the int32 range on the two lines above
+	return int32(-p) //nolint:gosec // clamped to the int32 range on the lines above
 }
 
 // vppRange converts a CIDR selector to the address RANGE a VPP SPD entry takes.

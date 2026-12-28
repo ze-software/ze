@@ -175,6 +175,10 @@ type ikeEngineState struct {
 	// (doctor_spd_install.go).
 	unmatchedRefused *opererr.Error
 
+	// unmatchedAction records the last catch-all action passed to assertUnmatched so
+	// releaseSPD and empty-config teardown remove the exact disposition installed.
+	unmatchedAction dataplane.SPAction
+
 	// interfaceCatchAllRefused is each bound XFRM interface whose SPD catch-all the start
 	// could not install, by interface name; nil or empty when there is none
 	// (recordInterfaceCatchAllAtStart). A later install pass that puts that catch-all in,
@@ -449,6 +453,7 @@ func (s *ikeEngineState) teardownForBackendSwitchLocked() {
 	s.policyInterfaceRefused = nil
 	s.policyInterfaceRefusalCode = ""
 	s.unmatchedRefused = nil
+	s.unmatchedAction = 0
 	s.interfaceCatchAllRefused = nil
 	s.interfaceExemptionRefused = nil
 	s.xfrmEntries = nil
@@ -637,68 +642,79 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 		s.installedSPD = cfg.Policies
 		s.spdRefused = nil
 	}
+	emptyPolicyInterface := dp != nil && dp.RequiresPolicyInterface() && isEmptyIPsecConfig(cfg)
 	firstApply := !s.spdApplied
-	s.spdApplied = true
-	catchAllInForce, unmatchedErr := s.assertUnmatched(cfg.Unmatched, phase)
-	if unmatchedErr != nil {
-		return unmatchedErr
-	}
-	// The refusal of an implicit discard on the next commit judges the SPD as it is: a
-	// catch-all the start could not install whole is no discard in force.
-	discardInForce := catchAllInForce && cfg.Unmatched == dataplane.SPActionDiscard
-	if firstApply {
-		if err := applyApplicationOverride(dataplane.Get(), cfg.ApplicationOverride); err != nil {
-			s.discardInForce.Store(discardInForce)
-			return err
+	var catchAllInForce bool
+	var discardInForce bool
+	if emptyPolicyInterface {
+		// An empty `vpn ipsec {}` on a per-interface SPD backend (VPP) installs no
+		// catch-all and leaves no bound SPD or orphan entries behind.
+		s.pruneXFRMInterfaceEntries(dp, interfaceEntries)
+		s.discardInForce.Store(false)
+	} else {
+		s.spdApplied = true
+		var unmatchedErr error
+		catchAllInForce, unmatchedErr = s.assertUnmatched(dp, cfg.Unmatched, phase)
+		if unmatchedErr != nil {
+			return unmatchedErr
 		}
-	}
-	noFinalEntry := s.placeXFRMInterfaceEntries(dataplane.Get(), interfaceEntries)
-	s.pruneXFRMInterfaceEntries(dataplane.Get(), interfaceEntries)
-	s.discardInForce.Store(discardInForce)
-	switch {
-	case len(noFinalEntry) == 0:
-		// Every bound interface's SPD holds its final entry.
-	case phase == applyStartup:
-		// The start is never refused (owner decision 2026-11-20, 5c): the pass placed
-		// what it could, and each interface left without its final entry is logged and
-		// reported by `ze doctor`.
-		s.recordInterfaceCatchAllAtStart(noFinalEntry)
-	default:
-		return interfaceCatchAllRefused(noFinalEntry)
-	}
-	if phase == applyStartup {
-		// The start is never verified, so refuseImplicitDiscard and verifyICMPOverlap
-		// cannot run here. The implicit-discard line says the discard is in force, so
-		// it is not written when the catch-all is not: the Error line of assertUnmatched
-		// says what is.
-		if catchAllInForce {
-			warnImplicitDiscardAtStart(cfg, s.log)
+		// The refusal of an implicit discard on the next commit judges the SPD as it is: a
+		// catch-all the start could not install whole is no discard in force.
+		discardInForce = catchAllInForce && cfg.Unmatched == dataplane.SPActionDiscard
+		if firstApply {
+			if err := applyApplicationOverride(dataplane.Get(), cfg.ApplicationOverride); err != nil {
+				s.discardInForce.Store(discardInForce)
+				return err
+			}
 		}
-		warnICMPOverlapAtStart(cfg, s.log)
-		warnSPDOrderAtStart(cfg, s.log)
-		// RFC 4301 Section 7.4
-		warnForwardBypassAtStart(forward.pin(dataplane.Get()), cfg, s.log)
-	}
-	// RFC 4301 Section 4.4.1. The start installs every entry the dataplane holds and
-	// reports the rest (owner decision 2026-11-19, "Install, log, doctor"); a first apply
-	// that arrived as a reload can still be refused, so it is all or nothing, as every
-	// later reload above is.
-	switch {
-	case !firstApply:
-		// Reconciled above, before the catch-all was re-asserted.
-	case phase == applyStartup:
-		var outcome spdReconcile
-		s.installedSPD, s.spdRefused, outcome = installSPDPoliciesAtStart(forward.pin(dataplane.Get()), cfg.Policies, s.log)
-		s.spdForward = forward
-		s.recordSPDReconcile(outcome)
-	default:
-		outcome, err := reconcileSPDPolicies(forward.pin(dataplane.Get()), nil, cfg.Policies, s.log)
-		s.recordSPDReconcile(outcome)
-		if err != nil {
-			return err
+		noFinalEntry := s.placeXFRMInterfaceEntries(dataplane.Get(), interfaceEntries)
+		s.pruneXFRMInterfaceEntries(dataplane.Get(), interfaceEntries)
+		s.discardInForce.Store(discardInForce)
+		switch {
+		case len(noFinalEntry) == 0:
+			// Every bound interface's SPD holds its final entry.
+		case phase == applyStartup:
+			// The start is never refused (owner decision 2026-11-20, 5c): the pass placed
+			// what it could, and each interface left without its final entry is logged and
+			// reported by `ze doctor`.
+			s.recordInterfaceCatchAllAtStart(noFinalEntry)
+		default:
+			return interfaceCatchAllRefused(noFinalEntry)
 		}
-		s.installedSPD = cfg.Policies
-		s.spdForward = forward
+		if phase == applyStartup {
+			// The start is never verified, so refuseImplicitDiscard and verifyICMPOverlap
+			// cannot run here. The implicit-discard line says the discard is in force, so
+			// it is not written when the catch-all is not: the Error line of assertUnmatched
+			// says what is.
+			if catchAllInForce {
+				warnImplicitDiscardAtStart(cfg, s.log)
+			}
+			warnICMPOverlapAtStart(cfg, s.log)
+			warnSPDOrderAtStart(cfg, s.log)
+			// RFC 4301 Section 7.4
+			warnForwardBypassAtStart(forward.pin(dataplane.Get()), cfg, s.log)
+		}
+		// RFC 4301 Section 4.4.1. The start installs every entry the dataplane holds and
+		// reports the rest (owner decision 2026-11-19, "Install, log, doctor"); a first apply
+		// that arrived as a reload can still be refused, so it is all or nothing, as every
+		// later reload above is.
+		switch {
+		case !firstApply:
+			// Reconciled above, before the catch-all was re-asserted.
+		case phase == applyStartup:
+			var outcome spdReconcile
+			s.installedSPD, s.spdRefused, outcome = installSPDPoliciesAtStart(forward.pin(dataplane.Get()), cfg.Policies, s.log)
+			s.spdForward = forward
+			s.recordSPDReconcile(outcome)
+		default:
+			outcome, err := reconcileSPDPolicies(forward.pin(dataplane.Get()), nil, cfg.Policies, s.log)
+			s.recordSPDReconcile(outcome)
+			if err != nil {
+				return err
+			}
+			s.installedSPD = cfg.Policies
+			s.spdForward = forward
+		}
 	}
 
 	// RFC 7296 Section 2.6. Published before any peer is reconciled, so an initiation
@@ -744,6 +760,9 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 		s.startupCfg = plan
 	} else {
 		s.reconcile(plan)
+	}
+	if emptyPolicyInterface {
+		s.teardownEmptyPolicyInterfaceCatchAll(dp)
 	}
 
 	// The `respond` peers named by DNS: a new or renamed one matches nothing until the
@@ -835,10 +854,23 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 		}
 		return
 	}
-	if s.policyInterfaceRefused != nil {
-		s.log.Info("ike: IPsec WAN policy interface bound", "interface", ifaceName)
+	if s.policyInterfaceRefused != nil || s.unmatchedRefused != nil {
+		if s.policyInterfaceRefused != nil {
+			s.log.Info("ike: IPsec WAN policy interface bound", "interface", ifaceName)
+		}
 		s.policyInterfaceRefused = nil
 		s.policyInterfaceRefusalCode = ""
+		// RFC 4301 Section 4.4.1: re-assert the final catch-all BEFORE retrying
+		// deferred operator SPD entries so the final entry sits in force first.
+		if s.applied != nil {
+			catchAllInForce, err := s.assertUnmatched(dp, s.applied.Unmatched, applyStartup)
+			if err != nil {
+				s.log.Error("ike: could not install the SPD catch-all after WAN interface bound",
+					"interface", ifaceName, "error", err, "code", codeDoctorIPsecSPDCatchAllMissing)
+			} else {
+				s.discardInForce.Store(catchAllInForce && s.applied.Unmatched == dataplane.SPActionDiscard)
+			}
+		}
 		s.retryRefusedSPDPolicies(dp)
 	}
 }
@@ -897,33 +929,61 @@ func policyInterfaceRefusal(ifaceName string, err error) (*opererr.Error, string
 // assertUnmatched installs the SPD catch-all `unmatched` names, on every apply, and
 // answers whether the whole catch-all is in force. The caller holds applyMu.
 //
+// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that matches
+// anything that is otherwise unmatched, and discards it."
+//
 // A reload answers a refusal as its error, so the apply is refused (installUnmatched).
 // The start answers none but a missing dataplane (installUnmatchedAtStart): it installs
 // every entry the dataplane accepts, logs the refusal at Error, records it for the
 // ipsec-spd-install doctor check and lets the apply go on (owner decision 2026-11-20,
 // 5c). The access-security door trap "A refusal added for reload also ran at startup"
 // is why the two deliveries take different functions here.
-func (s *ikeEngineState) assertUnmatched(action dataplane.SPAction, phase applyPhase) (bool, error) {
+func (s *ikeEngineState) assertUnmatched(dp dataplane.Dataplane, action dataplane.SPAction, phase applyPhase) (bool, error) {
 	if phase == applyReload {
-		if err := installUnmatched(dataplane.Get(), action, s.log); err != nil {
+		if err := installUnmatched(dp, action, s.log); err != nil {
 			return false, err
 		}
+		s.unmatchedAction = action
 		s.unmatchedRefused = nil
 		return true, nil
 	}
-	err := installUnmatchedAtStart(dataplane.Get(), action, s.log)
+	err := installUnmatchedAtStart(dp, action, s.log)
 	if err == nil {
+		s.unmatchedAction = action
 		s.unmatchedRefused = nil
 		return true, nil
 	}
 	if errors.Is(err, errUnmatchedNoDataplane) {
 		return false, err
 	}
+	s.unmatchedAction = action
 	refusal := unmatchedStartRefusal(action, err)
 	s.log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),
 		refusal.LogAttrs(slog.String("code", codeDoctorIPsecSPDCatchAllMissing))...)
 	s.unmatchedRefused = refusal
 	return false, nil
+}
+
+func (s *ikeEngineState) catchAllActionForRemoval() dataplane.SPAction {
+	if s.unmatchedAction == dataplane.SPActionDiscard {
+		return dataplane.SPActionDiscard
+	}
+	return dataplane.SPActionBypass
+}
+
+func (s *ikeEngineState) teardownEmptyPolicyInterfaceCatchAll(dp dataplane.Dataplane) {
+	if !s.spdApplied {
+		return
+	}
+	if warnSPDLeft(dp, s.log) {
+		return
+	}
+	removeUnmatchedWithAction(dp, s.catchAllActionForRemoval(), s.log, s.issueRaiser)
+	// refuse-by-default: guards applyConfigLocked -- empty-config teardown removed the catch-all, so re-enabling vpn ipsec takes the first-apply SPD path.
+	s.spdApplied = false
+	s.unmatchedAction = 0
+	s.unmatchedRefused = nil
+	s.discardInForce.Store(false)
 }
 
 // recordESPFormTUN opens and closes the TUN clone device the dual-form receiver needs,
@@ -1375,5 +1435,6 @@ func (s *ikeEngineState) releaseSPD(dp dataplane.Dataplane, log *slog.Logger) {
 	if warnSPDLeft(dp, log) {
 		return
 	}
-	removeUnmatched(dp, log, s.issueRaiser)
+	removeUnmatchedWithAction(dp, s.catchAllActionForRemoval(), log, s.issueRaiser)
+	s.unmatchedAction = 0
 }

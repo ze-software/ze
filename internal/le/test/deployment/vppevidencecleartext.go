@@ -57,9 +57,11 @@ const (
 	vppCleartextAddress      = vppcleartext.Host + "/24"
 	vppCleartextProbeTest    = "^TestVPPRealCleartextProbe$"
 	vppReadbackProbeTest     = "^TestVPPRealReadbackProbe$"
+	vppCatchAllProbeTest     = "^TestVPPRealCleartextCatchAllProbe$"
 	vppIPsecAPISocketEnv     = "ZE_VPP_IPSEC_API_SOCKET"
 	vppIPsecInterfaceEnv     = "ZE_VPP_IPSEC_INTERFACE"
 	vppIPsecSPDIDEnv         = "ZE_VPP_IPSEC_SPD_ID"
+	vppIPsecCatchAllStageEnv = "ZE_VPP_IPSEC_CATCHALL_STAGE"
 	vppIPsecSA1PacketsEnv    = "ZE_VPP_IPSEC_SA1_PACKETS"
 	vppIPsecSA1BytesEnv      = "ZE_VPP_IPSEC_SA1_BYTES"
 	vppIPsecSA2PacketsEnv    = "ZE_VPP_IPSEC_SA2_PACKETS"
@@ -96,6 +98,9 @@ const (
 	vppShowIPsecSACmd              = "show ipsec sa"
 	vppCleartextInstallCheck       = "probe-install"
 	vppCleartextReadbackCheck      = "probe-readback"
+	vppCatchAllDiscardInstallCheck = "probe-catchall-discard-install"
+	vppCatchAllBypassInstallCheck  = "probe-catchall-bypass-install"
+	vppCatchAllRemoveCheck         = "probe-catchall-remove"
 	vppCheckESPUnmatched           = "probe-esp-unmatched"
 	vppCheckESPUDP4500Unmatched    = "probe-esp-udp4500-unmatched"
 	vppSA1Prefix                   = "SA #1: "
@@ -435,6 +440,24 @@ var vppAC10ProbeFrames = []vppCleartextProbeFrame{
 		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputDiscard, 1}, {vppIPsecInputBypass, 0}}},
 }
 
+// vppCatchAllProbeFrames holds the live bound-WAN catch-all probe frames run
+// AFTER runReadbackProbe completes. Both send the identical unmatched non-IKE
+// inbound ICMP echo (from vppAC10UnmatchedSource to vppcleartext.Host), first
+// with PolicyRoleCatchAll SPActionDiscard installed and then after upserting
+// PolicyRoleCatchAll SPActionBypass on the same selector.
+var vppCatchAllProbeFrames = []vppCleartextProbeFrame{
+	{check: "probe-catchall-discard", stream: "ca-discard", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+		kind:  vppProbePacketICMP,
+		entry: "the bound WAN PolicyRoleCatchAll DISCARD entry (0.0.0.0/0 -> 0.0.0.0/0, PriorityUnmatched)",
+		owed:  "RFC 4301 Section 4.4.1 and Section 5.2 require unmatched inbound cleartext dropped under unmatched discard",
+		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputDiscard, 1}, {vppIPsecInputNoMatch, 0}, {vppIPsecInputBypass, 0}}},
+	{check: "probe-catchall-bypass", stream: "ca-bypass", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+		kind:  vppProbePacketICMP,
+		entry: "the bound WAN PolicyRoleCatchAll BYPASS entry (0.0.0.0/0 -> 0.0.0.0/0, PriorityUnmatched)",
+		owed:  "unmatched bypass must forward the identical unmatched inbound cleartext after upserting over DISCARD",
+		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputBypass, 1}, {vppIPsecInputDiscard, 0}, {vppIPsecInputNoMatch, 0}}},
+}
+
 // vppTraceFate is what VPP's trace shows became of one probe frame.
 type vppTraceFate uint8
 
@@ -591,8 +614,98 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 		return nil, err
 	}
 	checks[0].Evidence = tailLines(spd)
-	checks = append(checks, v.runReadbackProbe(container, probe, spdID, sa1Before, sa2Before))
+	readbackCheck := v.runReadbackProbe(container, probe, spdID, sa1Before, sa2Before)
+	checks = append(checks, readbackCheck)
+	if readbackCheck.Verdict != VPPProofPass {
+		return checks, nil
+	}
+	catchAllChecks, err := v.runCatchAllProbe(container, work, probe, spdID)
+	if err != nil {
+		return nil, err
+	}
+	checks = append(checks, catchAllChecks...)
 	return checks, nil
+}
+
+func (v *VPP) runCatchAllProbeStage(container, probe, spdID, stage, checkName, detail string) VPPCheck {
+	output, ok := v.containerTextWith(container, []interoplab.EnvironmentVariable{
+		{Name: vppIPsecAPISocketEnv, Value: vppIPsecAPISocketPath},
+		{Name: vppIPsecInterfaceEnv, Value: vppCleartextInterface},
+		{Name: vppIPsecSPDIDEnv, Value: spdID},
+		{Name: vppIPsecCatchAllStageEnv, Value: stage},
+	}, probe, "-test.run", vppCatchAllProbeTest, "-test.v")
+	if !ok {
+		return failVPPCheck(checkName,
+			tbDetail("the IKE dataplane backend failed live VPP catch-all stage ", stage), output, nil)
+	}
+	if err := parseCatchAllStageProbe(output, stage); err != nil {
+		return failVPPCheck(checkName, err.Error(), output, nil)
+	}
+	return passVPPCheck(checkName, detail)
+}
+
+// runCatchAllProbe drives the live bound-WAN PolicyRoleCatchAll lifecycle
+// AFTER runReadbackProbe completes: installs DISCARD and traces an unmatched
+// inbound ICMP packet, upserts BYPASS on the same selector and traces the
+// identical packet, then removes the catch-all via RemovePolicyParams.
+func (v *VPP) runCatchAllProbe(container, work, probe, spdID string) ([]VPPCheck, error) {
+	checks := make([]VPPCheck, 0, 5)
+
+	discardInstall := v.runCatchAllProbeStage(container, probe, spdID, "discard", vppCatchAllDiscardInstallCheck,
+		tbDetail("real VPP SPD ", spdID, " accepted PolicyRoleCatchAll SPActionDiscard at PriorityUnmatched"))
+	checks = append(checks, discardInstall)
+	if discardInstall.Verdict != VPPProofPass {
+		return checks, nil
+	}
+
+	discardTrace, err := v.traceCleartextFrame(container, work, vppCatchAllProbeFrames[0])
+	if err != nil {
+		return nil, err
+	}
+	checks = append(checks, discardTrace)
+	if discardTrace.Verdict != VPPProofPass {
+		return checks, nil
+	}
+
+	bypassInstall := v.runCatchAllProbeStage(container, probe, spdID, "bypass", vppCatchAllBypassInstallCheck,
+		tbDetail("real VPP SPD ", spdID, " upserted PolicyRoleCatchAll SPActionBypass over DISCARD at PriorityUnmatched"))
+	checks = append(checks, bypassInstall)
+	if bypassInstall.Verdict != VPPProofPass {
+		return checks, nil
+	}
+
+	bypassTrace, err := v.traceCleartextFrame(container, work, vppCatchAllProbeFrames[1])
+	if err != nil {
+		return nil, err
+	}
+	checks = append(checks, bypassTrace)
+	if bypassTrace.Verdict != VPPProofPass {
+		return checks, nil
+	}
+
+	removeCheck := v.runCatchAllProbeStage(container, probe, spdID, "remove", vppCatchAllRemoveCheck,
+		tbDetail("real VPP SPD ", spdID, " cleanly removed PolicyRoleCatchAll via RemovePolicyParams"))
+	checks = append(checks, removeCheck)
+	return checks, nil
+}
+
+// parseCatchAllStageProbe verifies that TestVPPRealCleartextCatchAllProbe
+// completed without skipping and emitted catchall-<stage>-ok.
+func parseCatchAllStageProbe(output, stage string) error {
+	if strings.Contains(output, "SKIP") {
+		return errors.New("the catch-all probe skipped; it must program VPP")
+	}
+	want := tbDetail("catchall-", stage, "-ok")
+	for line := range strings.SplitSeq(output, "\n") {
+		rest, found := strings.CutPrefix(strings.TrimSpace(line), vppcleartext.ReportPrefix)
+		if !found {
+			continue
+		}
+		if strings.TrimSpace(rest) == want {
+			return nil
+		}
+	}
+	return errors.New(tbDetail("the catch-all probe reported no ", want, " line: ", output))
 }
 
 // runReadbackProbe runs TestVPPRealReadbackProbe against the same live VPP

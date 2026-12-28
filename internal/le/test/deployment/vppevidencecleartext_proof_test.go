@@ -641,3 +641,55 @@ func TestJudgeTwoSACountersEnforcesCrossSAIsolation(t *testing.T) {
 		t.Fatal("probe-ike-udp4500-keepalive must not check SA counters")
 	}
 }
+
+// VALIDATES: judgeCleartextFrame passes vppCatchAllProbeFrames[0] (DISCARD)
+// only when VPP drops with IPSec policy discard = 1 (and not_matched = 0,
+// bypass = 0), and passes vppCatchAllProbeFrames[1] (BYPASS) only when VPP
+// forwards with IPSec policy bypass = 1 (and discard = 0, not_matched = 0).
+// PREVENTS: silent fallbacks to no-match or reversed catch-all verdicts from
+// passing the live VPP deployment probe.
+func TestJudgeCatchAllProbeFrames(t *testing.T) {
+	forwarded := cleartextTrace("pg-input", "ethernet-input", "ip4-input", "ipsec4-input-feature", "ip4-lookup", "ip4-local")
+	dropped := cleartextTrace("pg-input", "ethernet-input", "ip4-input", "ipsec4-input-feature", "error-drop")
+
+	discardCounts := cleartextCounts(
+		vppCleartextCount{vppIPsecInputReceived, 1},
+		vppCleartextCount{vppIPsecInputDiscard, 1},
+	)
+	bypassCounts := cleartextCounts(
+		vppCleartextCount{vppIPsecInputReceived, 1},
+		vppCleartextCount{vppIPsecInputBypass, 1},
+	)
+	noMatchCounts := cleartextCounts(
+		vppCleartextCount{vppIPsecInputReceived, 1},
+		vppCleartextCount{vppIPsecInputNoMatch, 1},
+	)
+
+	discardFrame := vppCatchAllProbeFrames[0]
+	if got := judgeCleartextFrame(discardFrame, true, "", dropped, discardCounts); got.Verdict != VPPProofPass {
+		t.Fatalf("DISCARD catch-all drop judged %v: %s", got.Verdict, got.Detail)
+	}
+	if got := judgeCleartextFrame(discardFrame, true, "", forwarded, discardCounts); got.Verdict != VPPProofFail {
+		t.Fatalf("forwarded DISCARD catch-all frame judged %v, want fail", got.Verdict)
+	}
+	if got := judgeCleartextFrame(discardFrame, true, "", dropped, noMatchCounts); got.Verdict != VPPProofFail {
+		t.Fatalf("DISCARD catch-all frame counted as no-match judged %v, want fail", got.Verdict)
+	}
+	if got := judgeCleartextFrame(discardFrame, true, "", dropped, bypassCounts); got.Verdict != VPPProofFail {
+		t.Fatalf("DISCARD catch-all frame counted as bypass judged %v, want fail", got.Verdict)
+	}
+
+	bypassFrame := vppCatchAllProbeFrames[1]
+	if got := judgeCleartextFrame(bypassFrame, true, "", forwarded, bypassCounts); got.Verdict != VPPProofPass {
+		t.Fatalf("BYPASS catch-all forward judged %v: %s", got.Verdict, got.Detail)
+	}
+	if got := judgeCleartextFrame(bypassFrame, true, "", dropped, bypassCounts); got.Verdict != VPPProofFail {
+		t.Fatalf("dropped BYPASS catch-all frame judged %v, want fail", got.Verdict)
+	}
+	if got := judgeCleartextFrame(bypassFrame, true, "", forwarded, noMatchCounts); got.Verdict != VPPProofFail {
+		t.Fatalf("BYPASS catch-all frame counted as no-match judged %v, want fail", got.Verdict)
+	}
+	if got := judgeCleartextFrame(bypassFrame, true, "", forwarded, discardCounts); got.Verdict != VPPProofFail {
+		t.Fatalf("BYPASS catch-all frame counted as discard judged %v, want fail", got.Verdict)
+	}
+}

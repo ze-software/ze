@@ -3,22 +3,22 @@
     "rid": "RFC4552-11-1",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard",
-    "unit-sha": "2b5ddb3bbf57ca44",
+    "unit-sha": "ac1e7f0193239ccd",
     "claim-sha": "80469c92164c7807",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies",
     "producer-sha": "a3902a723d7c65ce",
-    "break": "body of buildIPsecPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1059: \"UpperProto: ospfv3transport.Protocol,\" -\u003e \"UpperProto: 0,\""
   },
   {
     "rid": "RFC4552-11-1",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc4552_barrier_test.go::TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection",
-    "unit-sha": "c31724f243ea9c67",
+    "unit-sha": "223fca048e1f7cda",
     "claim-sha": "100d17b2015f302d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies",
     "producer-sha": "a3902a723d7c65ce",
-    "break": "body of buildIPsecPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1059: \"UpperProto: ospfv3transport.Protocol,\" -\u003e \"UpperProto: 0,\""
   }
 ]

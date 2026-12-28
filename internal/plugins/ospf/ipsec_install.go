@@ -147,6 +147,7 @@ type installedIPsec struct {
 	ifindex int
 	// reqid binds the interface's socket and policies to its SAs (claimReqID).
 	reqid    uint32
+	catchAll []dataplane.SPParams
 	policies []dataplane.SPParams
 	// sas holds the states an interface has for as long as it is protected: the two
 	// multicast groups and its own link-local. The per-adjacency ones are in neighbors.
@@ -504,11 +505,13 @@ func (i *ipsecInstaller) linkLocalLocked(name string) netip.Addr {
 	return local
 }
 
-// installLocked puts the requirement on the interface's socket, then installs its
-// destination-scoped transport-mode SAs, then its proto-89 policies. The socket comes
-// first, so it refuses clear packets through every later step, and the SAs come before the
-// policies, so a require-policy never predates its SA. On an error it leaves no kernel
-// entry behind, and the caller closes the socket.
+// installLocked puts the requirement on the interface's socket, installs the
+// per-interface proto-89 final DISCARD policies first, then its destination-scoped
+// transport-mode SAs, then its proto-89 PROTECT policies. The socket comes first, so it
+// refuses clear packets through every later step; the catch-all DISCARD comes before
+// SAs and PROTECT so unmatched OSPF traffic is discarded from the start and reinstated
+// atomically if PROTECT is removed later. On an error it leaves no kernel entry behind,
+// and the caller closes the socket.
 func (i *ipsecInstaller) installLocked(ifindex int, name string, local netip.Addr, spec ipsecInterfaceConfig) error {
 	// The link-local is the destination the inbound unicast SA is keyed on, so there is
 	// nothing to install without it.
@@ -540,12 +543,23 @@ func (i *ipsecInstaller) installLocked(ifindex int, name string, local netip.Add
 			return fmt.Errorf("require IPsec on the OSPF socket: %w", err)
 		}
 	}
+	// RFC 4301 Section 4.4.1: place the per-interface proto-89 final DISCARD entry
+	// beneath the interface's PROTECT policies before SAs or PROTECT are installed.
+	catchAll := buildIPsecCatchAll(ifindex)
 	// One state per destination the interface already has (the two groups and its own
 	// link-local); a neighbor's arrives later through onNeighborSeen.
 	sas := buildIPsecInterfaceSAs(ifindex, local, spec)
 	policies := buildIPsecPolicies(ifindex, spec)
 
 	rec := installedIPsec{spec: spec, ifindex: ifindex, reqid: reqid, neighbors: make(map[types.RouterID]netip.Addr)}
+	for index := range catchAll {
+		if err := dp.InstallPolicy(catchAll[index]); err != nil {
+			i.metrics.failures.With(name, "policy-install").Inc()
+			i.uninstallLocked(dp, name, rec)
+			return fmt.Errorf("add the %s catch-all security policy: %w", xfrmDirName(catchAll[index].Dir), err)
+		}
+		rec.catchAll = append(rec.catchAll, catchAll[index])
+	}
 	for index := range sas {
 		sa := &sas[index]
 		sa.ReqID = reqid
@@ -713,7 +727,10 @@ func (i *ipsecInstaller) removeLocked(name string) {
 	i.log.Info("ospf ipsec: removed", "interface", name)
 }
 
-// uninstallLocked deletes every kernel entry rec holds and reports each one that stays.
+// uninstallLocked deletes every kernel entry rec holds in reverse barrier order
+// (PROTECT policies first so policyOwners.reinstateFinal atomically restores DISCARD,
+// then SAs, then the PolicyRoleOSPFCatchAll DISCARD policies last) and reports each one
+// that stays.
 func (i *ipsecInstaller) uninstallLocked(dp ipsecDataplane, name string, rec installedIPsec) {
 	for idx := range rec.policies {
 		if err := dp.RemovePolicyParams(rec.policies[idx]); err != nil {
@@ -731,6 +748,12 @@ func (i *ipsecInstaller) uninstallLocked(dp ipsecDataplane, name string, rec ins
 	for id, addr := range rec.neighbors {
 		if err := dp.RemoveSA(rec.spec.SPI, addr.AsSlice(), proto); err != nil {
 			i.reportSARemoval(name, neighborOwner(name, id), rec.spec.SPI, addr.AsSlice(), rec.spec.Protocol, err)
+		}
+	}
+	// RFC 4301 Section 4.4.1: remove the nominal final DISCARD entries last.
+	for idx := range rec.catchAll {
+		if err := dp.RemovePolicyParams(rec.catchAll[idx]); err != nil {
+			i.reportPolicyRemoval(name, rec.catchAll[idx], err)
 		}
 	}
 }
@@ -988,6 +1011,33 @@ func ipsecReplayWindowFor(dir dataplane.SADir, c ipsecInterfaceConfig) uint8 {
 		return 0
 	}
 	return uint8(c.ReplayWindow)
+}
+
+// buildIPsecCatchAll builds the out/in/fwd per-interface protocol-89 final DISCARD
+// policies placed beneath the interface's PROTECT policies, so unmatched OSPFv3 traffic
+// on this interface is discarded even when no IKE catch-all is active or PROTECT is
+// absent.
+//
+// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that matches
+// anything that is otherwise unmatched, and discards it."
+func buildIPsecCatchAll(ifindex int) []dataplane.SPParams {
+	mk := func(dir dataplane.SADir) dataplane.SPParams {
+		return dataplane.SPParams{
+			Src:        ospfWildcardNet(),
+			Dst:        ospfWildcardNet(),
+			Dir:        dir,
+			Action:     dataplane.SPActionDiscard,
+			Role:       dataplane.PolicyRoleOSPFCatchAll,
+			Priority:   dataplane.PriorityUnmatched,
+			UpperProto: ospfv3transport.Protocol, // 89: only OSPF traffic
+			IfIndex:    ifindex,                  // RFC 4552 §6: scope to this interface only
+		}
+	}
+	return []dataplane.SPParams{
+		mk(dataplane.SADirOut),
+		mk(dataplane.SADirIn),
+		mk(dataplane.SADirFwd),
+	}
 }
 
 // buildIPsecPolicies builds the out/in/fwd transport-mode policies with the OSPF proto-89

@@ -64,15 +64,16 @@ func (d DisplacedFinalEntry) Held() bool {
 // gone, so a caller reads it as it reads a kernel delete of a missing policy.
 var errFinalEntryHolds = fmt.Errorf("the SPD's final entry holds this selector and no peer's or operator's policy does: %w", syscall.ENOENT)
 
-// finalEntry reports whether p is the final entry of an SPD: the node-wide catch-all or
-// an XFRM interface's catch-all. The role decides, as it does for the ICMP yield
+// finalEntry reports whether p is the final entry of an SPD: the node-wide catch-all,
+// an XFRM interface's catch-all, or OSPFv3 RFC 4552's per-interface protocol-89
+// catch-all. The role decides, as it does for the ICMP yield
 // (catchAllYieldsToICMPErrorCheck): an operator may write a wildcard entry of their
 // own, and that entry is an order of theirs, never the nominal final entry.
 func finalEntry(p SPParams) bool {
 	if ownedEntry(p) {
 		return false
 	}
-	return p.Role == PolicyRoleCatchAll || p.Role == PolicyRoleInterfaceCatchAll
+	return p.Role == PolicyRoleCatchAll || p.Role == PolicyRoleInterfaceCatchAll || p.Role == PolicyRoleOSPFCatchAll
 }
 
 // yieldFinal reports whether the final entry p must NOT be written to the kernel

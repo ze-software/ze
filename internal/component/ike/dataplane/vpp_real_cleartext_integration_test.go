@@ -23,6 +23,9 @@ import (
 	"os"
 	"testing"
 
+	"go.fd.io/govpp/binapi/ipsec_types"
+
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/test/vppcleartext"
 )
 
@@ -35,6 +38,11 @@ const (
 	realVPPTransitDst        = "100.64.50.0/24"
 	realVPPTransitBypassSrc  = "100.64.49.0/24"
 	realVPPTransitDiscardSrc = "100.64.49.128/25"
+
+	realVPPCatchAllStageEnv     = "ZE_VPP_IPSEC_CATCHALL_STAGE"
+	realVPPCatchAllStageDiscard = "discard"
+	realVPPCatchAllStageBypass  = "bypass"
+	realVPPCatchAllStageRemove  = "remove"
 )
 
 // TestVPPRealCleartextProbe resolves the named VPP interface ZE_VPP_IPSEC_INTERFACE
@@ -56,11 +64,17 @@ const (
 //
 // It leaves everything installed and prints the SPD id and resolved
 // sw_if_index because the measurement runs against VPP after this process exits.
-func TestVPPRealCleartextProbe(t *testing.T) {
+func requireRealVPPSocket(t *testing.T) string {
+	t.Helper()
 	socket := os.Getenv(realVPPSocketEnv)
 	if socket == "" {
 		t.Skipf("%s is unset: this probe programs a running VPP (`./le test deployment vpp`)", realVPPSocketEnv)
 	}
+	return socket
+}
+
+func TestVPPRealCleartextProbe(t *testing.T) {
+	socket := requireRealVPPSocket(t)
 	ifaceName := os.Getenv(realVPPIfaceEnv)
 	if ifaceName == "" {
 		t.Fatalf("%s must name the VPP interface to bind the SPD to", realVPPIfaceEnv)
@@ -215,4 +229,213 @@ func realVPPCleartextNet(t *testing.T, cidr string) *net.IPNet {
 		t.Fatalf("ParseCIDR %s: %v", cidr, err)
 	}
 	return network
+}
+
+// TestVPPRealCleartextCatchAllProbe drives the bound-WAN catch-all lifecycle
+// against the live VPP SPD created by TestVPPRealCleartextProbe across three
+// stages controlled by ZE_VPP_IPSEC_CATCHALL_STAGE ("discard", "bypass", and
+// "remove") so internal/le/test/deployment/vppevidencecleartext.go can trace
+// unmatched inbound packets after each transition and confirm clean removal.
+func TestVPPRealCleartextCatchAllProbe(t *testing.T) {
+	socket := requireRealVPPSocket(t)
+	ifaceName := os.Getenv(realVPPIfaceEnv)
+	if ifaceName == "" {
+		t.Fatalf("%s must name the VPP interface holding the cleartext probe SPD", realVPPIfaceEnv)
+	}
+	spdID := mustReadbackEnvUint32(t, realVPPSPDIDEnv)
+	if spdID == 0 {
+		t.Fatalf("%s must be non-zero", realVPPSPDIDEnv)
+	}
+	stage := os.Getenv(realVPPCatchAllStageEnv)
+	if stage == "" {
+		t.Fatalf("%s must be set to %q, %q, or %q",
+			realVPPCatchAllStageEnv, realVPPCatchAllStageDiscard, realVPPCatchAllStageBypass, realVPPCatchAllStageRemove)
+	}
+
+	setupRealVPPContext(t, socket)
+	b := newRealVPPBackend(t)
+	// Close only the channel (never b.Close(), which would delete TestVPPRealCleartextProbe's SPD).
+	t.Cleanup(func() {
+		b.mu.Lock()
+		if b.ch != nil {
+			b.ch.Close()
+			b.ch = nil
+		}
+		b.mu.Unlock()
+	})
+
+	swIfIndex, err := iface.ResolveVPPIndex(ifaceName)
+	if err != nil {
+		t.Fatalf("iface.ResolveVPPIndex(%q): %v", ifaceName, err)
+	}
+	if swIfIndex == 0 {
+		t.Fatalf("iface.ResolveVPPIndex(%q) returned 0", ifaceName)
+	}
+	// Mark spdBound[swIfIndex] = true because TestVPPRealCleartextProbe already
+	// bound spdID on ifaceName; otherwise InstallPolicy would re-send
+	// IpsecInterfaceAddDelSpd and VPP would refuse with SYSCALL_ERROR_2.
+	b.spdID = spdID
+	b.policyIface = ifaceName
+	b.policySwIfIndex = swIfIndex
+	b.spdBound = map[uint32]bool{swIfIndex: true}
+
+	any4 := realVPPCleartextNet(t, "0.0.0.0/0")
+	discardParams := SPParams{
+		Src:      any4,
+		Dst:      any4,
+		Dir:      SADirIn,
+		IfIndex:  0,
+		Action:   SPActionDiscard,
+		Role:     PolicyRoleCatchAll,
+		Priority: PriorityUnmatched,
+		SrcPort:  AnyPortMatch(),
+		DstPort:  AnyPortMatch(),
+	}
+	bypassParams := discardParams
+	bypassParams.Action = SPActionBypass
+
+	switch stage {
+	case realVPPCatchAllStageDiscard:
+		if err := b.CatchAllSupported(); err != nil {
+			t.Fatalf("CatchAllSupported(): %v", err)
+		}
+		if err := b.InstallPolicy(discardParams); err != nil {
+			t.Fatalf("InstallPolicy(PolicyRoleCatchAll discard): %v", err)
+		}
+		pols, err := b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies after discard catch-all install: %v", err)
+		}
+		got := requireOneRealVPPCatchAll(t, pols, ifaceName)
+		if got.Role != PolicyRoleCatchAll {
+			t.Fatalf("catch-all Role = %v, want PolicyRoleCatchAll", got.Role)
+		}
+		if got.Action != SPActionDiscard {
+			t.Fatalf("catch-all Action = %v, want SPActionDiscard", got.Action)
+		}
+		if got.Priority != int(PriorityUnmatched) {
+			t.Fatalf("catch-all Priority = %d, want %d", got.Priority, int(PriorityUnmatched))
+		}
+		fmt.Printf("%s catchall-discard-ok\n", vppcleartext.ReportPrefix)
+
+	case realVPPCatchAllStageBypass:
+		polsBefore, err := b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies before bypass upsert: %v", err)
+		}
+		prev := requireOneRealVPPCatchAll(t, polsBefore, ifaceName)
+		if prev.Action != SPActionDiscard {
+			t.Fatalf("pre-upsert catch-all Action = %v, want SPActionDiscard", prev.Action)
+		}
+		seedRealVPPCatchAllEntry(t, b, discardParams)
+		if err := b.InstallPolicy(bypassParams); err != nil {
+			t.Fatalf("InstallPolicy(PolicyRoleCatchAll bypass upsert): %v", err)
+		}
+		polsAfter, err := b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies after bypass upsert: %v", err)
+		}
+		got := requireOneRealVPPCatchAll(t, polsAfter, ifaceName)
+		if got.Role != PolicyRoleCatchAll {
+			t.Fatalf("upserted catch-all Role = %v, want PolicyRoleCatchAll", got.Role)
+		}
+		if got.Action != SPActionBypass {
+			t.Fatalf("upserted catch-all Action = %v, want SPActionBypass", got.Action)
+		}
+		if got.Priority != int(PriorityUnmatched) {
+			t.Fatalf("upserted catch-all Priority = %d, want %d", got.Priority, int(PriorityUnmatched))
+		}
+		fmt.Printf("%s catchall-bypass-ok\n", vppcleartext.ReportPrefix)
+
+	case realVPPCatchAllStageRemove:
+		polsBefore, err := b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies before catch-all remove: %v", err)
+		}
+		prev := requireOneRealVPPCatchAll(t, polsBefore, ifaceName)
+		if prev.Action != SPActionBypass {
+			t.Fatalf("pre-remove catch-all Action = %v, want SPActionBypass", prev.Action)
+		}
+		seedRealVPPCatchAllEntry(t, b, bypassParams)
+		if err := b.RemovePolicyParams(bypassParams); err != nil {
+			t.Fatalf("RemovePolicyParams(PolicyRoleCatchAll): %v", err)
+		}
+		polsAfter, err := b.ListPolicies()
+		if err != nil {
+			t.Fatalf("ListPolicies after catch-all remove: %v", err)
+		}
+		for i := range polsAfter {
+			p := polsAfter[i]
+			if p.Role == PolicyRoleCatchAll {
+				t.Fatalf("found surviving PolicyRoleCatchAll entry after RemovePolicyParams: %+v", p)
+			}
+			if isRealVPPCatchAllEntry(p, ifaceName) {
+				t.Fatalf("found surviving wildcard catch-all entry after RemovePolicyParams: %+v", p)
+			}
+		}
+		fmt.Printf("%s catchall-remove-ok\n", vppcleartext.ReportPrefix)
+
+	default:
+		t.Fatalf("unknown %s %q", realVPPCatchAllStageEnv, stage)
+	}
+}
+
+func seedRealVPPCatchAllEntry(t *testing.T, b *vppBackend, p SPParams) {
+	t.Helper()
+	entry, err := vppSPDSelector(p)
+	if err != nil {
+		t.Fatalf("vppSPDSelector: %v", err)
+	}
+	entry.SpdID = b.spdID
+	b.mu.Lock()
+	b.spdEntries = []ipsec_types.IpsecSpdEntryV2{entry}
+	b.spdMeta = map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta{
+		entry: vppSPDEntryMetaFor(p),
+	}
+	b.mu.Unlock()
+}
+
+func isRealVPPCatchAllEntry(p PolicyInfo, ifaceName string) bool {
+	if p.SPDName() != ifaceName {
+		return false
+	}
+	if p.Dir != SADirIn {
+		return false
+	}
+	if p.Priority != int(PriorityUnmatched) {
+		return false
+	}
+	if p.UpperProto != 0 {
+		return false
+	}
+	if !p.SrcPort.IsAny() {
+		return false
+	}
+	if !p.DstPort.IsAny() {
+		return false
+	}
+	if p.Src == nil {
+		return false
+	}
+	if p.Dst == nil {
+		return false
+	}
+	if p.Src.String() != "0.0.0.0/0" {
+		return false
+	}
+	return p.Dst.String() == "0.0.0.0/0"
+}
+
+func requireOneRealVPPCatchAll(t *testing.T, pols []PolicyInfo, ifaceName string) PolicyInfo {
+	t.Helper()
+	var matches []PolicyInfo
+	for i := range pols {
+		if isRealVPPCatchAllEntry(pols[i], ifaceName) {
+			matches = append(matches, pols[i])
+		}
+	}
+	if len(matches) != 1 {
+		t.Fatalf("ListPolicies catch-all count on %s = %d, want 1", ifaceName, len(matches))
+	}
+	return matches[0]
 }

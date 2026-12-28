@@ -52,18 +52,9 @@ func TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection(t *testing.T) {
 				t.Fatal("the enabled interface installed no SA, so no policy template can resolve")
 			}
 			reqid := fake.sas[0].ReqID
-			dirs := map[dataplane.SADir]bool{}
+			protectDirs := map[dataplane.SADir]bool{}
+			catchAllDirs := map[dataplane.SADir]bool{}
 			for _, p := range fake.pols {
-				dirs[p.Dir] = true
-				if p.Action != dataplane.SPActionProtect {
-					t.Errorf("policy dir=%d action = %d, want protect (%d)", p.Dir, p.Action, dataplane.SPActionProtect)
-				}
-				if p.Proto != tc.proto {
-					t.Errorf("policy dir=%d transform proto = %d, want %d", p.Dir, p.Proto, tc.proto)
-				}
-				if p.ReqID != reqid {
-					t.Errorf("policy dir=%d reqid = %d, want the SAs' reqid %d", p.Dir, p.ReqID, reqid)
-				}
 				if p.UpperProto != ospfv3transport.Protocol {
 					t.Errorf("policy dir=%d upper proto = %d, want OSPF (%d)", p.Dir, p.UpperProto, ospfv3transport.Protocol)
 				}
@@ -73,10 +64,37 @@ func TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection(t *testing.T) {
 				if !selectorCovers(p.Dst, netip.MustParsePrefix("::/0")) {
 					t.Errorf("policy dir=%d destination selector %v is not any (::/0)", p.Dir, p.Dst)
 				}
+				if p.Role == dataplane.PolicyRoleOSPFCatchAll {
+					catchAllDirs[p.Dir] = true
+					if p.Action != dataplane.SPActionDiscard {
+						t.Errorf("catch-all policy dir=%d action = %d, want discard (%d)", p.Dir, p.Action, dataplane.SPActionDiscard)
+					}
+					if p.Priority != dataplane.PriorityUnmatched {
+						t.Errorf("catch-all policy dir=%d priority = %d, want PriorityUnmatched (%d)", p.Dir, p.Priority, int(dataplane.PriorityUnmatched))
+					}
+					continue
+				}
+				if p.Role != dataplane.PolicyRoleOSPF {
+					t.Errorf("unexpected policy role %v (%+v)", p.Role, p)
+					continue
+				}
+				protectDirs[p.Dir] = true
+				if p.Action != dataplane.SPActionProtect {
+					t.Errorf("policy dir=%d action = %d, want protect (%d)", p.Dir, p.Action, dataplane.SPActionProtect)
+				}
+				if p.Proto != tc.proto {
+					t.Errorf("policy dir=%d transform proto = %d, want %d", p.Dir, p.Proto, tc.proto)
+				}
+				if p.ReqID != reqid {
+					t.Errorf("policy dir=%d reqid = %d, want the SAs' reqid %d", p.Dir, p.ReqID, reqid)
+				}
 			}
 			for _, d := range []dataplane.SADir{dataplane.SADirOut, dataplane.SADirIn, dataplane.SADirFwd} {
-				if !dirs[d] {
-					t.Errorf("no OSPF policy in direction %d: that direction is outside the barrier", d)
+				if !protectDirs[d] {
+					t.Errorf("no OSPF protect policy in direction %d: that direction is outside the barrier", d)
+				}
+				if !catchAllDirs[d] {
+					t.Errorf("no OSPF catch-all DISCARD policy in direction %d", d)
 				}
 			}
 		})

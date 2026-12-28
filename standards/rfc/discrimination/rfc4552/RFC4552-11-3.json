@@ -3,22 +3,22 @@
     "rid": "RFC4552-11-3",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/ipsec_install_test.go::TestIPsecInstallOnInterfaceUp",
-    "unit-sha": "4c5f0f60b7df2b90",
-    "claim-sha": "1a2365c073db3508",
+    "unit-sha": "001df06f7ba31bf5",
+    "claim-sha": "22b56998fc3209da",
     "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::installLocked",
-    "producer-sha": "d661570b6f1aa20e",
-    "break": "line 396: \"err != nil\" -\u003e \"true\""
+    "producer-sha": "ee77b01db911d65a",
+    "break": "line 576: \"err != nil\" -\u003e \"true\""
   },
   {
     "rid": "RFC4552-11-3",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc4552_barrier_test.go::TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection",
-    "unit-sha": "c31724f243ea9c67",
+    "unit-sha": "223fca048e1f7cda",
     "claim-sha": "ad5004e4957f8606",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies",
     "producer-sha": "a3902a723d7c65ce",
-    "break": "body of buildIPsecPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1059: \"UpperProto: ospfv3transport.Protocol,\" -\u003e \"UpperProto: 0,\""
   }
 ]

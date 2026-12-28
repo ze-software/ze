@@ -3,11 +3,11 @@
     "rid": "RFC4552-6-3",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard",
-    "unit-sha": "2b5ddb3bbf57ca44",
+    "unit-sha": "ac1e7f0193239ccd",
     "claim-sha": "91e36c7e00b4dcc7",
     "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies",
     "producer-sha": "a3902a723d7c65ce",
-    "break": "line 821: \"UpperProto: ospfv3transport.Protocol,\" -\u003e \"UpperProto: 0,\""
+    "break": "line 1059: \"UpperProto: ospfv3transport.Protocol,\" -\u003e \"UpperProto: 0,\""
   }
 ]

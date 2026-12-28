@@ -1,10 +1,13 @@
 {
   "code": {
-    "internal/component/ike/engine/apply.go::applyConfig": "fbb51c54309e104a",
-    "internal/component/ike/engine/unmatched.go::installUnmatched": "a1d68410eaf4feee",
-    "internal/component/ike/engine/unmatched_xfrm_interface.go::installXFRMInterfaceEntries": "3c38785e3e65004f"
+    "internal/component/ike/engine/apply.go::applyConfig": "50ba805a7121c77e",
+    "internal/component/ike/engine/apply.go::assertUnmatched": "2dcdf26cc9209a2d",
+    "internal/component/ike/engine/unmatched.go::installUnmatched": "8da8051d7b777c15",
+    "internal/component/ike/engine/unmatched.go::installUnmatchedAtStart": "80dd8de7bbf35344",
+    "internal/component/ike/engine/unmatched_xfrm_interface.go::installXFRMInterfaceEntries": "9dc6774babfd69bf",
+    "internal/component/ike/engine/unmatched_xfrm_interface.go::recordInterfaceCatchAllAtStart": "de125c69e0327cd9"
   },
-  "note": "Rejudged 2026-12-20 after e491218213 changed only a comment in applyConfig (apply.go). Re-read RFC 4301 Section 5.2: '(No SAs are created in response to receipt of a packet that requires IPsec protection; only BYPASS or DISCARD cache entries can be created this way.) If there is no match, discard the traffic.' Same producers and three gap paths as RFC4301-5.2-1, all unchanged in logic: VPP (ErrNoNodeWideSPD, no catch-all), OSPFv3 manual-key entries outside the engine's window, and startup catch-all refusals that let unmatched inbound traffic through until restart or commit. Gap stands.",
+  "note": "Re-judged 2026-12-28 (independent /ze-rfc-audit mode rejudge) against RFC 4301 Section 5.2 step 3b: '(No SAs are created in response to receipt of a packet that requires IPsec protection; only BYPASS or DISCARD cache entries can be created this way.) If there is no match, discard the traffic.' VPP bound WAN SPD and OSPFv3 manual-key SPD catch-all gaps are closed by spec-ipsec-spd-final-discard-vpp-ospf. Consistent with the narrowed {gap} annotation, the same two code gaps remain with no tagged tests: `unmatched bypass` operator mode and daemon startup catch-all refusal under owner ruling 5c (installUnmatchedAtStart, assertUnmatched, recordInterfaceCatchAllAtStart), which permit unmatched inbound packets in clear until restart or commit.",
   "requirement_sha": "85de5f441399996b",
   "verdict": "unimplemented"
 }

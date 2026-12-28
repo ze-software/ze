@@ -173,8 +173,8 @@ func TestIPsecChangeClosesTheSocketFirst(t *testing.T) {
 	newSPI.SPI = 512
 	newKey.AuthKey = hexKeyOf("7d", 32)
 
-	taken := []string{stepClose, stepPolicyDel, stepSADel}
-	secured := []string{stepOpen, stepRequire, stepSA, stepPolicy, stepJoin}
+	taken := []string{stepClose, stepPolicyDel, stepSADel, stepPolicyDel}
+	secured := []string{stepOpen, stepRequire, stepPolicy, stepSA, stepPolicy, stepJoin}
 	for _, tc := range []struct {
 		name     string
 		from, to *ipsecInterfaceConfig

@@ -46,13 +46,27 @@ This path is Linux-only.
   id.** An interface id needs an xfrm-interface device, and a regular packet
   carries id 0, so setting it to an ifindex would match NO packet and disable
   IPsec silently.
-- **Three interface-scoped protocol-89 policies**: out, in and forward, each
-  with source and destination `::/0`. The template carries the reqid and no
-  address, so the destination of the flow picks which of the interface states
-  resolves it. The outbound policy serves every destination. The inbound one
-  matches multicast only: the kernel compares its ifindex with the device of the
-  route the packet took, and the route to a local unicast address is on `lo`
+- **Three interface-scoped protocol-89 `PROTECT` policies over three matching
+  `PolicyRoleOSPFCatchAll` `DISCARD` entries**: out, in and forward, each with
+  source and destination `::/0`. `buildIPsecCatchAll` installs the final
+  `DISCARD` entries (`PriorityUnmatched`, protocol 89, interface `ifindex`, no
+  `if_id`) first after the socket requirement, before SAs and `PROTECT`
+  policies; `buildIPsecPolicies` then installs the `PROTECT` policies, whose
+  template carries the reqid and no address so the destination of the flow picks
+  which of the interface states resolves it. Because XFRM holds one policy per
+  selector, `policyOwners` retains the displaced `DISCARD` entry and
+  `reinstateFinal` restores it atomically if `PROTECT` is removed first, while
+  `uninstallLocked` removes `PROTECT` first, SAs second, and
+  `PolicyRoleOSPFCatchAll` last. Non-OSPF cleartext and non-IPsec OSPF
+  interfaces stay unaffected, and the OSPF entries survive IKE `releaseSPD`. The
+  outbound policy serves every destination. The inbound one matches multicast
+  only: the kernel compares its ifindex with the device of the route the packet
+  took, and the route to a local unicast address is on `lo`
   (`__xfrm_decode_session` and `ip6_rt_get_dev_rcu`, Linux 7.3).
+  <!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecCatchAll, buildIPsecPolicies, installLocked, uninstallLocked -->
+  <!-- source: internal/component/ike/dataplane/policy_final.go -- finalEntry, yieldFinal, reinstateFinal -->
+  <!-- test: internal/plugins/ospf/rfc4301_ospf_final_entry_test.go -- TestRFC4301OSPFv3FinalSPDEntryInstalledFirstRemovedLast, TestRFC4301OSPFv3FinalSPDEntryRefusesFailedCatchAll -->
+  <!-- test: internal/plugins/ospf/rfc4301_ospf_final_entry_integration_linux_test.go -- TestRFC4301OSPFv3ManualKeyFinalEntrySurvivesIKERelease -->
 - **The OSPF socket itself requires IPsec, and that is what guards unicast.** Each
   OSPFv3 socket is bound to one interface, so Ze sets a per-socket policy on it
   (`IPV6_XFRM_POLICY`) with an empty selector and one template: the protocol and
@@ -80,7 +94,8 @@ This path is Linux-only.
   when it cannot be.** The transport creates the socket, calls the installer
   (`SetSecurer`), drops what the socket received so far, joins `ff02::5`, and only
   then starts to read. The installer sets the socket requirement first, then the
-  SAs, then the policies. When a step fails it takes its entries out again and the
+  `PolicyRoleOSPFCatchAll` `DISCARD` policies, then the SAs, then the `PROTECT`
+  policies. When any step fails it takes its entries out again and the
   transport closes the socket. OSPFv3 stays down there, the other interfaces run,
   and the rescan tries again every 30 seconds.
   <!-- source: internal/plugins/ospf/v3/transport/transport.go -- SetSecurer, publish, joinSecured -->
@@ -110,7 +125,7 @@ This path is Linux-only.
   its block to the others. A block under another family is refused, with the command that
   removes it, or that opens the block under `ipv6` when there is none.
   <!-- source: internal/plugins/ospf/config_ipsec.go -- shareInterfaceIPsec, refuseFamilyIPsec -->
-  <!-- source: internal/plugins/ospf/ipsec_shared.go -- sharedIPsecDataplane -->
+  <!-- source: internal/plugins/ospf/ipsec_shared.go -- sharedIPsecDataplane, sharedPolicyKey -->
 - **Ze removes the OSPF SAs and policies that nothing uses before the first OSPFv3 interface
   opens.** A Ze that is killed leaves both in the kernel. A socket requires a reqid and not an
   SPI, and the next Ze takes its reqids from the same interface indexes, so a packet under a
@@ -120,14 +135,25 @@ This path is Linux-only.
   failed.
   <!-- source: internal/plugins/ospf/ipsec_shared.go -- open, removeLeftovers -->
   <!-- source: internal/plugins/ospf/ipsec_install.go -- secure, freeOfLeftovers -->
-- **A leftover is known by marks that no other part of Ze sets.** Both kinds have a reqid of
-  the range `0x054F0000` to `0x054FFFFF` and transport mode. An SA of OSPF also has no source
-  address. A policy of OSPF protects, sits in no socket, and has the whole selector that
-  `buildIPsecPolicies` makes: one interface, protocol 89, `::/0` to `::/0` and no if_id. IKE
-  uses reqid 1 and gives its policies no interface index. An entry that an OSPFv3 instance of
-  this process uses is in the counts of `sharedIPsecDataplane`, and stays.
-  <!-- source: internal/plugins/ospf/ipsec_shared.go -- isOSPFIPsecSA, ospfIPsecPolicy, removeLeftoverPoliciesLocked -->
+- **A leftover is known by marks that no other part of Ze sets, and by the
+  template-free OSPF catch-all selector.** Protected entries (`PolicyRoleOSPF`)
+  and SAs carry a reqid in the range `0x054F0000` to `0x054FFFFF` and transport
+  mode; an SA of OSPF also has no source address, and a `PROTECT` policy sits in
+  no socket with the whole selector of `buildIPsecPolicies` (one interface,
+  protocol 89, `::/0` to `::/0`, and no `if_id`). Template-free
+  `PolicyRoleOSPFCatchAll` `DISCARD` policies carry `ReqID == 0`, `Mode == 0`,
+  and `Role == PolicyRoleUnspecified` across restarts, so `ospfIPsecPolicy`
+  matches them directly by selector (`Action == SPActionDiscard`,
+  `Priority == PriorityUnmatched`, protocol 89, `IfIndex > 0`, `IfID == 0`, and
+  `::/0` to `::/0`). IKE uses reqid 1 and gives its policies no interface index.
+  `sharedIPsecDataplane` keys `policies` by `(dir, ifindex, role)` so `PROTECT`
+  and `PolicyRoleOSPFCatchAll` `DISCARD` refcount independently across instances
+  sharing an interface, and `removeLeftoverPoliciesLocked` keeps any entry held
+  there while sweeping displaced catch-alls reinstated when removing a leftover
+  `PROTECT` entry in-process.
+  <!-- source: internal/plugins/ospf/ipsec_shared.go -- isOSPFIPsecSA, ospfIPsecPolicy, removeLeftoverPoliciesLocked, sharedPolicyKey -->
   <!-- test: internal/plugins/ospf/ipsec_leftover_test.go -- TestIPsecRemovesTheSAsOfAKilledZe, TestIPsecRemovesThePoliciesOfAKilledZe, TestIPsecKeepsThePoliciesInUse -->
+  <!-- test: internal/plugins/ospf/rfc4301_ospf_final_entry_test.go -- TestOSPFv3SharedDataplaneRefcountsCatchAllAndSweepsLeftovers -->
 - **The removal lets no clear packet in.** The killed Ze's sockets are gone. An interface that
   is about to require IPsec has no socket that OSPF reads yet, and its new socket has the
   requirement before OSPF reads it. When the kernel does not delete a leftover, an interface

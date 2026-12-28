@@ -3,9 +3,9 @@
 #           `vpn ipsec backend kernel` configs, refuse retired (`xfrm`),
 #           test-only (`noop`), and unknown (`bogus`) names with
 #           `set vpn ipsec backend kernel`, refuse `vpn ipsec backend vpp` under
-#           `interface backend kernel`, and refuse VPP-unsupported IPsec
-#           settings (`vpn ipsec interface` missing, `unmatched discard`,
-#           `icmp-error-check true`, `life-bytes`)?
+#           `interface backend kernel`, accept VPP `unmatched discard`, and
+#           refuse remaining VPP-unsupported IPsec settings (`vpn ipsec
+#           interface` missing, `icmp-error-check true`, `life-bytes`)?
 #           A unit test cannot prove `ze config validate` reaches the real
 #           composition root with `ike` and `vpp` linked together.
 # VALIDATES: spec-ipsec-dataplane-selector AC-1, AC-2, AC-3, AC-4, AC-5
@@ -150,7 +150,7 @@ vpn {
 }
 EOF_VPP_NO_IFACE
 
-# 7. VPP static capability refusal: `unmatched discard`.
+# 7. VPP static capability acceptance: `unmatched discard` with `vpn ipsec interface`.
 stdin=vpp_unmatched_discard:terminator=EOF_VPP_DISCARD
 interface {
 	backend vpp;
@@ -358,8 +358,8 @@ expect=exit:code=1
 expect=stdout:contains=vpn ipsec interface
 
 cmd=foreground:seq=7:exec=ze config validate -:stdin=vpp_unmatched_discard
-expect=exit:code=1
-expect=stdout:contains=unmatched bypass
+expect=exit:code=0
+expect=stdout:contains=configuration valid
 
 cmd=foreground:seq=8:exec=ze config validate -:stdin=vpp_icmp_error_check
 expect=exit:code=1

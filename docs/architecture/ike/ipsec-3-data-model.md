@@ -243,7 +243,16 @@ selection function is the set of if_id 0 entries that hand traffic routed into
 a bound interface to that interface's SPD
 (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, SPD dispositions).
 
-<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- planXFRMInterfaceEntries, interfaceSPDCatchAll -->
+Unlike Linux XFRM (`if_id` SPDs), a bound-interface backend
+(`RequiresPolicyInterface`, VPP) keeps one WAN SPD (`placeXFRMInterfaceEntries`
+skips XFRM `if_id` SPDs cleanly) holding the `PolicyRoleCatchAll` final entry
+(`IN` and `OUT`, skipping `SADirFwd` when `!RequiresForwardPolicy()`), while
+OSPFv3 manual keying installs per-interface protocol-89 `PolicyRoleOSPFCatchAll`
+DISCARD entries beneath its `PolicyRoleOSPF` PROTECT policies on Linux XFRM.
+
+<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- planXFRMInterfaceEntries, interfaceSPDCatchAll, placeXFRMInterfaceEntries -->
+<!-- source: internal/component/ike/dataplane/policy_role.go -- PolicyRoleCatchAll, PolicyRoleOSPF, PolicyRoleOSPFCatchAll -->
+<!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecCatchAll, buildIPsecPolicies -->
 
 ## Traps this code exists to avoid
 

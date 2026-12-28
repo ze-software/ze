@@ -16,7 +16,7 @@ func init() {
 	}
 	RegisterCapabilities("vpp", BackendCapabilities{
 		PolicyInterfaceRequired: true,
-		CatchAllUnavailable:     true,
+		CatchAllUnavailable:     false,
 		SACountersUnavailable:   true,
 		SAOptionsCheck:          vppValidateSAOptions,
 	})

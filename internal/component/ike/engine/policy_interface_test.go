@@ -88,7 +88,12 @@ func (d *policyIfaceDP) InstallPolicy(p dataplane.SPParams) error {
 	return d.bypassDP.InstallPolicy(p)
 }
 
-func (d *policyIfaceDP) CatchAllSupported() error { return dataplane.ErrNoNodeWideSPD }
+func (d *policyIfaceDP) CatchAllSupported() error {
+	if d.requireIface {
+		return nil
+	}
+	return dataplane.ErrNoNodeWideSPD
+}
 
 func (d *policyIfaceDP) GathersForwardFragments() (bool, error) { return false, nil }
 
@@ -203,19 +208,23 @@ func TestPolicyInterfaceApplyStartupReloadAndDynamicWAN(t *testing.T) {
 			Peers:               map[string]ipsec.SiteToSitePeer{},
 		}
 
-		// Startup must not refuse when the WAN interface is absent yet.
+		// Startup must not refuse when the WAN interface is absent yet; both the
+		// interface bind and the catch-all install record doctor findings.
 		if err := state.applyConfig(cfg, applyStartup); err != nil {
 			t.Fatalf("applyConfig(startup) returned error %v, want nil", err)
 		}
 		findings := answerSPDInstall(state)
-		if len(findings) != 1 {
-			t.Fatalf("doctor findings at startup = %d (%v), want 1", len(findings), findings)
+		if len(findings) != 2 {
+			t.Fatalf("doctor findings at startup = %d (%v), want 2", len(findings), findings)
 		}
 		if findings[0].Code != codeDoctorIPsecSPDInterfaceUnresolvable {
-			t.Errorf("doctor code = %q, want %q", findings[0].Code, codeDoctorIPsecSPDInterfaceUnresolvable)
+			t.Errorf("doctor code[0] = %q, want %q", findings[0].Code, codeDoctorIPsecSPDInterfaceUnresolvable)
 		}
 		if findings[0].Fix != "show interface" {
-			t.Errorf("doctor fix = %q, want %q", findings[0].Fix, "show interface")
+			t.Errorf("doctor fix[0] = %q, want %q", findings[0].Fix, "show interface")
+		}
+		if findings[1].Code != codeDoctorIPsecSPDCatchAllMissing {
+			t.Errorf("doctor code[1] = %q, want %q", findings[1].Code, codeDoctorIPsecSPDCatchAllMissing)
 		}
 
 		// Reload refuses while the interface is still absent.
@@ -223,11 +232,15 @@ func TestPolicyInterfaceApplyStartupReloadAndDynamicWAN(t *testing.T) {
 			t.Fatalf("applyConfig(reload) error = %v, want ErrPolicyInterfaceUnresolvable", err)
 		}
 
-		// Once the WAN interface appears, followAddress retries and clears the finding.
+		// Once the WAN interface appears, followAddress retries both the bind and
+		// the catch-all and clears all findings.
 		absent.Store(false)
 		state.followAddress()
 		if got := answerSPDInstall(state); len(got) != 0 {
 			t.Errorf("doctor findings after followAddress recovery = %v, want none", got)
+		}
+		if len(dp.installed) != 4 {
+			t.Errorf("catch-all policies installed after recovery = %d, want 4 (IN+OUT x v4+v6)", len(dp.installed))
 		}
 	})
 
@@ -264,14 +277,17 @@ func TestPolicyInterfaceApplyStartupReloadAndDynamicWAN(t *testing.T) {
 			t.Fatalf("applyConfig(startup) returned error %v, want nil", err)
 		}
 		findings := answerSPDInstall(state)
-		if len(findings) != 1 {
-			t.Fatalf("doctor findings = %d (%v), want 1", len(findings), findings)
+		if len(findings) != 2 {
+			t.Fatalf("doctor findings = %d (%v), want 2", len(findings), findings)
 		}
 		if findings[0].Code != codeDoctorIPsecSPDInterfaceConflict {
-			t.Errorf("doctor code = %q, want %q", findings[0].Code, codeDoctorIPsecSPDInterfaceConflict)
+			t.Errorf("doctor code[0] = %q, want %q", findings[0].Code, codeDoctorIPsecSPDInterfaceConflict)
 		}
 		if findings[0].Fix != "vppctl show ipsec spd" {
-			t.Errorf("doctor fix = %q, want %q", findings[0].Fix, "vppctl show ipsec spd")
+			t.Errorf("doctor fix[0] = %q, want %q", findings[0].Fix, "vppctl show ipsec spd")
+		}
+		if findings[1].Code != codeDoctorIPsecSPDCatchAllMissing {
+			t.Errorf("doctor code[1] = %q, want %q", findings[1].Code, codeDoctorIPsecSPDCatchAllMissing)
 		}
 	})
 }
@@ -329,16 +345,28 @@ func TestVPPChildSAPolicyLandsInTheWANSPD(t *testing.T) {
 		if len(dp.sas) != 2 {
 			t.Fatalf("installed SAs = %d, want 2", len(dp.sas))
 		}
-		if len(dp.installed) != 2 {
-			t.Fatalf("installed policies = %d, want 2 (outbound + inbound)", len(dp.installed))
+		if len(dp.installed) != 6 {
+			t.Fatalf("installed policies = %d, want 6 (4 catch-all + 2 child PROTECT)", len(dp.installed))
 		}
+		var catchAllCount, protectCount int
 		for i, sp := range dp.installed {
 			if sp.IfIndex != 0 {
 				t.Errorf("policy[%d] IfIndex = %d, want 0 (routed to bound WAN SPD)", i, sp.IfIndex)
 			}
-			if sp.Action != dataplane.SPActionProtect {
-				t.Errorf("policy[%d] Action = %v, want PROTECT", i, sp.Action)
+			if sp.Role == dataplane.PolicyRoleCatchAll {
+				catchAllCount++
+				if sp.Action != dataplane.SPActionBypass {
+					t.Errorf("policy[%d] catch-all Action = %v, want BYPASS", i, sp.Action)
+				}
+			} else {
+				protectCount++
+				if sp.Action != dataplane.SPActionProtect {
+					t.Errorf("policy[%d] child Action = %v, want PROTECT", i, sp.Action)
+				}
 			}
+		}
+		if catchAllCount != 4 || protectCount != 2 {
+			t.Fatalf("installed catch-all=%d protect=%d, want 4 and 2", catchAllCount, protectCount)
 		}
 	})
 
@@ -552,21 +580,33 @@ func TestVPPOperatorSPDRefusalsFailApply(t *testing.T) {
 			t.Fatalf("startup log missing ERROR with %s:\n%s", codeDoctorIPsecSPDInstallRefused, logText)
 		}
 		findings := answerSPDInstall(state)
-		if len(findings) != 2 {
-			t.Fatalf("doctor findings at startup = %d (%+v), want 2 (interface unresolvable + spd install refused)", len(findings), findings)
+		if len(findings) != 3 {
+			t.Fatalf("doctor findings at startup = %d (%+v), want 3 (interface unresolvable + catch-all missing + spd install refused)", len(findings), findings)
 		}
 		if findings[0].Code != codeDoctorIPsecSPDInterfaceUnresolvable {
 			t.Errorf("finding[0] code = %q, want %q", findings[0].Code, codeDoctorIPsecSPDInterfaceUnresolvable)
 		}
-		if findings[1].Code != codeDoctorIPsecSPDInstallRefused {
-			t.Errorf("finding[1] code = %q, want %q", findings[1].Code, codeDoctorIPsecSPDInstallRefused)
+		if findings[1].Code != codeDoctorIPsecSPDCatchAllMissing {
+			t.Errorf("finding[1] code = %q, want %q", findings[1].Code, codeDoctorIPsecSPDCatchAllMissing)
+		}
+		if findings[2].Code != codeDoctorIPsecSPDInstallRefused {
+			t.Errorf("finding[2] code = %q, want %q", findings[2].Code, codeDoctorIPsecSPDInstallRefused)
 		}
 
-		// Late WAN appears: followAddress binds wan0, installs allow-mgmt, and clears both findings.
+		// Late WAN appears: followAddress binds wan0, installs catch-all BEFORE
+		// allow-mgmt, and clears all three findings.
 		absent.Store(false)
 		state.followAddress()
-		if len(dp.installed) != 1 || dp.installed[0].IfIndex != 0 || dp.installed[0].Action != dataplane.SPActionBypass {
-			t.Fatalf("installed after late WAN recovery = %+v, want 1 BYPASS with IfIndex 0", dp.installed)
+		if len(dp.installed) != 5 {
+			t.Fatalf("installed after late WAN recovery = %d (%+v), want 4 catch-all + 1 allow-mgmt", len(dp.installed), dp.installed)
+		}
+		for i := range 4 {
+			if dp.installed[i].Role != dataplane.PolicyRoleCatchAll || dp.installed[i].IfIndex != 0 {
+				t.Errorf("installed[%d] = %+v, want PolicyRoleCatchAll with IfIndex 0 before operator entry", i, dp.installed[i])
+			}
+		}
+		if dp.installed[4].Role != dataplane.PolicyRoleOperator || dp.installed[4].IfIndex != 0 || dp.installed[4].Action != dataplane.SPActionBypass {
+			t.Fatalf("installed[4] = %+v, want operator BYPASS with IfIndex 0", dp.installed[4])
 		}
 		if got := answerSPDInstall(state); len(got) != 0 {
 			t.Errorf("doctor findings after late WAN recovery = %+v, want none", got)

@@ -60,6 +60,12 @@ const (
 	// (no match)" (VPP v26.06 src/vnet/ipsec/ipsec_output.c). Never installed
 	// inbound.
 	PolicyRoleTunnelEncapBypass
+	// PolicyRoleOSPFCatchAll is the per-interface, protocol-89 final DISCARD entry
+	// for OSPFv3 RFC 4552 manual-key protection (plugins/ospf/ipsec_install.go).
+	//
+	// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that
+	// matches anything that is otherwise unmatched, and discards it."
+	PolicyRoleOSPFCatchAll
 )
 
 // unknownName is the word a renderer shows for a value Ze holds no name for: a
@@ -69,7 +75,7 @@ const unknownName = "unknown"
 
 // policyRoleNames is the one declaration of each role's rendered name, indexed by
 // the role. The names are kebab-case because they reach JSON.
-var policyRoleNames = [...]string{
+var policyRoleNames = [...]string{ //nolint:gosec // G101: enum role name table, not a credential
 	PolicyRoleUnspecified:        unknownName,
 	PolicyRoleCatchAll:           "catch-all",
 	PolicyRoleInterfaceCatchAll:  "interface-catch-all",
@@ -81,6 +87,7 @@ var policyRoleNames = [...]string{
 	PolicyRoleESPFormSocket:      "esp-form-socket",
 	PolicyRoleSocketOverride:     "socket-override",
 	PolicyRoleTunnelEncapBypass:  "tunnel-encap-bypass",
+	PolicyRoleOSPFCatchAll:       "ospf-catch-all",
 }
 
 // socketPolicyRole names a per-socket policy from its priority, the mark Ze writes
