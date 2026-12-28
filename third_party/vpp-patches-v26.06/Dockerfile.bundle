@@ -166,8 +166,13 @@ for name, src_path in sorted(needed_sys_libs.items()):
             q = res_q
             break
     if q is not None:
-        pkg = q.stdout.splitlines()[0].split(":")[0].strip()
-        sys_owners[pkg] = True
+        for line in q.stdout.splitlines():
+            if line.startswith("diversion ") or line.startswith("local diversion"):
+                continue
+            if ":" in line:
+                pkg = line.split(":")[0].strip()
+                sys_owners[pkg] = True
+                break
 
 # Strip debug sections while preserving dynamic symbol tables for VPP plugins.
 # Note: move ENV above so Python sees VPP_COMMIT/VPP_PLATFORM/VPP_PATCH_DIGEST.
