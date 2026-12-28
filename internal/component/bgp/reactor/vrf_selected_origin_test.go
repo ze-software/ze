@@ -11,6 +11,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -49,6 +50,9 @@ func TestVRFSelectedOriginIntakeValueStampsNetworkInstance(t *testing.T) {
 func TestVRFSelectedDestinationRoutesByNetworkInstance(t *testing.T) {
 	f := newSelectedWriterFixture(t, false)
 	f.peer.settings.NetworkInstance = "red"
+	f.api.r.api.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
+		deliveryPeerFromSettings(f.peer.settings),
+	})
 	key := f.peer.Settings().PeerKey()
 	delete(f.api.r.peers, key)
 	f.api.r.instances = map[string]*instanceBGPConfig{
@@ -82,6 +86,7 @@ func TestVRFSelectedCurrentStampsNetworkInstance(t *testing.T) {
 	owner, err := base.WithCurrentSelection(func(_ context.Context, input rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
 		captured = input
 		return &rpc.CurrentSelectionOutput{
+			NetworkInstance:    input.NetworkInstance,
 			Destination:        input.Destination,
 			DestinationSession: input.DestinationSession,
 			Cut:                5,
