@@ -1,0 +1,30 @@
+# Test: Dynamic VPP network-instance live add, pre-teardown withdrawal, NO_SUCH_FIB cleanup,
+#       and clean table 1001 recreation without disturbing table 0.
+#
+# QUESTION: On `interface { backend vpp; }` with `fib { vpp { } }` and active `default`
+# table 0 routes, when `network { instance red { table 1001; ... } }` is live-added,
+# live-deleted (both normally and under injected VPP `NO_SUCH_FIB` on route withdrawal),
+# and recreated reusing `table 1001`, does Ze create table 1001 and bind `lo1`, withdraw
+# `red`'s routes before `ip_table_add_del` `is_add=0`, purge `f.installed`/`f.failures`
+# cleanly on `NO_SUCH_FIB`, keep table 0 untouched, and recreate `red` with zero stuck
+# failures, zero `doctor` errors, and zero unhandled VPP messages?
+# WHY NOT A UNIT TEST: Unit tests mock GoVPP channels inside `fib-vpp`; only SIGHUP config
+# reloads against a strict stateful GoVPP stub (`--strict` + `--inject`) prove Phase 2
+# pre-teardown `retireTables` ordering ahead of Zone 2 `DeleteInstanceTable`, `NO_SUCH_FIB`
+# idempotent recovery, `show fib vpp` / `show doctor` readback, and table 1001 reuse.
+#
+# VALIDATES: spec-vrf-5-dynamic AC-1, AC-2, AC-4 (VPP path).
+# PREVENTS:  `DeleteInstanceTable` deleting VPP table 1001 ahead of route withdrawal,
+#            `NO_SUCH_FIB` leaving stuck `f.failures` or dirty `f.installed` on table 1001
+#            reuse, or disturbing table 0 routes across VRF reloads.
+#
+# RUN: ./le test vpp --pattern ni-vpp-dynamic
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=180s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/ni-vpp-dynamic $PORT:timeout=150s:exit=0
+expect=stderr:pattern=OK: VPP dynamic VRF add, pre-teardown withdrawal before DeleteInstanceTable, NO_SUCH_FIB cleanup, and clean table 1001 recreate verified with zero unhandled
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

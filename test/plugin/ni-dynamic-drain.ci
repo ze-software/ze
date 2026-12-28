@@ -1,0 +1,524 @@
+# Test: Scoped pre-teardown graceful drain (RFC 8326), listener closure, static withdrawal,
+#       repeatable live add/delete drain without latching `stopping`, and final daemon stop drain.
+#
+# QUESTION: When a running router with active `default` BGP (`def-peer`) and named instance
+# `red` (`table 1001`) running BGP (`drain-on-shutdown 2` with eBGP + iBGP peers), an
+# instance-scoped SSH listener (`red-ssh`), and static routes live-deletes `red`, adds `red`
+# back, live-deletes `red` a second time, and finally stops the daemon (`ze signal stop`), do:
+#   1. Both `red` BGP peers receive RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0`
+#      on iBGP only) BEFORE Cease `Administrative Shutdown` (6/2) and remote socket close?
+#   2. `red`'s SSH listener (`red-ssh`) closes and `red`'s static routes withdraw before Zone 2
+#      tears down the `red` VRF device?
+#   3. `default`'s `def-peer` stays Established with `connections-dropped: 0` and receives zero
+#      drain communities during both `red` deletions?
+#   4. The second live-delete of `red` drains cleanly (proving `drainWorker` does not latch
+#      `stopping`), and `ze signal stop` still runs whole-daemon stop drain (`65535:0` + Cease 6/2)
+#      on `def-peer` and exits 0?
+# WHY NOT A UNIT TEST: Only a real Linux kernel (`red` VRF device + socket closure + `table 1001`),
+# live SIGHUP reload orchestration (`BeginInstanceDrain` -> `closeRemovedInstanceListeners` ->
+# Phase 2 withdraw -> Zone 2 teardown), and wire-level BGP expectations across eBGP, iBGP, and
+# `default` peers prove the full scoped pre-teardown drain and repeatable daemon stop path.
+#
+# VALIDATES: spec-vrf-5-dynamic AC-2, AC-5.
+# PREVENTS:  Global drain leaking `65535:0` to `default` during VRF deletion, `Peer De-configured`
+#            (6/3) replacing `Administrative Shutdown` (6/2) on drained VRF teardown, VRF
+#            teardown racing ahead of listener close or drain replay, or `drainWorker` latching
+#            `stopping` on the first instance drain and breaking subsequent drains or daemon stop.
+#
+# CONTROL:   `peer-def` expects `seq=1` pre-drain, `seq=2` drain `65535:0` (only on final
+#            `ze signal stop`), and `seq=3` Cease 6/2 `"Administrative Shutdown"`: any `65535:0`
+#            leaked to `default` during either `red` delete fails `peer-def` in strict check mode.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-dynamic-drain.ci
+
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+option=env:var=ze.log:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# `default` eBGP peer (192.0.2.2:$PORT, AS 65001 vs Ze AS 65000).
+# Must receive ZERO 65535:0 during both `red` deletes, and receive 65535:0 then Cease 6/2 on final `ze signal stop`.
+tmpfs=peer-def.expect:terminator=EOF_PEER_DEF
+option=tcp_connections:value=1
+option=asn:value=65001
+option=timeout:value=150s
+option=established-file:path=def.up
+option=remote_close:value=true
+# seq=1 (pre-drain): originated 10.0.0.0/24 (NH 192.0.2.1, AS_PATH [65000]) + EOR.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE8400304C0000201180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# seq=2 (final daemon stop drain): 10.0.0.0/24 with COMMUNITIES 65535:0 (C00804FFFF0000).
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE8400304C0000201C00804FFFF0000180A0000
+# seq=3 (daemon stop teardown): Cease 6/2 "Administrative Shutdown".
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+reject=bgp:conn=1:pattern=400504
+EOF_PEER_DEF
+
+# `red` eBGP peer (198.51.100.2:$PORT, AS 65010 vs `red` AS 65100), round 1.
+tmpfs=peer-red-e1.expect:terminator=EOF_PEER_REDE1
+option=tcp_connections:value=1
+option=asn:value=65010
+option=timeout:value=120s
+option=established-file:path=red-e1.up
+option=remote_close:value=true
+# seq=1 (pre-drain): originated 10.10.0.0/24 (NH 198.51.100.1, AS_PATH [65100]) + EOR.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FE4C400304C6336401180A0A00
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# seq=2 (scoped drain of `red`): 10.10.0.0/24 with COMMUNITIES 65535:0 (C00804FFFF0000), no LOCAL_PREF.
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FE4C400304C6336401C00804FFFF0000180A0A00
+# seq=3 (`RemoveInstance` teardown after drain): Cease 6/2 Administrative Shutdown (empty communication).
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+reject=bgp:conn=1:pattern=400504
+reject=bgp:conn=1:pattern=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030603
+EOF_PEER_REDE1
+
+# `red` iBGP peer (198.51.100.3:$PORT, AS 65100 vs `red` AS 65100), round 1.
+tmpfs=peer-red-i1.expect:terminator=EOF_PEER_REDI1
+option=tcp_connections:value=1
+option=asn:value=65100
+option=timeout:value=120s
+option=established-file:path=red-i1.up
+option=remote_close:value=true
+# seq=1 (pre-drain): originated 10.10.0.0/24 (NH 198.51.100.1, empty AS_PATH, LP 100) + EOR.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C633640140050400000064180A0A00
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# seq=2 (scoped drain of `red`): 10.10.0.0/24 with LOCAL_PREF 0 (40050400000000) + COMMUNITIES 65535:0 (C00804FFFF0000).
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C40010100400200400304C633640140050400000000C00804FFFF0000180A0A00
+# seq=3 (`RemoveInstance` teardown after drain): Cease 6/2 Administrative Shutdown.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+reject=bgp:conn=1:pattern=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030603
+EOF_PEER_REDI1
+
+# `red` eBGP & iBGP expectations for round 2 (second live-add + second live-delete drain).
+tmpfs=peer-red-e2.expect:terminator=EOF_PEER_REDE2
+option=tcp_connections:value=1
+option=asn:value=65010
+option=timeout:value=120s
+option=established-file:path=red-e2.up
+option=remote_close:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FE4C400304C6336401180A0A00
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FE4C400304C6336401C00804FFFF0000180A0A00
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+reject=bgp:conn=1:pattern=400504
+reject=bgp:conn=1:pattern=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030603
+EOF_PEER_REDE2
+
+tmpfs=peer-red-i2.expect:terminator=EOF_PEER_REDI2
+option=tcp_connections:value=1
+option=asn:value=65100
+option=timeout:value=120s
+option=established-file:path=red-i2.up
+option=remote_close:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C633640140050400000064180A0A00
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C40010100400200400304C633640140050400000000C00804FFFF0000180A0A00
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+reject=bgp:conn=1:pattern=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030603
+EOF_PEER_REDI2
+
+# Config with `default` + `red` (BGP drain-on-shutdown 2, eBGP+iBGP, SSH listener `red-ssh`, static route).
+tmpfs=with-red.conf:terminator=EOF_WITH_RED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server red-ssh {
+			ip 198.51.100.1;
+			port $PORT3;
+			network-instance red;
+		}
+	}
+}
+fib {
+	kernel {
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+bgp {
+	drain-on-shutdown 2;
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	filter {
+		import {
+			final accept;
+		}
+		export {
+			final accept;
+		}
+	}
+	peer def-peer {
+		connection {
+			local {
+				ip 192.0.2.1;
+				port $PORT;
+			}
+			remote {
+				ip 192.0.2.2;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65001;
+			}
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 1000;
+					}
+				}
+			}
+			capability {
+				graceful-restart disable;
+			}
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 192.0.2.1;
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24;
+			}
+		}
+		behavior {
+			group-updates disable;
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		static {
+			route 198.51.101.0/24 {
+				blackhole { }
+			}
+		}
+		bgp {
+			router-id 198.51.100.1;
+			session {
+				asn {
+					local 65100;
+				}
+			}
+			filter {
+				import {
+					final accept;
+				}
+				export {
+					final accept;
+				}
+			}
+			peer customer-e {
+				connection {
+					local {
+						ip 198.51.100.1;
+						port $PORT;
+					}
+					remote {
+						ip 198.51.100.2;
+						port $PORT;
+					}
+				}
+				session {
+					asn {
+						remote 65010;
+					}
+					family {
+						ipv4/unicast {
+							prefix {
+								maximum 1000;
+							}
+						}
+					}
+					capability {
+						graceful-restart disable;
+					}
+				}
+				update {
+					attribute {
+						origin igp;
+						next-hop 198.51.100.1;
+					}
+					nlri {
+						ipv4/unicast add 10.10.0.0/24;
+					}
+				}
+				behavior {
+					group-updates disable;
+				}
+			}
+			peer customer-i {
+				connection {
+					local {
+						ip 198.51.100.1;
+						port $PORT;
+					}
+					remote {
+						ip 198.51.100.3;
+						port $PORT;
+					}
+				}
+				session {
+					asn {
+						remote 65100;
+					}
+					family {
+						ipv4/unicast {
+							prefix {
+								maximum 1000;
+							}
+						}
+					}
+					capability {
+						graceful-restart disable;
+					}
+				}
+				update {
+					attribute {
+						origin igp;
+						next-hop 198.51.100.1;
+					}
+					nlri {
+						ipv4/unicast add 10.10.0.0/24;
+					}
+				}
+				behavior {
+					group-updates disable;
+				}
+			}
+		}
+	}
+}
+EOF_WITH_RED
+
+# Config with `red` and its `red-ssh` listener removed, leaving `default` intact.
+tmpfs=del-red.conf:terminator=EOF_DEL_RED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	kernel {
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+bgp {
+	drain-on-shutdown 2;
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	filter {
+		import {
+			final accept;
+		}
+		export {
+			final accept;
+		}
+	}
+	peer def-peer {
+		connection {
+			local {
+				ip 192.0.2.1;
+				port $PORT;
+			}
+			remote {
+				ip 192.0.2.2;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65001;
+			}
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 1000;
+					}
+				}
+			}
+			capability {
+				graceful-restart disable;
+			}
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 192.0.2.1;
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24;
+			}
+		}
+		behavior {
+			group-updates disable;
+		}
+	}
+}
+EOF_DEL_RED
+
+cmd=foreground:seq=1:exec=cp with-red.conf ze-bgp.conf:exit=0
+cmd=foreground:seq=2:exec=ze config validate ze-bgp.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=3:exec=ze config validate del-red.conf:exit=0
+expect=stdout:contains=configuration valid
+
+# Provision peer namespaces (`zedef$PORT` and `zered$PORT` with .2 and .3 addresses).
+cmd=foreground:seq=4:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=5:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=7:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=8:exec=ip -n zedef$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=9:exec=ip -n zered$PORT address add 198.51.100.2/24 dev host1:exit=0
+cmd=foreground:seq=10:exec=ip -n zered$PORT address add 198.51.100.3/24 dev host1:exit=0
+cmd=foreground:seq=11:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=12:exec=ip -n zered$PORT link set dev host1 up:exit=0
+
+# Start `default` peer and round-1 `red` eBGP + iBGP peers in check mode.
+cmd=background:seq=13:name=peer-def:ready=listening on 192.0.2.2:exec=ip netns exec zedef$PORT le test peer --mode check --bind 192.0.2.2 --port $PORT peer-def.expect
+cmd=background:seq=14:name=peer-red-e1:ready=listening on 198.51.100.2:exec=ip netns exec zered$PORT le test peer --mode check --bind 198.51.100.2 --port $PORT peer-red-e1.expect
+cmd=background:seq=15:name=peer-red-i1:ready=listening on 198.51.100.3:exec=ip netns exec zered$PORT le test peer --mode check --bind 198.51.100.3 --port $PORT peer-red-i1.expect
+
+cmd=foreground:seq=16:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=17:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=closing removed instance listeners
+expect=stderr:contains=bgp drain finished
+reject=stderr:contains=Adj-RIB-Out replay not completed
+reject=stderr:contains=drain skipped
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Verify initial `default` + `red` BGP peers, initial UPDATEs delivered, `red` static route,
+# and `red-ssh` listener responding inside `zered$PORT`.
+cmd=foreground:seq=18:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"name":"def-peer"' '"state":"established"':exit=0
+cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | json compact" '"name":"customer-e"' '"name":"customer-i"' '"state":"established"':exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | advertised | json compact" "10.10.0.0/24":exit=0
+cmd=foreground:seq=21:exec=le test fixture plugin/bus-wait-file def.up:exit=0
+cmd=foreground:seq=22:exec=le test fixture plugin/bus-wait-file red-e1.up:exit=0
+cmd=foreground:seq=23:exec=le test fixture plugin/bus-wait-file red-i1.up:exit=0
+cmd=foreground:seq=24:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^blackhole 198\.51\.101\.0/24 proto 250\b
+cmd=foreground:seq=25:exec=ip netns exec zered$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT3 ze cli --user admin -c "show network instance red | json compact":exit=0
+expect=stdout:contains="name":"red"
+
+# Round 1 live-delete `red`: scoped drain (65535:0 + iBGP LOCAL_PREF 0) before Cease 6/2 + remote EOF,
+# listener closed and static route withdrawn before Zone 2 VRF teardown, `default` untouched.
+cmd=foreground:seq=26:exec=le test fixture plugin/bus-sighup-reload del-red.conf ze-bgp.conf del-red-1.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload del-red.conf applied
+cmd=stop:seq=27:name=peer-red-e1:signal=term:await=successful
+cmd=stop:seq=28:name=peer-red-i1:signal=term:await=successful
+cmd=foreground:seq=29:exec=ip link show dev red:exit=1
+cmd=foreground:seq=30:exec=le test fixture runner/run-to-file stdout tbl1001-del1.txt run ip -4 route show table 1001:exit=0
+expect=file:path=tbl1001-del1.txt:not-contains=198.51.101.0/24
+cmd=foreground:seq=31:exec=ip netns exec zered$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT3 no-listener:exit=0
+cmd=foreground:seq=32:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+expect=stdout:contains="connections-established":1
+
+# Round 2: live-add `red` back, verify convergence, then live-delete `red` a second time (AC-5 repeatable drain).
+cmd=background:seq=33:name=peer-red-e2:ready=listening on 198.51.100.2:exec=ip netns exec zered$PORT le test peer --mode check --bind 198.51.100.2 --port $PORT peer-red-e2.expect
+cmd=background:seq=34:name=peer-red-i2:ready=listening on 198.51.100.3:exec=ip netns exec zered$PORT le test peer --mode check --bind 198.51.100.3 --port $PORT peer-red-i2.expect
+cmd=foreground:seq=35:exec=le test fixture plugin/bus-sighup-reload with-red.conf ze-bgp.conf add-red-2.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload with-red.conf applied
+cmd=foreground:seq=36:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | json compact" '"name":"customer-e"' '"name":"customer-i"' '"state":"established"':exit=0
+cmd=foreground:seq=37:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | advertised | json compact" "10.10.0.0/24":exit=0
+cmd=foreground:seq=38:exec=le test fixture plugin/bus-wait-file red-e2.up:exit=0
+cmd=foreground:seq=39:exec=le test fixture plugin/bus-wait-file red-i2.up:exit=0
+cmd=foreground:seq=40:exec=ip netns exec zered$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT3 ze cli --user admin -c "show network instance red | json compact":exit=0
+expect=stdout:contains="name":"red"
+
+cmd=foreground:seq=41:exec=le test fixture plugin/bus-sighup-reload del-red.conf ze-bgp.conf del-red-2.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload del-red.conf applied
+cmd=stop:seq=42:name=peer-red-e2:signal=term:await=successful
+cmd=stop:seq=43:name=peer-red-i2:signal=term:await=successful
+cmd=foreground:seq=44:exec=ip link show dev red:exit=1
+cmd=foreground:seq=45:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+expect=stdout:contains="connections-established":1
+
+# Final whole-daemon stop via `ze signal stop`: `def-peer` must still receive 65535:0 then Cease 6/2 and exit 0.
+cmd=foreground:seq=46:exec=ze signal stop:exit=0
+cmd=stop:seq=47:name=peer-def:signal=term:await=successful
+cmd=foreground:seq=48:exec=le test fixture daemon/await-exit:exit=0
+cmd=stop:seq=49:name=daemon:signal=term
+cmd=foreground:seq=50:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=51:exec=ip netns delete zered$PORT:exit=0

@@ -1,0 +1,713 @@
+# Test: Dynamic network-instance hot-add, live modify, delete, and table-id reuse
+#       without disturbing `default` or top-level nftables `ze_filter` handles.
+#
+# QUESTION: When a running router with active `default` BGP (`def-peer`), static
+# routes, and top-level firewall `ze_filter` table hot-adds `network { instance red {
+# table 1001; ... } }`, live-modifies `red`'s static and BGP redistribution config,
+# deletes `red` (restoring Linux `0` local rules), and immediately recreates `red`
+# reusing `table 1001` — all via SIGHUP reloads — does `red` converge and tear down
+# cleanly with zero `ErrInstanceNotFound`, zero `table already owned`, zero `doctor`
+# errors, unchanged `default` BGP session (`connections-dropped: 0`), and unchanged
+# `nft -a list table inet ze_filter` table/chain/rule handles?
+# WHY NOT A UNIT TEST: Only a real Linux kernel, nftables netlink table handles,
+# `ip rule` `0 <-> 1001` transitions, VRF devices, and live daemon SIGHUP reload
+# transactions prove end-to-end differential nftables preservation alongside
+# multi-VRF BGP/static convergence and table-id reuse.
+#
+# VALIDATES: spec-vrf-5-dynamic AC-1, AC-3, AC-4, AC-6.
+# PREVENTS:  `ErrInstanceNotFound` on live BGP instance add, `table already owned`
+#            or stale `sysrib`/`fib-kernel` state on rapid `table 1001` reuse,
+#            `default` BGP session flap during instance lifecycle, or `DelTable` +
+#            `AddTable` churn resetting `ze_filter` nftables handles on unrelated
+#            `network { instance }` reloads.
+#
+# CONTROL:   `nft -a list table inet ze_filter` output (including `# handle` IDs)
+#            and `def-peer` (`connections-established: 1`, `connections-dropped: 0`)
+#            remain byte-identical and flap-free across all four reloads, while
+#            `table 1001` routes appear, change, vanish, and return cleanly.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-dynamic.ci
+
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Initial config: `default` instance only, with BGP, static route, and top-level firewall `ze_filter`.
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	kernel {
+	}
+}
+firewall {
+	backend kernel;
+	table filter {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-default-bgp {
+				when {
+					protocol tcp;
+					destination-port $PORT;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer def-peer {
+		connection {
+			local {
+				ip 192.0.2.1;
+				port $PORT;
+			}
+			remote {
+				ip 192.0.2.2;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65001;
+			}
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 1000;
+					}
+				}
+			}
+		}
+		filter {
+			import {
+				final accept;
+			}
+			export {
+				final accept;
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Reload 1 & Reload 4: hot-add `red` (table 1001, eth1, static + BGP).
+tmpfs=add-red.conf:terminator=EOF_ADD_RED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	kernel {
+	}
+}
+firewall {
+	backend kernel;
+	table filter {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-default-bgp {
+				when {
+					protocol tcp;
+					destination-port $PORT;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer def-peer {
+		connection {
+			local {
+				ip 192.0.2.1;
+				port $PORT;
+			}
+			remote {
+				ip 192.0.2.2;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65001;
+			}
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 1000;
+					}
+				}
+			}
+		}
+		filter {
+			import {
+				final accept;
+			}
+			export {
+				final accept;
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		static {
+			route 198.51.101.0/24 {
+				blackhole { }
+			}
+		}
+		bgp {
+			router-id 198.51.100.1;
+			session {
+				asn {
+					local 65100;
+				}
+			}
+			peer customer-a {
+				connection {
+					local {
+						ip 198.51.100.1;
+						port $PORT;
+					}
+					remote {
+						ip 198.51.100.2;
+						port $PORT;
+					}
+				}
+				session {
+					asn {
+						remote 65010;
+					}
+					family {
+						ipv4/unicast {
+							prefix {
+								maximum 1000;
+							}
+						}
+					}
+				}
+				filter {
+					import {
+						final accept;
+					}
+					export {
+						final accept;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_ADD_RED
+
+# Reload 2: live-modify `red` static route and enable `import static` redistribution into `red` BGP.
+tmpfs=mod-red.conf:terminator=EOF_MOD_RED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	kernel {
+	}
+}
+firewall {
+	backend kernel;
+	table filter {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-default-bgp {
+				when {
+					protocol tcp;
+					destination-port $PORT;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer def-peer {
+		connection {
+			local {
+				ip 192.0.2.1;
+				port $PORT;
+			}
+			remote {
+				ip 192.0.2.2;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65001;
+			}
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 1000;
+					}
+				}
+			}
+		}
+		filter {
+			import {
+				final accept;
+			}
+			export {
+				final accept;
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		static {
+			route 198.51.102.0/24 {
+				blackhole { }
+			}
+		}
+		bgp {
+			router-id 198.51.100.1;
+			session {
+				asn {
+					local 65100;
+				}
+			}
+			peer customer-a {
+				connection {
+					local {
+						ip 198.51.100.1;
+						port $PORT;
+					}
+					remote {
+						ip 198.51.100.2;
+						port $PORT;
+					}
+				}
+				session {
+					asn {
+						remote 65010;
+					}
+					family {
+						ipv4/unicast {
+							prefix {
+								maximum 1000;
+							}
+						}
+					}
+				}
+				filter {
+					import {
+						final accept;
+					}
+					export {
+						final accept;
+					}
+				}
+			}
+		}
+		redistribute {
+			destination bgp {
+				import static { }
+			}
+		}
+	}
+}
+EOF_MOD_RED
+
+# Reload 3: delete `red`, returning to `default` only.
+tmpfs=del-red.conf:terminator=EOF_DEL_RED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	kernel {
+	}
+}
+firewall {
+	backend kernel;
+	table filter {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-default-bgp {
+				when {
+					protocol tcp;
+					destination-port $PORT;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer def-peer {
+		connection {
+			local {
+				ip 192.0.2.1;
+				port $PORT;
+			}
+			remote {
+				ip 192.0.2.2;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65001;
+			}
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 1000;
+					}
+				}
+			}
+		}
+		filter {
+			import {
+				final accept;
+			}
+			export {
+				final accept;
+			}
+		}
+	}
+}
+EOF_DEL_RED
+
+cmd=foreground:seq=1:exec=ze config validate ze-bgp.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=2:exec=ze config validate add-red.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=3:exec=ze config validate mod-red.conf:exit=0
+expect=stdout:contains=configuration valid
+
+# Provision peer namespaces for `default` and `red`.
+cmd=foreground:seq=4:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=5:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=7:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=8:exec=ip -n zedef$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=9:exec=ip -n zered$PORT address add 198.51.100.2/24 dev host1:exit=0
+cmd=foreground:seq=10:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zered$PORT link set dev host1 up:exit=0
+
+cmd=background:seq=12:name=peer-def:ready=listening on 192.0.2.2:exec=ip netns exec zedef$PORT le test peer --mode inject --bind 192.0.2.2 --port $PORT --asn 65001 --inject-prefix 10.0.0.0/8 --inject-count 1 --inject-nexthop 192.0.2.2 --inject-asn 65001
+cmd=background:seq=13:name=peer-red:ready=listening on 198.51.100.2:exec=ip netns exec zered$PORT le test peer --mode inject --bind 198.51.100.2 --port $PORT --asn 65010 --inject-prefix 10.20.0.0/16 --inject-count 1 --inject-nexthop 198.51.100.2 --inject-asn 65010
+
+cmd=foreground:seq=14:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=15:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:contains=ErrInstanceNotFound
+reject=stderr:contains=table already owned
+
+# Baseline `default` convergence: BGP session Established, routes in `table main`,
+# and record baseline `ze_filter` nftables handles and IPv4 `ip rule` table.
+cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"name":"def-peer"' '"state":"established"':exit=0
+cmd=foreground:seq=17:exec=le test fixture daemon/await-answer-all "show rib bgp | limit table default | best | json compact" '"prefix":"10.0.0.0/8"' '"table":"default"':exit=0
+cmd=foreground:seq=18:exec=ip -4 route show table main:exit=0
+expect=stdout:pattern=(?m)^10\.0\.0\.0/8 via 192\.0\.2\.2 dev eth0 proto 250\b
+expect=stdout:pattern=(?m)^blackhole 203\.0\.113\.0/24 proto 250\b
+
+cmd=foreground:seq=19:exec=le test fixture runner/run-to-file stdout nft-before.txt run nft -a list table inet ze_filter:exit=0
+expect=file:path=nft-before.txt:contains=table inet ze_filter
+expect=file:path=nft-before.txt:contains=# handle
+cmd=foreground:seq=20:exec=le test fixture runner/run-to-file stdout rules4-before.txt run ip -4 rule show:exit=0
+expect=file:path=rules4-before.txt:contains=from all lookup local
+
+# Step 1: Hot-add `red` via SIGHUP reload.
+cmd=foreground:seq=21:exec=le test fixture plugin/bus-sighup-reload add-red.conf ze-bgp.conf add-red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload add-red.conf applied
+cmd=foreground:seq=22:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | json compact" '"name":"customer-a"' '"state":"established"':exit=0
+cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | best | json compact" '"prefix":"10.20.0.0/16"' '"table":"red"':exit=0
+cmd=foreground:seq=24:exec=ip link show dev eth1:exit=0
+expect=stdout:contains=master red
+cmd=foreground:seq=25:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^10\.20\.0\.0/16 via 198\.51\.100\.2 dev eth1 proto 250\b
+expect=stdout:pattern=(?m)^blackhole 198\.51\.101\.0/24 proto 250\b
+cmd=foreground:seq=26:exec=ip -4 rule show:exit=0
+expect=stdout:pattern=(?m)^1000:\s+from all lookup \[l3mdev-table\]
+expect=stdout:pattern=(?m)^1001:\s+from all lookup local
+cmd=foreground:seq=27:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+expect=stdout:contains="connections-established":1
+cmd=foreground:seq=28:exec=le test fixture runner/run-to-file stdout nft-after-add.txt run nft -a list table inet ze_filter:exit=0
+cmd=foreground:seq=29:exec=diff -u nft-before.txt nft-after-add.txt:exit=0
+
+# Step 2: Live-modify `red` (static route replaced + `import static` into `red` BGP).
+cmd=foreground:seq=30:exec=le test fixture plugin/bus-sighup-reload mod-red.conf ze-bgp.conf mod-red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload mod-red.conf applied
+cmd=foreground:seq=31:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | advertised | json compact" "198.51.102.0/24":exit=0
+cmd=foreground:seq=32:exec=le test fixture runner/run-to-file stdout tbl1001-mod.txt run ip -4 route show table 1001:exit=0
+expect=file:path=tbl1001-mod.txt:contains=10.20.0.0/16
+expect=file:path=tbl1001-mod.txt:contains=198.51.102.0/24
+expect=file:path=tbl1001-mod.txt:not-contains=198.51.101.0/24
+cmd=foreground:seq=33:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+expect=stdout:contains="connections-established":1
+cmd=foreground:seq=34:exec=le test fixture runner/run-to-file stdout nft-after-mod.txt run nft -a list table inet ze_filter:exit=0
+cmd=foreground:seq=35:exec=diff -u nft-before.txt nft-after-mod.txt:exit=0
+
+# Step 3: Live-delete `red` (VRF device gone, local rules restored, table 1001 empty).
+cmd=foreground:seq=36:exec=le test fixture plugin/bus-sighup-reload del-red.conf ze-bgp.conf del-red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload del-red.conf applied
+cmd=foreground:seq=37:exec=ip link show dev red:exit=1
+cmd=foreground:seq=38:exec=le test fixture runner/run-to-file stdout rules4-after-del.txt run ip -4 rule show:exit=0
+cmd=foreground:seq=39:exec=diff -u rules4-before.txt rules4-after-del.txt:exit=0
+cmd=foreground:seq=40:exec=le test fixture runner/run-to-file stdout tbl1001-del.txt run ip -4 route show table 1001:exit=0
+expect=file:path=tbl1001-del.txt:not-contains=10.20.0.0/16
+expect=file:path=tbl1001-del.txt:not-contains=198.51.102.0/24
+cmd=foreground:seq=41:exec=le test fixture runner/run-to-file stdout ni-after-del.json run ze cli -c "show network instance | json compact":exit=0
+expect=file:path=ni-after-del.json:contains="name":"default"
+expect=file:path=ni-after-del.json:not-contains="name":"red"
+cmd=foreground:seq=42:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+expect=stdout:contains="connections-established":1
+cmd=foreground:seq=43:exec=le test fixture runner/run-to-file stdout nft-after-del.txt run nft -a list table inet ze_filter:exit=0
+cmd=foreground:seq=44:exec=diff -u nft-before.txt nft-after-del.txt:exit=0
+
+# Step 4: Immediately recreate `red` reusing `table 1001` cleanly.
+cmd=foreground:seq=45:exec=le test fixture plugin/bus-sighup-reload add-red.conf ze-bgp.conf recreate-red.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload add-red.conf applied
+cmd=foreground:seq=46:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | json compact" '"name":"customer-a"' '"state":"established"':exit=0
+cmd=foreground:seq=47:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | best | json compact" '"prefix":"10.20.0.0/16"' '"table":"red"':exit=0
+cmd=foreground:seq=48:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^10\.20\.0\.0/16 via 198\.51\.100\.2 dev eth1 proto 250\b
+expect=stdout:pattern=(?m)^blackhole 198\.51\.101\.0/24 proto 250\b
+cmd=foreground:seq=49:exec=le test fixture runner/run-to-file stdout doctor-recreate.json run ze cli -c "show doctor | json compact":exit=0
+expect=file:path=doctor-recreate.json:not-contains=doctor-instance-
+expect=file:path=doctor-recreate.json:not-contains=doctor-fib-
+expect=file:path=doctor-recreate.json:not-contains=doctor-bgp-source-receipt-
+expect=file:path=doctor-recreate.json:not-contains=doctor-bgp-readiness-
+expect=file:path=doctor-recreate.json:not-contains=doctor-bgp-session-ready-
+expect=file:path=doctor-recreate.json:not-contains=doctor-bgp-redistribution
+expect=file:path=doctor-recreate.json:not-contains=doctor-redistribute-
+expect=file:path=doctor-recreate.json:not-contains=doctor-plugin-
+expect=file:path=doctor-recreate.json:not-contains=doctor-config-reload-refused
+cmd=foreground:seq=50:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+expect=stdout:contains="connections-established":1
+cmd=foreground:seq=51:exec=le test fixture runner/run-to-file stdout nft-after-recreate.txt run nft -a list table inet ze_filter:exit=0
+cmd=foreground:seq=52:exec=diff -u nft-before.txt nft-after-recreate.txt:exit=0
+
+cmd=stop:seq=53:name=daemon:signal=term
+cmd=stop:seq=54:name=peer-def
+cmd=stop:seq=55:name=peer-red
+cmd=foreground:seq=56:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=57:exec=ip netns delete zered$PORT:exit=0
