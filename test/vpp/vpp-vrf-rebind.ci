@@ -1,0 +1,25 @@
+# Test: live VPP VRF rebinding without -114, WG peer route table moves, restart adoption, and teardown
+#
+# QUESTION: when addressed loopback and WireGuard interfaces move live via
+# SIGHUP across default -> red (1001) -> blue (1002) -> default, restart against
+# a running VPP stub, and tear down, does Ze strip and re-add addresses around
+# sw_interface_set_table with zero -114 (ADDRESS_FOUND_FOR_INTERFACE) errors,
+# move WG peer allowed-ip routes between tables, adopt tables on restart, and
+# delete wg0 before deleting empty VPP tables (never table 0)?
+# WHY NOT A UNIT TEST: unit tests exercise RebindTable or teardown in isolation;
+# only SIGHUP reloads and daemon restart against a strict stateful GoVPP stub
+# prove full config-diff, WG route programming, and teardown ordering.
+#
+# VALIDATES: spec-vrf AC-2, AC-7
+# PREVENTS: VPP returning -114 ADDRESS_FOUND_FOR_INTERFACE on live instance
+#           changes, WG peer routes left in the wrong VRF after rebind,
+#           duplicate table creation on restart, or deleting a table while an
+#           interface is still bound or deleting main table 0.
+#
+# RUN: ./le test functional vpp --draft -a --pattern vpp-vrf-rebind
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=180s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-vrf-rebind:timeout=140s:exit=0
+expect=stderr:pattern=OK: VPP live VRF rebinds without -114, WG peer route table moves, restart adoption, and ordered teardown verified with zero unhandled

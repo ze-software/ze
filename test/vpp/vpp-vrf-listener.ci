@@ -1,0 +1,349 @@
+# Test: VPP named-instance listener conditional gate (4 LCP+fib-kernel prerequisites)
+#
+# QUESTION: when `interface { backend vpp; }` is configured with a named
+# instance SSH listener, does Ze accept the config only when all four VPP LCP +
+# `fib kernel` prerequisites hold and the listen IP belongs to a mirrored LCP
+# interface, refuse individually when `vpp.lcp.enabled` is false,
+# `vpp.lcp.netns` is non-empty, `fib.kernel` is absent, or the listen IP is on
+# a non-LCP `cross-connect` port, and exclude only the named listener on
+# `ze start` while keeping `main` running and refusing broken SIGHUP?
+# WHY NOT A UNIT TEST: `ze config validate`, `ze start` listener exclusion,
+# `ze doctor config`, and `SIGHUP` refusal share cross-component hooks across
+# config, networkinstance, and cmd/ze/hub that only full CLI runs cover.
+#
+# VALIDATES: spec-vrf AC-4
+# PREVENTS: opening a named-instance management listener on Linux without VPP LCP
+#           VRF mirroring and `fib kernel` route sync, or silently dropping an
+#           invalid listener without surfacing `doctor-service-not-started`.
+#
+# RUN: ./le test functional vpp --draft -a --pattern vpp-vrf-listener
+
+option=needs-linux
+option=env:var=ze.test.kernelcap.force:value=iface-vrf=present
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=listener-ok.conf:terminator=EOF_OK
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server oob {
+			ip 192.0.2.1;
+			port $PORT3;
+			network-instance red;
+		}
+	}
+}
+vpp {
+	lcp {
+		enabled true;
+	}
+}
+fib {
+	kernel { }
+	vpp { }
+}
+interface {
+	backend vpp;
+	dummy eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_OK
+
+tmpfs=no-lcp.conf:refused=config-network-instance:terminator=EOF_NO_LCP
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port $PORT3;
+			network-instance red;
+		}
+	}
+}
+vpp {
+	lcp {
+		enabled false;
+	}
+}
+fib {
+	kernel { }
+	vpp { }
+}
+interface {
+	backend vpp;
+	dummy eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_NO_LCP
+
+tmpfs=no-fib-kernel.conf:refused=config-network-instance:terminator=EOF_NO_FIBK
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port $PORT3;
+			network-instance red;
+		}
+	}
+}
+vpp {
+	lcp {
+		enabled true;
+	}
+}
+fib {
+	vpp { }
+}
+interface {
+	backend vpp;
+	dummy eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_NO_FIBK
+
+tmpfs=lcp-netns-set.conf:refused=config-network-instance:terminator=EOF_NETNS
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port $PORT3;
+			network-instance red;
+		}
+	}
+}
+vpp {
+	lcp {
+		enabled true;
+		netns dataplane;
+	}
+}
+fib {
+	kernel { }
+}
+interface {
+	backend vpp;
+	dummy eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_NETNS
+
+tmpfs=non-lcp-pipe-ip.conf:refused=config-network-instance:terminator=EOF_PIPE_IP
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server oob {
+			ip 10.254.0.1;
+			port $PORT3;
+			network-instance red;
+		}
+	}
+}
+vpp {
+	lcp {
+		enabled true;
+	}
+}
+fib {
+	kernel { }
+	vpp { }
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.1/30 ];
+				}
+			}
+		}
+		port xc-b {
+			unit 0 {
+				ipv4 {
+					address [ 10.254.0.2/30 ];
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ xc-a ];
+	}
+	instance blue {
+		table 1002;
+		interface [ xc-b ];
+	}
+}
+EOF_PIPE_IP
+
+tmpfs=main-only.conf:terminator=EOF_MAIN
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend vpp;
+}
+EOF_MAIN
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+# Control: all four prerequisites satisfied + listen IP on LCP-mirrored interface.
+cmd=foreground:seq=2:exec=ze config validate listener-ok.conf:exit=0
+
+# Each missing prerequisite fails closed individually.
+cmd=foreground:seq=3:exec=ze config validate no-lcp.conf:exit=1
+expect=stdout:contains=lcp
+
+cmd=foreground:seq=4:exec=ze config validate no-fib-kernel.conf:exit=1
+expect=stdout:contains=fib kernel
+
+cmd=foreground:seq=5:exec=ze config validate lcp-netns-set.conf:exit=1
+expect=stdout:contains=netns
+
+cmd=foreground:seq=6:exec=ze config validate non-lcp-pipe-ip.conf:exit=1
+expect=stdout:contains=LCP host shadow
+
+# Startup with missing prerequisites starts main, excludes oob, and refuses broken SIGHUP reload.
+cmd=background:seq=7:exec=ze start no-lcp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=8:exec=ze cli -c "show doctor | json compact":exit=0
+expect=stdout:contains=doctor-service-not-started
+expect=stdout:contains=oob
+
+cmd=stop:seq=9:name=daemon:signal=term
+
+cmd=background:seq=10:exec=ze start main-only.conf:name=base:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-sighup-reload-refused no-lcp.conf main-only.conf main-only.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload no-lcp.conf failed
+
+cmd=stop:seq=12:name=base:signal=term

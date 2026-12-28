@@ -1,0 +1,71 @@
+# Test: VPP VRF underlay/overlay separation for WireGuard/GRE/IPIP/VXLAN and fwmark refusal
+#
+# QUESTION: when WireGuard, GRE, IPIP, and VXLAN tunnels are members of named
+# VRF `red` (table 1001) while `lo0` stays in `default`, does Ze put their
+# overlay interfaces and WG peer allowed-ip routes into table 1001 while keeping
+# WireguardPeer.TableID, GreTunnel.OuterTableID, IpipTunnel.TableID, and
+# VxlanAddDelTunnelV3.EncapVrfID in MainTableID() (0), and refuse `wireguard
+# fwmark` under `backend vpp` while accepting it under `backend kernel`?
+# WHY NOT A UNIT TEST: only the stubbed daemon + config validator verifies
+# YANG backend gating alongside real encoded GoVPP tunnel/WG RPC payloads.
+#
+# VALIDATES: spec-vrf AC-3, AC-9
+# PREVENTS: sending encap/endpoint lookups into the overlay VRF table (breaking
+#           underlay reachability), installing WG peer routes in main table 0,
+#           or silently accepting Linux `fwmark` under `backend vpp`.
+#
+# RUN: ./le test functional vpp --draft -a --pattern vpp-vrf-wireguard
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=fwmark-vpp-refused.conf:terminator=EOF_FWMARK_VPP
+vpp {
+	enabled true;
+	external true;
+	plugins {
+		wireguard true;
+	}
+}
+interface {
+	backend vpp;
+	wireguard wg0 {
+		source-address 10.30.0.1;
+		listen-port 51820;
+		fwmark 42;
+		private-key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+		unit 0 {
+			ipv4 {
+				address [ 10.50.0.1/30 ];
+			}
+		}
+	}
+}
+EOF_FWMARK_VPP
+
+tmpfs=fwmark-kernel-ok.conf:terminator=EOF_FWMARK_KERNEL
+interface {
+	backend kernel;
+	wireguard wg0 {
+		listen-port 51820;
+		fwmark 42;
+		private-key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+		unit 0 {
+			ipv4 {
+				address [ 10.50.0.1/30 ];
+			}
+		}
+	}
+}
+EOF_FWMARK_KERNEL
+
+cmd=foreground:seq=1:exec=ze config validate fwmark-kernel-ok.conf:exit=0
+
+cmd=foreground:seq=2:exec=ze config validate fwmark-vpp-refused.conf:exit=1
+expect=stdout:contains=fwmark
+expect=stdout:contains=kernel
+
+cmd=foreground:seq=3:exec=le test fixture vpp/vpp-vrf-wireguard:timeout=110s:exit=0
+expect=stderr:pattern=OK: VPP overlay VRF 1001 binding, underlay MainTableID\(0\) separation \(WG/GRE/IPIP/VXLAN\), and WG peer route VRF 1001 verified with zero unhandled

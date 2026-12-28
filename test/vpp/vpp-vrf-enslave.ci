@@ -1,0 +1,23 @@
+# Test: VPP VRF table creation, ordered interface binding, and show network instance queries
+#
+# QUESTION: when named network instances own VPP interfaces, does Ze create
+# both IPv4 and IPv6 VPP FIB tables before sw_interface_set_table, bind the
+# interface before assigning its unit addresses (no -114), and answer
+# `show network instance`, `show network instance red`, `| limit table`, and
+# `show network instance red route` from VPP?
+# WHY NOT A UNIT TEST: unit tests mock the VPP API client and run CLI handlers
+# separately; only the stubbed daemon exercises YANG config resolution,
+# TableInstanceBackend ordering, SSH CLI queries, and ip_route_v2_dump end to end.
+#
+# VALIDATES: spec-vrf AC-1, AC-8
+# PREVENTS: binding an interface before its VPP IP table exists, adding unit
+#           addresses before sw_interface_set_table, or reading stale Linux
+#           tables when `interface { backend vpp; }` is active.
+#
+# RUN: ./le test functional vpp --draft -a --pattern vpp-vrf-enslave
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-vrf-enslave $PORT:timeout=90s:exit=0
+expect=stderr:pattern=OK: VPP VRF table creation, ordered binding before addressing, show network instance CLI queries, and ip_route_v2_dump verified with zero unhandled
