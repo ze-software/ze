@@ -1408,7 +1408,7 @@ Configure `esn` on each `esp-group` proposal as `disabled` (the default), `optio
 | `optional` | `0` and `1` | Permits both modes. As responder, Ze prefers ESN when the peer also permits both. |
 | `required` | `1` (ESN) | Requires 64-bit ESN and refuses peers that offer only 32-bit sequence numbers. |
 
-```ze-security-psk
+```ze
 vpn {
     ipsec {
         esp-group site-b-esp {

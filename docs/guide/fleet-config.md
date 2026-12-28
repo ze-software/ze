@@ -658,7 +658,7 @@ your account may read: the ones for which its profile allows
 `show fleet device | limit name <device>`. This profile lets its users see and
 resolve the devices whose name starts with `edge-`, and no other:
 
-```
+```ze
 system {
     authorization {
         profile edge-operator {
