@@ -1,0 +1,139 @@
+# Test: advertise-llgr-stale enable is refused on a peer the configuration shows to
+#   be external
+# The one question: does `ze config validate` refuse `session { advertise-llgr-stale
+#   enable; }` on an external peer, whether the peer or its group writes it, and
+#   print the command that repairs it?
+# A unit test cannot decide it: the leaf comes from bgp-gr's own YANG module, the
+#   refusal from its in-process verifier, and the operator reads what the binary
+#   prints. The unit test calls the refusal alone.
+#
+# RFC 9494 Section 4.6: "The neighbors MUST be internal (Internal BGP (IBGP) or
+#   Confederation) neighbors."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-18 (d) and (e),
+#   and the accepted cases of (c), (f) and (g).
+# PREVENTS: an operator reading a configuration that says a customer gets long-lived
+#   stale routes, which Ze never sends.
+#
+# NON-VACUITY: the accepted configuration holds the same leaf on an internal peer, on
+#   a session that is internal through its migration AS and on a listen range, and
+#   `disable` on an external peer. A refusal of the leaf itself fails it.
+
+stdin=accepted:terminator=EOF_ACCEPTED
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4;
+	peer internal {
+		connection { remote { ip 10.0.0.1; } local { ip 192.0.2.1; } }
+		session {
+			asn { local 65000; remote 65000; }
+			advertise-llgr-stale enable;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+	peer migrating {
+		connection { remote { ip 10.0.0.2; } local { ip 192.0.2.1; } }
+		session {
+			asn { local 65000; remote 65100; migration 65100; }
+			advertise-llgr-stale enable;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+	peer transit {
+		connection { remote { ip 10.0.0.3; } local { ip 192.0.2.1; } }
+		session {
+			asn { local 65000; remote 65001; }
+			advertise-llgr-stale disable;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+	group members {
+		connection {
+			remote { ip dynamic; connect false; range 198.51.100.0/24; }
+			local { ip 192.0.2.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			advertise-llgr-stale enable;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+}
+EOF_ACCEPTED
+
+# The peer writes the value, and no peer has a graceful-restart block.
+stdin=own:terminator=EOF_OWN
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4;
+	peer transit {
+		connection { remote { ip 10.0.0.3; } local { ip 192.0.2.1; } }
+		session {
+			asn { local 65000; remote 65001; }
+			advertise-llgr-stale enable;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+}
+EOF_OWN
+
+# The group writes the value for an internal and an external peer, with a
+# graceful-restart block. Only the external one is named.
+stdin=inherited:terminator=EOF_INHERITED
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4;
+	group core {
+		session {
+			asn { local 65000; }
+			advertise-llgr-stale enable;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		peer inside {
+			connection { remote { ip 10.0.0.1; } local { ip 192.0.2.1; } }
+			session { asn { remote 65000; } }
+		}
+		peer outside {
+			connection { remote { ip 10.0.0.2; } local { ip 192.0.2.1; } }
+			session { asn { remote 65002; } }
+		}
+	}
+}
+EOF_INHERITED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=accepted
+expect=exit:code=0
+cmd=foreground:seq=2:exec=ze config validate -:stdin=own
+expect=exit:code=1
+expect=stdout:contains=session advertise-llgr-stale enable is set for an external peer: peer transit (remote AS 65001, local AS 65000)
+expect=stdout:contains=The neighbors MUST be internal
+expect=stdout:contains=fix: delete bgp peer transit session advertise-llgr-stale
+cmd=foreground:seq=3:exec=ze config validate -:stdin=inherited
+expect=exit:code=1
+expect=stdout:contains=session advertise-llgr-stale enable is set for an external peer: peer outside (remote AS 65002, local AS 65000)
+expect=stdout:contains=fix: set bgp group core peer outside session advertise-llgr-stale disable

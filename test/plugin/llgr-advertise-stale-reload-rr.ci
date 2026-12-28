@@ -1,0 +1,327 @@
+# Test: a commit of advertise-llgr-stale changes which stale routes a neighbor has
+# The one question: while a source is in its long-lived period, does adding
+#   `session { advertise-llgr-stale enable; }` send its routes to an established
+#   internal neighbor without LLGR, and does removing it withdraw them? The
+#   neighbor is a client of bgp-rr.
+# A unit test cannot decide it: the commit passes bgp-gr, the export worker of the
+#   reactor and the store of the routes. For this neighbor the store holds
+#   no recorded row: the reload walks the received routes and relays them for bgp-rr.
+#
+# RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any neighbor from
+#   which the Long-Lived Graceful Restart Capability has not been received."
+# RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be attached to the
+#   stale routes."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-18 (h), for
+#   a client of bgp-rr, bgp-gr internal.
+# PREVENTS: a commit that is accepted and changes nothing until the session restarts.
+#
+# 10.1.0.0/24 was held by client and withdrawn. 10.3.0.0/24 came with LLGR_STALE,
+#   so client never had it before the commit. 10.4.0.0/24, of the source that is up,
+#   arrives between the two, and stays. client has one session throughout.
+
+option=timeout:value=60s
+
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+# 10.1.0.0/24, and 10.3.0.0/24 with LLGR_STALE.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C000020140050400000064180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C40010100400200400304C000020140050400000064C00804FFFF0006180A0300
+# The live route, and 198.51.100.0/24, the script's signal to close.
+expect=bgp:conn=1:seq=2:announced=180A0200
+expect=bgp:conn=1:seq=2:announced=18C63364
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=3
+EOF_SOURCE
+
+stdin=live:terminator=EOF_LIVE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.4
+option=repeats:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C0000204400504000000C8180A0200
+expect=bgp:conn=1:seq=2:announced=180A0100
+# 10.1.0.0/24 is withheld from live too, which has no LLGR. 198.51.100.0/24 is the
+# script's signal that the source is in its long-lived period.
+expect=bgp:conn=1:seq=3:withdrawn=180A0100
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C0000204400504000000C8180A0400
+EOF_LIVE
+
+# client (AS 65000, no LLGR).
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+# Ze sends a route again when the source enters its long-lived period.
+option=repeats:value=true
+# The routes of the live source are never withdrawn.
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0200
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0400
+expect=bgp:conn=1:seq=1:announced=180A0100
+expect=bgp:conn=1:seq=1:announced=180A0200
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-fresh
+expect=bgp:conn=1:seq=2:withdrawn=180A0100
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-withdrawn
+expect=bgp:conn=1:seq=3:announced=180A0400
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-before
+# The first commit. LLGR_STALE, then NO_EXPORT, and LOCAL_PREF 0.
+expect=bgp:conn=1:seq=4:announced=180A0100:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=4:announced=180A0100:attribute=5,00000000
+expect=bgp:conn=1:seq=4:announced=180A0300:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=4:announced=180A0300:attribute=5,00000000
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=client-stale
+# The second commit.
+expect=bgp:conn=1:seq=5:withdrawn=180A0100
+expect=bgp:conn=1:seq=5:withdrawn=180A0300
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=client-after
+# 203.0.113.0/24, the fence: the rejections hold until it arrives.
+expect=bgp:conn=1:seq=6:contains=18CB0071
+action=rewrite:conn=1:seq=6:source=marker.txt:dest=client-done
+EOF_CLIENT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/group/dests/peer/client ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer live {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	group dests {
+		peer client {
+			connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+			session {
+				asn { local 65000; remote 65000; }
+				route-reflector-client true; cluster-id 10.0.0.1
+				family { ipv4/unicast { prefix { maximum 10000; } } }
+				capability { graceful-restart disable; }
+			}
+			behavior { group-updates disable; }
+		}
+	}
+}
+EOF_CONF
+
+# The configuration above, with advertise-llgr-stale enable on the group.
+tmpfs=on.conf:terminator=EOF_ON
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/group/dests/peer/client ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer live {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	group dests {
+		session { advertise-llgr-stale enable; }
+		peer client {
+			connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+			session {
+				asn { local 65000; remote 65000; }
+				route-reflector-client true; cluster-id 10.0.0.1
+				family { ipv4/unicast { prefix { maximum 10000; } } }
+				capability { graceful-restart disable; }
+			}
+			behavior { group-updates disable; }
+		}
+	}
+}
+EOF_ON
+
+# The configuration above, without it.
+tmpfs=off.conf:terminator=EOF_OFF
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/group/dests/peer/client ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer live {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	group dests {
+		peer client {
+			connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+			session {
+				asn { local 65000; remote 65000; }
+				route-reflector-client true; cluster-id 10.0.0.1
+				family { ipv4/unicast { prefix { maximum 10000; } } }
+				capability { graceful-restart disable; }
+			}
+			behavior { group-updates disable; }
+		}
+	}
+}
+EOF_OFF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rib sends the selected routes, and a route is selected only when its next
+# hop resolves.
+cover 192.0.2.1 192.0.2.4
+await-file client-fresh
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-withdrawn
+has show rib | limit protocol bgp | limit prefix 10.1.0.0/24 | limit community 65535:6 | received => "stale-level":2
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-before
+reload on.conf
+await-file client-stale
+reload off.conf
+await-file client-after
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file client-done
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=live
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line

@@ -11,7 +11,7 @@
 # client (obsn, 127.0.0.2). An observer plugin marks the source's routes stale
 # (RFC 9494) and re-advertises them via `clear bgp rib out`; the LLGREgressFilter
 # runs on the AnnounceNLRIBatch (readvertise) rail and, because obsn is a
-# non-LLGR iBGP peer, DEPREFERENCES the route -- NO_EXPORT community +
+# non-LLGR iBGP peer with advertise-llgr-stale enable, DEPREFERENCES the route -- NO_EXPORT community +
 # LOCAL_PREF=0 -- instead of re-sending it unchanged.
 #
 # The stale transition is driven by the observer (mark-stale + clear-rib-out),
@@ -21,7 +21,8 @@
 # (TestStaleReadvertiseWireOutput); this test exercises it live over the wire.
 #
 # VALIDATES: rib-arch-7 -- LLGR egress filter runs on the readvertise rail and
-#            depreferences a stale route toward a non-LLGR iBGP peer.
+#            depreferences a stale route toward a non-LLGR iBGP peer with
+#            advertise-llgr-stale enable.
 # PREVENTS: the readvertise rail re-sending stale routes unchanged to peers that
 #           did not negotiate LLGR.
 
@@ -152,6 +153,7 @@ bgp {
 				remote 65000
 			}
 			router-id 1.2.3.4
+			advertise-llgr-stale enable
 			route-reflector-client true
 			cluster-id 10.10.10.10
 			family {

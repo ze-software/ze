@@ -1,6 +1,5 @@
 # Test: LLGR egress filter toward a neighbor with no LLGR Capability recorded.
-# The daemon must re-advertise the selected route with the Section 4.6 wire
-# treatment. A unit cannot observe the configured reflection and replay rails.
+# The daemon must withdraw the selected route once it is long-lived stale. A unit cannot observe the configured reflection and replay rails.
 #
 # bgp-gr runs internal (`internal gr { use bgp-gr }`), and its llgr-egress
 # member answers from the capability state runGRPlugin records. bgp-gr is
@@ -16,31 +15,28 @@
 #
 # RFC 9494 Section 4.3 keys the decision on whether the LLGR Capability "has been
 # received" from the neighbor. With nothing recorded for obsn it has not, so the
-# filter treats the destination as LLGR-incapable and Section 4.6 applies: the
-# internal neighbor still receives the stale route, depreferenced with NO_EXPORT
-# and LOCAL_PREF 0.
+# filter treats the destination as LLGR-incapable and Section 4.3 applies: the
+# stale route is withdrawn, from an internal neighbor too.
 #
 # RFC requirement: RFC9494-4.3-3 positive -- "The route SHOULD NOT be advertised to
 #   any neighbor from which the Long-Lived Graceful Restart Capability has not been
 #   received. The exception is described in Section 4.6." The daemon records no
-#   capability for obsn, so the stale route leaves only by the Section 4.6
-#   exception: obsn's seq=2 expectation is the depreferenced form (NO_EXPORT,
-#   0xFFFFFF01), never the route as the source sent it. This is the daemon-level
+#   capability for obsn, so obsn's seq=2 expectation is the withdrawal. This is the daemon-level
 #   proof of the same decision the unit tests make on the filter
-#   (internal/component/bgp/plugins/gr/gr_egress_test.go).
+#   (internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go).
 #
 # VALIDATES: a loaded LLGR egress state with no capability recorded for the
-#            destination depreferences a stale route toward that internal
+#            destination withdraws a stale route from that internal
 #            neighbor, in the daemon, on the wire.
 # PREVENTS: the daemon advertising a stale route unchanged to a neighbor it
 #           never received the LLGR Capability from.
 #
 # Discrimination: making LLGREgressFilter accept a destination with no recorded
-# capability re-sends the route with no modification, so the NO_EXPORT
-# expectation below never arrives.
+# capability re-sends the route with no modification, so the
+# withdrawal below never arrives.
 #
-# llgr-readvertise-multipeer.ci is the same scenario with bgp-gr also attached
-# to obsn.
+# llgr-readvertise-multipeer.ci is the same scenario with advertise-llgr-stale
+# enable on obsn.
 
 
 # --- source: LLGR RR-client, announces 10.0.0.0/24 then waits on ze's EOR ---
@@ -50,7 +46,7 @@ option=timeout:value=20s
 # Hold the session open past this peer's own expect. A check-mode ze-peer closes
 # the instant its expectations are met, and the close reaches ze as a peer-down
 # that withdraws 10.0.0.0/24 from obsn: obsn then reads that withdrawal as its
-# seq=2 and the depreference never arrives. The header above states the intent
+# seq=2 before the readvertise sends one. The header above states the intent
 # this restores: the stale transition is driven by mark-stale and clear-rib-out,
 # never by a disconnect.
 option=linger:value=true
@@ -62,7 +58,7 @@ action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B40010
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_SOURCE
 
-# --- obsn: non-LLGR RR-client, observes the reflected route then depreference ---
+# --- obsn: non-LLGR RR-client, observes the reflected route then its withdrawal ---
 # Both peers are RR clients in AS 65000, and ze-peer's default OPEN mirrors ze's
 # router-id with the last octet incremented, so without an explicit identifier
 # BOTH would present 1.2.3.5 -- two RR clients sharing a BGP Identifier, which ze
@@ -73,9 +69,10 @@ option=timeout:value=20s
 option=open:value=router-id:id=1.2.3.6
 # 1. Reflected route lands (NLRI 10.0.0.0/24). EORs and keepalives auto-skip.
 expect=bgp:conn=1:seq=1:contains=180A0000
-# 2. The readvertise depreferences it, with no capability recorded for obsn: the
-#    NO_EXPORT community (well-known 0xFFFFFF01) is stamped on.
-expect=bgp:conn=1:seq=2:contains=FFFFFF01
+# 2. The readvertise withdraws it: obsn sent no LLGR Capability and its
+#    configuration does not ask for stale routes.
+expect=bgp:conn=1:seq=2:withdrawn=180A0000
+reject=bgp:conn=1:pattern=FFFFFF01
 EOF_OBSN
 
 

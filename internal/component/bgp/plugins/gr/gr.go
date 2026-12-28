@@ -181,6 +181,9 @@ type grPlugin struct {
 	// Stage 2 configure, reload apply, and rollback; pruned on peer removal.
 	// Guarded by mu.
 	capabilityOmissions []grCapabilityOmission
+	// staleAdvertising is the advertise-llgr-stale setting of each peer and what
+	// the egress step logged for it. It has its own lock, never held with mu.
+	staleAdvertising staleAdvertising
 
 	// answerHook, when non-nil and dispatchHook is nil, answers a dispatched
 	// command in tests with the registered RIB's own answer, in place of the
@@ -244,16 +247,12 @@ func runGRPlugin(conn net.Conn) int {
 	// config-verify runs inside the commit transaction, so a refusal here is
 	// reported at the prompt and the commit does not land. Stage 2 runs at
 	// startup, where a refusal is fatal (FatalOnConfigError, register.go).
-	// ConfigTx also keeps the active runtime capability omission snapshot
-	// (AC-48) synchronized across Stage 2 configure, reload apply, and rollback.
-	cfgTx := sdk.NewConfigTx(
-		grRuntimeConfig{},
-		parseGRRuntimeConfig,
-		func(cfg grRuntimeConfig) error {
-			gp.setCapabilityOmissions(cfg.omissions)
-			return nil
-		},
-	)
+	// The transaction also keeps the active runtime capability omission snapshot
+	// (AC-48) and the advertise-llgr-stale settings synchronized across Stage 2
+	// configure, reload apply, and rollback, and its commit tells the reactor
+	// whose settings changed.
+	cfgTx := gp.newRuntimeConfigTx(p)
+	cfgTx.Register(p)
 
 	// The per-peer short-lived and long-lived declaration runs after OnConfigure.
 	// A reload's config-verify answer carries the candidate's declaration, a
@@ -262,9 +261,10 @@ func runGRPlugin(conn net.Conn) int {
 	// (sdk.Plugin.DeclareCapabilitiesFrom).
 	p.DeclareCapabilitiesFrom(gp.capabilityExtractor())
 
-	// OnConfigure callback: refuse a graceful-restart family the session does
-	// not carry, install the active runtime capability omission snapshot, then
-	// install the LLGR egress filter state.
+	// OnConfigure callback, in place of the one Register bound: refuse a
+	// graceful-restart family the session does not carry and advertise-llgr-stale
+	// on an external peer, install the runtime configuration, then install the
+	// LLGR egress filter state.
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		issuesOnce.Do(func() {
 			issues = issuequeue.Start(p)
@@ -287,13 +287,12 @@ func runGRPlugin(conn net.Conn) int {
 			state:        gp.state,
 			instances:    &gp.instances,
 			issues:       gp.issues,
+
+			staleAdvertising: &gp.staleAdvertising,
 		})
 
 		return nil
 	})
-	p.OnConfigVerify(cfgTx.Verify)
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return cfgTx.Apply() })
-	p.OnConfigRollback(func(_ string) error { return cfgTx.Rollback() })
 
 	// Event subscriptions come from Stage 1 Receives (grBusReceives in
 	// register.go): open (received/sent), state, and eor. Request format=full

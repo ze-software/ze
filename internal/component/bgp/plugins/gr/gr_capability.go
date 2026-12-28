@@ -321,15 +321,23 @@ func grAdvertisedFamilies(shortData map[string]any, sessionFamilies []string) []
 	return names
 }
 
-// refuseUncarriedGRSections runs the graceful-restart family check over every
-// bgp and network/instance/*/bgp section of one delivery. It is the whole of
-// what this plugin refuses, and both config-verify and Stage 2 call it so that
-// the two answer alike (runGRPlugin, gr.go).
+// refuseUncarriedGRSections runs the graceful-restart family check and the
+// advertise-llgr-stale check over every bgp and network/instance/*/bgp section of
+// one delivery. It is the whole of what this plugin refuses, and the offline
+// validate, config-verify and Stage 2 all call it so that they answer alike
+// (register.go; parseGRRuntimeConfigOver).
 func refuseUncarriedGRSections(sections []sdk.ConfigSection) error {
 	for _, section := range sections {
 		switch section.Root {
 		case configRootBGP:
 			if err := refuseUncarriedGRFamilies(section.Data); err != nil {
+				return err
+			}
+			bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
+			if !ok {
+				continue // the capability extractor refuses JSON that cannot be read
+			}
+			if err := refuseExternalAdvertiseStale("", bgpSubtree); err != nil {
 				return err
 			}
 		case instanceRootBGP:
@@ -344,6 +352,9 @@ func refuseUncarriedGRSections(sections []sdk.ConfigSection) error {
 				continue
 			}
 			if err := refuseUncarriedGRFamiliesSubtree(inst, bgpSubtree); err != nil {
+				return err
+			}
+			if err := refuseExternalAdvertiseStale(inst, bgpSubtree); err != nil {
 				return err
 			}
 		}

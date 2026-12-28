@@ -51,6 +51,7 @@ routing table reports counted
 | `graceful-restart / short-lived / restart-time` | uint16 | 120 | Seconds to hold stale routes during conventional GR (0-4095); omitting `short-lived` sends code 64 with Restart Time 0 and no family tuples |
 | `graceful-restart / short-lived / family` | list (`name`) | -- | Address families code 64 names when `short-lived` is present. Absent: every family the peer carries; present: only the listed families |
 | `graceful-restart / long-lived / family / stale-time` | uint32 | -- | Per-family Long-Lived Stale Time in seconds (0-16777215, mandatory per entry) advertised in code 71 |
+| `session / advertise-llgr-stale` | `enable` or `disable` | none stated, treated as `disable` | Send long-lived stale routes to an internal neighbor that did not advertise LLGR (RFC 9494 Section 4.6). It is a leaf of `session`, on a peer or a group, and the peer's value wins. See [Stale routes toward a neighbor without LLGR](#stale-routes-toward-a-neighbor-without-llgr) |
 <!-- source: internal/component/bgp/plugins/gr/yang/ -- ze-graceful-restart YANG schema -->
 
 Set [`bgp update-delay max-delay`](configuration.md#startup-convergence-hold-update-delay)
@@ -709,8 +710,9 @@ level above: `mark-stale` and `purge-stale` act on the stale level alone, so
 such a route is retained at a TCP loss and survives an EOR like a fresh route.
 A refresh without the community makes it a normal route again. When the route
 is advertised, the LLGR egress decision applies to it as to a route Ze marked
-itself: withdrawn toward an EBGP neighbor without LLGR, sent with NO_EXPORT and
-LOCAL_PREF 0 toward an IBGP one. That holds on every path that advertises it,
+itself: withdrawn from a neighbor without LLGR, unless the neighbor is internal
+and has `advertise-llgr-stale enable`, when it is sent with NO_EXPORT and
+LOCAL_PREF 0. That holds on every path that advertises it,
 listed under "Readvertising a Stale Route" below. The `show rib bgp` stale
 level still shows only the retention mark, while `show rib bgp | limit stale llgr`
 matches both retention level 2+ and received `LLGR_STALE` routes via
@@ -738,7 +740,8 @@ comes after it. A lone member on the stale rail has nothing behind it and runs o
 carry it yet, and never to one at level 1 or 0. Both members are required:
 a chain that names, moves or deactivates one is refused at commit with the
 RFC 9494 Section 4.3 reason. The decisions read the route's stale level, the
-destination's original runtime `peer-owner` and actual `ibgp` classification,
+destination's original runtime `peer-owner` and actual `ibgp` classification, its
+`peer-name` and `peer-group`, which find its `advertise-llgr-stale` value,
 and for a route rebuilt from storage its families and the source session's
 `source-llgr-advertised`, `source-peer-owner` and `source-connection-id` facts.
 A destination's LLGR capability belongs to its
@@ -753,8 +756,8 @@ LLGR_STALE itself needs neither member to stay on a route that carries it. No
 replaces the whole UPDATE removes it, on import or on export, from any neighbor
 (RFC 9494 Section 4.3). A `send-community` setting without standard communities
 therefore still sends COMMUNITIES holding LLGR_STALE alone. Toward an internal
-neighbor without LLGR it also sends the NO_EXPORT that RFC 9494 Section 4.6
-requires there.
+neighbor without LLGR that has `advertise-llgr-stale enable` it also sends the
+NO_EXPORT that RFC 9494 Section 4.6 requires there.
 <!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyTreatmentCommunities -->
 <!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
 <!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
@@ -770,7 +773,8 @@ RFC 9494 Section 4.3 governs a route at the LLGR stale level (2), whether Ze mar
 | Destination | Action |
 |-------------|--------|
 | LLGR was received from it | Advertise with LLGR_STALE, added when the route lacks it |
-| Internal, LLGR not received | Advertise with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 (Section 4.6) |
+| Internal, LLGR not received | Withdraw the route (Section 4.3) |
+| Internal, LLGR not received, `advertise-llgr-stale enable` | Advertise with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 (Section 4.6) |
 | External, LLGR not received | Withdraw the route (Section 4.3) |
 
 Internal means the session's reactor-supplied `ibgp` fact, including a session
@@ -829,7 +833,7 @@ the retained community values. The community rebuild uses an Extended Length
 header for both complete and partial attributes.
 <!-- source: internal/component/bgp/plugins/filter_community/handler.go -- emitCommunity -->
 
-The filter fails closed. When it cannot read the peer capability state, it answers "LLGR was not received" for every destination. It raises one warning per process and then withdraws or depreferences. An unread state used to accept, which put a long-lived stale route into a neighbor that never agreed to hold one.
+The filter fails closed. When the state of `bgp-gr` is not loaded, the filter knows neither which neighbors sent LLGR nor which have `advertise-llgr-stale enable`. It raises one warning per process and withdraws long-lived stale routes from every neighbor. An unread state used to accept, which put a long-lived stale route into a neighbor that never agreed to hold one.
 <!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter, egressState -->
 
 Only a route at the LLGR stale level takes this treatment: one Ze marked LLGR
@@ -864,6 +868,47 @@ configuration.
 <!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- buildRelayUpdate, resolveRelaySource -->
 
 The filter and its state stay together when you run `bus { endpoint gr { internal bgp-gr; process separate; } }`. See [Running bgp-gr in a child process](#running-bgp-gr-in-a-child-process).
+
+#### Stale routes toward a neighbor without LLGR
+
+By default Ze withdraws a long-lived stale route from every neighbor that did not
+advertise LLGR, internal ones included. The neighbor then uses another path, or
+none. RFC 9494 Section 4.6 allows an exception inside an AS, for a network where
+some routers have LLGR and others do not yet. Turn it on for a peer or for a group:
+
+```ze-routing-session
+session {
+    advertise-llgr-stale enable;
+}
+```
+
+The neighbor then gets the route with NO_EXPORT, so it stays inside the AS, and
+with LOCAL_PREF 0, so any other path wins. The neighbor does not know LLGR_STALE,
+and LOCAL_PREF 0 is all that tells it the route is a last resort. RFC 9494 Section
+5.2 warns that when "routers within an AS apply different criteria in selecting
+routes, they can arrive at inconsistent route selections", which can form
+forwarding loops in a network that routes hop by hop.
+
+The peer's own value wins over its group's, so `advertise-llgr-stale disable` on a
+peer keeps the default for it. A committed change applies at once to routes that
+are already stale, and restarts no session: the setting is in no capability.
+
+The neighbor must be internal. Ze refuses `enable` on a peer whose configured AS
+numbers show it to be external, in `ze config validate`, at commit and at start,
+and prints the command that repairs it. A session that is internal through
+`asn migration` is accepted.
+
+A group with a listen range may write `enable`, because the AS of a member is known
+only when it connects. An external member of such a group gets no long-lived stale
+route. The `bgp-gr` log says so once for each session of that member, at level
+`info`, with the member, its group and both AS numbers:
+
+```text
+long-lived stale routes are withdrawn from this member: its session is external
+```
+<!-- source: internal/component/bgp/plugins/gr/gr_advertise_stale.go -- refuseExternalAdvertiseStale, noteExternalMember, enabledFor -->
+<!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter -->
+<!-- test: internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR, TestAdvertiseLLGRStaleInheritance, TestAdvertiseLLGRStaleRefusedForExternalPeer -->
 
 ### Original source ownership
 

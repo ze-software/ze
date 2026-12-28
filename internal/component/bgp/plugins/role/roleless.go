@@ -1,6 +1,6 @@
 // Design: docs/guide/bgp-role.md -- peers that declare no role
 // Overview: config.go -- extractPeerRoleConfigs, the reader of the role a peer declares
-// Related: upstream.go -- parseASN, the ASN reader this file shares
+// Related: ../../configjson/session_asn.go -- SessionASN, the AS reader bgp-gr shares
 // RFC: standards/rfc/short/rfc9234.md -- the relationship a role states
 // RFC: standards/rfc/short/rfc7705.md -- the migration ASN that keeps a session internal
 
@@ -86,18 +86,18 @@ func reportsRoleless(name string, bgpSubtree, peerMap, groupMap map[string]any,
 		return false, nil
 	}
 	layers := []map[string]any{peerMap, groupMap, bgpSubtree}
-	remoteAS, configured, err := sessionASN("remote", layers)
+	remoteAS, configured, err := configjson.SessionASN("remote", layers)
 	if err != nil {
 		return false, err
 	}
 	if !configured {
 		return false, nil
 	}
-	localAS, _, err := sessionASN("local", layers)
+	localAS, _, err := configjson.SessionASN("local", layers)
 	if err != nil {
 		return false, err
 	}
-	migrationAS, _, err := sessionASN("migration", layers)
+	migrationAS, _, err := configjson.SessionASN("migration", layers)
 	if err != nil {
 		return false, err
 	}
@@ -112,27 +112,6 @@ func reportsRoleless(name string, bgpSubtree, peerMap, groupMap map[string]any,
 func isAddress(name string) bool {
 	_, err := netip.ParseAddr(name)
 	return err == nil
-}
-
-// sessionASN reads session asn <leaf> from the first layer that sets it: the
-// peer, then its group, then the bgp block, the precedence the engine resolves
-// a peer's config with (bgpconfig.ResolveBGPTree). configured is false when no
-// layer sets it.
-func sessionASN(leaf string, layers []map[string]any) (asn uint32, configured bool, err error) {
-	for _, m := range layers {
-		session, _ := m["session"].(map[string]any) // no session container: next layer
-		asnMap, _ := session["asn"].(map[string]any)
-		value, present := asnMap[leaf]
-		if !present {
-			continue
-		}
-		asn, err = parseASN(value)
-		if err != nil {
-			return 0, false, fmt.Errorf("session asn %s: %w", leaf, err)
-		}
-		return asn, true, nil
-	}
-	return 0, false, nil
 }
 
 // warnPeersWithoutRole logs ONE line for the whole config, naming how many

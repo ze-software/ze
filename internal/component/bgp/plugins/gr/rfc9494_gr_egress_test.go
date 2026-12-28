@@ -77,13 +77,13 @@ func TestLLGREgressFilter_NonStale(t *testing.T) {
 // state the mark-stale readvertise path produces. No new requirement id: same
 // obligation, exercised in the state that was missing.
 func TestLLGREgressFilter_StaleDepreferencesRegardlessOfActiveCount(t *testing.T) {
-	state := newTestEgressState(nil)
+	state := advertiseStaleTo(newTestEgressState(nil), "partial")
 	setEgressState(state)
 	defer setEgressState(nil)
 
 	src := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 101, Address: netip.MustParseAddr("10.0.0.1")}
 	// iBGP: the actual IsIBGP fact is true, and this owner is not in peerLLGRCaps.
-	dest := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	dest := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
 	var mods filterapi.ModAccumulator
 
 	meta := map[string]any{"stale": uint8(2)}
@@ -91,7 +91,7 @@ func TestLLGREgressFilter_StaleDepreferencesRegardlessOfActiveCount(t *testing.T
 
 	assert.True(t, accept, "route is delivered, depreferenced, not withdrawn")
 	assert.True(t, mods.HasModifications(),
-		"a stale route to a non-LLGR iBGP peer MUST be depreferenced even when activeCount==0")
+		"a stale route to a non-LLGR iBGP peer with advertise-llgr-stale enable MUST be depreferenced even when activeCount==0")
 }
 
 // TestLLGREgressFilter_FreshRouteIsTheOnlyFastPath verifies the surviving fast
@@ -173,19 +173,13 @@ func TestLLGREgressFilter_NilStateWithdrawsEBGP(t *testing.T) {
 		"an unloaded egress state must not advertise a stale route to an EBGP peer whose LLGR capability was never received")
 }
 
-// TestLLGREgressFilter_NilStateDepreferencesIBGP is the Section 4.6 half of the
-// same window: an unloaded state must not skip the partial-deployment
-// depreference either. The deferral shard recorded exactly this, that the nil
-// state "withholds the destination's LLGR capability" and so Section 4.6's iBGP
-// depreference "is skipped too".
+// TestLLGREgressFilter_NilStateWithdrawsIBGP is the internal half of the same
+// window: with no state loaded, advertise-llgr-stale cannot be read, so the
+// Section 4.6 exception is not taken and Section 4.3 decides.
 //
-// RFC requirement: RFC9494-4.6-2 positive -- NO_EXPORT is attached to the stale
-// route on the partial-deployment branch even when the plugin state is unloaded,
-// because an unloaded state resolves to "capability not received" rather than to
-// an early accept that reaches no branch at all.
-// RFC requirement: RFC9494-4.6-3 positive -- LOCAL_PREF is likewise set to zero on
-// that branch with no plugin state loaded.
-func TestLLGREgressFilter_NilStateDepreferencesIBGP(t *testing.T) {
+// RFC requirement: RFC9494-4.3-3 positive -- with the plugin state unloaded the
+// stale route is withdrawn from an internal neighbor.
+func TestLLGREgressFilter_NilStateWithdrawsIBGP(t *testing.T) {
 	setEgressState(nil)
 
 	src := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 101, Address: netip.MustParseAddr("10.0.0.1")}
@@ -196,25 +190,9 @@ func TestLLGREgressFilter_NilStateDepreferencesIBGP(t *testing.T) {
 	meta := map[string]any{"stale": uint8(2)}
 	accept := LLGREgressFilter(src, dest, nil, meta, &mods)
 
-	assert.True(t, accept, "IBGP partial deployment: the route is delivered, depreferenced, not withdrawn")
-	assert.False(t, mods.IsWithdraw(), "an internal neighbor is the Section 4.6 exception, not a withdrawal target")
-
-	hasCommunityAdd := false
-	hasLocalPrefSet := false
-	for _, op := range mods.Ops() {
-		if op.Code == attrCodeCommunity && op.Action == filterapi.AttrModAdd {
-			hasCommunityAdd = true
-			assert.Equal(t, 4, len(op.Buf), "community value should be 4 bytes")
-			assert.Equal(t, uint32(0xFFFFFF01), binary.BigEndian.Uint32(op.Buf), "should be NO_EXPORT community")
-		}
-		if op.Code == attrCodeLocalPref && op.Action == filterapi.AttrModSet {
-			hasLocalPrefSet = true
-			assert.Equal(t, 4, len(op.Buf), "local-pref value should be 4 bytes")
-			assert.Equal(t, uint32(0), binary.BigEndian.Uint32(op.Buf), "should be LOCAL_PREF=0")
-		}
-	}
-	assert.True(t, hasCommunityAdd, "should add NO_EXPORT community with no plugin state loaded")
-	assert.True(t, hasLocalPrefSet, "should set LOCAL_PREF=0 with no plugin state loaded")
+	assert.True(t, accept, "the route is handled (converted to a withdraw), not passed as-is")
+	assert.True(t, mods.IsWithdraw(),
+		"with no state loaded no setting is known, so the RFC 9494 Section 4.3 default holds for an internal neighbor too")
 }
 
 // TestLLGREgressFilter_NilStateDoesNotSuppressFreshRoute bounds the fix. Failing
@@ -423,12 +401,12 @@ func TestLLGREgressFilter_EBGPNonLLGR(t *testing.T) {
 
 // TestLLGREgressFilter_IBGPPartial verifies stale routes are modified for IBGP non-LLGR peers.
 //
-// VALIDATES: AC-4: partial deployment: IBGP peer without LLGR gets NO_EXPORT + LOCAL_PREF=0.
+// VALIDATES: AC-4: partial deployment: IBGP peer without LLGR, with advertise-llgr-stale enable, gets NO_EXPORT + LOCAL_PREF=0.
 // PREVENTS: Stale routes being silently dropped for IBGP peers in partial deployment.
 //
 // RFC requirement: RFC9494-4.6-1 positive -- the partial-deployment branch that still delivers a
-// stale route is reached only for an internal neighbor: LLGREgressFilter computes
-// isIBGP = dest.PeerAS == dest.LocalAS and only that branch keeps the announce
+// stale route is reached only for an internal neighbor with advertise-llgr-stale enable:
+// LLGREgressFilter reads dest.IsIBGP and only that branch keeps the announce
 // (internal/component/bgp/plugins/gr/gr_egress.go).
 // RFC requirement: RFC9494-4.6-2 positive -- that branch attaches NO_EXPORT to the stale route via
 // mods.Op(attrCodeCommunity, AttrModAdd, communityNoExport), the 0xFFFFFF01 wire value built by the
@@ -437,15 +415,15 @@ func TestLLGREgressFilter_EBGPNonLLGR(t *testing.T) {
 // mods.Op(attrCodeLocalPref, AttrModSet, localPrefZero), the localPrefZero package var
 // (internal/component/bgp/plugins/gr/gr_egress.go).
 func TestLLGREgressFilter_IBGPPartial(t *testing.T) {
-	state := newTestEgressState(map[uint64]*llgrPeerCap{
+	state := advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{
 		// 10.0.0.2 NOT in peerLLGRCaps => non-LLGR
-	})
+	}), "partial")
 	setEgressState(state)
 	defer setEgressState(nil)
 
 	src := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 101, Address: netip.MustParseAddr("10.0.0.1")}
 	// IBGP: the actual IsIBGP fact is true for this internal session.
-	dest := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	dest := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
 	var mods filterapi.ModAccumulator
 
 	meta := map[string]any{"stale": uint8(2)}
@@ -486,7 +464,7 @@ func TestLLGREgressFilter_IBGPPartial(t *testing.T) {
 // The migration-versus-external case lives in gr_owner_egress_test.go.
 func TestLLGREgressIBGPClassification(t *testing.T) {
 	// 10.0.0.2 not LLGR-capable so classification is exercised.
-	state := newTestEgressState(map[uint64]*llgrPeerCap{})
+	state := advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{}), "partial")
 	setEgressState(state)
 	defer setEgressState(nil)
 
@@ -494,14 +472,14 @@ func TestLLGREgressIBGPClassification(t *testing.T) {
 	meta := map[string]any{"stale": uint8(2)}
 
 	// Case 1: explicitly internal session: NO_EXPORT + LOCAL_PREF=0, no withdraw.
-	ibgp := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	ibgp := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
 	var ibgpMods filterapi.ModAccumulator
 	assert.True(t, LLGREgressFilter(src, ibgp, nil, meta, &ibgpMods), "iBGP stale route accepted")
 	assert.False(t, ibgpMods.IsWithdraw(), "iBGP stale route must NOT be withdrawn (RFC 9494 4.5.3)")
 	assert.GreaterOrEqual(t, ibgpMods.Len(), 2, "iBGP stale route gets NO_EXPORT + LOCAL_PREF=0")
 
 	// Case 2: explicitly external session: withdrawal.
-	ebgp := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65001, LocalAS: 65000}
+	ebgp := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65001, LocalAS: 65000}
 	var ebgpMods filterapi.ModAccumulator
 	assert.True(t, LLGREgressFilter(src, ebgp, nil, meta, &ebgpMods), "eBGP stale route accepted (converted to withdrawal)")
 	assert.True(t, ebgpMods.IsWithdraw(), "eBGP stale route withdrawn")
@@ -510,7 +488,7 @@ func TestLLGREgressIBGPClassification(t *testing.T) {
 	// peer whose AS is 65000 would compare 65000 == 0 and fall to the eBGP
 	// withdrawal branch. Keep that withdrawal control, with IsIBGP false:
 	// the filter reads the explicit classification, not the zero local ASN.
-	zeroLocal := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65000, LocalAS: 0}
+	zeroLocal := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65000, LocalAS: 0}
 	var zeroMods filterapi.ModAccumulator
 	assert.True(t, LLGREgressFilter(src, zeroLocal, nil, meta, &zeroMods), "route accepted")
 	assert.True(t, zeroMods.IsWithdraw(), "peer with LocalAS==0 must not be misread as iBGP")

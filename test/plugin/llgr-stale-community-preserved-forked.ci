@@ -52,7 +52,7 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00330200000018400101
 EOF_DEST_REMOVE
 
 # dest-internal (AS 65000, no LLGR): `community { send none }` and an operator
-# tag 65000:300. RFC 9494 Section 4.6: the stale route carries LLGR_STALE and
+# tag 65000:300. With advertise-llgr-stale enable, RFC 9494 Section 4.6: the stale route carries LLGR_STALE and
 # NO_EXPORT with LOCAL_PREF 0. The tag and 65000:200 are suppressed. The rules
 # are scoped because the place of LOCAL_PREF among the attributes is not owed.
 stdin=dest-internal:terminator=EOF_DEST_INTERNAL
@@ -180,6 +180,7 @@ bgp {
 		session {
 			asn { local 65000; remote 65000; }
 			router-id 1.2.3.4
+			advertise-llgr-stale enable;
 			community { send none; }
 			family { ipv4/unicast { prefix { maximum 10000; } } }
 			capability { graceful-restart disable }

@@ -40,6 +40,7 @@ func (gp *grPlugin) onPeerRemoved(source grPeer) {
 		return o.networkInstance == inst && o.peer == peerAddr
 	})
 	gp.mu.Unlock()
+	gp.staleAdvertising.forgetMember(inst, source.owner)
 
 	if mgr != nil {
 		mgr.removePeer(source) // stop restart/LLST timers, drop GR/LLGR state

@@ -29,14 +29,14 @@ import (
 // PREVENTS: a long-lived stale route leaving unmarked, and a route in its
 // conventional GR period, or a fresh one, being marked.
 //
-// RFC requirement: RFC9494-4.3-2 positive -- evaluateGRFilter answers a route at stale level 2 whose COMMUNITIES lacks LLGR_STALE with the set that adds 65535:6, toward a neighbor that sent the LLGR Capability and, before NO_EXPORT and LOCAL_PREF 0, toward an internal one that did not.
+// RFC requirement: RFC9494-4.3-2 positive -- evaluateGRFilter answers a route at stale level 2 whose COMMUNITIES lacks LLGR_STALE with the set that adds 65535:6, toward a neighbor that sent the LLGR Capability and, before NO_EXPORT and LOCAL_PREF 0, toward an internal one that did not and has advertise-llgr-stale enable.
 // RFC requirement: RFC9494-4.3-2 negative -- evaluateGRFilter accepts the same route unchanged at stale level 1 and at no level toward both neighbors, and adds nothing at level 2 when the body already holds the community.
 func TestLLGREgressAttachesLLGRStaleFromLevel(t *testing.T) {
-	setEgressState(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}))
+	setEgressState(advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}), "partial"))
 	t.Cleanup(func() { setEgressState(nil) })
 
 	capable := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 109, Address: netip.MustParseAddr("10.0.0.9"), PeerAS: 65001, LocalAS: 65000}
-	internal := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	internal := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
 	source := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 101, Address: netip.MustParseAddr("10.0.0.1"), LLGRAdvertised: true}
 	at := func(dest filterapi.PeerFilterInfo, level uint8) policyview.Session {
 		session := policyview.ExportSession(dest, source, true, filterapi.ExportExplicit)
@@ -47,7 +47,7 @@ func TestLLGREgressAttachesLLGRStaleFromLevel(t *testing.T) {
 	}
 	const (
 		toCapable  = `{"connection-id":55,"peer-address":"10.0.0.9","peer-owner":109,"peer-as":65001,"local-as":65000,"ibgp":false`
-		toInternal = `{"connection-id":55,"peer-address":"10.0.0.3","peer-owner":103,"peer-as":65000,"local-as":65000,"ibgp":true`
+		toInternal = `{"connection-id":55,"peer-name":"partial","peer-address":"10.0.0.3","peer-owner":103,"peer-as":65000,"local-as":65000,"ibgp":true`
 	)
 	addStale := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:6"`)}
 	partial := []rpc.FilterSet{

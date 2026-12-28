@@ -72,14 +72,14 @@ func TestLLGREgressUsesCapturedDestinationOwner(t *testing.T) {
 // MUTATION: replace dest.IsIBGP with dest.PeerAS==dest.LocalAS.
 func TestLLGREgressUsesActualMigrationSessionClassification(t *testing.T) {
 	previous := egressState.Load()
-	setEgressState(&egressFilterState{mu: new(sync.Mutex), peerLLGRCaps: map[uint64]*llgrPeerCap{}})
+	setEgressState(advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{}), "partial"))
 	t.Cleanup(func() { setEgressState(previous) })
 	body := ingressTestPlainUpdate()
 	for _, internal := range []bool{true, false} {
-		dest := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 81, Address: netip.MustParseAddr("192.0.2.81"), PeerAS: 65001, LocalAS: 65000, IsIBGP: internal}
+		dest := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 81, Address: netip.MustParseAddr("192.0.2.81"), PeerAS: 65001, LocalAS: 65000, IsIBGP: internal}
 		var view policyview.View
 		view.Reset(wireu.NewWireUpdate(body, 0), policyview.ExportSession(dest, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit).WithExportMetadata(map[string]any{"stale": uint8(2)}))
-		fields, err := policyview.AppendFields(nil, &view, []string{"connection-id", "peer-owner", "ibgp", "stale"})
+		fields, err := policyview.AppendFields(nil, &view, []string{"connection-id", "peer-owner", "peer-name", "ibgp", "stale"})
 		require.NoError(t, err)
 		var retained struct {
 			IBGP *bool `json:"ibgp"`

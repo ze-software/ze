@@ -146,18 +146,19 @@ func TestLLGRIngressVerdicts(t *testing.T) {
 // TestLLGREgressVerdicts proves the RFC 9494 Section 4.3 and 4.6 egress step
 // on both transports, with the plugin's own capability state: a long-lived
 // stale route is withdrawn toward an eBGP destination that did not send
-// LLGR, sent with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 toward an iBGP one,
+// LLGR, sent with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 toward an iBGP one
+// with advertise-llgr-stale enable,
 // and sent with LLGR_STALE alone toward one that did; a GR-stale (level 1) or
 // fresh route is
 // accepted; a rebuilt copy carries no level and is judged by its source's
 // llgr-advertised and its LLGR_STALE community. Method: one case list,
 // delivered as the engine's view and as a forked fields object.
 func TestLLGREgressVerdicts(t *testing.T) {
-	setEgressState(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}))
+	setEgressState(advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}), "partial"))
 	t.Cleanup(func() { setEgressState(nil) })
 
-	ebgp := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65001, LocalAS: 65000}
-	ibgp := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	ebgp := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 102, Address: netip.MustParseAddr("10.0.0.2"), PeerAS: 65001, LocalAS: 65000}
+	ibgp := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
 	llgrDest := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 109, Address: netip.MustParseAddr("10.0.0.9"), PeerAS: 65001, LocalAS: 65000}
 	source := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 101, Address: netip.MustParseAddr("10.0.0.1"), LLGRAdvertised: true}
 	silent := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 101, Address: netip.MustParseAddr("10.0.0.1")}
@@ -168,7 +169,7 @@ func TestLLGREgressVerdicts(t *testing.T) {
 		return policyview.ExportSession(dest, src, true, filterapi.ExportExplicit).WithExportMetadata(map[string]any{filterapi.MetaKeyRebuilt: true})
 	}
 	fields := func(dest filterapi.PeerFilterInfo, extra string) string {
-		return `{"connection-id":55,"peer-address":"` + dest.Address.String() + `","peer-owner":` + strconv.FormatUint(dest.PeerOwner, 10) + `,"peer-as":` + strconv.FormatUint(uint64(dest.PeerAS), 10) +
+		return `{"connection-id":55,"peer-name":"` + dest.Name + `","peer-address":"` + dest.Address.String() + `","peer-owner":` + strconv.FormatUint(dest.PeerOwner, 10) + `,"peer-as":` + strconv.FormatUint(uint64(dest.PeerAS), 10) +
 			`,"local-as":` + strconv.FormatUint(uint64(dest.LocalAS), 10) + `,"ibgp":` + strconv.FormatBool(dest.IsIBGP) + extra + `}`
 	}
 	addStale := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:6"`)}
@@ -214,10 +215,10 @@ func TestLLGREgressVerdicts(t *testing.T) {
 // PREVENTS: a member removing the mark, and Ze putting back a community a source it
 // sent no capability to chose to send and the operator chose to scrub.
 func TestLLGREgressKeepsLLGRStale(t *testing.T) {
-	setEgressState(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}))
+	setEgressState(advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}), "partial"))
 	t.Cleanup(func() { setEgressState(nil) })
 
-	ibgp := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	ibgp := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
 	llgrDest := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 109, Address: netip.MustParseAddr("10.0.0.9"), PeerAS: 65001, LocalAS: 65000}
 	source := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 101, Address: netip.MustParseAddr("10.0.0.1"), LLGRAdvertised: true}
 	silent := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 101, Address: netip.MustParseAddr("10.0.0.1")}
@@ -272,7 +273,7 @@ func TestLLGREgressKeepsLLGRStale(t *testing.T) {
 			view.Reset(wireu.NewWireUpdate(tc.body, 0), session)
 			header := rpc.FilterUpdateInput{Filter: llgrEgressFilterName}
 			fast := rpc.ViewFilterRoute(&header, llgrViewRoute{view: &view, raw: tc.raw})
-			forkedFields := `{"connection-id":55,"peer-address":"` + tc.dest.Address.String() + `","peer-owner":` + strconv.FormatUint(tc.dest.PeerOwner, 10) + `,"peer-as":` + strconv.FormatUint(uint64(tc.dest.PeerAS), 10) +
+			forkedFields := `{"connection-id":55,"peer-name":"` + tc.dest.Name + `","peer-address":"` + tc.dest.Address.String() + `","peer-owner":` + strconv.FormatUint(tc.dest.PeerOwner, 10) + `,"peer-as":` + strconv.FormatUint(uint64(tc.dest.PeerAS), 10) +
 				`,"local-as":` + strconv.FormatUint(uint64(tc.dest.LocalAS), 10) + `,"ibgp":` + strconv.FormatBool(tc.dest.IsIBGP) + tc.fields + `}`
 			forked := rpc.InputFilterRoute(&rpc.FilterUpdateInput{Filter: llgrEgressFilterName, Raw: tc.raw, Fields: []byte(forkedFields)})
 			for transport, route := range map[string]*sdk.FilterRoute{"fast path": &fast, "forked": &forked} {
@@ -303,15 +304,15 @@ func TestLLGREgressSetsAttachNoExportTreatment(t *testing.T) {
 	assert.NotZero(t, policyview.AttachingTreatments()&treatment.Bit(), "the treatment attaches a community")
 	assert.Equal(t, communityNoExport[:], policyview.TreatmentCommunity(bits.TrailingZeros8(treatment.Bit())))
 
-	setEgressState(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}))
+	setEgressState(advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}), "partial"))
 	t.Cleanup(func() { setEgressState(nil) })
-	ibgp := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	ibgp := filterapi.PeerFilterInfo{Name: "partial", ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
 	ibgpLLGR := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 109, Address: netip.MustParseAddr("10.0.0.9"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
 	session := func(dest filterapi.PeerFilterInfo, level uint8) policyview.Session {
 		return policyview.ExportSession(dest, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit).WithExportMetadata(map[string]any{"stale": level})
 	}
 	fields := func(dest filterapi.PeerFilterInfo, extra string) string {
-		return `{"connection-id":55,"peer-address":"` + dest.Address.String() + `","peer-owner":` + strconv.FormatUint(dest.PeerOwner, 10) +
+		return `{"connection-id":55,"peer-name":"` + dest.Name + `","peer-address":"` + dest.Address.String() + `","peer-owner":` + strconv.FormatUint(dest.PeerOwner, 10) +
 			`,"peer-as":65000,"local-as":65000,"ibgp":true` + extra + `}`
 	}
 	addStale := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:6"`)}
@@ -337,7 +338,7 @@ func TestLLGREgressSetsAttachNoExportTreatment(t *testing.T) {
 // answer twice, concurrent calls equal to sequential ones under -race, and
 // an unknown filter name refused rather than accepted.
 func TestLLGRFiltersPassConformance(t *testing.T) {
-	setEgressState(newTestEgressState(map[uint64]*llgrPeerCap{}))
+	setEgressState(advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{}), "partial"))
 	t.Cleanup(func() { setEgressState(nil) })
 	route := func(filter string, payload []byte, fields string) sdk.ConformanceRoute {
 		return sdk.ConformanceRoute{Input: rpc.FilterUpdateInput{Filter: filter, Raw: payload, Fields: []byte(fields)}}
@@ -345,7 +346,7 @@ func TestLLGRFiltersPassConformance(t *testing.T) {
 	routes := []sdk.ConformanceRoute{
 		route(llgrIngressFilterName, ingressTestUpdate(ingressLLGRStale), `{"llgr-advertised":true}`),
 		route(llgrEgressFilterName, ingressTestPlainUpdate(), `{"connection-id":55,"peer-address":"10.0.0.2","peer-owner":102,"peer-as":65001,"local-as":65000,"ibgp":false,"stale":2}`),
-		route(llgrEgressFilterName, ingressTestPlainUpdate(), `{"connection-id":55,"peer-address":"10.0.0.3","peer-owner":103,"peer-as":65000,"local-as":65000,"ibgp":true,"stale":2}`),
+		route(llgrEgressFilterName, ingressTestPlainUpdate(), `{"connection-id":55,"peer-name":"partial","peer-address":"10.0.0.3","peer-owner":103,"peer-as":65000,"local-as":65000,"ibgp":true,"stale":2}`),
 	}
 	if !sdk.CheckFilterConformance(t, grPluginName, evaluateGRFilter, routes) {
 		t.Fatal("the LLGR evaluator breaks the fast-path contract")

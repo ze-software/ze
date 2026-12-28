@@ -65,7 +65,8 @@ var llgrConfig = []string{"session", "capability", grConfigName, grLongLivedNode
 //
 // The ingress step reads the body for COMMUNITIES and llgr-advertised for
 // whether Ze sent the capability on this session; it sets the stale level.
-// The egress step reads the stale level, the destination's address and AS
+// The egress step reads the stale level, the destination's name and group, by
+// which its advertise-llgr-stale setting is kept, the destination's address and AS
 // facts, the route's COMMUNITIES as the chain left them, the body as the chain
 // received it and, for a route rebuilt from storage, the source's
 // llgr-advertised, its owner and connection, and the families the route
@@ -90,6 +91,7 @@ func grFilterDecls() []sdk.FilterDecl {
 			Direction: sdk.FilterExport,
 			Reads: []string{
 				rpc.FilterFieldRaw, fieldStale.String(), policyview.FieldSourceLLGRAdvertised.String(),
+				policyview.FieldPeerName.String(), policyview.FieldPeerGroup.String(),
 				policyview.FieldPeerAddress.String(), policyview.FieldPeerOwner.String(), policyview.FieldConnectionID.String(), policyview.FieldIBGP.String(), policyview.FieldPeerAS.String(), policyview.FieldLocalAS.String(),
 				policy.FieldCommunity.String(),
 				policyview.FieldSourcePeerOwner.String(), policyview.FieldSourceConnectionID.String(), policy.FieldFamily.String(),
@@ -261,9 +263,9 @@ func (s *llgrSession) lacksLLGRStale(level uint8) bool {
 }
 
 // llgrEgressVerdict turns LLGREgressFilter's decision into the filter's
-// answer: withdraw toward an eBGP destination that has not sent the
-// capability, NO_EXPORT and LOCAL_PREF 0 toward an iBGP one, unchanged
-// otherwise; and LLGR_STALE on a route that lacks it. It adds no community
+// answer: withdraw toward a destination that has not sent the capability,
+// NO_EXPORT and LOCAL_PREF 0 toward an internal one that
+// advertise-llgr-stale enables, unchanged otherwise; and LLGR_STALE on a route that lacks it. It adds no community
 // the route already holds, because it answers again over a rewritten body
 // (runFinalJudges), where its own NO_EXPORT is already there. The treatment
 // attach-no-export is set in both cases: the forward path applies the neighbor's
@@ -345,13 +347,15 @@ func (s *llgrSession) fromLongLivedSource(inst string) bool {
 // once by resolveLLGRReaders from init, after the stale field is registered.
 var llgrReaders struct {
 	llgrAdvertised, stale, sourceLLGR, peerAddress, peerOwner, connectionID, ibgp, peerAS, localAS, community policyview.Reader
-	sourceOwner, sourceConnection, family                                                                     policyview.Reader
+	peerName, peerGroup, sourceOwner, sourceConnection, family                                                policyview.Reader
 }
 
 func resolveLLGRReaders() {
 	llgrReaders.llgrAdvertised = mustLLGRReader(policyview.FieldLLGRAdvertised)
 	llgrReaders.stale = mustLLGRReader(fieldStale)
 	llgrReaders.sourceLLGR = mustLLGRReader(policyview.FieldSourceLLGRAdvertised)
+	llgrReaders.peerName = mustLLGRReader(policyview.FieldPeerName)
+	llgrReaders.peerGroup = mustLLGRReader(policyview.FieldPeerGroup)
 	llgrReaders.peerAddress = mustLLGRReader(policyview.FieldPeerAddress)
 	llgrReaders.peerOwner = mustLLGRReader(policyview.FieldPeerOwner)
 	llgrReaders.connectionID = mustLLGRReader(policyview.FieldConnectionID)
@@ -400,7 +404,7 @@ func viewLLGRSession(view *policyview.View, egress bool) (llgrSession, error) {
 		s.llgrAdvertised = value.Flag()
 		return s, nil
 	}
-	var errs [12]error
+	var errs [14]error
 	var value policyview.Value
 	value, errs[0] = view.Read(llgrReaders.stale)
 	s.stale = viewOctet(value)
@@ -411,6 +415,10 @@ func viewLLGRSession(view *policyview.View, egress bool) (llgrSession, error) {
 	}
 	value, errs[2] = view.Read(llgrReaders.peerAddress)
 	s.dest.Address = value.Address()
+	value, errs[12] = view.Read(llgrReaders.peerName)
+	s.dest.Name = value.Text()
+	value, errs[13] = view.Read(llgrReaders.peerGroup)
+	s.dest.GroupName = value.Text() // absent is a peer in no group
 	value, errs[3] = view.Read(llgrReaders.peerAS)
 	s.dest.PeerAS = viewASN(value)
 	value, errs[4] = view.Read(llgrReaders.localAS)
@@ -466,6 +474,8 @@ type llgrFieldsJSON struct {
 	LLGRAdvertised bool     `json:"llgr-advertised"`
 	Stale          uint8    `json:"stale"`
 	SourceLLGR     *bool    `json:"source-llgr-advertised"`
+	PeerName       string   `json:"peer-name"`
+	PeerGroup      string   `json:"peer-group"`
 	PeerAddress    string   `json:"peer-address"`
 	PeerOwner      uint64   `json:"peer-owner"`
 	ConnectionID   uint64   `json:"connection-id"`
@@ -490,6 +500,7 @@ func fieldsLLGRSession(raw []byte) (llgrSession, error) {
 	if fields.SourceLLGR != nil {
 		s.sourceKnown, s.sourceLLGR = true, *fields.SourceLLGR
 	}
+	s.dest.Name, s.dest.GroupName = fields.PeerName, fields.PeerGroup
 	s.dest.PeerAS, s.dest.LocalAS = fields.PeerAS, fields.LocalAS
 	s.dest.PeerOwner = fields.PeerOwner
 	s.dest.ConnectionID = fields.ConnectionID

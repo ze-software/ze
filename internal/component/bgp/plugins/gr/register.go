@@ -21,7 +21,9 @@ import (
 )
 
 func grBusSends() []rpc.MessageSendDecl {
-	return []rpc.MessageSendDecl{
+	// The definition notice tells the reactor whose advertise-llgr-stale a reload
+	// changed (newRuntimeConfigTx).
+	return append([]rpc.MessageSendDecl{
 		{Message: events.NamespaceCLI + ":request bgp rib source retain-routes"},
 		{Message: events.NamespaceCLI + ":request bgp rib source mark-stale"},
 		{Message: events.NamespaceCLI + ":request bgp rib source purge-stale"},
@@ -31,7 +33,7 @@ func grBusSends() []rpc.MessageSendDecl {
 		{Message: events.NamespaceCLI + ":clear bgp rib out-excluding-owner"},
 		{Message: retention.Namespace + ":" + retention.EventType},
 		{Message: retention.Namespace + ":" + retention.CleanupEventType},
-	}
+	}, filterapi.DefinitionSends()...)
 }
 
 func grBusReceives() []rpc.MessageReceiveDecl {

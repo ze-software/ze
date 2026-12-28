@@ -12,6 +12,10 @@ module ze-graceful-restart {
          RFC 9494, code 71). Configures per-peer short-lived (GR) and
          per-family long-lived (LLGR) graceful restart.";
 
+    revision 2026-12-27 {
+        description "session > advertise-llgr-stale: send long-lived stale routes to an internal neighbor without LLGR.";
+    }
+
     revision 2026-12-26 {
         description "Augment /network-instance:network/network-instance:instance/bgp:bgp peer and group capability containers.";
     }
@@ -124,6 +128,25 @@ module ze-graceful-restart {
         }
     }
 
+    // Under session and not under graceful-restart: writing that container makes
+    // Ze advertise code 64, which this setting does not need.
+    grouping advertise-llgr-stale-config {
+        leaf advertise-llgr-stale {
+            type enumeration {
+                enum enable { ze:help "Send stale routes to an internal neighbor without LLGR"; }
+                enum disable { ze:help "Withdraw stale routes from a neighbor without LLGR"; }
+            }
+            description "Ze withdraws a long-lived stale route from every neighbor that did not advertise the Long-Lived
+                Graceful Restart capability (RFC 9494 Section 4.3). With enable, an internal neighbor without that
+                capability gets the route with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 instead (RFC 9494 Section 4.6).
+                Routers that do not know LLGR can then select differently, which can form a forwarding loop (RFC 9494
+                Section 5.2). The value of a peer replaces the value of its group. When neither has the leaf, the
+                route is withdrawn. Ze refuses enable for an external peer. A group with a listen range can have it,
+                and Ze then withholds the route from each member whose session is external.";
+            ze:help "Long-lived stale routes toward an internal neighbor without LLGR.";
+        }
+    }
+
     // Standalone peer capability
     augment "/bgp:bgp/bgp:peer/bgp:session/bgp:capability" {
         uses graceful-restart-config;
@@ -150,5 +173,30 @@ module ze-graceful-restart {
 
     augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:session/bgp:capability" {
         uses graceful-restart-config;
+    }
+
+    // Long-lived stale routes toward a neighbor without LLGR
+    augment "/bgp:bgp/bgp:peer/bgp:session" {
+        uses advertise-llgr-stale-config;
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:peer/bgp:session" {
+        uses advertise-llgr-stale-config;
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:session" {
+        uses advertise-llgr-stale-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:peer/bgp:session" {
+        uses advertise-llgr-stale-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:peer/bgp:session" {
+        uses advertise-llgr-stale-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:session" {
+        uses advertise-llgr-stale-config;
     }
 }

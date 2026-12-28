@@ -96,7 +96,7 @@ var grDoctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPLLGREgressUnloaded,
 		Title: "LLGR egress state is not loaded in the egress filter process",
 		Description: "Long-Lived Graceful Restart egress capability state is not loaded in the process running the LLGR " +
-			"egress filter, so stale routes are withdrawn or depreferenced as if no destination peer were LLGR-capable. " +
+			"egress filter, so long-lived stale routes are withdrawn from every neighbor. " +
 			"Remedy: verify `bgp-gr` is running and inspect plugin state with `ze show doctor`.",
 		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPLLGREgressUnloaded},
 	},

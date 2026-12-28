@@ -1,6 +1,28 @@
 [
   {
     "rid": "RFC9494-4.3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR",
+    "unit-sha": "16edf9ec9de4551a",
+    "claim-sha": "95174c2cf8fda98c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 234: \"s.staleAdvertising.enabledFor(\u0026dest)\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9494-4.3-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR",
+    "unit-sha": "16edf9ec9de4551a",
+    "claim-sha": "22022ec460303814",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 226: \"s.hasLLGRInInstance(dest.NetworkInstance, dest.PeerOwner, dest.ConnectionID)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.3-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_GRStaleLevelOnePassesThrough",
     "unit-sha": "0b906f7fbed39729",
@@ -190,12 +212,12 @@
     "rid": "RFC9494-4.3-3",
     "polarity": "positive",
     "unit": "test/plugin/llgr-egress-state-unloaded.ci",
-    "unit-sha": "ef8ba2c187784ef6",
-    "claim-sha": "33b4cccfae137595",
+    "unit-sha": "a64dad7198ae2dd5",
+    "claim-sha": "307639bd6460ce10",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
-    "producer-sha": "cfb6ffa5e3fd565a",
+    "producer-sha": "46f4705e5ed94ca6",
     "break": "body of LLGREgressFilter replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
-    "citation": "expect=bgp:conn=1:seq=2:contains=FFFFFF01"
+    "citation": "expect=bgp:conn=1:seq=2:withdrawn=180A0000"
   }
 ]

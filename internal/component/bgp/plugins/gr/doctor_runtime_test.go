@@ -521,11 +521,11 @@ func TestDoctorGRCapabilityRuntimeOmissions(t *testing.T) {
 
 // TestDoctorGRLLGREgressUnloaded proves AC-49: when LLGR egress state is not
 // loaded, LLGREgressFilter logs Warn with doctor-bgp-llgr-egress-unloaded,
-// bgp-gr-runtime reports SeverityError stating stale routes are withdrawn or
-// depreferenced as if no destination were LLGR-capable, and loading state clears it.
+// bgp-gr-runtime reports SeverityError stating stale routes are withdrawn from
+// every neighbor as if no destination were LLGR-capable, and loading state clears it.
 //
 // VALIDATES: AC-49 (gr_egress.go, doctor_runtime.go).
-// PREVENTS: an unloaded egress filter silently withdrawing or depreferencing stale routes without a doctor error.
+// PREVENTS: an unloaded egress filter silently withdrawing stale routes without a doctor error.
 func TestDoctorGRLLGREgressUnloaded(t *testing.T) {
 	logs := captureGRDoctorLogs(t)
 	gp, _, _ := newDoctorTestGRPlugin(t)
@@ -552,7 +552,7 @@ func TestDoctorGRLLGREgressUnloaded(t *testing.T) {
 	assert.Equal(t, codeDoctorBGPLLGREgressUnloaded, findings[0].Code)
 	assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
 	assert.Equal(t, fixShowDoctor, findings[0].Fix)
-	assert.Contains(t, findings[0].Message, "stale routes are withdrawn or depreferenced as if no destination were LLGR-capable")
+	assert.Contains(t, findings[0].Message, "long-lived stale routes are withdrawn from every neighbor, as if no destination were LLGR-capable")
 
 	// Loading egress state clears both the runtime error and the warning latch.
 	setEgressState(&egressFilterState{mu: &gp.mu, peerLLGRCaps: gp.peerLLGRCaps, issues: gp.issues})

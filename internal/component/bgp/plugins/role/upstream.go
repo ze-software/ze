@@ -9,13 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/policy"
-	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -203,7 +201,7 @@ func remoteASN(peerMap, groupMap map[string]any) (number uint32, configured bool
 		session, _ := m["session"].(map[string]any)
 		asnMap, _ := session["asn"].(map[string]any)
 		if v, present := asnMap["remote"]; present {
-			number, err = parseASN(v)
+			number, err = configjson.ParseASN(v)
 			return number, err == nil, err
 		}
 	}
@@ -218,36 +216,13 @@ func parseASNList(v any) ([]uint32, error) {
 	}
 	asns := make([]uint32, 0, len(values))
 	for _, value := range values {
-		number, err := parseASN(value)
+		number, err := configjson.ParseASN(value)
 		if err != nil {
 			return nil, err
 		}
 		asns = append(asns, number)
 	}
 	return asns, nil
-}
-
-// parseASN reads one ASN delivered as a string (ai/rules/config.md) or a
-// JSON number, in any RFC 5396 notation the config accepts (asn.Parse).
-// 0 is reserved (RFC 7607) and refused.
-func parseASN(v any) (uint32, error) {
-	var text string
-	switch value := v.(type) {
-	case string:
-		text = value
-	case float64:
-		text = strconv.FormatFloat(value, 'f', -1, 64)
-	default:
-		return 0, fmt.Errorf("ASN %v is not a number", v)
-	}
-	number, err := asn.Parse(text)
-	if err != nil {
-		return 0, fmt.Errorf("ASN %q: %w", text, err)
-	}
-	if number == 0 {
-		return 0, errors.New("ASN 0 is reserved (RFC 7607)")
-	}
-	return number, nil
 }
 
 // asnSetReference answers the asn-set names the candidate's policy root

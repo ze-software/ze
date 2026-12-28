@@ -38,10 +38,13 @@ type grCapabilityOmission struct {
 	reason          string
 }
 
-// grRuntimeConfig holds the runtime doctor snapshot derived from the active
-// BGP configuration transaction (Stage 2 configure, reload apply, and rollback).
+// grRuntimeConfig is what this plugin reads from the active BGP configuration
+// beyond its capabilities, installed whole by the configuration transaction
+// (Stage 2 configure, reload apply, and rollback): the omissions the runtime
+// doctor check reports, and the settings the LLGR egress step reads.
 type grRuntimeConfig struct {
-	omissions []grCapabilityOmission
+	omissions      []grCapabilityOmission
+	advertiseStale advertiseStaleSettings
 }
 
 // openDecodeFailureRecord holds the last unreadable GR (code 64) or LLGR
@@ -86,9 +89,15 @@ func grRuntimeDoctorDeclarations() []rpc.DoctorCheckDecl {
 	}}
 }
 
-// parseGRRuntimeConfig validates the BGP configuration sections and captures
-// any runtime capability family omissions without mutating plugin state.
+// parseGRRuntimeConfig parses a delivery with no running configuration under it.
 func parseGRRuntimeConfig(sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {
+	return parseGRRuntimeConfigOver(nil, sections)
+}
+
+// parseGRRuntimeConfigOver validates the BGP configuration sections and captures
+// the runtime capability family omissions, and the advertise-llgr-stale settings
+// over the running ones, without mutating plugin state.
+func parseGRRuntimeConfigOver(running advertiseStaleSettings, sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {
 	if err := refuseUncarriedGRSections(sections); err != nil {
 		return grRuntimeConfig{}, false, err
 	}
@@ -114,7 +123,11 @@ func parseGRRuntimeConfig(sections []sdk.ConfigSection) (grRuntimeConfig, bool, 
 			omissions = append(omissions, collectGRCapabilityOmissionsFromSubtree(inst, bgpSubtree)...)
 		}
 	}
-	return grRuntimeConfig{omissions: omissions}, present, nil
+	advertiseStale, err := parseAdvertiseStale(running, sections)
+	if err != nil {
+		return grRuntimeConfig{}, false, err
+	}
+	return grRuntimeConfig{omissions: omissions, advertiseStale: advertiseStale}, present, nil
 }
 
 // setCapabilityOmissions replaces the active runtime capability omission list.
@@ -325,7 +338,7 @@ func (gp *grPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPLLGREgressUnloaded,
 			Severity: string(diagnostic.SeverityError),
 			Message: "bgp-gr: LLGR egress state is not loaded in the process running the egress filter; " +
-				"stale routes are withdrawn or depreferenced as if no destination were LLGR-capable.",
+				"long-lived stale routes are withdrawn from every neighbor, as if no destination were LLGR-capable.",
 			Fix: fixShowDoctor,
 		})
 	}

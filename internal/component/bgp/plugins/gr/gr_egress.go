@@ -2,6 +2,7 @@
 // RFC: standards/rfc/short/rfc9494.md -- Long-Lived Graceful Restart readvertisement
 // Overview: gr.go -- GR plugin entry point, peerLLGRCaps storage
 // Related: gr_state.go -- LLGR state transitions
+// Related: gr_advertise_stale.go -- advertise-llgr-stale, the setting that turns Section 4.6 on
 
 package gr
 
@@ -53,6 +54,8 @@ type egressFilterState struct {
 	state        *grStateManager         // default instance: which source connections became long-lived stale; nil holds no record
 	instances    *map[string]*grState    // named network instances, guarded by mu; nil in single-instance tests
 	issues       *issuequeue.Queue       // report queue for engine-contract defects on the egress path
+
+	staleAdvertising *staleAdvertising // grPlugin's advertise-llgr-stale settings; nil has the setting on for no peer
 }
 
 // hasLLGRInInstance reports whether this original destination in network
@@ -130,7 +133,7 @@ func (s *egressFilterState) managerForInstance(inst string) *grStateManager {
 // never the answer "no peer is stale". LLGREgressFilter therefore reads nil as
 // "the LLGR Capability has not been received from this neighbor", which is the
 // literal truth while nothing has been recorded, and applies the same RFC 9494
-// treatment it applies to a peer known not to have advertised it.
+// treatment it applies to a peer known not to have advertised it: a withdrawal.
 var egressState atomic.Pointer[egressFilterState]
 
 // egressStateMissingWarned latches the one WARN emitted when the egress filter
@@ -210,39 +213,40 @@ func LLGREgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta m
 	}
 
 	// Route is stale. Resolve the destination peer's LLGR capability. Being wrong
-	// on an unloaded state costs a withdraw or depreference toward a peer that
-	// turns out to be LLGR-capable; being wrong the other way puts a long-lived
-	// stale route into a neighbor that never agreed to hold one, which is the risk
-	// RFC 9494 Section 5.2 names.
-	hasLLGR := false
-	if s := egressState.Load(); s != nil {
-		hasLLGR = s.hasLLGRInInstance(dest.NetworkInstance, dest.PeerOwner, dest.ConnectionID)
-	} else if !egressStateMissingWarned.Load() && egressStateMissingWarned.CompareAndSwap(false, true) {
-		egressWarnLogger().Warn("LLGR egress state not loaded, treating every destination as LLGR-incapable",
-			"code", codeDoctorBGPLLGREgressUnloaded,
-			"fix", fixShowDoctor,
-			"dest", dest.Address,
-			"rfc", "RFC 9494 Section 4.3",
-			"note", "first occurrence for this process; the GR plugin engine has not stored its egress state, so stale routes are withdrawn (EBGP) or depreferenced (IBGP) until it does")
+	// on an unloaded state costs a withdraw toward a peer that turns out to be
+	// LLGR-capable or configured to have the route; being wrong the other way puts
+	// a long-lived stale route into a neighbor that never agreed to hold one, which
+	// is the risk RFC 9494 Section 5.2 names.
+	s := egressState.Load()
+	if s == nil {
+		warnEgressStateUnloaded(&dest)
+		mods.SetWithdraw()
+		return true
 	}
-	if hasLLGR {
+	if s.hasLLGRInInstance(dest.NetworkInstance, dest.PeerOwner, dest.ConnectionID) {
 		// RFC 9494: LLGR-capable peer receives the route as-is.
 		// evaluateLLGREgress adds LLGR_STALE when the body lacks it (lacksLLGRStale).
 		return true
 	}
 
-	// Destination peer does NOT have LLGR capability.
-	// RFC 9494 Section 4.6 uses the session's actual internal classification.
-	// Comparing ASNs here loses RFC 7705 migration sessions.
-	if dest.IsIBGP {
-		// RFC 9494 Section 4.6: Optional Partial Deployment Procedure (IBGP).
-		// The route is delivered but deprioritized.
-		mods.Op(attrCodeCommunity, filterapi.AttrModAdd, communityNoExport[:])
-		mods.Op(attrCodeLocalPref, filterapi.AttrModSet, localPrefZero[:])
-		return true
+	// Destination peer does NOT have LLGR capability. RFC 9494 Section 4.6 is
+	// optional, so it applies only where the operator asked for it.
+	if s.staleAdvertising.enabledFor(&dest) {
+		// RFC 9494 Section 4.6: "The neighbors MUST be internal (Internal BGP (IBGP)
+		// or Confederation) neighbors." This is the session's actual classification:
+		// comparing ASNs here loses RFC 7705 migration sessions.
+		if dest.IsIBGP {
+			// RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be
+			// attached to the stale routes."
+			mods.Op(attrCodeCommunity, filterapi.AttrModAdd, communityNoExport[:])
+			// RFC 9494 Section 4.6: "The stale routes MUST have their LOCAL_PREF set
+			// to zero."
+			mods.Op(attrCodeLocalPref, filterapi.AttrModSet, localPrefZero[:])
+			return true
+		}
+		s.staleAdvertising.noteExternalMember(&dest)
 	}
 
-	// EBGP non-LLGR peer.
 	// RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any neighbor
 	// from which the Long-Lived Graceful Restart Capability has not been
 	// received. The exception is described in Section 4.6. Note that this
@@ -252,6 +256,23 @@ func LLGREgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta m
 	// drops the stale route.
 	mods.SetWithdraw()
 	return true
+}
+
+// warnEgressStateUnloaded logs once that this process judges stale routes
+// without the plugin's state.
+func warnEgressStateUnloaded(dest *filterapi.PeerFilterInfo) {
+	if egressStateMissingWarned.Load() {
+		return
+	}
+	if !egressStateMissingWarned.CompareAndSwap(false, true) {
+		return
+	}
+	egressWarnLogger().Warn("LLGR egress state not loaded, treating every destination as LLGR-incapable",
+		"code", codeDoctorBGPLLGREgressUnloaded,
+		"fix", fixShowDoctor,
+		"dest", dest.Address,
+		"rfc", "RFC 9494 Section 4.3",
+		"note", "first occurrence for this process; the GR plugin engine has not stored its egress state, so long-lived stale routes are withdrawn from every neighbor until it does")
 }
 
 // staleFromMeta extracts the stale level from route metadata.

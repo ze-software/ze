@@ -1,6 +1,39 @@
 [
   {
     "rid": "RFC9494-4.6-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestAdvertiseLLGRStaleRefusedForExternalPeer",
+    "unit-sha": "e0cdfe220bd75f6c",
+    "claim-sha": "63cc9605d0f6c503",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_advertise_stale.go::refuseExternalAdvertiseStale",
+    "producer-sha": "a9b58c37c09b3390",
+    "break": "line 289: \"!isExternal\" -\u003e \"isExternal || true\""
+  },
+  {
+    "rid": "RFC9494-4.6-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestAdvertiseLLGRStaleRefusedForExternalPeer",
+    "unit-sha": "e0cdfe220bd75f6c",
+    "claim-sha": "e0eee6a38654b245",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_advertise_stale.go::refuseExternalAdvertiseStale",
+    "producer-sha": "a9b58c37c09b3390",
+    "break": "line 289: \"!isExternal\" -\u003e \"false \u0026\u0026 isExternal\""
+  },
+  {
+    "rid": "RFC9494-4.6-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR",
+    "unit-sha": "16edf9ec9de4551a",
+    "claim-sha": "3f3bde7df3c40178",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 238: \"dest.IsIBGP\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9494-4.6-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_EBGPNonLLGR",
     "unit-sha": "035e69aa381bf2e8",
@@ -14,11 +47,11 @@
     "rid": "RFC9494-4.6-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial",
-    "unit-sha": "0fc3e693ece45fff",
-    "claim-sha": "6f1a754b7050795a",
-    "route": "revert",
+    "unit-sha": "acc9c579b996dc9b",
+    "claim-sha": "d654be64c8d5cf22",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
-    "producer-sha": "cfb6ffa5e3fd565a",
-    "break": "body of LLGREgressFilter replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 238: \"dest.IsIBGP\" -\u003e \"false\""
   }
 ]

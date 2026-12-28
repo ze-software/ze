@@ -35,8 +35,9 @@ func TestLLGRCommunityPartialSurvivesRebuild(t *testing.T) {
 	})
 	// This helper's nil cleanup runs before the exact prior-state restoration.
 	railsLoadedState(t)
+	advertiseStaleTo(egressState.Load(), "partial")
 	internal := filterapi.PeerFilterInfo{
-		Address: railsEBGPDest.Address, PeerAS: 65000, LocalAS: 65000, IsIBGP: true,
+		Name: "partial", Address: railsEBGPDest.Address, PeerAS: 65000, LocalAS: 65000, IsIBGP: true,
 	}
 	source := filterapi.PeerFilterInfo{
 		Address: netip.MustParseAddr("10.0.0.1"), PeerAS: 65001, LocalAS: 65000,
