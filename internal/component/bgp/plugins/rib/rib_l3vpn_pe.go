@@ -236,6 +236,7 @@ type l3vpnPEController struct {
 	nonBGP        map[uint32]*nonBGPVRFState
 	forkSinks     map[uint32]*routeinstall.Sink
 	nonBGPWorkers atomic.Bool
+	ready         atomic.Bool
 	nonBGPCh      chan nonBGPLocEvent
 }
 
@@ -314,6 +315,11 @@ func newL3VPNPEController(rp *ribPlugin) *l3vpnPEController {
 			return rp.resolveTableDistance(tableID, nh).Resolved
 		}
 	}
+	isMock := rp == nil
+	if !isMock {
+		isMock = rp.plugin == nil
+	}
+	ctrl.ready.Store(isMock)
 	return ctrl
 }
 
@@ -474,6 +480,12 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 		ctrl.teardownRemovedVRF(&removed[i])
 	}
 
+	// Defer MPLS label RPCs, non-BGP workers/replays, and route exports until
+	// Stage 5 OnStarted has completed the plugin startup handshake.
+	if !ctrl.ready.Load() {
+		return
+	}
+
 	// Reconcile labels and non-BGP observers for added or modified VRFs.
 	for i := range addedOrChanged {
 		vcfg := &addedOrChanged[i]
@@ -490,9 +502,6 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 				}
 			}
 		}
-		if len(vcfg.routeTargets.ExportWire) > 0 {
-			_, _ = ctrl.allocator.EnsureVRFLabels(ctrl.ctx, vcfg.tableID)
-		}
 		if vcfg.hasBGP {
 			ctrl.teardownNonBGPVRF(vcfg.tableID)
 		} else {
@@ -500,21 +509,9 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 		}
 	}
 
-	// Retry MPLS label allocation for any export-enabled VRF whose prior apply
-	// failed (e.g. data-plane restart/recovery before a config reload).
-	recoveredLabels := false
-	for name := range newVRFs {
-		vcfg := newVRFs[name]
-		if len(vcfg.routeTargets.ExportWire) == 0 {
-			continue
-		}
-		if _, have := ctrl.allocator.LabelsForTable(vcfg.tableID); have {
-			continue
-		}
-		if _, err := ctrl.allocator.EnsureVRFLabels(ctrl.ctx, vcfg.tableID); err == nil {
-			recoveredLabels = true
-		}
-	}
+	// Allocate or retry MPLS labels for every export-enabled VRF.
+	vrfsSnap, _ := ctrl.snapshotVRFs()
+	recoveredLabels := ctrl.ensureAndRecoverVRFLabels(ctrl.ctx, vrfsSnap)
 
 	if len(needReplay) > 0 {
 		ctrl.requestNonBGPRedistReplay()
@@ -531,6 +528,56 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 		ctrl.reevaluateDefaultVPNImports()
 		ctrl.reevaluateLocalExports()
 	}
+}
+
+// ensureAndRecoverVRFLabels ensures MPLS VRF pop labels are allocated and
+// installed for every export-enabled VRF still missing active labels.
+// Reports whether any VRF newly obtained labels.
+func (ctrl *l3vpnPEController) ensureAndRecoverVRFLabels(ctx context.Context, vrfs []l3vpnVRFConfig) bool {
+	recovered := false
+	for i := range vrfs {
+		vcfg := &vrfs[i]
+		if len(vcfg.routeTargets.ExportWire) == 0 {
+			continue
+		}
+		if _, have := ctrl.allocator.LabelsForTable(vcfg.tableID); have {
+			continue
+		}
+		if _, err := ctrl.allocator.EnsureVRFLabels(ctx, vcfg.tableID); err == nil {
+			recovered = true
+		}
+	}
+	return recovered
+}
+
+// startL3VPN activates L3VPN PE label allocation, non-BGP VRF observers, and
+// initial route imports/exports once Stage 5 OnStarted has opened engine RPCs.
+func (rp *ribPlugin) startL3VPN(ctx context.Context) {
+	if rp == nil {
+		return
+	}
+	ctrl := rp.l3vpnController(false)
+	if ctrl == nil {
+		return
+	}
+	ctrl.ready.Store(true)
+
+	vrfs, _ := ctrl.snapshotVRFs()
+	_ = ctrl.ensureAndRecoverVRFLabels(ctx, vrfs)
+
+	hasNonBGP := false
+	for i := range vrfs {
+		vcfg := &vrfs[i]
+		if !vcfg.hasBGP {
+			ctrl.ensureNonBGPVRF(vcfg)
+			hasNonBGP = true
+		}
+	}
+	if hasNonBGP {
+		ctrl.requestNonBGPRedistReplay()
+	}
+	ctrl.reevaluateDefaultVPNImports()
+	ctrl.reevaluateLocalExports()
 }
 
 // shutdownL3VPN tears down L3VPN PE workers, releases allocated MPLS labels, and
@@ -715,6 +762,12 @@ func (rp *ribPlugin) handleL3VPNBusEvent(ctx context.Context, ns, eventType, pay
 				}
 			}
 			_ = ctrl.allocator.HandleReplayRequest(ctx, &req)
+			if ctrl.ready.Load() {
+				vrfs, _ := ctrl.snapshotVRFs()
+				if ctrl.ensureAndRecoverVRFLabels(ctx, vrfs) {
+					ctrl.reevaluateLocalExports()
+				}
+			}
 			return true, nil
 		}
 	}

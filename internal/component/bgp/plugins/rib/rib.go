@@ -1052,7 +1052,11 @@ func runRIBPlugin(conn net.Conn) int {
 				}
 			}
 		}
-		return rp.startWorkers(ctx)
+		if err := rp.startWorkers(ctx); err != nil {
+			return err
+		}
+		rp.startL3VPN(ctx)
+		return nil
 	})
 
 	p.OnEventSettlement(rp.settleEvents)

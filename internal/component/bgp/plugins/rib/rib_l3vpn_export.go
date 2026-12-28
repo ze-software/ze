@@ -236,6 +236,11 @@ func (ctrl *l3vpnPEController) exportCustomerRoute(vrfName string, fam family.Fa
 	if !pfx.IsValid() {
 		return
 	}
+	if !ctrl.ready.Load() {
+		// Defer MPLS label RPCs and VPN/same-PE origination until OnStarted;
+		// callers already recorded the route in ctrl.localBest.
+		return
+	}
 	vcfg, ok := ctrl.lookupVRFByName(vrfName)
 	if !ok {
 		return

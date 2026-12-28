@@ -926,3 +926,131 @@ func TestL3VPNBestChangeUnmapsIPv4MappedNextHop(t *testing.T) {
 	assert.False(t, gotV6.Is4In6())
 	assert.Equal(t, netip.MustParseAddr("2001:db8::1"), gotV6)
 }
+
+// VALIDATES: L3VPN PE defers MPLS pop label RPCs and VPN route exports until
+// Stage 5 OnStarted signals readiness (startL3VPN), then allocates distinct
+// per-(VRF, AF) labels >= 100000 and exports previously withheld local routes.
+// PREVENTS: Stage 2 OnConfigure failing with `method ze-plugin:mpls-fib-apply is
+// unavailable until the plugin's startup handshake ends` or dropping routes learned
+// before OnStarted.
+func TestL3VPNStartupDefersMPLSApplyUntilOnStarted(t *testing.T) {
+	const tableID = uint32(1007)
+	connectedProto := redistevents.RegisterProtocol("connected")
+
+	rp := newRIBPlugin(t.Context(), nil, false)
+	require.NoError(t, rp.initRuntime())
+	fakeMPLS := &fakeL3VPNMPLSClient{}
+	sink := &recordingL3VPNUpdateSink{}
+	rp.setL3VPNMPLSClient(fakeMPLS)
+	rp.setL3VPNUpdateSink(sink)
+	t.Cleanup(func() {
+		rp.shutdownL3VPN()
+		rp.shutdown()
+	})
+
+	// Simulate live plugin pre-OnStarted state (ready == false) during Stage 2 config.
+	ctrl := rp.l3vpnController(true)
+	ctrl.ready.Store(false)
+
+	vrfs := map[string]l3vpnTestVRFSpec{
+		"cust-startup": {tableID: tableID, hasBGP: false, rd: "65000:7", imp: []string{"65000:700"}, exp: []string{"65000:700"}},
+	}
+	sections := buildL3VPNTestSections(false, vrfs)
+	cfg, hasCfg, err := parseRIBPluginConfigSections(unconfiguredPluginRIB(), sections)
+	require.NoError(t, err)
+	require.True(t, hasCfg)
+	require.NoError(t, rp.installConfig(cfg))
+	rp.reconcileL3VPN(cfg)
+
+	// Customer route arrives before OnStarted: must be retained in localBest with
+	// ZERO MPLS label RPCs or UpdateRoute calls.
+	custPfx := netip.MustParsePrefix("10.90.0.0/24")
+	batch, err := json.Marshal(&redistevents.RouteChangeBatch{
+		Protocol: connectedProto,
+		AFI:      uint16(family.AFIIPv4),
+		SAFI:     uint8(family.SAFIUnicast),
+		Entries: []redistevents.RouteChangeEntry{
+			{Action: redistevents.ActionAdd, Prefix: custPfx, Table: tableID},
+		},
+	})
+	require.NoError(t, err)
+	handled, err := rp.handleL3VPNBusEvent(t.Context(), "connected", redistevents.EventType, string(batch))
+	require.NoError(t, err)
+	assert.True(t, handled)
+
+	fakeMPLS.mu.Lock()
+	appliedBeforeStart := len(fakeMPLS.applied)
+	fakeMPLS.mu.Unlock()
+	assert.Zero(t, appliedBeforeStart, "reconcileConfig before OnStarted must not call ApplyMPLSEntries")
+	assert.Empty(t, sink.commandsIn(""), "route arrived before OnStarted must wait for label ready")
+
+	// Stage 5 OnStarted runs startL3VPN -> allocates distinct labels >= 100000 and exports route.
+	rp.startL3VPN(t.Context())
+	require.True(t, ctrl.ready.Load())
+
+	labels, haveLabels := ctrl.allocator.LabelsForTable(tableID)
+	require.True(t, haveLabels)
+	assert.GreaterOrEqual(t, labels.IPv4, l3vpnLabelMin)
+	assert.GreaterOrEqual(t, labels.IPv6, l3vpnLabelMin)
+	assert.NotEqual(t, labels.IPv4, labels.IPv6)
+
+	fakeMPLS.mu.Lock()
+	appliedAfterStart := len(fakeMPLS.applied)
+	fakeMPLS.mu.Unlock()
+	assert.GreaterOrEqual(t, appliedAfterStart, 2)
+
+	cmds := sink.commandsIn("")
+	require.NotEmpty(t, cmds, "withheld route must export automatically once startL3VPN runs")
+	assert.Contains(t, cmds[len(cmds)-1], "nhop set self nlri ipv4/mpls-vpn add ")
+}
+
+// VALIDATES: When MPLS data-plane label install initially fails (`no native
+// forwarding owner`), subsequent `(mpls-fib, replay-request)` recovery retries
+// missing VRF label installs and automatically exports withheld customer routes.
+// PREVENTS: routes staying permanently suppressed if fib-kernel starts after bgp-rib.
+func TestL3VPNMPLSReplayRequestRecoversMissingVRFLabelsAndExports(t *testing.T) {
+	const tableID = uint32(1008)
+	connectedProto := redistevents.RegisterProtocol("connected")
+
+	fakeMPLS := &fakeL3VPNMPLSClient{applyErr: errors.New("no native forwarding owner")}
+	sink := &recordingL3VPNUpdateSink{}
+	vrfs := map[string]l3vpnTestVRFSpec{
+		"cust-replay": {tableID: tableID, hasBGP: false, rd: "65000:8", imp: []string{"65000:800"}, exp: []string{"65000:800"}},
+	}
+	rp := setupTestL3VPNPlugin(t, buildL3VPNTestSections(false, vrfs), fakeMPLS, sink)
+
+	// Start with MPLS failure active: local route must be withheld.
+	rp.startL3VPN(t.Context())
+	custPfx := netip.MustParsePrefix("10.91.0.0/24")
+	batch, err := json.Marshal(&redistevents.RouteChangeBatch{
+		Protocol: connectedProto,
+		AFI:      uint16(family.AFIIPv4),
+		SAFI:     uint8(family.SAFIUnicast),
+		Entries: []redistevents.RouteChangeEntry{
+			{Action: redistevents.ActionAdd, Prefix: custPfx, Table: tableID},
+		},
+	})
+	require.NoError(t, err)
+	handled, err := rp.handleL3VPNBusEvent(t.Context(), "connected", redistevents.EventType, string(batch))
+	require.NoError(t, err)
+	assert.True(t, handled)
+	assert.Empty(t, sink.commandsIn(""), "customer route must stay withheld while VRF MPLS pop label failed")
+
+	// fib-kernel comes online and emits (mpls-fib, replay-request).
+	fakeMPLS.mu.Lock()
+	fakeMPLS.applyErr = nil
+	fakeMPLS.mu.Unlock()
+
+	handled, err = rp.handleL3VPNBusEvent(t.Context(), "mpls-fib", "replay-request", `{"replay-id":1}`)
+	require.NoError(t, err)
+	assert.True(t, handled)
+
+	labels, haveLabels := rp.l3vpnController(false).allocator.LabelsForTable(tableID)
+	require.True(t, haveLabels, "mpls-fib replay-request must recover missing VRF labels")
+	assert.GreaterOrEqual(t, labels.IPv4, l3vpnLabelMin)
+	assert.NotEqual(t, labels.IPv4, labels.IPv6)
+
+	cmds := sink.commandsIn("")
+	require.NotEmpty(t, cmds, "withheld customer route must export after mpls-fib replay recovery")
+	assert.Contains(t, cmds[len(cmds)-1], "nhop set self nlri ipv4/mpls-vpn add ")
+}
