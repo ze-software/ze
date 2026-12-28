@@ -2599,7 +2599,12 @@ func TestEditorDiscardBareRejected(t *testing.T) {
 	m := Model{editor: ed}
 	_, cmdErr := m.cmdDiscardSession(nil)
 	require.Error(t, cmdErr, "bare discard should be rejected")
-	assert.Equal(t, "discard needs a target in an editing session: type 'discard all' to drop every pending change, or 'discard <path>' to drop the changes under one path", cmdErr.Error())
+	assert.Equal(t, "discard needs a target in an editing session\n"+
+		"discard all drops every pending change of this session, discard <path> drops the changes at or under one path, "+
+		"and discard session <session-id> drops those of another session. "+
+		"discard saved all is only for a saved draft that cannot be read. "+
+		"The word force right after discard confirms a discard that Ze stopped\n"+
+		"fix: discard all", cmdErr.Error())
 }
 
 // TestEditorDiscardPathBoundary verifies discard uses word boundaries, not raw prefix.

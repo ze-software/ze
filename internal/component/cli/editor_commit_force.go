@@ -50,8 +50,8 @@ func (e *Editor) CommitSessionCandidateForceWithOrigin(stamp time.Time, origin s
 	return e.commitSessionCandidate(stamp, true, origin)
 }
 
-// DiscardNoticePath returns the file that tells user what a forced commit by
-// another user discarded. It does not share the change-file prefix, so no
+// DiscardNoticePath returns the file that tells user what a forced commit or a
+// confirmed discard by another user discarded. It does not share the change-file prefix, so no
 // pending-change scan reads it.
 func DiscardNoticePath(configPath, user string) string {
 	var tb textbuf.Buffer
@@ -65,15 +65,24 @@ func DiscardNoticePath(configPath, user string) string {
 func overriddenNotDiscarded(owners []string, err error) *opererr.Error {
 	var problem textbuf.Buffer
 	problem.Str("commit applied, but a change it overrode was not discarded yet, of ").Join(owners, ", ")
-	return opererr.Wrap(err, problem.String(),
-		"the next command of that user drops the change and says so, before it does anything else",
-		"run show doctor")
+	return opererr.Wrap(err, problem.String(), ownerFinishes, "run show doctor")
 }
 
+// ownerFinishes is why an owner that still has a taken change loses nothing by
+// it (finishOverridden).
+const ownerFinishes = "the next command of that user drops the change and says so, before it does anything else. " +
+	"A user whose change file cannot be read has to type discard all first, which drops all their changes"
+
+// discardForcerPrefix stands before the user in the forcer field of a notice
+// about a confirmed discard. A user name cannot hold a colon, so no line of a
+// forced commit reads as one.
+const discardForcerPrefix = "discard:"
+
 // tellOverridden appends one notice line for each of paths: a change of user
-// that a forced commit took. forcer is who forced, and is empty when the owner
-// finishes it and nobody knows any more. A notice for a change that was not there
-// would be false. The owner's editor rebuilds its working tree from the rewritten
+// that a forced commit or a confirmed discard took. forcer is who forced the
+// commit, or who confirmed the discard behind discardForcerPrefix. It is empty
+// when the owner finishes it and nobody knows any more. A notice for a change
+// that was not there would be false. The owner's editor rebuilds its working tree from the rewritten
 // files when it reads the notice (TakeDiscardNotice).
 func (e *Editor) tellOverridden(guard storage.WriteGuard, user, forcer string, paths []string) error {
 	if len(paths) == 0 {
@@ -82,7 +91,7 @@ func (e *Editor) tellOverridden(guard storage.WriteGuard, user, forcer string, p
 	noticePath := DiscardNoticePath(e.originalPath, user)
 	previous, err := guard.ReadFile(noticePath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("forced commit: read %s: %w", noticePath, err)
+		return fmt.Errorf("discard notice: read %s: %w", noticePath, err)
 	}
 	lines := parseDiscardNotice(previous)
 
@@ -90,17 +99,15 @@ func (e *Editor) tellOverridden(guard storage.WriteGuard, user, forcer string, p
 	for _, path := range paths {
 		lines = append(lines, discardNoticeLine{stamp: stamp, path: path, forcer: forcer})
 	}
-	if err := writeDiscardNotice(guard, noticePath, lines); err != nil {
-		return fmt.Errorf("forced commit: %w", err)
-	}
-	return nil
+	return writeDiscardNotice(guard, noticePath, lines)
 }
 
 // The discard notice is one file per user, a log every session of that user
 // reads: each line is "<stamp>\t<shown>\t<path>\t<forcer>", stamp and
 // shown in Unix nanoseconds, shown 0 until a session first showed the line. An
 // entry of a resume has resumeNoticeWord for the path (editor_resume_notice.go).
-// The forcer is empty when the owner finished the discard (finishOverridden).
+// The forcer is empty when the owner finished the discard (finishOverridden),
+// and starts with discardForcerPrefix when a discard took the change.
 // Each session shows every line stamped after the last one it showed, so all
 // of a user's sessions are told, once each. A session starts past the lines
 // some session already showed (startDiscardNotice), so a session opened later
@@ -167,8 +174,8 @@ func writeDiscardNotice(guard storage.WriteGuard, noticePath string, lines []dis
 	return nil
 }
 
-// TakeDiscardNotice returns, once for this session, what forced commits by
-// other users discarded from this user's changes, and what a resume replaced,
+// TakeDiscardNotice returns, once for this session, what forced commits and
+// confirmed discards took from this user's changes, and what a resume replaced,
 // one line for each value. It also rebuilds this editor's working tree without
 // the discarded values: PendingDiscardNotice, then AckDiscardNotice. An empty
 // answer means there is no notice.
@@ -200,7 +207,7 @@ func (e *Editor) PendingDiscardNotice() (string, int64) {
 		return "", 0
 	}
 	if err != nil {
-		return "a forced commit or a resume dropped some of your changes, and the notice could not be read: " + err.Error(), 0
+		return "a forced commit, a discard or a resume dropped some of your changes, and the notice could not be read: " + err.Error(), 0
 	}
 	var tb textbuf.Buffer
 	var through int64
@@ -218,7 +225,11 @@ func (e *Editor) PendingDiscardNotice() (string, int64) {
 		}
 		tb.Str("Your change at ").Str(line.path).Str(" was discarded by ")
 		if line.forcer == "" {
-			tb.Str("a forced commit")
+			tb.Str("a forced commit or a confirmed discard")
+			continue
+		}
+		if user, discarded := strings.CutPrefix(line.forcer, discardForcerPrefix); discarded {
+			tb.Str(user).Str(", who discarded the rename or copy that made its entry")
 			continue
 		}
 		tb.Str(line.forcer).Str("'s forced commit")

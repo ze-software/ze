@@ -163,6 +163,9 @@ func (a *testEditorAdapter) DiscardSessionPath(path []string) error {
 func (a *testEditorAdapter) DiscardOtherSession(sessionID string) error {
 	return a.ed.DiscardOtherSession(sessionID)
 }
+func (a *testEditorAdapter) DiscardPending(request contract.DiscardRequest) (string, error) {
+	return a.ed.DiscardPending(request)
+}
 func (a *testEditorAdapter) Diff() string { return a.ed.Diff() }
 func (a *testEditorAdapter) PendingReview(path []string) (string, error) {
 	return a.ed.PendingReview(path)

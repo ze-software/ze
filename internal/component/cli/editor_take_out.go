@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- a discard and a forced commit take changes out of the record.
-// Related: editor_commit.go -- DiscardSessionPath and DiscardOtherSession.
+// Related: editor_commit.go -- DiscardPending.
+// Related: editor_discard_question.go -- askDiscard, what the discard would take from others.
 // Related: editor_overridden.go -- takes the overridden changes from their owners.
 // Related: editor_session_cleanup.go -- a commit takes out what it published.
 // Related: editor_draft_rebuild.go -- rebuildDraft computes the draft from what is left.
@@ -10,7 +11,6 @@ package cli
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -29,7 +29,6 @@ type takeOutRule struct {
 type takenOut struct {
 	draft bool // The draft lost something, so it has to be settled (settleDraft).
 	file  bool // The change file lost something.
-	moved bool // A rename or a copy went.
 }
 
 // addressable reports whether the schema can address what op names. The log
@@ -95,14 +94,11 @@ func (e *Editor) takeOutOverridden(owned []liveOverlap, found []bool) (takeOutRu
 // takeOutSession takes everything session has out of files, in memory. The
 // caller MUST write files afterward, as after takeOut.
 func (e *Editor) takeOutSession(files *resumeFiles, session string) (takenOut, error) {
-	record := files.saved.record
-	record.FollowOwners(files.ops)
+	files.saved.record.FollowOwners(files.ops)
 	owned := func(op config.StructuralOp) bool { return op.SessionKey() == session }
-	moves := func(op config.StructuralOp) bool { return owned(op) && movesEntry(op) }
 	taken := takenOut{
 		draft: files.saved.meta.HasSession(session),
 		file:  files.filed(session),
-		moved: slices.ContainsFunc(record.Held, moves) || slices.ContainsFunc(files.ops, moves),
 	}
 	files.saved.meta.RemoveSession(session)
 	if files.saved.dropRecordOf(session) {
@@ -148,7 +144,6 @@ func (e *Editor) takeOut(guard storage.WriteGuard, files *resumeFiles, session s
 	taken := takenOut{
 		draft: len(saved) != 0 || len(held.kept) != len(record.Held),
 		file:  len(unsaved) != 0 || len(filed.kept) != len(files.ops),
-		moved: filed.moved || held.moved,
 	}
 	record.Held, files.ops = held.kept, filed.kept
 	kept, idle, err := e.dropIdleSources(guard, files.saved, files.meta, files.ops, session)
@@ -159,9 +154,6 @@ func (e *Editor) takeOut(guard storage.WriteGuard, files *resumeFiles, session s
 		return taken, nil
 	}
 	files.ops, taken.file = kept, true
-	if slices.ContainsFunc(idle, movesEntry) {
-		taken.moved = true
-	}
 	if record.DropHeld(idle) {
 		taken.draft = true
 	}
@@ -174,7 +166,6 @@ type takenOperations struct {
 	// names are the addresses that the renames and copies which went had made,
 	// and that nothing took away afterward.
 	names []config.EditPath
-	moved bool
 }
 
 // takeOperations answers ops without those of session that rule names, and
@@ -198,7 +189,6 @@ func (e *Editor) takeOperations(ops []config.StructuralOp, session string, rule 
 		if !movesEntry(ops[i]) {
 			continue
 		}
-		result.moved = true
 		if ops[i].OldKey == ops[i].NewKey {
 			continue // It made no name.
 		}
@@ -206,9 +196,14 @@ func (e *Editor) takeOperations(ops []config.StructuralOp, session string, rule 
 		if err != nil {
 			return takenOperations{}, err
 		}
-		if stands {
-			result.names = append(result.names, name)
+		if !stands {
+			continue
 		}
+		address, err := config.ResolveEditPath(e.schema, name)
+		if err != nil {
+			return takenOperations{}, err
+		}
+		result.names = append(result.names, address)
 	}
 	for i := range ops {
 		if take[i] {
@@ -235,11 +230,11 @@ func (e *Editor) takeOperations(ops []config.StructuralOp, session string, rule 
 // followed by its own call. It answers where the entry is at the end. stands is
 // false when a deletion or a rename took it away: what the session set at the
 // name after that is another entry, and stays.
-func (e *Editor) takeAlong(ops []config.StructuralOp, made int, take []bool) (at config.EditPath, stands bool, err error) {
-	name := ops[made].DestinationPath(e.schema)
-	at, err = config.ResolveEditPath(e.schema, name)
+func (e *Editor) takeAlong(ops []config.StructuralOp, made int, take []bool) (name string, stands bool, err error) {
+	name = ops[made].DestinationPath(e.schema)
+	at, err := config.ResolveEditPath(e.schema, name)
 	if err != nil {
-		return at, false, err
+		return name, false, err
 	}
 	for i := made + 1; i < len(ops); i++ {
 		if ops[i].SessionKey() != ops[made].SessionKey() {
@@ -256,7 +251,7 @@ func (e *Editor) takeAlong(ops []config.StructuralOp, made int, take []bool) (at
 			continue
 		}
 		if deletesNode(ops[i]) {
-			return at, false, nil
+			return name, false, nil
 		}
 		if ops[i].Type != config.StructuralOpRename {
 			continue
@@ -265,18 +260,18 @@ func (e *Editor) takeAlong(ops []config.StructuralOp, made int, take []bool) (at
 			continue
 		}
 		if take[i] {
-			return at, false, nil
+			return name, false, nil
 		}
 		// An entry above it was renamed, and that rename stays.
 		name, err = config.RebaseEditPath(e.schema, name, ops[i].SourcePath(e.schema), ops[i].DestinationPath(e.schema))
 		if err != nil {
-			return at, false, err
+			return name, false, err
 		}
 		if at, err = config.ResolveEditPath(e.schema, name); err != nil {
-			return at, false, err
+			return name, false, err
 		}
 	}
-	return at, true, nil
+	return name, true, nil
 }
 
 // takeSettings removes from meta the settings of session that rule names, and
@@ -336,15 +331,9 @@ func (e *Editor) settleDraft(guard storage.WriteGuard, saved savedDraft) error {
 		return nil
 	}
 	saved = e.withoutDone(guard, saved)
-	data, err := e.readCommitted(guard)
+	committed, err := e.committedAsIs(guard)
 	if err != nil {
-		return fmt.Errorf("read config %s: %w", e.originalPath, err)
-	}
-	// Lines that this build does not know refuse a save and a commit. They must
-	// not keep anybody from discarding.
-	committed, _, err := parseEditingConfig(string(data), e.schema)
-	if err != nil {
-		return fmt.Errorf("parse config %s: %w", e.originalPath, err)
+		return err
 	}
 	saved.tree, err = e.rebuildDraft(draftRebuild{
 		committed: committed, saved: saved, session: e.session.ID, candidate: e.tree,
@@ -357,46 +346,48 @@ func (e *Editor) settleDraft(guard storage.WriteGuard, saved savedDraft) error {
 	return e.writeSavedDraft(guard, saved)
 }
 
-// writeDiscard stores what a discard left in files. The draft goes first: when
-// the change file then fails, the operations are still pending there, and the
-// same discard finishes it. The caller MUST hold guard.
-func (e *Editor) writeDiscard(guard storage.WriteGuard, files *resumeFiles, taken takenOut) error {
-	if taken.moved {
-		if err := e.readColleagueFiles(guard, files.path); err != nil {
-			return err
-		}
+// committedAsIs answers the committed configuration, also one with lines that
+// this build does not know. Those refuse a save and a commit, and they must not
+// keep anybody from discarding.
+func (e *Editor) committedAsIs(guard storage.WriteGuard) (*config.Tree, error) {
+	data, err := e.readCommitted(guard)
+	if err != nil {
+		return nil, fmt.Errorf("read config %s: %w", e.originalPath, err)
 	}
+	committed, _, err := parseEditingConfig(string(data), e.schema)
+	if err != nil {
+		return nil, fmt.Errorf("parse config %s: %w", e.originalPath, err)
+	}
+	return committed, nil
+}
+
+// writeDiscard stores what a discard left in files. lines are what a confirmed
+// one takes from others (askDiscard). warning says what of that is not finished.
+// The caller MUST hold guard.
+//
+// The draft goes first, with lines in it. From then on the changes that they hold
+// are pending for nobody, and a stop leaves them for the next command of their
+// owner. When the change file then fails, the operations are still pending there,
+// and the same discard finishes it. The files of the others go last.
+func (e *Editor) writeDiscard(guard storage.WriteGuard, files *resumeFiles, taken takenOut, lines []config.OverriddenChange) (warning string, err error) {
 	if e.dropSpentSettings(files) {
+		taken.draft = true
+	}
+	if len(lines) != 0 {
+		record := files.saved.record
+		record.Overridden = slices.Concat(record.Overridden, lines)
 		taken.draft = true
 	}
 	if taken.draft {
 		if err := e.settleDraft(guard, files.saved); err != nil {
-			return fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+			return "", fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
 		}
 	}
 	if err := e.writeChangeFileRemainder(guard, files.path, files.tree, files.meta, files.ops); err != nil {
-		return fmt.Errorf("discard remaining changes: %w", err)
+		return "", fmt.Errorf("discard remaining changes: %w", err)
 	}
-	return nil
-}
-
-// readColleagueFiles reads the change file of every account but the one that
-// the file own belongs to, and answers the first failure. A discard of a rename
-// or a copy asks it: a colleague can have a change at the name that goes, and a
-// file nobody can read does not say.
-func (e *Editor) readColleagueFiles(guard storage.WriteGuard, own string) error {
-	files, err := guard.List(filepath.Dir(e.originalPath))
-	if err != nil {
-		return fmt.Errorf("list the changes of other users before a renamed or copied entry is discarded: %w", err)
+	if len(lines) == 0 {
+		return "", nil
 	}
-	user := changeUser(e.originalPath, own)
-	for _, path := range e.selectChangeFiles(files) {
-		if changeUser(e.originalPath, path) == user {
-			continue
-		}
-		if _, _, _, err := e.readChangeFile(guard, path); err != nil {
-			return fmt.Errorf("discard: %w", err)
-		}
-	}
-	return nil
+	return e.takeDiscarded(guard, files, lines), nil
 }

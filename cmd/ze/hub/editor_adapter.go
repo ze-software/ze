@@ -111,6 +111,9 @@ func (a *editorAdapter) DiscardSessionPath(path []string) error {
 func (a *editorAdapter) DiscardOtherSession(sessionID string) error {
 	return a.ed.DiscardOtherSession(sessionID)
 }
+func (a *editorAdapter) DiscardPending(request contract.DiscardRequest) (string, error) {
+	return a.ed.DiscardPending(request)
+}
 func (a *editorAdapter) Diff() string { return a.ed.Diff() }
 func (a *editorAdapter) PendingReview(path []string) (string, error) {
 	return a.ed.PendingReview(path)

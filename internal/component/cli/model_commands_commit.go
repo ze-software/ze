@@ -26,9 +26,6 @@ import (
 
 var (
 	errUsageRollbackNumber = errors.New("usage: rollback <number>")
-	// The refusal names both forms the session discard takes, so the operator
-	// types the fix rather than looking it up.
-	errDiscardRequiresPathOrAllIn = errors.New("discard needs a target in an editing session: type 'discard all' to drop every pending change, or 'discard <path>' to drop the changes under one path")
 	// errRollbackInConfirmWindow refuses `rollback <N>` inside file mode's own
 	// confirmed-commit window. The window's abort or timeout restores the
 	// backup its first commit recorded, so a rollback written meanwhile would
@@ -691,19 +688,20 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 	return commandResult{statusMessage: tb4.String(), output: details, refreshConfig: details == "", revalidate: true}, true, nil
 }
 
-// cmdDiscardSession discards session changes, requiring path or cmdAll.
+// cmdDiscardSession answers `discard` in an editing session, given the words
+// after the verb.
 func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
-	if len(args) == 0 {
-		return commandResult{}, errDiscardRequiresPathOrAllIn
+	request, err := contract.ParseDiscard(args)
+	if err != nil {
+		return commandResult{}, err
 	}
-
-	var path []string
-	if args[0] != cmdAll {
-		path = args
+	if request.Session != "" {
+		return m.discardOtherSession(request)
 	}
 
 	before := m.editor.Diff()
-	if err := m.editor.DiscardSessionPath(path); err != nil {
+	warning, err := m.editor.DiscardPending(request)
+	if err != nil {
 		return commandResult{}, err
 	}
 	m.searchCache = "" // tree changed, invalidate cached set-view
@@ -712,16 +710,54 @@ func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
 	m.recordConfigDiscard(audit.DroppedDiff(before, m.editor.Diff()))
 
 	msg := "Session changes discarded"
-	if len(path) > 0 {
+	if len(request.Path) > 0 {
 		var tb textbuf.Buffer
-		msg = tb.Str("Discarded: ").Join(path, " ").String()
+		msg = tb.Str("Discarded: ").Join(request.Path, " ").String()
 	}
+	return discardResult(msg, warning), nil
+}
 
-	return commandResult{
-		statusMessage: msg,
-		refreshConfig: true,
-		revalidate:    true,
-	}, nil
+// discardResult answers a discard that happened. warning is empty, or what it
+// could not finish.
+func discardResult(status, warning string) commandResult {
+	if warning == "" {
+		return commandResult{statusMessage: status, refreshConfig: true, revalidate: true}
+	}
+	warnings := []string{warning}
+	var tb textbuf.Buffer
+	tb.Str(status)
+	AppendCommitWarnings(&tb, warnings)
+	details := longWarnings(warnings)
+	return commandResult{statusMessage: tb.String(), output: details, refreshConfig: details == "", revalidate: true}
+}
+
+// errNoSharedDraftHere refuses `discard saved all` on a file that is edited
+// without a session: no other user can have saved anything.
+var errNoSharedDraftHere = opererr.New("there is no saved draft to remove",
+	"this file is edited without a session, so its changes are not shared with other users. discard all drops them",
+	cmdDiscard+" "+cmdAll)
+
+// cmdDiscardFile answers `discard` without an editing session. Only this editor
+// has changes then, so nothing asks, and force confirms nothing. A bare
+// `discard` and `discard all` drop every change.
+func (m *Model) cmdDiscardFile(args []string) (commandResult, error) {
+	if len(args) == 0 {
+		return m.cmdDiscard()
+	}
+	request, err := contract.ParseDiscard(args)
+	if err != nil {
+		return commandResult{}, err
+	}
+	if request.Session != "" {
+		return commandResult{}, errDiscardSessionRequiresAnActiveEditingSession
+	}
+	if request.Saved {
+		return commandResult{}, errNoSharedDraftHere
+	}
+	if len(request.Path) == 0 {
+		return m.cmdDiscard()
+	}
+	return m.cmdDiscardPath(request.Path)
 }
 
 // cmdDiscardPath drops the pending changes under path, outside an editing

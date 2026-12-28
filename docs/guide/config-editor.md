@@ -175,6 +175,7 @@ candidate intact. See [Web interface](web-interface.md#collections-and-configura
 | `rollback <N>` | Restore revision N |
 | `show sessions` | List the editing sessions that hold pending changes, with their session ids |
 | `discard session <session-id>` | Drop the pending changes of another editing session, named by its id as `show sessions` lists it |
+| `discard force <path>`, `discard force all`, `discard force session <session-id>` | Confirm a discard that Ze stopped because it takes a change from somebody else |
 | `resume session all` | Take over the pending changes of every earlier session of your account |
 | `resume session <session-id>` | Take over the pending changes of one earlier session of your account, named by its id as `show sessions` lists it |
 | `top` | Navigate to config root |
@@ -224,7 +225,8 @@ root offers. This form runs in the SSH editor and `ze config edit`.
 <!-- source: internal/component/cli/model_keys.go -- handleEnter, finishPasteMode -->
 
 Session discard removes only the current session's assignments and structural
-operations, even when several sessions share an account's change file. Browser
+operations, even when several sessions share an account's change file. Only a
+confirmed `discard force`, described below, takes changes of others. Browser
 discard includes preserved browser work reopened for that account; separate
 SSH edits remain pending.
 <!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath -->
@@ -240,7 +242,8 @@ configuration node bears the name.
 `discard session <session-id>` drops another session's pending changes the
 way that session's own `discard all` would: its assignments and structural
 operations, and the changes it saved to the draft. It closes no connection.
-The other sessions of the same account keep theirs. Copy the id from
+The other sessions of the same account keep theirs, unless you confirm with `force`
+that they lose what is in a discarded entry. Copy the id from
 `show sessions`. `discard session` with no id, and an id that no session
 holds, are refused and name `show sessions`, so a mistyped id never reads as
 done. Your own session is refused too and names `discard all`, which drops
@@ -248,8 +251,9 @@ your changes and keeps the session open. A store failure fails the command,
 and the session's changes stay pending. The command needs the
 `config discard` permission. `session` is a keyword after `discard`, as `all`
 is, so `discard all` and `discard <path>` keep their meaning.
-<!-- source: internal/component/cli/editor_commit.go -- DiscardOtherSession, errDiscardUnknownSession, errDiscardOwnSession -->
-<!-- source: internal/component/cli/model_commands_session.go -- cmdDiscardOtherSession, errUsageDiscardSession -->
+<!-- source: internal/component/cli/editor_commit.go -- DiscardPending, discardOther, errDiscardUnknownSession, errDiscardOwnSession -->
+<!-- source: internal/component/cli/model_commands_session.go -- cmdDiscardOtherSession -->
+<!-- source: internal/component/cli/contract/discard.go -- ParseDiscard -->
 <!-- source: internal/component/cli/config_permission.go -- configPermissions -->
 
 `resume session <session-id>` takes over the pending changes of an earlier
@@ -286,7 +290,7 @@ typing them does.
 <!-- source: internal/component/cli/editor_resume.go -- ResumeSessionChanges, resume -->
 <!-- source: internal/component/cli/editor_resume_notice.go -- resumeNoticeText -->
 
-In an editing session a bare `discard` is refused and names both forms above.
+In an editing session a bare `discard` is refused, and says what each form drops.
 Without an editing session, a bare
 `discard` drops every change, and `discard <path>` puts back the committed
 content at the path, or removes what the path holds when the committed
@@ -622,7 +626,8 @@ and adds a warning with the cause. It names each colleague whose changes were no
 discarded, and says that their next command drops them. You do not have to do
 anything. The same holds when Ze stops right after the commit: the changes you
 overrode are pending for nobody, and the colleague's next command removes them and
-reports "Your change at <path> was discarded by a forced commit" once. A value they
+reports "Your change at <path> was discarded by a forced commit or a confirmed
+discard" once. A value they
 typed since stays.
 <!-- source: internal/component/cli/editor_commit_force.go -- CommitSessionForce, overriddenNotDiscarded, PendingDiscardNotice, AckDiscardNotice, startDiscardNotice, discardNoticeLinesMax -->
 <!-- source: internal/component/cli/editor_overridden.go -- cleanupCommit, finishOverridden -->
@@ -759,11 +764,35 @@ A setting that another user saved at the old name stays, with its owner.
 discarding `c` brings back `a`. With a save between them they are two changes.
 Discarding `c` then brings back `b`, and discarding `a` or `b` brings back `a`.
 
-The discard of a rename or a copy is refused when Ze cannot read the pending
-changes of another user, because that user can have a change at the name that
-goes. The message gives the cause. Nothing is discarded, and you can try again
-once it is repaired.
-<!-- source: internal/component/cli/editor_take_out.go -- takeOut, takeAlong, readColleagueFiles -->
+When another user changed something in the entry that your rename or copy made, the
+discard stops and asks, because their change would go with the entry. Nothing is
+discarded yet:
+
+```
+discarding interface dummy moved takes away the entry interface dummy moved, in which marie changed settings, so nothing was discarded
+these changes would be lost with it:
+    - interface dummy moved mtu 1300
+    + interface dummy moved mtu 1500
+They are told when you confirm
+fix: discard force interface dummy moved
+```
+
+Type the command on the last line to go on. Marie's change then goes too, and her
+sessions show "Your change at interface dummy moved mtu was discarded by thomas, who
+discarded the rename or copy that made its entry". `discard all` and `discard session
+<session-id>` ask in the same way, and `force` comes right after `discard` in each of
+them. Passwords are masked in the list. A discard that takes nothing from anybody asks
+nothing.
+
+When the pending changes of a user cannot be read, the discard asks too, because
+nobody can tell whether they are in that entry. Confirmed, it leaves that file as it
+is. When the change of a user could not be removed, the answer says that yours were
+discarded and adds a warning. The next command of that user drops the change and
+says so. A user whose change file cannot be read has to type `discard all` first,
+which drops all their changes.
+<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, discardQuestion, takeDiscarded -->
+<!-- test: internal/component/cli/editor_discard_question_test.go TestDiscardAsksForColleague, TestDiscardAsksForUnreadableColleague -->
+<!-- source: internal/component/cli/editor_take_out.go -- takeOut, takeAlong -->
 <!-- source: internal/component/config/change_file_merge.go -- CoalesceRenameOps -->
 
 When the last saved change of all users is discarded or committed, the saved

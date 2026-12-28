@@ -4,6 +4,9 @@
 package cli
 
 import (
+	"slices"
+
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -17,12 +20,6 @@ const showSessionsCommand = cmdShow + " " + cmdSessions
 // session and takes no path.
 var errUsageShowSessions = opererr.New("usage: show sessions",
 	"show sessions lists every editing session with pending changes and takes no further word",
-	showSessionsCommand)
-
-// errUsageDiscardSession refuses `discard session` without exactly one id,
-// and names `show sessions`, which lists the ids it takes.
-var errUsageDiscardSession = opererr.New("usage: discard session <session-id>",
-	"discard session drops the pending changes of one other editing session, named by its id exactly as show sessions lists it",
 	showSessionsCommand)
 
 // cmdShowSessionsRequest answers `show sessions`, given the words after
@@ -194,19 +191,20 @@ func (m *Model) cmdShowSessions() (commandResult, error) {
 // command, gets the same refusals. Who may run it is the profile's `edit`
 // section under the discard permission (ConfigPermission).
 func (m *Model) cmdDiscardOtherSession(args []string) (commandResult, error) {
-	if len(args) != 1 {
-		return commandResult{}, errUsageDiscardSession
-	}
-	targetSession := args[0]
-
-	if err := m.editor.DiscardOtherSession(targetSession); err != nil {
+	request, err := contract.ParseDiscard(slices.Concat([]string{cmdSession}, args))
+	if err != nil {
 		return commandResult{}, err
 	}
+	return m.discardOtherSession(request)
+}
 
-	var tb7 textbuf.Buffer
-	return commandResult{
-		statusMessage: tb7.Str("Discarded the pending changes of session ").Str(targetSession).String(),
-		refreshConfig: true,
-		revalidate:    true,
-	}, nil
+func (m *Model) discardOtherSession(request contract.DiscardRequest) (commandResult, error) {
+	warning, err := m.editor.DiscardPending(request)
+	if err != nil {
+		return commandResult{}, err
+	}
+	m.searchCache = "" // The entries that went show in this session too.
+	var status textbuf.Buffer
+	status.Str("Discarded the pending changes of session ").Str(request.Session)
+	return discardResult(status.String(), warning), nil
 }

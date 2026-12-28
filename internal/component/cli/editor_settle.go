@@ -166,8 +166,8 @@ func sessionUser(sessionID string) string {
 // file are put back from the draft: without them a forced commit would publish
 // the saved settings and not the renames they belong to.
 //
-// What the forced commit of another account took from this one, and could not
-// finish, goes as well (finishOverridden).
+// What the forced commit or the confirmed discard of another account took from
+// this one, and could not finish, goes as well (finishOverridden).
 func (e *Editor) settle(guard storage.WriteGuard) (noteState, error) {
 	if e.session == nil {
 		return noteNone, nil
@@ -487,7 +487,7 @@ func (e *Editor) UnfinishedCommitNotice() string {
 }
 
 // readNoted reads the saved draft for a reader that only asks after its notes
-// and the changes that a forced commit took. noted is false when it holds no
+// and the changes that a forced commit or a discard took. noted is false when it holds no
 // note, and when it cannot be read, which is logged. saved.record is nil when it
 // was not read.
 func (e *Editor) readNoted(reader savedDraftReader) (saved savedDraft, noted bool) {

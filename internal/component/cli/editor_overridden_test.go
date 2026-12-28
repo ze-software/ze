@@ -439,8 +439,9 @@ func TestOverriddenCommitterReturnsFirst(t *testing.T) {
 // TestOverriddenOwnerStops refuses each write with which the owner finishes the
 // discard, and then lets her type the command again.
 //
-// VALIDATES: AC-51: the edit is refused, and the refusal says what a forced
-// commit did. The next command finishes from there, and she is told once.
+// VALIDATES: AC-51: the edit is refused, and the refusal says that a forced
+// commit or a confirmed discard took a change of hers. The next command finishes
+// from there, and she is told once.
 // PREVENTS: a discard that is finished with nobody told, and one told twice.
 func TestOverriddenOwnerStops(t *testing.T) {
 	for at, write := range []func(string) string{
@@ -455,7 +456,8 @@ func TestOverriddenOwnerStops(t *testing.T) {
 			err := c.marie.SetValue(savedReuseDummy("sibling"), "mtu", "1600")
 			c.goOn()
 			require.ErrorIs(t, err, errResumeStopped)
-			assert.ErrorContains(t, err, "a forced commit discarded a change of yours")
+			assert.ErrorContains(t, err, "a forced commit or a confirmed discard took a change of yours, "+
+				"and Ze could not finish removing it, so nothing else was done")
 			assert.NotContains(t, c.changeFile(t), "1600")
 			assert.True(t, config.MayHoldOverriddenChange([]byte(c.draft(t))))
 

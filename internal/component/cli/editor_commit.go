@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/migration"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -571,35 +572,60 @@ func (e *Editor) cleanupCommittedSession() error {
 	return errors.Join(cleanupErr, overriddenErr)
 }
 
-// DiscardSessionPath discards this session's changes at the given path.
-// A nil path drops this session's saved and unsaved intent. Other sessions
-// retain their ownership in the shared draft and per-account change file.
+// DiscardPending runs one discard command. A discard that would take pending
+// changes from another session, with an entry that a rename or a copy of the
+// discarded session made, answers a *contract.DiscardQuestion and changes
+// nothing. A request with Force confirms it: the changes go, and their owners
+// are told.
 //
-// It is also the way out of a change file that nobody can read. A nil path then
+// warning is empty, or what the discard could not finish. The discard then
+// happened all the same, and the next command of the owner finishes it.
+func (e *Editor) DiscardPending(request contract.DiscardRequest) (warning string, err error) {
+	if e.session == nil {
+		return "", errNoSessionSet
+	}
+	if request.Saved {
+		return "", e.refuseSavedDiscard()
+	}
+	if request.Session != "" {
+		return e.discardOther(request)
+	}
+	return e.discardOwn(request)
+}
+
+// DiscardSessionPath is DiscardPending for this session's changes at or under
+// path, or all of them for a nil path. It confirms nothing, so it can answer the
+// question.
+func (e *Editor) DiscardSessionPath(path []string) error {
+	_, err := e.DiscardPending(contract.DiscardRequest{Path: path})
+	return err
+}
+
+// discardOwn drops this session's saved and unsaved changes at the path of
+// request, or all of them. Other sessions keep theirs in the shared draft and in
+// the change file of the account, but for what a confirmed request takes.
+//
+// It is also the way out of a change file that nobody can read. Without a path it
 // drops every unsaved change in it, whichever session of the account made it, and
 // what the other sessions saved is written back from the draft (savedChanges).
-func (e *Editor) DiscardSessionPath(path []string) error {
-	if e.session == nil {
-		return errNoSessionSet
-	}
-
+func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, err error) {
 	guard, err := e.store.AcquireLock(e.originalPath)
 	if err != nil {
-		return fmt.Errorf("discard lock: %w", err)
+		return "", fmt.Errorf("discard lock: %w", err)
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 
-	canonical, err := config.CanonicalEditPath(e.schema, path)
+	canonical, err := config.CanonicalEditPath(e.schema, request.Path)
 	if err != nil {
-		return fmt.Errorf("discard address: %w", err)
+		return "", fmt.Errorf("discard address: %w", err)
 	}
 	pathPrefix := config.FormatEditPath(canonical)
 	if _, err := e.settle(guard); err != nil {
 		if !errors.Is(err, errChangeFileUnparsable) {
-			return fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+			return "", fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
 		}
 		if pathPrefix != "" {
-			return err
+			return "", err
 		}
 	}
 	damaged := false
@@ -607,30 +633,31 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
 	if err != nil {
 		if pathPrefix != "" {
-			return err
+			return "", err
 		}
 		if !errors.Is(err, errChangeFileUnparsable) {
-			return err
+			return "", err
 		}
 		damaged = true
 	}
 	files.saved, err = e.readSavedDraft(guard)
 	if err != nil {
-		return fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+		return "", fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
 	}
 	if damaged {
 		// Browser callers refuse the unreadable audit snapshot before this point.
 		files.tree = config.NewTree()
 		files.meta, files.ops, err = e.savedChanges(files.saved, e.session.User)
 		if err != nil {
-			return fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+			return "", fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
 		}
 	}
 	if files.saved.stateOf(e.session.ID) == noteRunning {
-		return refuseWhileCommitRuns("")
+		return "", refuseWhileCommitRuns("")
 	}
 
 	startsOver := pathPrefix == ""
+	run := newDiscardRun(request, &files, e.session.ID)
 	var taken takenOut
 	if startsOver {
 		taken, err = e.takeOutSession(&files, e.session.ID)
@@ -638,10 +665,14 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		taken, err = e.takeOut(guard, &files, e.session.ID, e.takeOutPath(pathPrefix))
 	}
 	if err != nil {
-		return fmt.Errorf("discard: %w", err)
+		return "", fmt.Errorf("discard: %w", err)
 	}
 	if e.dropGoneLines(&files, e.session.ID) {
 		taken.draft = true
+	}
+	lines, err := e.askDiscard(guard, &files, run)
+	if err != nil {
+		return "", err
 	}
 	// The changes that are left keep their baseline. The discard of the last one
 	// ends it, as a discard of all does.
@@ -655,16 +686,17 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 			startsOver = true
 		}
 	}
-	if err := e.writeDiscard(guard, &files, taken); err != nil {
-		return err
+	warning, err = e.writeDiscard(guard, &files, taken, lines)
+	if err != nil {
+		return "", err
 	}
 
 	if startsOver {
 		// No change of this session is left, so it starts over from the
 		// configuration as it is now.
-		return e.acceptCommittedView(guard)
+		return warning, e.acceptCommittedView(guard)
 	}
-	return e.reloadSessionView(guard)
+	return warning, e.reloadSessionView(guard)
 }
 
 // reloadSessionView rebuilds the editor's view from disk (showPending). Every
@@ -971,41 +1003,51 @@ func errDiscardUnknownSession(sessionID string) error {
 		showSessionsCommand)
 }
 
-// DiscardOtherSession answers `discard session <id>`: it drops every pending
-// change the editing session sessionID holds, as that session's own
+// DiscardOtherSession is DiscardPending for every change of the session
+// sessionID. It confirms nothing, so it can answer the question.
+func (e *Editor) DiscardOtherSession(sessionID string) error {
+	// An empty id would read as a discard of everything of this session.
+	if sessionID == "" {
+		return errDiscardUnknownSession(sessionID)
+	}
+	_, err := e.DiscardPending(contract.DiscardRequest{Session: sessionID})
+	return err
+}
+
+// discardOther answers `discard session <id>`: it drops every pending
+// change the editing session of request holds, as that session's own
 // `discard all` would: its leaves and structural operations in its account's
 // change file, and its saved ownership in the draft. It closes no connection.
 // Sessions of one account share that change file, so the account's other
-// sessions keep their changes. The caller's own session is refused (discard
-// all drops its changes), and so is an id that no session holds. A store
-// failure is returned, never reported as a discard.
-func (e *Editor) DiscardOtherSession(sessionID string) error {
-	if e.session == nil {
-		return errNoSessionSet
-	}
+// sessions keep their changes, but for what a confirmed request takes. The
+// caller's own session is refused (discard all drops its changes), and so is an
+// id that no session holds. A store failure is returned, never reported as a
+// discard.
+func (e *Editor) discardOther(request contract.DiscardRequest) (warning string, err error) {
+	sessionID := request.Session
 	if sessionID == e.session.ID {
-		return errDiscardOwnSession(sessionID)
+		return "", errDiscardOwnSession(sessionID)
 	}
 	// A session id is "user@origin%time" (NewEditSession).
 	user, _, found := strings.Cut(sessionID, "@")
 	if !found {
-		return errDiscardUnknownSession(sessionID)
+		return "", errDiscardUnknownSession(sessionID)
 	}
 
 	guard, err := e.store.AcquireLock(e.originalPath)
 	if err != nil {
-		return fmt.Errorf("discard session lock: %w", err)
+		return "", fmt.Errorf("discard session lock: %w", err)
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 
 	files := resumeFiles{path: ChangePath(e.originalPath, user)}
 	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
 	if err != nil {
-		return fmt.Errorf("discard session %s: %w", sessionID, err)
+		return "", fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
 	files.saved, err = e.readSavedDraft(guard)
 	if err != nil {
-		return fmt.Errorf("discard session %s: %w", sessionID, discardSavedFailure(err))
+		return "", fmt.Errorf("discard session %s: %w", sessionID, discardSavedFailure(err))
 	}
 	// A resume that stopped can leave a saved operation under the session it was
 	// taken from. The operation belongs to the session that the change file names.
@@ -1013,30 +1055,36 @@ func (e *Editor) DiscardOtherSession(sessionID string) error {
 	switch files.saved.stateOf(sessionID) {
 	case noteNone, noteNeither:
 	case noteRunning:
-		return refuseWhileCommitRuns(sessionID)
+		return "", refuseWhileCommitRuns(sessionID)
 	case noteHappened:
 		// Its changes are the configuration, so there is nothing to tell its owner.
 		if err := e.cleanupSessionFiles(guard, sessionID); err != nil {
-			return fmt.Errorf("discard session %s: %w", sessionID, err)
+			return "", fmt.Errorf("discard session %s: %w", sessionID, err)
 		}
-		return e.reloadSessionView(guard)
+		return "", e.reloadSessionView(guard)
 	default:
 		panic("BUG: unknown state of a commit note")
 	}
 	if !files.holds(sessionID) && files.saved.record.Baseline(sessionID) == config.ChangeBaselineExisting {
-		return errDiscardUnknownSession(sessionID)
+		return "", errDiscardUnknownSession(sessionID)
 	}
+	run := newDiscardRun(request, &files, sessionID)
 	taken, err := e.takeOutSession(&files, sessionID)
 	if err != nil {
-		return fmt.Errorf("discard session %s: %w", sessionID, err)
+		return "", fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
 	if e.dropGoneLines(&files, sessionID) {
 		taken.draft = true
 	}
-	if err := e.writeDiscard(guard, &files, taken); err != nil {
-		return fmt.Errorf("discard session %s: %w", sessionID, err)
+	lines, err := e.askDiscard(guard, &files, run)
+	if err != nil {
+		return "", err
 	}
-	return e.reloadSessionView(guard)
+	warning, err = e.writeDiscard(guard, &files, taken, lines)
+	if err != nil {
+		return "", fmt.Errorf("discard session %s: %w", sessionID, err)
+	}
+	return warning, e.reloadSessionView(guard)
 }
 
 // plaintextPasswordLeafPrefix is the leaf-name prefix used by the Junos-style

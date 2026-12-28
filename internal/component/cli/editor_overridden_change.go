@@ -41,6 +41,36 @@ type fileChange struct {
 	like  *config.Tree // Where the change was read. It can be nil.
 }
 
+// owner answers the session that made the change.
+func (c *fileChange) owner() string {
+	if c.op != nil {
+		return c.op.SessionKey()
+	}
+	return c.entry.Entry.SessionKey()
+}
+
+// pendingOf answers changes in the form of the review. The creation that the
+// editor added for a rename or a copy is there only when nothing else is.
+func (e *Editor) pendingOf(changes []fileChange) []config.PendingChange {
+	var pending, added []config.PendingChange
+	for i := range changes {
+		if changes[i].op == nil {
+			pending = append(pending, config.PendingChangeFromSessionEntry(*changes[i].entry))
+			continue
+		}
+		change := changes[i].op.PendingChange(e.schema)
+		if changes[i].op.Implied {
+			added = append(added, change)
+			continue
+		}
+		pending = append(pending, change)
+	}
+	if len(pending) == 0 {
+		return added
+	}
+	return pending
+}
+
 func changeAccount(user, source string) string { return user + "@" + source }
 
 func settingKey(entry *config.SessionEntry) changeKey {

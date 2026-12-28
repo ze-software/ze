@@ -103,6 +103,10 @@ func (e recoveryBlockedEditor) DiscardSessionPath([]string) error { return e.rea
 
 func (e recoveryBlockedEditor) DiscardOtherSession(string) error { return e.reason }
 
+func (e recoveryBlockedEditor) DiscardPending(contract.DiscardRequest) (string, error) {
+	return "", e.reason
+}
+
 func (e recoveryBlockedEditor) Diff() string { return e.reason.Error() }
 
 func (e recoveryBlockedEditor) PendingReview([]string) (string, error) { return "", e.reason }

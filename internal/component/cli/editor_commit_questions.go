@@ -597,16 +597,7 @@ func (e *Editor) changesTaken(guard storage.WriteGuard, stored savedDraft, pairs
 			"code", diagnostic.CodeDoctorStoreIntegrity, "path", DraftPath(e.originalPath), "error", err)
 		taken = nil
 	}
-	for i := range taken {
-		if taken[i].op == nil {
-			changes = append(changes, config.PendingChangeFromSessionEntry(*taken[i].entry))
-			continue
-		}
-		if !taken[i].op.Implied {
-			changes = append(changes, taken[i].op.PendingChange(e.schema))
-		}
-	}
-	changes = eachChangeOnce(changes)
+	changes = eachChangeOnce(append(changes, e.pendingOf(taken)...))
 	config.SortPendingChanges(changes)
 	return changes
 }

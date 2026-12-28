@@ -1258,7 +1258,7 @@ func (e *Editor) SessionChanges(sessionID string) []config.SessionEntry {
 // session, or all sessions when sessionID is empty. An unreadable durable file
 // contributes no records; PendingReview instead reports that read failure.
 // What is pending for nobody is left out (takenNow): the changes of a published
-// commit, and those that a forced commit took.
+// commit, and those that a forced commit or a confirmed discard took.
 func (e *Editor) PendingChanges(sessionID string) []config.PendingChange {
 	return e.pendingChanges(e.store, sessionID)
 }

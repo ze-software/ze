@@ -817,19 +817,55 @@ A deletion that the schema cannot address (an earlier build recorded
 logs it, so it does not block the discard of other changes. A discard of
 everything takes it.
 
-A discard that names a rename or a copy, or a whole session that has one, first
-reads the change files of the other accounts. It is refused when they cannot be
-listed, or when one cannot be read, because a colleague can have a change at the
-name that goes. Every other discard goes on without them. Settings of the
-committed configuration that this build does not know do not refuse a discard.
-<!-- source: internal/component/cli/editor_take_out.go -- writeDiscard, readColleagueFiles, settleDraft -->
+### A discard that takes a colleague's change
+
+A rename or a copy makes an entry, and somebody else can have set something in it.
+When a rename or a copy goes, the discard rebuilds the draft twice in memory, with
+the operations of the session as they were and as they are left, in the order of the
+draft. What others set, removed or made in the entry does not count, because it alone
+would make the entry again. An entry that is in the first draft and not in the second
+one is lost.
+
+Other accounts see only what was saved. For them the saved operations count, so a
+rename that was never saved asks nothing. The other logins of the session's account
+see its unsaved operations too, so for them all of them count.
+
+With a lost entry, the discard reads the change file of every account and lists what
+each other session has at or under it, saved or not. Another login of the same
+account is another session. When a colleague had saved a rename or a copy of the lost
+entry, the name it made is lost too. Then:
+
+- Nobody has anything there: the discard goes on.
+- Somebody has, and the daemon is applying their commit: the discard is refused, also
+  with `force`, until that commit ended.
+- Somebody has: it is refused with a `DiscardQuestion`, which names them, lists the
+  changes masked, and gives the command with `force`. Nothing is written.
+- A change file does not parse: the question says so. Confirmed, the discard leaves
+  that file as it is.
+- The files cannot be listed, or one cannot be read from the store: the discard is
+  refused, also with `force`.
+
+An entry that `set` alone made is never lost to others, and a discard that takes no
+rename and no copy reads no other file. Settings of the committed configuration that
+this build does not know do not refuse a discard.
+
+A confirmed discard writes one `# ze-overridden done` line for each change it takes,
+in its first write. From then on the change is pending for nobody, and "What a forced
+commit took" below says how its owner finishes it after a stop.
+<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, entriesLost, discardLosses, lossOf, takeDiscarded -->
+<!-- source: internal/component/cli/contract/discard.go -- ParseDiscard, DiscardQuestion -->
+<!-- source: internal/component/cli/editor_take_out.go -- writeDiscard, settleDraft -->
+<!-- test: internal/component/cli/editor_discard_question_test.go TestDiscardAsksForColleague, TestDiscardAsksNothing, TestDiscardFinishedLater, TestDiscardAsksWhenSourceWasDeleted, TestDiscardOfUnsavedMoveAsksNothing, TestDiscardWaitsForColleaguesCommit -->
 <!-- source: internal/component/cli/editor_draft_rebuild.go -- refuseUnaddressable -->
+
+### The order of the writes
 
 Each action writes under one lock, in this order:
 
 | Action | Writes | A stop in between leaves |
 |--------|--------|--------------------------|
 | Discard | the draft, then the change file | what the change file holds, the operations among it, still pending. The same discard, repeated, finishes. A save first puts those operations back in the draft |
+| Confirmed discard that takes from others | the draft with a line for each change it takes, the change file, for each owner that owner's change file and notice, then the draft without the lines | after the first write, the same as for a discard, and the lines say what the next action of each owner drops. The discard reports success with a warning that names the owners who are left |
 | Commit | the draft with the note of the commit, the configuration, the change file without the changes of the session, the draft without them and without the note | before the configuration, a commit nobody can tell the end of; after it, a commit that applied, with a warning. The note tells the two apart ("A commit that did not finish", below) |
 | Forced commit | the draft with the note and a line for each overridden change, the configuration, the change file of the session, for each owner of an overridden change that owner's change file and notice, then the draft without the changes of all of them, the note and the lines | the same as for a commit. After the configuration, the lines say what the next action of each owner drops ("What a forced commit took", below) |
 
@@ -1045,9 +1081,16 @@ Only the change that the line holds goes. A value that the owner typed since is
 another change and stays. The text of a line is parsed before it is compared,
 because a secret is encoded anew each time it is printed.
 
+A confirmed discard writes its lines as `done` at once, because no commit has to
+happen first. From there they are the same lines.
+
 A notice has one line for each change that went, with the path as the owner typed
-it, not the path at which it met the forced commit. A `done` line names nobody, so
-the late notice reads "Your change at <path> was discarded by a forced commit".
+it, not the path at which it met the forced commit. For a discard the log stores
+`discard:<user>`, and the notice reads "Your change at <path> was discarded by
+<user>, who discarded the rename or copy that made its entry". A `done` line names
+nobody, so the late notice reads "Your change at <path> was discarded by a forced
+commit or a confirmed discard".
+<!-- source: internal/component/cli/editor_commit_force.go -- tellOverridden, PendingDiscardNotice -->
 
 A resume takes the lines along on both sides: those that its sessions wrote as
 committers, and those about changes that its sessions own.

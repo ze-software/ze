@@ -1,4 +1,5 @@
-// Design: docs/architecture/config/change-file-structural-ops.md -- what a forced commit took, until its owner was told
+// Design: docs/architecture/config/change-file-structural-ops.md -- what a forced commit or a confirmed discard took, until its owner was told
+// Related: editor_discard_question.go -- the lines of a confirmed discard
 // Detail: editor_overridden_change.go -- which change of a file a recorded line is
 // Overview: editor_settle.go -- judges the commit, and runs the owner's side
 // Related: editor_publishing_note.go -- writes the lines together with the note
@@ -88,21 +89,6 @@ func (e *Editor) takenFrom(guard storage.WriteGuard, saved savedDraft, user stri
 	if err != nil {
 		return nil, err
 	}
-	taken, err := e.dryTakeOut(guard, &files, user, owned)
-	if err != nil {
-		return nil, fmt.Errorf("list what the forced commit takes from %s: %w", user, err)
-	}
-	return taken, nil
-}
-
-// dryTakeOut takes the changes that owned names out of files, in memory alone,
-// and answers all that went.
-func (e *Editor) dryTakeOut(guard storage.WriteGuard, files *resumeFiles, user string, owned []liveOverlap) ([]fileChange, error) {
-	record := files.saved.record
-	record.FollowOwners(files.ops)
-	filed := e.changesOf(files.tree, files.meta, files.ops, user)
-	held := e.changesOf(files.saved.tree, files.saved.meta, record.Held, user)
-
 	rule, err := e.takeOutOverridden(owned, make([]bool, len(owned)))
 	if err != nil {
 		return nil, err
@@ -111,15 +97,31 @@ func (e *Editor) dryTakeOut(guard storage.WriteGuard, files *resumeFiles, user s
 	for i := range owned {
 		sessions = append(sessions, owned[i].other.SessionID)
 	}
-	slices.Sort(sessions)
+	filed, held, err := e.dryTakeOut(guard, &files, user, sessions, rule)
+	if err != nil {
+		return nil, fmt.Errorf("list what the forced commit takes from %s: %w", user, err)
+	}
+	return append(filed, missingChanges(held, filed)...), nil
+}
+
+// dryTakeOut takes what rule names of sessions, which are all of user, out of
+// files, in memory alone. It answers all that went: filed from the change file,
+// and held from the draft. A change that was in both is in both answers.
+func (e *Editor) dryTakeOut(guard storage.WriteGuard, files *resumeFiles, user string, sessions []string, rule takeOutRule) (filed, held []fileChange, err error) {
+	record := files.saved.record
+	record.FollowOwners(files.ops)
+	filed = e.changesOf(files.tree, files.meta, files.ops, user)
+	held = e.changesOf(files.saved.tree, files.saved.meta, record.Held, user)
+
+	sessions = slices.Sorted(slices.Values(sessions))
 	for _, session := range slices.Compact(sessions) {
 		if _, err := e.takeOut(guard, files, session, rule); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	fromFile := missingChanges(filed, e.changesOf(files.tree, files.meta, files.ops, user))
-	fromDraft := missingChanges(held, e.changesOf(files.saved.tree, files.saved.meta, record.Held, user))
-	return append(fromFile, missingChanges(fromDraft, fromFile)...), nil
+	filed = missingChanges(filed, e.changesOf(files.tree, files.meta, files.ops, user))
+	held = missingChanges(held, e.changesOf(files.saved.tree, files.saved.meta, record.Held, user))
+	return filed, held, nil
 }
 
 // doneLines answers the overridden changes whose commit is known to have
@@ -136,8 +138,8 @@ func (d savedDraft) doneLines() []config.OverriddenChange {
 }
 
 // takenChanges is what counts as pending for nobody: the changes of a session
-// whose commit was published, and the ones a forced commit took. Every list,
-// count and check asks it. The zero value hides nothing.
+// whose commit was published, and the ones a forced commit or a
+// confirmed discard took. Every list, count and check asks it. The zero value hides nothing.
 type takenChanges struct {
 	sessions []string
 	keys     []changeKey
@@ -301,17 +303,11 @@ func (e *Editor) cleanupCommit(guard storage.WriteGuard, overlaps []liveOverlap)
 		saved.meta.RemoveSession(session)
 		saved.dropRecordOf(session)
 	}
-	owners := lineOwners(lines)
-	var failed []string
-	var failures []error
-	for _, user := range owners {
-		if err := e.takeFromOwner(guard, &saved, user, linesOf(lines, user)); err != nil {
-			failed, failures = append(failed, user), append(failures, err)
-		}
-	}
+	// The owner reads who forced the commit.
+	failed, failures := e.takeFromOwners(guard, &saved, lines, e.session.User)
 	if err := e.settleDraft(guard, saved); err != nil {
 		cleanupErr = errors.Join(cleanupErr, err)
-		failed, failures = owners, append(failures, err)
+		failed, failures = lineOwners(lines), append(failures, err)
 	}
 	if len(failures) == 0 {
 		return cleanupErr, nil
@@ -319,9 +315,21 @@ func (e *Editor) cleanupCommit(guard storage.WriteGuard, overlaps []liveOverlap)
 	return cleanupErr, overriddenNotDiscarded(failed, errors.Join(failures...))
 }
 
+// takeFromOwners runs takeFromOwner for each owner of lines. It answers the
+// owners that still have a change, and one failure for each.
+func (e *Editor) takeFromOwners(guard storage.WriteGuard, saved *savedDraft, lines []config.OverriddenChange, forcer string) (failed []string, failures []error) {
+	for _, user := range lineOwners(lines) {
+		if err := e.takeFromOwner(guard, saved, user, linesOf(lines, user), forcer); err != nil {
+			failed, failures = append(failed, user), append(failures, err)
+		}
+	}
+	return failed, failures
+}
+
 // takeFromOwner takes what lines hold from user, tells that account, and strikes
 // the lines from saved. After an error saved is as it was, lines included.
-func (e *Editor) takeFromOwner(guard storage.WriteGuard, saved *savedDraft, user string, lines []config.OverriddenChange) error {
+// forcer is what the notice stores (tellOverridden).
+func (e *Editor) takeFromOwner(guard storage.WriteGuard, saved *savedDraft, user string, lines []config.OverriddenChange, forcer string) error {
 	files := resumeFiles{saved: saved.clone(), path: ChangePath(e.originalPath, user)}
 	var err error
 	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
@@ -333,7 +341,7 @@ func (e *Editor) takeFromOwner(guard storage.WriteGuard, saved *savedDraft, user
 		return err
 	}
 	// The owner reads what they lost, not where it met a change of the commit.
-	if err := e.tellOverridden(guard, user, e.session.User, e.changePaths(dropped)); err != nil {
+	if err := e.tellOverridden(guard, user, forcer, e.changePaths(dropped)); err != nil {
 		return err
 	}
 	strikeLines(files.saved.record, lines)
@@ -341,10 +349,11 @@ func (e *Editor) takeFromOwner(guard storage.WriteGuard, saved *savedDraft, user
 	return nil
 }
 
-// finishOverridden is the owner's side: it takes what forced commits took from
-// this account out of files, tells the account, and then strikes the lines from
-// the draft. finished says whether there was any. The caller MUST hold guard. A
-// repeat goes on where a write failed: until the last one, the lines are there.
+// finishOverridden is the owner's side: it takes what forced commits and
+// confirmed discards took from this account out of files, tells the account, and
+// then strikes the lines from the draft. finished says whether there was any. The
+// caller MUST hold guard. A repeat goes on where a write failed: until the last
+// one, the lines are there.
 func (e *Editor) finishOverridden(guard storage.WriteGuard, files *resumeFiles) (finished bool, err error) {
 	lines := linesOf(files.saved.doneLines(), e.session.User)
 	if len(lines) == 0 {
@@ -352,7 +361,7 @@ func (e *Editor) finishOverridden(guard storage.WriteGuard, files *resumeFiles) 
 	}
 	if err := e.dropOwnLines(guard, files, lines); err != nil {
 		return false, opererr.Wrap(err,
-			"a forced commit discarded a change of yours, and Ze could not finish removing it, so nothing else was done",
+			"a forced commit or a confirmed discard took a change of yours, and Ze could not finish removing it, so nothing else was done",
 			"it would come back with your next commit. Your other changes are kept, and your next command tries again",
 			"run show doctor")
 	}
@@ -397,9 +406,9 @@ func (e *Editor) dropOwnLines(guard storage.WriteGuard, files *resumeFiles, line
 	return e.settleDraft(guard, files.saved)
 }
 
-// withoutWaiting answers paths without those that a notice of a forced commit
-// already names, and that no session of user has shown yet. The commit wrote it
-// before a later write failed.
+// withoutWaiting answers paths without those that a notice already names, and
+// that no session of user has shown yet. The forced commit or the confirmed
+// discard wrote it before a later write failed.
 func (e *Editor) withoutWaiting(guard storage.WriteGuard, user string, paths []string) ([]string, error) {
 	noticePath := DiscardNoticePath(e.originalPath, user)
 	data, err := guard.ReadFile(noticePath)

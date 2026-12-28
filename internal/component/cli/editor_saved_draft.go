@@ -87,8 +87,8 @@ func (e *Editor) readSavedDraft(reader savedDraftReader) (savedDraft, error) {
 //
 // With operations saved, the content is rebuilt, because the settings of the
 // draft file alone are not it: a member that was deleted and inserted again has
-// its delete among them and its insert in the record. What a forced commit took
-// is left out, because it is pending for nobody.
+// its delete among them and its insert in the record. What a forced commit
+// or a confirmed discard took is left out, because it is pending for nobody.
 func (e *Editor) savedDraftToShow() (tree *config.Tree, present bool, err error) {
 	// refuse-by-default: guards Model.savedSource -- an editor with no store has nowhere to save a draft, so there is none
 	if e.store == nil {

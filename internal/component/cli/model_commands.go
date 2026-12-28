@@ -263,27 +263,13 @@ func (m *Model) dispatchCommandWords(parsed CommandWords) (commandResult, error)
 		return m.cmdCommitRequest(req)
 
 	case cmdDiscard:
-		// `discard session <id>` drops another session's changes. `session`
-		// is a keyword here as `all` is: no root config node bears the name.
+		if !m.editor.HasSession() {
+			return m.cmdDiscardFile(args)
+		}
 		if discardsOtherSession(args) {
-			if !m.editor.HasSession() {
-				return commandResult{}, errDiscardSessionRequiresAnActiveEditingSession
-			}
 			return m.cmdDiscardOtherSession(args[1:])
 		}
-		// Session-aware discard: requires path or cmdAll when session is active.
-		if m.editor.HasSession() {
-			return m.cmdDiscardSession(args)
-		}
-		// Without a session, bare discard and `discard all` drop every change,
-		// and `discard <path>` drops only the changes under that path.
-		if len(args) == 0 {
-			return m.cmdDiscard()
-		}
-		if args[0] == cmdAll {
-			return m.cmdDiscard()
-		}
-		return m.cmdDiscardPath(args)
+		return m.cmdDiscardSession(args)
 
 	case cmdRollback:
 		return m.cmdRollback(args)
