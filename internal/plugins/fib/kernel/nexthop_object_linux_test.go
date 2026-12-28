@@ -765,7 +765,6 @@ func TestKernelNexhopGroup(t *testing.T) {
 
 		_, cidr, err := net.ParseCIDR("10.61.0.0/24")
 		require.NoError(t, err)
-		k.routes[routeNHSlot{prefix: "10.61.0.0/24", table: mainTableID, priority: 20}] = minAllocatedNexthopID + 99
 		h.foreignRoutes = []netlink.Route{{
 			Dst:      cidr,
 			Table:    int(mainTableID),
