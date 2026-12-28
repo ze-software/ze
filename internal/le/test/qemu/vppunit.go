@@ -733,8 +733,17 @@ for path in ["/run/ze-vpp/cli.sock", "/run/vpp/cli.sock"]:
     s.settimeout(5)
     s.connect(path)
     s.sendall(b"show version\nquit\n")
-    out = s.recv(4096).decode()
+    chunks = []
+    while True:
+        try:
+            d = s.recv(4096)
+        except socket.timeout:
+            break
+        if not d:
+            break
+        chunks.append(d)
     s.close()
+    out = b"".join(chunks).decode(errors="replace")
     assert "vpp v26.06-release" in out, (path, out)
 print("SHM_COEXIST_OK")
 PY
