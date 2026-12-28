@@ -278,6 +278,14 @@ func (r *vppBundleRunner) startBundledVPP(cname, runDir string, launchArgs []str
 		if out, err := r.exec(cname, "chown", "-R", ownerPair, vppBundleRunDir, vppBundleLogDir); err != nil {
 			return fmt.Errorf("chown runtime dirs: %w (%s)", err, out)
 		}
+		// Match host tmpfiles.d POSIX ACL on /dev/vhost-net for uid 1000 inside the
+		// ephemeral container's private devtmpfs without mutating the host node.
+		if out, err := r.exec(cname, "chgrp", vppBundleNonRootID, vppBundleVhostDevice); err != nil {
+			return fmt.Errorf("grant vhost-net group access: %w (%s)", err, out)
+		}
+		if out, err := r.exec(cname, "chmod", "0660", vppBundleVhostDevice); err != nil {
+			return fmt.Errorf("chmod vhost-net: %w (%s)", err, out)
+		}
 		caps := "+net_admin,+net_raw,+ipc_lock"
 		cmd = make([]string, 0, 10+len(launchArgs))
 		cmd = append(cmd,
