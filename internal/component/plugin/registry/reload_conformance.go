@@ -6,9 +6,15 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 )
+
+// ErrReloadConformancePrerequisite indicates that a host OS or kernel
+// capability required to execute a reload conformance fixture (for example
+// Linux SO_PEERPIDFD and pidfs for VPP sockets) is absent on the current host.
+var ErrReloadConformancePrerequisite = errors.New("reload conformance host prerequisite unavailable")
 
 // ReloadConformanceHarness drives a single plugin instance through initial
 // apply, config change apply, rollback, and state observation for

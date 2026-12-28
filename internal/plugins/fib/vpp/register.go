@@ -107,6 +107,20 @@ func runFibVPPPlugin(conn net.Conn) int {
 // and each time VPP connects, through openWriter. Tests pass their own opener
 // to read the table a restart asks for without a VPP.
 func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
+	return runFibVPPWithOpenerAndObserver(conn, openWriter, nil)
+}
+
+type fibVPPRuntimeObserver struct {
+	tableID    *atomic.Uint32
+	batchCfg   *atomicBatchConfig
+	locatorCfg *atomic.Pointer[srv6LocatorConfig]
+}
+
+func (o *fibVPPRuntimeObserver) snapshot() (tableID uint32, batch batchConfig, loc *srv6LocatorConfig) {
+	return o.tableID.Load(), o.batchCfg.load(), o.locatorCfg.Load()
+}
+
+func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRuntime func(*fibVPPRuntimeObserver)) int {
 	lg := logger()
 	lg.Debug("fib-vpp plugin starting")
 
@@ -126,6 +140,13 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 	batchCfg := newAtomicBatchConfig(defaultBatchConfig())
 	var locatorCfg atomic.Pointer[srv6LocatorConfig]
 	locatorCfg.Store(&srv6LocatorConfig{})
+	if onRuntime != nil {
+		onRuntime(&fibVPPRuntimeObserver{
+			tableID:    &tableID,
+			batchCfg:   batchCfg,
+			locatorCfg: &locatorCfg,
+		})
+	}
 	var activeBatcher atomic.Pointer[routeBatcher]
 	var fibPtr atomic.Pointer[fibVPP]
 	var fib *fibVPP

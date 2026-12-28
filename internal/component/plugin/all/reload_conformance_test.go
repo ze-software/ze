@@ -5,8 +5,10 @@ package all
 
 import (
 	"context"
+	"errors"
 	"net"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -16,22 +18,9 @@ import (
 
 const reloadConformanceTimeout = 10 * time.Second
 
-func isVPPGatedParticipant(name string) bool {
-	tags, gated := registry.GatedPluginTags(name)
-	return gated && slices.Contains(tags, "ze_vpp")
-}
-
-func collectConformanceParticipants(logf func(string, ...any)) (tested, exempt, missing []string) {
+func collectConformanceParticipants() (tested, missing []string) {
 	for _, reg := range registry.All() {
 		if len(reg.ConfigRoots) == 0 {
-			continue
-		}
-		if isVPPGatedParticipant(reg.Name) {
-			if logf != nil {
-				tags, _ := registry.GatedPluginTags(reg.Name)
-				logf("exempt VPP-gated participant %s (tags=%v: post-release)", reg.Name, tags)
-			}
-			exempt = append(exempt, reg.Name)
 			continue
 		}
 		if _, ok := registry.ReloadConformanceFor(reg.Name); !ok {
@@ -41,9 +30,8 @@ func collectConformanceParticipants(logf func(string, ...any)) (tested, exempt, 
 		tested = append(tested, reg.Name)
 	}
 	slices.Sort(tested)
-	slices.Sort(exempt)
 	slices.Sort(missing)
-	return tested, exempt, missing
+	return tested, missing
 }
 
 func isEmptyObservedState(obs any) bool {
@@ -68,6 +56,11 @@ func runSingleStepFresh(t *testing.T, fix registry.ReloadConformanceFixture, tre
 
 	h, err := fix.NewHarness()
 	if err != nil {
+		if runtime.GOOS != "linux" {
+			if errors.Is(err, registry.ErrReloadConformancePrerequisite) {
+				t.Skip(err.Error())
+			}
+		}
 		t.Fatalf("NewHarness: %v", err)
 	}
 	defer func() {
@@ -106,6 +99,11 @@ func runParticipantRoundTrip(t *testing.T, name string, fix registry.ReloadConfo
 
 	h, err := fix.NewHarness()
 	if err != nil {
+		if runtime.GOOS != "linux" {
+			if errors.Is(err, registry.ErrReloadConformancePrerequisite) {
+				t.Skip(err.Error())
+			}
+		}
 		t.Fatalf("NewHarness (round-trip): %v", err)
 	}
 	treeA1, treeB1 := fix.Trees()
@@ -164,12 +162,12 @@ func runParticipantRoundTrip(t *testing.T, name string, fix registry.ReloadConfo
 }
 
 // TestEveryParticipantRoundTripsApplyRollbackRestart verifies AC-1, AC-2, and
-// AC-5: every registered plugin declaring non-empty ConfigRoots (except
-// ze_vpp-gated participants exempt for post-release) registers a reload
-// conformance fixture and round-trips apply A, apply B, rollback to A, and
-// restart with A matching fresh baselines.
+// AC-5: every registered plugin declaring non-empty ConfigRoots (including
+// ze_vpp participants) registers a reload conformance fixture and round-trips
+// apply A, apply B, rollback to A, and restart with A matching fresh baselines.
 func TestEveryParticipantRoundTripsApplyRollbackRestart(t *testing.T) {
-	tested, _, missing := collectConformanceParticipants(t.Logf)
+	registerVPPConformanceEmulator(t)
+	tested, missing := collectConformanceParticipants()
 	if len(missing) > 0 {
 		t.Errorf("registered ConfigRoots participants missing reload conformance fixture (%d): %v", len(missing), missing)
 	}
@@ -203,29 +201,27 @@ func TestConformanceTestFailsNamingUnregisteredParticipant(t *testing.T) {
 		t.Fatalf("Register synthetic plugin: %v", err)
 	}
 
-	_, _, missing := collectConformanceParticipants(nil)
+	_, missing := collectConformanceParticipants()
 	if !slices.Contains(missing, syntheticName) {
 		t.Fatalf("missing = %v, want %q named as missing fixture", missing, syntheticName)
 	}
 }
 
-// TestConformanceExemptsOnlyVPPGatedParticipants verifies AC-5: only
-// participants whose registry.GatedPluginTags carry ze_vpp are exempt from
-// reload conformance in this release.
-func TestConformanceExemptsOnlyVPPGatedParticipants(t *testing.T) {
-	_, exempt, _ := collectConformanceParticipants(nil)
-
-	var wantExempt []string
+// TestConformanceHasNoExemptParticipants verifies AC-5: zero registered
+// ConfigRoots participants (including ze_vpp plugins) are exempt from reload
+// conformance.
+func TestConformanceHasNoExemptParticipants(t *testing.T) {
+	tested, missing := collectConformanceParticipants()
+	if len(missing) > 0 {
+		t.Fatalf("ConfigRoots participants missing reload conformance fixture: %v", missing)
+	}
+	var wantCount int
 	for _, reg := range registry.All() {
-		if len(reg.ConfigRoots) == 0 {
-			continue
-		}
-		if tags, gated := registry.GatedPluginTags(reg.Name); gated && slices.Contains(tags, "ze_vpp") {
-			wantExempt = append(wantExempt, reg.Name)
+		if len(reg.ConfigRoots) > 0 {
+			wantCount++
 		}
 	}
-	slices.Sort(wantExempt)
-	if !slices.Equal(exempt, wantExempt) {
-		t.Fatalf("exempt participants = %v, want exact ze_vpp-gated ConfigRoots set %v", exempt, wantExempt)
+	if len(tested) != wantCount {
+		t.Fatalf("tested conformance participants = %d, want %d (exemptions are not permitted)", len(tested), wantCount)
 	}
 }
