@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,7 +30,10 @@ import (
 	"github.com/ze-software/ze/internal/test/vrftest"
 )
 
-const niTestIOwait = 3 * time.Second
+const (
+	niTestIOwait      = 3 * time.Second
+	niTestPacketCount = 3
+)
 
 func enableNetnsForwardingAndVRF(t *testing.T) {
 	t.Helper()
@@ -147,7 +151,7 @@ func runInNetNS(ns netns.NsHandle, fn func() error) error {
 	return <-done
 }
 
-func sendUDPDatagramsFromNS(t *testing.T, ns netns.NsHandle, localIP, remoteIP string, remotePort, count int) {
+func sendUDPDatagramsFromNS(t *testing.T, ns netns.NsHandle, localIP, remoteIP string, remotePort int) {
 	t.Helper()
 	err := runInNetNS(ns, func() error {
 		conn, err := net.DialUDP("udp4",
@@ -158,7 +162,7 @@ func sendUDPDatagramsFromNS(t *testing.T, ns netns.NsHandle, localIP, remoteIP s
 			return err
 		}
 		defer conn.Close() //nolint:errcheck // best-effort cleanup
-		for i := range count {
+		for i := range niTestPacketCount {
 			if _, err := fmt.Fprintf(conn, "pkt-%d", i); err != nil {
 				return err
 			}
@@ -166,7 +170,7 @@ func sendUDPDatagramsFromNS(t *testing.T, ns netns.NsHandle, localIP, remoteIP s
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("send %d UDP packets %s -> %s:%d: %v", count, localIP, remoteIP, remotePort, err)
+		t.Fatalf("send %d UDP packets %s -> %s:%d: %v", niTestPacketCount, localIP, remoteIP, remotePort, err)
 	}
 }
 
@@ -175,15 +179,14 @@ func startUDPSinkInNS(t *testing.T, ns netns.NsHandle, addr string) {
 	ready := make(chan error, 1)
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		runtime.LockOSThread()
 		if err := netns.Set(ns); err != nil {
 			ready <- err
 			return
 		}
-		pc, err := net.ListenPacket("udp4", addr)
+		var lc net.ListenConfig
+		pc, err := lc.ListenPacket(t.Context(), "udp4", addr)
 		if err != nil {
 			ready <- err
 			return
@@ -199,7 +202,7 @@ func startUDPSinkInNS(t *testing.T, ns netns.NsHandle, addr string) {
 				return
 			}
 		}
-	}()
+	})
 	if err := <-ready; err != nil {
 		t.Fatalf("start UDP sink %s: %v", addr, err)
 	}
@@ -211,15 +214,14 @@ func startUDPSinkInNS(t *testing.T, ns netns.NsHandle, addr string) {
 
 func startUDPSinkInCurrentNS(t *testing.T, addr string) {
 	t.Helper()
-	pc, err := net.ListenPacket("udp4", addr)
+	var lc net.ListenConfig
+	pc, err := lc.ListenPacket(t.Context(), "udp4", addr)
 	if err != nil {
 		t.Fatalf("listen UDP %s: %v", addr, err)
 	}
 	done := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		buf := make([]byte, 256)
 		for {
 			select {
@@ -231,7 +233,7 @@ func startUDPSinkInCurrentNS(t *testing.T, addr string) {
 				return
 			}
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		close(done)
 		pc.Close() //nolint:errcheck // test shutdown unblocks ReadFrom
@@ -409,9 +411,9 @@ func TestNetworkInstanceFirewallEndToEndNetNS(t *testing.T) {
 		}
 
 		// Send packets across default, lo (kindless), red, and blue.
-		sendUDPDatagramsFromNS(t, peerDef, "10.10.0.2", "10.10.0.1", probePort, packetCount)
-		sendUDPDatagramsFromNS(t, peerRed0, "10.20.0.2", "10.20.0.1", probePort, packetCount)
-		sendUDPDatagramsFromNS(t, peerBlue, "10.30.0.2", "10.30.0.1", probePort, packetCount)
+		sendUDPDatagramsFromNS(t, peerDef, "10.10.0.2", "10.10.0.1", probePort)
+		sendUDPDatagramsFromNS(t, peerRed0, "10.20.0.2", "10.20.0.1", probePort)
+		sendUDPDatagramsFromNS(t, peerBlue, "10.30.0.2", "10.30.0.1", probePort)
 
 		// Send local loopback packets in router namespace.
 		loConn, err := net.DialUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")}, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: probePort})
@@ -426,7 +428,7 @@ func TestNetworkInstanceFirewallEndToEndNetNS(t *testing.T) {
 		loConn.Close() //nolint:errcheck // best-effort cleanup
 
 		// Forwarded traffic inside VRF red.
-		sendUDPDatagramsFromNS(t, peerRed0, "10.20.0.2", "10.21.0.2", fwdPort, packetCount)
+		sendUDPDatagramsFromNS(t, peerRed0, "10.20.0.2", "10.21.0.2", fwdPort)
 
 		// Locally originated output traffic in VRF blue vs default.
 		sendUDPBoundToDevice(t, "blue", "10.30.0.1", "10.30.0.2", outPort, packetCount)
@@ -458,10 +460,13 @@ func TestNetworkInstanceFirewallEndToEndNetNS(t *testing.T) {
 			t.Errorf("forward counter fwd-default = %d, want 0", got)
 		}
 
-		// Verify output counters.
+		// Verify output counters. A socket bound to VRF master "blue" enters
+		// NF_INET_LOCAL_OUT twice in Linux (first oif=blue, then oif=zeblu0
+		// after vrf_xmit), so output-network-instance counts 2x while fwd-red-red
+		// proves single-increment egress on routed forwarding.
 		outCtrs := chainTermCounters(t, b, tableName, outChainName)
-		if got := outCtrs["out-ni-blue"].Packets; got != packetCount {
-			t.Errorf("output counter out-ni-blue = %d, want %d", got, packetCount)
+		if got := outCtrs["out-ni-blue"].Packets; got != packetCount*2 {
+			t.Errorf("output counter out-ni-blue = %d, want %d", got, packetCount*2)
 		}
 		if got := outCtrs["out-ni-default"].Packets; got != packetCount {
 			t.Errorf("output counter out-ni-default = %d, want %d", got, packetCount)
@@ -499,15 +504,14 @@ func startTCPEchoServerInNS(t *testing.T, ns netns.NsHandle, addr, reply string)
 	ready := make(chan error, 1)
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		runtime.LockOSThread()
 		if err := netns.Set(ns); err != nil {
 			ready <- err
 			return
 		}
-		ln, err := net.Listen("tcp4", addr)
+		var lc net.ListenConfig
+		ln, err := lc.Listen(t.Context(), "tcp4", addr)
 		if err != nil {
 			ready <- err
 			return
@@ -532,7 +536,7 @@ func startTCPEchoServerInNS(t *testing.T, ns netns.NsHandle, addr, reply string)
 			_, _ = io.ReadAll(conn)
 			conn.Close() //nolint:errcheck // test cleanup
 		}
-	}()
+	})
 	if err := <-ready; err != nil {
 		t.Fatalf("start TCP echo server %s: %v", addr, err)
 	}
@@ -612,7 +616,7 @@ func TestVRFConntrackZonesCollisionNetNS(t *testing.T) {
 		}
 
 		b := newNftIntegrationBackend(t)
-		desired := append(vrfCTTables, statefulFilter)
+		desired := slices.Concat(vrfCTTables, []firewall.Table{statefulFilter})
 		if err := b.Apply(desired); err != nil {
 			t.Fatalf("Apply ze_vrf_conntrack + stateful filter: %v", err)
 		}

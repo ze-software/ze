@@ -492,7 +492,10 @@ func TestLowerSetCtZone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lowerAction(SetCtZone reply): %v", err)
 	}
-	ctExpr := gotReply[1].(*expr.Ct)
+	ctExpr, ok := gotReply[1].(*expr.Ct)
+	if !ok {
+		t.Fatalf("reply expr[1] = %T, want *expr.Ct", gotReply[1])
+	}
 	if ctExpr.Direction != 1 {
 		t.Fatalf("reply Direction = %d, want 1", ctExpr.Direction)
 	}

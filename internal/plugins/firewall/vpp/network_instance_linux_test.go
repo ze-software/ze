@@ -181,7 +181,11 @@ func TestVPPNetworkInstanceSelectiveBindingAndReload(t *testing.T) {
 
 	// Step 3: Per-interface ACL count check: 255 foreign ACLs on default eth0 (index 1)
 	// does NOT block applying an ACL scoped solely to red (index 2).
-	ops.ifaceLists[1] = ifaceACLList{nInput: 255, acls: foreignACLs(255)}
+	highForeign := make([]uint32, 255)
+	for i := range highForeign {
+		highForeign[i] = uint32(2000 + i)
+	}
+	ops.ifaceLists[1] = ifaceACLList{nInput: 255, acls: highForeign}
 	redOnly := []firewall.Table{desired2[1]}
 	if err := applyWithOpsLocked(b, ops, redOnly); err != nil {
 		t.Fatalf("red-only apply should not fail on default eth0's 255 foreign ACLs: %v", err)
