@@ -6176,6 +6176,32 @@ FRR route-observation errors retain the queried prefix and raw JSON response,
 so an invalid route can be distinguished from an unexpected response shape.
 <!-- source: internal/le/interoplab/bgp/check_llgr.go -- llgrReceivedFence -->
 
+`bgp-llgr-stale-received-frr` covers a route that a neighbor sends with
+LLGR_STALE (RFC 9494 Sections 4.3 and 4.6). No timer runs in it: the source
+session stays up, and FRR's outbound route-map puts the community on
+198.51.100.0/24.
+
+| Peer | Session with Ze | Announces |
+|------|-----------------|-----------|
+| `frr` | external, LLGR in both directions | 198.51.100.0/24 with LLGR_STALE, 203.0.113.0/24 with community 65001:100 |
+| `frr-backup` | external, no GR, no LLGR | 198.51.100.0/24 with a longer AS_PATH |
+| `frr-sink` | internal, no GR, no LLGR, `community { send none; }` | nothing |
+
+`frr-backup` and `frr-sink` hold `graceful-restart-disable`, so the checker first
+reads FRR's own neighbor JSON. The GR and the LLGR entry must be absent, beside
+the IPv4 multiprotocol entry that shows the capabilities were listed. A run that
+fails there reports `unproven`.
+
+An absence is read only after a fence. `frr-backup` drops the prefix from its own
+table at once, before Ze has acted, so a table without it proves nothing by
+itself. The checker waits until Ze has selected the stale path, runs
+`request quiesce`, and only then makes `frr` announce 192.0.2.0/24. A table that
+holds this fence is later than every UPDATE Ze sent for the prefix. After the
+reload the withdrawal of the fence does the same work.
+<!-- source: internal/le/interoplab/bgp/check_llgr_stale_received.go -- checkLLGRStaleReceivedFRR, llgrStaleRun -->
+<!-- source: internal/le/interoplab/bgp/check_llgr_stale_received_predicate.go -- requireFRRWithoutGracefulRestart, requireLLGRStaleRoute, requireLLGRStaleSources, requireLLGRStaleWinner -->
+<!-- source: internal/le/interoplab/bgp/register_llgr.go -- init -->
+
 `bgp-nexthop-self-local-auto-frr` retains both original self-next-hop checks
 and adds AIGP on the general forwarding path. The received metric is 100;
 source-link cost 7 and destination-link cost 43 must produce 107 and Ze's
@@ -6359,6 +6385,7 @@ is not packet-forwarding evidence.
 | 91 | bgp-local-address-dormant-frr | Ze (bgp-rib, `accept false`, explicit local IP), FRR 10.7.1 (`passive`, `timers 1 4`) | Dormant BGP peer lifecycle on local address loss and return (`spec-bgp-local-address-lifecycle`). Assertions 1 to 4: Ze and FRR establish BGP with a 4-second hold timer and Ze receives `10.249.1.0/24` in `show rib bgp \| received`. Assertions 5 to 7: the checker removes Ze's peering IP from `eth0` while `ze cli` continues over `127.0.0.1:2222`; the session ends by Hold Timer Expired (`4/0`, no administrative shutdown), Ze parks the peer in `state: idle`, `peer-state: idle-hold`, `state-reason: address-wait` with the detail naming its local address, FRR leaves Established, and Ze's RIB drops the route (`running: true`, `routes-in: 0`). Assertions 8 to 10: the checker re-adds Ze's peering IP to `eth0` with no operator command on either daemon; Ze wakes and re-establishes BGP with FRR (`connections-established >= 2`) and receives `10.249.1.0/24` again. With the address-wait gate reverted, Ze reports a connect failure instead of `address-wait` and fails assertion 5. Verified 2026-12-25 on amd64 Linux (`claude`): PASS (`1 passed, 0 failed`, 2m26s). |
 | 92 | l3vpn-pe-frr | Ze (`bgp-rib`, `ldp`, `fib-kernel`, `network-instance`), FRR 10.7.1 (`bgpd`, `ldpd`, `zebra` VRFs) | Kernel L3VPN PE control plane and MPLS forwarding (`spec-vrf-8b-l3vpn-pe` AC-4). Ze and FRR run LDP and `ipv4/mpls-vpn` plus `ipv6/mpls-vpn` peers in `default`. Two customer VRFs isolate CE BGP and non-BGP customer routes with `route-distinguisher` and `route-target`. The test checks IPv4 and IPv6 forwarding over `[ldp, vpn]` stacks and per-`(VRF, AF)` Linux `OpPop` entries. It verifies VRF isolation for disjoint Route Targets and fails red when RT import is reverted. Live Docker-lab run owed on Linux host. |
 | 93 | l3vpn-pe-vpp-frr | Ze (`bgp-rib`, `ldp`, `fib-vpp`, `network-instance`), VPP v26.06, FRR 10.7.1 (`bgpd`, `ldpd`, `zebra` VRFs) | VPP L3VPN PE control plane and MPLS DEAG forwarding (`spec-vrf-8b-l3vpn-pe` AC-4). Runs the same VRF and LDP backbone topology as `l3vpn-pe-frr` with Ze on `interface backend vpp`. Proves per-`(VRF, AF)` VPP DEAG `OpPop` entries (`0.0.0.0/0` and `::/0`) and `[ldp, vpn]` `FibPath` stacks. Checks IPv4 and IPv6 forwarding between Ze VRF ports and FRR CE VRFs. Fails red when RT import is reverted. Live Docker-lab run owed on Linux host. |
+| 94 | bgp-llgr-stale-received-frr | Ze (bgp-gr, bgp-rib, static), FRR 10.7.1 three times (`frr` in AS 65001, `frr-backup` in AS 65002, `frr-sink` in Ze's AS 65000) | A route received with LLGR_STALE (RFC 9494 Sections 4.3 and 4.6; `spec-bgp-graceful-restart-rfc-defects-2-llgr-egress` AC-8 (b)). Assertions 1 to 4: the sessions are up, LLGR was exchanged with `frr`, and `frr-backup` and `frr-sink` exchanged neither GR nor LLGR. Assertions 5 to 8, phase 1: Ze holds 198.51.100.0/24 from both sources, LLGR_STALE on the path of `frr` alone, and selects the longer path; `frr-sink` holds it with AS_PATH `65002 65002 65002`. Assertions 9 to 13, phase 2: `frr-backup` withdraws, Ze selects the stale path, and neither `frr-sink` nor `frr-backup` holds the prefix. Both hold the control 203.0.113.0/24, `frr-backup` with community 65001:100 and `frr-sink` with none. Assertions 14 to 17, phase 3: a reload adds `advertise-llgr-stale enable` to the peer `sink`. `frr-sink` holds the stale path with AS_PATH `65001`, LOCAL_PREF 0 and exactly `llgrStale` and `noExport`, on the session of phase 1, and `frr-backup` still does not hold the prefix. Each fix removed in turn fails it: the ingress mark (assertion 6), the withholding from an internal (11) and from an external neighbor (12), the kept NO_EXPORT (15) and the kept LLGR_STALE (15). Verified 2026-12-28 on the `ze` Colima profile (arm64): PASS (`1 passed, 0 failed`, 1m33s) |
 <!-- source: test/interop/scenarios/ -- scenario directories -->
 <!-- source: internal/le/interoplab/bgp/register_local_address_dormant_frr.go -- init -->
 <!-- source: internal/le/interoplab/bgp/check_local_address_dormant_frr.go -- checkLocalAddressDormantFRR -->
