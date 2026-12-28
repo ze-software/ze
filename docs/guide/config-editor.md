@@ -328,8 +328,10 @@ and a `fix:` line you can type where you are. At the root the fix is
 `top set <full path> <value>`, which works from any position. A refused member
 of a leaf-list gets `delete <path> <member>` instead. A missing mandatory leaf
 names its `set` in brackets the same way, with `top` in front inside a
-context. `commit verify` and `show | errors` give the same static list and apply
-nothing. After an earlier commit of yours that did not finish, `commit verify` asks
+context. `commit verify` gives the same static list and applies nothing. Both judge
+the configuration as your commit would leave it: a colleague's saved changes are not
+part of your commit, so a mistake in them does not block you. `show | errors` judges
+what the screen shows, their saved changes included. After an earlier commit of yours that did not finish, `commit verify` asks
 about that commit first, as `commit now` does. When connected to a running daemon, `commit verify` (over SSH, Web, or
 API) also runs the live verify-only plugin transaction (`TxCoordinator.VerifyOnly`),
 passing the committing session origin and hub-resolved `session-route` to each
@@ -736,7 +738,10 @@ A saved draft that cannot be read is refused with the command that clears it, as
 `save` refuses it. Its text is never printed, because it can hold the secrets of
 every user who saved. When one line is damaged, the refusal gives its number only.
 A damaged file of your own pending changes is refused in the same way.
-`discard all` removes it, with the unsaved changes of every login of your account.
+`discard all` clears it: the unsaved changes of every login of your account are
+lost, and so are the changes that this login saved. What your other logins saved
+stays pending. When the saved draft cannot be read either, `discard all` is refused
+until the draft is cleared.
 In the browser, use `/config/recover`.
 <!-- source: internal/component/cli/editor_unread_text.go -- unreadText -->
 <!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath -->

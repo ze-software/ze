@@ -7,6 +7,7 @@ package web
 
 import (
 	"bytes"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/cli"
@@ -37,9 +38,9 @@ type WindowNotices struct {
 	mgr    *EditorManager
 	broker *EventBroker
 	now    func() time.Time
-	// told is the last notice each user was told, for noticeStays. Only push
-	// uses it.
-	told map[string]toldNotice
+	// told holds the notices each user was told, each for noticeStays, oldest
+	// first. Only push uses it.
+	told map[string][]toldNotice
 }
 
 type toldNotice struct {
@@ -50,7 +51,7 @@ type toldNotice struct {
 // NewWindowNotices builds the notices for mgr's users, sent through broker.
 // The caller MUST start Run and MUST close the broker to stop it.
 func NewWindowNotices(mgr *EditorManager, broker *EventBroker) *WindowNotices {
-	return &WindowNotices{mgr: mgr, broker: broker, now: time.Now, told: map[string]toldNotice{}}
+	return &WindowNotices{mgr: mgr, broker: broker, now: time.Now, told: map[string][]toldNotice{}}
 }
 
 // Run pushes the notices every windowNoticeInterval until the broker closes.
@@ -92,19 +93,21 @@ func (n *WindowNotices) push() {
 	}
 }
 
-// recentNotice answers the notice that user was told within noticeStays, empty
-// when there is none. With nothing else to say it is on the page already.
+// recentNotice answers the notices that user was told within noticeStays, empty
+// when there is none. With nothing else to say they are on the page already.
 func (n *WindowNotices) recentNotice(user string) string {
-	told, ok := n.told[user]
-	// refuse-by-default: guards WindowNotices.push -- a user who was told nothing has nothing to keep in the banner
-	if !ok {
+	now := n.now()
+	recent := slices.DeleteFunc(n.told[user], func(told toldNotice) bool { return !now.Before(told.until) })
+	if len(recent) == 0 {
+		delete(n.told, user)
 		return ""
 	}
-	if n.now().Before(told.until) {
-		return told.text
+	n.told[user] = recent
+	texts := make([]string, 0, len(recent))
+	for _, told := range recent {
+		texts = append(texts, told.text)
 	}
-	delete(n.told, user)
-	return ""
+	return joinTexts(texts...)
 }
 
 // windowStatus answers the window's news for user, empty when there is none. A
@@ -151,7 +154,7 @@ func (n *WindowNotices) pushDiscardNotice(user, notice, standing string, through
 		n.send(user, joinTexts(notice, failure, standing))
 		return
 	}
-	n.told[user] = toldNotice{text: notice, until: n.now().Add(noticeStays)}
+	n.told[user] = append(n.told[user], toldNotice{text: notice, until: n.now().Add(noticeStays)})
 }
 
 // send renders line in the config-change banner, which the page's SSE client

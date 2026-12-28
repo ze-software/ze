@@ -621,6 +621,10 @@ func (e *Editor) cleanupCommittedSession() error {
 // DiscardSessionPath discards this session's changes at the given path.
 // A nil path drops this session's saved and unsaved intent. Other sessions
 // retain their ownership in the shared draft and per-account change file.
+//
+// It is also the way out of a change file that nobody can read. A nil path then
+// drops every unsaved change in it, whichever session of the account made it, and
+// what the other sessions saved is written back from the draft (savedChanges).
 func (e *Editor) DiscardSessionPath(path []string) error {
 	if e.session == nil {
 		return errNoSessionSet
@@ -645,6 +649,7 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 			return err
 		}
 	}
+	damaged := false
 	files := resumeFiles{path: ChangePath(e.originalPath, e.session.User)}
 	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
 	if err != nil {
@@ -654,14 +659,19 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		if !errors.Is(err, errChangeFileUnparsable) {
 			return err
 		}
-		// The CLI retains its explicit escape from a corrupt change file, which
-		// goes whole. Browser callers refuse the unreadable audit snapshot before
-		// this point. Unknown ownership cannot be selectively retained here.
-		files.tree, files.meta, files.ops = config.NewTree(), config.NewMetaTree(), nil
+		damaged = true
 	}
 	files.saved, err = e.readSavedDraft(guard)
 	if err != nil {
 		return fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+	}
+	if damaged {
+		// Browser callers refuse the unreadable audit snapshot before this point.
+		files.tree = config.NewTree()
+		files.meta, files.ops, err = e.savedChanges(files.saved, e.session.User)
+		if err != nil {
+			return fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+		}
 	}
 	if files.saved.stateOf(e.session.ID) == noteRunning {
 		return refuseWhileCommitRuns("")

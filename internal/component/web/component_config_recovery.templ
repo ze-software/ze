@@ -6,13 +6,25 @@ templ configRecovery(v configRecoveryData) {
 	<section class="wb-panel" id="config-recovery">
 		<h1>Recover unreadable pending changes</h1>
 		<p>The pending change file for account <strong>{ v.Username }</strong> cannot be read. Normal review and discard cannot safely select its changes.</p>
-		<p>This action discards the entire unreadable pending change file for this account. It can include browser, SSH and console changes, and structural instructions retained after Save draft. Individual changes cannot be selected because their ownership cannot be read.</p>
-		<p>The separate saved draft file is kept, and running configuration stays unchanged. Saved draft changes can still depend on structural instructions in this unreadable pending change file; those instructions will be discarded. Other accounts' change files are kept.</p>
+		if v.DraftUnread {
+			<p>The saved draft file cannot be read either, so nothing in this pending change file can be put back. This action discards the entire file: browser, SSH and console changes of this account, and the renames, copies and deletes that were saved with Save draft.</p>
+			<p>Saved draft changes stay in the saved draft file, which is kept as it is. If you can restore that file from a backup, do it first: recovery then keeps your saved changes. Running configuration and other accounts' change files are kept.</p>
+		} else {
+			<p>This action discards the unsaved changes of this account, from the browser and from SSH and console sessions. Individual changes cannot be selected because their ownership cannot be read.</p>
+			<p>Saved draft changes are kept, renames, copies and deletes included: the pending change file is written again from the saved draft file. Running configuration and other accounts' change files are kept.</p>
+		}
 		<form method="post" action={ formAddress(ctx, configRecoveryPath) }>
 			<input type="hidden" name="fingerprint" value={ v.Fingerprint }>
+			if !v.DraftUnread {
+				<input type="hidden" name={ configRecoveryDraftField } value={ configRecoveryDraftReadable }>
+			}
 			<label>
 				<input type="checkbox" id="config-recovery-confirm" name="confirm" value="discard" required>
-				I understand that all changes and structural instructions in this unreadable file will be lost.
+				if v.DraftUnread {
+					I understand that all changes in this unreadable file will be lost, saved renames, copies and deletes included.
+				} else {
+					I understand that the unsaved changes of this account will be lost.
+				}
 			</label>
 			<div class="diff-actions">
 				<button class="commit-discard-btn" id="config-recovery-submit" type="submit">Discard unreadable pending change file</button>

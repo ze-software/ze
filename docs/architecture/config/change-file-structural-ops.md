@@ -302,18 +302,41 @@ The line of a session goes when:
 - the session accepts an existing file, or a notice that left it nothing pending;
 - another session of the account resumes it, and takes the joined baseline;
 - another session drops its changes with `discard session`;
-- an unreadable change file is removed, by the recovery at `/config/recover` or by
-  `discard all`. Every line in the file goes with it.
+- an unreadable change file is cleared, and the draft lists no saved change of
+  that session ("Clearing a change file that nobody can read", below).
 
-Two limits follow:
+One limit follows. A path discard rebuilds the view over the file as it is now,
+but the changes that are left keep the older baseline. An edit made after that
+takes the older baseline too, although the operator saw the new file.
 
-- The removal of an unreadable change file drops the lines, while the draft may
-  still hold saved changes: all of them after the recovery, and those of the
-  account's other sessions after `discard all`. When such changes are resumed
-  later, they read as made over an existing configuration.
-- A path discard rebuilds the view over the file as it is now, but the changes
-  that are left keep the older baseline. An edit made after that takes the older
-  baseline too, although the operator saw the new file.
+**Clearing a change file that nobody can read.** Only the changes that were not
+saved are lost. The recovery at `/config/recover` and `discard all` in the editor
+write the file again from what the saved draft lists for the account:
+
+- the saved operations, renames for example. Saved settings are in the draft alone,
+  so they need no line;
+- the `new-config` or `mixed-config` line of each session that has something saved.
+  Changes saved over no configuration therefore still count as made over none, and
+  their commit is refused when somebody has created the configuration since.
+
+With nothing to write, the file is removed. The recovery keeps what every session
+of the account saved. `discard all` also drops what its own session saved.
+
+What is pending for nobody is not written back: the changes of a commit that was
+published, and those that a forced commit took. Their lines stay in the draft, so
+the next command still cleans up and the owner is still told.
+
+A draft that nobody can read either does not say what was saved. `discard all` then
+changes neither file, and its refusal names the command that clears the draft. The
+recovery removes the change file, with the saved operations in it, and the form and
+the audit record say so.
+
+`discard all` writes the draft first and the change file second. When the second
+write fails, the file still cannot be read, so every edit is refused, and the same
+`discard all` finishes it.
+<!-- source: internal/component/cli/editor_change_recovery.go -- savedChanges, CorruptChangeFile.Discard -->
+<!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath -->
+<!-- test: internal/component/cli/editor_unreadable_change_saved_test.go TestUnreadableChangeFileKeepsSaved, TestUnreadableChangeFileKeepsBaseline, TestUnreadableChangeFileLeavesTakenChanges, TestUnreadableChangeFileAndDraft, TestUnreadableChangeFileWriteFails, TestUnreadableChangeFileWrittenThenFails -->
 
 A resume can join the pending changes of several sessions of one account. The
 baseline of the joined changes follows this rule:
@@ -821,11 +844,15 @@ of the shared draft and the view, because a second run could undo them. Its save
 settings stay in. The check of a save has both, as the forced commit would, and so
 has `ze config validate --pending`.
 
-The view is therefore not what a forced commit publishes. Each caller that validates
-before it commits takes the text from `CommitCandidate`. It settles and asks first,
-so `commit now` and `commit verify` never answer a validation error in place of the
-question. For a forced commit the text has the operations of the unfinished one.
-`show | errors` judges the view.
+The view is therefore not what a commit publishes. In the terminal it also has what
+colleagues saved, and a commit publishes the changes of its own session alone. Each
+caller that validates before it commits takes the text from `CommitCandidate`: the
+committed configuration with those changes. So a mistake that a colleague saved does
+not refuse your commit, and a value that a colleague saved does not hide a mistake of
+yours. `CommitCandidate` settles and asks first, so `commit now` and `commit verify`
+never answer a validation error in place of the question. For a forced commit the
+text has the operations of the unfinished one. `show | errors` judges the view.
+<!-- test: internal/component/cli/editor_commit_own_changes_test.go TestCommitIsJudgedByItsOwnChanges -->
 <!-- source: internal/component/cli/editor_commit_candidate.go -- CommitCandidate -->
 <!-- source: internal/component/cli/editor_saved_content.go -- SavedDraftConfiguration -->
 <!-- test: internal/component/cli/editor_commit_unfinished_check_test.go TestCommitAsksBeforeItValidates -->
@@ -873,6 +900,11 @@ the change file prints it. So the end of the commit decides about the lines:
 | applied, and the cleanup did not finish | say `done` in place of the session once the note goes. Until then the note says that the commit applied |
 | was refused | go with the note. The changes stay pending for their owners |
 | has no known end | stay beside the note. The changes stay pending for their owners, and a conflict with them is asked about |
+
+A commit that applied can lose its known end later, when another commit replaces the
+configuration. A save or a commit in the editor by anybody writes `done` in the lines
+first, so the changes stay gone. A commit through the API does not open the draft:
+when it is the first thing to happen after Ze stopped, the last row holds.
 
 A change that an applied commit took is pending for nobody. No list, count, conflict
 check, resume or rebuilt draft has it, also before its owner comes back.

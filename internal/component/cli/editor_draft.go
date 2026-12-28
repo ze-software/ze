@@ -650,7 +650,7 @@ func (e *Editor) writeChangeFile(guard storage.WriteGuard, changePath string, tr
 // reading it as empty would let a commit answer success with nothing applied
 // and let the next edit overwrite it. The file is left in place. A file that
 // does not parse wraps errChangeFileUnparsable, so a discard of everything can
-// still remove it.
+// still clear it.
 func (e *Editor) readChangeFile(guard storage.WriteGuard, changePath string) (*config.Tree, *config.MetaTree, []config.StructuralOp, error) {
 	data, err := guard.ReadFile(changePath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -667,9 +667,9 @@ func (e *Editor) readChangeFile(guard storage.WriteGuard, changePath string) (*c
 }
 
 // errChangeFileUnparsable marks a change file that was read but does not
-// parse. Every edit and commit refuses it; a discard of everything removes it,
-// because that discard is the operator's documented way out
-// (docs/guide/web-interface.md, "Corrupt change files").
+// parse. Every edit and commit refuses it. A discard of everything is the
+// operator's documented way out (docs/guide/web-interface.md, "Corrupt change
+// files"): it keeps only what other sessions of the account saved (savedChanges).
 var errChangeFileUnparsable = errors.New("does not parse, pending changes kept in it")
 
 // SaveDraft adds this session's changes to the shared draft. It moves the

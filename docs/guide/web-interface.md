@@ -937,11 +937,12 @@ the number of the damaged line, but not its text.
 Normal web discard also stops when it cannot read the audit snapshot. Open
 `/config/recover` with an account authorized to discard configuration changes.
 Review the warning, select the confirmation checkbox, and press **Discard
-unreadable pending change file** to discard that account's corrupt change file.
-This also discards SSH or console changes in the same file: their ownership
-cannot be read. The file can retain structural instructions after **Save draft**;
-those instructions are lost too. The separate saved draft file, other accounts
-and running configuration are kept. Cancel leaves the corrupt file intact. If the file changes
+unreadable pending change file** to discard that account's unsaved changes.
+This includes unsaved SSH or console changes in the same file: their ownership
+cannot be read. Changes kept with **Save draft** stay pending, renames, copies and
+deletes included. When the saved draft file cannot be read either, the form says
+so: the renames, copies and deletes in the change file are then lost too. The saved
+draft file, other accounts and running configuration are kept. Cancel leaves the corrupt file intact. If the file changes
 after the form opens, recovery refuses; open the form again to review it.
 An invalid leaf value or leaf-list member
 in an otherwise readable API candidate remains editable: commit refuses the

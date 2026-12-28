@@ -76,18 +76,23 @@ func TestConfigRecoveryFormNeedsNoCandidate(t *testing.T) {
 	assert.Empty(t, mgr.sessions)
 }
 
-// TestConfigRecoveryFormExplainsSavedStructuralInstructions keeps recovery's
-// warning honest when Save draft retained operations in the pending file.
+// TestConfigRecoveryFormExplainsSavedStructuralInstructions reads the form while
+// the saved draft can be read, or is not there.
+//
+// VALIDATES: the form says that saved changes are kept, renames, copies and
+// deletes included, and that only unsaved ones are lost. What it says over an
+// unreadable draft is in TestConfigRecoveryOverUnreadableDraftSaysSo.
 func TestConfigRecoveryFormExplainsSavedStructuralInstructions(t *testing.T) {
 	mgr := newTestEditorManager(t)
 	require.NoError(t, mgr.store.WriteFile(cli.ChangePath(mgr.configPath, "testuser"), []byte(corruptRecoveryContent), 0o600))
 	response := httptest.NewRecorder()
 	recoveryHandlerForTest(t, mgr)(response, authedRequest(t, http.MethodGet, "/config/recover", nil))
 	require.Equal(t, http.StatusOK, response.Code)
-	assert.Contains(t, response.Body.String(), "structural instructions retained after Save draft")
-	assert.Contains(t, response.Body.String(), "The separate saved draft file is kept, and running configuration stays unchanged")
-	assert.Contains(t, response.Body.String(), "those instructions will be discarded")
-	assert.Contains(t, response.Body.String(), "all changes and structural instructions in this unreadable file will be lost")
+	assert.Contains(t, response.Body.String(), "Saved draft changes are kept, renames, copies and deletes included: the pending change file is written again from the saved draft file")
+	assert.Contains(t, response.Body.String(), "Running configuration and other accounts' change files are kept")
+	assert.Contains(t, response.Body.String(), "I understand that the unsaved changes of this account will be lost")
+	assert.NotContains(t, response.Body.String(), "will be discarded")
+	assert.NotContains(t, response.Body.String(), "saved renames, copies and deletes included.")
 }
 
 // TestConfigRecoveryRequiresExplicitConfirmation refuses an incomplete,

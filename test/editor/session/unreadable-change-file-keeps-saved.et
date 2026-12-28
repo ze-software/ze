@@ -1,0 +1,63 @@
+# Test: discard all over a damaged change file keeps what another login saved
+# QUESTION: a line of your pending changes is damaged, and an earlier login of
+#           yours saved a rename. What does Ze refuse, and what is left after
+#           discard all? A unit test calls the editor; this types the commands.
+# VALIDATES: an edit and a save are refused with the number of the line and
+#            discard all. After discard all the change file holds the saved
+#            rename and nothing else, the draft still lists it, and an edit works
+#            (AC-19)
+# PREVENTS: a saved rename that goes with a damaged file, and a damaged line
+#           printed on the screen
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+}
+EOF_CONF
+
+tmpfs=test.conf.draft:terminator=EOF_DRAFT
+# ze-draft
+# ze-held #thomas @ssh %2026-01-01T00:00:00Z rename interface dummy sibling to spare
+set bgp router-id 1.2.3.4
+set bgp session asn local 65000
+set interface backend kernel
+set interface dummy spare description untouched
+set interface dummy spare mtu 1300
+EOF_DRAFT
+
+tmpfs=test.conf.change.thomas:terminator=EOF_CHANGE
+#thomas @ssh %2026-01-01T00:00:00Z rename interface dummy sibling to spare
+set bgp { private-unparseable-secret
+EOF_CHANGE
+
+option=file:path=test.conf
+option=timeout:value=20s
+
+session=thomas:user=thomas,origin=ssh,start=2026-01-02T00:00:00Z
+input=type:text=set bgp router-id 9.9.9.9
+input=enter
+expect=error:contains=line 2
+expect=error:contains=discard all
+expect=viewport:not-contains=private-unparseable-secret
+
+input=type:text=save
+input=enter
+expect=error:contains=discard all
+
+input=type:text=discard all
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.change.thomas:contains=rename interface dummy sibling to spare
+expect=key:path=file/active/test.conf.change.thomas:not-contains=private-unparseable-secret
+expect=key:path=file/active/test.conf.draft:contains=rename interface dummy sibling to spare
+
+input=type:text=set bgp router-id 9.9.9.9
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.change.thomas:contains=9.9.9.9
+expect=key:path=file/active/test.conf.change.thomas:contains=rename interface dummy sibling to spare

@@ -20,9 +20,11 @@ import (
 // MUST read OriginalContent after it, because finishing an earlier commit can
 // move the committed text. The commit repeats these checks under its own lock.
 //
-// The text is that of the view (WorkingContent), with one addition. The view
-// leaves out the operations of an unfinished commit. A forced commit applies
-// them, so they are in the text it is judged by.
+// The text is what the commit publishes: the committed configuration with the
+// changes of this session alone. It differs from the view (WorkingContent) in
+// two ways. The view of a shared draft has what colleagues saved, which must
+// neither refuse this commit nor hide a mistake in it. The view also leaves out
+// the operations of an unfinished commit, which a forced commit applies.
 func (e *Editor) CommitCandidate(force bool) (string, error) {
 	if e.session == nil {
 		return e.WorkingContent(), nil
@@ -47,12 +49,8 @@ func (e *Editor) CommitCandidate(force bool) (string, error) {
 }
 
 func (e *Editor) commitCandidate(guard storage.WriteGuard, force bool) (string, error) {
-	state, err := e.settleForCommit(guard, force)
-	if err != nil {
+	if _, err := e.settleForCommit(guard, force); err != nil {
 		return "", err
-	}
-	if state != noteNeither {
-		return e.WorkingContent(), nil
 	}
 	saved, err := e.readSavedDraft(guard)
 	if err != nil {
@@ -64,10 +62,10 @@ func (e *Editor) commitCandidate(guard storage.WriteGuard, force bool) (string, 
 	}
 	tree, err := e.rebuildDraft(draftRebuild{
 		committed: view.committed, saved: view.saved, session: e.session.ID, candidate: e.tree,
-		alone: e.viewScope.isolatesSession(), unfinished: true,
+		alone: true, unfinished: true,
 	})
 	if err != nil {
 		return "", fmt.Errorf("commit: %w", err)
 	}
-	return config.SerializeSetWithMeta(tree, e.visibleMetadata(view.owners()), e.schema), nil
+	return config.SerializeSetWithMeta(tree, e.ownMetadata(view.owners()), e.schema), nil
 }

@@ -714,7 +714,8 @@ editor.
 
 The recovery of a damaged change file at `/config/recover` ends the same way over
 such a draft: the file is removed, and an open editor stays open on the committed
-configuration. The notices show no text of the draft or of the change file, only
+configuration. Nothing saved can be put back into the file then, and the form and
+the audit record say so. The notices show no text of the draft or of the change file, only
 the number of the line, because the line can hold a secret.
 <!-- source: internal/component/web/editor.go -- resumeAgain -->
 <!-- source: internal/component/web/window_notices.go -- draftNotice -->
@@ -772,14 +773,18 @@ lock, so it also serializes with that user's edits.
 An unreadable per-account change file has a separate recovery form at
 `/config/recover`. The form opens without creating an editor. Both viewing it
 and confirming recovery require configuration-discard authorization; the POST
-also requires the normal same-origin check. Confirmation discards the entire
-authenticated account's unreadable pending change file, including any SSH or
-console intent in that file, because its ownership cannot be parsed. Structural
-instructions retained in that file after saving are lost too. The separate
+also requires the normal same-origin check. Confirmation discards every unsaved
+change of the authenticated account, SSH and console intent included, because
+its ownership cannot be parsed. What the account saved stays: the file is written
+again from the saved draft, with the saved structural instructions and the lines
+that say over which configuration the changes were made, and it is removed when
+there is nothing to write (`docs/architecture/config/change-file-structural-ops.md`,
+"Clearing a change file that nobody can read"). The separate
 saved draft file, other accounts and committed configuration are kept.
 The recovery producer checks the file's content fingerprint under the storage
-guard before removing it, so a stale confirmation cannot delete replacement
-changes. Readable candidates, including invalid leaf values that remain
+guard before clearing it, so a stale confirmation cannot delete replacement
+changes. A form that promised to keep the saved changes is refused with 409 when
+the saved draft can no longer be read at the confirmation. Readable candidates, including invalid leaf values that remain
 editable, are refused. The page and audit record never include raw file contents.
 The editor's recovery notice names only the authenticated account's retained
 change-file basename, without displaying the host path or the parser error.
@@ -787,15 +792,17 @@ change-file basename, without displaying the host path or the parser error.
 <!-- source: internal/component/cli/editor_draft.go -- SaveDraft -->
 <!-- source: internal/component/web/handler_config_recovery.go -- recovery form and confirmation, writeConfigRecoveryError -->
 
-Recovery refuses while the account has an active editor request. If removal is
+Recovery refuses while the account has an active editor request. If the result is
 uncertain or cached candidate reconstruction fails, already-admitted requests receive
 an unavailable editor that cannot expose or mutate the old candidate. A later
 request opens a fresh editor and retries stored recovery. Storage failures
-distinguish a kept file, confirmed removal and an uncertain removal result;
-confirmed removals remain audited even when final cleanup reports an error.
+distinguish a kept file, a removed one, one that was written again and an
+uncertain result. A removal and a rewrite remain audited even when final cleanup
+reports an error, and the record says which of the two happened.
 <!-- source: internal/component/web/recovery_blocked_editor.go -- blockedRecoveryEditor -->
 <!-- source: internal/component/web/handler_config_recovery.go -- recoverCorruptChangeFile -->
 <!-- source: internal/component/cli/editor_change_recovery.go -- ChangeRecoveryOutcome -->
+<!-- test: internal/component/web/handler_config_recovery_saved_test.go TestConfigRecoveryKeepsSavedRename, TestConfigRecoveryRewrittenThenRefreshFails, TestConfigRecoveryOverUnreadableDraftSaysSo -->
 
 Authenticated Finder and Workbench requests open the user's current editor and
 read a tree snapshot under its session lock, including the first request and

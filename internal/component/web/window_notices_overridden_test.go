@@ -254,3 +254,40 @@ func TestBannerWithBothTextsEscapesHTML(t *testing.T) {
 	assert.NotContains(t, banner, "<img")
 	assert.NotContains(t, banner, "<b>")
 }
+
+// TestSecondDiscardNoticeKeepsTheFirst logs a second notice for bob half a
+// minute after the first, beside a text that is sent at every pass.
+//
+// VALIDATES: each notice stays in the banner for its own minute.
+// PREVENTS: a second forced commit that takes the notice of the first off the
+// page before anybody read it.
+func TestSecondDiscardNoticeKeepsTheFirst(t *testing.T) {
+	const second = "Your change at bgp listen was discarded by carol"
+	mgr := newUnfinishedCommitManager(t)
+	broker := NewEventBroker(0)
+	t.Cleanup(broker.Close)
+	bob := broker.Subscribe("bob")
+	require.NotNil(t, bob)
+	notices := NewWindowNotices(mgr, broker)
+	start := time.Now()
+	at := func(passed time.Duration) {
+		notices.now = func() time.Time { return start.Add(passed) }
+		notices.push()
+	}
+
+	logDiscardNotice(t, mgr, "bgp router-id", "alice")
+	at(0)
+	requireOneBanner(t, bob, overriddenNoticeText, overriddenStandingText)
+
+	later := "2000\t0\tbgp listen\tcarol\n"
+	require.NoError(t, mgr.store.WriteFile(cli.DiscardNoticePath(mgr.configPath, "bob"), []byte(later), 0o600))
+	at(noticeStays / 2)
+	requireOneBanner(t, bob, overriddenNoticeText, second, overriddenStandingText)
+
+	at(noticeStays/2 + time.Second)
+	requireOneBanner(t, bob, overriddenNoticeText, second, overriddenStandingText)
+
+	at(noticeStays + time.Second)
+	banner := requireOneBanner(t, bob, second, overriddenStandingText)
+	assert.NotContains(t, banner, overriddenNoticeText)
+}
