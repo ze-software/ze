@@ -968,8 +968,9 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 		// readvertise-opted plugin filter (staleRailToward) takes the stale rail,
 		// which runs those filters, and the whole chain ahead of them for a route
 		// older than the peer's current policy or a pending denial restoration W
-		// (staleChainForBatch), so the route is kept+marked for LLGR-capable peers,
-		// depreferenced for non-LLGR iBGP, or withdrawn for non-LLGR eBGP.
+		// (staleChainForBatch). The route is kept and marked for a peer with LLGR and
+		// withdrawn from one without, unless that peer is internal and carries
+		// `advertise-llgr-stale enable`: it is sent the depreferenced route.
 		// When the destination holds no opted-in stale rail, full export policy
 		// still runs once over the recorded original pre-policy input (AC-5).
 		// Rare (GR-expiry) path; the common Stale==0 path is untouched.
@@ -3260,9 +3261,10 @@ func staleWithdrawalUnencodable(err error) bool {
 // batch. It frames the batch as the announce rail frames it, and for each unit
 // builds the announce, runs the registered readvertise egress filters (RFC 9494
 // LLGR) with meta["stale"] and the peer as destination, then realizes
-// the per-peer decision: withdrawal for a non-LLGR eBGP peer (mods.IsWithdraw),
-// a depreferenced announce for a non-LLGR iBGP peer (attribute mods), or the
-// unchanged announce for an LLGR-capable peer. The filter chain here is ONLY the
+// the per-peer decision: withdrawal for a non-LLGR peer (mods.IsWithdraw), a
+// depreferenced announce for a non-LLGR iBGP peer with `advertise-llgr-stale
+// enable` (attribute mods), or the unchanged announce for an LLGR-capable peer.
+// The filter chain here is ONLY the
 // Readvertise-opted filters while the destination's export policy is the one that
 // judged the original announce, so a readvertise does not re-apply OTC/community/
 // policy that already ran. A route sent before that policy changed runs the whole
@@ -3728,8 +3730,8 @@ type staleOutcome int
 // the routes of the unit need one decision each.
 const (
 	staleKeep         staleOutcome = iota // send the stale route unchanged (LLGR-capable peer)
-	staleModify                           // send with attribute mods (non-LLGR iBGP depreference)
-	staleWithdraw                         // send a withdrawal (non-LLGR eBGP, or a re-judged route the policy rejects)
+	staleModify                           // send with attribute mods (non-LLGR iBGP with advertise-llgr-stale)
+	staleWithdraw                         // send a withdrawal (non-LLGR peer, or a re-judged route the policy rejects)
 	staleSuppress                         // a filter rejected the route for this peer
 	staleFilterFailed                     // a filter could not run: nothing was decided for this peer
 	staleBuildFailed                      // a filter decided, but its modifications could not be built

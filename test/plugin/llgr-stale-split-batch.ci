@@ -1,0 +1,250 @@
+# Test: a stale batch that the export policy of a neighbor divides is settled whole
+# The one question: a neighbor with LLGR holds three routes that one UPDATE brought
+#   it. Its export policy treats them differently once they are long-lived stale.
+#   Ze resends them as one batch. Is each one resent marked, or withdrawn?
+# A unit test cannot decide it: the batch is cut by bgp-rib from what the reactor
+#   recorded as sent, the age of the policy comes from a reload, and llgr-egress of
+#   bgp-gr is what puts the batch on this rail. The unit tests hand-build all three.
+#
+# RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the
+#   route is further advertised."
+# RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
+#   Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be
+#   withdrawn from service by means of an UPDATE message (see 9.2)."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-29 (a) and (b),
+#   received routes, a chain with a filter that opts into stale routes.
+# PREVENTS: only the first group of the divided batch being sent, so that the
+#   neighbor keeps the other routes without LLGR_STALE, and a rejected one for good.
+#
+# WHY COMMANDS AND NOT A LOST SOURCE: when a source is lost, bgp-gr has bgp-rib
+#   resend with `clear bgp rib out-excluding-owner`, which offers one route at a
+#   time to this engine (resendExcludedGroupTransactional), so no policy can divide
+#   it, and each route then has a sent receipt of its own. `clear bgp rib out`
+#   resends the routes of one sent UPDATE as one batch. The script therefore marks
+#   the routes with the operator commands, as llgr-readvertise-multipeer.ci does.
+#   The source stays up.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT THE FIX, and what stops it:
+#   - The reload settling the routes. The new policy matches LLGR_STALE together
+#     with a prefix, so it changes nothing while they are fresh. client must see the
+#     operator route (198.51.100.0/24) change, and nothing of the three before it.
+#     The reload judges the operator route after the received ones.
+#   - The routes sent apart, so never one batch: the first UPDATE is asserted whole.
+#   - `clear bgp rib out` sent twice, which settles one more group each time: its
+#     step accepts the first answer, whatever the counts in it.
+#   - `group-updates disable` on client, which judges each route alone: not set.
+#
+# HOW TO READ A FAILURE: the defect is stages.script stopped at `await-file
+#   client-stale`, with 180A0300 not withdrawn. Stopped at an earlier line is a
+#   broken test. client failing in seq 3 on one of the three means the reload sent it.
+#
+# Routes (180A0100, 180A0200, 180A0300): ORIGIN IGP, AS_PATH [65001], NEXT_HOP 192.0.2.1.
+# Once stale: 10.1.0.0/24 gets 65001:77 (FDE9004D), 10.2.0.0/24 is left alone,
+# 10.3.0.0/24 is denied. The operator route gets 65001:78 (FDE9004E) at the reload.
+
+option=timeout:value=60s
+
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+# 198.51.100.0/24 is the script's signal to announce.
+expect=bgp:conn=1:seq=1:contains=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003702000000144001010040020602010000FDE9400304C0000201180A0100180A0200180A0300
+EOF_SOURCE
+
+# client (AS 65002, LLGR).
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0100
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0200
+# One UPDATE, so one sent receipt and one batch later.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003702000000144001010040020602010000FDE9400304C0000201180A0100180A0200180A0300
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-fresh
+expect=bgp:conn=1:seq=2:announced=18C63364
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-operator
+# The fence of the reload: the operator route alone changes.
+expect=bgp:conn=1:seq=3:announced=18C63364:attribute=8,FDE9004E
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-reloaded
+# The stale batch, in any order, and the operator route that the resend covers too.
+expect=bgp:conn=1:seq=4:announced=180A0100:attribute=8,FFFF0006
+expect=bgp:conn=1:seq=4:announced=180A0100:attribute=8,FDE9004D
+expect=bgp:conn=1:seq=4:announced=180A0200:attribute=8,FFFF0006
+expect=bgp:conn=1:seq=4:withdrawn=180A0300
+expect=bgp:conn=1:seq=4:announced=18C63364:attribute=8,FDE9004E
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=client-stale
+# 203.0.113.0/24, the last fence: nothing followed the withdrawal.
+expect=bgp:conn=1:seq=5:announced=18CB0071
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=client-done
+EOF_CLIENT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+# SPLIT passes every route.
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	statement SPLIT {
+		rule keep {
+			action continue;
+		}
+		default continue;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		filter { export { filters [ SPLIT ]; final accept; } }
+	}
+}
+EOF_CONF
+
+# The configuration above with the rules of SPLIT replaced.
+tmpfs=split.conf:terminator=EOF_SPLIT
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/client ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	statement SPLIT {
+		rule tag {
+			when { community [ 65535:6 ]; prefix 10.1.0.0/24; }
+			set { community-add [ 65001:77 ]; }
+			action continue;
+		}
+		rule drop {
+			when { community [ 65535:6 ]; prefix 10.3.0.0/24; }
+			action deny;
+		}
+		rule operator {
+			when { prefix 198.51.100.0/24; }
+			set { community-add [ 65001:78 ]; }
+			action continue;
+		}
+		default continue;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+	}
+	peer client {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		filter { export { filters [ SPLIT ]; final accept; } }
+	}
+}
+EOF_SPLIT
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rs forwards to a client only once it holds the client as up.
+has show bgp rs | limit peer client => "up":true
+has show bgp peer 127.0.0.4 | json => "state":"established"
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-fresh
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-operator
+# bgp-rib recorded both as sent before the policy changes.
+has show rib | limit protocol bgp | limit prefix 10.3.0.0/24 | advertised => "next-hop":"192.0.2.1"
+has show rib | limit protocol bgp | limit prefix 198.51.100.0/24 | advertised => "next-hop":"10.0.0.1"
+reload split.conf
+await-file client-reloaded
+has show rib | limit protocol bgp | limit prefix 10.3.0.0/24 | advertised => "next-hop":"192.0.2.1"
+# The routes become long-lived stale. Neither command sends anything.
+has request bgp rib mark-stale 127.0.0.4 0 1 => "marked":3
+has request bgp rib attach-community 127.0.0.4 ipv4/unicast ffff0006 => "attached":3
+has show rib | limit protocol bgp | limit prefix 10.3.0.0/24 | limit community 65535:6 | received => "stale-level":2
+# Sent once: the needle is in every answer the command gives.
+has clear bgp rib out 127.0.0.2 => "resent":
+await-file client-stale
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file client-done
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=client
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What a client prints when a reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED
