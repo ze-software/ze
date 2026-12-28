@@ -77,7 +77,7 @@ func TestFirewallNFTPreservesUnchangedTopLevelTables(t *testing.T) {
 			Chains: []firewall.Chain{{
 				Name:     "in",
 				IsBase:   true,
-				Type:     firewall.ChainTypeFilter,
+				Type:     firewall.ChainFilter,
 				Hook:     firewall.HookInput,
 				Priority: 0,
 				Policy:   firewall.PolicyAccept,
@@ -96,7 +96,7 @@ func TestFirewallNFTPreservesUnchangedTopLevelTables(t *testing.T) {
 			Chains: []firewall.Chain{{
 				Name:     "pre",
 				IsBase:   true,
-				Type:     firewall.ChainTypeFilter,
+				Type:     firewall.ChainFilter,
 				Hook:     firewall.HookPrerouting,
 				Priority: -150,
 				Policy:   firewall.PolicyAccept,
