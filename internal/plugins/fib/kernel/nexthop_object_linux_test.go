@@ -265,11 +265,11 @@ func (h *fakeNHNetlinkHandle) RouteListFiltered(family int, filter *netlink.Rout
 			if mask&netlink.RT_FILTER_TABLE != 0 && filter.Table != unix.RT_TABLE_UNSPEC {
 				rt := r.Table
 				if rt == 0 {
-					rt = mainTableID
+					rt = int(mainTableID)
 				}
 				ft := filter.Table
 				if ft == 0 {
-					ft = mainTableID
+					ft = int(mainTableID)
 				}
 				if rt != ft {
 					return
@@ -742,7 +742,7 @@ func TestKernelNexhopGroup(t *testing.T) {
 		require.NoError(t, err)
 		h.foreignRoutes = []netlink.Route{{
 			Dst:      cidr,
-			Table:    mainTableID,
+			Table:    int(mainTableID),
 			Priority: 20,
 			Protocol: 99,
 		}}
