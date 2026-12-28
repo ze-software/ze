@@ -1254,10 +1254,11 @@ Ze sends a priority with no entry as PCP 0.";
         list bridge {
             key "name";
             unique "mac/address";
-            ze:backend "kernel";
-            description "Ze creates the bridge when it does not exist. Ze enslaves the member interfaces
+            ze:backend "kernel vpp";
+            description "Ze creates the bridge when it does not exist (netlink bridge on kernel; VPP
+                         bridge domain plus BVI loopback on vpp). Ze enslaves the member interfaces
                          at apply time.";
-            ze:help "Linux bridge interface, which forwards Ethernet frames between member ports at L2.";
+            ze:help "Bridge interface (Linux or VPP bridge domain), which forwards frames between ports.";
 
             leaf name {
                 type string;

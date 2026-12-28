@@ -20,6 +20,7 @@ func init() {
 	Register("vpp/vpp-vrf-wireguard", vppVRFStubWireguardDriver)
 	Register("vpp/vpp-vrf-pipe", vppVRFStubPipeDriver)
 	Register("vpp/vpp-cc-vlan", vppVRFStubCCVLANDriver)
+	Register("vpp/vpp-cc-bridge-3ni", vppVRFStubBridge3NIDriver)
 	Register("vpp/ni-vpp-dynamic", vppVRFStubDynamicDriver)
 	Register("vpp/vpp-ni-firewall", vppNIFirewallStubDriver)
 }

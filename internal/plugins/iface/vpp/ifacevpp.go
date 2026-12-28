@@ -30,7 +30,6 @@ import (
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
-	"go.fd.io/govpp/binapi/l2"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
@@ -142,7 +141,8 @@ type backendState struct {
 	releaseConnFn func() *vppcomp.Connector
 
 	names         *nameMap
-	bridgeDomains map[string]uint32 // bridge name -> BD ID (separate from SwIfIndex space)
+	bridgeDomains map[string]uint32                         // bridge name -> BD ID (separate from SwIfIndex space)
+	bridgeBVIs    map[interface_types.InterfaceIndex]string // BVI SwIfIndex -> bridge name
 
 	// made holds the name of every interface Ze made in the VPP connected now,
 	// an earlier Ze included (kept.go). Guarded by delMu. Lazily initialized.
@@ -160,6 +160,9 @@ type backendState struct {
 	vlanParents    map[uint32]uint32                             // sub-interface sw_if_index -> parent sw_if_index
 	pipes          map[interface_types.InterfaceIndex]pipePair   // parent sw_if_index -> pipe pair
 	xcVLANs        map[interface_types.InterfaceIndex]xcVLANMeta // per-VLAN pipe end -> cross-connect VLAN metadata
+	pipeBVIs       map[string]pipeBVI                            // promoted pipe end Ze name -> private BVI state
+	pipeBVIByLoop  map[interface_types.InterfaceIndex]pipeBVI    // promoted BVI loopback index -> private BVI state
+	pipeBVIByEnd   map[interface_types.InterfaceIndex]pipeBVI    // wrapped physical pipe end -> private BVI state
 
 	// monLifecycleMu serializes StartMonitor and StopMonitor outside addressMu.
 	monLifecycleMu sync.Mutex
@@ -283,6 +286,10 @@ func newVPPBackend() *vppBackendImpl {
 	return &vppBackendImpl{backendState: &backendState{
 		names:         newNameMap(),
 		bridgeDomains: make(map[string]uint32),
+		bridgeBVIs:    make(map[interface_types.InterfaceIndex]string),
+		pipeBVIs:      make(map[string]pipeBVI),
+		pipeBVIByLoop: make(map[interface_types.InterfaceIndex]pipeBVI),
+		pipeBVIByEnd:  make(map[interface_types.InterfaceIndex]pipeBVI),
 		deleters:      make(map[string]deleter),
 		machineIDFn:   defaultMachineID,
 	}}
@@ -579,24 +586,6 @@ func staleIndexError(name string, idx interface_types.InterfaceIndex, details *i
 		"ze show interface; commit")
 }
 
-// HoldsUnlisted reports whether name is a bridge domain, which no interface read shows.
-func (b *vppBackendImpl) HoldsUnlisted(name string) bool {
-	_, held := b.bridgeDomains[name]
-	return held
-}
-
-// resolveBridgeDomain looks up the VPP bridge domain ID for a bridge name.
-func (b *vppBackendImpl) resolveBridgeDomain(name string) (uint32, error) {
-	if err := b.ensureChannel(); err != nil {
-		return 0, err
-	}
-	bdID, ok := b.bridgeDomains[name]
-	if !ok {
-		return 0, fmt.Errorf("ifacevpp: unknown bridge domain %q", name)
-	}
-	return bdID, nil
-}
-
 // --- Interface lifecycle ---
 
 func defaultMachineID() string {
@@ -670,35 +659,8 @@ func (b *vppBackendImpl) CreateDummy(name string) error {
 
 // CreateVeth lives in pipe.go (VPP pipe backend for cross-connects).
 
-func (b *vppBackendImpl) CreateBridge(name string) error {
-	b.opMu.Lock()
-	defer b.opMu.Unlock()
-	if err := b.ensureChannel(); err != nil {
-		return err
-	}
-	bdID := nextBridgeDomainID.Add(1) - 1
-	req := &l2.BridgeDomainAddDelV2{
-		BdID:    bdID,
-		IsAdd:   true,
-		Flood:   true,
-		UuFlood: true,
-		Forward: true,
-		Learn:   true,
-		BdTag:   name,
-	}
-	reply := &l2.BridgeDomainAddDelV2Reply{}
-	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ifacevpp: BridgeDomainAddDelV2: %w", err)
-	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: BridgeDomainAddDelV2 retval=%d", reply.Retval)
-	}
-	if b.bridgeDomains == nil {
-		b.bridgeDomains = make(map[string]uint32)
-	}
-	b.bridgeDomains[name] = bdID
-	return nil
-}
+// CreateVeth lives in pipe.go (VPP pipe backend for cross-connects).
+// CreateBridge lives in bridge.go (VPP bridge domain + BVI loopback).
 
 // CreateMacvlanDevice is rejected on the VPP backend: plugin-owned macvlan
 // devices are a kernel-backend mechanism, and VPP has its own dataplane model
@@ -1082,61 +1044,7 @@ func (b *vppBackendImpl) ResetCounters(name string) error {
 	return nil
 }
 
-// --- Bridge operations ---
-
-func (b *vppBackendImpl) BridgeAddPort(bridgeName, portName string) error {
-	if err := b.refuseIfBondMember(portName, "bridge member"); err != nil {
-		return err
-	}
-	b.opMu.Lock()
-	defer b.opMu.Unlock()
-	bdID, err := b.resolveBridgeDomain(bridgeName)
-	if err != nil {
-		return err
-	}
-	portIdx, _, err := b.resolveVerifiedLocked(portName)
-	if err != nil {
-		return err
-	}
-	req := &l2.SwInterfaceSetL2Bridge{
-		RxSwIfIndex: portIdx,
-		BdID:        bdID,
-		Enable:      true,
-	}
-	reply := &l2.SwInterfaceSetL2BridgeReply{}
-	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ifacevpp: BridgeAddPort: %w", err)
-	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: BridgeAddPort retval=%d", reply.Retval)
-	}
-	return nil
-}
-
-func (b *vppBackendImpl) BridgeDelPort(portName string) error {
-	b.opMu.Lock()
-	defer b.opMu.Unlock()
-	portIdx, _, err := b.resolveVerifiedLocked(portName)
-	if err != nil {
-		return err
-	}
-	req := &l2.SwInterfaceSetL2Bridge{
-		RxSwIfIndex: portIdx,
-		Enable:      false,
-	}
-	reply := &l2.SwInterfaceSetL2BridgeReply{}
-	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ifacevpp: BridgeDelPort: %w", err)
-	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: BridgeDelPort retval=%d", reply.Retval)
-	}
-	return nil
-}
-
-func (b *vppBackendImpl) BridgeSetSTP(_ string, _ bool) error {
-	return errNotSupported("BridgeSetSTP (VPP STP support varies by version)")
-}
+// --- Bridge operations (see bridge.go) ---
 
 // --- Traffic mirroring (see mirror.go) ---
 

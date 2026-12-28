@@ -412,7 +412,15 @@ func (table *vppStubProtocolTable) bridgeDomainAddDel(body []byte) (map[string]a
 	table.mu.Unlock()
 
 	encoded, err := reply.Marshal(nil)
-	return map[string]any{vppStubFieldBdID: request.BdID, vppStubFieldIsAdd: request.IsAdd}, encoded, 0, err
+	return map[string]any{
+		vppStubFieldBdID:  request.BdID,
+		vppStubFieldIsAdd: request.IsAdd,
+		"learn":           request.Learn,
+		"forward":         request.Forward,
+		"flood":           request.Flood,
+		"uu_flood":        request.UuFlood,
+		"bd_tag":          strings.TrimRight(request.BdTag, "\x00"),
+	}, encoded, 0, err
 }
 
 func (table *vppStubProtocolTable) setInterfaceL2Bridge(body []byte) (map[string]any, []byte, interface_types.InterfaceIndex, error) {
@@ -429,7 +437,11 @@ func (table *vppStubProtocolTable) setInterfaceL2Bridge(body []byte) (map[string
 	if table.ifaceBridge == nil {
 		table.ifaceBridge = make(map[interface_types.InterfaceIndex]uint32)
 	}
-	bd, exists := table.bridges[request.BdID]
+	bdID := request.BdID
+	if !request.Enable && bdID == 0 {
+		bdID = table.ifaceBridge[request.RxSwIfIndex]
+	}
+	bd, exists := table.bridges[bdID]
 	switch {
 	case !exists:
 		reply.Retval = int32(api.NO_SUCH_ENTRY)
@@ -438,7 +450,7 @@ func (table *vppStubProtocolTable) setInterfaceL2Bridge(body []byte) (map[string
 			bd.ifaces = make(map[interface_types.InterfaceIndex]uint8)
 		}
 		bd.ifaces[request.RxSwIfIndex] = request.Shg
-		table.ifaceBridge[request.RxSwIfIndex] = request.BdID
+		table.ifaceBridge[request.RxSwIfIndex] = bdID
 		if request.PortType == l2.L2_API_PORT_TYPE_BVI {
 			bd.bvi = request.RxSwIfIndex
 		}
@@ -452,7 +464,7 @@ func (table *vppStubProtocolTable) setInterfaceL2Bridge(body []byte) (map[string
 	table.mu.Unlock()
 
 	encoded, err := reply.Marshal(nil)
-	return map[string]any{"rx_sw_if_index": request.RxSwIfIndex, vppStubFieldBdID: request.BdID, vppStubFieldEnable: request.Enable}, encoded, 0, err
+	return map[string]any{"rx_sw_if_index": request.RxSwIfIndex, vppStubFieldBdID: bdID, "port_type": request.PortType, vppStubFieldEnable: request.Enable}, encoded, 0, err
 }
 
 func (table *vppStubProtocolTable) qosMapUpdate(body []byte) (map[string]any, []byte, interface_types.InterfaceIndex, error) {

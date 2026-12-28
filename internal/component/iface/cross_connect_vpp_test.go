@@ -79,12 +79,18 @@ func TestCrossConnectVPPVerifyRefusals(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("refuses bridge naming a cross-connect port under vpp", func(t *testing.T) {
+	t.Run("allows distinct cross-connect port in bridge under vpp", func(t *testing.T) {
 		const raw = `{"interface":{"backend":"vpp","cross-connect":{"xc0":{"port":{"xc-a":{},"xc-b":{}}}},"bridge":{"br0":{"member":["xc-a"]}}}}`
 		_, err := parseAndVerifyIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: raw}})
+		require.NoError(t, err)
+	})
+
+	t.Run("refuses both ends of same cross-connect in one bridge under vpp", func(t *testing.T) {
+		const raw = `{"interface":{"backend":"vpp","cross-connect":{"xc0":{"port":{"xc-a":{},"xc-b":{}}}},"bridge":{"br0":{"member":["xc-a","xc-b"]}}}}`
+		_, err := parseAndVerifyIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: raw}})
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "is a cross-connect port, which cannot join a bridge on VPP")
-		assert.Contains(t, err.Error(), "delete interface bridge br0 member xc-a")
+		assert.Contains(t, err.Error(), "L2 forwarding loop")
+		assert.Contains(t, err.Error(), "delete interface bridge br0 member xc-b")
 	})
 
 	t.Run("allows untagged two-port cross-connect under vpp", func(t *testing.T) {
@@ -92,6 +98,41 @@ func TestCrossConnectVPPVerifyRefusals(t *testing.T) {
 		cfg, err := parseAndVerifyIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: raw}})
 		require.NoError(t, err)
 		require.Len(t, cfg.CrossConnect, 1)
+	})
+}
+
+// VALIDATES: spec-vrf-vpp-advanced Phase 3 (AC-3): VPP bridge domains accept
+// distinct cross-connect pipes (including different VLANs on one trunk) while
+// refusing same-cross-connect L2 forwarding loops and bridge stp true.
+// PREVENTS: both ends of one untagged or per-VLAN pipe joining the same bridge
+// domain on VPP.
+func TestVerifyCrossConnectVPPAllowsVLANAndBridgeRefusesLoop(t *testing.T) {
+	t.Run("allows three distinct cross-connects in one VPP bridge", func(t *testing.T) {
+		const raw = `{"interface":{"backend":"vpp","cross-connect":{"xc-r":{"port":{"xr-a":{},"xr-b":{}}},"xc-b":{"port":{"xb-a":{},"xb-b":{}}},"xc-g":{"port":{"xg-a":{},"xg-b":{}}}},"bridge":{"br0":{"member":["xr-b","xb-b","xg-b"]}}}}`
+		_, err := parseAndVerifyIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: raw}})
+		require.NoError(t, err)
+	})
+
+	t.Run("allows different VLANs of same cross-connect in one bridge", func(t *testing.T) {
+		const raw = `{"interface":{"backend":"vpp","cross-connect":{"xc0":{"port":{"xc-a":{"unit":{"10":{"vlan-id":"10"}}},"xc-b":{"unit":{"20":{"vlan-id":"20"}}}}}},"bridge":{"br0":{"member":["xc-a.10","xc-b.20"]}}}}`
+		_, err := parseAndVerifyIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: raw}})
+		require.NoError(t, err)
+	})
+
+	t.Run("refuses both ends of same per-VLAN pipe in one bridge", func(t *testing.T) {
+		const raw = `{"interface":{"backend":"vpp","cross-connect":{"xc0":{"port":{"xc-a":{"unit":{"10":{"vlan-id":"10"}}},"xc-b":{"unit":{"10":{"vlan-id":"10"}}}}}},"bridge":{"br0":{"member":["xc-a.10","xc-b.10"]}}}}`
+		_, err := parseAndVerifyIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: raw}})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "L2 forwarding loop")
+		assert.Contains(t, err.Error(), "delete interface bridge br0 member xc-b.10")
+	})
+
+	t.Run("refuses bridge stp true with cross-connect members under vpp", func(t *testing.T) {
+		const raw = `{"interface":{"backend":"vpp","cross-connect":{"xc-r":{"port":{"xr-a":{},"xr-b":{}}}},"bridge":{"br0":{"stp":"true","member":["xr-b"]}}}}`
+		_, err := parseAndVerifyIfaceSections([]sdk.ConfigSection{{Root: configRootInterface, Data: raw}})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "bridge STP is not supported on VPP")
+		assert.Contains(t, err.Error(), "delete interface bridge br0 stp")
 	})
 }
 

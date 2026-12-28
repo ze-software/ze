@@ -6,6 +6,7 @@ package iface
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/configtext"
@@ -17,7 +18,7 @@ import (
 // restrictions at config verification time: VPP refuses bridge stp true,
 // rejects QoS maps and class-of-service profiles on VLAN units of
 // cross-connect ports (per-VLAN pipe sub-interfaces carry no QoS map table),
-// and forbids bridges referencing cross-connect ports.
+// and forbids placing both ends of the same cross-connect pipe in one bridge.
 func verifyCrossConnectVPP(cfg *ifaceConfig) error {
 	if cfg == nil {
 		return nil
@@ -32,24 +33,42 @@ func verifyCrossConnectVPP(cfg *ifaceConfig) error {
 		return nil
 	}
 
-	xcPorts := make(map[string]string, 2*len(cfg.CrossConnect))
+	xcPorts := make(map[string]xcPortMeta, 2*len(cfg.CrossConnect))
 	for i := range cfg.CrossConnect {
 		entry := &cfg.CrossConnect[i]
 		for j := range entry.Ports {
 			port := &entry.Ports[j]
-			xcPorts[port.Name] = port.path
+			unitVLANs := make(map[string]int, len(port.Units))
 			for k := range port.Units {
 				if err := verifyCrossConnectVLANUnitVPP(port.path, &port.Units[k]); err != nil {
 					return err
 				}
+				unitVLANs[port.Units[k].Label] = port.Units[k].VLANID
+				if port.Units[k].VLANID != 0 {
+					unitVLANs[strconv.Itoa(port.Units[k].VLANID)] = port.Units[k].VLANID
+				}
+			}
+			xcPorts[port.Name] = xcPortMeta{
+				xcName:    entry.Name,
+				unitVLANs: unitVLANs,
 			}
 		}
 	}
 
-	if err := verifyNoBridgeOnVPPXC(cfg.Bridge, xcPorts); err != nil {
+	if err := verifyNoSameXCLoopInBridgeVPP(cfg.Bridge, xcPorts); err != nil {
 		return err
 	}
 	return nil
+}
+
+type xcPortMeta struct {
+	xcName    string
+	unitVLANs map[string]int
+}
+
+type xcPipeKey struct {
+	xcName string
+	vlanID int
 }
 
 func verifyCrossConnectVLANUnitVPP(portPath string, unit *unitEntry) error {
@@ -108,7 +127,7 @@ func verifyBridgeSTPVPP(bridges []bridgeEntry) error {
 	return nil
 }
 
-func verifyNoBridgeOnVPPXC(bridges []bridgeEntry, xcPorts map[string]string) error {
+func verifyNoSameXCLoopInBridgeVPP(bridges []bridgeEntry, xcPorts map[string]xcPortMeta) error {
 	if len(bridges) == 0 {
 		return nil
 	}
@@ -120,8 +139,15 @@ func verifyNoBridgeOnVPPXC(bridges []bridgeEntry, xcPorts map[string]string) err
 		return strings.Compare(a.Name, b.Name)
 	})
 	for _, br := range sorted {
+		seen := make(map[xcPipeKey]string, len(br.Members))
 		for _, member := range br.Members {
-			if !memberUsesCrossConnectPort(member, xcPorts) {
+			key, ok := resolveBridgeXCMember(member, xcPorts)
+			if !ok {
+				continue
+			}
+			first, clash := seen[key]
+			if !clash {
+				seen[key] = member
 				continue
 			}
 			var bridgePath, problem, fix textbuf.Buffer
@@ -129,11 +155,12 @@ func verifyNoBridgeOnVPPXC(bridges []bridgeEntry, xcPorts map[string]string) err
 			bridgePath.Str(configRootInterface).Byte(' ').Str(TypeBridge).Byte(' ').Str(configtext.QuoteCommandWord(br.Name))
 			bridgePathStr := bridgePath.String()
 			problem.Str(bridgePathStr).Str(": bridge member ").Str(quotedMember).
-				Str(" is a cross-connect port, which cannot join a bridge on VPP")
+				Str(" creates an L2 forwarding loop with ").Str(configtext.QuoteCommandWord(first)).
+				Str(" on cross-connect ").Str(configtext.QuoteCommandWord(key.xcName))
 			fix.Str("delete ").Str(bridgePathStr).Str(" member ").Str(quotedMember)
 			return opererr.New(
 				problem.String(),
-				"VPP cross-connects use untagged pipe pairs between two network instances without bridge domains",
+				"both ends of the same VPP cross-connect pipe cannot join the same bridge domain without creating an L2 forwarding loop",
 				fix.String(),
 			)
 		}
@@ -141,14 +168,17 @@ func verifyNoBridgeOnVPPXC(bridges []bridgeEntry, xcPorts map[string]string) err
 	return nil
 }
 
-func memberUsesCrossConnectPort(member string, xcPorts map[string]string) bool {
-	if _, ok := xcPorts[member]; ok {
-		return true
+func resolveBridgeXCMember(member string, xcPorts map[string]xcPortMeta) (xcPipeKey, bool) {
+	if meta, ok := xcPorts[member]; ok {
+		return xcPipeKey{xcName: meta.xcName}, true
 	}
-	base, _, hasDot := strings.Cut(member, ".")
+	base, unitLabel, hasDot := strings.Cut(member, ".")
 	if !hasDot {
-		return false
+		return xcPipeKey{}, false
 	}
-	_, ok := xcPorts[base]
-	return ok
+	meta, ok := xcPorts[base]
+	if !ok {
+		return xcPipeKey{}, false
+	}
+	return xcPipeKey{xcName: meta.xcName, vlanID: meta.unitVLANs[unitLabel]}, true
 }

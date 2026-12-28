@@ -112,16 +112,34 @@ func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
 		if isDormantXCPeerTag(details[i].Tag) {
 			continue
 		}
+		if isPipeBVIPipeTag(details[i].Tag) {
+			continue
+		}
 		info := detailsToInfo(&details[i])
-		if peerIdx, ok := pipePeers[details[i].SwIfIndex]; ok {
+		if b.isBridgeBVI(details[i].SwIfIndex) {
+			info.Type = iface.TypeBridge
+		} else if bviMeta, isPipeBVI := b.pipeBVIByLoopIndex(details[i].SwIfIndex); isPipeBVI {
+			rawPeer := pipePeers[bviMeta.pipeEnd]
+			if meta, isXCVLAN := b.xcVLANInfo(bviMeta.pipeEnd); isXCVLAN {
+				info.Type = iface.TypeVLAN
+				info.ParentIndex = int(meta.parentBase)
+				info.VlanID = int(meta.vlanID)
+				info.PeerIndex = int(b.reportedPipePeer(meta.partnerEnd))
+			} else {
+				info.Type = iface.TypeVeth
+				info.PeerIndex = int(b.reportedPipePeer(rawPeer))
+				info.ParentIndex = 0
+				info.VlanID = 0
+			}
+		} else if peerIdx, ok := pipePeers[details[i].SwIfIndex]; ok {
 			if meta, isXCVLAN := b.xcVLANInfo(details[i].SwIfIndex); isXCVLAN {
 				info.Type = iface.TypeVLAN
 				info.ParentIndex = int(meta.parentBase)
 				info.VlanID = int(meta.vlanID)
-				info.PeerIndex = int(meta.partnerEnd)
+				info.PeerIndex = int(b.reportedPipePeer(meta.partnerEnd))
 			} else {
 				info.Type = iface.TypeVeth
-				info.PeerIndex = int(peerIdx)
+				info.PeerIndex = int(b.reportedPipePeer(peerIdx))
 				info.ParentIndex = 0
 				info.VlanID = 0
 			}
@@ -146,6 +164,9 @@ func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
 		out = append(out, info)
 	}
 	b.fillBondInfos(out)
+	if err := b.fillBridgeInfos(out); err != nil {
+		return nil, fmt.Errorf("ifacevpp: list interfaces: %w", err)
+	}
 	return out, nil
 }
 
@@ -161,6 +182,9 @@ func (b *vppBackendImpl) learnLateNative(d *interfaces.SwInterfaceDetails, nativ
 		return
 	}
 	if isDormantXCPeerTag(d.Tag) {
+		return
+	}
+	if isPipeBVIPipeTag(d.Tag) {
 		return
 	}
 	if _, ours := madeName(d.Tag); ours {
@@ -232,6 +256,9 @@ func (b *vppBackendImpl) GetInterface(name string) (*iface.InterfaceInfo, error)
 	if err := b.fillPipePeerInfo(&info, details); err != nil {
 		return nil, fmt.Errorf("get %q: %w", name, err)
 	}
+	if b.isBridgeBVI(details.SwIfIndex) {
+		info.Type = iface.TypeBridge
+	}
 	if err := b.fillParentMAC(&info, details); err != nil {
 		return nil, fmt.Errorf("ifacevpp: get %q: %w", name, err)
 	}
@@ -246,6 +273,11 @@ func (b *vppBackendImpl) GetInterface(name string) (*iface.InterfaceInfo, error)
 		info = single[0]
 	} else {
 		b.fillBondMaster(&info)
+	}
+	if info.Type != iface.TypeBridge {
+		if err := b.fillBridgeMaster(&info); err != nil {
+			return nil, fmt.Errorf("ifacevpp: get %q: %w", name, err)
+		}
 	}
 	return &info, nil
 }
@@ -262,6 +294,9 @@ func (b *vppBackendImpl) GetLink(name string) (*iface.InterfaceInfo, error) {
 	if err := b.fillPipePeerInfo(&info, details); err != nil {
 		return nil, fmt.Errorf("get link %q: %w", name, err)
 	}
+	if b.isBridgeBVI(details.SwIfIndex) {
+		info.Type = iface.TypeBridge
+	}
 	if err := b.fillParentMAC(&info, details); err != nil {
 		return nil, fmt.Errorf("ifacevpp: get link %q: %w", name, err)
 	}
@@ -273,6 +308,11 @@ func (b *vppBackendImpl) GetLink(name string) (*iface.InterfaceInfo, error) {
 		info = single[0]
 	} else {
 		b.fillBondMaster(&info)
+	}
+	if info.Type != iface.TypeBridge {
+		if err := b.fillBridgeMaster(&info); err != nil {
+			return nil, fmt.Errorf("ifacevpp: get link %q: %w", name, err)
+		}
 	}
 	return &info, nil
 }
@@ -478,6 +518,9 @@ func (b *vppBackendImpl) populateNameMap() error {
 		if isDormantXCPeerTag(details[i].Tag) {
 			continue
 		}
+		if isPipeBVIPipeTag(details[i].Tag) {
+			continue
+		}
 		vppName := trimCString(details[i].InterfaceName)
 		if vppName == "" {
 			continue
@@ -491,6 +534,9 @@ func (b *vppBackendImpl) populateNameMap() error {
 	}
 	b.reconstructXCVLANs(details)
 	errs := make([]error, 0, len(kept))
+	if err := b.reconstructBridgeDomains(details); err != nil {
+		errs = append(errs, err)
+	}
 	for name, found := range kept {
 		errs = append(errs, b.adoptKept(name, found))
 	}

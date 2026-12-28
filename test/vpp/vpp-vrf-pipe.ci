@@ -1,18 +1,20 @@
 # Test: VPP pipe cross-connect Option A refusals, VRF binding, restart adoption, and delete
 #
 # QUESTION: under `backend vpp`, does `ze config validate` refuse QoS maps on
-# a `cross-connect` VLAN unit, `bridge` referencing a `cross-connect` port, and
-# BGP peering over a `cross-connect` port while accepting a clean untagged
-# two-VRF `cross-connect`, and does the stubbed daemon create `pipe1`, bind
-# `pipe1.0`/`pipe1.1` to VRF 1001/1002 before addressing, adopt on restart via
-# `pipe_dump`, and atomically remove via `pipe_delete`?
+# a `cross-connect` VLAN unit, `bridge` placing both ends of the same
+# `cross-connect` into one bridge (L2 forwarding loop), and BGP peering over a
+# `cross-connect` port while accepting a clean untagged two-VRF `cross-connect`,
+# and does the stubbed daemon create `pipe1`, bind `pipe1.0`/`pipe1.1` to VRF
+# 1001/1002 before addressing, adopt on restart via `pipe_dump`, and atomically
+# remove via `pipe_delete`?
 # WHY NOT A UNIT TEST: config Option A validators live across iface, backend-gate,
 # and bgp/config while pipe lifecycle spans daemon boot, restart, and SIGHUP.
 #
-# VALIDATES: spec-vrf AC-5, AC-10; spec-vrf-vpp-advanced Phase 2
-# PREVENTS: QoS maps on VPP pipe VLANs, BGP/bridge configs targeting pipe ports
-#           passing validate, duplicate pipes created across daemon restart, or
-#           half-deleted pipe ports.
+# VALIDATES: spec-vrf AC-5, AC-10; spec-vrf-vpp-advanced Phase 2, Phase 3
+# PREVENTS: QoS maps on VPP pipe VLANs, BGP peering over pipe ports, or L2
+#           forwarding loops across same cross-connect ports passing validate,
+#           duplicate pipes created across daemon restart, or half-deleted
+#           pipe ports.
 #
 # RUN: ./le test functional vpp --draft -a --pattern vpp-vrf-pipe
 
@@ -104,7 +106,7 @@ interface {
 		}
 	}
 	bridge br0 {
-		member [ xc-a ];
+		member [ xc-a xc-b ];
 	}
 }
 EOF_PIPE_BR
@@ -167,6 +169,7 @@ cmd=foreground:seq=2:exec=ze config validate pipe-vlan-refused.conf:exit=1
 expect=stdout:contains=ingress-qos-map
 
 cmd=foreground:seq=3:exec=ze config validate pipe-bridge-refused.conf:exit=1
+expect=stdout:contains=L2 forwarding loop
 expect=stdout:contains=cross-connect
 expect=stdout:contains=bridge
 

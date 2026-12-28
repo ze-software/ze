@@ -1,0 +1,134 @@
+# Test: VPP bridge domain with BVI loopback connecting 3 network-instance cross-connect pipes
+#
+# QUESTION: under `backend vpp`, does `ze config validate` accept `bridge` over
+# distinct cross-connect pipe ports while refusing both ends of the same
+# cross-connect (`"L2 forwarding loop"`) and `stp true`, and does the stubbed
+# daemon create the `learn:true` bridge domain + BVI loopback, enslave all 3
+# pipe ends, adopt via `bridge_domain_dump` on restart, and tear down cleanly?
+# WHY NOT A UNIT TEST: config validation combines YANG + cross-connect verifier
+# rules while lifecycle adoption spans daemon boot, restart, and SIGHUP reload.
+#
+# VALIDATES: spec-vrf-vpp-advanced Phase 3, AC-2, R-3
+# PREVENTS: VPP bridge domain rejection, L2 forwarding loops on same
+#           cross-connect ports, duplicate BD/BVI creation on restart, or
+#           leaked bridge domains/loopbacks after reload removal.
+#
+# RUN: ./le test functional vpp --draft -a --pattern vpp-cc-bridge-3ni
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=bridge-3ni-valid.conf:terminator=EOF_BR_OK
+vpp {
+	enabled true;
+	external true;
+	lcp {
+		enabled false;
+	}
+}
+interface {
+	backend vpp;
+	cross-connect xcr {
+		port xc-r-ni {
+			unit 0 {
+				ipv4 {
+					address [ 10.99.0.1/24 ];
+				}
+			}
+		}
+		port xc-r-br {
+		}
+	}
+	cross-connect xcb {
+		port xc-b-ni {
+			unit 0 {
+				ipv4 {
+					address [ 10.99.0.2/24 ];
+				}
+			}
+		}
+		port xc-b-br {
+		}
+	}
+	cross-connect xcg {
+		port xc-g-ni {
+			unit 0 {
+				ipv4 {
+					address [ 10.99.0.3/24 ];
+				}
+			}
+		}
+		port xc-g-br {
+		}
+	}
+	bridge br0 {
+		member [ xc-r-br xc-b-br xc-g-br ];
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ xc-r-ni ];
+	}
+	instance blue {
+		table 1002;
+		interface [ xc-b-ni ];
+	}
+	instance green {
+		table 1003;
+		interface [ xc-g-ni ];
+	}
+}
+EOF_BR_OK
+
+tmpfs=bridge-loop-refused.conf:terminator=EOF_BR_LOOP
+vpp {
+	enabled true;
+	external true;
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+		}
+		port xc-b {
+		}
+	}
+	bridge br0 {
+		member [ xc-a xc-b ];
+	}
+}
+EOF_BR_LOOP
+
+tmpfs=bridge-stp-refused.conf:terminator=EOF_BR_STP
+vpp {
+	enabled true;
+	external true;
+}
+interface {
+	backend vpp;
+	cross-connect xc0 {
+		port xc-a {
+		}
+		port xc-b {
+		}
+	}
+	bridge br0 {
+		stp true;
+		member [ xc-a ];
+	}
+}
+EOF_BR_STP
+
+cmd=foreground:seq=1:exec=ze config validate bridge-3ni-valid.conf:exit=0
+
+cmd=foreground:seq=2:exec=ze config validate bridge-loop-refused.conf:exit=1
+expect=stdout:contains=L2 forwarding loop
+
+cmd=foreground:seq=3:exec=ze config validate bridge-stp-refused.conf:exit=1
+expect=stdout:contains=STP
+
+cmd=foreground:seq=4:exec=le test fixture vpp/vpp-cc-bridge-3ni $PORT:timeout=100s:exit=0
+expect=stderr:pattern=OK: VPP 3-NI cross-connect bridge domain \(learn:true, BVI loopback\), restart bridge_domain_dump adoption, and clean teardown verified with zero unhandled

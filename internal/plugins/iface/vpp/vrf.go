@@ -637,7 +637,10 @@ func (c *vppTableCreator) CreateVeth(name, peerName string) error {
 }
 
 func (c *vppTableCreator) CreateBridge(name string) error {
-	return c.b.CreateBridge(name)
+	if err := c.b.CreateBridge(name); err != nil {
+		return err
+	}
+	return c.bindCreated(name)
 }
 
 func (c *vppTableCreator) CreateVLAN(spec iface.VLANSpec) error {

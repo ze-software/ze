@@ -229,19 +229,30 @@ func (b *vppBackendImpl) recordPipeDeleterForEnd(
 	parentIdx, endIdx, partnerIdx interface_types.InterfaceIndex,
 ) {
 	b.recordDeleter(endName, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
-		if verified != endIdx {
+		matchesEnd := verified == endIdx
+		if bviMeta, ok := on.pipeBVIByName(endName); ok && verified == bviMeta.bviIdx {
+			matchesEnd = true
+		}
+		if !matchesEnd {
 			return fmt.Errorf("ifacevpp: pipe end %q moved from index %d to %d", endName, endIdx, verified)
 		}
-		return on.deletePipeLocked(endName, partnerName, parentIdx, partnerIdx)
+		return on.deletePipeLocked(endName, partnerName, parentIdx, endIdx, partnerIdx)
 	})
 }
 
 func (b *vppBackendImpl) deletePipeLocked(
 	callerName, partnerName string,
-	parentIdx, partnerIdx interface_types.InterfaceIndex,
+	parentIdx, endIdx, partnerIdx interface_types.InterfaceIndex,
 ) error {
 	if err := b.deleteChildXCVLANPipesLocked(callerName, parentIdx); err != nil {
 		return err
+	}
+	for _, side := range []interface_types.InterfaceIndex{endIdx, partnerIdx} {
+		if bviMeta, hasBVI := b.pipeBVIByEndIndex(side); hasBVI {
+			if err := b.teardownPipeBVILocked(bviMeta); err != nil {
+				return fmt.Errorf("delete pipe %s: %w", callerName, err)
+			}
+		}
 	}
 	restorePartner, err := b.releaseInputFeatures(partnerIdx)
 	if err != nil {
@@ -256,7 +267,25 @@ func (b *vppBackendImpl) deletePipeLocked(
 		return errors.Join(fmt.Errorf("delete pipe %s: %w", callerName, err), restorePartner())
 	}
 	b.cleanupPartnerPipeStateLocked(partnerName, parentIdx, partnerIdx)
+	b.cleanupPipeEndPhysicalLocked(callerName, endIdx)
 	return nil
+}
+
+func (b *vppBackendImpl) cleanupPipeEndPhysicalLocked(callerName string, endIdx interface_types.InterfaceIndex) {
+	if endIdx == 0 {
+		return
+	}
+	b.recordInterfaceTable(endIdx, 0)
+	b.names.release(uint32(endIdx))
+	b.linkHold().OnDeleted(uint32(endIdx))
+	b.dad.clearIndex(endIdx)
+	b.clearMonitorAddresses(endIdx)
+	if callerName != "" {
+		b.delMu.Lock()
+		delete(b.made, callerName)
+		delete(b.deleters, callerName)
+		b.delMu.Unlock()
+	}
 }
 
 func (b *vppBackendImpl) cleanupPartnerPipeStateLocked(
@@ -346,7 +375,11 @@ func (b *vppBackendImpl) basePipeByEnd(idx interface_types.InterfaceIndex) (pipe
 
 func (b *vppBackendImpl) recordXCVLANDeleter(endName string, endIdx interface_types.InterfaceIndex) {
 	b.recordDeleter(endName, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
-		if verified != endIdx {
+		matchesEnd := verified == endIdx
+		if bviMeta, ok := on.pipeBVIByName(endName); ok && verified == bviMeta.bviIdx {
+			matchesEnd = true
+		}
+		if !matchesEnd {
 			return fmt.Errorf("ifacevpp: cross-connect VLAN %q moved from index %d to %d", endName, endIdx, verified)
 		}
 		return on.deleteXCVLANEndLocked(endName, endIdx)
@@ -552,7 +585,19 @@ func (b *vppBackendImpl) deleteXCVLANEndLocked(endName string, endIdx interface_
 	}
 	partnerName, partnerActive := b.names.lookupName(uint32(meta.partnerEnd))
 	if partnerActive && partnerName != "" {
+		if bviMeta, hasBVI := b.pipeBVIByEndIndex(endIdx); hasBVI {
+			if err := b.teardownPipeBVILocked(bviMeta); err != nil {
+				return fmt.Errorf("delete cross-connect VLAN %s: %w", endName, err)
+			}
+		}
 		return b.demoteXCVLANEndLocked(endName, endIdx)
+	}
+	for _, side := range []interface_types.InterfaceIndex{endIdx, meta.partnerEnd} {
+		if bviMeta, hasBVI := b.pipeBVIByEndIndex(side); hasBVI {
+			if err := b.teardownPipeBVILocked(bviMeta); err != nil {
+				return fmt.Errorf("delete cross-connect VLAN %s: %w", endName, err)
+			}
+		}
 	}
 	if err := b.sendPipeDelete(meta.vlanParent); err != nil {
 		return fmt.Errorf("delete cross-connect VLAN %s: %w", endName, err)
@@ -665,6 +710,11 @@ func (b *vppBackendImpl) deleteChildXCVLANPipesLocked(callerName string, basePar
 			return errors.Join(errs...)
 		}
 		for _, endIdx := range child.ends {
+			if bviMeta, hasBVI := b.pipeBVIByEndIndex(endIdx); hasBVI {
+				if err := b.teardownPipeBVILocked(bviMeta); err != nil {
+					return errors.Join(fmt.Errorf("delete pipe %s: teardown child VLAN BVI %d: %w", callerName, endIdx, err), restoreChild())
+				}
+			}
 			restoreEnd, err := b.releaseInputFeatures(endIdx)
 			if err != nil {
 				return errors.Join(fmt.Errorf("delete pipe %s: release child VLAN %d features: %w", callerName, endIdx, err), restoreChild())
@@ -861,13 +911,17 @@ func (b *vppBackendImpl) pipeMapsForDetails(
 }
 
 func (b *vppBackendImpl) fillPipePeerInfo(info *iface.InterfaceInfo, d *interfaces.SwInterfaceDetails) error {
-	if !isPipeEndDetails(d) {
+	pipeEndIdx := d.SwIfIndex
+	if bviMeta, isPipeBVI := b.pipeBVIByLoopIndex(d.SwIfIndex); isPipeBVI {
+		pipeEndIdx = bviMeta.pipeEnd
+	}
+	if pipeEndIdx == d.SwIfIndex && !isPipeEndDetails(d) {
 		// refuse-by-default: guards GetInterface -- non-pipe details without cached pipe metadata carry no peer
 		if _, cached := b.pipeByEnd(d.SwIfIndex); !cached {
 			return nil
 		}
 	}
-	pair, ok := b.pipeByEnd(d.SwIfIndex)
+	pair, ok := b.pipeByEnd(pipeEndIdx)
 	if !ok {
 		dumped, err := b.dumpPipes()
 		if err != nil {
@@ -876,28 +930,28 @@ func (b *vppBackendImpl) fillPipePeerInfo(info *iface.InterfaceInfo, d *interfac
 		for i := range dumped {
 			p := dumped[i]
 			b.recordPipe(p.SwIfIndex, p.PipeSwIfIndex[0], p.PipeSwIfIndex[1])
-			if p.PipeSwIfIndex[0] == d.SwIfIndex || p.PipeSwIfIndex[1] == d.SwIfIndex {
+			if p.PipeSwIfIndex[0] == pipeEndIdx || p.PipeSwIfIndex[1] == pipeEndIdx {
 				pair = pipePair{parent: p.SwIfIndex, ends: p.PipeSwIfIndex}
 				ok = true
 			}
 		}
 	}
 	if !ok {
-		return fmt.Errorf("pipe end %q (index %d): VPP PipeDump holds no matching pipe", info.Name, d.SwIfIndex)
+		return fmt.Errorf("pipe end %q (index %d): VPP PipeDump holds no matching pipe", info.Name, pipeEndIdx)
 	}
-	if meta, isXCVLAN := b.xcVLANInfo(d.SwIfIndex); isXCVLAN {
+	if meta, isXCVLAN := b.xcVLANInfo(pipeEndIdx); isXCVLAN {
 		info.Type = iface.TypeVLAN
 		info.ParentIndex = int(meta.parentBase)
 		info.VlanID = int(meta.vlanID)
-		info.PeerIndex = int(meta.partnerEnd)
+		info.PeerIndex = int(b.reportedPipePeer(meta.partnerEnd))
 		return nil
 	}
 	peer := pair.ends[0]
-	if peer == d.SwIfIndex {
+	if peer == pipeEndIdx {
 		peer = pair.ends[1]
 	}
 	info.Type = iface.TypeVeth
-	info.PeerIndex = int(peer)
+	info.PeerIndex = int(b.reportedPipePeer(peer))
 	info.ParentIndex = 0
 	info.VlanID = 0
 	return nil

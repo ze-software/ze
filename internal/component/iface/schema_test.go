@@ -114,11 +114,11 @@ func TestIfaceYANGBackendAnnotations(t *testing.T) {
 	ifaceCN, ok := iface.(*config.ContainerNode)
 	require.True(t, ok, "interface must be a container")
 
-	// bridge, tunnel (list-level), and veth remain kernel-only. The tunnel
+	// tunnel (list-level) and veth remain kernel-only. The tunnel
 	// list stays "kernel"; per-kind encapsulation cases (gre/gretap/ipip/
 	// vxlan) are widened to "kernel vpp" one level down (see the tunnel
 	// backend-gate tests), not on the list node itself.
-	for _, name := range []string{"bridge", "tunnel", "veth"} {
+	for _, name := range []string{"tunnel", "veth"} {
 		node := ifaceCN.Get(name)
 		require.NotNilf(t, node, "interface.%s missing from schema", name)
 		list, ok := node.(*config.ListNode)
@@ -127,15 +127,17 @@ func TestIfaceYANGBackendAnnotations(t *testing.T) {
 			"interface.%s must carry ze:backend \"kernel\"", name)
 	}
 
-	// wireguard is implemented on BOTH backends (spec-followup-vpp-iface
-	// Phase 5: wireguard plugin binary API), so its list carries
-	// ze:backend "kernel vpp".
-	wgNode := ifaceCN.Get("wireguard")
-	require.NotNil(t, wgNode, "interface.wireguard missing from schema")
-	wgList, ok := wgNode.(*config.ListNode)
-	require.True(t, ok, "interface.wireguard must be a list")
-	assert.Equal(t, []string{"kernel", "vpp"}, wgList.Backend,
-		"interface.wireguard must carry ze:backend \"kernel vpp\"")
+	// bridge (VPP bridge domain + BVI loopback) and wireguard (VPP
+	// wireguard plugin) are implemented on BOTH backends, so their lists
+	// carry ze:backend "kernel vpp".
+	for _, name := range []string{"bridge", "wireguard"} {
+		node := ifaceCN.Get(name)
+		require.NotNilf(t, node, "interface.%s missing from schema", name)
+		list, ok := node.(*config.ListNode)
+		require.Truef(t, ok, "interface.%s must be a list", name)
+		assert.Equalf(t, []string{"kernel", "vpp"}, list.Backend,
+			"interface.%s must carry ze:backend \"kernel vpp\"", name)
+	}
 
 	// ethernet, dummy, loopback should remain UNRESTRICTED (nil Backend).
 	for _, name := range []string{"ethernet", "dummy"} {

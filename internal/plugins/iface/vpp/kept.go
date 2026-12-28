@@ -133,7 +133,26 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 			partnerName, _ := b.names.lookupName(uint32(partnerIdx))
 			b.recordPipeDeleterForEnd(name, partnerName, pair.parent, idx, partnerIdx)
 		}
-	default: // A loopback or a VLAN: deleteByKindLocked deletes it by index.
+	default: // A bridge BVI or promoted pipe BVI retains its custom deleter recorded in reconstructBridgeDomains; loopbacks and VLANs delete by index.
+		if b.isBridgeBVI(idx) {
+			if bdID, ok := b.lookupBridgeDomain(name); ok {
+				b.recordBridgeDeleter(name, bdID)
+			}
+		} else if bviMeta, isPipeBVI := b.pipeBVIByLoopIndex(idx); isPipeBVI {
+			if xcMeta, isXCVLAN := b.xcVLANInfo(bviMeta.pipeEnd); isXCVLAN {
+				b.recordVLANParent(uint32(bviMeta.pipeEnd), uint32(xcMeta.parentBase))
+				b.recordXCVLANDeleter(name, bviMeta.pipeEnd)
+				return nil
+			}
+			if pair, ok := b.pipeByEnd(bviMeta.pipeEnd); ok {
+				partnerIdx := pair.ends[0]
+				if partnerIdx == bviMeta.pipeEnd {
+					partnerIdx = pair.ends[1]
+				}
+				partnerName, _ := b.names.lookupName(uint32(partnerIdx))
+				b.recordPipeDeleterForEnd(name, partnerName, pair.parent, bviMeta.pipeEnd, partnerIdx)
+			}
+		}
 	}
 	return nil
 }
@@ -176,7 +195,14 @@ func (b *vppBackendImpl) forgetDeleted(idx interface_types.InterfaceIndex, subs 
 		if name, known := b.names.lookupName(raw); known {
 			delete(b.made, name)
 			delete(b.deleters, name)
+			if b.bridgeBVIs[gone] == name {
+				delete(b.bridgeDomains, name)
+			}
+			delete(b.pipeBVIs, name)
 		}
+		delete(b.bridgeBVIs, gone)
+		delete(b.pipeBVIByLoop, gone)
+		delete(b.pipeBVIByEnd, gone)
 		delete(b.denyACLTunnels, raw)
 		delete(b.vlanParents, raw)
 		delete(b.xcVLANs, gone)
