@@ -1,0 +1,136 @@
+# Test: a route export policy held back while its source entered LLGR is sent
+#   with LLGR_STALE when policy permits it again
+# The one question: when a neighbor's export policy withdrew a route, the
+#   route's source is then lost and enters its long-lived period, and policy
+#   permits the route again, does the neighbor receive it with LLGR_STALE?
+# A unit test cannot decide it: the reactor judges the policy and writes the
+#   withdrawal, bgp-rib keeps the withdrawn route, bgp-gr times the restart and
+#   marks the source's routes, and only a live daemon runs the three in order.
+#
+# RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community
+#   to the stale routes being retained."
+# RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the
+#   route is further advertised."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-9.
+# PREVENTS: the restored route leaving as a fresh one, with no community.
+#
+# The policy is an external filter whose answer changes, not a reload. A reload
+#   judges every received route again and withdraws the denied one itself, and
+#   bgp-rib then keeps nothing to restore. A filter that changed its answer is
+#   met when bgp-rib sends its routes again, as for a ROUTE-REFRESH.
+#
+# Stages, ordered by the native observer plugin/llgr-pending-desired-restore,
+#   which is also the filter:
+#   1. source announces 10.1.0.0/24 and Ze relays it to dest, no COMMUNITIES.
+#   2. The filter denies 10.1.0.0/24 from here on. dest sends ROUTE-REFRESH and
+#      gets a withdrawal.
+#   3. source closes TCP. Its Restart Time (3 s) ends and LLGR begins: the
+#      received route is at stale level 2 with LLGR_STALE.
+#   4. The filter permits the route again, and the observer asks bgp-rib to send
+#      its routes again. dest gets 10.1.0.0/24 with COMMUNITIES LLGR_STALE.
+
+option=timeout:value=60s
+
+# Source (AS 65001). 10.1.0.0/24: ORIGIN IGP, AS_PATH [65001], NEXT_HOP 192.0.2.1.
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=60:family=ipv4/unicast
+expect=bgp:conn=1:seq=1:contains=18C00002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100
+expect=bgp:conn=1:seq=3:contains=18C63364
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=4
+EOF_SOURCE
+
+# dest (AS 65002, LLGR). Capability 70 is dropped, so a refresh is answered with
+# the routes alone, no BoRR and no EoRR.
+stdin=dest:terminator=EOF_DEST
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+option=open:value=drop-capability:code=70
+# Fresh: ORIGIN, AS_PATH [65001] and NEXT_HOP as received, no COMMUNITIES.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=announced
+# 2001:db8::ff00/128 MED 1, the observer's signal to ask for ipv4/unicast.
+expect=bgp:conn=1:seq=2:contains=80040400000001
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=3:withdrawn=180A0100
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=withdrawn
+expect=bgp:conn=1:seq=4:announced=180A0100:attribute=8,FFFF0006
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=restored
+EOF_DEST
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint observer {
+		external {
+			run "le test fixture plugin/llgr-pending-desired-restore";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.3; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 60; }
+	}
+	peer dest {
+		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.4; accept false; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } ipv6/unicast { prefix { maximum 10000; } } }
+			capability {
+				graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } }
+				route-refresh enable
+			}
+		}
+		behavior { group-updates disable; }
+		filter {
+			export { filters [ observer:gate ]; final accept; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=dest
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL
