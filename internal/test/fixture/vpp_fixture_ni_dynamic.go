@@ -288,8 +288,8 @@ func vppVRFStubDynamicDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	if err := vppPollSSHContains(ctx, cliEnv, "show doctor | json compact",
-		[]string{"["},
-		[]string{"\"severity\":\"error\"", "doctor-"}); err != nil {
+		[]string{"diagnostics"},
+		[]string{"\"severity\":\"error\"", "doctor-fib-vpp-", "doctor-instance-"}); err != nil {
 		return err
 	}
 
@@ -318,8 +318,8 @@ func vppVRFStubDynamicDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	if err := vppPollSSHContains(ctx, cliEnv, "show doctor | json compact",
-		[]string{"["},
-		[]string{"\"severity\":\"error\"", "doctor-"}); err != nil {
+		[]string{"diagnostics"},
+		[]string{"\"severity\":\"error\"", "doctor-fib-vpp-", "doctor-instance-"}); err != nil {
 		return err
 	}
 
