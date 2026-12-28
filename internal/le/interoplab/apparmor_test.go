@@ -43,8 +43,8 @@ func labDaemon(t *testing.T, options, profiles string) *recordingRunner {
 	}}
 }
 
-func labPeer() PeerConfig {
-	return PeerConfig{Name: "ze", Container: "ze-lab", Image: "ze", Host: 2, AppArmorProfile: testLabProfile}
+func labPeer() *PeerConfig {
+	return &PeerConfig{Name: "ze", Container: "ze-lab", Image: "ze", Host: 2, AppArmorProfile: testLabProfile}
 }
 
 func labNetwork() Network {

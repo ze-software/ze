@@ -18,7 +18,7 @@ import (
 func TestDetachedStartCreatesThenStartsUnderTheirOwnBounds(t *testing.T) {
 	starts := map[string]func(*Docker) error{
 		"lab peer": func(d *Docker) error {
-			_, err := d.runContainer(t.Context(), labNetwork(), PeerConfig{Name: "frr", Container: "lab-frr", Image: "frr:test", Host: 2})
+			_, err := d.runContainer(t.Context(), labNetwork(), &PeerConfig{Name: "frr", Container: "lab-frr", Image: "frr:test", Host: 2})
 			return err
 		},
 		"detached": func(d *Docker) error {
@@ -69,7 +69,7 @@ func TestCreateDeadlineNamesTheStepAndHowToInspectIt(t *testing.T) {
 		return ProcessResult{}, nil
 	}}
 	docker := newDocker(runner)
-	_, err := docker.runContainer(t.Context(), labNetwork(), PeerConfig{Name: "frr", Container: "lab-frr", Image: "frr:test", Host: 2})
+	_, err := docker.runContainer(t.Context(), labNetwork(), &PeerConfig{Name: "frr", Container: "lab-frr", Image: "frr:test", Host: 2})
 	if err == nil {
 		t.Fatal("a create that hit its bound was reported started")
 	}
@@ -132,7 +132,7 @@ func TestCreateOfAnAbsentImageSaysItNeverPulls(t *testing.T) {
 		}
 		return ProcessResult{}, nil
 	}}
-	_, err := newDocker(runner).runContainer(t.Context(), labNetwork(), PeerConfig{Name: "frr", Container: "lab-frr", Image: "frr:test", Host: 2})
+	_, err := newDocker(runner).runContainer(t.Context(), labNetwork(), &PeerConfig{Name: "frr", Container: "lab-frr", Image: "frr:test", Host: 2})
 	if err == nil {
 		t.Fatal("a create of an absent image was reported started")
 	}

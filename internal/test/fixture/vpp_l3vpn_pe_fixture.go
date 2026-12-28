@@ -21,11 +21,13 @@ import (
 )
 
 const (
-	vppL3VPNPEDriverName = "vpp/vpp-ni-l3vpn-pe"
-	vppL3VPNPETable      = uint32(1000)
-	vppL3VPNPEV4Prefix   = "10.99.0.0/24"
-	vppL3VPNPEV6Prefix   = "2001:db8:99::/48"
-	vppL3VPNPEUnmatched  = "10.98.0.0/24"
+	vppL3VPNPEDriverName  = "vpp/vpp-ni-l3vpn-pe"
+	vppL3VPNPETable       = uint32(1000)
+	vppL3VPNPEV4Prefix    = "10.99.0.0/24"
+	vppL3VPNPEV6Prefix    = "2001:db8:99::/48"
+	vppL3VPNPEUnmatched   = fibWithholdPrefix
+	vppMsgMPLSTableAddDel = "mpls_table_add_del"
+	vppMsgMPLSRouteAddDel = "mpls_route_add_del"
 )
 
 func vppL3VPNPEConfig(socket string, bgpPort int) string {
@@ -219,11 +221,11 @@ func awaitVPPL3VPNPEStubEvidence(ctx context.Context, logPath string) ([]uint32,
 				continue
 			}
 			switch entry.Message {
-			case "mpls_table_add_del":
+			case vppMsgMPLSTableAddDel:
 				if entry.Fields["table_id"] == float64(0) {
 					sawTable0 = true
 				}
-			case "mpls_route_add_del":
+			case vppMsgMPLSRouteAddDel:
 				if entry.Fields["table_id"] != float64(0) {
 					continue
 				}

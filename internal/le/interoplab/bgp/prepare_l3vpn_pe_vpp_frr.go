@@ -30,6 +30,8 @@ const (
 	l3vpnVPPStdoutLogFile   = "/var/log/vpp/stdout.log"
 	l3vpnVPPBin             = "/usr/bin/vpp"
 	l3vpnVPPCtlBin          = "vppctl"
+	vppCommandFIB           = "fib"
+	vppFamilyIP6            = "ip6"
 )
 
 // vppDeploymentImages resolves the cached VPP v26.06 deployment image only
@@ -86,14 +88,14 @@ func prepareL3VPNPEVPPFRRPeers(peers []interoplab.PeerConfig, root, rendered str
 		interoplab.Mount{Source: startupSource, Target: l3vpnVPPMountedStartup, ReadOnly: true},
 	)
 	zePeer.Arguments = append(stripEntrypointArguments(zePeer.Arguments), dockerEntrypointFlag, l3vpnVPPZeBinaryTarget)
-	zePeer.Command = []string{"start", l3vpnVPPZeRunConfig}
+	zePeer.Command = []string{niBGPZeStartVerb, l3vpnVPPZeRunConfig}
 	zePeer.Prestart = l3vpnVPPPrestartScript() + zePeer.Prestart
 	zePeer.LogFiles = append(slices.Clone(zePeer.LogFiles), l3vpnVPPLogFile, l3vpnVPPStdoutLogFile)
 	zePeer.DiagnosticCommands = append(slices.Clone(zePeer.DiagnosticCommands),
-		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, "show", "interface"},
-		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, "show", "mpls", "fib"},
-		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, "show", "ip", "fib", "table", l3vpnRedTable},
-		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, "show", "ip6", "fib", "table", l3vpnRedTable},
+		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "interface"},
+		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "mpls", vppCommandFIB},
+		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "ip", vppCommandFIB, ipOptionTable, l3vpnRedTable},
+		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, vppFamilyIP6, vppCommandFIB, ipOptionTable, l3vpnRedTable},
 	)
 
 	frrPeer := &peers[frrAt]

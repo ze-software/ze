@@ -93,7 +93,7 @@ func waitL3VPNVPPDEAGPop(ctx context.Context, lab interoplab.CheckerLab) error {
 	for _, label := range append(append([]int(nil), labels.redPop...), labels.bluePop...) {
 		var labelBuf textbuf.Buffer
 		labelText := labelBuf.Int(int64(label)).String()
-		if err := waitPeerVerdict(ctx, lab, "ze", vppctlCommand("show", "mpls", "fib", labelText),
+		if err := waitPeerVerdict(ctx, lab, "ze", vppctlCommand(ipActionShow, "mpls", vppCommandFIB, labelText),
 			30*time.Second, time.Second, "vppctl show mpls fib "+labelText+" confirms DEAG pop",
 			func(output string) error {
 				return requireVPPDEAGEntry(output, labelText)
@@ -111,7 +111,7 @@ func requireVPPDEAGEntry(output, labelText string) error {
 	if !strings.Contains(output, "deag") {
 		return fmt.Errorf("VPP MPLS FIB entry %s is not a DEAG lookup", labelText)
 	}
-	if !strings.Contains(output, "ip4") && !strings.Contains(output, "ip6") {
+	if !strings.Contains(output, "ip4") && !strings.Contains(output, vppFamilyIP6) {
 		return fmt.Errorf("VPP MPLS FIB DEAG entry %s names neither ip4 nor ip6 payload table", labelText)
 	}
 	return nil
@@ -123,15 +123,15 @@ func waitL3VPNVPPFIBIsolation(ctx context.Context, lab interoplab.CheckerLab) er
 	}{
 		{"ip", l3vpnRedTable, l3vpnRedFRRV4Prefix, l3vpnBlueFRRV4Prefix},
 		{"ip", l3vpnRedTable, l3vpnOverlapFRRV4Prefix, ""},
-		{"ip6", l3vpnRedTable, l3vpnRedFRRV6Prefix, l3vpnBlueFRRV6Prefix},
-		{"ip6", l3vpnRedTable, l3vpnOverlapFRRV6Prefix, ""},
+		{vppFamilyIP6, l3vpnRedTable, l3vpnRedFRRV6Prefix, l3vpnBlueFRRV6Prefix},
+		{vppFamilyIP6, l3vpnRedTable, l3vpnOverlapFRRV6Prefix, ""},
 		{"ip", l3vpnBlueTable, l3vpnBlueFRRV4Prefix, l3vpnRedFRRV4Prefix},
 		{"ip", l3vpnBlueTable, l3vpnOverlapFRRV4Prefix, ""},
-		{"ip6", l3vpnBlueTable, l3vpnBlueFRRV6Prefix, l3vpnRedFRRV6Prefix},
-		{"ip6", l3vpnBlueTable, l3vpnOverlapFRRV6Prefix, ""},
+		{vppFamilyIP6, l3vpnBlueTable, l3vpnBlueFRRV6Prefix, l3vpnRedFRRV6Prefix},
+		{vppFamilyIP6, l3vpnBlueTable, l3vpnOverlapFRRV6Prefix, ""},
 	}
 	for _, c := range checks {
-		cmd := vppctlCommand("show", c.vppFamily, "fib", "table", c.table)
+		cmd := vppctlCommand(ipActionShow, c.vppFamily, vppCommandFIB, ipOptionTable, c.table)
 		desc := "VPP " + c.vppFamily + " table " + c.table + " holds " + c.present + " with MPLS label push"
 		if err := waitPeerVerdict(ctx, lab, "ze", cmd, l3vpnWaitTimeout, time.Second, desc,
 			func(output string) error {
@@ -146,9 +146,9 @@ func waitL3VPNVPPFIBIsolation(ctx context.Context, lab interoplab.CheckerLab) er
 		forbidden []string
 	}{
 		{"ip", []string{l3vpnRedZeV4Prefix, l3vpnBlueZeV4Prefix, l3vpnRedFRRV4Prefix, l3vpnBlueFRRV4Prefix, l3vpnOverlapFRRV4Prefix}},
-		{"ip6", []string{l3vpnRedZeV6Prefix, l3vpnBlueZeV6Prefix, l3vpnRedFRRV6Prefix, l3vpnBlueFRRV6Prefix, l3vpnOverlapFRRV6Prefix}},
+		{vppFamilyIP6, []string{l3vpnRedZeV6Prefix, l3vpnBlueZeV6Prefix, l3vpnRedFRRV6Prefix, l3vpnBlueFRRV6Prefix, l3vpnOverlapFRRV6Prefix}},
 	} {
-		out, err := lab.Query(ctx, "ze", vppctlCommand("show", famCheck.vppFamily, "fib", "table", "0"), nil)
+		out, err := lab.Query(ctx, "ze", vppctlCommand(ipActionShow, famCheck.vppFamily, vppCommandFIB, ipOptionTable, "0"), nil)
 		if err != nil {
 			return err
 		}
@@ -213,7 +213,7 @@ func requireL3VPNVPPEndToEndPings(ctx context.Context, lab interoplab.CheckerLab
 		{l3vpnBlueName, "-6", l3vpnOverlapFRRV6IP, l3vpnOverlapZeV6IP, "FRR->ZeVPP VRF blue IPv6 overlap"},
 	}
 	for _, p := range pings {
-		cmd := []string{"ip", "vrf", "exec", p.vrf, cmdPing, p.afFlag, "-n", "-c", "3", "-W", "2", "-I", p.src, p.dst}
+		cmd := []string{"ip", l3vpnIPVRF, l3vpnIPVRFExec, p.vrf, cmdPing, p.afFlag, "-n", "-c", "3", "-W", "2", "-I", p.src, p.dst}
 		if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, 30*time.Second, time.Second, p.desc,
 			func(_ string) error { return nil }); err != nil {
 			return fmt.Errorf("%s (%s -> %s): %w", p.desc, p.src, p.dst, err)
@@ -226,7 +226,7 @@ func requireL3VPNVPPEndToEndPings(ctx context.Context, lab interoplab.CheckerLab
 		{l3vpnRedName, l3vpnRedFRRV4IP, l3vpnBlueZeV4IP},
 		{l3vpnBlueName, l3vpnBlueFRRV4IP, l3vpnRedZeV4IP},
 	} {
-		cmd := []string{"ip", "vrf", "exec", isolated.vrf, cmdPing, "-4", "-n", "-c", "1", "-W", "1", "-I", isolated.src, isolated.dst}
+		cmd := []string{"ip", l3vpnIPVRF, l3vpnIPVRFExec, isolated.vrf, cmdPing, "-4", "-n", "-c", "1", "-W", "1", "-I", isolated.src, isolated.dst}
 		if _, err := lab.Query(ctx, peerFRR, cmd, nil); err == nil {
 			return fmt.Errorf("FRR VRF %s reached VPP sibling VRF target %s", isolated.vrf, isolated.dst)
 		}

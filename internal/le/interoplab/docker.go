@@ -912,7 +912,10 @@ func (d *Docker) probeLinkTools(ctx context.Context, image string) error {
 
 // runContainer starts one peer at a deterministic address on the selected
 // network, through createAndStart, and answers how long each step took.
-func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerConfig) (containerPhases, error) {
+func (d *Docker) runContainer(ctx context.Context, network Network, peer *PeerConfig) (containerPhases, error) {
+	if peer == nil {
+		return containerPhases{}, errors.New("peer is nil")
+	}
 	if peer.Name == "" {
 		return containerPhases{}, errors.New("peer name is empty")
 	}
@@ -1089,7 +1092,10 @@ func (e *containerPhaseError) Unwrap() error { return e.err }
 // runContainerFailure names a failed start of peer: under a Ze AppArmor
 // profile the start itself is where an unloaded profile shows, because the
 // profile list was unreadable or the daemon's kernel differs from this one.
-func (d *Docker) runContainerFailure(peer PeerConfig, confined bool, err error) error {
+func (d *Docker) runContainerFailure(peer *PeerConfig, confined bool, err error) error {
+	if peer == nil {
+		return err
+	}
 	if peer.WritableNetSysctl {
 		if profile, registered := LookupAppArmorProfile(NetSysctlAppArmorProfileName); registered {
 			if unapplied := labAppArmorUnapplied(d.owner.goos, profile, err); unapplied != nil {

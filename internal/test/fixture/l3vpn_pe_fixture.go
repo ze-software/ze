@@ -83,18 +83,19 @@ const (
 	l3vpnPEUnmatchV6Pfx = "2001:db8:99::/48"
 	l3vpnPEUnmatchV6Lbl = uint32(399)
 
-	l3vpnPERDCustA   = "65000:10"
-	l3vpnPERDCustB   = "65000:20"
-	l3vpnPERDStatic  = "65000:30"
-	l3vpnPERTCustA   = "65000:10"
-	l3vpnPERTCustB   = "65000:20"
-	l3vpnPERTStatic  = "65000:30"
-	l3vpnPERTUnmatch = "65000:99"
+	l3vpnPERDCustA     = "65000:10"
+	l3vpnPERDRemoteRed = "65001:10"
+	l3vpnPERDCustB     = "65000:20"
+	l3vpnPERDStatic    = "65000:30"
+	l3vpnPERTCustA     = "65000:10"
+	l3vpnPERTCustB     = "65000:20"
+	l3vpnPERTStatic    = "65000:30"
+	l3vpnPERTUnmatch   = "65000:99"
 
 	l3vpnPEFamVPNv4 = "ipv4/mpls-vpn"
 	l3vpnPEFamVPNv6 = "ipv6/mpls-vpn"
 
-	l3vpnPEPeerListeningToken = "L3VPN-PE-PEER: listening on "
+	l3vpnPEPeerListeningBanner = "L3VPN-PE-PEER: listening on "
 )
 
 type l3vpnPEPeerUpdate struct {
@@ -222,7 +223,10 @@ func (s *l3vpnPEPeerServer) handleConnection(ctx context.Context, conn net.Conn)
 			s.recordReceivedUpdate(payload)
 		case msgtype.TypeNOTIFICATION:
 			return
+		case msgtype.TypeOPEN, msgtype.TypeROUTEREFRESH:
+			continue
 		default:
+			// Open wire message type set; ignore unexpected codes.
 			continue
 		}
 	}
@@ -294,7 +298,7 @@ func l3vpnPeerRoutesForMode(vppOnly, sendV6Transport bool) []l3vpnVPPRouteSpec {
 		return []l3vpnVPPRouteSpec{
 			{
 				af:          l3vpnPEFamVPNv4,
-				rd:          "65001:10",
+				rd:          l3vpnPERDRemoteRed,
 				prefix:      "10.99.0.0/24",
 				nextHop:     l3vpnPECoreTransportV4Addr,
 				labels:      []uint32{l3vpnPECustAV4Lbl},
@@ -302,7 +306,7 @@ func l3vpnPeerRoutesForMode(vppOnly, sendV6Transport bool) []l3vpnVPPRouteSpec {
 			},
 			{
 				af:          l3vpnPEFamVPNv6,
-				rd:          "65001:10",
+				rd:          l3vpnPERDRemoteRed,
 				prefix:      "2001:db8:99::/48",
 				nextHop:     "::ffff:" + l3vpnPECoreTransportV4Addr,
 				labels:      []uint32{l3vpnPECustAV6Lbl},
@@ -311,7 +315,7 @@ func l3vpnPeerRoutesForMode(vppOnly, sendV6Transport bool) []l3vpnVPPRouteSpec {
 			{
 				af:          l3vpnPEFamVPNv4,
 				rd:          "65001:98",
-				prefix:      "10.98.0.0/24",
+				prefix:      fibWithholdPrefix,
 				nextHop:     l3vpnPECoreTransportV4Addr,
 				labels:      []uint32{l3vpnPEUnmatchV4Lbl},
 				routeTarget: l3vpnPERTUnmatch,
@@ -323,8 +327,8 @@ func l3vpnPeerRoutesForMode(vppOnly, sendV6Transport bool) []l3vpnVPPRouteSpec {
 		v6NH = l3vpnPECoreTransportV6Addr
 	}
 	return []l3vpnVPPRouteSpec{
-		{af: l3vpnPEFamVPNv4, rd: "65001:10", prefix: l3vpnPECustAV4Pfx, nextHop: l3vpnPECoreTransportV4Addr, labels: []uint32{l3vpnPECustAV4Lbl}, routeTarget: l3vpnPERTCustA},
-		{af: l3vpnPEFamVPNv6, rd: "65001:10", prefix: l3vpnPECustAV6Pfx, nextHop: v6NH, labels: []uint32{l3vpnPECustAV6Lbl}, routeTarget: l3vpnPERTCustA},
+		{af: l3vpnPEFamVPNv4, rd: l3vpnPERDRemoteRed, prefix: l3vpnPECustAV4Pfx, nextHop: l3vpnPECoreTransportV4Addr, labels: []uint32{l3vpnPECustAV4Lbl}, routeTarget: l3vpnPERTCustA},
+		{af: l3vpnPEFamVPNv6, rd: l3vpnPERDRemoteRed, prefix: l3vpnPECustAV6Pfx, nextHop: v6NH, labels: []uint32{l3vpnPECustAV6Lbl}, routeTarget: l3vpnPERTCustA},
 		{af: l3vpnPEFamVPNv4, rd: "65001:20", prefix: l3vpnPECustBV4Pfx, nextHop: l3vpnPECoreTransportV4Addr, labels: []uint32{l3vpnPECustBV4Lbl}, routeTarget: l3vpnPERTCustB},
 		{af: l3vpnPEFamVPNv6, rd: "65001:20", prefix: l3vpnPECustBV6Pfx, nextHop: v6NH, labels: []uint32{l3vpnPECustBV6Lbl}, routeTarget: l3vpnPERTCustB},
 		{af: l3vpnPEFamVPNv4, rd: "65001:30", prefix: l3vpnPEStaticV4Pfx, nextHop: l3vpnPECoreTransportV4Addr, labels: []uint32{l3vpnPEStaticV4Lbl}, routeTarget: l3vpnPERTStatic},
@@ -491,12 +495,12 @@ func l3vpnExtractWireRTs(attrs []byte) ([]string, bool) {
 }
 
 func l3vpnBuildPeerOpen(asn uint32, routerID netip.Addr) *message.Open {
-	var caps []byte
+	caps := make([]byte, 0, 38)
 	for _, fam := range [][2]uint16{{1, 1}, {1, 4}, {2, 4}, {1, 128}, {2, 128}} {
 		caps = append(caps, 1, 4, byte(fam[0]>>8), byte(fam[0]), 0, byte(fam[1]))
 	}
-	caps = append(caps, 2, 0) // Route Refresh
-	caps = append(caps, 65, 4, byte(asn>>24), byte(asn>>16), byte(asn>>8), byte(asn))
+	// Route Refresh (code 2) followed by 4-Octet AS (code 65).
+	caps = append(caps, 2, 0, 65, 4, byte(asn>>24), byte(asn>>16), byte(asn>>8), byte(asn))
 
 	optParams := make([]byte, 2+len(caps))
 	optParams[0] = 2 // Capabilities Optional Parameter
@@ -639,7 +643,7 @@ func l3vpnPEPeerDriver(ctx context.Context, args []string) error {
 	defer srv.stop()
 
 	var msg textbuf.Buffer
-	msg.Str(l3vpnPEPeerListeningToken).Str(addrLoopback).Byte(':').Int(int64(port)).Byte('\n')
+	msg.Str(l3vpnPEPeerListeningBanner).Str(addrLoopback).Byte(':').Int(int64(port)).Byte('\n')
 	if err := msg.StdErr(); err != nil {
 		return err
 	}

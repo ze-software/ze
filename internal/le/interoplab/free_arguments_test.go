@@ -34,7 +34,7 @@ func TestFreeArgumentsRefuseNameAndOwnerLabels(t *testing.T) {
 		t.Run(strings.Join(arguments, " "), func(t *testing.T) {
 			runner := &recordingRunner{}
 			docker := newDocker(runner)
-			peer := PeerConfig{Name: "peer", Container: "lab-peer", Image: "peer-image", Host: 3, Arguments: arguments}
+			peer := &PeerConfig{Name: "peer", Container: "lab-peer", Image: "peer-image", Host: 3, Arguments: arguments}
 			_, err := docker.runContainer(t.Context(), labNetwork(), peer)
 			if err == nil || !strings.Contains(err.Error(), "BUG") || !strings.Contains(err.Error(), "PeerConfig.Arguments") {
 				t.Errorf("runContainer error = %v, want a BUG naming PeerConfig.Arguments", err)
@@ -50,7 +50,7 @@ func TestFreeArgumentsRefuseNameAndOwnerLabels(t *testing.T) {
 	}
 	for _, arguments := range freeFlagArguments {
 		runner := &recordingRunner{}
-		peer := PeerConfig{Name: "peer", Container: "lab-peer", Image: "peer-image", Host: 3, Arguments: arguments}
+		peer := &PeerConfig{Name: "peer", Container: "lab-peer", Image: "peer-image", Host: 3, Arguments: arguments}
 		if _, err := newDocker(runner).runContainer(t.Context(), labNetwork(), peer); err != nil {
 			t.Errorf("%q was refused: %v", arguments, err)
 		}

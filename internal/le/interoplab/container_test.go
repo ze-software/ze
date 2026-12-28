@@ -516,7 +516,7 @@ func TestRunPeerContainerDevicesAndWritableNetSysctl(t *testing.T) {
 	network := Network{Name: "ze-net", IPv4: netip.MustParsePrefix("172.30.0.0/24")}
 
 	runner := labDaemon(t, withAppArmor, NetSysctlAppArmorProfileName+" (enforce)\n")
-	if _, err := newDocker(runner).runContainer(t.Context(), network, PeerConfig{
+	if _, err := newDocker(runner).runContainer(t.Context(), network, &PeerConfig{
 		Name:              "ze",
 		Container:         "ze-vpp-pe",
 		Image:             "ze-vpp-deployment",
@@ -544,7 +544,7 @@ func TestRunPeerContainerDevicesAndWritableNetSysctl(t *testing.T) {
 	}
 
 	emptyRunner := &recordingRunner{}
-	if _, err := newDocker(emptyRunner).runContainer(t.Context(), network, PeerConfig{
+	if _, err := newDocker(emptyRunner).runContainer(t.Context(), network, &PeerConfig{
 		Name:      "ze",
 		Container: "ze-vpp-pe",
 		Image:     "ze-vpp-deployment",

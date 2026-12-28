@@ -79,7 +79,7 @@ func unsettledStarts() map[string]func(context.Context, *Docker) (string, error)
 		"lab peer": func(ctx context.Context, d *Docker) (string, error) {
 			const name = "ze-interop-frr-1"
 			network := Network{Name: "ze-interop-net-1", IPv4: netip.MustParsePrefix("172.30.0.0/24")}
-			_, err := d.runContainer(ctx, network, PeerConfig{Name: "frr", Container: name, Image: "frr:test", Host: 2})
+			_, err := d.runContainer(ctx, network, &PeerConfig{Name: "frr", Container: name, Image: "frr:test", Host: 2})
 			if !ContainerMayExist(err) {
 				return name, err
 			}

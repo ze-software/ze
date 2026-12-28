@@ -592,7 +592,7 @@ func (s Suite) runScenario(ctx context.Context, plan ScenarioPlan, references ma
 	for index := range peers {
 		peer := &peers[index]
 		phase = PhaseSetup
-		phases, runErr := s.Docker.runContainer(ctx, network, *peer)
+		phases, runErr := s.Docker.runContainer(ctx, network, peer)
 		// A failed `docker create` can leave the container it made, and a
 		// failed `docker start` always does, so the name is this run's to
 		// remove once docker ran, unless the daemon refused it as taken; a
