@@ -373,21 +373,32 @@ Each routing protocol enables stop drain with its own `drain-on-shutdown` leaf
 (all default to `0` seconds, so stops stay fast until configured, and commit
 verification refuses values above the 60 s daemon drain ceiling):
 
-- `bgp drain-on-shutdown <seconds>`: tags covered routes with RFC 8326
+- `bgp drain-on-shutdown <seconds>`: configured on top-level `bgp`; tags covered routes with RFC 8326
   `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` on iBGP copies) and
   replays `bgp-rib` before Cease 6/2; stays silent on `request restart`,
   `ze signal restart`, `request reboot`, and `ze signal reboot`.
-- `ospf drain-on-shutdown <seconds>`: advertises RFC 6987 `MaxLinkMetric`
+- `ospf drain-on-shutdown <seconds>`: configured per instance (top-level or inside `network instance`); advertises RFC 6987 `MaxLinkMetric`
   (`0xffff`) across OSPFv2/OSPFv3 plus raised external (`0xfffffe` E2,
   `0x7fffff` E1) and stub (`0xffff`) metrics across the default instance and
   every configured named network instance concurrently within the shared stop
   deadline; on `restart`/`reboot` with the restarter role enabled, originates
   RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits
   for neighbor acknowledgments.
-- `isis drain-on-shutdown <seconds>`: sets RFC 3787 overload in LSP 0 plus
+- `isis drain-on-shutdown <seconds>`: configured per instance (top-level or inside `network instance`); sets RFC 3787 overload in LSP 0 plus
   raised IP reachability metrics (`0x7f000000` wide, `63` narrow) on both
   `stop` and `restart`, draining the default instance and every configured
   named network instance concurrently within the shared stop deadline.
+
+These same per-protocol `drain-on-shutdown` timers also drive **scoped pre-teardown
+drains** when a live configuration reload (`commit` or `ze signal reload`) deletes a
+non-default network instance or changes its `table` ID. Only the deleted or renumbered
+instances are drained, closed, and withdrawn before dataplane VRF teardown; `default` and
+all surviving instances remain untagged and online, and scoped live drains do not prevent
+later instance reloads or the final whole-daemon stop drain on `SIGTERM` or `ze signal stop`.
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
+<!-- source: internal/component/plugin/server/drain.go -- Server.BeginInstanceDrain -->
+<!-- source: pkg/plugin/sdk/sdk_drain.go -- drainWorker.admit -->
+<!-- source: internal/component/bgp/reactor/drain.go -- Reactor.RunInstanceDrain -->
 
 `systemctl stop ze` and `systemctl restart ze` both send `SIGTERM` and therefore
 run the stop drain before stopping the daemon; use `request restart` or

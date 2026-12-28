@@ -64,6 +64,8 @@ network {
 | `isis` | [IS-IS](isis.md#is-is-in-a-network-instance) (Level 1 and Level 2, IPv4 and IPv6) inside the instance |
 | `ospf` | [OSPF](ospf.md#ospf-in-a-network-instance) (OSPFv2 and OSPFv3, including single-hop BFD) inside the instance |
 | `bgp` | Unicast [BGP](#bgp-in-a-network-instance) (`ipv4/unicast` and `ipv6/unicast`, filters, AIGP, TCP-MD5, GTSM, CoPP, BFD, and Graceful Restart) inside the instance |
+| `route-distinguisher` | Unique RFC 4364 [Route Distinguisher](#l3vpn-pe-in-a-network-instance) for L3VPN PE VRFs (`ze_bgp` builds) |
+| `route-target` | L3VPN [Route Target](#l3vpn-pe-in-a-network-instance) policy (`import`, `export`, `both`, `allow-ce`) connecting this instance to backbone `ipv4/mpls-vpn` and `ipv6/mpls-vpn` (`ze_bgp` builds) |
 | `redistribute` | The [redistribution rules](redistribution.md#rules-in-a-network-instance) of the instance, such as `destination bgp { import static; }`, `destination ospf { import kernel; }`, or `destination isis { import static; }` |
 | `import` | Cross-instance [route leaking](#cross-instance-route-leaking), such as `from default { ipv4 { filters [ ALLOW ]; final deny; } }` |
 
@@ -203,16 +205,165 @@ and referenced by name.
   local address are refused naming the instance and peer, while runtime address loss holds
   only that instance's peer dormant. Planned restarts store per-table deadlines in the `ZGR2`
   restart marker so each instance advertises its own Restart and Forwarding State bits.
-- **Default-only refusals:** Non-unicast families (`l2vpn/evpn`, L3VPN, FlowSpec, and the
-  other non-unicast families), default-only plugins (`bmp`, `ls-export`, `epe`, `healthcheck`,
-  `watchdog`), router-global `as-notation`, and external plugins not pinned to the instance
-  are refused by name with the exact `delete` command that fixes the configuration.
+- **Default-only refusals:** Inside an instance `bgp` block, Ze refuses non-unicast families (`l2vpn/evpn`, `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, FlowSpec, and others). It also refuses default-only plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), router-global `as-notation`, and unpinned external plugins. Each refusal names the exact `delete` command that fixes the configuration. Backbone `ipv4/mpls-vpn` and `ipv6/mpls-vpn` sessions run in `default` and connect to instances through [L3VPN PE configuration](#l3vpn-pe-in-a-network-instance).
 <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks, checkInstanceBGPFamilies, checkInstanceBGPPlugins -->
 <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
 <!-- source: internal/component/config/storage/restart_record.go -- restartTableSlot, restartMarkerRecord.encode -->
 <!-- source: internal/component/gtsm/instance.go -- SetPeersForInstance, FilterTablesForInstances -->
 <!-- source: internal/plugins/copp/translate.go -- translatePolicy -->
 <!-- source: internal/component/bgp/reactor/peer_bfd.go -- bfdRequestFor -->
+
+## L3VPN PE in a network instance
+
+A named network instance acts as an RFC 4364 and RFC 4659 Layer 3 VPN Provider
+Edge (PE) when BGP is compiled in (`ze_bgp`). Configure `route-distinguisher`
+and `route-target` on the customer instance, configure `ipv4/mpls-vpn` and
+`ipv6/mpls-vpn` on backbone peers in `bgp`, and configure `ldp` (or labeled MPLS
+underlay routes) in `default`.
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- augment /network-instance:network/network-instance:instance -->
+
+```ze
+interface {
+    backend kernel
+    ethernet eth0 {
+        unit 0 {
+            mpls {
+                enabled true
+            }
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 10.10.0.1/24 ]
+            }
+            ipv6 {
+                address [ 2001:db8:10::1/64 ]
+            }
+        }
+    }
+}
+ldp {
+    lsr-id 192.0.2.1
+    transport-address 192.0.2.1
+    interfaces eth0
+}
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer remote-pe {
+        connection {
+            local { ip 192.0.2.1 }
+            remote { ip 192.0.2.2 }
+        }
+        session {
+            asn { remote 65000 }
+            family {
+                ipv4/mpls-vpn {
+                    prefix { maximum 1000 }
+                }
+                ipv6/mpls-vpn {
+                    prefix { maximum 1000 }
+                }
+            }
+        }
+        filter {
+            import { final accept }
+            export { final accept }
+        }
+    }
+}
+network {
+    instance cust-a {
+        table 1001
+        interface [ eth1 ]
+        route-distinguisher 65000:10
+        route-target {
+            both [ 65000:10 ]
+        }
+        bgp {
+            router-id 10.10.0.1
+            session {
+                asn {
+                    local 65000
+                }
+            }
+            peer ce-a {
+                connection {
+                    local { ip 10.10.0.1 }
+                    remote { ip 10.10.0.2 }
+                }
+                session {
+                    asn { remote 65010 }
+                    family {
+                        ipv4/unicast {
+                            prefix { maximum 1000 }
+                        }
+                        ipv6/unicast {
+                            prefix { maximum 1000 }
+                        }
+                    }
+                }
+                filter {
+                    import { final accept }
+                    export { final accept }
+                }
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef route-target, grouping route-target-policy -->
+
+- **`route-distinguisher`:** Accepts RFC 4364 Type 0, Type 1, and Type 2 formats
+  (`<asn>:<n>`, `<asdot>:<n>`, or `<ipv4>:<n>`). Each exporting instance must
+  configure a unique `route-distinguisher`.
+- **`route-target` (`import`, `export`, `both`, `allow-ce`):** `both` expands
+  into canonical `import` and `export` lists on load, `ze config fmt`, and
+  commit so later single-direction edits preserve the other direction.
+- **CE BGP versus non-BGP customer VRFs:** An instance with a `bgp` block
+  exchanges customer routes with CE peers. It shares `attrpool.Handle` values
+  zero-copy across `default` VPN tables. By default, Ze strips all CE Route
+  Targets before it attaches `export` Route Targets (RFC 4364 Section 4.3.1).
+  List permitted targets under `allow-ce` to keep matching CE Route Targets and
+  drop unauthorized routes. Customer instances without `bgp` export connected,
+  static, OSPF, and IS-IS routes from the VRF Loc-RIB. They install imported
+  VPN routes back into that table and block re-export loops.
+- **Same-PE and MPLS backbone forwarding:** Matching `export` and `import` Route
+  Targets between two local instances install direct cross-VRF routes
+  (`NextHopTableID`). Local cross-VRF routes carry no MPLS label (RFC 4364
+  Section 4.3.6). For remote PE routes, `bgp-rib` allocates one `OpPop` MPLS
+  label per `(VRF, AF)` (`100000..1048575`, `mplsfib.SourceL3VPN`). It installs
+  both pop routes through `ze-plugin:mpls-fib-apply` before it originates VPNv4
+  or VPNv6 routes. It also unmaps RFC 4659 Section 3.2.1.2 `::ffff:a.b.c.d` next
+  hops so `sysrib` stacks `[transport, vpn]` labels.
+<!-- source: internal/component/config/route_target_both.go -- ExpandRouteTargetBoth -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_pe.go -- l3vpnPEController, vpnLocRIBInstance -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_config.go -- parseL3VPNPluginConfig -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_export.go -- overrideEntryExtCommunities, sanitizeCEExtCommunities -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_import.go -- vpnImportStore, applyDefaultVPNBestSnapshot -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go -- ensureNonBGPVRF, applyNonBGPRouteBatch -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_label.go -- l3vpnLabelAllocator, EnsureVRFLabels -->
+<!-- source: internal/component/sysrib/nhresolver.go -- unmapNextHop, ResolveWithTransport -->
+
+Inspect configured RD and RT values, installed MPLS pop entries, and label
+allocation health with three commands:
+
+| Command | What to check |
+|---------|---------------|
+| `show network instance` | Shows `route-distinguisher`, `route-target-import`, `route-target-export`, and `route-target-allow-ce` on each configured row |
+| `show mpls forwarding` | Lists the active per-`(VRF, AF)` `pop` entries in Linux `l3mdev` or VPP MPLS table `0` |
+| `show doctor` | Reports `doctor-bgp-l3vpn-label` if `fib dummy` is active, labels are exhausted, or the dataplane rejects an `OpPop` install |
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- showNetworkInstanceRow, buildNetworkInstanceRow -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_doctor.go -- codeDoctorBGPL3VPNLabel, checkL3VPNLabelWriter -->
 
 ## See the instances
 
@@ -333,6 +484,44 @@ pass. Move such an interface when a short loss is acceptable.
 [Policy routing](policy-routing.md#a-commit-that-moves-an-interface) has the details, and the
 `ze show doctor` findings when a drop does not end.
 
+## Live add, change, and deletion of an instance
+
+You can add, modify, or delete a named network instance (and change its `table`) on a
+running router through `commit` or `ze signal reload` without restarting Ze.
+
+- **Non-disruptive guarantee:** Adding, modifying, or deleting a named instance leaves
+  `default` and every surviving instance online—their BGP/IGP/BFD sessions, routes,
+  management listeners, and unchanged top-level firewall tables (`ze_*`) stay intact with
+  no table recreation or packet-counter reset.
+- **Pre-teardown graceful drain:** When a commit deletes a named instance or changes its
+  `table`, Ze first validates the entire candidate configuration. Once validated, Ze runs
+  an instance-scoped graceful drain (`drain-on-shutdown`) for the removed or renumbered
+  instances only: BGP advertises `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` to
+  iBGP peers) before closing with Cease `Administrative Shutdown`, OSPF floods `MaxLinkMetric`,
+  IS-IS sets the Overload bit, and BFD sends `AdminDown`. Protocols with `drain-on-shutdown`
+  left at `0` complete immediately without waiting.
+- **Ordered teardown before dataplane delete:** After the scoped drain, Ze closes any
+  management or service listeners bound to the removed instance and withdraws its routes
+  from `bgp-rib`, `connected`, `sysrib`, and the kernel or VPP FIB before deleting the
+  Linux VRF device (restoring Linux local rule `0` when the last named instance leaves) or
+  VPP IP table. Recreating the same instance name or `table` in a subsequent commit starts
+  cleanly.
+- **Repeatable scoped drain:** Live instance drains do not prevent later instance-scoped
+  drains or the final whole-daemon stop drain on `SIGTERM` or `ze signal stop`. An
+  operating-system stop signal that arrives mid-instance-drain preempts the instance wait
+  and proceeds straight into daemon shutdown.
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- listenerMigrator.closeRemovedInstanceListeners -->
+<!-- source: internal/core/networkinstance/config.go -- RemovedOrTableChangedInstances -->
+<!-- source: internal/component/plugin/server/drain.go -- Server.BeginInstanceDrain -->
+<!-- source: pkg/plugin/sdk/sdk_drain.go -- drainWorker.admit -->
+<!-- source: internal/component/bgp/reactor/drain.go -- Reactor.RunInstanceDrain -->
+<!-- source: internal/component/bgp/reactor/instance.go -- Reactor.ConfigureInstance, Reactor.RemoveInstance -->
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime.drainTargetsFor, ospfRuntime.retireInstancesForTx -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime.drainEnginesFor, isisRuntime.retireInstancesForTx -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- fibVPP.delVPPRoute, fibVPP.retireTables -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply -->
+
 ## Move the card you manage the router through
 
 SSH, the web interface, the looking glass, gRPC, gNMI, MCP, and Prometheus can each listen
@@ -411,6 +600,10 @@ apply with a reload, so use `commit confirmed` for this change every time.
   `bgp-filter-irr`, `bgp-rs`, `bgp-rr`, `bgp-gr`, `bgp-role`, `bgp-filter-community`,
   `bgp-filter-path-asn`, `bgp-filter-family`, `bgp-rpki-decorator`, `bgp-aigp`, and
   capability plugins).
+- [L3VPN PE](#l3vpn-pe-in-a-network-instance) (`route-distinguisher` and
+  `route-target { import; export; both; allow-ce; }`) for CE BGP VRFs and
+  non-BGP customer VRFs. Customer routes exchange with `ipv4/mpls-vpn` and
+  `ipv6/mpls-vpn` peers in `default` or with local VRFs.
 - [Policy routing](policy-routing.md#interfaces-of-a-network-instance). A policy names the
   interfaces, its next hop is on a network of the same instance, or its action steers into
   another instance with `then { network-instance <name>; accept|continue; }`.
@@ -539,7 +732,8 @@ network {
 
 ## What runs in the default instance only
 
-- Non-unicast BGP families (`l2vpn/evpn`, VPNv4/VPNv6, FlowSpec, labeled-unicast, BGP-LS, MVPN, RTC, MUP, VPLS, SR Policy), default-only BGP plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), and router-global `bgp as-notation`
+- Non-unicast BGP families (`l2vpn/evpn`, FlowSpec, labeled-unicast, BGP-LS, MVPN, RTC, MUP, VPLS, SR Policy). Backbone `ipv4/mpls-vpn` and `ipv6/mpls-vpn` sessions run in `default` and connect to named instances through `route-distinguisher` and `route-target`
+- Default-only BGP plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`) and router-global `bgp as-notation`
 - LDP, RSVP-TE and VRRP
 - IS-IS `filter import`, SRv6 locator publication (`locator-origin`), and BGP-LS export
 - OSPF `filter import`, Segment Routing (`segment-routing` and `fast-reroute mode ti-lfa`), opaque consumers (`opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`), `ldp-sync`, and OSPFv3 `ipsec`
@@ -579,7 +773,8 @@ Each refusal names the setting, the reason and the command that corrects it.
 | An interface in two instances | An interface belongs to one instance only |
 | A service, default-instance BGP peer, or default-only protocol that uses an interface of a named instance, or an address that only such an interface has | It works in the default instance only, so nobody would reach it. Configure the peer inside `network { instance <name> { bgp { ... } } }` instead |
 | An outbound management client (`RADIUS`, `TACACS+`, `NTP`, `syslog`, `system name-server`, `system irr`, `dns-resolver forward`, `RPKI cache-server`, or `BMP sender collector`) whose `source-address`, `%<iface>` link-local target zone, or `source-listener` belongs to a different `network-instance` | Every outbound connection must originate from and target interfaces within its own configured `network-instance` |
-| A non-unicast family (`l2vpn/evpn`, FlowSpec, VPNv4/VPNv6, and others), a default-only plugin (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), router-global `as-notation`, or a missing `router-id` inside `network { instance <name> { bgp { ... } } }` | Named-instance BGP supports `ipv4/unicast`, `ipv6/unicast`, filters, AIGP, and VRF-capable plugins (plus external endpoints pinned to that instance), and requires its own `router-id`. Each refusal prints the exact `delete` or `set` fix |
+| A duplicate `route-distinguisher` across two instances, `route-target export` without `route-distinguisher`, malformed RD/RT syntax, or L3VPN settings on an instance missing `table` | Each exporting L3VPN VRF needs a unique `route-distinguisher`, a routing `table` in `1000..1999`, and valid RFC 4364 or RFC 4360 values. Each refusal prints the exact `set` fix |
+| A non-unicast family (`l2vpn/evpn`, FlowSpec, `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, and others), a default-only plugin (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), router-global `as-notation`, or a missing `router-id` inside `network { instance <name> { bgp { ... } } }` | Named-instance BGP supports `ipv4/unicast`, `ipv6/unicast`, filters, AIGP, and VRF-capable plugins. It also requires its own `router-id`. Put `ipv4/mpls-vpn` and `ipv6/mpls-vpn` in top-level `bgp`, with `route-distinguisher` and `route-target` on the instance. Each refusal prints the exact `delete` or `set` fix |
 | A commit that deletes an interface address bound by a BGP peer in that instance | The peer's local address would disappear from its instance. Remove the peer or change its `local ip` (both can happen in one commit) |
 | A listener entry with `network-instance` for a default-only service (`bus hub`, `as112`, `geodns`, `dns-resolver`, `l2tp`, BMP receiver, REST), or a loopback-bound listener in a named instance (`127.0.0.1`, `::1`, `web insecure true`, or `mcp` without `bind-remote true`) | Only the seven VRF-capable management services (SSH, web, looking glass, gRPC, gNMI, MCP, Prometheus) can listen in a named instance, and Ze gives a VRF device no loopback address. See [Network instance of a listener](configuration.md#network-instance-of-a-listener) |
 | A commit that opens a management listener in an instance whose Linux device does not exist | Nobody could reach that listener |

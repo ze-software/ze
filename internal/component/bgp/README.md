@@ -38,7 +38,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `cli/yang` — Embedded YANG schema module for BGP CLI tool commands.
 - `config` — BGP configuration tree resolution (`ResolveBGPTree`), peer/group inheritance, implied filters, and doctor checks.
 - `configjson` — BGP config JSON traversal, capability declaration extractors, and the registry where a plugin names the peers it keeps down.
-- `drainverdict` — RFC 8326 stop-drain wire rewrite verdicts (`GRACEFUL_SHUTDOWN`, `LOCAL_PREF` 0).
+- `drainverdict` — RFC 8326 stop-drain and instance-scoped live-drain wire rewrite verdicts (`GRACEFUL_SHUTDOWN`, `LOCAL_PREF` 0).
 - `filter` — Route filtering helpers based on attribute matching rules.
 - `filterapi` — Near-leaf policy, implied-filter, internal-session, and attribute-modification contracts shared without import cycles.
 - `filterapi/filterapitest` — Shared test double for `filterapi.DefinitionNotifier`.
@@ -48,10 +48,10 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `importobserve` — Opt-in pre-import route observation hooks.
 - `message` — BGP message parsing and buffer-first building for OPEN, UPDATE, KEEPALIVE, NOTIFICATION, and ROUTE-REFRESH.
 - `nlriconfig` — Configured BGP NLRI row codec (`bgp-nlri`), shared named-field YANG payload helpers (`Fields`, `Payload`, `Set`), and route row reader/formatter.
-- `plugin` — BGP subsystem registration (`register.go`), drain lifecycle, and coordinator attachment.
+- `plugin` — BGP subsystem registration (`register.go`), whole-daemon and instance-scoped drain lifecycle, decomposed dynamic instance operations, and coordinator attachment.
 - `policychain` — In-process BGP policy filter chain compiler, evaluator, and external `filter-update` bridge.
 - `policyview` — Lazy read-after-set route view over `WireUpdate` with atomic tentative overlay journal.
-- `reactor` — BGP reactor event loop, peer session management, read/write loops, and recent-UPDATE cache.
+- `reactor` — Multi-VRF BGP reactor event loop, dynamic instance add/reconcile/remove (`ConfigureInstance`, `RemoveInstance`), scoped `RunInstanceDrain`, peer session management, read/write loops, and recent-UPDATE cache.
 - `reactor/filter` — Registration of the built-in loop-detection filter plugin entry and catalog metadata.
 - `reactor/filter/yang` — Embedded YANG schema module for the BGP loop-detection filter.
 - `reactor/loopdetect` — In-process AS-path loop-detection filter step, stage binding, and Prometheus metrics.

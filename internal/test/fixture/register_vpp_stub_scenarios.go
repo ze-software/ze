@@ -19,4 +19,5 @@ func init() {
 	Register("vpp/vpp-vrf-rebind", vppVRFStubRebindDriver)
 	Register("vpp/vpp-vrf-wireguard", vppVRFStubWireguardDriver)
 	Register("vpp/vpp-vrf-pipe", vppVRFStubPipeDriver)
+	Register("vpp/ni-vpp-dynamic", vppVRFStubDynamicDriver)
 }
