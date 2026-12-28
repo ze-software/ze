@@ -343,7 +343,7 @@ func (l *standaloneLab) configureRSVPTELinuxAndVPPNeighbors(upVPP, dnVPP string)
 func (l *standaloneLab) rsvpteWireFailureDiag(step string, err error) error {
 	var tb textbuf.Buffer
 	tb.Str("VPP/Linux wire failure diagnostics for ").Str(step).Str(":\n")
-	for _, cmd := range []string{"show trace max 5", "show errors", joined(ipShow, " lcp"), "show ip fib 10.91.9.1/32"} {
+	for _, cmd := range []string{"show trace max 20", "show errors", joined(ipShow, " interface"), joined(ipShow, " lcp"), "show ip fib 10.91.9.1/32"} {
 		out, ok := l.vppctl(l.vpp, cmd)
 		tb.Str("--- vppctl ").Str(cmd).Str(" (ok=").Bool(ok).Str(") ---\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
@@ -361,6 +361,8 @@ func (l *standaloneLab) rsvpteWireFailureDiag(step string, err error) error {
 		out, ok := l.containerText(l.vpp, argv...)
 		tb.Str("--- ").Str(strings.Join(argv, " ")).Str(" (ok=").Bool(ok).Str(") ---\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
+	peerOut, peerOK := l.containerText(l.peerB, "ip", "-s", ipLink, ipShow, ipDev, rsvptePeerDnDev)
+	tb.Str("--- peerB ip -s link show dev ").Str(rsvptePeerDnDev).Str(" (ok=").Bool(peerOK).Str(") ---\n").Str(strings.TrimSpace(peerOut)).Byte('\n')
 	diag := tb.String()
 	l.note(diag)
 	if unmet, ok := errors.AsType[*standaloneUnmet](err); ok {
@@ -377,6 +379,7 @@ func (l *standaloneLab) proveRSVPTESignalingSetup() (uint32, error) {
 	}
 	l.vppctl(l.vpp, "clear trace")
 	l.vppctl(l.vpp, "trace add af-packet-input 10")
+	l.vppctl(l.vpp, "trace add virtio-input 20")
 	relayedPath, err := l.captureAndSendRSVPFrame(l.peerB, rsvptePeerDnDev, l.peerA, rsvptePeerUpDev, pathFrame, rsvpWireMsgPath)
 	if err != nil {
 		return 0, l.rsvpteWireFailureDiag("relayed PATH", err)
