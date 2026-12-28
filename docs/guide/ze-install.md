@@ -412,7 +412,8 @@ process owns the store. It creates the `ze` user and group if missing,
 recursively transfers the store to `ze:ze`, transfers `/usr/local/lib/ze` to
 `ze:ze` on standalone installs, writes `/etc/systemd/system/ze.service` along
 with the VPP runtime setup (`ze-vpp@.service`, `/etc/polkit-1/rules.d/50-ze-vpp.rules`,
-`/etc/tmpfiles.d/ze-vpp.conf`, `/usr/local/libexec/ze-vhost-net.tmpfiles`, and
+`/etc/tmpfiles.d/ze-vpp.conf`, `/usr/local/libexec/ze-vhost-net.tmpfiles`,
+`/usr/local/libexec/ze-vpp-cards`, and
 `/etc/udev/rules.d/99-ze-vhost-net.rules`), runs `systemd-tmpfiles --create`,
 reloads udev, runs `systemctl daemon-reload`, and enables `ze.service` (leaving
 `ze-vpp@.service` disabled until Ze starts an instance). Storage ownership is strict
@@ -421,7 +422,7 @@ stopped. Use `--dry-run` to print the unit file without root or systemd,
 `--config <dir>` to override its config directory, `--force` to overwrite an
 existing unit, and `--start` to start the service after enabling it.
 <!-- source: internal/plugins/systemd/cmd_install.go -- serviceRuntime.cmdInstall, serviceRuntime.installVPPSetup -->
-<!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPUnitFile, BuildVPPPolkitRule, BuildVPPTmpfiles, BuildVPPVhstUdevRule -->
+<!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPUnitFile, BuildVPPCardHelper, BuildVPPPolkitRule, BuildVPPTmpfiles, BuildVPPVhstUdevRule -->
 
 The unit sets `XDG_RUNTIME_DIR=/run/ze`. Systemd creates that directory for
 the `ze` account. Keep write access with the service account. To use stored
@@ -545,7 +546,9 @@ holds the store of this prefix (`/etc/ze` for `/usr/local`). It does not find a
 manual daemon that uses another configuration directory, so stop such a daemon
 yourself. A refusal changes nothing and ends with `sudo systemctl stop ze.service`. Once stopped,
 ordinary removal stops any active `ze-vpp@<release>.service` instances, returns
-any recorded DPDK cards, removes `ze.service`, `ze-vpp@.service`, the VPP
+any recorded DPDK cards via the root card helper (`/usr/local/libexec/ze-vpp-cards`
+on standalone installs; `/usr/lib/ze/vpp-cards` on package removal), removes
+`ze.service`, `ze-vpp@.service`, `/usr/local/libexec/ze-vpp-cards`, the VPP
 polkit/tmpfiles/udev setup and runtime directories (`/run/ze-vpp`, `/var/log/ze-vpp`,
 `/run/ze-vpp-cards`), every version directory under `<prefix>/lib/ze/` (both
 `ze` and unpacked `vpp/` files), and `<prefix>/bin/ze`, while keeping `/etc/ze`,
@@ -560,6 +563,7 @@ package manager (`sudo apt remove ze`, `sudo dnf remove ze`, or
 `brew uninstall ze`). On an appliance, version removal is refused and names
 `ze appliance push <name>`.
 <!-- source: internal/plugins/local/native.go -- RunBareUninstallRefusal, RunUninstallAll, nativeRuntime.uninstallAll, packageStateOwnership -->
+<!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.returnRecordedVPPCards -->
 
 ```bash
 sudo ze uninstall all --dry-run
