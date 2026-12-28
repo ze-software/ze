@@ -6933,6 +6933,18 @@ its own data or changes.
 <!-- source: internal/component/config/plugin_verify.go -- BuildEndpointDiffs -->
 <!-- test: internal/component/config/plugin_projection_test.go TestEndpointDiffProjection -->
 
+**Pre-start candidate verification on reload:**
+
+Before `restartDownPluginsForReload` or `autoLoadForReload` starts any held-down
+or newly added plugin on a reload, `Server.reloadConfig` runs
+`config.VerifyPluginConfigMapTransition(previous, newTree)` over the full
+transition. When in-process verification or candidate verifiers refuse the
+candidate, `reloadConfig` calls `raiseReloadRefused` (emitting
+`doctor-config-reload-refused`) and returns the refusal without starting any
+plugin process or mutating live state.
+<!-- source: internal/component/plugin/server/reload.go -- reloadConfig -->
+<!-- source: internal/component/config/plugin_verify.go -- VerifyPluginConfigMapTransition -->
+
 **Writer judgement and FIB process transitions on reload:**
 
 Every reload carries the candidate plugin selection judged by `LoadConfig`

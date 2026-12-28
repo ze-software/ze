@@ -196,7 +196,7 @@ No network protocol wire format, RPC message, EventBus payload, YANG leaf, or pe
 |------|-------------|-----|
 | AC-1: the owed-apply guard on `reconcileOnRegistryChange`, with `TestRegistryReconcileWaitsForOwedApply` and journal row `reconciler-repairs-against-a-stale-snapshot` 2026-10-17 | `spec-dhcpv6-dad-on-vpp` (landed `b4da1cec22`, `93dc1db48f`) (AC-2 there) | VPP is post-release; only the VPP backend leaves an apply owed |
 | AC-2: VPP-shaped zero-lifetime registered leases and link-locals spared by a commit, with `TestLearnedAddrSetVPPZeroLifetimeRegisteredLease` | `spec-dhcpv6-dad-on-vpp` (landed `b4da1cec22`, `93dc1db48f`) (AC-3 there) | VPP is post-release; the kernel half is landed |
-| Reload-wide pre-autoload verification and registered conformance suite | `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` | Sibling child of the umbrella |
+| Reload-wide pre-autoload verification and registered conformance suite | `spec-single-owner-reload-reconcile-1-tx-conformance` (closed sibling) | Sibling child of the umbrella |
 | nftables `NFTA_TABLE_USERDATA` ownership marker and restart reclaim | `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` | Sibling child of the umbrella |
 | Atomic web form save | `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md` | Sibling child of the umbrella |
 | IS-IS old-SystemID LSP purge on `SystemID` change | `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md` | Sibling child of the umbrella |

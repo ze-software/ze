@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (`docs/research/vpp-deployment-reference.md`: VPP is post-release). Covers reload/reconcile transaction conformance for the two `ze_vpp`-gated participants (`vpp` and `fib-vpp`) once real VPP conformance is promoted. |
-| Depends | plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-27 |
@@ -19,7 +19,7 @@
 | Date | 2026-12-27 |
 | Checked at | f1c910cef3 |
 | Verdict | REWORK |
-| Evidence | `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` is still `Status: design` at `f1c910cef3`: `internal/component/plugin/registry/registry.go` (`Registration`) still carries no reload conformance fixture seam and `internal/component/plugin/all/` still has no `reload_conformance_test.go`, so `Depends` must point to that spec instead of `-`. |
+| Evidence | Historical disposition at `f1c910cef3` waited on `spec-single-owner-reload-reconcile-1-tx-conformance` (now closed on `main` via `a9c6c3fbd3`), which added `Registration.ReloadConformance` in `internal/component/plugin/registry/reload_conformance.go` and `internal/component/plugin/all/reload_conformance_test.go`. |
 | Evidence | `internal/component/plugin/registry/gated_plugins_gen.go` (`gatedPluginTags`) confirms that `ze_vpp` gates two registered participants (`vpp` with `ConfigRoots: ["vpp"]` and `fib-vpp` with `ConfigRoots: ["fib/vpp"]`, `ConfigReads: ["segment-routing/srv6"]`). |
 | Evidence | `spec-finish-vpp-stub` closed at `67cf6a93fe` / `08cdcfb6a2`, completing `le test vpp stub` in `internal/test/cli/cmd_vpp_stub.go`; however `internal/test/cli` imports `internal/component/plugin/all` (via `cmd_editor.go`), so `internal/component/plugin/all` conformance tests cannot import `internal/test/cli` directly without an import cycle. Extracting the pure emulator core into `internal/test/vppstub` lets the conformance suite run the real compiled GoVPP emulator in-process while keeping `internal/component/vpp` and `internal/plugins/fib/vpp` decoupled from test harnesses. |
 
@@ -31,13 +31,13 @@ Add single-owner reload/reconcile transaction conformance fixtures for the two
 restart paths against the compiled Go VPP binary-API emulator (`le test vpp stub`,
 completed under `spec-finish-vpp-stub`), and delete the temporary `ze_vpp`
 participant exemption created under
-`plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md`
+`spec-single-owner-reload-reconcile-1-tx-conformance` (closed)
 AC-5 once both fixtures exist.
 
 ## Required Reading
 
 - [ ] `ai/doors/system.md` - platform contracts, process boundary, registration over enumeration
-- [ ] `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` - reload conformance seam, runner, and AC-5 `ze_vpp` exemption to remove
+- [ ] `internal/component/plugin/registry/reload_conformance.go` and `internal/component/plugin/all/reload_conformance_test.go` - reload conformance seam, runner, and AC-5 `ze_vpp` exemption to remove (closed `spec-single-owner-reload-reconcile-1-tx-conformance`)
 - [ ] `internal/component/vpp/README.md` and `docs/research/vpp-deployment-reference.md` - `vpp` lifecycle, `startsSameVPP`, stats hot-reload, external mode
 - [ ] `internal/plugins/fib/README.md` and `docs/architecture/fib/fib-vpp-route-ownership.md` - `fib-vpp` writer lifecycle, `table-id` restart deferral, live batch/SRv6 leaves
 - [ ] `internal/component/plugin/README.md`, `docs/architecture/plugin/plugin-system.md`, and `docs/architecture/plugin/feature-gates.md` - `registry.Registration`, `registry.Seal`, `ze_vpp` feature gate
@@ -49,7 +49,7 @@ AC-5 once both fixtures exist.
 Verified against `HEAD` (`f1c910cef3`) on 2026-12-27.
 
 **Source files read:**
-- [ ] `internal/component/plugin/registry/registry.go` (`Registration`) and `internal/component/plugin/registry/gated_plugins_gen.go` (`gatedPluginTags`) — `ze_vpp` carries `vpp` and `fib-vpp`. `Registration` does not yet carry the reload conformance seam (added by dependency `spec-single-owner-reload-reconcile-1-tx-conformance.md`).
+- [ ] `internal/component/plugin/registry/registry.go` (`Registration`) and `internal/component/plugin/registry/gated_plugins_gen.go` (`gatedPluginTags`) — `ze_vpp` carries `vpp` and `fib-vpp`. `Registration` does not yet carry the reload conformance seam (added by closed `spec-single-owner-reload-reconcile-1-tx-conformance` at `a9c6c3fbd3`).
 - [ ] `internal/component/vpp/register.go` (`runVPPEngine`), `internal/component/vpp/startup_lifecycle.go` (`vppLifecycle`, `newVPPConfigTx`, `parseVPPTransaction`), `internal/component/vpp/startup_requirements.go` (`startsSameVPP`), `internal/component/vpp/vpp.go` (`VPPManager`), `internal/component/vpp/operation.go` (`registerVPPOperationCallbacks`), and `internal/component/vpp/config.go` (`ParseConfigSection`, `ParseSettings`) — `vpp` manages a single VPP worker via `vppLifecycle`. When `external: true`, `VPPManager.runOnce` skips execing `/usr/bin/vpp`, connects GoVPP to `settings.APISocket`, performs `sockclnt_create`, activates runtime stats (non-fatal if no stats socket exists unless `errVppStatsPeerMismatch` or `errVppGenerationChanged`), runs `requirements.check`, and publishes readiness. `startsSameVPP` treats changes outside `stats.groups` / `stats.poll-interval` (such as `lcp.netns`) as requiring worker replacement, while `stats.groups` and `stats.poll-interval` hot-reload in place without reconnecting.
 - [ ] `internal/plugins/fib/vpp/register.go` (`runFibVPPPlugin`, `runFibVPPWithOpener`, `openFibVPPWriter`, `openFibVPPWriterOn`), `internal/plugins/fib/vpp/fibvpp.go` (`newFibVPPConfigTx`, `parseFibVPPSections`, `fibVPPConfig`), and `internal/plugins/fib/vpp/doctor_table.go` (`tableIDDoctorFindings`) — `fib-vpp` applies `batch-size`, `batch-interval-ms`, and `srv6.locator` / `segment-routing/srv6` locators live on the active `routeBatcher` and atomic `srv6LocatorConfig`. Changes to `table-id` store the new `tableID` atomically for the next writer while raising `doctor-fib-vpp-table-id-pending` until VPP reconnects or Ze restarts.
 - [ ] `internal/test/cli/cmd_vpp_stub.go` (`CmdVPPStub`, `newVPPStubState`, `vppStubState`), `internal/test/cli/cmd_editor.go`, and `internal/component/plugin/all/all_test.go` — `CmdVPPStub` provides the compiled GoVPP emulator (`--socket`, `--log`, `--strict`, state readback), while `internal/test/cli/cmd_editor.go` blank-imports `internal/component/plugin/all`. No reusable library package currently exports the emulator to `plugin/all` without an import cycle.
@@ -69,7 +69,7 @@ Verified against `HEAD` (`f1c910cef3`) on 2026-12-27.
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Reload conformance seam and runner | `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` (`registry.Registration`, `TestEveryParticipantRoundTripsApplyRollbackRestart`) | Iterates `registry.All()` for non-empty `ConfigRoots`, drives Apply A -> Apply B -> Rollback A -> Restart A, and exempts `ze_vpp` participants via `registry.GatedPluginTags` (AC-5) | Extends and simplifies: populates fixtures for `vpp` and `fib-vpp` and deletes the temporary `ze_vpp` exemption predicate |
+| Reload conformance seam and runner | `internal/component/plugin/registry/reload_conformance.go` (`ReloadConformanceFixture`), `internal/component/plugin/all/reload_conformance_test.go` (`TestEveryParticipantRoundTripsApplyRollbackRestart`) | Iterates `registry.All()` for non-empty `ConfigRoots`, drives Apply A -> Apply B -> Rollback A -> Restart A, and exempts `ze_vpp` participants via `registry.GatedPluginTags` (AC-5) | Extends and simplifies: populates fixtures for `vpp` and `fib-vpp` and deletes the temporary `ze_vpp` exemption predicate |
 | Generated feature-gate manifest | `internal/component/plugin/registry/gated_plugins_gen.go` (`gatedPluginTags`) | Maps `"vpp"` and `"fib-vpp"` to tag `"ze_vpp"` (`all_ze_vpp.go`) | Does not change: only used to confirm the exact `ze_vpp` participant set; exemption lookup over it in the runner is removed once both fixtures exist |
 | VPP runtime config transaction | `internal/component/vpp/startup_lifecycle.go` (`vppLifecycle`, `newVPPConfigTx`), `internal/component/vpp/register.go` (`runVPPEngine`), `internal/component/vpp/operation.go` (`registerVPPOperationCallbacks`) | Runs `VPPManager` in external or managed mode, honors `startsSameVPP`, applies `VPPSettings`, and handles `operationApplyVPPStartup` | Extends: adds the `vpp` reload conformance fixture driving `runVPPEngine` in `external: true` mode against an isolated `vppstub` socket |
 | FIB VPP config transaction and writer | `internal/plugins/fib/vpp/register.go` (`runFibVPPPlugin`, `openFibVPPWriter`), `internal/plugins/fib/vpp/fibvpp.go` (`newFibVPPConfigTx`, `parseFibVPPSections`), `internal/plugins/fib/vpp/config_tx_test.go` (`tableProbe`) | Applies `batch-size`, `batch-interval-ms`, and `srv6` live while deferring `table-id` to next writer | Extends: `fib-vpp` fixture drives `runFibVPPPlugin` with real `openFibVPPWriter` against a `vppstub` socket; a dedicated unit test proves the restart-deferred `table-id` contract separately |
@@ -121,7 +121,7 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 ### Assumptions
 | ID | Assumption | Basis | If wrong | Validated by | Status |
 |----|-----------|-------|----------|--------------|--------|
-| A-1 | Dependency `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` lands first with `registry.Registration.ReloadConformance` and `internal/component/plugin/all/reload_conformance_test.go` | Verified `spec-single-owner-reload-reconcile-1-tx-conformance.md` at `f1c910cef3` | Fixture field or runner signature differs slightly; adapt field names during Phase 1 wiring | Read `spec-single-owner-reload-reconcile-1-tx-conformance.md` and `internal/component/plugin/registry/registry.go` before starting Phase 1 | unvalidated |
+| A-1 | Closed `spec-single-owner-reload-reconcile-1-tx-conformance` landed `Registration.ReloadConformance` and `internal/component/plugin/all/reload_conformance_test.go` (`a9c6c3fbd3`) | Landed on `main` | Fixture field or runner signature differs slightly; adapt field names during Phase 1 wiring | Inspect `internal/component/plugin/registry/reload_conformance.go` and `internal/component/plugin/all/reload_conformance_test.go` before starting Phase 1 | confirmed |
 | A-2 | `external: true` in `VPPManager` works portably on macOS and Linux against `vppstub` even when no memfd statseg socket is configured | Verified `internal/component/vpp/runtime_stats.go` (`activateRuntimeStatsGeneration`) treats non-generation/non-peer-mismatch stats connection errors as non-fatal warnings and still checks `requirements.check` and publishes readiness | If `Test` runs in a mode treating missing stats socket as error, pass `--stats-socket` on Linux or isolate stats socket failure expectation | `go test -tags ze_vpp ./internal/component/plugin/all -run TestEveryParticipantRoundTripsApplyRollbackRestart` on macOS and Linux | unvalidated |
 | A-3 | Extracting `internal/test/vppstub` keeps all existing `internal/test/cli/cmd_vpp_stub*_test.go` and `test/vpp/*.ci` functional suites passing without import cycles | Inspected `internal/test/cli/cmd_vpp_stub.go` and `cmd_editor.go`: stub code only imports `core/cliio`, `core/textbuf`, and VPP binapi packages | Another helper in `internal/test/cli` shares unexported symbols with `cmd_vpp_stub*.go`; move or export the minimal shared helper cleanly | `go test ./internal/test/vppstub ./internal/test/cli` and `le test vpp` suites | unvalidated |
 
@@ -181,7 +181,7 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 | N/A | - | - | Testing/conformance spec against `le test vpp stub`; no new protocol wire behavior | |
 
 ## Integration Checklist
-- [ ] Verify dependency `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` is closed and its `ReloadConformance` seam + `reload_conformance_test.go` runner exist on `main`.
+- [x] Closed `spec-single-owner-reload-reconcile-1-tx-conformance` landed its `ReloadConformance` seam and `reload_conformance_test.go` runner on `main` (`a9c6c3fbd3`).
 - [ ] Extract `internal/test/vppstub` cleanly from `internal/test/cli/cmd_vpp_stub*.go` with zero import cycle into `internal/component/plugin/all` or production packages.
 - [ ] Confirm `internal/component/vpp` and `internal/plugins/fib/vpp` import zero packages under `internal/test/...` outside `*_test.go`, and verify `go build -tags ze_vpp ./cmd/ze` links no `vppstub` symbols.
 - [ ] Wire `vppstub.Start` into `vpp`'s conformance emulator hook inside `internal/component/plugin/all/reload_conformance_vpp_test.go` (`//go:build ze_vpp`), and restore it in `t.Cleanup`.
@@ -192,7 +192,7 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 - [ ] Update `internal/component/vpp/README.md` if the conformance emulator seam or test file layout adds an exported/testable entry point worth indexing.
 - [ ] Update `internal/plugins/fib/README.md` with the `fib-vpp` reload conformance test and `table-id` restart-deferral test note.
 - [ ] Update `docs/functional-tests.md` (and `ai/CODE-TO-DOCS.md` / `ai/DOCS-TO-CODE.md` via `./le docs` checks if needed) to reflect that `le test vpp stub`'s core lives in `internal/test/vppstub` and backs both `CmdVPPStub` and reload conformance.
-- [ ] Update `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` Work Not Done note (if still present or only if closing references remain) when this closes.
+- [ ] Remove any remaining `ze_vpp` deferral notes if present in docs when this closes (`spec-single-owner-reload-reconcile-1-tx-conformance` is closed).
 
 ## Public Pages
 
@@ -209,7 +209,7 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 - Deletes the temporary AC-5 `ze_vpp` exemption predicate from `internal/component/plugin/all/reload_conformance_test.go` and replaces `TestConformanceExemptsOnlyVPPGatedParticipants` with `TestConformanceHasNoExemptParticipants`.
 
 ### Before and after
-- **Before:** Under `spec-single-owner-reload-reconcile-1-tx-conformance.md` AC-5, `TestEveryParticipantRoundTripsApplyRollbackRestart` exempts `vpp` and `fib-vpp` by checking `registry.GatedPluginTags` for `ze_vpp`, and `le test vpp stub` is only invocable via `internal/test/cli` (which causes an import cycle from `plugin/all`).
+- **Before:** Under closed `spec-single-owner-reload-reconcile-1-tx-conformance` AC-5, `TestEveryParticipantRoundTripsApplyRollbackRestart` exempts `vpp` and `fib-vpp` by checking `registry.GatedPluginTags` for `ze_vpp`, and `le test vpp stub` is only invocable via `internal/test/cli` (which causes an import cycle from `plugin/all`).
 - **After:** Every compiled-in participant with non-empty `ConfigRoots`—including `vpp` and `fib-vpp` under `-tags ze_vpp`—executes real Apply A -> Apply B -> Rollback A -> Restart A conformance against `--strict` `vppstub` sockets, zero participants are exempt, and production `ze -tags ze_vpp` links zero `vppstub` symbols.
 
 ### Alternatives set aside
@@ -246,7 +246,7 @@ None needed (testing/conformance scope; no new CLI grammar, YANG schema, config 
 
 ## Work Not Done
 
-None once all four phases land (`vpp` and `fib-vpp` are the complete set of `ze_vpp`-gated `ConfigRoots` participants in `registry.GatedPluginTags`, completing the `ze_vpp` follow-up deferred by `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md`). Live VPP daemon (`vpp` C binary) integration tests remain in `test/vpp/*.ci` rather than in-process Go conformance.
+None once all four phases land (`vpp` and `fib-vpp` are the complete set of `ze_vpp`-gated `ConfigRoots` participants in `registry.GatedPluginTags`, completing the `ze_vpp` follow-up deferred by closed `spec-single-owner-reload-reconcile-1-tx-conformance`). Live VPP daemon (`vpp` C binary) integration tests remain in `test/vpp/*.ci` rather than in-process Go conformance.
 
 ## Design documents
 

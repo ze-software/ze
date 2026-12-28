@@ -221,8 +221,11 @@ importing its package:
 | `InProcessConfigVerifier` | `func([]rpc.ConfigSection) error` | Side-effect-free equivalent of `OnConfigVerify`, used by static, API and CLI validation. Optimization host-bound checks (such as VPP DPDK `rx-queues`/`tx-queues` against kernel `ETHTOOL_GCHANNELS`) run only here (`InProcessConfigVerifier`) and are omitted from live `OnConfigVerify`/`parseVPPTransaction` so lowered NIC limits warn and skip at boot/reload instead of failing daemon startup |
 | `InProcessConfigNLRIBuilder` | `func(matchCriteria map[string][]string, isIPv6, forVPN bool) []byte` | Builds NLRI bytes from config-format match criteria |
 | `InProcessConfigRouteParser` | `func(req ConfigRouteRequest) (PluginRoute, error)` | Parses an update block's NLRI tokens, next hop and extended communities into the route's NLRI and family-specific attributes. The config dispatcher encodes every other attribute of the block itself |
+| `ReloadConformance` | `*ReloadConformanceFixture` | Conformance fixture (`Trees`, `NewHarness`) exercised by `TestEveryParticipantRoundTripsApplyRollbackRestart` across `Apply(A)`, `Apply(B)`, rollback to `A`, and restart with `A`. Every `ConfigRoots`-owning compiled plugin (including out-of-struct registrations via `registry.RegisterReloadConformance`, and temporarily excluding `ze_vpp`-gated `vpp` / `fib-vpp` until `spec-vpp-reload-conformance`) must provide one |
 
 <!-- source: internal/component/plugin/registry/registry.go -- Registration -->
+<!-- source: internal/component/plugin/registry/reload_conformance.go -- RegisterReloadConformance, ReloadConformanceFixture -->
+<!-- test: internal/component/plugin/all/reload_conformance_test.go TestEveryParticipantRoundTripsApplyRollbackRestart -->
 <!-- test: internal/component/vpp/queue_check_test.go TestOptimizationLiveVerifyCarriesNoHostRead -->
 
 Runtime Stage 1 registration additionally distinguishes retained-source ownership

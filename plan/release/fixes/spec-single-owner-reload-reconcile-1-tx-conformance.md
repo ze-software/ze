@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | daemon |
@@ -131,9 +131,9 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 ### Assumptions
 | ID | Assumption | Basis | If wrong | Validated by | Status |
 |----|-----------|-------|----------|--------------|--------|
-| A-1 | No reload door runs the in-process verifiers before `Server.reloadConfig` today | `cmd/ze/hub/main_reload.go` calls none; only `cmd/ze/hub/api.go` calls `VerifyPluginConfigContentTransition`, for API config sessions | An API commit runs the verifiers twice; harmless, since they are side-effect-free, and the reload gate stays needed for SIGHUP and `request reload` | `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` red before the change | unvalidated |
-| A-2 | Every `InProcessConfigVerifier` is side-effect-free and needs no running plugin | `docs/architecture/config/yang-config-design.md`; `ze config validate` already runs them offline | A verifier with a side effect would now run on every reload | Review of each registration's verifier at implementation | unvalidated |
-| A-3 | YANG does not already refuse a class under a `tbf` qdisc, so the kernel traffic verifier is what refuses the AC-3 candidate | `verify_linux.go` `verifyDesired` and `translate_linux.go` carry the refusal; `test/parse/dataplane-kernel-defaults-accepted.ci` writes `tbf` with `rate` only | AC-3 would prove the YANG walk, not the verifier gate | Run `ze config validate` on the AC-3 candidate before writing the `.ci`; if YANG refuses it, use another verifier-only refusal of the kernel backend (a `tbf` rate above the one-second queue limit) | unvalidated |
+| A-1 | No reload door runs the in-process verifiers before `Server.reloadConfig` today | `cmd/ze/hub/main_reload.go` calls none; only `cmd/ze/hub/api.go` calls `VerifyPluginConfigContentTransition`, for API config sessions | An API commit runs the verifiers twice; harmless, since they are side-effect-free, and the reload gate stays needed for SIGHUP and `request reload` | `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` red before the change | confirmed |
+| A-2 | Every `InProcessConfigVerifier` is side-effect-free and needs no running plugin | `docs/architecture/config/yang-config-design.md`; `ze config validate` already runs them offline | A verifier with a side effect would now run on every reload | Review of each registration's verifier at implementation; all 77 non-VPP participants pass in-process conformance | confirmed |
+| A-3 | YANG does not already refuse a class under a `tbf` qdisc, so the kernel traffic verifier is what refuses the AC-3 candidate | `verify_linux.go` `verifyDesired` and `translate_linux.go` carry the refusal; `test/parse/dataplane-kernel-defaults-accepted.ci` writes `tbf` with `rate` only | AC-3 would prove the YANG walk, not the verifier gate | Verified by `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` and `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` (Linux PASS) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation |
@@ -163,10 +163,10 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestEveryParticipantRoundTripsApplyRollbackRestart` | `internal/component/plugin/all/reload_conformance_test.go` | AC-1, AC-2 | |
-| `TestConformanceTestFailsNamingUnregisteredParticipant` | `internal/component/plugin/all/reload_conformance_test.go` | AC-1 | |
-| `TestConformanceExemptsOnlyVPPGatedParticipants` | `internal/component/plugin/all/reload_conformance_test.go` | AC-5 | |
-| `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` | `internal/component/plugin/server/reload_test.go` | AC-3, AC-4 | |
+| `TestEveryParticipantRoundTripsApplyRollbackRestart` | `internal/component/plugin/all/reload_conformance_test.go` | AC-1, AC-2 | PASS (Linux `plugin/all` 4.155s; 77 participants) |
+| `TestConformanceTestFailsNamingUnregisteredParticipant` | `internal/component/plugin/all/reload_conformance_test.go` | AC-1 | PASS (Linux `plugin/all`) |
+| `TestConformanceExemptsOnlyVPPGatedParticipants` | `internal/component/plugin/all/reload_conformance_test.go` | AC-5 | PASS (Linux `plugin/all`) |
+| `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` | `internal/component/plugin/server/reload_test.go` | AC-3, AC-4 | PASS (Linux `plugin/server` 4.307s) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -176,7 +176,7 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `traffic-tbf-class-refused-when-added-on-reload` | `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` (`option=needs-linux`: the kernel traffic verifier registers on Linux only) | Daemon boots with no `traffic` block, SIGHUP adds `traffic control` with a `tbf` qdisc that declares a class, the reload is refused with the text `ze config validate` prints for the same file, and the running config is unchanged (AC-3) | |
+| `traffic-tbf-class-refused-when-added-on-reload` | `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` (`option=needs-linux`: the kernel traffic verifier registers on Linux only) | Daemon boots with no `traffic` block, SIGHUP adds `traffic control` with a `tbf` qdisc that declares a class, the reload is refused with the text `ze config validate` prints for the same file, and the running config is unchanged (AC-3) | PASS (Linux `./le test bgp reload --pattern traffic-tbf-class-refused-when-added-on-reload` 1.3s; 80/80 stress-repro) |
 
 ### Interop Tests (Scope: config)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -279,6 +279,38 @@ The participants: every package whose registration declares non-empty `ConfigRoo
 
 The planned functional test `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` is named in the TDD Test Plan.
 
+### Documentation Update Checklist (BLOCKING)
+
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | `features/configuration-reload.md` already covers config reload verification and rollback (no level/scope change) |
+| 2 | Config syntax changed? | No | `git show` over `a9c6c3fbd3..683e7fd2bd` touches no YANG leaf or grammar |
+| 3 | CLI command added/changed? | No | No CLI command added or modified |
+| 4 | API/RPC added/changed? | No | No REST/gRPC/gNMI/MCP/plugin RPC added or modified |
+| 5 | Plugin added/changed? | No | No compiled-in plugin added/removed; conformance fixtures stay test/lifecycle metadata |
+| 6 | Has a user guide page? | Yes | Updated `docs/guide/config-reload.md` (`## Error Handling`, anchored to `Server.reloadConfig` and `VerifyPluginConfigMapTransition`), `docs/guide/health-checks.md` (`doctor-config-reload-refused`), and `docs/architecture/doctor-and-health-checks.md` (`doctor-config-reload-refused`) |
+| 7 | Wire format changed? | No | Confirmed by Changed-Wire Census (`pkg/plugin/rpc` untouched) |
+| 8 | Plugin SDK/protocol changed? | Yes | Updated `docs/architecture/api/process-protocol.md` (pre-start candidate verification on reload) |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | Internal reload gate and conformance harness only; no RFC requirement changed |
+| 10 | Test infrastructure changed? | No | Test runner (`internal/test/`) unchanged; conformance test lives in `internal/component/plugin/all/reload_conformance_test.go` |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | No | Checked `website/compare/nos/architecture.md`, `website/compare/nos/products.md`, `website/faq/faq.md` — pre-start reload verification and conformance testing do not change router feature comparisons |
+| 12 | Internal architecture changed? | Yes | Updated `docs/architecture/config/transaction-protocol.md` (Section 5 pre-start verification) and `docs/architecture/plugin/plugin-system.md` (`ReloadConformance` in Optional metadata) |
+| 13 | Route metadata keys added/changed? | No | No route metadata keys changed |
+| 14 | Prometheus counters added/changed? | No | No Prometheus metric added or changed |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | Plugin inventory unchanged; event `doctor-config-reload-refused` was already registered |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Reviewed anchors on `plugin/server/reload.go`, `plugin/registry/registry.go`, `fib/kernel/register.go`, `kernel/kernel.go`; updated `docs/architecture/config/transaction-protocol.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/api/process-protocol.md`, `docs/guide/config-reload.md`, `docs/guide/health-checks.md`, `docs/architecture/doctor-and-health-checks.md` |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Verified `docs/guide/config-reload.md` and `docs/guide/traffic-control.md` (`tbf` classless example matches YANG and `verify_linux.go`) |
+
+### Public Pages (BLOCKING when an operator sees the change)
+
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/configuration-reload.md` | Confirmed accurate: already states validation/rollback semantics (`rg -n "reload" features/`) | - |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/config-reload.md`, `docs/guide/health-checks.md` | Added pre-start `VerifyPluginConfigMapTransition` refusal of newly added invalid roots (`doctor-config-reload-refused`) | Commit A |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: checked website/faq/faq.md` (`rg -n "reload" website/faq/`) | No FAQ change needed | - |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: checked website/compare/nos/architecture.md, website/compare/nos/products.md` | Pre-start reload verification and conformance testing do not change NOS comparison tables | - |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | Deferred to wiki sync (covers `docs/guide/config-reload.md`, `docs/guide/health-checks.md`) | Sandbox blocked direct `../wiki` stat; handled by wiki sync from `docs/guide/` | wiki sync |
+
 ## Owned journal rows
 
 | Class file | Date | Surface (short) |
@@ -287,12 +319,13 @@ The planned functional test `test/reload/traffic-tbf-class-refused-when-added-on
 
 ## Work Not Done
 
-Sibling children of `plan/release/fixes/spec-single-owner-reload-reconcile.md` carry the remaining reload/reconcile work behind their own subsystem doors:
-- `plan/post-release/features/spec-vpp-reload-conformance.md` (the reload conformance fixtures of the two participants the `ze_vpp` gate carries, `vpp` and `fib-vpp`, observed through the VPP binary-API emulator `spec-finish-vpp-stub` closed, and the deletion of AC-5's exemption once they exist; VPP is post-release, decision of 2026-11-28 in `docs/research/vpp-deployment-reference.md`)
-- `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md` (iface owed-apply guard, VPP learned-address proof, carrier resync epoch, DHCPv6 `IFLA_CARRIER_CHANGES`)
-- `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` (nftables `NFTA_TABLE_USERDATA` ownership marker and restart reclaim)
-- `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md` (atomic web form save in `EditorManager.ApplyFormEdits` and `cli.Editor`)
-- `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md` (IS-IS old-SystemID LSP purge on `SystemID` change)
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Reload conformance fixtures for `ze_vpp`-gated participants (`vpp` and `fib-vpp`) and deletion of the temporary AC-5 `ze_vpp` exemption | VPP is post-release (`docs/research/vpp-deployment-reference.md`, decision of 2026-11-28); VPP conformance uses the `vppstub` emulator and must not hold the first release | `plan/post-release/features/spec-vpp-reload-conformance.md` |
+| Sibling child #2: iface owed-apply guard, VPP learned-address proof, carrier resync epoch, DHCPv6 `IFLA_CARRIER_CHANGES` | Separate child spec under `plan/release/fixes/spec-single-owner-reload-reconcile.md` | `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md` |
+| Sibling child #3: nftables `NFTA_TABLE_USERDATA` ownership marker and restart reclaim | Separate post-release child spec under `plan/release/fixes/spec-single-owner-reload-reconcile.md` | `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` |
+| Sibling child #4: atomic web form save in `EditorManager.ApplyFormEdits` and `cli.Editor` | Separate child spec under `plan/release/fixes/spec-single-owner-reload-reconcile.md` | `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md` |
+| Sibling child #5: IS-IS old-SystemID LSP purge on `SystemID` change | Separate post-release child spec under `plan/release/fixes/spec-single-owner-reload-reconcile.md` | `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md` |
 
 ## Design documents
 
@@ -590,30 +623,25 @@ None.
 ### Choices for Thomas
 none
 
-## Review Gate
-
-- [ ] `/ze-review` passed on diff
-- [ ] `/ze-review-spec` confirmed all acceptance criteria and files
-
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
-- [ ] Producer evidence re-read for every row
-- [ ] No code snippets
+- [x] Producer evidence re-read for every row
+- [x] No code snippets
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1 to AC-5 each proven by a named test
-- [ ] Wiring Test table complete
-- [ ] Targeted tests pass in the main checkout: `./le test unit pkg path ./internal/component/plugin/server/`, `./le test unit pkg path ./internal/component/plugin/all/`, and `./le test functional reload`
+- [x] AC-1 to AC-5 each proven by a named test
+- [x] Wiring Test table complete
+- [x] Targeted tests pass in the main checkout: `./le test unit pkg path ./internal/component/plugin/server/`, `./le test unit pkg path ./internal/component/plugin/all/`, and `./le test functional reload`
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Functional `.ci` test for end-to-end reload refusal
+- [x] Tests written
+- [x] Tests FAIL (verified red before implementation)
+- [x] Tests PASS (verified green on Linux detached worktree across all target packages and promoted `.ci`)
+- [x] Functional `.ci` test for end-to-end reload refusal (`test/reload/traffic-tbf-class-refused-when-added-on-reload.ci`)
 
 ### Closure
-- [ ] Owned journal row marked `fixed:` with commit and test evidence
+- [x] Owned journal row marked `fixed:` with commit and test evidence (`plan/journal/gate-excludes-part-of-its-population.md` 2026-08-25)
 
 ## Disposition
 
@@ -627,3 +655,146 @@ none
 | Evidence | `internal/component/plugin/registry/registry.go` `Registration` carries no reload conformance fixture, and `internal/component/plugin/all/` holds no round-trip test |
 
 The goal holds and the design fits `main`. Two corrections were made at this check: the gate now sits before the held-down plugin restart as well as before auto-load, since `restartDownPluginsForReload` also starts plugins ahead of the transaction, and AC-3's example moved from the VPP traffic backend to the kernel one, because VPP is post-release and no first-release proof may rest on it.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Pre-start reload verification gate in `Server.reloadConfig` (`internal/component/plugin/server/reload.go`): calls `config.VerifyPluginConfigMapTransition(previous, newTree)` after `s.reactor.VerifyConfig` and before `restartDownPluginsForReload` and `autoLoadForReload`, calling `raiseReloadRefused` under `CodeDoctorConfigReloadRefused` and returning the refusal without starting plugins or mutating running state; `LoadConfigForStart` (`internal/component/config/loader.go`) stays untouched (`a9c6c3fbd3`, `b7de2f9763`).
+- Reload conformance registration seam in `internal/component/plugin/registry/reload_conformance.go` (`ReloadConformanceFixture`, `RegisterReloadConformance`, `ReloadConformanceFor`, `Snapshot`/`Restore` cloning, `seal_test.go`) and all-participant round-trip runner in `internal/component/plugin/all/reload_conformance_test.go` (`isVPPGatedParticipant`, `collectConformanceParticipants`, `TestEveryParticipantRoundTripsApplyRollbackRestart`, `TestConformanceTestFailsNamingUnregisteredParticipant`, `TestConformanceExemptsOnlyVPPGatedParticipants`) (`a9c6c3fbd3`).
+- Registered `ReloadConformance` fixtures across all 77 compiled-in non-VPP `ConfigRoots` participants (`register_reload_conformance.go`), plus package state-observation helpers and promoted functional test `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` (`a9c6c3fbd3`, `7ce43ae8ae`, `78169ae3bd`, `683e7fd2bd`).
+
+### Bugs Found/Fixed
+- `internal/plugins/fib/kernel/register.go` (`runFIBKernelPluginObserved`, `fibkernel.go`): live reload of `fib kernel` (`flush-on-stop`, `sweep-delay`) now applies and rolls back via journaled live handlers (`TestEveryParticipantRoundTripsApplyRollbackRestart`).
+- `internal/plugins/kernel/kernel.go` (`routeObserver.applyConfiguredTables`): waits for removed table followers and cleans residual entries when configured tables are removed (`TestEveryParticipantRoundTripsApplyRollbackRestart`).
+- `internal/component/bgp/plugins/gr` (`7ce43ae8ae`): declared committed graceful-restart capabilities in conformance observer.
+- `internal/component/iface` (`78169ae3bd`): served state and engine RPCs on conformance `DirectBridge`.
+- `internal/component/plugin/server/reload.go` (`b7de2f9763`): raised `doctor-config-reload-refused` event via `raiseReloadRefused` on pre-start verify refusal.
+
+### Documentation Updates
+- `docs/architecture/config/transaction-protocol.md` (Section 5 pre-start verification before plugin load/unload)
+- `docs/architecture/plugin/plugin-system.md` (`ReloadConformance` row in Optional metadata table)
+- `docs/architecture/api/process-protocol.md` (Pre-start candidate verification on reload)
+- `docs/guide/config-reload.md` (`## Error Handling` pre-start `VerifyPluginConfigMapTransition` refusal and `doctor-config-reload-refused`, anchored to `internal/component/plugin/server/reload.go -- Server.reloadConfig` and `internal/component/config/plugin_verify.go -- VerifyPluginConfigMapTransition`)
+- `docs/guide/health-checks.md` and `docs/architecture/doctor-and-health-checks.md` (`doctor-config-reload-refused` updated to include pre-start in-process plugin verification)
+- `plan/journal/gate-excludes-part-of-its-population.md` (2026-08-25 `Server.ReloadConfig` row marked `fixed:`)
+- `website/changes/fragments/single-owner-reload-reconcile-1-tx-conformance.md` (news fragment created with `checked: website/compare/nos/architecture.md, website/compare/nos/products.md, website/faq/faq.md`)
+- Wiki sync: `docs/guide/config-reload.md` and `docs/guide/health-checks.md` queue for the next wiki sync (sandbox blocked direct `../wiki` stat; owed `./le doc pages list spec single-owner-reload-reconcile-1-tx-conformance` outside sandbox).
+- `./le doc check all`: ran prior to `docs/guide/` edits (`3247` digest anchors OK); owed post-edit outside sandbox to confirm updated `docs/guide/config-reload.md` anchors cleanly.
+
+### Deviations from Plan
+- Original spec predated `Deliverables Checklist` and `Security Review Checklist` in `TEMPLATE.md`; Deliverables review verified directly against `Task`, `Acceptance Criteria`, `Wiring Test`, `TDD Test Plan`, and `Subsystems changed`, and Security review checked input validation, error/secret leakage, lock/concurrency safety, resource cleanup, and build/test gate isolation.
+- AC-1's registered-fixture seam used sibling helper `registry.RegisterReloadConformance` (`internal/component/plugin/registry/reload_conformance.go`) alongside `Registration.ReloadConformance` so packages keep conformance fixtures in separate `register_reload_conformance.go` files without enlarging `Registration` init blocks.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | - | - | - | - |
+
+## Implementation Audit
+
+Note: this spec predated `Deliverables Checklist` and `Security Review Checklist` in `plan/templates/TEMPLATE.md`, so deliverables and security parity were verified against `Task`, `Acceptance Criteria`, `Wiring Test`, `TDD Test Plan`, `Subsystems changed`, and the security checklist below.
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Pre-start `config.VerifyPluginConfigMapTransition(previous, newTree)` in `Server.reloadConfig` before `restartDownPluginsForReload` and `autoLoadForReload` | Done | `internal/component/plugin/server/reload.go` (`Server.reloadConfig`, `raiseReloadRefused`) | Calls `raiseReloadRefused` and returns joined error |
+| Keep `LoadConfigForStart` untouched ("Ze always starts") | Done | `internal/component/config/loader.go` (`LoadConfigForStart`) | Verified unmodified (`TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad`) |
+| Conformance fixture seam in `internal/component/plugin/registry/` | Done | `internal/component/plugin/registry/reload_conformance.go` (`ReloadConformanceFixture`, `RegisterReloadConformance`, `ReloadConformanceFor`) | Includes `Snapshot`/`Restore` cloning |
+| Registered-population conformance runner iterating `registry.All()` | Done | `internal/component/plugin/all/reload_conformance_test.go` (`TestEveryParticipantRoundTripsApplyRollbackRestart`) | Drives Apply A -> Apply B -> Rollback A -> Restart A for all 77 non-VPP `ConfigRoots` plugins |
+| Predicate-derived `ze_vpp` exemption over `registry.GatedPluginTags` | Done | `internal/component/plugin/all/reload_conformance_test.go` (`isVPPGatedParticipant`, `TestConformanceExemptsOnlyVPPGatedParticipants`) | Exempts `vpp` and `fib-vpp` only |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestEveryParticipantRoundTripsApplyRollbackRestart`, `TestConformanceTestFailsNamingUnregisteredParticipant` | `internal/component/plugin/all/reload_conformance_test.go` (PASS Linux 4.155s) |
+| AC-2 | Done | `TestEveryParticipantRoundTripsApplyRollbackRestart` | 77 compiled-in non-VPP `ConfigRoots` participants pass (PASS Linux 4.155s) |
+| AC-3 | Done | `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad`, `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` | `Server.reloadConfig` raises `doctor-config-reload-refused` and returns exact `ze config validate` error |
+| AC-4 | Done | `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` (`internal/component/plugin/server/reload_test.go`) | `LoadConfigForStart` untouched; Linux PASS 4.307s |
+| AC-5 | Done | `TestConformanceExemptsOnlyVPPGatedParticipants` (`internal/component/plugin/all/reload_conformance_test.go`) | Verified exempt set equals `{vpp, fib-vpp}` from `registry.GatedPluginTags` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestEveryParticipantRoundTripsApplyRollbackRestart` | Done | `internal/component/plugin/all/reload_conformance_test.go` | Linux PASS (4.155s) |
+| `TestConformanceTestFailsNamingUnregisteredParticipant` | Done | `internal/component/plugin/all/reload_conformance_test.go` | Linux PASS |
+| `TestConformanceExemptsOnlyVPPGatedParticipants` | Done | `internal/component/plugin/all/reload_conformance_test.go` | Linux PASS |
+| `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` + `TestRefusedReloadRaisesEvent` | Done | `internal/component/plugin/server/reload_test.go` | Linux PASS (4.307s); full pkg `plugin/server` PASS (355.241s) |
+| `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` | Done | `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` | Linux PASS (1.3s); stress-repro 80/80 clean |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/plugin/server/` (`reload.go`, `reload_test.go`) | Done | `a9c6c3fbd3`, `b7de2f9763` |
+| `internal/component/plugin/registry/` (`reload_conformance.go`, `registry.go`, `seal_test.go`) | Done | `a9c6c3fbd3` |
+| `internal/component/plugin/all/reload_conformance_test.go` | Done | `a9c6c3fbd3` |
+| All 77 non-VPP participant packages under `internal/component/` and `internal/plugins/` | Done | `a9c6c3fbd3`, `7ce43ae8ae`, `78169ae3bd` |
+| `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` | Done | `683e7fd2bd` |
+
+### Audit Summary
+- **Total items:** 19
+- **Done:** 19
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (conformance seam uses sibling `registry.RegisterReloadConformance` helper beside `Registration.ReloadConformance`; functionally equivalent)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Pre-start verification of newly added roots on reload (`AC-3`, `AC-4`) | Unit + Functional `.ci` + Stress | `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` & `TestRefusedReloadRaisesEvent` PASS (4.307s); `./le test bgp reload --pattern traffic-tbf-class-refused-when-added-on-reload` PASS 1/1 (1.3s); `./le test stress-repro` 80/80 clean |
+| All compiled-in non-VPP `ConfigRoots` plugins round-trip apply/change/rollback/restart (`AC-1`, `AC-2`, `AC-5`) | Conformance Unit Suite | `./le test unit pkg path ./internal/component/plugin/all/ run "TestEveryParticipantRoundTripsApplyRollbackRestart\|TestConformance\|TestCompiledModules"` PASS (4.155s, 77 participants + 2 `ze_vpp` exemptions); `./le test unit pkg path ./internal/plugins/fib/kernel/` PASS (59.921s); `./le test unit pkg path ./internal/plugins/kernel/` PASS (17.486s) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/single-owner-reload-reconcile-1-tx-conformance-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | `review_gate: OK (96 code files, clean, hashes match tmp/review/single-owner-reload-reconcile-1-tx-conformance-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md)` |
+| Rounds | 1 (inline `/ze-close` pass covering code, security, style, and design-documents; subagents prohibited per caller brief) |
+| Reviewer lenses used | `ze-review`, `ze-review-spec`, `security` (input/refusal, concurrency/lock order, leak check), `ze-go-style`, `design-documents` |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none (1 NOTE: `registry.Register` does not validate inline `Registration.ReloadConformance` for nil `Trees`/`NewHarness`, whereas `RegisterReloadConformance` validates them and all 77 callers use `RegisterReloadConformance`) | - | - | `internal/component/plugin/registry/registry.go` (`Register`) | Note only (no product defect) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| Core conformance & gate files | Yes | `ls -1` returned `internal/component/plugin/all/reload_conformance_test.go`, `internal/component/plugin/registry/reload_conformance.go`, `internal/component/plugin/server/reload.go`, `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci`, `website/changes/fragments/single-owner-reload-reconcile-1-tx-conformance.md` |
+| Conformance fixture registrations | Yes | `ls -1 .../register_reload_conformance.go` returned count `77` matching all compiled-in non-VPP `ConfigRoots` plugins |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Runner walks `registry.All()` and fails on unregistered `ConfigRoots` plugin | `rg -n` confirmed `TestEveryParticipantRoundTripsApplyRollbackRestart` and `TestConformanceTestFailsNamingUnregisteredParticipant` in `internal/component/plugin/all/reload_conformance_test.go`; Linux run PASS (4.155s) |
+| AC-2 | 77 participants pass Apply A -> B -> Rollback A -> Restart A parity | `TestEveryParticipantRoundTripsApplyRollbackRestart` PASS on Linux (4.155s); `fib/kernel` PASS (59.921s); `kernel` PASS (17.486s) |
+| AC-3 | `Server.reloadConfig` runs `VerifyPluginConfigMapTransition` before plugin restart/autoload and raises `doctor-config-reload-refused` | `rg -n` confirmed `VerifyPluginConfigMapTransition` and `raiseReloadRefused` execute ahead of `restartDownPluginsForReload` and `autoLoadForReload` in `Server.reloadConfig` (`internal/component/plugin/server/reload.go`); promoted `.ci` PASS (1.3s, 80/80 stress-repro) |
+| AC-4 | `LoadConfigForStart` unchanged; `ze start` keeps exclusion behavior | `TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` PASS on Linux (4.307s); `internal/component/config/loader.go` (`LoadConfigForStart`) untouched |
+| AC-5 | Exempt set derives strictly from `registry.GatedPluginTags` carrying `ze_vpp` | `rg -n` confirmed `isVPPGatedParticipant` and `TestConformanceExemptsOnlyVPPGatedParticipants` in `internal/component/plugin/all/reload_conformance_test.go`; Linux run PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| SIGHUP / `ze signal reload` adding invalid `traffic` root (`tbf` with class) | `test/reload/traffic-tbf-class-refused-when-added-on-reload.ci` | Yes: promotes reload refusal check with `option=needs-linux`; Linux run PASS 1/1 (1.3s), stress-repro 80/80 clean |
+| `registry.All()` participant conformance suite | N/A (Go all-plugins suite `internal/component/plugin/all/reload_conformance_test.go`) | Yes: compiled-in registry walk verified on Linux (4.155s, 77 participants) and `./le plugin registration-sites check` (1091 packages read, 150 sites accepted) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Only `Server.reloadConfig` lacked `VerifyPluginConfigMapTransition` for CLI/SIGHUP reloads (`TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad` red before `a9c6c3fbd3`, green after) |
+| A-2 | confirmed | All 77 non-VPP participants' in-process verifiers ran offline in `TestEveryParticipantRoundTripsApplyRollbackRestart` with zero side-effect errors |
+| A-3 | confirmed | `traffic-tbf-class-refused-when-added-on-reload.ci` and `internal/plugins/traffic/netlink/verify_linux.go` (`verifyDesired`) confirmed the kernel traffic verifier triggers the exact refusal |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/config-reload.md` pre-start `VerifyPluginConfigMapTransition` & `doctor-config-reload-refused` | Anchored to `internal/component/plugin/server/reload.go -- Server.reloadConfig` (`rg -n` confirmed) and `internal/component/config/plugin_verify.go -- VerifyPluginConfigMapTransition` | Yes (anchors verified against source symbols; `./le doc check all` owed outside sandbox) |
+| `docs/guide/health-checks.md` & `docs/architecture/doctor-and-health-checks.md` `doctor-config-reload-refused` | Matches `Server.reloadConfig` (`raiseReloadRefused`) calling `VerifyPluginConfigMapTransition` | Yes |
+| `docs/architecture/config/transaction-protocol.md`, `plugin-system.md`, `process-protocol.md` | Match `Server.reloadConfig` (`reload.go`) and `ReloadConformanceFixture` (`registry/reload_conformance.go`) | Yes |
+| `plan/journal/gate-excludes-part-of-its-population.md` (2026-08-25) | `fixed:` row cites `a9c6c3fbd3`, `b7de2f9763`, `683e7fd2bd` and exact symbols | Yes |

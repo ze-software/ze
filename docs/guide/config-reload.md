@@ -222,18 +222,26 @@ If the new configuration fails to parse:
 - An error is logged with details about the parse failure
 - No peers are affected
 
-The same applies when the configuration parses but a registered value validator
+The same applies when the configuration parses, but a registered value validator
 refuses one of its values (an IS-IS hostname outside 7-bit ASCII, an invalid
-NET, an unregistered internal plugin name). The reload fails on the same branch,
-the staged candidate is cleared, and the daemon keeps the configuration it is
-already running. There is no override and no force flag. The message is
-`reload error: reload: config validation failed: ...` and it names
-the section, the leaf and the rule. See "Upgrading from a release that validated
-only on demand" in `docs/guide/configuration.md`. If Ze started from an
-earlier configuration because startup refused the text, a successful
-`ze signal reload` of the corrected configuration applies it without a restart,
-clears `doctor-config-rescue`, and enables commits again.
+NET, an unregistered internal plugin name) or when a compiled-in plugin's
+in-process verifier (`VerifyPluginConfigMapTransition`) refuses a candidate
+root — including a root the reload adds whose plugin has not started yet (for
+example, a `traffic control` `tbf` qdisc declaring a class). `Server.reloadConfig`
+runs `config.VerifyPluginConfigMapTransition` before restarting any held-down
+plugin or auto-loading any newly added plugin, raises `doctor-config-reload-refused`,
+and refuses the reload with the same message `ze config validate` prints while
+leaving the running configuration and running plugins untouched. There is no
+override and no force flag. The message is
+`reload error: reload: config validation failed: ...` (or the verifier refusal
+directly) and names the section, the leaf and the rule. See "Upgrading from a
+release that validated only on demand" in `docs/guide/configuration.md`. If Ze
+started from an earlier configuration because startup refused the text, a
+successful `ze signal reload` of the corrected configuration applies it without a
+restart, clears `doctor-config-rescue`, and enables commits again.
 <!-- source: internal/component/config/loader.go -- LoadConfig refuses through ValidateCustomSections -->
+<!-- source: internal/component/plugin/server/reload.go -- Server.reloadConfig -->
+<!-- source: internal/component/config/plugin_verify.go -- VerifyPluginConfigMapTransition -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReload loadErr branch, before ReloadConfig -->
 
 A SIGHUP and a commit never undo each other. The reload stages its candidate

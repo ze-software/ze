@@ -185,7 +185,7 @@ No network protocol wire format, RPC message, EventBus payload, YANG leaf, or pe
 ## Work Not Done
 
 Sibling children of `plan/release/fixes/spec-single-owner-reload-reconcile.md`:
-- `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` (reload-wide pre-autoload verification and registered conformance suite)
+- `spec-single-owner-reload-reconcile-1-tx-conformance` (closed sibling; reload-wide pre-autoload verification and registered conformance suite)
 - `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md` (iface owed-apply guard, VPP learned-address proof, carrier resync epoch, DHCPv6 `IFLA_CARRIER_CHANGES`)
 - `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md` (atomic web form save)
 - `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md` (IS-IS old-SystemID LSP purge on `SystemID` change)

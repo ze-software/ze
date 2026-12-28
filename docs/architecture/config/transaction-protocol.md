@@ -900,6 +900,16 @@ doors that hold no list.
 | New config root added (e.g., `rib {}`) | Plugin loaded via 5-stage protocol **before** transaction starts | Plugin must be running to participate in verify |
 | Config root removed (e.g., `bgp {}` deleted) | Plugin participates in transaction (cleans up during apply), stopped **after** `(config, committed)` | Plugin needs to shut down resources cleanly via journal |
 
+Before `restartDownPluginsForReload` or `autoLoadForReload` starts any plugin
+for a held-down or newly added config root, `Server.reloadConfig` evaluates
+`config.VerifyPluginConfigMapTransition(previous, newTree)`. If in-process
+verifiers or registered candidate verifiers refuse the candidate (for example,
+an invalid `traffic` backend or an unresolvable dependency), `reloadConfig`
+raises `doctor-config-reload-refused` and returns the refusal without starting
+any plugin process (`internal/component/plugin/server/reload.go -- reloadConfig`).
+<!-- source: internal/component/plugin/server/reload.go -- reloadConfig -->
+<!-- test: internal/component/plugin/server/reload_test.go TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad -->
+
 On rollback of a removal: the plugin rolled back its cleanup (resources restored).
 It stays running. The config root was never actually removed (file not written).
 
