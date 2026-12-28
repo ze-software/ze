@@ -361,7 +361,7 @@ func waitL3VPNKernelVRFIsolation(ctx context.Context, lab interoplab.CheckerLab)
 			func(output string) error {
 				return requireKernelVRFRouteMPLS(output, c.vrf, c.present, c.absent)
 			}); err != nil {
-			return err
+			return fmt.Errorf("%w\n%s", err, l3vpnConvergenceDiagnostics(ctx, lab))
 		}
 	}
 	main4, err := lab.Exec(ctx, "ze", []string{"ip", "-4", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain}, nil)

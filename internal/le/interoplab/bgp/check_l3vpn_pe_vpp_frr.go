@@ -137,7 +137,7 @@ func waitL3VPNVPPFIBIsolation(ctx context.Context, lab interoplab.CheckerLab) er
 			func(output string) error {
 				return requireVPPFIBRouteMPLS(output, c.table, c.present, c.absent)
 			}); err != nil {
-			return err
+			return fmt.Errorf("%w\n%s", err, l3vpnConvergenceDiagnostics(ctx, lab))
 		}
 	}
 	// Default VPP table 0 MUST hold no customer VRF prefixes.
