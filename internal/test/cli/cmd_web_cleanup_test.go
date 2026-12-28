@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	webtesting "github.com/ze-software/ze/internal/component/web/testing"
+	"github.com/ze-software/ze/internal/test/labconfig"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -134,6 +135,9 @@ func TestWebStartupFailureRoutes(t *testing.T) {
 		},
 		func() (*zeTestWebServer, error) {
 			return zeTestStartDaemonWebServer(context.Background(), missing, "127.0.0.1:1", nil, nil, nil)
+		},
+		func() (*zeTestWebServer, error) {
+			return zeTestStartFleetHubServer(context.Background(), missing, "127.0.0.1:1", labconfig.FleetHubPorts{SSH: 2, Plugin: 3, Managed: 4}, nil, nil)
 		},
 	} {
 		srv, err := start()

@@ -36,6 +36,7 @@ const (
 	webPortBase    = 10200 // above .ci runner range (1790-based) to avoid collisions
 
 	webDaemonStartCommand = "start"
+	webDaemonPortFlag     = "--web"
 	webAdminUsername      = "admin"
 	webAdminRole          = "admin"
 
@@ -290,14 +291,7 @@ func zeTestRunWebTest(ctx context.Context, test *zeTestWebTest, bins zeTestWebBi
 	defer cancel()
 	kind := tc.ServerKind()
 
-	// The looking glass needs a second port: its pages read `show bgp`,
-	// so the harness gives the daemon a peer to report on.
-	ports := 1
-	if kind == webtesting.WBServerLG {
-		ports = 2
-	}
-
-	reservation, _, err := runner.ReservePorts(webPortBase, ports)
+	reservation, _, err := runner.ReservePorts(webPortBase, webServerPorts(kind))
 	if err != nil {
 		test.SetError(fmt.Errorf("reserve port: %w", err))
 		return false, test.GetError()
@@ -313,11 +307,9 @@ func zeTestRunWebTest(ctx context.Context, test *zeTestWebTest, bins zeTestWebBi
 		scheme string
 	)
 
-	// Only the daemon kind starts from a config, so a plugin named for another
-	// kind would never load and every assertion would run without it.
-	if len(tc.Plugins) > 0 && kind != webtesting.WBServerDaemon {
-		test.SetError(fmt.Errorf("option=plugin needs option=server:kind=daemon, the only kind that loads a config; %s starts no plugin", kind))
-		return false, test.GetError()
+	if err := webPluginRefusal(tc); err != nil {
+		test.SetError(err)
+		return false, err
 	}
 
 	switch kind {
@@ -336,6 +328,11 @@ func zeTestRunWebTest(ctx context.Context, test *zeTestWebTest, bins zeTestWebBi
 	case webtesting.WBServerDaemon:
 		scheme = schemeHTTPS
 		srv, err = zeTestStartDaemonWebServer(ctx, bins.ze, listenAddr, tc.Env, tc.Plugins, tc.Auth)
+	case webtesting.WBServerFleetHub:
+		scheme = schemeHTTPS
+		srv, err = zeTestStartFleetHubServer(ctx, bins.ze, listenAddr, labconfig.FleetHubPorts{
+			SSH: reservation.Start + 1, Plugin: reservation.Start + 2, Managed: reservation.Start + 3,
+		}, tc.Env, tc.Auth)
 	default:
 		panic("BUG: unknown normalized web test server")
 	}
@@ -366,6 +363,18 @@ func zeTestRunWebTest(ctx context.Context, test *zeTestWebTest, bins zeTestWebBi
 	return true, nil
 }
 
+// webServerPorts answers how many consecutive ports a case of kind leases. The
+// first one is always the port the browser opens.
+func webServerPorts(kind webtesting.WBServer) int {
+	if kind == webtesting.WBServerLG {
+		return 2 // The second is the BGP peer its pages report on.
+	}
+	if kind == webtesting.WBServerFleetHub {
+		return fleetHubPorts
+	}
+	return 1
+}
+
 type zeTestWebTest struct {
 	runner.BaseTest
 	Path  string
@@ -381,7 +390,7 @@ type zeTestWebTest struct {
 
 type zeTestWebServer struct {
 	cmd     *runner.ServerProcess
-	aux     *runner.ServerProcess // the BGP peer the looking glass reports on
+	aux     *runner.ServerProcess // the looking glass's BGP peer, or the fleet hub's managed device
 	tempDir string
 }
 
@@ -605,7 +614,7 @@ func zeTestStartChaosServer(ctx context.Context, bins zeTestWebBinaries, listenA
 	var tb textbuf.Buffer
 
 	cmd := exec.CommandContext(ctx, bins.chaos, //nolint:gosec // test binary path
-		"chaos", "run", "--in-process", "--web", tb.Byte(':').Str(portStr).String(),
+		"chaos", "run", "--in-process", webDaemonPortFlag, tb.Byte(':').Str(portStr).String(),
 		"--duration", "10m", "--peers", "6", "--seed", "42", "--routes", "20", "--quiet")
 	cmd.Env = zeTestEnv(envVars)
 
@@ -653,7 +662,7 @@ func zeTestStartDaemonWebServer(ctx context.Context, zeBin, listenAddr string, e
 	if err := os.WriteFile(configPath, configBody, 0o600); err != nil {
 		return nil, errors.Join(fmt.Errorf("write daemon config: %w", err), os.RemoveAll(tempDir))
 	}
-	args := []string{webDaemonStartCommand, configPath, "--web", portStr}
+	args := []string{webDaemonStartCommand, configPath, webDaemonPortFlag, portStr}
 	if len(authUsers) == 0 {
 		args = append(args, "--insecure-web")
 	}
@@ -703,7 +712,7 @@ func zeTestStartWebServer(ctx context.Context, zeBin, listenAddr string, insecur
 	//
 	// --insecure-web is dropped for tests that declare option=auth so the login
 	// flow and role gating are exercised against real authentication.
-	args := []string{"start", "--web", portStr, "--web-only"}
+	args := []string{webDaemonStartCommand, webDaemonPortFlag, portStr, "--web-only"}
 	if insecure {
 		args = append(args, "--insecure-web")
 	}

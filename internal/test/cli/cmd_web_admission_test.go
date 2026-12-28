@@ -52,6 +52,8 @@ func TestWebDiscoveryBoundaryOutcomes(t *testing.T) {
 	}{
 		{"plugin-web", "option=plugin:name=fakeenrich\n", 1, true},
 		{"plugin-daemon", "option=server:kind=daemon\noption=plugin:name=fakeenrich\n", 1, false},
+		{"plugin-fleet-hub", "option=server:kind=fleet-hub\noption=plugin:name=fakeenrich\n", 1, true},
+		{"fleet-hub", "option=server:kind=fleet-hub\n", 1, false},
 		{"overflow", "option=timeout:value=" + time.Duration(1<<63-1).String() + "\n", 4, true},
 		{"bad-concurrency", "action=wait:ms=1\n", 0, true},
 	} {

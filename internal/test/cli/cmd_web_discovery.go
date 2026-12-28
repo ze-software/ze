@@ -56,11 +56,7 @@ func discoverWebCase(path string, concurrency int) *zeTestWebTest {
 		}
 	}
 	if err == nil {
-		if len(test.parsed.Plugins) > 0 {
-			if test.parsed.ServerKind() != webtesting.WBServerDaemon {
-				err = errors.New("option=plugin needs option=server:kind=daemon, the only kind that loads a config")
-			}
-		}
+		err = webPluginRefusal(test.parsed)
 	}
 	if err != nil {
 		test.parsed = nil
@@ -74,6 +70,19 @@ func discoverWebCase(path string, concurrency int) *zeTestWebTest {
 		test.admission.SkipReason = test.parsed.SkipReason
 	}
 	return test
+}
+
+// webPluginRefusal refuses option=plugin on every kind but daemon. Only that
+// kind's config takes the plugins a case names, so on another kind they would
+// never load and every assertion would run without them.
+func webPluginRefusal(tc *webtesting.WBTestCase) error {
+	if len(tc.Plugins) == 0 {
+		return nil
+	}
+	if tc.ServerKind() == webtesting.WBServerDaemon {
+		return nil
+	}
+	return fmt.Errorf("option=plugin needs option=server:kind=daemon, the only kind that loads the plugins a case names; %s loads none of them", tc.ServerKind())
 }
 
 // webDiscoveryErrors MUST run before dependency checks: a missing browser must

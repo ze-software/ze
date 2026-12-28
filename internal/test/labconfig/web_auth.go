@@ -48,19 +48,30 @@ func WebAuthNeedsDaemon(users []webtesting.WBAuthUser) bool {
 
 // WebDaemonWithAuth composes the parsed browser identities over WebDaemon's
 // unchanged plugin/BGP baseline. The runtime runner and corpus MUST call this
-// producer whenever a daemon browser case declares authentication. Passwords
-// are synthetic fixture inputs; only their bcrypt hashes reach the config.
+// producer whenever a daemon browser case declares authentication.
+func WebDaemonWithAuth(ctx context.Context, plugins []string, users []webtesting.WBAuthUser) ([]byte, error) {
+	identities, err := webAuthConfig(ctx, users)
+	if err != nil {
+		return nil, err
+	}
+	return append(identities, WebDaemon(plugins)...), nil
+}
+
+// webAuthConfig renders the system block that declares users and the profiles
+// of their roles, and nothing for no users: a config without the block has no
+// authorization policy. Passwords are synthetic fixture inputs; only their
+// bcrypt hashes reach the config.
 //
 // The hashes are made at bcrypt.MinCost. The cost is a work factor against an
 // attacker who holds the hash, and a synthetic password has none. A login check
 // reads the cost from the hash, so a hash of the default cost makes every
 // request of every replayed page pay that work factor again.
-func WebDaemonWithAuth(ctx context.Context, plugins []string, users []webtesting.WBAuthUser) ([]byte, error) {
+func webAuthConfig(ctx context.Context, users []webtesting.WBAuthUser) ([]byte, error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
 	}
 	if len(users) == 0 {
-		return WebDaemon(plugins), nil
+		return []byte{}, nil
 	}
 	var body textbuf.Buffer
 	body.Str("system {\n\tauthentication {\n")
@@ -93,6 +104,6 @@ func WebDaemonWithAuth(ctx context.Context, plugins []string, users []webtesting
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
 	}
-	body.Str("\t}\n").Str(webAuthProfiles).Str(string(WebDaemon(plugins)))
+	body.Str("\t}\n").Str(webAuthProfiles)
 	return []byte(body.String()), nil
 }

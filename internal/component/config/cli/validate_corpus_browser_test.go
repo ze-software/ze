@@ -79,7 +79,7 @@ func (s *sweepContext) browserSequences(path string, loaded map[string]bool) []l
 		daemon = labconfig.WebAuthNeedsDaemon(workflow.Auth)
 	}
 	if !daemon {
-		s.report.find(path + ": browser load composition requires the daemon baseline; the selected server has no declared configuration")
+		s.report.find(path + ": browser load composition requires the daemon baseline; server kind " + string(workflow.ServerKind()) + " has no corpus composition")
 		return nil
 	}
 	baseline, err := labconfig.WebDaemonWithAuth(context.Background(), workflow.Plugins, workflow.Auth)

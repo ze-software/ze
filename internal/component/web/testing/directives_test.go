@@ -393,6 +393,57 @@ func TestParseServerDaemonKind(t *testing.T) {
 	}
 }
 
+// TestParseServerFleetHubKind verifies option=server:kind=fleet-hub selects the
+// hub with a managed device, with its users and environment kept.
+//
+// VALIDATES: the kind parses, and option=auth and option=env stay with it.
+// PREVENTS: a fleet test that falls back to a server holding no device.
+func TestParseServerFleetHubKind(t *testing.T) {
+	tc, err := ParseWBFile("option=server:kind=fleet-hub\n" +
+		"option=auth:user=noc:password=reader-fixture:role=read-only\n" +
+		"option=env:var=ze.web.ui:value=finder\n" +
+		"action=open:path=/\n")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if tc.ServerKind() != WBServerFleetHub {
+		t.Errorf("server = %q, want fleet-hub", tc.ServerKind())
+	}
+	if !tc.RequiresAuth() {
+		t.Error("the declared user was lost")
+	}
+	if len(tc.Env) != 1 {
+		t.Errorf("env = %+v, want 1 entry", tc.Env)
+	}
+}
+
+// TestParseServerRefusalListsEveryKind verifies the refusal of an unknown or a
+// missing kind names each kind the parser accepts, and that each one parses.
+//
+// VALIDATES: the refusal and the accepted set are one list.
+// PREVENTS: a kind the parser takes that its error text does not offer.
+func TestParseServerRefusalListsEveryKind(t *testing.T) {
+	for _, option := range []string{"option=server:kind=fleet", "option=server"} {
+		_, err := ParseWBFile(option)
+		if err == nil {
+			t.Fatalf("%s: expected a refusal", option)
+		}
+		if want := "is not one of web, lg, lg-no-engine, chaos, daemon, fleet-hub"; !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: refusal %q does not say %q", option, err, want)
+		}
+	}
+	for _, kind := range wbServerKinds {
+		tc, err := ParseWBFile("option=server:kind=" + kind)
+		if err != nil {
+			t.Errorf("%s: %v", kind, err)
+			continue
+		}
+		if string(tc.ServerKind()) != kind {
+			t.Errorf("%s parsed as %q", kind, tc.ServerKind())
+		}
+	}
+}
+
 // TestParseServerRejectsUnknownKind verifies an unknown kind fails PARSING.
 //
 // Failing closed is the whole point: the alternative is starting the default

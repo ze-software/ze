@@ -10,6 +10,7 @@ package webtesting
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,7 +89,18 @@ const (
 	// <config> --web`) rather than by `--web-only`. Only a daemon owns the
 	// confirmed-commit window, so a test of `commit confirmed` drives this.
 	WBServerDaemon WBServer = "daemon"
+	// WBServerFleetHub is the web UI of a hub that manages one real second ze,
+	// the device edge-01, connected to it over the managed listener. The fleet
+	// pages need it: only a hub with a connected device has a real estate.
+	WBServerFleetHub WBServer = "fleet-hub"
 )
+
+// wbServerKinds is every kind option=server accepts, in the order a refusal
+// lists them. The parser and its error text both read this list.
+var wbServerKinds = []string{
+	string(WBServerWeb), string(WBServerLG), string(WBServerLGNoEngine),
+	string(WBServerChaos), string(WBServerDaemon), string(WBServerFleetHub),
+}
 
 // WBEnvVar is one environment variable the harness sets on the server process,
 // from option=env:var=..:value=.. (repeatable). Ze reads its settings through
@@ -116,11 +128,11 @@ type WBTestCase struct {
 	Viewport   WBViewport   // from option=viewport:width=..:height=..
 	Locale     string       // from option=locale:lang=.. (sets Accept-Language)
 	Auth       []WBAuthUser // from option=auth:.. (repeatable); non-empty => server needs auth
-	Server     WBServer     // from option=server:kind=web|lg|lg-no-engine|chaos|daemon; empty means web
+	Server     WBServer     // from option=server:kind=.. (wbServerKinds); empty means web
 	Env        []WBEnvVar   // from option=env:var=..:value=.. (repeatable)
 	// Plugins names the internal plugins the daemon kind's config loads, from
-	// option=plugin:name=.. (repeatable). Only the daemon kind reads a config,
-	// so the harness refuses the option on every other kind.
+	// option=plugin:name=.. (repeatable). Only the daemon kind's config takes
+	// them, so the harness refuses the option on every other kind.
 	Plugins  []string
 	Comments []string
 }
@@ -264,16 +276,11 @@ func parseWBOption(tc *WBTestCase, rest string, line int) error {
 		// An unknown kind is a PARSE error: the harness would otherwise start
 		// the default server and the test would assert against the wrong one,
 		// which is a pass that proves nothing.
-		kind := WBServer(kv["kind"])
-		switch kind {
-		case WBServerWeb, WBServerLG, WBServerLGNoEngine, WBServerChaos, WBServerDaemon:
-			tc.Server = kind
-
-			return nil
-		default:
-			// The set is open: the server kind comes directly from a .wb file.
-			return fmt.Errorf("line %d: server kind %q is not one of web, lg, lg-no-engine, chaos, daemon", line, kv["kind"])
+		if !slices.Contains(wbServerKinds, kv["kind"]) {
+			return fmt.Errorf("line %d: server kind %q is not one of %s", line, kv["kind"], strings.Join(wbServerKinds, ", "))
 		}
+		tc.Server = WBServer(kv["kind"])
+		return nil
 	case "env":
 		// option=env:var=ze.web.ui:value=finder (repeatable) reaches the
 		// server process, never this one.

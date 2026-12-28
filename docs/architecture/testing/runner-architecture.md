@@ -637,9 +637,9 @@ Unknown directives or kinds fail parsing immediately.
 | `option=viewport:width=<n>:height=<n>` | Resize the viewport before the first navigation |
 | `option=locale:lang=<tag>` | Set `Accept-Language` for the session |
 | `option=auth:user=<u>:password=<p>:role=<r>` | Repeatable. Starts with authentication instead of `--insecure-web`. Roles are `admin` (also the omitted role) and `read-only`. Daemon cases install real local credentials and authorization profiles; a standalone case requiring multiple users or a reader uses the daemon fixture |
-| `option=server:kind=web\|lg\|lg-no-engine\|chaos\|daemon` | Which server the harness starts. Default `web`. An unknown kind fails parsing, because starting the default one and asserting against it is a pass that proves nothing |
-| `option=env:var=<name>:value=<v>` | Repeatable. Sets one environment variable on the SERVER process |
-| `option=plugin:name=<internal plugin>` | Repeatable. Adds `bus { endpoint <name> { internal <name>; } }` to the daemon kind's config, so a test drives a command only that plugin serves. Any other kind loads no config, so the harness refuses the test rather than run it without the plugin |
+| `option=server:kind=web\|lg\|lg-no-engine\|chaos\|daemon\|fleet-hub` | Which server the harness starts. Default `web`. An unknown kind fails parsing, because starting the default one and asserting against it is a pass that proves nothing |
+| `option=env:var=<name>:value=<v>` | Repeatable. Sets one environment variable on the SERVER process. For `fleet-hub` that is the hub, never its device |
+| `option=plugin:name=<internal plugin>` | Repeatable. Adds `bus { endpoint <name> { internal <name>; } }` to the daemon kind's config, so a test drives a command only that plugin serves. No other kind loads the plugins a test names, so the harness refuses the test rather than run it without the plugin |
 | `option=needs-build-tag:value=<tag>:state=present\|absent` | Run only when the ze the suite built has the tag in the declared state. The tag is one of `feature-gates.txt` or of the opt-in and review tags no default shipped `ze` build sets (`ze_fleet_ui`, `ze_fleet_ui_sample`), which a run adds through `ze.tags`: `env ze.tags=ze_fleet_ui,ze_fleet_ui_sample ./le test web <selector>`. A mismatch SKIPS the case, naming the missing tags and that command, before it takes a port or a browser; an unknown tag fails parsing; unreadable build information fails the case |
 
 <!-- source: internal/component/web/testing/parser.go -- parseWBOption: timeout, skip, viewport, locale, auth, server, env, plugin -->
@@ -799,6 +799,7 @@ of them has to start that one.
 | `lg-no-engine` | `le mock lg`, the real looking glass with a dispatcher that always fails | `http` | 1 |
 | `chaos` | `le chaos run --in-process --web :<port>` | `http` | 1 |
 | `daemon` | `ze start <config> --web <port>`, adding `--insecure-web` only without auth declarations; one BGP peer never connects | `https` | 1 |
+| `fleet-hub` | A hub, `ze start --web <port>`, adding `--insecure-web` only without auth declarations, and its managed device `edge-01`, a second `ze start` | `https` | 4 |
 
 The looking glass gets a peer because its pages read `show bgp peer`: without
 one, every assertion would run against an empty table. `le chaos run` is a second
@@ -809,6 +810,23 @@ test asks for it, beside the `ze` binary the run is using.
 window: under `--web-only` a web `commit confirmed` is refused, so a test of
 the window drives the web UI the daemon serves.
 <!-- source: internal/test/cli/cmd_web.go -- zeTestStartDaemonWebServer -->
+
+`fleet-hub` exists because only a hub with a connected device has a real estate
+to show. Each daemon runs on its own store, made by `ze init`. The four ports
+are the web interface, SSH, the plugin transport and the managed listener. The
+browser opens its first page when the hub answers three things: `edge-01` is
+connected, it applied the configuration the hub serves, and it reported its
+health. A start that does not get there stops both daemons, and its error
+carries the last answer and the end of each daemon's output.
+
+The served configuration has the same bytes in every run, so a test may state
+its version hash, `ee39efc45ceaeb27`. The device finds the hub's leased port
+through `ze.managed.server`, and it skips the verification of the hub's
+certificate with `ze.managed.tls.insecure`. `edge-01` carries the label
+`site=lon`. The pages under `/fleet/` need an opt-in build tag, which the test
+declares with `option=needs-build-tag`.
+<!-- source: internal/test/cli/cmd_web_fleet_hub.go -- zeTestStartFleetHubServer -->
+<!-- source: internal/test/labconfig/fleet_hub.go -- FleetHub, FleetDeviceServed, FleetDeviceBoot -->
 
 `lg-no-engine` exists because no configuration reaches the engine-unavailable
 state: the looking glass dispatches in process, so a daemon with no BGP still
