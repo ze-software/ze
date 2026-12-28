@@ -259,7 +259,10 @@ func shellView(ctx context.Context, request *PageRequest, outcome *pageOutcome, 
 	// view that equals the default stays in it.
 	main.PagePath = target.EscapedPath()
 	main.PageAddress = target.RequestURI()
-	if outcome.selects {
+	// A hub with no event part has no stream to open. With the address the
+	// script would say that the updates stopped and offer a Reconnect that can
+	// never work. A part that fails keeps it: its updates did stop.
+	if outcome.selects && request.Source.EventPart != nil {
 		main.EventsURL = EventsPath
 	}
 	panel := outcome.panel

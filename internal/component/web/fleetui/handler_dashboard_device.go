@@ -125,21 +125,35 @@ func unitWords(count int64, unit string) string {
 
 // dashboardDeviceConfigCard is the Configuration card of a device. A device
 // that diverged carries the divergence callout, which asks the hub how many
-// changes were made on the device.
+// changes were made on the device. Only that second line of the callout is the
+// divergence part's, so while the part is missing or fails the line holds its
+// state, and the rest of the card stays.
 func dashboardDeviceConfigCard(ctx context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	view := deviceConfigView(request, scope, frame)
 
 	facts := &scope.device.Device
-	if facts.Config.State == ConfigStateDiverged {
-		divergence, err := request.Source.Divergence(ctx, facts.Name)
-		if err != nil {
-			return nil, err
-		}
-		view.Divergence = divergenceCallout(request, scope, &divergence)
+	if facts.Config.State != ConfigStateDiverged {
+		return dashboardConfig(view), nil
 	}
+
+	held := partFact(ctx, request.Source.DivergencePart, partDivergence,
+		func(part DivergencePart, ctx context.Context) (Divergence, error) {
+			return part.Divergence(ctx, facts.Name)
+		})
+	if missing := held.missing(); missing != nil {
+		view.Divergence = &CalloutView{Title: titleDivergedCallout, Missing: missing}
+		return dashboardConfig(view), nil
+	}
+
+	divergence, _ := held.Value()
+	view.Divergence = divergenceCallout(request, scope, &divergence)
 
 	return dashboardConfig(view), nil
 }
+
+// titleDivergedCallout is the first line of the callout of a device whose
+// configuration diverged.
+const titleDivergedCallout = "Configuration diverged"
 
 // deviceConfigView answers the Configuration card without its callout.
 func deviceConfigView(request *PageRequest, scope *dashboardScope, frame CardView) DashboardConfigView {
@@ -171,7 +185,7 @@ func divergenceCallout(request *PageRequest, scope *dashboardScope, divergence *
 		Str(", so its configuration is not the hub's.").Slice()
 
 	return &CalloutView{
-		Title: "Configuration diverged",
+		Title: titleDivergedCallout,
 		Text:  text,
 		Link:  &LinkView{Label: "Compare the two", Href: scope.tab(dashTabConfig, "").String()},
 	}

@@ -202,7 +202,8 @@ type MainView struct {
 	// Title is the document title: the object's name, then the product.
 	Title string
 	// EventsURL is the address of the live event stream. It is empty for
-	// an address that names no page or no object, which no stream follows.
+	// an address that names no page or no object, which no stream follows,
+	// and on a hub with no event part, which has no stream.
 	EventsURL string
 	// PagePath is the path of the page in hand, without its query, and
 	// PageAddress the same address with its view as a query. The script

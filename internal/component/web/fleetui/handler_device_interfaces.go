@@ -152,12 +152,13 @@ func interfacesFragment(ctx context.Context, request *PageRequest, _ string) (te
 }
 
 // interfacesBody builds the interfaces table, or the state of the section
-// when the device cannot answer.
+// when the device cannot answer or this hub has no part to ask it with.
 func interfacesBody(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
-	interfaces, err := request.Source.DeviceInterfaces(ctx, view.Device.Name)
-	if err != nil {
-		return sectionState(request, titleInterfaces, err)
+	answer := askDevice(ctx, request, view.Device.Name, DeviceViewPart.DeviceInterfaces)
+	if without := sectionWithout(request, titleInterfaces, answer); without != nil {
+		return without
 	}
+	interfaces, _ := answer.Value()
 	interfaces = interfaces[:min(len(interfaces), InterfacesMax)]
 
 	address := request.Address
@@ -366,12 +367,16 @@ func interfacePanel(ctx context.Context, request *PageRequest) (templ.Component,
 		return nil, err
 	}
 
-	interfaces, err := request.Source.DeviceInterfaces(ctx, view.Device.Name)
-	if err != nil {
+	name := request.Address.View.Row
+	answer := askDevice(ctx, request, view.Device.Name, DeviceViewPart.DeviceInterfaces)
+	if err := answer.failed(); err != nil {
 		return nil, err
 	}
+	if missing := answer.missing(); missing != nil {
+		return PanelContent(PanelView{Title: name, CloseHref: closedAddress(request.Address), Missing: missing}), nil
+	}
 
-	name := request.Address.View.Row
+	interfaces, _ := answer.Value()
 	for index := range interfaces {
 		row := &interfaces[index]
 		if row.Name != name {

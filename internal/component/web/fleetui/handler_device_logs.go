@@ -125,7 +125,8 @@ func logsContent(ctx context.Context, request *PageRequest) (templ.Component, er
 		current = request.Address.View.Sub
 	}
 
-	return deviceTab(DeviceTabView{
+	answer := askLogs(ctx, request, view)
+	tab := DeviceTabView{
 		Label:   "Logs of " + view.Device.Name,
 		SubTabs: subTabsView(request.Address, "Log views", logSubKeys, logSubTitles, current),
 		Follow:  sub == subRecent,
@@ -133,9 +134,21 @@ func logsContent(ctx context.Context, request *PageRequest) (templ.Component, er
 			Title: titleLogs,
 			URL:   sectionLink(request, fragmentDeviceLogs),
 			Wide:  true,
-			Body:  logsBody(ctx, request, view),
+			Body:  logsBody(request, view, answer),
 		}},
-	}), nil
+	}
+
+	// "Following" over a part that gives no line would read as a quiet log.
+	if err := answer.failed(); tab.Follow && (err == nil || !deviceCannotAnswer(err)) {
+		tab.Missing = answer.missing()
+	}
+
+	return deviceTab(tab), nil
+}
+
+// askLogs asks the device for its log lines.
+func askLogs(ctx context.Context, request *PageRequest, view *DeviceView) Fact[[]LogLine] {
+	return askDevice(ctx, request, view.Device.Name, DeviceViewPart.DeviceLogs)
 }
 
 // logsFragment answers the section of the Logs tab.
@@ -145,21 +158,21 @@ func logsFragment(ctx context.Context, request *PageRequest, _ string) (templ.Co
 		return nil, err
 	}
 
-	return logsBody(ctx, request, view), nil
+	return logsBody(request, view, askLogs(ctx, request, view)), nil
 }
 
-// logsBody builds the log table of the sub-tab the address names, or the
-// state of the section when the device cannot answer.
-func logsBody(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
+// logsBody builds the log table of the sub-tab the address names from answer,
+// or the state of the section when the answer holds no line.
+func logsBody(request *PageRequest, view *DeviceView, answer Fact[[]LogLine]) templ.Component {
 	sub, err := logSub(request)
 	if err != nil {
 		return sectionState(request, titleLogs, err)
 	}
 
-	lines, err := request.Source.DeviceLogs(ctx, view.Device.Name)
-	if err != nil {
-		return sectionState(request, titleLogs, err)
+	if without := sectionWithout(request, titleLogs, answer); without != nil {
+		return without
 	}
+	lines, _ := answer.Value()
 
 	// Newest first, whatever order the device answered in, then the last
 	// LogLinesMax lines only.

@@ -30,9 +30,10 @@ const (
 
 // Fact is one value a part answers, or the reason there is none. The zero
 // value is a fact nobody reported. A part answers Given or None. Only partFact
-// answers notAvailableFact and failedFact, because it asks the part and so
-// knows what became of it. Both are private to this package. A fact derived from
-// another keeps its state (factOf).
+// answers failedFact, because it asks the part and so knows what became of it,
+// and only partFact and missingPart answer notAvailableFact, because they look
+// for the part. Both are private to this package. A fact derived from another
+// keeps its state (factOf).
 type Fact[T any] struct {
 	value   T
 	failure error
@@ -95,6 +96,13 @@ func (fact Fact[T]) missing() *Shown {
 	state := fact.Shown(nil)
 
 	return &state
+}
+
+// failed answers the error of a part that failed, for a place that draws it as
+// the state of a section, with its illustration and its retry. It answers nil
+// for a fact in any other state.
+func (fact Fact[T]) failed() error {
+	return fact.failure
 }
 
 // factOf answers the fact read makes of the value of fact, or the state of the

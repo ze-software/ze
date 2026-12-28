@@ -5,6 +5,8 @@
 
 package fleetui
 
+import "strings"
+
 // contentTarget is the region a navigation link loads its address into. The
 // shell declares the element; every link names it, because htmx 4 inherits no
 // attribute.
@@ -186,6 +188,10 @@ templ actionControl(v ActionView, look string) {
 				data-confirm-detail={ v.Confirm.Detail }
 				data-confirm-expect={ v.Confirm.Expect }
 				data-confirm-kind={ confirmKind(v.Confirm) }
+				if v.Confirm.Missing != nil {
+					data-confirm-missing={ v.Confirm.Missing.Words() }
+					data-confirm-missing-class={ strings.TrimSpace(v.Confirm.Missing.partClass()) }
+				}
 			}
 		>
 			@actionContent(v, look)

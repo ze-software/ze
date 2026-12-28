@@ -38,10 +38,13 @@ type DeviceSubTabsView struct {
 // DeviceTabView is the content of one device tab. SubTabs is absent from a
 // tab with none. Follow draws the follow control of the recent log lines.
 // ToolForm is the fragment address the related tools of the tab's rows ask,
-// or empty for a tab whose rows have none.
+// or empty for a tab whose rows have none. Missing is the state of the device
+// view part, drawn in place of the sub-tabs its answer names or of the follow
+// control, and nil on a tab that has both or draws neither.
 type DeviceTabView struct {
 	Label    string
 	SubTabs  *DeviceSubTabsView
+	Missing  *Shown
 	Follow   bool
 	ToolForm string
 	Sections []DeviceSectionView
@@ -56,7 +59,11 @@ templ deviceTab(v DeviceTabView) {
 		if v.SubTabs != nil {
 			@deviceSubTabs(*v.SubTabs)
 		}
-		if v.Follow {
+		if v.Missing != nil {
+			<p class="fleet-list-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else if v.Follow {
 			<p class="fleet-device-follow">
 				@StatusWord(Status{Tone: ToneSuccess, Word: "Following"})
 				<span class="fleet-device-follow-note">The prototype does not stream the device's log: these lines are its last answer, and the page asks again when it is opened.</span>
@@ -108,7 +115,9 @@ templ deviceSection(v DeviceSectionView) {
 // when the values were reported, for a device that is offline. External is
 // the link to the device's own interface, opened apart from the hub. Table,
 // when set, is drawn after the rows, for values that need columns. State,
-// when set, is drawn in place of the rows and the table.
+// when set, is drawn in place of the rows and the table. Missing is the state of
+// the part the card comes from, drawn in place of all three, and nil when the
+// part answered.
 type DeviceFactsView struct {
 	Title    string
 	Reported string
@@ -116,6 +125,7 @@ type DeviceFactsView struct {
 	Table    *TableView
 	External *LinkView
 	State    *StateHeroView
+	Missing  *Shown
 }
 
 // deviceFacts draws a card of labeled values, or the state shown in their
@@ -125,7 +135,11 @@ templ deviceFacts(v DeviceFactsView) {
 		if v.Reported != "" {
 			<p class="fleet-device-reported">{ v.Reported }</p>
 		}
-		if v.State != nil {
+		if v.Missing != nil {
+			<p class="fleet-list-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else if v.State != nil {
 			@StateHero(*v.State)
 		} else {
 			if len(v.Rows) > 0 {
@@ -147,9 +161,12 @@ templ deviceFacts(v DeviceFactsView) {
 // DeviceConsoleView is the Console tab of a device that can be asked: the
 // terminal, the commands suggested under it, and the line that grants the
 // relay when the device refused it. InputID is the id of the terminal's
-// input, which a suggestion fills.
+// input, which a suggestion fills. Missing is the state of a hub that has no
+// device view part, drawn in place of the terminal: it then comes with no
+// suggestion and no line.
 type DeviceConsoleView struct {
 	Terminal    TerminalView
+	Missing     *Shown
 	InputID     string
 	Suggestions []string
 	GrantLine   string
@@ -159,7 +176,13 @@ type DeviceConsoleView struct {
 // the terminal's input with its command; it runs nothing by itself.
 templ deviceConsole(v DeviceConsoleView) {
 	<div class="fleet-device-console">
-		@Terminal(v.Terminal)
+		if v.Missing != nil {
+			<p class="fleet-list-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else {
+			@Terminal(v.Terminal)
+		}
 		if v.GrantLine != "" {
 			<p class="fleet-hero-line fleet-device-grant">
 				<span class="fleet-kv-label">The line that grants the relay</span>

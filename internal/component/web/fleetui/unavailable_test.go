@@ -250,9 +250,12 @@ func TestRefusedActivityPartAnswersThePage(t *testing.T) {
 // VALIDATES: the audit export is refused with 503 and an operator error that
 // says what is wrong and what fixes it, and nothing is offered for download. The
 // audit page answers 200 with the state of the part and no link to the export. A
-// task action answers an error toast.
+// task action answers an error toast. A console command answers a terminal entry
+// that holds the reason and no output of a device. The event stream answers 503,
+// and a page names the stream only when the hub has the part.
 // PREVENTS: an empty audit file, which reads as "nothing happened", and a task
-// action that panics on a hub with no tasks.
+// action, a command or a stream that panics on a hub without its part. A page
+// that says its updates stopped on a hub that never had any.
 func TestAbsentPartOffThePages(t *testing.T) {
 	const auditPage = "/fleet/admin/audit/"
 
@@ -319,6 +322,9 @@ func TestAbsentPartOffThePages(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("console", consoleWithoutPart)
+	t.Run("events", eventsWithoutPart)
 }
 
 // TestAttentionCardSaysMissingRollouts draws the Needs attention card of the

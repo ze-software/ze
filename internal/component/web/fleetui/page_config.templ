@@ -32,19 +32,23 @@ type ConfigTabView struct {
 }
 
 // ConfigTextView is the configuration the hub holds, read-only, with the
-// action that edits it.
+// action that edits it. Missing is the state of the device-config part, drawn in
+// place of all three, and nil when the part answered.
 type ConfigTextView struct {
 	Version string
 	Text    string
 	Edit    ActionView
+	Missing *Shown
 }
 
 // DivergenceView is a diverged device's banner, the difference once it is
-// opened, and the two resolutions.
+// opened, and the two resolutions. Missing is the state of the divergence part,
+// drawn in place of the difference, and nil when the part answered.
 type DivergenceView struct {
 	Banner  CalloutView
 	Opened  bool
 	Diff    DiffView
+	Missing *Shown
 	Keep    ActionView
 	Restore ActionView
 }
@@ -93,11 +97,17 @@ templ ConfigTab(v ConfigTabView) {
 // ConfigText draws the configuration in a read-only monospace block. The
 // prototype embeds no editor: Edit answers the prototype's toast.
 templ ConfigText(v ConfigTextView) {
-	<div class="fleet-manage-code-head">
-		<span class="fleet-mono">{ v.Version }</span>
-		@ActionButton(v.Edit)
-	</div>
-	<pre class="fleet-mono fleet-manage-code" aria-label="The configuration the hub holds, read-only">{ v.Text }</pre>
+	if v.Missing != nil {
+		<p class="fleet-list-missing">
+			@cellText(*v.Missing, shownPlace{long: true})
+		</p>
+	} else {
+		<div class="fleet-manage-code-head">
+			<span class="fleet-mono">{ v.Version }</span>
+			@ActionButton(v.Edit)
+		</div>
+		<pre class="fleet-mono fleet-manage-code" aria-label="The configuration the hub holds, read-only">{ v.Text }</pre>
+	}
 }
 
 // DivergenceSection draws the divergence banner, the difference with the
@@ -105,7 +115,11 @@ templ ConfigText(v ConfigTextView) {
 // two resolutions, the destructive one last.
 templ DivergenceSection(v DivergenceView) {
 	@Callout(v.Banner)
-	if v.Opened {
+	if v.Missing != nil {
+		<p class="fleet-list-missing">
+			@cellText(*v.Missing, shownPlace{long: true})
+		</p>
+	} else if v.Opened {
 		@Diff(v.Diff)
 	}
 	<div class="fleet-manage-resolve">

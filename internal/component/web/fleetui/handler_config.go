@@ -295,10 +295,17 @@ func configTextFragment(ctx context.Context, request *PageRequest, _ string) (te
 		return nil, err
 	}
 
-	config, err := request.Source.DeviceConfig(ctx, device.Device.Name)
+	held, err := partCard(ctx, request.Source.DeviceConfigPart, partDeviceConfig,
+		func(part DeviceConfigPart, ctx context.Context) (DeviceConfig, error) {
+			return part.DeviceConfig(ctx, device.Device.Name)
+		})
 	if err != nil {
 		return nil, err
 	}
+	if missing := held.missing(); missing != nil {
+		return ConfigText(ConfigTextView{Missing: missing}), nil
+	}
+	config, _ := held.Value()
 
 	edit := manageAction("edit-config", "Edit", device.Device.Name, nil)
 	edit.Icon = glyphEdit
@@ -391,20 +398,79 @@ func divergenceOpened(request *PageRequest) bool {
 	return request.Address.View.Sub == divergenceSub
 }
 
+// divergenceOf asks the divergence part for both sides of device, or answers the
+// state of the part. A device the part holds no divergence of is the error. An
+// address can ask for the divergence of a device that did not diverge, and the
+// estate part says so while the divergence part is missing or fails: that is the
+// error then, and not the state of the part.
+func divergenceOf(ctx context.Context, request *PageRequest, device *DeviceView) (Fact[Divergence], error) {
+	name := device.Device.Name
+
+	held, err := partObject(ctx, request.Source.DivergencePart, partDivergence,
+		func(part DivergencePart, ctx context.Context) (Divergence, error) {
+			return part.Divergence(ctx, name)
+		})
+	if err != nil {
+		return Fact[Divergence]{}, err
+	}
+
+	if device.Device.Config.State != ConfigStateDiverged {
+		if held.missing() != nil {
+			return Fact[Divergence]{}, notDiverged(name)
+		}
+	}
+
+	return held, nil
+}
+
 // divergenceFragment answers the divergence banner, the difference when it
-// was opened, and the two resolutions.
+// was opened, and the two resolutions. While the part is missing or fails, the
+// banner still says that the device diverged, which the estate part reports.
 func divergenceFragment(ctx context.Context, request *PageRequest, _ string) (templ.Component, error) {
 	device, err := configDevice(request)
 	if err != nil {
 		return nil, err
 	}
 
-	divergence, err := request.Source.Divergence(ctx, device.Device.Name)
+	held, err := divergenceOf(ctx, request, device)
 	if err != nil {
 		return nil, err
 	}
 
+	if missing := held.missing(); missing != nil {
+		return DivergenceSection(divergenceMissingView(device.Device.Name, missing)), nil
+	}
+	divergence, _ := held.Value()
+
 	return DivergenceSection(divergenceView(request, &divergence)), nil
+}
+
+// notDiverged is the refusal for the divergence of a device that has none.
+func notDiverged(name string) error {
+	return opererr.Wrap(ErrObjectUnknown, name+" has not diverged.",
+		"The hub does not report this device as holding its own configuration, so there is no divergence to show.",
+		"open the device's Config tab to see the state of its configuration")
+}
+
+// divergenceTitle is the first line of the banner of the diverged device name.
+func divergenceTitle(name string) string {
+	return name + " was edited locally while out of the fleet and is holding its own configuration. Nothing has been overwritten."
+}
+
+// divergenceMissingView answers the view of the diverged device name while the
+// divergence part is missing or fails. Both resolutions are disabled: each gives
+// up one side, and neither side can be read.
+func divergenceMissingView(name string, missing *Shown) DivergenceView {
+	const reason = "The difference cannot be read, so neither side can be chosen."
+
+	keep := manageAction("keep-device", "Keep the device's changes", name, nil)
+	keep.Disabled, keep.Reason = true, reason
+	restore := manageAction("restore-hub", "Restore the hub's version", name, nil)
+	restore.Disabled, restore.Reason = true, reason
+
+	return DivergenceView{
+		Banner: CalloutView{Title: divergenceTitle(name), Missing: missing}, Missing: missing, Keep: keep, Restore: restore,
+	}
 }
 
 // divergenceView answers the view of a divergence: the banner of the spec's
@@ -414,7 +480,7 @@ func divergenceView(request *PageRequest, divergence *Divergence) DivergenceView
 	name := divergence.Device
 
 	banner := CalloutView{
-		Title: name + " was edited locally while out of the fleet and is holding its own configuration. Nothing has been overwritten.",
+		Title: divergenceTitle(name),
 		Text: textbuf.New().Str("Edited: ").Int(int64(divergence.Changes)).Str(changesWord(divergence.Changes)).
 			Str(", last at ").Str(divergence.EditedAt.Format(clockLayout)).Str(".").String(),
 		Link: &LinkView{Label: "Review the difference", Href: subAddress(request, divergenceSub)},
@@ -476,13 +542,18 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 	closeHref := rowAddress(request, "")
 
 	if divergenceOpened(request) {
-		divergence, divergenceErr := request.Source.Divergence(ctx, name)
+		title := "Divergence of " + name
+		sides, divergenceErr := divergenceOf(ctx, request, device)
 		if divergenceErr != nil {
 			return nil, divergenceErr
 		}
+		if missing := sides.missing(); missing != nil {
+			return PanelContent(PanelView{Title: title, CloseHref: closeHref, Missing: missing}), nil
+		}
+		divergence, _ := sides.Value()
 
 		return PanelWithDiff(PanelDiffView{Panel: PanelView{
-			Title: "Divergence of " + name, CloseHref: closeHref,
+			Title: title, CloseHref: closeHref,
 			Cards: []PanelCardView{{Title: "Both sides", Rows: []ValueView{
 				{Label: "Hub holds", Text: Own(divergence.HubVersion), Mono: true},
 				{Label: "Device holds", Text: Own(divergence.DeviceVersion), Mono: true},

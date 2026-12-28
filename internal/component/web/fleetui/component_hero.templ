@@ -176,12 +176,15 @@ templ GoodNews(v GoodNewsView) {
 }
 
 // CalloutView is a box telling the operator to act: a first line in weight
-// 600 and a second line that may hold a link.
+// 600 and a second line that may hold a link. Missing is the state of the part
+// the second line comes from, drawn in place of that line, and nil when the part
+// answered.
 type CalloutView struct {
-	Title  string
-	Text   string
-	Link   *LinkView
-	Action *ActionView
+	Title   string
+	Text    string
+	Link    *LinkView
+	Action  *ActionView
+	Missing *Shown
 }
 
 // Callout draws a bordered box in the warning colour with a round warning
@@ -193,15 +196,21 @@ templ Callout(v CalloutView) {
 		</span>
 		<div class="fleet-callout-body">
 			<p class="fleet-callout-title">{ v.Title }</p>
-			<p class="fleet-callout-text">
-				{ v.Text }
-				if v.Link != nil {
-					{ " " }
-					@NavLink(NavLinkView{Href: v.Link.Href, Class: "fleet-link"}) {
-						{ v.Link.Label }
+			if v.Missing != nil {
+				<p class="fleet-callout-text">
+					@cellText(*v.Missing, shownPlace{long: true})
+				</p>
+			} else {
+				<p class="fleet-callout-text">
+					{ v.Text }
+					if v.Link != nil {
+						{ " " }
+						@NavLink(NavLinkView{Href: v.Link.Href, Class: "fleet-link"}) {
+							{ v.Link.Label }
+						}
 					}
-				}
-			</p>
+				</p>
+			}
 			if v.Action != nil {
 				<p class="fleet-callout-action">
 					@ActionButton(*v.Action)

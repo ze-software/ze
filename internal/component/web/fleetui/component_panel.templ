@@ -101,8 +101,9 @@ type PanelCardView struct {
 // with no row chosen. CloseHref is the page's address without its row.
 // Actions are the row's own actions, drawn as an icon and a word at the top
 // right, and Menu the rest of them. Missing is the state of the part the row
-// comes from, drawn above the cards, and nil when the part answered. A missing
-// row nobody can name has no Title, and the panel then draws no heading.
+// comes from, drawn above the cards, and nil when the part answered. The panel
+// of a missing row draws no icon, because nobody can say the row's state, and no
+// heading for a row nobody can name, which has no Title.
 type PanelView struct {
 	Title     string
 	CloseHref string
@@ -124,14 +125,21 @@ func panelPinLabel(pinned bool) string {
 	return "Pin the side panel"
 }
 
-// panelNamed reports whether the panel has a heading: it shows a row, and either
-// the row has a name or the part that names it answered.
-func panelNamed(v PanelView) bool {
+// panelAnswered reports whether the panel shows a row whose part answered: it
+// then has the row's icon and its heading.
+func panelAnswered(v PanelView) bool {
 	if v.Empty {
 		return false
 	}
-	if v.Missing == nil {
-		return true
+
+	return v.Missing == nil
+}
+
+// panelNamed reports whether the panel shows a row with a name, which is its
+// heading while the part of the row is missing.
+func panelNamed(v PanelView) bool {
+	if v.Empty {
+		return false
 	}
 
 	return v.Title != ""
@@ -146,8 +154,10 @@ func panelNamed(v PanelView) bool {
 templ PanelContent(v PanelView) {
 	<div class="fleet-panel">
 		<header class="fleet-panel-head">
-			if panelNamed(v) {
+			if panelAnswered(v) {
 				@ObjectIcon(v.Icon)
+				<h2 class="fleet-panel-title">{ v.Title }</h2>
+			} else if panelNamed(v) {
 				<h2 class="fleet-panel-title">{ v.Title }</h2>
 			}
 			<div class="fleet-panel-controls">

@@ -826,8 +826,8 @@
     streamTimer = window.setTimeout(openStream, wait);
   }
 
-  // openStream follows the page in hand. A page with no stream address, the
-  // not-found state, follows none.
+  // openStream follows the page in hand. A page with no stream address follows
+  // none: the not-found state, and every page of a hub with no event part.
   function openStream() {
     closeStream();
     streamPath = pageAttribute('data-fleet-path');

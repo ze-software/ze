@@ -10,7 +10,9 @@
 // answers one TerminalEntry. An offline device has no terminal. A device that
 // grants no relay profile shows its own refusal in the terminal, word for
 // word, with the line that grants the relay. Configuration mode is not
-// offered: the hub writes the device's configuration.
+// offered: the hub writes the device's configuration. On a hub with no device
+// view part the tab says so in place of the terminal, and a posted command is
+// answered with an entry that says so and reaches no device.
 //
 // The prototype's source records no audit. The relay of fleet-9 audits every
 // command on the hub and on the device.
@@ -84,6 +86,12 @@ func consoleContent(ctx context.Context, request *PageRequest) (templ.Component,
 	connection := &device.Connection
 	if !connection.Connected {
 		return StateHero(consoleOfflineHero(request, view)), nil
+	}
+
+	// The one question the part answers here is a command, so the tab looks for
+	// the part and asks it nothing.
+	if missing := missingPart(request.Source.DeviceViewPart, partDeviceView); missing != nil {
+		return deviceConsole(DeviceConsoleView{Missing: missing}), nil
 	}
 
 	profile := "none granted"
@@ -207,14 +215,20 @@ func consoleEntry(ctx context.Context, request *PageRequest, command string) Ter
 		return refusedEntry(command, err)
 	}
 
-	if command == "" {
-		return TerminalEntryView{Output: "Type a command, or " + consoleHelp + " for the list of commands."}
-	}
-
 	if utf8.RuneCountInString(command) > consoleCommandMax {
 		return refusedEntry(string([]rune(command)[:consoleCommandMax]), opererr.New("The command is too long.",
 			"The console sends a command of at most "+textbuf.StringInt(consoleCommandMax)+" characters, so nothing ran.",
 			"shorten the command"))
+	}
+
+	// Before the help on an empty command, which would invite the operator to
+	// type one.
+	if request.Source.DeviceViewPart == nil {
+		return refusedEntry(command, partNotAvailable("The console"))
+	}
+
+	if command == "" {
+		return TerminalEntryView{Output: "Type a command, or " + consoleHelp + " for the list of commands."}
 	}
 
 	if first, _, _ := strings.Cut(command, " "); first == consoleConfigure {

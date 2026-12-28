@@ -68,8 +68,9 @@ imports it.
 | `register_manage_pages.go`, `handler_config.go`, `handler_rollouts.go`, `handler_audit.go`, `handler_admin.go`, `page_config.templ`, `page_rollouts.templ`, `page_admin.templ`, `assets/fleet-manage.css` | A device's Config tab, the rollouts, the audit trail and its export, and the administration pages |
 | `guard_test.go`, `style_test.go`, `golden_test.go` | The markup guards, the style rule and the golden capture, run over this package |
 | `golden_<family>_test.go` | The capture plan of each family's templates, which `golden_test.go` joins |
-| `absent_walk_test.go`, `absent_walk_parts_test.go`, `absent_walk_places_test.go`, `absent_walk_named_test.go`, `absent_walk_judge_test.go`, `absent_walk_faults_test.go`, `export_test.go` | The registry walk: every page, tab, card and fragment over the sample source, with one part changed, left out or failing. `walkOpenParts` lists the parts whose pages are not judged, whole or for the kinds of place an entry names, and an entry whose places all pass fails the test. `walkNamedPlaces` lists the places that show each part, and one the walk does not judge for its part fails the test. A place that came from the part holds its state and no other word of the part, the state may stand in a row that took the place of the part's rows, and an alarm badge or a spinner is not drawn at all. `walkExemptions` holds the exceptions, each with its reason. `export_test.go` shows the walk the private registries |
+| `absent_walk_test.go`, `absent_walk_parts_test.go`, `absent_walk_places_test.go`, `absent_walk_named_test.go`, `absent_walk_judge_test.go`, `absent_walk_faults_test.go`, `export_test.go` | The registry walk: every page, tab, card and fragment over the sample source, with one part changed, left out or failing. `walkOpenParts` lists the parts whose pages are not judged, whole or for the kinds of place an entry names, and an entry whose places all pass fails the test. `walkNamedPlaces` lists the places that show each part, and one the walk does not judge for its part fails the test. A place that came from the part holds its state and no other word of the part, the state may stand in a row that took the place of the part's rows, and an alarm badge or a spinner is not drawn at all. A control that opens the confirm dialog is a place, which holds the state the dialog would show. `walkExemptions` holds the exceptions, each with its reason. Where a fact of another part shows in place of the state, the row lists every word of that fact, and the place is refused when it says less or more. `export_test.go` shows the walk the private registries |
 | `unavailable_test.go` | What an operator reads while a part is missing or fails, where the walk does not judge it: the audit export, a task action, the paused rollouts of the Needs attention card, the counts of the snapshot, and the pages of an account the activity part refuses |
+| `unavailable_device_test.go` | The same for the parts behind one device: the device tabs, the console, the divergence, the configuration text, the dialog of a label edit and the event stream |
 | `<family>_test.go`, `fixture_test.go`, `fixture_source_test.go` | The tests of each page family, over a fixed test source |
 
 The package embeds its own assets, so a build without the package carries none
@@ -88,7 +89,7 @@ whoever answers a part.
 
 | Part | Contract |
 |------|----------|
-| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. `Devices`, `Device` and `DeviceSystem` are the exception: the set answers them itself, with the device facts joined ("The join of the device facts"). A set does not change once it is served. A nil member is a part nobody answers. A nil device-fact part gives no fact. A nil views, history, template, access, settings, activity, rollout or config-history part shows as not available on each page that uses it ("A part that is missing or fails"). No page checks for any other, and a question asked of it panics, so whoever fills a set, by registration or for `NewRoutes`, fills every other member |
+| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. `Devices`, `Device` and `DeviceSystem` are the exception: the set answers them itself, with the device facts joined ("The join of the device facts"). A set does not change once it is served. A nil member is a part nobody answers. A nil device-fact part gives no fact. Every other nil part but the estate's shows as not available on each page that uses it, except the event part, without which the pages work with no live updates ("A part that is missing or fails"). Only a nil estate part is refused: the routes do not mount |
 | An optional interface | Looked for on one member: `Stepper`, the script that can be stepped, on `EventPart`, and `SampleSource`, the sample marker, on `EstatePart` |
 | An account | No method takes one. Where an answer belongs to an account (the saved filters, the label edits, a console command), it is the account of the request's viewer ("The viewer of a request"). The sample source reads no viewer and answers every account the same |
 | A method | Takes the request's context and answers a value and an error. Its comment names the pages that ask it and the `fleet` spec expected to answer it for real |
@@ -166,7 +167,8 @@ event stream both read devices from the set, so they work on the same facts.
 ### A part that is missing or fails
 
 `partFact` asks the views, history, template, access, settings, activity,
-rollout and config-history parts. It answers a `Fact`: the answer of the part, "not available" when no part is
+rollout, config-history, device-config, divergence and device-view parts. It
+answers a `Fact`: the answer of the part, "not available" when no part is
 registered, or the error the part answered. A page draws that state where the
 answer would stand, with status 200, and draws the rest of itself as usual. The
 state reads "Not available on this hub yet.", or the problem, the reason and the
@@ -183,6 +185,11 @@ words arrive in the chart's JSON, so no element carries `fleet-failed-history`.
 | Activity | In place of the rows, the counts and the menu of kinds of the Alarms and the Tasks tabs and of the task list. In the Alarms card, the "Open alarms" figure and the Alarms cell. In the open alarms of a device's side panel and in the alarm history of an alarm's. In the task panel: its list and the count on each tab. In the name and the tooltip of the header's Tasks button, which then has no number. An alarm badge and a spinner are not drawn: their absence claims nothing |
 | Rollout | In the Rollouts card, the table of the Rollouts tab and its count, and the page of one rollout. In the Needs attention card, a first line names the paused rollouts and holds the state, and the lines about devices stay |
 | Config history | In the history section of a device's Config tab, in the side panel of a version, and in place of a diff whose texts cannot be read. In the Recent changes card. On the audit page, in place of the rows, the counts and the export links |
+| Device config | In the configuration section of a device's Config tab, in place of the text and of Edit |
+| Divergence | In the banner of a diverged device on its Config tab and its dashboard, in place of the second line, in place of the difference, and in the side panel of the divergence. That the device diverged is a fact of the estate part, so the first line stays. Keep and Restore are disabled: neither side can be read |
+| Device view | On the System tab, in the Resources section and in the two clock rows of Identity. In the section of the Interfaces, the Routing and the Logs tab, and in the side panel of an interface and of a peer. In place of the sub-tabs of Routing, which only the device's answers name, and of the "Following" mark of Logs. The Routing section is then the state with no heading, because its heading is the title of a sub-tab. The side panel has the name of the row and no icon, because the icon carries the row's state. Left out, in place of the terminal of the Console tab. The Hardware section comes from the inventory part and stays while the device view part is left out, fails or refuses the account. Only the device view part can answer that the device is offline or refuses the relay, and that state then takes the place of the hardware. Without that answer, the section of an offline device shows the hardware and says when it was reported |
+| Label edit | In the confirm dialog of Add label and Remove label, in place of its detail, with Confirm disabled. The control carries the words and the class in `data-confirm-missing` and `data-confirm-missing-class`. While the dialog shows the words, they are its accessible description |
+| Events | Nowhere, and the page works without live updates. Left out, the page has no `data-fleet-events`, so the script opens no stream and shows no banner. A part that fails or refuses keeps the address: the stream answers with an error status, and the script shows the banner of a lost stream |
 
 A question about one object the address names is asked with `partObject`: an
 object the part does not hold is the not-found state, and not a failure of the
@@ -191,11 +198,24 @@ an audit entry names, so its side panel holds the state with no title.
 
 Two cards take every line from one part, the Rollouts card and the Recent changes
 card. They ask it with `partCard`. When that part fails, the card shows the failed
-state with its retry ("Dashboards"), and not the text alone.
+state with its retry ("Dashboards"), and not the text alone. The sections of the
+Config text and of the device tabs do the same. Each question of the device view
+part can fail alone, and the other sections of the tab stay. A condition of the
+device, such as offline or a refused relay, is no failure of the part, and shows
+the state of the device ("Failures").
 
 What draws no page is refused in place of showing a state. The audit export
 answers 503 with an operator error while its part is missing or fails, and never
-an empty file. A task action answers an error toast.
+an empty file. The event stream answers 503 too. A task action answers an error
+toast. A console command answers a terminal entry, and without the device view
+part nothing is sent to the device.
+<!-- source: internal/component/web/fleetui/source_parts.go -- missingPart -->
+<!-- source: internal/component/web/fleetui/register_device_pages.go -- askDevice, sectionWithout, deviceCannotAnswer -->
+<!-- source: internal/component/web/fleetui/handler_config.go -- configTextFragment, divergenceFragment, divergenceMissingView, configPanel -->
+<!-- source: internal/component/web/fleetui/handler_device_console.go -- consoleContent, consoleEntry -->
+<!-- source: internal/component/web/fleetui/handler_events.go -- eventStream.ServeHTTP -->
+<!-- source: internal/component/web/fleetui/assets/fleet-components.js -- openConfirm -->
+<!-- source: internal/component/web/fleetui/unavailable_device_test.go -- TestDeviceTabsWithoutDeviceView, TestMissingDeviceViewLeavesNoHalfAnswer, TestRoutingKeepsItsSectionsWhenOneQuestionFails, TestDivergedDeviceWithoutDivergence, TestConfigTabWithoutDeviceConfig, TestLabelEditDialogWithoutPart -->
 
 The filter flags `alarm` and `task` and the sort by alarms of the devices table
 do not say yet that the activity part is missing: they read a missing count as 0.
@@ -241,7 +261,7 @@ When a part refuses the account, the answer depends on what asked it:
 | The snapshot, for the estate | 403, for a page, a fragment and an action |
 | The content of a page, for any part not named in the rows below | 403, with the unauthorized state in the content region |
 | The audit export, and the opening of the event stream | 403 |
-| `partFact`, for the views, history, template, access, settings, activity, rollout and config-history parts | 200, with the words of the refusal where the answer would stand |
+| `partFact`, for the views, history, template, access, settings, activity, rollout, config-history, device-config, divergence and device-view parts | 200, with the words of the refusal where the answer would stand |
 | A task action, for the activity part | 200, with the refusal as an error toast |
 | The join, for a device-fact part | 200, without the facts of that part |
 | A fragment or the side panel | The unauthorized state in the region. The fragment answers 200, and the panel leaves the status of its page alone |

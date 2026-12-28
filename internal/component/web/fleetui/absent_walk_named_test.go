@@ -37,14 +37,18 @@ const walkUnknownInfo = `card "Devices" > legend "Unknown" > explanation`
 // places but one would pass.
 //
 // A place with no row is one the walk cannot tell apart: a term of the filter
-// and a level of the tree. The label edit part shows in a dialog that only a
-// script opens, and the event part nowhere.
+// and a level of the tree. The event part shows nowhere.
 var walkNamedPlaces = []walkNamed{
 	{part: "views", within: `table "Tree views"`},
 	{part: "views", within: `table "Saved filters"`},
 	{part: "views", within: `menu "Saved filters"`},
 	{part: "views", within: `menu "Tree view"`},
 	{part: "views", on: "sub=new", within: `page > card`},
+
+	{part: "label-edit", on: "/fleet/estate/devices/", within: `confirm "Add label"`},
+	{part: "label-edit", on: "/fleet/estate/devices/", within: `confirm "Remove label"`},
+	{part: "label-edit", on: "/fleet/group/", within: `confirm "Add label"`},
+	{part: "label-edit", on: "/fleet/group/", within: `confirm "Remove label"`},
 
 	{part: "inventory-health", on: walkEstateCard, within: `card "Software"`},
 	{part: "inventory-health", on: walkGroupCard, within: `card "Software"`},

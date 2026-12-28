@@ -8,7 +8,9 @@
 // an offline device, marked with when they were reported. Resources and the
 // device's clock are asked of the device through the relay, and the hardware
 // of its inventory comes in the same answer (Parts.DeviceSystem), so each of
-// the three shows its own state when the device cannot answer.
+// the three shows its own state when the device cannot answer. While the device
+// view part is missing, fails or refuses the account, the resources and the
+// clock say so, and the hardware, which the inventory part holds, still shows.
 
 package fleetui
 
@@ -130,34 +132,45 @@ func identitySection(ctx context.Context, request *PageRequest, view *DeviceView
 // systemAnswer is what the source answered for the system of one device.
 type systemAnswer struct {
 	device string
-	system DeviceSystem
-	err    error
+	system Fact[DeviceSystem]
 }
 
-// deviceSystem answers the system of the device named name, or the reason it
-// did not answer. It asks the source once per request, so the sections of one
-// page agree. That question asks the device once, and the inventory part once
-// about this device, beside the batch the snapshot already asked it for.
-func (request *PageRequest) deviceSystem(ctx context.Context, name string) (DeviceSystem, error) {
+// deviceSystem answers the system of the device named name, or the state of the
+// device view part, which holds the device's reason for not answering. It asks
+// the source once per request, so the sections of one page agree. That question
+// asks the device once, and the inventory part once about this device, beside
+// the batch the snapshot already asked it for.
+func (request *PageRequest) deviceSystem(ctx context.Context, name string) Fact[DeviceSystem] {
 	if request.system == nil || request.system.device != name {
-		system, err := request.Source.DeviceSystem(ctx, name)
-		request.system = &systemAnswer{device: name, system: system, err: err}
+		// The set and not the part is asked, because the set joins the hardware.
+		system := partFact(ctx, request.Source.DeviceViewPart, partDeviceView,
+			func(_ DeviceViewPart, ctx context.Context) (DeviceSystem, error) {
+				return request.Source.DeviceSystem(ctx, name)
+			})
+		request.system = &systemAnswer{device: name, system: system}
 	}
 
-	return request.system.system, request.system.err
+	return request.system.system
 }
 
-// clockRows answers the device's clock and its offset from the hub's, or the
-// device's reason for not answering in place of the clock.
+// clockRows answers the device's clock and its offset from the hub's. A device
+// that cannot answer gives its reason once, in place of the clock. While the
+// device view part is missing or fails, both rows hold its state.
 func clockRows(ctx context.Context, request *PageRequest, name string) []ValueView {
-	system, err := request.deviceSystem(ctx, name)
-	if err != nil {
-		return []ValueView{{Label: "System time", Text: Own(activityRefusalText(err))}}
+	const wordClock = "System time"
+
+	answer := request.deviceSystem(ctx, name)
+	if err := answer.failed(); err != nil && deviceCannotAnswer(err) {
+		return []ValueView{{Label: wordClock, Text: Own(activityRefusalText(err))}}
 	}
+
+	clock := factOf(answer, func(system DeviceSystem) time.Time { return system.Time })
 
 	return []ValueView{
-		{Label: "System time", Text: Own(exactTime(system.Time)), Mono: true},
-		{Label: "Offset from the hub", Text: Own(offsetText(system.Time.Sub(request.Snapshot.Now)))},
+		{Label: wordClock, Text: clock.Shown(exactTime), Mono: true},
+		{Label: "Offset from the hub", Text: clock.Shown(func(at time.Time) string {
+			return offsetText(at.Sub(request.Snapshot.Now))
+		})},
 	}
 }
 
@@ -210,18 +223,30 @@ func unitCount(text *textbuf.Buffer, count int64, unit string) *textbuf.Buffer {
 }
 
 // hardwareSection shows the hardware of the device's inventory. It comes with
-// what the device answers through the relay, so a device that does not answer
-// shows its reason here.
+// what the device answers through the relay, so a device that cannot answer
+// shows its reason here. A device view part that is missing, that failed or that
+// refuses the account says nothing of the hardware, which the inventory part is
+// then asked for alone. Nothing then says that the device answered, so for an
+// offline device the section says when the hardware was reported.
 func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
-	system, err := request.deviceSystem(ctx, view.Device.Name)
-	if err != nil {
+	name := view.Device.Name
+
+	answer := request.deviceSystem(ctx, name)
+	if err := answer.failed(); err != nil && deviceCannotAnswer(err) {
 		return sectionState(request, titleHardware, err)
 	}
-	if len(system.Hardware) == 0 {
-		return sectionEmpty(titleHardware, view.Device.Name+" reported no hardware.")
+
+	system, given := answer.Value()
+	hardware, reported := system.Hardware, ""
+	if !given {
+		inventory := askPartOf(ctx, request.Source.InventoryHealthPart, factsInventory, name, InventoryHealthPart.InventoryHealthOf)
+		hardware, reported = inventory.Hardware, reportedNote(request, view)
+	}
+	if len(hardware) == 0 {
+		return sectionEmpty(titleHardware, name+" reported no hardware.")
 	}
 
-	shown := system.Hardware[:min(len(system.Hardware), HardwareItemsMax)]
+	shown := hardware[:min(len(hardware), HardwareItemsMax)]
 	rows := make([]ValueView, 0, len(shown))
 	for _, item := range shown {
 		text := textbuf.New().Str(item.Description)
@@ -231,17 +256,18 @@ func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView
 		rows = append(rows, ValueView{Label: item.Kind, Text: Own(text.String())})
 	}
 
-	return deviceFacts(DeviceFactsView{Title: titleHardware, Rows: rows})
+	return deviceFacts(DeviceFactsView{Title: titleHardware, Reported: reported, Rows: rows})
 }
 
 // resourcesSection shows the device's resource use now as usage bars, asked
 // through the relay. The section is fetched again every ten seconds.
 func resourcesSection(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
-	system, err := request.deviceSystem(ctx, view.Device.Name)
-	if err != nil {
-		return sectionState(request, titleResources, err)
+	answer := request.deviceSystem(ctx, view.Device.Name)
+	if without := sectionWithout(request, titleResources, answer); without != nil {
+		return without
 	}
 
+	system, _ := answer.Value()
 	resources := system.Resources
 	cpu, cpuKnown := Percent(resources.CPUPercent, widthPercentMax)
 	memory, memoryKnown := Percent(float64(resources.MemoryUsedBytes), float64(resources.MemoryTotalBytes))

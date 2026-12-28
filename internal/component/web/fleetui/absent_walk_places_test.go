@@ -56,6 +56,9 @@ const (
 	walkLine       walkKind = "attention-line"
 	walkScript     walkKind = "script"
 	walkHeaderTask walkKind = "header-tasks"
+	// walkConfirm is a control that opens the confirm dialog. It holds what the
+	// dialog shows in place of its detail, because only a script opens it.
+	walkConfirm walkKind = "confirm"
 )
 
 // walkPlace is one place of an answer.
@@ -235,7 +238,8 @@ type walkInside struct {
 
 // read puts what node shows into the place in names, or into a new place when
 // node opens one. A place that is hidden whole, such as a closed panel, is read
-// as if it was open. The markup is this package's own, so the depth is that of
+// as if it was open, but for a control, which stays as hidden as the menu it is
+// an item of. The markup is this package's own, so the depth is that of
 // its templates and of a tree of at most TreeLevelsMax levels.
 func (from walkPlaces) read(node *html.Node, in walkInside) {
 	if node.Type == html.TextNode {
@@ -252,7 +256,10 @@ func (from walkPlaces) read(node *html.Node, in walkInside) {
 			kind = ""
 		}
 		if kind != "" {
-			in.name, in.hidden = from.open(kind, name, label, in.name), false
+			in.name = from.open(kind, name, label, in.name)
+			if kind != walkConfirm {
+				in.hidden = false
+			}
 			if kind == walkTreeCount {
 				color := from.open(walkTreeColor, "", "", in.name)
 				from[color].contentText.WriteString(walkAttribute(node, "class"))
@@ -357,12 +364,19 @@ func walkMark(class string) bool {
 
 // walkAttributes are the attributes that say something an operator reads or
 // follows.
-var walkAttributes = []string{walkTooltip, walkLabel, "href", "value", "stroke-dasharray"}
+var walkAttributes = []string{walkTooltip, walkLabel, "href", "value", "stroke-dasharray", "data-confirm-missing"}
 
 // The attributes that hold words: a tooltip and an accessible name.
 const (
 	walkTooltip = "title"
 	walkLabel   = "aria-label"
+)
+
+// The attributes of a control that opens the confirm dialog: the action it asks
+// for, and the class of the state the dialog shows in place of its detail.
+const (
+	walkConfirmAction = "data-confirm-action"
+	walkConfirmClass  = "data-confirm-missing-class"
 )
 
 // walkClasses are the prefixes of the classes that show a value: a tone, the
@@ -381,7 +395,7 @@ func (from walkPlaces) addAttributes(in walkInside, node *html.Node) {
 		}
 	}
 
-	for class := range strings.FieldsSeq(walkAttribute(node, "class")) {
+	for class := range strings.FieldsSeq(walkAttribute(node, "class") + " " + walkAttribute(node, walkConfirmClass)) {
 		if walkMark(class) {
 			place.classes = append(place.classes, class)
 		}
@@ -457,6 +471,11 @@ func walkOpens(node *html.Node) (kind walkKind, name, label string) {
 		if opened, opens := walkOpeners[class]; opens {
 			kind = opened
 			break
+		}
+	}
+	if kind == "" {
+		if action := walkAttribute(node, walkConfirmAction); action != "" {
+			return walkConfirm, action, ""
 		}
 	}
 

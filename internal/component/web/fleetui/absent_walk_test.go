@@ -54,18 +54,14 @@ type walkOpen struct {
 // walkOpenParts is the open list of the interface. Each part leaves it when its
 // pages show its state, and an entry whose places all pass fails the test. The
 // activity part is open for the filters and the sorts, on every page, and every
-// other place of it is judged. The event part is not on it: the
-// exemption table excuses the whole of it.
+// other place of it is judged. The event part is not on it: the exemption table
+// excuses the whole of it.
 var walkOpenParts = []walkOpen{
-	{part: "label-edit"},
 	{part: "inventory-health"},
 	{part: "latest-sample"},
 	{part: "relay-grant"},
 	{part: "assignment"},
 	{part: "activity", kinds: []walkKind{walkFilter, walkSort}},
-	{part: "device-config"},
-	{part: "divergence"},
-	{part: "device-view"},
 }
 
 // walkExemption excuses the places of one part that show no state by rule. A
@@ -83,6 +79,10 @@ type walkExemption struct {
 	// reads lists the words the place may say without the part. It says one
 	// of them and nothing else. Empty is anything.
 	reads []string
+	// says lists the words the place says without the part: all of them, and
+	// no other. It is for a fact of another part that shows there in place of
+	// the state, so a place that lost the fact is refused. Empty is anything.
+	says []string
 	// silent says that the place says no word at all without the part: one
 	// that says any is not excused.
 	silent bool
@@ -102,6 +102,19 @@ func walkStateWords() []string {
 	return words
 }
 
+// walkOfflineHardware is what the Hardware section of core-par-02, the offline
+// device of the walk, says without the device view part: the hardware of its
+// inventory, and when it was reported.
+var walkOfflineHardware = []string{
+	"Hardware",
+	"The device is offline. These values were reported before it was last seen, 22 minutes ago (2026-11-18 14:38:00 UTC).",
+	"processor", "32 cores, 2.9 GHz (sample)",
+	"memory", "128 GiB ECC, no error reported",
+	"network interface", "2 x 25 Gbit/s bonded, 2 x 25 Gbit/s",
+	"storage", "2 x 480 GB solid state, mirrored, healthy, 5% worn",
+	"temperature", "Inlet, 29 C",
+}
+
 // walkExemptions is the exemption table of the interface. A row nothing uses
 // fails the test once its part has left the open list.
 var walkExemptions = []walkExemption{
@@ -117,6 +130,7 @@ var walkExemptions = []walkExemption{
 	{part: "inventory-health", kind: walkLegend, within: `card "Devices"`, reason: "the donut counts the display states"},
 	{part: "inventory-health", kind: walkDonut, within: `card "Devices"`, reason: "the donut counts the display states"},
 	{part: "inventory-health", kind: walkTreeColor, reason: "a tree count over an Unknown device keeps the warning color"},
+	{part: "device-view", within: ` > card "Hardware" > card "Hardware"`, says: walkOfflineHardware, reason: "the hardware is the inventory part's, and only the answer of the device view part puts the offline state in its place"},
 	{part: "events", reason: "the pages work without live updates, and only a sample script can be stepped"},
 }
 

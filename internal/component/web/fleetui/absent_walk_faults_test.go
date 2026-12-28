@@ -40,11 +40,13 @@ func walkTestParse(t *testing.T, markup string) walkPlaces {
 // VALIDATES: the walk refuses a place that says something else of the part
 // beside its state, in the head of the console, a pane state, the tree view
 // menu, and a card whose rows the part names. It refuses a place only the
-// second whole run has, and a mark that is drawn without the part. It accepts
+// second whole run has, a mark that is drawn without the part, and a control
+// whose confirm dialog would not show the state. It accepts
 // the state in a row that took the place of the part's rows, in the title of
 // the document, and the word Unknown in the icon of a tree row. The icon of the
 // estate or of a group may say nothing without the activity part, and that of a
-// device may not.
+// device may not. A fact of another part may stand in place of the state only
+// where an exemption names the card and every word, and with no other word.
 // PREVENTS: one state mark that clears everything around it, and a walk that
 // refuses a correct page.
 func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
@@ -136,6 +138,69 @@ func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
 		findings := walk.checkPart(t.Context(), walkTestPart)
 		for _, run := range both {
 			assert.True(t, walkFound(findings, run, " > attention-line"), "%s: %v", run, findings)
+		}
+	})
+
+	t.Run("a control that opens the confirm dialog", func(t *testing.T) {
+		page := func(marked bool) fleetui.Page {
+			return walkTestMarkup(func(actor, state string, _ int) string {
+				attributes := ` title="` + actor + `"`
+				if actor == "" {
+					attributes = ""
+				}
+				if actor == "" && marked {
+					class, _, _ := strings.Cut(strings.TrimPrefix(state, `<span class="`), `"`)
+					attributes = ` data-confirm-missing="the state" data-confirm-missing-class="` + class + `"`
+				}
+
+				return `<button data-confirm-action="Push"` + attributes + `>Push</button>`
+			})
+		}
+
+		walk, _, _ := newTestWalk(t, page(true))
+		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart))
+
+		walk, _, _ = newTestWalk(t, page(false))
+		findings := walk.checkPart(t.Context(), walkTestPart)
+		for _, run := range both {
+			assert.True(t, walkFound(findings, run, ` > confirm "Push"`), "%s: %v", run, findings)
+		}
+	})
+
+	t.Run("a fact of another part", func(t *testing.T) {
+		const fact = `<div class="fleet-kv-row"><dt>processor</dt><dd>8 cores</dd></div>`
+		page := func(card, without string) fleetui.Page {
+			return walkTestMarkup(func(actor, _ string, _ int) string {
+				held := without
+				if actor != "" {
+					held = `<div class="fleet-hero">The device is offline.</div>`
+				}
+
+				return `<section class="fleet-card" aria-label="` + card + `">` + held + `</section>`
+			})
+		}
+		exempt := []walkExemption{{
+			part: walkTestPart, within: ` > card "Hardware"`, says: []string{"Hardware", "processor", "8 cores"}, reason: "the test page",
+		}}
+
+		walk, _, _ := newTestWalk(t, page("Hardware", fact))
+		walk.exempt = exempt
+		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart))
+		assert.Empty(t, walk.unusedExemptions())
+
+		for name, fault := range map[string]struct{ card, without string }{
+			"nothing":        {card: "Hardware"},
+			"half the fact":  {card: "Hardware", without: `<div class="fleet-kv-row"><dt>processor</dt><dd></dd></div>`},
+			"another word":   {card: "Hardware", without: fact + `<p>All good</p>`},
+			"another card":   {card: "Resources", without: fact},
+			"no fact at all": {card: "Hardware", without: `<p>edge-lon-01 reported no hardware.</p>`},
+		} {
+			walk, _, _ = newTestWalk(t, page(fault.card, fault.without))
+			walk.exempt = exempt
+			findings := walk.checkPart(t.Context(), walkTestPart)
+			for _, run := range both {
+				assert.True(t, walkFound(findings, run, ` > card "`+fault.card+`" > hero`), "%s, %s: %v", name, run, findings)
+			}
 		}
 	})
 

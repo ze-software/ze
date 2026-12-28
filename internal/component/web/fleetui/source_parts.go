@@ -147,7 +147,8 @@ func (parts *Parts) Device(ctx context.Context, name string) (Device, error) {
 
 // DeviceSystem answers the resources and the clock the device view part reads
 // from the device, with the hardware of the device's inventory. When the
-// device does not answer, the error is the device view part's.
+// device does not answer, the error is the device view part's. That part MUST be
+// registered: PageRequest.deviceSystem asks only then.
 func (parts *Parts) DeviceSystem(ctx context.Context, device string) (DeviceSystem, error) {
 	system, err := parts.DeviceViewPart.DeviceSystem(ctx, device)
 	if err != nil {
@@ -219,6 +220,10 @@ const (
 	partActivity      = "activity"
 	partConfigHistory = "config-history"
 	partRollout       = "rollout"
+	partDeviceConfig  = "device-config"
+	partDivergence    = "divergence"
+	partDeviceView    = "device-view"
+	partLabelEdit     = "label-edit"
 )
 
 // partFact answers what ask answers of part, as a fact that says what became of
@@ -238,6 +243,17 @@ func partFact[P, F any](ctx context.Context, part P, name string, ask func(P, co
 	return Given(answer)
 }
 
+// missingPart answers the state of a part this hub does not have, or nil for one
+// it has. It is for a place that asks the part nothing when it is drawn, because
+// the part is asked only once the operator acts there: a terminal, a dialog.
+func missingPart[P any](part P, name string) *Shown {
+	if any(part) != nil {
+		return nil
+	}
+
+	return notAvailableFact[struct{}](name).missing()
+}
+
 // partObject is partFact for a question about one object an address names: a
 // task, a rollout. An object the part does not hold is no failure of the part. It
 // is answered as the error, which the page shows as the not-found state.
@@ -252,9 +268,9 @@ func partObject[P, F any](
 	return fact, nil
 }
 
-// partCard is partFact for a dashboard card whose every line comes from one
-// part. The card of a part that fails is the failed state with its retry, as for
-// any source of a card, so a failure is answered as the error.
+// partCard is partFact for a dashboard card or a section whose every line comes
+// from one part. The card of a part that fails is the failed state with its
+// retry, as for any source of a card, so a failure is answered as the error.
 func partCard[P, F any](
 	ctx context.Context, part P, name string, ask func(P, context.Context) (F, error),
 ) (Fact[F], error) {

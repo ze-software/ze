@@ -76,20 +76,22 @@ const (
 )
 
 // devicesAction is one action of a selection of devices. The table draws it
-// and the action route answers it, both from devicesActions.
+// and the action route answers it, both from devicesActions. labelEdit marks the
+// actions the label edit part carries out.
 type devicesAction struct {
-	key    string
-	label  string
-	icon   string
-	detail string
-	place  devicesPlace
+	key       string
+	label     string
+	icon      string
+	detail    string
+	place     devicesPlace
+	labelEdit bool
 }
 
 // devicesActions are the actions of a selection, in the order the table
 // lists them. The three diagnostics are read-only sample tools.
 var devicesActions = []devicesAction{
-	{key: "label-add", label: "Add label", icon: glyphPlus, detail: devicesLabelDetail, place: devicesPlaceBar},
-	{key: "label-remove", label: "Remove label", icon: glyphClose, detail: devicesLabelDetail, place: devicesPlaceBar},
+	{key: "label-add", label: "Add label", icon: glyphPlus, detail: devicesLabelDetail, place: devicesPlaceBar, labelEdit: true},
+	{key: "label-remove", label: "Remove label", icon: glyphClose, detail: devicesLabelDetail, place: devicesPlaceBar, labelEdit: true},
 	{
 		key: "config-push", label: devicesWordPushConfig, icon: iconAdmin, place: devicesPlaceBar,
 		detail: "A rollout of the hub's configuration starts, with the selected devices as its target.",
@@ -113,9 +115,13 @@ var devicesActions = []devicesAction{
 }
 
 // view answers the action as the table draws it: a button of the bulk form,
-// enabled while a row is selected, that asks for confirmation first.
-func (action *devicesAction) view() ActionView {
+// enabled while a row is selected, that asks for confirmation first. The
+// confirmation of a label edit says when source has no part to carry it out.
+func (action *devicesAction) view(source *Parts) ActionView {
 	confirm := &ConfirmView{Action: action.label, Targets: "The selected devices", Detail: action.detail}
+	if action.labelEdit {
+		confirm.Missing = missingPart(source.LabelEditPart, partLabelEdit)
+	}
 	if action.place == devicesPlaceDestructive {
 		confirm.Destructive = true
 		confirm.Expect = devicesCountToken
@@ -127,14 +133,14 @@ func (action *devicesAction) view() ActionView {
 	}
 }
 
-// devicesActionViews answers the actions the table draws at place.
-func devicesActionViews(place devicesPlace) []ActionView {
+// devicesActionViews answers the actions the table draws at place, over source.
+func devicesActionViews(source *Parts, place devicesPlace) []ActionView {
 	views := make([]ActionView, 0, len(devicesActions))
 	for index := range devicesActions {
 		if devicesActions[index].place != place {
 			continue
 		}
-		views = append(views, devicesActions[index].view())
+		views = append(views, devicesActions[index].view(source))
 	}
 
 	return views

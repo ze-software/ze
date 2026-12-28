@@ -109,16 +109,45 @@ type routingAnswers struct {
 	familiesErr  error
 	protocols    []ProtocolAdjacencies
 	protocolsErr error
+	// missing is the state of a device view part that this hub does not have or
+	// that failed all three questions. The tab draws it in place of its
+	// sub-tabs, which only the answers name. It is nil otherwise.
+	missing *Shown
 }
 
 // askRouting asks the device the Routing tab's three questions.
 func askRouting(ctx context.Context, request *PageRequest, name string) *routingAnswers {
-	answers := &routingAnswers{}
-	answers.peers, answers.peersErr = request.Source.DevicePeers(ctx, name)
-	answers.families, answers.familiesErr = request.Source.DeviceFamilies(ctx, name)
-	answers.protocols, answers.protocolsErr = request.Source.DeviceAdjacencies(ctx, name)
+	peers := askDevice(ctx, request, name, DeviceViewPart.DevicePeers)
+	families := askDevice(ctx, request, name, DeviceViewPart.DeviceFamilies)
+	protocols := askDevice(ctx, request, name, DeviceViewPart.DeviceAdjacencies)
+
+	answers := &routingAnswers{
+		peersErr: peers.failed(), familiesErr: families.failed(), protocolsErr: protocols.failed(),
+	}
+	answers.peers, _ = peers.Value()
+	answers.families, _ = families.Value()
+	answers.protocols, _ = protocols.Value()
+
+	if request.Source.DeviceViewPart == nil || answers.partFailed() {
+		answers.missing = peers.missing()
+	}
 
 	return answers
+}
+
+// partFailed reports whether each of the three questions failed for a reason
+// that is neither the device's nor the account's: the part itself fails.
+func (answers *routingAnswers) partFailed() bool {
+	for _, err := range []error{answers.peersErr, answers.familiesErr, answers.protocolsErr} {
+		if err == nil {
+			return false
+		}
+		if FailureOf(err) != FailureFailed {
+			return false
+		}
+	}
+
+	return true
 }
 
 // blocksDevice reports whether a failure is one of the device as a whole,
@@ -176,6 +205,7 @@ func routingContent(ctx context.Context, request *PageRequest) (templ.Component,
 	return deviceTab(DeviceTabView{
 		Label:   "Routing of " + view.Device.Name,
 		SubTabs: subTabs,
+		Missing: answers.missing,
 		Sections: []DeviceSectionView{{
 			Title: titleRouting,
 			URL:   sectionLink(request, fragmentDeviceRouting),
@@ -198,8 +228,18 @@ func routingFragment(ctx context.Context, request *PageRequest, _ string) (templ
 }
 
 // routingBody answers the row of sub-tabs, absent when the device answered
-// none, and the section's content for the sub-tab the address names.
+// none or while the device view part is missing, and the section's content for
+// the sub-tab the address names. The heading of that content is the title of the
+// sub-tab, which only the device's answers give, so while the part is missing or
+// fails the section holds the state alone, with no heading.
 func routingBody(request *PageRequest, view *DeviceView, answers *routingAnswers) (*DeviceSubTabsView, templ.Component) {
+	if answers.missing != nil {
+		if answers.peersErr != nil {
+			return nil, failureHero(request, answers.peersErr)
+		}
+
+		return nil, cellText(*answers.missing, shownPlace{long: true})
+	}
 	if answers.peersErr != nil && blocksDevice(answers.peersErr) {
 		return nil, sectionState(request, titleRouting, answers.peersErr)
 	}
@@ -417,12 +457,16 @@ func peerPanel(ctx context.Context, request *PageRequest) (templ.Component, erro
 		return panelEmpty(), nil
 	}
 
-	peers, err := request.Source.DevicePeers(ctx, view.Device.Name)
-	if err != nil {
+	name := request.Address.View.Row
+	answer := askDevice(ctx, request, view.Device.Name, DeviceViewPart.DevicePeers)
+	if err := answer.failed(); err != nil {
 		return nil, err
 	}
+	if missing := answer.missing(); missing != nil {
+		return PanelContent(PanelView{Title: name, CloseHref: closedAddress(request.Address), Missing: missing}), nil
+	}
 
-	name := request.Address.View.Row
+	peers, _ := answer.Value()
 	for index := range peers {
 		row := &peers[index]
 		if peerKey(row) != name {

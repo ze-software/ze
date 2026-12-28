@@ -265,6 +265,23 @@
     return expect.split('{count}').join(count);
   }
 
+  // CONFIRM_REASON is the id the detail of the dialog carries while it holds the
+  // reason nothing can be confirmed.
+  var CONFIRM_REASON = 'fleet-confirm-reason';
+
+  // describeConfirm makes the detail the description of the dialog while it
+  // holds that reason, so a screen reader says it when the dialog opens. Without
+  // a reason it takes the description of the control opened before off again.
+  function describeConfirm(dialog, detail, reason) {
+    if (reason) {
+      detail.id = CONFIRM_REASON;
+      dialog.setAttribute('aria-describedby', CONFIRM_REASON);
+      return;
+    }
+    detail.removeAttribute('id');
+    dialog.removeAttribute('aria-describedby');
+  }
+
   function openConfirm(control) {
     var dialog = document.getElementById('fleet-confirm');
     if (!dialog || typeof dialog.showModal !== 'function') return false;
@@ -272,13 +289,22 @@
     var expect = expectedText(control);
     var destructive = control.getAttribute('data-confirm-kind') === 'destructive';
 
+    // The state of the part that carries the action out, when this hub does
+    // not have it: it stands in place of the detail, and nothing can be
+    // confirmed.
+    var missing = control.getAttribute('data-confirm-missing') || '';
+    if (missing !== '') expect = '';
+
     slot(dialog, 'action').textContent = control.getAttribute('data-confirm-action') || '';
     slot(dialog, 'targets').textContent = control.getAttribute('data-confirm-targets') || '';
-    slot(dialog, 'detail').textContent = control.getAttribute('data-confirm-detail') || '';
+    slot(dialog, 'detail').textContent = missing || control.getAttribute('data-confirm-detail') || '';
+    slot(dialog, 'detail').className =
+      ('fleet-confirm-detail ' + (control.getAttribute('data-confirm-missing-class') || '')).trim();
+    describeConfirm(dialog, slot(dialog, 'detail'), missing !== '');
     slot(dialog, 'expect').textContent = expect;
     slot(dialog, 'expect-block').hidden = expect === '';
     slot(dialog, 'input').value = '';
-    slot(dialog, 'confirm').disabled = expect !== '';
+    slot(dialog, 'confirm').disabled = expect !== '' || missing !== '';
     dialog.classList.toggle('fleet-confirm--destructive', destructive);
     dialog.returnValue = '';
 

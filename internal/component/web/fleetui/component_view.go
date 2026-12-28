@@ -179,12 +179,15 @@ type LinkView struct {
 
 // ConfirmView is what the confirm dialog shows before an action runs. Expect
 // is the text the operator types before a destructive action is enabled: the
-// name of the target, or the count of targets.
+// name of the target, or the count of targets. Missing is the state of the part
+// that carries the action out, shown in place of Detail with no way to confirm,
+// and nil when this hub has the part.
 type ConfirmView struct {
 	Action      string
 	Targets     string
 	Detail      string
 	Expect      string
+	Missing     *Shown
 	Destructive bool
 }
 

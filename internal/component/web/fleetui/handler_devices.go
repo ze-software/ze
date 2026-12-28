@@ -434,11 +434,11 @@ func devicesBulk(request *PageRequest, table *devicesTable) *BulkView {
 		Action:  devicesActionAddress(request.Address),
 		Filter:  table.query.Filter,
 		Noun:    devicesSubject,
-		Actions: devicesActionViews(devicesPlaceBar),
+		Actions: devicesActionViews(request.Source, devicesPlaceBar),
 		More: &MenuView{
 			Label:       "More",
-			Items:       devicesActionViews(devicesPlaceMore),
-			Destructive: devicesActionViews(devicesPlaceDestructive),
+			Items:       devicesActionViews(request.Source, devicesPlaceMore),
+			Destructive: devicesActionViews(request.Source, devicesPlaceDestructive),
 		},
 		Total: table.answer.Page.Total,
 	}

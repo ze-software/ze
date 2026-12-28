@@ -193,12 +193,21 @@ func (walk *absentWalk) excuses(part string, kind walkKind, name string, words [
 			slices.ContainsFunc(words, func(word string) bool { return !slices.Contains(row.reads, word) })) {
 			continue
 		}
+		if len(row.says) > 0 && !walkSameWords(row.says, words) {
+			continue
+		}
 		walk.use(index)
 
 		return true
 	}
 
 	return false
+}
+
+// walkSameWords reports whether two lists hold the same words, in any order and
+// each any number of times.
+func walkSameWords(first, second []string) bool {
+	return slices.Equal(slices.Compact(slices.Sorted(slices.Values(first))), slices.Compact(slices.Sorted(slices.Values(second))))
 }
 
 // walkDirectlyAround answers the name of the place directly around the place

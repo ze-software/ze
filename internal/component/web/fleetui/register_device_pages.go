@@ -13,6 +13,7 @@
 package fleetui
 
 import (
+	"context"
 	"maps"
 	"net/http"
 	"slices"
@@ -124,6 +125,46 @@ func sectionState(request *PageRequest, title string, err error) templ.Component
 	hero := failureHeroView(request, err)
 
 	return deviceFacts(DeviceFactsView{Title: title, State: &hero})
+}
+
+// askDevice answers what ask answers about the device named name, as a fact of
+// the device view part.
+func askDevice[F any](
+	ctx context.Context, request *PageRequest, name string, ask func(DeviceViewPart, context.Context, string) (F, error),
+) Fact[F] {
+	return partFact(ctx, request.Source.DeviceViewPart, partDeviceView,
+		func(part DeviceViewPart, ctx context.Context) (F, error) { return ask(part, ctx, name) })
+}
+
+// sectionWithout answers the card a section shows in place of the answer of the
+// device view part: the state of the failure, or the words of a part this hub
+// does not have. It answers nil for a given fact, whose value the section draws.
+func sectionWithout[F any](request *PageRequest, title string, fact Fact[F]) templ.Component {
+	if err := fact.failed(); err != nil {
+		return sectionState(request, title, err)
+	}
+	if missing := fact.missing(); missing != nil {
+		return deviceFacts(DeviceFactsView{Title: title, Missing: missing})
+	}
+
+	return nil
+}
+
+// deviceCannotAnswer reports whether err is a condition of the device: it is
+// offline or unknown, it refuses the relay, it lacks the view, or it did not
+// answer in time. Any other failure is one of the device view part itself: it
+// failed, or it refuses the account.
+func deviceCannotAnswer(err error) bool {
+	switch FailureOf(err) {
+	case FailureOffline, FailureRelayRefused, FailureUnsupported, FailureDeadline, FailureNotFound:
+		return true
+	case FailureUnauthorized, FailureFailed:
+		return false
+	case FailureUnspecified:
+		panic("BUG: fleetui: FailureOf answered no failure")
+	default:
+		panic("BUG: fleetui: FailureOf answered a failure outside its set")
+	}
 }
 
 // sectionEmpty answers the card a section shows when the device answered

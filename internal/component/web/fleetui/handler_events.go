@@ -315,13 +315,19 @@ func writeFrame(w io.Writer, controller *http.ResponseController, frame string) 
 // page answers 400. A scope that cannot be built and a subscription the source
 // refuses answer refusalStatus with the source's own operator error, which is
 // 503 for a source that already serves its maximum of streams: the page then
-// works without live updates.
+// works without live updates. A hub with no event part answers 503 too.
 func (stream *eventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	address, err := parseScope(r.URL.Query().Get(scopeParam))
 	if err != nil {
 		answerRefusal(w, err, http.StatusBadRequest)
+		return
+	}
+
+	if stream.source.EventPart == nil {
+		missing := partNotAvailable("The live update of a page")
+		answerRefusal(w, missing, refusalStatus(missing))
 		return
 	}
 
