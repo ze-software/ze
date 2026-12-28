@@ -31,8 +31,9 @@ const (
 	defaultReportCallTimeout = 30 * time.Second
 	// fleetHealthProducerName is the producer identifier registered in pkg/fleet.
 	fleetHealthProducerName = "health"
-	// unknownMethodPrefix matches the hub's refusal of an unregistered RPC verb
-	// (internal/component/managed/hub/managed_serve.go).
+	// unknownMethodPrefix opens the refusal of an RPC verb the other side does
+	// not serve: the hub's (internal/component/managed/hub/managed_serve.go) and
+	// this device's (refuseUnknownMethod).
 	unknownMethodPrefix = "unknown method: "
 	// reportFailedFix names the operator action when a fleet report fails.
 	reportFailedFix = "ze show doctor; verify hub connectivity and hub version"

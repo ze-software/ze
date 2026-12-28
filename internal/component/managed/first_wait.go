@@ -126,8 +126,9 @@ func (w *FirstWait) waitIn(ctx context.Context, cfg *ClientConfig, session First
 
 // answerWhileWaiting serves one request of the hub. A config-changed makes the
 // device fetch: resp is then the answer of that fetch, and fetched is true. For
-// every other request fetched is false: a ping is answered, and a method this
-// build does not know is dropped, as a running client drops it.
+// every other request fetched is false: a ping is answered, and any other verb
+// is refused as a running client refuses one it does not serve. That includes
+// relay-command, because a device that waits runs no command for its hub.
 //
 // A fetch that gets no answer is an error, which ends the session: the hub
 // announced something, and nothing else would make the device fetch it.
@@ -137,6 +138,7 @@ func answerWhileWaiting(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig,
 		return resp, false, nil
 	}
 	if req.Method != fleet.VerbConfigChanged {
+		refuseUnknownMethod(ctx, mc, req)
 		return resp, false, nil
 	}
 	_ = mc.SendResult(ctx, req.ID, fleet.ManagedReply{})

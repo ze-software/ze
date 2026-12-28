@@ -756,7 +756,7 @@ func TestSendPingRespectsTimeoutBound(t *testing.T) {
 	}()
 
 	start := time.Now()
-	_, err := sendPing(t.Context(), mc, fleet.FoldFull([]byte("cfg")), 80*time.Millisecond)
+	_, err := sendPing(t.Context(), mc, fleet.PingRequest{ChainHash: fleet.FoldFull([]byte("cfg"))}, 80*time.Millisecond)
 	elapsed := time.Since(start)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)

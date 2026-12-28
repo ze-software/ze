@@ -55,15 +55,13 @@ func findHistoryEventByID(events []AlarmHistoryEvent, id string) (AlarmHistoryEv
 func TestAlarmHiddenBehindOpenCause(t *testing.T) {
 	t0 := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
 
-	// Build a cloned registry with relay-not-granted (no causes, O-1) and a
-	// multi-level cause diamond (leaf -> mid-a, mid-b -> root).
+	// Build a cloned registry with a multi-level cause diamond (leaf -> mid-a,
+	// mid-b -> root). relay-not-granted (no causes, O-1) is in it already,
+	// registered by component/managed.
+	relayKind, hasRelay := LookupAlarmKind(testKindRelayNotGranted)
+	require.True(t, hasRelay)
+	require.Empty(t, relayKind.Causes)
 	reg := defaultAlarmKindRegistry.Clone()
-	require.NoError(t, reg.Register(AlarmKindSpec{
-		Name:     testKindRelayNotGranted,
-		Severity: AlarmSeverityInformational,
-		Scope:    AlarmScopeDevice,
-		Summary:  "Device has no active relay grant",
-	}))
 	require.NoError(t, reg.Register(AlarmKindSpec{
 		Name:     testKindCauseRoot,
 		Severity: AlarmSeverityCritical,

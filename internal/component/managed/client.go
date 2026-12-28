@@ -143,6 +143,13 @@ type ClientConfig struct {
 	OnHold           func(holding bool)
 	OnHubAnswer      func(answer HubAnswer)
 	OnChainState     func(status ChainStatus)
+	// RelayGrant answers what this device lets its hub run, for the state each
+	// config-fetch and each ping carries (relayAdvertisement). A caller sets it
+	// only when the client also answers relay-command, because the hub sends
+	// commands to a device that states a grant. The heartbeat and the
+	// notification loop call it at the same time, so it MUST be safe for
+	// concurrent use. nil states nothing, as a device that cannot relay.
+	RelayGrant func() RelayGrant
 	// SampleCollector collects device-local metric readings for periodic
 	// VerbSampleReport pushes when the hub advertises a positive sample
 	// interval. Nil leaves sampling idle.
@@ -201,6 +208,31 @@ func (cfg *ClientConfig) fetchAnswered() {
 		return
 	}
 	cfg.backoff.Reset()
+}
+
+// relayAdvertisement is what this device states of the command relay now, or
+// nil for a client that runs no command for its hub. A grant that names no
+// profile, for whatever reason, is stated as none.
+func (cfg *ClientConfig) relayAdvertisement() *fleet.RelayAdvertisement {
+	if cfg.RelayGrant == nil {
+		return nil
+	}
+	stated := &fleet.RelayAdvertisement{Version: fleet.RelayVersion, Grant: fleet.RelayGrantNone}
+	if profile, granted := cfg.RelayGrant().Profile(); granted {
+		stated.Grant, stated.Profile = fleet.RelayGrantGranted, profile
+	}
+	return stated
+}
+
+// fetchRequest is the config-fetch of a session of this client: the hash of the
+// configuration the device runs, its chain head and what it states of the relay.
+func (cfg *ClientConfig) fetchRequest(active ConfigVersion, resync string) fleet.ConfigFetchRequest {
+	return fleet.ConfigFetchRequest{
+		Version:   active.Hash(),
+		ChainHash: cfg.currentChainHash(),
+		Resync:    resync,
+		Relay:     cfg.relayAdvertisement(),
+	}
 }
 
 // heldUploadTimeout bounds one config-held round-trip, the write of the copy
@@ -691,7 +723,8 @@ func runPingLoop(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, hb *He
 	for {
 		select {
 		case <-ticker.C:
-			reply, pingErr := sendPing(ctx, mc, cfg.currentChainHash(), cfg.pingBound())
+			ping := fleet.PingRequest{ChainHash: cfg.currentChainHash(), Relay: cfg.relayAdvertisement()}
+			reply, pingErr := sendPing(ctx, mc, ping, cfg.pingBound())
 			if pingErr != nil {
 				if errors.Is(pingErr, context.DeadlineExceeded) && ctx.Err() == nil {
 					continue
@@ -778,7 +811,7 @@ func fetchAgainstBaselineWithMode(ctx context.Context, mc *rpc.MuxConn, cfg *Cli
 		cfg.reportHold(true)
 		return fetchOutcome{}, nil
 	}
-	resp, err := fetchConfigWithin(ctx, mc, active.Hash(), cfg.currentChainHash(), resync, cfg.fetchBound())
+	resp, err := fetchConfigWithin(ctx, mc, cfg.fetchRequest(active, resync), cfg.fetchBound())
 	if err != nil {
 		return fetchOutcome{}, fmt.Errorf("fetch: %w", err)
 	}
@@ -957,7 +990,7 @@ func fetchFullReplayFallback(ctx context.Context, mc *rpc.MuxConn, cfg *ClientCo
 		cfg.reportHold(true)
 		return fetchOutcome{}, nil
 	}
-	resp, err := fetchConfigWithin(ctx, mc, active.Hash(), cfg.currentChainHash(), fleet.ResyncModeFull, cfg.fetchBound())
+	resp, err := fetchConfigWithin(ctx, mc, cfg.fetchRequest(active, fleet.ResyncModeFull), cfg.fetchBound())
 	if err != nil {
 		return fetchOutcome{}, fmt.Errorf("full replay fetch: %w", err)
 	}
@@ -1488,9 +1521,18 @@ func handleHubRequestWithDrift(ctx context.Context, mc *rpc.MuxConn, req *rpc.Re
 
 	case fleet.VerbPing:
 		_ = mc.SendResult(ctx, req.ID, fleet.ManagedReply{ChainHash: cfg.currentChainHash()})
+
+	default:
+		refuseUnknownMethod(ctx, mc, req)
 	}
-	// Unknown methods silently dropped for forward compatibility.
 	return nil
+}
+
+// refuseUnknownMethod answers a request whose verb this device does not serve,
+// so a newer hub learns it at once instead of waiting out its bound. The
+// connection is kept.
+func refuseUnknownMethod(ctx context.Context, mc *rpc.MuxConn, req *rpc.Request) {
+	_ = mc.SendError(ctx, req.ID, fleet.BoundAckError(unknownMethodPrefix+req.Method))
 }
 
 // handleConfigChangedRequest processes a config-changed notification. It
@@ -1561,9 +1603,10 @@ func handleConfigChangedRequestWithDrift(ctx context.Context, mc *rpc.MuxConn, r
 // round-trip is bounded by configFetchTimeout even when ctx carries no
 // deadline. A shorter deadline ctx carries still ends it first, so a caller
 // MUST NOT derive ctx from a bound it set for another step, as first boot's
-// connect bound (cmd/ze fetchInitialConfig).
+// connect bound (cmd/ze fetchInitialConfig). It states nothing of the command
+// relay: a device that has no configuration yet runs no command for its hub.
 func FetchConfig(ctx context.Context, mc *rpc.MuxConn, version string) (fleet.ConfigFetchResponse, error) {
-	return fetchConfigWithin(ctx, mc, version, "", "", configFetchTimeout)
+	return fetchConfigWithin(ctx, mc, fleet.ConfigFetchRequest{Version: version}, configFetchTimeout)
 }
 
 // fetchConfigWithin is the one config-fetch of this package, bounded by
@@ -1571,13 +1614,7 @@ func FetchConfig(ctx context.Context, mc *rpc.MuxConn, version string) (fleet.Co
 // configFetchTimeout, and fetchAgainstBaseline the client's fetchBound. An
 // answer that arrives after the bound finds no pending call and is dropped
 // (rpc MuxConn), so it is never applied.
-func fetchConfigWithin(ctx context.Context, mc *rpc.MuxConn, version, chainHash, resync string, bound time.Duration) (fleet.ConfigFetchResponse, error) {
-	req := fleet.ConfigFetchRequest{
-		Version:   version,
-		ChainHash: chainHash,
-		Resync:    resync,
-	}
-
+func fetchConfigWithin(ctx context.Context, mc *rpc.MuxConn, req fleet.ConfigFetchRequest, bound time.Duration) (fleet.ConfigFetchResponse, error) {
 	fetchCtx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	result, err := mc.CallRPC(fetchCtx, fleet.VerbConfigFetch, req)
@@ -1633,15 +1670,15 @@ func sendConfigAckReply(ctx context.Context, mc *rpc.MuxConn, ack fleet.ConfigAc
 }
 
 // sendPing sends a ping RPC to the hub carrying the client's current SHA-1
-// chain head with a bounded per-ping timeout and decodes the hub's reply
-// (tolerating an empty legacy ok reply).
-func sendPing(ctx context.Context, mc *rpc.MuxConn, chainHash string, bound time.Duration) (fleet.ManagedReply, error) {
+// chain head and what it states of the relay, with a bounded per-ping timeout,
+// and decodes the hub's reply (tolerating an empty legacy ok reply).
+func sendPing(ctx context.Context, mc *rpc.MuxConn, ping fleet.PingRequest, bound time.Duration) (fleet.ManagedReply, error) {
 	if bound <= 0 {
 		bound = pingTimeout
 	}
 	callCtx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
-	raw, err := mc.CallRPC(callCtx, fleet.VerbPing, fleet.PingRequest{ChainHash: chainHash})
+	raw, err := mc.CallRPC(callCtx, fleet.VerbPing, ping)
 	if err != nil {
 		return fleet.ManagedReply{}, fmt.Errorf("ping RPC: %w", err)
 	}

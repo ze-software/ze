@@ -855,7 +855,11 @@ configuration state (`in-sync`, `pending`, `rejected`, `diverged`,
 `running-version` is the version the device last said it runs, on a fetch or
 when it acknowledged a configuration as applied. `unreadable` is true when the
 hub cannot read its saved record of the device, so an empty time in that row
-does not mean that the device never connected. Managed devices also push bounded hardware inventory
+does not mean that the device never connected. `relay-grant` and `relay-profile`
+say what the device last stated that this hub may run on it: `granted` with the
+name of the profile, `not-granted` with `none`, or `not-known` twice for a device
+that stated nothing. No version of Ze states it yet, so both read `not-known`
+today. Managed devices also push bounded hardware inventory
 summaries (on connect and every 24 hours, excluding raw SMART data and
 block-device serials), per-component health reports (on connect and every 5
 minutes, matching `/health`), and a fixed set of 15 operational metric figures
@@ -866,7 +870,7 @@ byte caps). The hub continuously derives open fleet alarms and bounded closed
 episode history from those facts (`device-offline`, `component-down`,
 `component-degraded`, `config-diverged`, `config-rejected`,
 `config-resync-failed`, `resource-high`,
-`software-behind`, and `history-full`), tuned under `bus { hub { alarms { ... } } }`,
+`software-behind`, `history-full`, and `relay-not-granted`), tuned under `bus { hub { alarms { ... } } }`,
 and records fleet lifecycle events in a centralized fleet audit log (`show fleet
 audit`), tuned under `bus { hub { audit { ... } } }`.
 All eleven hub commands work on every command surface (CLI, SSH,
@@ -1082,7 +1086,12 @@ offline, its stale `component-down`, `component-degraded`,
 `config-resync-failed`, and `resource-high`
 alarms stay open and carry `hidden-behind` naming the open `device-offline`
 alarm identifier, whereas `config-diverged`, `config-rejected`,
-`software-behind`, and `history-full` remain visible. `config-resync-failed`
+`software-behind`, `history-full`, and `relay-not-granted` remain visible.
+`relay-not-granted` (**Device lets its hub run no command**, Informational) is for
+a declared device that can run commands for its hub and names no usable
+`relay-profile`. It clears when the device grants a profile, or states no relay at
+its next fetch. No version of Ze states its grant yet, so this alarm does not open
+today. `config-resync-failed`
 (**Configuration resync failed**, Warning) opens when a non-holding device fails
 both diff-based resync and full configuration replay for a non-verify delivery,
 decode, hash, or commit cause (a YANG validation refusal opens
@@ -1194,7 +1203,7 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `doctor-managed-diverged` on the client | The client runs a configuration that is not the last one its hub gave it, so it holds | See [When a Client Holds](#when-a-client-holds) |
 | `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs | Run `ze show log recent \| limit level warn \| limit component daemon.managed` on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, when the hub holds the configuration the client runs, or when the hub has no configuration for the client any more |
 | `doctor-managed-config-waiting` on the client | The hub has no configuration for this client now. The warning says why, and names the label that is not set when that is the cause. The client keeps the configuration it runs and stays connected | Correct the cause on the hub: `ze show fleet assignment` there shows what each device is assigned. Nothing is wrong on the client. It fetches again by itself when the hub has a configuration for it, and the warning clears then |
-| `doctor-managed-relay-profile-invalid` on the client | The `relay-profile` of the client's `client` block names no authorization profile, so the hub may run no command on the client | On the hub, open the client's configuration with `ze config edit client-<name>.conf`. Name a defined profile, `read-only` or `admin`: `set bus hub client <name> relay-profile read-only`, then commit. A commit on the client is refused, because the hub owns its configuration |
+| `doctor-managed-relay-profile-invalid` on the client | The `relay-profile` of the client's `client` block names no authorization profile, or its name has more than 256 bytes or a character that does not print. The hub may run no command on the client | On the hub, open the client's configuration with `ze config edit client-<name>.conf`. Name a defined profile, `read-only` or `admin`: `set bus hub client <name> relay-profile read-only`, then commit. A commit on the client is refused, because the hub owns its configuration |
 | `doctor-managed-report-failed` on the client | A periodic `inventory-report` or `health-report` failed to collect, exceeded 64 KiB, timed out after 30 seconds, or was refused by the hub (configuration sync and heartbeats continue) | Run `ze show doctor` and verify hub connectivity and hub version; the warning clears automatically on the next accepted report of that kind |
 | `doctor-managed-history-checkpoint-failed` on the hub | A hub metric history checkpoint or deletion-intent flush failed against the store (dirty samples stay in memory for retry) | Run `ze show data check` and `ze show fleet sample storage` to verify store health and checkpoint age |
 | `doctor-managed-history-capacity-pressure` on the hub | Hub metric history reached `device-budget-bytes` or `hub-budget-bytes` and evicted oldest buckets first (recent samples and latest readings stay kept) | Run `ze show fleet sample storage`, then raise `bus hub history device-budget-bytes` / `hub-budget-bytes` or shorten `retention-days` if needed |
@@ -1267,8 +1276,10 @@ for a first start and for troubleshooting.
 | `source-address <ip \| auto>` | Required. The local address the client connects from, or `auto` to let the operating system choose (`0.0.0.0` and `::` are refused). At `ze start`, a client block without a usable source stays in the configuration and is not contacted while the device runs its local configuration; the first start before any configuration exists uses the operating system's choice |
 | `relay-profile <profile>` | Optional. The authorization profile that limits the commands the hub may run on this client: a profile under `system authorization`, or the built-in `read-only` or `admin`. Without it the hub may run none. This version of Ze has no command that runs one yet, so the leaf only records the grant. It changes nothing for the users who log in to the client |
 
-Ze refuses a commit whose `relay-profile` names no profile. If the client starts
-with such a name, it keeps its hub connection, takes its configuration as
+Ze refuses a commit whose `relay-profile` names no profile. It also refuses a name
+of more than 256 bytes, or one with a character that does not print, because the
+client states the name to its hub. To use such a profile, rename it under
+`system authorization`. If the client starts with a name Ze refuses, it keeps its hub connection, takes its configuration as
 before, and reports `doctor-managed-relay-profile-invalid`. Correct the name on
 the hub, in the client's configuration. If the client already holds a change
 made on the client itself, the correction applies only when

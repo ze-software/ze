@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	_ "github.com/ze-software/ze/internal/component/managed/yang" // Link the same command schema the daemon composition root registers.
@@ -83,7 +84,68 @@ func TestShowFleetDevicesAnswersRows(t *testing.T) {
 		"labels": map[string]any{"site": "lon", "role": "core"}, "hub-version": fleet.VersionHash([]byte("edge-01")),
 		"device-version": "", "running-version": "", "last-fetch": "", "last-fetch-result": "", "connected-since": "", "last-seen": "",
 		"source-address": "", "ever-connected": false, "diverged": false, "removed": false, "unreadable": false,
+		"relay-grant": "not-known", "relay-profile": "not-known",
 	}, rows[0])
+}
+
+// TestShowFleetDevicesRelayGrant reads both device commands for a device that
+// grants a profile, one that grants none, one whose software does not know the
+// relay and one that never connected, then again after the hub restarted.
+//
+// VALIDATES: spec-fleet-9 AC-27 -- relay-grant and relay-profile say what each
+// device last stated, are never empty, and outlive the connection and the hub.
+// PREVENTS: an operator who reads an empty field as a grant that is missing, or
+// an older device as one that refuses its hub.
+// MUTATION: answer the stored word for ManagedRelayUnsupported, leave either
+// field empty, or drop Relay from ManagedDeviceRecord.
+func TestShowFleetDevicesRelayGrant(t *testing.T) {
+	store := storage.CreateMemory()
+	clk := newTestStepClock(time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC))
+	names := []string{"edge-01", "edge-02", "edge-03", "edge-04"}
+	stated := map[string]*fleet.RelayAdvertisement{
+		"edge-01": {Version: fleet.RelayVersion, Grant: fleet.RelayGrantGranted, Profile: "noc"},
+		"edge-02": {Version: fleet.RelayVersion, Grant: fleet.RelayGrantNone},
+		"edge-03": nil,
+	}
+	want := map[string][2]string{
+		"edge-01": {"granted", "noc"},
+		"edge-02": {"not-granted", "none"},
+		"edge-03": {"not-known", "not-known"},
+		"edge-04": {"not-known", "not-known"},
+	}
+	for _, name := range names {
+		require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(name), []byte(name), 0o600))
+	}
+	type relayFields struct {
+		Name         string `json:"name"`
+		RelayGrant   string `json:"relay-grant"`
+		RelayProfile string `json:"relay-profile"`
+	}
+	requireRelay := func(when string) {
+		t.Helper()
+		server := registryDispatcher(t)
+		var rows []relayFields
+		registryAnswer(t, server, fleetDevicesPath, &rows)
+		require.Len(t, rows, len(names), when)
+		for _, row := range rows {
+			require.Equal(t, want[row.Name], [2]string{row.RelayGrant, row.RelayProfile}, "%s, row of %s", when, row.Name)
+		}
+		for _, name := range names {
+			var detail relayFields
+			registryAnswer(t, server, fleetDevicePath+" | limit name "+name, &detail)
+			require.Equal(t, want[name], [2]string{detail.RelayGrant, detail.RelayProfile}, "%s, detail of %s", when, name)
+		}
+	}
+
+	first, addr := startResyncAlarmServer(t, store, clk, names...)
+	for name, relay := range stated {
+		callResyncFetch(t, connectResyncAlarmClient(t, addr, name), fleet.ConfigFetchRequest{Relay: relay})
+	}
+	requireRelay("connected")
+
+	first.Stop() // Ends the sessions and saves the records.
+	startResyncAlarmServer(t, store, clk, names...)
+	requireRelay("offline, after a hub restart")
 }
 
 // TestFleetDeviceRowTellsRunningVersionAndUnreadableRecord fills the row of a

@@ -29,7 +29,7 @@ Alarm delays, resource thresholds, software-behind threshold, and episode retent
 
 ## Alarm kinds
 
-An alarm is a derived condition true right now; nothing is acknowledged or silenced. Kinds register into an open hub registry so later features add a condition without editing a central list. Eight built-in kinds register in `internal/component/managed/hub`, `config-resync-failed` registers from `internal/component/managed`, and `relay-not-granted` joins through that same registration seam when `fleet-9` supplies relay capability and an explicit grant state (an unavailable provider or unknown grant opens no alarm).
+An alarm is a derived condition true right now; nothing is acknowledged or silenced. Kinds register into an open hub registry so later features add a condition without editing a central list. Eight built-in kinds register in `internal/component/managed/hub`, and `config-resync-failed` and `relay-not-granted` register from `internal/component/managed`.
 
 | Kind | Scope | Severity | Caused by | Opens when |
 |------|-------|----------|-----------|------------|
@@ -42,7 +42,7 @@ An alarm is a derived condition true right now; nothing is acknowledged or silen
 | `resource-high` | Device | Warning | `device-offline` (settles) | Fresh CPU, memory, or storage samples stay at or above threshold for `resource-duration` |
 | `software-behind` | Device | Informational | - | Device runs a version at least `software-behind-versions` behind the newest ordered estate version |
 | `history-full` | Hub | Warning | - | Metric history reached its size cap and is dropping samples early |
-| `relay-not-granted` (registered by `fleet-9`) | Device | Informational | - | A relay-capable device reports an explicit absent grant |
+| `relay-not-granted` | Device | Informational | - | Declared device last stated that it can run commands for its hub and grants none |
 <!-- source: internal/component/managed/hub/managed_alarms_kinds.go -- AlarmKindRegistry, RegisterAlarmKind, ValidateCauses, registerBuiltinAlarmKinds -->
 <!-- source: internal/component/managed/hub/managed_alarms_version.go -- parseSoftwareVersion, buildUniqueOrderedVersions -->
 <!-- source: internal/component/managed/hub/register_alarms.go -- init -->
@@ -53,9 +53,14 @@ An alarm is a derived condition true right now; nothing is acknowledged or silen
 <!-- source: internal/component/managed/hub/managed_serve.go -- handleConfigAck, recordAckResyncFailure, clearChainResyncFailure -->
 <!-- source: internal/component/managed/hub/managed_chain.go -- ManagedResyncFailure, recordResyncFailure, clearResyncFailure -->
 
+`relay-not-granted` (shown as **Device lets its hub run no command**) reads the relay state the device last stated, which the hub keeps in the device record. It clears when the device states a grant, or fetches and states no relay. A device that has not stated one, and a device that cannot relay, open no alarm. The detail names the repair on the hub: `ze config edit client-<name>.conf`, then the `relay-profile` leaf. No device states its grant yet, so the alarm does not open today (see [What a device lets its hub run](fleet-config.md#what-a-device-lets-its-hub-run)).
+<!-- source: internal/component/managed/alarm_relay.go -- AlarmKindRelayNotGranted, registerRelayNotGrantedAlarm, evaluateRelayNotGrantedAlarm -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore.OnRelayState -->
+<!-- test: internal/component/managed/relay_test.go TestRelayAuditAndCapabilities -->
+
 ## Alarm causes
 
-An alarm kind declares its same-device causes (`Causes`) and settling flag (`Settles`) as pure values on its own `AlarmKindSpec` registration. No central cause list exists, so later features declare causes in their own registration without editing the hub alarm engine. `component-down`, `component-degraded`, `resource-high`, and `config-resync-failed` declare `device-offline` as their cause; `config-diverged`, `config-rejected`, `software-behind`, `history-full`, and the future `relay-not-granted` declare no cause because the hub holds those facts independently of connectivity.
+An alarm kind declares its same-device causes (`Causes`) and settling flag (`Settles`) as pure values on its own `AlarmKindSpec` registration. No central cause list exists, so later features declare causes in their own registration without editing the hub alarm engine. `component-down`, `component-degraded`, `resource-high`, and `config-resync-failed` declare `device-offline` as their cause; `config-diverged`, `config-rejected`, `software-behind`, `history-full`, and `relay-not-granted` declare no cause because the hub holds those facts independently of connectivity.
 <!-- source: internal/component/managed/hub/managed_alarms_kinds.go -- AlarmKindSpec, registerBuiltinAlarmKinds -->
 <!-- source: internal/component/managed/alarm_resync.go -- AlarmKindConfigResyncFailed, registerResyncFailedAlarm -->
 
@@ -86,7 +91,7 @@ Each alarm occurrence is identified by its registered kind, target device (or hu
 
 Disconnect preserves the latest health report and metric sample with their original receipt times. An open `component-down` or `component-degraded` occurrence stays open across disconnect and keeps its opening time if the component is still unhealthy after reconnect. An open `resource-high` occurrence stays open while the device is offline, closes at reconnect, and requires fresh post-reconnect samples spanning `resource-duration` to open a new occurrence. Omitted resource figures or zero capacity totals reset pending qualification timers without closing an already-open `resource-high` occurrence. A known absent relay grant stays visible while offline.
 
-Removing a device declaration closes its session- and telemetry-driven alarms (`device-offline`, `software-behind`, `component-down`, `component-degraded`, `resource-high`, and `config-rejected`) and clears pending resource qualification timers. `config-diverged` remains governed by whether the hub still stores a held configuration copy for that device.
+Removing a device declaration closes its session- and telemetry-driven alarms (`device-offline`, `software-behind`, `component-down`, `component-degraded`, `resource-high`, `config-rejected`, and `relay-not-granted`) and clears pending resource qualification timers. `config-diverged` remains governed by whether the hub still stores a held configuration copy for that device.
 <!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore.OnDeviceConnected, ManagedAlarmStore.OnDeviceDisconnected, ManagedAlarmStore.OnHealthReport, ManagedAlarmStore.OnSampleReport, ManagedAlarmStore.OnConfigState, ManagedAlarmStore.OnInventoryReport, ManagedAlarmStore.OnHistoryHealth -->
 <!-- source: internal/component/managed/hub/managed_alarms_store.go -- ManagedAlarmStore.LoadFromStore, ManagedAlarmStore.FlushOnce, ManagedAlarmStore.FlushFinal, ManagedAlarmStore.RunLoop -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedAlarmWrite, checkManagedAlarmCorrupt -->

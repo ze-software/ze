@@ -199,6 +199,7 @@ type alarmDevice struct {
 	inventory            *ManagedInventorySnapshot
 	latestSamples        map[string]float64
 	latestSampleAt       time.Time
+	relay                ManagedRelayState
 
 	resourceQualifySince map[string]time.Time
 
@@ -559,6 +560,7 @@ func (s *ManagedAlarmStore) ReconcileStartup(devices []ManagedDevice, held map[s
 			dev.inventory = d.Inventory.Clone()
 			dev.softwareVersion = d.Inventory.Report.SoftwareVersion
 		}
+		dev.relay = d.Relay
 		if diverged && heldDetail == "" {
 			if existing := dev.open[alarmKey{kind: AlarmKindConfigDiverged, device: d.Name}]; existing != nil {
 				heldDetail = existing.Detail
@@ -805,6 +807,26 @@ func (s *ManagedAlarmStore) OnChainResyncState(name string, failure *ManagedResy
 	s.mu.Unlock()
 
 	s.evaluateExternalKindsAt(now)
+}
+
+// OnRelayState records what name last stated of the command relay and, when that
+// changed, evaluates the registered external alarm kinds again outside s.mu.
+// Every ping states it, so an unchanged state evaluates nothing. Safe for
+// concurrent use.
+func (s *ManagedAlarmStore) OnRelayState(name string, state ManagedRelayState) {
+	if name == "" {
+		return
+	}
+	now := s.currentTime()
+	s.mu.Lock()
+	dev := s.ensureDeviceLocked(name)
+	changed := dev.relay != state
+	dev.relay = state
+	s.mu.Unlock()
+
+	if changed {
+		s.evaluateExternalKindsAt(now)
+	}
 }
 
 func (s *ManagedAlarmStore) applyConfigStateLocked(dev *alarmDevice, diverged bool, heldDetail string, rejected bool, rejectErr string, at time.Time) {
@@ -1150,6 +1172,7 @@ func (s *ManagedAlarmStore) buildEvalContextAt(now time.Time) AlarmEvalContext {
 			Inventory:              dev.inventory.Clone(),
 			LatestSamples:          maps.Clone(dev.latestSamples),
 			LatestSampleAt:         dev.latestSampleAt,
+			Relay:                  dev.relay,
 		})
 	}
 	var histCopy *ManagedHistoryHealth

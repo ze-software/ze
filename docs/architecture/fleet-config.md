@@ -173,6 +173,26 @@ be decoded. Name completion reads the sorted names from memory.
 <!-- source: internal/component/managed/hub/managed_held.go -- HeldClients -->
 <!-- source: internal/component/managed/cmd_devices.go -- rowForDevice, deviceConfigState -->
 
+The record also keeps what the device last stated of the command relay
+(`ManagedRelayState`). The state survives a disconnect and a restart of the hub:
+
+| State | The device |
+|-------|------------|
+| Unknown | has not fetched since the hub keeps this state |
+| `unsupported` | fetched and stated nothing, or stated something this hub cannot read. The hub logs the second case when the state changes |
+| `not-granted` | can run commands for its hub, and lets it run none |
+| `granted` | names the profile that limits the commands of the hub |
+
+A `config-fetch` without `relay` sets `unsupported`. A `ping` without it changes
+nothing. `show fleet devices` and `show fleet device` answer the state in
+`relay-grant` (`granted`, `not-granted` or `not-known`) and `relay-profile` (the
+name, `none` or `not-known`). Both read `not-known` for the unknown and the
+unsupported state. The state only informs: the device judges each command by its
+own grant.
+<!-- source: internal/component/managed/hub/managed_relay_state.go -- ManagedRelayState, relayStateOf, recordRelayState -->
+<!-- source: internal/component/managed/cmd_devices.go -- relayColumns -->
+<!-- test: internal/component/managed/cmd_devices_test.go TestShowFleetDevicesRelayGrant -->
+
 Each `ManagedDeviceRecord` also holds optional pointers to immutable
 `ManagedInventorySnapshot` and `ManagedHealthSnapshot` values, each pairing a
 validated report with the hub's UTC receipt timestamp. Both snapshots survive
@@ -1015,7 +1035,7 @@ After `#0 auth`, the hub knows the client's name. All RPCs are scoped to that na
 
 | Verb | Direction | Payload | Response |
 |------|-----------|---------|----------|
-| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>","chain-hash":"<40-hex>","resync":"diff\|full"}` (`chain-hash`, `resync` optional) | `ok {"version":"<hash>","mode":"diff","base-version":"<hash>","diff":"<base64>","chain-hash":"<40-hex>"}`, `ok {"version":"<hash>","mode":"full","config":"<base64>","chain-hash":"<40-hex>"}`, `ok {"status":"current","chain-hash":"<40-hex>"}` (with optional `"reanchor":true`), or `ok {"status":"no-config","reason":"<code>","text":"<words>","label":"<key>"}` (`label` optional) |
+| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>","chain-hash":"<40-hex>","resync":"diff\|full","relay":{...}}` (`chain-hash`, `resync`, `relay` optional) | `ok {"version":"<hash>","mode":"diff","base-version":"<hash>","diff":"<base64>","chain-hash":"<40-hex>"}`, `ok {"version":"<hash>","mode":"full","config":"<base64>","chain-hash":"<40-hex>"}`, `ok {"status":"current","chain-hash":"<40-hex>"}` (with optional `"reanchor":true`), or `ok {"status":"no-config","reason":"<code>","text":"<words>","label":"<key>"}` (`label` optional) |
 | `config-changed` | Hub to client | `{"version":"<hash>","chain-hash":"<40-hex>"}` (`chain-hash` optional) | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
 | `config-ack` | Client to hub | `{"version":"<hash>","ok":true,"chain-hash":"<40-hex>"}` or `{"version":"<hash>","ok":false,"error":"...","holding":true,"reject-kind":"verify\|commit\|resync","chain-hash":"<40-hex>"}` | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
 | `config-held` | Client to hub | `{"version":"<hash>","config":"<base64>","edited-at":"<RFC 3339 time>","chain-hash":"<40-hex>"}` | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`); an error with code `config-held-refused` for a copy the hub refused; any other error from a hub that does not take the verb |
@@ -1023,7 +1043,10 @@ After `#0 auth`, the hub knows the client's name. All RPCs are scoped to that na
 | `health-report` | Client to hub | Compact JSON `HealthReport` (max 64 KiB, matching `/health` JSON status and component rows) | `ok {}`; RPC error on invalid, oversized, stale-session, or rate-limited report |
 | `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, optional diagnostic `device-time`, up to 16 registered finite scalar readings) | `ok {}`; RPC error on invalid, oversized, disabled, stale-session, clock-regression, or rate-limited report |
 | `fleet-audit-receipts` | Client to hub | Compact JSON `AuditReceiptBatch` (`epoch`, up to 32 `AuditReceiptEntry` rows of at most 1 KiB each, optional `lost`/`gap-from`/`gap-to` overflow range) | `ok {"epoch":"<epoch>","committed":<seq>}` (`AuditReceiptAck`) after durable manifest commit, or an RPC error on invalid, out-of-order, or stale-session batch |
-| `ping` | Either direction | `{"chain-hash":"<40-hex>"}` (`PingRequest`, `chain-hash` optional) | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
+| `ping` | Either direction | `{"chain-hash":"<40-hex>","relay":{...}}` (`PingRequest`, both optional; only a client sends `relay`) | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
+| `relay-command` | Hub to client | `{"id":<N>,"kind":"run\|monitor\|complete\|help","class":"read\|operate","actor":"<hub user>","command":"<line>","remaining-milliseconds":<N>}` (`RelayCommandRequest`) | No side sends or serves it yet |
+| `relay-cancel` | Hub to client | `{"id":<N>}` (`RelayCancelRequest`) | No side sends or serves it yet |
+| `relay-event` | Client to hub | `{"id":<N>,"ordinal":<N>,"text":"<output>"}`, or the last one `{"id":<N>,"ordinal":<N>,"end":"completed\|truncated\|failed\|canceled","detail":"<why>"}` (`RelayEvent`, `detail` optional) | No side sends or serves it yet |
 
 The `config-fetch` answer that carries a configuration may also carry
 `"held-version":"<hash>"` and `"discard-version":"<hash>"`, a `"no-config"`
@@ -1036,7 +1059,12 @@ client: the hub takes the name from the authenticated session. An empty legacy
 `ok` reply decodes via `DecodeManagedReply` as an empty `ManagedReply` with no
 false drift, Go's JSON decoder ignores unknown fields on older peers, and a hub
 built before `config-held` or `sample-report` answers it with an unknown-method
-error.
+error. A client also answers a verb it does not serve with
+`unknown method: <verb>`, and keeps the session. It does so while it waits for its
+first configuration too.
+<!-- source: internal/component/managed/client.go -- handleHubRequestWithDrift, refuseUnknownMethod -->
+<!-- source: internal/component/managed/first_wait.go -- answerWhileWaiting -->
+<!-- test: internal/component/managed/first_wait_test.go TestFirstWaitRefusesAnUnknownVerb -->
 
 | Field | Message | Meaning |
 |-------|---------|---------|
@@ -1056,9 +1084,11 @@ error.
 | `label` | `config-fetch` answer (`status: "no-config"`) | The key of the label that is not set on the client, when that is the cause. Never its value |
 | `holding` | `config-ack` | `true` when the client refused because it holds a configuration of its own, not because the hub's one is invalid |
 | `edited-at` | `config-held` | When the version the client runs was written into its store (the stamp of its active version). Absent when the client's store records no such stamp |
+| `relay` | `config-fetch`, `ping` from a client | What the client states of the command relay (`RelayAdvertisement`): `version`, `grant` (`"granted"` or `"none"`) and, only when granted, `profile`. See "What a device lets its hub run" |
 <!-- source: pkg/fleet/envelope.go -- VerbConfigHeld, VerbSampleReport, VerbFleetAuditReceipts, ManagedReply, DecodeManagedReply, PingRequest, ConfigFetchRequest, ConfigFetchResponse, ConfigChanged, ConfigAck, ConfigHeld, AuditReceiptEntry, AuditReceiptBatch, AuditReceiptAck, FetchModeFull, FetchModeDiff, ResyncModeDiff, ResyncModeFull, RejectKindVerify, RejectKindCommit, RejectKindResync, FetchStatusNoConfig, NoConfigAnswer -->
 <!-- test: pkg/fleet/envelope_test.go TestConfigFetchNoConfigRoundTrip -->
 <!-- test: pkg/fleet/envelope_test.go TestConfigHeldEnvelopeRoundTrip, TestOldPeerIgnoresNewFields -->
+<!-- source: pkg/fleet/relay.go -- VerbRelayCommand, VerbRelayCancel, VerbRelayEvent, RelayAdvertisement, RelayCommandRequest, RelayCancelRequest, RelayEvent -->
 
 The hub caps concurrent unauthenticated handshakes at 32 (`managedMaxHandshakes`)
 and releases each handshake slot as soon as authentication finishes, so
@@ -1369,7 +1399,7 @@ Normal pushes (`config-changed` -> `config-fetch`) and heartbeat/reply
 mismatches follow one hub-to-client synchronization path:
 
 1. **Steady-state comparison:** Every 30 seconds `sendPing` sends
-   `PingRequest{ChainHash}` with a 10-second per-call timeout (`pingTimeout`).
+   `PingRequest{ChainHash, Relay}` with a 10-second per-call timeout (`pingTimeout`).
    The hub reads its expected chain head (`ExpectedChainHash`, performing zero
    store writes on ping) and returns `ManagedReply{ChainHash}`. Any mismatch on
    a reply (`checkReplyChain`) increments the mismatch counter and signals
@@ -1772,7 +1802,7 @@ waits until the hub has a configuration for the device:
   the label that is not set, and the command to run on the hub. It prints the same
   reason once for each session.
 - It keeps the session. It sends the heartbeat itself, answers the hub's `ping`,
-  and drops a request it does not know, as a running client does.
+  and refuses with an error a request it does not know, as a running client does.
 - It fetches again at each `config-changed`, and names no version. When that fetch
   gets no answer, it ends the session.
 - When the session ends, for any cause, it says so and connects again, with the
@@ -1870,7 +1900,7 @@ again.
 | `bus/hub/client/<name>/secret` | string (min 32 chars) | Auth token |
 | `bus/hub/client/<name>/source-address` | `source-address-value` (`ip-address` or `auto`) | Required local source IP for outbound hub connections, or `auto` (`0.0.0.0` and `::` refused) |
 | `bus/hub/client/<name>/ca` | string (`pki-ca`) | Optional PKI CA entry anchoring the hub certificate |
-| `bus/hub/client/<name>/relay-profile` | string | Optional authorization profile for the commands the hub runs on this device: defined under `system authorization`, or the built-in `admin` or `read-only`. Absent grants none. An unknown name is refused at commit; a start keeps it with the client block and reports `doctor-managed-relay-profile-invalid`. The hub has no command that uses the grant yet (see "What a device lets its hub run") |
+| `bus/hub/client/<name>/relay-profile` | string | Optional authorization profile for the commands the hub runs on this device: defined under `system authorization`, or the built-in `admin` or `read-only`. Absent grants none. An unknown name, one of more than 256 bytes and one with a character that does not print are refused at commit; a start keeps the leaf with the client block and reports `doctor-managed-relay-profile-invalid`. The hub has no command that uses the grant yet (see "What a device lets its hub run") |
 | `bus/hub/history` | container | Managed device metric sampling and hub-side history store settings |
 | `bus/hub/history/interval` | uint32 (`0..3600`, default `60`) | Advertised sample report interval in seconds (`0` disables sampling) |
 | `bus/hub/history/retention-days` | uint8 (`1..7`, default `7`) | Maximum coarse history retention in days |
@@ -1988,6 +2018,37 @@ empty, and the device refuses the command before it binds a profile. The device
 binds the granted profile on its local authorizer, so a RADIUS or TACACS+ server
 is never asked. The profile is read again for each command, so one that the
 configuration no longer has allows nothing.
+
+**The advertisement.** The `relay` field of `config-fetch` and `ping` states the
+grant to the hub. The field informs the hub and authorizes nothing. It carries the
+name of the profile, so a name has at most 256 bytes and only characters that
+print. The configuration check refuses any other name. No part of Ze gives the
+client a grant to state yet (`ClientConfig.RelayGrant`). A client therefore sends
+no `relay`, its hub shows `not-known`, and the alarm `relay-not-granted` does not
+open. The first fetch of a device that has no configuration never states one.
+<!-- source: pkg/fleet/relay.go -- RelayAdvertisement, ValidRelayProfileName, RelayProfileNameMax -->
+<!-- source: internal/component/managed/client.go -- ClientConfig, FetchConfig -->
+<!-- source: internal/component/managed/relay_profile.go -- judgeRelayProfile -->
+<!-- test: internal/component/managed/relay_profile_test.go TestRelayProfileValidation -->
+
+**The bounds.** A relay message and an operation have these bounds:
+
+| What | Bound |
+|------|-------|
+| Encoded output of one operation | 4 MiB |
+| One line of the relay on the session | 1 MiB |
+| Command line | 64 KiB |
+| Text of one `relay-event` | 16 KiB |
+| Detail of the last `relay-event` | 1,024 bytes |
+| Name of the hub user | 128 bytes |
+| Duration of one operation | 5 minutes |
+
+Only the messages and their checks exist today. The bounds take effect with the
+code that sends and serves the messages.
+<!-- source: pkg/fleet/relay.go -- RelayOutputBytesMax, RelayFrameBytesMax, RelayCommandBytesMax, RelayEventTextMax, RelayEventDetailMax, RelayActorMax, RelayDurationMax -->
+<!-- test: pkg/fleet/relay_test.go TestRelayPayloadsOnTheWire, TestRelayAdvertisementValidate, TestRelayRequestValidate, TestRelayEventValidate, TestRelayBoundsFitOneFrame -->
+<!-- test: internal/component/managed/relay_test.go TestRelayAuditAndCapabilities -->
+<!-- test: internal/component/managed/hub/managed_relay_test.go TestRelayAuditAndCapabilities -->
 
 **The class.** The operator of the hub types `run` or `operate` before the
 command. The class can only take away from what the profile allows:

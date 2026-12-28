@@ -911,6 +911,13 @@ func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Req
 			_ = mc.SendError(s.ctx, req.ID, fenceErr.Error())
 			return
 		}
+		// What the device states of the relay does not depend on whether the hub
+		// can read its configuration, so it is recorded before that answer.
+		if fenceErr := s.recordRelayState(name, mc, "config-fetch", fr.Relay); fenceErr != nil {
+			s.mFetch.With("error").Inc()
+			_ = mc.SendError(s.ctx, req.ID, fenceErr.Error())
+			return
+		}
 		if err != nil {
 			s.mFetch.With("error").Inc()
 			var tb textbuf.Buffer
@@ -994,6 +1001,14 @@ func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Req
 		if err := s.checkActiveSession(name, mc, "ping"); err != nil {
 			_ = mc.SendError(s.ctx, req.ID, err.Error())
 			return
+		}
+		// A ping that states nothing is one of a device that cannot relay, and
+		// says nothing new: its fetch already said so.
+		if pr.Relay != nil {
+			if err := s.recordRelayState(name, mc, "ping", pr.Relay); err != nil {
+				_ = mc.SendError(s.ctx, req.ID, err.Error())
+				return
+			}
 		}
 		expected, hasExpected := s.svc.ExpectedChainHash(name)
 		if pr.ChainHash != "" && hasExpected {

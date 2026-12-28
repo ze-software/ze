@@ -3,6 +3,7 @@
 // Related: chain.go — SHA-1 configuration hash chain folding
 // Related: diff.go — deterministic line diff/patch payloads
 // Related: report.go — inventory and health report payloads and producer registry
+// Related: relay.go — command relay payloads and the advertisement
 
 package fleet
 
@@ -119,19 +120,25 @@ func DecodeManagedReply(raw json.RawMessage) (ManagedReply, error) {
 }
 
 // PingRequest is sent by a managed client on VerbPing heartbeats carrying its
-// current SHA-1 configuration hash chain head.
+// current SHA-1 configuration hash chain head. Relay is what the client states
+// of the command relay. A ping without it states nothing, and changes nothing
+// the hub knows.
 type PingRequest struct {
-	ChainHash string `json:"chain-hash,omitempty"`
+	ChainHash string              `json:"chain-hash,omitempty"`
+	Relay     *RelayAdvertisement `json:"relay,omitempty"`
 }
 
 // ConfigFetchRequest is sent by a managed client to request its config.
 // Version is the client's current config hash, or empty on first boot.
 // ChainHash and Resync are optional: ChainHash carries the client's current
 // SHA-1 chain head, and Resync requests ResyncModeDiff or ResyncModeFull.
+// Relay is what the client states of the command relay. A fetch without it is
+// one of a client that runs no command for its hub.
 type ConfigFetchRequest struct {
-	Version   string `json:"version"`
-	ChainHash string `json:"chain-hash,omitempty"`
-	Resync    string `json:"resync,omitempty"`
+	Version   string              `json:"version"`
+	ChainHash string              `json:"chain-hash,omitempty"`
+	Resync    string              `json:"resync,omitempty"`
+	Relay     *RelayAdvertisement `json:"relay,omitempty"`
 }
 
 // ConfigFetchResponse is the hub's reply to a config-fetch request.

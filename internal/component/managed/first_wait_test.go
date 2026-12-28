@@ -197,6 +197,34 @@ func TestFirstWaitStaysInSession(t *testing.T) {
 	requireSessionClosed(t, hub)
 }
 
+// TestFirstWaitRefusesAnUnknownVerb sends a device that waits a verb it does not
+// serve, and then a config-changed on the same session.
+//
+// VALIDATES: spec-fleet-9 AC-9 -- the device refuses the verb with the error of
+// a running client, and goes on waiting in the session.
+// PREVENTS: a hub that waits out its bound on a device that has no
+// configuration yet.
+//
+// MUTATION: drop refuseUnknownMethod in answerWhileWaiting: the call ends at its
+// deadline.
+func TestFirstWaitRefusesAnUnknownVerb(t *testing.T) {
+	session, hub := firstWaitPipe(t)
+	run, _ := runFirstWait(t, &FirstWait{}, session, noConfig(t, fleet.NoConfigNothingAssigned, ""))
+
+	ctx, cancel := context.WithTimeout(t.Context(), holdWait)
+	defer cancel()
+	_, err := hub.CallRPC(ctx, fleet.VerbRelayCommand, fleet.RelayCancelRequest{ID: 1})
+	refusal, ok := errors.AsType[*rpc.RPCCallError](err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, "unknown method: relay-command", refusal.Message)
+
+	require.NoError(t, pushChanged(t, hub))
+	answerNextFetch(t, hub, hubServing())
+	require.NoError(t, run.ended(t))
+	assert.Equal(t, hubServing(), run.answer)
+	assert.Empty(t, run.lost, "the wait left its session")
+}
+
 // TestFirstWaitConnectsAgain ends a session, refuses two connections, ends the
 // next session with an unanswered fetch, and then offers a configuration at the
 // first fetch of a third session.
@@ -322,7 +350,7 @@ func TestFetchRefusalTextIsSafeToPrint(t *testing.T) {
 		return heldAnswer{code: "refused", message: "no\x1b[2J\nfix: " + strings.Repeat("a", 2*fleet.AckErrorMax)}
 	})
 
-	_, err := fetchConfigWithin(t.Context(), mc, "", "", "", holdWait)
+	_, err := fetchConfigWithin(t.Context(), mc, fleet.ConfigFetchRequest{}, holdWait)
 
 	refusal, ok := errors.AsType[*rpc.RPCCallError](err)
 	require.True(t, ok, "%v", err)

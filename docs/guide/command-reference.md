@@ -1830,6 +1830,7 @@ declaration assigns the label `site=lon`. A removed device has no labels.
 | `config-state`, `diverged` | A held configuration is `diverged`. Otherwise a device that has never fetched is `never-fetched`, a refused acknowledgement is `rejected`, and an applied acknowledgement for the hub's current hash is `in-sync`. The other devices are `pending` |
 | `labels`, `removed` | The labels on the current declaration and whether the hub retains history for a device whose declaration is gone |
 | `unreadable` | Whether the hub holds a history record of the device that it cannot read. The empty times and versions of such a row are then unknown, and do not mean that the device never connected. `ze show doctor` names the record |
+| `relay-grant`, `relay-profile` | What the device last stated that this hub may run on it, connected or not. `granted` comes with the name of the authorization profile, `not-granted` with `none`. Both read `not-known` for a device that stated nothing. No version of Ze states it yet, so both read `not-known` today |
 
 Run `ze cli -c "show fleet device | limit name edge-01"` to read the same fields
 for one device with its first connection, most recent acknowledgement,
@@ -1840,7 +1841,8 @@ refusal lists up to 16 of the devices the hub holds that you may read and
 directs you to `show fleet devices`. When the running hub cannot supply
 its registry, the error directs you to `ze show doctor`.
 
-<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, registryReadRefusal -->
+<!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, relayColumns, registryReadRefusal -->
+<!-- test: internal/component/managed/cmd_devices_test.go TestShowFleetDevicesRelayGrant -->
 
 ### show fleet divergence list
 

@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/fleet"
 )
 
 // leafRelayProfile is the leaf of a `bus hub client` block that names the
@@ -92,12 +93,28 @@ func relayProfileRefusals(tree *config.Tree) []relayProfileRefusal {
 func judgeRelayProfile(client, profile string, names []string) *opererr.Error {
 	leaf := "bus hub client " + configtext.QuoteCommandWord(client)
 	fix := "set " + leaf + " " + leafRelayProfile + " " + authz.ReadOnlyProfile
-	available := "the hub can run no command on this device until the leaf names one of: " + strings.Join(names, ", ")
+	usable := make([]string, 0, len(names))
+	for _, name := range names {
+		if fleet.ValidRelayProfileName(name) {
+			usable = append(usable, name)
+		}
+	}
+	available := "the hub can run no command on this device until the leaf names one of: " + strings.Join(usable, ", ")
 	if profile == "" {
 		return opererr.New(leaf+": "+leafRelayProfile+" is empty", available, fix)
 	}
 	if aaa.IsReservedName(profile) {
 		return opererr.New(leaf+": "+leafRelayProfile+" "+strconv.Quote(profile)+" is a name Ze reserves for itself", available, fix)
+	}
+	// A name the device cannot state to its hub (fleet.RelayAdvertisement) would
+	// grant commands while the hub shows no grant.
+	stated := "the device states this name to its hub, so rename the profile to use it; " + available
+	if len(profile) > fleet.RelayProfileNameMax {
+		return opererr.New(leaf+": "+leafRelayProfile+" names a profile of "+strconv.Itoa(len(profile))+
+			" bytes, and a name has at most "+strconv.Itoa(fleet.RelayProfileNameMax)+" bytes", stated, fix)
+	}
+	if !fleet.ValidRelayProfileName(profile) {
+		return opererr.New(leaf+": "+leafRelayProfile+" "+strconv.Quote(profile)+" holds a character that does not print", stated, fix)
 	}
 	if slices.Contains(names, profile) {
 		return nil

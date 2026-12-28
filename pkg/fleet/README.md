@@ -20,4 +20,4 @@ Owns the public, shared wire and domain types for Ze fleet management: device na
 
 | Package | Responsibility |
 |---------|----------------|
-| `.` | Public fleet management types: config version hashing, SHA-1 hash chain, line diff/patch, RPC envelopes, inventory/health reports, device names, and metric sample types |
+| `.` | Public fleet management types: config version hashing, SHA-1 hash chain, line diff/patch, RPC envelopes, the messages and bounds of the command relay, inventory/health reports, device names, and metric sample types |

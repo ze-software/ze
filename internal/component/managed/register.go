@@ -10,6 +10,7 @@
 // Related: cmd_alarms.go -- the hub open alarm and alarm history query commands and pipe filters
 // Related: cmd_audit.go -- the hub fleet audit log query command and pipe filters
 // Related: alarm_resync.go -- registers the config-resync-failed hub alarm kind
+// Related: alarm_relay.go -- registers the relay-not-granted hub alarm kind
 // Related: relay_profile.go -- the relay-profile leaf check registered here as a closed block, a validator and a doctor check
 
 package managed
@@ -90,10 +91,11 @@ func init() {
 	command.RegisterShape([]string{fleetDeviceInventoryPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetDeviceHealthPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetHealthPath}, command.ShapeDoc)
-	rowColumns := make(command.ColumnOrder, 0, 24)
+	rowColumns := make(command.ColumnOrder, 0, 26)
 	rowColumns = append(rowColumns,
 		"name", connectionUp, "config-state", colLabels, "hub-version", "device-version", "running-version", "last-fetch", "last-fetch-result",
 		"connected-since", "last-seen", "source-address", "ever-connected", colDiverged, colRemoved, "unreadable",
+		"relay-grant", leafRelayProfile,
 	)
 	command.RegisterColumns([]string{fleetDevicesPath}, rowColumns)
 	command.RegisterColumns([]string{fleetDevicePath}, append(rowColumns,
@@ -132,6 +134,7 @@ func init() {
 	registerAlarmCommands()
 	registerAuditCommands()
 	registerResyncFailedAlarm()
+	registerRelayNotGrantedAlarm()
 
 	for _, check := range []diagnostic.DoctorCheck{
 		hubDoctorCheck,

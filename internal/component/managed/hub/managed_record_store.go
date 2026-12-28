@@ -172,6 +172,9 @@ func decodeDeviceRecord(name string, data []byte) (ManagedDeviceRecord, error) {
 		cloned.ReceivedAt = cloned.ReceivedAt.UTC()
 		record.Health = cloned
 	}
+	if err := record.Relay.validate(); err != nil {
+		return record, fmt.Errorf("device record relay state: %w", err)
+	}
 	return record, nil
 }
 

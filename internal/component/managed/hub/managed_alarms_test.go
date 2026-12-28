@@ -425,22 +425,22 @@ func TestAlarmResourceHighDisconnectReconnect(t *testing.T) {
 	assert.True(t, foundClosedCPU, "prior resource-high must be recorded closed at reconnect")
 }
 
-// VALIDATES: AC-11 — relay-not-granted is NOT registered in first release, the
-// open kind registry rejects malformed or duplicate registrations, and a custom
+// VALIDATES: AC-11 — relay-not-granted joins through the open kind registry, the
+// registry rejects malformed or duplicate registrations, and a custom
 // registered kind modeling the 4 grant states (no provider, unknown, granted,
 // known-absent including offline) opens only on known-absent and stays visible
 // while offline.
-// PREVENTS: hardcoding fleet-9 relay alarms in first release or silently
-// accepting duplicate/invalid alarm kinds.
+// PREVENTS: a hub that does not know the relay alarm, or
+// silently accepting duplicate/invalid alarm kinds.
 func TestAlarmOpenKindRegistrationAndRelaySeam(t *testing.T) {
 	// Verify default registry has the 8 built-in kinds plus fleet-10's
-	// config-resync-failed (registered via plugin/all -> component/managed),
-	// and NOT relay-not-granted.
+	// config-resync-failed and fleet-9's relay-not-granted, both registered via
+	// plugin/all -> component/managed.
 	_, hasRelay := LookupAlarmKind("relay-not-granted")
-	assert.False(t, hasRelay, "relay-not-granted must not be registered before fleet-9")
+	assert.True(t, hasRelay, "relay-not-granted must be registered by fleet-9")
 	_, hasResyncFailed := LookupAlarmKind("config-resync-failed")
 	assert.True(t, hasResyncFailed, "config-resync-failed must be registered by fleet-10")
-	assert.Len(t, RegisteredAlarmKinds(), 9)
+	assert.Len(t, RegisteredAlarmKinds(), 10)
 
 	// Validation refusals on an isolated registry.
 	reg := defaultAlarmKindRegistry.Clone()

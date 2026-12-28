@@ -44,6 +44,26 @@ type fleetDeviceRow struct {
 	// Unreadable reports that the hub holds a history of the device and cannot
 	// read it, so an empty time or version above is not a "never".
 	Unreadable bool `json:"unreadable"`
+	// RelayGrant and RelayProfile are what the device last stated that its hub
+	// may run on it, and never empty (relayColumns).
+	RelayGrant   string `json:"relay-grant"`
+	RelayProfile string `json:"relay-profile"`
+}
+
+// relayNotKnown is both relay columns of a device that stated nothing: one that
+// never connected, and one that cannot run a command for its hub.
+const relayNotKnown = "not-known"
+
+// relayColumns answers the relay-grant and the relay-profile of a device.
+func relayColumns(state managedhub.ManagedRelayState) (grant, profile string) {
+	switch state.Grant {
+	case managedhub.ManagedRelayGranted:
+		return state.Grant.String(), state.Profile
+	case managedhub.ManagedRelayNotGranted:
+		return state.Grant.String(), "none"
+	case managedhub.ManagedRelayUnknown, managedhub.ManagedRelayUnsupported:
+	}
+	return relayNotKnown, relayNotKnown
 }
 
 type fleetDeviceDetail struct {
@@ -90,6 +110,7 @@ func rowForDevice(device *managedhub.ManagedDevice) fleetDeviceRow {
 	if device.SourceAddress.IsValid() {
 		addr = device.SourceAddress.String()
 	}
+	relayGrant, relayProfile := relayColumns(device.Relay)
 	return fleetDeviceRow{
 		Name: device.Name, Connected: device.Connected, ConfigState: deviceConfigState(device),
 		Labels: labels, HubVersion: device.HubVersion, DeviceVersion: device.DeviceVersion,
@@ -99,6 +120,7 @@ func rowForDevice(device *managedhub.ManagedDevice) fleetDeviceRow {
 		SourceAddress: addr, EverConnected: device.Connected || !device.FirstConnected.IsZero() ||
 			!device.ConnectedSince.IsZero() || !device.LastSeen.IsZero(),
 		Diverged: device.Diverged, Removed: !device.Declared, Unreadable: device.Unreadable,
+		RelayGrant: relayGrant, RelayProfile: relayProfile,
 	}
 }
 

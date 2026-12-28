@@ -22,9 +22,9 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// Canonical built-in first-release hub alarm kind identifiers.
-// relay-not-granted is intentionally NOT registered here; its registration
-// accompanies fleet-9 through RegisterAlarmKind.
+// Canonical built-in first-release hub alarm kind identifiers. The managed
+// package registers config-resync-failed and relay-not-granted through
+// RegisterAlarmKind.
 const (
 	AlarmKindDeviceOffline     = "device-offline"
 	AlarmKindComponentDown     = "component-down"
@@ -117,6 +117,7 @@ type AlarmEvalDevice struct {
 	Inventory              *ManagedInventorySnapshot
 	LatestSamples          map[string]float64
 	LatestSampleAt         time.Time
+	Relay                  ManagedRelayState
 }
 
 // AlarmEvalContext carries read-only hub facts to a registered AlarmKindSpec

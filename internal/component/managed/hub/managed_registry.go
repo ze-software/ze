@@ -1,6 +1,7 @@
 // Design: docs/architecture/fleet-config.md -- managed device registry on the hub
 // Related: managed_serve.go -- the authenticated session produces each fact
 // Related: managed_doctor.go -- publication of the running server
+// Related: managed_relay_state.go -- ManagedRelayState, what a device states of the command relay
 
 package hub
 
@@ -86,6 +87,7 @@ type ManagedDeviceRecord struct {
 	RemovedAt       time.Time                 `json:"removed-at,omitzero"`
 	Inventory       *ManagedInventorySnapshot `json:"inventory,omitempty"`
 	Health          *ManagedHealthSnapshot    `json:"health,omitempty"`
+	Relay           ManagedRelayState         `json:"relay,omitzero"`
 }
 
 // ManagedDevice is a caller-owned snapshot. The live fields die with the server.

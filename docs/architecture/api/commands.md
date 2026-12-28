@@ -7150,6 +7150,12 @@ the narrowed line answers an object that holds the array under `data` beside
 `pipe`. `show fleet device` needs the name.
 <!-- source: internal/component/managed/cmd_reports.go -- selectFleetDevices, handleFleetDeviceInventory, handleFleetDeviceHealth -->
 
+Each row of `show fleet devices`, and the document of `show fleet device`, carries
+`relay-grant` (`granted`, `not-granted` or `not-known`) and `relay-profile` (the
+name of the profile, `none` or `not-known`). They hold what the device last stated
+that its hub may run on it.
+<!-- source: internal/component/managed/cmd_devices.go -- fleetDeviceRow, relayColumns -->
+
 The per-device inventory and health commands return explicit `reported`,
 `status` (`reported` or `not-reported`, or the device's health status),
 `connected`, and `received-at` fields, preserving the last accepted snapshot
@@ -7201,16 +7207,25 @@ over MuxConn after auth, separate from the plugin 5-stage protocol.
 
 | Verb | Direction | Payload | Response |
 |------|-----------|---------|----------|
-| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>"}` | `{"version":"<hash>","config":"<base64>","sample-interval-seconds":<N>}` or `{"status":"current","sample-interval-seconds":<N>}` (`sample-interval-seconds` omitted when disabled) |
+| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>","relay":{...}}` (`relay` optional) | `{"version":"<hash>","config":"<base64>","sample-interval-seconds":<N>}` or `{"status":"current","sample-interval-seconds":<N>}` (`sample-interval-seconds` omitted when disabled) |
 | `config-changed` | Hub to client | `{"version":"<hash>"}` | `{}` |
 | `config-ack` | Client to hub | `{"version":"<hash>","ok":true}` or `{"version":"<hash>","ok":false,"error":"..."}` | `{}` |
 | `config-held` | Client to hub | `{"version":"<hash>","config":"<base64>","edited-at":"<RFC 3339 time>"}` | `{}` |
 | `inventory-report` | Client to hub | Compact JSON `InventoryReport` (max 64 KiB, no SMART or drive serials) | `{}` |
 | `health-report` | Client to hub | Compact JSON `HealthReport` (max 64 KiB, matching `/health` JSON shape) | `{}` |
 | `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, up to 16 registered finite readings) | `{}` |
-| `ping` | Either direction | `{}` | `{}` |
+| `ping` | Either direction | `{}`, or `{"relay":{...}}` from a client | `{}` |
+| `relay-command` | Hub to client | `RelayCommandRequest`: identifier, kind, class, hub user, command line and time left | No side sends or serves it yet |
+| `relay-cancel` | Hub to client | `{"id":<N>}` | No side sends or serves it yet |
+| `relay-event` | Client to hub | `RelayEvent`: a piece of the output of a monitor, or its end | No side sends or serves it yet |
 
-Version hash is truncated SHA-256 (16 hex characters) of config bytes.
+Version hash is truncated SHA-256 (16 hex characters) of config bytes. The `relay`
+field is what the client states of the command relay: its version, whether it
+grants the hub commands, and the profile. A client answers a verb it does not
+serve with `unknown method: <verb>`. The
+[fleet configuration page](../fleet-config.md#rpcs) gives every field.
+<!-- source: pkg/fleet/relay.go -- RelayAdvertisement, RelayCommandRequest, RelayCancelRequest, RelayEvent -->
+<!-- source: internal/component/managed/client.go -- refuseUnknownMethod -->
 
 <!-- source: pkg/fleet/envelope.go -- RPC payload types -->
 <!-- source: pkg/fleet/report.go -- InventoryReport, HealthReport, ReportBodyMax -->

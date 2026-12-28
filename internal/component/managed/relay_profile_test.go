@@ -17,6 +17,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/config/system/yang" // the system section the profiles are written in
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -138,6 +139,24 @@ func TestRelayProfileValidation(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, `bus hub client edge-01: relay-profile "\x00ze:recovery" is a name Ze reserves for itself`, refusal.Problem())
 		assert.Equal(t, relayFix, refusal.Fix())
+	})
+
+	// MUTATION: drop either check of the name in judgeRelayProfile, or list every
+	// name in the reason.
+	t.Run("name the device cannot state to its hub", func(t *testing.T) {
+		longest := strings.Repeat("p", fleet.RelayProfileNameMax)
+		assert.Nil(t, judgeRelayProfile("edge-01", longest, []string{longest}))
+		for name, problem := range map[string]string{
+			longest + "p": `relay-profile names a profile of 257 bytes, and a name has at most 256 bytes`,
+			"no\tc":       `relay-profile "no\tc" holds a character that does not print`,
+			"no\xffc":     `relay-profile "no\xffc" holds a character that does not print`,
+		} {
+			refusal := judgeRelayProfile("edge-01", name, []string{"admin", name, "read-only"})
+			require.NotNil(t, refusal, "%q", name)
+			assert.Equal(t, "bus hub client edge-01: "+problem, refusal.Problem())
+			assert.Equal(t, "the device states this name to its hub, so rename the profile to use it; "+relayWhyBuiltin, refusal.Why())
+			assert.Equal(t, relayFix, refusal.Fix())
+		}
 	})
 
 	t.Run("start keeps the client block and logs the leaf", func(t *testing.T) {
