@@ -611,7 +611,11 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		return fmt.Errorf("reactor config verify: %w", verifyErr)
 	}
 	if errs := config.VerifyPluginConfigMapTransition(previous, newTree); len(errs) > 0 {
-		return config.JoinPluginConfigVerifyErrors(errs)
+		refusal := config.JoinPluginConfigVerifyErrors(errs)
+		raiseReloadRefused(reloadRefusalMessage(
+			"plugin configuration verification rejected the candidate, so ze keeps the configuration it was running",
+			nil, refusal), refusal)
+		return refusal
 	}
 
 	// Collect added and removed config keys for writer judgement, auto-load,

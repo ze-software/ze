@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -2419,6 +2420,8 @@ func TestReloadTxCoordinatorCommittedBounded(t *testing.T) {
 //
 // VALIDATES: spec-single-owner-reload-reconcile-1-tx-conformance AC-3, AC-4.
 func TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
 	snap := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snap) })
 
@@ -2463,4 +2466,9 @@ func TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad(t *testing.T) {
 	assert.GreaterOrEqual(t, verifierCalls.Load(), int64(1), "InProcessConfigVerifier must run on reload for a newly added root")
 	assert.Equal(t, int64(0), starts.Load(), "plugin must not be started when its InProcessConfigVerifier refuses the candidate")
 	assert.Equal(t, initialTree, reactor.GetConfigTree(), "running config tree must remain untouched")
+	event := serverEventOf(CodeDoctorConfigReloadRefused)
+	require.NotNil(t, event, "refused pre-start verify must raise doctor-config-reload-refused")
+	assert.Equal(t, configReloadSubject, event.Subject)
+	assert.Contains(t, event.Message, refusedErr.Error())
+	assert.Contains(t, event.Message, "keeps the configuration it was running")
 }
