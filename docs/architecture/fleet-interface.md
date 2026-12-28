@@ -87,7 +87,7 @@ whoever answers a part.
 
 | Part | Contract |
 |------|----------|
-| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. `Devices`, `Device` and `DeviceSystem` are the exception: the set answers them itself, with the device facts joined ("The join of the device facts"). A set does not change once it is served. A nil member is a part nobody answers. A nil device-fact part gives no fact. No page checks for any other, and a question asked of it panics, so whoever fills a set, by registration or for `NewRoutes`, fills every other member |
+| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. `Devices`, `Device` and `DeviceSystem` are the exception: the set answers them itself, with the device facts joined ("The join of the device facts"). A set does not change once it is served. A nil member is a part nobody answers. A nil device-fact part gives no fact. A nil views, history, template, access or settings part shows as not available on each page that uses it ("A part that is missing or fails"). No page checks for any other, and a question asked of it panics, so whoever fills a set, by registration or for `NewRoutes`, fills every other member |
 | An optional interface | Looked for on one member: `Stepper`, the script that can be stepped, on `EventPart`, and `SampleSource`, the sample marker, on `EstatePart` |
 | An account | No method takes one. Where an answer belongs to an account (the saved filters, the label edits, a console command), it is the account of the request's viewer ("The viewer of a request"). The sample source reads no viewer and answers every account the same |
 | A method | Takes the request's context and answers a value and an error. Its comment names the pages that ask it and the `fleet` spec expected to answer it for real |
@@ -162,6 +162,36 @@ event stream both read devices from the set, so they work on the same facts.
 <!-- source: internal/component/web/fleetui/handler_device_system.go -- systemAnswer, PageRequest.deviceSystem -->
 <!-- source: internal/component/web/fleetui/source_join_test.go -- TestJoinFillsDeviceFactsByName, TestJoinIgnoresNameOutsideEstate, TestAbsentHealthPartLeavesUnknown, TestDeviceFactPartErrorGivesNoFact, TestOnePartErrorKeepsTheOtherFacts, TestEachPartIsAskedOncePerRequest, TestDeviceFactPartErrorRaisesOneEvent, TestRefusedOrCanceledPartRaisesNoEvent, TestDeviceSystemJoinsHardwareFromInventoryPart -->
 
+### A part that is missing or fails
+
+`partFact` asks the views, history, template, access and settings parts. It
+answers a `Fact`: the answer of the part, "not available" when no part is
+registered, or the error the part answered. A page draws that state where the
+answer would stand, with status 200, and draws the rest of itself as usual. The
+state reads "Not available on this hub yet.", or the problem, the reason and the
+fix of the error. Its element has the class `fleet-not-available-<part>` or
+`fleet-failed-<part>`. A chart whose history part fails is the exception: its
+words arrive in the chart's JSON, so no element carries `fleet-failed-history`.
+
+| Part | Where the state stands |
+|------|------------------------|
+| Views | As the first entry of the tree view menu, which nobody can choose, and after the built-in views on the Tree views page. In place of the saved filters in the menu of the devices table and on the Saved filters page. After the targets of the new rollout form, which keeps "Every device" and the groups. In a line above the tree, when the address names a view that is not built in |
+| History | In each figure and in the table of the History page. In each chart: the chart's JSON carries the words as its message, and without the part the card draws them itself and asks for no JSON |
+| Template | On the Templates page, and in the side panel of a template |
+| Access, settings | On the page of each |
+
+An address can name a declared tree view while the views part is missing or
+fails. Nobody can then say whether the hub has that view, so the page answers
+200 under the default view, a line above the tree shows the state of the part
+(`TreeRowsView.Missing`), and the links of the page keep the name.
+<!-- source: internal/component/web/fleetui/source_parts.go -- partFact -->
+<!-- source: internal/component/web/fleetui/tree.templ -- treeViewOptions, treeRows -->
+<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard -->
+<!-- source: internal/component/web/fleetui/fact.go -- Fact.missing -->
+<!-- source: internal/component/web/fleetui/pages.go -- ReadSnapshot, NewPageRequest -->
+<!-- source: internal/component/web/fleetui/source_parts_test.go -- TestReadSnapshotBuiltinViewsWithoutViewsPart -->
+<!-- source: internal/component/web/fleetui/rollout_form_test.go -- TestRolloutFormWithoutViews -->
+
 ### The viewer of a request
 
 A part is registered once and serves every account, so it holds no account and
@@ -171,10 +201,24 @@ in the context of each request, and a part reads it with `ViewerOf(ctx)`.
 | Point | Rule |
 |-------|------|
 | What it holds | The caller of the request: account, remote address, and the authorizer of the session, or the hub's own when the session has none. Beside it, the web dispatcher bound to that caller, and the hub's editor manager |
-| `Dispatch(ctx, line)` | Runs one command as the viewer. It takes no identity, so a part cannot run a command as another account. A command the account's profile denies answers an operator error that names the command and wraps `ErrUnauthorized`, so the request answers 403 or the region shows the unauthorized state. Without a dispatcher, as under `NewRoutes`, it answers an operator error |
+| `Dispatch(ctx, line)` | Runs one command as the viewer. It takes no identity, so a part cannot run a command as another account. A command the account's profile denies answers an operator error that names the command and wraps `ErrUnauthorized`. "When a part refuses the account" below says what the request then answers. Without a dispatcher, as under `NewRoutes`, it answers an operator error |
 | No viewer in the context | `ViewerOf` answers an operator error wrapping `ErrUnauthorized`, which the part returns in place of an answer |
 | A request with no account | Refused with 403 on every route, the assets included, before a handler runs. It gets no viewer |
 | The event stream | Keeps the viewer of the request that opened it until it ends, and reads the members of a group again as that viewer. It does not check the login or the rights again while it is open. It sends region names only, and each fragment the page then fetches is a request of its own, with its own login check and viewer |
+
+When a part refuses the account, the answer depends on what asked it:
+
+| What asked the refused part | Answer |
+|-----------------------------|--------|
+| The snapshot, for the estate, the alarms or the tasks | 403, for a page, a fragment and an action |
+| The content of a page, for any part not named in the rows below | 403, with the unauthorized state in the content region |
+| The audit export, and the opening of the event stream | 403 |
+| `partFact`, for the views, history, template, access and settings parts | 200, with the words of the refusal where the answer would stand |
+| The join, for a device-fact part | 200, without the facts of that part |
+| A fragment or the side panel | The unauthorized state in the region. The fragment answers 200, and the panel leaves the status of its page alone |
+| A Console command | 200, with the refusal as the terminal entry |
+<!-- source: internal/component/web/fleetui/handler_shell.go -- refusalStatus -->
+<!-- source: internal/component/web/fleetui/source_parts_test.go -- TestRefusedPartAnswersThePage -->
 <!-- source: internal/component/web/fleetui/viewer.go -- Viewer, ViewerOf, newViewer, withViewer -->
 <!-- source: internal/component/web/rbac.go -- CallerFromRequest, authorizerForRequest -->
 <!-- source: internal/component/web/fleetui/viewer_test.go -- TestPartWithoutViewerRefuses, TestOnePartServesTwoAccounts, TestRequestRefusedToTheViewer, TestEventStreamRefusedToTheViewer -->
@@ -195,7 +239,7 @@ sample-tagged import names that sub-package.
 | Clock | Every time in a table is an age, measured back from the moment the source was made, so "last seen" and a chart range read the same whenever the build is started |
 | Alarms | Twelve open: four critical (one component down, three devices offline), five warnings, three informational. The sample hub opens the offline alarm five minutes after a device was last seen (its `Settings`) |
 | History | Generated per request from a fixed seed, so every start draws the same charts. It goes back `historyRetention` (one week), and one series holds at most `historyPointsMax` points, at an interval of 30 seconds, 5 minutes or 30 minutes chosen by the period asked |
-| Accounts and writes | Every account gets the same answers. A write of a saved filter and a label edit are refused with an operator error, because the sample stores nothing, so nothing is ever pending |
+| Accounts and writes | Every account gets the same answers, the three saved filters included: "Needs attention", "London edge", and "Behind on software", which keeps the devices that do not run the newest release of the estate. A write of a saved filter and a label edit are refused with an operator error, because the sample stores nothing, so nothing is ever pending |
 | Timed script | The first subscription starts a script that applies one step every five seconds (`scriptPeriod`): a device goes offline and comes back, with its offline alarm; a memory alarm opens and clears; a task records its results, ends, and a new one starts. Each step publishes the event of what it changed |
 | Stepped script | `Stepper` (`Step`, `Hold`) takes the script from the timer for good: a step is applied only when asked, which the prototype-only routes and a browser test do |
 | Held start | `ze.web.fleet.sample.held=true` makes the registration hold the script before the parts are registered, so before any page subscribes: the estate changes only when Step is pressed, and the first Step is the script's first step. The key is registered by `sample/register`, so only a build with the `ze_fleet_ui_sample` tag knows it. It is env-only, by the debug-instrumentation exception of `ai/rules/config.md`: a review build has no operator, and a YANG leaf would put the switch in every build's schema. A value that is no boolean leaves the script timed and is reported by `ze doctor` (`doctor-env-invalid-value`) |
@@ -348,11 +392,11 @@ to the registered one.
 |------|----------|
 | `MustRegisterPage(Page)` | Called from `init()` in the register file of the family that owns the page. A `Page` names its kind of object and its tab, and holds `Content`, the builder of the tab's content. `SidePanel` builds the details of the row the address names in `id`, and is called only while it names one. `Primary` and `Actions` answer the object header's primary action and the entries of its Actions menu, which the object's tree row shows too. `Static` marks a page whose content holds state the browser owns, such as a terminal: a live event then leaves it alone |
 | `PageBuilder` | `func(ctx, *PageRequest) (templ.Component, error)`. It answers a component, or the data layer's operator error |
-| `PageRequest` | The address with its view parameters, the data source (`Source`, a `*Parts`), the account name, and the `Snapshot`: the estate, the hub's clock, one `DeviceView` per device, the open alarms, the tasks and the declared tree views, read once for the request. `NewPageRequest` builds one |
+| `PageRequest` | The address with its view parameters, the data source (`Source`, a `*Parts`), the account name, and the `Snapshot`: the estate, the hub's clock, one `DeviceView` per device, the open alarms, the tasks and the declared tree views, or the state of the part that answers those views, read once for the request. `NewPageRequest` builds one |
 | A tab with no registered page | Renders the "not built yet" state. The shell is complete on its own |
 | A builder that fails | The content region shows the state `FailureOf` names, in the operator error's own words: its problem is the sentence, its reason the second sentence, its fix the line the operator can copy. Not found answers 404, unauthorized 403, a failure with no state of its own 500; a state that is an operating condition of a device (offline, relay refused, not supported, no answer in time) answers 200, because the page rendered |
 | A request the data layer refuses before there is anything to show | The answer is the operator error as text, under the status of `refusalStatus`: not found 404, unauthorized 403, anything else 503, and never a success status. It holds for the snapshot of a page, a fragment or an action, the entries of the audit export, and the scope, the subscription and the step of the event stream |
-| An address that names nothing | An unknown device, a group no device is in, and an address that names no page each answer 404 with the not-found state inside the shell, so the tree and the header stay. A tree view the hub does not have answers 400 with the list of views, and the tree is drawn under the default view |
+| An address that names nothing | An unknown device, a group no device is in, and an address that names no page each answer 404 with the not-found state inside the shell, so the tree and the header stay. A tree view the hub does not have answers 400 with the list of views, and the tree is drawn under the default view. While the declared views cannot be read, it answers 200 ("A part that is missing or fails") |
 
 The shell reads its view data from named structs (`ShellView`, `HeaderView`,
 `SidebarView`, `TreePaneView`, `TreeRowView`, `MainView`, `ObjectHeaderView`,
@@ -557,7 +601,7 @@ for that card alone, and every other card renders.
 |------|--------|
 | Live cards | A card marked live shows what a device reports now. On the dashboard of an offline device a live card shows the offline state in its place and asks the device nothing. That state is the `dashboard-card` fragment `offline`, answered while the device is offline |
 | Range | The range selector writes `range` (`hour`, `day`, `week`) into the address, and every chart card reads it |
-| Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the series reduced by `Reduce` to at most `dashboardChartBudget` (300) points, each the average and the maximum of its period, `null` for a period with no sample, which the script draws as a gap. A series with no sample answers "No samples have been reported yet" and when one is expected; a source that fails answers an empty chart carrying its refusal |
+| Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the series reduced by `Reduce` to at most `dashboardChartBudget` (300) points, each the average and the maximum of its period, `null` for a period with no sample, which the script draws as a gap. A series with no sample answers "No samples have been reported yet" and when one is expected; a history part that fails answers an empty chart carrying its refusal. Without the part, the card draws the not-available state and asks for no JSON |
 | Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default |
 | Links | A count on a card links to the table that lists exactly those rows, with the filter that selects them: the devices table, a device's peers or interfaces by `state:`, the alarms by `device:`, the rollouts by `state:paused` |
 <!-- source: internal/component/web/fleetui/handler_dashboard.go -- dashboardCard, mustRegisterDashboardCard, dashboardContent, dashboardView, renderDashboardCard, dashboardOfflineSlot, dashboardCardFragment -->
@@ -571,9 +615,10 @@ The Devices tab of the estate and of a group node is one table over the
 devices of the scope, queried by `QueryDevices` through `queryDevicesTable`.
 A filter the schema refuses is shown with the refusal, naming the term and
 the fields, over the unfiltered table. Rows are selected for the bulk actions,
-which post to the action registry. The side panel shows the identity, labels,
+which post to the action registry. The Saved filters menu lists what the views
+part answers for the account. The side panel shows the identity, labels,
 connection, health, the last sample and the open alarms of the opened row.
-<!-- source: internal/component/web/fleetui/handler_devices.go -- devicesContent, queryDevicesTable, devicesPanel -->
+<!-- source: internal/component/web/fleetui/handler_devices.go -- devicesContent, queryDevicesTable, devicesSavedMenu, devicesPanel -->
 <!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesActionAnswer -->
 
 ### Device tabs

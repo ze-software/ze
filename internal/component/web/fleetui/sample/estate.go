@@ -677,12 +677,13 @@ func declaredTreeViews() []fleetui.TreeView {
 	}
 }
 
-// savedFilters answers the saved filters of the sample hub.
+// savedFilters answers the saved filters of the sample hub. The last one keeps
+// the devices that do not run the newest release of the estate.
 func savedFilters() []fleetui.SavedFilter {
 	return []fleetui.SavedFilter{
-		{Name: "Edge routers", Filter: "role:edge"},
-		{Name: "Not healthy", Filter: "state:down,degraded,offline,diverged"},
-		{Name: "Paris", Filter: "site:par"},
+		{Name: "Needs attention", Filter: "state:degraded,down,offline,diverged"},
+		{Name: "London edge", Filter: "site:lon role:edge"},
+		{Name: "Behind on software", Filter: "version:!" + releaseTable[releaseNewest].version},
 	}
 }
 

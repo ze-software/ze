@@ -8,8 +8,9 @@
 // The fragment answers JSON, already reduced on the hub, so the browser never
 // receives more points than a chart can draw. A period with no sample is a
 // null, which the script draws as a gap. The answer never fails as markup: a
-// source that cannot answer is an answer with no line and the refusal as its
-// message, which the card shows in place of the plot.
+// history part that cannot answer is an answer with no line and the refusal as
+// its message, which the card shows in place of the plot. On a hub without that
+// part the card holds the state itself and asks for nothing.
 
 package fleetui
 
@@ -76,8 +77,15 @@ func dashboardChartCard(key string) dashboardCardBuilder {
 		panic("BUG: fleetui: a chart card names the chart " + key + ", which does not exist")
 	}
 
-	return func(_ context.Context, request *PageRequest, _ *dashboardScope, frame CardView) (templ.Component, error) {
-		return ChartCard(chartCardView(request, chart, frame)), nil
+	// The card asks the history part nothing, because the chart's JSON does.
+	// Only a part this hub does not have can then be missing here.
+	asksNothing := func(HistoryPart, context.Context) (struct{}, error) { return struct{}{}, nil }
+
+	return func(ctx context.Context, request *PageRequest, _ *dashboardScope, frame CardView) (templ.Component, error) {
+		view := chartCardView(request, chart, frame)
+		view.Missing = partFact(ctx, request.Source.HistoryPart, partHistory, asksNothing).missing()
+
+		return ChartCard(view), nil
 	}
 }
 
@@ -148,9 +156,10 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 	var interval time.Duration
 	points := 0
 	for _, metric := range chart.Metrics {
-		series, seriesErr := chartSeries(ctx, request, &scope, metric, span)
-		if seriesErr != nil {
-			return chartFailed(seriesErr)
+		answer := chartSeries(ctx, request, &scope, metric, span)
+		series, given := answer.Value()
+		if !given {
+			return chartRefused(answer.missing().Words())
 		}
 		answers = append(answers, series)
 		interval = max(interval, series.Interval)
@@ -190,12 +199,14 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 // chartSeries asks the history for one metric over the scope: the device's
 // own series on a device's dashboard, the sum over the scope's devices
 // otherwise.
-func chartSeries(ctx context.Context, request *PageRequest, scope *dashboardScope, metric Metric, span TimeSpan) (Series, error) {
-	if scope.device != nil {
-		return request.Source.DeviceSeries(ctx, scope.device.Device.Name, metric, span)
-	}
+func chartSeries(ctx context.Context, request *PageRequest, scope *dashboardScope, metric Metric, span TimeSpan) Fact[Series] {
+	return partFact(ctx, request.Source.HistoryPart, partHistory, func(part HistoryPart, ctx context.Context) (Series, error) {
+		if scope.device != nil {
+			return part.DeviceSeries(ctx, scope.device.Device.Name, metric, span)
+		}
 
-	return request.Source.EstateSeries(ctx, scope.names(), metric, span)
+		return part.EstateSeries(ctx, scope.names(), metric, span)
+	})
 }
 
 // chartLine answers one line of a chart from its reduced buckets: the

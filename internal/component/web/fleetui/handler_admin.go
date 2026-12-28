@@ -280,7 +280,8 @@ func adminLabelsContent(_ context.Context, request *PageRequest) (templ.Componen
 }
 
 // adminTreeViewsContent builds the Tree views page: the built-in views and
-// the ones the hub declares, with their ordered levels.
+// the ones the hub declares, with their ordered levels. When the declared ones
+// are missing, their state stands under the built-in ones.
 func adminTreeViewsContent(_ context.Context, request *PageRequest) (templ.Component, error) {
 	rows := []RowView{}
 	add := func(view TreeView, declared bool) {
@@ -310,7 +311,8 @@ func adminTreeViewsContent(_ context.Context, request *PageRequest) (templ.Compo
 	for _, view := range BuiltinTreeViews() {
 		add(view, false)
 	}
-	for _, view := range request.Snapshot.TreeViews {
+	declaredViews, _ := request.Snapshot.TreeViews.Value()
+	for _, view := range declaredViews {
 		add(view, true)
 	}
 
@@ -325,20 +327,18 @@ func adminTreeViewsContent(_ context.Context, request *PageRequest) (templ.Compo
 				{Label: devicesWordName, Kind: ColumnKindText}, {Label: "Title", Kind: ColumnKindText},
 				{Label: "Levels, in order", Kind: ColumnKindText}, {Label: wordKind, Kind: ColumnKindText},
 			},
-			Rows: rows, Controls: true,
+			Rows: rows, Missing: request.Snapshot.TreeViews.missing(), Controls: true,
 		},
 	}), nil
 }
 
 // adminFiltersContent builds the Saved filters page of the account.
 func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	saved, err := request.Source.SavedFilters(ctx)
-	if err != nil {
-		return nil, err
-	}
+	saved := partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters)
+	filters, _ := saved.Value()
 
-	rows := make([]RowView, 0, len(saved))
-	for _, filter := range saved {
+	rows := make([]RowView, 0, len(filters))
+	for _, filter := range filters {
 		rows = append(rows, RowView{
 			ID: filter.Name, Name: filter.Name,
 			Cells: []CellView{
@@ -367,7 +367,7 @@ func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Compo
 			Headers: []ColumnHeaderView{
 				{Label: devicesWordName, Kind: ColumnKindText}, {Label: "Filter", Kind: ColumnKindText}, {Label: "Default", Kind: ColumnKindState},
 			},
-			Rows: rows, Controls: true,
+			Rows: rows, Missing: saved.missing(), Controls: true,
 			Empty: &StateHeroView{Kind: HeroNoData, Sentence: "You have saved no filter yet."},
 		},
 	}), nil
@@ -375,10 +375,8 @@ func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Compo
 
 // adminTemplatesContent builds the Templates page.
 func adminTemplatesContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	templates, err := request.Source.Templates(ctx)
-	if err != nil {
-		return nil, err
-	}
+	held := partFact(ctx, request.Source.TemplatePart, partTemplate, TemplatePart.Templates)
+	templates, _ := held.Value()
 
 	rows := make([]RowView, 0, len(templates))
 	for index := range templates {
@@ -403,7 +401,7 @@ func adminTemplatesContent(ctx context.Context, request *PageRequest) (templ.Com
 				{Label: "Devices using it", Kind: ColumnKindNumber, Numeric: true},
 				{Label: "Last change", Kind: ColumnKindTime}, {Label: auditWordActor, Kind: ColumnKindText},
 			},
-			Rows: rows, Controls: true,
+			Rows: rows, Missing: held.missing(), Controls: true,
 			Empty: &StateHeroView{Kind: HeroNothingConfigured, Sentence: "The hub holds no template yet."},
 		},
 	}), nil
@@ -412,14 +410,17 @@ func adminTemplatesContent(ctx context.Context, request *PageRequest) (templ.Com
 // adminTemplatesPanel builds a template's side panel: its facts, its groups,
 // and the devices it would be previewed for. The source answers neither the
 // template's text nor a rendering, and the panel says so rather than show a
-// diff it cannot compute.
+// diff it cannot compute. When the templates are missing, the panel holds their
+// state under the name the address gives.
 func adminTemplatesPanel(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	templates, err := request.Source.Templates(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	name := request.Address.View.Row
+
+	held := partFact(ctx, request.Source.TemplatePart, partTemplate, TemplatePart.Templates)
+	if missing := held.missing(); missing != nil {
+		return PanelContent(PanelView{Title: name, CloseHref: rowAddress(request, ""), Missing: missing}), nil
+	}
+	templates, _ := held.Value()
+
 	var template *Template
 	for index := range templates {
 		if templates[index].Name == name {
@@ -487,10 +488,8 @@ func accessStatus(allowed bool) CellView {
 // adminAccessContent builds the Access page: authorization profiles against
 // the fleet capabilities.
 func adminAccessContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	profiles, err := request.Source.AccessProfiles(ctx)
-	if err != nil {
-		return nil, err
-	}
+	access := partFact(ctx, request.Source.AccessPart, partAccess, AccessPart.AccessProfiles)
+	profiles, _ := access.Value()
 
 	rows := make([]RowView, 0, len(profiles))
 	for index := range profiles {
@@ -516,22 +515,26 @@ func adminAccessContent(ctx context.Context, request *PageRequest) (templ.Compon
 				{Label: "Device console", Kind: ColumnKindState}, {Label: "Relayed diagnostics", Kind: ColumnKindState},
 				{Label: "Configuration pushes", Kind: ColumnKindState}, {Label: rolloutsTitle, Kind: ColumnKindState},
 			},
-			Rows: rows, Controls: true,
+			Rows: rows, Missing: access.missing(), Controls: true,
 			Empty: &StateHeroView{Kind: HeroNothingConfigured, Sentence: "The hub declares no authorization profile."},
 		},
 	}), nil
 }
 
 // adminHistoryContent builds the History page: retention, size against the
-// cap, the oldest sample, and the devices using most.
+// cap, the oldest sample, and the devices using most. When the usage is missing,
+// each figure and the table hold its state.
 func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	usage, err := request.Source.HistoryUsage(ctx)
-	if err != nil {
-		return nil, err
-	}
+	held := partFact(ctx, request.Source.HistoryPart, partHistory, HistoryPart.HistoryUsage)
+	usage, given := held.Value()
 
-	percent, known := Percent(float64(usage.SizeBytes), float64(usage.CapBytes))
-	size := textbuf.New().Str(bytesText(usage.SizeBytes)).Str(" of ").Str(bytesText(usage.CapBytes)).String()
+	size := ValueView{Label: "Size", Text: held.Shown(func(answer HistoryUsage) string {
+		return textbuf.New().Str(bytesText(answer.SizeBytes)).Str(" of ").Str(bytesText(answer.CapBytes)).String()
+	})}
+	if given {
+		percent, known := Percent(float64(usage.SizeBytes), float64(usage.CapBytes))
+		size.Usage = &UsageBarView{Name: "History size against its cap", Percent: usagePercent(percent, known), Scale: true}
+	}
 
 	rows := make([]RowView, 0, len(usage.Largest))
 	for _, device := range usage.Largest {
@@ -549,9 +552,9 @@ func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Compo
 	return AdminPage(AdminPageView{
 		Note: pendingNote(),
 		Facts: &QuickInfoView{Card: CardView{Title: "Metric history", Span: 12}, Items: []ValueView{
-			{Label: "Retention", Text: Own(durationText(usage.Retention))},
-			{Label: "Size", Text: Own(size), Usage: &UsageBarView{Name: "History size against its cap", Percent: usagePercent(percent, known), Scale: true}},
-			{Label: "Oldest sample", Text: Own(whenText(request, usage.Oldest))},
+			{Label: "Retention", Text: held.Shown(func(answer HistoryUsage) string { return durationText(answer.Retention) })},
+			size,
+			{Label: "Oldest sample", Text: held.Shown(func(answer HistoryUsage) string { return whenText(request, answer.Oldest) })},
 		}},
 		FactsAction: &retention,
 		Table: TableSectionView{Title: "Devices using most", Table: TableView{
@@ -559,7 +562,7 @@ func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Compo
 			Headers: []ColumnHeaderView{
 				{Label: devicesWordDevice, Kind: ColumnKindText}, {Label: "Size", Kind: ColumnKindNumber, Numeric: true},
 			},
-			Rows:  rows,
+			Rows: rows, Missing: held.missing(),
 			Empty: &StateHeroView{Kind: HeroNoData, Sentence: "The history holds no sample yet."},
 		}},
 		Form: manageForm(request),
@@ -568,10 +571,7 @@ func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Compo
 
 // adminSettingsContent builds the Settings page.
 func adminSettingsContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	settings, err := request.Source.Settings(ctx)
-	if err != nil {
-		return nil, err
-	}
+	held := partFact(ctx, request.Source.SettingsPart, partSettings, SettingsPart.Settings)
 
 	setting := func(name, value string) RowView {
 		return RowView{
@@ -583,8 +583,17 @@ func adminSettingsContent(ctx context.Context, request *PageRequest) (templ.Comp
 		}
 	}
 
-	threshold := textbuf.New().Str(strconv.FormatFloat(settings.ResourceAlarmPercent, 'f', -1, 64)).
-		Str("% for ").Str(durationText(settings.ResourceAlarmDelay)).String()
+	rows := []RowView{}
+	if settings, given := held.Value(); given {
+		threshold := textbuf.New().Str(strconv.FormatFloat(settings.ResourceAlarmPercent, 'f', -1, 64)).
+			Str("% for ").Str(durationText(settings.ResourceAlarmDelay)).String()
+		rows = append(rows,
+			setting("Offline alarm delay", durationText(settings.OfflineAlarmDelay)),
+			setting("Resource alarm threshold", threshold),
+			setting("Finished tasks kept", strconv.Itoa(settings.FinishedTasksKept)),
+			setting("Maximum live streams", strconv.Itoa(settings.EventStreamsMax)),
+		)
+	}
 
 	return adminTable(request, pendingNote(), TableSectionView{
 		Title: "Settings",
@@ -593,13 +602,7 @@ func adminSettingsContent(ctx context.Context, request *PageRequest) (templ.Comp
 			Headers: []ColumnHeaderView{
 				{Label: "Setting", Kind: ColumnKindText}, {Label: "Value", Kind: ColumnKindText},
 			},
-			Rows: []RowView{
-				setting("Offline alarm delay", durationText(settings.OfflineAlarmDelay)),
-				setting("Resource alarm threshold", threshold),
-				setting("Finished tasks kept", strconv.Itoa(settings.FinishedTasksKept)),
-				setting("Maximum live streams", strconv.Itoa(settings.EventStreamsMax)),
-			},
-			Controls: true,
+			Rows: rows, Missing: held.missing(), Controls: true,
 		},
 	}), nil
 }

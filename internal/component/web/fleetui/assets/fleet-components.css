@@ -245,6 +245,12 @@
   background: var(--bg-surface);
 }
 
+.fleet-menu-missing {
+  max-width: 24rem;
+  padding: var(--space-1) var(--space-3);
+  font-size: 0.85rem;
+}
+
 .fleet-menu-divider {
   margin: var(--space-1) 0;
   border-top: 1px solid var(--border);
@@ -884,6 +890,10 @@
   font-size: 0.85rem;
 }
 
+.fleet-table-missing {
+  padding: var(--space-3);
+}
+
 .fleet-table-head {
   height: 2.25rem;
   padding: 0 var(--space-3);
@@ -1045,7 +1055,8 @@
   text-align: center;
 }
 
-.fleet-panel-empty-sentence {
+.fleet-panel-empty-sentence,
+.fleet-panel-missing {
   margin: 0;
 }
 

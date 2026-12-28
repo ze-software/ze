@@ -120,9 +120,11 @@ type SidebarLinkView struct {
 }
 
 // TreePaneView is the Estate tab of the sidebar: the tree view selector, the
-// filter box and the tree.
+// filter box and the tree. Missing is the state of the declared views, which
+// the selector says beside the built-in ones, or nil.
 type TreePaneView struct {
 	Options []TreeViewOptionView
+	Missing *Shown
 	Rows    TreeRowsView
 }
 
@@ -139,6 +141,10 @@ type TreeRowsView struct {
 	// ViewName is the name of the tree view drawn. The script keeps the
 	// expansion state of the tree under it.
 	ViewName string
+	// Missing is the state of the declared views when the address names a
+	// view that could not be resolved without them, or nil. The rows are then
+	// those of the default view.
+	Missing *Shown
 	// Rows holds the estate row, with everything drawn under it.
 	Rows []TreeRowView
 	// Filter is the filter text the rows were narrowed by, as typed.

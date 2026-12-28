@@ -30,11 +30,14 @@ package fleetui
 // the pages that ask it and the fleet spec expected to answer it for real.
 //
 // A build fills the set by registering each part (source_parts.go), and
-// NewRoutes takes one filled by its caller. A nil device-fact part gives no
-// fact. Every other member MUST be filled: a nil one is a part nobody answers,
-// asking it a question panics, and no page checks for one. Only a nil
-// EstatePart is refused, and keeps the routes from mounting. A set MUST NOT
-// change once it is served, because requests read it without a lock.
+// NewRoutes takes one filled by its caller. A nil member is a part nobody
+// answers. A nil device-fact part gives no fact. A nil ViewsPart, HistoryPart,
+// TemplatePart, AccessPart or SettingsPart shows as not available on every page
+// that uses it, and one that fails shows its error there (partFact). Every other
+// member MUST be filled: asking a nil one a question panics, and no page checks
+// for it. Only a nil EstatePart is refused, and keeps the routes from mounting.
+// A set MUST NOT change once it is served, because requests read it without a
+// lock.
 //
 // Two optional interfaces are looked for, each on one member: Stepper on
 // EventPart, and SampleSource on EstatePart.

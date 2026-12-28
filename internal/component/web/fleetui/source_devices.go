@@ -136,8 +136,9 @@ type ViewsPart interface {
 
 	// SavedFilters answers the filters the viewer's account saved, at most
 	// SavedFiltersMax.
-	// Asked by: the target list of the new rollout form and the saved filters
-	// administration page. Answered by: fleet-ui-2 (per-account state).
+	// Asked by: the saved filters menu of the devices table, the target list of
+	// the new rollout form and the saved filters administration page.
+	// Answered by: fleet-ui-2 (per-account state).
 	SavedFilters(ctx context.Context) ([]SavedFilter, error)
 
 	// SaveFilter saves filter under name for the viewer's account. Past

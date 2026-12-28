@@ -180,13 +180,15 @@ type ChartSeriesView struct {
 
 // ChartCardView is a line chart card. Period is its subtitle ("Last week").
 // URL answers the chart's JSON, whose shape assets/fleet-chart.js states. At
-// most chartSeriesMax series are drawn.
+// most chartSeriesMax series are drawn. Missing is set on a hub without the part
+// that answers the samples: the card draws that state, and asks for no data.
 type ChartCardView struct {
-	Card   CardView
-	Period string
-	URL    string
-	Unit   string
-	Series []ChartSeriesView
+	Card    CardView
+	Period  string
+	URL     string
+	Unit    string
+	Series  []ChartSeriesView
+	Missing *Shown
 }
 
 // chartColorClass answers the class of a chart colour. A number outside 1 to
@@ -211,19 +213,25 @@ func chartSeriesShown(series []ChartSeriesView) []ChartSeriesView {
 templ ChartCard(v ChartCardView) {
 	@Card(v.Card) {
 		<p class="fleet-chart-period">{ v.Period }</p>
-		<div class="fleet-chart" data-chart-url={ v.URL } data-chart-unit={ v.Unit } data-chart-title={ v.Card.Title }>
-			<div class="fleet-chart-plot" data-chart-plot="true"></div>
-			<p class="fleet-chart-note" data-chart-note="true" role="status">Loading the samples</p>
-			<p class="fleet-chart-cursor" data-chart-cursor="true" aria-hidden="true"></p>
-			<ul class="fleet-chart-legend">
-				for _, series := range chartSeriesShown(v.Series) {
-					<li class="fleet-chart-legend-item" data-chart-series={ series.Name } data-chart-color={ strconv.Itoa(series.Color) } data-chart-maximum={ strconv.FormatBool(series.Maximum) }>
-						<span class={ "fleet-chart-swatch", "fleet-fill", chartColorClass(series.Color) }></span>
-						<span class="fleet-chart-series-name">{ series.Name }</span>
-						<span class="fleet-chart-latest" data-chart-latest="true"></span>
-					</li>
-				}
-			</ul>
-		</div>
+		if v.Missing != nil {
+			<p class="fleet-chart-note">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else {
+			<div class="fleet-chart" data-chart-url={ v.URL } data-chart-unit={ v.Unit } data-chart-title={ v.Card.Title }>
+				<div class="fleet-chart-plot" data-chart-plot="true"></div>
+				<p class="fleet-chart-note" data-chart-note="true" role="status">Loading the samples</p>
+				<p class="fleet-chart-cursor" data-chart-cursor="true" aria-hidden="true"></p>
+				<ul class="fleet-chart-legend">
+					for _, series := range chartSeriesShown(v.Series) {
+						<li class="fleet-chart-legend-item" data-chart-series={ series.Name } data-chart-color={ strconv.Itoa(series.Color) } data-chart-maximum={ strconv.FormatBool(series.Maximum) }>
+							<span class={ "fleet-chart-swatch", "fleet-fill", chartColorClass(series.Color) }></span>
+							<span class="fleet-chart-series-name">{ series.Name }</span>
+							<span class="fleet-chart-latest" data-chart-latest="true"></span>
+						</li>
+					}
+				</ul>
+			</div>
+		}
 	}
 }

@@ -250,7 +250,7 @@ templ tableRow(table TableView, row RowView) {
 
 // Table draws a real table: header cells with their scope, one row per
 // object, and under the headers the empty state when it has no row, so the
-// columns stay visible.
+// columns stay visible. The state of a missing part stands in a row of its own.
 templ Table(v TableView) {
 	<div class="fleet-table-scroll">
 		<table class="fleet-table" aria-label={ v.Name } data-fleet-table={ v.Form }>
@@ -275,7 +275,13 @@ templ Table(v TableView) {
 				for _, row := range v.Rows {
 					@tableRow(v, row)
 				}
-				if len(v.Rows) == 0 && v.Empty != nil {
+				if v.Missing != nil {
+					<tr class="fleet-table-empty">
+						<td class="fleet-table-missing" colspan={ tableColumns(v) }>
+							@cellText(*v.Missing, shownPlace{long: true})
+						</td>
+					</tr>
+				} else if len(v.Rows) == 0 && v.Empty != nil {
 					<tr class="fleet-table-empty">
 						<td colspan={ tableColumns(v) }>
 							@StateHero(*v.Empty)

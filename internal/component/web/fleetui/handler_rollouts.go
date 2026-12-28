@@ -318,12 +318,9 @@ func rolloutDevices(request *PageRequest, detail *RolloutDetail) TableSectionVie
 // to push, the batch size, the failure threshold, the health gate and the
 // preview of the batches.
 func rolloutForm(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	saved, err := request.Source.SavedFilters(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	choices, err := rolloutTargets(request, saved)
+	saved := partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters)
+	filters, _ := saved.Value() // none while missing: the view then holds the state
+	choices, err := rolloutTargets(request, filters)
 	if err != nil {
 		return nil, err
 	}
@@ -335,6 +332,7 @@ func rolloutForm(ctx context.Context, request *PageRequest) (templ.Component, er
 		Percent:  rolloutBatchPercentDefault,
 		Percents: rolloutBatchPercents,
 		Choices:  choices,
+		Missing:  saved.missing(),
 		Query: QueryRowView{
 			ID: "fleet-rollout-target", Action: request.Address.Path(), Text: target,
 			Placeholder: "Target devices: site:lon role:edge",

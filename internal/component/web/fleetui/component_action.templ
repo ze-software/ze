@@ -1,5 +1,6 @@
 // Design: docs/architecture/fleet-interface.md -- fleet links, buttons, menus, tags and copy controls
 // Related: component_view.go -- LinkView, ActionView, MenuView, ConfirmView
+// Related: component_unavailable.templ -- cellText, which draws the state of a menu whose part is missing
 // Related: assets/fleet-components.js -- menus, copy controls and the confirm dialog
 
 package fleetui
@@ -220,6 +221,11 @@ templ menuList(v MenuView) {
 		for _, item := range v.Items {
 			<li>
 				@actionControl(item, actionLookItem)
+			</li>
+		}
+		if v.Missing != nil {
+			<li class="fleet-menu-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
 			</li>
 		}
 		if len(v.Destructive) > 0 {

@@ -31,8 +31,13 @@ templ treePane(view TreePaneView) {
 
 // treeViewOptions renders the entries of the tree view selector. The value
 // of an entry is the address of the page in hand under that view, which the
-// script opens.
+// script opens. The state of missing declared views is a first entry nobody can
+// choose, which carries the class of the state itself, because an option holds
+// text alone.
 templ treeViewOptions(view TreePaneView) {
+	if view.Missing != nil {
+		<option class={ "fleet-absent" + view.Missing.partClass() } value="" disabled>{ view.Missing.Words() }</option>
+	}
 	for _, option := range view.Options {
 		<option value={ option.Href } selected?={ option.Selected }>{ option.Title }</option>
 	}
@@ -41,8 +46,15 @@ templ treeViewOptions(view TreePaneView) {
 // treeRows renders the tree: the estate row with everything under it, or,
 // when a filter keeps no device, the sentence that says so with the control
 // that clears the filter. The tree carries the name of its view, under which
-// the script keeps its expansion state.
+// the script keeps its expansion state. A line above it says when the view the
+// address names could not be resolved.
 templ treeRows(view TreeRowsView) {
+	if view.Missing != nil {
+		<p class="fleet-tree-missing" role="status">
+			{ "The tree view this address names: " }
+			@cellText(*view.Missing, shownPlace{long: true})
+		</p>
+	}
 	<ul class="fleet-tree-list" role="tree" aria-label="Estate tree" data-fleet-view={ view.ViewName }>
 		for _, row := range view.Rows {
 			@treeRow(row)

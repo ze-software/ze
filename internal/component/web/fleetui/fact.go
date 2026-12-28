@@ -29,9 +29,9 @@ const (
 )
 
 // Fact is one value a part answers, or the reason there is none. The zero
-// value is a fact nobody reported. A part answers Given or None. Only the join
-// answers notAvailableFact and failedFact, because only it knows what became
-// of the part, so both are private to this package.
+// value is a fact nobody reported. A part answers Given or None. Only partFact
+// answers notAvailableFact and failedFact, because it asks the part and so
+// knows what became of it. Both are private to this package.
 type Fact[T any] struct {
 	value   T
 	failure error
@@ -82,6 +82,18 @@ func (fact Fact[T]) Shown(write func(T) string) Shown {
 	default:
 		panic("BUG: fleetui: Fact.Shown met a state no constructor of a fact sets")
 	}
+}
+
+// missing answers the state of a fact that holds no value, for a place that
+// draws many things from one fact: a table, a menu, a list, a chart. It answers
+// nil for a given fact, so the place then draws what the value holds.
+func (fact Fact[T]) missing() *Shown {
+	if fact.state == factGiven {
+		return nil
+	}
+	state := fact.Shown(nil)
+
+	return &state
 }
 
 // Shown is what a place of a page draws: a text, or the state of a missing

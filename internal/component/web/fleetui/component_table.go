@@ -336,13 +336,16 @@ type RowView struct {
 // TableView is one table. Form is the id of the bulk form its checkboxes
 // belong to; a table with no selection has none. Controls adds the fixed last
 // column of the eye and the three-dot menu. Empty is the state shown under
-// the headers when the table has no row.
+// the headers when the table has no row. Missing is the state of the part the
+// rows come from, drawn under the rows there are and in place of Empty, and nil
+// when the part answered.
 type TableView struct {
 	Name     string
 	Form     string
 	Headers  []ColumnHeaderView
 	Rows     []RowView
 	Empty    *StateHeroView
+	Missing  *Shown
 	Controls bool
 }
 

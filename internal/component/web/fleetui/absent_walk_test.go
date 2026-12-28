@@ -55,21 +55,16 @@ type walkOpen struct {
 // pages show its state, and an entry whose places all pass fails the test. The
 // event part is not on it: the exemption table excuses the whole of it.
 var walkOpenParts = []walkOpen{
-	{part: "views"},
 	{part: "label-edit"},
 	{part: "inventory-health"},
 	{part: "latest-sample"},
 	{part: "relay-grant"},
 	{part: "assignment"},
-	{part: "history"},
 	{part: "activity"},
 	{part: "device-config"},
 	{part: "config-history"},
 	{part: "divergence"},
 	{part: "rollout"},
-	{part: "template"},
-	{part: "access"},
-	{part: "settings"},
 	{part: "device-view"},
 }
 

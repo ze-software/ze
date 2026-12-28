@@ -33,13 +33,15 @@ type BatchStripView struct {
 }
 
 // RolloutFormView is the new rollout form. Target names the devices the
-// filter of the address chooses, Choices the targets a link sets, and
-// Preview the batches of the default batch size. PreviewURL is the preview
-// fragment, asked again when the batch size changes.
+// filter of the address chooses, Choices the targets to choose from, Missing
+// the state of the saved filters when Choices lacks them, or nil, and Preview
+// the batches of the default batch size. PreviewURL is the preview fragment,
+// asked again when the batch size changes.
 type RolloutFormView struct {
 	Back       LinkView
 	Target     string
 	Choices    []LinkView
+	Missing    *Shown
 	Query      QueryRowView
 	Percent    int
 	Percents   []int
@@ -132,6 +134,11 @@ templ RolloutForm(v RolloutFormView) {
 						@NavLink(NavLinkView{Href: choice.Href, Class: "fleet-link"}) {
 							{ choice.Label }
 						}
+					</li>
+				}
+				if v.Missing != nil {
+					<li>
+						@cellText(*v.Missing, shownPlace{long: true})
 					</li>
 				}
 			</ul>

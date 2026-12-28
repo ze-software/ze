@@ -71,6 +71,44 @@ func TestRolloutFormPostsItsFields(t *testing.T) {
 	require.Contains(t, markup[button:start], `form="`+manageActionFormID+`"`, "Start submits the manage form")
 }
 
+// TestRolloutFormWithoutViews renders the new rollout form while the views part
+// is left out, and while it fails.
+//
+// VALIDATES: the form keeps "Every device" and the groups of the built-in tree
+// view, and shows the state of the part, or its error, in place of the saved
+// filters.
+// PREVENTS: a form that fails whole, or that offers no saved filter as if the
+// operator had saved none.
+func TestRolloutFormWithoutViews(t *testing.T) {
+	const target = "/fleet/estate/rollouts/?sub=" + newRolloutSub
+
+	form := func(t *testing.T, parts *Parts) string {
+		t.Helper()
+
+		request, err := NewPageRequest(t.Context(), parts, testAddress(t, target), testUser)
+		require.NoError(t, err)
+		component, err := rolloutForm(t.Context(), request)
+		require.NoError(t, err)
+
+		return componentMarkup(t, component)
+	}
+	require.Contains(t, form(t, partsOf(newManageSource())), "Saved filter: London edges")
+
+	for _, tc := range withoutViews {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := partsOf(newManageSource())
+			parts.ViewsPart = tc.part
+			markup := form(t, parts)
+
+			require.Contains(t, markup, "Every device")
+			require.Contains(t, markup, "Group: lon")
+			require.NotContains(t, markup, "Saved filter:")
+			require.Contains(t, markup, tc.class)
+			require.Contains(t, markup, tc.words)
+		})
+	}
+}
+
 // TestRolloutGroupTargetsNameTheGroupsDevices writes the filter of a group
 // target for levels that read a field and levels that read a label, keyed
 // like a field, like the word label and like the word has.

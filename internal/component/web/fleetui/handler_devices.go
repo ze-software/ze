@@ -131,8 +131,8 @@ var devicesColumns = []devicesColumn{
 }
 
 // devicesContent builds the Devices tab of the estate or of a group node.
-func devicesContent(_ context.Context, request *PageRequest) (templ.Component, error) {
-	view, err := devicesTabView(request)
+func devicesContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
+	view, err := devicesTabView(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func devicesRefusalText(err error, instead string) string {
 }
 
 // devicesTabView fills the Devices tab of the request's object.
-func devicesTabView(request *PageRequest) (DevicesTabView, error) {
+func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, error) {
 	scope, err := devicesScope(request)
 	if err != nil {
 		return DevicesTabView{}, err
@@ -223,7 +223,7 @@ func devicesTabView(request *PageRequest) (DevicesTabView, error) {
 
 	return DevicesTabView{Section: TableSectionView{
 		Title: devicesTitle,
-		Query: devicesQueryRow(request, scope, base, &table),
+		Query: devicesQueryRow(ctx, request, scope, base, &table),
 		Bulk:  devicesBulk(request, &table),
 		Pager: devicesPager(request, base, &table),
 		Table: devicesTableView(request, base, &table),
@@ -291,11 +291,13 @@ func devicesCount(count int) string {
 // devicesQueryRow fills the query row: the filter as the address holds it,
 // the assisted menus that write a term into it, the saved filters, and the
 // count of the rows the filter keeps out of the object's devices.
-func devicesQueryRow(request *PageRequest, scope []DeviceView, base ViewParams, table *devicesTable) *QueryRowView {
+func devicesQueryRow(
+	ctx context.Context, request *PageRequest, scope []DeviceView, base ViewParams, table *devicesTable,
+) *QueryRowView {
 	matches := textbuf.New().Int(int64(table.answer.Page.Total)).Str(" of ").
 		Int(int64(len(scope))).Byte(' ').Str(devicesSubject).Slice()
 
-	saved := devicesSavedMenu(request, scope, base)
+	saved := devicesSavedMenu(ctx, request, base)
 
 	return &QueryRowView{
 		ID:          devicesFilterID,
@@ -408,34 +410,19 @@ func devicesVersionMenu(request *PageRequest, scope []DeviceView, base ViewParam
 	return MenuView{Label: devicesWordVersion, Icon: ColumnKindText.Icon(), Items: items}
 }
 
-// devicesSavedFilters answers the saved filters the menu lists. Saving a
-// filter per user is not backed by the prototype, so these are fixed
-// samples; "Behind on software" names the newest version the object's
-// devices report, and is absent when none reports one.
-func devicesSavedFilters(scope []DeviceView) []SavedFilter {
-	saved := []SavedFilter{
-		{Name: "Needs attention", Filter: "state:degraded,down,offline,diverged"},
-		{Name: "London edge", Filter: "site:lon role:edge"},
-	}
-
-	versions := Versions(scope)
-	if len(versions) > 0 {
-		saved = append(saved, SavedFilter{Name: "Behind on software", Filter: fieldVersion + ":!" + versions[0]})
-	}
-
-	return saved
-}
-
 // devicesSavedMenu is the Saved filters menu: each item replaces the whole
-// filter with the saved one.
-func devicesSavedMenu(request *PageRequest, scope []DeviceView, base ViewParams) MenuView {
-	saved := devicesSavedFilters(scope)
-	items := make([]ActionView, 0, len(saved))
-	for _, filter := range saved {
+// filter with one the views part answers for the account. Without the part, or
+// when it fails, the menu holds that state in place of the items.
+func devicesSavedMenu(ctx context.Context, request *PageRequest, base ViewParams) MenuView {
+	saved := partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters)
+	filters, _ := saved.Value()
+
+	items := make([]ActionView, 0, len(filters))
+	for _, filter := range filters {
 		items = append(items, ActionView{Label: filter.Name, Href: devicesFilterLink(request, base, filter.Filter)})
 	}
 
-	return MenuView{Label: wordFilters, Icon: glyphSave, Items: items}
+	return MenuView{Label: wordFilters, Icon: glyphSave, Items: items, Missing: saved.missing()}
 }
 
 // devicesBulk fills the selection of the table: the form the checkboxes

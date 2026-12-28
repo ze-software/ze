@@ -70,10 +70,10 @@ func partsOf(source everyPart) *Parts {
 
 // testSource is a data source over the test estate of fixture_test.go. It
 // answers the questions the shell asks: the clock, the estate, the devices,
-// the facts of the four device-fact parts, the declared tree views, the
-// alarms, the tasks and the event subscription. It embeds everyPart to stand
-// in for a whole source, so a question no test planned for panics on the nil
-// embedded value instead of answering something empty.
+// the facts of the four device-fact parts, the declared tree views, the saved
+// filters, the alarms, the tasks and the event subscription. It embeds
+// everyPart to stand in for a whole source, so a question no test planned for
+// panics on the nil embedded value instead of answering something empty.
 //
 // Its Devices fills every fact of a device, which is more than the estate part
 // may answer: the join takes the facts of the device-fact parts from their own
@@ -161,6 +161,31 @@ func (source *testSource) Assignments(ctx context.Context) (map[string]Assignmen
 
 func (source *testSource) TreeViews(context.Context) ([]TreeView, error) {
 	return []TreeView{}, nil
+}
+
+// SavedFilters answers three filters. The last one keeps the devices that do not
+// run the newest version the estate reports, and is left out when no device
+// reports one.
+func (source *testSource) SavedFilters(ctx context.Context) ([]SavedFilter, error) {
+	devices, err := source.facts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	saved := []SavedFilter{
+		{Name: "Needs attention", Filter: "state:degraded,down,offline,diverged"},
+		{Name: "London edge", Filter: "site:lon role:edge"},
+	}
+
+	views := make([]DeviceView, len(devices))
+	for index := range devices {
+		views[index].Device = devices[index]
+	}
+	if versions := Versions(views); len(versions) > 0 {
+		saved = append(saved, SavedFilter{Name: "Behind on software", Filter: fieldVersion + ":!" + versions[0]})
+	}
+
+	return saved, nil
 }
 
 func (source *testSource) Alarms(context.Context) ([]Alarm, error) {

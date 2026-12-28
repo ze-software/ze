@@ -513,6 +513,13 @@ html {
   overflow-x: hidden;
 }
 
+.fleet-tree-missing {
+  margin: 0;
+  padding: 0 var(--space-1) var(--space-2);
+  font-size: 0.85rem;
+  color: var(--text-primary);
+}
+
 .fleet-tree-list,
 .fleet-tree-children {
   margin: 0;

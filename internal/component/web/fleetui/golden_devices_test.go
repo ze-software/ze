@@ -15,7 +15,7 @@ import (
 func goldenDevicesTab(t *testing.T, target string) DevicesTabView {
 	t.Helper()
 
-	view, err := devicesTabView(testRequest(t, target))
+	view, err := devicesTabView(t.Context(), testRequest(t, target))
 	require.NoError(t, err)
 
 	return view

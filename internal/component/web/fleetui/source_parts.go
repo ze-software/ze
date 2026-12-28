@@ -208,6 +208,33 @@ func askPart[P, F any](ctx context.Context, part P, facts string, ask func(P, co
 	return answer
 }
 
+// The names of the parts whose answers partFact marks, as the class of a missing
+// value writes them.
+const (
+	partViews    = "views"
+	partHistory  = "history"
+	partTemplate = "template"
+	partAccess   = "access"
+	partSettings = "settings"
+)
+
+// partFact answers what ask answers of part, as a fact that says what became of
+// the part: not available when no part is registered, failed with the error the
+// part answered, given otherwise. name is the kebab-case name of the part. The
+// page shows the error itself, so none is logged.
+func partFact[P, F any](ctx context.Context, part P, name string, ask func(P, context.Context) (F, error)) Fact[F] {
+	if any(part) == nil {
+		return notAvailableFact[F](name)
+	}
+
+	answer, err := ask(part, ctx)
+	if err != nil {
+		return failedFact[F](name, err)
+	}
+
+	return Given(answer)
+}
+
 // partEventWindow is how long one failing device-fact part stays one event.
 // Every page of every account meets the same failure.
 const partEventWindow = 10 * time.Minute

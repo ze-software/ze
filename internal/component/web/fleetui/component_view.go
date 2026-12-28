@@ -210,11 +210,14 @@ type ActionView struct {
 }
 
 // MenuView is one menu: the button that opens it and its actions. The
-// destructive actions are listed last, apart from the routine ones.
+// destructive actions are listed last, apart from the routine ones. Missing is
+// the state of the part the items come from, drawn after Items, and nil when the
+// part answered.
 type MenuView struct {
 	Label       string
 	Icon        string
 	Items       []ActionView
+	Missing     *Shown
 	Destructive []ActionView
 }
 

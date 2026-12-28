@@ -198,7 +198,7 @@ func goldenSpecShell(t *testing.T) golden.Spec {
 			{Name: "treeRow", Variants: []golden.Variant{
 				{Name: "estate", Data: treeRow(goldenTree(t, "").Rows[0])},
 				{Name: "busy-device", Data: treeRow(busyRow)},
-				{Name: "hostile", Data: treeRow(hostileTreeRow(goldenTree(t, "").Rows[0]))},
+				{Name: "hostile", Data: treeRow(hostileTreeRow(&goldenTree(t, "").Rows[0]))},
 			}},
 			{Name: "treeSkeleton", Variants: []golden.Variant{
 				{Data: treeSkeleton()},

@@ -36,14 +36,15 @@ const walkUnknownInfo = `card "Devices" > legend "Unknown" > explanation`
 // what changes in it, so without this list a part that reached none of its
 // places but one would pass.
 //
-// A place with no row is one the walk cannot tell apart: a term of the filter,
-// a level of the tree, and the form of a new rollout. The label edit part shows
-// in a dialog that only a script opens, and the event part nowhere.
+// A place with no row is one the walk cannot tell apart: a term of the filter
+// and a level of the tree. The label edit part shows in a dialog that only a
+// script opens, and the event part nowhere.
 var walkNamedPlaces = []walkNamed{
 	{part: "views", within: `table "Tree views"`},
 	{part: "views", within: `table "Saved filters"`},
 	{part: "views", within: `menu "Saved filters"`},
 	{part: "views", within: `menu "Tree view"`},
+	{part: "views", on: "sub=new", within: `page > card`},
 
 	{part: "inventory-health", on: walkEstateCard, within: `card "Software"`},
 	{part: "inventory-health", on: walkGroupCard, within: `card "Software"`},
@@ -105,6 +106,14 @@ var walkNamedPlaces = []walkNamed{
 	{part: "history", on: "/dashboard-chart/estate/", within: "page"},
 	{part: "history", on: "/dashboard-chart/group/", within: "page"},
 	{part: "history", on: "/dashboard-chart/device/", within: "page"},
+	{part: "history", on: walkEstateCard, within: `card "Devices connected"`},
+	{part: "history", on: walkEstateCard, within: `card "Traffic, estate total"`},
+	{part: "history", on: walkGroupCard, within: `card "Devices connected"`},
+	{part: "history", on: walkGroupCard, within: `card "Traffic, group total"`},
+	{part: "history", on: walkDeviceCard, within: `card "CPU"`},
+	{part: "history", on: walkDeviceCard, within: `card "Memory use"`},
+	{part: "history", on: walkDeviceCard, within: `card "Traffic"`},
+	{part: "history", on: walkDeviceCard, within: `card "Load"`},
 	{part: "history", within: `card "Metric history"`},
 	{part: "history", within: `table "Devices using most"`},
 
@@ -134,6 +143,7 @@ var walkNamedPlaces = []walkNamed{
 	{part: "rollout", within: `card "Rollout"`},
 
 	{part: "template", within: `table "Templates"`},
+	{part: "template", on: "/admin/templates/", within: `card "Details"`},
 	{part: "access", within: `table "Access by authorization profile"`},
 	{part: "settings", within: `table "Fleet settings"`},
 

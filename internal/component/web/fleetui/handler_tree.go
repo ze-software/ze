@@ -254,6 +254,7 @@ func treeRowsView(request *PageRequest, filter string, selects bool) (TreeRowsVi
 
 	return TreeRowsView{
 		ViewName: request.treeView.Name,
+		Missing:  request.treeViewMissing,
 		Rows:     []TreeRowView{build.nodeRow(&tree.Root, 0)},
 		Filter:   text,
 		Empty:    tree.Root.Total == 0,
@@ -269,7 +270,8 @@ func treePaneView(request *PageRequest, selects bool) (TreePaneView, error) {
 		return TreePaneView{}, err
 	}
 
-	views := append(BuiltinTreeViews(), request.Snapshot.TreeViews...)
+	declared, _ := request.Snapshot.TreeViews.Value()
+	views := append(BuiltinTreeViews(), declared...)
 	options := make([]TreeViewOptionView, 0, len(views))
 	for _, view := range views {
 		target := request.Address
@@ -281,7 +283,7 @@ func treePaneView(request *PageRequest, selects bool) (TreePaneView, error) {
 		})
 	}
 
-	return TreePaneView{Options: options, Rows: rows}, nil
+	return TreePaneView{Options: options, Missing: request.Snapshot.TreeViews.missing(), Rows: rows}, nil
 }
 
 // treeFragment answers the tree narrowed by the text of the filter box,

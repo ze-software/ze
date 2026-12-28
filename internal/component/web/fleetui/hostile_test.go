@@ -37,13 +37,14 @@ func hostileTableRow(table TableView) RowView {
 
 // hostileTreeRow answers a tree row whose key, title and address carry
 // hostileText.
-func hostileTreeRow(base TreeRowView) TreeRowView {
-	base.Key = hostileText
-	base.Title = Own(hostileText)
-	base.Href = hostileHref
-	base.Children = nil
+func hostileTreeRow(base *TreeRowView) TreeRowView {
+	row := *base
+	row.Key = hostileText
+	row.Title = Own(hostileText)
+	row.Href = hostileHref
+	row.Children = nil
 
-	return base
+	return row
 }
 
 // hostileToast is a toast whose every line and link carries hostileText.
@@ -88,7 +89,7 @@ func hostileComponents(t *testing.T) map[string]templ.Component {
 
 	return map[string]templ.Component{
 		"tableRow":            tableRow(table, hostileTableRow(table)),
-		"treeRow":             treeRow(hostileTreeRow(tree.Rows[0])),
+		"treeRow":             treeRow(hostileTreeRow(&tree.Rows[0])),
 		"Toast":               Toast(hostileToast()),
 		"TerminalEntry":       TerminalEntry(hostileTerminalEntry()),
 		"actionControl":       actionControl(hostileAction(), actionLookButton),

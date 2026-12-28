@@ -164,7 +164,13 @@ func planTour(ctx context.Context, source *fleetui.Parts, scope tourScope) (tour
 
 	estate := fleetui.Address{Kind: fleetui.ObjectEstate}
 	plan.objects = append(plan.objects, estate)
-	treeView, err := fleetui.ResolveTreeView(fleetui.TreeViewDefault, snapshot.TreeViews)
+	// The snapshot stands without the declared views, and a tour does not: it
+	// would leave out their pages with no word of it.
+	declared, err := source.TreeViews(ctx)
+	if err != nil {
+		return tour{}, err
+	}
+	treeView, err := fleetui.ResolveTreeView(fleetui.TreeViewDefault, declared)
 	if err != nil {
 		return tour{}, err
 	}
@@ -187,7 +193,7 @@ func planTour(ctx context.Context, source *fleetui.Parts, scope tourScope) (tour
 	}
 
 	plan.charts(estate, opened)
-	plan.treeViews(snapshot.TreeViews)
+	plan.treeViews(declared)
 	if scope.sampled {
 		return plan, nil
 	}

@@ -100,7 +100,8 @@ type PanelCardView struct {
 // PanelView is the content of the side panel for one row. Empty is the panel
 // with no row chosen. CloseHref is the page's address without its row.
 // Actions are the row's own actions, drawn as an icon and a word at the top
-// right, and Menu the rest of them.
+// right, and Menu the rest of them. Missing is the state of the part the row
+// comes from, drawn above the cards, and nil when the part answered.
 type PanelView struct {
 	Title     string
 	CloseHref string
@@ -108,6 +109,7 @@ type PanelView struct {
 	Actions   []ActionView
 	Cards     []PanelCardView
 	Menu      *MenuView
+	Missing   *Shown
 	Pinned    bool
 	Empty     bool
 }
@@ -164,6 +166,11 @@ templ PanelContent(v PanelView) {
 					@DotsMenu(*v.Menu)
 				}
 			</div>
+			if v.Missing != nil {
+				<p class="fleet-panel-missing">
+					@cellText(*v.Missing, shownPlace{long: true})
+				</p>
+			}
 			for _, card := range v.Cards {
 				<section class="fleet-panel-card" aria-label={ card.Title }>
 					<header class="fleet-panel-card-head">

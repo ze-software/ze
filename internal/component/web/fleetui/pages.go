@@ -33,15 +33,17 @@ type Snapshot struct {
 	Alarms []Alarm
 	Tasks  []Task
 	// TreeViews holds the tree views the hub declares. The built-in views
-	// are not among them.
-	TreeViews []TreeView
+	// are not among them. Without the views part, or when it fails, it holds
+	// the state of the part, and the built-in views are all there is.
+	TreeViews Fact[[]TreeView]
 }
 
 // ReadSnapshot asks source for the hub-held state of one request. A question
 // the source cannot answer fails the whole snapshot with the source's own
 // operator error: a shell drawn over half an estate would show wrong counts.
-// The device-fact parts are the exception: one that fails gives its facts as
-// not reported (Parts.Devices), and the snapshot stands.
+// The device-fact parts and the views part are the exceptions: a device-fact
+// part that fails gives its facts as not reported (Parts.Devices), the views
+// part gives its state in TreeViews, and the snapshot stands.
 func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 	now, err := source.Now(ctx)
 	if err != nil {
@@ -68,18 +70,13 @@ func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 		return nil, err
 	}
 
-	declared, err := source.TreeViews(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	return &Snapshot{
 		Estate:    estate,
 		Now:       now,
 		Views:     DeriveDevices(devices, alarms, tasks, now),
 		Alarms:    alarms,
 		Tasks:     tasks,
-		TreeViews: declared,
+		TreeViews: partFact(ctx, source.ViewsPart, partViews, ViewsPart.TreeViews),
 	}, nil
 }
 
@@ -105,11 +102,15 @@ type PageRequest struct {
 	// this build, unless a test supplies its own.
 	pages *pageRegistry
 	// treeView is the tree view the sidebar draws: the one the address
-	// names, or the default one while treeViewRefusal is set.
+	// names, or the default one when no view this request knows has the name.
 	treeView TreeView
 	// treeViewRefusal is set when the address names a tree view the hub
 	// does not have. The page then shows the refusal.
 	treeViewRefusal error
+	// treeViewMissing is the state of the declared views when the address
+	// names a tree view nobody can resolve without them, or nil. The tree
+	// then says so above its rows.
+	treeViewMissing *Shown
 	// system is the last answer of deviceSystem, nil until it is asked.
 	system *systemAnswer
 }
@@ -117,7 +118,9 @@ type PageRequest struct {
 // NewPageRequest reads the snapshot and resolves the tree view of address. It
 // fails only when the source cannot answer the snapshot. A tree view the hub
 // does not have is not a failure here: the request then draws the default
-// view and the page shows the refusal.
+// view and the page shows the refusal. While the declared views are missing
+// nobody can say whether the hub has the view, so the request draws the default
+// view with no refusal, and a line above the tree says why.
 func NewPageRequest(ctx context.Context, source *Parts, address Address, username string) (*PageRequest, error) {
 	snapshot, err := ReadSnapshot(ctx, source)
 	if err != nil {
@@ -128,18 +131,23 @@ func NewPageRequest(ctx context.Context, source *Parts, address Address, usernam
 		Address: address, Source: source, Username: username, Snapshot: snapshot, pages: &registeredPages,
 	}
 
-	view, err := ResolveTreeView(address.View.TreeView, snapshot.TreeViews)
+	declared, given := snapshot.TreeViews.Value()
+	view, err := ResolveTreeView(address.View.TreeView, declared)
 	if err == nil {
 		request.treeView = view
 		return request, nil
 	}
 
-	fallback, fallbackErr := ResolveTreeView(TreeViewDefault, snapshot.TreeViews)
+	fallback, fallbackErr := ResolveTreeView(TreeViewDefault, nil)
 	if fallbackErr != nil {
 		panic("BUG: fleetui: the default tree view is not among the built-in views")
 	}
 	request.treeView = fallback
-	request.treeViewRefusal = err
+	if given {
+		request.treeViewRefusal = err
+	} else {
+		request.treeViewMissing = snapshot.TreeViews.missing()
+	}
 
 	return request, nil
 }
