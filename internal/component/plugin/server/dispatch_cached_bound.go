@@ -40,7 +40,7 @@ func (s *Server) forwardCachedRequest(ctx context.Context, proc *process.Process
 		return nil, err
 	}
 	if !input.Bound() {
-		return nil, s.forwardCached(proc, input.IDs, input.Destinations)
+		return nil, s.forwardCached(proc, input.NetworkInstance, input.IDs, input.Destinations)
 	}
 	if proc == nil {
 		return nil, errors.New("bound forward-cached has no authenticated process; use its original connection")
@@ -57,7 +57,16 @@ func (s *Server) forwardCachedRequest(ctx context.Context, proc *process.Process
 	defer stop()
 	work, cancel := context.WithDeadline(limit, time.UnixMilli(input.DeadlineMS))
 	defer cancel()
-	result := bound.ForwardUpdatesBound(work, input.IDs, input.Targets, proc.Name(), owner.Sender(), owner)
+	var result error
+	if input.NetworkInstance == "" {
+		result = bound.ForwardUpdatesBound(work, input.IDs, input.Targets, proc.Name(), owner.Sender(), owner)
+	} else {
+		scoped, ok := s.reactor.(plugin.ReactorInstanceBoundForwardCoordinator)
+		if !ok {
+			return nil, unscopedReactorError(rpc.MethodForwardCached, input.NetworkInstance)
+		}
+		result = scoped.ForwardUpdatesBoundInInstance(work, input.NetworkInstance, input.IDs, input.Targets, proc.Name(), owner.Sender(), owner)
+	}
 	result = errors.Join(result, owner.Current(), work.Err())
 	return rpc.CompletedCachedWrite(input.DeadlineMS, result), nil
 }
@@ -69,7 +78,7 @@ func (s *Server) relayStoredRouteRequest(ctx context.Context, proc *process.Proc
 		return nil, err
 	}
 	if input.DestinationOwner == 0 {
-		return nil, s.relayStoredRouteForProcess(proc, input.Destination, input.Routes)
+		return nil, s.relayStoredRouteForProcess(proc, input.NetworkInstance, input.Destination, input.Routes)
 	}
 	sender, owner, err := cachedWriteOwner(ctx, proc, input.DestinationOwner, input.DestinationSession, input.DeadlineMS)
 	if err != nil {
@@ -87,7 +96,16 @@ func (s *Server) relayStoredRouteRequest(ctx context.Context, proc *process.Proc
 	defer stop()
 	work, cancel := context.WithDeadline(limit, time.UnixMilli(input.DeadlineMS))
 	defer cancel()
-	result := bound.RelayStoredRouteBound(work, address, input.Routes, sender, owner)
+	var result error
+	if input.NetworkInstance == "" {
+		result = bound.RelayStoredRouteBound(work, address, input.Routes, sender, owner)
+	} else {
+		scoped, ok := s.reactor.(plugin.ReactorInstanceBoundForwardCoordinator)
+		if !ok {
+			return nil, unscopedReactorError(rpc.MethodRelayStoredRoute, input.NetworkInstance)
+		}
+		result = scoped.RelayStoredRouteBoundInInstance(work, input.NetworkInstance, address, input.Routes, sender, owner)
+	}
 	result = errors.Join(result, owner.Current(), work.Err())
 	return rpc.CompletedCachedWrite(input.DeadlineMS, result), nil
 }

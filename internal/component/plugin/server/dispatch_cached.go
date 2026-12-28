@@ -72,13 +72,13 @@ func (s *Server) opRelayStoredRoute(ctx context.Context, proc *process.Process, 
 	return s.relayStoredRouteRequest(ctx, proc, input)
 }
 
-func (s *Server) relayStoredRouteForProcess(proc *process.Process, destination string, routes []rpc.StoredRoute) error {
+func (s *Server) relayStoredRouteForProcess(proc *process.Process, networkInstance, destination string, routes []rpc.StoredRoute) error {
 	if proc != nil {
 		if err := proc.RequirePeerDeclarations(); err != nil {
 			return err
 		}
 	}
-	return s.relayStoredRoute(procSender(proc), destination, routes)
+	return s.relayStoredRoute(procSender(proc), networkInstance, destination, routes)
 }
 
 // procSender names the process an engine op arrived from.
@@ -96,14 +96,15 @@ func procSender(proc *process.Process) plugin.Sender {
 
 // relayStoredRoute is the shared implementation of the relay-stored-route RPC.
 // It parses the destination once at this boundary (as forwardCached does) and
-// delegates to the reactor's forward rail.
+// delegates to the reactor's forward rail, in the network instance the caller
+// named: the same address can be a peer of two instances.
 //
 // A malformed or empty destination is an ERROR, not a dropped entry: unlike
 // forward-cached (many destinations, drop the bad ones and proceed) this call
 // targets exactly ONE peer, so a destination that does not parse means the whole
 // replay has nowhere to go and must fail closed rather than silently relay
 // nothing (ai/rules/evidence.md).
-func (s *Server) relayStoredRoute(sender plugin.Sender, destination string, routes []rpc.StoredRoute) error {
+func (s *Server) relayStoredRoute(sender plugin.Sender, networkInstance, destination string, routes []rpc.StoredRoute) error {
 	if len(routes) == 0 {
 		return nil
 	}
@@ -116,15 +117,23 @@ func (s *Server) relayStoredRoute(sender plugin.Sender, destination string, rout
 		var tb textbuf.Buffer
 		return errors.New(tb.Str("relay-stored-route: invalid destination ").Quoted(destination).Str(": ").Err(err).String())
 	}
-	return rc.RelayStoredRoute(addr, routes, sender)
+	if networkInstance == "" {
+		return rc.RelayStoredRoute(addr, routes, sender)
+	}
+	scoped, ok := s.reactor.(plugin.ReactorInstanceRelayCoordinator)
+	if !ok {
+		return unscopedReactorError(rpc.MethodRelayStoredRoute, networkInstance)
+	}
+	return scoped.RelayStoredRouteInInstance(networkInstance, addr, routes, sender)
 }
 
 // forwardCached is the shared implementation of the forward-cached RPC. It
 // parses destination strings into netip.AddrPort values and delegates to the
 // reactor's ForwardUpdatesDirect cache-consumer fast path. Malformed
-// destinations are logged and dropped; the remaining destinations proceed.
+// destinations are logged and dropped; the remaining destinations proceed, all
+// of them in networkInstance.
 // rs-fastpath-3.
-func (s *Server) forwardCached(proc *process.Process, ids []uint64, destinations []string) error {
+func (s *Server) forwardCached(proc *process.Process, networkInstance string, ids []uint64, destinations []string) error {
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return err
 	}
@@ -141,7 +150,22 @@ func (s *Server) forwardCached(proc *process.Process, ids []uint64, destinations
 	// grant is written against. They agree here and must not be conflated -- the
 	// consumer name is empty for a non-consumer on the ForwardUpdate rail, while
 	// the authority is never optional.
-	return rc.ForwardUpdatesDirect(ids, addrPorts, proc.Name(), procSender(proc))
+	if networkInstance == "" {
+		return rc.ForwardUpdatesDirect(ids, addrPorts, proc.Name(), procSender(proc))
+	}
+	scoped, ok := s.reactor.(plugin.ReactorInstanceCacheCoordinator)
+	if !ok {
+		return unscopedReactorError(rpc.MethodForwardCached, networkInstance)
+	}
+	return scoped.ForwardUpdatesDirectInInstance(networkInstance, ids, addrPorts, proc.Name(), procSender(proc))
+}
+
+// unscopedReactorError refuses a call for a network instance the reactor cannot
+// serve. Running it in the default instance would reach another peer's routes.
+func unscopedReactorError(method, networkInstance string) error {
+	var tb textbuf.Buffer
+	return errors.New(tb.Str(method).Str(": the BGP reactor of this build does not serve network instance ").Quoted(networkInstance).
+		Str("; rebuild the BGP reactor").String())
 }
 
 // releaseCached is the shared implementation of the release-cached RPC.

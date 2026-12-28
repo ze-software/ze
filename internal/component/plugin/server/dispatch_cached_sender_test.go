@@ -38,7 +38,7 @@ func TestCachedRailsNameTheProcessAsTheSender(t *testing.T) {
 	s := &Server{reactor: reactor}
 	proc := process.NewProcess(plugin.PluginConfig{Name: "adj-rib-in"})
 
-	require.NoError(t, s.forwardCached(proc, []uint64{7}, []string{"192.0.2.7"}))
+	require.NoError(t, s.forwardCached(proc, "", []uint64{7}, []string{"192.0.2.7"}))
 	require.Len(t, reactor.forwardCalls, 1)
 	forwardSender := reactor.forwardCalls[0].sender
 	assert.False(t, forwardSender.IsOperator(), "a plugin RPC must not carry operator authority")

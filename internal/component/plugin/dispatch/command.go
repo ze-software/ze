@@ -2767,6 +2767,23 @@ func (d *Dispatcher) RouteToProcess(cmdCtx *CommandContext, cmd *RegisteredComma
 	return d.routeToProcessWithEvents(cmdCtx, cmd, args, cmdCtx.PipeOperations(), peerSelector, false)
 }
 
+// commandInstance answers the network instance the plugin command name runs in.
+// The line's own words win. Without them it is the instance the calling plugin
+// stamped on its request, as the builtin commands read it, and only for a
+// command that declares it answers in one: any other runs as a bare command.
+func commandInstance(cmdCtx *CommandContext, name string) string {
+	if cmdCtx == nil {
+		return ""
+	}
+	if cmdCtx.Instance != "" {
+		return cmdCtx.Instance
+	}
+	if !command.AnswersInInstance(name) {
+		return ""
+	}
+	return cmdCtx.NetworkInstance
+}
+
 // routeToProcessWithEvents runs route R9 for cmd: pipe is the declared list
 // the caller hands the plugin (the caller's line's, or the one a proxy names
 // through ForwardToPluginWithPipe).
@@ -2789,10 +2806,7 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 		return &plugin.Response{Status: plugin.StatusError, Error: argErr.Error()}, argErr
 	}
 
-	var instance string
-	if cmdCtx != nil {
-		instance = cmdCtx.Instance
-	}
+	instance := commandInstance(cmdCtx, cmd.Name)
 	instanceTable, refusal := d.InstanceTableOf(cmdCtx, instance, cmd.Name)
 	if refusal != nil {
 		return nil, refusal

@@ -1016,6 +1016,7 @@ None is open.
 | `escape-hatch-scoped-wider-than-its-justification` | 2026-10-18 | `attachCommunityCommand` (`rib/rib_commands_community.go`) -- fixed by D8 |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-11-06 | BGP forward rails and import chain, RFC 9494 Sections 4.3 and 4.6 (raw import override stripping `LLGR_STALE`) -- fixed by D5a / AC-4 |
 | `value-computed-once-never-refreshed` | 2026-12-04 | pending-desired rows (`rib/rib_replay_pending.go`) restored during LLGR without LLGR_STALE, RFC 9494 Section 4.3 -- open, fixed by D9 / AC-9 |
+| `view-reads-one-instance-of-several.md` | 2026-12-28 | ADD-PATH identifier release (`validationRetainsPath`, `internal/component/bgp/reactor/forward_validation.go`) -- open, fixed with the instance change of the ended-source relay (A-15) |
 
 ## Key Design Decisions
 
