@@ -1823,9 +1823,12 @@ go.fd.io/govpp/binapi/acl
 go.fd.io/govpp/binapi/acl_types
 go.fd.io/govpp/binapi/bond
 go.fd.io/govpp/binapi/classify
+go.fd.io/govpp/binapi/dev
 go.fd.io/govpp/binapi/ethernet_types
 go.fd.io/govpp/binapi/fib
 go.fd.io/govpp/binapi/fib_types
+go.fd.io/govpp/binapi/flow
+go.fd.io/govpp/binapi/flow_types
 go.fd.io/govpp/binapi/gre
 go.fd.io/govpp/binapi/interface
 go.fd.io/govpp/binapi/interface_types
@@ -1847,6 +1850,7 @@ go.fd.io/govpp/binapi/pipe
 go.fd.io/govpp/binapi/policer
 go.fd.io/govpp/binapi/policer_types
 go.fd.io/govpp/binapi/qos
+go.fd.io/govpp/binapi/sflow
 go.fd.io/govpp/binapi/span
 go.fd.io/govpp/binapi/sr
 go.fd.io/govpp/binapi/sr_types
