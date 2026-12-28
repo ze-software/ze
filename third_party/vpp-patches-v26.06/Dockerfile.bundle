@@ -55,11 +55,15 @@ RUN make -C build/external DPDK_MACHINE=generic dpdk-install \
        fi
 
 COPY bundle-plugins.txt /tmp/bundle-plugins.txt
-RUN VPP_PLUGINS="$(grep -v '^#' /tmp/bundle-plugins.txt | sed -e '/^[[:space:]]*$/d' -e 's/_plugin\.so$//' | paste -sd, -)" \
+# linux_cp_unittest sits before linux_nl in src/plugins/linux-cp/CMakeLists.txt;
+# add_vpp_plugin is a macro whose filter mismatch calls return() from the file,
+# so configure builds linux_cp_unittest while /tmp/bundle-plugins.txt still copies
+# only the declared plugins below.
+RUN VPP_PLUGINS="$(grep -v '^#' /tmp/bundle-plugins.txt | sed -e '/^[[:space:]]*$/d' -e 's/_plugin\.so$//' | paste -sd, -),linux_cp_unittest" \
     && set -- -S src -B build -G Ninja \
        -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX=/usr \
        -DCMAKE_INSTALL_LIBDIR=lib \
-       "-DCMAKE_PREFIX_PATH=/src/vpp/build/external/install-native" \
+       "-DCMAKE_PREFIX_PATH=/src/vpp/build/external/_install" \
        -DVPP_BUILD_NATIVE_ONLY=OFF -DVPP_PPPOE_FRAME_TESTS=OFF \
        "-DVPP_PLUGINS=${VPP_PLUGINS}"; \
     if [ "${VPP_PLATFORM}" = "octeon10" ]; then \
@@ -182,11 +186,22 @@ if probe.returncode == 0:
 
 # Copy licences and fetch exact LGPL/GPL source archives for bundled system packages.
 shutil.copy2("/src/vpp/LICENSE", bundle / "licences" / "vpp-LICENSE")
-licences = [{
-    "component": "vpp",
-    "licence": "Apache-2.0",
-    "text_path": "licences/vpp-LICENSE",
-}]
+dpdk_lic_src = pathlib.Path("/src/vpp/build/external/_build/src-dpdk/license/bsd-3-clause.txt")
+if not dpdk_lic_src.is_file():
+    raise SystemExit(f"missing DPDK licence text: {dpdk_lic_src}")
+shutil.copy2(dpdk_lic_src, bundle / "licences" / "dpdk-LICENSE")
+licences = [
+    {
+        "component": "vpp",
+        "licence": "Apache-2.0",
+        "text_path": "licences/vpp-LICENSE",
+    },
+    {
+        "component": "dpdk",
+        "licence": "BSD-3-Clause",
+        "text_path": "licences/dpdk-LICENSE",
+    },
+]
 downloaded_src_pkgs = set()
 for pkg in sorted(sys_owners):
     cpath = pathlib.Path(f"/usr/share/doc/{pkg}/copyright")
