@@ -104,6 +104,8 @@ func (a *reactorAPIAdapter) verifyConfigOperation(txID string, op *rpc.ConfigOpe
 		}
 		// RFC 8212 Section 3
 		return a.verifyImportRelaxations(loaded)
+	case rpc.OperationSectionRetire:
+		return fmt.Errorf("bgp operation %s not supported", op.Type)
 	default:
 		return fmt.Errorf("bgp operation %s not supported", op.Type)
 	}
@@ -244,6 +246,8 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 			return nil, err
 		}
 		return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	case rpc.OperationSectionRetire:
+		return nil, fmt.Errorf("bgp operation %s not supported", op.Type)
 	default:
 		return nil, fmt.Errorf("bgp operation %s not supported", op.Type)
 	}

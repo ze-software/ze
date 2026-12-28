@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestBGPOperationDecomposerPeerLocalAddressChange verifies that BGP owns
@@ -143,6 +144,8 @@ func TestBGPOperationRotationPreservesOtherSessions(t *testing.T) {
 					added = append(added, op.Params.Peer)
 				case configop.ModifyPeer:
 					modified = append(modified, op.Params.Peer)
+				case configop.ReconcilePeers, rpc.OperationSectionRetire:
+					t.Fatalf("unexpected operation %s", op.Type)
 				default:
 					t.Fatalf("unexpected operation %s", op.Type)
 				}

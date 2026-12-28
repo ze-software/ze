@@ -1304,6 +1304,8 @@ func captureOperationPhase(opType sdk.ConfigOperationType) string {
 		return capture.OpModifyPeer
 	case configop.RemovePeer:
 		return capture.OpRemovePeer
+	case configop.ReconcilePeers, rpc.OperationSectionRetire:
+		return string(opType)
 	default:
 		return string(opType)
 	}
