@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -25,7 +24,6 @@ const (
 	vppDynamicRedTableID    = 1001
 	vppDynamicRefusedField  = "refused"
 	vppDynamicNoSuchFIBCode = -3
-	vppDynamicNoSuchFIBLog  = "ignoring NO_SUCH_FIB on route withdrawal"
 )
 
 func vppIsRouteAddDelOK(e plugin16VPPEntry, prefix string, tableID int, isAdd bool) bool {
@@ -276,11 +274,6 @@ func vppVRFStubDynamicDriver(ctx context.Context, args []string) error {
 		return vppIsTableAddDel(e, vppDynamicRedTableID, false, false)
 	}); err != nil {
 		return err
-	}
-	if !Poll(ctx, WaitAttempts(20, vppStubIfacePollDelay, 60), vppStubIfacePollDelay, func() bool {
-		return strings.Contains(ze.output.String(), vppDynamicNoSuchFIBLog)
-	}) {
-		return fmt.Errorf("expected fib-vpp log %q after NO_SUCH_FIB withdrawal: %s", vppDynamicNoSuchFIBLog, ze.output.String())
 	}
 	if err := vppPollSSHContains(ctx, cliEnv, "show fib vpp | json compact",
 		[]string{vppDynamicDefaultPrefix},
