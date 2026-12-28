@@ -256,6 +256,9 @@ type Editor interface {
 	// that hold a full path MUST prefer it over DeleteValue, which can only
 	// remove a scalar leaf and silently no-ops on everything else.
 	DeleteByPath(fullPath []string) error
+	// ApplyEdits applies edits in their order, all or nothing, each recorded as
+	// SetValue or DeleteByPath records it. An error leaves the candidate as it was.
+	ApplyEdits(edits []Edit) error
 	// RenameListEntry and CopyListEntry move the entry stored under oldKey
 	// (srcKey) to the destination address dst, as tokens. Only the first key
 	// value may change: a multi-leaf key's other key leaves carry over, and a

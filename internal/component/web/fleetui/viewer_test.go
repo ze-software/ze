@@ -424,6 +424,13 @@ func TestEventStreamRefusedToTheViewer(t *testing.T) {
 	assert.Contains(t, answer.Body.String(), viewerCommand, "the refusal names the command to allow")
 }
 
+// editRight is an authorizer that allows every read and one edit permission.
+type editRight string
+
+func (right editRight) Authorize(_, _, command string, isReadOnly bool) bool {
+	return isReadOnly || command == string(right)
+}
+
 // TestViewerHoldsWhatTheHubGives reads the viewer a route hands its handler,
 // with everything a hub gives and with nothing.
 //
@@ -466,6 +473,13 @@ func TestViewerHoldsWhatTheHubGives(t *testing.T) {
 
 	bare := viewerUnder(web.RouteDeps{})
 	assert.Nil(t, bare.Editors())
+
+	// MUTATION: MayEdit answering false for a nil authorizer, or asking for a
+	// read, which every profile allows.
+	assert.True(t, bare.MayEdit(plugin.ConfigAuthSet), "with no authorization the web editor allows too")
+	setter := viewerUnder(web.RouteDeps{Authorizer: editRight(plugin.ConfigAuthSet)})
+	assert.True(t, setter.MayEdit(plugin.ConfigAuthSet))
+	assert.False(t, setter.MayEdit(plugin.ConfigAuthDelete))
 	assert.Nil(t, bare.AcceptedConfig(), "a viewer with no reader answers that Ze runs no configuration")
 	response, err := bare.Dispatch(t.Context(), viewerCommand)
 	assert.Nil(t, response)

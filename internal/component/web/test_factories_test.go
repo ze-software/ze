@@ -106,6 +106,7 @@ func (a *testEditorAdapter) DeleteValue(path []string, key string) error {
 func (a *testEditorAdapter) DeleteByPath(fullPath []string) error {
 	return a.ed.DeleteByPath(fullPath)
 }
+func (a *testEditorAdapter) ApplyEdits(edits []contract.Edit) error { return a.ed.ApplyEdits(edits) }
 func (a *testEditorAdapter) RenameListEntry(parentPath []string, listName, oldKey string, dst []string) error {
 	return a.ed.RenameListEntry(parentPath, listName, oldKey, dst)
 }

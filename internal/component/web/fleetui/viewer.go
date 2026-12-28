@@ -68,9 +68,19 @@ func ViewerOf(ctx context.Context) (*Viewer, error) {
 // and the authorizer that judges it. The authorizer is nil when no
 // authorization is configured, and under --insecure-web, where the dispatcher
 // still judges each command by its own. So a nil authorizer MUST NOT be read as
-// leave to answer: Dispatch is what asks the policy in force.
+// leave to answer: Dispatch is what asks the policy in force about a command,
+// and MayEdit about a change of the configuration.
 func (viewer *Viewer) Identity() plugin.CallerIdentity {
 	return viewer.identity
+}
+
+// MayEdit reports whether the viewer may run command, one of the
+// plugin.ConfigAuth permissions, on the hub's configuration. It is the web
+// editor's own rule (web.CallerMayEdit), which allows everybody when no
+// authorization is configured. The dispatcher never sees such a change, so a
+// part MUST ask here before it uses Editors.
+func (viewer *Viewer) MayEdit(command string) bool {
+	return web.CallerMayEdit(viewer.identity, command)
 }
 
 // Dispatch runs one command line as the viewer, whose identity no caller can
@@ -113,7 +123,7 @@ func commandDenied(line string, err error) error {
 
 // Editors answers the owner of every account's configuration candidate, or nil
 // when the routes were given none. A caller MUST ask it for the candidate of
-// Identity's account and no other.
+// Identity's account and no other, and MUST ask MayEdit first.
 func (viewer *Viewer) Editors() *web.EditorManager {
 	return viewer.editors
 }

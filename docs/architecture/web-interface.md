@@ -33,7 +33,7 @@ same TLS rule.
 |------|---------------|
 | `server.go` | HTTPS server, TLS config, self-signed cert generation, cert persistence |
 | `auth.go` | Session store, auth middleware, login handler, Basic Auth, `GetUsernameFromRequest` |
-| `rbac.go` | The authorizer that judges a request, the edit gate, and `CallerFromRequest`, the caller identity of a request |
+| `rbac.go` | The authorizer that judges a request, the edit gate, `CallerFromRequest`, the caller identity of a request, and `CallerMayEdit`, the gate's rule for a page outside the editor |
 | `register_login_service.go` | Registers the `"web"` login-service name in `internal/component/config/loginservice` at `init()` |
 | `handler.go` | URL parsing, content negotiation, route registration |
 | `fragment.go` | HTMX fragment handler, `FragmentData`, `FieldMeta`, sidebar builder |
@@ -45,6 +45,7 @@ same TLS rule.
 | `cli.go` | Legacy `POST /cli` response adapter and browser CLI completion; the adapter and dedicated CLI page share the terminal executor |
 | `cli_editor.go` | Adapts editor commands to the shared CLI model through `EditorManager.ConfigCommand` |
 | `editor.go` | Per-user `EditorManager`, working tree isolation, change tracking |
+| `editor_candidate.go` | Changing, counting and dropping a user's pending changes from a page outside the editor |
 | `editor_routes.go` | The one table of the editor's routes: the pattern, the checks and the handler of each |
 | `editor_mount.go` | `EditorMount`: serves the table at one address prefix, with the checks of each row around its handler |
 | `editor_mount_file.go` | `NewFileEditorMount`: the mount of one other configuration file, with its prefix, its 404 answers and its permission names |
@@ -824,6 +825,24 @@ reads a cached editor only: its callers run after a request that opened one.
 <!-- source: internal/component/web/handler_config_commit.go -- HandleConfigChanges -->
 <!-- source: internal/component/web/fragment.go -- HandleFragment -->
 <!-- source: internal/component/web/handler_workbench.go -- HandleWorkbench -->
+
+A page outside the editor changes a candidate with three methods of the manager.
+The fleet pages are the only such page. Each method opens the user's editor, and
+the page asks `CallerMayEdit` first, the rule of the editor's own gate.
+
+| Method | What it does |
+|--------|--------------|
+| `EditCandidate` | Hands a function of the page the committed configuration, the candidate and the pending changes, then applies the edits it answers under the same hold of the user's lock. An editor with nothing pending first takes in what others committed. All values are judged before the first edit. The edits are applied all or nothing, with one write of the change file (`Editor.ApplyEdits`) |
+| `PendingCount` | Counts the pending changes. An editor that cannot open and a saved draft that cannot be read are errors, never a count |
+| `DropPending` | Hands a function of the page the same three, then discards the paths it answers, as `discard <path>` does, under the same hold |
+
+The committed configuration a page gets here holds the deactivated entries, which
+the running configuration lacks. When it cannot be read, nothing is changed or
+dropped, and the error says so.
+<!-- source: internal/component/web/editor_candidate.go -- EditCandidate, PendingCount, DropPending, candidateView -->
+<!-- source: internal/component/cli/editor_edits.go -- ApplyEdits -->
+<!-- source: internal/component/web/editor_candidate_test.go -- TestPendingCountRefusesUnreadableDraft, TestDropPendingRefusesUnreadableDraft, TestEditCandidateRefusedLaterEditStagesNothing -->
+<!-- source: internal/component/web/rbac.go -- CallerMayEdit -->
 
 A workbench form save (`/config/form/`) is one edit: `ApplyFormEdits` holds the per-user mutex across every field the form posts, so the review diff and a commit see the whole save or none of it, and two overlapping saves never leave one save's value beside the other's. The fields apply in path order (`parseConfigFormFields` sorts them). A field the editor refuses stops the save there, and the fields sorted before it stay applied, because the editor holds no rollback.
 

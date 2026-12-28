@@ -54,6 +54,7 @@ func (a *editorAdapter) DeleteValue(path []string, key string) error {
 func (a *editorAdapter) DeleteByPath(fullPath []string) error {
 	return a.ed.DeleteByPath(fullPath)
 }
+func (a *editorAdapter) ApplyEdits(edits []contract.Edit) error { return a.ed.ApplyEdits(edits) }
 func (a *editorAdapter) RenameListEntry(parentPath []string, listName, oldKey string, dst []string) error {
 	return a.ed.RenameListEntry(parentPath, listName, oldKey, dst)
 }

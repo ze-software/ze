@@ -261,13 +261,13 @@ func TestDevicesBulkEveryMatch(t *testing.T) {
 // longer holds is skipped and reported, and the rest is acted on.
 func TestDevicesBulkSkipsAGoneRow(t *testing.T) {
 	answer := postDevicesAction(t, "estate/devices/", url.Values{
-		devicesFieldAction: {"label-add"},
+		devicesFieldAction: {"diagnostic-version"},
 		devicesFieldRow:    {edgeLon01, "gone-device"},
 	})
 	require.Equal(t, http.StatusOK, answer.Code)
 
 	body := answer.Body.String()
-	assert.Contains(t, body, "Add label, 1 device: "+edgeLon01+".")
+	assert.Contains(t, body, "Run diagnostic: show version, 1 device: "+edgeLon01+".")
 	assert.Contains(t, body, "Skipped, because no longer in this table: gone-device.")
 }
 
@@ -517,7 +517,7 @@ func TestDevicesFilterSaveSaysNothingWasStored(t *testing.T) {
 // unticked by a refusal or a filter save, which lose what the operator chose.
 func TestDevicesBulkDoneClearsTheSelection(t *testing.T) {
 	done := postDevicesAction(t, "estate/devices/", url.Values{
-		devicesFieldAction: {"label-add"},
+		devicesFieldAction: {"diagnostic-version"},
 		devicesFieldRow:    {edgeLon01},
 	})
 	require.Equal(t, http.StatusOK, done.Code)
@@ -525,7 +525,7 @@ func TestDevicesBulkDoneClearsTheSelection(t *testing.T) {
 
 	for name, form := range map[string]url.Values{
 		"refused":     {devicesFieldAction: {"format-disk"}, devicesFieldRow: {edgeLon01}},
-		"no row":      {devicesFieldAction: {"label-add"}},
+		"no row":      {devicesFieldAction: {"diagnostic-version"}},
 		"filter save": {devicesFieldAction: {devicesActionFilterSave}, paramFilter: {"role:cpe"}, devicesFieldRow: {edgeLon01}},
 	} {
 		answer := postDevicesAction(t, "estate/devices/", form)

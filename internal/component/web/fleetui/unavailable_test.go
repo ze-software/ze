@@ -7,6 +7,7 @@ package fleetui
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -698,6 +699,55 @@ type failingTaskResults struct{ ActivityPart }
 
 func (failingTaskResults) Task(context.Context, string) (TaskDetail, error) {
 	return TaskDetail{}, failingActivity{}.err()
+}
+
+// stagingLabels is a label edit part that counts the edits it is asked for.
+type stagingLabels struct {
+	LabelEditPart
+	asked int
+}
+
+func (part *stagingLabels) SetLabel(context.Context, []string, Label) (LabelEdit, error) {
+	part.asked++
+
+	return LabelEdit{}, nil
+}
+
+func (part *stagingLabels) RemoveLabel(context.Context, []string, string) (LabelEdit, error) {
+	part.asked++
+
+	return LabelEdit{}, nil
+}
+
+// TestLabelActionWithoutKeyRefused posts both label actions over checked rows,
+// as the dialog without fields does, on a hub that can stage them.
+//
+// VALIDATES: each is refused with where labels are edited, the rows stay
+// ticked, and the part is not asked for an edit.
+// PREVENTS: a page that says a label edit was carried out when it named no
+// label, and an edit under an empty key.
+// MUTATION: the check of labelEdit removed from devicesActionToast.
+func TestLabelActionWithoutKeyRefused(t *testing.T) {
+	for _, action := range []string{"label-add", "label-remove"} {
+		part := &stagingLabels{}
+		parts := partsOf(newTestSource())
+		parts.LabelEditPart = part
+
+		answer, body := postActionOver(t, parts, actionPath+devicesActionName+"/estate/devices/", url.Values{
+			devicesFieldAction: {action}, devicesFieldRow: {edgeLon01},
+		})
+		assert.Contains(t, body, "fleet-toast--"+ToastError.Key(), action)
+		assert.Contains(t, body, "Labels cannot be edited from this page yet.", action)
+		assert.Contains(t, body, "set bus hub server", action)
+		assert.NotContains(t, body, devicesPrototypeWord, action)
+		assert.Empty(t, answer.Header().Get(actionSelectionDoneHeader), action)
+
+		_, body = postActionOver(t, parts, actionPath+devicesActionName+"/estate/devices/", url.Values{
+			devicesFieldAction: {action},
+		})
+		assert.Contains(t, body, "No device was selected.", action)
+		assert.Zero(t, part.asked, action)
+	}
 }
 
 // TestTaskListKeepsItsRowsWithoutResults asks for the Tasks page while the hub

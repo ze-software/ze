@@ -133,8 +133,9 @@ The owner is the spec that builds the part over the hub's own commands.
 The sample source, `internal/component/web/fleetui/sample`, answers every part
 from a fixed estate, so the interface can be judged with every part filled. The
 estate package, `internal/component/web/fleetui/estate`, answers the estate part
-of a real hub ("The estate of a hub") and its views part ("The tree views of a
-hub"). No other package registers a part. The
+of a real hub ("The estate of a hub"), its views part ("The tree views of a
+hub") and its label edit part ("The label edits of a hub"). No other package
+registers a part. The
 specs of the Owner column build the other real parts over the command
 dispatcher.
 <!-- source: internal/component/web/fleetui/source.go -- Parts -->
@@ -395,6 +396,7 @@ in the context of each request, and a part reads it with `ViewerOf(ctx)`.
 | What it holds | The caller of the request: account, remote address, and the authorizer of the session, or the hub's own when the session has none. Beside it, the web dispatcher bound to that caller, the hub's editor manager, and the reader of the accepted configuration |
 | `Dispatch(ctx, line)` | Runs one command as the viewer. It takes no identity, so a part cannot run a command as another account. A command the account's profile denies answers an operator error that names the command and wraps `ErrUnauthorized`. "When a part refuses the account" below says what the request then answers. Without a dispatcher, as under `NewRoutes`, it answers an operator error |
 | `AcceptedConfig()` | The configuration Ze runs, read again at each call, so an event stream that stays open sees a commit too. It answers nil when Ze runs none, and under `NewRoutes`. The tree is whole: it holds secrets, and the account's profile does not narrow it. So a part answers only the settings it is for, and never changes the tree. The hub fills the reader where it starts the web server (`RouteDeps.AcceptedConfig`) |
+| `MayEdit(permission)` | Whether the account may run one `config` permission, such as `config set`, on the hub's configuration. It is the web editor's own rule (`web.CallerMayEdit`), so with no authorization configured it allows, as the editor does. A change of a candidate never reaches the dispatcher, so a part asks here before it uses the editor manager |
 | No viewer in the context | `ViewerOf` answers an operator error wrapping `ErrUnauthorized`, which the part returns in place of an answer |
 | A request with no account | Refused with 403 on every route, the assets included, before a handler runs. It gets no viewer |
 | The event stream | Keeps the viewer of the request that opened it until it ends, and reads the members of a group again as that viewer. It does not check the login or the rights again while it is open. It sends region names only, and each fragment the page then fetches is a request of its own, with its own login check and viewer |
@@ -490,6 +492,63 @@ bus {
 <!-- source: internal/component/web/fleetui/estate/views_test.go -- TestTreeViewsOfTheConfiguration, TestTreeViewsWithoutConfiguration -->
 <!-- source: cmd/ze/hub/fleet_ui_bounds_test.go -- TestTreeViewSchemaOnlyInFleetBuild, TestTreeViewBounds -->
 <!-- source: cmd/ze/hub/fleet_ui_views_test.go -- TestTreeViewCommitReachesNextPage -->
+
+### The label edits of a hub
+
+The estate package also answers the label edit part. A label is a setting of a
+client entry, `bus hub server <server> client <device> label <key> value <value>`.
+So an edit goes into the viewer's own candidate, the one the web editor changes,
+and the editor's commit applies it. No page asks the part yet: until the dialog of
+Add label and Remove label has its fields, the action of either is refused, and
+only the sample estate answers its toast.
+
+| Question | Permission | Answer |
+|----------|------------|--------|
+| `SetLabel` | `config set` | The devices staged, and the devices skipped with the reason |
+| `RemoveLabel` | `config delete` | The same |
+| `PendingChanges` | `config commit` | Every pending change of the viewer, those that are no label edit included. It opens the viewer's editor first, so changes stored before a restart are counted. An editor that cannot open, or a saved draft that cannot be read, is an error and never 0 |
+| `DropUndeclaredLabelEdits` | `config commit`, and `config discard` when there is something to drop | The devices whose label edits were dropped |
+
+A viewer without the permission gets an operator error that wraps
+`ErrUnauthorized`, and no editor is opened for him.
+
+Every server block that declares a device must give it the same labels, so an edit
+is staged on each of them, an entry that is deactivated included: once it is
+activated again, it must agree with the others. An edit never creates a client
+entry. These devices are skipped:
+
+| Device | Why |
+|--------|-----|
+| Not in the viewer's own `show fleet devices` | It is no longer declared, or his profile hides it |
+| Already as asked, or without the label to remove | There is nothing to stage |
+| With the label deactivated, for a new value | The device does not have the label, and a set would leave it deactivated. The reason says to activate it first. A removal is staged |
+| With 32 labels, for a new one | The configuration holds no more, and the commit would be refused |
+| That his pending changes remove | The label would go with it |
+| That a server block declares since his pending changes started | His candidate lacks that entry. With nothing pending, the edit first takes in what others committed, so nothing is skipped for this |
+
+The edits of all the devices are staged together. When a value is wrong or the
+editor refuses one edit, nothing is staged on any device.
+
+A device can leave the configuration while a label edit for it is pending. A
+commit in an editor asks about a colleague's pending edit first, and a forced one
+takes that edit away with a notice. A commit through the API (REST, gRPC, gNMI)
+and an uploaded configuration ask nobody, so the edit stays pending.
+`DropUndeclaredLabelEdits` looks at each client entry that has a pending label
+edit and is not in the committed configuration. A deactivated entry is in it, so
+its label edits stay, although the running configuration lacks the entry:
+
+| The viewer's other pending changes | What it does |
+|------------------------------------|--------------|
+| One creates, copies, renames or changes that entry, or something around it | Keeps everything. He is adding that device, and the commit judges the entry whole |
+| None is about that entry | Drops the label edits and names the device |
+
+A commit made without this step is refused whole. The changed or the new label is
+a conflict, and a forced commit is refused because the entry would have no secret.
+<!-- source: internal/component/web/fleetui/estate/labels.go -- labelsPart, stageLabels, planLabels, entriesToEdit, labelOf, dropUndeclared -->
+<!-- source: internal/component/web/editor_candidate.go -- EditCandidate, PendingCount, DropPending, candidateView -->
+<!-- source: internal/component/cli/editor_delta.go -- CommitDelta -->
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesNoLabelPosted -->
+<!-- source: internal/component/web/fleetui/estate/labels_test.go -- TestLabelEditStagesEveryBlock, TestLabelEditSkipsRemovedDevice, TestLabelEditRefusedForReadOnly, TestDeactivatedClientStaysDeclared, TestDeactivatedLabelIsSaidSo, TestReviewDropsEditsOfRemovedDevices, TestDirectCommitOfRemovedDeviceLabelRefused -->
 
 ### The sample source
 
@@ -978,7 +1037,9 @@ Nothing in the prototype changes anything. Every action that would change the
 estate posts to `/fleet/action/<name>/<page path>` (`ActionAddress`,
 `ParseAction`). `MustRegisterAction(name, build)` registers the builder of one
 action, which answers the toast saying the prototype changed nothing, naming
-the action and its targets, or a toast saying why the action is refused. The
+the action and its targets, or a toast saying why the action is refused. Add label
+and Remove label are refused on a real hub, because the dialog has no field for the
+label yet. The
 Save control of a devices table answers that the filter was not saved, because no
 hub can store a filter yet. The handler reads a form of at most `actionBytesMax` bytes, and answers 404 for an
 action or a page it does not know. The registered actions are `devices`, `task`

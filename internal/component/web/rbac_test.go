@@ -211,6 +211,47 @@ func TestCallerFromRequest(t *testing.T) {
 	}
 }
 
+// recordingAuthorizer keeps the one question it was asked, and denies it.
+type recordingAuthorizer struct {
+	username, remoteAddr, command string
+	isReadOnly                    bool
+}
+
+func (asked *recordingAuthorizer) Authorize(username, remoteAddr, command string, isReadOnly bool) bool {
+	*asked = recordingAuthorizer{username: username, remoteAddr: remoteAddr, command: command, isReadOnly: isReadOnly}
+	return false
+}
+
+// VALIDATES: a page outside the editor asks the policy what the editor's own
+// gate asks for the same request, as an edit, and gets the same answer. With no
+// authorization configured both allow.
+// PREVENTS: a second rule for the same change, which one surface would follow
+// and the other not.
+// MUTATION: CallerMayEdit asking for a read, or denying a nil authorizer.
+func TestCallerMayEdit(t *testing.T) {
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	req.RemoteAddr = "192.0.2.7:4242"
+	req = req.WithContext(withUsername(req.Context(), "bob"))
+
+	var asked recordingAuthorizer
+	if CallerMayEdit(CallerFromRequest(req, &asked), plugin.ConfigAuthSet) {
+		t.Fatal("a denied caller may edit")
+	}
+	fromPage := asked
+	if want := (recordingAuthorizer{username: "bob", remoteAddr: "192.0.2.7:4242", command: "config set"}); fromPage != want {
+		t.Fatalf("asked %+v, want %+v", fromPage, want)
+	}
+	if authorizeRequest(req, &asked, plugin.ConfigAuthSet, false) {
+		t.Fatal("the editor's gate allows what the page's denies")
+	}
+	if asked != fromPage {
+		t.Fatalf("the editor asked %+v, the page %+v", asked, fromPage)
+	}
+	if !CallerMayEdit(CallerFromRequest(req, nil), plugin.ConfigAuthSet) {
+		t.Fatal("no authorization configured: the page denies what the editor allows")
+	}
+}
+
 func TestCanEditReflectsAuthorizer(t *testing.T) {
 	// VALIDATES: AC-1 -- CanEdit (used for nav hiding) mirrors the gate decision.
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)

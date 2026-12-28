@@ -224,6 +224,14 @@ func devicesActionToast(request *PageRequest, form url.Values) (ToastView, error
 			Detail:  "Select at least one row, then choose " + action.label + " again.",
 		}, nil
 	}
+	// After the selection is judged, so a filter nobody can apply is refused for
+	// what it is.
+	if action.labelEdit {
+		// The sample estate stores nothing, so its toast already says so.
+		if _, sample := request.Source.EstatePart.(SampleSource); !sample {
+			return ToastView{}, devicesNoLabelPosted()
+		}
+	}
 
 	detail := textbuf.New().Str(action.label).Str(", ").Str(devicesCount(len(targets))).Str(": ")
 	devicesNames(detail, targets)
@@ -238,6 +246,14 @@ func devicesActionToast(request *PageRequest, form url.Values) (ToastView, error
 		Level: ToastInformational, Message: devicesPrototypeWord, Detail: detail.Slice(),
 		SelectionDone: true,
 	}, nil
+}
+
+// devicesNoLabelPosted is the refusal of a label action. The dialog has no field
+// for a label yet, so no post of the table says which one was meant.
+func devicesNoLabelPosted() error {
+	return opererr.New("Labels cannot be edited from this page yet.",
+		"The action names no label, so nothing was changed and nothing waits for a commit.",
+		"in the configuration editor, set bus hub server <server> client <device> label <key> value <value>, then commit")
 }
 
 // devicesGroupAsDrawn refuses every match of a group address that means other

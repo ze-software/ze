@@ -46,11 +46,26 @@ func CallerFromRequest(r *http.Request, fallback aaa.Authorizer) plugin.CallerId
 // server with no authorization configured, and in insecure mode, and it allows:
 // that is the fail-open semantics every web gate shares (R-1).
 func authorizeRequest(r *http.Request, fallback aaa.Authorizer, command string, isReadOnly bool) bool {
-	authorizer := authorizerForRequest(r, fallback)
-	if authorizer == nil {
+	return callerMayRun(CallerFromRequest(r, fallback), mountPermission(r, command), isReadOnly)
+}
+
+// callerMayRun is the one rule of authorizeRequest and CallerMayEdit, the
+// answer to a nil authorizer included.
+func callerMayRun(caller plugin.CallerIdentity, command string, isReadOnly bool) bool {
+	if caller.Authorizer == nil {
 		return true
 	}
-	return authorizer.Authorize(GetUsernameFromRequest(r), r.RemoteAddr, mountPermission(r, command), isReadOnly)
+	return caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, command, isReadOnly)
+}
+
+// CallerMayEdit reports whether caller may run command, one of the
+// plugin.ConfigAuth permissions, on the hub's own configuration. It is the
+// question the web editor asks before the same change, for a page that changes
+// the caller's candidate outside the editor. So a nil authorizer allows here
+// too: no authorization is configured, or the server is insecure. The caller
+// MUST NOT ask it about an operational command, which the dispatcher judges.
+func CallerMayEdit(caller plugin.CallerIdentity, command string) bool {
+	return callerMayRun(caller, command, false)
 }
 
 // mountPermission answers the permission that running command asks for on the

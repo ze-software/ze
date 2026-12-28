@@ -56,6 +56,21 @@ interface refuses `tree-view` as unknown.
 <!-- source: internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang -- tree-view -->
 <!-- source: internal/component/web/fleetui/tree.go -- BuiltinTreeViews, treeViewsWith -->
 
+## Label the Devices
+
+**Add label** and **Remove label** of the devices table are not available yet, and
+answer that nothing was changed. Until they are, edit a label in the hub's
+[configuration editor](config-editor.md), on every server block that declares the
+device, then commit:
+
+```
+set bus hub server central client edge-01 label site value lon
+commit
+```
+
+The next page you open shows the label.
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesNoLabelPosted -->
+
 ## When the Pages Are Not Served
 
 A hub that declares no device answers 404 at every fleet address, and the menu

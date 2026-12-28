@@ -47,6 +47,8 @@ func (e recoveryBlockedEditor) DeleteValue([]string, string) error { return e.re
 
 func (e recoveryBlockedEditor) DeleteByPath([]string) error { return e.reason }
 
+func (e recoveryBlockedEditor) ApplyEdits([]contract.Edit) error { return e.reason }
+
 func (e recoveryBlockedEditor) RenameListEntry([]string, string, string, []string) error {
 	return e.reason
 }

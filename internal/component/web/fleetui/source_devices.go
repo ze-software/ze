@@ -165,31 +165,36 @@ type ViewsPart interface {
 
 // LabelEditPart stages label edits among the viewer's own pending
 // configuration changes. It commits nothing: a label changes when the viewer
-// commits. No method takes an account, so a caller cannot name another one.
+// commits. No method takes an account, so a caller cannot name another one. An
+// error that wraps ErrUnauthorized says that the viewer may not make the change.
 //
 // No page asks these methods yet.
 type LabelEditPart interface {
 	// SetLabel stages label on each named device, of which there are at most
-	// DevicesMax, and answers what became of each.
+	// DevicesMax, and answers what became of each. After an error nothing is
+	// staged.
 	// Answered by: fleet-ui-2.
 	SetLabel(ctx context.Context, devices []string, label Label) (LabelEdit, error)
 
 	// RemoveLabel stages the removal of the label key from each named device,
 	// of which there are at most DevicesMax, and answers what became of each.
+	// Its errors are those of SetLabel.
 	// Answered by: fleet-ui-2.
 	RemoveLabel(ctx context.Context, devices []string, key string) (LabelEdit, error)
 
 	// PendingChanges answers how many configuration changes the viewer has
 	// pending, those that are no label edit included. A count that cannot be
-	// read is an operator error, never zero.
+	// read is an operator error, never zero. It wraps ErrUnauthorized for a
+	// viewer who may not commit, and a page then shows no count and no error.
 	// Answered by: fleet-ui-2.
 	PendingChanges(ctx context.Context) (int, error)
 
-	// DropUndeclaredLabelEdits drops the viewer's staged label edits of
-	// devices the hub no longer declares, and names those devices, at most
-	// DevicesMax. It keeps the label edits of a device for which the viewer has
-	// another change pending, such as its creation: the viewer is adding that
-	// device. The answer is empty when there was none to drop.
+	// DropUndeclaredLabelEdits drops the viewer's staged label edits of each
+	// client entry the committed configuration no longer holds, and names the
+	// devices, at most DevicesMax. A deactivated entry is still held. It keeps the label edits of an entry for
+	// which the viewer has another change pending, such as its creation: the
+	// viewer is adding that device. The answer is empty when there was none to
+	// drop.
 	// Answered by: fleet-ui-2.
 	DropUndeclaredLabelEdits(ctx context.Context) ([]string, error)
 }

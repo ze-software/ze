@@ -411,6 +411,7 @@ var bulkFilterPosted = regexp.MustCompile(`data-fleet-bulk-form="true"><input ty
 // edit, so an action that staged one would panic.
 // PREVENTS: a bulk action from that page over an empty filter, which is every
 // device of the estate.
+// MUTATION: the label refusal of devicesActionToast moved before devicesScope.
 func TestBulkActionOnAbsentPartFilterRefused(t *testing.T) {
 	const term = "group:!edge"
 
@@ -430,7 +431,8 @@ func TestBulkActionOnAbsentPartFilterRefused(t *testing.T) {
 		return postActionOver(t, parts, "/fleet/action/devices/estate/devices/", form)
 	}
 
-	done, toast := post(t, partsOf(newTestSource()), url.Values{devicesFieldAction: {actions[0]}, devicesFieldAll: {devicesAllMatches}})
+	// Not a label action: this source is no sample, and refuses one of its own.
+	done, toast := post(t, partsOf(newTestSource()), url.Values{devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}})
 	require.Contains(t, toast, devicesPrototypeWord, "the action goes ahead while the part answers")
 	require.NotEmpty(t, done.Header().Get(actionSelectionDoneHeader))
 
