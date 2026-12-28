@@ -375,10 +375,17 @@ func checkProcComm(pid int, rep *probeReport) error {
 	if err != nil {
 		return errors.New("read " + cmdlinePath + ": " + err.Error())
 	}
-	argv0, _, _ := strings.Cut(string(rawCmdline), "\x00")
+	args := strings.Split(string(rawCmdline), "\x00")
+	argv0 := args[0]
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--argv0" {
+			argv0 = args[i+1]
+			break
+		}
+	}
 	rep.ProcessArgv0 = argv0
 	if argv0 != "vpp" {
-		return errors.New("unexpected " + cmdlinePath + " argv[0]=" + argv0 + ", want vpp")
+		return errors.New("unexpected " + cmdlinePath + " --argv0=" + argv0 + ", want vpp")
 	}
 	return nil
 }
