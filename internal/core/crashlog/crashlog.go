@@ -11,9 +11,11 @@ import (
 	"io"
 	"log/syslog"
 	"os"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -222,25 +224,76 @@ func appendBuildCommit(b []byte) []byte {
 	return b
 }
 
-// appendCommand appends the command line the process was started with.
+// hiddenWord stands in a report for a word of the command line that can be a
+// secret.
+const hiddenWord = "<hidden>"
+
+var (
+	// optionShape matches an option without its value: "-f", "--name", or the
+	// "--" that ends the options. A value such as "-Xy12" does not match.
+	optionShape = regexp.MustCompile(`^(-[A-Za-z]|--|--[a-z][a-z0-9-]*)$`)
+	// commandWordShape matches a word that can be a command. A whole command
+	// line quoted as one word, and "name=value" typed without its dashes, do
+	// not match.
+	commandWordShape = regexp.MustCompile(`^[^\s=]+$`)
+)
+
+// appendCommand appends the command line the process was started with, without
+// the values in it: a report stays on disk and travels in support bundles, and
+// a value can be a secret. It prints the program, the command word and the name
+// of each option, and hiddenWord for every other word.
+//
+// It judges a word by its shape and its place alone. No schema is asked: this
+// package cannot reach one, and none knows a misspelled option.
+//
+// The command word is the first word that is no option, as long as no option
+// before it can own the words that follow. "--name word" does not say whether
+// word is the value of the option or the command, so from there every word is
+// hidden: were word the command, the next one would be its argument.
+//
+// os.Args itself MUST stay as it is, because ze starts itself again with it.
 func appendCommand(b []byte) []byte {
-	if len(os.Args) > 0 {
-		b = append(b, "\nCommand: "...)
-		for i, arg := range os.Args {
-			if i > 0 {
-				b = append(b, ' ')
+	if len(os.Args) == 0 {
+		return b
+	}
+	b = append(b, "\nCommand: "...)
+	b = appendProgram(b, os.Args[0])
+
+	commandAhead := true
+	optionsEnded := false
+	for _, arg := range os.Args[1:] {
+		b = append(b, ' ')
+		name, value, _ := strings.Cut(arg, "=")
+		if !optionsEnded && optionShape.MatchString(name) {
+			b = append(b, name...)
+			switch {
+			case arg == "--":
+				optionsEnded = true
+			case value == "":
+				commandAhead = false
 			}
-			if needsQuoting(arg) {
-				b = append(b, '"')
-				b = append(b, arg...)
-				b = append(b, '"')
-			} else {
-				b = append(b, arg...)
-			}
+			continue
 		}
+		if commandAhead && commandWordShape.MatchString(arg) {
+			b = append(b, arg...)
+		} else {
+			b = append(b, hiddenWord...)
+		}
+		commandAhead = false
 	}
 
 	return b
+}
+
+// appendProgram appends the name the process was started under, in quotes when
+// it holds a blank.
+func appendProgram(b []byte, program string) []byte {
+	if !needsQuoting(program) {
+		return append(b, program...)
+	}
+	b = append(b, '"')
+	b = append(b, program...)
+	return append(b, '"')
 }
 
 func needsQuoting(s string) bool {

@@ -1077,8 +1077,11 @@ stderr and, when the crash directory is available, a pending file. Ze recovers
 the file on its next start and makes it available under `show crashes`.
 When Ze handles the panic itself, its report includes up to 64 recent log
 entries, and it sends a summary to syslog if a destination is configured.
+A report names the options that Ze was started with, without their values, because a
+value can be a secret. `<hidden>` stands for a word that can be one. When an option
+before the command is written without `=`, the command is hidden too.
 <!-- source: internal/core/crashlog/crashout.go -- armCrashOutput, harvestPendingCrashes -->
-<!-- source: internal/core/crashlog/crashlog.go -- HandlePanic, buildCrashReport -->
+<!-- source: internal/core/crashlog/crashlog.go -- HandlePanic, buildCrashReport, appendCommand -->
 
 **Configuration (environment variables):**
 

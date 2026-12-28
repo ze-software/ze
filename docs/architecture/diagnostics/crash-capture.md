@@ -35,10 +35,34 @@ after the `=== Runtime Output ===` marker becomes a `crash-*.log` and joins the
 rotation. A file with only the header came from a clean exit and is removed. A
 locked file belongs to a running process and is left alone. The header cannot
 carry the release version, because Init runs before the version is stamped. It
-carries the start time, the commit, the Go version, the PID and the command.
+carries the start time, the commit, the Go version, the PID and the command
+without its values (next paragraph).
 <!-- source: internal/core/crashlog/crashout.go -- armCrashOutput, harvestPendingCrashes -->
 <!-- source: internal/core/crashlog/lock_unix.go -- flock on unix -->
 <!-- source: internal/core/crashlog/lock_unsupported.go -- no lock, so nothing is armed or harvested -->
+
+**The command line is written without its values.** The header goes to disk at
+every start, `show crashes` prints it and a support bundle carries it, and a
+value on the command line can be a secret. `appendCommand` prints the program,
+the command word and the name of each option. Every other word is `<hidden>`:
+
+| Started as | Written as |
+|------------|------------|
+| `ze start --mcp-secret=<secret>` | `ze start --mcp-secret` |
+| `ze start --mcp-secret <secret>` | `ze start --mcp-secret <hidden>` |
+| `ze --mcp-secret=<secret> start` | `ze --mcp-secret start` |
+| `ze --mcp-secret <secret> start` | `ze --mcp-secret <hidden> <hidden>` |
+| `ze config set <path> <value>` | `ze config <hidden> <hidden> <hidden>` |
+
+It reads the shape of the words, because no schema is within reach here and none
+knows a misspelled option. An option typed without `=` does not say whether the
+next word is its value or the command. When such an option comes before the
+command, every word after it is hidden, the command included. A word that has the
+shape of an option (`--name` in lower case, or a dash and one letter) is printed
+as one, so a value of that shape is not hidden unless a `--` stands before it.
+`os.Args` keeps the values, because Ze starts itself again with it.
+<!-- source: internal/core/crashlog/crashlog.go -- appendCommand -->
+<!-- test: internal/core/crashlog/command_unix_test.go TestReportedCommandHidesValues -->
 
 **`os.Stderr` goes through a relay that never blocks a writer.** Go code that
 writes `os.Stderr` writes into a pipe. A pump goroutine moves the pipe into a
