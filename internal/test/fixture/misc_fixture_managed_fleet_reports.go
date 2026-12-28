@@ -53,6 +53,7 @@ type fleetHealthAnswer struct {
 	ReceivedAt string                  `json:"received-at"`
 	CheckedAt  string                  `json:"checked-at"`
 	Components []fleet.HealthComponent `json:"components"`
+	Removed    *bool                   `json:"removed"`
 }
 
 type fleetHealthSummaryDeviceAnswer struct {
@@ -102,17 +103,24 @@ func (s *fleetHoldScenario) queryInventory(ctx context.Context, name string) (fl
 	return list.Data[0], raw, nil
 }
 
+// queryHealth answers the one row of the list a named health line answers, and
+// refuses an answer that does not hold exactly one row.
 func (s *fleetHoldScenario) queryHealth(ctx context.Context, name string) (fleetHealthAnswer, string, error) {
 	cmd := fleetHealthQueryPrefix + name + fleetJSONCompactSuffix
 	raw, err := storageLiveRequest(ctx, s.hubOperator, cmd)
 	if err != nil {
 		return fleetHealthAnswer{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
-	var doc fleetHealthAnswer
-	if err := fleetDivergenceDecode(raw, &doc); err != nil {
+	var list struct {
+		Data []fleetHealthAnswer `json:"data"`
+	}
+	if err := fleetDivergenceDecode(raw, &list); err != nil {
 		return fleetHealthAnswer{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
-	return doc, raw, nil
+	if len(list.Data) != 1 {
+		return fleetHealthAnswer{}, raw, fmt.Errorf("%s: the answer holds %d rows, want 1: %s", cmd, len(list.Data), raw)
+	}
+	return list.Data[0], raw, nil
 }
 
 func (s *fleetHoldScenario) queryFleetHealth(ctx context.Context) (fleetHealthSummaryAnswer, string, error) {

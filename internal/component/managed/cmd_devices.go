@@ -308,16 +308,9 @@ func handleFleetDevice(ctx *plugindispatch.CommandContext, validated command.Val
 	if refusal != nil {
 		return refusal, nil
 	}
-	scope := managedhub.ResolveFleetDeviceScope(ctx)
-	if !scope.AllowsDevice(name) {
-		return unknownDeviceRefusal(fleetDevicePath, fleetDeviceNameLeaf, name, scope), nil
-	}
-	device, err := managedhub.ManagedDeviceByName(name)
-	if errors.Is(err, managedhub.ErrManagedDeviceUnknown) {
-		return unknownDeviceRefusal(fleetDevicePath, fleetDeviceNameLeaf, name, scope), nil
-	}
-	if err != nil {
-		return registryReadRefusal(fleetDeviceLimitFix(fleetDevicePath, name), scope, err), nil
+	device, refusal := managedDeviceInScope(fleetDevicePath, name, managedhub.ResolveFleetDeviceScope(ctx))
+	if refusal != nil {
+		return refusal, nil
 	}
 	detail := fleetDeviceDetail{
 		fleetDeviceRow: rowForDevice(&device), FirstConnected: deviceTime(device.FirstConnected),

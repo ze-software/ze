@@ -52,7 +52,7 @@ const deviceConfigEventWindow = 10 * time.Minute
 func deviceConfigUnreadable(device string, cause error) {
 	var message textbuf.Buffer
 	message.Str("the configuration stored for managed device ").Quoted(device).Str(" cannot be read: ").
-		Str(cause.Error()).Str(", so show fleet devices, show fleet device inventory and show fleet health are refused")
+		Str(cause.Error()).Str(", so show fleet devices, show fleet device inventory, show fleet device health and show fleet health are refused")
 	if report.RaiseErrorFixOnce(managedReportSource, CodeDoctorManagedDeviceConfigUnreadable, device,
 		report.FitMessage(message.String()), managedChainCheckFix, deviceConfigEventWindow) {
 		managedLogger().Warn("stored device configuration cannot be read",

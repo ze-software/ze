@@ -44,10 +44,9 @@ type fleetDeviceInventoryRow struct {
 	Removed         bool                    `json:"removed"`
 }
 
-// fleetDeviceHealthDoc is the structured document answered by
-// `show fleet device health | limit name <name>`.
-type fleetDeviceHealthDoc struct {
-	plugin.DataMarker
+// fleetDeviceHealthRow is one device in the list answered by
+// `show fleet device health`, with or without `| limit name <name>`.
+type fleetDeviceHealthRow struct {
 	Name       string                  `json:"name"`
 	Connected  bool                    `json:"connected"`
 	Reported   bool                    `json:"reported"`
@@ -55,6 +54,7 @@ type fleetDeviceHealthDoc struct {
 	ReceivedAt string                  `json:"received-at"`
 	CheckedAt  string                  `json:"checked-at,omitempty"`
 	Components []fleet.HealthComponent `json:"components"`
+	Removed    bool                    `json:"removed"`
 }
 
 // fleetHealthDeviceRow describes one degraded or down declared device inside
@@ -106,18 +106,6 @@ func selectFleetDevices(
 		return nil, registryReadRefusal(path, scope, err)
 	}
 	return devices, nil
-}
-
-func lookupManagedDevice(
-	ctx *plugindispatch.CommandContext,
-	path, purpose string,
-	validated command.ValidatedArgs,
-) (managedhub.ManagedDevice, *plugin.Response) {
-	name, refusal := requireFleetDeviceLimit(path, purpose, validated)
-	if refusal != nil {
-		return managedhub.ManagedDevice{}, refusal
-	}
-	return managedDeviceInScope(path, name, managedhub.ResolveFleetDeviceScope(ctx))
 }
 
 // managedDeviceInScope answers the named device, or the refusal of path when
@@ -188,34 +176,46 @@ func inventoryRowFromDevice(device *managedhub.ManagedDevice) fleetDeviceInvento
 }
 
 func handleFleetDeviceHealth(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	device, refusal := lookupManagedDevice(
+	devices, refusal := selectFleetDevices(
 		ctx,
 		fleetDeviceHealthPath,
-		"the command reads the reported component health of one managed device",
+		"| limit name <name> selects the reported component health of one managed device",
 		validated,
 	)
 	if refusal != nil {
 		return refusal, nil
 	}
-	doc := fleetDeviceHealthDoc{
+	rows := make(plugin.Slice[fleetDeviceHealthRow], 0, len(devices))
+	for i := range devices {
+		rows = append(rows, healthRowFromDevice(&devices[i]))
+	}
+	return plugin.NewResponse(plugin.StatusDone, rows), nil
+}
+
+// healthRowFromDevice answers the row of device, with an empty component list,
+// never null, when no component was reported. The row shares the components of
+// device, a snapshot the caller owns, which MUST NOT change while the row is in
+// use.
+func healthRowFromDevice(device *managedhub.ManagedDevice) fleetDeviceHealthRow {
+	row := fleetDeviceHealthRow{
 		Name:       device.Name,
 		Connected:  device.Connected,
 		Status:     fleetReportStatusNotReported,
 		Components: []fleet.HealthComponent{},
+		Removed:    !device.Declared,
 	}
-	if device.Health != nil {
-		report := device.Health.Report.Clone()
-		components := report.Components
-		if components == nil {
-			components = []fleet.HealthComponent{}
-		}
-		doc.Reported = true
-		doc.Status = report.Status.String()
-		doc.ReceivedAt = deviceTime(device.Health.ReceivedAt)
-		doc.CheckedAt = report.CheckedAt
-		doc.Components = components
+	if device.Health == nil {
+		return row
 	}
-	return plugin.NewResponse(plugin.StatusDone, doc), nil
+	report := &device.Health.Report
+	row.Reported = true
+	row.Status = report.Status.String()
+	row.ReceivedAt = deviceTime(device.Health.ReceivedAt)
+	row.CheckedAt = report.CheckedAt
+	if report.Components != nil {
+		row.Components = report.Components
+	}
+	return row
 }
 
 func fleetHealthRowFromDevice(device *managedhub.ManagedDevice) fleetHealthDeviceRow {

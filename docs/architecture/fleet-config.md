@@ -180,11 +180,11 @@ disconnect and hub restart, remain absent (`nil`) for older records or devices
 that have never reported, and are deep-cloned on snapshot so callers cannot
 mutate live or writer-retained state. Three read-only commands expose them on
 every command surface: `show fleet device inventory`, `show fleet
-device health | limit name <name>`, and `show fleet health`.
-`show fleet device inventory` answers a list with one row for each device the
-caller may read, the devices and the order of `show fleet devices`, and marks a
-device the hub only remembers `removed`. `| limit name <name>` narrows that list
-to one row. A device the caller may not read is left out of the list, and is
+device health`, and `show fleet health`.
+Each of the two per-device commands answers a list with one row for each device
+the caller may read, the devices and the order of `show fleet devices`, and
+marks a device the hub only remembers `removed`. `| limit name <name>` narrows
+that list to one row. A device the caller may not read is left out of the list, and is
 refused as unknown when it is named. A registry that cannot be read is refused,
 never answered as an empty list. When the cause is the stored configuration of
 a device the caller may not read, the refusal leaves the cause out, because it
@@ -193,7 +193,7 @@ names that device. The hub logs it and raises
 Both per-device commands
 report explicit `reported` and `status` fields alongside `connected` and
 `received-at`: `show fleet device inventory` sets `status` to
-`reported` or `not-reported`, whereas `show fleet device health | limit name <name>`
+`reported` or `not-reported`, whereas `show fleet device health`
 sets `status` to `not-reported`, `healthy`, `degraded`, or `down`. The estate
 summary classifies each
 declared device once into `healthy`, `degraded`, `down`, or `unreported`,

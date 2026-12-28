@@ -7005,7 +7005,7 @@ RPCs on every command surface.
 | `show fleet devices` | `ze-managed:fleet-devices` | table |
 | `show fleet device \| limit name <name>` | `ze-managed:fleet-device` | document |
 | `show fleet device inventory`, or one device with `\| limit name <name>` | `ze-managed:fleet-device-inventory` | table |
-| `show fleet device health \| limit name <name>` | `ze-managed:fleet-device-health` | document |
+| `show fleet device health`, or one device with `\| limit name <name>` | `ze-managed:fleet-device-health` | table |
 | `show fleet health` | `ze-managed:fleet-health` | document |
 
 The three per-device commands offer `name` on Tab after `| limit `. A lone
@@ -7015,14 +7015,14 @@ and `health` take precedence. The device table accepts
 `show fleet devices | limit label site=lon` or `show fleet devices site=lon`.
 Repeat `| limit label <key=value>` to require every pair.
 
-`show fleet device inventory` answers a list with one row for each device the
-caller may read, in the order of `show fleet devices`. A device the hub only
-remembers is listed with `removed` true. `| limit name <name>` narrows the list
-to the one row of that device, and the answer stays a list: in JSON the bare
-command answers the array itself, and the narrowed line answers an object that
-holds the array under `data` beside `pipe`.
-`show fleet device` and `show fleet device health` need the name.
-<!-- source: internal/component/managed/cmd_reports.go -- selectFleetDevices, handleFleetDeviceInventory -->
+`show fleet device inventory` and `show fleet device health` each answer a list
+with one row for each device the caller may read, in the order of
+`show fleet devices`. A device the hub only remembers is listed with `removed`
+true. `| limit name <name>` narrows the list to the one row of that device, and
+the answer stays a list: in JSON the bare command answers the array itself, and
+the narrowed line answers an object that holds the array under `data` beside
+`pipe`. `show fleet device` needs the name.
+<!-- source: internal/component/managed/cmd_reports.go -- selectFleetDevices, handleFleetDeviceInventory, handleFleetDeviceHealth -->
 
 The per-device inventory and health commands return explicit `reported`,
 `status` (`reported` or `not-reported`, or the device's health status),

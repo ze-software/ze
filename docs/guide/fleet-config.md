@@ -858,6 +858,7 @@ show fleet devices | limit label site=lon
 show fleet device | limit name edge-01
 show fleet device inventory
 show fleet device inventory | limit name edge-01
+show fleet device health
 show fleet device health | limit name edge-01
 show fleet health
 show fleet sample latest
@@ -879,12 +880,19 @@ show fleet audit | limit actor device:edge-01 | first 100
 show fleet audit | limit outcome rejected | count
 ```
 
-`show fleet device inventory` lists every device you may read, one row for each,
-in the order of `show fleet devices`. A device that sent no inventory reads
-`not-reported`, and a device the hub only remembers is marked `removed`. With
-`| limit name <name>` the answer is the same list with the row of that device,
-so a script reads the row under `data` in the JSON answer.
-`show fleet device` and `show fleet device health` need a name.
+`show fleet device inventory` and `show fleet device health` each list every
+device you may read, one row for each, in the order of `show fleet devices`. A
+device that sent no report reads `not-reported`, and a device the hub only
+remembers is marked `removed`. With `| limit name <name>` the answer is the same
+list with the row of that device, so a script reads the row under `data` in the
+JSON answer. `show fleet device` needs a name.
+<!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth -->
+
+`show doctor` and `show errors` report on the whole hub, so they can name
+devices that an account limited to some devices may not read. Allow them only to
+an account that may know the name of every device.
+<!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- managedRejectedRow, managedCertRefusedRows -->
+<!-- source: internal/component/managed/hub/managed_doctor.go -- deviceConfigUnreadable -->
 
 The pipe form above is the canonical spelling. Each of these commands also
 takes one word typed after it as the value of its default `| limit` key, and

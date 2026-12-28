@@ -120,7 +120,7 @@ func TestManagedNotifyDroppedRaises(t *testing.T) {
 // TestDeviceConfigUnreadableKeepsLongCause checks the event over a stored
 // device configuration the hub cannot read.
 //
-// VALIDATES: the event names the three lists that are refused, and a cause
+// VALIDATES: the event names the four lists that are refused, and a cause
 // longer than the report bus accepts is cut.
 // PREVENTS: a long storage error losing the event and its log line.
 func TestDeviceConfigUnreadableKeepsLongCause(t *testing.T) {
@@ -138,7 +138,9 @@ func TestDeviceConfigUnreadableKeepsLongCause(t *testing.T) {
 	if len(messages) != 2 {
 		t.Fatalf("events for %d devices, want 2: %v", len(messages), messages)
 	}
-	for _, command := range []string{"show fleet devices", "show fleet device inventory", "show fleet health"} {
+	for _, command := range []string{
+		"show fleet devices", "show fleet device inventory", "show fleet device health", "show fleet health",
+	} {
 		if !strings.Contains(messages["edge-07"], command) {
 			t.Errorf("the event does not name %q: %s", command, messages["edge-07"])
 		}

@@ -80,22 +80,22 @@ func init() {
 	command.RegisterShape([]string{fleetDevicesPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetDevicePath}, command.ShapeDoc)
 	command.RegisterShape([]string{fleetDeviceInventoryPath}, command.ShapeTab)
-	command.RegisterShape([]string{fleetDeviceHealthPath}, command.ShapeDoc)
+	command.RegisterShape([]string{fleetDeviceHealthPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetHealthPath}, command.ShapeDoc)
 	rowColumns := make(command.ColumnOrder, 0, 23)
 	rowColumns = append(rowColumns,
 		"name", connectionUp, "config-state", colLabels, "hub-version", "device-version", "last-fetch", "last-fetch-result",
-		"connected-since", "last-seen", "source-address", "ever-connected", colDiverged, "removed",
+		"connected-since", "last-seen", "source-address", "ever-connected", colDiverged, colRemoved,
 	)
 	command.RegisterColumns([]string{fleetDevicesPath}, rowColumns)
 	command.RegisterColumns([]string{fleetDevicePath}, append(rowColumns,
 		"first-connected", "last-ack", "ack-version", "ack-result", "ack-error", "last-fetch-error", "persisted", "unreadable", "removed-at"))
 	command.RegisterColumns([]string{fleetDeviceInventoryPath}, command.ColumnOrder{
 		"name", connectionUp, "reported", colStatus, colReceivedAt, "collected-at",
-		"software-version", "model", "serial", "cpu", "nic", "memory", "storage", "dmi", "removed",
+		"software-version", "model", "serial", "cpu", "nic", "memory", "storage", "dmi", colRemoved,
 	})
 	command.RegisterColumns([]string{fleetDeviceHealthPath}, command.ColumnOrder{
-		"name", connectionUp, "reported", colStatus, colReceivedAt, "checked-at", "components",
+		"name", connectionUp, "reported", colStatus, colReceivedAt, "checked-at", "components", colRemoved,
 	})
 	command.RegisterColumns([]string{fleetHealthPath}, command.ColumnOrder{
 		"total", "healthy", "degraded", "down", "unreported", "devices",
@@ -244,4 +244,5 @@ const (
 	colLabels     = "labels"
 	colStatus     = "status"
 	colDiverged   = "diverged"
+	colRemoved    = "removed"
 )

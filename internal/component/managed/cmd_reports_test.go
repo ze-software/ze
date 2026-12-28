@@ -3,8 +3,7 @@
 // and show fleet health over a live ManagedServer, narrowing single-device
 // queries via | limit name <name>, preserving snapshots across disconnect,
 // distinguishing unreported devices, omitting raw SMART/drive serials, and
-// refusing unknown names. Inventory without a name lists every device, and
-// health without one is refused.
+// refusing unknown names. Inventory and health without a name list every device.
 // PREVENTS: missing RPC registration, unreported devices masquerading as
 // healthy/zero hardware, null component slices, loss of last report on
 // disconnect, or missing operator refusals.
@@ -144,9 +143,38 @@ func fullTestInventory(serial string) fleet.InventoryReport {
 	}
 }
 
+// fleetHealthAnswer is the answer of a narrowed health line: the list under
+// data, beside the pipe operations that ran.
+type fleetHealthAnswer struct {
+	Data []fleetDeviceHealthRow `json:"data"`
+}
+
+// healthRowFor answers the one row of the health line that names a device.
+func healthRowFor(t *testing.T, server *pluginserver.Server, name string) fleetDeviceHealthRow {
+	t.Helper()
+	var answer fleetHealthAnswer
+	registryAnswer(t, server, fleetDeviceHealthPath+" | limit name "+name, &answer)
+	require.Len(t, answer.Data, 1)
+	return answer.Data[0]
+}
+
+// degradedTestHealth is a report of eight components, one of them degraded.
+func degradedTestHealth() fleet.HealthReport {
+	const checked = "2026-11-26T10:01:00Z"
+	components := []fleet.HealthComponent{
+		{Name: "bgp", Status: fleet.HealthStatusDegraded, Reason: "2 of 4 peers down", CheckedAt: checked},
+	}
+	for _, name := range []string{"config", "dns", "fib", "iface", "ntp", "ssh", "storage"} {
+		components = append(components, fleet.HealthComponent{
+			Name: name, Status: fleet.HealthStatusHealthy, CheckedAt: checked,
+		})
+	}
+	return fleet.HealthReport{Status: fleet.HealthStatusDegraded, CheckedAt: checked, Components: components}
+}
+
 // startReportRecordsServer serves the declared devices over a store that holds
-// an inventory record for each reported name. A reported name that is not
-// declared is a device the hub only remembers.
+// an inventory and a health record for each reported name. A reported name that
+// is not declared is a device the hub only remembers.
 func startReportRecordsServer(t *testing.T, declared, reported []string) {
 	t.Helper()
 	store := storage.CreateMemory()
@@ -157,6 +185,10 @@ func startReportRecordsServer(t *testing.T, declared, reported []string) {
 			Inventory: &managedhub.ManagedInventorySnapshot{
 				Report:     fullTestInventory("SN-" + name),
 				ReceivedAt: time.Date(2026, 11, 26, 10, 0, 5, 0, time.UTC),
+			},
+			Health: &managedhub.ManagedHealthSnapshot{
+				Report:     degradedTestHealth(),
+				ReceivedAt: time.Date(2026, 11, 26, 10, 1, 5, 0, time.UTC),
 			},
 		})
 		require.NoError(t, err)
@@ -180,10 +212,10 @@ func startReportRecordsServer(t *testing.T, declared, reported []string) {
 // TestFleetDeviceReportsUnnarrowed verifies that a report command with no
 // `| limit` answers one row for each device the caller may read.
 //
-// VALIDATES: `show fleet device inventory` lists the devices of
-// `show fleet devices` in the same order, marks a remembered device removed,
-// omits a hidden one and refuses it by name as an absent one, and its rows are
-// the rows `| limit name <name>` answers.
+// VALIDATES: `show fleet device inventory` and `show fleet device health` list
+// the devices of `show fleet devices` in the same order, mark a remembered
+// device removed, omit a hidden one and refuse it by name as an absent one, and
+// their rows are the rows `| limit name <name>` answers.
 // PREVENTS: the bare command refused for want of a name, a remembered device
 // dropped or shown as declared, a hidden device listed, or a registry that
 // cannot be read answered as an empty or partial list.
@@ -289,6 +321,129 @@ func TestFleetDeviceReportsUnnarrowed(t *testing.T) {
 			require.True(t, rows[i].Reported, rows[i].Name)
 		}
 	})
+
+	t.Run("health lists every device", func(t *testing.T) {
+		startReportRecordsServer(t, []string{"edge-03", "core-01", "edge-01"}, []string{"edge-02", "edge-01"})
+		server := registryDispatcher(t)
+
+		var devices []fleetDeviceRow
+		registryAnswer(t, server, fleetDevicesPath, &devices)
+		var rows []map[string]any
+		registryAnswer(t, server, fleetDeviceHealthPath, &rows)
+		require.Len(t, rows, 4)
+		require.Len(t, devices, len(rows))
+		for i, want := range []struct {
+			name, status string
+			components   int
+			removed      bool
+		}{
+			{"core-01", fleetReportStatusNotReported, 0, false},
+			{"edge-01", "degraded", 8, false},
+			{"edge-02", "degraded", 8, true},
+			{"edge-03", fleetReportStatusNotReported, 0, false},
+		} {
+			require.Equal(t, want.name, devices[i].Name)
+			require.Equal(t, want.name, rows[i]["name"])
+			require.Equal(t, want.status, rows[i]["status"], want.name)
+			require.Equal(t, want.components > 0, rows[i]["reported"], want.name)
+			require.Equal(t, want.removed, rows[i]["removed"], want.name)
+			components, isList := rows[i]["components"].([]any)
+			require.True(t, isList, "components of %s is %v, want a list", want.name, rows[i]["components"])
+			require.Len(t, components, want.components, want.name)
+
+			var narrowed struct {
+				Data []map[string]any `json:"data"`
+			}
+			registryAnswer(t, server, fleetDeviceHealthPath+" | limit name "+want.name, &narrowed)
+			require.Equal(t, []map[string]any{rows[i]}, narrowed.Data, want.name)
+		}
+	})
+
+	t.Run("health omits a hidden device", func(t *testing.T) {
+		startReportRecordsServer(t, []string{"core-01", "edge-01", "edge-02"}, []string{"core-01"})
+		server := registryDispatcher(t)
+		store := authz.NewStore()
+		store.AddProfile(authz.Profile{
+			Name: "edge-only",
+			Run: authz.Section{
+				Default: authz.Deny,
+				Entries: []authz.Entry{
+					{Number: 10, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+					{Number: 20, Action: authz.Allow, Match: "^show fleet device health.*$", Regex: true},
+				},
+			},
+		})
+		store.AssignProfiles("edge-op", []string{"edge-only"})
+		server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: store})
+		ctx := &plugindispatch.CommandContext{Server: server, Username: "edge-op"}
+
+		resp, err := server.Dispatcher().Dispatch(ctx, fleetDeviceHealthPath)
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
+		data, err := plugin.ResponseJSON(resp, nil)
+		require.NoError(t, err)
+		var rows []fleetDeviceHealthRow
+		require.NoError(t, json.Unmarshal([]byte(data), &rows), data)
+		require.Len(t, rows, 2)
+		require.Equal(t, "edge-01", rows[0].Name)
+		require.Equal(t, "edge-02", rows[1].Name)
+		requireSameUnknownDeviceRefusal(t, server, ctx, fleetDeviceHealthPath)
+	})
+
+	t.Run("health refuses an unreadable registry", func(t *testing.T) {
+		startRegistryWithReader(t, func(name string) ([]byte, error) {
+			if name == "edge-02" {
+				return nil, errors.New("config store closed")
+			}
+			return []byte(name), nil
+		})
+		resp := dispatchRegistry(t, registryDispatcher(t), fleetDeviceHealthPath)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Contains(t, resp.Error, fleetDeviceHealthPath+": unable to read the device registry")
+	})
+
+	t.Run("health answers 2000 devices", func(t *testing.T) {
+		const count = 2000
+		names := make([]string, 0, count)
+		for i := range count {
+			names = append(names, fmt.Sprintf("edge-%04d", i))
+		}
+		startReportRecordsServer(t, names, names)
+		server := registryDispatcher(t)
+
+		start := time.Now()
+		resp := dispatchRegistry(t, server, fleetDeviceHealthPath)
+		data, err := plugin.ResponseJSON(resp, nil)
+		elapsed := time.Since(start)
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
+		t.Logf("health of %d devices with 8 components each: %d bytes in %s", count, len(data), elapsed)
+
+		var rows []fleetDeviceHealthRow
+		require.NoError(t, json.Unmarshal([]byte(data), &rows))
+		require.Len(t, rows, count)
+		for i := range rows {
+			require.Equal(t, names[i], rows[i].Name)
+			require.True(t, rows[i].Reported, rows[i].Name)
+			require.Len(t, rows[i].Components, 8, rows[i].Name)
+		}
+	})
+}
+
+// TestFleetHealthRowComponentsNeverNull builds the row of a report that holds
+// no component list.
+//
+// VALIDATES: the row answers an empty list.
+// PREVENTS: "components":null, which a reader of the list cannot iterate.
+func TestFleetHealthRowComponentsNeverNull(t *testing.T) {
+	device := managedhub.ManagedDevice{ManagedDeviceRecord: managedhub.ManagedDeviceRecord{Name: "edge-01"}, Declared: true}
+	device.Health = &managedhub.ManagedHealthSnapshot{
+		Report: fleet.HealthReport{Status: fleet.HealthStatusHealthy, CheckedAt: "2026-11-26T10:01:00Z"},
+	}
+	row := healthRowFromDevice(&device)
+	require.True(t, row.Reported)
+	require.NotNil(t, row.Components)
+	require.Empty(t, row.Components)
 }
 
 // TestFleetRegistryFailureHidesUnreadableDevice breaks the stored
@@ -309,7 +464,7 @@ func TestFleetRegistryFailureHidesUnreadableDevice(t *testing.T) {
 		return []byte(name), nil
 	})
 	server := registryDispatcher(t)
-	paths := []string{fleetDevicesPath, fleetDeviceInventoryPath, fleetHealthPath}
+	paths := []string{fleetDevicesPath, fleetDeviceInventoryPath, fleetDeviceHealthPath, fleetHealthPath}
 	for _, path := range paths {
 		resp := dispatchRegistry(t, server, path)
 		require.Equal(t, plugin.StatusError, resp.Status, path)
@@ -348,7 +503,7 @@ func TestFleetRegistryFailureHidesUnreadableDevice(t *testing.T) {
 			require.Equal(t, "ze show data check", issue.Fix)
 		}
 	}
-	require.Equal(t, 1, raised, "six refused commands raise one event")
+	require.Equal(t, 1, raised, "eight refused commands raise one event")
 }
 
 // TestFleetInventoryRefusesTwoDeviceNames asks for two devices on one line.
@@ -359,6 +514,18 @@ func TestFleetInventoryRefusesTwoDeviceNames(t *testing.T) {
 	startRegistryForCommand(t)
 	resp := dispatchRegistry(t, registryDispatcher(t),
 		fleetDeviceInventoryPath+" | limit name edge-01 | limit name edge-02")
+	require.Equal(t, plugin.StatusError, resp.Status)
+	require.Contains(t, resp.Error, "conflicting device names edge-01 and edge-02")
+}
+
+// TestFleetHealthRefusesTwoDeviceNames asks for two devices on one line.
+//
+// VALIDATES: two different names are refused, naming both.
+// PREVENTS: the second name being dropped in silence.
+func TestFleetHealthRefusesTwoDeviceNames(t *testing.T) {
+	startRegistryForCommand(t)
+	resp := dispatchRegistry(t, registryDispatcher(t),
+		fleetDeviceHealthPath+" | limit name edge-01 | limit name edge-02")
 	require.Equal(t, plugin.StatusError, resp.Status)
 	require.Contains(t, resp.Error, "conflicting device names edge-01 and edge-02")
 }
@@ -393,13 +560,16 @@ func TestShowFleetReportsUnreportedAndReportedAndDisconnected(t *testing.T) {
 	var healthUnreported map[string]any
 	registryAnswer(t, server, fleetDeviceHealthPath+" | limit name edge-01", &healthUnreported)
 	require.Equal(t, map[string]any{
-		"name":        "edge-01",
-		"connected":   false,
-		"reported":    false,
-		"status":      fleetReportStatusNotReported,
-		"received-at": "",
-		"components":  []any{},
-		"pipe":        []any{map[string]any{"op": "limit", "arg": "name edge-01"}},
+		"data": []any{map[string]any{
+			"name":        "edge-01",
+			"connected":   false,
+			"reported":    false,
+			"status":      fleetReportStatusNotReported,
+			"received-at": "",
+			"components":  []any{},
+			"removed":     false,
+		}},
+		"pipe": []any{map[string]any{"op": "limit", "arg": "name edge-01"}},
 	}, healthUnreported)
 
 	var emptySummary fleetHealthSummaryDoc
@@ -505,8 +675,10 @@ func TestShowFleetReportsUnreportedAndReportedAndDisconnected(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, healthResp.Status, "%s", healthResp.Error)
 	rawHealthJSON, err := plugin.ResponseJSON(healthResp, nil)
 	require.NoError(t, err)
-	var healthPos fleetDeviceHealthDoc
-	require.NoError(t, json.Unmarshal([]byte(rawHealthJSON), &healthPos))
+	var healthAnswer fleetHealthAnswer
+	require.NoError(t, json.Unmarshal([]byte(rawHealthJSON), &healthAnswer))
+	require.Len(t, healthAnswer.Data, 1)
+	healthPos := healthAnswer.Data[0]
 	require.Equal(t, "edge-01", healthPos.Name)
 	require.Equal(t, "healthy", healthPos.Status)
 
@@ -532,13 +704,8 @@ func TestShowFleetReportsUnreportedAndReportedAndDisconnected(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(gotJSON), &got), cmd.path)
 		require.Equal(t, []any{map[string]any{"op": "limit", "arg": "name edge-01"}}, wantMap["pipe"], cmd.path)
 		delete(wantMap, "pipe")
-		// The dispatcher puts a list under data beside pipe, and adds pipe to
-		// a document.
-		if cmd.path == fleetDeviceInventoryPath {
-			require.Equal(t, map[string]any{"data": got}, wantMap, cmd.path)
-			continue
-		}
-		require.Equal(t, wantMap, got, cmd.path)
+		// The dispatcher puts a list under data beside pipe.
+		require.Equal(t, map[string]any{"data": got}, wantMap, cmd.path)
 	}
 
 	// Check partial inventory answer: unavailable DMI omits top-level model/serial and marks available=false.
@@ -554,8 +721,7 @@ func TestShowFleetReportsUnreportedAndReportedAndDisconnected(t *testing.T) {
 	require.Nil(t, partialInv.Memory.ECC)
 
 	// Check degraded health detail.
-	var healthDoc fleetDeviceHealthDoc
-	registryAnswer(t, server, fleetDeviceHealthPath+" | limit name edge-02", &healthDoc)
+	healthDoc := healthRowFor(t, server, "edge-02")
 	require.Equal(t, "edge-02", healthDoc.Name)
 	require.True(t, healthDoc.Connected)
 	require.True(t, healthDoc.Reported)
@@ -597,8 +763,7 @@ func TestShowFleetReportsUnreportedAndReportedAndDisconnected(t *testing.T) {
 	require.Equal(t, invDoc.Model, invOffline.Model)
 	require.Equal(t, invDoc.Serial, invOffline.Serial)
 
-	var healthOffline fleetDeviceHealthDoc
-	registryAnswer(t, server, fleetDeviceHealthPath+" | limit name edge-02", &healthOffline)
+	healthOffline := healthRowFor(t, server, "edge-02")
 	require.False(t, healthOffline.Connected)
 	require.True(t, healthOffline.Reported)
 	require.Equal(t, "degraded", healthOffline.Status)
@@ -620,11 +785,13 @@ func TestShowFleetReportsUnreportedAndReportedAndDisconnected(t *testing.T) {
 
 func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 	// Not serving: all three commands refuse with registryReadRefusal, the
-	// unnarrowed inventory included, which never answers an empty list then.
+	// unnarrowed inventory and health included, which never answer an empty
+	// list then.
 	server := registryDispatcher(t)
 	for _, cmd := range []string{
 		fleetDeviceInventoryPath,
 		fleetDeviceInventoryPath + " | limit name edge-01",
+		fleetDeviceHealthPath,
 		fleetDeviceHealthPath + " | limit name edge-01",
 		fleetHealthPath,
 	} {
@@ -634,21 +801,20 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 		require.Contains(t, resp.Error, "ze show doctor", cmd)
 	}
 
-	// Direct handler call with missing name refuses with show fleet devices
-	// fix. Inventory needs no name, so only a limit that names no device is
-	// refused, never answered with every device.
+	// Neither command needs a name, so a direct handler call is refused only
+	// for a limit that names no device, never answered with every device. The
+	// refusal names show fleet devices.
 	var limitWithoutName command.ValidatedArgs
 	limitWithoutName = limitWithoutName.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit}})
 	for _, tc := range []struct {
 		label   string
 		path    string
-		args    command.ValidatedArgs
 		handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 	}{
-		{"inventory", fleetDeviceInventoryPath, limitWithoutName, handleFleetDeviceInventory},
-		{"health", fleetDeviceHealthPath, command.ValidatedArgs{}, handleFleetDeviceHealth},
+		{"inventory", fleetDeviceInventoryPath, handleFleetDeviceInventory},
+		{"health", fleetDeviceHealthPath, handleFleetDeviceHealth},
 	} {
-		resp, err := tc.handler(&plugindispatch.CommandContext{}, tc.args)
+		resp, err := tc.handler(&plugindispatch.CommandContext{}, limitWithoutName)
 		require.NoError(t, err, tc.label)
 		require.Equal(t, plugin.StatusError, resp.Status, tc.label)
 		require.Contains(t, resp.Error, "a device name is required", tc.label)
@@ -656,7 +822,8 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 		require.Contains(t, resp.Error, tc.path+" | limit name <name>", tc.label)
 	}
 
-	// Start serving and check unknown device, bare-command, and old-form refusals.
+	// Start serving and check the unknown-device and old-form refusals, and the
+	// bare commands.
 	startReportCommandsServer(t, "edge-01", "edge-02")
 	for _, cmd := range []string{
 		fleetDeviceInventoryPath + " | limit name absent",
@@ -673,12 +840,12 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 	require.Len(t, bareInventory, 2)
 	require.Equal(t, "edge-01", bareInventory[0].Name)
 	require.Equal(t, "edge-02", bareInventory[1].Name)
-	for _, cmd := range []string{fleetDeviceHealthPath} {
-		resp := dispatchRegistry(t, server, cmd)
-		require.Equal(t, plugin.StatusError, resp.Status, cmd)
-		require.Contains(t, resp.Error, "a device name is required", cmd)
-		require.Contains(t, resp.Error, cmd+" | limit name <name>", cmd)
-	}
+	// So does the bare health.
+	var bareHealth []fleetDeviceHealthRow
+	registryAnswer(t, server, fleetDeviceHealthPath, &bareHealth)
+	require.Len(t, bareHealth, 2)
+	require.Equal(t, "edge-01", bareHealth[0].Name)
+	require.Equal(t, "edge-02", bareHealth[1].Name)
 	for _, cmd := range []string{
 		fleetDeviceInventoryPath + " name edge-01",
 		fleetDeviceHealthPath + " name edge-01",

@@ -4392,7 +4392,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show fleet alarm history` | read-only | Show retained alarm history for one managed device (use \| limit name \<name\>). |
 | `show fleet audit` | read-only | Show centralized fleet audit log entries. |
 | `show fleet device` | read-only | Show one managed device by name (use \| limit name \<name\>). |
-| `show fleet device health` | read-only | Show one managed device's reported component health (use \| limit name \<name\>). |
+| `show fleet device health` | read-only | List the component health each managed device reported to this hub. |
 | `show fleet device inventory` | read-only | List the inventory each managed device reported to this hub. |
 | `show fleet devices` | read-only | List the hub's managed devices. |
 | `show fleet divergence` | read-only, offline | What differs for a managed client that holds (use \| limit name \<client\>). |
@@ -6821,14 +6821,14 @@ Command-specific:
 
 ### `show fleet device health`
 
-Show one managed device's latest reported component health status and per-component results, or report that none has been received. Narrow to a device with \| limit name \<name\>.
+List the latest component health that each managed device reported, one row for each device you may read, with its overall status and per-component results, and status not-reported when the hub received none. A device the hub only remembers is marked removed. Narrow to one device with \| limit name \<name\>.
 
 Mode: read-only | Wire: `ze-managed:fleet-device-health`
 Usage: `show fleet device health`
-Answer shape: `doc`
-Column orders: `name`, `connected`, `reported`, `status`, `received-at`, `checked-at`, `components`
+Answer shape: `tab`
+Column orders: `name`, `connected`, `reported`, `status`, `received-at`, `checked-at`, `components`, `removed`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
 - `limit` `name` `<value>` -- Select one managed device by name

@@ -3,6 +3,7 @@ module ze-managed-cmd {
     prefix managedcmd;
     import ze-extensions { prefix ze; }
     description "Fleet commands of a managed device. Owned by the managed component, which reads the managed flag, the hub block and the baseline these commands report. See ai/rules/plugins.md.";
+    revision 2026-12-28 { description "List every managed device with show fleet device health, and keep | limit name <name> for one."; }
     revision 2026-12-27 { description "Page show fleet audit with | first <N> and | limit cursor <cursor>, and narrow it with | limit actor and | limit outcome. List every managed device with show fleet device inventory, and keep | limit name <name> for one."; }
     revision 2026-12-09 { description "Retire show fleet status onto bare show fleet (| status, | summary) and move ad-hoc fleet pipes onto keyed | limit <key> <value>."; }
     revision 2026-12-06 { description "Move display narrowing on show fleet device, inventory, health, divergence, and alarm history to | limit name <name>, and rename fleet-alarm page sizing from | limit <N> to | first <N>."; }
@@ -191,8 +192,8 @@ module ze-managed-cmd {
                 container health {
                     config false;
                     ze:command "ze-managed:fleet-device-health";
-                    description "Show one managed device's latest reported component health status and per-component results, or report that none has been received. Narrow to a device with | limit name <name>.";
-                    ze:help "Show one managed device's reported component health (use | limit name <name>).";
+                    description "List the latest component health that each managed device reported, one row for each device you may read, with its overall status and per-component results, and status not-reported when the hub received none. A device the hub only remembers is marked removed. Narrow to one device with | limit name <name>.";
+                    ze:help "List the component health each managed device reported to this hub.";
                 }
             }
 

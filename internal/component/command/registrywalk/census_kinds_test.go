@@ -661,7 +661,7 @@ func censusTable() []censusRow {
 		},
 		nameRow("show fleet device", "name", "managed cmd_devices.go requireFleetDeviceLimit", "edge1"),
 		nameRow("show fleet device inventory", "name", "managed cmd_devices.go fleetDeviceLimit", "edge1"),
-		nameRow("show fleet device health", "name", "managed cmd_devices.go requireFleetDeviceLimit", "edge1"),
+		nameRow("show fleet device health", "name", "managed cmd_devices.go fleetDeviceLimit", "edge1"),
 		nameRow("show fleet divergence", "name", "managed cmd_divergence_show.go divergenceShowLimitName", "edge1"),
 		{
 			// The owner now refuses `nosuch`, which answered no rows; the kind

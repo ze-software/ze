@@ -1,10 +1,11 @@
-# QUESTION: Does show fleet device inventory with no name list every device of
-# the hub, the connected one with the report it pushed, through the hub's SSH CLI?
-# WHY NOT A UNIT TEST: the report is collected by the real managed daemon, sent
+# QUESTION: Do show fleet device inventory and show fleet device health with no
+# name list every device of the hub, the connected one with the report it pushed,
+# through the hub's SSH CLI?
+# WHY NOT A UNIT TEST: each report is collected by the real managed daemon, sent
 # over its TLS session, and read back as the JSON the SSH CLI prints.
-# VALIDATES: show fleet device inventory answers one row per device in the order
-# of show fleet devices, and | limit name <name> answers the same row.
+# VALIDATES: each command answers one row per device in the order of show fleet
+# devices, and | limit name <name> answers the same row.
 option=timeout:value=180s
 cmd=foreground:seq=1:exec=le test fixture managed/fleet-device-reports-all $PORT $PORT2 $PORT3:timeout=180s
 expect=exit:code=0
-expect=stdout:contains=OK: fleet inventory without a name listed every device with its own row
+expect=stdout:contains=OK: fleet inventory without a name listed every device with its own row, and so did fleet device health
