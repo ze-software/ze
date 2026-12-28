@@ -450,6 +450,13 @@ matching table-254 LDP FEC bindings via `ldpLabelForNextHop` for
 `mplsfib.MaxLabelStack` with a warning rather than truncating, and cascading
 table-254 `(mpls-fib, label-binding)` add/change/withdraw events to dependent
 VRF routes through `covered` and `dependents` in `applyLabelBindings`.
+During resolution, dependency tracking, cascade matching, and FIB output
+rendering across both `local-authority` and `selected-feed` placements,
+`sysrib` unmaps RFC 4659 Section 3.2.1.2 IPv4-mapped IPv6 next hops
+(`::ffff:a.b.c.d` via `unmapNextHop` when `addr.Is4In6()`) to IPv4 so VPNv6
+routes over an IPv4 core resolve IPv4 table-254 transport routes and LDP
+bindings and emit IPv4 egress gateways, while leaving native IPv6 transport
+next hops (such as `2001:db8::2`) unaltered.
 
 A path keeps the labels its protocol received, Implicit NULL (3) included, in the
 Loc-RIB and in `show rib`. `fibChange` drops label 3 from the entry it sends the
@@ -457,7 +464,8 @@ FIB, after the LDP step, so a path whose own protocol received Implicit NULL get
 no LDP label either (`docs/architecture/mpls/mpls-kernel.md`).
 <!-- test: internal/component/sysrib/implicit_null_test.go -- TestSysRIBImposesNoImplicitNull, TestSysRIBImplicitNullTakesNoLDPLabel -->
 <!-- test: internal/component/sysrib/l3vpn_stack_test.go -- TestL3VPNStackingLabeledTransportAndImplicitNull, TestL3VPNStackingLDPTransportDecoration, TestL3VPNStackingMultiHopOrder, TestL3VPNStackingOverflowRefusedWithoutTruncating, TestL3VPNStackingDynamicLDPCascade -->
-<!-- source: internal/component/sysrib/nhresolver.go -- ResolveWithTransport, hopTransportLabels, flattenOutermostFirst -->
+<!-- test: internal/component/sysrib/l3vpn_unmap_test.go TestL3VPNIPv6OverIPv4MappedNextHopResolution -->
+<!-- source: internal/component/sysrib/nhresolver.go -- unmapNextHop, ResolveWithTransport, hopTransportLabels, flattenOutermostFirst -->
 <!-- source: internal/component/sysrib/sysrib.go -- crossTableL3VPNTransport, resolveMemberChecked -->
 <!-- source: internal/component/sysrib/ldp_binding.go -- imposedLabels, decorateLDPPath, ldpLabelForNextHop, applyLabelBindings, handleMPLSFIBEvent, emitBindingReplayRequest -->
 <!-- source: internal/component/sysrib/fibimport.go -- fibChange -->

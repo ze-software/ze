@@ -147,6 +147,7 @@ func (s *sysRIB) decorateLDPPath(prefix netip.Prefix, path forwardingPath) ([]ui
 //
 // REQUIRES: the caller holds s.mu (read or write).
 func (s *sysRIB) ldpLabelForNextHop(prefix netip.Prefix, nextHop netip.Addr) (uint32, bool) {
+	nextHop = unmapNextHop(nextHop)
 	peers := s.ldpBindings[prefix]
 	if len(peers) == 0 {
 		return 0, false

@@ -933,11 +933,15 @@ func resolveMemberChecked(path forwardingPath, table uint32, r *nhResolvers, ldp
 		return path, resolveUnreachable
 	}
 	if path.OnLink {
+		// RFC 4659 Section 3.2.1.2, Section 4: unmap ::ffff:a.b.c.d for IPv4 forwarding.
+		path.NextHop = unmapNextHop(path.NextHop)
 		return path, resolveOK
 	}
 	gt := gatewayTable(table, path.NextHopTableID)
 	var resolved ResolvedNH
 	if crossTableL3VPNTransport(path, table, gt) {
+		// RFC 4659 Section 3.2.1.2, Section 4: ResolveWithTransport unmaps
+		// ::ffff:a.b.c.d for table-254 IPv4 transport and LDP lookup.
 		resolved = r.of(gt).ResolveWithTransport(path.NextHop, ldpLookup)
 	} else {
 		resolved = r.of(gt).Resolve(path.NextHop)

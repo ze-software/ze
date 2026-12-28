@@ -83,11 +83,29 @@ func (r *nhResolver) Resolve(addr netip.Addr) ResolvedNH {
 	return r.ResolveWithTransport(addr, nil)
 }
 
+// unmapNextHop converts an RFC 4659 Section 3.2.1.2 IPv4-mapped IPv6 next hop
+// (::ffff:a.b.c.d) to its embedded IPv4 address for IPv4 transport lookup,
+// leaving native IPv6 and IPv4 addresses unaltered.
+//
+// RFC 4659 Section 3.2.1.2: "When the IPv6 VPN traffic is to be transported to the BGP speaker using IPv4 tunneling (e.g., IPv4 MPLS LSPs, IPsec-protected IPv4 tunnels), the BGP speaker SHALL advertise to its peer a Next Hop Network Address field containing a VPN-IPv6 address: - whose 8-octet RD is set to zero, and - whose 16-octet IPv6 address is encoded as an IPv4-mapped IPv6 address [V6ADDR] containing the IPv4 address of the advertising BGP speaker."
+// RFC 4659 Section 4: "When the 16-octet IPv6 address contained in the BGP Next Hop field is encoded as an IPv4-mapped IPv6 address (see Section 3.2.1.2), the ingress PE MUST use IPv4 tunneling unless explicitly configured to do otherwise."
+// RFC 4659 Section 4: "When the 16-octet IPv6 address contained in the BGP Next Hop field is not encoded as an IPv4-mapped address (see Section 3.2.1.1), the ingress PE MUST use IPv6 tunneling."
+func unmapNextHop(addr netip.Addr) netip.Addr {
+	if addr.Is4In6() {
+		return addr.Unmap()
+	}
+	return addr
+}
+
 // ResolveWithTransport performs recursive next-hop resolution for addr while
 // collecting any underlay MPLS transport labels encountered along the resolved
 // chain in outermost-first order. When a hop carries no explicit labels and
 // ldpLookup is non-nil, eligible ordinary unicast hops from LDP-decoratable
 // protocols consult ldpLookup(coveringPrefix, path.NextHop).
+//
+// RFC 4659 Section 3.2.1.2, Section 4: IPv4-mapped IPv6 next hops
+// (::ffff:a.b.c.d) are unmapped to IPv4 so table-254 lookup matches IPv4
+// transport routes and LDP label bindings while native IPv6 hops stay IPv6.
 func (r *nhResolver) ResolveWithTransport(addr netip.Addr, ldpLookup func(netip.Prefix, netip.Addr) (uint32, bool)) ResolvedNH {
 	if r == nil {
 		return ResolvedNH{}
@@ -99,7 +117,7 @@ func (r *nhResolver) ResolveWithTransport(addr netip.Addr, ldpLookup func(netip.
 	var totalMetric uint32
 	var perHopLabels [][]uint32
 
-	current := addr
+	current := unmapNextHop(addr)
 	for range maxRecursionDepth {
 		path, coveringPrefix, found := r.rib.LPM(familyForAddr(current), current)
 		if !found {
@@ -110,6 +128,7 @@ func (r *nhResolver) ResolveWithTransport(addr netip.Addr, ldpLookup func(netip.
 		}
 		totalMetric += path.Metric
 
+		path.NextHop = unmapNextHop(path.NextHop)
 		if hopLabels, ok := hopTransportLabels(path, coveringPrefix, ldpLookup); ok && len(hopLabels) > 0 {
 			perHopLabels = append(perHopLabels, hopLabels)
 		}
@@ -190,6 +209,7 @@ func flattenOutermostFirst(perHop [][]uint32) []uint32 {
 // Track registers that dependent needs nextHop for resolution. When nextHop
 // changes (reachability or metric), the caller should re-evaluate dependent.
 func (r *nhResolver) Track(nextHop netip.Addr, dependent nhDependent) {
+	nextHop = unmapNextHop(nextHop)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.tracking[nextHop] == nil {
@@ -200,6 +220,7 @@ func (r *nhResolver) Track(nextHop netip.Addr, dependent nhDependent) {
 
 // Untrack removes the dependency of dependent on nextHop.
 func (r *nhResolver) Untrack(nextHop netip.Addr, dependent nhDependent) {
+	nextHop = unmapNextHop(nextHop)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if deps, ok := r.tracking[nextHop]; ok {
@@ -213,6 +234,7 @@ func (r *nhResolver) Untrack(nextHop netip.Addr, dependent nhDependent) {
 // Dependents returns all prefixes, of any table, that depend on the given
 // next-hop.
 func (r *nhResolver) Dependents(nextHop netip.Addr) []nhDependent {
+	nextHop = unmapNextHop(nextHop)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	deps := r.tracking[nextHop]
@@ -233,7 +255,7 @@ func (r *nhResolver) IGPMetric(addr netip.Addr) igpcost.Distance {
 	if r == nil {
 		return igpcost.Distance{}
 	}
-	return igpcost.Resolve(r.rib, addr)
+	return igpcost.Resolve(r.rib, unmapNextHop(addr))
 }
 
 // CoveredNHs returns tracked roots whose recursive chain intersects prefix.
@@ -251,15 +273,29 @@ func (r *nhResolver) CoveredNHs(prefix netip.Prefix) []netip.Addr {
 }
 
 func (r *nhResolver) chainCovered(current netip.Addr, prefix netip.Prefix) bool {
+	current = unmapNextHop(current)
 	for range maxRecursionDepth {
 		if prefix.Contains(current) {
 			return true
 		}
 		path, _, found := r.rib.LPM(familyForAddr(current), current)
-		if !found || path.RouteType.Discards() || path.OnLink || !path.NextHop.IsValid() || path.NextHop == current {
+		if !found {
 			return false
 		}
-		current = path.NextHop
+		if path.RouteType.Discards() {
+			return false
+		}
+		if path.OnLink {
+			return false
+		}
+		nextHop := unmapNextHop(path.NextHop)
+		if !nextHop.IsValid() {
+			return false
+		}
+		if nextHop == current {
+			return false
+		}
+		current = nextHop
 	}
 	return false
 }

@@ -295,6 +295,20 @@ func (s *sysRIB) trackNextHopGroup(key prefixKey) {
 //
 // REQUIRES: the caller holds s.mu (read or write).
 func (s *sysRIB) fibChange(key prefixKey, route *protocolRoute, path forwardingPath, group []forwardingPath) outgoingChange {
+	// RFC 4659 Section 3.2.1.2, Section 4: unmap ::ffff:a.b.c.d so even an
+	// unresolved or un-resolved forwarding output carries an unambiguous IPv4
+	// target rather than failing routeViewValidateOutputTarget.
+	path.NextHop = unmapNextHop(path.NextHop)
+	unmappedGroup := false
+	for i := range group {
+		if group[i].NextHop.Is4In6() {
+			group[i].NextHop = group[i].NextHop.Unmap()
+			unmappedGroup = true
+		}
+	}
+	if unmappedGroup {
+		sortECMP(group)
+	}
 	if ldpBindingApplies(key) {
 		if isOrdinaryUnicastRouteType(route.routeType) {
 			if decorated, ok := s.decorateLDPPath(key.prefix, path); ok {
