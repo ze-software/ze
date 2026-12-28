@@ -225,9 +225,9 @@ func TestDeactivateMemberRemovedConcurrently(t *testing.T) {
 		path := strings.Join(bracketAddressPath, " ")
 		assert.Equal(t, "deactivate "+path+" 192.0.2.2/30", c.MyValue)
 		text := commitConflictsText(res.Conflicts)
-		assert.Contains(t, text, "  STALE "+path+": you=deactivate "+path+" 192.0.2.2/30, committed=member removed (was 192.0.2.2/30)\n")
-		assert.Contains(t, text, "    fix: discard "+path+" 192.0.2.2/30 drops the toggle")
-		assert.NotContains(t, text, "Re-set conflicting values")
+		assert.Equal(t, "Commit blocked by conflicts:\n"+
+			"  STALE "+path+": you=deactivate "+path+" 192.0.2.2/30, committed=member removed (was 192.0.2.2/30)\n"+
+			"    fix: discard "+path+" 192.0.2.2/30 drops the toggle, or add the member back before you commit\n", text, "candidate=%v", candidate)
 		// The named fix resolves it: the discard drops the toggle alone.
 		require.NoError(t, ed.DiscardSessionPath(strings.Fields(path+" 192.0.2.2/30")))
 		if candidate {

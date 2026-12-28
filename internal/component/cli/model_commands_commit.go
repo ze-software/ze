@@ -171,7 +171,7 @@ func (m *Model) cmdCommitRequest(req contract.CommitRequest) (commandResult, err
 			// The daemon requirement still protects a valid offline session.
 			candidate, err := m.editor.CommitCandidate(req.Force)
 			if err != nil {
-				return commandResult{}, err
+				return conflictErrorRefusal(err)
 			}
 			result := m.validator.ValidateTransition(m.editor.OriginalContent(), candidate)
 			if refusal, blocked := m.commitValidationRefusal(result, req.Force, contract.ForcedCommand(req)); blocked {
@@ -222,7 +222,7 @@ func (m *Model) cmdCommitConfirmedNested(seconds int) (commandResult, error) {
 func (m *Model) cmdCommitVerify() (commandResult, error) {
 	candidate, err := m.editor.CommitCandidate(false)
 	if err != nil {
-		return commandResult{}, err
+		return conflictErrorRefusal(err)
 	}
 	result := m.validateCandidate(candidate)
 	var liveWarningsText string
@@ -604,7 +604,8 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 	// place would send the operator to force without that question.
 	candidate, err := m.editor.CommitCandidate(force)
 	if err != nil {
-		return commandResult{}, false, err
+		refusal, err := conflictErrorRefusal(err)
+		return refusal, false, err
 	}
 	detail := m.editor.Diff()
 	// Validate the current config before attempting commit.
@@ -637,10 +638,7 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 	}
 
 	if len(commitResult.Conflicts) > 0 {
-		return commandResult{
-			output:        commitConflictsText(commitResult.Conflicts),
-			statusMessage: textbuf.StrIntStr("commit blocked: ", int64(len(commitResult.Conflicts)), " conflict(s)"),
-		}, false, nil
+		return conflictRefusal(commitResult.Conflicts), false, nil
 	}
 
 	// AC-29: nothing pending is no commit, so no window opens over it and
@@ -801,35 +799,4 @@ func formatIssueList(issues []ConfigValidationError, operator []string) string {
 	b.Int(int64(len(issues))).Str(" issue(s):")
 	appendIssueSummary(&b, issues, operator)
 	return b.Byte('\n').String()
-}
-
-// commitConflictsText renders the conflicts that refused a session commit:
-// one line per conflict, then the fix of each conflict that carries one. A
-// conflict with no Fix of its own is a contested value, and setting the value
-// again is its resolution, so the closing line names that only when one such
-// conflict is present.
-func commitConflictsText(conflicts []Conflict) string {
-	var b textbuf.Buffer
-	b.Str("Commit blocked by conflicts:\n")
-	for _, c := range conflicts {
-		switch c.Type {
-		case ConflictLive:
-			b.Str("  LIVE ").Str(c.Path).Str(": you=").Str(c.MyValue).Str(", ").Str(c.OtherUser).Byte('=').Str(c.OtherValue).Byte('\n')
-		case ConflictStale:
-			b.Str("  STALE ").Str(c.Path).Str(": you=").Str(c.MyValue).Str(", committed=").Str(c.OtherValue)
-			if c.PreviousValue != "" {
-				b.Str(" (was ").Str(c.PreviousValue).Byte(')')
-			}
-			b.Byte('\n')
-		default:
-			panic("BUG: invalid commit conflict type")
-		}
-		if c.Fix != "" {
-			b.Str("    fix: ").Str(c.Fix).Byte('\n')
-		}
-	}
-	if slices.ContainsFunc(conflicts, func(c Conflict) bool { return c.Fix == "" }) {
-		b.Str("Re-set conflicting values to resolve.")
-	}
-	return b.String()
 }

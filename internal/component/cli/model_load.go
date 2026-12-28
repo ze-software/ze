@@ -106,15 +106,7 @@ func (m *Model) cmdCommitConfirmed(seconds int, force bool) (commandResult, erro
 		warnings = commitResult.Warnings
 		if len(commitResult.Conflicts) > 0 {
 			m.editor.deleteLive()
-			var b textbuf.Buffer
-			b.Str("Commit blocked by conflicts:\n")
-			for _, c := range commitResult.Conflicts {
-				b.Str("  ").Str(c.Path).Str(": ").Str(c.MyValue).Byte('\n')
-				if c.Fix != "" {
-					b.Str("    fix: ").Str(c.Fix).Byte('\n')
-				}
-			}
-			return commandResult{output: b.String()}, nil
+			return conflictRefusal(commitResult.Conflicts), nil
 		}
 	} else {
 		saveWarnings, err := m.editor.save(force)

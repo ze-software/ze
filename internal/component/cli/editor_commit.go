@@ -53,7 +53,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 		return nil, fmt.Errorf("commit conflict check: %w", err)
 	}
 	if len(overlaps) > 0 && !force {
-		return &CommitResult{Conflicts: overlapConflicts(overlaps)}, nil
+		return e.refusedOverlaps(overlaps), nil
 	}
 	if !force {
 		conflicts, err := e.structuralPreSaveConflicts()
@@ -61,7 +61,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 			return nil, fmt.Errorf("commit structural preflight: %w", err)
 		}
 		if len(conflicts) != 0 {
-			return &CommitResult{Conflicts: conflicts}, nil
+			return e.refusedStale(conflicts, nil), nil
 		}
 	}
 
@@ -140,10 +140,9 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	if err != nil {
 		return nil, err
 	}
-	conflicts = append(conflicts, stale...)
 
-	if len(conflicts) > 0 && !force {
-		return &CommitResult{Conflicts: conflicts}, nil
+	if len(conflicts)+len(stale) > 0 && !force {
+		return e.refusedStale(conflicts, stale), nil
 	}
 
 	var previousMap map[string]any
@@ -328,7 +327,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		return nil, "", fmt.Errorf("commit conflict check: %w", err)
 	}
 	if len(overlaps) > 0 && !force {
-		return &CommitResult{Conflicts: overlapConflicts(overlaps)}, "", nil
+		return e.refusedOverlaps(overlaps), "", nil
 	}
 	if !force {
 		conflicts, err := e.structuralPreSaveConflicts()
@@ -336,7 +335,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 			return nil, "", fmt.Errorf("commit structural preflight: %w", err)
 		}
 		if len(conflicts) != 0 {
-			return &CommitResult{Conflicts: conflicts}, "", nil
+			return e.refusedStale(conflicts, nil), "", nil
 		}
 	}
 
@@ -414,10 +413,9 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	if err != nil {
 		return nil, "", err
 	}
-	conflicts = append(conflicts, stale...)
 
-	if len(conflicts) > 0 && !force {
-		return &CommitResult{Conflicts: conflicts}, "", nil
+	if len(conflicts)+len(stale) > 0 && !force {
+		return e.refusedStale(conflicts, stale), "", nil
 	}
 
 	var previousMap map[string]any

@@ -97,10 +97,14 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 	origin := m.commitOrigin(req, window, remoteAddr, localAddr, networkInstance)
 	forced := contract.ForcedCommand(req)
 	var refusal string
+	var conflicts []contract.Conflict
 	var skipped int
 	check := func(ed contract.Editor) error {
 		validation, err := m.validateTransition(ed, req.Force)
 		if err != nil {
+			if conflicts = cli.RefusedConflicts(err); len(conflicts) > 0 {
+				return cli.ErrCommitNotApplied
+			}
 			return err
 		}
 		if text, blocked := cli.CommitRefusal(validation, req.Force, forced, operator); blocked {
@@ -134,6 +138,9 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 	if errors.Is(err, cli.ErrCommitNotApplied) {
 		if refusal != "" {
 			return webCommitAnswer{refusal: refusal}, nil
+		}
+		if len(conflicts) > 0 {
+			return webCommitAnswer{conflicts: conflicts}, nil
 		}
 		return notAppliedAnswer(req, result), nil
 	}
@@ -186,8 +193,7 @@ func (m *EditorManager) CommitNow(username string) (string, error) {
 		return "", errors.New(answer.refusal)
 	}
 	if len(answer.conflicts) > 0 {
-		var tb textbuf.Buffer
-		return "", errors.New(tb.Str("commit conflicts with ").Int(int64(len(answer.conflicts))).Str(" change(s) of other users").String())
+		return "", errors.New(cli.ConflictsText(terminalConflictsHeading, answer.conflicts))
 	}
 	if !answer.applied {
 		return "", errors.New(answer.message)
@@ -271,6 +277,9 @@ func (m *EditorManager) verifyCommitFrom(username, remoteAddr, localAddr, networ
 	us.mu.Lock()
 	defer us.mu.Unlock()
 	if err := us.editor.VerifySession(); err != nil {
+		if conflicts := cli.RefusedConflicts(err); len(conflicts) > 0 {
+			return webCommitAnswer{conflicts: conflicts}, nil
+		}
 		return webCommitAnswer{}, err
 	}
 	m.mu.RLock()

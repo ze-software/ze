@@ -1286,10 +1286,12 @@ func (e *Editor) detectConflicts() ([]Conflict, error) {
 	return overlapConflicts(overlaps), nil
 }
 
-// liveOverlap is one LIVE conflict together with the other session's pending
-// change that causes it, which a forced commit discards (AC-32).
+// liveOverlap is one LIVE conflict together with the two pending changes that
+// cause it: that of this session, and the other session's, which a forced
+// commit discards (AC-32).
 type liveOverlap struct {
 	conflict Conflict
+	mine     config.PendingChange
 	other    config.PendingChange
 }
 
@@ -1331,6 +1333,7 @@ func (e *Editor) liveOverlaps() ([]liveOverlap, error) {
 						OtherValue: pendingConflictValue(e.schema, other),
 						OtherUser:  otherUser,
 					},
+					mine:  mine,
 					other: other,
 				})
 			}

@@ -58,6 +58,13 @@ func artifactSessionCommands(id, name string) editor.SessionCommands {
 	}
 }
 
+// artifactSessionConflicts is the refusal of a commit over conflicts, with the
+// commands of the session that answer it.
+func artifactSessionConflicts(conflicts []editor.Conflict, commands editor.SessionCommands) error {
+	why := strings.TrimRight(editor.ConflictsText("No committed configuration changed.\n", conflicts), "\n")
+	return opererr.New("The artifact session has conflicting changes.", why, commands.ConflictAnswers(conflicts))
+}
+
 // artifactSessionOperation reopens native account/local-origin records for
 // every explicit operation. Storage owns those records; no Editor survives a
 // callback and committed reads never implicitly enter this session path.
@@ -89,7 +96,8 @@ func artifactSessionOperation(action string) artifactOperation {
 			}
 			defer func() { err = errors.Join(err, ed.Close()) }()
 			ed.SetDraftClearCommand(artifactDraftClear(artifactValue(args, "artifact"), name))
-			ed.SetSessionCommands(artifactSessionCommands(artifactValue(args, "artifact"), name))
+			commands := artifactSessionCommands(artifactValue(args, "artifact"), name)
+			ed.SetSessionCommands(commands)
 			ed.SetSession(editor.NewEditSession(user, "local"))
 			var warnings []string
 			ed.SetReplacedReport(func(text string) { warnings = append(warnings, text) })
@@ -161,6 +169,9 @@ func artifactSessionOperation(action string) artifactOperation {
 				}
 				candidate, err := ed.CommitCandidate(args.Flag("force"))
 				if err != nil {
+					if conflicts := editor.RefusedConflicts(err); len(conflicts) > 0 {
+						return artifactSessionConflicts(conflicts, commands)
+					}
 					return err
 				}
 				validation := validator.ValidateTransition(ed.OriginalContent(), candidate)
@@ -182,8 +193,7 @@ func artifactSessionOperation(action string) artifactOperation {
 					return err
 				}
 				if len(committed.Conflicts) > 0 {
-					return opererr.New("The artifact session has conflicting changes.",
-						"No committed configuration changed; inspect and reconcile the saved session before retrying.", "ze request config artifact session changes help")
+					return artifactSessionConflicts(committed.Conflicts, commands)
 				}
 				if committed.Applied > 0 {
 					if err := ed.NotifyReload(); err != nil {

@@ -66,9 +66,11 @@ type Conflict struct {
 	OtherUser     string
 	OtherValue    string
 	PreviousValue string
-	// Fix is the command that resolves this conflict, when one command does.
-	// Empty means the operator re-sets the contested value, the resolution
-	// every whole-leaf conflict shares.
+	// Fix names the commands that resolve this conflict, as the user of the
+	// session types them, and says what each does. A session commit sets it on
+	// every conflict. Setting the contested value again resolves none. A delta
+	// commit has no such commands and leaves it empty for a whole leaf and for
+	// a rename.
 	Fix string
 
 	// The editor (package cli) fills the fields below. The terminal and the web

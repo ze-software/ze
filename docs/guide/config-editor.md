@@ -583,14 +583,32 @@ web terminal, the web CLI bar and the web editor's Commit button all print the
 `fix:` line, and `discard <path>` works on each of them: in the web terminal
 and the CLI bar, `discard` alone or `discard all` drops every change, and a
 path holding none of your pending changes is refused with the command that
-lists them. The closing "Re-set conflicting values to resolve." is printed
-only when a contested leaf value is among the conflicts. A leaf you set or
-delete below an entry you renamed is judged against the committed value at
-the old name, so a rename followed by an edit commits with no conflict when
-nobody else committed.
+lists them.
+
+Every other conflict has a `fix:` line too, with the commands that end it:
+
+| Conflict | Fix |
+|----------|-----|
+| STALE, on a setting | `commit now force applies your change, or discard <path> drops your changes there` |
+| LIVE | `commit now force applies your change and discards theirs, or discard <path> drops your changes there` |
+| STALE, on a rename whose source is gone or whose new name is taken | `discard <path> drops your changes there` |
+
+The `<path>` of a LIVE conflict is that of your own change. A LIVE conflict also
+ends when the other user commits or discards the change. Your commit is then
+judged against what is committed. A forced commit applies all of your changes or
+none, so the `fix:` line of a change that no longer fits the committed
+configuration, a rename or a leaf-list member for example, does not name force,
+and neither do the STALE lines beside it. A session in an
+artifact names the `ze request config artifact session` commands instead. Its
+discard drops every change of the session.
+
+A leaf you set or delete below an entry you renamed is judged against the
+committed value at the old name, so a rename followed by an edit commits with no
+conflict when nobody else committed.
 <!-- source: internal/component/cli/editor_commit.go -- memberOpStaleConflict, memberOpFix, insertSummary, memberOpConflicts, structuralOpUnderDiscard, committedPathOf -->
-<!-- source: internal/component/cli/model_commands_commit.go -- commitConflictsText -->
-<!-- source: internal/component/web/cli_terminal.go -- runWebDiscard, formatCommitConflicts -->
+<!-- source: internal/component/cli/conflicts_text.go -- ConflictsText, conflictFix, discardPathOf, refusedOverlaps, refusedStale -->
+<!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionConflicts -->
+<!-- source: internal/component/web/cli_terminal.go -- runWebDiscard, terminalCommitOutput -->
 <!-- source: internal/component/web/editor.go -- EditorManager.DiscardPath -->
 <!-- source: internal/component/web/handler_config_commit.go -- handleCommitPost -->
 <!-- source: internal/component/config/change_file.go -- PendingChange.Summary -->

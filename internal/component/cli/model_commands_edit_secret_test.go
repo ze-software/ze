@@ -108,11 +108,11 @@ func TestSSHCLISetStillEchoesAValueTheSchemaDoesNotMark(t *testing.T) {
 // VALIDATES: the LIVE conflict line names the contested path and neither value.
 // PREVENTS: the conflict report publishing a credential, including the one
 // ANOTHER operator typed. Conflict.MyValue and Conflict.OtherValue were the raw
-// leaf values, and six renderers write them: the SSH CLI commit and load
-// reports, the web CLI bar, the web CLI terminal and the web commit handler.
+// leaf values, and ConflictsText writes them on every surface: the terminal,
+// the web CLI bar, the web terminal, the commit modal and the artifact session.
 //
 // The path stays in the clear, so the operator still learns which leaf is
-// contested and can re-set it.
+// contested and can discard it.
 func TestCommitConflictNeverEchoesASecret(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "test.conf")
 	require.NoError(t, os.WriteFile(configPath, []byte(testValidBGPConfig), 0o600))

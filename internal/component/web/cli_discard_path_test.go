@@ -198,8 +198,7 @@ func TestWebTerminalMemberConflictFixLine(t *testing.T) {
 // TestWebCommitButtonMemberConflictFixLine proves that the web editor's
 // Commit button renders a member conflict with its fix line.
 // VALIDATES: round-6 ISSUE 2, the Commit button.
-// PREVENTS: handleCommitPost rendering `want "...", other () has "..."` with
-// no command that resolves the conflict.
+// PREVENTS: a commit modal with no command that resolves the conflict.
 func TestWebCommitButtonMemberConflictFixLine(t *testing.T) {
 	mgr, _ := memberConflictManager(t)
 	renderer, err := newHubRenderer()

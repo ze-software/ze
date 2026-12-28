@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/aaa/httpsession"
+	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -168,7 +169,7 @@ func handleCommitPost(w http.ResponseWriter, r *http.Request, mgr *EditorManager
 	if len(answer.conflicts) > 0 {
 		// One renderer for every web surface, so the Commit button prints
 		// each conflict's fix line as the terminal and the CLI bar do.
-		msg := formatCommitConflicts("Commit conflicts:\n", answer.conflicts)
+		msg := cli.ConflictsText(modalConflictsHeading, answer.conflicts)
 
 		if r.Header.Get("HX-Request") == htmxRequestTrue {
 			writeCommitModal(w, renderer, msg, mgr.ChangeCount(username))

@@ -807,13 +807,21 @@ func executeTerminalCommit(mgr *EditorManager, username string, cmd cliCommand) 
 	return terminalCommitOutput(answer, err)
 }
 
+// The headings of a commit that conflicts refused, in the terminal and in the
+// commit modal. terminalCommandFailed knows the refusal by them, so each MUST
+// stay the first text of the answer.
+const (
+	terminalConflictsHeading = "commit conflicts:\n"
+	modalConflictsHeading    = "Commit conflicts:\n"
+)
+
 func terminalCommitOutput(answer webCommitAnswer, err error) string {
 	if err != nil {
 		var tb textbuf.Buffer
 		return tb.Str("error: ").Err(err).String()
 	}
 	if len(answer.conflicts) > 0 {
-		return formatCommitConflicts("commit conflicts:\n", answer.conflicts)
+		return cli.ConflictsText(terminalConflictsHeading, answer.conflicts)
 	}
 	if answer.refusal != "" {
 		return answer.refusal
@@ -872,19 +880,6 @@ func discardEveryChange(mgr *EditorManager, username string) (string, error) {
 		return "", err
 	}
 	return terminalOutputChangesDiscarded, nil
-}
-
-// formatCommitConflicts renders the conflicts that refused a commit.
-func formatCommitConflicts(heading string, conflicts []contract.Conflict) string {
-	var msg textbuf.Buffer
-	msg.Str(heading)
-	for _, c := range conflicts {
-		msg.Str("  ").Str(c.Path).Str(": want ").Quoted(c.MyValue).Str(", other (").Str(c.OtherUser).Str(") has ").Quoted(c.OtherValue).Byte('\n')
-		if c.Fix != "" {
-			msg.Str("    fix: ").Str(c.Fix).Byte('\n')
-		}
-	}
-	return msg.String()
 }
 
 // HandleCLIModeToggle returns a POST handler for /cli/mode that toggles
