@@ -279,7 +279,7 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 	// Stop and start the sessions bound to it even if their settings stay equal.
 	disturbed := req.DisturbedAddresses
 	peersDiffer := bgpOperationPeersDiffer(activePeers, candidatePeers)
-	blockAddedOrRemoved := (len(activeRoot) == 0) != (len(candidateRoot) == 0)
+	blockAddedOrRemoved := isInstanceRoot && (len(activeRoot) == 0) != (len(candidateRoot) == 0)
 	blockRemoved := isInstanceRoot && len(activeRoot) > 0 && len(candidateRoot) == 0
 	placementGiven := isInstanceRoot && len(candidateRoot) > 0 && (req.Diff.Table != 0 || len(req.Diff.Interfaces) > 0)
 	var placementSpec json.RawMessage
@@ -302,7 +302,7 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 			return nil, nil
 		}
 	} else {
-		if !touchesPeer && len(disturbed) == 0 && !bgpImportLayersChanged(activePeers, candidatePeers) && !peersDiffer && !blockAddedOrRemoved {
+		if !touchesPeer && len(disturbed) == 0 && !bgpImportLayersChanged(activePeers, candidatePeers) && !peersDiffer {
 			return nil, nil
 		}
 	}

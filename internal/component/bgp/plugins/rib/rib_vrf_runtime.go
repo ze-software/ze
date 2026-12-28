@@ -311,8 +311,9 @@ func (rp *ribPlugin) newConfigTx() *sdk.ConfigTx[ribPluginConfig] {
 		if err := rp.installConfig(cfg); err != nil {
 			return err
 		}
-		rp.mu.Lock()
 		cfgCopy := cfg
+		running.Store(&cfgCopy)
+		rp.mu.Lock()
 		rp.runningCfg = &cfgCopy
 		rp.installEpoch++
 		rp.mu.Unlock()

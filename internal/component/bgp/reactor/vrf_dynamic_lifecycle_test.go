@@ -109,8 +109,11 @@ func TestBGPLiveInstanceAddDrainRemove(t *testing.T) {
 	require.NoError(t, err)
 	bluePeerRaw, err := json.Marshal(map[string]any{
 		"connection": map[string]any{
-			"remote": map[string]any{"ip": "192.0.2.30", "as": 65201},
+			"remote": map[string]any{"ip": "192.0.2.30"},
 			"local":  map[string]any{"ip": "192.0.2.3"},
+		},
+		"session": map[string]any{
+			"asn": map[string]any{"local": "65200", "remote": "65201"},
 		},
 	})
 	require.NoError(t, err)
@@ -129,12 +132,15 @@ func TestBGPLiveInstanceAddDrainRemove(t *testing.T) {
 
 	blueReconcileTree, err := json.Marshal(map[string]any{
 		"router-id": "192.0.2.3",
-		"local-as":  65200,
+		"session":   map[string]any{"asn": map[string]any{"local": "65200"}},
 		"peer": map[string]any{
 			"p1": map[string]any{
 				"connection": map[string]any{
-					"remote": map[string]any{"ip": "192.0.2.30", "as": 65201},
+					"remote": map[string]any{"ip": "192.0.2.30"},
 					"local":  map[string]any{"ip": "192.0.2.3"},
+				},
+				"session": map[string]any{
+					"asn": map[string]any{"local": "65200", "remote": "65201"},
 				},
 			},
 		},
