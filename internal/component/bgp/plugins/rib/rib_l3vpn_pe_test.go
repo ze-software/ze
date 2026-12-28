@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	cmdupdate "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/update"
+	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -1181,4 +1182,144 @@ func TestL3VPNBGPVRFReselectsImportedRouteWhenDefaultTableResolves(t *testing.T)
 		}
 		return slices.Equal(best.Labels, []uint32{211}) && best.NextHopTableID == ni.DefaultTableID
 	}, 2*time.Second, 10*time.Millisecond, "VRF Loc-RIB must install imported VPN route once table 254 resolves its next hop")
+}
+
+type failingThenOKL3VPNSink struct {
+	mu       sync.Mutex
+	failErr  error
+	attempts []rpc.UpdateRouteInput
+}
+
+func (s *failingThenOKL3VPNSink) UpdateRoute(_ context.Context, input rpc.UpdateRouteInput) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.attempts = append(s.attempts, input)
+	return s.failErr
+}
+
+func (s *failingThenOKL3VPNSink) setErr(err error) {
+	s.mu.Lock()
+	s.failErr = err
+	s.mu.Unlock()
+}
+
+func (s *failingThenOKL3VPNSink) snapshot() []rpc.UpdateRouteInput {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.attempts)
+}
+
+// VALIDATES: When local VRF routes export before any backbone BGP peer exists
+// (returning ErrNoPeersMatch), ctrl.originatedVPN stays empty and a subsequent
+// peer-up on the default manager retries export to "*" and re-offers already-
+// originated VPN routes to newly established peers.
+// PREVENTS: silent startup loss of customer VPN advertisements when connected/
+// static routes arrive before BGP peers register or establish.
+func TestL3VPNPeerUpRetriesAfterNoPeersMatch(t *testing.T) {
+	const tableID = uint32(1011)
+	tables := locrib.DefaultTables()
+	locVRF, err := tables.Table(tableID)
+	require.NoError(t, err)
+
+	custPfx := netip.MustParsePrefix("10.201.1.0/24")
+	staticProto := redistevents.RegisterProtocol("static")
+	locVRF.Remove(family.IPv4Unicast, custPfx, staticProto, 0)
+	t.Cleanup(func() {
+		locVRF.Remove(family.IPv4Unicast, custPfx, staticProto, 0)
+	})
+
+	vrfs := map[string]l3vpnTestVRFSpec{
+		"red": {tableID: tableID, hasBGP: false, rd: "65000:10", imp: []string{"65000:10"}, exp: []string{"65000:10"}},
+	}
+	rp := setupTestL3VPNPlugin(t, buildL3VPNTestSections(false, vrfs), &fakeL3VPNMPLSClient{}, &recordingL3VPNUpdateSink{})
+	sink := &failingThenOKL3VPNSink{failErr: route.ErrNoPeersMatch}
+	rp.setL3VPNUpdateSink(sink)
+
+	defaultMgr, ok := rp.ribForInstance("")
+	require.True(t, ok)
+
+	locVRF.Insert(family.IPv4Unicast, custPfx, locrib.Path{Source: staticProto, NextHop: netip.MustParseAddr("192.0.2.1")})
+
+	ctrl := rp.l3vpnController(false)
+	require.NotNil(t, ctrl)
+	key := localCustomerKey{vrfName: "red", fam: family.IPv4Unicast, pfx: custPfx}
+
+	require.Eventually(t, func() bool {
+		return len(sink.snapshot()) >= 1
+	}, 2*time.Second, 10*time.Millisecond, "initial export must attempt UpdateRoute before peers exist")
+
+	ctrl.mu.Lock()
+	_, originatedBefore := ctrl.originatedVPN[key]
+	ctrl.mu.Unlock()
+	assert.False(t, originatedBefore, "ErrNoPeersMatch must leave ctrl.originatedVPN empty")
+
+	// Clear error and simulate first peer coming up; must retry with "*".
+	sink.setErr(nil)
+	beforeRetry := len(sink.snapshot())
+	defaultMgr.notifyL3VPNPeerUp(netip.MustParseAddr("10.255.0.3"))
+
+	gotRetry := sink.snapshot()[beforeRetry:]
+	require.Len(t, gotRetry, 1)
+	assert.Equal(t, "*", gotRetry[0].PeerSelector)
+	assert.Contains(t, gotRetry[0].Command, "nlri ipv4/mpls-vpn add")
+
+	ctrl.mu.Lock()
+	_, originatedAfter := ctrl.originatedVPN[key]
+	ctrl.mu.Unlock()
+	assert.True(t, originatedAfter, "retry after peer-up must record originatedVPN")
+
+	// Second peer coming up later must receive targeted re-offer.
+	beforeSecond := len(sink.snapshot())
+	defaultMgr.notifyL3VPNPeerUp(netip.MustParseAddr("10.255.0.4"))
+	gotSecond := sink.snapshot()[beforeSecond:]
+	require.Len(t, gotSecond, 1)
+	assert.Equal(t, "10.255.0.4", gotSecond[0].PeerSelector)
+	assert.Contains(t, gotSecond[0].Command, "nlri ipv4/mpls-vpn add")
+}
+
+// VALIDATES: Non-BGP VRF L3VPN export skips IPv6 link-local (fe80::/64) and
+// loopback prefixes while still exporting routable customer IPv6 prefixes.
+// PREVENTS: fe80::/64 being advertised into ipv6/mpls-vpn.
+func TestL3VPNNonBGPSkipsLinkLocalExport(t *testing.T) {
+	const tableID = uint32(1012)
+	tables := locrib.DefaultTables()
+	locVRF, err := tables.Table(tableID)
+	require.NoError(t, err)
+
+	connProto := redistevents.RegisterProtocol("connected")
+	llPfx := netip.MustParsePrefix("fe80::/64")
+	guaPfx := netip.MustParsePrefix("fd00:201:1::/64")
+	locVRF.Remove(family.IPv6Unicast, llPfx, connProto, 0)
+	locVRF.Remove(family.IPv6Unicast, guaPfx, connProto, 0)
+	t.Cleanup(func() {
+		locVRF.Remove(family.IPv6Unicast, llPfx, connProto, 0)
+		locVRF.Remove(family.IPv6Unicast, guaPfx, connProto, 0)
+	})
+
+	vrfs := map[string]l3vpnTestVRFSpec{
+		"red": {tableID: tableID, hasBGP: false, rd: "65000:10", imp: []string{"65000:10"}, exp: []string{"65000:10"}},
+	}
+	sink := &recordingL3VPNUpdateSink{}
+	rp := setupTestL3VPNPlugin(t, buildL3VPNTestSections(false, vrfs), &fakeL3VPNMPLSClient{}, sink)
+	_ = rp
+
+	locVRF.Insert(family.IPv6Unicast, llPfx, locrib.Path{Source: connProto, Interface: "dumred"})
+	locVRF.Insert(family.IPv6Unicast, guaPfx, locrib.Path{Source: connProto, Interface: "dumred"})
+
+	ctrl := rp.l3vpnController(false)
+	require.NotNil(t, ctrl)
+	guaKey := localCustomerKey{vrfName: "red", fam: family.IPv6Unicast, pfx: guaPfx}
+	llKey := localCustomerKey{vrfName: "red", fam: family.IPv6Unicast, pfx: llPfx}
+
+	require.Eventually(t, func() bool {
+		ctrl.mu.Lock()
+		_, ok := ctrl.originatedVPN[guaKey]
+		ctrl.mu.Unlock()
+		return ok
+	}, 2*time.Second, 10*time.Millisecond, "GUA IPv6 customer prefix must export to ipv6/mpls-vpn")
+
+	ctrl.mu.Lock()
+	_, llExported := ctrl.originatedVPN[llKey]
+	ctrl.mu.Unlock()
+	assert.False(t, llExported, "link-local fe80::/64 must never be exported into ipv6/mpls-vpn")
 }

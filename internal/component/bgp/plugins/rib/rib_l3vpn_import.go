@@ -822,6 +822,9 @@ func (ctrl *l3vpnPEController) syncCEOrigination(vrfName string, fam family.Fami
 		if !existed {
 			return
 		}
+		if !prev.sent {
+			return
+		}
 		cmd := formatHexWithdrawCommand(fam, prev.nlri)
 		if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
 			NetworkInstance: vrfName,
@@ -851,7 +854,7 @@ func (ctrl *l3vpnPEController) syncCEOrigination(vrfName string, fam family.Fami
 	attrHash := h.Sum64()
 
 	if existed {
-		if prev.attrHash == attrHash {
+		if prev.sent && prev.attrHash == attrHash {
 			return
 		}
 	}
@@ -863,22 +866,79 @@ func (ctrl *l3vpnPEController) syncCEOrigination(vrfName string, fam family.Fami
 	}
 	nlriBytes := slices.Clone(nlriScratch[:n])
 	cmd := formatHexAnnounceCommand(fam, strippedWire, nlriBytes)
-	if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
+	sendErr := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
 		NetworkInstance: vrfName,
 		PeerSelector:    "*",
 		Command:         cmd,
-	}); err != nil {
-		ctrl.reportUpdateRouteError("ce-announce", vrfName, fam, pfx, err)
-		return
+	})
+	if sendErr != nil {
+		ctrl.reportUpdateRouteError("ce-announce", vrfName, fam, pfx, sendErr)
+		if !isNoPeersMatchError(sendErr) {
+			return
+		}
 	}
+	delivered := sendErr == nil
 
 	ctrl.mu.Lock()
 	ctrl.originatedCE[key] = originatedCEState{
-		fam:      fam,
-		nlri:     nlriBytes,
-		attrHash: attrHash,
+		fam:          fam,
+		nlri:         nlriBytes,
+		strippedWire: slices.Clone(strippedWire),
+		attrHash:     attrHash,
+		sent:         delivered,
 	}
 	ctrl.mu.Unlock()
+}
+
+func (ctrl *l3vpnPEController) resyncVRFCEOriginations(vrfName string, peer netip.Addr) {
+	type pendingCE struct {
+		key   originatedCEKey
+		state originatedCEState
+	}
+	ctrl.mu.Lock()
+	sink := ctrl.updateSink
+	var items []pendingCE
+	for k, st := range ctrl.originatedCE {
+		if k.vrfName == vrfName {
+			items = append(items, pendingCE{key: k, state: st})
+		}
+	}
+	ctrl.mu.Unlock()
+
+	if sink == nil {
+		return
+	}
+	peerSel := ""
+	if peer.IsValid() {
+		peerSel = peer.String()
+	}
+	for _, it := range items {
+		sel := peerSel
+		if !it.state.sent {
+			sel = "*"
+		}
+		if sel == "" {
+			continue
+		}
+		cmd := formatHexAnnounceCommand(it.state.fam, it.state.strippedWire, it.state.nlri)
+		sendErr := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
+			NetworkInstance: vrfName,
+			PeerSelector:    sel,
+			Command:         cmd,
+		})
+		if sendErr != nil {
+			ctrl.reportUpdateRouteError("ce-announce", vrfName, it.state.fam, it.key.pfx, sendErr)
+			continue
+		}
+		if !it.state.sent {
+			ctrl.mu.Lock()
+			if cur, still := ctrl.originatedCE[it.key]; still && cur.attrHash == it.state.attrHash {
+				cur.sent = sendErr == nil
+				ctrl.originatedCE[it.key] = cur
+			}
+			ctrl.mu.Unlock()
+		}
+	}
 }
 
 func (ctrl *l3vpnPEController) clearVRFCEOriginations(vrfName string) {
@@ -891,7 +951,9 @@ func (ctrl *l3vpnPEController) clearVRFCEOriginations(vrfName string) {
 	var todo []pendingWithdraw
 	for k, st := range ctrl.originatedCE {
 		if k.vrfName == vrfName {
-			todo = append(todo, pendingWithdraw{key: k, state: st})
+			if st.sent {
+				todo = append(todo, pendingWithdraw{key: k, state: st})
+			}
 			delete(ctrl.originatedCE, k)
 		}
 	}

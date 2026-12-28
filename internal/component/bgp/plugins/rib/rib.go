@@ -2101,6 +2101,9 @@ func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransiti
 	if t.attachedDestination() {
 		r.launchPeerUpReplay(t.owner, t.addr.String(), false, nil, 0, true)
 	}
+	if t.becameUp() || t.attachedDestination() {
+		r.notifyL3VPNPeerUp(t.addr)
+	}
 }
 
 // attachedDestination reports whether the event tells a RIB that has just

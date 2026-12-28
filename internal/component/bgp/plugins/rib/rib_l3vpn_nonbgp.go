@@ -33,6 +33,28 @@ type nonBGPLocEvent struct {
 	pfx     netip.Prefix
 }
 
+type l3vpnPeerUpEvent struct {
+	instance string
+	peer     netip.Addr
+}
+
+func isNonExportableL3VPNPrefix(pfx netip.Prefix) bool {
+	if !pfx.IsValid() {
+		return true
+	}
+	addr := pfx.Addr().Unmap()
+	if addr.IsLoopback() {
+		return true
+	}
+	if addr.IsLinkLocalUnicast() {
+		return true
+	}
+	if addr.IsMulticast() {
+		return true
+	}
+	return addr.Is4() && addr.As4()[0] == 0
+}
+
 type nonBGPForkEntry struct {
 	proto      redistevents.ProtocolID
 	protoName  string
@@ -69,6 +91,7 @@ type nonBGPQueue struct {
 	mu                sync.Mutex
 	pending           map[nonBGPLocEvent]struct{}
 	order             []nonBGPLocEvent
+	peerUps           []l3vpnPeerUpEvent
 	reevaluateExports bool
 	reevaluateImports bool
 	wake              chan struct{}
@@ -143,6 +166,20 @@ func (ctrl *l3vpnPEController) enqueueDefaultTableImportReeval() {
 	}
 }
 
+func (ctrl *l3vpnPEController) enqueuePeerUpResync(instance string, peer netip.Addr) {
+	ctrl.mu.Lock()
+	ctrl.startNonBGPWorkerLocked()
+	ctrl.mu.Unlock()
+	q := queueForController(ctrl)
+	q.mu.Lock()
+	q.peerUps = append(q.peerUps, l3vpnPeerUpEvent{instance: instance, peer: peer})
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (ctrl *l3vpnPEController) runNonBGPWorker() {
 	defer ctrl.wg.Done()
 	defer deleteQueueForController(ctrl)
@@ -153,14 +190,16 @@ func (ctrl *l3vpnPEController) runNonBGPWorker() {
 			q.mu.Lock()
 			doExports := q.reevaluateExports
 			doImports := q.reevaluateImports
+			peerUps := q.peerUps
 			q.reevaluateExports = false
 			q.reevaluateImports = false
+			q.peerUps = nil
 			batch := q.order
 			q.order = nil
 			clear(q.pending)
 			q.mu.Unlock()
 
-			if !doExports && !doImports && len(batch) == 0 {
+			if !doExports && !doImports && len(batch) == 0 && len(peerUps) == 0 {
 				break
 			}
 
@@ -169,6 +208,12 @@ func (ctrl *l3vpnPEController) runNonBGPWorker() {
 					return
 				}
 				ctrl.processNonBGPLocChange(ev.tableID, ev.fam, ev.pfx)
+			}
+			for _, pu := range peerUps {
+				if ctrl.ctx.Err() != nil {
+					return
+				}
+				ctrl.handlePeerUpResync(pu.instance, pu.peer)
 			}
 			if doExports && ctrl.ctx.Err() == nil {
 				ctrl.reevaluateLocalExports()
@@ -286,7 +331,7 @@ func (ctrl *l3vpnPEController) processNonBGPLocChange(tableID uint32, fam family
 	if !isL3VPNUnicastFamily(fam) {
 		return
 	}
-	if !pfx.IsValid() {
+	if isNonExportableL3VPNPrefix(pfx) {
 		return
 	}
 	vcfg, ok := ctrl.lookupVRFByTable(tableID)
@@ -624,6 +669,9 @@ func (ctrl *l3vpnPEController) applyNonBGPRouteBatch(batch *redistevents.RouteCh
 			continue
 		}
 		if !e.Prefix.IsValid() {
+			continue
+		}
+		if isNonExportableL3VPNPrefix(e.Prefix) {
 			continue
 		}
 		vcfg, ok := ctrl.lookupVRFByTable(e.Table)

@@ -300,8 +300,8 @@ func l3vpnConvergenceDiagnostics(ctx context.Context, lab interoplab.CheckerLab)
 		peer  string
 		cmd   []string
 	}{
-		{"frr vpnv4 unicast", peerFRR, []string{cmdVtysh, "-c", "show bgp vpnv4 unicast"}},
-		{"frr vpnv6 unicast", peerFRR, []string{cmdVtysh, "-c", "show bgp vpnv6 unicast"}},
+		{"frr ipv4 vpn", peerFRR, []string{cmdVtysh, "-c", "show bgp ipv4 vpn"}},
+		{"frr ipv6 vpn", peerFRR, []string{cmdVtysh, "-c", "show bgp ipv6 vpn"}},
 		{"frr mpls table", peerFRR, []string{cmdVtysh, "-c", "show mpls table"}},
 		{"ze show rib", "ze", zeCommand("show rib")},
 		{"ze show bgp peer", "ze", zeCommand("show bgp peer")},
@@ -312,7 +312,7 @@ func l3vpnConvergenceDiagnostics(ctx context.Context, lab interoplab.CheckerLab)
 	out.Str("--- l3vpn convergence diagnostics ---")
 	for _, p := range probes {
 		out.Byte('\n').Str("=== ").Str(p.label).Str(" ===\n")
-		ans, qerr := lab.Query(ctx, p.peer, p.cmd, nil)
+		ans, qerr := queryAnswered(ctx, lab, p.peer, p.cmd)
 		if qerr != nil {
 			out.Str("error: ").Err(qerr)
 			if ans != "" {

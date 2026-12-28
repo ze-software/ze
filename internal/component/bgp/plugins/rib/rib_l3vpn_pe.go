@@ -268,9 +268,11 @@ type originatedCEKey struct {
 }
 
 type originatedCEState struct {
-	fam      family.Family
-	nlri     []byte
-	attrHash uint64
+	fam          family.Family
+	nlri         []byte
+	strippedWire []byte
+	attrHash     uint64
+	sent         bool
 }
 
 func newL3VPNPEController(rp *ribPlugin) *l3vpnPEController {
@@ -695,6 +697,37 @@ func (rp *ribPlugin) shutdownL3VPN() {
 		return
 	}
 	ctrl.shutdown()
+}
+
+// notifyL3VPNPeerUp triggers re-evaluation/re-origination of pending L3VPN VPNv4/VPNv6
+// or VRF CE routes when a BGP peer transitions up or attaches after local routes arrived.
+func (r *RIBManager) notifyL3VPNPeerUp(peer netip.Addr) {
+	if r == nil {
+		return
+	}
+	st, ok := loadL3VPNManagerState(r)
+	if !ok {
+		return
+	}
+	st.mu.Lock()
+	ctrl := st.ctrl
+	instance := st.instance
+	st.mu.Unlock()
+	if ctrl == nil {
+		return
+	}
+	if !ctrl.ready.Load() {
+		return
+	}
+	isMock := ctrl.rp == nil
+	if !isMock {
+		isMock = ctrl.rp.plugin == nil
+	}
+	if isMock {
+		ctrl.handlePeerUpResync(instance, peer)
+		return
+	}
+	ctrl.enqueuePeerUpResync(instance, peer)
 }
 
 func (ctrl *l3vpnPEController) shutdown() {

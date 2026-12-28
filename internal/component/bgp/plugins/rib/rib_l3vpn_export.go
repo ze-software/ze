@@ -8,13 +8,16 @@ package rib
 
 import (
 	"encoding/hex"
+	"errors"
 	"hash/fnv"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
@@ -295,6 +298,10 @@ func (ctrl *l3vpnPEController) exportCustomerRoute(vrfName string, fam family.Fa
 }
 
 func (ctrl *l3vpnPEController) originateVPNRoute(vrfName string, vcfg *l3vpnVRFConfig, vpnLabel uint32, fam family.Family, pfx netip.Prefix, entry *storage.RouteEntry, isCE bool) {
+	ctrl.originateVPNRouteTo(vrfName, vcfg, vpnLabel, fam, pfx, entry, isCE, "")
+}
+
+func (ctrl *l3vpnPEController) originateVPNRouteTo(vrfName string, vcfg *l3vpnVRFConfig, vpnLabel uint32, fam family.Family, pfx netip.Prefix, entry *storage.RouteEntry, isCE bool, peerSelector string) {
 	vpnFam := family.Family{AFI: fam.AFI, SAFI: family.SAFIVPN}
 	var nlriScratch [36]byte
 	n := writeVPNWireNLRI(nlriScratch[:], vcfg.rd, vpnLabel, pfx)
@@ -322,30 +329,38 @@ func (ctrl *l3vpnPEController) originateVPNRoute(vrfName string, vcfg *l3vpnVRFC
 		return
 	}
 
-	if existed {
-		if prev.label == vpnLabel && prev.attrHash == attrHash && slices.Equal(prev.nlri, nlriBytes) {
-			return
-		}
-		// If RD or allocated VPN label changed for this key, withdraw the old NLRI first.
-		if !slices.Equal(prev.nlri, nlriBytes) {
-			delCmd := formatHexWithdrawCommand(prev.fam, prev.nlri)
-			if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
-				NetworkInstance: "",
-				PeerSelector:    "*",
-				Command:         delCmd,
-			}); err != nil {
-				ctrl.reportUpdateRouteError("withdraw-before-relabel", vrfName, prev.fam, pfx, err)
+	targeted := peerSelector != ""
+	if !targeted {
+		if existed {
+			if prev.label == vpnLabel && prev.attrHash == attrHash && slices.Equal(prev.nlri, nlriBytes) {
+				return
+			}
+			// If RD or allocated VPN label changed for this key, withdraw the old NLRI first.
+			if !slices.Equal(prev.nlri, nlriBytes) {
+				delCmd := formatHexWithdrawCommand(prev.fam, prev.nlri)
+				if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
+					NetworkInstance: "",
+					PeerSelector:    "*",
+					Command:         delCmd,
+				}); err != nil {
+					ctrl.reportUpdateRouteError("withdraw-before-relabel", vrfName, prev.fam, pfx, err)
+				}
 			}
 		}
+		peerSelector = "*"
 	}
 
 	cmd := formatHexAnnounceCommand(vpnFam, strippedWire, nlriBytes)
 	if err := sink.UpdateRoute(ctrl.ctx, rpc.UpdateRouteInput{
 		NetworkInstance: "",
-		PeerSelector:    "*",
+		PeerSelector:    peerSelector,
 		Command:         cmd,
 	}); err != nil {
 		ctrl.reportUpdateRouteError("vpn-announce", vrfName, vpnFam, pfx, err)
+		return
+	}
+
+	if targeted {
 		return
 	}
 
@@ -460,11 +475,30 @@ func (ctrl *l3vpnPEController) withdrawOriginatedVPNOnly(vrfName string, fam fam
 	incL3VPNWithdrawn()
 }
 
+func isNoPeersMatchError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, route.ErrNoPeersMatch) {
+		return true
+	}
+	return strings.Contains(err.Error(), "no peers match selector")
+}
+
 func (ctrl *l3vpnPEController) reportUpdateRouteError(op, vrfName string, fam family.Family, pfx netip.Prefix, err error) {
 	var msgBuf textbuf.Buffer
 	msgBuf.Str("l3vpn: UpdateRoute ").Str(op).Str(" failed for vrf ").Str(vrfName).
 		Byte(' ').Str(fam.String()).Byte(' ').Str(pfx.String()).Str(": ").Err(err)
 	msg := msgBuf.String()
+	if isNoPeersMatchError(err) {
+		logger().Debug(msg,
+			"op", op,
+			"vrf", vrfName,
+			"family", fam.String(),
+			"prefix", pfx.String(),
+			"error", err)
+		return
+	}
 	if ctrl.rp != nil {
 		if ctrl.rp.issues != nil {
 			_ = raiseTransientIssue(ctrl.rp.issues, codeDoctorBGPForwardRefused, vrfName, msg, fixShowErrors)
@@ -565,6 +599,100 @@ func (ctrl *l3vpnPEController) reevaluateLocalExports() {
 	for i := range items {
 		it := &items[i]
 		ctrl.exportCustomerRoute(it.key.vrfName, it.key.fam, it.key.pfx, &it.entry, it.isCE)
+		it.entry.Release()
+	}
+}
+
+func (ctrl *l3vpnPEController) reofferCustomerRouteToPeer(vrfName string, fam family.Family, pfx netip.Prefix, entry *storage.RouteEntry, isCE bool, peerSelector string) {
+	if entry == nil {
+		return
+	}
+	if !pfx.IsValid() {
+		return
+	}
+	if !ctrl.ready.Load() {
+		return
+	}
+	if peerSelector == "" {
+		return
+	}
+	vcfg, ok := ctrl.lookupVRFByName(vrfName)
+	if !ok {
+		return
+	}
+	if !vcfg.hasRD {
+		return
+	}
+	if len(vcfg.routeTargets.ExportWire) == 0 {
+		return
+	}
+	combinedECs, allowed := sanitizeCEExtCommunities(entry, vcfg.routeTargets.AllowCEWire, vcfg.routeTargets.ExportWire, isCE)
+	if !allowed {
+		return
+	}
+	cloned := entry.Clone()
+	if cloned == nil {
+		return
+	}
+	defer cloned.Release()
+	if err := overrideEntryExtCommunities(cloned, combinedECs); err != nil {
+		return
+	}
+	labels, err := ctrl.allocator.EnsureVRFLabels(ctrl.ctx, vcfg.tableID)
+	if err != nil {
+		return
+	}
+	vpnLabel := labels.IPv4
+	if fam.AFI == family.AFIIPv6 {
+		vpnLabel = labels.IPv6
+	}
+	if vpnLabel == 0 {
+		return
+	}
+	ctrl.originateVPNRouteTo(vrfName, &vcfg, vpnLabel, fam, pfx, cloned, isCE, peerSelector)
+}
+
+func (ctrl *l3vpnPEController) handlePeerUpResync(instance string, peer netip.Addr) {
+	if !ctrl.ready.Load() {
+		return
+	}
+	if instance != "" {
+		ctrl.resyncVRFCEOriginations(instance, peer)
+		return
+	}
+	type localItem struct {
+		key   localCustomerKey
+		entry storage.RouteEntry
+		isCE  bool
+		orig  bool
+	}
+	ctrl.mu.Lock()
+	var items []localItem
+	for k := range ctrl.localBest {
+		v := ctrl.localBest[k]
+		if cloned := v.entry.Clone(); cloned != nil {
+			_, alreadyOriginated := ctrl.originatedVPN[k]
+			items = append(items, localItem{
+				key:   k,
+				entry: *cloned,
+				isCE:  v.isCE,
+				orig:  alreadyOriginated,
+			})
+		}
+	}
+	ctrl.mu.Unlock()
+
+	peerSel := ""
+	if peer.IsValid() {
+		peerSel = peer.String()
+	}
+	for i := range items {
+		it := &items[i]
+		if !it.orig {
+			ctrl.exportCustomerRoute(it.key.vrfName, it.key.fam, it.key.pfx, &it.entry, it.isCE)
+		} else if peerSel != "" {
+			ctrl.reofferCustomerRouteToPeer(it.key.vrfName, it.key.fam, it.key.pfx, &it.entry, it.isCE, peerSel)
+		}
 		it.entry.Release()
 	}
 }

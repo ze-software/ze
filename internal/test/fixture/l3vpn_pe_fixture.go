@@ -678,6 +678,14 @@ func l3vpnCLIRunJSON(ctx context.Context, envSlice []string, cmd string, dst any
 	return nil
 }
 
+func l3vpnCanonicalRD(raw string) string {
+	rd, err := nlri.ParseRDString(raw)
+	if err != nil {
+		return raw
+	}
+	return rd.String()
+}
+
 func l3vpnVerifyNetworkInstanceRow(
 	rows []l3vpnNetworkInstanceRow,
 	name string,
@@ -686,6 +694,7 @@ func l3vpnVerifyNetworkInstanceRow(
 	wantImports []string,
 	wantExports []string,
 ) error {
+	wantCanonicalRD := l3vpnCanonicalRD(wantRD)
 	for i := range rows {
 		r := &rows[i]
 		if r.Name != name {
@@ -694,8 +703,8 @@ func l3vpnVerifyNetworkInstanceRow(
 		if r.TableID != wantTable {
 			return fmt.Errorf("network instance %s table-id = %d, want %d", name, r.TableID, wantTable)
 		}
-		if r.RouteDistinguisher != wantRD {
-			return fmt.Errorf("network instance %s route-distinguisher = %q, want %q", name, r.RouteDistinguisher, wantRD)
+		if r.RouteDistinguisher != wantCanonicalRD {
+			return fmt.Errorf("network instance %s route-distinguisher = %q, want %q", name, r.RouteDistinguisher, wantCanonicalRD)
 		}
 		if !slices.Equal(r.RouteTargetImport, wantImports) {
 			return fmt.Errorf("network instance %s route-target-import = %v, want %v", name, r.RouteTargetImport, wantImports)
@@ -795,7 +804,7 @@ func l3vpnAwaitPeerOriginatedStatic(ctx context.Context, stateFile string, wantS
 			if u.Family != l3vpnPEFamVPNv4 {
 				continue
 			}
-			if u.RD != l3vpnPERDStatic {
+			if u.RD != l3vpnCanonicalRD(l3vpnPERDStatic) {
 				continue
 			}
 			if u.Prefix != l3vpnPEStaticOwnPfx {
