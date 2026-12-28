@@ -21,8 +21,16 @@ import (
 // startReloadable starts ze on configFile, with a handle whose signals reach
 // the daemon inside the container. The caller MUST defer stopVPPProcess.
 func (v *vppIface) startReloadable(container, configFile string) (*running, *collector, error) {
+	return v.startReloadableWithEnv(container, configFile)
+}
+
+// startReloadableWithEnv starts ze on configFile with extra environment
+// variables and a handle whose signals reach the daemon inside the container.
+// The caller MUST defer stopVPPProcess.
+func (v *vppIface) startReloadableWithEnv(container, configFile string, extra ...interoplab.EnvironmentVariable) (*running, *collector, error) {
 	seen := newCollector(vppDaemonReadyLine)
 	spec := v.daemonExec(container, daemonRel(v.Goarch), configFile)
+	spec.Environment = append(spec.Environment, extra...)
 	daemon, err := startWatchedExec(v.ctx, v.Docker, spec, "ze> ", seen, v.Progress)
 	if err != nil {
 		return nil, nil, err

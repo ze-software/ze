@@ -70,7 +70,7 @@ func fixtureVPPIface(t *testing.T) *vppIface {
 }
 
 // VALIDATES: the shared table declares seven features and the standalone table
-// declares two interface features, each with unique names, required fields,
+// declares three interface features, each with unique names, required fields,
 // and non-overlapping configuration files.
 // PREVENTS: a new scenario added with a field left empty, which would probe
 // nothing and pass on the first poll.
@@ -78,8 +78,8 @@ func TestEveryScenarioNamesAFileAProbeAndANeedle(t *testing.T) {
 	if len(vppScenarios) != 7 {
 		t.Fatalf("the shared table holds %d scenarios, want 7", len(vppScenarios))
 	}
-	if len(standaloneScenarios) != 2 {
-		t.Fatalf("the standalone table holds %d scenarios, want 2", len(standaloneScenarios))
+	if len(standaloneScenarios) != 3 {
+		t.Fatalf("the standalone table holds %d scenarios, want 3", len(standaloneScenarios))
 	}
 
 	files := map[string]bool{}
@@ -303,9 +303,9 @@ func TestEvidenceIsBoundedAtTheSharedTail(t *testing.T) {
 
 // VALIDATES: VPPInterfaceFeatures derives from both the shared and standalone
 // interface scenario slices, selectVPPIfaceScenarios routes vlan-qos-reload,
-// interface-delete, and mpls-tap-reuse cleanly, unknown names return an
-// opererr listing all valid scenarios, and standalone containers never request
-// --privileged or SYS_ADMIN.
+// interface-delete, mpls-tap-reuse, and rsvpte-transit-swap cleanly, unknown
+// names return an opererr listing all valid scenarios, and standalone
+// containers never request --privileged or SYS_ADMIN.
 // PREVENTS: promoted standalone proofs disappearing from feature reporting or
 // scenario selection.
 func TestVPPIfaceSelectionIncludesStandaloneProofs(t *testing.T) {
@@ -313,7 +313,7 @@ func TestVPPIfaceSelectionIncludesStandaloneProofs(t *testing.T) {
 	if want := len(vppScenarios) + len(standaloneScenarios); len(features) != want {
 		t.Fatalf("VPPInterfaceFeatures returned %d features (%v), want %d", len(features), features, want)
 	}
-	for _, want := range []string{"vlan-qos-reload", "interface-delete", "mpls-tap-reuse"} {
+	for _, want := range []string{"vlan-qos-reload", "interface-delete", "mpls-tap-reuse", "rsvpte-transit-swap"} {
 		if !slices.Contains(features, want) {
 			t.Errorf("VPPInterfaceFeatures missing %q: %v", want, features)
 		}
@@ -351,11 +351,20 @@ func TestVPPIfaceSelectionIncludesStandaloneProofs(t *testing.T) {
 			len(onlyMPLS.shared), len(onlyMPLS.standalone), len(onlyMPLS.bgp))
 	}
 
+	onlyRSVPTE, err := selectVPPIfaceScenarios("rsvpte-transit-swap")
+	if err != nil {
+		t.Fatalf("select rsvpte-transit-swap: %v", err)
+	}
+	if len(onlyRSVPTE.shared) != 0 || len(onlyRSVPTE.standalone) != 1 || onlyRSVPTE.standalone[0].feature != "rsvpte-transit-swap" || len(onlyRSVPTE.bgp) != 0 {
+		t.Fatalf("rsvpte-transit-swap selection unexpected: shared=%d standalone=%d bgp=%d",
+			len(onlyRSVPTE.shared), len(onlyRSVPTE.standalone), len(onlyRSVPTE.bgp))
+	}
+
 	_, err = selectVPPIfaceScenarios("no-such-scenario")
 	if err == nil {
 		t.Fatal("unknown scenario name was accepted")
 	}
-	for _, want := range []string{"no-such-scenario", "vlan-qos-reload", "interface-delete", "mpls-tap-reuse"} {
+	for _, want := range []string{"no-such-scenario", "vlan-qos-reload", "interface-delete", "mpls-tap-reuse", "rsvpte-transit-swap"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("unknown scenario refusal missing %q: %v", want, err)
 		}

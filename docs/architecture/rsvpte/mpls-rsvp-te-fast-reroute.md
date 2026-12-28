@@ -127,6 +127,14 @@ endpoint or confirmation receiver; the routing lookup uses the merge point. An
 absent or unlabeled context is refused, and a terminal reserved-mark rule
 prevents fallback to the ordinary routing table.
 
+Because facility-backup `bypass` control traffic requires mark-selected kernel
+private tables (`TableID != 0`), `list bypass` carries `ze:backend "kernel"`
+and is refused under `interface { backend vpp }` at validate, commit, reload,
+and `ze doctor` (`doctor-dataplane-mismatch`), hidden from VPP CLI completion,
+and excluded alone at `ze start` under `LoadConfigForStart`. Head-end
+`tunnel/fast-reroute` requests stay unannotated and remain accepted on VPP.
+<!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- list bypass, container fast-reroute -->
+
 For transit swaps/pops and private-table bypasses (`TableID != 0`), synchronous
 native `mpls-fib` acceptance precedes an Up state or an advertised label:
 kernel refusal, including a conflicting route, prevents a new reservation from

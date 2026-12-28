@@ -12,6 +12,7 @@ package rsvpte
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -772,12 +774,39 @@ func (s *rsvpteTxState) attachEngine(e *engine, fib *busFIB) {
 	s.labelFIB = fib
 }
 
+// installAttachedEngine attaches e under s.mu, syncs it with the latest
+// activeCfg (preserving boundCfg.RouterID as restart-class), and reconciles
+// configured tunnels before releasing s.mu so a concurrent tx.apply() during
+// openTransport cannot leave e.cfg() stale.
+func (s *rsvpteTxState) installAttachedEngine(e *engine, fib *busFIB, boundCfg rsvpteConfig) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active := s.activeCfg
+	if active.RouterID.IsValid() && active.RouterID != boundCfg.RouterID {
+		s.log.Warn("rsvp-te: router-id change requires a restart; keeping the running router-id",
+			"code", codeDoctorRSVPTERouterIDRestart,
+			"running", boundCfg.RouterID, "configured", active.RouterID,
+			"fix", "ze request restart")
+	}
+	e.setConfig(active)
+	s.eng = e
+	s.labelFIB = fib
+	effective := e.cfg()
+	s.configuredTunnels = reconcileTunnels(s.log, s.lspTable, effective, s.eng, s.configuredTunnels)
+}
+
 func (s *rsvpteTxState) detachEngine() *engine {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	running := s.eng
 	s.eng = nil
 	return running
+}
+
+func (s *rsvpteTxState) currentEngine() *engine {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.eng
 }
 
 func (s *rsvpteTxState) currentLabelFIB() *busFIB {
@@ -889,87 +918,23 @@ func runRSVPTEEngine(conn net.Conn) int {
 		activated = true
 		workersMu.Unlock()
 
-		// Open the raw IP transport (protocol 46). On platforms without it, or
-		// without CAP_NET_RAW, the component stays up for config/show but cannot
-		// signal; this is logged rather than fatal.
-		var eng *engine
-		t, err := newTransport(cfg.RouterID)
-		if err != nil {
-			log.Warn("rsvp-te: raw IP transport unavailable, signaling disabled", "error", err)
-		} else {
-			loc := locrib.Default()
-			var remote routeSink
-			if loc == nil {
-				// Forked subprocess: locrib.Default() is nil; ship table-0
-				// ingress LSPs to the engine over route-install RPC bound to
-				// the plugin's run context so stopping unblocks in-flight RPCs.
-				remote = routeinstall.New(runCtx, p)
-			}
-			fib := &busFIB{bus: getEventBus(), loc: loc, remote: remote}
-			e := newEngine(t, lspTable, admission, fib, cfg, log)
-			e.drops.issues = reports
-			e.startPeerIdentity(ctx)
-			tx.attachEngine(e, fib)
-			eng = e
-			// A label writer that opens after this point (VPP connects late, or
-			// reconnects with an empty FIB) asks for every entry RSVP-TE has
-			// installed; the answer is tagged so only that writer takes it.
-			if eb := getEventBus(); eb != nil {
-				unsubReplay := mplsfibevents.ReplayRequest.Subscribe(eb, func(req *replay.Request) {
-					if err := fib.replay(req); err != nil {
-						log.Warn("rsvp-te: the forwarding writer that asked for RSVP-TE's label entries did not install them all, so traffic on those LSPs is not forwarded; run `ze show doctor` to see which entries and why",
-							"error", err, "code", mplsfibevents.CodeDoctorNoWriter)
-					}
-				})
-				workers.Go(func() {
-					<-ctx.Done()
-					unsubReplay()
-				})
-			}
-			workers.Go(func() { e.run(ctx) })
+		act := &rsvpteActivation{
+			runCtx:    runCtx,
+			ctx:       ctx,
+			plugin:    p,
+			bus:       getEventBus(),
+			tx:        tx,
+			lspTable:  lspTable,
+			admission: admission,
+			reports:   reports,
+			workers:   &workers,
+			log:       log,
 		}
+		activateRSVPTE(act, nil, 0)
 
-		workers.Go(func() { runRefreshLoop(ctx, log, lspTable, cfg, eng) })
+		workers.Go(func() { runRefreshLoop(ctx, log, lspTable, cfg, tx.currentEngine) })
 
-		workers.Go(func() { runCleanupLoop(ctx, log, lspTable, cfg, eng) })
-
-		// React to interface-down events: repair an LSP over a usable bypass,
-		// otherwise tear it down and report a PathErr toward the head-end.
-		// Only meaningful when signaling is active (eng != nil). The EventBus
-		// handler MUST NOT block (pkg/ze/eventbus.go), so it only enqueues the
-		// interface name; a worker does the raw-socket sends and FIB mutation.
-		if eng != nil {
-			if eb := getEventBus(); eb != nil {
-				linkDownCh := make(chan string, 16)
-				workers.Go(func() {
-					for {
-						select {
-						case <-ctx.Done():
-							return
-						case name := <-linkDownCh:
-							eng.handleLinkDown(name)
-						}
-					}
-				})
-				unsub := eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDown, events.AsString(func(data string) {
-					var ev struct {
-						Name string `json:"name"`
-					}
-					if err := json.Unmarshal([]byte(data), &ev); err == nil && ev.Name != "" {
-						select {
-						case linkDownCh <- ev.Name:
-						default: // worker backed up; drop (a later event re-triggers)
-						}
-					}
-				}))
-				workers.Go(func() {
-					<-ctx.Done()
-					unsub()
-				})
-			}
-		}
-
-		tx.reconcileStarted()
+		workers.Go(func() { runCleanupLoop(ctx, log, lspTable, cfg, tx.currentEngine) })
 
 		return nil
 	})
@@ -1027,6 +992,201 @@ func runRSVPTEEngine(conn net.Conn) int {
 	}
 
 	return 0
+}
+
+const defaultTransportRetryInterval = 500 * time.Millisecond
+
+type rsvpteActivation struct {
+	runCtx    context.Context
+	ctx       context.Context
+	plugin    *sdk.Plugin
+	bus       ze.EventBus
+	tx        *rsvpteTxState
+	lspTable  *lspTable
+	admission *admissionController
+	reports   *issuequeue.Queue
+	workers   *sync.WaitGroup
+	log       *slog.Logger
+}
+
+// activateRSVPTE opens the raw IP transport for the configured router-id and
+// attaches the signaling engine. When binding fails with syscall.EADDRNOTAVAIL
+// (for example, before VPP lcp-sync copies router-id onto the Linux TAP), it
+// retries in one worker woken by interface address/up events and a bounded ticker.
+func activateRSVPTE(
+	act *rsvpteActivation,
+	openTransport func(netip.Addr) (Transport, error),
+	retryInterval time.Duration,
+) {
+	if openTransport == nil {
+		openTransport = newTransport
+	}
+	if retryInterval <= 0 {
+		retryInterval = defaultTransportRetryInterval
+	}
+	cfg := act.tx.currentConfig()
+	t, err := openTransport(cfg.RouterID)
+	if err == nil {
+		attachRSVPTEEngine(act, t, cfg)
+		return
+	}
+	if errors.Is(err, syscall.EADDRNOTAVAIL) {
+		act.log.Info("rsvp-te: router-id address not yet assigned, retrying raw IP transport",
+			"router-id", cfg.RouterID, "error", err)
+		wakeCh, cleanupSubs := subscribeTransportWake(act.bus)
+		act.workers.Go(func() {
+			retryTransportUntilAvailable(act, openTransport, retryInterval, wakeCh, cleanupSubs)
+		})
+		return
+	}
+	act.log.Warn("rsvp-te: raw IP transport unavailable, signaling disabled",
+		"code", codeDoctorRSVPTERawsockUnavailable, "error", err)
+	act.tx.reconcileStarted()
+}
+
+func subscribeTransportWake(eb ze.EventBus) (<-chan struct{}, func()) {
+	wakeCh := make(chan struct{}, 1)
+	if eb == nil {
+		return wakeCh, func() {}
+	}
+	wake := func(any) {
+		select {
+		case wakeCh <- struct{}{}:
+		default:
+		}
+	}
+	unsubAddr := eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrAdded, wake)
+	unsubUp := eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventUp, wake)
+	var once sync.Once
+	cleanup := func() {
+		once.Do(func() {
+			unsubAddr()
+			unsubUp()
+		})
+	}
+	return wakeCh, cleanup
+}
+
+// attachRSVPTEEngine constructs the FIB bridge and signaling engine for an open
+// transport, syncs and reconciles state under tx.mu, subscribes replay and
+// link-down handlers, and starts packet serving.
+func attachRSVPTEEngine(act *rsvpteActivation, t Transport, boundCfg rsvpteConfig) {
+	loc := locrib.Default()
+	var remote routeSink
+	if loc == nil && act.plugin != nil {
+		// Forked subprocess: locrib.Default() is nil; ship table-0 ingress LSPs
+		// to the engine over route-install RPC bound to the plugin's run context
+		// so stopping unblocks in-flight RPCs.
+		remote = routeinstall.New(act.runCtx, act.plugin)
+	}
+	fib := &busFIB{bus: act.bus, loc: loc, remote: remote}
+	e := newEngine(t, act.lspTable, act.admission, fib, boundCfg, act.log)
+	e.drops.issues = act.reports
+	e.startPeerIdentity(act.ctx)
+	act.tx.installAttachedEngine(e, fib, boundCfg)
+
+	if act.bus != nil {
+		// A label writer that opens after this point (VPP connects late, or
+		// reconnects with an empty FIB) asks for every entry RSVP-TE has
+		// installed; the answer is tagged so only that writer takes it.
+		unsubReplay := mplsfibevents.ReplayRequest.Subscribe(act.bus, func(req *replay.Request) {
+			if err := fib.replay(req); err != nil {
+				act.log.Warn("rsvp-te: the forwarding writer that asked for RSVP-TE's label entries did not install them all, so traffic on those LSPs is not forwarded; run `ze show doctor` to see which entries and why",
+					"error", err, "code", mplsfibevents.CodeDoctorNoWriter)
+			}
+		})
+		act.workers.Go(func() {
+			<-act.ctx.Done()
+			unsubReplay()
+		})
+
+		// React to interface-down events: repair an LSP over a usable bypass,
+		// otherwise tear it down and report a PathErr toward the head-end. The
+		// EventBus handler MUST NOT block (pkg/ze/eventbus.go), so it only
+		// enqueues the interface name; a worker does the raw-socket sends and
+		// FIB mutation.
+		linkDownCh := make(chan string, 16)
+		act.workers.Go(func() {
+			for {
+				select {
+				case <-act.ctx.Done():
+					return
+				case name := <-linkDownCh:
+					e.handleLinkDown(name)
+				}
+			}
+		})
+		unsubDown := act.bus.Subscribe(ifaceevents.Namespace, ifaceevents.EventDown, events.AsString(func(data string) {
+			var ev struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal([]byte(data), &ev); err == nil && ev.Name != "" {
+				select {
+				case linkDownCh <- ev.Name:
+				default: // worker backed up; drop (a later event re-triggers)
+				}
+			}
+		}))
+		act.workers.Go(func() {
+			<-act.ctx.Done()
+			unsubDown()
+		})
+	}
+
+	act.workers.Go(func() { e.run(act.ctx) })
+}
+
+// retryTransportUntilAvailable waits on interface address/up notifications and
+// retryInterval ticks until openTransport succeeds, returns a non-EADDRNOTAVAIL
+// error, or act.ctx is canceled. Bounded by act.ctx.Done(), attachment, or any
+// non-EADDRNOTAVAIL error.
+func retryTransportUntilAvailable(
+	act *rsvpteActivation,
+	openTransport func(netip.Addr) (Transport, error),
+	retryInterval time.Duration,
+	wakeCh <-chan struct{},
+	cleanupSubs func(),
+) {
+	if cleanupSubs != nil {
+		defer cleanupSubs()
+	}
+	ticker := time.NewTicker(retryInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-act.ctx.Done():
+			return
+		case <-wakeCh:
+		case <-ticker.C:
+		}
+		if act.ctx.Err() != nil {
+			return
+		}
+		cfg := act.tx.currentConfig()
+		if !cfg.RouterID.IsValid() {
+			continue
+		}
+		t, err := openTransport(cfg.RouterID)
+		if err == nil {
+			if act.ctx.Err() != nil {
+				if closeErr := t.Close(); closeErr != nil {
+					act.log.Warn("rsvp-te: transport close on shutdown",
+						"code", codeDoctorRSVPTERawsockUnavailable, "error", closeErr)
+				}
+				return
+			}
+			attachRSVPTEEngine(act, t, cfg)
+			act.log.Info("rsvp-te: raw IP transport opened, signaling enabled", "router-id", cfg.RouterID)
+			return
+		}
+		if !errors.Is(err, syscall.EADDRNOTAVAIL) {
+			act.log.Warn("rsvp-te: raw IP transport unavailable, signaling disabled",
+				"code", codeDoctorRSVPTERawsockUnavailable, "error", err)
+			act.tx.reconcileStarted()
+			return
+		}
+	}
 }
 
 func addrToUint32(addr netip.Addr) uint32 {
@@ -1087,24 +1247,26 @@ func reconcileTunnels(log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, en
 		setupBypass(log, lspTable, bc, cfg, eng)
 		next[bypassKey(bc, cfg.RouterID)] = true
 	}
-	if eng != nil {
-		lsps := lspTable.All()
-		// Retire protected senders before bypasses they may still use.
-		for pass := range 2 {
-			for _, lsp := range lsps {
-				lsp.mu.Lock()
-				role, isBypass := lsp.Role, lsp.IsBypass
-				lsp.mu.Unlock()
-				if role != RoleIngress || isBypass != (pass == 1) {
-					continue
-				}
-				key := lsp.Key
-				key.LSPID = 1 // configured-set identity, independent of generation
-				if prev[key] && !next[key] {
+	lsps := lspTable.All()
+	// Retire protected senders before bypasses they may still use.
+	for pass := range 2 {
+		for _, lsp := range lsps {
+			lsp.mu.Lock()
+			role, isBypass := lsp.Role, lsp.IsBypass
+			lsp.mu.Unlock()
+			if role != RoleIngress || isBypass != (pass == 1) {
+				continue
+			}
+			key := lsp.Key
+			key.LSPID = 1 // configured-set identity, independent of generation
+			if prev[key] && !next[key] {
+				if eng != nil {
 					eng.teardownLSP(lsp.Key)
-					log.Info("rsvp-te: tunnel generation removed from config",
-						"lsp", lsp.Key.String())
+				} else {
+					lspTable.Remove(lsp.Key)
 				}
+				log.Info("rsvp-te: tunnel generation removed from config",
+					"lsp", lsp.Key.String())
 			}
 		}
 	}
@@ -1163,9 +1325,10 @@ func setupTunnel(log *slog.Logger, lspTable *lspTable, tc tunnelConfig, cfg rsvp
 	key = lsp.Key
 	lsp.mu.Lock()
 	signaled := lsp.PSB != nil && (lsp.State == LSPStateUp || lsp.State == LSPStatePathSent)
+	pendingWire := signaled && lsp.PSB.pendingWirePath
 	changed := signaled && !eroEqual(lsp.PSB.ERO, tc.ERO)
 	lsp.mu.Unlock()
-	if signaled {
+	if signaled && !pendingWire {
 		if changed && eng != nil {
 			if _, ok := eng.reroute(key, tc.ERO); ok {
 				log.Info("rsvp-te: tunnel reroute (make-before-break) started", "name", tc.Name, "dest", tc.Destination)
@@ -1199,9 +1362,10 @@ func setupTunnel(log *slog.Logger, lspTable *lspTable, tc tunnelConfig, cfg rsvp
 			MinPolicedUnit: 20,
 			MaxPacketSize:  65535,
 		},
-		LabelRequest:  labelRequest{L3PID: 0x0800},
-		RefreshPeriod: cfg.RefreshPeriod,
-		LastRefresh:   time.Now(),
+		LabelRequest:    labelRequest{L3PID: 0x0800},
+		RefreshPeriod:   cfg.RefreshPeriod,
+		LastRefresh:     time.Now(),
+		pendingWirePath: eng == nil,
 	}
 	// RFC 4090: when the tunnel requests fast-reroute, the head-end PATH carries
 	// SESSION_ATTRIBUTE (protection-desired flags) and FAST_REROUTE so transit
@@ -1213,13 +1377,15 @@ func setupTunnel(log *slog.Logger, lspTable *lspTable, tc tunnelConfig, cfg rsvp
 	lsp.mu.Unlock()
 
 	// Send the PATH toward the egress. Without a transport (eng nil) the LSP
-	// stays in path-sent as local intent only.
+	// stays in path-sent as local intent only until an engine attaches.
 	if eng != nil {
 		if err := eng.sendPath(lsp); err != nil {
 			log.Warn("rsvp-te: initial PATH send failed", "name", tc.Name, "dest", tc.Destination, "error", err)
 		}
-	} else if m := rsvpteMetricsPtr.Load(); m != nil {
-		m.pathMsgSent.Inc()
+	} else if !pendingWire {
+		if m := rsvpteMetricsPtr.Load(); m != nil {
+			m.pathMsgSent.Inc()
+		}
 	}
 
 	log.Info("rsvp-te: tunnel configured", "name", tc.Name, "dest", tc.Destination, "tunnel-id", tc.TunnelID)
@@ -1254,10 +1420,11 @@ func setupBypass(log *slog.Logger, lspTable *lspTable, bc bypassConfig, cfg rsvp
 			MinPolicedUnit: 20,
 			MaxPacketSize:  65535,
 		},
-		LabelRequest:  labelRequest{L3PID: 0x0800},
-		SessionAttr:   bypassSessionAttr(bc.Name),
-		RefreshPeriod: cfg.RefreshPeriod,
-		LastRefresh:   time.Now(),
+		LabelRequest:    labelRequest{L3PID: 0x0800},
+		SessionAttr:     bypassSessionAttr(bc.Name),
+		RefreshPeriod:   cfg.RefreshPeriod,
+		LastRefresh:     time.Now(),
+		pendingWirePath: eng == nil,
 	}
 	lsp.setState(LSPStatePathSent)
 	lsp.mu.Unlock()
@@ -1361,9 +1528,13 @@ func refreshTick(log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, eng *en
 }
 
 // runRefreshLoop re-sends PATH and RESV on the configured cadence and adopts a
-// reloaded refresh-period at the next tick.
-func runRefreshLoop(ctx context.Context, log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, eng *engine) {
+// reloaded refresh-period at the next tick. Reading getEngine per tick lets
+// refreshes pick up a late-attached engine instead of pinning nil.
+func runRefreshLoop(ctx context.Context, log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, getEngine func() *engine) {
 	period := cfg.RefreshPeriod
+	if period <= 0 || period > maxRefreshPeriod {
+		period = DefaultRefreshPeriod
+	}
 	ticker := time.NewTicker(period)
 	defer ticker.Stop()
 	for {
@@ -1371,6 +1542,10 @@ func runRefreshLoop(ctx context.Context, log *slog.Logger, lspTable *lspTable, c
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			var eng *engine
+			if getEngine != nil {
+				eng = getEngine()
+			}
 			next, changed := refreshTick(log, lspTable, cfg, eng, period)
 			if changed {
 				period = next
@@ -1492,9 +1667,13 @@ func cleanupTick(log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, eng *en
 }
 
 // runCleanupLoop expires soft state whose refreshes stopped arriving, and adopts a
-// reloaded refresh-period and refresh-multiplier at the next tick.
-func runCleanupLoop(ctx context.Context, log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, eng *engine) {
+// reloaded refresh-period and refresh-multiplier at the next tick. Reading
+// getEngine per tick lets cleanup pick up a late-attached engine instead of pinning nil.
+func runCleanupLoop(ctx context.Context, log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, getEngine func() *engine) {
 	period := cfg.RefreshPeriod
+	if period <= 0 || period > maxRefreshPeriod {
+		period = DefaultRefreshPeriod
+	}
 	ticker := time.NewTicker(period)
 	defer ticker.Stop()
 	for {
@@ -1502,6 +1681,10 @@ func runCleanupLoop(ctx context.Context, log *slog.Logger, lspTable *lspTable, c
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			var eng *engine
+			if getEngine != nil {
+				eng = getEngine()
+			}
 			next, changed := cleanupTick(log, lspTable, cfg, eng, time.Now(), period)
 			if changed {
 				period = next

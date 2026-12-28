@@ -489,7 +489,7 @@ func (l *bgpLab) findings(code string) ([]zeDiagnostic, error) {
 // ask gives one command to the Ze that runs in the container on that
 // configuration directory, and answers what it printed.
 func (l *bgpLab) ask(container, directory, command string) (string, error) {
-	host, port, err := l.awaitContainerAddress(container, bgpAddressFile(directory), vppQueryWait)
+	host, port, err := l.awaitContainerAddress(container, bgpAddressFile(directory))
 	if err != nil {
 		return "", err
 	}

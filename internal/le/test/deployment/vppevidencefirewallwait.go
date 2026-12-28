@@ -1163,7 +1163,7 @@ func (v *VPP) reloadFWWaitZe(container, config string, daemon *running, seen *co
 }
 
 func (v *VPP) fwWaitQueryCLI(container, cmd string) (string, error) {
-	host, port, err := v.awaitContainerAddress(container, fwWaitSSHAddrFile, 15*time.Second)
+	host, port, err := v.awaitContainerAddress(container, fwWaitSSHAddrFile)
 	if err != nil {
 		return "", err
 	}

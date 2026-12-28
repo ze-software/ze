@@ -500,10 +500,16 @@ that labeled frames are bounded by the interface MTU alone. Discard routes
 clear `PathMTU` in `vppChangeOf` alongside labels and SRv6 SIDs so they raise
 no warning. A push entry with a private table (an RSVP-TE facility-backup
 control context selected by packet mark) has no VPP form and is refused with
-an error naming the table.
-<!-- source: internal/plugins/fib/vpp/mplsentry.go -- warnPathMTULocked -->
+an error naming the table. Alongside `fib-vpp`'s runtime refusal of
+nonzero-`TableID` `OpPush` entries (`applyLabelEntryLocked`), `rsvp-te bypass`
+carries `ze:backend "kernel"` on `list bypass` so it is refused earlier at
+validate, commit, reload, and `ze doctor` (`doctor-dataplane-mismatch`), hidden
+in VPP CLI completion, and excluded alone under `LoadConfigForStart` while
+`tunnel/fast-reroute` remains accepted on `vpp`.
+<!-- source: internal/plugins/fib/vpp/mplsentry.go -- applyLabelEntryLocked, warnPathMTULocked -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- applyChange, processMPLSChange -->
 <!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf -->
+<!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- list bypass -->
 
 ### Label routes a previous run left in VPP
 

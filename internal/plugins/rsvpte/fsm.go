@@ -141,6 +141,10 @@ type pathStateBlock struct {
 	ReceivedAdspec []byte
 	SenderTSpecRaw []byte
 	ForwardObjects [][]byte
+	// pendingWirePath is true when an ingress LSP was recorded while no
+	// signaling engine was attached (eng == nil), so the initial PATH has not
+	// yet been sent on the wire.
+	pendingWirePath bool
 }
 
 // resvStateBlock (RSB) stores RESV state for an LSP (RFC 2205 Section 2.1).

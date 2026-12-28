@@ -4,12 +4,21 @@ RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP
 tunnels with bandwidth reservation. It runs directly over IP as protocol 46 and
 requires `CAP_NET_RAW`.
 
-> **Status: experimental.** The engine emits push/swap/pop entries on the
-> `mpls-fib` event bus. Under `interface { backend kernel; }` `fib-kernel`
-> installs IP routes with labels for push and AF_MPLS routes for swap/pop; under
-> `backend vpp` `fib-vpp` installs them in VPP, which has no form for a
-> facility-backup push. The native Linux carrier exercises these paths
-> with three Ze daemons. Independent-peer coverage is freeRouter only, in the
+> **Status: experimental.** Table-0 ingress LSPs go through `locrib`/`sysrib`,
+> and transit swaps/pops go through the `(mpls-fib, entry)` bus. Under
+> `interface { backend kernel; }`, `fib-kernel` installs IP routes with labels
+> for push, `AF_MPLS` routes for swap/pop, and private mark-selected bypass
+> contexts. Under `interface { backend vpp; }`, `fib-vpp` installs table-0
+> pushes and VPP MPLS table 0 swaps/pops, while `rsvp-te bypass` requires
+> `interface { backend kernel; }` (refused at validate, commit, reload, and
+> `ze doctor`, and excluded alone at `ze start` under
+> `doctor-dataplane-mismatch`, with `fib-vpp` also refusing nonzero-`TableID`
+> `OpPush` at runtime); head-end `tunnel fast-reroute` requests remain accepted
+> on VPP. The native Linux carrier exercises these paths
+> with three Ze daemons, and `rsvpte-transit-swap` in
+> [interop.md](../architecture/testing/interop.md) registers a standalone VPP
+> v26.06 transit-swap scenario (`PATH`/`RESV`/`PathTear` over LCP TAPs and
+> `0x8847` swap forwarding). Independent-peer coverage is freeRouter only, in the
 > Docker suite `./le test integration interop-rsvpte`, where a Ze transit
 > expands a loose hop, forwards a strict hop and refuses an outside strict hop
 > with PathErr 24/2, and freeRouter parses and relays the PATH, PathErr,
@@ -23,6 +32,9 @@ requires `CAP_NET_RAW`.
 > (`test/interop-rsvpte/freertr/ze-interop-resv.patch`). These checks do not
 > establish complete RFC conformance. Use for evaluation, not production
 > forwarding.
+
+<!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- list bypass, container fast-reroute -->
+<!-- source: internal/le/test/deployment/vppifacersvpte.go -- standaloneLab.proveRSVPTESwap -->
 
 <!-- source: internal/plugins/rsvpte/producer_integration_linux_test.go -- TestRSVPNativeProducer -->
 <!-- source: internal/le/interoplab/rsvpte/checkers.go -- the interop-rsvpte scenarios and what each peer observes -->
@@ -101,12 +113,19 @@ such an interface has.
   setting gives no protection by itself: use `facility` with a configured
   `bypass`. `node-protection true` asks for a backup around the next node, so the backup
   avoids the next link and the next router; `bandwidth-protection` and `hop-limit` (default 16) tune the
-  backup. Presence of the container is what enables protection.
+  backup. Presence of the container is what enables protection. Tunnel
+  `fast-reroute` requests remain accepted under `interface { backend vpp; }`.
 - `bypass` -- a facility-backup bypass LSP from this node (a Point of Local
   Repair) to a `merge-point` along an `explicit-route` that avoids the protected
   resource. Configure the bypass path explicitly. `node-protection true` marks
-  a bypass that merges at a next-next hop (for node protection).
+  a bypass that merges at a next-next hop (for node protection). `bypass`
+  requires `interface { backend kernel; }` (`ze:backend "kernel"`): under
+  `interface { backend vpp; }`, Ze refuses `rsvp-te bypass` at `ze config validate`,
+  commit, and reload (`doctor-dataplane-mismatch`), hides `rsvp-te bypass` in VPP
+  CLI completion, and excludes only `rsvp-te bypass` at `ze start` while
+  raising `doctor-dataplane-mismatch`.
   <!-- source: internal/plugins/rsvpte/register.go -- setupBypass -->
+  <!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- list bypass, container fast-reroute -->
 
 ### Reservation policy
 

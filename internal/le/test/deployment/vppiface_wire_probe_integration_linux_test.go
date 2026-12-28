@@ -27,12 +27,14 @@ import (
 )
 
 var (
-	vppWireMode     = flag.String("vpp-wire-mode", "", "wire probe mode: send or recv")
-	vppWireIf       = flag.String("vpp-wire-if", "", "Linux network interface name")
-	vppWireFrameHex = flag.String("vpp-wire-frame", "", "hex-encoded Ethernet frame for send mode")
-	vppWireCount    = flag.Int("vpp-wire-count", 3, "number of frames to transmit in send mode (1..16)")
-	vppWireMatchTag = flag.String("vpp-wire-match-tag", "", "ASCII payload marker to match in recv mode")
-	vppWireTimeout  = flag.Duration("vpp-wire-timeout", 8*time.Second, "capture deadline in recv mode")
+	vppWireMode         = flag.String("vpp-wire-mode", "", "wire probe mode: send or recv")
+	vppWireIf           = flag.String("vpp-wire-if", "", "Linux network interface name")
+	vppWireFrameHex     = flag.String("vpp-wire-frame", "", "hex-encoded Ethernet frame for send mode")
+	vppWireCount        = flag.Int("vpp-wire-count", 3, "number of frames to transmit in send mode (1..16)")
+	vppWireMatchTag     = flag.String("vpp-wire-match-tag", "", "ASCII payload marker to match in recv mode")
+	vppWireRSVPType     = flag.Int("vpp-wire-rsvp-type", 0, "RSVP message type to match in recv mode (1=PATH, 2=RESV, 5=PathTear)")
+	vppWireExpectAbsent = flag.Bool("vpp-wire-expect-absent", false, "succeed cleanly when no matching frame arrives before timeout")
+	vppWireTimeout      = flag.Duration("vpp-wire-timeout", 8*time.Second, "capture deadline in recv mode")
 )
 
 const (
@@ -120,6 +122,9 @@ func runVPPIfaceWireRecv(t *testing.T) {
 	if *vppWireIf == "" {
 		t.Fatal("missing -vpp-wire-if")
 	}
+	if *vppWireRSVPType < 0 || *vppWireRSVPType > 255 {
+		t.Fatalf("invalid -vpp-wire-rsvp-type %d (want 0..255)", *vppWireRSVPType)
+	}
 	iface, err := net.InterfaceByName(*vppWireIf)
 	if err != nil {
 		t.Fatalf("lookup interface %q: %v", *vppWireIf, err)
@@ -182,11 +187,22 @@ func runVPPIfaceWireRecv(t *testing.T) {
 		if len(match) > 0 && !bytes.Contains(frame, match) {
 			continue
 		}
+		if *vppWireRSVPType > 0 && !matchRSVPWireFrame(frame, uint8(*vppWireRSVPType)) {
+			continue
+		}
 		var tb textbuf.Buffer
 		writeWireProbeLine(tb.Str(vppWireProbeFramePrefix).Str(hex.EncodeToString(frame)).String())
+		if *vppWireExpectAbsent {
+			t.Fatalf("unexpected matching Ethernet frame captured on %s", *vppWireIf)
+		}
 		return
 	}
-	t.Fatalf("no Ethernet frame matching %q captured on %s within %s (saw %d frames)", *vppWireMatchTag, *vppWireIf, *vppWireTimeout, seen)
+	if *vppWireExpectAbsent {
+		writeWireProbeLine(vppWireProbeNone)
+		return
+	}
+	t.Fatalf("no Ethernet frame matching tag=%q rsvp-type=%d captured on %s within %s (saw %d frames)",
+		*vppWireMatchTag, *vppWireRSVPType, *vppWireIf, *vppWireTimeout, seen)
 }
 
 func parsePacketAuxVLAN(oob []byte) (tpid, tci uint16, ok bool) {

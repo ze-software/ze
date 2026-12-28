@@ -218,6 +218,14 @@ var standaloneScenarios = []standaloneScenario{
 		missing:  "MPLS forwarding across LCP TAP preservation or deleted TAP index reuse was not observed on real VPP",
 		prove:    (*standaloneLab).proveMPLSTAPReuse,
 	},
+	{
+		feature:  "rsvpte-transit-swap",
+		linuxCP:  true,
+		writable: true,
+		proven:   "real VPP signaled RFC 3209 transit PATH/RESV/PathTear over LCP TAPs, installed L_in:eos and L_in:neos swap routes (-> 5000 via 10.91.2.2) in VPP MPLS table 0 and ze show mpls forwarding, forwarded EOS=1 (TTL 64->63) and EOS=0 two-label 0x8847 frames, dropped unprogrammed labels, and removed both VPP entries on PathTear",
+		missing:  "RSVP-TE transit swap signaling, 0x8847 forwarding, or PathTear withdrawal was not observed on real VPP",
+		prove:    (*standaloneLab).proveRSVPTESwap,
+	},
 }
 
 // vppScenarios is the shared-VPP table in the order that the run performs it.

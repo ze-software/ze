@@ -311,11 +311,13 @@ module ze-rsvp-te-conf {
 
         list bypass {
             key "name";
+            ze:backend "kernel";
             description "Facility-backup bypass LSP (RFC 4090 Section 3.2): an LSP from this PLR to a merge point, explicitly
                 routed to avoid the protected resource. A protected transit LSP is redirected onto this bypass on a
                 local failure. The redirected LSP is one whose next hop (link protection) or next-next hop (node
                 protection) is this bypass's merge point. RSVP-TE does not consume a traffic-engineering database
-                or run CSPF to compute a backup path.";
+                or run CSPF to compute a backup path. Facility-backup bypass control contexts require
+                interface { backend kernel } and are refused on backend vpp.";
             ze:help "Facility-backup bypass LSP from this PLR to a merge point (RFC 4090 Section 3.2).";
 
             leaf name {

@@ -120,7 +120,7 @@ func (v *VPP) runMPLSLabelPop(container, work string) (VPPScenarioReport, error)
 	checks = append(checks, passVPPCheck("mpls-input",
 		tbDetail("real VPP reports MPLS enabled on ", VPPMPLSPopInterface), tailLines(text)...))
 
-	host, port, err := v.awaitContainerAddress(container, sshAddrPath, vppQueryWait)
+	host, port, err := v.awaitContainerAddress(container, sshAddrPath)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
@@ -227,8 +227,8 @@ func (v *VPP) vppShowLogin(container string) (string, error) {
 
 // awaitContainerAddress polls path inside container until it holds a host:port
 // address written by the daemon's ephemeral SSH listener.
-func (v *VPP) awaitContainerAddress(container, path string, timeout time.Duration) (host, port string, err error) {
-	deadline := time.Now().Add(timeout)
+func (v *VPP) awaitContainerAddress(container, path string) (host, port string, err error) {
+	deadline := time.Now().Add(vppQueryWait)
 	last := ""
 	for {
 		text, ok := v.containerText(container, "cat", path)
@@ -245,7 +245,7 @@ func (v *VPP) awaitContainerAddress(container, path string, timeout time.Duratio
 			last = strings.TrimSpace(text)
 		}
 		if !time.Now().Before(deadline) {
-			return "", "", fmt.Errorf("ephemeral SSH address file %s did not appear within %s: %s", path, timeout, last)
+			return "", "", fmt.Errorf("ephemeral SSH address file %s did not appear within %s: %s", path, vppQueryWait, last)
 		}
 		time.Sleep(vppQueryPoll)
 	}
@@ -590,13 +590,19 @@ func labelHasEntry(text string, label uint32) bool {
 }
 
 // vppMPLSInputEnabled reports whether `show mpls interface` names the
-// packet-generator interface as enabled. show_mpls_interface_one prints the
-// interface name on one line and "  MPLS enabled" on the next
-// (src/vnet/mpls/interface.c, FDio/vpp v26.06).
+// packet-generator interface as enabled.
 func vppMPLSInputEnabled(text string) bool {
+	return vppMPLSInterfaceEnabled(text, VPPMPLSPopInterface)
+}
+
+// vppMPLSInterfaceEnabled reports whether `show mpls interface` names
+// ifaceName as enabled. show_mpls_interface_one prints the interface name on
+// one line and "  MPLS enabled" on the next (src/vnet/mpls/interface.c,
+// FDio/vpp v26.06).
+func vppMPLSInterfaceEnabled(text, ifaceName string) bool {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		if strings.TrimSpace(line) != VPPMPLSPopInterface {
+		if strings.TrimSpace(line) != ifaceName {
 			continue
 		}
 		for _, next := range lines[i+1:] {

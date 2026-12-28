@@ -449,7 +449,17 @@ Separate Linux namespace carriers observe actual IP options, next-hop delivery
 and labeled packets. End-to-end evidence must also exercise the RSVP producer,
 native FIB acceptance and kernel packet path together.
 
+For VPP, `rsvpte-transit-swap` in
+[interop.md](../testing/interop.md) registers a standalone VPP v26.06
+proof that exercises real `rsvp-te` protocol-46 `PATH`/`RESV`/`PathTear`
+signaling across LCP TAPs, `fib-vpp` MPLS table 0 `eos`/`neos` `OpSwap`
+installation, `ze show mpls forwarding`, EOS=1 (`TTL 64 -> 63`) and EOS=0
+two-label `0x8847` frame swap forwarding, unprogrammed label drop, and `PathTear`
+withdrawal.
+
 Verify a named interop peer exists before an acceptance criterion names it.
+
+<!-- source: internal/le/test/deployment/vppifacersvpte.go -- standaloneLab.proveRSVPTESwap -->
 
 ## Dataplane
 
@@ -481,8 +491,14 @@ boundary so `sysrib` stays the single IP-table arbiter for every data plane:
   acceptance, not merely event publication. `fib-kernel` programs the
   corresponding `AF_MPLS` and private-table routes, `fib-vpp` the routes in VPP
   MPLS table 0. Bypass control traffic uses private mark-selected contexts
-  (`TableID != 0`), which only the kernel writer can install: `fib-vpp` refuses
-  such a push, so a facility backup is not available on VPP. An egress pop
+  (`TableID != 0`), which only the kernel writer can install: `list bypass` in
+  `ze-rsvp-te-conf.yang` carries `ze:backend "kernel"` so `rsvp-te bypass` is
+  refused under `interface { backend vpp }` at validate, commit, reload, and
+  `ze doctor` (`doctor-dataplane-mismatch`), hidden from VPP CLI completion,
+  and excluded alone under `LoadConfigForStart` while `tunnel/fast-reroute`
+  remains accepted on `vpp`. `fib-vpp` keeps its runtime refusal of
+  nonzero-`TableID` `OpPush` entries as defense-in-depth, so a facility backup
+  is not available on VPP. An egress pop
   carries the session's tunnel endpoint as its `FEC`, which tells a writer the
   payload family of the popped packet. RSVP-TE answers a writer's
   `(mpls-fib, replay-request)` by re-applying every `mpls-fib` entry it has
@@ -516,6 +532,7 @@ stack empties pops toward the bypass next hop.
 <!-- source: internal/plugins/rsvpte/reservation.go -- installReservation, imposedLabels -->
 <!-- source: internal/plugins/rsvpte/fib.go -- busFIB programSwap, programPop, programPush, insertIngressRoute, removeIngressRoute -->
 <!-- source: internal/plugins/rsvpte/doctor_label.go -- the rsvp-te-label-entries check -->
+<!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- list bypass -->
 <!-- source: internal/core/mplsfib/events.go -- the MPLS forwarding-entry event -->
 
 PATH, PathTear and ResvConf use IPv4 Router Alert and an explicitly selected
@@ -530,6 +547,25 @@ the session endpoint, and reverse-path filtering that
 accepts that preserved source. Creating the sockets needs `CAP_NET_RAW`;
 setting a bypass packet mark also needs `CAP_NET_ADMIN` on kernels before 5.17.
 The doctor check probes raw-socket capability, not these forwarding conditions.
+
+When `openSockets` fails to bind `router-id` with `EADDRNOTAVAIL` at startup
+(for example, before VPP `lcp-sync` copies `router-id` onto the Linux LCP TAP),
+`activateRSVPTE` starts `retryTransportUntilAvailable` in a worker woken by
+`ifaceevents.EventAddrAdded` and `ifaceevents.EventUp` (`subscribeTransportWake`)
+and a 500 ms ticker. While no transport is attached (`eng == nil`),
+`reconcileTunnels` still records ingress LSPs in `LSPStatePathSent` with
+`pendingWirePath = true` (and purges removed ingress LSPs). Once
+`openTransport` succeeds, `attachRSVPTEEngine` builds the `engine` and `busFIB`
+and `rsvpteTxState.installAttachedEngine` attaches them under `tx.mu`, syncs
+the latest active configuration (keeping the bound `router-id` restart-class),
+and reconciles tunnels so pending ingress LSPs transmit their initial `PATH`
+immediately without racing `tx.apply()`; `runRefreshLoop` and `runCleanupLoop`
+read `tx.currentEngine` on each tick so they adopt the late-attached engine too.
+Non-`EADDRNOTAVAIL` bind errors stop retry and leave signaling disabled.
+
+<!-- source: internal/plugins/rsvpte/register.go -- activateRSVPTE, subscribeTransportWake, attachRSVPTEEngine, retryTransportUntilAvailable, rsvpteTxState.installAttachedEngine -->
+<!-- source: internal/plugins/rsvpte/fsm.go -- pathStateBlock.pendingWirePath -->
+<!-- test: internal/plugins/rsvpte/transport_retry_test.go TestRSVPTEEngineAttachesWhenRouterIDBecomesAvailable -->
 
 Ze judges the IP TTL of an intercepted message itself. Linux `ip_forward` gives a
 Router Alert datagram to the socket (`ip_call_ra_chain`) before it compares the TTL

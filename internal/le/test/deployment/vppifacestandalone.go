@@ -29,8 +29,14 @@ const (
 	vppWireProbeTestName    = "^TestVPPIfaceWireProbe$" //nolint:gosec // G101: test filter regex, not a credential
 	vppWireProbeReady       = "WIRE-PROBE-READY"
 	vppWireProbeFramePrefix = "WIRE-PROBE-FRAME:" //nolint:gosec // G101: stdout marker prefix, not a credential
+	vppWireProbeNone        = "WIRE-PROBE-NONE"   //nolint:gosec // G101: test probe marker, not a credential
 	vppWireProbeModeSend    = "send"
 	vppWireProbeModeRecv    = "recv"
+	vppWireTestRunFlag      = "-test.run"
+	vppWireTestVerboseFlag  = "-test.v"
+	vppWireModeFlag         = "-vpp-wire-mode"    //nolint:gosec // G101: test probe flag name, not a credential
+	vppWireIfFlag           = "-vpp-wire-if"      //nolint:gosec // G101: test probe flag name, not a credential
+	vppWireTimeoutFlag      = "-vpp-wire-timeout" //nolint:gosec // G101: test probe flag name, not a credential
 	vppWireProbeReadyWait   = 10 * time.Second
 	vppWireProbeRecvTimeout = "8s"
 	// AF_PACKET locks ~76 MiB per host-interface RX/TX ring; 512 MiB covers
@@ -319,13 +325,17 @@ func (l *standaloneLab) configure(commands ...string) error {
 }
 
 func (l *standaloneLab) startZe(configFile, config string) error {
+	return l.startZeWithEnv(configFile, config)
+}
+
+func (l *standaloneLab) startZeWithEnv(configFile, config string, extra ...interoplab.EnvironmentVariable) error {
 	if err := l.writeConfig(l.work, configFile, config); err != nil {
 		return err
 	}
 	if err := l.stageConfig(l.vpp, configFile); err != nil {
 		return err
 	}
-	daemon, seen, err := l.startReloadable(l.vpp, configFile)
+	daemon, seen, err := l.startReloadableWithEnv(l.vpp, configFile, extra...)
 	if err != nil {
 		return err
 	}
@@ -387,17 +397,48 @@ func (l *standaloneLab) awaitCondition(step string, check func() (string, error)
 // waits for its ready marker, transmits frame from sendContainer/sendIf, and
 // returns the raw captured Ethernet bytes matching matchTag.
 func (l *standaloneLab) captureAndSendWireFrame(recvContainer, recvIf, sendContainer, sendIf string, frame []byte, matchTag string) ([]byte, error) {
+	return l.captureWireFrame(joined("capture ", matchTag, " on ", recvIf),
+		recvContainer, recvIf, sendContainer, sendIf, frame, 3,
+		[]string{"-vpp-wire-match-tag", matchTag})
+}
+
+// captureAndSendRSVPFrame starts an AF_PACKET receiver filtering for IPv4
+// protocol-46 RSVP messages of rsvpType, transmits frame once from
+// sendContainer/sendIf, and returns the raw captured Ethernet bytes.
+func (l *standaloneLab) captureAndSendRSVPFrame(recvContainer, recvIf, sendContainer, sendIf string, frame []byte, rsvpType uint8) ([]byte, error) {
+	return l.captureWireFrame(joined("capture RSVP type ", strconv.Itoa(int(rsvpType)), " on ", recvIf),
+		recvContainer, recvIf, sendContainer, sendIf, frame, 1,
+		[]string{"-vpp-wire-rsvp-type", strconv.Itoa(int(rsvpType))})
+}
+
+func (l *standaloneLab) sendWireFrame(sendContainer, sendIf string, frame []byte, count int) error {
+	sendOut, ok := l.containerText(sendContainer,
+		l.standaloneProbeBinary(), vppWireTestRunFlag, vppWireProbeTestName, vppWireTestVerboseFlag,
+		vppWireModeFlag, vppWireProbeModeSend,
+		vppWireIfFlag, sendIf,
+		"-vpp-wire-frame", hex.EncodeToString(frame),
+		"-vpp-wire-count", strconv.Itoa(count),
+	)
+	if !ok {
+		return errors.New(joined("wire sender on ", sendContainer, "/", sendIf, " failed: ", strings.TrimSpace(sendOut)))
+	}
+	return nil
+}
+
+func (l *standaloneLab) captureWireFrame(step, recvContainer, recvIf, sendContainer, sendIf string, frame []byte, sendCount int, filterFlags []string) ([]byte, error) {
 	probe := l.standaloneProbeBinary()
 	recvSeen := newCollector(vppWireProbeReady, vppWireProbeFramePrefix)
+	cmd := make([]string, 0, 10+len(filterFlags))
+	cmd = append(cmd,
+		probe, vppWireTestRunFlag, vppWireProbeTestName, vppWireTestVerboseFlag,
+		vppWireModeFlag, vppWireProbeModeRecv,
+		vppWireIfFlag, recvIf,
+		vppWireTimeoutFlag, vppWireProbeRecvTimeout,
+	)
+	cmd = append(cmd, filterFlags...)
 	recvProc, err := startWatchedExec(l.ctx, l.Docker, interoplab.ContainerExec{
 		Container: recvContainer,
-		Command: []string{
-			probe, "-test.run", vppWireProbeTestName, "-test.v",
-			"-vpp-wire-mode", vppWireProbeModeRecv,
-			"-vpp-wire-if", recvIf,
-			"-vpp-wire-match-tag", matchTag,
-			"-vpp-wire-timeout", vppWireProbeRecvTimeout,
-		},
+		Command:   cmd,
 	}, "wire-recv> ", recvSeen, l.Progress)
 	if err != nil {
 		return nil, err
@@ -409,20 +450,13 @@ func (l *standaloneLab) captureAndSendWireFrame(recvContainer, recvIf, sendConta
 			strings.Join(recvSeen.tailLines(), "\n")))
 	}
 
-	sendOut, ok := l.containerText(sendContainer,
-		probe, "-test.run", vppWireProbeTestName, "-test.v",
-		"-vpp-wire-mode", vppWireProbeModeSend,
-		"-vpp-wire-if", sendIf,
-		"-vpp-wire-frame", hex.EncodeToString(frame),
-		"-vpp-wire-count", "3",
-	)
-	if !ok {
-		return nil, errors.New(joined("wire sender on ", sendContainer, "/", sendIf, " failed: ", strings.TrimSpace(sendOut)))
+	if err := l.sendWireFrame(sendContainer, sendIf, frame, sendCount); err != nil {
+		return nil, err
 	}
 
 	if !await(recvSeen, vppWireProbeFramePrefix, recvProc, vppWireProbeReadyWait) {
 		return nil, &standaloneUnmet{
-			step:    joined("capture ", matchTag, " on ", recvIf),
+			step:    step,
 			pending: joined("no matching frame arrived: ", strings.Join(recvSeen.tailLines(), " | ")),
 		}
 	}
@@ -440,4 +474,62 @@ func (l *standaloneLab) captureAndSendWireFrame(recvContainer, recvIf, sendConta
 		return nil, fmt.Errorf("decode captured wire frame hex: %w", err)
 	}
 	return raw, nil
+}
+
+// assertNoWireFrame starts an AF_PACKET negative receiver on
+// recvContainer/recvIf, waits until ready, transmits frame from
+// sendContainer/sendIf, and fails only if a matching frame arrives or the
+// probe crashes before completing the capture window.
+func (l *standaloneLab) assertNoWireFrame(step, recvContainer, recvIf, sendContainer, sendIf string, frame []byte, matchTag string, timeout time.Duration) error {
+	probe := l.standaloneProbeBinary()
+	recvSeen := newCollector(vppWireProbeReady, vppWireProbeFramePrefix, vppWireProbeNone)
+	recvProc, err := startWatchedExec(l.ctx, l.Docker, interoplab.ContainerExec{
+		Container: recvContainer,
+		Command: []string{
+			probe, vppWireTestRunFlag, vppWireProbeTestName, vppWireTestVerboseFlag,
+			vppWireModeFlag, vppWireProbeModeRecv,
+			vppWireIfFlag, recvIf,
+			"-vpp-wire-match-tag", matchTag,
+			vppWireTimeoutFlag, timeout.String(),
+			"-vpp-wire-expect-absent",
+		},
+	}, "wire-neg> ", recvSeen, l.Progress)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		recvProc.stop()
+		recvSeen.wait()
+	}()
+
+	if !await(recvSeen, vppWireProbeReady, recvProc, vppWireProbeReadyWait) {
+		return errors.New(joined("negative wire receiver on ", recvContainer, "/", recvIf, " did not become ready: ",
+			strings.Join(recvSeen.tailLines(), "\n")))
+	}
+
+	if err := l.sendWireFrame(sendContainer, sendIf, frame, 3); err != nil {
+		return err
+	}
+
+	timer := time.NewTimer(timeout + vppWireProbeReadyWait)
+	defer timer.Stop()
+	select {
+	case <-recvProc.done:
+	case <-l.ctx.Done():
+		return l.ctx.Err()
+	case <-timer.C:
+		return errors.New(joined("negative wire receiver on ", recvContainer, "/", recvIf, " did not finish within window"))
+	}
+	recvSeen.wait()
+	if recvSeen.saw(vppWireProbeFramePrefix) {
+		return &standaloneUnmet{
+			step:    step,
+			pending: joined("unexpected frame matching ", matchTag, " arrived on ", recvIf),
+		}
+	}
+	if !recvSeen.saw(vppWireProbeNone) {
+		return errors.New(joined("negative wire receiver on ", recvContainer, "/", recvIf, " crashed during capture: ",
+			strings.Join(recvSeen.tailLines(), "\n")))
+	}
+	return nil
 }

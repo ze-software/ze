@@ -912,7 +912,7 @@ func (v *VPP) awaitTelemetryMetrics(container string, check func(promSnapshot) s
 }
 
 func (v *VPP) queryTelemetryCLI(container, cmd string) (string, error) {
-	host, port, err := v.awaitContainerAddress(container, telSSHAddrFile, vppQueryWait)
+	host, port, err := v.awaitContainerAddress(container, telSSHAddrFile)
 	if err != nil {
 		return "", err
 	}

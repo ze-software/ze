@@ -1967,6 +1967,30 @@ enables MPLS on `new0` via Ze, injects a raw `0x8847` frame on `new0`'s peer
 veth, and captures the label-swapped `0x8847` frame on `keep0`'s peer veth.
 <!-- source: internal/le/test/deployment/vppifacempls.go -- standaloneLab.proveMPLSTAPReuse, buildMPLSFrame, decodeMPLSFrame, verifyReusedTAPIndex -->
 
+The `vpp-iface` RSVP-TE transit swap scenario (`rsvpte-transit-swap`) runs in
+its own VPP and two peer containers (`peerA` and `peerB`) connected by moved
+veth pairs (`NET_ADMIN` only, `af_packet_plugin.so`, `linux_cp_plugin.so`, and
+`linux_nl_plugin.so`), with `up0` (`10.91.1.1/24`) and `dn0` (`10.91.2.1/24`)
+configured with `mpls { enabled true }` on `backend vpp` and
+`rsvp-te { router-id 10.91.1.1; refresh-period 2; interface up0/dn0 }`. `peerA`
+sends a raw IPv4 protocol-46 Router Alert `PATH` frame (`buildRSVPPathFrame`)
+toward `10.91.9.1/32` with strict ERO (`10.91.1.1 -> 10.91.2.2 -> 10.91.9.1`),
+Ze relays `PATH` out `dn0`'s LCP TAP (`RSVP_HOP=10.91.2.1`) to `peerB`, and
+`peerB` replies with a raw `RESV` frame (`buildRSVPResvFrame`) advertising
+label `5000`. Ze allocates transit label `L_in`, installs `L_in:eos` and
+`L_in:neos` swapping to `5000` via `10.91.2.2` in VPP MPLS table 0
+(`vppMPLSFIBHasSwap`) and `ze show mpls forwarding`, and sends upstream `RESV`
+carrying `L_in` to `peerA`. The scenario then injects raw `0x8847` frames from
+`peerA` and decodes captures on `peerB` (`decodeMPLSStack`), asserting EOS=1
+uniform-mode TTL decrement (`[L_in, TTL=64]` -> `[5000, TTL=63]`), EOS=0
+two-label outer swap (`[L_in(64), 9000(32)]` -> `[5000(63), 9000(32)]`), and
+dropping of an unprogrammed label (`L_in+1`). Finally `peerA` sends a matching
+Router Alert `PathTear` (`buildRSVPPathTearFrame`), `peerB` captures the relayed
+tear, both VPP MPLS table 0 and `ze show mpls forwarding` withdraw `L_in`, and
+a follow-up `L_in` `0x8847` frame is dropped.
+<!-- source: internal/le/test/deployment/vppifacersvpte.go -- standaloneLab.proveRSVPTESwap -->
+<!-- source: internal/le/test/deployment/vppifacersvpte_wire.go -- buildRSVPPathFrame, buildRSVPResvFrame, buildRSVPPathTearFrame, decodeMPLSStack, vppMPLSFIBHasSwap -->
+
 The `ze-restart` scenario stops Ze while VPP keeps running. The first Ze makes a
 dummy, a VLAN on it, a GRE, two IPIP and two VXLAN tunnels, and a WireGuard
 interface. A second Ze starts on the same configuration, then a reload removes
@@ -2030,8 +2054,8 @@ and VXLAN in the kernel of the Docker host, and `bgp-srv6-change` needs
 <!-- source: internal/le/test/deployment/vppifacebgplab.go -- router -->
 
 The `l2tp` and `vpp` deployment proofs run no suite. Nor does `vpp-iface`,
-except for its two standalone veth/AF_PACKET scenarios (`vlan-qos-reload` and
-`mpls-tap-reuse`) and its eleven BGP scenarios, which run one suite each after
+except for its three standalone veth/AF_PACKET scenarios (`vlan-qos-reload`,
+`mpls-tap-reuse`, and `rsvpte-transit-swap`) and its eleven BGP scenarios, which run one suite each after
 its daemon is built and checked. Neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
 prepares its daemon through the step `vpp-iface` uses. Each cross-compiles its own daemon to `tmp/evidence/bin/ze-linux-<arch>`, and
 `buildCheckedDaemon` runs the same check with that binary right after the build,

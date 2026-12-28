@@ -331,7 +331,7 @@ func (v *VPP) runIPsecVPPTunnel(container, work string) (VPPScenarioReport, erro
 		}
 	}()
 
-	host, port, err := v.awaitContainerAddress(container, ipsecTunnelGWSSHAddrFile, vppQueryWait)
+	host, port, err := v.awaitContainerAddress(container, ipsecTunnelGWSSHAddrFile)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
