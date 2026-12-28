@@ -2240,11 +2240,12 @@ plugin whose export definitions can change declares
 `registry.Registration` and its Stage 1 `sdk.Registration` alike, and emits
 `bgp:filter-definition-changed` with `{"refs":["<plugin>:<filter>", ...], "phase": ...}` after
 it installed, restored, or committed a changed definition (optionally narrowed
-by `"peers"` or `"groups"`). The four in-tree senders with
+by `"peers"` or `"groups"`). The five in-tree senders with
 mutable export definitions are `bgp-filter-community`, `bgp-filter-family`,
-`bgp-filter-remove-private-as` and `bgp-role` (for
-`otc-egress` and `upstream-asn`); a third-party filter plugin uses the same
-declaration and emit. The event is tagless and its payload type is registered
+`bgp-filter-remove-private-as`, `bgp-role` (for
+`otc-egress` and `upstream-asn`) and `bgp-gr` (for `llgr-egress`, when
+`advertise-llgr-stale` changes for a peer or a listen range); a third-party
+filter plugin uses the same declaration and emit. The event is tagless and its payload type is registered
 (`bgpevents.FilterDefinitionChanged`), so a payload that does not decode refuses
 the emit to its emitter. The reactor's engine subscriber
 (`onFilterDefinitionChanged`), installed before the listeners and peers start,
@@ -2269,7 +2270,9 @@ across four route classes. It re-evaluates peer-configured local routes
 (static, default-originate, and registered plugin routes), ordinary selected
 destinations (`reconcileSelectedExport`) or non-selected RS/RR routes
 (`replayNonSelectedRoutes`), and non-selected local `bgp-rib` `ribOut` entries
-(`reconcileLocalRIBOutExport`). Every route is judged again, and only what the
+(`reconcileLocalRIBOutExport`). The RS/RR class includes the retained routes of
+a source whose session has ended ("Routes of an ended source" below, in "BGP
+Peer Reload: Swap or Restart"). Every route is judged again, and only what the
 edit changed is sent: unchanged local advertisements are suppressed
 (`bgptypes.ReconcileMeta`), and so are received routes whose final attributes
 equal what the session was last sent ([update building](update-building.md),
@@ -2417,7 +2420,9 @@ rewritten forward. On that rail a lone member that judges and has nothing behind
 runs once. `llgr-egress` uses the pass
 to put LLGR_STALE on a route RFC 9494 Section 4.3 binds, whether a member took it
 off or the body never held it, and its LOCAL_PREF
-zero and NO_EXPORT on a depreferenced one. LLGR_STALE on a route that arrives with it
+zero and NO_EXPORT on one it sends to an internal neighbor without LLGR, which it
+does only where `advertise-llgr-stale` is on: without the setting it withdraws the
+route. LLGR_STALE on a route that arrives with it
 does not depend on the pass: no import or export member can remove it, because
 `bgp-gr` registers it as a preserved community. Without `bgp-gr` in the binary nothing
 is registered and an operator's removal stands.
@@ -4038,19 +4043,26 @@ removes nothing and flushes any dirty store buckets once.
 <!-- test: internal/plugins/fib/kernel/fibkernel_flush_tables_test.go -- TestFIBKernelFlushRetriesARouteTheSweepCouldNotDelete, TestFIBKernelFlushRetriesTheSweepsRefusedTable, TestFIBKernelFlushRetriesARefusedTableAfterAWithdraw, TestFIBKernelInstallsOverItsOwnRefusedStaleRoute, TestFIBKernelSweepLeavesARefreshedNamedTablePrefixAlone, TestFIBKernelSweepLeavesAWithdrawnNamedTablePrefixAlone, TestFIBKernelSweepLeavesAStaleRouteAWithdrawRemovedAlone, TestFIBKernelWithdrawForgetsOneStaleRouteOfTwo -->
 <!-- test: internal/plugins/fib/kernel/fibkernel_flush_tables_test.go -- TestFIBKernelStartupReportsUnlistedKernel, TestFIBKernelSweepNamesTheLowestFailure, TestFIBKernelFlushDeletesEachListedTableOnce, TestFIBKernelFlushReportsPlainBackendNamedTable -->
 
-When `BestChangeEntry` carries rich fields (route type, metric, table ID, ECMP paths,
-MPLS labels, or SRv6 SID), the backend dispatches to `richRouteBackend` which builds
-a full `netlink.Route` with `RTN_BLACKHOLE`/`RTN_UNREACHABLE`/`RTN_PROHIBIT` type,
-`Priority` from metric, per-route `Table`, `MultiPath` for ECMP, `MPLSEncap` for
-MPLS lwtunnel, and `SEG6Encap` for SRv6.
+When `BestChangeEntry` carries rich fields (route type, distance, metric, table ID, ECMP paths,
+MPLS labels, or SRv6 SID), the backend dispatches to `richRouteBackend` which sets
+`RTA_PRIORITY = routePriority(Distance, Metric)` (administrative distance taking
+precedence over raw metric) and programs `RTN_BLACKHOLE`/`RTN_UNREACHABLE`/`RTN_PROHIBIT`
+discards, `MPLSEncap` for MPLS lwtunnel, and `SEG6Encap` for SRv6.
 
-An IPv4 route with an IPv6 gateway uses `RTA_VIA`, for its primary next hop and
-each ECMP member. Same-family gateways use `RTA_GATEWAY`. The encoding preserves
-the device, on-link flag, weights, encapsulation and route priority. IPv6 routes
-with IPv4 gateways remain unsupported by this kernel backend.
+Single-path routes, discard routes, and kernel LFA backup rewrites stay direct
+`netlink.Route` installs (`buildRichRoute`), with an IPv4 route using `RTA_VIA`
+for an IPv6 gateway and `RTA_GATEWAY` for a same-family gateway. When an ECMP
+change yields two or more distinct forwarding targets, `netlinkBackend` allocates
+reference-counted `rtprotZE` Linux member nexthop objects (`Nhmsg.Family = AF_INET`,
+`AF_INET6` for IPv4-via-IPv6, or `AF_UNSPEC` for device-only, carrying `NHA_OIF`,
+`RTNH_F_ONLINK`, and per-member `NHA_ENCAP`) and a `NEXTHOP_GRP_TYPE_MPATH`
+group (`RTM_NEWNEXTHOP`), installs the route with `RTA_NH_ID` (and no
+`RTA_MULTIPATH`), and releases obsolete groups before unreferenced members on
+replace, withdraw, startup sweep, and flush.
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- routeBackend, startupSweep, sweepStale -->
-<!-- source: internal/plugins/fib/kernel/richroute.go -- RichRoute, richRouteBackend interface -->
+<!-- source: internal/plugins/fib/kernel/richroute.go -- RichRoute, richRouteBackend interface, routePriority -->
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute, routeTypeToLinux, buildMultiPath -->
+<!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- nexthopManager, buildMultiPathTargets, addECMPNexthopRoute, replaceECMPNexthopRoute, rawNexthopNetlinkOps -->
 <!-- source: internal/plugins/fib/kernel/backend_linux.go -- kernel backend, rtprotZE -->
 <!-- source: internal/plugins/fib/kernel/monitor_linux.go -- routewatch consumer for external change detection -->
 <!-- source: internal/plugins/fib/kernel/register.go -- fib-kernel plugin registration -->
@@ -5119,9 +5131,39 @@ The worker reconciles four route classes for each queued peer:
 - Peer-configured local routes (`reconcileConfiguredRoutes`).
 - Ordinary selected destinations (`reconcileSelectedExport` in `bgp-rib`).
 - Non-selected RS/RR destinations (`replayNonSelectedRoutes` over
-  `bgp-adj-rib-in` and FlowSpec).
+  `bgp-adj-rib-in` and FlowSpec), the retained routes of a source whose session
+  has ended included.
 - Non-selected local `bgp-rib` `ribOut` entries (`reconcileLocalRIBOutExport`
   through hidden `request bgp rib reconcile-export-local`).
+
+The RS/RR pass and the request for the local entries run in the destination's
+network instance. The replaying process is chosen from the bus grants of that
+instance, and the pages, the FlowSpec rules, the relay and the receive gate are
+all read there.
+
+**Routes of an ended source.** The store still holds routes of a source whose
+session has ended while a process retains them (graceful restart). The pass
+relays each page in its order, cut into runs (`policyReloadWalk`):
+
+| Source of the run | What the pass does |
+|-------------------|--------------------|
+| Session up | Relays the run as before, without a bound request |
+| Session ended, retained by the replaying process | Relays the run as one bound request, under that process's lease and the deadline of the pass |
+| Session ended, no retained lease of that process | Leaves the routes out and goes on. Nothing is sent and no failure is reported |
+
+A session or a lease can end while its run is relayed: before the source is
+looked up, before the request is staged, or before the write. So after a refusal
+the pass asks for the state of each source again. If one changed, the run is cut
+again and relayed in its new state, and a route the peer already holds is not
+sent twice. Any other refusal ends the pass as a failure, and so do the end of
+the destination's session and the deadline.
+
+When several processes replay to one peer, a route counts as replayed only after
+one of them relayed it. A route the first process leaves out is therefore
+offered to the next, which may retain its source.
+<!-- source: internal/component/bgp/reactor/policy_reload_relay.go -- policyReloadWalk, relayPolicyReloadBound -->
+<!-- source: internal/component/bgp/reactor/forward_validation.go -- validationInstance -->
+<!-- test: internal/component/bgp/reactor/policy_reload_ended_source_test.go TestPolicyReplayRelaysEndedSourceUnderLease -->
 
 Rolled-back reloads discard staged peers and send no UPDATEs. Unaffected peers
 stay silent, and fail-closed filter errors preserve held routes.

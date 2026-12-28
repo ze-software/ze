@@ -2,6 +2,7 @@
 // Overview: fibkernel.go -- FIB kernel plugin
 // Related: backend.go -- backend abstraction and shared helpers
 // Related: backend_other.go -- noop backend for non-Linux
+// Related: nexthop_object_linux.go -- rtprotZE nexthop objects and ECMP groups
 //
 // Linux route programming via netlink. All ze-installed routes use
 // rtm_protocol=RTPROT_ZE (250) so they can be identified for crash
@@ -17,6 +18,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"sync"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
@@ -67,6 +69,9 @@ type netlinkBackend struct {
 	listRules func(family int) ([]iprule.Installed, error)
 	// srv6Patch is what this backend knows of patch 0014 (srv6_instance_linux.go).
 	srv6Patch srv6PatchState
+	nhOnce    sync.Once
+	nh        *nexthopManager
+	nhOps     nexthopNetlinkOps
 }
 
 func newBackend() routeBackend {
@@ -295,6 +300,9 @@ func (n *netlinkBackend) listZeRoutes() ([]installedRoute, error) {
 			ir.nextHop = routes[i].Gw.String()
 		}
 		result = append(result, ir)
+	}
+	if n.hasNexthopOps() {
+		return n.enrichListedRoutesWithNexthops(result)
 	}
 	return result, nil
 }

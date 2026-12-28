@@ -26,6 +26,9 @@ type replayRouteOperations interface {
 }
 
 func (n *netlinkBackend) reassertRichRoute(r RichRoute) (bool, error) {
+	if len(r.ECMPPaths) > 0 {
+		return false, nil
+	}
 	route, err := buildInstallRoute(r, &n.srv6Patch)
 	if err != nil {
 		return true, err

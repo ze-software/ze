@@ -26,11 +26,15 @@ IPv6 encapsulation ahead of any label field, which can contain transposed SID
 bits. Without a SID, the route uses MPLS when labels are present, or plain IP.
 For ECMP, each next hop carries its own encapsulation rather than inheriting a
 route-level label stack. A Service SID selects SEG6 on every member; without
-one, a member uses its own labels or remains plain IP.
+one, a member uses its own labels or remains plain IP. When `fib-kernel` installs
+an ECMP group as `rtprotZE` Linux nexthop objects (`RTM_NEWNEXTHOP` + `RTA_NH_ID`),
+each member object carries its own `NHA_ENCAP_TYPE` / `NHA_ENCAP` (`SEG6Encap`,
+`MPLSEncap`, or `nextTableEncap`) and wraps `EOPNOTSUPP` via `wrapMemberNexthopError`.
 
 An IPv4 destination can have an IPv6 gateway after recursive resolution.
 `buildRichRoute` encodes that gateway as `RTA_VIA`; a same-family gateway uses
-`RTA_GATEWAY`. Each ECMP member selects its gateway attribute independently and
+`RTA_GATEWAY` (and ECMP member nexthops set `Nhmsg.Family = AF_INET6` with
+`NHA_GATEWAY`). Each ECMP member selects its gateway attribute independently and
 retains its device, on-link flag, weight and encapsulation. IPv6 destinations
 with IPv4 gateways are rejected. An unusable member rejects the route update,
 so the kernel never receives a silently reduced group.
@@ -39,12 +43,14 @@ The seg6 encapsulation needs `CONFIG_IPV6_SEG6_LWTUNNEL`, which Ze's runtime
 kernel builds in and `deploy/kernel/runtime/runtime.require` pins. A kernel without it
 refuses the route with `EOPNOTSUPP` from `lwtunnel_valid_encap_type`
 (`net/core/lwtunnel.c`, Linux 7.3). `addRichRoute` and `replaceRichRoute` pass
-install errors through `wrapSEG6InstallError`. On a Service SID route, it
+install errors through `wrapSEG6InstallError` (and `wrapMemberNexthopError` for
+ECMP member nexthops). On a Service SID route, it
 rewrites `EOPNOTSUPP` into an operator error naming the prefix,
 `CONFIG_IPV6_SEG6_LWTUNNEL`, and `ze doctor`. Non-SEG6 routes keep their
 original netlink error.
 
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildSEG6Encap, buildRichRoute, addRichRoute, replaceRichRoute, wrapSEG6InstallError -->
+<!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- buildMultiPathTargets, addECMPNexthopRoute, replaceECMPNexthopRoute, wrapMemberNexthopError, CreateMember -->
 <!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
 
 On a stock Linux kernel, `seg6_build_state` sets `LWTUNNEL_STATE_INPUT_REDIRECT`

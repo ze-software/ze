@@ -16,6 +16,14 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// nexthopSweepBackend optionally tracks and cleans up kernel nexthop objects
+// and groups owned by fib-kernel across startup sweep and shutdown flush.
+type nexthopSweepBackend interface {
+	startupNexthopSweep() error
+	sweepStaleNexthops() error
+	flushNexthops() error
+}
+
 // supersededDeleteError reports that replaceOwnedRoute installed the new route
 // in table, but deleting one or more superseded Ze routes at other priorities
 // in that same table failed. The caller MUST record the newly installed route

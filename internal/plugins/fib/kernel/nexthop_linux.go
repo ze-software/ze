@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- Linux kernel rich route programming
 // Related: richroute.go -- RichRoute struct and richRouteBackend interface
 // Related: backend_linux.go -- base netlinkBackend
+// Related: nexthop_object_linux.go -- rtprotZE nexthop objects and ECMP groups
 
 //go:build linux
 
@@ -142,6 +143,13 @@ var resolveLoopbackIndex = func() (int, error) {
 const maxNetlinkInt = uint64(math.MaxInt)
 
 func (n *netlinkBackend) addRichRoute(r RichRoute) error {
+	if !r.RouteType.Discards() && len(r.ECMPPaths) > 0 && n.hasNexthopOps() {
+		return n.addECMPNexthopRoute(r)
+	}
+	return n.addDirectRichRoute(r)
+}
+
+func (n *netlinkBackend) addDirectRichRoute(r RichRoute) error {
 	route, err := buildInstallRoute(r, &n.srv6Patch)
 	if err != nil {
 		return err
@@ -160,10 +168,22 @@ func (n *netlinkBackend) delRichRoute(prefix netip.Prefix, tableID uint32) (bool
 	if err != nil {
 		return false, err
 	}
-	return delOwnedRoute(n.handle, route)
+	removed, err := delOwnedRoute(n.handle, route)
+	if err != nil {
+		return removed, err
+	}
+	n.releaseRouteNexthopGroup(prefix, tableID)
+	return removed, nil
 }
 
 func (n *netlinkBackend) replaceRichRoute(r RichRoute) error {
+	if !r.RouteType.Discards() && len(r.ECMPPaths) > 0 && n.hasNexthopOps() {
+		return n.replaceECMPNexthopRoute(r)
+	}
+	return n.replaceDirectRichRoute(r)
+}
+
+func (n *netlinkBackend) replaceDirectRichRoute(r RichRoute) error {
 	route, err := buildInstallRoute(r, &n.srv6Patch)
 	if err != nil {
 		return err
@@ -173,7 +193,12 @@ func (n *netlinkBackend) replaceRichRoute(r RichRoute) error {
 	if needsLabelSpace(r) {
 		ensureLabelSpace()
 	}
-	return wrapInstallError(r.Prefix, route, n.replaceOwnedRoute(route))
+	err = n.replaceOwnedRoute(route)
+	_, isPartial := errors.AsType[*supersededDeleteError](err)
+	if err == nil || isPartial {
+		n.releaseRouteNexthopGroup(r.Prefix, r.TableID)
+	}
+	return wrapInstallError(r.Prefix, route, err)
 }
 
 func wrapInstallError(prefix netip.Prefix, route *netlink.Route, err error) error {

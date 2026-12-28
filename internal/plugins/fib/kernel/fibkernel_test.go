@@ -703,6 +703,40 @@ func TestKernelMetric(t *testing.T) {
 
 	require.Len(t, backend.richAdded, 1)
 	assert.Equal(t, uint32(200), backend.richAdded[0].Metric)
+	assert.Equal(t, uint32(200), routePriority(backend.richAdded[0].Distance, backend.richAdded[0].Metric))
+
+	t.Run("distance takes precedence over metric on direct and ECMP routes", func(t *testing.T) {
+		b := newRichMockBackend()
+		fk := newFIBKernel(b)
+		fk.processEvent(makeSysribPayload([]incomingChange{
+			{
+				Action:   routeaction.Add,
+				TableID:  mainTableID,
+				Prefix:   netip.MustParsePrefix("10.1.0.0/24"),
+				NextHop:  netip.MustParseAddr("192.168.1.1"),
+				Protocol: "ospf",
+				Distance: 110,
+				Metric:   450,
+			},
+			{
+				Action:   routeaction.Add,
+				TableID:  mainTableID,
+				Prefix:   netip.MustParsePrefix("10.2.0.0/24"),
+				NextHop:  netip.MustParseAddr("192.168.1.1"),
+				Protocol: "bgp",
+				Distance: 20,
+				Metric:   1024,
+				ECMPPaths: []sysribevents.ECMPPath{
+					{NextHop: netip.MustParseAddr("192.168.1.2"), Weight: 1},
+				},
+			},
+		}))
+		require.Len(t, b.richAdded, 2)
+		assert.Equal(t, uint32(110), routePriority(b.richAdded[0].Distance, b.richAdded[0].Metric))
+		assert.Equal(t, uint32(450), b.richAdded[0].Metric)
+		assert.Equal(t, uint32(20), routePriority(b.richAdded[1].Distance, b.richAdded[1].Metric))
+		assert.Equal(t, uint32(1024), b.richAdded[1].Metric)
+	})
 }
 
 // VALIDATES: AC-9 -- BestChangeEntry with TableID installs in correct table.

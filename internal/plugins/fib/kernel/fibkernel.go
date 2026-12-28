@@ -794,6 +794,14 @@ func (f *fibKernel) flushRoutes() {
 			}
 		}
 	}
+	if nhb, ok := f.backend.(nexthopSweepBackend); ok {
+		if nhErr := nhb.flushNexthops(); nhErr != nil {
+			failed++
+			if firstErr == nil {
+				firstFailure, firstErr = "nexthops", nhErr
+			}
+		}
+	}
 	residue, residueFirst, listErr := f.flushResidueLocked(owned)
 	mplsOut := f.flushMPLSLocked()
 	f.reportFlushLocked(len(owned), failed, firstFailure, firstErr, residue, residueFirst, listErr, mplsOut)
@@ -1055,6 +1063,17 @@ func (f *fibKernel) startupSweep() map[routeKey]string {
 	}
 	f.mu.Unlock()
 
+	if nhb, ok := f.backend.(nexthopSweepBackend); ok {
+		if nhErr := nhb.startupNexthopSweep(); nhErr != nil {
+			logger().Warn("fib-kernel: list ze nexthops failed", "error", nhErr,
+				"fix", sweepFix, "code", reportCodeFIBSweepIncomplete)
+			report.RaiseErrorFix(reportSourceFIB, reportCodeFIBSweepIncomplete, "sweep",
+				report.FitMessage("FIB startup sweep could not list the kernel's Ze nexthop objects, so no stale nexthop a previous "+
+					"run left is removed: "+nhErr.Error()),
+				sweepFix, map[string]any{keyOperation: "list-nexthops", "list-error": nhErr.Error()})
+		}
+	}
+
 	f.startupMPLSSweep()
 
 	logger().Info("fib-kernel: startup sweep", "stale-routes", len(stale))
@@ -1167,6 +1186,16 @@ func (f *fibKernel) sweepStale(stale map[routeKey]string) {
 
 	if m := fibMetricsPtr.Load(); m != nil {
 		m.routesInstalled.Set(float64(len(f.installed)))
+	}
+
+	if nhb, ok := f.backend.(nexthopSweepBackend); ok {
+		if nhErr := nhb.sweepStaleNexthops(); nhErr != nil {
+			logger().Warn("fib-kernel: sweep stale nexthops failed", "error", nhErr,
+				"fix", sweepFix, "code", reportCodeFIBSweepIncomplete)
+			report.RaiseErrorFix(reportSourceFIB, reportCodeFIBSweepIncomplete, "sweep",
+				report.FitMessage("FIB startup sweep left stale Ze nexthop objects in the kernel: "+nhErr.Error()),
+				sweepFix, map[string]any{keyOperation: "sweep-nexthops", "first-error": nhErr.Error()})
+		}
 	}
 
 	f.sweepStaleMPLSLocked()
