@@ -11,9 +11,11 @@ import (
 	"slices"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/fib"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip"
+	"go.fd.io/govpp/binapi/ip_types"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/iprule"
@@ -118,9 +120,15 @@ func (b *vppBackendImpl) EnsureInstanceTable(tableID uint32, name string) error 
 	return nil
 }
 
-// DeleteInstanceTable removes both IPv4 and IPv6 FIB tables for tableID when
-// present via ip_table_add_del(IsAdd: false). Refuses table 0, MainTableID,
-// or tables outside iprule.VRFTables.
+// vppFIBSourceName is the VPP FIB source owned by the fib-vpp plugin.
+const vppFIBSourceName = "ze-fib-vpp"
+
+// DeleteInstanceTable flushes Ze-owned FIB routes (ze-fib-vpp, ze-wireguard)
+// in tableID and then removes both IPv4 and IPv6 FIB tables when present via
+// ip_table_add_del(IsAdd: false). Flushing before delete prevents VPP from
+// leaving locked entries in a freed fib_table that later crash fib_entry_contribute_ip_forwarding
+// during fib-vpp's stale-route sweep. Refuses table 0, MainTableID, or tables
+// outside iprule.VRFTables.
 func (b *vppBackendImpl) DeleteInstanceTable(tableID uint32) error {
 	if tableID == 0 {
 		return fmt.Errorf("ifacevpp: cannot delete reserved default FIB table %d", tableID)
@@ -141,9 +149,19 @@ func (b *vppBackendImpl) DeleteInstanceTable(tableID uint32) error {
 	if err != nil {
 		return err
 	}
+	if !slices.ContainsFunc(tables, func(t ip.IPTable) bool { return t.TableID == tableID }) {
+		return nil
+	}
+	sources, wgSource, hasWG, err := b.zeFIBSourceIDs()
+	if err != nil {
+		return err
+	}
 	for i := range tables {
 		if tables[i].TableID != tableID {
 			continue
+		}
+		if err := b.flushInstanceTableRoutes(tables[i], sources, wgSource, hasWG); err != nil {
+			return err
 		}
 		if err := b.sendIPTableAddDel(false, ip.IPTable{
 			TableID: tables[i].TableID,
@@ -151,6 +169,99 @@ func (b *vppBackendImpl) DeleteInstanceTable(tableID uint32) error {
 			Name:    tables[i].Name,
 		}); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// zeFIBSourceIDs dumps VPP FIB sources and returns the source IDs owned by Ze
+// (ze-fib-vpp and ze-wireguard), plus the wireguard source ID when present.
+func (b *vppBackendImpl) zeFIBSourceIDs() (sources []uint8, wgSource uint8, hasWG bool, err error) {
+	dump := b.ch.SendMultiRequest(&fib.FibSourceDump{})
+	// Bounded by VPP: the dump ends with its last-reply marker.
+	for {
+		details := &fib.FibSourceDetails{}
+		last, recvErr := dump.ReceiveReply(details)
+		if recvErr != nil {
+			if tunnelPluginAbsent(recvErr) {
+				return nil, 0, false, nil
+			}
+			if errors.Is(recvErr, api.UNIMPLEMENTED) {
+				return nil, 0, false, nil
+			}
+			return nil, 0, false, fmt.Errorf("ifacevpp: FibSourceDump: %w", recvErr)
+		}
+		if last {
+			return sources, wgSource, hasWG, nil
+		}
+		switch trimCString(details.Src.Name) {
+		case vppFIBSourceName:
+			sources = append(sources, details.Src.ID)
+		case wireguardSourceName:
+			sources = append(sources, details.Src.ID)
+			wgSource = details.Src.ID
+			hasWG = true
+		}
+	}
+}
+
+// flushInstanceTableRoutes removes all routes installed by Ze FIB sources in
+// table before IPTableAddDel deletes it so VPP destroys an empty fib_table.
+func (b *vppBackendImpl) flushInstanceTableRoutes(table ip.IPTable, sources []uint8, wgSource uint8, hasWG bool) error {
+	for _, srcID := range sources {
+		var prefixes []ip_types.Prefix
+		dump := b.ch.SendMultiRequest(&ip.IPRouteV2Dump{Table: table, Src: srcID})
+		noFib := false
+		// Bounded by VPP: the dump ends with its last-reply marker.
+		for {
+			details := &ip.IPRouteV2Details{}
+			last, err := dump.ReceiveReply(details)
+			if err != nil {
+				if errors.Is(err, api.NO_SUCH_FIB) {
+					noFib = true
+					break
+				}
+				return fmt.Errorf("ifacevpp: IPRouteV2Dump(table=%d, ip6=%v, src=%d): %w",
+					table.TableID, table.IsIP6, srcID, err)
+			}
+			if last {
+				break
+			}
+			if details.Route.TableID == table.TableID {
+				prefixes = append(prefixes, details.Route.Prefix)
+			}
+		}
+		if noFib {
+			continue
+		}
+		for _, prefix := range prefixes {
+			req := &ip.IPRouteAddDelV2{
+				IsAdd: false,
+				Route: ip.IPRouteV2{
+					TableID: table.TableID,
+					Prefix:  prefix,
+					Src:     srcID,
+				},
+			}
+			reply := &ip.IPRouteAddDelV2Reply{}
+			err := b.ch.SendRequest(req).ReceiveReply(reply)
+			if err == nil {
+				err = api.RetvalToVPPApiError(reply.Retval)
+			}
+			if err != nil {
+				if errors.Is(err, api.NO_SUCH_FIB) {
+					continue
+				}
+				if errors.Is(err, api.NO_SUCH_ENTRY) {
+					continue
+				}
+				return fmt.Errorf("ifacevpp: flush route in table %d (src=%d): %w", table.TableID, srcID, err)
+			}
+		}
+		if len(prefixes) > 0 && hasWG && srcID == wgSource && b.backendState != nil {
+			b.wgRoutes.mu.Lock()
+			b.wgRoutes.read = false
+			b.wgRoutes.mu.Unlock()
 		}
 	}
 	return nil

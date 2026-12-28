@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/fib"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip"
@@ -22,6 +24,7 @@ import (
 type vrfMockChannel struct {
 	routeChannel
 	tables      map[vrfTableKey]ip.IPTable
+	fibSources  []fib.FibSource
 	ifTables    map[vrfIfKey]uint32
 	ifAddrs     map[interface_types.InterfaceIndex][]netip.Prefix
 	addrAddErr  map[vrfAddrAddKey]api.VPPApiError
@@ -114,13 +117,45 @@ func (c *vrfMockChannel) SendRequest(msg api.Message) api.RequestCtx {
 			c.ifAddrs[m.SwIfIndex] = filtered
 		}
 		return &vrfReqCtx{reply: &interfaces.SwInterfaceAddDelAddressReply{}}
+	case *ip.IPRouteAddDelV2:
+		c.rpcSeq = append(c.rpcSeq, "ip_route_del")
+		var retval int32
+		if !m.IsAdd {
+			tableID := m.Route.TableID
+			src := m.Route.Src
+			isIP6 := m.Route.Prefix.Address.Af == 1
+			switch {
+			case !vrfHasTable(c.tables, tableID, isIP6):
+				retval = int32(api.NO_SUCH_FIB)
+			case isIP6:
+				c.v6Details = slices.DeleteFunc(c.v6Details, func(d ip.IPRouteV2Details) bool {
+					return d.Route.TableID == tableID && d.Route.Src == src && d.Route.Prefix == m.Route.Prefix
+				})
+			default:
+				c.v4Details = slices.DeleteFunc(c.v4Details, func(d ip.IPRouteV2Details) bool {
+					return d.Route.TableID == tableID && d.Route.Src == src && d.Route.Prefix == m.Route.Prefix
+				})
+			}
+		}
+		return &vrfReqCtx{reply: &ip.IPRouteAddDelV2Reply{Retval: retval}}
 	default:
 		return c.routeChannel.SendRequest(msg)
 	}
 }
 
+func vrfHasTable(tables map[vrfTableKey]ip.IPTable, tableID uint32, isIP6 bool) bool {
+	_, ok := tables[vrfTableKey{tableID: tableID, isIP6: isIP6}]
+	return ok
+}
+
 func (c *vrfMockChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 	switch m := msg.(type) {
+	case *fib.FibSourceDump:
+		var out []fib.FibSourceDetails
+		for _, src := range c.fibSources {
+			out = append(out, fib.FibSourceDetails{Src: src})
+		}
+		return &vrfFibSourceMultiCtx{items: out}
 	case *ip.IPTableDump:
 		var out []ip.IPTableDetails
 		for _, t := range c.tables {
@@ -148,7 +183,7 @@ func (c *vrfMockChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 			list = c.v6Details
 		}
 		for _, d := range list {
-			if d.Route.TableID == m.Table.TableID {
+			if d.Route.TableID == m.Table.TableID && (m.Src == 0 || d.Route.Src == m.Src) {
 				out = append(out, d)
 			}
 		}
@@ -186,8 +221,32 @@ func (r *vrfReqCtx) ReceiveReply(msg api.Message) error {
 			return fmt.Errorf("unexpected reply %T", r.reply)
 		}
 		*dst = *rep
+	case *ip.IPRouteAddDelV2Reply:
+		rep, ok := r.reply.(*ip.IPRouteAddDelV2Reply)
+		if !ok {
+			return fmt.Errorf("unexpected reply %T", r.reply)
+		}
+		*dst = *rep
 	}
 	return nil
+}
+
+type vrfFibSourceMultiCtx struct {
+	items []fib.FibSourceDetails
+	pos   int
+}
+
+func (m *vrfFibSourceMultiCtx) ReceiveReply(msg api.Message) (bool, error) {
+	if m.pos >= len(m.items) {
+		return true, nil
+	}
+	dst, ok := msg.(*fib.FibSourceDetails)
+	if !ok {
+		return false, fmt.Errorf("unexpected reply %T", msg)
+	}
+	*dst = m.items[m.pos]
+	m.pos++
+	return false, nil
 }
 
 type vrfTableMultiCtx struct {
@@ -439,5 +498,57 @@ func TestVPPSetInterfaceTableRevertsOnReaddError(t *testing.T) {
 	b.ifTablesMu.RUnlock()
 	if recorded {
 		t.Fatalf("expected reverted xe0 removed from ifTables cache")
+	}
+}
+
+// VALIDATES: spec-vrf (Phase 4 live VPP bugfix): DeleteInstanceTable flushes
+// Ze-owned FIB source routes (ze-fib-vpp and ze-wireguard) in the retired
+// table BEFORE sending ip_table_add_del(IsAdd: false) so VPP never leaves locked
+// entries inside a freed fib_table that later crash fib_entry_contribute_ip_forwarding.
+// PREVENTS: Phase 4 30-second VPP SIGSEGV during fib-vpp stale-route sweep.
+func TestVPPDeleteInstanceTableFlushesZeRoutesBeforeDelete(t *testing.T) {
+	ch := newVRFMockChannel()
+	ch.fibSources = []fib.FibSource{
+		{ID: 16, Priority: 0x10, Name: "ze-fib-vpp"},
+		{ID: 17, Priority: 0x90, Name: "ze-wireguard"},
+		{ID: 18, Priority: 0x20, Name: "other-client"},
+	}
+	ch.tables[vrfTableKey{tableID: 1002, isIP6: false}] = ip.IPTable{TableID: 1002, IsIP6: false, Name: "blue"}
+	ch.tables[vrfTableKey{tableID: 1002, isIP6: true}] = ip.IPTable{TableID: 1002, IsIP6: true, Name: "blue"}
+	ch.tables[vrfTableKey{tableID: 1001, isIP6: false}] = ip.IPTable{TableID: 1001, IsIP6: false, Name: "red"}
+
+	rFib := makeIP4Route(t, "198.18.77.0/24", "", 2, 1)
+	rFib.Route.TableID = 1002
+	rFib.Route.Src = 16
+	rWG := makeIP4Route(t, "198.18.83.0/25", "", 2, 1)
+	rWG.Route.TableID = 1002
+	rWG.Route.Src = 17
+	rRed := makeIP4Route(t, "198.18.78.0/24", "", 2, 1)
+	rRed.Route.TableID = 1001
+	rRed.Route.Src = 16
+	ch.v4Details = []ip.IPRouteV2Details{rFib, rWG, rRed}
+
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+	b.populate.Do(func() {})
+	b.wgRoutes.read = true
+
+	if err := b.DeleteInstanceTable(1002); err != nil {
+		t.Fatalf("DeleteInstanceTable(1002): %v", err)
+	}
+	if len(ch.v4Details) != 1 || ch.v4Details[0].Route.TableID != 1001 {
+		t.Fatalf("expected only table 1001 route preserved, got %+v", ch.v4Details)
+	}
+	if _, exists := ch.tables[vrfTableKey{tableID: 1002, isIP6: false}]; exists {
+		t.Fatal("expected IPv4 table 1002 deleted")
+	}
+	if _, exists := ch.tables[vrfTableKey{tableID: 1002, isIP6: true}]; exists {
+		t.Fatal("expected IPv6 table 1002 deleted")
+	}
+	if b.wgRoutes.read {
+		t.Fatal("expected wgRoutes.read invalidated after flushing ze-wireguard route")
+	}
+	seq := strings.Join(ch.rpcSeq, ",")
+	if seq != "ip_route_del,ip_route_del,ip_table_add_del,ip_table_add_del" {
+		t.Fatalf("rpcSeq = %q, want ip_route_del x2 strictly before ip_table_add_del x2", seq)
 	}
 }
