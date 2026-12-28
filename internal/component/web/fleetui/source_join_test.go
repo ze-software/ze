@@ -122,8 +122,8 @@ func newJoinSource() *joinTestSource {
 	}
 	told := InventoryHealth{
 		Inventory: Inventory{
-			Reported: true, Model: "ze-1000", Serial: "S-1", SoftwareVersion: "1.4.2",
-			ManagementAddr: netip.MustParseAddr("192.0.2.1"),
+			Reported: true, Model: Given("ze-1000"), Serial: Given("S-1"), SoftwareVersion: Given("1.4.2"),
+			ManagementAddr: Given(netip.MustParseAddr("192.0.2.1")),
 		},
 		HealthReported: true,
 		Health:         []HealthComponent{{Name: "bgp", State: HealthStateHealthy}},
@@ -165,6 +165,7 @@ var joinParts = []struct {
 			device.HealthReported = told.HealthReported
 			device.Health = told.Health
 		},
+		missing: func(device *Device, err error) { device.Inventory = joinMissingInventory(err) },
 	},
 	{
 		name:   "LatestSamplePart",
@@ -202,6 +203,22 @@ func joinMissing[T any](part string, err error) Fact[T] {
 	}
 
 	return failedFact[T](part, err)
+}
+
+// joinMissingInventory answers the inventory of a device while the
+// inventory-health part is absent, or failed with err: nothing was reported, and
+// every field holds the state of the part.
+func joinMissingInventory(err error) Inventory {
+	const part = "inventory-health"
+
+	return Inventory{
+		Model:           joinMissing[string](part, err),
+		Serial:          joinMissing[string](part, err),
+		SoftwareVersion: joinMissing[string](part, err),
+		Build:           joinMissing[string](part, err),
+		Kernel:          joinMissing[string](part, err),
+		ManagementAddr:  joinMissing[netip.Addr](part, err),
+	}
 }
 
 // joinMissingSample answers the last sample of a device while the latest-sample
@@ -294,9 +311,9 @@ func getSetPage(t *testing.T, set *Parts, target string) string {
 // alone, and then with the four together.
 //
 // VALIDATES: AC-13 -- a device carries exactly the fields of the part that
-// answered for its name, and no field of another part changes: the figures of
-// the last sample and the relay grant hold the state of their own absent part,
-// and the fields of the other two parts stay empty. A device the part does not
+// answered for its name, and no field of another part changes: the fields of the
+// inventory, the figures of the last sample and the relay grant hold the state of
+// their own absent part, and the group and the template stay empty. A device the part does not
 // answer keeps them not reported; the devices and their order are the
 // estate's; one device answers what the batch does; and no device has a known
 // uptime without the part that answers the last samples. A grant nobody
@@ -644,16 +661,18 @@ func TestRefusedOrCanceledPartRaisesNoEvent(t *testing.T) {
 // device whose own answer names other hardware than its inventory.
 //
 // VALIDATES: the hardware is the inventory part's and the resources and the
-// clock are the device's; without the inventory part, or with it failing, no
-// hardware is given and the rest stands; a device that does not answer is
-// refused with its own error.
-// PREVENTS: a System tab whose hardware has two owners.
+// clock are the device's; without the inventory part, or with it failing, the
+// hardware holds the state of that part and the rest stands; an inventory with no
+// hardware is an empty list; a device that does not answer is refused with its
+// own error.
+// PREVENTS: a System tab whose hardware has two owners, and a device said to have
+// no hardware because nobody could read its inventory.
 func TestDeviceSystemJoinsHardwareFromInventoryPart(t *testing.T) {
 	answered := DeviceSystem{Time: testNow, Resources: Resources{CPUPercent: Given(12.0), MemoryTotalBytes: Given(uint64(8 << 30))}}
 	newSource := func() *joinTestSource {
 		source := newJoinSource()
 		source.system = answered
-		source.system.Hardware = []HardwareItem{{Kind: "processor", Description: "the device's own words"}}
+		source.system.Hardware = Given([]HardwareItem{{Kind: "processor", Description: "the device's own words"}})
 
 		return source
 	}
@@ -662,20 +681,27 @@ func TestDeviceSystemJoinsHardwareFromInventoryPart(t *testing.T) {
 	system, err := partsOf(source).DeviceSystem(t.Context(), edgeLon01)
 	require.NoError(t, err)
 	want := answered
-	want.Hardware = source.reports[edgeLon01].Hardware
+	want.Hardware = Given([]HardwareItem{{Kind: "processor", Description: "4 cores"}})
 	assert.Equal(t, want, system)
+
+	system, err = partsOf(newSource()).DeviceSystem(t.Context(), edgeLon02)
+	require.NoError(t, err)
+	want.Hardware = Given[[]HardwareItem](nil)
+	assert.Equal(t, want, system, "the part answered, and holds no hardware of the device")
 
 	absent := partsOf(newSource())
 	absent.InventoryHealthPart = nil
 	system, err = absent.DeviceSystem(t.Context(), edgeLon01)
 	require.NoError(t, err)
-	assert.Equal(t, answered, system)
+	want.Hardware = joinMissing[[]HardwareItem]("inventory-health", nil)
+	assert.Equal(t, want, system)
 
 	failing := newSource()
 	failing.failed = opererr.New("The inventory cannot be read.", "The store is closed.", "restart the hub")
 	system, err = partsOf(failing).DeviceSystem(t.Context(), edgeLon01)
 	require.NoError(t, err)
-	assert.Equal(t, answered, system)
+	want.Hardware = joinMissing[[]HardwareItem]("inventory-health", failing.failed)
+	assert.Equal(t, want, system)
 
 	silent := newSource()
 	silent.systemErr = opererr.Wrap(ErrDeviceOffline, edgeLon01+" is offline.", "It holds no connection.", "wait for it")

@@ -10,7 +10,9 @@
 // of its inventory comes in the same answer (Parts.DeviceSystem), so each of
 // the three shows its own state when the device cannot answer. While the device
 // view part is missing, fails or refuses the account, the resources and the
-// clock say so, and the hardware, which the inventory part holds, still shows.
+// clock say so, and the hardware, which the inventory-health part holds, still
+// shows. While the inventory-health part gives no answer, the identity, the
+// health, the hardware and the management address say so.
 
 package fleetui
 
@@ -105,21 +107,28 @@ func consolePrimary(request *PageRequest) (ActionView, bool) {
 
 // identitySection shows what the device is, from its reported inventory, how
 // long its daemon has run, from its last sample, and its clock against the
-// hub's, asked through the relay.
+// hub's, asked through the relay. While the inventory-health part gives no
+// answer, each row of the inventory holds its state and the others stay. An
+// offline device then has no uptime and no clock either, so the state stands in
+// place of the rows, with no note of when they were reported.
 func identitySection(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
 	device := &view.Device
 	inventory := &device.Inventory
-	if !inventory.Reported {
+	missing := inventory.unanswered()
+	if missing == nil && !inventory.Reported {
 		return sectionEmpty(titleIdentity, device.Name+" has not reported its inventory yet.")
+	}
+	if missing != nil && !device.Connection.Connected {
+		return deviceFacts(DeviceFactsView{Title: titleIdentity, Missing: missing})
 	}
 
 	rows := slices.Concat([]ValueView{
 		{Label: devicesWordName, Text: Own(device.Name), Mono: true, Copy: true},
-		{Label: devicesWordModel, Text: Own(inventory.Model)},
-		{Label: devicesWordSerial, Text: Own(inventory.Serial), Mono: true, Copy: true},
-		{Label: devicesWordSoftware, Text: Own(inventory.SoftwareVersion), Mono: true},
-		{Label: "Build", Text: Own(inventory.Build), Mono: true, Copy: true},
-		{Label: "Kernel", Text: Own(inventory.Kernel), Mono: true},
+		{Label: devicesWordModel, Text: inventory.Model.Shown(ownText)},
+		{Label: devicesWordSerial, Text: inventory.Serial.Shown(ownText), Mono: true, Copy: true},
+		{Label: devicesWordSoftware, Text: inventory.SoftwareVersion.Shown(ownText), Mono: true},
+		{Label: "Build", Text: inventory.Build.Shown(ownText), Mono: true, Copy: true},
+		{Label: "Kernel", Text: inventory.Kernel.Shown(ownText), Mono: true},
 		{Label: devicesWordUptime, Text: view.uptimeShown(uptimeText)},
 	}, clockRows(ctx, request, device.Name))
 
@@ -224,7 +233,9 @@ func unitCount(text *textbuf.Buffer, count int64, unit string) *textbuf.Buffer {
 // shows its reason here. A device view part that is missing, that failed or that
 // refuses the account says nothing of the hardware, which the inventory part is
 // then asked for alone. Nothing then says that the device answered, so for an
-// offline device the section says when the hardware was reported.
+// offline device the section says when the hardware was reported. While the
+// inventory part gives no answer either way, the section holds its state: only a
+// part that answered can say that a device reported no hardware.
 func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
 	name := view.Device.Name
 
@@ -236,15 +247,19 @@ func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView
 	system, given := answer.Value()
 	hardware, reported := system.Hardware, ""
 	if !given {
-		held := joinFactOf(ctx, request.Source.InventoryHealthPart, joinedInventory, name, InventoryHealthPart.InventoryHealthOf)
-		inventory, _ := held.Value()
-		hardware, reported = inventory.Hardware, reportedNote(request, view)
+		report := joinFactOf(ctx, request.Source.InventoryHealthPart, joinedInventory, name, InventoryHealthPart.InventoryHealthOf)
+		hardware, reported = joinedHardware(&report), reportedNote(request, view)
 	}
-	if len(hardware) == 0 {
+	if missing := hardware.missing(); missing != nil {
+		return deviceFacts(DeviceFactsView{Title: titleHardware, Missing: missing})
+	}
+
+	items, _ := hardware.Value()
+	if len(items) == 0 {
 		return sectionEmpty(titleHardware, name+" reported no hardware.")
 	}
 
-	shown := hardware[:min(len(hardware), HardwareItemsMax)]
+	shown := items[:min(len(items), HardwareItemsMax)]
 	rows := make([]ValueView, 0, len(shown))
 	for _, item := range shown {
 		text := textbuf.New().Str(item.Description)
@@ -317,9 +332,13 @@ func usageColumn(title string, used, total Fact[uint64]) UsageColumnView {
 }
 
 // healthSection shows the device's health report: one row per component
-// with its state word and detail.
+// with its state word and detail, or the state of the inventory-health part when
+// that gave no answer.
 func healthSection(_ context.Context, request *PageRequest, view *DeviceView) templ.Component {
 	device := &view.Device
+	if missing := device.Inventory.unanswered(); missing != nil {
+		return deviceFacts(DeviceFactsView{Title: titleHealth, Missing: missing})
+	}
 	if !device.HealthReported {
 		return sectionEmpty(titleHealth, device.Name+" has sent no health report yet.")
 	}
@@ -366,15 +385,13 @@ func labelsSection(_ context.Context, _ *PageRequest, view *DeviceView) templ.Co
 
 // managementSection shows how the hub reaches the device: its management
 // address with a link to its own interface, its connection, and the profile
-// it grants to relayed commands.
+// it grants to relayed commands. There is no link without the address.
 func managementSection(_ context.Context, request *PageRequest, view *DeviceView) templ.Component {
 	device := &view.Device
 	connection := &device.Connection
 
-	address := ""
 	var external *LinkView
-	if managed := device.Inventory.ManagementAddr; managed.IsValid() {
-		address = managed.String()
+	if managed, _ := device.Inventory.ManagementAddr.Value(); managed.IsValid() {
 		external = &LinkView{
 			Label: "Open the device's own interface",
 			Href:  "https://" + netip.AddrPortFrom(managed, httpsPort).String() + "/",
@@ -389,7 +406,7 @@ func managementSection(_ context.Context, request *PageRequest, view *DeviceView
 	return deviceFacts(DeviceFactsView{
 		Title: titleManagement,
 		Rows: []ValueView{
-			{Label: devicesWordAddress, Text: Own(address), Mono: true, Copy: true},
+			{Label: devicesWordAddress, Text: device.Inventory.ManagementAddr.Shown(devicesAddress), Mono: true, Copy: true},
 			{Label: "Connected since", Text: Own(connectedText(request, connection))},
 			{Label: "Connection from", Text: Own(source), Mono: true, Copy: true},
 			relayProfileRow(connection),

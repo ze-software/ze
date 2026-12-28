@@ -166,6 +166,12 @@ func Own(text string) Shown {
 	return Shown{text: text, state: factGiven}
 }
 
+// ownText writes the text of a fact as it is, for a place that asks Fact.Shown
+// what to draw for it.
+func ownText(text string) string {
+	return text
+}
+
 // ShownNumber is what a place draws as a length as well as a text: the count
 // of a donut segment, the percentage of a usage bar. It is a number, or the
 // state of a missing one, and the zero value is a number nobody reported. A

@@ -553,12 +553,12 @@ func inventoryOf(row *deviceRow) fleetui.Inventory {
 
 	return fleetui.Inventory{
 		Reported:        true,
-		Model:           facts.model,
-		Serial:          serialOf(row),
-		SoftwareVersion: version.version,
-		Build:           version.build,
-		Kernel:          facts.kernel,
-		ManagementAddr:  hostAddr(siteTable[row.site].base, row.host),
+		Model:           fleetui.Given(facts.model),
+		Serial:          fleetui.Given(serialOf(row)),
+		SoftwareVersion: fleetui.Given(version.version),
+		Build:           fleetui.Given(version.build),
+		Kernel:          fleetui.Given(facts.kernel),
+		ManagementAddr:  fleetui.Given(hostAddr(siteTable[row.site].base, row.host)),
 	}
 }
 

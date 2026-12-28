@@ -53,8 +53,8 @@ func (source *deviceTestSource) Devices(context.Context) ([]Device, error) {
 			device.Connection.RelayProfile = None[string]()
 		}
 		if device.Name == edgeLon01 {
-			device.Inventory.Serial = "ZE1000-0001"
-			device.Inventory.ManagementAddr = netip.MustParseAddr("192.0.2.1")
+			device.Inventory.Serial = Given("ZE1000-0001")
+			device.Inventory.ManagementAddr = Given(netip.MustParseAddr("192.0.2.1"))
 		}
 	}
 
@@ -92,7 +92,7 @@ func (source *deviceTestSource) DeviceSystem(_ context.Context, name string) (De
 
 	return DeviceSystem{
 		Time:     testNow.Add(2 * time.Second),
-		Hardware: []HardwareItem{{Kind: "processor", Description: "4 cores", Detail: "healthy"}},
+		Hardware: Given([]HardwareItem{{Kind: "processor", Description: "4 cores", Detail: "healthy"}}),
 		Resources: Resources{
 			CPUPercent: Given(71.0), Load: Given(1.5),
 			MemoryUsedBytes: Given(uint64(4 << 30)), MemoryTotalBytes: Given(uint64(8 << 30)),

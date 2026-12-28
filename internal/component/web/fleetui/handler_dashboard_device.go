@@ -66,8 +66,9 @@ func dashboardQuickInfoCard(_ context.Context, _ *PageRequest, scope *dashboardS
 
 // quickInfoView answers the Quick info card: the device's identity, state,
 // software, configuration and reachability, each identifier with a copy
-// control. An identity value the device has not reported is left empty, which
-// the card draws as a dash. uptimeShown says what the uptime draws.
+// control. An identity value the device has not reported says so, and one nobody
+// could read holds the state of the inventory-health part. uptimeShown says what
+// the uptime draws.
 func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 	device := scope.device
 	facts := &device.Device
@@ -87,25 +88,21 @@ func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 		seen = "never"
 	}
 
-	address := ""
-	if facts.Inventory.ManagementAddr.IsValid() {
-		address = facts.Inventory.ManagementAddr.String()
-	}
-
+	inventory := &facts.Inventory
 	frame.TitleHref = scope.tab(tabDeviceSystem, "").String()
 
 	return QuickInfoView{Card: frame, Items: []ValueView{
 		{Label: devicesWordName, Text: Own(facts.Name), Mono: true, Copy: true},
 		{Label: devicesWordState, Status: DisplayStatus(device.State)},
 		{Label: devicesWordLabels, Text: Own(""), Tags: labels},
-		{Label: devicesWordModel, Text: Own(facts.Inventory.Model)},
-		{Label: devicesWordSerial, Text: Own(facts.Inventory.Serial), Mono: true, Copy: true},
-		{Label: devicesWordSoftware, Text: Own(deviceVersion(device)), Mono: true},
+		{Label: devicesWordModel, Text: inventory.Model.Shown(ownText)},
+		{Label: devicesWordSerial, Text: inventory.Serial.Shown(ownText), Mono: true, Copy: true},
+		{Label: devicesWordSoftware, Text: inventory.SoftwareVersion.Shown(ownText), Mono: true},
 		{Label: devicesWordUptime, Text: device.uptimeShown(durationWords)},
 		{Label: wordConfigTitle, Status: ConfigStatus(facts.Config.State)},
 		{Label: "Configuration version", Text: Own(facts.Config.HubVersion), Mono: true, Copy: true},
 		{Label: devicesWordLastSeen, Text: Own(seen)},
-		{Label: devicesWordAddress, Text: Own(address), Mono: true, Copy: true},
+		{Label: devicesWordAddress, Text: inventory.ManagementAddr.Shown(devicesAddress), Mono: true, Copy: true},
 	}}
 }
 

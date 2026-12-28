@@ -242,10 +242,14 @@ func (part *walkPart) place(answer, changed any) {
 		}
 	case *map[string]fleetui.InventoryHealth:
 		if other, held := changed.(*map[string]fleetui.InventoryHealth); held {
-			versions := walkRotated(*first, func(fact fleetui.InventoryHealth) string { return fact.Inventory.SoftwareVersion })
+			versions := walkRotated(*first, func(fact fleetui.InventoryHealth) string {
+				version, _ := fact.Inventory.SoftwareVersion.Value()
+
+				return version
+			})
 			for name, version := range versions {
 				fact := (*other)[name]
-				fact.Inventory.SoftwareVersion = version
+				fact.Inventory.SoftwareVersion = fleetui.Given(version)
 				(*other)[name] = fact
 			}
 		}

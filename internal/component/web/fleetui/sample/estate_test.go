@@ -136,7 +136,7 @@ func TestSampleEstateInvariants(t *testing.T) {
 			require.True(t, labeled, view.Device.Name)
 			roles[role]++
 
-			assert.True(t, documented(view.Device.Inventory.ManagementAddr), view.Device.Name)
+			assert.True(t, documented(requireGiven(t, view.Device.Inventory.ManagementAddr, view.Device.Name)), view.Device.Name)
 			assert.True(t, documented(view.Device.Connection.SourceAddr), view.Device.Name)
 		}
 
@@ -368,7 +368,7 @@ func assertAlarmFitsDevice(t *testing.T, alarm *fleetui.Alarm, view *fleetui.Dev
 	case alarmConfigRejected:
 		assert.Equal(t, fleetui.ConfigStateRejected, view.Device.Config.State, alarm.ID)
 	case alarmSoftwareBehind:
-		assert.Equal(t, releaseTable[releaseOldest].version, view.Device.Inventory.SoftwareVersion, alarm.ID)
+		assert.Equal(t, fleetui.Given(releaseTable[releaseOldest].version), view.Device.Inventory.SoftwareVersion, alarm.ID)
 	case alarmRelayUngranted:
 		assert.Equal(t, fleetui.None[string](), view.Device.Connection.RelayProfile, alarm.ID)
 	case alarmDeviceOffline:
@@ -491,12 +491,12 @@ func TestSamplePartsAnswerDeviceFacts(t *testing.T) {
 			reports := batch[row.name]
 
 			assert.True(t, reports.Inventory.Reported, row.name)
-			assert.Equal(t, roleTable[row.role].model, reports.Inventory.Model, row.name)
-			assert.Equal(t, roleTable[row.role].kernel, reports.Inventory.Kernel, row.name)
-			assert.Equal(t, releaseTable[row.release].version, reports.Inventory.SoftwareVersion, row.name)
-			assert.Equal(t, releaseTable[row.release].build, reports.Inventory.Build, row.name)
-			assert.NotEmpty(t, reports.Inventory.Serial, row.name)
-			assert.True(t, documented(reports.Inventory.ManagementAddr), row.name)
+			assert.Equal(t, fleetui.Given(roleTable[row.role].model), reports.Inventory.Model, row.name)
+			assert.Equal(t, fleetui.Given(roleTable[row.role].kernel), reports.Inventory.Kernel, row.name)
+			assert.Equal(t, fleetui.Given(releaseTable[row.release].version), reports.Inventory.SoftwareVersion, row.name)
+			assert.Equal(t, fleetui.Given(releaseTable[row.release].build), reports.Inventory.Build, row.name)
+			assert.NotEmpty(t, requireGiven(t, reports.Inventory.Serial, row.name), row.name)
+			assert.True(t, documented(requireGiven(t, reports.Inventory.ManagementAddr, row.name)), row.name)
 			assert.Equal(t, roleHardware[row.role], reports.Hardware, row.name)
 			assert.LessOrEqual(t, len(reports.Hardware), fleetui.HardwareItemsMax, row.name)
 			assert.LessOrEqual(t, len(reports.Health), fleetui.HealthComponentsMax, row.name)

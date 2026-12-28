@@ -64,19 +64,27 @@ func dashboardDevicesCard(_ context.Context, _ *PageRequest, scope *dashboardSco
 }
 
 // devicesCardView answers the Devices card. Every state is a segment, a
-// state with no device included, so the legend keeps its shape.
+// state with no device included, so the legend keeps its shape. While nobody can
+// read the health reports, a connected device is Unknown for that reason, so the
+// explanation of Unknown holds the state of their part.
 func devicesCardView(scope *dashboardScope, frame CardView) DonutCardView {
 	counts := CountByState(scope.views)
+	unread := healthUnanswered(scope.views)
 
 	segments := make([]DonutSegmentView, 0, len(counts))
 	for _, count := range counts {
-		segments = append(segments, DonutSegmentView{
+		segment := DonutSegmentView{
 			Word:  count.State.String(),
 			Href:  scope.devicesWith(fieldState, false, count.State.Key()),
 			Info:  displayStateInfo(count.State),
 			Count: OwnNumber(count.Count),
 			Tone:  DisplayStatus(count.State).Tone,
-		})
+		}
+		if unread != nil && count.State == DisplayStateUnknown {
+			segment.Info = "The hub cannot say whether the device is healthy. " + unread.Words()
+			segment.InfoMissing = unread
+		}
+		segments = append(segments, segment)
 	}
 
 	frame.TitleHref = scope.tab(dashTabDevices, "").String()
@@ -84,8 +92,21 @@ func devicesCardView(scope *dashboardScope, frame CardView) DonutCardView {
 	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(DonutTotal(segments)), Segments: segments}}}
 }
 
+// healthUnanswered answers the state of the inventory-health part when it gave no
+// answer about the devices of views, or nil. The part answers for every device at
+// once, so the first one tells. It answers nil for no device, which nothing is
+// asked about.
+func healthUnanswered(views []DeviceView) *Shown {
+	if len(views) == 0 {
+		return nil
+	}
+
+	return views[0].Device.Inventory.unanswered()
+}
+
 // displayStateInfo answers what the information mark of a display state
-// says, or nothing for a state its word explains.
+// says, or nothing for a state its word explains. What it says of Unknown is true
+// only when the inventory-health part answered: devicesCardView asks that.
 func displayStateInfo(state DisplayState) string {
 	switch state {
 	case DisplayStateDiverged:

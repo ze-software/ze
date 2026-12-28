@@ -85,7 +85,9 @@ func registerDeviceFields() {
 		return view.SeenAgo.Seconds(), view.SeenKnown
 	}))
 	deviceFilters.MustRegisterField(TextField(fieldModel, nil, func(view *DeviceView) string {
-		return view.Device.Inventory.Model
+		model, _ := view.Device.Inventory.Model.Value()
+
+		return model
 	}))
 
 	deviceFilters.MustRegisterFlag(flagAlarm, func(view *DeviceView) bool { return view.alarms() > 0 })
@@ -162,10 +164,14 @@ func deviceStateKey(view *DeviceView) string {
 	return view.State.Key()
 }
 
-// deviceVersion answers the software version the device reported, which is
-// empty until it reports its inventory.
+// deviceVersion answers the software version the device reported, for a filter,
+// a sort, a tree level and a count, which hold no state. It is empty until the
+// device reports its version, and while the inventory-health part gives no
+// answer. A place that shows the version reads the fact itself.
 func deviceVersion(view *DeviceView) string {
-	return view.Device.Inventory.SoftwareVersion
+	version, _ := view.Device.Inventory.SoftwareVersion.Value()
+
+	return version
 }
 
 // deviceCPU answers the processor use of the device's last sample, or false

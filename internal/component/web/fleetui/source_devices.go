@@ -66,11 +66,12 @@ type EstatePart interface {
 // The set asks them, not the pages. Parts.Devices and Parts.Device join each
 // answer to the estate's devices by name, and ignore a name the estate does
 // not hold. A part that is absent, or that answers an error, gives no fact. The
-// figures of the last sample and the relay grant then hold that state, with the
-// error of a part that failed or refused the account, and each page shows it. The
-// fields of the other two parts read as not reported, and no page shows their
-// error yet. The error of any of the four is also raised as a doctor event,
-// unless it refuses the account or the request was canceled.
+// fields of the inventory, the hardware, the figures of the last sample and the
+// relay grant then hold that state, with the error of a part that failed or
+// refused the account, and each page shows it. The group and the template read as
+// none, and no page shows the error of the assignment part yet. The error of any
+// of the four is also raised as a doctor event, unless it refuses the account or
+// the request was canceled.
 //
 // Inventory fills Device.Inventory, HealthReported and Health, and the hardware
 // of a DeviceSystem. The last sample fills Device.Latest. The relay grant fills
@@ -219,7 +220,8 @@ type Device struct {
 	Connection Connection
 	Config     ConfigFacts
 	// HealthReported reports whether a health report has arrived. Health
-	// means nothing while it is false.
+	// means nothing while it is false. It is false too when the inventory-health
+	// part gave no answer, which Inventory.unanswered tells apart.
 	HealthReported bool
 	// Health holds the components of the last health report, at most
 	// HealthComponentsMax.
@@ -285,17 +287,23 @@ type HealthComponent struct {
 
 // Inventory is what a device is: its hardware and software identity.
 type Inventory struct {
-	// Reported reports whether the device has sent its inventory. The other
-	// fields mean nothing while it is false.
-	Reported        bool
-	Model           string
-	Serial          string
-	SoftwareVersion string
-	Build           string
-	Kernel          string
-	// ManagementAddr is the address of the device's own interface. The
-	// invalid Addr means none is configured.
-	ManagementAddr netip.Addr
+	// Reported reports whether the device has sent its inventory. While it is
+	// false the part gives no other field. It is false too when the part gave no
+	// answer, and each other field then holds the state of the part.
+	Reported bool
+
+	// A device can send an inventory that lacks some of these: a host without
+	// DMI data has no serial number. The part leaves such a field alone, which
+	// then reads as not reported, and MUST NOT give an empty text or the invalid
+	// Addr in its place. The join reads those two as not reported all the same.
+
+	Model           Fact[string]
+	Serial          Fact[string]
+	SoftwareVersion Fact[string]
+	Build           Fact[string]
+	Kernel          Fact[string]
+	// ManagementAddr is the address of the device's own interface.
+	ManagementAddr Fact[netip.Addr]
 }
 
 // LatestSample is the last sample a device reported. A real sample carries only

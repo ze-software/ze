@@ -77,7 +77,7 @@ func testConnected(name, version string, cpu, memory float64, labels ...string) 
 		Config:         ConfigFacts{State: ConfigStateInSync},
 		HealthReported: true,
 		Health:         []HealthComponent{{Name: "bgp", State: HealthStateHealthy}},
-		Inventory:      Inventory{Reported: true, Model: "ze-1000", SoftwareVersion: version},
+		Inventory:      Inventory{Reported: true, Model: Given("ze-1000"), SoftwareVersion: Given(version)},
 		Latest:         testSample(cpu, memory),
 	}
 }

@@ -382,10 +382,18 @@ func (plan *tour) devicesTable(ctx context.Context, source *fleetui.Parts, devic
 	states, _ := fleetui.DeviceFilters().FieldValues(stateField)
 	var versions, labels []string
 	for index := range devices {
-		versions = append(versions, devices[index].Inventory.SoftwareVersion)
+		// A device that reported no version has no filter to record.
+		if version, given := devices[index].Inventory.SoftwareVersion.Value(); given {
+			versions = append(versions, version)
+		}
 		for _, label := range devices[index].Labels {
 			labels = appendLabelTerm(labels, fields, label.Key, label.Value)
 		}
+	}
+	if len(versions) == 0 {
+		return opererr.New("The fleet demonstration's tour cannot be planned: no device of its data source reports a software version.",
+			"The tour records the devices table filtered by each version, and without one it would leave those views out.",
+			"give the devices of internal/component/web/fleetui/sample a software version, then "+RenderCommand)
 	}
 	var terms []string
 	for _, state := range states {

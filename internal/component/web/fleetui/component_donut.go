@@ -31,14 +31,27 @@ const donutCircumference = 2 * math.Pi * donutRadius
 // state's segment is drawn in its Tone; any other, a software version for
 // example, in the chart color Color, 1 to 6. Href opens the rows the segment
 // counts, and is no link when the count is missing. Info, when set, explains the
-// word in a tooltip.
+// word in a tooltip. InfoMissing is the state Info tells of, when it says that a
+// part gave no answer, and nil otherwise: its class then marks the explanation.
 type DonutSegmentView struct {
-	Word  string
-	Href  string
-	Info  string
-	Count ShownNumber
-	Color int
-	Tone  Tone
+	Word        string
+	Href        string
+	Info        string
+	InfoMissing *Shown
+	Count       ShownNumber
+	Color       int
+	Tone        Tone
+}
+
+// infoClass answers the class of the text of the explanation, which names the
+// part of a missing answer.
+func (segment *DonutSegmentView) infoClass() string {
+	const hidden = "fleet-visually-hidden"
+	if segment.InfoMissing == nil {
+		return hidden
+	}
+
+	return hidden + segment.InfoMissing.partClass()
 }
 
 // DonutArc is the drawn part of one segment: its color class, its length

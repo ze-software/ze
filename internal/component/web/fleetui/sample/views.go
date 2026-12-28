@@ -567,7 +567,7 @@ func systemAt(row *deviceRow, snap *snapshot) fleetui.DeviceSystem {
 
 	return fleetui.DeviceSystem{
 		Time:     snap.now,
-		Hardware: hardwareOf(row),
+		Hardware: fleetui.Given(hardwareOf(row)),
 		Resources: fleetui.Resources{
 			CPUPercent:        latest.CPUPercent,
 			Load:              latest.Load,

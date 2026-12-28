@@ -171,8 +171,9 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 		}},
 		{"DeviceSystem", func() (bool, error) {
 			system, err := source.DeviceSystem(ctx, device)
+			hardware, _ := system.Hardware.Value()
 			total, given := system.Resources.MemoryTotalBytes.Value()
-			return len(system.Hardware) > 0 && given && total > 0, err
+			return len(hardware) > 0 && given && total > 0, err
 		}},
 		{"DeviceInterfaces", func() (bool, error) {
 			interfaces, err := source.DeviceInterfaces(ctx, device)

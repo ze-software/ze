@@ -85,9 +85,11 @@ type DeviceViewPart interface {
 type DeviceSystem struct {
 	// Time is the device's clock when it answered.
 	Time time.Time
-	// Hardware holds the device's hardware, at most HardwareItemsMax, from its
-	// inventory. It is empty when nobody reported it.
-	Hardware  []HardwareItem
+	// Hardware holds the device's hardware, at most HardwareItemsMax. The set
+	// fills it from the device's inventory (Parts.DeviceSystem), so a value the
+	// device view part gives is dropped. The list is empty for a device that
+	// reported none.
+	Hardware  Fact[[]HardwareItem]
 	Resources Resources
 }
 

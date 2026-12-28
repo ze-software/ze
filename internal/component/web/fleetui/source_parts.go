@@ -17,6 +17,7 @@ package fleetui
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"reflect"
 	"sync"
 	"time"
@@ -28,9 +29,9 @@ import (
 )
 
 // partLog logs a device-fact part that failed. The pages show the error of the
-// last samples and of the relay grants, and not yet that of the other two parts.
-// The log and the event of partFailed hold the cause for all four, so it is found
-// with no page open.
+// inventory, of the last samples and of the relay grants, and not yet that of the
+// assignments. The log and the event of partFailed hold the cause for all four, so
+// it is found with no page open.
 var partLog = slogutil.LazyLoggerWithDesc("web.fleet", "Fleet interface")
 
 // partSlots holds the parts a build registers: each member of set is the slot
@@ -86,12 +87,12 @@ func mustRegisterPart[T any](slot *T, part T) {
 // members that declare them, so every reader of a set gets the facts of every
 // part and none can reach the estate part's answer by the same call.
 //
-// A device-fact part that is absent or that fails gives no fact. Every figure of
-// the last sample and the relay grant then hold the state of their part, so a
-// page says why it shows none. The fields of the other two parts have no state
-// yet: they are the zero values, whose Reported flag, where they have one, is
-// false. A failure is reported (partFailed) and never fails the answer, because
-// the estate part alone says which devices exist.
+// A device-fact part that is absent or that fails gives no fact. Every field of
+// the inventory, the hardware, every figure of the last sample and the relay grant
+// then hold the state of their part, so a page says why it shows none. The health
+// has no state of its own: Inventory.unanswered answers it. The group and the
+// template have none yet, and are empty. A failure is reported (partFailed) and
+// never fails the answer, because the estate part alone says which devices exist.
 
 // joinedPart names a device-fact part.
 type joinedPart struct {
@@ -158,8 +159,9 @@ func (parts *Parts) Device(ctx context.Context, name string) (Device, error) {
 }
 
 // DeviceSystem answers the resources and the clock the device view part reads
-// from the device, with the hardware of the device's inventory. When the
-// device does not answer, the error is the device view part's. That part MUST be
+// from the device, with the hardware of the device's inventory, or the state of
+// the inventory-health part when that gave no answer. When the device does not
+// answer, the error is the device view part's. That part MUST be
 // registered: PageRequest.deviceSystem asks only then.
 func (parts *Parts) DeviceSystem(ctx context.Context, device string) (DeviceSystem, error) {
 	system, err := parts.DeviceViewPart.DeviceSystem(ctx, device)
@@ -167,9 +169,8 @@ func (parts *Parts) DeviceSystem(ctx context.Context, device string) (DeviceSyst
 		return DeviceSystem{}, err
 	}
 
-	// The hardware has no state yet: without the inventory part there is none.
-	inventory, _ := joinFactOf(ctx, parts.InventoryHealthPart, joinedInventory, device, InventoryHealthPart.InventoryHealthOf).Value()
-	system.Hardware = inventory.Hardware
+	report := joinFactOf(ctx, parts.InventoryHealthPart, joinedInventory, device, InventoryHealthPart.InventoryHealthOf)
+	system.Hardware = joinedHardware(&report)
 
 	return system, nil
 }
@@ -186,19 +187,85 @@ type joinedFacts struct {
 // fill writes the facts into device. It writes every field a device-fact part
 // owns, so a value the estate part left in one never reaches a page.
 func (facts *joinedFacts) fill(device *Device) {
-	// The fields of these two parts hold no state yet, so a missing answer
-	// leaves them zero.
-	report, _ := facts.report.Value()
+	report := joinedReport(&facts.report)
 	device.Inventory = report.Inventory
 	device.HealthReported = report.HealthReported
 	device.Health = report.Health
 
+	// The fields of this part hold no state yet, so a missing answer leaves
+	// them zero.
 	assignment, _ := facts.assignment.Value()
 	device.Group = assignment.Group
 	device.Config.Template = assignment.Template
 
 	device.Latest = joinedSample(&facts.sample)
 	device.Connection.RelayProfile = joinedRelayProfile(facts.grant)
+}
+
+// joinedReport answers the inventory and the health of a device. An empty text and
+// the invalid address of a report that arrived read as not reported. When the part
+// gave no answer, neither is reported and each field of the inventory holds the
+// state of the part.
+func joinedReport(fact *Fact[InventoryHealth]) InventoryHealth {
+	if report, given := fact.Value(); given {
+		inventory := &report.Inventory
+		inventory.Model = reportedValue(inventory.Model)
+		inventory.Serial = reportedValue(inventory.Serial)
+		inventory.SoftwareVersion = reportedValue(inventory.SoftwareVersion)
+		inventory.Build = reportedValue(inventory.Build)
+		inventory.Kernel = reportedValue(inventory.Kernel)
+		inventory.ManagementAddr = reportedValue(inventory.ManagementAddr)
+
+		return report
+	}
+
+	text := stateOf[string](*fact)
+
+	return InventoryHealth{Inventory: Inventory{
+		Model:           text,
+		Serial:          text,
+		SoftwareVersion: text,
+		Build:           text,
+		Kernel:          text,
+		ManagementAddr:  stateOf[netip.Addr](*fact),
+	}}
+}
+
+// reportedValue answers fact, or a fact nobody reported in place of one that gives
+// the zero of its type. A part that breaks the rule of Inventory and gives an empty
+// text then cannot make a page say that a value is known to be absent.
+func reportedValue[T comparable](fact Fact[T]) Fact[T] {
+	value, given := fact.Value()
+	if !given {
+		return fact
+	}
+
+	var empty T
+	if value == empty {
+		return Fact[T]{}
+	}
+
+	return fact
+}
+
+// unanswered answers the state of the inventory-health part when it gave no
+// answer, or nil when it answered, for a device that reported nothing too. One
+// part answers the inventory and the health, so it speaks for the health of the
+// device as well, which has no fact of its own.
+func (inventory *Inventory) unanswered() *Shown {
+	// Every field of an inventory no part answered holds the state of the part.
+	return inventory.SoftwareVersion.unanswered()
+}
+
+// joinedHardware answers the hardware of a device's inventory, which is an empty
+// list for a device that reported none, or the state of the part.
+func joinedHardware(fact *Fact[InventoryHealth]) Fact[[]HardwareItem] {
+	report, given := fact.Value()
+	if !given {
+		return stateOf[[]HardwareItem](*fact)
+	}
+
+	return Given(report.Hardware)
 }
 
 // joinedSample answers the last sample of a device. When the part gave no

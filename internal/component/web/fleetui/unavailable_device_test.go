@@ -9,6 +9,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -267,6 +268,295 @@ func TestDeviceTabsWithoutDeviceView(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The problems the inventory-health parts of these tests answer.
+const (
+	failingInventoryWords = "The inventory cannot be read."
+	refusedInventoryWords = "Your authorization profile does not allow reading the inventory."
+)
+
+// answeringInventory is an inventory-health part that answers reports, or err
+// when it is set.
+type answeringInventory struct {
+	reports map[string]InventoryHealth
+	err     error
+}
+
+func (part answeringInventory) InventoryHealth(context.Context) (map[string]InventoryHealth, error) {
+	return part.reports, part.err
+}
+
+func (part answeringInventory) InventoryHealthOf(_ context.Context, name string) (InventoryHealth, error) {
+	return part.reports[name], part.err
+}
+
+// withoutInventory holds the three ways a set has no answer of the
+// inventory-health part, and what a page draws for each.
+var withoutInventory = []struct {
+	name  string
+	part  InventoryHealthPart
+	class string
+	words string
+}{
+	{name: "left out", class: "fleet-not-available-inventory-health", words: "Not available on this hub yet."},
+	{
+		name: "failing", part: answeringInventory{err: failingPart(failingInventoryWords)},
+		class: "fleet-failed-inventory-health", words: failingInventoryWords + " The store is closed. Fix: ze show doctor",
+	},
+	{
+		name: "refusing", part: answeringInventory{err: refusingPart(refusedInventoryWords)},
+		class: "fleet-failed-inventory-health", words: refusedInventoryWords + " The hub denied the command. Fix: ask an administrator",
+	},
+}
+
+// The labels of the values an inventory fills in the side panel and in the Quick
+// info card, and in the Identity section of the System tab.
+var (
+	inventoryCardLabels    = []string{"Model", "Serial number", "Software version", "Management address"}
+	inventorySectionLabels = []string{"Model", "Serial number", "Software version", "Build", "Kernel"}
+)
+
+// inventoryClaims are the sentences a page may say of a device only when the part
+// answered.
+var inventoryClaims = []string{
+	"reported no hardware.", "has sent no health report yet.", "has not reported its inventory yet.",
+}
+
+// inventoryLink is the link the Management section of edge-lon-01 has with its
+// address.
+const inventoryLink = `href="https://192.0.2.1:443/"`
+
+// inventoryVersionCell answers the markup of the Version cell of the device named
+// name in the devices table over parts.
+func inventoryVersionCell(t *testing.T, parts *Parts, name string) string {
+	t.Helper()
+
+	for _, row := range sampledRowMarkup.FindAllString(bodyOver(t, parts, devicesTestPath), -1) {
+		if strings.Contains(row, `name="row" value="`+name+`"`) {
+			cells := sampledCellMarkup.FindAllString(row, -1)
+			require.Greater(t, len(cells), sampledUptimeCell)
+
+			// The Config cell stands between the version and the uptime.
+			return cells[sampledUptimeCell-2]
+		}
+	}
+	require.Fail(t, "the devices table has no row", name)
+
+	return ""
+}
+
+// inventoryPanel answers the markup of one section of the side panel of the
+// device named name.
+func inventoryPanel(t *testing.T, parts *Parts, name, title string) string {
+	t.Helper()
+
+	body := bodyOver(t, parts, devicesTestPath+"?id="+name)
+	_, after, found := strings.Cut(body, `<section class="fleet-panel-card" aria-label="`+title+`">`)
+	require.True(t, found, "the side panel has a section %s", title)
+	section, _, _ := strings.Cut(after, "</section>")
+
+	return section
+}
+
+// inventorySection answers one section of the System tab of the device named
+// name, asked for alone.
+func inventorySection(t *testing.T, parts *Parts, fragment, name string) string {
+	t.Helper()
+
+	return bodyOver(t, parts, FragmentLink(fragment, testAddress(t, deviceTarget(name, tabDeviceSystem)), ""))
+}
+
+// inventoryCard answers one card of the dashboard at page.
+func inventoryCard(t *testing.T, parts *Parts, page, card string) string {
+	t.Helper()
+
+	return bodyOver(t, parts, FragmentLink(fragmentDashboardCard, testAddress(t, page), card))
+}
+
+// TestInventoryHealthMissing opens each place the inventory-health part feeds
+// while that part is left out, fails, and refuses the account.
+//
+// VALIDATES: the Version cell of the devices table, the Identity and Health
+// sections of the side panel, the Identity, Hardware, Health and Management
+// sections of the System tab, and the Quick info card hold the state of the part.
+// The name, the uptime, the clock and the relay profile stay, and the Management
+// section has no link. An offline device shows the state with no note of when a
+// value was reported. The explanation of Unknown says that the hub cannot tell.
+// PREVENTS: a device said to have no hardware, no inventory or no health report
+// because nobody could read them.
+func TestInventoryHealthMissing(t *testing.T) {
+	const reported = "These values were reported before it was last seen"
+
+	whole := partsOf(newDeviceTestSource())
+	require.Contains(t, inventoryVersionCell(t, whole, edgeLon01), "1.4.2")
+	require.Contains(t, inventoryPanel(t, whole, edgeLon01, titleHealth), "bgp")
+	require.Contains(t, inventorySection(t, whole, fragmentDeviceManagement, edgeLon01), inventoryLink)
+	require.Contains(t, inventorySection(t, whole, fragmentDeviceIdentity, coreAms01), reported)
+
+	for _, tc := range withoutInventory {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := partsOf(newDeviceTestSource())
+			parts.InventoryHealthPart = tc.part
+
+			t.Run("devices table", func(t *testing.T) {
+				for _, name := range []string{edgeLon01, coreAms01, cpe0200} {
+					cell := inventoryVersionCell(t, parts, name)
+					assert.Contains(t, cell, tc.class, "%s", name)
+					assert.Contains(t, cell, tc.words, "%s", name)
+				}
+			})
+
+			t.Run("side panel", func(t *testing.T) {
+				identity := inventoryPanel(t, parts, edgeLon01, titleIdentity)
+				for _, label := range inventoryCardLabels {
+					assert.Contains(t, sampledText(identity), label+" "+tc.words)
+				}
+				assert.Equal(t, len(inventoryCardLabels), strings.Count(identity, tc.class), "no other row is of the part")
+				assert.Contains(t, sampledText(identity), "Name "+edgeLon01)
+
+				health := inventoryPanel(t, parts, edgeLon01, titleHealth)
+				assert.Contains(t, sampledText(health), "Health "+tc.words)
+				assert.NotContains(t, health, "bgp")
+				assert.NotContains(t, health, "Not reported")
+			})
+
+			t.Run("System tab", func(t *testing.T) {
+				for _, name := range []string{edgeLon01, cpe0200, coreAms01} {
+					body := bodyOver(t, parts, deviceTarget(name, tabDeviceSystem))
+					for _, claim := range inventoryClaims {
+						assert.NotContains(t, body, claim, "%s", name)
+					}
+				}
+
+				identity := inventorySection(t, parts, fragmentDeviceIdentity, edgeLon01)
+				for _, label := range inventorySectionLabels {
+					assert.Contains(t, sampledText(identity), label+" "+tc.words)
+				}
+				requireAll(t, sampledText(identity), "Name "+edgeLon01, "Uptime 41 days 0 hours", "Offset from the hub 2s ahead of the hub")
+
+				for _, fragment := range []string{fragmentDeviceHardware, fragmentDeviceHealth} {
+					section := inventorySection(t, parts, fragment, edgeLon01)
+					assert.Contains(t, section, tc.class, "%s", fragment)
+					assert.Contains(t, sampledText(section), tc.words, "%s", fragment)
+				}
+
+				management := inventorySection(t, parts, fragmentDeviceManagement, edgeLon01)
+				assert.Contains(t, sampledText(management), "Management address "+tc.words)
+				assert.Contains(t, management, testRelayProfile, "the grant is of another part")
+				assert.NotContains(t, management, "https://")
+				assert.NotContains(t, management, "own interface")
+			})
+
+			t.Run("System tab of an offline device", func(t *testing.T) {
+				for _, fragment := range []string{fragmentDeviceIdentity, fragmentDeviceHealth} {
+					section := inventorySection(t, parts, fragment, coreAms01)
+					assert.Contains(t, section, tc.class, "%s", fragment)
+					assert.Contains(t, sampledText(section), tc.words, "%s", fragment)
+					assert.NotContains(t, section, reported, "%s: nothing is shown that was reported", fragment)
+				}
+			})
+
+			t.Run("hardware without the device view part", func(t *testing.T) {
+				neither := partsOf(newDeviceTestSource())
+				neither.InventoryHealthPart, neither.DeviceViewPart = tc.part, nil
+				section := inventorySection(t, neither, fragmentDeviceHardware, edgeLon01)
+				assert.Contains(t, section, tc.class)
+				assert.NotContains(t, section, inventoryClaims[0])
+			})
+
+			dashboard := partsOf(newDashboardSource())
+			dashboard.InventoryHealthPart = tc.part
+
+			t.Run("Quick info", func(t *testing.T) {
+				for _, name := range []string{edgeLon01, coreAms01, cpe0200} {
+					card := inventoryCard(t, dashboard, deviceTarget(name, TabDashboard), cardQuickInfo)
+					for _, label := range inventoryCardLabels {
+						assert.Contains(t, sampledText(card), label+" "+tc.words, "%s", name)
+					}
+					assert.Equal(t, len(inventoryCardLabels), strings.Count(card, tc.class), "%s: no other row is of the part", name)
+				}
+			})
+
+			t.Run("explanation of Unknown", func(t *testing.T) {
+				for _, page := range []string{pathEstate, pathDashboardGroup} {
+					card := inventoryCard(t, dashboard, page, cardDevices)
+					assert.Contains(t, card, tc.class, "%s", page)
+					assert.Contains(t, sampledText(card), "The hub cannot say whether the device is healthy. "+tc.words, "%s", page)
+					assert.NotContains(t, card, "has not reported its health yet", "%s", page)
+				}
+			})
+		})
+	}
+}
+
+// TestInventoryHealthNotReported opens the same places while the part answers: a
+// report that lacks every text, one that gives them empty, and a device that
+// reported nothing.
+//
+// VALIDATES: a text the report lacks and one it gives empty both read "Not
+// reported", and an address like them leaves no link. A device that reported
+// nothing is said to have reported nothing, and the explanation of Unknown says
+// that it has not reported its health.
+// PREVENTS: an empty text of a report drawn as a value known to be absent, and
+// the state of a missing part drawn for a part that answered.
+func TestInventoryHealthNotReported(t *testing.T) {
+	const notReported = "Not reported"
+
+	for name, inventory := range map[string]*Inventory{
+		"the report lacks them": {Reported: true},
+		"the report gives them empty": {
+			Reported: true, Model: Given(""), Serial: Given(""), SoftwareVersion: Given(""),
+			Build: Given(""), Kernel: Given(""), ManagementAddr: Given(netip.Addr{}),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			part := answeringInventory{reports: map[string]InventoryHealth{edgeLon01: {Inventory: *inventory}}}
+			parts, dashboard := partsOf(newDeviceTestSource()), partsOf(newDashboardSource())
+			parts.InventoryHealthPart, dashboard.InventoryHealthPart = part, part
+
+			assert.Contains(t, inventoryVersionCell(t, parts, edgeLon01), `title="`+notReported+`"`)
+
+			identity := sampledText(inventorySection(t, parts, fragmentDeviceIdentity, edgeLon01))
+			for _, label := range inventorySectionLabels {
+				assert.Contains(t, identity, label+" "+notReported)
+			}
+			panel := sampledText(inventoryPanel(t, parts, edgeLon01, titleIdentity))
+			card := sampledText(inventoryCard(t, dashboard, deviceTarget(edgeLon01, TabDashboard), cardQuickInfo))
+			for _, label := range inventoryCardLabels {
+				assert.Contains(t, panel, label+" "+notReported)
+				assert.Contains(t, card, label+" "+notReported)
+			}
+
+			management := inventorySection(t, parts, fragmentDeviceManagement, edgeLon01)
+			assert.Contains(t, sampledText(management), "Management address "+notReported)
+			assert.NotContains(t, management, "https://")
+		})
+	}
+
+	t.Run("a device that reported nothing", func(t *testing.T) {
+		source := newDeviceTestSource()
+		source.hardware = nil
+		parts, dashboard := partsOf(source), partsOf(newDashboardSource())
+
+		assert.Contains(t, inventoryVersionCell(t, parts, cpe0200), `title="`+notReported+`"`)
+		assert.Contains(t, sampledText(inventoryPanel(t, parts, cpe0200, titleHealth)), "Health "+notReported)
+
+		body := bodyOver(t, parts, deviceTarget(cpe0200, tabDeviceSystem))
+		for _, claim := range inventoryClaims {
+			assert.Contains(t, body, cpe0200+" "+claim)
+		}
+		assert.NotContains(t, body, "inventory-health", "the part answered")
+
+		card := sampledText(inventoryCard(t, dashboard, deviceTarget(cpe0200, TabDashboard), cardQuickInfo))
+		for _, label := range inventoryCardLabels {
+			assert.Contains(t, card, label+" "+notReported)
+		}
+
+		devices := inventoryCard(t, dashboard, pathEstate, cardDevices)
+		assert.Contains(t, devices, "The device is connected but has not reported its health yet.")
+		assert.NotContains(t, devices, "The hub cannot say")
+	})
 }
 
 // TestMissingDeviceViewLeavesNoHalfAnswer opens the section of the Routing tab,

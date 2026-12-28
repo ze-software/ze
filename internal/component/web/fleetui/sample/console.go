@@ -108,14 +108,15 @@ func consoleHelp(request *consoleRequest) string {
 
 // consoleVersion prints what the device is and how long it has run.
 func consoleVersion(request *consoleRequest) string {
-	inventory := inventoryOf(request.row)
+	facts := &roleTable[request.row.role]
+	release := &releaseTable[request.row.release]
 	uptime := request.snap.now.Sub(startedAt(request.row, request.snap)).Round(time.Minute)
 
 	return textbuf.New().
-		Str("ze ").Str(inventory.SoftwareVersion).Str(" (").Str(inventory.Build).Str(")\n").
-		Str("model   ").Str(inventory.Model).Byte('\n').
-		Str("serial  ").Str(inventory.Serial).Byte('\n').
-		Str("kernel  ").Str(inventory.Kernel).Byte('\n').
+		Str("ze ").Str(release.version).Str(" (").Str(release.build).Str(")\n").
+		Str("model   ").Str(facts.model).Byte('\n').
+		Str("serial  ").Str(serialOf(request.row)).Byte('\n').
+		Str("kernel  ").Str(facts.kernel).Byte('\n').
 		Str("uptime  ").Str(uptime.String()).Byte('\n').
 		Slice()
 }

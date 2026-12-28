@@ -41,7 +41,8 @@ templ donutRing(v DonutView) {
 
 // legendLine draws the dot, the word and the count of one segment. The word
 // and the count are one link when the segment has rows to open. A missing count
-// shows its state, with no link.
+// shows its state, with no link. An explanation that tells of a part without an
+// answer has the class that names the part.
 templ legendLine(segment DonutSegmentView) {
 	<li class="fleet-legend-line">
 		<span class={ "fleet-legend-dot", "fleet-fill", donutColorClass(segment) }></span>
@@ -61,7 +62,7 @@ templ legendLine(segment DonutSegmentView) {
 		if segment.Info != "" {
 			<span class="fleet-info-mark" title={ segment.Info } tabindex="0">
 				@Icon("info")
-				<span class="fleet-visually-hidden">{ segment.Info }</span>
+				<span class={ segment.infoClass() }>{ segment.Info }</span>
 			</span>
 		}
 	</li>

@@ -568,7 +568,7 @@ func devicesCells(request *PageRequest, view *DeviceView) []CellView {
 		ObjectCell(devicesIcon(view), Own(device.Name), deviceAddress(request, device.Name).String()),
 		StatusCell(DisplayStatus(view.State)),
 		TagsCell(devicesRowTags(device)),
-		MonoCell(Own(device.Inventory.SoftwareVersion)),
+		MonoCell(device.Inventory.SoftwareVersion.Shown(ownText)),
 		StatusCell(ConfigStatus(device.Config.State)),
 		TextCell(view.uptimeShown(devicesDuration)),
 		devicesSeenCell(request, view),
@@ -765,17 +765,18 @@ func devicesAddress(addr netip.Addr) string {
 }
 
 // devicesIdentityRows fills the Identity card: each identifier with its copy
-// control.
+// control. A value of the inventory the device has not reported says so, and one
+// nobody could read holds the state of the part.
 func devicesIdentityRows(view *DeviceView) []ValueView {
 	inventory := &view.Device.Inventory
 
 	return []ValueView{
 		{Label: devicesWordName, Text: Own(view.Device.Name), Mono: true, Copy: true},
 		{Label: devicesWordState, Status: DisplayStatus(view.State)},
-		{Label: devicesWordModel, Text: Own(inventory.Model), Copy: true},
-		{Label: devicesWordSerial, Text: Own(inventory.Serial), Mono: true, Copy: true},
-		{Label: devicesWordSoftware, Text: Own(inventory.SoftwareVersion), Mono: true, Copy: true},
-		{Label: devicesWordAddress, Text: Own(devicesAddress(inventory.ManagementAddr)), Mono: true, Copy: true},
+		{Label: devicesWordModel, Text: inventory.Model.Shown(ownText), Copy: true},
+		{Label: devicesWordSerial, Text: inventory.Serial.Shown(ownText), Mono: true, Copy: true},
+		{Label: devicesWordSoftware, Text: inventory.SoftwareVersion.Shown(ownText), Mono: true, Copy: true},
+		{Label: devicesWordAddress, Text: inventory.ManagementAddr.Shown(devicesAddress), Mono: true, Copy: true},
 	}
 }
 
@@ -812,8 +813,12 @@ func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 }
 
 // devicesHealthRows fills the Health card: one row per component the device
-// reported, with its state word.
+// reported, with its state word. While nobody can read the report, one row holds
+// the state of the part.
 func devicesHealthRows(view *DeviceView) []ValueView {
+	if missing := view.Device.Inventory.unanswered(); missing != nil {
+		return []ValueView{{Label: devicesWordHealth, Text: *missing}}
+	}
 	if !view.Device.HealthReported {
 		return []ValueView{{Label: devicesWordHealth, Text: Own(wordNotReported)}}
 	}

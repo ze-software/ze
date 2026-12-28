@@ -46,7 +46,9 @@ func walkTestParse(t *testing.T, markup string) walkPlaces {
 // the document, and the word Unknown in the icon of a tree row. The icon of the
 // estate or of a group may say nothing without the activity part, and that of a
 // device may not. A fact of another part may stand in place of the state only
-// where an exemption names the card and every word, and with no other word.
+// where an exemption names the card and every word, and with no other word. The
+// Management card may lose its link without the inventory-health part, and may
+// then say its heading alone.
 // PREVENTS: one state mark that clears everything around it, and a walk that
 // refuses a correct page.
 func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
@@ -200,6 +202,30 @@ func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
 			findings := walk.checkPart(t.Context(), walkTestPart)
 			for _, run := range both {
 				assert.True(t, walkFound(findings, run, ` > card "`+fault.card+`" > hero`), "%s, %s: %v", name, run, findings)
+			}
+		}
+	})
+
+	t.Run("the card that loses its link", func(t *testing.T) {
+		walk := &absentWalk{exempt: walkExemptions, excused: map[int]bool{}}
+		for _, tc := range []struct {
+			name, card, held string
+			excused          bool
+		}{
+			{name: "the heading alone", card: "Management", excused: true},
+			{name: "the link", card: "Management", held: `<a href="https://192.0.2.1:443/">Open the device's own interface</a>`},
+			{name: "another word", card: "Management", held: `<p>The device has no address.</p>`},
+			{name: "another card", card: "Identity"},
+		} {
+			// The section of the System tab holds the card, and a fragment is the card.
+			card := `<section class="fleet-card" aria-label="` + tc.card + `"><h2>` + tc.card + `</h2>` + tc.held + `</section>`
+			for name, markup := range map[string]string{
+				`page > card "` + tc.card + `"`:                          card,
+				`page > card "` + tc.card + `" > card "` + tc.card + `"`: `<section class="fleet-device-section" aria-label="` + tc.card + `">` + card + `</section>`,
+			} {
+				places := walkTestParse(t, markup)
+				require.Contains(t, places, name)
+				assert.Equal(t, tc.excused, walk.excuses("inventory-health", walkCard, name, places[name].words), "%s: %s", tc.name, name)
 			}
 		}
 	})
