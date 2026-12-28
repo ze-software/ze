@@ -830,9 +830,9 @@ One `ipsec` block puts these in the kernel. All SAs have the block's `spi` and `
 | Entry | Number |
 |-------|--------|
 | Transport-mode SA | One each for `ff02::5`, `ff02::6` and the interface's own link-local address, and one for each neighbor |
-| XFRM policy for protocol 89 | Three, for out, in and forward, on that interface only |
+| XFRM policy for protocol 89 | Three `PROTECT` policies (out, in, and forward) and three lower-priority `DISCARD` catch-all policies (`ospf-catch-all`, installed first beneath them and removed last) on that interface only |
 | Requirement on the OSPFv3 socket | One for each OSPFv3 address family on the interface. The kernel gives the socket only the packets that these SAs protect |
-<!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecInterfaceSAs, onNeighborSeen, buildIPsecPolicies, installLocked -->
+<!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecInterfaceSAs, onNeighborSeen, buildIPsecPolicies, buildIPsecCatchAll, installLocked, uninstallLocked -->
 
 ```ze-ospf-ipsec
 ospf {
