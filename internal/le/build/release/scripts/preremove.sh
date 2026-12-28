@@ -7,6 +7,7 @@ set -eu
 
 ETC_UNIT="/etc/systemd/system/ze.service"
 SYSTEMD_RUN_DIR="/run/systemd/system"
+VPP_CARD_HELPER="/usr/lib/ze/vpp-cards"
 
 is_digits() {
   case "${1:-}" in
@@ -61,6 +62,9 @@ if [ "$is_remove" -eq 1 ] && [ -d "$SYSTEMD_RUN_DIR" ] && command -v systemctl >
       systemctl stop "$_vpp_unit" >/dev/null 2>&1 || true
     fi
   done
+  if [ ! -L "$VPP_CARD_HELPER" ] && [ -x "$VPP_CARD_HELPER" ]; then
+    "$VPP_CARD_HELPER" stop >/dev/null 2>&1 || true
+  fi
   systemctl stop ze.service >/dev/null 2>&1 || true
   if ! is_unit_masked; then
     systemctl disable ze.service >/dev/null 2>&1 || true

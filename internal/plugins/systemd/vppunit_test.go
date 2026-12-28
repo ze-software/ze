@@ -19,8 +19,9 @@ func TestVPPSetupIsOneSource(t *testing.T) {
 	standalone := StandaloneVPPSetupLayout("/usr/bin/ze")
 	pkg := PackageVPPSetupLayout()
 
-	if gotStandalone, gotPkg := BuildVPPUnitFile(standalone), BuildVPPUnitFile(pkg); gotStandalone != gotPkg {
-		t.Fatalf("unit template differs for same launcher:\n--- standalone ---\n%s\n--- pkg ---\n%s", gotStandalone, gotPkg)
+	normalizedStandalone := strings.ReplaceAll(BuildVPPUnitFile(standalone), standalone.CardHelperPath, pkg.CardHelperPath)
+	if gotPkg := BuildVPPUnitFile(pkg); normalizedStandalone != gotPkg {
+		t.Fatalf("unit template differs beyond CardHelperPath:\n--- standalone ---\n%s\n--- pkg ---\n%s", normalizedStandalone, gotPkg)
 	}
 	if BuildVPPPolkitRule() == "" || !strings.Contains(BuildVPPPolkitRule(), VPPPolkitUnitPattern) {
 		t.Fatalf("polkit rule missing pattern %q:\n%s", VPPPolkitUnitPattern, BuildVPPPolkitRule())
@@ -39,13 +40,31 @@ func TestVPPSetupIsOneSource(t *testing.T) {
 	if strings.ReplaceAll(sRule, standalone.VhostTmpfilesPath, pkg.VhostTmpfilesPath) != pRule {
 		t.Fatalf("udev rule differs beyond fragment path:\ns=%s\np=%s", sRule, pRule)
 	}
-	for _, text := range []string{sRule, pRule, BuildVPPUnitFile(standalone), BuildVPPTmpfiles()} {
-		if strings.Contains(text, "/dev/vfio") && !strings.Contains(text, "DeviceAllow=/dev/vfio rw") {
-			t.Fatalf("unexpected /dev/vfio rule outside DeviceAllow:\n%s", text)
+	for _, text := range []string{sRule, pRule, BuildVPPTmpfiles()} {
+		if strings.Contains(text, "/dev/vfio") {
+			t.Fatalf("unexpected /dev/vfio rule outside unit DeviceAllow:\n%s", text)
 		}
 		if strings.Contains(text, "EnvironmentFile=") {
 			t.Fatalf("unit must never read an EnvironmentFile:\n%s", text)
 		}
+	}
+	unit := BuildVPPUnitFile(standalone)
+	assertContains(t, unit, "DeviceAllow=/dev/vfio/vfio rw\n")
+	assertContains(t, unit, "DeviceAllow=char-vfio rw\n")
+	if strings.Contains(unit, "EnvironmentFile=") {
+		t.Fatalf("unit must never read an EnvironmentFile:\n%s", unit)
+	}
+	var foundHelper bool
+	for _, f := range BuildVPPSetupFiles(pkg) {
+		if f.Path == pkg.CardHelperPath {
+			foundHelper = true
+			if f.Mode != 0o755 || !strings.HasPrefix(f.Body, "#!/bin/sh\n") {
+				t.Fatalf("unexpected card helper file entry: mode=%#o", f.Mode)
+			}
+		}
+	}
+	if !foundHelper {
+		t.Fatalf("BuildVPPSetupFiles missing card helper %s", pkg.CardHelperPath)
 	}
 }
 
@@ -62,7 +81,9 @@ func TestVPPUnitRunsNothingWritableAsRoot(t *testing.T) {
 		assertContains(t, unit, "User=ze\n")
 		assertContains(t, unit, "Group=ze\n")
 		assertContains(t, unit, "Environment=ZE_VERSION=%i\n")
+		assertContains(t, unit, "ExecStartPre=+"+layout.CardHelperPath+" start\n")
 		assertContains(t, unit, "ExecStart="+layout.LauncherPath+" vpp bundle exec --config /run/ze-vpp/startup.conf\n")
+		assertContains(t, unit, "ExecStopPost=+"+layout.CardHelperPath+" stop\n")
 		assertContains(t, unit, "Restart=no\n")
 		assertContains(t, unit, "AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK\n")
 		assertContains(t, unit, "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK\n")
@@ -72,9 +93,14 @@ func TestVPPUnitRunsNothingWritableAsRoot(t *testing.T) {
 		if strings.Contains(unit, "EnvironmentFile=") || strings.Contains(unit, "[Install]") {
 			t.Fatalf("VPP template unit must omit EnvironmentFile and [Install]:\n%s", unit)
 		}
+		wantStartPre := "ExecStartPre=+" + layout.CardHelperPath + " start"
+		wantStopPost := "ExecStopPost=+" + layout.CardHelperPath + " stop"
 		for line := range strings.SplitSeq(unit, "\n") {
-			if strings.Contains(line, "=+") || strings.Contains(line, "=!") {
-				t.Fatalf("Phase 4 VPP template unit must not run root step %q", line)
+			if strings.Contains(line, "=!") {
+				t.Fatalf("VPP template unit must not run unguarded root step %q", line)
+			}
+			if strings.Contains(line, "=+") && line != wantStartPre && line != wantStopPost {
+				t.Fatalf("unexpected root step %q in VPP template unit", line)
 			}
 		}
 	}

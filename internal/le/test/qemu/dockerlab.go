@@ -195,6 +195,7 @@ type dockerLabVM struct {
 	cpus          string
 	sshPort       int
 	shares        []dockerLabShare
+	emulatedIOMMU bool
 	// kernel and cmdline are supplied only by the checked command branch.
 	kernel  string
 	cmdline string
@@ -216,6 +217,8 @@ func (vm dockerLabVM) argv() []string {
 	if vm.goarch == ArchARM64 {
 		argv = append(argv, "-machine", b.Str("virt,highmem=on,accel=").Str(vm.accelerator).String(),
 			"-cpu", "max", "-bios", vm.firmware)
+	} else if vm.emulatedIOMMU {
+		argv = append(argv, "-machine", b.Str("q35,kernel-irqchip=split,accel=").Str(vm.accelerator).String(), "-cpu", "max")
 	} else {
 		argv = append(argv, "-machine", b.Str("q35,accel=").Str(vm.accelerator).String(), "-cpu", "max")
 	}
@@ -237,6 +240,17 @@ func (vm dockerLabVM) argv() []string {
 		"-netdev", forward, "-device", "virtio-net-pci,netdev=net0",
 		"-display", "none", "-monitor", "none",
 	)
+	if vm.emulatedIOMMU && vm.goarch != ArchARM64 {
+		argv = append(argv,
+			"-device", "intel-iommu,intremap=on,device-iotlb=on",
+			"-device", "pcie-root-port,id=rp1,chassis=1,slot=1",
+			"-device", "pcie-root-port,id=rp2,chassis=2,slot=2",
+			"-netdev", "hubport,id=hp0,hubid=1",
+			"-device", "virtio-net-pci,netdev=hp0,mac=52:54:00:12:34:01,bus=rp1,iommu_platform=on,disable-legacy=on",
+			"-netdev", "hubport,id=hp1,hubid=1",
+			"-device", "virtio-net-pci,netdev=hp1,mac=52:54:00:12:34:02,bus=rp2,iommu_platform=on,disable-legacy=on",
+		)
+	}
 	if vm.serialConsole {
 		argv = append(argv, "-chardev", console, "-serial", "chardev:console0")
 	} else {

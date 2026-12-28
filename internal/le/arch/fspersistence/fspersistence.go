@@ -109,7 +109,7 @@ var fileAllowlist = map[string]string{
 	"internal/plugins/provision/staging.go":                  "netboot kernel/initrd/iPXE artifacts for PXE clients",
 	"internal/component/support/support.go":                  "support bundle archive artifact",
 	"internal/component/bgp/reactor/capture_replay.go":       "per-peer BGP protocol event capture: a JSONL diagnostic stream the operator hands to a developer, replayed by `le test replay` (internal/test/cli/cmd_replay.go). The daemon never reads it back, so it is not runtime state; statestore.Put takes a whole value and cannot carry a bounded, rotating, wire-rate stream",
-	"internal/component/vpp/vpp.go":                          "startup.conf consumed by the external VPP process",
+	"internal/component/vpp/vpp.go":                          "startup.conf and /run/ze-vpp/cards consumed by VPP and the root card helper script",
 	"internal/component/vpp/startcommand.go":                 "writes atomic /run/ze-vpp/start-record (pidfs inode + bundle manifest digest) immediately before execing VPP",
 	"internal/component/cli/transcript.go":                   "operator CLI session transcript log",
 	"internal/component/config/system/resolv_linux.go":       "system /etc/resolv.conf for libc/other daemons",

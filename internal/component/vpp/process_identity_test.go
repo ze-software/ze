@@ -324,3 +324,75 @@ func TestZeVPPOutsideUnitIsUsedUntilFailure(t *testing.T) {
 		t.Fatalf("unexpected recovery exit error: %v", err)
 	}
 }
+
+// VALIDATES: N-10 (a), AC-38: in systemd unit mode VPPManager writes
+// /run/ze-vpp/cards atomically and omits direct root/sysfs bindAll/unbindAll,
+// removing the cards file on teardown or when DPDK interfaces are cleared.
+// PREVENTS: user ze calling direct sysfs bind/unbind or leaving stale cards.
+func TestSystemdModeWritesAndRemovesCardsFile(t *testing.T) {
+	dir := t.TempDir()
+	settings := &VPPSettings{
+		Enabled:   true,
+		APISocket: filepath.Join(dir, "api.sock"),
+		Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
+		Stats:     StatsSettings{SegmentSize: "512M", SocketPath: filepath.Join(dir, "stats.sock"), PollInterval: 30},
+		DPDK: DPDKSettings{
+			Interfaces: []DPDKInterface{
+				{PCIAddress: "0000:03:00.0"},
+				{PCIAddress: "0000:04:00.0"},
+			},
+		},
+	}
+	manager := NewVPPManagerCommand(settings, dir, nil)
+	manager.unitName = "ze-vpp@26.50.31.service"
+
+	var bound, unbound atomic.Int32
+	var seenCards atomic.Value
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	err := manager.runWithOps(ctx, managerRunOps{
+		bindAll: func([]DPDKInterface) error {
+			bound.Add(1)
+			return nil
+		},
+		runOnce: func(runCtx context.Context, _ string) error {
+			data, err := os.ReadFile(filepath.Join(dir, "cards"))
+			if err != nil {
+				return err
+			}
+			seenCards.Store(string(data))
+			cancel()
+			<-runCtx.Done()
+			return runCtx.Err()
+		},
+		unbindAll: func() error {
+			unbound.Add(1)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("runWithOps returned unexpected error: %v", err)
+	}
+	if bound.Load() != 0 || unbound.Load() != 0 {
+		t.Fatalf("systemd mode called bindAll=%d unbindAll=%d, want 0/0", bound.Load(), unbound.Load())
+	}
+	if got, _ := seenCards.Load().(string); got != "0000:03:00.0\n0000:04:00.0\n" {
+		t.Fatalf("cards file content = %q, want PCI address list", got)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "cards")); !os.IsNotExist(statErr) {
+		t.Fatalf("cards file remained after runWithOps exited: %v", statErr)
+	}
+
+	// Clearing DPDK interfaces removes any leftover cards file cleanly.
+	if err := os.WriteFile(filepath.Join(dir, "cards"), []byte("0000:03:00.0\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	manager.settings.DPDK.Interfaces = nil
+	if err := manager.syncCardsFile(); err != nil {
+		t.Fatalf("syncCardsFile with empty DPDK interfaces: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "cards")); !os.IsNotExist(statErr) {
+		t.Fatalf("syncCardsFile did not remove stale cards file: %v", statErr)
+	}
+}

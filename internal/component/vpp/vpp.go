@@ -284,14 +284,21 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 			return floorErr
 		}
 
-		if err := ops.bindAll(m.settings.DPDK.Interfaces); err != nil {
-			failure := fmt.Errorf("vpp: dpdk bind: %w", err)
-			if len(m.dpdk.savedDrivers) != 0 {
-				return m.retainNativeCleanup(failure, nil, ops.unbindAll)
+		if m.unitName == "" {
+			if err := ops.bindAll(m.settings.DPDK.Interfaces); err != nil {
+				failure := fmt.Errorf("vpp: dpdk bind: %w", err)
+				if len(m.dpdk.savedDrivers) != 0 {
+					return m.retainNativeCleanup(failure, nil, ops.unbindAll)
+				}
+				return failure
 			}
-			return failure
+			lg.Info("vpp: DPDK NICs bound", "count", len(m.settings.DPDK.Interfaces))
+		} else {
+			if err := m.syncCardsFile(); err != nil {
+				return fmt.Errorf("vpp: write cards file: %w", err)
+			}
+			defer func() { _ = m.removeCardsFile() }()
 		}
-		lg.Info("vpp: DPDK NICs bound", "count", len(m.settings.DPDK.Interfaces))
 	}
 
 	// Register connector so dependent plugins can access it via GetActiveConnector().
@@ -306,6 +313,9 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 	defer setActiveLCPSettings(LCPSettings{}, false)
 
 	defer func() {
+		if m.unitName != "" {
+			return
+		}
 		var childFailure error
 		if _, ok := errors.AsType[nativeCleanupError](failure); ok {
 			childFailure = failure
@@ -810,6 +820,78 @@ func emitVPPSysctlClearSource() {
 		logger().Warn("vpp: failed to emit sysctl clear-source-defaults for VPP",
 			"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", err)
 	}
+}
+
+func (m *VPPManager) cardsFilePath() string {
+	return filepath.Join(m.confDir, "cards")
+}
+
+func (m *VPPManager) syncCardsFile() error {
+	if m.confDir == "" {
+		return errors.New("vpp cards path directory is empty")
+	}
+	cardsPath := m.cardsFilePath()
+	if info, err := os.Lstat(cardsPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing symlinked cards file %s", cardsPath)
+	}
+	if len(m.settings.DPDK.Interfaces) == 0 {
+		return m.removeCardsFile()
+	}
+	if len(m.settings.DPDK.Interfaces) > 256 {
+		return errors.New("too many VPP DPDK interfaces (max 256)")
+	}
+	var tb textbuf.Buffer
+	for _, iface := range m.settings.DPDK.Interfaces {
+		if err := validatePCIAddress(iface.PCIAddress); err != nil {
+			return fmt.Errorf("dpdk card %q: %w", iface.PCIAddress, err)
+		}
+		tb.Str(iface.PCIAddress).Byte('\n')
+	}
+	if err := os.MkdirAll(m.confDir, 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(m.confDir, ".cards-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.WriteString(tb.String()); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o640); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, cardsPath); err != nil {
+		return err
+	}
+	cleanupTmp = false
+	return nil
+}
+
+func (m *VPPManager) removeCardsFile() error {
+	if m.confDir == "" {
+		return nil
+	}
+	cardsPath := m.cardsFilePath()
+	if info, err := os.Lstat(cardsPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil
+	}
+	err := os.Remove(cardsPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // emitEvent emits a VPP lifecycle event on the EventBus.

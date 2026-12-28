@@ -53,7 +53,10 @@ const (
 	vppUnitRunDir        = "/run/ze-vpp"
 	vppUnitLogDir        = "/var/log/ze-vpp"
 	vppUnitCardsDir      = "/run/ze-vpp-cards"
+	vppUnitCardHelper    = vppUnitPrefix + "/libexec/ze-vpp-cards"
 	vppUnitVhostTmpfiles = "/usr/local/libexec/ze-vhost-net.tmpfiles"
+	vppUnitPeerMAC       = "52:54:00:12:34:01"
+	vppUnitDPDKMAC       = "52:54:00:12:34:02"
 	vppUnitCidataMeta    = "meta-data"
 	vppUnitCidataUser    = "user-data"
 	vppUnitCurlProgress  = "--progress-bar"
@@ -345,6 +348,7 @@ func (r *Run) runOneVPPUnitGuest(ctx context.Context, guest, archivePath string,
 	vm.serialConsole = true
 	vm.memory = vppUnitMemoryMiB
 	vm.cpus = vppUnitCPUs
+	vm.emulatedIOMMU = r.ops.GOARCH == ArchAMD64
 
 	stop, err := r.dockerLabBoot(vm, dir)
 	if err != nil {
@@ -466,6 +470,9 @@ func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, gu
 	}
 
 	if err := r.verifyRebootPersistence(ctx, session, report); err != nil {
+		return err
+	}
+	if err := r.verifyIOMMUCardLifecycle(ctx, session, manifest, report); err != nil {
 		return err
 	}
 	if err := r.verifyUninstallCleanup(ctx, session, zeBytes, report); err != nil {
@@ -696,12 +703,224 @@ sudo -u vhostgrpprobe -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.
 	return err
 }
 
+func (r *Run) verifyIOMMUCardLifecycle(ctx context.Context, session dockerLabSession, manifest *programbundle.Manifest, report *VPPUnitGuestReport) error {
+	if r.ops.GOARCH != ArchAMD64 {
+		return nil
+	}
+	allPlugins, err := vppUnitAllPlugins(manifest)
+	if err != nil {
+		return err
+	}
+	confTemplate := buildVPPUnitStartupConfWithDPDK(manifest.PluginDir, allPlugins, "__DPDK_PCI__")
+
+	isolateCmd := `set -e
+grep -q 'intel_iommu=on' /proc/cmdline
+sudo python3 - <<'PY'
+import glob, os
+peer_pci = peer_if = dpdk_pci = dpdk_if = ""
+for p in sorted(glob.glob("/sys/bus/pci/devices/*")):
+    for addr_path in glob.glob(os.path.join(p, "net", "*", "address")):
+        mac = open(addr_path).read().strip().lower()
+        iface = os.path.basename(os.path.dirname(addr_path))
+        pci = os.path.basename(p)
+        if mac == "` + vppUnitPeerMAC + `":
+            peer_pci, peer_if = pci, iface
+        elif mac == "` + vppUnitDPDKMAC + `":
+            dpdk_pci, dpdk_if = pci, iface
+assert peer_pci and dpdk_pci, f"missing expected IOMMU test NICs: peer={peer_pci} dpdk={dpdk_pci}"
+dpdk_grp = os.path.basename(os.readlink(f"/sys/bus/pci/devices/{dpdk_pci}/iommu_group"))
+peer_grp = os.path.basename(os.readlink(f"/sys/bus/pci/devices/{peer_pci}/iommu_group"))
+assert dpdk_grp and peer_grp and dpdk_grp != peer_grp, f"groups not isolated: dpdk={dpdk_grp} peer={peer_grp}"
+for dev in sorted(os.listdir(f"/sys/kernel/iommu_groups/{dpdk_grp}/devices")):
+    cls = open(f"/sys/bus/pci/devices/{dev}/class").read().strip()
+    if cls.startswith("0x0604"):
+        continue
+    assert dev == dpdk_pci, f"mixed IOMMU group {dpdk_grp}: unexpected device {dev} ({cls})"
+ovr = open(f"/sys/bus/pci/devices/{dpdk_pci}/driver_override").read().strip()
+raw_exists = os.path.exists(f"/sys/bus/pci/devices/{dpdk_pci}/driver_override_raw")
+print(f"A27_DRIVER_OVERRIDE={ovr} A27_RAW_EXISTS={raw_exists}")
+with open("/tmp/ze-iommu-env.sh", "w") as f:
+    f.write(f"PEER_PCI={peer_pci}\nPEER_IF={peer_if}\nDPDK_PCI={dpdk_pci}\nDPDK_IF={dpdk_if}\nDPDK_GRP={dpdk_grp}\nPEER_GRP={peer_grp}\n")
+PY
+. /tmp/ze-iommu-env.sh
+sudo rm -f /run/ze-vpp/cards
+sudo ` + vppUnitCardHelper + ` start
+drv=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
+test "$drv" = "virtio-pci"
+sudo test ! -e "/run/ze-vpp-cards/$DPDK_PCI"
+if sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.open('/dev/vfio/' + '$DPDK_GRP', os.O_RDWR)" 2>/dev/null; then
+  echo "UNEXPECTED_ZE_VFIO_OPEN"
+  exit 1
+fi
+echo RED_VFIO_DENIED`
+
+	startCardCmd := `set -e
+. /tmp/ze-iommu-env.sh
+sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password stop ` + vppUnitUnitName + ` 2>/dev/null || true
+echo 128 | sudo tee /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages >/dev/null
+cat <<'CONF' | sed "s/__DPDK_PCI__/$DPDK_PCI/g" | sudo tee ` + vppUnitRunDir + `/startup.conf >/dev/null
+` + confTemplate + `CONF
+sudo chown ` + vppUnitZeUser + `:` + vppUnitZeUser + ` ` + vppUnitRunDir + `/startup.conf
+sudo chmod 0640 ` + vppUnitRunDir + `/startup.conf
+printf '%s\n' "$DPDK_PCI" | sudo tee /run/ze-vpp/cards >/dev/null
+sudo chmod 0644 /run/ze-vpp/cards
+sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password start ` + vppUnitUnitName + `
+test "$(systemctl is-active ` + vppUnitUnitName + `)" = "active"
+pid=$(systemctl show -p MainPID --value ` + vppUnitUnitName + `)
+grep -q '^CapEff:\t` + vppUnitCapsWant + `$' "/proc/$pid/status"
+drv=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
+test "$drv" = "vfio-pci"
+peer_drv=$(basename "$(readlink "/sys/bus/pci/devices/$PEER_PCI/driver")")
+test "$peer_drv" = "virtio-pci"
+sudo grep -q '^ORIG_DRIVER=virtio-pci$' "/run/ze-vpp-cards/$DPDK_PCI"
+sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.close(os.open('/dev/vfio/vfio', os.O_RDWR)); os.close(os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR)); print('ZE_VFIO_ACL_OK')"
+sudo udevadm trigger --action=change "/dev/vfio/$DPDK_GRP"
+sudo udevadm settle
+sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.close(os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR)); print('ZE_VFIO_UDEV_OK')"
+if sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.open('/dev/vfio/$PEER_GRP', os.O_RDWR)" 2>/dev/null; then
+  echo "UNEXPECTED_PEER_VFIO_ACL"
+  exit 1
+fi
+echo CARD_START_ACL_OK`
+
+	forwardCmd := `set -e
+. /tmp/ze-iommu-env.sh
+for _i in $(seq 1 50); do
+  sudo test -S ` + vppUnitRunDir + `/cli.sock && break
+  sleep 0.2
+done
+sudo ip addr flush dev "$PEER_IF"
+sudo ip link set dev "$PEER_IF" up
+sudo ip addr add 192.0.2.1/30 dev "$PEER_IF"
+vpp_if=$(sudo -u ` + vppUnitZeUser + ` -- python3 - <<'PY'
+import re, socket
+def cli(cmd):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(5)
+    s.connect("` + vppUnitRunDir + `/cli.sock")
+    s.sendall((cmd + "\nquit\n").encode())
+    chunks = []
+    while True:
+        try:
+            d = s.recv(4096)
+        except socket.timeout:
+            break
+        if not d:
+            break
+        chunks.append(d)
+    s.close()
+    return b"".join(chunks).decode(errors="replace")
+hw = cli("show hardware-interfaces")
+cur = ""
+found = ""
+for line in hw.splitlines():
+    m = re.match(r'^([A-Za-z0-9./_-]+)\s+\d+\s+', line)
+    if m:
+        cur = m.group(1)
+        if cur != "local0" and not found:
+            found = cur
+    if "` + vppUnitDPDKMAC + `" in line.lower() and cur and cur != "local0":
+        found = cur
+        break
+assert found, f"no DPDK interface found in:\n{hw}"
+cli(f"set interface state {found} up")
+cli(f"set interface ip address {found} 192.0.2.2/30")
+print(found)
+PY
+)
+sleep 1
+ping -c 3 -W 2 192.0.2.2
+sudo -u ` + vppUnitZeUser + ` -- python3 - <<PY
+import re, socket
+def cli(cmd):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(5)
+    s.connect("` + vppUnitRunDir + `/cli.sock")
+    s.sendall((cmd + "\nquit\n").encode())
+    chunks = []
+    while True:
+        try:
+            d = s.recv(4096)
+        except socket.timeout:
+            break
+        if not d:
+            break
+        chunks.append(d)
+    s.close()
+    return b"".join(chunks).decode(errors="replace")
+stats = cli("show interface $vpp_if")
+rx_m = re.search(r'rx packets\s+(\d+)', stats)
+tx_m = re.search(r'tx packets\s+(\d+)', stats)
+assert rx_m and int(rx_m.group(1)) >= 3, stats
+assert tx_m and int(tx_m.group(1)) >= 3, stats
+print("IOMMU_DPDK_PING_OK")
+PY
+sudo ip addr flush dev "$PEER_IF" || true`
+
+	stopRestoreCmd := `set -e
+. /tmp/ze-iommu-env.sh
+sudo rm -f /tmp/vfio-hold.ready
+sudo python3 -c "import os, time; fd = os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR); open('/tmp/vfio-hold.ready', 'w').write('ready\n'); time.sleep(30)" >/dev/null 2>&1 &
+hold_pid=$!
+for _i in $(seq 1 25); do
+  test -f /tmp/vfio-hold.ready && break
+  sleep 0.2
+done
+test -f /tmp/vfio-hold.ready
+sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password stop ` + vppUnitUnitName + ` || true
+sudo test -f "/run/ze-vpp-cards/$DPDK_PCI"
+drv=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
+test "$drv" = "vfio-pci"
+if sudo -u ` + vppUnitZeUser + ` -- python3 -c "import os; os.open('/dev/vfio/$DPDK_GRP', os.O_RDWR)" 2>/dev/null; then
+  sudo kill "$hold_pid" 2>/dev/null || true
+  echo "UNEXPECTED_ACL_AFTER_STOP"
+  exit 1
+fi
+echo A28_RECEIPT_RETAINED
+sudo kill "$hold_pid" 2>/dev/null || true
+wait "$hold_pid" 2>/dev/null || true
+sudo rm -f /tmp/vfio-hold.ready /run/ze-vpp/cards
+sudo ` + vppUnitCardHelper + ` stop
+sudo systemctl reset-failed ` + vppUnitUnitName + ` 2>/dev/null || true
+sudo test ! -e "/run/ze-vpp-cards/$DPDK_PCI"
+drv_after=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
+test "$drv_after" = "virtio-pci"
+sudo rm -f /tmp/ze-iommu-env.sh
+echo CARD_STOP_RESTORE_OK`
+
+	probe := &DebianGuestReport{Verdict: RunVerdictFail, Console: report.Console}
+	_, err = probe.ask(ctx, session, []debianCheck{
+		{
+			name:    "IOMMU groups isolate peer and DPDK virtio NICs and A-27 kernel driver_override probes cleanly",
+			command: isolateCmd,
+			judge:   judgeAllSubstrings("RED_VFIO_DENIED"),
+		},
+		{
+			name:    "vpp-cards binds PCI NIC to vfio-pci, grants u:ze:rw ACL surviving udevadm change (A-25), and user ze starts VPP DPDK (A-17)",
+			command: startCardCmd,
+			judge:   judgeAllSubstrings("ZE_VFIO_ACL_OK", "ZE_VFIO_UDEV_OK", "CARD_START_ACL_OK"),
+		},
+		{
+			name:    "VPP DPDK forwards ICMP over virtio-pci VFIO/IOMMU link as user ze (A-17, AC-38)",
+			command: forwardCmd,
+			judge:   judgeAllSubstrings("IOMMU_DPDK_PING_OK"),
+		},
+		{
+			name:    "A-28 keeps receipt while /dev/vfio/G is held open on stop, then clean stop restores virtio-pci (AC-38)",
+			command: stopRestoreCmd,
+			judge:   judgeAllSubstrings("A28_RECEIPT_RETAINED", "CARD_STOP_RESTORE_OK"),
+		},
+	})
+	report.Checks = append(report.Checks, probe.Checks...)
+	return err
+}
+
 func (r *Run) verifyUninstallCleanup(ctx context.Context, session dockerLabSession, zeBytes []byte, report *VPPUnitGuestReport) error {
 	// First remove without --purge while ze-vpp is stopped/stopping, keeping /etc/ze and user ze intact.
 	noPurgeCmd := `set -e
 sudo systemctl stop ze.service 2>/dev/null || true
 sudo ` + vppUnitLauncherPath + ` uninstall all --yes
-for p in /etc/systemd/system/ze.service /etc/systemd/system/ze-vpp@.service /etc/polkit-1/rules.d/50-ze-vpp.rules /etc/tmpfiles.d/ze-vpp.conf /etc/udev/rules.d/99-ze-vhost-net.rules /usr/local/libexec/ze-vhost-net.tmpfiles /run/ze-vpp /var/log/ze-vpp /run/ze-vpp-cards /usr/local/lib/ze ` + vppUnitLauncherPath + `; do
+for p in /etc/systemd/system/ze.service /etc/systemd/system/ze-vpp@.service /etc/polkit-1/rules.d/50-ze-vpp.rules /etc/tmpfiles.d/ze-vpp.conf /etc/udev/rules.d/99-ze-vhost-net.rules /usr/local/libexec/ze-vhost-net.tmpfiles ` + vppUnitCardHelper + ` /run/ze-vpp /var/log/ze-vpp /run/ze-vpp-cards /usr/local/lib/ze ` + vppUnitLauncherPath + `; do
   if test -e "$p"; then echo "LEFTOVER:$p"; exit 1; fi
 done
 test -d /etc/ze
@@ -1287,7 +1506,13 @@ func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []strin
 	tb.Str("chmod 0644 /etc/systemd/system/ze-test-pkg.service\n")
 	tb.Str("systemctl restart polkit.service || true\n")
 	tb.Str("systemctl daemon-reload\n")
-	tb.Str("echo 64 > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages\n")
+	tb.Str("if [ \"$(uname -m)\" = \"x86_64\" ] && command -v update-grub >/dev/null 2>&1; then\n")
+	tb.Str("  mkdir -p /etc/default/grub.d\n")
+	tb.Str("  printf 'GRUB_CMDLINE_LINUX_DEFAULT=\"$GRUB_CMDLINE_LINUX_DEFAULT intel_iommu=on iommu=pt\"\\n' > /etc/default/grub.d/99-ze-iommu.cfg\n")
+	tb.Str("  update-grub\n")
+	tb.Str("fi\n")
+	tb.Str("printf 'vm.nr_hugepages = 128\\n' > /etc/sysctl.d/99-ze-vpp-hugepages.conf\n")
+	tb.Str("echo 128 > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages\n")
 
 	tb.Str("cat >").Str(vppUnitRunDir).Str("/startup.conf <<'CONF'\n").Str(startupConf).Str("CONF\n")
 	tb.Str("chown ").Str(vppUnitZeUser).Byte(':').Str(vppUnitZeUser).Byte(' ').Str(vppUnitRunDir).Str("/startup.conf\n")
@@ -1300,6 +1525,16 @@ func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []strin
 
 func buildVPPUnitText() string {
 	return systemd.BuildVPPUnitFile(systemd.StandaloneVPPSetupLayout(vppUnitLauncherPath))
+}
+
+func buildVPPCardHelperSpec() (string, uint32) {
+	layout := systemd.StandaloneVPPSetupLayout(vppUnitLauncherPath)
+	for _, f := range systemd.BuildVPPSetupFiles(layout) {
+		if f.Path == layout.CardHelperPath {
+			return f.Body, f.Mode
+		}
+	}
+	return "", 0
 }
 
 func buildVPPPolkitRule() string {
@@ -1337,6 +1572,10 @@ func buildVPPUnitStartupConf(pluginDir string, plugins []string) string {
 	return buildVPPUnitStartupConfAt(filepath.ToSlash(filepath.Join(vppUnitBundlePath, pluginDir)), plugins)
 }
 
+func buildVPPUnitStartupConfWithDPDK(pluginDir string, plugins []string, pciAddr string) string {
+	return buildVPPUnitStartupConfBody(filepath.ToSlash(filepath.Join(vppUnitBundlePath, pluginDir)), plugins, pciAddr)
+}
+
 func vppUnitPkgPluginPath(releaseTag, pluginDir string) string {
 	var tb textbuf.Buffer
 	tb.Str("/usr/lib/ze/").Str(releaseTag).Str("/vpp/").Str(programbundle.RuntimeSubdir).Byte('/').Str(pluginDir)
@@ -1344,6 +1583,10 @@ func vppUnitPkgPluginPath(releaseTag, pluginDir string) string {
 }
 
 func buildVPPUnitStartupConfAt(pluginPath string, plugins []string) string {
+	return buildVPPUnitStartupConfBody(pluginPath, plugins, "")
+}
+
+func buildVPPUnitStartupConfBody(pluginPath string, plugins []string, pciAddr string) string {
 	var tb textbuf.Buffer
 	tb.Str("unix {\n")
 	tb.Str("  nodaemon\n")
@@ -1358,6 +1601,9 @@ func buildVPPUnitStartupConfAt(pluginPath string, plugins []string) string {
 	tb.Str("statseg {\n  size 32M\n  page-size default-hugepage\n  socket-name ").Str(vppUnitRunDir).Str("/stats.sock\n}\n")
 	tb.Str("buffers {\n  buffers-per-numa 16384\n  default data-size 2048\n  page-size default-hugepage\n}\n")
 	tb.Str("memory {\n  main-heap-size 128M\n}\n")
+	if pciAddr != "" {
+		tb.Str("dpdk {\n  dev ").Str(pciAddr).Str("\n}\n")
+	}
 	tb.Str("plugins {\n")
 	tb.Str("  path ").Str(pluginPath).Str("\n")
 	tb.Str("  plugin default { disable }\n")
@@ -1366,6 +1612,21 @@ func buildVPPUnitStartupConfAt(pluginPath string, plugins []string) string {
 	}
 	tb.Str("}\n")
 	return tb.String()
+}
+
+func vppUnitAllPlugins(manifest *programbundle.Manifest) ([]string, error) {
+	prefix := manifest.PluginDir + "/"
+	var plugins []string
+	for _, f := range manifest.Files {
+		if !strings.HasPrefix(f.Path, prefix) {
+			continue
+		}
+		plugins = append(plugins, strings.TrimPrefix(f.Path, prefix))
+	}
+	if len(plugins) == 0 {
+		return nil, errors.New("bundle manifest lists no plugins")
+	}
+	return plugins, nil
 }
 
 func vppUnitNonDPDKPlugins(manifest *programbundle.Manifest) ([]string, error) {

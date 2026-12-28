@@ -3,12 +3,16 @@
 package systemd
 
 import (
+	_ "embed"
 	"regexp"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/version"
 )
+
+//go:embed vppcard.sh
+var vppCardHelperScript string
 
 const (
 	// VPPPolkitUnitPattern restricts polkit authorization to instantiated Ze
@@ -49,16 +53,24 @@ type VPPSetupFile struct {
 	Body string
 }
 
+// BuildVPPCardHelper returns the root-owned POSIX /bin/sh card helper script
+// invoked by ze-vpp@.service ExecStartPre=+ and ExecStopPost=+ (`N-10 (a)`).
+func BuildVPPCardHelper() string {
+	return vppCardHelperScript
+}
+
 // BuildVPPSetupFiles returns every host VPP setup file rendered for layout
 // in deterministic path order.
 func BuildVPPSetupFiles(layout VPPSetupLayout) []VPPSetupFile {
 	const setupFileMode = 0o644
+	const helperFileMode = 0o755
 	return []VPPSetupFile{
 		{Path: layout.UnitPath, Mode: setupFileMode, Body: BuildVPPUnitFile(layout)},
 		{Path: layout.PolkitRulePath, Mode: setupFileMode, Body: BuildVPPPolkitRule()},
 		{Path: layout.TmpfilesPath, Mode: setupFileMode, Body: BuildVPPTmpfiles()},
 		{Path: layout.VhostTmpfilesPath, Mode: setupFileMode, Body: BuildVPPVhstTmpfiles()},
 		{Path: layout.VhostUdevRulePath, Mode: setupFileMode, Body: BuildVPPVhstUdevRule(layout)},
+		{Path: layout.CardHelperPath, Mode: helperFileMode, Body: BuildVPPCardHelper()},
 	}
 }
 
@@ -105,8 +117,12 @@ func BuildVPPUnitFile(layout VPPSetupLayout) string {
 	if runDir == "" {
 		runDir = vppRunDirDefault
 	}
+	cardHelper := layout.CardHelperPath
+	if cardHelper == "" {
+		cardHelper = StandaloneVPPSetupLayout(layout.LauncherPath).CardHelperPath
+	}
 	var b textbuf.Buffer
-	b.Grow(768 + len(layout.LauncherPath) + len(runDir))
+	b.Grow(900 + len(layout.LauncherPath) + len(runDir) + len(cardHelper)*2)
 	b.Str("[Unit]\n")
 	b.Str("Description=Ze VPP Dataplane (%i)\n")
 	b.Str("After=network-pre.target\n")
@@ -116,11 +132,13 @@ func BuildVPPUnitFile(layout VPPSetupLayout) string {
 	b.Str("User=ze\n")
 	b.Str("Group=ze\n")
 	b.Str("Environment=ZE_VERSION=%i\n")
+	b.Str("ExecStartPre=+").Str(cardHelper).Str(" start\n")
 	b.Str("ExecStart=")
 	b.Str(layout.LauncherPath)
 	b.Str(" vpp bundle exec --config ")
 	b.Str(runDir)
 	b.Str("/startup.conf\n")
+	b.Str("ExecStopPost=+").Str(cardHelper).Str(" stop\n")
 	b.Str("Restart=no\n")
 	b.Str("LimitNOFILE=65536\n")
 	b.Str("LimitCORE=infinity\n")
@@ -132,7 +150,8 @@ func BuildVPPUnitFile(layout VPPSetupLayout) string {
 	b.Str("ProtectHome=true\n")
 	b.Str("DeviceAllow=/dev/net/tun rw\n")
 	b.Str("DeviceAllow=/dev/vhost-net rw\n")
-	b.Str("DeviceAllow=/dev/vfio rw\n")
+	b.Str("DeviceAllow=/dev/vfio/vfio rw\n")
+	b.Str("DeviceAllow=char-vfio rw\n")
 	return b.String()
 }
 

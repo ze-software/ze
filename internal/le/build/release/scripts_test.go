@@ -436,6 +436,7 @@ exec "$@"
 `, 0o755)
 
 	zeLibDir := filepath.Join(root, "usr", "lib", "ze")
+	vppCardHelper := filepath.Join(root, "usr", "lib", "ze", "vpp-cards")
 	priorVPPFile := filepath.Join(stateDir, "prior-vpp-unit")
 	vppUnit := filepath.Join(root, "usr", "lib", "systemd", "system", "ze-vpp@.service")
 	vppTmpfilesConf := filepath.Join(root, "usr", "lib", "tmpfiles.d", "ze-vpp.conf")
@@ -452,6 +453,7 @@ exec "$@"
 		`PRIOR_VPP_FILE="/var/lib/ze-package/prior-vpp-unit"`, `PRIOR_VPP_FILE="`+priorVPPFile+`"`,
 		`CONFIG_DIR="/etc/ze"`, `CONFIG_DIR="`+etcZeDir+`"`,
 		`ZE_LIB_DIR="/usr/lib/ze"`, `ZE_LIB_DIR="`+zeLibDir+`"`,
+		`VPP_CARD_HELPER="/usr/lib/ze/vpp-cards"`, `VPP_CARD_HELPER="`+vppCardHelper+`"`,
 		`VPP_UNIT="/usr/lib/systemd/system/ze-vpp@.service"`, `VPP_UNIT="`+vppUnit+`"`,
 		`VPP_TMPFILES_CONF="/usr/lib/tmpfiles.d/ze-vpp.conf"`, `VPP_TMPFILES_CONF="`+vppTmpfilesConf+`"`,
 		`VPP_VHOST_TMPFILES="/usr/lib/ze/vpp-vhost-net.tmpfiles"`, `VPP_VHOST_TMPFILES="`+vppVhostTmpfiles+`"`,
@@ -1085,10 +1087,19 @@ func TestPackageUpgradeRemovesOldRuntime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	cardMock := filepath.Join(sb.root, "usr", "lib", "ze", "vpp-cards")
+	cardScript := "#!/bin/sh\necho \"vpp-cards $*\" >> \"" + sb.callsLog + "\"\n"
+	if err := os.WriteFile(cardMock, []byte(cardScript), 0o755); err != nil { //nolint:gosec // sandbox mock script
+		t.Fatal(err)
+	}
+
 	sb.clearCalls()
 	sb.mustRun("preremove", "remove")
 	if !strings.Contains(sb.calls(), "systemctl stop ze-vpp@"+newRel+".service") {
 		t.Errorf("preremove did not stop active VPP unit:\n%s", sb.calls())
+	}
+	if !strings.Contains(sb.calls(), "vpp-cards stop") {
+		t.Errorf("preremove did not invoke VPP card helper stop:\n%s", sb.calls())
 	}
 	if err := os.Remove(filepath.Join(newDir, "ze")); err != nil {
 		t.Fatal(err)

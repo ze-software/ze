@@ -50,7 +50,11 @@ func TestVPPUnitGeneratedServicePolkitAndTmpfiles(t *testing.T) {
 		"AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK",
 		"CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK",
 		"Environment=ZE_VERSION=%i",
+		"ExecStartPre=+/usr/local/libexec/ze-vpp-cards start",
 		"ExecStart=" + vppUnitLauncherPath + " vpp bundle exec --config /run/ze-vpp/startup.conf",
+		"ExecStopPost=+/usr/local/libexec/ze-vpp-cards stop",
+		"DeviceAllow=/dev/vfio/vfio rw",
+		"DeviceAllow=char-vfio rw",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("ze-vpp@.service missing %q:\n%s", want, unit)
@@ -58,6 +62,10 @@ func TestVPPUnitGeneratedServicePolkitAndTmpfiles(t *testing.T) {
 	}
 	if strings.Contains(unit, "EnvironmentFile=") {
 		t.Fatalf("ze-vpp@.service must not contain EnvironmentFile=:\n%s", unit)
+	}
+	helperBody, helperMode := buildVPPCardHelperSpec()
+	if helperMode != 0o755 || !strings.Contains(helperBody, "vfio_group_in_use") {
+		t.Fatalf("card helper setup entry invalid (mode=%#o)", helperMode)
 	}
 
 	rule := buildVPPPolkitRule()
