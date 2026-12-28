@@ -1566,6 +1566,37 @@ in the top bar or set `ze.web.ui-mode=workbench` before startup. Set
 mode selects the YANG editor. The current `ze-ui-mode` switch cookie preserves
 an operator's explicit selection; the retired `ze-ui` cookie is ignored.
 
+### Portal services
+
+The Services menu is in the top bar of the hub's YANG editor, Workbench, CLI and
+admin pages. It lists the services that registered with
+`RegisterPortalService`. An entry opens at `/portal/<key>`, in a
+frame, or at its own address when the service is `Direct`
+([Web components](web-components.md)).
+
+A service can say that it is not available. Its `Available` function is asked
+each time a page or a fragment is drawn, and no answer is kept, so an entry
+leaves the menus and comes back without a restart. A service with no such
+function is always listed. This is the rule of `Available`, and it differs from
+`WebRoute.Enabled`, which the hub asks once, when the web server starts.
+
+`PortalServices` is the one reader of the registry. It leaves out every service
+that answers no, and each menu and `/portal/` go through it. It copies the
+registry first and asks the services after it released the lock, because an
+answer can read the running configuration.
+
+While a service is not available:
+
+- `/portal/<key>` answers 404, the answer for a key nobody registered.
+- A page that is already open keeps the menu and the frame it drew. Nothing is
+  pushed to it, and its next request gets the new answer.
+- The service's own address is not refused by this. The handler of that route
+  must refuse the request itself.
+
+<!-- source: internal/component/web/handler_portal.go -- PortalService.Available, PortalServices, portalTarget, HandlePortal -->
+<!-- source: internal/component/web/webroute.go -- WebRoute.Enabled -->
+<!-- test: internal/component/web/handler_portal_test.go TestUnavailablePortalServiceLeftOut, TestUnavailablePortalServiceNotOpened, TestPortalServiceAskedWithoutTheLock -->
+
 ### Experimental Workbench layout
 
 | Region | Source |

@@ -65,7 +65,8 @@ type WebRoute struct {
 	// (e.g. an env-flag-gated portal). Nil means always wired.
 	Enabled func() bool
 	// Portal, when non-nil, is a portal/nav entry registered when the route
-	// is wired, so the feature appears in the portal menu.
+	// is wired, so the feature appears in the portal menu while the entry is
+	// available (PortalService.Available).
 	Portal *PortalService
 }
 

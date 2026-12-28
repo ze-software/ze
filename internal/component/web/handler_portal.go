@@ -7,12 +7,25 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// PortalService describes an external service that can be embedded in the
-// portal iframe. Available is checked at render time so the breadcrumb
-// menu only shows reachable services.
+// noPortalService refuses an address under /portal/ that opens no service.
+// It is one text for a key nobody registered and for a service that is not
+// available, because portalTarget sees no difference between them.
+func noPortalService() *opererr.Error {
+	return opererr.New(
+		"This address opens no service.",
+		"Ze has no service of this name, or the service is not available now, so there is no page to show.",
+		"open /show/ and choose a service from the Services menu",
+	)
+}
+
+// PortalService describes a service that the portal menu lists. The menu opens
+// it in the portal frame, or at its own address when it is Direct.
 type PortalService struct {
 	Key   string
 	Title string
@@ -21,6 +34,16 @@ type PortalService struct {
 	// Direct opens the registered path without surrounding it with live
 	// editor chrome. Embedded external services retain their default frame.
 	Direct bool
+	// Available, when non-nil, answers whether the service can be opened now.
+	// PortalServices asks it each time a page or a fragment is drawn and keeps
+	// no answer, so a service can leave the menus and come back without a
+	// restart. Nil means always available.
+	//
+	// Several requests can ask at the same time, and one page can ask more than
+	// once, so it MUST be safe for concurrent use and MUST answer without
+	// waiting for the network. It hides the entry only: the route of the
+	// service MUST still refuse a request by itself.
+	Available func() bool
 }
 
 // NavigationURL is the one menu target for a registered service declaration.
@@ -44,20 +67,27 @@ func RegisterPortalService(svc PortalService) {
 	portalMu.Unlock()
 }
 
-// PortalServices returns the currently registered portal services.
+// PortalServices returns the registered portal services that are available now,
+// in the order they registered. It asks each service again at every call, so a
+// page that is drawn MUST call it and MUST NOT keep the answer for a later one.
+//
+// Every reader of the registry MUST go through it: it is the one place that
+// leaves out a service that is not available. Safe for concurrent use.
 func PortalServices() []PortalService {
 	portalMu.RLock()
-	out := make([]PortalService, len(portalServices))
-	copy(out, portalServices)
+	registered := slices.Clone(portalServices)
 	portalMu.RUnlock()
-	return out
+
+	// The registry is not locked here, because an answer can read the running
+	// configuration and take locks of its own.
+	return slices.DeleteFunc(registered, func(svc PortalService) bool {
+		return svc.Available != nil && !svc.Available()
+	})
 }
 
-// portalTarget looks up a registered service by key.
+// portalTarget looks up an available service by key.
 func portalTarget(key string) (PortalService, bool) {
-	portalMu.RLock()
-	defer portalMu.RUnlock()
-	for _, svc := range portalServices {
+	for _, svc := range PortalServices() {
 		if svc.Key == key {
 			return svc, true
 		}
@@ -76,7 +106,9 @@ type portalFrameData struct {
 // HandlePortal returns an HTTP handler that renders the ze layout with an
 // iframe embedding the requested service. The URL pattern is /portal/{key}
 // where key matches a registered PortalService. This avoids open redirects
-// by only allowing pre-registered targets.
+// by only allowing pre-registered targets. A service that is not available gets
+// the same 404 as a key nobody registered. A frame that is already open stays
+// as it was drawn until its next request.
 //
 // The portal page renders inside the server-selected shell so the topbar remains
 // visible for navigation back.
@@ -90,7 +122,7 @@ func HandlePortal(renderer *Renderer, defaultMode UIMode) http.HandlerFunc {
 
 		svc, ok := portalTarget(key)
 		if !ok {
-			http.Error(w, "unknown portal service", http.StatusNotFound)
+			http.Error(w, noPortalService().Error(), http.StatusNotFound)
 			return
 		}
 		if svc.Direct {
