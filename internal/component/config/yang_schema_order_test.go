@@ -347,6 +347,11 @@ var positionalMeaningChangesReviewed = map[string]string{
 // statement cannot silently change the meaning of an existing positional entry.
 // The lists of listenerSlots always took their leaves from the grouping, and had
 // the slots "ip last:port" before network-instance joined it.
+//
+// relay-profile, which gives the hub rights on this device, joined bus/hub/client
+// after its other leaves. Values one to five keep their child. A sixth value and
+// any after it, or a bracket, went to ca, whose pattern refused them, and now go
+// to relay-profile as one string.
 var sharedListSlots = map[string]string{
 	"bfd/single-hop-session":                            "peer local interface network-instance profile last:shutdown",
 	"bfd/multi-hop-session":                             "peer local network-instance min-ttl profile last:shutdown",
@@ -368,7 +373,7 @@ var sharedListSlots = map[string]string{
 	"bus/participant/send/message":                      "to",
 	"bus/endpoint":                                      "internal process external network-instance encoding delivery-queue-max rib receive last:send",
 	"bus/participant":                                   "rib receive last:send",
-	"bus/hub/client":                                    "address port secret source-address last:ca",
+	"bus/hub/client":                                    "address port secret source-address ca last:relay-profile",
 	"interface/bond/unit":                               interfaceUnitSlots,
 	"interface/bridge/unit":                             interfaceUnitSlots,
 	"interface/dummy/unit":                              interfaceUnitSlots,

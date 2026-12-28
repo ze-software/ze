@@ -243,6 +243,11 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 // grouped child after the list's own, so the census reports these lists although no
 // line changed meaning. Moving a uses statement, or a leaf inside its grouping,
 // fails here with the list named.
+//
+// relay-profile, which gives the hub rights on this device, joined bus/hub/client
+// after its other leaves. Values one to five keep their child. A sixth value and
+// any after it, or a bracket, went to ca, whose pattern refused them, and now go
+// to relay-profile as one string.
 var sharedListSlots = map[string]string{
 	"bfd/multi-hop-session":                                              "peer local network-instance min-ttl profile last:shutdown",
 	"bfd/single-hop-session":                                             "peer local interface network-instance profile last:shutdown",
@@ -257,7 +262,7 @@ var sharedListSlots = map[string]string{
 	"bgp/route-server/bus/send/message":                                  "to",
 	"bus/endpoint":                                                       "internal process external network-instance encoding delivery-queue-max rib receive last:send",
 	"bus/endpoint/send/message":                                          "to",
-	"bus/hub/client":                                                     "address port secret source-address last:ca",
+	"bus/hub/client":                                                     "address port secret source-address ca last:relay-profile",
 	"bus/participant":                                                    "rib receive last:send",
 	"bus/participant/send/message":                                       "to",
 	"environment/api-server/grpc/server":                                 listenerSlots,
