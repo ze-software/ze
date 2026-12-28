@@ -19,17 +19,21 @@ chains that covers.
 
 Two things beyond the ACL plugin are accepted:
 
-- **NAT, in a chain of type `nat`, through VPP's NAT44-ED plugin.** One source
-  NAT action (`snat` or `masquerade`) across all tables names one outside
-  interface in `output-interface`. It sits in `family ip` on `hook postrouting`
-  with `policy accept`. Any number of non-duplicate `dnat` terms sit in
-  `family ip` on `hook prerouting` with `policy accept`. Each `dnat` term names
-  that interface in `input-interface` with one `/32` `destination-address`,
+- **NAT, in a chain of type `nat`, through VPP's NAT44-ED plugin.** At most one
+  source NAT action (`snat` or `masquerade`) per routing instance (`default`
+  VRF `0` or a named `network-instance` table ID `1000..1999`) names one
+  outside interface in `output-interface` (and optional matching
+  `output-network-instance`). It sits in `family ip` on `hook postrouting`
+  with `policy accept`. Any number of non-duplicate `dnat` terms per instance
+  sit in `family ip` on `hook prerouting` with `policy accept`. Each `dnat` term
+  names that instance's outside interface in `input-interface` (with optional
+  matching `input-network-instance`), one `/32` `destination-address`,
   `protocol tcp` or `udp`, one `destination-port`, and one IPv4 target.
   `planNAT` validates all tables for `Verify` and `Apply`. `verifyVPPNATTree`
-  limits a `masquerade` outside interface to one IPv4 address, and
-  `interfaceRoleUsages` registers it as `RoleFeature`. Every other NAT form and
-  conflicting filter chain beside NAT is refused at commit with its fix
+  limits each instance's `masquerade` outside interface to one IPv4 address,
+  and `interfaceRoleUsages` registers it as `RoleFeature`. Every other NAT
+  form, cross-instance NAT mismatch, and conflicting filter chain beside NAT
+  is refused at commit with its fix
   ([NAT44-ED translation and ownership](#nat44-ed-translation-and-ownership)).
 - **`limit-rate`, in a filter chain, through a VPP policer.** A classify table
   sends the packets of the term to the policer ([Rate limits](#rate-limits)).

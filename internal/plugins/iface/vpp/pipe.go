@@ -603,12 +603,14 @@ func (b *vppBackendImpl) deleteXCVLANEndLocked(endName string, endIdx interface_
 	}
 	partnerName, partnerActive := b.names.lookupName(uint32(b.reportedPipePeer(meta.partnerEnd)))
 	if partnerActive && partnerName != "" {
+		hadBVI := false
 		if bviMeta, hasBVI := b.pipeBVIByEndIndex(endIdx); hasBVI {
+			hadBVI = true
 			if err := b.teardownPipeBVILocked(bviMeta); err != nil {
 				return fmt.Errorf("delete cross-connect VLAN %s: %w", endName, err)
 			}
 		}
-		return b.demoteXCVLANEndLocked(endName, endIdx)
+		return b.demoteXCVLANEndLocked(endName, endIdx, hadBVI)
 	}
 	for _, side := range []interface_types.InterfaceIndex{endIdx, meta.partnerEnd} {
 		if bviMeta, hasBVI := b.pipeBVIByEndIndex(side); hasBVI {
@@ -624,7 +626,7 @@ func (b *vppBackendImpl) deleteXCVLANEndLocked(endName string, endIdx interface_
 	return nil
 }
 
-func (b *vppBackendImpl) demoteXCVLANEndLocked(endName string, endIdx interface_types.InterfaceIndex) error {
+func (b *vppBackendImpl) demoteXCVLANEndLocked(endName string, endIdx interface_types.InterfaceIndex, hadBVI bool) error {
 	addrReply := &interfaces.SwInterfaceAddDelAddressReply{}
 	err := b.ch.SendRequest(&interfaces.SwInterfaceAddDelAddress{
 		SwIfIndex: endIdx,
@@ -655,7 +657,11 @@ func (b *vppBackendImpl) demoteXCVLANEndLocked(endName string, endIdx interface_
 	if err := b.setAdminFlagsLocked(endName, endIdx, 0); err != nil {
 		return fmt.Errorf("demote cross-connect VLAN %s: set admin down: %w", endName, err)
 	}
-	if err := b.setInterfaceTagLocked(endIdx, false, vppcomp.InterfaceTag(endName)); err != nil && !errors.Is(err, api.NO_SUCH_ENTRY) {
+	tag := vppcomp.InterfaceTag(endName)
+	if hadBVI {
+		tag = pipeBVIPipeTag(endName)
+	}
+	if err := b.setInterfaceTagLocked(endIdx, false, tag); err != nil && !errors.Is(err, api.NO_SUCH_ENTRY) {
 		return fmt.Errorf("demote cross-connect VLAN %s: clear tag: %w", endName, err)
 	}
 	if err := b.setInterfaceTagLocked(endIdx, true, dormantXCPeerTag(endName)); err != nil {

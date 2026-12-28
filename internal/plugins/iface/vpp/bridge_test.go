@@ -261,8 +261,10 @@ func (r *bridgeFakeReqCtx) ReceiveReply(reply api.Message) error {
 		}
 		if req.IsAdd {
 			d.Tag = req.Tag
-		} else {
+		} else if d.Tag == req.Tag {
 			d.Tag = ""
+		} else if rep, repOK := reply.(*interfaces.SwInterfaceTagAddDelReply); repOK {
+			rep.Retval = int32(api.NO_SUCH_ENTRY)
 		}
 	case *interfaces.SwInterfaceGetTable:
 		rep, ok := reply.(*interfaces.SwInterfaceGetTableReply)

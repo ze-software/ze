@@ -3682,10 +3682,12 @@ and reload. Confirm that `service0` is absent from `ze show interface`.
 A `cross-connect` is a cable inside the router: a packet that enters one port leaves the
 other. Each port is an interface with its own units. Put one port in each of two network
 instances, and the two instances have a link between them. It works on Linux with the
-`kernel` backend (`veth` pair) and on `vpp` (`ze_vpp`, post-release, as an untagged `pipe`
-pair via `pipe_create`/`pipe_delete`); on `vpp`, `vlan-id` units on cross-connect ports,
-bridges naming cross-connect ports, and BGP/host listeners over cross-connect ports are
-refused at verification.
+`kernel` backend (`veth` pair) and on `vpp` (`ze_vpp`, post-release, via `pipe_create`/`pipe_delete`);
+on `vpp`, `vlan-id` units lower to dedicated per-VLAN `pipe` pairs, ports from distinct
+`cross-connect` entries can join a VPP `bridge` (with MAC learning), and unbridged ports and
+VLAN units receive BVI-wrapped LCP TAPs for BGP and host listeners when `vpp lcp enabled true`
+mirrors to the host namespace (`qos-map` on `cross-connect` VLAN units, bridging both ports of the
+same `cross-connect`, and `bridge stp true` remain refused on `vpp`).
 
 ```ze
 interface {
@@ -4118,15 +4120,15 @@ For `traffic/control` today the gate enforces only the "no backend configured"
 case (non-Linux startup, or an explicit empty `backend` leaf). It has no
 per-feature annotations for kernel-specific qdiscs and filter types yet.
 
-Example: the `bridge` and `veth` nodes (and `wireguard` `fwmark`) are annotated `ze:backend "kernel"`.
+Example: the `veth` node (and `wireguard` `fwmark`) are annotated `ze:backend "kernel"`.
 Selecting `backend vpp` while using them produces a diagnostic naming the YANG
 path, the active backend, and the list of backends that DO implement the
-feature. The `wireguard`, `cross-connect`, and `mirror` nodes, and the `gre`,
+feature. The `bridge`, `wireguard`, `cross-connect`, and `mirror` nodes, and the `gre`,
 `gretap`, `ipip`, and `vxlan` tunnel encapsulations, are accepted on both backends
-(`cross-connect` enforces untagged 2-instance limits on VPP):
+(`bridge stp true`, same-`cross-connect` bridge loops, and `cross-connect` VLAN `qos-map`
+remain refused on VPP):
 
 ```
-/interface/bridge: feature not supported by backend "vpp" (supported: kernel)
 /interface/veth: feature not supported by backend "vpp" (supported: kernel)
 ```
 
@@ -5747,8 +5749,8 @@ Two more rules apply to an entry in a named instance. It cannot listen on a loop
 because a named instance has none. On `interface backend vpp`, a named-instance listener is
 accepted only when `vpp lcp enabled` is `true`, `vpp lcp netns` is empty (host namespace),
 `fib kernel` is configured, and the named instance owns at least one enabled LCP-shadowed
-interface (`ethernet`, `dummy`, `tunnel`, `wireguard`, or `bond`) rather than only non-LCP
-`cross-connect` ports; otherwise Ze refuses the listener with the exact `set` or `delete` fix.
+interface (`ethernet`, `dummy`, `tunnel`, `wireguard`, `bond`, or unbridged `cross-connect`
+port/VLAN unit); otherwise Ze refuses the listener with the exact `set` or `delete` fix.
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener, leaf network-instance -->
 <!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances, ListenerEntries -->
 <!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance -->

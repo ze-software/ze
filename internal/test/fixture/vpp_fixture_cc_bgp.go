@@ -194,8 +194,14 @@ interface {
 	}); err != nil {
 		return err
 	}
-	const ccBGPBridgeJSON = `"br0"`
-	wantCCBGPJSON := []string{`"xc-a"`, `"xc-b"`, `"xc-a.10"`, `"xc-b.10"`, ccBGPBridgeJSON}
+	const (
+		ccBGPPortAJSON   = `"xc-a"`
+		ccBGPPortBJSON   = `"xc-b"`
+		ccBGPPortA10JSON = `"xc-a.10"`
+		ccBGPPortB10JSON = `"xc-b.10"`
+		ccBGPBridgeJSON  = `"br0"`
+	)
+	wantCCBGPJSON := []string{ccBGPPortAJSON, ccBGPPortBJSON, ccBGPPortA10JSON, ccBGPPortB10JSON, ccBGPBridgeJSON}
 	if err := vppPollSSHContains(ctx, cliEnv, "show interface | json compact",
 		wantCCBGPJSON, nil); err != nil {
 		return err

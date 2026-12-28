@@ -291,14 +291,29 @@ func TestVPPPipeCrossConnectLCPBVIPromotionAndLifecycle(t *testing.T) {
 	require.NoError(t, b2.populateNameMap())
 	_, adoptedA := b2.pipeBVIByName("xc-a")
 	_, adoptedB := b2.pipeBVIByName("xc-b")
-	_, adoptedA10 := b2.pipeBVIByName("xc-a.10")
+	metaA10, adoptedA10 := b2.pipeBVIByName("xc-a.10")
 	_, adoptedB10 := b2.pipeBVIByName("xc-b.10")
 	assert.True(t, adoptedA && adoptedB && adoptedA10 && adoptedB10)
 
 	require.NoError(t, b2.DeleteInterface("xc-a.10"))
 	assert.Equal(t, pipeCountBeforePartner, len(ch.pipes), "deleting first VLAN end must demote only that end while partner stays active")
+	assert.Equal(t, dormantXCPeerTag("xc-a.10"), ch.links[metaA10.pipeEnd].Tag, "demoting a BVI-wrapped VLAN end must replace pipeBVIPipeTag with dormant tag")
+	_, keptA10 := b2.xcVLANInfo(metaA10.pipeEnd)
+	assert.True(t, keptA10, "demoted BVI-wrapped VLAN end must keep xcVLAN metadata")
+	b2.delMu.Lock()
+	_, hasMadeA10 := b2.made["xc-a.10"]
+	_, hasDeleterA10 := b2.deleters["xc-a.10"]
+	b2.delMu.Unlock()
+	assert.False(t, hasMadeA10, "evictDemotedXCVLANLocked must remove demoted BVI-wrapped VLAN end from made map")
+	assert.False(t, hasDeleterA10, "evictDemotedXCVLANLocked must remove demoted BVI-wrapped VLAN end from deleters map")
 	_, stillActiveB10 := b2.names.lookupIndex("xc-b.10")
 	assert.True(t, stillActiveB10)
+
+	// Re-adding xc-a.10 promotes the dormant end without allocating a second pipe.
+	require.NoError(t, b2.CreateVLAN(iface.VLANSpec{Parent: "xc-a", VLANID: 10}))
+	assert.Equal(t, pipeCountBeforePartner, len(ch.pipes), "re-adding demoted BVI-wrapped VLAN end must promote dormant pipe")
+	require.NoError(t, b2.DeleteInterface("xc-a.10"))
+	assert.Equal(t, pipeCountBeforePartner, len(ch.pipes), "second single-end delete still keeps partner pipe alive")
 
 	require.NoError(t, b2.DeleteInterface("xc-b.10"))
 	assert.Equal(t, 1, len(ch.pipes), "deleting second VLAN end deletes VLAN pipe")

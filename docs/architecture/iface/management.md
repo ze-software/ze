@@ -116,10 +116,14 @@ says that the second port comes and goes with the first, as it does for the peer
 `applyCrossConnects` runs before any other interface is made. It deletes the pairs that the
 config does not have any more, then makes the new ones through the `DeviceCreator`, which
 puts each port in its instance before the port is up. On `backend vpp`, `vppBackendImpl.CreateVeth`
-creates untagged `pipe` pairs (`pipe_create`, `pipe_dump`) and `deletePipeLocked` removes both ends
-atomically via `pipe_delete`, while `verifyCrossConnectVPP` refuses `vlan-id` units on
-`cross-connect` ports and `bridge` entries referencing `cross-connect` ports (`validateBGPVPPCrossConnect`
-and `refuseNonLCPAddressListener` refuse BGP and host listeners across VPP `cross-connect` ports).
+creates dedicated internal `pipe` pairs (`pipe_create` with `UserInstance >= 1`, `pipe_dump`) for
+untagged ports and each `vlan-id` unit (`createXCVLANLocked`), promotes unbridged ports/VLANs to
+private BVI loopbacks (`ze-xc-bvi:<port>`) when host LCP mirroring runs (`EnsureHostSide`), and
+removes both ends atomically via `deletePipeLocked` (`pipe_delete`). `verifyCrossConnectVPP` accepts
+`vlan-id` units and distinct-cross-connect `bridge` membership on VPP while refusing `qos-map` on VPP
+`cross-connect` VLAN units, same-cross-connect bridge loops, and `bridge stp true` (`validateBGPVPPCrossConnect`
+and `refuseNonLCPAddressListener` admit unbridged VPP `cross-connect` ports/VLANs when host LCP
+mirroring is active).
 
 The kernel cannot give a veth another peer. So a pair with one new port name is another
 pair, and the port that kept its name is another device too. `remadeDevices` names such
@@ -985,6 +989,7 @@ notification at all.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
+| In `ba1a94c8be`, the schema accepted `interface monitor loopback`, but the interface plugin read only the separate `interface loopback` container for loopback units. No registered interface kind consumed `monitor`. | ba1a94c8be, internal/component/iface/config.go parseIfaceConfigWithOptions, internal/component/iface/kind_registry.go registerKind | verified: read ze-iface-conf.yang and checked the parser and every register_kind_*.go registration at that commit | 2026-12-28 |
 | Vendored `vishvananda/netlink` `Bond` and `BondSlave` expose `Mode`, `XmitHashPolicy`, `LacpRate`, `MinLinks`, `AdSelect`, `AdActorSysPrio`, `Primary`, `PrimaryReselect`, `FailOverMac`, `Miimon`, `UpDelay`, `DownDelay`, `BondSlave.State`, `MiiStatus`, `LinkFailureCount`, `PermHardwareAddr`, `AggregatorId`, `AdActorOperPortState`, and `AdPartnerOperPortState`, while omitting `IFLA_BOND_AD_LACP_ACTIVE` and leaving `parseBondData` `IFLA_BOND_AD_INFO` as an unimplemented `TODO`. | vendor/github.com/vishvananda/netlink/link.go NewLinkBond, vendor/github.com/vishvananda/netlink/link_linux.go addBondAttrs, vendor/github.com/vishvananda/netlink/link_linux.go parseBondData, vendor/github.com/vishvananda/netlink/link_linux.go parseBondSlaveData | verified: read vendored netlink link.go and link_linux.go in this checkout | 2026-12-21 |
 | Ze's runtime kernel profile (`deploy/kernel/runtime/runtime.config` and `deploy/kernel/runtime/runtime.require`) currently omits `CONFIG_BONDING` (built kernel `7.3.0-ze` records `# CONFIG_BONDING is not set`), whereas `CONFIG_BRIDGE`, `CONFIG_VETH`, `CONFIG_DUMMY`, `CONFIG_VLAN_8021Q`, `CONFIG_WIREGUARD`, and `CONFIG_XFRM_INTERFACE` are built in (`=y`). | deploy/kernel/runtime/runtime.config, deploy/kernel/runtime/runtime.require | verified: inspected deploy/kernel/runtime/ and /boot/config-7.3.0-ze | 2026-12-21 |
 | Linux 7.3 UAPI (`include/uapi/linux/if_link.h`) defines `IFLA_BOND_AD_LACP_ACTIVE` (29, `u8`: `0`=passive, `1`=active), `IFLA_BOND_AD_INFO_*` (aggregator, num_ports, actor_key, partner_key, partner_mac), and `IFLA_BOND_SLAVE_*` (state, mii_status, link_failure_count, perm_hwaddr, queue_id, ad_aggregator_id, ad_actor_oper_port_state `u8`, ad_partner_oper_port_state `u16`, prio, actor_port_prio, ad_churn_actor_state, ad_churn_partner_state), and defines no netlink attribute for per-member LACPDU packet counters. | https://github.com/torvalds/linux v7.3 include/uapi/linux/if_link.h | verified: read /usr/include/linux/if_link.h lines 1490-1557 on kernel 7.3.0-ze | 2026-12-21 |

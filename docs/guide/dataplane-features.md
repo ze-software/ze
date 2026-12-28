@@ -131,7 +131,7 @@ annotation are not restricted by this walk.
 | `/interface/bond/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/bond/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/bond/up-delay` | `interface backend` | `kernel` |
-| `/interface/bridge` | `interface backend` | `kernel` |
+| `/interface/bridge` | `interface backend` | `kernel`, `vpp` |
 | `/interface/bridge/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/autoconf` | `interface backend` | `kernel` |

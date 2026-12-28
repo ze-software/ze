@@ -628,7 +628,7 @@ apply with a reload, so use `commit confirmed` for this change every time.
   into another instance (`default` or a named instance).
 - Cross-instance [route leaking](#cross-instance-route-leaking) (`import { from <instance> ... }`),
   plus per-instance `redistribute` importing `kernel` routes from that instance's own table.
-- A [cross-connect](configuration.md#join-two-network-instances) to another instance (`veth` on `kernel`, untagged `pipe` pair on `vpp`).
+- A [cross-connect](configuration.md#join-two-network-instances) to another instance (`veth` on `kernel`, dedicated internal `pipe` pairs per port and per `vlan-id` unit on `vpp`; ports from distinct `cross-connect`s may join a VPP `bridge` domain with MAC learning, and unbridged `cross-connect` ports/VLANs get BVI-wrapped LCP TAPs for BGP and host listeners).
 - A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
   the tunnel itself runs over the default instance (`fib vpp table-id` on VPP, `0` by default).
 - A [BFD session](bfd.md) with `network-instance red` (pinned sessions and BGP, OSPF, and static route clients).
@@ -636,10 +636,12 @@ apply with a reload, so use `commit confirmed` for this change every time.
   `mcp`, and `telemetry prometheus`) with `network-instance red`, including per-instance
   self-signed web certificates (containing only the addresses of `red`), per-instance
   `allow-from`/`deny-from` source access lists, live move/close on reload, automatic VRF
-  device recovery without a commit, and listen-variable instance preservation (on `backend vpp`,
-  this requires `vpp lcp enabled true`, empty `vpp lcp netns`, `fib kernel`, and an LCP-shadowed
-  interface in `red`). See
+  device recovery without a commit, and listen-variable instance preservation. See
   [Network instance of a listener](configuration.md#network-instance-of-a-listener).
+- Named-instance listeners and BGP over unbridged `cross-connect` ports/VLANs (`backend vpp`):
+  this requires `vpp lcp enabled true`, empty `vpp lcp netns`, `fib kernel`, and an LCP-shadowed
+  interface (`ethernet`, `dummy`, `tunnel`, `wireguard`, `bond`, or unbridged `cross-connect`
+  port/VLAN unit) in the instance.
 <!-- source: internal/core/selfcert/selfcert.go -- WebCertHostsInInstance, LoadOrGenerateCertInInstance -->
 <!-- source: internal/component/config/mgmt_listener_resolve.go -- ResolveManagementServiceListeners -->
 - Outbound management clients (`system authentication radius server`,
@@ -765,8 +767,8 @@ network {
 - your own [`routing rule`](policy-routing.md#standalone-routing-rules-routing-rule) entries.
   Use a policy route for an interface of an instance
 - `firewall` `flowtable device`, `tproxy to-address`, and `firewall irr interface` bindings
-  that name an interface or address of a named instance, plus VPP NAT44-ED (`masquerade`,
-  `snat`, `dnat`) and kernel-only `system conntrack` under `firewall backend vpp`
+  that name an interface or address of a named instance, plus kernel-only `system conntrack`
+  under `firewall backend vpp` (VPP NAT44-ED supports both `default` and named instances)
 - `show ping` and `show traceroute`: both send from the default instance and have no setting
   to choose another. Test from a host on the network of the instance
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, ValidateInterfaceUses -->
@@ -783,11 +785,11 @@ Each refusal names the setting, the reason and the command that corrects it.
 | An instance on a system that is not Linux | Ze makes kernel or VPP instances on Linux only |
 | An instance on a kernel without `CONFIG_NET_VRF` (with `backend kernel`, or VPP LCP VRF mirroring) | The kernel cannot make the Linux VRF device. The kernel of Ze has it. On a Linux distribution it can be the module `vrf` |
 | A commit that both introduces/holds a named instance and switches `interface backend` (`kernel` <-> `vpp`) | `place-interfaces` runs before the new backend loads; switch `interface backend` in its own commit first |
-| A named-instance listener on `backend vpp` when `vpp lcp enabled` is false, `vpp lcp netns` is set, `fib kernel` is absent, or the instance has no LCP-shadowed interface (or its IP is only on a non-LCP `cross-connect` port) | Host sockets bind inside a mirrored Linux VRF device in Ze's host namespace (`delete <entry> network-instance`, or satisfy the missing prerequisite) |
-| A `cross-connect` with `vlan-id` units, in a `bridge`, or used by BGP/host listeners under `backend vpp` | VPP `pipe` pairs carry untagged traffic between two instances only, with no LCP host shadow |
+| A named-instance listener on `backend vpp` when `vpp lcp enabled` is false, `vpp lcp netns` is set, `fib kernel` is absent, or the instance has no LCP-shadowed interface (or its IP is only on a bridged `cross-connect` port) | Host sockets bind inside a mirrored Linux VRF device in Ze's host namespace (`delete <entry> network-instance`, or satisfy the missing prerequisite) |
+| A `cross-connect` VLAN `qos-map`, a `bridge` containing both ends of one `cross-connect`, or BGP/host listeners over bridged or non-LCP `cross-connect` ports under `backend vpp` | `qos-map` on VPP `pipe` VLANs is unproven, bridging both ends of one `cross-connect` creates an L2 forwarding loop, and bridged/non-LCP ports have no host TAP shadow |
 | Non-zero WireGuard `fwmark` under `backend vpp` | VPP selects the outer underlay table via `WireguardPeer.TableID` (`fib vpp table-id`) rather than Linux packet marks (`ze:backend "kernel"`) |
-| `interface bridge ... stp true` under `backend vpp` | VPP bridge domains do not run IEEE 802.1D STP (`list bridge` itself remains `ze:backend "kernel"`) |
-| `system conntrack`, `ct zone`, `connection-state`, wrong-direction `network-instance` hooks (`input-network-instance` on `output`, `output-network-instance` on `forward`/`input`), or non-default `network-instance` NAT44-ED under `firewall backend vpp` | VPP ACLs are stateless (`ACL_ACTION_API_PERMIT`/`DENY`), `system conntrack` carries `ze:backend "kernel"`, and VPP NAT44-ED runs in the `default` instance only |
+| `interface bridge ... stp true` under `backend vpp` | VPP bridge domains do not run IEEE 802.1D STP (`list bridge` supports `kernel` and `vpp`, refusing `stp true` on VPP) |
+| `system conntrack`, `ct zone`, `connection-state`, or wrong-direction `network-instance` hooks (`input-network-instance` on `output`, `output-network-instance` on `forward`/`input`) under `firewall backend vpp` | VPP ACLs are stateless (`ACL_ACTION_API_PERMIT`/`DENY`) and `system conntrack` carries `ze:backend "kernel"` |
 | A table outside 1000 to 1999 | Ze keeps these numbers for network instances, and other tables have other owners |
 | A table in two instances | The two instances would share their routes |
 | An interface in two instances | An interface belongs to one instance only |

@@ -76,6 +76,10 @@ func (b *vppBackendImpl) deleteAtIndexLocked(name string, idx interface_types.In
 	if err != nil {
 		return errors.Join(err, restore())
 	}
+	checkXCVLANIdx := idx
+	if bviMeta, isBVI := b.pipeBVIByName(name); isBVI && bviMeta.bviIdx == idx {
+		checkXCVLANIdx = bviMeta.pipeEnd
+	}
 	if err := b.deleteByKindLocked(name, idx); err != nil {
 		// The interface stays, so it MUST keep its source check: VPP refuses
 		// the delete of a physical port, which an operator can ask for. The
@@ -87,8 +91,8 @@ func (b *vppBackendImpl) deleteAtIndexLocked(name string, idx interface_types.In
 	// deleting its VPP pipe, keep the live VPP index off names.released and
 	// preserve b.xcVLANs so the still-active partner or a future promotion can
 	// match it.
-	if _, keptXCVLAN := b.xcVLANInfo(idx); keptXCVLAN {
-		b.evictDemotedXCVLANLocked(name, idx)
+	if _, keptXCVLAN := b.xcVLANInfo(checkXCVLANIdx); keptXCVLAN {
+		b.evictDemotedXCVLANLocked(name, checkXCVLANIdx)
 		return nil
 	}
 	b.untrackWireguard(idx)
