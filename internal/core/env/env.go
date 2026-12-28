@@ -110,6 +110,9 @@ const zeNamespace = "ze_"
 // to an identifier whose case the shell preserves. Every variable that is
 // no key of this package passes unchanged, in its place. environ is left
 // unchanged.
+//
+// A command-line override replaces the entry of its key, unless its value is a
+// secret: that value is left out, and an entry of environ for the key stays.
 func ShellSafe(environ []string) []string {
 	childEnv := make([]string, 0, len(environ))
 	slots := make(map[string]int)
@@ -144,6 +147,7 @@ func ShellSafe(environ []string) []string {
 
 	// Overlay non-secret CLI overrides so forked plugins observe the same
 	// CLI > env precedence as the parent daemon without leaking daemon secrets.
+	// A secret is a registered Secret key or one that SetCLISecret recorded.
 	cliMu.RLock()
 	if len(cliOverrides) > 0 {
 		norms := make([]string, 0, len(cliOverrides))
@@ -154,6 +158,9 @@ func ShellSafe(environ []string) []string {
 		for _, norm := range norms {
 			canonical := cliCanonicalKeys[norm]
 			if IsSecret(canonical) {
+				continue
+			}
+			if cliSecrets[norm] {
 				continue
 			}
 			spelling := ShellName(canonical)

@@ -126,7 +126,8 @@ const (
 // startConfigPath returns the first positional (non-flag) token in a `ze start`
 // argument list, or "" when there is none. It skips the flags that consume a
 // following value (--web, --mcp, --mcp-secret) so a port or secret is never
-// mistaken for the config path, and it ignores value-less flags. Keyword-first
+// mistaken for the config path, and it ignores value-less flags. An option that
+// cmdStart refuses is skipped with its value too. Keyword-first
 // grammar (ai/rules/cli.md R1): the config path is the sole free-form
 // value cmdStart accepts, and it follows the `start` keyword.
 //
@@ -154,8 +155,8 @@ func startConfigPath(args []string) string {
 				if table == nil {
 					table = buildCLIEnvFlagTable()
 				}
-				if spec, found := lookupCLIEnvOrConfigFlag(table, name); found {
-					if spec.typ != env.TypeBool && !hasEq {
+				if spec, answer := lookupCLIEnvOrConfigFlag(table, name); answer != config.CLIOptionUnknown {
+					if spec.takesNextWord(hasEq) {
 						i++ // the following token is this derived flag's value, not the config path
 					}
 					continue
@@ -191,7 +192,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 		case flagStartCLI:
 			cliEnabled = true
 		case flagStartWeb:
-			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq)
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, false)
 			if !ok {
 				return 1
 			}
@@ -206,7 +207,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 		case flagStartInsecureWeb:
 			insecureWeb = true
 		case flagStartMCP:
-			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq)
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, false)
 			if !ok {
 				return 1
 			}
@@ -218,7 +219,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 			mcpAddr = tb.Str("127.0.0.1:").Str(val).String()
 			i += consumed - 1
 		case flagStartMCPSecret:
-			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq)
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq, true)
 			if !ok {
 				return 1
 			}

@@ -147,8 +147,8 @@ var pluginInfraCodes = []CodeMeta{
 	{
 		Code:  CodeDoctorEnvNonOverridable,
 		Title: "Environment variable targets a non-overridable path",
-		Description: "A ze.* or ZE_* environment variable targets a read-only (config false) or container-only YANG path that cannot be overridden from the environment, so it has no effect. " +
-			"The row names the variable and why it cannot override a setting. Unset the export or set the underlying leaf and restart ze.",
+		Description: "A ze.* or ZE_* environment variable targets a read-only (config false) path, a container-only path, or a list that only the configuration can hold, so it has no effect. " +
+			"The row names the variable and why it cannot override a setting. Unset the export, then set the underlying leaf or write the entry in the configuration, and restart ze.",
 		Examples:     []string{exampleShowDoctor, "ze show diagnostic doctor-env-non-overridable"},
 		RelatedCodes: []string{CodeDoctorEnvUnknownKey},
 	},

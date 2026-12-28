@@ -46,27 +46,48 @@ type CLIConfigFlag struct {
 	EnvKey string
 	IsBool bool
 	Negate bool
+	// Secret says that the value can hold a secret, so no report prints it.
 	Secret bool
+	// Refusal is set with CLIOptionRefused only. It names the option and where
+	// to write the setting, and holds no value.
+	Refusal *opererr.Error
 }
+
+// CLIOptionAnswer says what a lookup of an option name found.
+type CLIOptionAnswer uint8
+
+const (
+	// CLIOptionUnspecified is the zero value; no lookup answers it.
+	CLIOptionUnspecified CLIOptionAnswer = iota
+	// CLIOptionUnknown says that the name is no option.
+	CLIOptionUnknown
+	// CLIOptionSettable says that the option sets the setting it names.
+	CLIOptionSettable
+	// CLIOptionRefused says that the option names a list marked ze:no-override,
+	// one entry of it, or a leaf of an entry. The caller MUST refuse it, and
+	// MUST NOT print the value typed with it.
+	CLIOptionRefused
+)
 
 // LookupCLIConfigFlag resolves a GNU long option name ("--<config-path>" or
 // "--no-<config-path>" for boolean/presence nodes) against the linked YANG
-// configuration schema. Returns false for unknown or non-overridable paths.
+// configuration schema. The flag of CLIOptionUnknown is empty. The --no- form
+// takes no value, a refused one included.
 // Safe for concurrent use.
-func LookupCLIConfigFlag(flagName string) (CLIConfigFlag, bool) {
+func LookupCLIConfigFlag(flagName string) (CLIConfigFlag, CLIOptionAnswer) {
 	trimmed, ok := strings.CutPrefix(flagName, "--")
 	if !ok {
-		return CLIConfigFlag{}, false
+		return CLIConfigFlag{}, CLIOptionUnknown
 	}
 	if trimmed == "" {
-		return CLIConfigFlag{}, false
+		return CLIConfigFlag{}, CLIOptionUnknown
 	}
 	schema, err := YANGSchema()
 	if err != nil {
-		return CLIConfigFlag{}, false
+		return CLIConfigFlag{}, CLIOptionUnknown
 	}
 	if schema == nil {
-		return CLIConfigFlag{}, false
+		return CLIConfigFlag{}, CLIOptionUnknown
 	}
 
 	if path, node, ok := resolveConfigPath(schema, "ze."+trimmed); ok {
@@ -75,14 +96,12 @@ func LookupCLIConfigFlag(flagName string) (CLIConfigFlag, bool) {
 				EnvKey: configPathEnvKey(path),
 				IsBool: isBoolOrPresenceNode(node),
 				Secret: isSecretSchemaNode(node),
-			}, true
+			}, CLIOptionSettable
 		}
 	}
 
-	if base, ok := strings.CutPrefix(trimmed, "no-"); ok {
-		if base == "" {
-			return CLIConfigFlag{}, false
-		}
+	base, negated := strings.CutPrefix(trimmed, "no-")
+	if negated {
 		if path, node, ok := resolveConfigPath(schema, "ze."+base); ok {
 			if isBoolOrPresenceNode(node) {
 				return CLIConfigFlag{
@@ -90,12 +109,26 @@ func LookupCLIConfigFlag(flagName string) (CLIConfigFlag, bool) {
 					IsBool: true,
 					Negate: true,
 					Secret: isSecretSchemaNode(node),
-				}, true
+				}, CLIOptionSettable
 			}
 		}
 	}
 
-	return CLIConfigFlag{}, false
+	// The ordinary lookup found nothing.
+	if listPath, marked := noOverrideList(schema, "ze."+trimmed); marked {
+		return CLIConfigFlag{Secret: true, Refusal: noOverrideOptionRefusal(flagName, listPath)}, CLIOptionRefused
+	}
+	if negated {
+		if listPath, marked := noOverrideList(schema, "ze."+base); marked {
+			return CLIConfigFlag{
+				IsBool:  true,
+				Negate:  true,
+				Secret:  true,
+				Refusal: noOverrideOptionRefusal(flagName, listPath),
+			}, CLIOptionRefused
+		}
+	}
+	return CLIConfigFlag{}, CLIOptionUnknown
 }
 
 // ValidateCLIConfigFlagValue validates value for a YANG-derived CLI option
@@ -159,14 +192,13 @@ func ScanFindingCode(kind env.ScanFindingKind) string {
 // environment scan findings discovered while classifying deferred entries.
 // When schema is nil, the linked YANGSchema() is used.
 func ApplyConfigPathOverrides(tree *Tree, schema *Schema) []env.ScanFinding {
-	resolvedSchema, err := resolveSchemaArg(schema)
+	resolvedSchema, resolvedYANG, err := overrideSchemas(schema)
 	// refuse-by-default: guards loadConfig -- schema load failure is logged at WARN under doctor-internal-defect rather than aborting a daemon that already loaded its tree
 	if err != nil {
 		applyEnvLogger().Warn("cannot load YANG schema for ze.<config-path> overrides",
 			"code", diagnostic.CodeDoctorInternalDefect, "err", err)
 		return nil
 	}
-	resolvedYANG, _ := yang.DefaultLoader()
 	scan := env.ScanInherited()
 	cliEntries := env.CLIOverrideEntries()
 	return applyAndScanConfigOverrides(tree, resolvedSchema, resolvedYANG, scan, env.StartupEnviron(), cliEntries, false)
@@ -174,17 +206,20 @@ func ApplyConfigPathOverrides(tree *Tree, schema *Schema) []env.ScanFinding {
 
 // ApplyConfigPathOverridesReadOnly overlays valid CLI and OS environment
 // ze.<config-path> overrides onto tree without mutating process env variables,
-// recording cross-layer override history, or emitting logs. Intended for
-// read-only inspection paths (such as ze doctor) working on a cloned tree.
+// recording cross-layer override history, or logging an override. Intended for
+// read-only inspection paths (such as ze doctor) working on a cloned tree. A
+// schema that cannot be loaded is logged at WARN, and tree then holds no
+// override.
 func ApplyConfigPathOverridesReadOnly(tree *Tree, schema *Schema) {
 	if tree == nil {
 		return
 	}
-	resolvedSchema, err := resolveSchemaArg(schema)
+	resolvedSchema, resolvedYANG, err := overrideSchemas(schema)
 	if err != nil {
+		applyEnvLogger().Warn("cannot load YANG schema for ze.<config-path> overrides",
+			"code", diagnostic.CodeDoctorInternalDefect, "err", err)
 		return
 	}
-	resolvedYANG, _ := yang.DefaultLoader()
 	scan := env.ScanInherited()
 	cliEntries := env.CLIOverrideEntries()
 	applyAndScanConfigOverrides(tree, resolvedSchema, resolvedYANG, scan, env.StartupEnviron(), cliEntries, true)
@@ -196,14 +231,13 @@ func ApplyConfigPathOverridesReadOnly(tree *Tree, schema *Schema) {
 // YANG paths. It does not mutate any Tree.
 // When schema is nil, the linked YANGSchema() is used.
 func ScanEnvironmentFindings(schema *Schema) []env.ScanFinding {
-	resolvedSchema, err := resolveSchemaArg(schema)
+	resolvedSchema, resolvedYANG, err := overrideSchemas(schema)
 	// refuse-by-default: guards ReportBootEnvironmentScan -- schema load failure is logged at WARN under doctor-internal-defect so startup and doctor keep reporting other checks
 	if err != nil {
 		applyEnvLogger().Warn("cannot load YANG schema for environment scan",
 			"code", diagnostic.CodeDoctorInternalDefect, "err", err)
 		return nil
 	}
-	resolvedYANG, _ := yang.DefaultLoader()
 	scan := env.ScanInherited()
 	return applyAndScanConfigOverrides(nil, resolvedSchema, resolvedYANG, scan, env.StartupEnviron(), env.CLIOverrideEntries(), true)
 }
@@ -295,6 +329,22 @@ func resolveSchemaArg(schema *Schema) (*Schema, error) {
 		return schema, nil
 	}
 	return YANGSchema()
+}
+
+// overrideSchemas answers the two readings of the schema an override is judged
+// against: the configuration schema (the linked one when schema is nil), and the
+// linked YANG modules, which also hold the read-only paths. Without the second,
+// a variable that names a read-only path would be reported as an unknown name.
+func overrideSchemas(schema *Schema) (*Schema, *yang.Resolved, error) {
+	resolvedSchema, err := resolveSchemaArg(schema)
+	if err != nil {
+		return nil, nil, err
+	}
+	resolvedYANG, err := yang.DefaultLoader()
+	if err != nil {
+		return nil, nil, err
+	}
+	return resolvedSchema, resolvedYANG, nil
 }
 
 type envCandidate struct {
@@ -455,6 +505,12 @@ func applyAndScanConfigOverrides(
 			if finding := classifyAndApplySchemaNode(tree, schema, path, node, cand, shadowedNorms, readOnly); finding != nil {
 				findings = append(findings, *finding)
 			}
+			continue
+		}
+
+		// Check whether the name goes below a list no override can name: one entry, or a leaf of one.
+		if listPath, marked := noOverrideList(schema, cand.rawName); marked {
+			findings = append(findings, noOverrideListFinding(cand.rawName, listPath))
 			continue
 		}
 
@@ -748,6 +804,10 @@ func classifyAndApplySchemaNode(
 	canonicalKey := configPathEnvKey(path)
 
 	if !isOverridableSchemaNode(node) {
+		if _, isList := node.(*ListNode); isList {
+			f := noOverrideListFinding(cand.rawName, path)
+			return &f
+		}
 		f := nonOverridableContainerFinding(cand.rawName, path, node)
 		return &f
 	}
@@ -844,8 +904,10 @@ func recordAndLogConfigOverride(canonicalKey, winningLayer, value string, secret
 
 func isOverridableSchemaNode(node Node) bool {
 	switch n := node.(type) {
-	case *LeafNode, *ValueOrArrayNode, *BracketLeafListNode, *MultiLeafNode, *ListNode:
+	case *LeafNode, *ValueOrArrayNode, *BracketLeafListNode, *MultiLeafNode:
 		return true
+	case *ListNode:
+		return !n.NoOverride
 	case *ContainerNode:
 		return n.Presence
 	default:
@@ -864,11 +926,24 @@ func isBoolOrPresenceNode(node Node) bool {
 	}
 }
 
+// isSecretSchemaNode reports whether an override of node can hold a secret: node
+// is a leaf that leafHidesLine names, or it holds one at any depth. Every report
+// of an override asks this, because an override of a list carries whole entries.
+// Recursion is bounded by YANG schema tree depth.
 func isSecretSchemaNode(node Node) bool {
 	if leaf, ok := node.(*LeafNode); ok {
-		return LeafHoldsSecret(leaf)
+		return leafHidesLine(leaf)
 	}
-	return false
+	if list, ok := node.(*ListNode); ok && leafHidesLine(list.KeyLeaf) {
+		return true
+	}
+	parent, hasChildren := node.(ChildProvider)
+	if !hasChildren {
+		return false
+	}
+	return slices.ContainsFunc(parent.Children(), func(name string) bool {
+		return isSecretSchemaNode(parent.Get(name))
+	})
 }
 
 func parseEnvBoolSpelling(raw string) (val, ok bool) {
@@ -1361,6 +1436,48 @@ func resolveSchemaSuffix(cp ChildProvider, rem string, prefix []string) ([]strin
 	return nil, nil, false
 }
 
+// noOverrideList answers the path of the list marked ze:no-override that rawName
+// names, or names something below. resolveConfigPath stops at a list, so a name
+// for one entry, or for a leaf of an entry, resolves to nothing there.
+func noOverrideList(schema *Schema, rawName string) (path []string, marked bool) {
+	if schema.root == nil {
+		return nil, false
+	}
+	rem, inNamespace := strings.CutPrefix(env.Normalize(rawName), "ze_")
+	if !inNamespace {
+		return nil, false
+	}
+	return noOverrideListSuffix(schema.root, rem, nil)
+}
+
+// noOverrideListSuffix matches rem against the containers and lists below cp.
+// Recursion is bounded by YANG schema tree depth.
+func noOverrideListSuffix(cp ChildProvider, rem string, prefix []string) (path []string, marked bool) {
+	for _, name := range cp.Children() {
+		norm := env.Normalize(name)
+		rest, below := strings.CutPrefix(rem, norm+"_")
+		if !below && rem != norm {
+			continue
+		}
+		childPath := append(slices.Clip(prefix), name)
+		child := cp.Get(name)
+		if list, ok := child.(*ListNode); ok && list.NoOverride {
+			return childPath, true
+		}
+		if !below {
+			continue
+		}
+		container, ok := child.(*ContainerNode)
+		if !ok {
+			continue
+		}
+		if found, ok := noOverrideListSuffix(container, rest, childPath); ok {
+			return found, true
+		}
+	}
+	return nil, false
+}
+
 // findReadOnlyYANGPath searches all linked YANG modules (including -cmd and
 // config false subtrees) for a read-only or operational path matching rawName.
 func findReadOnlyYANGPath(resolved *yang.Resolved, rawName string) ([]string, bool) {
@@ -1569,6 +1686,46 @@ func nonOverridableReadOnlyFinding(rawName string, path []string) env.ScanFindin
 	}
 }
 
+// configPlace says where in the configuration the entries of the list at path are
+// written.
+func configPlace(path []string) string {
+	if len(path) < 2 {
+		return "at the top level"
+	}
+	return "under " + strings.Join(path[:len(path)-1], " ")
+}
+
+// noOverrideListFinding reports a variable that names the ze:no-override list at
+// listPath, or something below it. It holds no value.
+func noOverrideListFinding(rawName string, listPath []string) env.ScanFinding {
+	var detail textbuf.Buffer
+	detail.Str("environment variable ").Str(rawName).
+		Str(" names the list ").Join(listPath, " ").
+		Str(", which only the configuration can hold, so it has no effect and Ze uses the list of the configuration")
+
+	var fix textbuf.Buffer
+	fix.Str("unset ").Str(rawName).
+		Str(" # write the ").Str(listPath[len(listPath)-1]).
+		Str(" in the configuration, ").Str(configPlace(listPath))
+
+	return env.ScanFinding{
+		Kind:    env.ScanFindingNonOverridable,
+		Key:     configPathEnvKey(listPath),
+		RawName: rawName,
+		Detail:  detail.String(),
+		Fix:     fix.String(),
+	}
+}
+
+// noOverrideOptionRefusal refuses an option that names the ze:no-override list at
+// listPath, or something below it. It holds no value.
+func noOverrideOptionRefusal(flagName string, listPath []string) *opererr.Error {
+	list := strings.Join(listPath, " ")
+	return opererr.New(flagName+" cannot set the list "+list,
+		"only the configuration can hold this list, because Ze checks its entries when it reads the configuration",
+		"ze config edit   (write the "+listPath[len(listPath)-1]+" "+configPlace(listPath)+", then start ze without the option)")
+}
+
 func nonOverridableContainerFinding(rawName string, path []string, node Node) env.ScanFinding {
 	canonicalKey := configPathEnvKey(path)
 	var detail textbuf.Buffer
@@ -1596,7 +1753,8 @@ func invalidEnvValueFinding(rawName, canonicalKey string, secret bool, reason, e
 	var detail textbuf.Buffer
 	detail.Str("environment variable ").Str(rawName).Str(" (").Str(canonicalKey).Str(") has an invalid value")
 	if secret {
-		detail.Str(" (value hidden because the key is secret)")
+		// The reason can quote a part of the value, so both stay out.
+		detail.Str(" (the value and the reason are hidden, because the setting can hold a secret)")
 	} else if reason != "" {
 		detail.Str(": ").Str(reason)
 	}

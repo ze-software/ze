@@ -122,6 +122,13 @@ display hides the change. `RejectMaskedEdit` is the commit guard: it asks
 a template that holds a placeholder and names its line. The session commit, the
 commit of the working text, the delta commit that REST, gRPC and gNMI use, and
 the two validators ask it. A load asks `RejectMaskedSecretLeaves` only.
+
+The report of an override (an environment variable or an option for a
+configuration path) asks `isSecretSchemaNode`, which reads `leafHidesLine` for
+the node and for every leaf below it. It hides the whole value, as the record of
+a command does (`docs/architecture/config/environment.md`, "Values that can hold
+a secret").
+<!-- source: internal/component/config/config_path_override.go -- isSecretSchemaNode -->
 <!-- source: internal/component/config/template_mask.go -- MaskTemplateSource, MaskTemplateSources, RejectMaskedTemplateSources, templateSecretChanged -->
 <!-- source: internal/component/config/mask.go -- RejectMaskedEdit, leafHidesLine, ChangedSecretPaths -->
 <!-- source: internal/component/config/secret_text.go -- EncodeSecrets, encodedForPrint, SecretValueAtPath -->

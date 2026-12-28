@@ -72,6 +72,60 @@ func TestEnvOverlapWarnsDotBeatsUnderscoreAndCanonicalBeatsAlias(t *testing.T) {
 	})
 }
 
+// VALIDATES: AC-26. An option for a configuration path that can hold a secret
+// replaces the environment variable, and the record of it holds no value.
+// PREVENTS: a secret in the start log because no registered entry says that the
+// path holds one.
+//
+// MUTATION: pass false from SetCLISecret to setCLI, or read IsSecret alone in
+// setCLI, and the record holds the value.
+func TestCrossLayerOverrideHidesSecretPath(t *testing.T) {
+	const key = "ze.test-probe.hub.server"
+	t.Cleanup(ResetCache)
+	t.Cleanup(ClearCLI)
+	t.Setenv(key, "from-env")
+	ClearCLI()
+	ResetCache()
+	require.False(t, IsSecret(key), "the test needs a key that no entry marks secret")
+
+	SetCLISecret(key, "edge secret hunter2")
+
+	want := CrossLayerOverride{Key: key, WinningLayer: "cli", OverriddenLayer: "env", Secret: true}
+	assert.Equal(t, []CrossLayerOverride{want}, CrossLayerOverrides())
+	assert.Equal(t, []RawEntry{{Name: key, Value: "edge secret hunter2"}}, CLIOverrideEntries(),
+		"the override itself keeps its value")
+}
+
+// VALIDATES: AC-26. An option for a configuration path that can hold a secret is
+// not in the environment of a child process. The next call for the key decides
+// again, and ClearCLI forgets the answer.
+// PREVENTS: a forked plugin that reads the secret of another part of the
+// configuration, because no registered entry says that the path holds one.
+//
+// MUTATION: remove the cliSecrets test from ShellSafe, and the child holds the
+// value. Write cliSecrets in setCLI only when secret is true, and the value of
+// the later SetCLI is missing. Remove its clear from ClearCLI, and the last
+// check fails.
+func TestShellSafeLeavesOutSecretPath(t *testing.T) {
+	const key = "ze.test-probe.hub.server"
+	t.Cleanup(ResetCache)
+	t.Cleanup(ClearCLI)
+	ClearCLI()
+	ResetCache()
+	require.False(t, IsSecret(key), "the test needs a key that no entry marks secret")
+	parent := []string{"PATH=/usr/bin"}
+
+	SetCLISecret(key, "edge secret hunter2")
+	assert.Equal(t, parent, ShellSafe(parent))
+
+	SetCLI(key, "edge")
+	assert.Equal(t, []string{"PATH=/usr/bin", "ZE_TEST_PROBE_HUB_SERVER=edge"}, ShellSafe(parent))
+
+	SetCLISecret(key, "edge secret hunter2")
+	ClearCLI()
+	assert.Empty(t, cliSecrets)
+}
+
 // VALIDATES: AC-1 -- SetCLI overrides OS environment in Get, Lookup, and
 // ShellSafe (converting to canonical ZE_* spellings for non-secret keys while
 // never propagating Secret keys into child environments), and records

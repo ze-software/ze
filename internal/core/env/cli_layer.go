@@ -52,6 +52,9 @@ var (
 	cliMu            sync.RWMutex
 	cliOverrides     = make(map[string]string)
 	cliCanonicalKeys = make(map[string]string)
+	// cliSecrets holds what the last call for a key said of its value: true
+	// after SetCLISecret. ShellSafe reads it.
+	cliSecrets = make(map[string]bool)
 
 	crossLayerMu        sync.RWMutex
 	crossLayerOverrides []CrossLayerOverride
@@ -61,8 +64,22 @@ var (
 // (CLI > env > config > default). When the inherited OS environment also holds
 // a non-empty value for key, SetCLI records a CrossLayerOverride (omitting
 // values for Secret keys) without clearing secrets from the OS environment.
+// A caller that knows the value can hold a secret although no registered entry
+// says so (a configuration path) MUST call SetCLISecret instead.
 // Safe for concurrent use.
 func SetCLI(key, value string) {
+	setCLI(key, value, false)
+}
+
+// SetCLISecret records a command-line override as SetCLI does. It never puts
+// the value in the CrossLayerOverride record, and ShellSafe never gives it to a
+// child process.
+// Safe for concurrent use.
+func SetCLISecret(key, value string) {
+	setCLI(key, value, true)
+}
+
+func setCLI(key, value string, secret bool) {
 	canonical := resolveAlias(key)
 	norm := normalize(canonical)
 	overrodeEnv := hasEnvValue(canonical)
@@ -70,6 +87,7 @@ func SetCLI(key, value string) {
 	cliMu.Lock()
 	cliOverrides[norm] = value
 	cliCanonicalKeys[norm] = canonical
+	cliSecrets[norm] = secret
 	cliMu.Unlock()
 
 	if overrodeEnv {
@@ -78,7 +96,7 @@ func SetCLI(key, value string) {
 			WinningLayer:    "cli",
 			OverriddenLayer: "env",
 			Value:           value,
-			Secret:          IsSecret(canonical),
+			Secret:          secret || IsSecret(canonical),
 		})
 	}
 }
@@ -100,6 +118,7 @@ func ClearCLI() {
 	cliMu.Lock()
 	clear(cliOverrides)
 	clear(cliCanonicalKeys)
+	clear(cliSecrets)
 	cliMu.Unlock()
 	clearCrossLayerOverrides()
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 )
@@ -80,13 +79,16 @@ func shouldDeferCrashlogForRootStart(binary string, args []string, uid int) bool
 				}
 				continue
 			}
-			if spec, ok := lookupCLIEnvOrConfigFlag(table, name); ok {
-				if spec.typ != env.TypeBool && !hasEq {
-					i++
-				}
-				continue
+			spec, answer := lookupCLIEnvOrConfigFlag(table, name)
+			if answer == config.CLIOptionUnknown {
+				return false
 			}
-			return false
+			// A refused option is stepped over too: root must not create the
+			// crash directory for a start that is about to refuse it.
+			if spec.takesNextWord(hasEq) {
+				i++
+			}
+			continue
 		}
 		if strings.HasPrefix(arg, "-") {
 			return false

@@ -3152,7 +3152,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:row-codec` | codec | list | Registered compact-row parser and formatter mapping words after the list key to named YANG children (for example `bgp-nlri`) |
 | `ze:route-attributes` | -- | inline-list | Node accepts standard BGP route attributes |
 | `ze:config-template` | -- | string leaf | Leaf holds the text of a configuration template, with [placeholders](tokenizer.md#template-placeholders). No shipped module uses it yet |
-| `ze:no-override` | -- | list | No configuration override can name the list. Nothing reads the mark yet, and no shipped module uses it |
+| `ze:no-override` | -- | list | No configuration override can name the list or an entry of it: an environment variable is ignored with a warning, and an option is refused. No shipped module uses it yet |
 | `ze:os` | goos | any node | Restricts node to a specific OS (any GOOS value); excluded from schema on other platforms, where the parser refuses its name as a node of that OS, not as an unknown field |
 
 <!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- all ze: extensions -->

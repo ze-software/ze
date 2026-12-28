@@ -4,15 +4,95 @@
 package config
 
 import (
+	"bytes"
+	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
+
+// overrideProbeYANG holds lists marked ze:no-override, a list with a secret two
+// levels down, a list with none, a secret leaf, and a presence container that
+// holds a secret.
+const overrideProbeYANG = `module ze-override-probe-conf {
+  yang-version 1.1;
+  namespace "urn:ze:override-probe";
+  prefix probe;
+  import ze-extensions { prefix ze; }
+  container override-probe {
+    container hub {
+      list template {
+        key "name";
+        ze:no-override;
+        leaf name { type string; }
+        leaf source { type string; ze:config-template; }
+      }
+      list group {
+        key "name";
+        ze:no-override;
+        leaf name { type string; }
+        leaf template { type string; }
+      }
+      list server {
+        key "name";
+        leaf name { type string; }
+        leaf port { type uint16; }
+        list client {
+          key "name";
+          leaf name { type string; }
+          leaf secret { type string; ze:sensitive; }
+        }
+      }
+    }
+    list plain {
+      key "name";
+      leaf name { type string; }
+      leaf port { type uint16; }
+    }
+    leaf token { type string { length "8..64"; } ze:sensitive; }
+    container vault {
+      presence "The vault is open.";
+      leaf key { type string; ze:sensitive; }
+    }
+  }
+}`
+
+// overrideLeakWord is part of every value the tests below look for in a report.
+const overrideLeakWord = "hunter2"
+
+// useOverrideProbe links overrideProbeYANG, clears the override layers and
+// answers the schema and the log that overrides write to.
+func useOverrideProbe(t *testing.T) (*Schema, *bytes.Buffer) {
+	t.Helper()
+	t.Cleanup(yangtest.UseModule(t, "ze-override-probe-conf.yang", overrideProbeYANG))
+	t.Cleanup(env.ResetCache)
+	t.Cleanup(env.ClearCLI)
+	env.ClearCLI()
+
+	var log bytes.Buffer
+	saved := applyEnvLogger
+	applyEnvLogger = func() *slog.Logger { return slog.New(slog.NewTextHandler(&log, nil)) }
+	t.Cleanup(func() { applyEnvLogger = saved })
+
+	schema, err := YANGSchema()
+	require.NoError(t, err)
+	return schema, &log
+}
+
+// findingsOf answers the findings that name the variable rawName.
+func findingsOf(findings []env.ScanFinding, rawName string) []env.ScanFinding {
+	return slices.DeleteFunc(slices.Clone(findings), func(f env.ScanFinding) bool { return f.RawName != rawName })
+}
 
 // VALIDATES: AC-3, AC-4 -- scalar, leaf-list, and presence overrides via
 // ze.<config-path> apply under CLI > env > config > default; dotted env
@@ -536,5 +616,198 @@ func TestSystemNameServerOverrideAllowsIPWithPortAndRefusesHostname(t *testing.T
 	src, ok := entries[0].Value.Get("source-address")
 	if !ok || src != "auto" {
 		t.Errorf("source-address = %q (ok=%v), want auto", src, ok)
+	}
+}
+
+// VALIDATES: AC-26. An override of a list that holds a secret at any depth is
+// applied, and neither its log line nor its record holds the value. A refused
+// value is reported by its path, with the value and the reason hidden. A list
+// with no secret keeps both.
+// PREVENTS: a client secret in the log of a hub whose servers come from an
+// environment variable.
+//
+// MUTATION: answer false for a *ListNode in isSecretSchemaNode, and the server
+// cases show the value. Answer true for every node, and the plain cases hide
+// theirs. Write reason beside the hidden text in invalidEnvValueFinding, and the
+// refused server and token cases show the value.
+func TestOverrideListValueHidden(t *testing.T) {
+	const existing = "override-probe { hub { server old { port 1; } } plain old { port 1; } token first-token; }"
+	cases := []struct {
+		name    string
+		key     string
+		value   string
+		applied bool
+		hidden  bool
+	}{
+		{"applied list with a nested secret", "ze.override-probe.hub.server",
+			"edge { port 7; client leaf1 { secret " + overrideLeakWord + "; } }", true, true},
+		{"refused list with a nested secret", "ze.override-probe.hub.server",
+			"edge { port " + overrideLeakWord + "; }", false, true},
+		{"applied secret leaf", "ze.override-probe.token", overrideLeakWord + "-long", true, true},
+		{"refused secret leaf", "ze.override-probe.token", overrideLeakWord, false, true},
+		{"refused container with a secret", "ze.override-probe.vault", overrideLeakWord, false, true},
+		{"applied list with no secret", "ze.override-probe.plain", overrideLeakWord + " port 7", true, false},
+		{"refused list with no secret", "ze.override-probe.plain", "edge { port " + overrideLeakWord + "; }", false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			schema, log := useOverrideProbe(t)
+			t.Setenv(tc.key, tc.value)
+			env.ResetCache()
+			tree, err := NewParser(schema).Parse(existing)
+			require.NoError(t, err)
+
+			findings := findingsOf(ApplyConfigPathOverrides(tree, schema), tc.key)
+
+			if !tc.applied {
+				require.Len(t, findings, 1)
+				finding := findings[0]
+				assert.Equal(t, env.ScanFindingInvalidValue, finding.Kind)
+				assert.Contains(t, finding.Detail, tc.key)
+				assert.Contains(t, finding.Detail, "invalid value")
+				assert.Equal(t, !tc.hidden, strings.Contains(finding.Detail+finding.Fix+finding.Suggestion, overrideLeakWord),
+					"finding: %+v", finding)
+				assert.NotContains(t, log.String(), overrideLeakWord)
+				return
+			}
+
+			require.Empty(t, findings)
+			assert.Contains(t, fmt.Sprint(tree.ToMap()), overrideLeakWord, "the override did not reach the configuration")
+			assert.Contains(t, log.String(), "key="+tc.key)
+			assert.Equal(t, !tc.hidden, strings.Contains(log.String(), overrideLeakWord), "log: %s", log.String())
+			records := slices.DeleteFunc(env.CrossLayerOverrides(), func(o env.CrossLayerOverride) bool { return o.Key != tc.key })
+			require.Len(t, records, 1)
+			assert.Equal(t, tc.hidden, records[0].Secret)
+			if tc.hidden {
+				assert.Empty(t, records[0].Value)
+			} else {
+				assert.Equal(t, tc.value, records[0].Value)
+			}
+		})
+	}
+}
+
+// VALIDATES: AC-26. A variable that names a list marked ze:no-override, one
+// entry of it, or a leaf of an entry changes nothing and is reported under
+// doctor-env-non-overridable, with the place to write the entry and no value.
+// PREVENTS: a template replaced by the environment of a daemon, which no reader
+// of the configuration sees; and a report that suggests such a variable.
+//
+// MUTATION: answer true for a marked list in isOverridableSchemaNode, and the
+// list case replaces the entry. Remove the noOverrideList call from
+// applyAndScanConfigOverrides, and the entry and leaf cases are unknown names.
+func TestOverrideNoOverrideList(t *testing.T) {
+	const listKey = "ze.override-probe.hub.template"
+	for _, name := range []string{
+		listKey,
+		listKey + ".edge",
+		listKey + ".edge.source",
+		"ZE_OVERRIDE_PROBE_HUB_TEMPLATE_EDGE_SOURCE",
+	} {
+		t.Run(name, func(t *testing.T) {
+			schema, log := useOverrideProbe(t)
+			t.Setenv(name, overrideLeakWord)
+			env.ResetCache()
+			tree, err := NewParser(schema).Parse("override-probe { hub { template kept { } } }")
+			require.NoError(t, err)
+			before := Serialize(tree, schema)
+
+			findings := findingsOf(ApplyConfigPathOverrides(tree, schema), name)
+
+			assert.Equal(t, before, Serialize(tree, schema), "the variable changed the configuration")
+			require.Len(t, findings, 1)
+			finding := findings[0]
+			assert.Equal(t, diagnostic.CodeDoctorEnvNonOverridable, ScanFindingCode(finding.Kind))
+			assert.Equal(t, listKey, finding.Key)
+			assert.Contains(t, finding.Detail, "override-probe hub template")
+			assert.Equal(t, "unset "+name+" # write the template in the configuration, under override-probe hub", finding.Fix)
+			assert.NotContains(t, finding.Detail+finding.Fix+finding.Suggestion+log.String(), overrideLeakWord)
+		})
+	}
+
+	t.Run("no suggestion names a marked list", func(t *testing.T) {
+		schema, _ := useOverrideProbe(t)
+		keys := collectAllValidEnvKeys(schema, nil)
+		assert.NotContains(t, keys, listKey)
+		assert.Contains(t, keys, "ze.override-probe.hub.server")
+	})
+}
+
+// VALIDATES: AC-26. The option lookup answers "refused" for a marked list, one
+// entry of it, a leaf of an entry, and the --no- form of each; "settable" for
+// what an option can set; and "unknown" for a name close to a marked list.
+// PREVENTS: an option for a template read as an unknown word, so that its value
+// is taken for a path or a command.
+//
+// MUTATION: remove either noOverrideList call from LookupCLIConfigFlag, and its
+// form is unknown. Match a name with no separator after the list, and
+// --override-probe-hub-templates is refused.
+func TestLookupMarkedListRefused(t *testing.T) {
+	useOverrideProbe(t)
+	cases := []struct {
+		option string
+		answer CLIOptionAnswer
+		isBool bool
+		secret bool
+	}{
+		{"--override-probe-hub-template", CLIOptionRefused, false, true},
+		{"--override-probe-hub-template-edge", CLIOptionRefused, false, true},
+		{"--override-probe-hub-template-edge-source", CLIOptionRefused, false, true},
+		{"--no-override-probe-hub-template", CLIOptionRefused, true, true},
+		{"--no-override-probe-hub-template-edge", CLIOptionRefused, true, true},
+		{"--override-probe-hub-group", CLIOptionRefused, false, true},
+		{"--override-probe-hub-server", CLIOptionSettable, false, true},
+		{"--override-probe-plain", CLIOptionSettable, false, false},
+		{"--override-probe-vault", CLIOptionSettable, true, true},
+		{"--no-override-probe-vault", CLIOptionSettable, true, true},
+		{"--override-probe-hub-templat", CLIOptionUnknown, false, false},
+		{"--override-probe-hub-templates", CLIOptionUnknown, false, false},
+		{"--override-probe-plain-edge", CLIOptionUnknown, false, false},
+		{"--no-", CLIOptionUnknown, false, false},
+		{"--", CLIOptionUnknown, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.option, func(t *testing.T) {
+			flag, answer := LookupCLIConfigFlag(tc.option)
+			assert.Equal(t, tc.answer, answer)
+			assert.Equal(t, tc.isBool, flag.IsBool)
+			assert.Equal(t, tc.secret, flag.Secret)
+			if tc.answer != CLIOptionRefused {
+				assert.Nil(t, flag.Refusal)
+				return
+			}
+			require.NotNil(t, flag.Refusal)
+			assert.True(t, strings.HasPrefix(flag.Refusal.Problem(), tc.option+" "), "problem: %s", flag.Refusal.Problem())
+			assert.Contains(t, flag.Refusal.Fix(), "under override-probe hub")
+		})
+	}
+}
+
+// VALIDATES: a linked schema that cannot be read is logged at WARN by each entry
+// point that judges overrides, and no override is applied.
+// PREVENTS: the schema error taken for an absent read-only path, which reported
+// a variable for such a path as an unknown name.
+//
+// MUTATION: drop the error of yang.DefaultLoader in overrideSchemas, and nothing
+// is logged.
+func TestOverrideSchemaErrorIsLogged(t *testing.T) {
+	schema, log := useOverrideProbe(t)
+	tree, err := NewParser(schema).Parse("override-probe { plain old { port 1; } }")
+	require.NoError(t, err)
+	before := Serialize(tree, schema)
+	t.Setenv("ze.override-probe.plain", "edge port 7")
+	env.ResetCache()
+	t.Cleanup(yangtest.UseModule(t, "ze-broken-probe-conf.yang", "module ze-broken-probe-conf {"))
+
+	for name, judge := range map[string]func(){
+		"apply":     func() { ApplyConfigPathOverrides(tree, schema) },
+		"read only": func() { ApplyConfigPathOverridesReadOnly(tree, schema) },
+		"scan":      func() { ScanEnvironmentFindings(schema) },
+	} {
+		log.Reset()
+		judge()
+		assert.Contains(t, log.String(), "level=WARN", name)
+		assert.Contains(t, log.String(), "code="+diagnostic.CodeDoctorInternalDefect, name)
+		assert.Equal(t, before, Serialize(tree, schema), name)
 	}
 }

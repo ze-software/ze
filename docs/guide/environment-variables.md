@@ -60,6 +60,23 @@ export ZE_SYSTEM_NAME_SERVER="192.0.2.53 source-address 192.0.2.1, 2001:db8::53 
 export ZE_SYSTEM_LOG_SYSLOG_HOST="192.0.2.100 port 514 source-address 192.0.2.1"
 ```
 
+Some lists can be written in the configuration only. Ze refuses an option for
+such a list and exits 1. It ignores an environment variable for one, and warns.
+
+When a setting can hold a secret, such as a list whose entries contain one, Ze
+does not print the value you gave: not in the log, not when it refuses it, and
+not in a crash report.
+
+Two ways to see the value remain:
+
+- Other users of the host can read an option and its value in the process list.
+- When you misspell an option after `ze start` and give its value as a separate
+  word, Ze takes that word for the path of the configuration file. The error for
+  the missing file shows it. Write `--<option>=<value>` to avoid this.
+<!-- source: internal/component/config/config_path_override.go -- LookupCLIConfigFlag, noOverrideListFinding, isSecretSchemaNode -->
+<!-- source: internal/core/crashlog/crashlog.go -- appendCommand -->
+<!-- source: cmd/ze/ze_core_start.go -- startConfigPath -->
+
 ## Boot-Time Environment Scan
 
 At startup, Ze scans all `ze.*` / `ZE_*` variables (`le.*` harness variables are
@@ -68,7 +85,7 @@ ignored) and logs a `WARN` line — also reported by `ze show doctor` and
 
 - **`doctor-env-invalid-value`:** unparsable, out-of-range, or schema-invalid value
 - **`doctor-env-unknown-key`:** unrecognized key (with a "did you mean?" suggestion)
-- **`doctor-env-non-overridable`:** read-only (`config false`) or container-only path
+- **`doctor-env-non-overridable`:** read-only (`config false`) path, container-only path, or a list that only the configuration can hold. Ze keeps the list of the configuration
 - **`doctor-env-key-overlap`:** two or more env variables set for the same setting (such as `ze.system.dns.timeout` and `ZE_SYSTEM_DNS_TIMEOUT`; dot still wins and the fix names `unset` for the shadowed variable)
 
 ## Common Variables

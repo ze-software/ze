@@ -85,8 +85,11 @@ Internal plugins get a performance optimization via `DirectBridge` after startup
 Both in-process and forked plugins normalize their logger subsystem name to
 canonical dot-separated form (`slogutil.CanonicalSubsystemName`, called by both
 `inprocess.go` and `slogutil.PluginLogger`) and receive canonical `ZE_*`
-environment spellings through `env.ShellSafe` (including non-secret CLI
-overrides and `ze.<config-path>` overrides).
+environment spellings through `env.ShellSafe`. A forked plugin gets the
+`ze.<config-path>` variables of the daemon's environment, and the command-line
+options given to the daemon. The value of an option that can hold a secret is
+left out
+([environment.md](../config/environment.md#values-that-can-hold-a-secret)).
 <!-- source: pkg/plugin/rpc/bridge.go -- DirectBridge -->
 <!-- source: internal/core/slogutil/slogutil.go -- CanonicalSubsystemName, PluginLogger -->
 <!-- source: internal/core/env/env.go -- ShellSafe -->

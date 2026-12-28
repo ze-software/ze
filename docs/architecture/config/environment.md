@@ -360,6 +360,65 @@ line with `--<config-path>`:
 
 <!-- source: internal/component/config/config_path_override.go -- ApplyConfigPathOverrides, ApplyConfigPathOverridesReadOnly, LookupCLIConfigFlag, parseListOverrideEntries -->
 
+### Lists that only the configuration can hold
+
+A list marked `ze:no-override` takes no override. This covers the list, one
+entry of it (`ze.<list>.<entry>`) and a leaf of an entry. No shipped module uses
+the mark yet.
+
+| Given as | Ze does |
+|----------|---------|
+| Environment variable | Keeps the list of the configuration and warns under `doctor-env-non-overridable` |
+| Option, before or after `start` | Refuses the option and exits 1. The refusal names the option and where to write the entry |
+
+`LookupCLIConfigFlag` therefore has three answers: settable, refused and unknown.
+It asks for a marked list only after the ordinary lookup found nothing. The two
+readers of the command line that run before the refusal (`startConfigPath` and
+`shouldDeferCrashlogForRootStart`) step over a refused option and its value, so
+the value is never taken for a path or a command.
+<!-- source: internal/component/config/config_path_override.go -- LookupCLIConfigFlag, noOverrideList, noOverrideListFinding, noOverrideOptionRefusal -->
+<!-- source: cmd/ze/ze_core_dispatch.go -- lookupCLIEnvOrConfigFlag, takesNextWord, applyDerivedCLIArg -->
+<!-- source: cmd/ze/ze_core_start.go -- startConfigPath -->
+<!-- source: cmd/ze/ze_core_start_drop.go -- shouldDeferCrashlogForRootStart -->
+<!-- test: internal/component/config/config_path_override_test.go TestOverrideNoOverrideList -->
+<!-- test: internal/component/config/config_path_override_test.go TestLookupMarkedListRefused -->
+<!-- test: cmd/ze/cli_auto_flags_test.go TestCLIOverrideMarkedList -->
+
+### Values that can hold a secret
+
+An override of a list carries whole entries, so its value can hold the secret of
+a leaf far below the list. `isSecretSchemaNode` answers yes for a node that is,
+or contains at any depth, a `ze:sensitive`, `ze:bcrypt` or `ze:config-template`
+leaf. For such a node:
+
+- the log line and the stored record of the override hold no value;
+- the finding for an invalid value names the variable and the path, and hides the
+  value and the reason, because the reason can quote the value;
+- the refusal of an option names the option and hides both too;
+- an option with a value gets the warning about process listings;
+- a forked plugin does not get the value of an option. A `ze.<config-path>`
+  variable in the daemon's own environment still reaches it, with its value.
+
+The command line in a crash report shows no option value, whatever the option
+([crash-capture.md](../diagnostics/crash-capture.md)).
+
+An option that no schema knows, such as a misspelled one, gives Ze nothing to
+judge its value by. Where it stands decides what Ze prints:
+
+| Place | What Ze does |
+|-------|--------------|
+| Before `start` | Refuses the option by its name alone. The text after its `=` and the word after it are not printed |
+| After `start`, with `=` | Ignores the option and prints nothing of it |
+| After `start`, with a separate value | Ignores the option and reads the next word as the path of the configuration, unless a path came before it. The error for that path prints the word on the terminal and in the log, so a secret typed there is shown |
+<!-- source: internal/component/config/config_path_override.go -- isSecretSchemaNode, invalidEnvValueFinding, recordAndLogConfigOverride -->
+<!-- source: internal/core/env/cli_layer.go -- SetCLISecret -->
+<!-- source: internal/core/env/env.go -- ShellSafe -->
+<!-- source: cmd/ze/ze_core_dispatch.go -- shownOptionValue, unknownRootWord -->
+<!-- source: cmd/ze/ze_core_start.go -- cmdStart, startConfigPath -->
+<!-- test: internal/component/config/config_path_override_test.go TestOverrideListValueHidden -->
+<!-- test: internal/core/env/cli_layer_test.go TestCrossLayerOverrideHidesSecretPath, TestShellSafeLeavesOutSecretPath -->
+<!-- test: cmd/ze/cli_auto_flags_test.go TestCLIOverrideRefusalHidesValue -->
+
 ---
 
 ## Boot-Time Environment Scan and Values ze Could Not Use
@@ -375,7 +434,7 @@ The runtime `env-values` doctor check (`internal/component/doctor`) and
 |---------------|-------------|---------|
 | Invalid or out-of-range value | `doctor-env-invalid-value` | Value fails type, range, or YANG validation; Ze ignores the override or uses default |
 | Unrecognized key | `doctor-env-unknown-key` | Variable matches no `EnvEntry`, no logging subsystem, and no writable YANG path; suggests closest valid key |
-| Non-overridable path | `doctor-env-non-overridable` | Variable targets a `config false` operational path or a non-presence container without a value |
+| Non-overridable path | `doctor-env-non-overridable` | Variable targets a `config false` operational path, a non-presence container without a value, or a list that only the configuration can hold (`ze:no-override`) |
 | Overlapping env keys | `doctor-env-key-overlap` | Two or more OS variables set the same setting (dot + underscore, canonical + alias, or log shorthand + `system.log.subsystem`); higher-priority spelling wins and fix names `unset` for the shadowed key |
 
 A typed getter (`GetInt`, `GetInt64`, `GetDuration`, `GetBool`, `IsEnabled`)
@@ -398,7 +457,8 @@ corrected key reads clean. Judging never clears a secret from the OS
 environment, and a `Secret` key's record carries no value.
 
 Normal cross-layer overrides (`CLI > env`, `CLI > config`, `env > config`)
-are logged at `INFO` level only (omitting `Secret: true` values) and never
+are logged at `INFO` level only (omitting `Secret: true` values and the values
+of [settings that can hold a secret](#values-that-can-hold-a-secret)) and never
 appear as warnings or doctor findings. Parent and child log keys (`ze.log=warn`
 and `ze.log.bgp=debug`) are specificity levels, not overlaps.
 
@@ -506,7 +566,10 @@ spelling. Thus `exabgp.api.ack=true` takes precedence over
 `EXABGP_API_ACK=false` in either order and reaches the child once as
 `exabgp_api_ack=true`, so the child's `Get()` reads the same value as the parent.
 A variable that is no registered key and not in the `ze.` namespace passes
-unchanged. The live plugin start and the declaration query both build the child
+unchanged. A command-line option replaces the entry of its key. The value of an
+option that [can hold a secret](#values-that-can-hold-a-secret), or whose key is
+registered `Secret`, is left out, and the child then sees what the environment
+of the daemon holds for that key, if anything. The live plugin start and the declaration query both build the child
 environment through it, and the live start then appends the
 `ZE_PLUGIN_*` connect-back variables, which replace any inherited value of the
 same name.

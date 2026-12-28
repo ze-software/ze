@@ -161,18 +161,35 @@ type cliEnvFlag struct {
 	secret     bool
 	negate     bool
 	configPath bool
+	// refusal is set with config.CLIOptionRefused only.
+	refusal *opererr.Error
+}
+
+// takesNextWord reports whether the word after the option is its value, given
+// whether the option was typed with `=`. It answers for a refused option too,
+// so that a value typed for one is never read as a command or a path.
+func (f cliEnvFlag) takesNextWord(hasEq bool) bool {
+	return f.typ != env.TypeBool && !hasEq
+}
+
+// printRefusal tells the operator why the option is refused. It is called with
+// config.CLIOptionRefused only, the answer that sets refusal.
+func (f cliEnvFlag) printRefusal() {
+	fmt.Fprintln(os.Stderr, f.refusal.Error())
 }
 
 // lookupCLIEnvOrConfigFlag resolves a GNU long option from the registered env
 // flag table first, then falls back to writable YANG configuration paths via
-// config.LookupCLIConfigFlag (e.g. --system-dns-timeout).
-func lookupCLIEnvOrConfigFlag(table map[string]cliEnvFlag, name string) (cliEnvFlag, bool) {
+// config.LookupCLIConfigFlag (e.g. --system-dns-timeout). Each caller MUST
+// handle config.CLIOptionRefused, an option that names a list only the
+// configuration can hold.
+func lookupCLIEnvOrConfigFlag(table map[string]cliEnvFlag, name string) (cliEnvFlag, config.CLIOptionAnswer) {
 	if spec, ok := table[name]; ok {
-		return spec, true
+		return spec, config.CLIOptionSettable
 	}
-	cfgFlag, ok := config.LookupCLIConfigFlag(name)
-	if !ok {
-		return cliEnvFlag{}, false
+	cfgFlag, answer := config.LookupCLIConfigFlag(name)
+	if answer == config.CLIOptionUnknown {
+		return cliEnvFlag{}, answer
 	}
 	typ := env.TypeString
 	if cfgFlag.IsBool {
@@ -184,7 +201,8 @@ func lookupCLIEnvOrConfigFlag(table map[string]cliEnvFlag, name string) (cliEnvF
 		secret:     cfgFlag.Secret,
 		negate:     cfgFlag.Negate,
 		configPath: true,
-	}, true
+		refusal:    cfgFlag.Refusal,
+	}, answer
 }
 
 // buildCLIEnvFlagTable derives the GNU long-option table from env.AllEntries()
@@ -268,7 +286,17 @@ func parseCLIBool(s string) bool {
 	return false
 }
 
-func consumeOptionValue(args []string, name, eqVal string, hasEq bool) (val string, consumed int, ok bool) {
+// shownOptionValue is how a refusal shows the value typed with an option.
+func shownOptionValue(val string, secret bool) string {
+	if secret {
+		return "(value hidden, because it can hold a secret)"
+	}
+	return strconv.Quote(val)
+}
+
+// consumeOptionValue answers the value of the option at args[0] and how many
+// words it took. secret keeps the value out of each refusal.
+func consumeOptionValue(args []string, name, eqVal string, hasEq, secret bool) (val string, consumed int, ok bool) {
 	if hasEq {
 		if eqVal == "" {
 			fmt.Fprintln(os.Stderr, opererr.New(name+" has an empty value",
@@ -276,7 +304,7 @@ func consumeOptionValue(args []string, name, eqVal string, hasEq bool) (val stri
 			return "", 0, false
 		}
 		if strings.HasPrefix(eqVal, "-") {
-			fmt.Fprintln(os.Stderr, opererr.New(name+" value "+strconv.Quote(eqVal)+" must not start with '-'",
+			fmt.Fprintln(os.Stderr, opererr.New(name+" value "+shownOptionValue(eqVal, secret)+" must not start with '-'",
 				"GNU option values cannot begin with a leading dash", "ze "+name+" <value> start").Error())
 			return "", 0, false
 		}
@@ -288,37 +316,38 @@ func consumeOptionValue(args []string, name, eqVal string, hasEq bool) (val stri
 		return "", 0, false
 	}
 	if strings.HasPrefix(args[1], "-") {
-		fmt.Fprintln(os.Stderr, opererr.New(name+" value "+strconv.Quote(args[1])+" must not start with '-'",
+		fmt.Fprintln(os.Stderr, opererr.New(name+" value "+shownOptionValue(args[1], secret)+" must not start with '-'",
 			"GNU option parsing rejects dash-leading tokens as option values", "ze "+name+" <value> start").Error())
 		return "", 0, false
 	}
 	return args[1], 2, true
 }
 
-func validateEnvFlagValue(name, key, typ, val string) bool {
+func validateEnvFlagValue(name, key, typ, val string, secret bool) bool {
+	shown := shownOptionValue(val, secret)
 	switch typ {
 	case env.TypeDuration:
 		if _, err := time.ParseDuration(val); err != nil {
-			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is not a duration",
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+shown+" is not a duration",
 				"the value needs a number and a time unit", "ze "+name+" 5s start").Error())
 			return false
 		}
 	case env.TypeInt:
 		if _, err := strconv.Atoi(val); err != nil {
-			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is not an integer",
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+shown+" is not an integer",
 				"the option expects a whole number", "ze "+name+" 10 start").Error())
 			return false
 		}
 	case env.TypeInt64:
 		if _, err := strconv.ParseInt(val, 10, 64); err != nil {
-			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is not a 64-bit integer",
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+shown+" is not a 64-bit integer",
 				"the option expects a whole number", "ze "+name+" 42 start").Error())
 			return false
 		}
 	}
 	if key == "ze.bgp.chaos.rate" {
 		if !validChaosRate(val) {
-			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" must be a number between 0.0 and 1.0",
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+shown+" must be a number between 0.0 and 1.0",
 				"chaos fault probability must lie within 0.0 to 1.0", "ze "+name+" 0.1 start").Error())
 			return false
 		}
@@ -411,7 +440,7 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 		name, eqVal, hasEq := strings.Cut(arg, "=")
 		switch name {
 		case flagPlugin:
-			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq)
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false)
 			if !ok {
 				return nil, 1
 			}
@@ -419,7 +448,7 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 			args = args[consumed:]
 			continue
 		case flagStartMCP:
-			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq)
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false)
 			if !ok {
 				return nil, 1
 			}
@@ -432,7 +461,7 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 			args = args[consumed:]
 			continue
 		case flagStartWeb:
-			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq)
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq, false)
 			if !ok {
 				return nil, 1
 			}
@@ -479,9 +508,21 @@ const (
 // (before the verb) and cmdStart (after `ze start`) call it so options such as
 // --web-listen and --environment-web-server work in either position.
 func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal string, hasEq bool) (int, derivedCLIArgOutcome) {
-	spec, found := lookupCLIEnvOrConfigFlag(table, name)
-	if !found {
+	spec, answer := lookupCLIEnvOrConfigFlag(table, name)
+	switch answer {
+	case config.CLIOptionUnspecified:
+		panic("BUG: lookupCLIEnvOrConfigFlag returned an unspecified answer")
+	case config.CLIOptionUnknown:
 		return 0, derivedCLIArgUnmatched
+	case config.CLIOptionRefused:
+		spec.printRefusal()
+		return 0, derivedCLIArgInvalid
+	case config.CLIOptionSettable:
+		// Parsed and recorded below.
+	}
+	setCLI := env.SetCLI
+	if spec.secret {
+		setCLI = env.SetCLISecret
 	}
 
 	if spec.typ == env.TypeBool {
@@ -491,26 +532,27 @@ func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal 
 					"negated boolean options disable the setting without a value", "ze "+name+" start").Error())
 				return 0, derivedCLIArgInvalid
 			}
-			env.SetCLI(spec.key, booleanTextFalse)
+			setCLI(spec.key, booleanTextFalse)
 			return 1, derivedCLIArgApplied
 		}
 		val := booleanTextTrue
 		if hasEq {
 			if !parseCLIBool(eqVal) {
-				fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(eqVal)+" is not a boolean",
+				fmt.Fprintln(os.Stderr, opererr.New(name+" "+shownOptionValue(eqVal, spec.secret)+" is not a boolean",
 					"expected true/false, yes/no, on/off, enable/disable, or 1/0", "ze "+name+"=true start").Error())
 				return 0, derivedCLIArgInvalid
 			}
 			val = eqVal
 		}
-		if spec.secret {
+		// The boolean of a container that holds a secret is no secret itself.
+		if spec.secret && !spec.configPath {
 			warnSecretCLIFlag(name, spec.key)
 		}
-		env.SetCLI(spec.key, val)
+		setCLI(spec.key, val)
 		return 1, derivedCLIArgApplied
 	}
 
-	val, n, valid := consumeOptionValue(args, name, eqVal, hasEq)
+	val, n, valid := consumeOptionValue(args, name, eqVal, hasEq, spec.secret)
 	if !valid {
 		return 0, derivedCLIArgInvalid
 	}
@@ -524,18 +566,25 @@ func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal 
 			}
 			var fix textbuf.Buffer
 			fix.Str("ze ").Str(name).Byte(' ').Str(ex).Str(" start")
-			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is invalid: "+err.Error(),
+			problem := name + " " + shownOptionValue(val, spec.secret) + " is invalid"
+			if spec.secret {
+				// The reason can quote a part of the value, so it stays out too.
+				problem += ", and the reason is hidden with it"
+			} else {
+				problem += ": " + err.Error()
+			}
+			fmt.Fprintln(os.Stderr, opererr.New(problem,
 				"the value does not satisfy the YANG configuration constraint for "+spec.key,
 				fix.String()).Error())
 			return 0, derivedCLIArgInvalid
 		}
-	} else if !validateEnvFlagValue(name, spec.key, spec.typ, val) {
+	} else if !validateEnvFlagValue(name, spec.key, spec.typ, val, spec.secret) {
 		return 0, derivedCLIArgInvalid
 	}
 	if spec.secret {
 		warnSecretCLIFlag(name, spec.key)
 	}
-	env.SetCLI(spec.key, val)
+	setCLI(spec.key, val)
 	return n, derivedCLIArgApplied
 }
 
@@ -693,7 +742,13 @@ const zeHelpFix = "ze help"
 // (knownCommands). The why names the nearest of them when suggest.Command
 // finds one, as evidence of what may have been meant; the fix is `ze help`
 // alone, because a near spelling is a guess and the help lists them all.
+//
+// An option is named without the value typed after its `=`: a misspelled option
+// is known to no schema, so nothing says whether its value is a secret.
 func unknownRootWord(arg string, known []string) *opererr.Error {
+	if strings.HasPrefix(arg, "-") {
+		arg, _, _ = strings.Cut(arg, "=")
+	}
 	var problem, why textbuf.Buffer
 	problem.Str("unknown command: ").Str(arg)
 	why.Str("no verb or command of this binary is named ").Quoted(arg)

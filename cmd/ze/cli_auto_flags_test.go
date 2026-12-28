@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +21,242 @@ import (
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
+
+// optionProbeYANG holds a list marked ze:no-override, a list with a secret two
+// levels down, a list with none, and a presence container that holds a secret.
+const optionProbeYANG = `module ze-option-probe-conf {
+  yang-version 1.1;
+  namespace "urn:ze:option-probe";
+  prefix probe;
+  import ze-extensions { prefix ze; }
+  container option-probe {
+    list template {
+      key "name";
+      ze:no-override;
+      leaf name { type string; }
+      leaf source { type string; ze:config-template; }
+    }
+    list server {
+      key "name";
+      leaf name { type string; }
+      leaf port { type uint16; }
+      list client {
+        key "name";
+        leaf name { type string; }
+        leaf secret { type string; ze:sensitive; }
+      }
+    }
+    list plain {
+      key "name";
+      leaf name { type string; }
+      leaf port { type uint16; }
+    }
+    container vault {
+      presence "The vault is open.";
+      leaf key { type string; ze:sensitive; }
+    }
+  }
+}`
+
+// optionLeakWord is part of every value the tests below look for on stderr.
+const optionLeakWord = "hunter2"
+
+// resetOptions forgets the options and the environment a former case left.
+func resetOptions() {
+	env.ClearCLI()
+	env.ResetCache()
+	zeFlags = zeGlobalFlags{chaosRate: -1}
+}
+
+func useOptionProbe(t *testing.T) {
+	t.Helper()
+	t.Cleanup(yangtest.UseModule(t, "ze-option-probe-conf.yang", optionProbeYANG))
+	t.Cleanup(resetOptions)
+	resetOptions()
+}
+
+// startOption gives words to cmdStart, which refuses the option in them before
+// it opens a store. The caller MUST pass only options that cmdStart refuses.
+func startOption(words ...string) int {
+	return cmdStart(words, nil, 0, -1, "", "", "", false, false)
+}
+
+// VALIDATES: AC-26. A refused option prints its name and never its value when
+// the setting can hold a secret: a value of the wrong type, one that starts with
+// a dash, and a word that is no boolean, before and after "start". A setting
+// with no secret keeps its value in the refusal. The process-list warning is
+// given for a list that holds a secret, and the record of an option that
+// replaced a variable holds no value for such a list.
+// PREVENTS: a client secret on the terminal and in the journal of a hub.
+//
+// MUTATION: return strconv.Quote(val) for a secret in shownOptionValue, and each
+// secret case prints the value. Add err.Error() to the secret problem in
+// applyDerivedCLIArg, and the wrong type case does. Pass false for --mcp-secret
+// in cmdStart, and its dash case does. Keep env.SetCLI for a secret in
+// applyDerivedCLIArg, and the record holds the value.
+func TestCLIOverrideRefusalHidesValue(t *testing.T) {
+	useOptionProbe(t)
+	const (
+		server = "--option-probe-server"
+		plain  = "--option-probe-plain"
+		vault  = "--option-probe-vault"
+		wrong  = "edge { port " + optionLeakWord + "; }"
+		dash   = "-" + optionLeakWord
+	)
+	cases := []struct {
+		name   string
+		words  []string
+		hidden bool
+	}{
+		{"wrong type", []string{server + "=" + wrong}, true},
+		{"wrong type, separate value", []string{server, wrong}, true},
+		{"leading dash", []string{server + "=" + dash}, true},
+		{"leading dash, separate value", []string{server, dash}, true},
+		{"no boolean", []string{vault + "=" + optionLeakWord}, true},
+		{"registered secret", []string{"--mcp-secret=" + dash}, true},
+		{"registered secret, separate value", []string{"--mcp-secret", dash}, true},
+		{"no secret, wrong type", []string{plain + "=" + wrong}, false},
+		{"no secret, leading dash", []string{plain, dash}, false},
+	}
+	for _, tc := range cases {
+		option, _, _ := strings.Cut(tc.words[0], "=")
+		check := func(t *testing.T, code int, out string) {
+			t.Helper()
+			assert.Equal(t, 1, code)
+			assert.Contains(t, out, option)
+			assert.Equal(t, !tc.hidden, strings.Contains(out, optionLeakWord), "stderr: %s", out)
+		}
+		t.Run("before start: "+tc.name, func(t *testing.T) {
+			resetOptions()
+			var code int
+			out := captureStderr(t, func() { _, code = zeParseGlobalFlags(append(slices.Clone(tc.words), "start")) })
+			check(t, code, out)
+		})
+		t.Run("after start: "+tc.name, func(t *testing.T) {
+			resetOptions()
+			var code int
+			out := captureStderr(t, func() { code = startOption(tc.words...) })
+			check(t, code, out)
+		})
+	}
+
+	t.Run("warning for an applied list", func(t *testing.T) {
+		for option, warned := range map[string]bool{server: true, plain: false} {
+			resetOptions()
+			var code int
+			out := captureStderr(t, func() {
+				_, code = zeParseGlobalFlags([]string{option, "edge { port 7; }", "start"})
+			})
+			assert.Equal(t, 0, code, option)
+			assert.True(t, env.HasCLI("ze."+strings.ReplaceAll(strings.TrimPrefix(option, "--"), "probe-", "probe.")), option)
+			assert.Equal(t, warned, strings.Contains(out, "exposes it to other local users"), "%s: %s", option, out)
+		}
+	})
+
+	t.Run("record of an option over a variable", func(t *testing.T) {
+		const value = "edge { port 7; }"
+		for _, tc := range []struct{ option, key, recorded string }{
+			{server, "ze.option-probe.server", ""},
+			{plain, "ze.option-probe.plain", value},
+		} {
+			t.Setenv(tc.key, "old { port 8; }")
+			resetOptions()
+			var code int
+			captureStderr(t, func() { _, code = zeParseGlobalFlags([]string{tc.option, value, "start"}) })
+			assert.Equal(t, 0, code, tc.option)
+			assert.Equal(t, []env.CrossLayerOverride{{
+				Key:             tc.key,
+				WinningLayer:    "cli",
+				OverriddenLayer: "env",
+				Value:           tc.recorded,
+				Secret:          tc.recorded == "",
+			}}, env.CrossLayerOverrides(), tc.option)
+		}
+	})
+
+	t.Run("no warning for a container's boolean", func(t *testing.T) {
+		resetOptions()
+		var code int
+		out := captureStderr(t, func() { _, code = zeParseGlobalFlags([]string{vault, "start"}) })
+		assert.Equal(t, 0, code)
+		assert.Empty(t, out)
+	})
+}
+
+// VALIDATES: AC-26. An option for a list marked ze:no-override, or for one entry
+// of it, is refused with exit 1, before and after "start", with "=" and with a
+// separate value. The refusal names the option and where to write the entry, and
+// no value. The steps that read the line before the refusal step over the option
+// and its value. A misspelled option is refused with no value either.
+// PREVENTS: a template text taken for the path of a configuration, or printed;
+// and a crash directory made by root for a start that Ze refuses.
+//
+// MUTATION: answer CLIOptionUnknown for a marked list in LookupCLIConfigFlag,
+// and every refused case fails. Skip no value for CLIOptionRefused in
+// startConfigPath or shouldDeferCrashlogForRootStart, and the separate values
+// are read. Remove the cut from unknownRootWord, and the look-alike shows it.
+func TestCLIOverrideMarkedList(t *testing.T) {
+	useOptionProbe(t)
+	const secretText = "system { host " + optionLeakWord + "; }"
+
+	for _, option := range []string{"--option-probe-template", "--option-probe-template-edge-source"} {
+		for form, words := range map[string][]string{
+			"=":        {option + "=" + secretText},
+			"separate": {option, secretText},
+			"dash":     {option, "-" + optionLeakWord},
+		} {
+			refused := func(t *testing.T, code int, out string) {
+				t.Helper()
+				assert.Equal(t, 1, code)
+				assert.True(t, strings.HasPrefix(out, option+" cannot set the list option-probe template\n"), "stderr: %s", out)
+				assert.Contains(t, out, "under option-probe")
+				assert.NotContains(t, out, optionLeakWord)
+				assert.Empty(t, env.CLIOverrideEntries())
+			}
+			t.Run(option+" "+form+" before start", func(t *testing.T) {
+				resetOptions()
+				var code int
+				line := append(slices.Clone(words), "start")
+				out := captureStderr(t, func() { _, code = zeParseGlobalFlags(line) })
+				refused(t, code, out)
+				assert.True(t, shouldDeferCrashlogForRootStart("ze", line, 0))
+			})
+			t.Run(option+" "+form+" after start", func(t *testing.T) {
+				resetOptions()
+				var code int
+				out := captureStderr(t, func() { code = startOption(words...) })
+				refused(t, code, out)
+				assert.Empty(t, startConfigPath(words))
+				assert.Equal(t, "router.conf", startConfigPath(append(slices.Clone(words), "router.conf")))
+			})
+		}
+	}
+
+	t.Run("the no form takes no value", func(t *testing.T) {
+		resetOptions()
+		var code int
+		out := captureStderr(t, func() { _, code = zeParseGlobalFlags([]string{"--no-option-probe-template", "start"}) })
+		assert.Equal(t, 1, code)
+		assert.Contains(t, out, "--no-option-probe-template cannot set the list")
+		assert.Equal(t, "router.conf", startConfigPath([]string{"--no-option-probe-template", "router.conf"}))
+	})
+
+	t.Run("look-alike", func(t *testing.T) {
+		const typo = "--option-probe-templat"
+		for _, words := range [][]string{{typo + "=" + secretText, "start"}, {typo, secretText, "start"}} {
+			resetOptions()
+			args, code := zeParseGlobalFlags(words)
+			require.Equal(t, 0, code)
+			require.Equal(t, words, args, "an unknown option ends the global options")
+			out := captureStderr(t, func() { code = zeDispatch(args) })
+			assert.Equal(t, 1, code)
+			assert.True(t, strings.HasPrefix(out, "error: unknown command: "+typo+"\n"), "stderr: %s", out)
+			assert.NotContains(t, out, optionLeakWord)
+		}
+	})
+}
 
 // VALIDATES: AC-2, Assumption A-5 -- every EnvEntry registered in the full
 // ze_core binary derives a unique GNU --<kebab> flag (and CLIAliases) with
