@@ -182,10 +182,11 @@ func (l *standaloneLab) proveRSVPTESwap() error {
 	}
 	configDir := filepath.Join(zeRunDir, rsvpteConfigFile)
 	sshAddrPath := filepath.Join(configDir, "ssh.addr")
-	if err := l.startZeWithEnv(rsvpteConfigFile, rsvpteTransitSwapConfig(login), interoplab.EnvironmentVariable{
-		Name:  vppSSHEphemeralEnv,
-		Value: sshAddrPath,
-	}); err != nil {
+	if err := l.startZeWithEnv(rsvpteConfigFile, rsvpteTransitSwapConfig(login),
+		interoplab.EnvironmentVariable{Name: vppSSHEphemeralEnv, Value: sshAddrPath},
+		interoplab.EnvironmentVariable{Name: "ZE_LOG_RSVP_TE", Value: zeLogDebug},
+		interoplab.EnvironmentVariable{Name: "ZE_LOG_FIB_VPP", Value: zeLogDebug},
+	); err != nil {
 		return err
 	}
 
@@ -283,15 +284,34 @@ func (l *standaloneLab) awaitRSVPTELinksReady(upVPP, dnVPP string) error {
 		if !vppMPLSInterfaceEnabled(mplsText, dnVPP) {
 			return joined("VPP MPLS not yet enabled on ", dnVPP), nil
 		}
-		for _, tap := range []string{rsvpteUpIface, rsvpteDnIface} {
-			linkOut, linkOK := l.containerText(l.vpp, "ip", ipLink, "show", ipDev, tap)
+		for _, tap := range []struct{ dev, addr string }{
+			{rsvpteUpIface, rsvpteUpAddr},
+			{rsvpteDnIface, rsvpteDnAddr},
+		} {
+			linkOut, linkOK := l.containerText(l.vpp, "ip", ipLink, ipShow, ipDev, tap.dev)
 			// refuse-by-default: guards awaitCondition -- pending string causes retry until deadline
 			if !linkOK {
-				return joined("Linux LCP TAP ", tap, " not ready: ", strings.TrimSpace(linkOut)), nil
+				return joined("Linux LCP TAP ", tap.dev, " not ready: ", strings.TrimSpace(linkOut)), nil
 			}
 			if !strings.Contains(linkOut, "UP") {
-				return joined("Linux LCP TAP ", tap, " not UP: ", strings.TrimSpace(linkOut)), nil
+				return joined("Linux LCP TAP ", tap.dev, " not UP: ", strings.TrimSpace(linkOut)), nil
 			}
+			addrOut, addrOK := l.containerText(l.vpp, "ip", ipAddr, ipShow, ipDev, tap.dev)
+			// refuse-by-default: guards awaitCondition -- pending string causes retry until deadline
+			if !addrOK {
+				return joined("Linux LCP TAP ", tap.dev, " address check failed: ", strings.TrimSpace(addrOut)), nil
+			}
+			if !strings.Contains(addrOut, tap.addr) {
+				return joined("Linux LCP TAP ", tap.dev, " missing ", tap.addr, ": ", strings.TrimSpace(addrOut)), nil
+			}
+		}
+		rawOut, rawOK := l.containerText(l.vpp, "cat", "/proc/net/raw")
+		// refuse-by-default: guards awaitCondition -- pending string causes retry until deadline
+		if !rawOK {
+			return joined("read /proc/net/raw failed: ", strings.TrimSpace(rawOut)), nil
+		}
+		if strings.Count(rawOut, ":002E ") < 2 {
+			return joined("rsvp-te protocol-46 raw sockets not yet bound (<2 :002E entries): ", strings.TrimSpace(rawOut)), nil
 		}
 		return "", nil
 	})
@@ -331,6 +351,12 @@ func (l *standaloneLab) rsvpteWireFailureDiag(step string, err error) error {
 		{"ip", "-s", ipLink, ipShow, ipDev, rsvpteUpIface},
 		{"ip", "-s", ipLink, ipShow, ipDev, rsvpteDnIface},
 		{"ip", fwWaitIPRoute, ipShow},
+		{"ip", fwWaitIPNeigh, ipShow},
+		{"head", "-n", "200", "/proc/net/raw", "/proc/net/snmp", "/proc/net/netstat"},
+		{rsvpteSysctlCmd, "net.ipv4.ip_forward", "net.ipv4.conf.all.rp_filter",
+			"net.ipv4.conf." + rsvpteUpIface + ".rp_filter",
+			"net.ipv4.conf." + rsvpteUpIface + ".forwarding",
+			"net.ipv4.conf." + rsvpteDnIface + ".forwarding"},
 	} {
 		out, ok := l.containerText(l.vpp, argv...)
 		tb.Str("--- ").Str(strings.Join(argv, " ")).Str(" (ok=").Bool(ok).Str(") ---\n").Str(strings.TrimSpace(out)).Byte('\n')
