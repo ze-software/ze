@@ -792,12 +792,13 @@ func waitChild(command *exec.Cmd, done chan<- struct{}) {
 	command.Wait() //nolint:errcheck // the exit status is read from ProcessState
 }
 
-// dockerLabSession reaches the guest as the cidata user over the forwarded
-// ssh port, with the run's own key.
+// dockerLabSession reaches the guest as user (default dockerLabUser) over the
+// forwarded ssh port, with the run's own key.
 type dockerLabSession struct {
 	run  *Run
 	key  string
 	port int
+	user string
 }
 
 // args answers ssh's options and destination, before any command.
@@ -808,7 +809,11 @@ func (s dockerLabSession) args(extra ...string) []string {
 		"-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", "-p", strconv.Itoa(s.port),
 	}
 	args = append(args, extra...)
-	return append(args, dockerLabUser+"@"+forwardHost)
+	userName := s.user
+	if userName == "" {
+		userName = dockerLabUser
+	}
+	return append(args, userName+"@"+forwardHost)
 }
 
 // remote runs command in the guest under ctx and answers its result.

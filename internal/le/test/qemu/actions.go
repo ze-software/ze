@@ -265,6 +265,16 @@ var actions = leaction.New(area,
 		AnswerArgs:   runDebianGuestHere,
 	},
 	leaction.Action{
+		Verb:    vppUnitVerb,
+		Does:    doesRun,
+		Summary: "prove ze-vpp@.service, polkit template rules, hugepages, and /dev/vhost-net ACL on Ubuntu 24.04 and Debian 13",
+		Why: "boot Ubuntu 24.04 and Debian 13 systemd guests, install the cached VPP bundle and first-form ze-vpp@.service/polkit/tmpfiles.d setup, " +
+			"and prove polkit template control, capabilities, 2 MB hugepages, start record, /dev/shm coexistence, ReadWritePaths pre-step, and reboot survival of /dev/vhost-net ACL",
+		AdmitsItself: true,
+		Parameters:   vppUnitParameters,
+		AnswerArgs:   runVPPUnitHere,
+	},
+	leaction.Action{
 		Verb:    "pppoe-accel",
 		Does:    doesRun,
 		Summary: "test the PPPoE client against accel-ppp in netns",
