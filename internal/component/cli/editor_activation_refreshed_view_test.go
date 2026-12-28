@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 const activationTerm = "firewall table flags chain input term allow"
@@ -33,8 +34,8 @@ func activationSession(t *testing.T, lines ...string) *Editor {
 	return ed
 }
 
-// activationColleague commits one line as another account, and refreshes the
-// view of ed, or opens the session of ed again, or resumes it from a later one.
+// activationColleague commits one line as another account, and then refreshes
+// the view of ed. The line MUST NOT conflict with what ed has pending.
 func activationColleague(t *testing.T, ed *Editor, line, how string) *Editor {
 	t.Helper()
 	other := creationReviewOther(t, ed)
@@ -42,7 +43,31 @@ func activationColleague(t *testing.T, ed *Editor, line, how string) *Editor {
 	result, err := other.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
+	return activationRefreshed(t, ed, how)
+}
 
+// activationTermRemoved commits the removal of the term from an API session, and
+// then refreshes the view of ed. A colleague's session commit would be refused
+// over what ed has pending in the term (AC-34); an API commit does not ask.
+func activationTermRemoved(t *testing.T, ed *Editor, how string) *Editor {
+	t.Helper()
+	before, err := ed.store.ReadFile(ed.originalPath)
+	require.NoError(t, err)
+	api := openDeltaEditor(t, ed.store, ed.originalPath)
+	activationRun(t, api, "delete "+activationTerm)
+	_, err = api.CommitDelta(sourceaccess.LocalCommitOrigin(), nil)
+	require.NoError(t, err)
+	after, err := ed.store.ReadFile(ed.originalPath)
+	require.NoError(t, err)
+	require.NotEqual(t, string(before), string(after), "the removal is committed")
+	require.NotContains(t, string(after), "term allow")
+	return activationRefreshed(t, ed, how)
+}
+
+// activationRefreshed refreshes the view of ed, or opens the session of ed
+// again, or resumes it from a later one.
+func activationRefreshed(t *testing.T, ed *Editor, how string) *Editor {
+	t.Helper()
 	switch how {
 	case "same editor":
 	case "opened again":
@@ -65,13 +90,13 @@ func activationColleague(t *testing.T, ed *Editor, line, how string) *Editor {
 }
 
 // TestActivationRefusedAfterViewRefresh sets and deactivates a setting inside a
-// committed firewall term. A colleague commits the removal of the term, and the
-// view is refreshed before the commit.
+// committed firewall term. An API session commits the removal of the term, and
+// the view is refreshed before the commit.
 //
 // VALIDATES: the commit is refused and changes nothing, saved or not, in the
 // same editor, in one opened again and after a resume, whether the setting ends
 // deactivated or active.
-// PREVENTS: a term that a colleague removed and that comes back with one setting
+// PREVENTS: a term that was removed and that comes back with one setting
 // in it, because the refreshed text no longer showed that it was there.
 func TestActivationRefusedAfterViewRefresh(t *testing.T) {
 	deactivated := []string{"set " + activationTerm + " then counter", "deactivate " + activationTerm + " then counter"}
@@ -84,7 +109,7 @@ func TestActivationRefusedAfterViewRefresh(t *testing.T) {
 					if saved {
 						require.NoError(t, ed.SaveDraft())
 					}
-					ed = activationColleague(t, ed, "delete "+activationTerm, how)
+					ed = activationTermRemoved(t, ed, how)
 					before := ed.originalContent
 					require.NotContains(t, before, "term allow")
 
@@ -107,7 +132,7 @@ func TestActivationRefusedAfterViewRefresh(t *testing.T) {
 // PREVENTS: `commit now force` bringing back a part of a removed term.
 func TestActivationForcedAfterViewRefresh(t *testing.T) {
 	ed := activationSession(t, "set "+activationTerm+" when protocol udp", "deactivate "+activationTerm+" when protocol")
-	ed = activationColleague(t, ed, "delete "+activationTerm, "opened again")
+	ed = activationTermRemoved(t, ed, "opened again")
 	before := ed.originalContent
 	_, err := ed.CommitSessionForce()
 	require.ErrorContains(t, err, "path not found")

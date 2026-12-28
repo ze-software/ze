@@ -1,6 +1,7 @@
 // Design: docs/guide/config-editor.md -- `commit now force` over another user's conflicting change
 // Overview: editor_commit.go -- per-session commit protocol
-// Related: editor_draft.go -- liveOverlaps, checkDraftChanged
+// Related: editor_commit_questions.go -- the changes of colleagues that a forced commit takes
+// Related: editor_draft.go -- checkDraftChanged
 // Related: editor_overridden.go -- takes the overridden changes out of the draft and of the change files
 
 package cli

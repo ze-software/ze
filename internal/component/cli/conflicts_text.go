@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md -- commit, rollback, and discard lifecycle
 // Related: editor_session_commands.go -- SessionCommands, the commands a fix names
 // Related: editor_commit.go -- commitSession, commitSessionCandidate
+// Related: editor_commit_questions.go -- collects the conflicts of a session commit
 // Related: model_commands_commit.go -- the commit commands of the terminal
 
 package cli
@@ -97,18 +98,6 @@ func conflictErrorRefusal(err error) (commandResult, error) {
 	return conflictRefusal(conflicts), nil
 }
 
-// refusedOverlaps is the result of a session commit that LIVE conflicts refuse.
-// The fix drops the change of this session, whose path is not always the path
-// of the conflict: that one can be the colleague's.
-func (e *Editor) refusedOverlaps(overlaps []liveOverlap) *CommitResult {
-	commands := e.sessionCommands()
-	conflicts := overlapConflicts(overlaps)
-	for i := range conflicts {
-		conflicts[i].Fix = commands.conflictFix(&conflicts[i], discardPathOf(overlaps[i].mine), true)
-	}
-	return &CommitResult{Conflicts: conflicts}
-}
-
 // refusedStale is the result of a session commit that STALE conflicts refuse.
 // The changes of unfitting no longer fit the committed configuration, so force
 // does not pass them. While there is one, no fix names force, because a forced
@@ -117,7 +106,9 @@ func (e *Editor) refusedStale(unfitting, contested []Conflict) *CommitResult {
 	commands := e.sessionCommands()
 	conflicts := slices.Concat(unfitting, contested)
 	for i := range conflicts {
-		conflicts[i].Unforceable = i < len(unfitting)
+		if i < len(unfitting) {
+			conflicts[i].Unforceable = true
+		}
 		conflicts[i].Fix = commands.conflictFix(&conflicts[i], conflicts[i].Path, len(unfitting) == 0)
 	}
 	return &CommitResult{Conflicts: conflicts}
@@ -160,6 +151,16 @@ func (c SessionCommands) conflictFix(conflict *Conflict, path string, force bool
 		return fix.Str(" drops every change of the session").String()
 	}
 	return fix.Str(" drops your changes there").String()
+}
+
+// unreadableFix answers what ends the question about the change file of user,
+// which does not parse. A forced commit leaves that file as it is.
+func (c SessionCommands) unreadableFix(user string, force bool) string {
+	var fix textbuf.Buffer
+	if force {
+		fix.Str(c.CommitForce).Str(" applies your changes and discards none of theirs, or ")
+	}
+	return fix.Str(user).Str(" runs discard all, which drops what cannot be read").String()
 }
 
 // ConflictAnswers names the commands that answer a commit refused over

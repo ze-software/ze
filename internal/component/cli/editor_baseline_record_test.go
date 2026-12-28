@@ -279,7 +279,7 @@ func TestAcceptedFileStillConflictsOnTheSameLeaf(t *testing.T) {
 // PREVENTS: the structural replay reading the new-config line as an operation,
 // or needing a committed file.
 // MUTATION: read storage.ReadActiveConfigWithGuard in place of readCommitted in
-// structuralPreSaveConflicts, and the rename fails the commit on the read.
+// readPending, and the rename fails the commit on the read.
 func TestStructuralEditsOverAbsentFile(t *testing.T) {
 	for _, reopen := range []bool{false, true} {
 		t.Run(map[bool]string{false: "same editor", true: "reopened"}[reopen], func(t *testing.T) {

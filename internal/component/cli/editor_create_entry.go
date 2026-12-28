@@ -529,36 +529,6 @@ func entryCreation(change config.PendingChange) bool {
 	return change.Kind == config.PendingChangeSet && change.Value == "" && change.Member == ""
 }
 
-// structuralPreSaveConflicts refuses a stale rename before SaveDraft tries to
-// materialize its source. The locked commit scan repeats this check afterward;
-// this early check changes no files and cannot consume session ownership.
-func (e *Editor) structuralPreSaveConflicts() ([]Conflict, error) {
-	guard, err := e.store.AcquireLock(e.originalPath)
-	if err != nil {
-		return nil, err
-	}
-	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths.
-	_, _, ops, err := e.readChangeFile(guard, ChangePath(e.originalPath, e.session.User))
-	if err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
-		return op.Type == config.StructuralOpRename && op.SessionKey() == e.session.ID
-	}) {
-		return nil, nil // No rename needs a committed source before materialization.
-	}
-	ops = filterStructuralOps(ops, e.session.ID)
-	data, err := e.readCommitted(guard)
-	if err != nil {
-		return nil, err
-	}
-	tree, _, err := parseConfigWithFormat(string(data), e.schema)
-	if err != nil {
-		return nil, err
-	}
-	return structuralOpConflicts(tree, e.schema, withoutCommittedSources(e.schema, tree, ops))
-}
-
 // creationChangesConflict resolves both ownership addresses before answering,
 // including different-looking paths. Unknown schema paths cannot masquerade
 // as independent edits and pass through a normal or forced commit.

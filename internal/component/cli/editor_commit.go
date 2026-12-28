@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — per-session commit, discard, discard session
 // Overview: editor_draft.go — write-through draft protocol
+// Related: editor_commit_questions.go -- what a commit asks before it saves, and again under its lock
 // Related: editor_walk.go — schema-aware tree/meta walking used by commit/discard
 
 package cli
@@ -40,29 +41,12 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	if e.session == nil {
 		return nil, errNoSessionSet
 	}
-	if err := e.settleBeforeCommit(force); err != nil {
-		return nil, err
-	}
-	if err := e.checkCommitBaseline(); err != nil {
-		return nil, err
-	}
-
-	// Check for live conflicts before saving (scanning change files).
-	overlaps, err := e.liveOverlaps()
+	conflicts, err := e.askBeforeCommit(force, false)
 	if err != nil {
-		return nil, fmt.Errorf("commit conflict check: %w", err)
+		return nil, err
 	}
-	if len(overlaps) > 0 && !force {
-		return e.refusedOverlaps(overlaps), nil
-	}
-	if !force {
-		conflicts, err := e.structuralPreSaveConflicts()
-		if err != nil {
-			return nil, fmt.Errorf("commit structural preflight: %w", err)
-		}
-		if len(conflicts) != 0 {
-			return e.refusedStale(conflicts, nil), nil
-		}
+	if len(conflicts) != 0 {
+		return &CommitResult{Conflicts: conflicts}, nil
 	}
 
 	// Save: apply change file → draft.
@@ -85,24 +69,9 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	if err != nil {
 		return nil, err
 	}
-	committedContent := string(committedData)
-	committedTree, existingMeta, err := parseConfigWithFormat(committedContent, e.schema)
+	committedTree, existingMeta, warnings, err := e.parseForCommit(string(committedData))
 	if err != nil {
-		return nil, fmt.Errorf("parse config: %w", err)
-	}
-
-	// Apply tree structure migrations if the committed config is hierarchical.
-	var warnings []string
-	if config.DetectFormat(committedContent) == config.FormatHierarchical {
-		if migration.NeedsMigration(committedTree) {
-			result, migrateErr := migration.Migrate(committedTree)
-			if migrateErr == nil {
-				committedTree = result.Tree
-			} else {
-				var skipped textbuf.Buffer
-				warnings = append(warnings, skipped.Str("tree migration skipped: ").Str(migrateErr.Error()).String())
-			}
-		}
+		return nil, err
 	}
 
 	// Read and parse draft (created by SaveDraft above).
@@ -130,19 +99,17 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	}
 	myOps = withoutCommittedSources(e.schema, committedTree, myOps)
 
-	// Check for stale conflicts (committed changed since editing).
-	conflicts, err := structuralOpConflicts(committedTree, e.schema, myOps)
-	if err != nil {
-		return nil, e.unfitAfter(earlier, fmt.Errorf("commit structural changes: %w", err))
-	}
-	conflicts = append(conflicts, e.memberOpConflicts(committedTree, myOps, myEntries)...)
-	stale, err := e.entryStaleConflicts(committedTree, myOps, myEntries)
+	// Ask again: anybody can have changed something since the first look.
+	asked, err := e.commitQuestions(guard, &commitMerge{tree: committedTree, entries: myEntries, ops: myOps})
 	if err != nil {
 		return nil, err
 	}
-
-	if len(conflicts)+len(stale) > 0 && !force {
-		return e.refusedStale(conflicts, stale), nil
+	conflicts, err = e.refusedQuestions(asked, force, earlier)
+	if err != nil {
+		return nil, err
+	}
+	if len(conflicts) != 0 {
+		return &CommitResult{Conflicts: conflicts}, nil
 	}
 
 	var previousMap map[string]any
@@ -217,7 +184,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 
 	// Write committed tree to config.conf.
 	committedOutput := config.FormatSchemaStamp() + committedText
-	note, err := e.notePublication(guard, []byte(committedOutput), overlaps)
+	note, err := e.notePublication(guard, []byte(committedOutput), asked.overlaps)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +198,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 
 	// Publication already happened, so what fails here is a warning on a commit
 	// that applied. A forced one takes what it overrode from its owners (AC-32).
-	cleanupErr, overriddenErr := e.cleanupCommit(guard, overlaps)
+	cleanupErr, overriddenErr := e.cleanupCommit(guard, asked.overlaps)
 	if cleanupErr != nil {
 		warnings = append(warnings, e.sessionCleanupWarning(cleanupErr).Error())
 	}
@@ -313,30 +280,12 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		return nil, "", errNoSessionSet
 	}
 
-	if err := e.settleBeforeCommit(force); err != nil {
-		return nil, "", err // A candidate that is still being applied keeps its note.
-	}
-	// Each candidate commit decides its own overrides: a previous forced
-	// candidate whose reload failed must not discard anything later.
-	e.overridden, e.staged = nil, nil
-	if err := e.checkCommitBaseline(); err != nil {
+	conflicts, err := e.askBeforeCommit(force, true)
+	if err != nil {
 		return nil, "", err
 	}
-	overlaps, err := e.liveOverlaps()
-	if err != nil {
-		return nil, "", fmt.Errorf("commit conflict check: %w", err)
-	}
-	if len(overlaps) > 0 && !force {
-		return e.refusedOverlaps(overlaps), "", nil
-	}
-	if !force {
-		conflicts, err := e.structuralPreSaveConflicts()
-		if err != nil {
-			return nil, "", fmt.Errorf("commit structural preflight: %w", err)
-		}
-		if len(conflicts) != 0 {
-			return e.refusedStale(conflicts, nil), "", nil
-		}
+	if len(conflicts) != 0 {
+		return &CommitResult{Conflicts: conflicts}, "", nil
 	}
 
 	if err := e.SaveDraft(); err != nil {
@@ -362,23 +311,9 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	if err != nil {
 		return nil, "", err
 	}
-	committedContent := string(committedData)
-	committedTree, existingMeta, err := parseConfigWithFormat(committedContent, e.schema)
+	committedTree, existingMeta, warnings, err := e.parseForCommit(string(committedData))
 	if err != nil {
-		return nil, "", fmt.Errorf("parse config: %w", err)
-	}
-
-	var warnings []string
-	if config.DetectFormat(committedContent) == config.FormatHierarchical {
-		if migration.NeedsMigration(committedTree) {
-			result, migrateErr := migration.Migrate(committedTree)
-			if migrateErr == nil {
-				committedTree = result.Tree
-			} else {
-				var skipped textbuf.Buffer
-				warnings = append(warnings, skipped.Str("tree migration skipped: ").Str(migrateErr.Error()).String())
-			}
-		}
+		return nil, "", err
 	}
 
 	saved, err := e.readSavedDraft(guard)
@@ -404,18 +339,16 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	}
 	myOps = withoutCommittedSources(e.schema, committedTree, myOps)
 
-	conflicts, err := structuralOpConflicts(committedTree, e.schema, myOps)
-	if err != nil {
-		return nil, "", e.unfitAfter(earlier, fmt.Errorf("commit structural changes: %w", err))
-	}
-	conflicts = append(conflicts, e.memberOpConflicts(committedTree, myOps, myEntries)...)
-	stale, err := e.entryStaleConflicts(committedTree, myOps, myEntries)
+	asked, err := e.commitQuestions(guard, &commitMerge{tree: committedTree, entries: myEntries, ops: myOps})
 	if err != nil {
 		return nil, "", err
 	}
-
-	if len(conflicts)+len(stale) > 0 && !force {
-		return e.refusedStale(conflicts, stale), "", nil
+	conflicts, err = e.refusedQuestions(asked, force, earlier)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(conflicts) != 0 {
+		return &CommitResult{Conflicts: conflicts}, "", nil
 	}
 
 	var previousMap map[string]any
@@ -468,7 +401,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	if err := e.clearLeftCandidate(guard); err != nil {
 		return nil, "", err
 	}
-	note, err := e.notePublication(guard, []byte(committedOutput), overlaps)
+	note, err := e.notePublication(guard, []byte(committedOutput), asked.overlaps)
 	if err != nil {
 		return nil, "", err
 	}
@@ -493,10 +426,31 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		warnings = append(warnings, warning)
 	}
 
-	e.overridden, e.staged = overlaps, &note
+	e.overridden, e.staged = asked.overlaps, &note
 	e.dirty.Store(true)
 
 	return &CommitResult{Applied: applied, Warnings: warnings}, committedOutput, nil
+}
+
+// parseForCommit parses the committed text strictly, and migrates a hierarchical
+// one. A migration that fails is a warning, and the tree is then as it was read.
+func (e *Editor) parseForCommit(content string) (*config.Tree, *config.MetaTree, []string, error) {
+	tree, meta, err := parseConfigWithFormat(content, e.schema)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("parse config: %w", err)
+	}
+	if config.DetectFormat(content) != config.FormatHierarchical {
+		return tree, meta, nil, nil
+	}
+	if !migration.NeedsMigration(tree) {
+		return tree, meta, nil, nil
+	}
+	result, err := migration.Migrate(tree)
+	if err != nil {
+		var skipped textbuf.Buffer
+		return tree, meta, []string{skipped.Str("tree migration skipped: ").Str(err.Error()).String()}, nil
+	}
+	return result.Tree, meta, nil, nil
 }
 
 // applyCommitEntries applies this session's entries to the committed tree and

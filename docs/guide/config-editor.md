@@ -331,8 +331,9 @@ names its `set` in brackets the same way, with `top` in front inside a
 context. `commit verify` gives the same static list and applies nothing. Both judge
 the configuration as your commit would leave it: a colleague's saved changes are not
 part of your commit, so a mistake in them does not block you. `show | errors` judges
-what the screen shows, their saved changes included. After an earlier commit of yours that did not finish, `commit verify` asks
-about that commit first, as `commit now` does. When connected to a running daemon, `commit verify` (over SSH, Web, or
+what the screen shows, their saved changes included. `commit verify` first asks what
+`commit now` would ask: about an earlier commit of yours that did not finish, and about
+conflicts. When connected to a running daemon, `commit verify` (over SSH, Web, or
 API) also runs the live verify-only plugin transaction (`TxCoordinator.VerifyOnly`),
 passing the committing session origin and hub-resolved `session-route` to each
 participating plugin (internal and external), displaying any structured warnings
@@ -536,7 +537,40 @@ opens, after your own commit or `discard`, and when it shows a colleague's newly
 saved change. Typing the change again is not an answer. `discard <path>` drops it
 and shows the committed value, and what you type after that commits.
 `commit now force` applies your change anyway.
-Each other user's pending change that it overrides is removed from that
+
+A colleague's pending change conflicts with yours, saved or not, when:
+
+- both of you changed the same setting to different values
+- one of you deletes an entry, a list or a container, and the other changed something in it
+- one of you renames or copies an entry, and the other changed something at its old or new name
+
+If you delete an entry and then set it again, your commit publishes the entry as you
+set it. It asks nothing about a colleague's change to another setting in that entry,
+which stays pending for them.
+
+The commit asks before it validates and before it saves, so after a refusal your
+changes are where they were. It names the colleague and lists what a forced commit
+would discard, with passwords masked:
+
+```
+Commit blocked by conflicts:
+commit refused: marie has pending changes in interface dummy target, which you delete
+    - interface dummy target mtu 1400
+    + interface dummy target mtu 1500
+    fix: commit now force applies your change and discards theirs, or discard interface dummy target drops your changes there
+```
+
+When a colleague renamed an entry and you changed something at the new name, the
+new name is not committed yet. The answer says so: a forced commit publishes that
+name with your listed settings only, and the old name stays.
+
+When the pending changes of a colleague cannot be read, the commit is refused
+and names the colleague. `commit now force` then applies your changes and leaves
+that file as it is.
+<!-- source: internal/component/cli/editor_commit_questions.go -- commitQuestions, refusedQuestions, meetingQuestion -->
+<!-- test: internal/component/cli/editor_commit_questions_test.go TestDeleteKeepsColleagueEditCommit, TestRenameKeepsColleagueLeafCommit, TestUnreadableColleagueCommit -->
+
+Each other user's pending change that a forced commit overrides is removed from that
 user's change file, and from the shared draft when they already ran `save`. With a
 rename or a copy go the settings that user made at its new name. Nothing else of
 theirs is touched, and the shared draft then shows what you committed there.
@@ -591,6 +625,7 @@ Every other conflict has a `fix:` line too, with the commands that end it:
 |----------|-----|
 | STALE, on a setting | `commit now force applies your change, or discard <path> drops your changes there` |
 | LIVE | `commit now force applies your change and discards theirs, or discard <path> drops your changes there` |
+| a colleague's changes cannot be read | `commit now force applies your changes and discards none of theirs, or <user> runs discard all, which drops what cannot be read` |
 | STALE, on a rename whose source is gone or whose new name is taken | `discard <path> drops your changes there` |
 
 The `<path>` of a LIVE conflict is that of your own change. A LIVE conflict also
@@ -598,7 +633,7 @@ ends when the other user commits or discards the change. Your commit is then
 judged against what is committed. A forced commit applies all of your changes or
 none, so the `fix:` line of a change that no longer fits the committed
 configuration, a rename or a leaf-list member for example, does not name force,
-and neither do the STALE lines beside it. A session in an
+and neither does any other conflict of that commit. A session in an
 artifact names the `ze request config artifact session` commands instead. Its
 discard drops every change of the session.
 
@@ -606,7 +641,7 @@ A leaf you set or delete below an entry you renamed is judged against the
 committed value at the old name, so a rename followed by an edit commits with no
 conflict when nobody else committed.
 <!-- source: internal/component/cli/editor_commit.go -- memberOpStaleConflict, memberOpFix, insertSummary, memberOpConflicts, structuralOpUnderDiscard, committedPathOf -->
-<!-- source: internal/component/cli/conflicts_text.go -- ConflictsText, conflictFix, discardPathOf, refusedOverlaps, refusedStale -->
+<!-- source: internal/component/cli/conflicts_text.go -- ConflictsText, conflictFix, discardPathOf, unreadableFix, refusedStale -->
 <!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionConflicts -->
 <!-- source: internal/component/web/cli_terminal.go -- runWebDiscard, terminalCommitOutput -->
 <!-- source: internal/component/web/editor.go -- EditorManager.DiscardPath -->
@@ -711,7 +746,7 @@ unowned. A forced commit does not bypass that uncertainty. After an edit has
 already succeeded, an inconclusive overlap check is reported as
 `conflict check failed`, separately from a known conflict; the edit stays
 pending.
-<!-- source: internal/component/cli/editor_draft.go -- liveOverlaps, detectConflicts -->
+<!-- source: internal/component/cli/editor_draft.go -- overlapsBetween, detectConflicts -->
 <!-- source: internal/component/cli/model_commands_edit.go -- appendConflictStatus -->
 
 `commit now` reaches the same reload as `ze signal reload`. Which configuration

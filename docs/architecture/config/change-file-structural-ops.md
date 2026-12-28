@@ -94,11 +94,17 @@ Each is one line and one pending change:
 | `activate-path <path>` | `activate` on a container or list entry | `activate <path>` |
 
 A copy and a rename conflict with any change whose path overlaps the source or
-the target. A deactivate and an activate of the same node by two sessions
-conflict, because the kinds differ even though neither carries a value. A
+the target. A deletion of an entry, a list or a container conflicts with every
+change inside it, whichever of the two sessions deletes. A session that deleted an
+entry and set it again publishes that entry, so its commit asks nothing about a
+colleague's other change in it, which stays pending for the colleague. In a deleted
+list this holds for each entry that was set again, and for no other. A deactivate and an
+activate of the same node by two sessions conflict, because the kinds differ even
+though neither carries a value. A
 toggle that finds its node already in the asked state applies as a no-op, because
 another session can have asked for the same state.
-<!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, applyToggleOp, pendingChangesConflict -->
+<!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, applyToggleOp, pendingChangesConflict, belowDeletion -->
+<!-- source: internal/component/cli/editor_set_again.go -- setAgainAround -->
 
 An entry that `set` alone created has no creation record, and needs none
 while only its leaves are replayed. A rename or a copy is replayed before the
@@ -867,6 +873,32 @@ not refuse your commit, and a value that a colleague saved does not hide a mista
 yours. `CommitCandidate` settles and asks first, so `commit now` and `commit verify`
 never answer a validation error in place of the question. For a forced commit the
 text has the operations of the unfinished one. `show | errors` judges the view.
+
+A commit asks three times, with the same code: in `CommitCandidate` before anything is
+validated, at the start of the commit before it saves, and under the lock that it
+publishes with. The first two refuse before anything is saved, so the changes stay
+where they were, in the change file or in the draft. A commit that only the last one
+refuses has saved them to the draft, and they stay pending there.
+
+Each look reads the stored files under the lock and not the memory of the editor, so
+a change that a colleague saved a moment ago counts.
+It first finishes an earlier commit, then checks that the configuration was neither
+created nor removed meanwhile, and then asks about:
+
+| What it found | The question | `force` |
+|---------------|--------------|---------|
+| a pending change of a colleague that conflicts with yours (LIVE) | names the colleague and lists the change. The changes that meet one deletion, rename or copy are one question | takes the listed changes from the colleague |
+| a change file of a colleague that does not parse | names the colleague, because nobody can tell what is in it | commits, and leaves the file as it is |
+| a committed value that moved since you read it (STALE) | shows your value, the committed one and the earlier one | applies yours |
+| a change of yours that no longer fits the committed configuration (STALE) | names the change | does not pass it |
+
+A forced commit takes the pairs of changes that the last look found, and nothing
+else. It applies every change of the session or none. So when one of them does not
+fit, no question of that commit names `force`, also when the list has no line about
+the change that does not fit. A commit through the API asks none of this about
+colleagues: it checks its own changes against the committed configuration.
+<!-- source: internal/component/cli/editor_commit_questions.go -- askForCommit, commitQuestions, refusedQuestions, colleagueChanges -->
+<!-- test: internal/component/cli/editor_commit_questions_test.go TestDeleteKeepsColleagueEditCommit, TestRenameKeepsColleagueLeafCommit, TestContestedLeafLastSavedCommit, TestUnreadableColleagueCommit, TestQuestionWithUnfittingChangeNamesNoForce -->
 <!-- test: internal/component/cli/editor_commit_own_changes_test.go TestCommitIsJudgedByItsOwnChanges -->
 <!-- source: internal/component/cli/editor_commit_candidate.go -- CommitCandidate -->
 <!-- source: internal/component/cli/editor_saved_content.go -- SavedDraftConfiguration -->
@@ -934,8 +966,9 @@ Only the change that the line holds goes. A value that the owner typed since is
 another change and stays. The text of a line is parsed before it is compared,
 because a secret is encoded anew each time it is printed.
 
-A `done` line names nobody, so the late notice reads "Your change at <path> was
-discarded by a forced commit", with the path as the owner typed it.
+A notice has one line for each change that went, with the path as the owner typed
+it, not the path at which it met the forced commit. A `done` line names nobody, so
+the late notice reads "Your change at <path> was discarded by a forced commit".
 
 A resume takes the lines along on both sides: those that its sessions wrote as
 committers, and those about changes that its sessions own.

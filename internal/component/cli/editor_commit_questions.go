@@ -1,0 +1,568 @@
+// Design: docs/architecture/config/change-file-structural-ops.md -- what a commit asks before it validates or saves
+// Related: editor_commit.go -- commitSession and commitSessionCandidate, which ask again under the lock they publish with
+// Related: editor_commit_candidate.go -- CommitCandidate, which asks before the caller validates
+// Related: editor_draft.go -- pendingChangesConflict, which judges one pair of changes
+// Related: editor_overridden.go -- takenFrom, what a forced commit takes from a colleague
+// Related: editor_set_again.go -- a deletion whose entry was set again
+// Related: conflicts_text.go -- prints the questions, and writes their fixes
+
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// commitQuestions is everything a commit of the session asks about, as read
+// under one lock.
+type commitQuestions struct {
+	// live asks about pending changes of colleagues that a forced commit drops.
+	live []liveQuestion
+	// overlaps has every pair of changes behind live. A forced commit takes the
+	// colleague's change of each pair and nothing else, so a question that costs
+	// a colleague nothing MUST NOT add one.
+	overlaps []liveOverlap
+	// unreadable names the colleagues whose change file does not parse.
+	unreadable []Conflict
+	// unfitting holds the changes of the session that no longer fit the committed
+	// configuration, and contested its settings whose committed value moved.
+	unfitting, contested []Conflict
+	// unfit is the first operation that cannot be applied, when no conflict
+	// describes it.
+	unfit error
+	// blocked says that a forced commit would fail as well, for a change that
+	// none of the questions is about.
+	blocked bool
+	// The questions about the session's own operations (what a deletion, a rename
+	// or a resume silently removes) go here, beside live. They cost no colleague
+	// a change.
+}
+
+// liveQuestion is one LIVE conflict, and the path that `discard` takes to end it.
+type liveQuestion struct {
+	conflict Conflict
+	discard  string
+}
+
+// commitMerge is what a commit is about to apply: the committed configuration,
+// migrated, and the changes of the session. ops MUST have gone through
+// withoutCommittedSources.
+type commitMerge struct {
+	tree    *config.Tree
+	entries []config.SessionEntry
+	ops     []config.StructuralOp
+}
+
+// askBeforeCommit is askForCommit under a lock of its own. A commit calls it
+// before it saves anything, so a refused commit leaves every file as it was.
+func (e *Editor) askBeforeCommit(force, staging bool) ([]Conflict, error) {
+	guard, err := e.store.AcquireLock(e.originalPath)
+	if err != nil {
+		return nil, fmt.Errorf("commit lock: %w", err)
+	}
+	conflicts, err := e.askForCommit(guard, force, staging)
+	if err != nil {
+		guard.Release() //nolint:errcheck // The refusal is the answer.
+		return nil, err
+	}
+	// Settling an earlier commit can have written.
+	if err := guard.Release(); err != nil {
+		return nil, fmt.Errorf("commit unlock: %w", err)
+	}
+	return conflicts, nil
+}
+
+// askForCommit finishes what earlier commits left behind, refuses over a
+// configuration that was created or removed meanwhile, and answers the conflicts
+// that refuse the commit. The caller MUST hold guard. staging is set by a commit
+// that stages a candidate: it decides its own overrides, so those of an earlier
+// candidate that the daemon refused are forgotten, unless that one still runs.
+func (e *Editor) askForCommit(guard storage.WriteGuard, force, staging bool) ([]Conflict, error) {
+	earlier, err := e.settleForCommit(guard, force)
+	if err != nil {
+		return nil, err
+	}
+	if staging {
+		e.overridden, e.staged = nil, nil
+	}
+	if _, err := e.readCommittedForCommit(guard); err != nil {
+		return nil, err
+	}
+	asked, err := e.commitQuestions(guard, nil)
+	if err != nil {
+		return nil, err
+	}
+	return e.refusedQuestions(asked, force, earlier)
+}
+
+// commitQuestions collects what the commit of the session has to ask. It reads
+// the stored files and not the memory of the editor, so a change that a colleague
+// saved a moment ago counts. It writes nothing. The caller MUST hold guard.
+//
+// merge is what the commit is about to apply. A caller that has not saved yet
+// passes nil, and the changes are then taken as a save would write them.
+func (e *Editor) commitQuestions(guard storage.WriteGuard, merge *commitMerge) (*commitQuestions, error) {
+	pending, err := e.readSavedDraft(guard)
+	if err != nil {
+		return nil, fmt.Errorf("commit: %w", err)
+	}
+	taken := e.takenBy(guard, pending)
+	view, err := e.readPending(guard, pending, e.session.User, e.session.ID)
+	if err != nil {
+		return nil, fmt.Errorf("commit: %w", err)
+	}
+	entries := view.saved.meta.SessionEntriesOrdered(e.schema, e.session.ID, view.saved.tree)
+	ops := filterStructuralOps(view.operations, e.session.ID)
+	asked := &commitQuestions{}
+	if len(entries) == 0 && len(ops) == 0 && merge == nil {
+		return asked, nil
+	}
+
+	if err := e.askColleagues(guard, asked, &view, taken, e.changesFrom(entries, ops)); err != nil {
+		return nil, err
+	}
+	if merge == nil {
+		tree, _, _, err := e.parseForCommit(view.text)
+		if err != nil {
+			// The commit refuses this text itself, with the reason, forced or not.
+			asked.blocked = true
+			return asked, nil //nolint:nilerr // The save and the merge that follow report it.
+		}
+		merge = &commitMerge{tree: tree, entries: entries, ops: withoutCommittedSources(e.schema, tree, ops)}
+	}
+	if err := e.askCommitted(asked, merge); err != nil {
+		return nil, err
+	}
+	if len(asked.unfitting) == 0 && asked.unfit == nil && len(asked.live)+len(asked.unreadable)+len(asked.contested) != 0 {
+		asked.blocked = !e.commitFits(guard, merge)
+	}
+	return asked, nil
+}
+
+// askCommitted asks about each change of merge that the committed configuration
+// has moved under.
+func (e *Editor) askCommitted(asked *commitQuestions, merge *commitMerge) error {
+	var err error
+	asked.unfitting, err = structuralOpConflicts(merge.tree, e.schema, merge.ops)
+	if err != nil {
+		asked.unfitting, asked.unfit = nil, fmt.Errorf("commit structural changes: %w", err)
+		return nil
+	}
+	asked.unfitting = append(asked.unfitting, e.memberOpConflicts(merge.tree, merge.ops, merge.entries)...)
+	asked.contested, err = e.entryStaleConflicts(merge.tree, merge.ops, merge.entries)
+	return err
+}
+
+// commitFits runs the merge on a copy, and reports whether every operation
+// applies. An error of another kind is the commit's own to report.
+func (e *Editor) commitFits(guard storage.WriteGuard, merge *commitMerge) bool {
+	tree := merge.tree.Clone()
+	applyEntries := func() error {
+		_, err := e.applyCommitEntries(tree, merge.entries)
+		return err
+	}
+	err := e.applyStructuralOpsAroundEntries(tree, merge.ops, &typedChanges{entries: merge.entries, guard: guard}, applyEntries, nil)
+	_, unfit := errors.AsType[*unfitOperation](err)
+	return !unfit
+}
+
+// refusedQuestions answers the conflicts that refuse the commit. A forced commit
+// passes them all, but not an operation that cannot be applied.
+//
+// Force is named only where it helps. A forced commit applies every change of the
+// session or none, so one change that does not fit takes force out of the fix of
+// every other question.
+func (e *Editor) refusedQuestions(asked *commitQuestions, force bool, earlier noteState) ([]Conflict, error) {
+	if asked.unfit != nil {
+		if force {
+			return nil, e.unfitAfter(earlier, asked.unfit)
+		}
+		if len(asked.live)+len(asked.unreadable) == 0 {
+			return nil, e.unfitAfter(earlier, asked.unfit)
+		}
+		asked.blocked = true
+	}
+	if force {
+		// A forced commit that still has something in unfitting fails when it
+		// applies it. A question in place of that error belongs here.
+		return nil, nil
+	}
+
+	commands := e.sessionCommands()
+	forced := len(asked.unfitting) == 0 && !asked.blocked
+	conflicts := make([]Conflict, 0, len(asked.live)+len(asked.unreadable))
+	for i := range asked.live {
+		conflict := asked.live[i].conflict
+		conflict.Unforceable = asked.blocked
+		conflict.Fix = commands.conflictFix(&conflict, asked.live[i].discard, forced)
+		conflicts = append(conflicts, conflict)
+	}
+	for i := range asked.unreadable {
+		conflict := asked.unreadable[i]
+		conflict.Unforceable = asked.blocked
+		conflict.Fix = commands.unreadableFix(conflict.OtherUser, forced)
+		conflicts = append(conflicts, conflict)
+	}
+	for i := range asked.contested {
+		asked.contested[i].Unforceable = asked.blocked
+	}
+	return append(conflicts, e.refusedStale(asked.unfitting, asked.contested).Conflicts...), nil
+}
+
+// changesFrom answers entries and ops as pending changes, each once.
+func (e *Editor) changesFrom(entries []config.SessionEntry, ops []config.StructuralOp) []config.PendingChange {
+	var changes []config.PendingChange
+	for i := range entries {
+		changes = append(changes, config.PendingChangeFromSessionEntry(entries[i]))
+	}
+	for i := range ops {
+		changes = append(changes, ops[i].PendingChange(e.schema))
+	}
+	changes = eachChangeOnce(changes)
+	config.SortPendingChanges(changes)
+	return changes
+}
+
+// eachChangeOnce keeps the first of the changes that are about the same thing.
+func eachChangeOnce(changes []config.PendingChange) []config.PendingChange {
+	seen := make(map[string]bool, len(changes))
+	return slices.DeleteFunc(changes, func(change config.PendingChange) bool {
+		key := pendingChangeKey(change)
+		if seen[key] {
+			return true
+		}
+		seen[key] = true
+		return false
+	})
+}
+
+// colleagueChanges answers what every other session has pending, and the users
+// whose change file does not parse. What is in a change file goes before what is
+// saved, so a value that its owner typed after a save is the one shown. Another
+// login of the same account is a session like any other. The changes of view
+// already leave out what is pending for nobody, and taken does so for the files.
+func (e *Editor) colleagueChanges(guard storage.WriteGuard, view *pendingView, taken takenChanges) (changes []config.PendingChange, unreadable []string, err error) {
+	files, err := guard.List(filepath.Dir(e.originalPath))
+	if err != nil {
+		return nil, nil, fmt.Errorf("commit: list the pending changes of other users: %w", err)
+	}
+	for _, path := range e.selectChangeFiles(files) {
+		user := changeUser(e.originalPath, path)
+		if user == changeUser(e.originalPath, ChangePath(e.originalPath, e.session.User)) {
+			continue // The view has it.
+		}
+		_, meta, ops, err := e.readChangeFile(guard, path)
+		if errors.Is(err, errChangeFileUnparsable) {
+			unreadable = append(unreadable, user)
+			continue
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("commit: %w", err)
+		}
+		entries := slices.DeleteFunc(allSessionEntries(e.schema, meta), func(entry config.SessionEntry) bool {
+			return e.hidesSetting(taken, &entry)
+		})
+		changes = append(changes, e.changesFrom(entries, e.operationsLeft(taken, ops))...)
+	}
+	changes = append(changes, e.changesFrom(allSessionEntries(e.schema, view.saved.meta), view.saved.record.Held)...)
+	changes = slices.DeleteFunc(changes, func(change config.PendingChange) bool {
+		return change.SessionID == "" || change.SessionID == e.session.ID
+	})
+	changes = eachChangeOnce(changes)
+	config.SortPendingChanges(changes)
+	slices.Sort(unreadable)
+	return changes, unreadable, nil
+}
+
+func allSessionEntries(schema *config.Schema, meta *config.MetaTree) []config.SessionEntry {
+	sessions := meta.AllSessions()
+	entries := make([]config.SessionEntry, 0, len(sessions))
+	for _, session := range sessions {
+		entries = append(entries, meta.SessionEntries(schema, session)...)
+	}
+	return entries
+}
+
+// askColleagues asks about each pending change of a colleague that meets one of
+// mine. The pairs of one deletion, rename or copy are one question.
+func (e *Editor) askColleagues(guard storage.WriteGuard, asked *commitQuestions, view *pendingView, taken takenChanges, mine []config.PendingChange) error {
+	others, unreadable, err := e.colleagueChanges(guard, view, taken)
+	if err != nil {
+		return err
+	}
+	for _, user := range unreadable {
+		var problem textbuf.Buffer
+		asked.unreadable = append(asked.unreadable, Conflict{
+			Path: ChangePath(e.originalPath, user), Type: ConflictLive, OtherUser: user,
+			Problem: problem.Str("the pending changes of ").Str(user).
+				Str(" cannot be read, so Ze cannot tell whether they conflict with yours").String(),
+		})
+	}
+	overlaps, err := overlapsBetween(e.schema, mine, others)
+	if err != nil {
+		return fmt.Errorf("commit conflict check: %w", err)
+	}
+	if len(overlaps) == 0 {
+		return nil
+	}
+
+	var meetings []*meeting
+	byKey := make(map[string]*meeting)
+	for i := range overlaps {
+		met, err := meetingOf(e.schema, &overlaps[i])
+		if err != nil {
+			return fmt.Errorf("commit conflict check: %w", err)
+		}
+		key := met.key(overlaps[i].other.SessionID)
+		if there := byKey[key]; key != "" && there != nil {
+			there.pairs = append(there.pairs, overlaps[i])
+			continue
+		}
+		met.pairs = []liveOverlap{overlaps[i]}
+		byKey[key] = met
+		meetings = append(meetings, met)
+	}
+
+	// readPending changed the draft it was given, and this looks at the stored one.
+	stored, err := e.readSavedDraft(guard)
+	if err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	for _, met := range meetings {
+		asked.live = append(asked.live, e.meetingQuestion(guard, stored, view.committed, met))
+		asked.overlaps = append(asked.overlaps, met.pairs...)
+	}
+	return nil
+}
+
+// meetingKind says which operation makes the changes of two sessions meet.
+type meetingKind uint8
+
+const (
+	// meetingPlain is the zero value: both changed the same node.
+	meetingPlain meetingKind = iota
+	// meetingDeletion: one deletes a node, and the other changed something in it.
+	meetingDeletion
+	// meetingMove: one renames or copies an entry, and the other changed something
+	// at one of its names.
+	meetingMove
+)
+
+// meeting is the pairs of changes that one question is about.
+type meeting struct {
+	kind  meetingKind
+	lead  config.PendingChange // The deletion, rename or copy.
+	yours bool                 // The lead is a change of this session.
+	at    string               // The path where the other side has its changes.
+	pairs []liveOverlap
+}
+
+func (m *meeting) key(other string) string {
+	if m.kind == meetingPlain {
+		return ""
+	}
+	var key textbuf.Buffer
+	return key.Str(pendingChangeKey(m.lead)).Byte('|').Str(m.at).Byte('|').Str(other).String()
+}
+
+// meetingOf says how the two changes of pair meet. It leaves the pairs empty.
+func meetingOf(schema *config.Schema, pair *liveOverlap) (*meeting, error) {
+	for _, side := range []struct {
+		lead, change *config.PendingChange
+		yours        bool
+	}{{&pair.mine, &pair.other, true}, {&pair.other, &pair.mine, false}} {
+		if !isEntryMove(side.lead.Kind) {
+			continue
+		}
+		at, err := metAt(schema, side.lead, side.change)
+		if err != nil {
+			return nil, err
+		}
+		return &meeting{kind: meetingMove, lead: *side.lead, yours: side.yours, at: at}, nil
+	}
+	for _, side := range []struct {
+		lead, change *config.PendingChange
+		yours        bool
+	}{{&pair.mine, &pair.other, true}, {&pair.other, &pair.mine, false}} {
+		inside, err := belowDeletion(schema, *side.lead, *side.change)
+		if err != nil {
+			return nil, err
+		}
+		if !inside && !deletesCreation(*side.lead, *side.change) {
+			continue
+		}
+		return &meeting{kind: meetingDeletion, lead: *side.lead, yours: side.yours, at: side.lead.Path}, nil
+	}
+	return &meeting{kind: meetingPlain}, nil
+}
+
+// deletesCreation reports whether deletion takes the very entry that created
+// makes. The two MUST conflict already.
+func deletesCreation(deletion, created config.PendingChange) bool {
+	return deletion.Kind == config.PendingChangeDelete && deletion.Member == "" && entryCreation(created)
+}
+
+// metAt answers the name of move at which change is, or the path of change where
+// that is above the name.
+func metAt(schema *config.Schema, move, change *config.PendingChange) (string, error) {
+	for _, name := range move.ConflictPaths() {
+		for _, path := range change.ConflictPaths() {
+			meets, err := pathOverlaps(schema, name, path)
+			if err != nil {
+				return "", err
+			}
+			if !meets {
+				continue
+			}
+			above, err := config.EditPathHasPrefix(schema, name, path)
+			if err != nil {
+				return "", err
+			}
+			if above {
+				return path, nil
+			}
+			return name, nil
+		}
+	}
+	return move.OldPath, nil
+}
+
+// meetingQuestion writes the question about met, and gives each of its pairs the
+// path that the colleague is told when a forced commit takes the change.
+func (e *Editor) meetingQuestion(guard storage.WriteGuard, stored savedDraft, committed *config.Tree, met *meeting) liveQuestion {
+	first := &met.pairs[0]
+	if met.kind == meetingPlain {
+		conflict := first.conflict
+		conflict.Changes = e.listChanges([]config.PendingChange{first.other})
+		return liveQuestion{conflict: conflict, discard: discardPathOf(first.mine)}
+	}
+	if met.kind == meetingDeletion && !met.yours {
+		for i := range met.pairs {
+			met.pairs[i].conflict.Path = met.lead.Path
+		}
+	}
+
+	conflict := first.conflict
+	listed := e.changesTaken(guard, stored, met.pairs)
+	discard := discardPathOf(first.mine)
+	if !met.yours {
+		own := make([]config.PendingChange, 0, len(met.pairs))
+		for i := range met.pairs {
+			own = append(own, met.pairs[i].mine)
+		}
+		own = eachChangeOnce(own)
+		listed = append(listed, own...)
+		if len(own) > 1 {
+			discard = met.at
+		}
+	}
+	conflict.Problem = met.problem(e.publishesPart(committed, met))
+	conflict.Changes = e.listChanges(listed)
+	return liveQuestion{conflict: conflict, discard: discard}
+}
+
+// problem says how the two sides meet. part says that the new name of the
+// colleague's rename or copy would be published without what it was made from.
+func (m *meeting) problem(part bool) string {
+	user := m.pairs[0].conflict.OtherUser
+	var b textbuf.Buffer
+	if m.kind == meetingDeletion {
+		if m.yours {
+			return b.Str(user).Str(" has pending changes in ").Str(m.at).Str(", which you delete").String()
+		}
+		return b.Str("you have pending changes in ").Str(m.at).Str(", which ").Str(user).Str(" deletes").String()
+	}
+
+	verb := " rename"
+	if m.lead.Kind == config.PendingChangeCopy {
+		verb = " copy"
+	}
+	if m.yours {
+		return b.Str("you").Str(verb).Byte(' ').Str(m.lead.OldPath).Str(" to ").Str(m.lead.NewPath).
+			Str(", and ").Str(user).Str(" has pending changes in ").Str(m.at).String()
+	}
+	b.Str(user)
+	if m.lead.Kind == config.PendingChangeCopy {
+		b.Str(" copies ")
+	} else {
+		b.Str(" renames ")
+	}
+	b.Str(m.lead.OldPath).Str(" to ").Str(m.lead.NewPath).Str(", and you have pending changes in ").Str(m.at)
+	if part {
+		b.Str(". ").Str(m.lead.NewPath).Str(" is not committed, and would hold only your settings listed here")
+	}
+	return b.String()
+}
+
+// publishesPart reports whether a forced commit would create the new name of the
+// colleague's rename or copy with the settings of this session alone.
+func (e *Editor) publishesPart(committed *config.Tree, met *meeting) bool {
+	if met.kind != meetingMove {
+		return false
+	}
+	if met.yours {
+		return false
+	}
+	if met.at != met.lead.NewPath {
+		return false
+	}
+	sets := slices.ContainsFunc(met.pairs, func(pair liveOverlap) bool { return pair.mine.Kind == config.PendingChangeSet })
+	if !sets {
+		return false
+	}
+	entry, err := config.ParseEditPath(met.lead.NewPath)
+	// refuse-by-default: guards meetingQuestion -- the overlap check read the same path, and the question is asked with or without this sentence
+	if err != nil {
+		return false
+	}
+	return walkPath(committed, e.schema, entry) == nil
+}
+
+// changesTaken answers the changes of the colleague that a forced commit takes
+// for pairs, which are all of one session. With a rename or a copy go the
+// settings at its new name, so the question lists them too.
+func (e *Editor) changesTaken(guard storage.WriteGuard, stored savedDraft, pairs []liveOverlap) []config.PendingChange {
+	var changes []config.PendingChange
+	for i := range pairs {
+		changes = append(changes, pairs[i].other)
+	}
+	taken, err := e.takenFrom(guard, stored, sessionUser(pairs[0].other.SessionID), pairs)
+	if err != nil {
+		// The forced commit reports it. The pairs themselves are still listed.
+		draftLogger.Warn("what goes along with an overridden change is not listed",
+			"code", diagnostic.CodeDoctorStoreIntegrity, "path", DraftPath(e.originalPath), "error", err)
+		taken = nil
+	}
+	for i := range taken {
+		if taken[i].op == nil {
+			changes = append(changes, config.PendingChangeFromSessionEntry(*taken[i].entry))
+			continue
+		}
+		if !taken[i].op.Implied {
+			changes = append(changes, taken[i].op.PendingChange(e.schema))
+		}
+	}
+	changes = eachChangeOnce(changes)
+	config.SortPendingChanges(changes)
+	return changes
+}
+
+// listChanges writes changes in the lines of the review, masked. When a record
+// cannot be written, the text says why in their place.
+func (e *Editor) listChanges(changes []config.PendingChange) string {
+	text, err := RenderPendingChanges(e.schema, contractChanges(changes))
+	if err != nil {
+		var why textbuf.Buffer
+		return why.Str("the changes cannot be listed: ").Str(err.Error()).String()
+	}
+	// A deleted or created entry has no value, which leaves a space at the end.
+	return strings.ReplaceAll(text, " \n", "\n")
+}

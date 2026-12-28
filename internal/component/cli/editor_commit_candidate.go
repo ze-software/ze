@@ -1,5 +1,5 @@
-// Design: docs/architecture/config/change-file-structural-ops.md -- a commit asks about an unfinished one before it validates
-// Related: editor_settle.go -- settleForCommit, which every commit repeats under its own lock
+// Design: docs/architecture/config/change-file-structural-ops.md -- a commit asks before it validates
+// Related: editor_commit_questions.go -- askForCommit, which every commit repeats under its own lock
 // Related: editor_draft_rebuild.go -- rebuildDraft, with the operations of the unfinished commit
 // Related: editor_view.go -- readPending, and the view that leaves those operations out
 
@@ -8,6 +8,7 @@ package cli
 import (
 	"fmt"
 
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 )
@@ -15,7 +16,8 @@ import (
 // CommitCandidate answers the text that a commit of this session has to
 // validate. It first finishes what earlier commits of the account left behind,
 // so it refuses as the commit would: beside one that the daemon still applies,
-// and, unless force is set, over one that did not finish. A caller that
+// and, unless force is set, over one that did not finish. What the commit would
+// ask about comes next, as a *contract.ConflictError. A caller that
 // validates before it commits MUST call it with the force of that commit, and
 // MUST read OriginalContent after it, because finishing an earlier commit can
 // move the committed text. The commit repeats these checks under its own lock.
@@ -49,8 +51,12 @@ func (e *Editor) CommitCandidate(force bool) (string, error) {
 }
 
 func (e *Editor) commitCandidate(guard storage.WriteGuard, force bool) (string, error) {
-	if _, err := e.settleForCommit(guard, force); err != nil {
+	conflicts, err := e.askForCommit(guard, force, false)
+	if err != nil {
 		return "", err
+	}
+	if len(conflicts) != 0 {
+		return "", &contract.ConflictError{Conflicts: conflicts}
 	}
 	saved, err := e.readSavedDraft(guard)
 	if err != nil {

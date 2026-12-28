@@ -50,26 +50,14 @@ func linesOf(lines []config.OverriddenChange, user string) []config.OverriddenCh
 
 // overriddenLines answers a line for each change that the forced commit of the
 // current session is about to take, with the settings that go along with a rename
-// or a copy. It writes nothing. The caller MUST hold guard. The unsaved changes
-// of a change file that does not parse are in no line, because no conflict names
-// them.
+// or a copy. It writes nothing. The caller MUST hold guard.
 func (e *Editor) overriddenLines(guard storage.WriteGuard, saved savedDraft, overlaps []liveOverlap) ([]config.OverriddenChange, error) {
 	byUser := overlapsByUser(overlaps)
 	var lines []config.OverriddenChange
 	for _, user := range slices.Sorted(maps.Keys(byUser)) {
-		owned := byUser[user]
-		files := resumeFiles{saved: saved.clone(), path: ChangePath(e.originalPath, user)}
-		var err error
-		files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
-		if errors.Is(err, errChangeFileUnparsable) {
-			files.tree, files.meta, files.ops, err = config.NewTree(), config.NewMetaTree(), nil, nil
-		}
+		taken, err := e.takenFrom(guard, saved, user, byUser[user])
 		if err != nil {
 			return nil, err
-		}
-		taken, err := e.dryTakeOut(guard, &files, user, owned)
-		if err != nil {
-			return nil, fmt.Errorf("list what the forced commit takes from %s: %w", user, err)
 		}
 		for i := range taken {
 			text, err := e.changeLine(&taken[i])
@@ -84,6 +72,27 @@ func (e *Editor) overriddenLines(guard storage.WriteGuard, saved savedDraft, ove
 		}
 	}
 	return lines, nil
+}
+
+// takenFrom answers what a forced commit takes from user for owned, with what goes
+// along. It writes nothing. The unsaved changes of a change file that does not
+// parse are left out: nobody can tell what they are, so the commit says that it
+// cannot read them and drops none. The caller MUST hold guard.
+func (e *Editor) takenFrom(guard storage.WriteGuard, saved savedDraft, user string, owned []liveOverlap) ([]fileChange, error) {
+	files := resumeFiles{saved: saved.clone(), path: ChangePath(e.originalPath, user)}
+	var err error
+	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
+	if errors.Is(err, errChangeFileUnparsable) {
+		files.tree, files.meta, files.ops, err = config.NewTree(), config.NewMetaTree(), nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	taken, err := e.dryTakeOut(guard, &files, user, owned)
+	if err != nil {
+		return nil, fmt.Errorf("list what the forced commit takes from %s: %w", user, err)
+	}
+	return taken, nil
 }
 
 // dryTakeOut takes the changes that owned names out of files, in memory alone,
@@ -266,8 +275,8 @@ func strikeLines(record *config.DraftRecord, lines []config.OverriddenChange) {
 //
 // The change file and the notice of each owner go before the draft. The lines of
 // an owner that fails stay in the draft, which is what makes the next command of
-// that owner drop the change. overlaps gives the notices their paths. Which
-// changes go is what the draft says, so a value typed since stays.
+// that owner drop the change. Which changes go is what the draft says, so a value
+// typed since stays. overlaps names the owners when the draft cannot be read.
 func (e *Editor) cleanupCommit(guard storage.WriteGuard, overlaps []liveOverlap) (cleanupErr, overriddenErr error) {
 	session := e.session.ID
 	cleanupErr = e.cleanupSessionChanges(guard, session)
@@ -292,11 +301,11 @@ func (e *Editor) cleanupCommit(guard storage.WriteGuard, overlaps []liveOverlap)
 		saved.meta.RemoveSession(session)
 		saved.dropRecordOf(session)
 	}
-	owners, byUser := lineOwners(lines), overlapsByUser(overlaps)
+	owners := lineOwners(lines)
 	var failed []string
 	var failures []error
 	for _, user := range owners {
-		if err := e.takeFromOwner(guard, &saved, user, linesOf(lines, user), byUser[user]); err != nil {
+		if err := e.takeFromOwner(guard, &saved, user, linesOf(lines, user)); err != nil {
 			failed, failures = append(failed, user), append(failures, err)
 		}
 	}
@@ -312,7 +321,7 @@ func (e *Editor) cleanupCommit(guard storage.WriteGuard, overlaps []liveOverlap)
 
 // takeFromOwner takes what lines hold from user, tells that account, and strikes
 // the lines from saved. After an error saved is as it was, lines included.
-func (e *Editor) takeFromOwner(guard storage.WriteGuard, saved *savedDraft, user string, lines []config.OverriddenChange, overlaps []liveOverlap) error {
+func (e *Editor) takeFromOwner(guard storage.WriteGuard, saved *savedDraft, user string, lines []config.OverriddenChange) error {
 	files := resumeFiles{saved: saved.clone(), path: ChangePath(e.originalPath, user)}
 	var err error
 	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
@@ -323,17 +332,8 @@ func (e *Editor) takeFromOwner(guard storage.WriteGuard, saved *savedDraft, user
 	if err != nil {
 		return err
 	}
-	var paths []string
-	for i := range overlaps {
-		is := func(change fileChange) bool { return e.isChange(&change, &overlaps[i].other) }
-		if slices.ContainsFunc(dropped, is) {
-			paths = append(paths, overlaps[i].conflict.Path)
-		}
-	}
-	if len(paths) == 0 {
-		paths = e.changePaths(dropped)
-	}
-	if err := e.tellOverridden(guard, user, e.session.User, paths); err != nil {
+	// The owner reads what they lost, not where it met a change of the commit.
+	if err := e.tellOverridden(guard, user, e.session.User, e.changePaths(dropped)); err != nil {
 		return err
 	}
 	strikeLines(files.saved.record, lines)

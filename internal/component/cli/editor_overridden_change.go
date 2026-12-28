@@ -240,17 +240,6 @@ func missingChanges(before, after []fileChange) []fileChange {
 	return missing
 }
 
-// isChange reports whether change is the one that a conflict names as other.
-func (e *Editor) isChange(change *fileChange, other *config.PendingChange) bool {
-	if change.op != nil {
-		return pendingChangeKey(change.op.PendingChange(e.schema)) == pendingChangeKey(*other)
-	}
-	if change.entry.Entry.SessionKey() != other.SessionID {
-		return false
-	}
-	return change.key.member == other.Member && change.key.path == other.Path
-}
-
 // changePaths answers the paths of changes as their owner typed them, each once.
 // The creation that the editor added for a rename or a copy is named only when
 // there is nothing else to name. A path holds no value, so no secret either.

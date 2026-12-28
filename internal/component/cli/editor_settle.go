@@ -375,23 +375,6 @@ func (e *Editor) settleForCommit(guard storage.WriteGuard, force bool) (noteStat
 	}
 }
 
-// settleBeforeCommit is settleForCommit under a lock of its own. A commit calls
-// it first, because its checks read what is pending without the lock.
-func (e *Editor) settleBeforeCommit(force bool) error {
-	guard, err := e.store.AcquireLock(e.originalPath)
-	if err != nil {
-		return fmt.Errorf("commit lock: %w", err)
-	}
-	if _, err := e.settleForCommit(guard, force); err != nil {
-		guard.Release() //nolint:errcheck // The refusal is the answer.
-		return err
-	}
-	if err := guard.Release(); err != nil {
-		return fmt.Errorf("commit unlock: %w", err)
-	}
-	return nil
-}
-
 // unfinishedWhy is in every message about an unfinished commit. What to type is
 // in SessionCommands.
 const unfinishedWhy = "Ze cannot tell whether that commit was applied, because the daemon stopped before it answered, " +

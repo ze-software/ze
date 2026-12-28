@@ -191,28 +191,6 @@ func (e *Editor) baselineRefusal(cause error, problem, why string) error {
 	return opererr.Wrap(cause, tb.Str("Configuration ").Str(e.originalPath).Str(problem).String(), why, startOverFix)
 }
 
-// checkCommitBaseline refuses early, before a commit saves the draft over a
-// file the operator has not seen. A refusal writes nothing, and the commit
-// repeats the check under the lock it writes with.
-func (e *Editor) checkCommitBaseline() error {
-	if e.baseline == baselineRequired {
-		return nil
-	}
-	guard, err := e.store.AcquireLock(e.originalPath)
-	if err != nil {
-		return fmt.Errorf("commit lock: %w", err)
-	}
-	if _, err := e.readCommittedForCommit(guard); err != nil {
-		guard.Release() //nolint:errcheck // The refusal is the answer
-		return err
-	}
-	// A session with nothing pending may have dropped its baseline line.
-	if err := guard.Release(); err != nil {
-		return fmt.Errorf("commit unlock: %w", err)
-	}
-	return nil
-}
-
 // refuseEmptyCreation refuses a first commit that would create a file with no
 // configuration in it, such as a leaf set and then deleted. An empty file is
 // not the same as no file: a managed device would leave its template for it.

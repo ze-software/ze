@@ -4582,10 +4582,10 @@ func TestCmdShowSessionsMarksOwnSession(t *testing.T) {
 	assert.Contains(t, result.output, "1 pending change", "should show change count")
 }
 
-// TestCmdCommitSessionConflictFormatting verifies LIVE and STALE conflict labels in output.
+// TestCmdCommitSessionConflictFormatting prints the LIVE conflict of two sessions.
 //
-// VALIDATES: cmdCommitSession (model_commands.go:602-607) conflict type labels.
-// PREVENTS: Unclear conflict output that doesn't distinguish live vs stale.
+// VALIDATES: commitConflictsText names the path, both values and the colleague.
+// PREVENTS: a refused commit that does not say whose change it met.
 func TestCmdCommitSessionConflictFormatting(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -4615,22 +4615,8 @@ func TestCmdCommitSessionConflictFormatting(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, commitResult.Conflicts, "should detect live conflict")
 
-	// Format the conflict output manually (cmdCommitSession calls CommitSession internally,
-	// but we already have the result -- test the formatting logic).
-	var b strings.Builder
-	for _, c := range commitResult.Conflicts {
-		switch c.Type {
-		case ConflictLive:
-			fmt.Fprintf(&b, "  LIVE %s: you=%s, %s=%s\n", c.Path, c.MyValue, c.OtherUser, c.OtherValue) //nolint:errcheck // buffer output
-		case ConflictStale:
-			fmt.Fprintf(&b, "  STALE %s: you=%s, committed=%s (was %s)\n", c.Path, c.MyValue, c.OtherValue, c.PreviousValue) //nolint:errcheck // buffer output
-		default:
-			panic("BUG: invalid commit conflict type")
-		}
-	}
-	output := b.String()
-	assert.Contains(t, output, "LIVE", "should contain LIVE label for live conflict")
-	assert.Contains(t, output, "router-id", "should reference the conflicting path")
+	output := commitConflictsText(commitResult.Conflicts)
+	assert.Contains(t, output, "  LIVE bgp router-id: you=10.0.0.2, alice=10.0.0.1\n")
 }
 
 // TestCommitMetadataPreservesPriorAnnotations verifies that prior commit annotations

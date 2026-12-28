@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
@@ -1296,7 +1295,8 @@ type liveOverlap struct {
 }
 
 // liveOverlaps pairs each of this session's pending changes with every other
-// session's pending change it conflicts with.
+// session's pending change it conflicts with, as this editor last saw them. A
+// commit reads the stored files instead (commitQuestions).
 func (e *Editor) liveOverlaps() ([]liveOverlap, error) {
 	if e.session == nil || e.meta == nil {
 		return nil, nil
@@ -1306,22 +1306,44 @@ func (e *Editor) liveOverlaps() ([]liveOverlap, error) {
 		return nil, nil
 	}
 
+	others := slices.DeleteFunc(e.PendingChanges(""), func(change config.PendingChange) bool {
+		return change.SessionID == "" || change.SessionID == e.session.ID
+	})
+	return overlapsBetween(e.schema, myChanges, others)
+}
+
+// overlapsBetween pairs each change of mine with every change of others that it
+// conflicts with, one session of others after the other. A deletion whose entry
+// mine set again meets nothing in that entry (setAgainAround).
+func overlapsBetween(schema *config.Schema, mine, others []config.PendingChange) ([]liveOverlap, error) {
+	sessions := make([]string, 0, len(others))
+	for i := range others {
+		sessions = append(sessions, others[i].SessionID)
+	}
+	slices.Sort(sessions)
+
 	var overlaps []liveOverlap
-	for _, sid := range e.ActiveSessions() {
-		if sid == e.session.ID {
-			continue
-		}
-		otherUser, _, _ := strings.Cut(sid, "@")
-		for _, mine := range myChanges {
-			for _, other := range e.PendingChanges(sid) {
-				conflict, err := pendingChangesConflict(e.schema, mine, other)
+	for _, session := range slices.Compact(sessions) {
+		for _, own := range mine {
+			for _, other := range others {
+				if other.SessionID != session {
+					continue
+				}
+				conflict, err := pendingChangesConflict(schema, own, other)
 				if err != nil {
-					return nil, fmt.Errorf("compare pending owner %s: %w", other.SessionID, err)
+					return nil, fmt.Errorf("compare pending owner %s: %w", session, err)
 				}
 				if !conflict {
 					continue
 				}
-				path, err := conflictPath(e.schema, mine, other)
+				again, err := setAgainAround(schema, mine, own, other)
+				if err != nil {
+					return nil, fmt.Errorf("compare pending owner %s: %w", session, err)
+				}
+				if again {
+					continue
+				}
+				path, err := conflictPath(schema, own, other)
 				if err != nil {
 					return nil, err
 				}
@@ -1329,17 +1351,16 @@ func (e *Editor) liveOverlaps() ([]liveOverlap, error) {
 					conflict: Conflict{
 						Path:       path,
 						Type:       ConflictLive,
-						MyValue:    pendingConflictValue(e.schema, mine),
-						OtherValue: pendingConflictValue(e.schema, other),
-						OtherUser:  otherUser,
+						MyValue:    pendingConflictValue(schema, own),
+						OtherValue: pendingConflictValue(schema, other),
+						OtherUser:  sessionUser(session),
 					},
-					mine:  mine,
+					mine:  own,
 					other: other,
 				})
 			}
 		}
 	}
-
 	return overlaps, nil
 }
 
@@ -1361,7 +1382,14 @@ func pendingChangesConflict(schema *config.Schema, a, b config.PendingChange) (b
 	}
 	if !isEntryMove(a.Kind) && !isEntryMove(b.Kind) {
 		if a.Path != b.Path {
-			return false, nil
+			below, err := belowDeletion(schema, a, b)
+			if err != nil {
+				return false, err
+			}
+			if below {
+				return true, nil
+			}
+			return belowDeletion(schema, b, a)
 		}
 		if a.Member != "" || b.Member != "" {
 			if a.Member != "" && b.Member != "" {
@@ -1385,6 +1413,30 @@ func pendingChangesConflict(schema *config.Schema, a, b config.PendingChange) (b
 		}
 	}
 	return false, nil
+}
+
+// belowDeletion reports whether change is about something inside the node that
+// deletion removes. The node itself is not inside.
+func belowDeletion(schema *config.Schema, deletion, change config.PendingChange) (bool, error) {
+	if deletion.Kind != config.PendingChangeDelete {
+		return false, nil
+	}
+	if deletion.Member != "" {
+		return false, nil
+	}
+	node, unaddressable := config.ResolveEditPath(schema, deletion.Path)
+	// refuse-by-default: guards pendingChangesConflict -- an earlier build could record a deletion that names no node, and it removes nothing (refuseUnaddressable)
+	if unaddressable != nil {
+		return false, nil //nolint:nilerr // It removes nothing, so nothing is inside it.
+	}
+	path, err := config.ResolveEditPath(schema, change.Path)
+	if err != nil {
+		return false, err
+	}
+	if path.Equal(node) {
+		return false, nil
+	}
+	return path.HasPrefix(node), nil
 }
 
 // validateRenameLiveConflict refuses a rename that meets a pending change of
