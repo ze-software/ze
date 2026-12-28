@@ -334,7 +334,7 @@ plugin's process:
 | `bgp-filter-family-instances` | `bgp-filter-family` | peer chains referencing a family filter with no live instance | `doctor-bgp-filter-family-no-instance` |
 | `bgp-filter-irr-stored-copies` | `bgp-filter-irr` | unreadable or behind IRR stored copies, unsaved interest keys, missing IRR lists after first lookup (the list of a listen range with no member yet included), full re-admission trackers, and listen-range members refused because the filter follows its limit of 4096 | `doctor-bgp-irr-stored-copy-unreadable`, `doctor-bgp-irr-stored-copy-behind`, `doctor-bgp-irr-interest-unsaved`, `doctor-bgp-irr-list-missing`, `doctor-bgp-irr-readmit-full`, `doctor-bgp-irr-members-full` |
 | `irr-datasets` | `irr` | stored IRR data that cannot be read, a refresh the IRR server or PeeringDB did not answer when due, an answer too large to store, an answer not stored or not announced to its consumers, and an enforced list the server now answers no prefix for | `doctor-irr-dataset-unreadable`, `doctor-irr-refresh-overdue`, `doctor-irr-dataset-oversized`, `doctor-irr-dataset-unpublished`, `doctor-irr-list-stale` <!-- source: internal/plugins/irr/doctor.go -- datasetCheckDecl, answerDoctorCheck --> |
-| `bgp-gr-runtime` | `bgp-gr` | each configured graceful restart family Ze omitted from capability 64 or 71, with the peer, the family and the reason (warning); LLGR egress state that is not loaded, so stale routes are treated as if no destination supported LLGR (error); and, for each peer, the last capability 64 or 71 that could not be read, in the peer's OPEN or in the OPEN Ze sent, until a later OPEN is read or the connection ends (warning) | `doctor-bgp-gr-capability`, `doctor-bgp-llgr-egress-unloaded`, `doctor-bgp-gr-capability-decode` |
+| `bgp-gr-runtime` | `bgp-gr` | each configured graceful restart family Ze omitted from capability 64 or 71, with the peer, the family and the reason (warning); LLGR egress state that is not loaded, so long-lived stale routes are withdrawn from every neighbor (error); and, for each peer, the last capability 64 or 71 that could not be read, in the peer's OPEN or in the OPEN Ze sent, until a later OPEN is read or the connection ends (warning) | `doctor-bgp-gr-capability`, `doctor-bgp-llgr-egress-unloaded`, `doctor-bgp-gr-capability-decode` |
 | `bgp-healthcheck-runtime` | `bgp-healthcheck` | DOWN or timed-out healthcheck probes (a probe that decided DOWN with `interval 0` and is dormant included), probes whose last command to `bgp-watchdog` failed (no peer has the group, or the plugin did not answer), and unapplied or unremoved service IPs | `doctor-bgp-healthcheck-down`, `doctor-bgp-healthcheck-watchdog-failed`, `doctor-bgp-healthcheck-ip-unapplied` |
 | `bgp-watchdog-runtime` | `bgp-watchdog` | owed session-ready reports from the watchdog plugin | `doctor-bgp-session-ready-failed` |
 | `bgp-role-runtime` | `bgp-role` | routes dropped or suppressed by RFC 9234 role/OTC checks in the last hour and sessions refused with Role Mismatch | `doctor-bgp-role-routes-dropped`, `doctor-bgp-role-mismatch` |
@@ -1051,14 +1051,22 @@ the network prefixes and published addresses.
 Further checks in the kernel firewall backend include
 `firewall-nftables` (`CONFIG_NF_TABLES`), `firewall-flowtable`
 (`CONFIG_NFT_FLOW_OFFLOAD`), `firewall-tproxy` (`CONFIG_NFT_TPROXY`),
-`firewall-socket` (`CONFIG_NFT_SOCKET`), and `firewall-fib-inet`
+`firewall-socket` (`CONFIG_NFT_SOCKET`), `firewall-fib-inet`
 (`CONFIG_NFT_FIB_INET`, modules `nft_fib_ipv4`, `nft_fib_ipv6`, and
 `nft_fib_inet`, codes `doctor-firewall-fib-inet-unavailable` and
-`doctor-firewall-fib-inet-unknown`).
+`doctor-firewall-fib-inet-unknown`), and `firewall-conntrack-zones`
+(`CONFIG_NF_CONNTRACK_ZONES`, codes `doctor-firewall-conntrack-zones-unavailable`
+and `doctor-firewall-conntrack-zones-unknown`).
 `firewall-fib-inet` probes `nft_fib_ipv4`, `nft_fib_ipv6`, and `nft_fib_inet`
 and activates whenever any term in a `family inet` firewall table uses
 `destination-local` or `fib` on the `kernel` firewall backend.
-<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallFIBInetInUse, firewallFIBInetProbe -->
+`firewall-conntrack-zones` registers via `kernelcap.MustRegisterOption` and
+activates whenever at least one named `network instance` is configured on the
+`kernel` firewall backend (including configs without a `firewall {}` block,
+which auto-load `ze_vrf_conntrack`), remaining silent for non-VRF or `vpp`
+configurations.
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallFIBInetInUse, firewallFIBInetProbe, firewallConntrackZonesInUse -->
+<!-- source: internal/plugins/firewall/nft/register_kernelcap_linux.go -- init -->
 <!-- source: internal/plugins/firewall/nft/register_doctor_codes.go -- codeFirewallFIBInetUnavailable, codeFirewallFIBInetUnknown -->
 
 None of these needs a privilege except the xfrm interface probe. rtnetlink

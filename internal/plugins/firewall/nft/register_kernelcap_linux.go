@@ -15,4 +15,13 @@ func init() {
 	for i := range caps {
 		kernelcap.MustRegister(caps[i])
 	}
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem:   "firewall-conntrack-zones",
+		Component:   kernelcapComponent,
+		Kernel:      "CONFIG_NF_CONNTRACK_ZONES",
+		ConfigLeaf:  "network instance (VRF conntrack zones)",
+		InUse:       firewallConntrackZonesInUse,
+		CodeAbsent:  codeFirewallConntrackZonesUnavailable,
+		CodeUnknown: codeFirewallConntrackZonesUnknown,
+	})
 }

@@ -329,3 +329,100 @@ func TestFIBInetInUse(t *testing.T) {
 		t.Fatal("family ip6 term with fib must not require firewall-fib-inet")
 	}
 }
+
+// VALIDATES: spec-vrf-7-firewall-and-conntrack -- firewall-conntrack-zones
+// enrolls CONFIG_NF_CONNTRACK_ZONES as a built-in option with its dual doctor
+// codes registered.
+// PREVENTS: VRF conntrack-zone support missing readiness checks in ze doctor.
+func TestFirewallConntrackZonesCapabilityEnrolled(t *testing.T) {
+	const subsystem = "firewall-conntrack-zones"
+	var found *kernelcap.Capability
+	caps := kernelcap.Capabilities()
+	for i := range caps {
+		if caps[i].Subsystem == subsystem {
+			found = &caps[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("%s is not enrolled in kernelcap", subsystem)
+	}
+	if found.Kernel != "CONFIG_NF_CONNTRACK_ZONES" {
+		t.Errorf("Kernel = %q, want CONFIG_NF_CONNTRACK_ZONES", found.Kernel)
+	}
+	if found.ModuleSource != kernelcap.SourceBuiltIn {
+		t.Errorf("ModuleSource = %s, want built-in", found.ModuleSource)
+	}
+	if found.CodeAbsent != codeFirewallConntrackZonesUnavailable {
+		t.Errorf("CodeAbsent = %q, want %q", found.CodeAbsent, codeFirewallConntrackZonesUnavailable)
+	}
+	if found.CodeUnknown != codeFirewallConntrackZonesUnknown {
+		t.Errorf("CodeUnknown = %q, want %q", found.CodeUnknown, codeFirewallConntrackZonesUnknown)
+	}
+	if diagnostic.Lookup(found.CodeAbsent) == nil {
+		t.Errorf("CodeAbsent %q is not registered", found.CodeAbsent)
+	}
+	if diagnostic.Lookup(found.CodeUnknown) == nil {
+		t.Errorf("CodeUnknown %q is not registered", found.CodeUnknown)
+	}
+}
+
+// VALIDATES: firewallConntrackZonesInUse activates only when at least one
+// named network instance is configured and the effective firewall backend is
+// kernel (including configs with no firewall {} block).
+// PREVENTS: non-VRF or VPP configs requiring CONFIG_NF_CONNTRACK_ZONES, or
+// VRF configs without firewall {} skipping CONFIG_NF_CONNTRACK_ZONES.
+func TestFirewallConntrackZonesInUse(t *testing.T) {
+	if firewallConntrackZonesInUse(nil) {
+		t.Fatal("nil tree must not require CONFIG_NF_CONNTRACK_ZONES")
+	}
+	if firewallConntrackZonesInUse(config.NewTree()) {
+		t.Fatal("empty tree must not require CONFIG_NF_CONNTRACK_ZONES")
+	}
+
+	// Default/non-VRF firewall config must not require CONFIG_NF_CONNTRACK_ZONES.
+	fwOnly := config.NewTree()
+	fwOnly.GetOrCreateContainer("firewall").Set("backend", "kernel")
+	if firewallConntrackZonesInUse(fwOnly) {
+		t.Fatal("non-VRF firewall config must not require CONFIG_NF_CONNTRACK_ZONES")
+	}
+
+	// Named network instance without firewall {} defaults to kernel.
+	vrfOnly := config.NewTree()
+	vrfInst := config.NewTree()
+	vrfInst.Set("table", "1001")
+	vrfOnly.GetOrCreateContainer("network").AddListEntry("instance", "red", vrfInst)
+	if !firewallConntrackZonesInUse(vrfOnly) {
+		t.Fatal("named network instance on default kernel backend must require CONFIG_NF_CONNTRACK_ZONES")
+	}
+
+	// Explicit firewall backend kernel.
+	vrfKernel := config.NewTree()
+	instK := config.NewTree()
+	instK.Set("table", "1001")
+	vrfKernel.GetOrCreateContainer("network").AddListEntry("instance", "red", instK)
+	vrfKernel.GetOrCreateContainer("firewall").Set("backend", "kernel")
+	if !firewallConntrackZonesInUse(vrfKernel) {
+		t.Fatal("named network instance with firewall backend kernel must require CONFIG_NF_CONNTRACK_ZONES")
+	}
+
+	// Explicit firewall backend vpp.
+	vrfFwVPP := config.NewTree()
+	instFV := config.NewTree()
+	instFV.Set("table", "1001")
+	vrfFwVPP.GetOrCreateContainer("network").AddListEntry("instance", "red", instFV)
+	vrfFwVPP.GetOrCreateContainer("firewall").Set("backend", "vpp")
+	if firewallConntrackZonesInUse(vrfFwVPP) {
+		t.Fatal("named network instance with firewall backend vpp must not require CONFIG_NF_CONNTRACK_ZONES")
+	}
+
+	// No firewall block, interface backend vpp.
+	vrfIfaceVPP := config.NewTree()
+	instIV := config.NewTree()
+	instIV.Set("table", "1001")
+	vrfIfaceVPP.GetOrCreateContainer("network").AddListEntry("instance", "red", instIV)
+	vrfIfaceVPP.GetOrCreateContainer("interface").Set("backend", "vpp")
+	if firewallConntrackZonesInUse(vrfIfaceVPP) {
+		t.Fatal("named network instance with interface backend vpp must not require CONFIG_NF_CONNTRACK_ZONES")
+	}
+}

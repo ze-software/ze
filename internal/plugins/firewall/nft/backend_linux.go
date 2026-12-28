@@ -793,7 +793,7 @@ func (b nftBatch) applyTableInPlace(tbl *firewall.Table, snap *inPlaceTableSnaps
 
 	// 7. Add all desired rules once every chain and set exists.
 	for i := range tbl.Chains {
-		if err := b.addChainRules(t, sets, chains[i], &tbl.Chains[i]); err != nil {
+		if err := b.addChainRules(t, sets, chains[i], tbl, &tbl.Chains[i]); err != nil {
 			return fmt.Errorf("chain %q: %w", tbl.Chains[i].Name, err)
 		}
 	}
@@ -860,7 +860,7 @@ func (b nftBatch) applyTable(tbl *firewall.Table) error {
 		chains[i] = c
 	}
 	for i := range tbl.Chains {
-		if err := b.addChainRules(t, sets, chains[i], &tbl.Chains[i]); err != nil {
+		if err := b.addChainRules(t, sets, chains[i], tbl, &tbl.Chains[i]); err != nil {
 			return fmt.Errorf("chain %q: %w", tbl.Chains[i].Name, err)
 		}
 	}
@@ -906,8 +906,19 @@ func (b nftBatch) addChain(t *nftables.Table, chain *firewall.Chain) (*nftables.
 
 // addChainRules lowers each term of chain into rules of c. applyTable calls
 // it only after addChain added every chain of the table.
-func (b nftBatch) addChainRules(t *nftables.Table, sets map[string]*nftables.Set, c *nftables.Chain, chain *firewall.Chain) error {
-	ctx := &lowerCtx{conn: b.conn, table: t, sets: sets}
+func (b nftBatch) addChainRules(t *nftables.Table, sets map[string]*nftables.Set, c *nftables.Chain, tbl *firewall.Table, chain *firewall.Chain) error {
+	var topology *firewall.NetworkTopology
+	if tbl != nil {
+		topology = tbl.Topology
+	}
+	ctx := &lowerCtx{
+		conn:       b.conn,
+		table:      t,
+		sets:       sets,
+		topology:   topology,
+		chainHooks: chainReachableHooks(tbl, chain),
+		hasHooks:   true,
+	}
 	for i := range chain.Terms {
 		term := &chain.Terms[i]
 		// A term is usually one rule, and is two in an inet table when an
@@ -1067,11 +1078,15 @@ func collectChainCounters(chains []*nftables.Chain, rulesByChain map[string][]*n
 		}
 		opRules := rulesByChain[c.Name]
 		expanded := make([]*nftables.Rule, 0, len(opRules))
+		seenDynTargets := make(map[string]bool)
 		for _, r := range opRules {
 			if len(r.UserData) == 0 {
 				target := ruleJumpTarget(r)
 				if firewall.IsDynamicHelperChain(target) {
-					expanded = append(expanded, collectDynamicHelperRules(target, rulesByChain)...)
+					if !seenDynTargets[target] {
+						seenDynTargets[target] = true
+						expanded = append(expanded, collectDynamicHelperRules(target, rulesByChain)...)
+					}
 					continue
 				}
 			}

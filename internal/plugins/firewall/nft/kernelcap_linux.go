@@ -11,9 +11,12 @@
 // uses the tproxy action, CONFIG_NFT_SOCKET (with nf_socket_ipv4 and
 // nf_socket_ipv6) whenever a term uses the socket-transparent match,
 // and CONFIG_NFT_FIB_INET (with nft_fib_ipv4 and nft_fib_ipv6) whenever a
-// family inet table term uses destination-local or fib. Enrolling all five here
-// gives doctor, daemon start, reload, validate, and the vendor-kernel module
-// loader one shared verdict.
+// family inet table term uses destination-local or fib. When named network
+// instances exist on the kernel backend, ze_vrf_conntrack also requires
+// CONFIG_NF_CONNTRACK_ZONES (enrolled via MustRegisterOption in
+// register_kernelcap_linux.go). Enrolling all of them here gives doctor, daemon
+// start, reload, validate, and the vendor-kernel module loader one shared
+// verdict.
 
 package firewallnft
 
@@ -23,13 +26,15 @@ import (
 )
 
 const (
-	kernelcapComponent        = "firewall"
-	subsystemFirewallNftables = "firewall-nftables"
-	configNFTables            = "CONFIG_NF_TABLES"
-	moduleNFTables            = "nf_tables"
-	nftFIBIPv4Module          = "nft_fib_ipv4"
-	nftFIBIPv6Module          = "nft_fib_ipv6"
-	containerWhen             = "when"
+	kernelcapComponent                    = "firewall"
+	subsystemFirewallNftables             = "firewall-nftables"
+	configNFTables                        = "CONFIG_NF_TABLES"
+	moduleNFTables                        = "nf_tables"
+	nftFIBIPv4Module                      = "nft_fib_ipv4"
+	nftFIBIPv6Module                      = "nft_fib_ipv6"
+	containerWhen                         = "when"
+	codeFirewallConntrackZonesUnavailable = "doctor-firewall-conntrack-zones-unavailable"
+	codeFirewallConntrackZonesUnknown     = "doctor-firewall-conntrack-zones-unknown"
 )
 
 // firewallKernelCapabilities returns the kernel capabilities the nftables
@@ -266,4 +271,38 @@ func firewallSocketProbe() kernelcap.Result {
 		kernelcap.ModuleProbeSpec{Module: "nf_socket_ipv6", Config: "CONFIG_NF_SOCKET_IPV6"},
 		kernelcap.ModuleProbeSpec{Module: "nft_socket", Config: "CONFIG_NFT_SOCKET"},
 	)
+}
+
+// firewallConntrackZonesInUse reports whether tree configures at least one
+// named network instance on the kernel firewall backend (explicit "kernel" or
+// defaulted when firewall is omitted and interface backend is not non-kernel).
+// Non-VRF configurations require no CONFIG_NF_CONNTRACK_ZONES support.
+func firewallConntrackZonesInUse(tree *config.Tree) bool {
+	if tree == nil {
+		return false
+	}
+	network := tree.GetContainer("network")
+	if network == nil {
+		return false
+	}
+	if len(network.GetList("instance")) == 0 {
+		return false
+	}
+	if fw := tree.GetContainer(kernelcapComponent); fw != nil {
+		backend, set := fw.Get("backend")
+		if set {
+			if backend != "" {
+				return backend == backendName
+			}
+		}
+	}
+	if iface := tree.GetContainer("interface"); iface != nil {
+		backend, set := iface.Get("backend")
+		if set {
+			if backend != "" {
+				return backend == backendName
+			}
+		}
+	}
+	return true
 }

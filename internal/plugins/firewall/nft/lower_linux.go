@@ -74,6 +74,16 @@ var (
 	errFIBMatchSideUnspecified                      = errors.New("fib match names no address side")
 	errFIBMatchEmptyTypes                           = errors.New("fib match names no route type")
 	errFIBMatchUnknownTypes                         = errors.New("fib match names an unknown route type")
+	errCtZoneMustBeNonZero                          = errors.New("ct zone must be non-zero")
+	errCtZoneBothDirectionUnsupported               = errors.New("ct zone direction both is not supported by nftables ct direction encoding")
+	errNetworkInstanceSetRequiresCtx                = errors.New("network-instance interface set requires a table context")
+	errRuleSplittingMatchRequiresTerm               = errors.New("rule-splitting input-interface match requires lowerTerm")
+)
+
+const (
+	vrfKind                = "vrf"
+	defaultNetworkInstance = "default"
+	ifaceNameMaxLen        = 15
 )
 
 // lowerFamily converts a ze TableFamily to nftables.TableFamily.
@@ -147,6 +157,14 @@ const nftRtXFRM expr.RtKey = 4
 // device NUL-padded to IFNAMSIZ bytes, and ends the rule with no match when the
 // packet has no input device or the device has no kind (`meta iifkind`).
 const nftMetaIIFKIND expr.MetaKey = 26
+
+// nftMetaSDIFNAME is NFT_META_SDIFNAME of enum nft_meta_keys (include/uapi/linux/
+// netfilter/nf_tables.h), 34, one after NFT_META_SDIF (33). Neither
+// golang.org/x/sys/unix nor google/nftables defines it. For packets arriving on
+// a VRF-enslaved interface, vrf_l3_rcv switches skb->dev to the VRF master
+// (iifname) and preserves the original enslaved device name in sdifname
+// (NUL-padded to IFNAMSIZ bytes).
+const nftMetaSDIFNAME expr.MetaKey = 34
 
 // lowerDestinationLocalMatch lowers firewall.MatchDestinationLocal to nftables
 // `fib daddr type local`: a fib lookup of the destination address that stores
@@ -752,9 +770,103 @@ func addrKeyBytes(addr netip.Addr) []byte {
 // (conn.AddSet) before the chain that references them; applyTable applies
 // sets before chains to preserve that order.
 type lowerCtx struct {
-	conn  *nftables.Conn
-	table *nftables.Table
-	sets  map[string]*nftables.Set
+	conn       *nftables.Conn
+	table      *nftables.Table
+	sets       map[string]*nftables.Set
+	topology   *firewall.NetworkTopology
+	chainHooks map[firewall.ChainHook]struct{}
+	hasHooks   bool
+}
+
+func (c *lowerCtx) hasTopologyInstances() bool {
+	if c == nil {
+		return false
+	}
+	if c.topology == nil {
+		return false
+	}
+	return len(c.topology.Instances) > 0
+}
+
+func (c *lowerCtx) hasHook(h firewall.ChainHook) bool {
+	if c == nil {
+		return false
+	}
+	if !c.hasHooks {
+		return false
+	}
+	_, ok := c.chainHooks[h]
+	return ok
+}
+
+// chainReachableHooks returns the set of base chain hooks in tbl that can reach
+// ch (ch.Hook when ch.IsBase is true, or all base chains reaching ch.Name via
+// jump or goto when ch is a regular chain).
+func chainReachableHooks(tbl *firewall.Table, ch *firewall.Chain) map[firewall.ChainHook]struct{} {
+	hooks := make(map[firewall.ChainHook]struct{})
+	if ch == nil {
+		return hooks
+	}
+	if ch.IsBase {
+		hooks[ch.Hook] = struct{}{}
+		return hooks
+	}
+	if tbl == nil {
+		return hooks
+	}
+	byName := make(map[string]*firewall.Chain, len(tbl.Chains))
+	for i := range tbl.Chains {
+		byName[tbl.Chains[i].Name] = &tbl.Chains[i]
+	}
+	for i := range tbl.Chains {
+		base := &tbl.Chains[i]
+		if !base.IsBase {
+			continue
+		}
+		if nftChainReaches(byName, base, ch.Name) {
+			hooks[base.Hook] = struct{}{}
+		}
+	}
+	return hooks
+}
+
+func nftChainReaches(byName map[string]*firewall.Chain, from *firewall.Chain, target string) bool {
+	visited := make(map[string]bool, len(byName))
+	queue := []*firewall.Chain{from}
+	visited[from.Name] = true
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for i := range cur.Terms {
+			for _, a := range cur.Terms[i].Actions {
+				next := nftJumpTarget(a)
+				if next == "" {
+					continue
+				}
+				if next == target {
+					return true
+				}
+				if visited[next] {
+					continue
+				}
+				visited[next] = true
+				if c, ok := byName[next]; ok {
+					queue = append(queue, c)
+				}
+			}
+		}
+	}
+	return false
+}
+
+func nftJumpTarget(a firewall.Action) string {
+	switch v := a.(type) {
+	case firewall.Jump:
+		return v.Target
+	case firewall.Goto:
+		return v.Target
+	}
+	return ""
 }
 
 // tableFamily reports the nftables address family of the parent table.
@@ -835,14 +947,12 @@ func lowerTerm(ctx *lowerCtx, term *firewall.Term) ([]loweredRule, error) {
 		if err != nil {
 			return nil, err
 		}
-		return []loweredRule{v4, v6}, nil
+		out := make([]loweredRule, 0, len(v4)+len(v6))
+		out = append(out, v4...)
+		return append(out, v6...), nil
 	}
 
-	rule, err := lowerTermForNFProto(ctx, term, termRuleNFProto(ctx, term))
-	if err != nil {
-		return nil, err
-	}
-	return []loweredRule{rule}, nil
+	return lowerTermForNFProto(ctx, term, termRuleNFProto(ctx, term))
 }
 
 // loweredRule is one nftables rule: the expressions in the order the kernel
@@ -1104,11 +1214,11 @@ func tableNFProto(family nftables.TableFamily) byte {
 //     (Counter/Log/Limit -> TProxy -> SetMark/SetConnMark/SetDSCP/... ->
 //     terminal verdict) so NFT_BREAK when no IP_TRANSPARENT socket is
 //     listening short-circuits before packet marking.
-func lowerTermForNFProto(ctx *lowerCtx, term *firewall.Term, nfproto byte) (loweredRule, error) {
+func lowerTermForNFProto(ctx *lowerCtx, term *firewall.Term, nfproto byte) ([]loweredRule, error) {
 	hasTProxy, _ := termTProxyAddressFamily(term)
 	hoistProto := hasTProxy || termHasSocketTransparent(term)
 
-	var exprs []expr.Any
+	var prefix []expr.Any
 	hoistedProtoIdx := -1
 	if hoistProto {
 		for i, m := range term.Matches {
@@ -1118,49 +1228,77 @@ func lowerTermForNFProto(ctx *lowerCtx, term *firewall.Term, nfproto byte) (lowe
 			}
 			pe, err := lowerProtoMatch(pm.Protocol)
 			if err != nil {
-				return loweredRule{}, err
+				return nil, err
 			}
-			exprs = append(exprs, pe...)
+			prefix = append(prefix, pe...)
 			hoistedProtoIdx = i
 			break
 		}
 	}
 
 	guard := nfprotoGuard(ctx.tableFamily(), nfproto)
-	exprs = append(exprs, guard...)
+	prefix = append(prefix, guard...)
 
+	exprBranches := [][]expr.Any{prefix}
 	for i, m := range term.Matches {
 		if i == hoistedProtoIdx {
 			continue
 		}
-		me, err := lowerMatch(ctx, m)
+		branches, err := lowerMatchBranches(ctx, m)
 		if err != nil {
-			return loweredRule{}, err
+			return nil, err
 		}
-		if len(guard) > 0 {
-			me = stripLeadingNFProtoGuard(me, nfproto)
+		if len(branches) == 1 {
+			me := branches[0]
+			if len(guard) > 0 {
+				me = stripLeadingNFProtoGuard(me, nfproto)
+			}
+			for b := range exprBranches {
+				exprBranches[b] = append(exprBranches[b], me...)
+			}
+			continue
 		}
-		exprs = append(exprs, me...)
+		nextBranches := make([][]expr.Any, 0, len(exprBranches)*len(branches))
+		for _, base := range exprBranches {
+			for _, branch := range branches {
+				me := branch
+				if len(guard) > 0 {
+					me = stripLeadingNFProtoGuard(me, nfproto)
+				}
+				combined := make([]expr.Any, 0, len(base)+len(me))
+				combined = append(combined, base...)
+				combined = append(combined, me...)
+				nextBranches = append(nextBranches, combined)
+			}
+		}
+		exprBranches = nextBranches
 	}
-
-	// The nfproto guard and the matches select the packet. Every expression
-	// from here on acts on it, so this index is where the rule's counter
-	// belongs (loweredRule).
-	actionsAt := len(exprs)
 
 	actions := term.Actions
 	if hasTProxy {
 		actions = orderTProxyActions(actions)
 	}
+	var actionExprs []expr.Any
 	for _, a := range actions {
 		ae, err := lowerAction(ctx, a, nfproto)
 		if err != nil {
-			return loweredRule{}, err
+			return nil, err
 		}
-		exprs = append(exprs, ae...)
+		actionExprs = append(actionExprs, ae...)
 	}
 
-	return loweredRule{exprs: exprs, actionsAt: actionsAt}, nil
+	rules := make([]loweredRule, 0, len(exprBranches))
+	for _, matchExprs := range exprBranches {
+		// The nfproto guard and the matches select the packet. Every expression
+		// from here on acts on it, so this index is where the rule's counter
+		// belongs (loweredRule).
+		actionsAt := len(matchExprs)
+		full := make([]expr.Any, 0, len(matchExprs)+len(actionExprs))
+		full = append(full, matchExprs...)
+		full = append(full, actionExprs...)
+		rules = append(rules, loweredRule{exprs: full, actionsAt: actionsAt})
+	}
+	return rules, nil
 }
 
 // stripLeadingNFProtoGuard removes a redundant leading `meta nfproto == nfproto`
@@ -1240,73 +1378,452 @@ func orderTProxyActions(actions []firewall.Action) []firewall.Action {
 }
 
 func lowerMatch(ctx *lowerCtx, m firewall.Match) ([]expr.Any, error) {
+	branches, err := lowerMatchBranches(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	if len(branches) != 1 {
+		return nil, errRuleSplittingMatchRequiresTerm
+	}
+	return branches[0], nil
+}
+
+func lowerMatchBranches(ctx *lowerCtx, m firewall.Match) ([][]expr.Any, error) {
+	single := func(exprs []expr.Any, err error) ([][]expr.Any, error) {
+		if err != nil {
+			return nil, err
+		}
+		return [][]expr.Any{exprs}, nil
+	}
 	switch v := m.(type) {
 	case firewall.MatchSourceAddress:
-		return lowerAddrListMatch(ctx, v.Prefixes, true)
+		return single(lowerAddrListMatch(ctx, v.Prefixes, true))
 	case firewall.MatchDestinationAddress:
-		return lowerAddrListMatch(ctx, v.Prefixes, false)
+		return single(lowerAddrListMatch(ctx, v.Prefixes, false))
 	case firewall.MatchDestinationLocal:
-		return lowerDestinationLocalMatch(), nil
+		return single(lowerDestinationLocalMatch(), nil)
 	case firewall.MatchFIBType:
-		return lowerFIBTypeMatch(ctx, v)
+		return single(lowerFIBTypeMatch(ctx, v))
 	case firewall.MatchSocketTransparent:
-		return lowerSocketTransparentMatch(), nil
+		return single(lowerSocketTransparentMatch(), nil)
 	case firewall.MatchSourcePort:
-		return lowerPortMatch(ctx, v.Ranges, 0) // src port offset in transport header
+		return single(lowerPortMatch(ctx, v.Ranges, 0)) // src port offset in transport header
 	case firewall.MatchDestinationPort:
-		return lowerPortMatch(ctx, v.Ranges, 2) // dst port offset
+		return single(lowerPortMatch(ctx, v.Ranges, 2)) // dst port offset
 	case firewall.MatchProtocol:
-		return lowerProtoMatch(v.Protocol)
+		return single(lowerProtoMatch(v.Protocol))
 	case firewall.MatchInputInterface:
-		return lowerIfaceMatch(expr.MetaKeyIIFNAME, v.Name, v.Wildcard)
+		return lowerInputInterfaceBranches(ctx, v)
 	case firewall.MatchInputInterfaceKind:
-		return lowerIfaceMatch(nftMetaIIFKIND, v.Kind, false)
+		return single(lowerIfaceMatch(nftMetaIIFKIND, v.Kind, false))
 	case firewall.MatchUnicast:
-		return []expr.Any{
+		return single([]expr.Any{
 			&expr.Meta{Key: expr.MetaKeyPKTTYPE, Register: 1},
 			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.PACKET_HOST}},
-		}, nil
+		}, nil)
 	case firewall.MatchIPsecTransform:
-		return []expr.Any{
+		return single([]expr.Any{
 			&expr.Rt{Register: 1, Key: nftRtXFRM},
 			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{1}},
-		}, nil
+		}, nil)
 	case firewall.MatchOutputInterface:
-		return lowerIfaceMatch(expr.MetaKeyOIFNAME, v.Name, v.Wildcard)
+		return single(lowerIfaceMatch(expr.MetaKeyOIFNAME, v.Name, v.Wildcard))
+	case firewall.MatchInputNetworkInstance:
+		return single(lowerInputNetworkInstance(ctx, v.Name))
+	case firewall.MatchOutputNetworkInstance:
+		return single(lowerOutputNetworkInstance(ctx, v.Name))
 	case firewall.MatchConnState:
-		return lowerConnStateMatch(v.States)
+		return single(lowerConnStateMatch(v.States))
 	case firewall.MatchMark:
-		return lowerMarkMatch(v.Value, v.Mask)
+		return single(lowerMarkMatch(v.Value, v.Mask))
 	case firewall.MatchConnMark:
-		return lowerConnMarkMatch(v.Value, v.Mask)
+		return single(lowerConnMarkMatch(v.Value, v.Mask))
 	case firewall.MatchDSCP:
-		return lowerDSCPMatch(ctx.tableFamily(), v.Value)
+		return single(lowerDSCPMatch(ctx.tableFamily(), v.Value))
 	case firewall.MatchICMPType:
-		return lowerICMPTypeMatch(unix.IPPROTO_ICMP, v.Type)
+		return single(lowerICMPTypeMatch(unix.IPPROTO_ICMP, v.Type))
 	case firewall.MatchICMPv6Type:
-		return lowerICMPTypeMatch(unix.IPPROTO_ICMPV6, v.Type)
+		return single(lowerICMPTypeMatch(unix.IPPROTO_ICMPV6, v.Type))
 	case firewall.MatchInSet:
-		return lowerMatchInSet(ctx, v)
+		return lowerMatchInSetBranches(ctx, v)
 	case firewall.MatchTCPFlags:
-		return lowerTCPFlagsMatch(v.Flags, v.Mask)
+		return single(lowerTCPFlagsMatch(v.Flags, v.Mask))
 	case firewall.MatchHopLimit:
-		return lowerIPv6HopLimitMatch(ctx.tableFamily(), v.Value)
+		return single(lowerIPv6HopLimitMatch(ctx.tableFamily(), v.Value))
 	case firewall.MatchIPv4TTLBelow:
-		return lowerIPv4TTLBelowMatch(ctx.tableFamily(), v.Floor)
+		return single(lowerIPv4TTLBelowMatch(ctx.tableFamily(), v.Floor))
 	case firewall.MatchIPv6HopLimitBelow:
-		return lowerIPv6HopLimitBelowMatch(ctx.tableFamily(), v.Floor)
+		return single(lowerIPv6HopLimitBelowMatch(ctx.tableFamily(), v.Floor))
 	case firewall.MatchICMPErrorQuotedTCPPort:
-		return lowerICMPErrorQuotedTCPPortMatch(ctx.tableFamily(), v.Port, v.Side)
+		return single(lowerICMPErrorQuotedTCPPortMatch(ctx.tableFamily(), v.Port, v.Side))
 	case firewall.MatchICMPErrorQuotedDestination:
-		return lowerICMPErrorQuotedDestinationMatch(ctx.tableFamily(), v.Addr)
+		return single(lowerICMPErrorQuotedDestinationMatch(ctx.tableFamily(), v.Addr))
 	case firewall.MatchARPOperation:
-		return lowerARPOperationMatch(v.Operation)
+		return single(lowerARPOperationMatch(v.Operation))
 	case firewall.MatchARPSenderAddress:
-		return lowerARPSenderAddressMatch(v.Addr)
+		return single(lowerARPSenderAddressMatch(v.Addr))
 	case firewall.MatchNDTargetAddress:
-		return lowerNDTargetAddressMatch(ctx.tableFamily(), v.Addr)
+		return single(lowerNDTargetAddressMatch(ctx.tableFamily(), v.Addr))
 	}
 	return nil, fmt.Errorf("unsupported match type %T", m)
+}
+
+func lowerMatchInSetBranches(ctx *lowerCtx, m firewall.MatchInSet) ([][]expr.Any, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("match-in-set %q: no set registry in lowering context", m.SetName)
+	}
+	if ctx.sets == nil {
+		return nil, fmt.Errorf("match-in-set %q: no set registry in lowering context", m.SetName)
+	}
+	set, ok := ctx.sets[m.SetName]
+	if !ok {
+		return nil, fmt.Errorf("match-in-set: unknown set %q (not registered on table)", m.SetName)
+	}
+	if m.MatchField == firewall.SetFieldInputIface && ctx.hasTopologyInstances() {
+		if set.KeyType.Name != nftables.TypeIFName.Name {
+			return nil, fmt.Errorf("match-in-set %q: interface field requires ifname set type, got %q",
+				m.SetName, set.KeyType.Name)
+		}
+		if ctx.isPreL3InputOnly() {
+			exprs, err := lowerIfaceSetLookup(m, set)
+			if err != nil {
+				return nil, err
+			}
+			return [][]expr.Any{exprs}, nil
+		}
+		return lowerInputIfaceTwinLookup(ctx, set)
+	}
+	exprs, err := lowerMatchInSet(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	return [][]expr.Any{exprs}, nil
+}
+
+func (c *lowerCtx) inputHookReach() (preL3, postL3 bool) {
+	if c == nil {
+		return false, false
+	}
+	if !c.hasHooks {
+		return false, false
+	}
+	preL3 = c.hasHook(firewall.HookIngress) || c.hasHook(firewall.HookPrerouting)
+	postL3 = c.hasHook(firewall.HookInput) || c.hasHook(firewall.HookForward)
+	return preL3, postL3
+}
+
+func (c *lowerCtx) isPreL3InputOnly() bool {
+	preL3, postL3 := c.inputHookReach()
+	return preL3 && !postL3
+}
+
+func lowerInputInterfaceBranches(ctx *lowerCtx, m firewall.MatchInputInterface) ([][]expr.Any, error) {
+	if m.Name == "" {
+		return nil, errInterfaceNameMustNotBeEmpty
+	}
+	if !ctx.hasTopologyInstances() {
+		exprs, err := lowerIfaceMatch(expr.MetaKeyIIFNAME, m.Name, m.Wildcard)
+		if err != nil {
+			return nil, err
+		}
+		return [][]expr.Any{exprs}, nil
+	}
+	if ctx.isPreL3InputOnly() {
+		exprs, err := lowerIfaceMatch(expr.MetaKeyIIFNAME, m.Name, m.Wildcard)
+		if err != nil {
+			return nil, err
+		}
+		return [][]expr.Any{exprs}, nil
+	}
+	preL3, _ := ctx.inputHookReach()
+	if !m.Wildcard {
+		if !isEnslavedMember(ctx.topology, m.Name) {
+			exprs, err := lowerIfaceMatch(expr.MetaKeyIIFNAME, m.Name, false)
+			if err != nil {
+				return nil, err
+			}
+			return [][]expr.Any{exprs}, nil
+		}
+		if !preL3 {
+			kindExprs, err := lowerIfaceMatch(nftMetaIIFKIND, vrfKind, false)
+			if err != nil {
+				return nil, err
+			}
+			sdifExprs, err := lowerIfaceMatch(nftMetaSDIFNAME, m.Name, false)
+			if err != nil {
+				return nil, err
+			}
+			return [][]expr.Any{append(kindExprs, sdifExprs...)}, nil
+		}
+	}
+	return lowerInputIfaceTwinMatch(ctx, m.Name, m.Wildcard)
+}
+
+// lowerInputIfaceTwinMatch emits two mutually exclusive rules for wildcard or
+// mixed-hook input-interface matching when named network instances exist,
+// without ever emitting `iifkind != "vrf"` (kindless NICs and `lo` exit with
+// NFT_BREAK on `iifkind`).
+func lowerInputIfaceTwinMatch(ctx *lowerCtx, name string, wildcard bool) ([][]expr.Any, error) {
+	exclExprs, err := lowerIfaceExclusion(ctx, expr.MetaKeyIIFNAME, allVRFMasters(ctx.topology))
+	if err != nil {
+		return nil, err
+	}
+	iifExprs, err := lowerIfaceMatch(expr.MetaKeyIIFNAME, name, wildcard)
+	if err != nil {
+		return nil, err
+	}
+	kindExprs, err := lowerIfaceMatch(nftMetaIIFKIND, vrfKind, false)
+	if err != nil {
+		return nil, err
+	}
+	sdifExprs, err := lowerIfaceMatch(nftMetaSDIFNAME, name, wildcard)
+	if err != nil {
+		return nil, err
+	}
+	return [][]expr.Any{
+		append(exclExprs, iifExprs...),
+		append(kindExprs, sdifExprs...),
+	}, nil
+}
+
+// lowerInputIfaceTwinLookup mirrors lowerInputIfaceTwinMatch for named
+// interface-group sets (@interface-group -> MatchInSet{SetFieldInputIface}).
+func lowerInputIfaceTwinLookup(ctx *lowerCtx, set *nftables.Set) ([][]expr.Any, error) {
+	exclExprs, err := lowerIfaceExclusion(ctx, expr.MetaKeyIIFNAME, allVRFMasters(ctx.topology))
+	if err != nil {
+		return nil, err
+	}
+	iifLookup := []expr.Any{
+		&expr.Meta{Key: expr.MetaKeyIIFNAME, Register: 1},
+		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
+	}
+	kindExprs, err := lowerIfaceMatch(nftMetaIIFKIND, vrfKind, false)
+	if err != nil {
+		return nil, err
+	}
+	sdifLookup := []expr.Any{
+		&expr.Meta{Key: nftMetaSDIFNAME, Register: 1},
+		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
+	}
+	return [][]expr.Any{
+		append(exclExprs, iifLookup...),
+		append(kindExprs, sdifLookup...),
+	}, nil
+}
+
+func lowerInputNetworkInstance(ctx *lowerCtx, name string) ([]expr.Any, error) {
+	if strings.TrimSpace(name) == "" {
+		return nil, fmt.Errorf("input-network-instance name must not be empty")
+	}
+	if name == defaultNetworkInstance {
+		if !ctx.hasTopologyInstances() {
+			return nil, nil
+		}
+		return lowerIfaceExclusion(ctx, expr.MetaKeyIIFNAME, allVRFMastersAndMembers(ctx.topology))
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("input-network-instance %q: unknown network instance", name)
+	}
+	if ctx.topology == nil {
+		return nil, fmt.Errorf("input-network-instance %q: unknown network instance", name)
+	}
+	inst, ok := ctx.topology.Instance(name)
+	if !ok {
+		return nil, fmt.Errorf("input-network-instance %q: unknown network instance", name)
+	}
+	if ctx.hasHooks && ctx.hasHook(firewall.HookIngress) &&
+		!ctx.hasHook(firewall.HookPrerouting) &&
+		!ctx.hasHook(firewall.HookInput) &&
+		!ctx.hasHook(firewall.HookForward) {
+		return lowerIfaceInclusion(ctx, expr.MetaKeyIIFNAME, inst.Members)
+	}
+	return lowerIfaceMatch(expr.MetaKeyIIFNAME, inst.Name, false)
+}
+
+func lowerOutputNetworkInstance(ctx *lowerCtx, name string) ([]expr.Any, error) {
+	if strings.TrimSpace(name) == "" {
+		return nil, fmt.Errorf("output-network-instance name must not be empty")
+	}
+	if name == defaultNetworkInstance {
+		if !ctx.hasTopologyInstances() {
+			return nil, nil
+		}
+		return lowerIfaceExclusion(ctx, expr.MetaKeyOIFNAME, allVRFMastersAndMembers(ctx.topology))
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("output-network-instance %q: unknown network instance", name)
+	}
+	if ctx.topology == nil {
+		return nil, fmt.Errorf("output-network-instance %q: unknown network instance", name)
+	}
+	inst, ok := ctx.topology.Instance(name)
+	if !ok {
+		return nil, fmt.Errorf("output-network-instance %q: unknown network instance", name)
+	}
+	return lowerIfaceInclusion(ctx, expr.MetaKeyOIFNAME, vrfMasterAndMembers(inst))
+}
+
+func allVRFMasters(topo *firewall.NetworkTopology) []string {
+	if topo == nil {
+		return nil
+	}
+	if len(topo.Instances) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(topo.Instances))
+	out := make([]string, 0, len(topo.Instances))
+	for i := range topo.Instances {
+		name := topo.Instances[i].Name
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func allVRFMastersAndMembers(topo *firewall.NetworkTopology) []string {
+	if topo == nil {
+		return nil
+	}
+	if len(topo.Instances) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(topo.Instances)*2)
+	var out []string
+	add := func(name string) {
+		if name == "" {
+			return
+		}
+		if _, ok := seen[name]; ok {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	for i := range topo.Instances {
+		add(topo.Instances[i].Name)
+		for _, member := range topo.Instances[i].Members {
+			add(member)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func vrfMasterAndMembers(inst firewall.NetworkInstanceTopology) []string {
+	seen := make(map[string]struct{}, 1+len(inst.Members))
+	out := make([]string, 0, 1+len(inst.Members))
+	if inst.Name != "" {
+		seen[inst.Name] = struct{}{}
+		out = append(out, inst.Name)
+	}
+	for _, member := range inst.Members {
+		if member == "" {
+			continue
+		}
+		if _, ok := seen[member]; ok {
+			continue
+		}
+		seen[member] = struct{}{}
+		out = append(out, member)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func isEnslavedMember(topo *firewall.NetworkTopology, name string) bool {
+	if topo == nil {
+		return false
+	}
+	for i := range topo.Instances {
+		if slices.Contains(topo.Instances[i].Members, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func lowerIfaceInclusion(ctx *lowerCtx, key expr.MetaKey, names []string) ([]expr.Any, error) {
+	if len(names) == 0 {
+		// No interface can match an empty device name.
+		return []expr.Any{
+			&expr.Meta{Key: key, Register: 1},
+			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: make([]byte, 16)},
+		}, nil
+	}
+	if len(names) == 1 {
+		return lowerIfaceMatch(key, names[0], false)
+	}
+	set, err := addAnonIfaceSet(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	return []expr.Any{
+		&expr.Meta{Key: key, Register: 1},
+		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
+	}, nil
+}
+
+func lowerIfaceExclusion(ctx *lowerCtx, key expr.MetaKey, names []string) ([]expr.Any, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if len(names) == 1 {
+		if len(names[0]) > ifaceNameMaxLen {
+			return nil, fmt.Errorf("interface name %q exceeds %d-byte kernel limit", names[0], ifaceNameMaxLen)
+		}
+		return []expr.Any{
+			&expr.Meta{Key: key, Register: 1},
+			&expr.Cmp{Op: expr.CmpOpNeq, Register: 1, Data: ifnameBytes(names[0])},
+		}, nil
+	}
+	set, err := addAnonIfaceSet(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	return []expr.Any{
+		&expr.Meta{Key: key, Register: 1},
+		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name, Invert: true},
+	}, nil
+}
+
+func addAnonIfaceSet(ctx *lowerCtx, names []string) (*nftables.Set, error) {
+	if ctx == nil {
+		return nil, errNetworkInstanceSetRequiresCtx
+	}
+	if ctx.conn == nil {
+		return nil, errNetworkInstanceSetRequiresCtx
+	}
+	if ctx.table == nil {
+		return nil, errNetworkInstanceSetRequiresCtx
+	}
+	elems := make([]nftables.SetElement, len(names))
+	for i, name := range names {
+		if name == "" {
+			return nil, errInterfaceNameMustNotBeEmpty
+		}
+		if len(name) > ifaceNameMaxLen {
+			return nil, fmt.Errorf("interface name %q exceeds %d-byte kernel limit", name, ifaceNameMaxLen)
+		}
+		elems[i] = nftables.SetElement{Key: ifnameBytes(name)}
+	}
+	set := &nftables.Set{
+		Table:        ctx.table,
+		Anonymous:    true,
+		Constant:     true,
+		KeyType:      nftables.TypeIFName,
+		KeyByteOrder: binaryutil.NativeEndian,
+	}
+	if err := ctx.conn.AddSet(set, elems); err != nil {
+		return nil, fmt.Errorf("add anonymous interface set: %w", err)
+	}
+	return set, nil
 }
 
 // payloadLayout says where in the packet a match reads its value, and
@@ -1335,7 +1852,10 @@ type payloadLayout struct {
 // prefix match, so it owes the same nfproto guard in an inet table;
 // nfprotoGuard carries why.
 func lowerMatchInSet(ctx *lowerCtx, m firewall.MatchInSet) ([]expr.Any, error) {
-	if ctx == nil || ctx.sets == nil {
+	if ctx == nil {
+		return nil, fmt.Errorf("match-in-set %q: no set registry in lowering context", m.SetName)
+	}
+	if ctx.sets == nil {
 		return nil, fmt.Errorf("match-in-set %q: no set registry in lowering context", m.SetName)
 	}
 	set, ok := ctx.sets[m.SetName]
@@ -1460,6 +1980,8 @@ func lowerAction(ctx *lowerCtx, a firewall.Action, nfproto byte) ([]expr.Any, er
 		return []expr.Any{&expr.FlowOffload{Name: v.FlowtableName}}, nil
 	case firewall.SetCtHelper:
 		return lowerSetCtHelper(v)
+	case firewall.SetCtZone:
+		return lowerSetCtZone(v)
 	case firewall.SNAT:
 		return lowerSNAT(v)
 	case firewall.DNAT:
@@ -1578,6 +2100,34 @@ func lowerSetCtHelper(a firewall.SetCtHelper) ([]expr.Any, error) {
 		return nil, fmt.Errorf("ct helper assignment: object name required")
 	}
 	return []expr.Any{&expr.Objref{Type: int(unix.NFT_OBJECT_CT_HELPER), Name: a.Name}}, nil
+}
+
+// lowerSetCtZone lowers firewall.SetCtZone to an Immediate loading the 16-bit
+// native-endian zone ID into register 1 followed by expr.Ct{Key: CtKeyZONE,
+// SourceRegister: true, Direction: ...} (IP_CT_DIR_ORIGINAL=0 or
+// IP_CT_DIR_REPLY=1). Linux nft_ct_set_eval reads the 16-bit zone in host
+// byte order.
+func lowerSetCtZone(a firewall.SetCtZone) ([]expr.Any, error) {
+	if a.Zone == 0 {
+		return nil, errCtZoneMustBeNonZero
+	}
+	var dir uint32
+	switch a.Direction {
+	case firewall.CtZoneDirOriginal:
+		dir = 0
+	case firewall.CtZoneDirReply:
+		dir = 1
+	case firewall.CtZoneDirBoth:
+		return nil, errCtZoneBothDirectionUnsupported
+	default:
+		return nil, fmt.Errorf("ct zone: invalid direction %d", a.Direction)
+	}
+	zoneBytes := make([]byte, 2)
+	binary.NativeEndian.PutUint16(zoneBytes, a.Zone)
+	return []expr.Any{
+		&expr.Immediate{Register: 1, Data: zoneBytes},
+		&expr.Ct{Register: 1, SourceRegister: true, Key: expr.CtKeyZONE, Direction: dir},
+	}, nil
 }
 
 // lowerCtHelper builds the ct helper object for table t. L3Proto stays zero

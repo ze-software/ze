@@ -337,6 +337,7 @@ rules quietly.
 |----------|----------------|------|-----------------|
 | firewall engine | `firewall` | `tableNamePrefix + name` | `ParseFirewallConfig` |
 | conntrack helpers | `conntrack-helpers` | `ze_conntrack_helpers`, `ze_conntrack_helpers_ip` | `conntrackHelperTableInet`, `conntrackHelperTableIP` |
+| VRF conntrack zones | `vrf-conntrack` | `ze_vrf_conntrack` | `vrfConntrackTableName` |
 | policy-routes | `policy-routes` | `ze_pr` | `policyRoutingTable` |
 | copp | `copp` | `ze_copp` | `coppTableName` |
 | ddos-local | `ze_ddos-local` | `ze_ddos-local` | `tableName` |
@@ -353,6 +354,7 @@ rules quietly.
 
 <!-- source: internal/component/firewall/registry.go -- RegisterTables -->
 <!-- source: internal/component/firewall/conntrack_helpers.go -- conntrackHelperTableInet -->
+<!-- source: internal/component/firewall/conntrack_zones.go -- vrfConntrackTableName, BuildVRFConntrackTables -->
 <!-- source: internal/component/firewall/plugins/wireguard/table.go -- tableName, buildTables, buildTablesFromTree -->
 <!-- source: internal/component/firewall/plugins/wireguard/register_tables.go -- init -->
 <!-- source: internal/component/firewall/plugins/wireguard/register.go -- init, runWireguardPlugin -->
@@ -392,8 +394,9 @@ merged into the VRRP owner table, giving one kernel table two owners' base
 chains. Each producer above therefore reserves its own
 names with `firewall.MustReserveTableNames(owner, control, names...)`, called
 from the `init()` of its own `register_tables.go` (the firewall engine reserves
-the conntrack-helper tables from `register.go`, and the iface kernel backend
-reserves `ze_iface_rpf`, which it writes without the registry). The firewall
+the conntrack-helper and VRF conntrack-zone tables from `register.go`, and the
+iface kernel backend reserves `ze_iface_rpf`, which it writes without the
+registry). The firewall
 component holds no list of producers: a producer that is compiled out reserves
 nothing, and it then installs no table for an operator table of that name to
 merge with.
@@ -810,3 +813,47 @@ the per-test tmpfs directory, which is the same directory the driver reads
 **nft 1.1.1 renders a MASKED source-address match raw.** `ip saddr
 192.0.2.0/24` becomes `@nh,96,32 & 0xffffff00 == 0xc0000200`. Only an unmasked
 literal renders cooked. A version-robust `.ci` assertion matches either form.
+
+## VRF conntrack zones (`ze_vrf_conntrack`) and `sdifname` lowering
+
+When at least one named `network instance` is configured on the `kernel`
+backend (`network-instance` declares `ConfigNeeds` pulling `firewall` even when
+`firewall {}` and `system conntrack {}` are absent), the firewall engine
+builds and reserves `table inet ze_vrf_conntrack` under owner `vrf-conntrack`
+(`BuildVRFConntrackTables`). Each named instance gets an `ifname` set
+`vrf_zone_<tableID>` holding its VRF master and resolved member interfaces,
+matched in:
+
+1. `prerouting` (`filter`, priority `-300`, policy `accept`): sets `ct original
+   zone set <tableID>` so Pass 1 (member `iifname`) and Pass 2 (after
+   `vrf_l3_rcv` invokes `nf_reset_ct`, VRF master `iifname`) both keep the
+   original flow in the instance's 16-bit zone.
+2. `output` (`filter`, priority `-300`, policy `accept`): sets `ct original zone
+   set <tableID>` on `oifname` for locally originated instance traffic.
+3. `postrouting` (`nat`, priority `100`, policy `accept`, empty): registers the
+   `inet` NAT hook so reply tuples kept in `zone 0` trigger kernel tuple
+   reallocation instead of collision drops when two VRFs carry overlapping
+   RFC1918 flows.
+
+The nftables backend lowers `SetCtZone` to a 16-bit native-endian immediate
+load plus `expr.Ct{Key: expr.CtKeyZONE, SourceRegister: true}` with 1-byte
+`NFTA_CT_DIRECTION` (enabled by `google-nftables-ct-zone-direction.patch`).
+Because `ze_vrf_conntrack` owns the `vrf-conntrack` registration inside the
+firewall engine, `flush-on-shutdown` and reload withdrawal tear it down
+uniformly when all named instances are removed or the daemon stops cleanly.
+
+For post-L3MDEV `input-interface` and `network-instance` matches, `lower_linux.go`
+never emits `meta iifkind != "vrf"` (kindless NICs and `lo` exit with
+`NFT_BREAK`). Exact enslaved members use `meta iifkind == "vrf"` plus
+`meta sdifname` (`nftMetaSDIFNAME = 34`); wildcard, `@interface-group`
+(`MatchInSet{SetFieldInputIface}`), and mixed-hook chains expand into two
+mutually exclusive twin rules (`meta iifname != { <VRF masters> }` + `meta iifname`
+and `meta iifkind == "vrf"` + `meta sdifname`). `readback_linux.go` collapses
+consecutive split rules by `Rule.UserData` (`isConsecutiveSplitTerm`) and
+`collectChainCounters` deduplicates `_ze_dyn_` helper jump targets so drift
+checks stay clean and each packet counts once.
+<!-- source: internal/component/firewall/conntrack_zones.go -- BuildVRFConntrackTables, vrfConntrackOwner, vrfConntrackTableName -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- nftMetaSDIFNAME, lowerInputNetworkInstance, lowerOutputNetworkInstance, lowerInputInterfaceBranches, lowerSetCtZone -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- collectChainCounters -->
+<!-- source: internal/plugins/firewall/nft/readback_linux.go -- raiseTableChains, isConsecutiveSplitTerm -->
+<!-- test: internal/plugins/firewall/nft/network_instance_integration_linux_test.go -- TestNetworkInstanceFirewallEndToEndNetNS, TestVRFConntrackZonesCollisionNetNS -->
