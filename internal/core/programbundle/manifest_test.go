@@ -103,14 +103,14 @@ func TestValidateArchiveAcceptsValidZstdAndPlainTar(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := []tarTestEntry{
-		{name: "./", typeflag: tar.TypeDir, mode: 0o755},
-		{name: "./bin/", typeflag: tar.TypeDir, mode: 0o755},
-		{name: "./lib/", typeflag: tar.TypeDir, mode: 0o755},
-		{name: "./bin/example-daemon", typeflag: tar.TypeReg, mode: 0o755, body: payload},
-		{name: "./lib/ld-linux.so.2", typeflag: tar.TypeReg, mode: 0o755, body: payload},
-		{name: "./lib/libexample.so", typeflag: tar.TypeSymlink, mode: 0o777, linkname: "libexample.so.1"},
-		{name: "./lib/libexample.so.1", typeflag: tar.TypeReg, mode: 0o644, body: payload},
-		{name: "./manifest.json", typeflag: tar.TypeReg, mode: 0o644, body: manifestData},
+		{name: "bin/", typeflag: tar.TypeDir, mode: 0o755},
+		{name: "lib/", typeflag: tar.TypeDir, mode: 0o755},
+		{name: "licences/", typeflag: tar.TypeDir, mode: 0o755},
+		{name: "bin/example-daemon", typeflag: tar.TypeReg, mode: 0o755, body: payload},
+		{name: "lib/ld-linux.so.2", typeflag: tar.TypeReg, mode: 0o755, body: payload},
+		{name: "lib/libexample.so", typeflag: tar.TypeSymlink, mode: 0o777, linkname: "libexample.so.1"},
+		{name: "lib/libexample.so.1", typeflag: tar.TypeReg, mode: 0o644, body: payload},
+		{name: ManifestFileName, typeflag: tar.TypeReg, mode: 0o644, body: manifestData},
 	}
 
 	dir := t.TempDir()
@@ -151,6 +151,20 @@ func TestValidateArchiveRefusesPackerHazardsAndMismatches(t *testing.T) {
 		entries []tarTestEntry
 		wantErr string
 	}{
+		{
+			name: "dot-slash root dir refused",
+			entries: append([]tarTestEntry{
+				{name: "./", typeflag: tar.TypeDir, mode: 0o755},
+			}, base...),
+			wantErr: "image packer compatibility",
+		},
+		{
+			name: "dot-slash prefix refused",
+			entries: append(slicesCopy(base), tarTestEntry{
+				name: "./bin/extra", typeflag: tar.TypeReg, mode: 0o755, body: payload,
+			}),
+			wantErr: "image packer compatibility",
+		},
 		{
 			name: "hard link refused",
 			entries: append(slicesCopy(base), tarTestEntry{

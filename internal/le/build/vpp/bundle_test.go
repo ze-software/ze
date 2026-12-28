@@ -232,6 +232,31 @@ func TestBundleArchiveHoldsOnlyWhatThePackerKeeps(t *testing.T) {
 		wantErr string
 	}{
 		{
+			name: "dot-slash root dir refused",
+			extra: func(tw *tar.Writer) {
+				if err := tw.WriteHeader(&tar.Header{
+					Name: "./", Typeflag: tar.TypeDir, Mode: 0o755,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: "image packer compatibility",
+		},
+		{
+			name: "dot-slash prefix refused",
+			extra: func(tw *tar.Writer) {
+				if err := tw.WriteHeader(&tar.Header{
+					Name: "./lib/prefixed.so", Typeflag: tar.TypeReg, Mode: 0o644, Size: 1,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tw.Write([]byte("x")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: "image packer compatibility",
+		},
+		{
 			name: "hard link refused",
 			extra: func(tw *tar.Writer) {
 				if err := tw.WriteHeader(&tar.Header{

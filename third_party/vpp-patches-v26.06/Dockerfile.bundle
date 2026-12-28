@@ -314,7 +314,7 @@ manifest_bytes = json.dumps(manifest, indent=2).encode() + b"\n"
 (out_dir / "manifest.json").write_bytes(manifest_bytes)
 PY
 
-RUN tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --format=gnu -C /bundle -cf - . \
+RUN (cd /bundle && tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --format=gnu -cf - bin lib licences manifest.json) \
     | zstd -19 --threads=0 -o /out/vpp-bundle.tar.zst
 
 FROM scratch

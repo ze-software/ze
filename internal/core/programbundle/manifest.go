@@ -271,12 +271,9 @@ func validateTarStream(tr *tar.Reader, archivePath string) (*Manifest, error) {
 }
 
 func readTarEntry(tr *tar.Reader, hdr *tar.Header, seen map[string]observedEntry, manifestBytes *[]byte) error {
-	clean, isRootDir, err := cleanArchivePath(hdr.Name, hdr.Typeflag == tar.TypeDir)
+	clean, err := cleanArchivePath(hdr.Name, hdr.Typeflag == tar.TypeDir)
 	if err != nil {
 		return err
-	}
-	if isRootDir {
-		return nil
 	}
 	switch hdr.Typeflag {
 	case tar.TypeDir:
@@ -376,24 +373,21 @@ func matchObservedEntries(manifest *Manifest, seen map[string]observedEntry) err
 	return nil
 }
 
-func cleanArchivePath(raw string, isDir bool) (clean string, isRootDir bool, err error) {
-	if isDir && (raw == "." || raw == "./") {
-		return ".", true, nil
+func cleanArchivePath(raw string, isDir bool) (string, error) {
+	if raw == "." {
+		return "", fmt.Errorf("program bundle archive contains dot-slash path %q (refused for image packer compatibility)", raw)
 	}
-	trimmed := strings.TrimPrefix(raw, "./")
+	if strings.HasPrefix(raw, "./") {
+		return "", fmt.Errorf("program bundle archive contains dot-slash path %q (refused for image packer compatibility)", raw)
+	}
+	trimmed := raw
 	if isDir {
 		trimmed = strings.TrimSuffix(trimmed, "/")
-		if trimmed == "" {
-			return ".", true, nil
-		}
-		if trimmed == "." {
-			return ".", true, nil
-		}
 	}
 	if err := validateRelPath(trimmed); err != nil {
-		return "", false, fmt.Errorf("program bundle archive path %q: %w", raw, err)
+		return "", fmt.Errorf("program bundle archive path %q: %w", raw, err)
 	}
-	return trimmed, false, nil
+	return trimmed, nil
 }
 
 func validateRelPath(p string) error {
