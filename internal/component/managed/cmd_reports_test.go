@@ -436,7 +436,7 @@ func TestFleetDeviceReportsUnnarrowed(t *testing.T) {
 // VALIDATES: the row answers an empty list.
 // PREVENTS: "components":null, which a reader of the list cannot iterate.
 func TestFleetHealthRowComponentsNeverNull(t *testing.T) {
-	device := managedhub.ManagedDevice{ManagedDeviceRecord: managedhub.ManagedDeviceRecord{Name: "edge-01"}, Declared: true}
+	device := managedhub.ManagedDevice{Name: "edge-01", Declared: true}
 	device.Health = &managedhub.ManagedHealthSnapshot{
 		Report: fleet.HealthReport{Status: fleet.HealthStatusHealthy, CheckedAt: "2026-11-26T10:01:00Z"},
 	}
