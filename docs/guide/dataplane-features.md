@@ -214,6 +214,7 @@ annotation are not restricted by this walk.
 | `/interface/xfrm/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/policy/address-group/external` | `interface backend` | `kernel` |
 | `/routing/table/static/route/local` | `interface backend` | `kernel` |
+| `/rsvp-te/bypass` | `interface backend` | `kernel` |
 | `/traffic/control/interface/qdisc/rate` | `traffic control backend` | `kernel` |
 
 ## Backend Verifier Limits

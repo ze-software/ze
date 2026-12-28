@@ -475,21 +475,29 @@ One swap or pop entry becomes two VPP routes, one per value of the S bit
 | Pop, no next hop (VRF DEAG, `TableID` in `1000..1999` or `254`) | payload of the FEC's family, a DEAG lookup in `vppTableOf(e.TableID, srv6TableID)` (`FibPath.TableID` preserved via `hasIPTable: true`) | payload MPLS, a lookup in MPLS table 0 |
 | Pop with neither next hop nor FEC | refused, naming RFC 3032 Section 2.2 | refused |
 
-Every label path is sent with `sw_if_index` ~0 (no interface): VPP treats any
-other value as an attached next hop on that interface, and 0 is `local0`. VPP
-looks the next hop of such a path up in the IP table the path names, so a swap,
-a pop via N, and a default egress pop (`TableID == 0`, `hasIPTable: false`) name
-the IP table `fib.vpp.table-id` selects. A VRF `OpPop` (`e.TableID != 0`) sets
-`hasIPTable: true` and `FibPath.TableID = vppTableOf(e.TableID, f.srv6TableID)`
-so `govppMPLSBackend.addLabelRoutes` preserves that VRF IP table instead of
-overwriting it with `b.tableID`.
+For a swap or penultimate pop naming a next hop `N`,
+`govppMPLSBackend.addLabelRoutes` resolves `N` in the IP table selected below
+(`r.ipTableID`) via `IPRouteLookupV2` (`resolveNextHopSwIfIndex`): when VPP
+holds a normal unlabeled path with an outgoing interface (`FIB_API_PATH_TYPE_NORMAL`,
+`NLabels == 0`), it sends an attached next-hop (`sw_if_index`, `TableID` 0) so
+VPP stacks MPLS label imposition directly onto the `VNET_LINK_MPLS` adjacency
+instead of leaving recursive MPLS label stacks unresolved (`dpo-drop mpls`) over
+plain IP neighbor/interface routes. When no attached normal path exists (such
+as recursive LSP-over-LSP resolution, an egress pop with no next hop, or a VRF
+DEAG lookup), the label path carries `sw_if_index` ~0 (no interface: VPP treats
+any other value as an attached next hop on that interface, and 0 is `local0`)
+and names the IP table `fib.vpp.table-id` selects (or `vppTableOf(e.TableID,
+f.srv6TableID)` when `e.TableID != 0`, preserved via `hasIPTable: true`).
+<!-- source: internal/plugins/fib/vpp/mpls.go -- govppMPLSBackend.addLabelRoutes, govppMPLSBackend.resolveNextHopSwIfIndex, labelPath -->
 <!-- test: internal/plugins/fib/vpp/tables_test.go TestVPPLabelSwapPathNamesMainTable -->
 <!-- test: internal/plugins/fib/vpp/l3vpn_test.go TestVPPL3VPNLabelRoute -->
+<!-- test: internal/plugins/fib/vpp/rfc3032_mplsentry_test.go TestFibVPPLabelSwapResolvesAttachedInterface -->
 Every imposed label is uniform mode, so VPP copies the TTL rather than writing
 a fixed one; the labeled best-change push uses uniform mode too. In VPP v26.06
 the uniform disposition is inserted only for attached-next-hop and lookup
-(DEAG) paths, so an egress pop copies the TTL back into the IP packet, while a
-penultimate pop via a bare next hop (a recursive path) pops without copying it.
+(DEAG) paths, so an egress pop (and any directly connected penultimate pop
+promoted via `resolveNextHopSwIfIndex`) copies the TTL back, while an
+unresolved recursive pop via a bare next hop pops without copying it.
 
 VPP has no per-route MTU, so neither a label entry's `PathMTU` on
 `(mpls-fib, entry)` nor a labeled ingress route's `BestChangeEntry.PathMTU`

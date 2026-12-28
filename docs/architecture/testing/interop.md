@@ -1975,8 +1975,10 @@ veth, and captures the label-swapped `0x8847` frame on `keep0`'s peer veth.
 The `vpp-iface` RSVP-TE transit swap scenario (`rsvpte-transit-swap`) runs in
 its own VPP and two peer containers (`peerA` and `peerB`) connected by moved
 veth pairs (`NET_ADMIN` only, `af_packet_plugin.so`, `linux_cp_plugin.so`, and
-`linux_nl_plugin.so`), with `up0` (`10.91.1.1/24`) and `dn0` (`10.91.2.1/24`)
-configured with `mpls { enabled true }` on `backend vpp` and
+`linux_nl_plugin.so`), with VPP v26.06 patch `0113` redirecting outbound IPv4
+`ip4-punt` frames (including RSVP Router Alert IP options) from LCP host TAPs
+to their paired physical interfaces and `up0` (`10.91.1.1/24`) and `dn0`
+(`10.91.2.1/24`) configured with `mpls { enabled true }` on `backend vpp` and
 `rsvp-te { router-id 10.91.1.1; refresh-period 2; interface up0/dn0 }`. `peerA`
 sends a raw IPv4 protocol-46 Router Alert `PATH` frame (`buildRSVPPathFrame`)
 toward `10.91.9.1/32` with strict ERO (`10.91.1.1 -> 10.91.2.2 -> 10.91.9.1`),
@@ -1995,6 +1997,7 @@ tear, both VPP MPLS table 0 and `ze show mpls forwarding` withdraw `L_in`, and
 a follow-up `L_in` `0x8847` frame is dropped.
 <!-- source: internal/le/test/deployment/vppifacersvpte.go -- standaloneLab.proveRSVPTESwap -->
 <!-- source: internal/le/test/deployment/vppifacersvpte_wire.go -- buildRSVPPathFrame, buildRSVPResvFrame, buildRSVPPathTearFrame, decodeMPLSStack, vppMPLSFIBHasSwap -->
+<!-- source: third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch -- lcp_itf_pair_add, lcp_itf_pair_del -->
 
 The `ze-restart` scenario stops Ze while VPP keeps running. The first Ze makes a
 dummy, a VLAN on it, a GRE, two IPIP and two VXLAN tunnels, and a WireGuard

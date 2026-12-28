@@ -122,8 +122,8 @@ No wire format, RPC message, EventBus event, or persisted state format changes i
 ### Assumptions
 | ID | Assumption | Basis | If wrong | Validated by | Status |
 |----|-----------|-------|----------|--------------|--------|
-| A-1 | Annotating `list bypass` in `ze-rsvp-te-conf.yang` with `ze:backend "kernel"` cleanly prunes `/rsvp-te/bypass` under `LoadConfigForStart` without stopping `rsvp-te` (`HoldsBoot: false`) | Verified `internal/component/config/dataplane_start_exclude.go` (`excludeDataPlaneMismatches`) and `internal/plugins/rsvpte/register.go` (no `HoldsBoot`) | `excludeDataPlaneMismatches` refuses the whole config if a subtree list pruning bug occurs | `internal/plugins/rsvpte` unit test and `test/vpp/vpp-rsvpte-bypass-refused.ci` | unvalidated |
-| A-2 | The pinned VPP v26.06 image built by `le` loads `linux_cp_plugin.so` and `af_packet_plugin.so` and punts IPv4 IP-option (Router Alert `0x94`) protocol-46 frames through LCP TAPs to Linux sockets | Verified `mpls-tap-reuse` already runs with `linuxCP: true, writable: true` in `vppifacescenarios.go` and `linux-cp` xconnects IPv4 TAP traffic in `lcp_interface.c` | If VPP v26.06 `ip4-input` drops Router Alert options on punting or LCP TAPs, diagnose whether `mpls-enable` or option punting blocks it rather than faking signaling | Live `rsvpte-transit-swap` run on Linux (`Rex Claude`) | unvalidated |
+| A-1 | Annotating `list bypass` in `ze-rsvp-te-conf.yang` with `ze:backend "kernel"` cleanly prunes `/rsvp-te/bypass` under `LoadConfigForStart` without stopping `rsvp-te` (`HoldsBoot: false`) | Verified `internal/component/config/dataplane_start_exclude.go` (`excludeDataPlaneMismatches`) and `internal/plugins/rsvpte/register.go` (no `HoldsBoot`) | `excludeDataPlaneMismatches` refuses the whole config if a subtree list pruning bug occurs | `internal/plugins/rsvpte` (`TestRSVPTEBypassRefusedOnVPPBackend`, `1f4c05736a`) and `test/vpp/vpp-rsvpte-bypass-refused.ci` (80/80 stress locally + PASS 1/1 on Linux `Rex Claude` at `0924835b7c`) | confirmed |
+| A-2 | The pinned VPP v26.06 image built by `le` loads `linux_cp_plugin.so` and `af_packet_plugin.so` and punts IPv4 IP-option (Router Alert `0x94`) protocol-46 frames through LCP TAPs to Linux sockets | Verified `mpls-tap-reuse` already runs with `linuxCP: true, writable: true` in `vppifacescenarios.go` and `linux-cp` xconnects IPv4 TAP traffic in `lcp_interface.c` | If VPP v26.06 `ip4-input` drops Router Alert options on punting or LCP TAPs, diagnose whether `mpls-enable` or option punting blocks it rather than faking signaling | Live `rsvpte-transit-swap` on Linux (`Rex Claude`, `0924835b7c`, PASS in 28s). Caught two real VPP v26.06 issues and fixed both: (1) upstream `lcp_interface.c` lacked `host -> phy` `ip4-punt` redirect for outbound Router Alert options on LCP TAPs -> fixed by Apache-2.0 patch `0113` (`5d0bd00384`, `3e191596a0`); (2) `fib-vpp` recursive `SwIfIndex == ~0` MPLS swaps resolved to `dpo-drop mpls` over plain neighbor routes -> fixed by `resolveNextHopSwIfIndex` (`IPRouteLookupV2`) in `0924835b7c` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation |
@@ -150,9 +150,9 @@ No wire format, RPC message, EventBus event, or persisted state format changes i
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestRSVPTEBypassRefusedOnVPPBackend` (validate/commit/reload + `LoadConfigForStart` exclusion + `tunnel/fast-reroute` allowed on `vpp` + `bypass` allowed on `kernel`) | `internal/plugins/rsvpte` | AC-1, AC-2 | |
-| Existing private-table push refusal test | `internal/plugins/fib/vpp` (`apply_test.go`) | AC-3 (preserved existing test) | |
-| RSVP-TE wire `PATH`/`RESV`/`PathTear` packet helpers & `vppctl show mpls fib` parser unit tests + `standaloneScenarios` checks | `internal/le/test/deployment` (`vppiface_test.go` and new test file) | AC-4 harness correctness | |
+| `TestRSVPTEBypassRefusedOnVPPBackend` (validate/commit/reload + `LoadConfigForStart` exclusion + `tunnel/fast-reroute` allowed on `vpp` + `bypass` allowed on `kernel`) | `internal/plugins/rsvpte` | AC-1, AC-2 | pass |
+| Existing private-table push refusal test + `TestFibVPPLabelSwapResolvesAttachedInterface` | `internal/plugins/fib/vpp` (`apply_test.go`, `rfc3032_mplsentry_test.go`) | AC-3, AC-4 | pass |
+| RSVP-TE wire `PATH`/`RESV`/`PathTear` packet helpers & `vppctl show mpls fib` parser unit tests (`TestRSVPTESwapVPPAndForwardingMatchers`) + `standaloneScenarios` checks | `internal/le/test/deployment` (`vppiface_test.go`, `vppifacersvpte_test.go`) | AC-4 harness correctness | pass |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -162,25 +162,25 @@ No wire format, RPC message, EventBus event, or persisted state format changes i
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `vpp-rsvpte-bypass-refused` | `test/vpp/vpp-rsvpte-bypass-refused.ci` | Real `ze` daemon with `interface { backend vpp }` refuses `rsvp-te bypass` on validate and SIGHUP reload, boots cleanly via `ze start` excluding `rsvp-te/bypass` with `doctor-dataplane-mismatch` in `ze show doctor`, and accepts `rsvp-te tunnel ... fast-reroute` (AC-1, AC-2) | |
-| `vpp-mpls-forwarding-show` & `vpp-mpls-push` | `test/vpp/vpp-mpls-forwarding-show.ci`, `test/vpp/vpp-mpls-push.ci` | Existing GoVPP stub MPLS forwarding/push regression coverage | |
+| `vpp-rsvpte-bypass-refused` | `test/vpp/vpp-rsvpte-bypass-refused.ci` | Real `ze` daemon with `interface { backend vpp }` refuses `rsvp-te bypass` on validate and SIGHUP reload, boots cleanly via `ze start` excluding `rsvp-te/bypass` with `doctor-dataplane-mismatch` in `ze show doctor`, and accepts `rsvp-te tunnel ... fast-reroute` (AC-1, AC-2) | pass (80/80 stress + Linux Rex Claude PASS 1/1) |
+| `vpp-mpls-forwarding-show` & `vpp-mpls-push` | `test/vpp/vpp-mpls-forwarding-show.ci`, `test/vpp/vpp-mpls-push.ci` | Existing GoVPP stub MPLS forwarding/push regression coverage | pass (existing) |
 
 ### Interop & Live VPP Deployment Tests (Scope: protocol)
 | Scenario | Directory / Command | Peer / Data Plane | What It Proves | Status |
 |----------|---------------------|-------------------|----------------|--------|
-| `rsvpte-transit-swap` | `internal/le/test/deployment` (`./le test deployment vpp`) | Peer Linux containers (`peerA`, `peerB`) + real Ze (`rsvp-te`, `fib-vpp`, `linux-cp`) + real VPP v26.06 | End-to-end RFC 3209 protocol-46 `PATH`/`RESV`/`PathTear` signaling, MPLS table 0 `eos`/`neos` `OpSwap`, `ze show mpls forwarding`, EOS=1 (`TTL 64->63`) and EOS=0 wire forwarding, negative label drop, and teardown withdrawal (AC-4) | |
+| `rsvpte-transit-swap` | `internal/le/test/deployment` (`ZE_VPP_IFACE_SCENARIO=rsvpte-transit-swap ./le test deployment vpp-iface`) | Peer Linux containers (`peerA`, `peerB`) + real Ze (`rsvp-te`, `fib-vpp`, `linux-cp`) + real VPP v26.06 | End-to-end RFC 3209 protocol-46 `PATH`/`RESV`/`PathTear` signaling, MPLS table 0 `eos`/`neos` `OpSwap`, `ze show mpls forwarding`, EOS=1 (`TTL 64->63`) and EOS=0 wire forwarding, negative label drop, and teardown withdrawal (AC-4) | pass (live Rex Claude VPP v26.06, 28s) |
 
 ## Integration Checklist
-- [ ] Annotate `list bypass` in `internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang` with `ze:backend "kernel";` and confirm `container fast-reroute` stays unannotated so VPP head-end local-protection requests still validate cleanly.
-- [ ] Re-verify `internal/component/config/backend_gate_test.go` (`WalkForAnnotations`) accepts `"kernel"` on `ze-rsvp-te-conf.yang`.
-- [ ] Add unit tests under `internal/plugins/rsvpte` and `test/vpp/vpp-rsvpte-bypass-refused.ci`; run `./le test unit pkg path ./internal/plugins/rsvpte/` and `./le test unit pkg path ./internal/component/config/` and verify `vpp-rsvpte-bypass-refused.ci` on Linux (`Rex Claude`).
-- [ ] Implement the `rsvpte-transit-swap` scenario under `internal/le/test/deployment`, wire it into `vppifacescenarios.go`, update `vppiface_test.go`, and prove `rsvpte-transit-swap` live against real VPP v26.06 on `Rex Claude` (`./le test deployment vpp` / targeted proof scenario + stress repeatability).
-- [ ] Confirm `./le test unit pkg path ./internal/plugins/fib/vpp/` remains green with no unintended modifications to `internal/plugins/fib/vpp`.
+- [x] Annotate `list bypass` in `internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang` with `ze:backend "kernel";` and confirm `container fast-reroute` stays unannotated so VPP head-end local-protection requests still validate cleanly.
+- [x] Re-verify `internal/component/config/backend_gate_test.go` (`WalkForAnnotations`) accepts `"kernel"` on `ze-rsvp-te-conf.yang`.
+- [x] Add unit tests under `internal/plugins/rsvpte` and `test/vpp/vpp-rsvpte-bypass-refused.ci`; run `./le test unit pkg path ./internal/plugins/rsvpte/` and `./le test unit pkg path ./internal/component/config/` and verify `vpp-rsvpte-bypass-refused.ci` on Linux (`Rex Claude`).
+- [x] Implement the `rsvpte-transit-swap` scenario under `internal/le/test/deployment`, wire it into `vppifacescenarios.go`, update `vppiface_test.go`, and prove `rsvpte-transit-swap` live against real VPP v26.06 on `Rex Claude` (fixing LCP host TAP `ip4-punt` via patch `0113` and `fib-vpp` attached-interface swap resolution via `IPRouteLookupV2`).
+- [x] Confirm `./le test unit pkg path ./internal/plugins/fib/vpp/` remains green and preserves `applyLabelEntryLocked` runtime refusal (with attached-interface resolution in `mpls.go` required for live VPP v26.06 swap forwarding).
 
 ## Documentation Update Checklist
-- [ ] Update `docs/architecture/mpls/mpls-kernel.md` (`Label entries on VPP`) to note `rsvp-te bypass` is now also refused at verify/validate/reload by `ze:backend "kernel"` alongside `fib-vpp`'s runtime refusal.
-- [ ] Update `docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md` (`Decision: local repair moves data and control traffic`) and `docs/guide/rsvp-te.md` to document that `rsvp-te bypass` requires `interface backend kernel` while `tunnel fast-reroute` remains valid on VPP head-ends.
-- [ ] Update `docs/architecture/rsvpte/mpls-rsvp-te.md` (`Dataplane`, `Interop evidence`) and `docs/architecture/testing/interop.md` with the live real-VPP v26.06 `rsvpte-transit-swap` signaling + `0x8847` forwarding proof.
+- [x] Update `docs/architecture/mpls/mpls-kernel.md` (`Label entries on VPP`) to note `rsvp-te bypass` is now also refused at verify/validate/reload by `ze:backend "kernel"` alongside `fib-vpp`'s runtime refusal, and document `resolveNextHopSwIfIndex` (`IPRouteLookupV2`) attached next-hop resolution.
+- [x] Update `docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md` (`Decision: local repair moves data and control traffic`) and `docs/guide/rsvp-te.md` to document that `rsvp-te bypass` requires `interface backend kernel` while `tunnel fast-reroute` remains valid on VPP head-ends.
+- [x] Update `docs/architecture/rsvpte/mpls-rsvp-te.md` (`Dataplane`, `Interop evidence`) and `docs/architecture/testing/interop.md` with the live real-VPP v26.06 `rsvpte-transit-swap` signaling + `0x8847` forwarding proof and VPP patch `0113`.
 
 ## Public Pages
 
@@ -378,10 +378,180 @@ No RSVP wire encoding (RFC 2205/3209/4090) changes. On real VPP v26.06, `rsvpte-
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "a failed historical verdict if a positive is still owed at restoration. The independent acknowledged case observes its full silence interval" | agrees | Unaffected by adding `ze:backend "kernel";` to `rsvp-te/bypass` and proving real-VPP RSVP-TE transit swap in `internal/le/test/deployment`. |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4. Thomas chose “Fix it within #4”" | agrees | BGP next-hop, locking, GR/LLGR, auth profiles, and ExaBGP compatibility rules are unaffected by `rsvp-te/bypass` backend gating and VPP swap proof. |
 
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| `ze:backend "kernel";` on `list bypass` (not `fast-reroute`) in `internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang` | `./le test unit pkg path ./internal/component/config/ run "TestBackendExtensionNames_AllAnnotationsNameKnownBackends\|TestValidateBackendFeatures"` and `./le test unit pkg path ./internal/plugins/rsvpte/` |
+| `TestRSVPTEBypassRefusedOnVPPBackend` & promoted `test/vpp/vpp-rsvpte-bypass-refused.ci` | `./le test unit pkg path ./internal/plugins/rsvpte/` and `./le test vpp -v vpp-rsvpte-bypass-refused` (Linux `Rex Claude`, 80/80 local stress) |
+| Preserved `fib-vpp` `OpPush` private-table refusal + attached-interface MPLS swap resolution (`resolveNextHopSwIfIndex`) | `./le test unit pkg path ./internal/plugins/fib/vpp/` (`TestFibVPPLabelSwapResolvesAttachedInterface`, `apply_test.go`) |
+| VPP v26.06 patch `0113` (`third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch`) | Zero-fuzz `patch --dry-run` + `./le build vpp deployment` + `rsvpte-transit-swap` on `Rex Claude` |
+| Live `rsvpte-transit-swap` real VPP v26.06 proof (`internal/le/test/deployment/vppifacersvpte*.go`, `vppifacescenarios.go`, `vppiface_test.go`) | `./le test unit pkg path ./internal/le/test/deployment/ run "TestRSVPTE\|TestVPPStandaloneScenarios"` and `ZE_VPP_IFACE_SCENARIO=rsvpte-transit-swap ./le test deployment vpp-iface` (`Rex Claude`) |
+| Architecture, operator guide, and interop docs (`mpls-kernel.md`, `mpls-rsvp-te.md`, `mpls-rsvp-te-fast-reroute.md`, `rsvp-te.md`, `interop.md`, `third_party/vpp-patches-v26.06/README.md`) | `./le doc check all` |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| YANG backend gate enforcement | `ze:backend "kernel"` enforced uniformly via `walkBackendFeaturesTree` across validate, commit, reload, and `LoadConfigForStart`; refusal returns `opererr` naming `/rsvp-te/bypass` and supported backend `kernel` without panicking or failing open on VPP |
+| Untrusted wire packet parsing (`vppifacersvpte_wire.go`) | `decodeRSVPWireFrame`, `ipv4HasRouterAlert`, and `decodeMPLSStack` bounds-check frame length, `IHL`, `total` length, RSVP object lengths/4-byte alignment, IPv4/RSVP checksums, and `mplsfib.MaxLabelStack` depth |
+| `IPRouteLookupV2` attached-path filter (`internal/plugins/fib/vpp/mpls.go`) | `resolveNextHopSwIfIndex` accepts only `FIB_API_PATH_TYPE_NORMAL` unlabeled paths (`NLabels == 0`) with valid nonzero/non-`noInterface` `SwIfIndex`, propagating transport/timeout errors and falling back to recursive `noInterface` on VPP API refusals |
+| VPP C patch `0113` (`lcp_interface.c`) | Scoped strictly to `lip->lip_host_type == LCP_ITF_HOST_TAP` (`ip4_punt_redirect_add_paths` with `FIB_ROUTE_PATH_DVR`), keeping `TUN` interfaces unchanged and pairing cleanup in `lcp_itf_pair_del` (`ip4_punt_redirect_del`) |
+
 ## Checklist
 
-- [ ] Phase 1: `ze:backend "kernel"` on `rsvp-te/bypass`, unit tests, and `test/vpp/vpp-rsvpte-bypass-refused.ci` green
-- [ ] Phase 2: `rsvpte-transit-swap` live VPP v26.06 signaling, EOS=1/EOS=0 forwarding, negative drop, and `PathTear` withdrawal proven on `Rex Claude`
-- [ ] Phase 3: Unit tests green, docs updated (`mpls-kernel.md`, `mpls-rsvp-te.md`, `mpls-rsvp-te-fast-reroute.md`, `interop.md`, `rsvp-te.md`), Review Gate clean
+- [x] Phase 1: `ze:backend "kernel"` on `rsvp-te/bypass`, unit tests, and `test/vpp/vpp-rsvpte-bypass-refused.ci` green
+- [x] Phase 2: `rsvpte-transit-swap` live VPP v26.06 signaling, EOS=1/EOS=0 forwarding, negative drop, and `PathTear` withdrawal proven on `Rex Claude`
+- [x] Phase 3: Unit tests green, docs updated (`mpls-kernel.md`, `mpls-rsvp-te.md`, `mpls-rsvp-te-fast-reroute.md`, `interop.md`, `rsvp-te.md`), Review Gate clean
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`1f4c05736a`, `5d0bd00384`):** Added `ze:backend "kernel";` and updated YANG description on `list bypass` (keeping `container fast-reroute` unannotated) in `internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang`, refreshed `docs/guide/dataplane-features.md` via `./le doc yang-contract update`, added unit suite `TestRSVPTEBypassRefusedOnVPPBackend` (`internal/plugins/rsvpte/bypass_vpp_backend_test.go`), and promoted `test/vpp/vpp-rsvpte-bypass-refused.ci`. Preserved `fib-vpp` defense-in-depth runtime refusal of nonzero-`TableID` `OpPush` entries (`internal/plugins/fib/vpp/mplsentry.go`, `applyLabelEntryLocked`).
+- **Phase 2 (`1f4c05736a`, `c7dedeb7fe`, `1eaa401ae7`, `903a71d978`, `5d0bd00384`, `3e191596a0`, `0924835b7c`):**
+  - Added `EADDRNOTAVAIL` retry worker (`activateRSVPTE`, `subscribeTransportWake`, `retryTransportUntilAvailable`, `attachRSVPTEEngine`, `rsvpteTxState.installAttachedEngine`) in `internal/plugins/rsvpte/register.go` + `pendingWirePath` in `internal/plugins/rsvpte/fsm.go` + unit tests in `internal/plugins/rsvpte/transport_retry_test.go` so `rsvp-te` attaches cleanly once VPP `lcp-sync` assigns `router-id` onto the Linux LCP TAP.
+  - Added live VPP v26.06 `rsvpte-transit-swap` scenario (`internal/le/test/deployment/vppifacersvpte.go`, `vppifacersvpte_wire.go`, `vppifacersvpte_test.go`, `vppifacescenarios.go`, `vppiface_test.go`, `vppifacestandalone.go`, `vppevidencempls.go`) proving real protocol-46 `PATH`/`RESV`/`PathTear` across LCP TAPs, MPLS table 0 `eos`/`neos` `OpSwap`, `ze show mpls forwarding`, EOS=1 (`TTL 64 -> 63`) and EOS=0 two-label `0x8847` frame swap forwarding, unprogrammed label drop, and `PathTear` withdrawal.
+  - Added VPP v26.06 patch `0113` (`third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch`) redirecting LCP host TAP `ip4-punt` frames to `phy`, and `resolveNextHopSwIfIndex` (`IPRouteLookupV2`) in `internal/plugins/fib/vpp/mpls.go` (`TestFibVPPLabelSwapResolvesAttachedInterface` in `internal/plugins/fib/vpp/rfc3032_mplsentry_test.go`) so MPLS swaps resolve attached normal neighbor interfaces instead of `dpo-drop mpls`.
+
+### Bugs Found/Fixed
+- **VPP v26.06 LCP host TAP `ip4-punt` drop (`third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch`, commits `5d0bd00384`, `3e191596a0`):** VPP v26.06 `lcp_itf_pair_add` (`src/plugins/linux-cp/lcp_interface.c`) registered `ip4_punt_redirect_add_paths` only for `phy -> host`, dropping outbound IPv4 packets carrying IP options (Router Alert `0x94` on RSVP `PATH`/`PathTear`) transmitted onto LCP host TAPs in `ip4-punt`. Fixed by patch `0113` adding `host -> phy` `ip4_punt_redirect_add_paths` for `LCP_ITF_HOST_TAP` and symmetric cleanup in `lcp_itf_pair_del`; covered live by `rsvpte-transit-swap`.
+- **`fib-vpp` recursive MPLS swap `dpo-drop mpls` (`internal/plugins/fib/vpp/mpls.go`, commit `0924835b7c`):** VPP v26.06 left recursive `SwIfIndex == ~0` MPLS swaps unresolved (`dpo-drop mpls`) over plain IP neighbor/interface routes. Fixed by `govppMPLSBackend.resolveNextHopSwIfIndex` (`IPRouteLookupV2`) resolving `FIB_API_PATH_TYPE_NORMAL` unlabeled paths (`NLabels == 0`) to attached `SwIfIndex` while falling back to recursive `~0` for labeled/local paths; covered by `TestFibVPPLabelSwapResolvesAttachedInterface` (`internal/plugins/fib/vpp/rfc3032_mplsentry_test.go`) and live `rsvpte-transit-swap`.
+- **Raw transport `EADDRNOTAVAIL` race at VPP LCP startup (`internal/plugins/rsvpte/register.go`, commit `1f4c05736a`):** Opening the raw IP protocol-46 socket before `lcp-sync` copies `router-id` onto the Linux TAP failed with `EADDRNOTAVAIL` and left RSVP-TE disabled. Fixed by `activateRSVPTE`, `retryTransportUntilAvailable`, and `installAttachedEngine`; covered by `TestRSVPTEEngineAttachesWhenRouterIDBecomesAvailable` (`internal/plugins/rsvpte/transport_retry_test.go`) and live `rsvpte-transit-swap`.
+
+### Documentation Updates
+- `docs/architecture/mpls/mpls-kernel.md` (`1f4c05736a` + Commit A): updated `Label entries on VPP` with `ze:backend "kernel"` on `rsvp-te/yang/ze-rsvp-te-conf.yang -- list bypass` and `resolveNextHopSwIfIndex` (`internal/plugins/fib/vpp/mpls.go -- govppMPLSBackend.addLabelRoutes, govppMPLSBackend.resolveNextHopSwIfIndex, labelPath`; `internal/plugins/fib/vpp/rfc3032_mplsentry_test.go -- TestFibVPPLabelSwapResolvesAttachedInterface`).
+- `docs/architecture/rsvpte/mpls-rsvp-te.md` (`1f4c05736a` + Commit A): updated `Dataplane` and `Interop evidence` (`internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- list bypass`; `internal/plugins/rsvpte/register.go -- activateRSVPTE, subscribeTransportWake, attachRSVPTEEngine, retryTransportUntilAvailable, rsvpteTxState.installAttachedEngine`; `internal/plugins/rsvpte/fsm.go -- pathStateBlock.pendingWirePath`; `internal/le/test/deployment/vppifacersvpte.go -- standaloneLab.proveRSVPTESwap`; `third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch -- lcp_itf_pair_add, lcp_itf_pair_del`).
+- `docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md` (`1f4c05736a`): updated `Decision: local repair moves data and control traffic` (`internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- list bypass, container fast-reroute`).
+- `docs/architecture/testing/interop.md` (`1f4c05736a` + Commit A): documented `rsvpte-transit-swap` and patch `0113` (`internal/le/test/deployment/vppifacersvpte.go -- standaloneLab.proveRSVPTESwap`; `internal/le/test/deployment/vppifacersvpte_wire.go -- buildRSVPPathFrame, buildRSVPResvFrame, buildRSVPPathTearFrame, decodeMPLSStack, vppMPLSFIBHasSwap`; `third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch -- lcp_itf_pair_add, lcp_itf_pair_del`).
+- `docs/guide/rsvp-te.md` (`1f4c05736a`): updated `Status` and `Configuration` (`internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- list bypass, container fast-reroute`; `internal/le/test/deployment/vppifacersvpte.go -- standaloneLab.proveRSVPTESwap`).
+- `docs/guide/dataplane-features.md` (Commit A): added `/rsvp-te/bypass | interface backend | kernel` row generated from `ze:backend`.
+- `third_party/vpp-patches-v26.06/README.md` (`5d0bd00384`): documented patch `0113` (`What 0113 changes`, patch table, and licence table `0098`–`0113`).
+- `features/mpls-ldp-rsvp-te.md` (Commit A): added `test/vpp/vpp-rsvpte-bypass-refused.ci` to `Real-path tests` and renewed `Doc review` (`2026-12-28`).
+- `website/changes/fragments/rsvpte-vpp-dataplane.md` (Commit A): news fragment naming `feature: mpls-ldp-rsvp-te`, `pages: docs/architecture/testing/interop.md, docs/guide/dataplane-features.md, docs/guide/rsvp-te.md`, `compare: none: ...`, `checked: docs/guide/mpls.md`.
+- `./le doc check all`: queued as owed command in main thread (currently blocked in agent by active sibling `./le job` slots); `./le doc check hierarchy` passed (`documentation hierarchy is complete`).
+- Public Pages: `docs/guide/rsvp-te.md`, `docs/architecture/testing/interop.md`, and `docs/guide/dataplane-features.md` updated; `docs/guide/mpls.md` read and verified accurate (`checked`); `website/compare/nos/routing.md` cites only unchanged `engine.go`, `newEngine()`.
+- Wiki pages left behind: `rsvp-te.md` (behind `docs/guide/rsvp-te.md`, per `./le doc pages list spec rsvpte-vpp-dataplane`); main thread reports `wiki=` from `./le commit create`.
+
+### Deviations from Plan
+- **VPP v26.06 patch `0113` (`third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch`):** Added during Phase 2 live VPP testing (`A-2`) after observing VPP v26.06 `ip4-punt` dropping outbound Router Alert RSVP packets from LCP host TAPs. Matches Apache-2.0 patch convention (`0111`/`0112`) and resolves `A-2`.
+- **`fib-vpp` attached next-hop resolution (`internal/plugins/fib/vpp/mpls.go`):** Added `resolveNextHopSwIfIndex` (`IPRouteLookupV2`) during Phase 2 (`AC-4`) because VPP v26.06 left recursive `SwIfIndex == ~0` MPLS swaps unresolved (`dpo-drop mpls`) over plain neighbor routes; preserves `AC-3` (`applyLabelEntryLocked` private-table `OpPush` refusal) untouched.
+- **Raw transport `EADDRNOTAVAIL` retry (`internal/plugins/rsvpte/register.go`, `internal/plugins/rsvpte/fsm.go`):** Added to handle VPP `lcp-sync` assigning `router-id` onto Linux LCP TAPs after initial `OnRoutingActivate`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | `A-2` assumed upstream VPP v26.06 `linux-cp` already forwarded outbound IPv4 Router Alert options from LCP host TAPs | `lcp_itf_pair_add` only registered `phy -> host` `ip4_punt_redirect_add_paths`, dropping outbound `ihl != 5` packets in `ip4-punt` | `rsvpte-transit-swap` live VPP v26.06 diagnostics (`show trace`) | Added Apache-2.0 patch `0113` (`5d0bd00384`, `3e191596a0`) and re-proved `rsvpte-transit-swap` PASS |
+| assumption | Expected VPP MPLS table 0 swaps with `SwIfIndex == ~0` to resolve recursively over connected IP neighbor routes | VPP v26.06 installed `dpo-drop mpls` unless `FIB_PATH_TYPE_ATTACHED_NEXT_HOP` named the normal unlabeled neighbor `SwIfIndex` | `rsvpte-transit-swap` live `show mpls fib table 0` diagnostics | Added `resolveNextHopSwIfIndex` in `internal/plugins/fib/vpp/mpls.go` (`0924835b7c`) + `TestFibVPPLabelSwapResolvesAttachedInterface` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Verify-time `ze:backend "kernel"` refusal on `rsvp-te/list bypass` + preserved `fib-vpp` runtime refusal + `tunnel/fast-reroute` kept on VPP | Done | `internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang` (`list bypass`), `internal/plugins/fib/vpp/mplsentry.go` (`applyLabelEntryLocked`) | Enforced via shared `walkBackendFeaturesTree`, `LoadConfigForStart`, CLI completion, and `applyLabelEntryLocked` |
+| 2. Real-VPP `rsvpte-transit-swap` live signaling and `0x8847` forwarding proof | Done | `internal/le/test/deployment/vppifacersvpte.go` (`standaloneLab.proveRSVPTESwap`), `internal/le/test/deployment/vppifacescenarios.go` (`standaloneScenarios`) | Proven live on VPP v26.06 (`Rex Claude`, 28s PASS at `0924835b7c`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRSVPTEBypassRefusedOnVPPBackend` (`internal/plugins/rsvpte/bypass_vpp_backend_test.go`), `test/vpp/vpp-rsvpte-bypass-refused.ci` | Validate, commit, reload, doctor, and CLI completion tested; `tunnel/fast-reroute` accepted on `vpp` and `bypass` accepted on `kernel` |
+| AC-2 | Done | `TestRSVPTEBypassRefusedOnVPPBackend` (`LoadConfigForStart excludes only rsvp-te bypass on vpp`), `test/vpp/vpp-rsvpte-bypass-refused.ci` (`seq=5`) | Excludes only `rsvp-te/bypass`, keeps remaining `rsvp-te` tunnels up, reports `doctor-dataplane-mismatch` |
+| AC-3 | Done | `internal/plugins/fib/vpp/mplsentry.go` (`applyLabelEntryLocked`), `TestFibVPPLabelPrivateTableRefused` (`internal/plugins/fib/vpp/rfc3032_mplsentry_test.go`) | Untouched defense-in-depth runtime refusal for `TableID != 0` `OpPush` |
+| AC-4 | Done | `standaloneLab.proveRSVPTESwap` (`internal/le/test/deployment/vppifacersvpte.go`), `ZE_VPP_IFACE_SCENARIO=rsvpte-transit-swap ./le test deployment vpp-iface` | Real VPP v26.06 `PATH`/`RESV`/`PathTear`, MPLS table 0 `eos`/`neos`, `ze show mpls forwarding`, EOS=1 (`64->63`), EOS=0 two-label swap, negative label drop, teardown |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRSVPTEBypassRefusedOnVPPBackend` | Done | `internal/plugins/rsvpte/bypass_vpp_backend_test.go` (`TestRSVPTEBypassRefusedOnVPPBackend`) | Pass (`./le test unit pkg path ./internal/plugins/rsvpte/` at `1f4c05736a`) |
+| `TestRSVPTEEngineAttachesWhenRouterIDBecomesAvailable` | Done | `internal/plugins/rsvpte/transport_retry_test.go` (`TestRSVPTEEngineAttachesWhenRouterIDBecomesAvailable`) | Added alongside `EADDRNOTAVAIL` retry; pass |
+| `TestFibVPPLabelPrivateTableRefused` & `TestFibVPPLabelSwapResolvesAttachedInterface` | Done | `internal/plugins/fib/vpp/rfc3032_mplsentry_test.go` (`TestFibVPPLabelPrivateTableRefused`, `TestFibVPPLabelSwapResolvesAttachedInterface`) | Pass (`./le test unit pkg path ./internal/plugins/fib/vpp/` at `0924835b7c`, 20.073s) |
+| `TestRSVPTESwapWirePacketBuildAndParse`, `TestRSVPTESwapTwoLabelMPLSStack`, `TestRSVPTESwapVPPAndForwardingMatchers`, `TestVPPIfaceSelectionIncludesStandaloneProofs` | Done | `internal/le/test/deployment/vppifacersvpte_test.go`, `internal/le/test/deployment/vppiface_test.go` | Pass (`./le test unit pkg path ./internal/le/test/deployment/ run "TestRSVPTE"` at `0924835b7c`, 2.149s) |
+| `vpp-rsvpte-bypass-refused.ci` | Done | `test/vpp/vpp-rsvpte-bypass-refused.ci` | Pass (80/80 stress locally + PASS 1/1 on `Rex Claude` at `0924835b7c`, 2.0s) |
+| `rsvpte-transit-swap` | Done | `internal/le/test/deployment/vppifacersvpte.go` (`standaloneLab.proveRSVPTESwap`) | Pass live on `Rex Claude` against real VPP v26.06 at `0924835b7c` (28s) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang` | Modified (`1f4c05736a`) | Added `ze:backend "kernel";` and updated description on `list bypass` |
+| `internal/plugins/rsvpte/` (`register.go`, `fsm.go`, `bypass_vpp_backend_test.go`, `transport_retry_test.go`) | Modified/Created (`1f4c05736a`) | Bypass backend unit tests + `EADDRNOTAVAIL` raw transport retry |
+| `internal/le/test/deployment/` (`vppifacersvpte*.go`, `vppifacescenarios.go`, `vppiface_test.go`, `vppifacestandalone.go`, `vppevidencempls.go`, `vppiface_wire_probe_integration_linux_test.go`, minor `awaitContainerAddress` signature cleanup) | Modified/Created (`1f4c05736a`..`0924835b7c`) | Live VPP v26.06 `rsvpte-transit-swap` scenario and unit coverage |
+| `test/vpp/vpp-rsvpte-bypass-refused.ci` | Created (`5d0bd00384`) | Promoted daemon functional test for AC-1 and AC-2 |
+| `third_party/vpp-patches-v26.06/` (`0113-...patch`, `README.md`) | Created/Modified (`5d0bd00384`, `3e191596a0`) | Scope deviation: VPP LCP host TAP `ip4-punt` redirect required to resolve `A-2` |
+| `internal/plugins/fib/vpp/` (`mpls.go`, `apply_test.go`, `rfc3032_mplsentry_test.go`) | Modified (`0924835b7c`) | Scope deviation: `resolveNextHopSwIfIndex` required for `AC-4` live VPP swap forwarding |
+| Docs, `features/mpls-ldp-rsvp-te.md`, `website/changes/fragments/rsvpte-vpp-dataplane.md` | Modified/Created (`1f4c05736a` + Commit A) | Architecture, guide, `dataplane-features.md`, feature declaration, and news fragment |
+
+### Audit Summary
+- **Total items:** 17
+- **Done:** 17
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 scope additions (`0113` VPP patch, `fib-vpp` `resolveNextHopSwIfIndex`, `rsvp-te` `EADDRNOTAVAIL` retry; recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Refuse `rsvp-te/bypass` at validate/commit/reload/doctor on `backend vpp`, prune alone at `ze start`, hide in VPP CLI completion, keep `tunnel/fast-reroute` on `vpp`, retain `fib-vpp` runtime refusal | Unit + Functional `.ci` | `TestRSVPTEBypassRefusedOnVPPBackend` (`./le test unit pkg path ./internal/plugins/rsvpte/` exit 0), `TestFibVPPLabelPrivateTableRefused` (`./le test unit pkg path ./internal/plugins/fib/vpp/` exit 0), `test/vpp/vpp-rsvpte-bypass-refused.ci` (80/80 stress + `Rex Claude` PASS 1/1 in 2.0s at `0924835b7c`) |
+| Prove end-to-end RFC 3209 RSVP-TE transit swap signaling and `0x8847` MPLS swap forwarding on real VPP v26.06 | Live VPP deployment proof | `ZE_VPP_IFACE_SCENARIO=rsvpte-transit-swap ./le test deployment vpp-iface` PASS (28s on `Rex Claude` at `0924835b7c`): `PATH` relayed, upstream `RESV` `L_in=1000`, VPP `eos+neos` and `ze show mpls forwarding` hold `1000 -> [5000] via 10.91.2.2`, EOS=1 TTL `64->63`, EOS=0 `[1000(64),9000(32)]->[5000(63),9000(32)]`, unprogrammed `1001` dropped, `PathTear` relayed and entries + post-tear forwarding removed |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Multi-Ze + freeRouter VPP interop image under `test/interop-rsvpte/` | Explicitly out of scope for this spec (`rsvpte-transit-swap` proves real VPP v26.06 signaling and forwarding directly) | `plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` (existing post-release RSVP-TE spec; dedicated VPP multi-node interop if ever requested) |
 
 ## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/rsvpte-vpp-dataplane-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | clean (verified by `./le spec review check spec rsvpte-vpp-dataplane`) |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE across `/ze-review`, `/ze-review-spec`, design-documents lens, and Go style pass; `./le go style check` OK on all 15 changed Go files) |
+| Reviewer lenses used | wiring+top-down, security+allocation+edge-cases, design-documents+RFC+style-pass |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE (noted `docs/guide/dataplane-features.md` and `features/mpls-ldp-rsvp-te.md` owed in Commit A alongside `website/changes/fragments/rsvpte-vpp-dataplane.md`) | `docs/guide/dataplane-features.md`, `features/mpls-ldp-rsvp-te.md` | Included in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/rsvpte/bypass_vpp_backend_test.go` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 10715 28 Dec 00:55 internal/plugins/rsvpte/bypass_vpp_backend_test.go` |
+| `internal/plugins/rsvpte/transport_retry_test.go` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 14386 28 Dec 01:57 internal/plugins/rsvpte/transport_retry_test.go` |
+| `internal/le/test/deployment/vppifacersvpte.go` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 25770 28 Dec 04:07 internal/le/test/deployment/vppifacersvpte.go` |
+| `internal/le/test/deployment/vppifacersvpte_wire.go` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 18804 28 Dec 04:08 internal/le/test/deployment/vppifacersvpte_wire.go` |
+| `internal/le/test/deployment/vppifacersvpte_test.go` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 10675 28 Dec 04:08 internal/le/test/deployment/vppifacersvpte_test.go` |
+| `third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 2275 28 Dec 03:23 third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch` |
+| `test/vpp/vpp-rsvpte-bypass-refused.ci` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 5903 28 Dec 02:20 test/vpp/vpp-rsvpte-bypass-refused.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `list bypass` annotated with `ze:backend "kernel";` refusing validate/commit/reload/CLI completion on `vpp` while keeping `tunnel/fast-reroute` | `grep -n 'ze:backend "kernel"' internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang` matched `ze:backend "kernel";`; `./le test unit pkg path ./internal/plugins/rsvpte/` exit 0; `test/vpp/vpp-rsvpte-bypass-refused.ci` PASS 1/1 (`Rex Claude`) |
+| AC-2 | `ze start` excludes only `rsvp-te/bypass` and reports `doctor-dataplane-mismatch` | `TestRSVPTEBypassRefusedOnVPPBackend` (`internal/plugins/rsvpte/bypass_vpp_backend_test.go`); `test/vpp/vpp-rsvpte-bypass-refused.ci` `seq=5` checks `show doctor \| json => "doctor-dataplane-mismatch"`, `show rsvp-te tunnel \| json => "10.0.0.9"` |
+| AC-3 | `fib-vpp` runtime refusal of nonzero-`TableID` `OpPush` intact | `grep -n` matched `applyLabelEntryLocked` and `if e.TableID != 0` in `internal/plugins/fib/vpp/mplsentry.go`; `TestFibVPPLabelPrivateTableRefused` in `internal/plugins/fib/vpp/rfc3032_mplsentry_test.go` |
+| AC-4 | Real VPP v26.06 `rsvpte-transit-swap` signaling, `resolveNextHopSwIfIndex`, patch `0113`, EOS=1/EOS=0 forwarding, and `PathTear` withdrawal | `grep -n` matched `feature:  "rsvpte-transit-swap"` in `internal/le/test/deployment/vppifacescenarios.go` and `resolveNextHopSwIfIndex` in `internal/plugins/fib/vpp/mpls.go`; live `ZE_VPP_IFACE_SCENARIO=rsvpte-transit-swap ./le test deployment vpp-iface` PASS (28s on `Rex Claude` at `0924835b7c`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate`, `ze doctor config`, `ze start`, and SIGHUP reload with `interface { backend vpp; }` + `rsvp-te { bypass ... }` | `test/vpp/vpp-rsvpte-bypass-refused.ci` | Read all 239 lines: exercises real `ze` CLI validate (`seq=1`), `ze doctor config` (`seq=2`), valid `vpp` FRR (`seq=3`), valid `kernel` bypass (`seq=4`), and live daemon `ze -` start exclusion + reload refusal + valid reload (`seq=5`) |
+| Live protocol-46 `PATH`/`RESV`/`PathTear` + `fib-vpp` + real VPP v26.06 `0x8847` forwarding | `internal/le/test/deployment/vppifacersvpte.go` (`standaloneScenarios`) | Read `vppifacersvpte.go` and `vppifacescenarios.go`: drives real `ze` + VPP v26.06 + `peerA`/`peerB` containers over `veth-up`/`veth-dn` LCP TAPs |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestRSVPTEBypassRefusedOnVPPBackend` (`1f4c05736a`) and `test/vpp/vpp-rsvpte-bypass-refused.ci` (80/80 stress + `Rex Claude` PASS 1/1 at `0924835b7c`) prove `LoadConfigForStart` prunes only `rsvp-te/bypass` and keeps `rsvp-te` tunnels up |
+| A-2 | confirmed | Live `rsvpte-transit-swap` on `Rex Claude` (`0924835b7c`, PASS 28s) confirmed real VPP v26.06 LCP + AF_PACKET end-to-end once patch `0113` (`5d0bd00384`, `3e191596a0`) and `resolveNextHopSwIfIndex` (`0924835b7c`) were applied |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declaration (`features/mpls-ldp-rsvp-te.md`) & news fragment (`website/changes/fragments/rsvpte-vpp-dataplane.md`) | `Real-path tests` includes `test/vpp/vpp-rsvpte-bypass-refused.ci`, `Doc review` renewed `2026-12-28`, fragment names `mpls-ldp-rsvp-te`, edited `pages`, and `checked: docs/guide/mpls.md` | Yes |
+| User guides (`docs/guide/rsvp-te.md`, `docs/guide/dataplane-features.md`, `docs/guide/mpls.md`) | `rsvp-te.md` updated for `ze:backend "kernel"` on `bypass` + `rsvpte-transit-swap`; `dataplane-features.md` carries `/rsvp-te/bypass`; `mpls.md` re-read and confirmed accurate | Yes |
+| Architecture & interop docs (`mpls-kernel.md`, `mpls-rsvp-te.md`, `mpls-rsvp-te-fast-reroute.md`, `interop.md`, `third_party/vpp-patches-v26.06/README.md`) | All source anchors verified against `ze-rsvp-te-conf.yang`, `register.go`, `fsm.go`, `mpls.go`, `vppifacersvpte*.go`, and `0113` patch | Yes |
+| Comparison pages (`website/compare/nos/routing.md`) | `git grep` showed only `engine.go`, `newEngine()` (unchanged by this spec); `none:` reason states no comparison matrix covers RSVP-TE bypass gating or VPP swap | Yes |

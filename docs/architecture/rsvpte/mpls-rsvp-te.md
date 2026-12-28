@@ -451,15 +451,18 @@ native FIB acceptance and kernel packet path together.
 
 For VPP, `rsvpte-transit-swap` in
 [interop.md](../testing/interop.md) registers a standalone VPP v26.06
-proof that exercises real `rsvp-te` protocol-46 `PATH`/`RESV`/`PathTear`
-signaling across LCP TAPs, `fib-vpp` MPLS table 0 `eos`/`neos` `OpSwap`
-installation, `ze show mpls forwarding`, EOS=1 (`TTL 64 -> 63`) and EOS=0
-two-label `0x8847` frame swap forwarding, unprogrammed label drop, and `PathTear`
-withdrawal.
+proof (using `third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch`
+so outbound Router Alert IPv4 options from Linux LCP TAPs cross-connect to
+`phy` rather than dropping in `ip4-punt`) that exercises real `rsvp-te`
+protocol-46 `PATH`/`RESV`/`PathTear` signaling across LCP TAPs, `fib-vpp` MPLS
+table 0 `eos`/`neos` `OpSwap` installation, `ze show mpls forwarding`, EOS=1
+(`TTL 64 -> 63`) and EOS=0 two-label `0x8847` frame swap forwarding,
+unprogrammed label drop, and `PathTear` withdrawal.
 
 Verify a named interop peer exists before an acceptance criterion names it.
 
 <!-- source: internal/le/test/deployment/vppifacersvpte.go -- standaloneLab.proveRSVPTESwap -->
+<!-- source: third_party/vpp-patches-v26.06/0113-linux-cp-redirect-host-tap-ip4-punt-to-phy.patch -- lcp_itf_pair_add, lcp_itf_pair_del -->
 
 ## Dataplane
 
