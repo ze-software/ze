@@ -68,4 +68,42 @@ func TestTableEqualAndClone(t *testing.T) {
 	a := Table{Name: "ze_empty", Family: FamilyInet, Chains: []Chain{}}
 	b := Table{Name: "ze_empty", Family: FamilyInet}
 	assert.True(t, a.Equal(b))
+
+	// Topology changes on tables without topology-sensitive matches must still compare equal,
+	// so unrelated network-instance reloads do not rebuild top-level ze_filter handles.
+	topoBefore := &NetworkTopology{DefaultInterfaces: []string{"eth0", "eth1"}}
+	topoAfter := &NetworkTopology{
+		DefaultInterfaces: []string{"eth0"},
+		Instances:         []NetworkInstanceTopology{{Name: "red", TableID: 1001, Members: []string{"eth1"}}},
+	}
+	plainBefore := cloned[0]
+	plainBefore.Topology = topoBefore
+	plainAfter := cloned[0]
+	plainAfter.Topology = topoAfter
+	assert.True(t, plainBefore.Equal(plainAfter))
+
+	// Topology-sensitive matches MUST detect NetworkTopology changes.
+	for _, m := range []Match{
+		MatchInputInterface{Name: "eth1"},
+		MatchInputNetworkInstance{Name: "red"},
+		MatchOutputNetworkInstance{Name: "red"},
+		MatchInSet{SetName: "ifaces", MatchField: SetFieldInputIface},
+	} {
+		sensBefore := Table{
+			Name:     "ze_sens",
+			Family:   FamilyInet,
+			Topology: topoBefore,
+			Chains: []Chain{{
+				Name: "in",
+				Terms: []Term{{
+					Name:    "t1",
+					Matches: []Match{m},
+					Actions: []Action{Accept{}},
+				}},
+			}},
+		}
+		sensAfter := sensBefore
+		sensAfter.Topology = topoAfter
+		assert.False(t, sensBefore.Equal(sensAfter))
+	}
 }

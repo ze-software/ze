@@ -32,7 +32,32 @@ func (t Table) Equal(other Table) bool {
 	if !slices.Equal(t.CtHelpers, other.CtHelpers) {
 		return false
 	}
+	if !tableUsesTopology(t) && !tableUsesTopology(other) {
+		return true
+	}
 	return networkTopologyEqual(t.Topology, other.Topology)
+}
+
+// tableUsesTopology reports whether any term in t inspects NetworkTopology
+// during dataplane lowering (interface-group set lookup, input-interface, or
+// input/output-network-instance matches). Tables without such matches lower
+// identically regardless of topology changes on unrelated network instances.
+func tableUsesTopology(t Table) bool {
+	for i := range t.Chains {
+		for j := range t.Chains[i].Terms {
+			for _, m := range t.Chains[i].Terms[j].Matches {
+				switch v := m.(type) {
+				case MatchInputInterface, MatchInputNetworkInstance, MatchOutputNetworkInstance:
+					return true
+				case MatchInSet:
+					if v.MatchField == SetFieldInputIface {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 func networkTopologyEqual(a, b *NetworkTopology) bool {
