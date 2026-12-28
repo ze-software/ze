@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 7 adds `when { input-network-instance; output-network-instance; }`, Linux `meta sdifname` enslaved-interface handling (lifting Phase 3's firewall interface refusal), the full VyOS conntrack-zone fix, VPP per-instance ACL expansion and VPP conntrack/NAT44-ED refusals, and completes the stateful LNS Surfprotect return path. |
 | RFC gaps | - |
 | Depends | spec-vrf-4-protocols-and-services.md |
-| Phase | 7 |
+| Phase | 4/4 |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -482,11 +482,11 @@ Phase 7 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Keeps one 
 ### Public Pages (BLOCKING when an operator sees the change)
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | `features/network-instance.md`, `features/firewall.md` | States firewall rules cannot name an instance interface (`network-instance` gap) and omits `input/output-network-instance` + `ze_vrf_conntrack` | Phase 4 |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/firewall.md`, `docs/guide/network-instances.md`, `docs/guide/dataplane-features.md` | `docs/guide/firewall.md` and `docs/guide/network-instances.md` currently state firewall rules on instance interfaces are refused and omit `input/output-network-instance` docs | Phase 4 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | Check during Phase 4 via grep across `website/` | Update any page stating VRF firewall rules are refused | Phase 4 |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `docs/comparison.md`, `website/compare/nos.md` | Update VRF firewall / conntrack capability row if needed | Phase 4 |
-| Wiki | Synced downstream from `docs/` after Phase 4 lands | Updated by `/ze-doc-update` downstream | wiki sync |
+| Feature declaration (`features/`) | `features/network-instance.md`, `features/firewall.md`, `features/vpp-firewall-backend.md` | Updated in `c26950ef79` with `input/output-network-instance`, `ze_vrf_conntrack`, VPP per-instance ACLs, and test/doc review citations | Phase 4 (`c26950ef79`) |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/firewall.md`, `docs/guide/network-instances.md`, `docs/guide/dataplane-features.md`, `docs/features/interfaces.md`, `docs/guide/vpp.md` | Updated across `74cae98191` and `c26950ef79` (`input/output-network-instance`, `meta sdifname`, `ze_vrf_conntrack`, VPP ACL table & refusals) | Phase 3–4 (`74cae98191`, `c26950ef79`) |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | Checked via source-anchor grep (`rg -n "<!-- source: .*(firewall\|networkinstance\|ze-system-conf\|vpp_fixture_ni_firewall)" website/`): `website/use-cases/appliance-lifecycle/index.md`, `website/use-cases/fttp-cpe/index.md`, `website/labs/vpp-dataplane/index.html` | Read against diff: no VRF-firewall refusal or inaccurate claim (`fttp-cpe` is default-instance CPE firewalling; `appliance-lifecycle` covers `ze-system-conf.yang` archive/DNS/update-check; `labs/vpp-dataplane` links `backend.Apply`) | Closure (`vrf-7-firewall-and-conntrack.md` fragment `checked`) |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `website/data/comparisons/nos.json` (renders `website/compare/nos.md`, `website/compare/nos/routing.md`, `website/compare/nos/security.md`); `docs/comparison.md`: none (`rg -n "firewall instances\|VRF\|network instance" docs/comparison.md` covers EVPN/L3VPN routing only) | Removed stale `"firewall instances"` gap in `nos.json` (`VRF / routing instances`) and added Phase 7 VRF firewall + `ze_vrf_conntrack` + VPP per-instance ACL summary (`flowtable device` / `tproxy to-address` / `firewall irr interface` / VPP NAT44-ED kept as gaps) | Closure (Commit A) |
+| Wiki | Synced downstream from `docs/` after closure (`../wiki/.git` inaccessible from sandbox; owed via `./le doc pages list spec vrf-7-firewall-and-conntrack`) | Carries `docs/guide/firewall.md`, `docs/guide/network-instances.md`, `docs/guide/vpp.md`, `docs/features/interfaces.md`, `docs/guide/dataplane-features.md` to next `/ze-doc-update` | wiki sync |
 
 ## Design presentation
 
@@ -592,23 +592,183 @@ none (all firewall structure, VRF conntrack zone design, and VPP Exact-or-Reject
 - [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-5 all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread (`./le verify` is never run)
-- [ ] Architectural Verification table filled
-- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [x] AC-1..AC-5 all demonstrated
+- [x] Every user story has a working path and a passing test
+- [x] Wiring Test table complete: every row a concrete test name, none deferred
+- [x] The targeted tests for what changed pass, run in the main checkout by the main thread (`./le verify` is never run)
+- [x] Architectural Verification table filled
+- [x] Every A-N confirmed or broken, none `unvalidated`
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean
-- [ ] **Commit A:** code + tests + docs + edited spec
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean
+- [ ] **Commit A:** code + tests + docs + edited spec (prior 8 commits landed; Commit A lands closure edits, news fragment, comparison update, and citer repair)
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vrf-7-firewall-and-conntrack.md`
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **YANG, model, validation, autoload, and vendor patch (`1dd0a9f766`, `b3a5f482b9`):** Patched `vendor/github.com/google/nftables/expr/ct.go` via `internal/le/vendorpatch/patches/google-nftables-ct-zone-direction.patch` (Apache-2.0) to support `NFTA_CT_DIRECTION` (`NLA_U8`) on `CtKeyZONE` and `NFTA_CT_SREG` unmarshaling. Added `input-network-instance` / `output-network-instance` (`zt:network-instance-name`) under `when-block` in `ze-firewall-conf.yang`, `ze:backend "kernel"` on `system conntrack` in `ze-system-conf.yang`, `OptionalDependencies: []string{"firewall"}` and `ConfigNeeds` (`network/instance *` -> `firewall`) in `internal/plugins/networkinstance/register.go`, `MatchInputNetworkInstance` / `MatchOutputNetworkInstance` / `SetCtZone` / `NetworkTopology` in `internal/component/firewall/`, `conntrack_zones.go` generating reserved `inet ze_vrf_conntrack`, and lifted `"a firewall rule"` from `internal/component/firewall/register_interface_use.go` while keeping flowtable/TPROXY/IRR refusals.
+- **Linux nftables lowering and kernelcap (`597862e65b`, `e71b29f015`, `42b8be0be5`):** Implemented `meta sdifname` and mutually exclusive twin rules without `iifkind != "vrf"`, hook-aware `input-network-instance` / `output-network-instance` lowering across base and `!ch.IsBase` chains, `CtKeyZONE` original-direction lowering, `firewall-conntrack-zones` (`CONFIG_NF_CONNTRACK_ZONES`) kernel capability enrollment in `kernelcap_linux.go`, and NetNS kernel tests proving VRF filtering, `sdifname` twin non-double-counting, and overlapping RFC1918 NAT collision isolation.
+- **VPP per-instance ACLs and fail-closed refusals (`74cae98191`, `4279f787d0`):** Expanded instance-scoped filter chains into per-instance ACLs (`ze/<table>/<chain>/<inst>`, deterministically compacted within `aclTagMaxLen = 63` in `instance_acl.go`), scoped `refuseHiddenChains` per instance, bound ACLs selectively to member `SwIfIndex`es in `reconcile_linux.go`, enforced `SetCtZone` and non-default NAT44-ED refusals in `verify.go` / `nat_plan.go` / `tree_check.go`, and added VPP fixture stub `internal/test/fixture/vpp_fixture_ni_firewall.go`.
+- **Functional `.ci` suites and docs (`c26950ef79`, Commit A):** Promoted `test/firewall/ni-firewall-iif.ci`, `test/plugin/ni-lns-return.ci`, and `test/vpp/vpp-ni-firewall.ci` (all 80/80 stressed on `Rex Claude` / QEMU); updated `features/{firewall,network-instance,vpp-firewall-backend}.md`, `docs/guide/{firewall,network-instances,dataplane-features,vpp}.md`, `docs/features/interfaces.md`, `docs/architecture/firewall/{README,fw-6-firewall-vpp,table-ownership-and-shutdown-flush}.md`, `docs/architecture/doctor-and-health-checks.md`, `website/data/comparisons/nos.json`, `website/changes/fragments/vrf-7-firewall-and-conntrack.md`, and cleared spec citers in `plan/post-release/features/spec-vrf-vpp-advanced.md`.
+
+### Bugs Found/Fixed
+- **`ze_vrf_conntrack` postrouting NAT priority collision with operator masquerade (`42b8be0be5`):** Setting `vrfConntrackNATPriority = 100` in `internal/component/firewall/conntrack_zones.go` caused Linux `nf_nat` to register `ze_vrf_conntrack`'s empty `postrouting` NAT chain at priority 100 ahead of the operator's `masquerade` chain at priority 100, allocating a null NAT binding and dropping Flow 2 masqueraded replies in `test/plugin/ni-lns-return.ci`. Raised `vrfConntrackNATPriority` to `105` (`NF_IP_PRI_NAT_SRC + 5`) and covered with `TestVRFConntrackZonesCollisionNetNS`, `TestNetworkInstanceFirewallValidation`, and 80/80 `ni-lns-return.ci`.
+- **VPP ACL tag determinism and Linux unit assertions (`74cae98191`, `e71b29f015`):** Bounded compacted per-instance ACL tags deterministically inside `aclTagMaxLen = 63` in `instance_acl.go` and aligned `network_instance_*_test.go` expectations with `ze_` prefix handling and `backend_linux.go` counter semantics, covered by `TestVPPNetworkInstanceACLAndRefusals` and `TestVPPNetworkInstanceSelectiveBindingAndReload`.
+
+### Documentation Updates
+- `features/network-instance.md`, `features/firewall.md`, `features/vpp-firewall-backend.md` (updated in `c26950ef79` with `input/output-network-instance`, `ze_vrf_conntrack`, `meta sdifname`, VPP per-instance ACLs, and `Doc review` citations to `internal/component/firewall/{validate,conntrack_zones,register_interface_use}.go`, `internal/plugins/networkinstance/register.go`, `internal/plugins/firewall/nft/{lower_linux,kernelcap_linux}.go`, `internal/plugins/firewall/vpp/{verify,instance_acl,nat_plan,tree_check,reconcile_linux,backend_linux}.go`, `internal/component/config/system/yang/ze-system-conf.yang`).
+- `docs/guide/firewall.md`, `docs/guide/network-instances.md`, `docs/guide/dataplane-features.md` (synced via `./le doc yang-contract update`), `docs/features/interfaces.md`, `docs/guide/vpp.md`, `docs/architecture/firewall/{README,fw-6-firewall-vpp,table-ownership-and-shutdown-flush}.md`, `docs/architecture/doctor-and-health-checks.md` (updated across `597862e65b`, `74cae98191`, `42b8be0be5`, `c26950ef79`; `./le doc check all` reported 0 stale source anchors in our docs).
+- **Public pages:** `features/{firewall,network-instance,vpp-firewall-backend}.md`, `docs/guide/{firewall,network-instances,dataplane-features,vpp}.md`, and `docs/features/interfaces.md` updated in `74cae98191` / `c26950ef79`; `website/data/comparisons/nos.json` updated in Commit A (backing `website/compare/nos.md`, `website/compare/nos/routing.md`, `website/compare/nos/security.md`); published website pages checked against diff without changes (`checked:`): `website/use-cases/appliance-lifecycle/index.md`, `website/use-cases/fttp-cpe/index.md`, `website/labs/vpp-dataplane/index.html`.
+- **Wiki pages left behind until next `/ze-doc-update`:** `docs/guide/firewall.md`, `docs/guide/network-instances.md`, `docs/guide/vpp.md`, `docs/features/interfaces.md`, `docs/guide/dataplane-features.md` (`../wiki/.git` outside sandbox; `./le doc pages list spec vrf-7-firewall-and-conntrack` queued in Owed commands).
+
+### Deviations from Plan
+- Raised `ze_vrf_conntrack` empty `postrouting` NAT chain priority from `100` to `105` (`vrfConntrackNATPriority`) rather than `100` so operator `postrouting` SNAT/masquerade chains at priority 100 run before `ze_vrf_conntrack` registers a null NAT tuple.
+- Used deterministic `SHA-256` short suffix compaction in `internal/plugins/firewall/vpp/instance_acl.go` (`aclInstanceTag`) so `ze/<table>/<chain>/<inst>` tags remain <= `aclTagMaxLen` (`63`) while preserving unambiguous per-instance tags (`verifyChain` still verifies and fails closed if any tag violates `aclTagMaxLen`).
+- Updated `website/data/comparisons/nos.json` directly (rather than hand-editing rendered comparison markdown `website/compare/nos.md`, which generates from `nos.json`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | Initial implementation set `ze_vrf_conntrack` empty `postrouting` NAT chain priority to `100` (`NF_IP_PRI_NAT_SRC`) | Because `ze_vrf_conntrack` registered ahead of operator NAT tables at priority `100`, Linux `nf_nat` hit the empty `ze_vrf_conntrack` hook first, allocated a null NAT binding, and skipped the operator's `masquerade` chain at priority `100` | `test/plugin/ni-lns-return.ci` Flow 2 masquerade verification on `Rex Claude` | Raised `vrfConntrackNATPriority` to `105` (`42b8be0be5`), updated `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, and re-verified `TestVRFConntrackZonesCollisionNetNS` + `ni-lns-return.ci` (80/80) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Top-level `when { input-network-instance; output-network-instance; }` matching `default` and named instances (`kernel` & `vpp`) | Done | `internal/component/firewall/yang/ze-firewall-conf.yang`, `internal/component/firewall/config.go`, `internal/component/firewall/validate.go` | `ConfigReads: ["policy", "network", "interface"]`; carries `NetworkTopology` on `firewall.Table` |
+| Lift Phase 3 enslaved-unit refusal for `"a firewall rule"` while retaining flowtable/TPROXY/IRR refusals | Done | `internal/component/firewall/register_interface_use.go` | Verified by `TestInterfaceUseLiftedForFirewallRules` and `TestInterfaceUsesCoverSchemaLeaves` |
+| Linux `meta sdifname` + positive-guard twin wildcard rules (never `iifkind !=`) + base/`!ch.IsBase` reachability | Done | `internal/plugins/firewall/nft/lower_linux.go`, `internal/component/firewall/validate.go` | Mutually exclusive rules preserve single counter increment on `input`/`forward` |
+| `network-instance -> firewall` `ConfigNeeds`, kernel `ze_vrf_conntrack` (`prerouting`/`output` `-300` `ct original zone set`, `postrouting` NAT `105`), `vendorpatch` `CtKeyZONE` direction, and `kernelcap` | Done | `internal/plugins/networkinstance/register.go`, `internal/component/firewall/conntrack_zones.go`, `internal/le/vendorpatch/patches/google-nftables-ct-zone-direction.patch`, `internal/plugins/firewall/nft/kernelcap_linux.go` | Starts even without `firewall {}` or `system conntrack {}` |
+| VPP per-instance ACL expansion (`ze/<table>/<chain>/<inst>`), selective `SwIfIndex` binding, per-instance `refuseHiddenChains`, and refusals (`system conntrack`, `SetCtZone`, `connection-state`, non-default NAT44-ED) | Done | `internal/plugins/firewall/vpp/{instance_acl,verify,reconcile_linux,nat_plan,tree_check,backend_linux}.go`, `internal/component/config/system/yang/ze-system-conf.yang` | Preserves stateless `ACL_ACTION_API_PERMIT`/`DENY` and default-only NAT44-ED |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestNetworkInstanceMatchLowering`, `TestInputInterfaceSdifnameAndTwinRules`, `TestInterfaceUseLiftedForFirewallRules`, `TestNetworkInstanceFirewallEndToEndNetNS`, `TestVPPNetworkInstanceACLAndRefusals`, `test/firewall/ni-firewall-iif.ci`, `test/vpp/vpp-ni-firewall.ci` | Flowtable/TPROXY/IRR refusals verified retained |
+| AC-2 | Done | `TestCtZoneDirectionMarshalAndRoundTrip`, `TestVRFConntrackZonesCollisionNetNS`, `test/firewall/ni-firewall-iif.ci` | Overlapping RFC1918 zones isolated in original direction; reply tuples in zone `0` |
+| AC-3 | Done | `test/plugin/ni-lns-return.ci` | Outbound `policy route` (`pref 10000..19999`) -> `surfprotect` (`tun100`) -> `next-table default` return + Flow 2 masquerade pass 80/80 |
+| AC-4 | Done | `TestVPPNetworkInstanceACLAndRefusals`, `test/vpp/vpp-ni-firewall.ci` | `system conntrack`, `SetCtZone`, `connection-state`, wrong-direction hooks, and non-default NAT44-ED refused cleanly |
+| AC-5 | Done | `TestNetworkInstanceFirewallEndToEndNetNS`, `TestVPPNetworkInstanceSelectiveBindingAndReload`, `test/firewall/ni-firewall-iif.ci`, `test/vpp/vpp-ni-firewall.ci` | Live reload reconciles `ze_vrf_conntrack` and VPP instance ACLs without disrupting `default` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestNetworkInstanceFirewallValidation` | Done | `internal/component/firewall/network_instance_test.go`, `TestNetworkInstanceFirewallValidation` | Pass observed after `42b8be0be5` |
+| `TestInterfaceUseLiftedForFirewallRules` | Done | `internal/component/config/infra/interface_use_refusal_test.go`, `TestInterfaceUseLiftedForFirewallRules` | Matches renamed `TestMemberUseRefused` / `TestInterfaceUsesCoverSchemaLeaves` updates in `b3a5f482b9` |
+| `TestCtZoneDirectionMarshalAndRoundTrip` & `TestGoogleNftablesCtZoneDirectionPatchApplied` | Done | `internal/le/vendorpatch/nftables_ct_zone_linux_test.go`, `TestCtZoneDirectionMarshalAndRoundTrip`; `internal/le/vendorpatch/nftables_ct_zone_patch_test.go`, `TestGoogleNftablesCtZoneDirectionPatchApplied` | Pass observed on Linux KVM (`Rex Claude`) |
+| `TestVRFConntrackZonesCollisionNetNS` & `TestNetworkInstanceFirewallEndToEndNetNS` | Done | `internal/plugins/firewall/nft/network_instance_integration_linux_test.go`, `TestVRFConntrackZonesCollisionNetNS`, `TestNetworkInstanceFirewallEndToEndNetNS` | Re-verified pass on `Rex Claude` after `42b8be0be5` |
+| `TestVPPNetworkInstanceACLAndRefusals` & `TestVPPNetworkInstanceSelectiveBindingAndReload` | Done | `internal/plugins/firewall/vpp/network_instance_test.go`, `TestVPPNetworkInstanceACLAndRefusals`; `internal/plugins/firewall/vpp/network_instance_linux_test.go`, `TestVPPNetworkInstanceSelectiveBindingAndReload` | Pass observed under `ze_vpp` on `Rex Claude` |
+| `ni-firewall-iif.ci` | Done | `test/firewall/ni-firewall-iif.ci` | 1x PASS + 80/80 QEMU `arm64` stress PASS |
+| `ni-lns-return.ci` | Done | `test/plugin/ni-lns-return.ci` | 1x PASS + 80/80 QEMU `arm64` stress PASS |
+| `vpp-ni-firewall.ci` | Done | `test/vpp/vpp-ni-firewall.ci` | 1x PASS + 80/80 `stress-repro` PASS on `Rex Claude` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/networkinstance/register.go` | Done | Landed in `b3a5f482b9` |
+| `internal/component/firewall/{config,conntrack_zones,engine,equal,explain,model,register,register_interface_use,validate}.go`, `yang/ze-firewall-conf.yang` | Done | Landed in `b3a5f482b9`, `42b8be0be5` |
+| `internal/component/config/system/yang/ze-system-conf.yang`, `internal/component/config/infra/interface_use_*_test.go` | Done | Landed in `b3a5f482b9` |
+| `internal/le/vendorpatch/patches/google-nftables-ct-zone-direction.patch`, `vendor/github.com/google/nftables/expr/ct.go` | Done | Landed in `1dd0a9f766` |
+| `internal/plugins/firewall/nft/{backend_linux,kernelcap_linux,lower_linux,register_kernelcap_linux}.go` | Done | Landed in `597862e65b` |
+| `internal/plugins/firewall/vpp/{backend_linux,classify,instance_acl,nat_plan,reconcile_linux,tree_check,verify}.go` | Done | Landed in `74cae98191` |
+| `internal/test/fixture/{register_vpp_stub_scenarios,vpp_fixture_ni_firewall}.go` | Done | Landed in `4279f787d0` (stub driver supporting `vpp-ni-firewall.ci`) |
+
+### Audit Summary
+- **Total items:** 22 (5 Task requirements, 5 Acceptance Criteria, 8 TDD tests/suites, 7 plan file groups — overlapping across commits)
+- **Done:** 22
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 minor deviations documented above (`vrfConntrackNATPriority = 105`, deterministic `aclInstanceTag` hash compaction within 63 bytes, `nos.json` comparison update)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Top-level `firewall {}` `input/output-network-instance` & lifted enslaved `input/output-interface` matching on Linux | NetNS integration + QEMU functional test | `TestNetworkInstanceFirewallEndToEndNetNS` (PASS in 3.599s pkg run on `Rex Claude`); `test/firewall/ni-firewall-iif.ci` (PASS 6.5s, 80/80 QEMU `arm64` stress PASS) |
+| Full VyOS conntrack-zone isolation (`ze_vrf_conntrack`) & reply-collision avoidance across overlapping RFC1918 VRFs | NetNS integration + QEMU functional test | `TestVRFConntrackZonesCollisionNetNS` (re-verified PASS 2.338s / 24.7s after `42b8be0be5`); `test/firewall/ni-firewall-iif.ci` (80/80 QEMU `arm64`) |
+| End-to-end stateful LNS Surfprotect return path (`policy route` -> `surfprotect` -> `next-table default`) | QEMU functional test | `test/plugin/ni-lns-return.ci` (PASS 3.2s, 80/80 QEMU `arm64` stress PASS after `42b8be0be5`) |
+| VPP per-instance ACL expansion on member `SwIfIndex`es & fail-closed refusals (`system conntrack`, `ct zone`, `connection-state`, non-default NAT44-ED) | Unit + VPP stub + functional `.ci` test | `TestVPPNetworkInstanceACLAndRefusals` + `TestVPPNetworkInstanceSelectiveBindingAndReload` (PASS 9.198s on `Rex Claude`); `test/vpp/vpp-ni-firewall.ci` (PASS 15.1s + 80/80 `stress-repro` on `Rex Claude`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None -- all in-scope Task and AC-1..AC-5 items are implemented, verified, and documented | Deferred VPP `nat44_ed` multi-instance VRF translation (`masquerade`/`snat`/`dnat` in named instances) was explicitly scoped out under Option A | `plan/post-release/features/spec-vrf-vpp-advanced.md` |
 
 ## Review Gate
 
-### Run 1
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-7-firewall-and-conntrack-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md` |
+| `./le spec review check` | Recorded and checked clean after closure spec edit |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents+style (`/ze-review` + `/ze-review-spec` independent inline closure audit) |
 
-| Gate / Aspect | Agent Role | Verdict | Findings & Resolution |
-|---------------|------------|---------|-----------------------|
-| | | | |
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE across `1dd0a9f766..c26950ef79` and Commit A changes; `./le repo check` 0 issues in non-stub spec files; `./le test weakened check` 0 findings in our change set | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+```text
+-rw-r--r--@ 1 thomas  staff   4553 28 Dec 10:00 internal/component/firewall/conntrack_zones.go
+-rw-r--r--@ 1 thomas  staff  14472 28 Dec 10:00 internal/component/firewall/network_instance_test.go
+-rw-r--r--@ 1 thomas  staff   6995 28 Dec 06:45 internal/le/vendorpatch/nftables_ct_zone_linux_test.go
+-rw-r--r--@ 1 thomas  staff    658 28 Dec 06:45 internal/le/vendorpatch/nftables_ct_zone_patch_test.go
+-rw-r--r--@ 1 thomas  staff   2586 28 Dec 06:45 internal/le/vendorpatch/patches/google-nftables-ct-zone-direction.patch
+-rw-r--r--@ 1 thomas  staff  16721 28 Dec 08:26 internal/plugins/firewall/nft/kernelcap_linux_test.go
+-rw-r--r--@ 1 thomas  staff  24036 28 Dec 10:01 internal/plugins/firewall/nft/network_instance_integration_linux_test.go
+-rw-r--r--@ 1 thomas  staff  20580 28 Dec 08:59 internal/plugins/firewall/nft/network_instance_lower_linux_test.go
+-rw-r--r--@ 1 thomas  staff   8929 28 Dec 08:47 internal/plugins/firewall/vpp/instance_acl.go
+-rw-r--r--@ 1 thomas  staff   7939 28 Dec 08:55 internal/plugins/firewall/vpp/network_instance_linux_test.go
+-rw-r--r--@ 1 thomas  staff  16891 28 Dec 08:36 internal/plugins/firewall/vpp/network_instance_test.go
+-rw-r--r--@ 1 thomas  staff   7870 28 Dec 07:41 internal/plugins/networkinstance/wiring_test.go
+-rw-r--r--@ 1 thomas  staff   2438 28 Dec 09:23 internal/test/fixture/vpp_fixture_ni_firewall_test.go
+-rw-r--r--@ 1 thomas  staff   9888 28 Dec 09:22 internal/test/fixture/vpp_fixture_ni_firewall.go
+-rw-r--r--@ 1 thomas  staff  16464 28 Dec 10:18 test/firewall/ni-firewall-iif.ci
+-rw-r--r--@ 1 thomas  staff   9179 28 Dec 10:18 test/plugin/ni-lns-return.ci
+-rw-r--r--@ 1 thomas  staff   6297 28 Dec 10:18 test/vpp/vpp-ni-firewall.ci
+-rw-r--r--@ 1 thomas  staff   3507 28 Dec 10:34 website/changes/fragments/vrf-7-firewall-and-conntrack.md
+```
+| File | Exists | Evidence |
+|------|--------|----------|
+| All 17 added code/test/patch/`.ci` files + `website/changes/fragments/vrf-7-firewall-and-conntrack.md` | Yes | Exact `ls -l` output pasted above (exit 0) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Top-level `input/output-network-instance` & enslaved `input/output-interface` matching on Linux & VPP; flowtable/TPROXY/IRR stay refused | `rg` confirmed `TestInterfaceUseLiftedForFirewallRules` (`internal/component/config/infra/interface_use_refusal_test.go`), `TestInputInterfaceSdifnameAndTwinRules` (`internal/plugins/firewall/nft/network_instance_lower_linux_test.go`), `TestVPPNetworkInstanceACLAndRefusals` (`internal/plugins/firewall/vpp/network_instance_test.go`); `.ci` suites `ni-firewall-iif.ci` & `vpp-ni-firewall.ci` read & 80/80 stressed |
+| AC-2 | `ze_vrf_conntrack` isolates VRF original tuples via `ct original zone set` (`-300`) + `postrouting` NAT (`105`) while keeping replies in zone `0` | `rg` confirmed `TestCtZoneDirectionMarshalAndRoundTrip` (`internal/le/vendorpatch/nftables_ct_zone_linux_test.go`) & `TestVRFConntrackZonesCollisionNetNS` (`internal/plugins/firewall/nft/network_instance_integration_linux_test.go`); re-verified PASS after `42b8be0be5` |
+| AC-3 | LNS Surfprotect outbound `policy route` (`10000..19999`) -> `tun100` (`surfprotect`) -> `next-table default` bidirectional stateful/NAT delivery | Read `test/plugin/ni-lns-return.ci` (`VALIDATES: spec-vrf-7-firewall-and-conntrack AC-3`, Flows 1 & 2); 80/80 QEMU `arm64` stress PASS |
+| AC-4 | `ct zone`, `system conntrack`, `connection-state`, and non-default NAT44-ED refused cleanly under `firewall backend vpp` | Read `internal/plugins/firewall/vpp/{verify,nat_plan,tree_check}.go` & `test/vpp/vpp-ni-firewall.ci`; `TestVPPNetworkInstanceACLAndRefusals` + 80/80 `vpp-ni-firewall.ci` PASS |
+| AC-5 | Live reload reconciles `ze_vrf_conntrack` & VPP per-instance ACLs without disrupting `default` | `TestNetworkInstanceFirewallEndToEndNetNS`, `TestVPPNetworkInstanceSelectiveBindingAndReload` (`internal/plugins/firewall/vpp/network_instance_linux_test.go`), `ni-firewall-iif.ci`, `vpp-ni-firewall.ci` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| YANG `when { input-network-instance; output-network-instance; }` + enslaved `input-interface` -> Linux `nft` (`sdifname`, `ze_vrf_conntrack`) + live reload | `test/firewall/ni-firewall-iif.ci` | Read in full: tests exact/wildcard/group enslaved `input-interface`, overlapping RFC1918 NAT + `ze_vrf_conntrack`, and non-disruptive `default` reload |
+| LNS `surfprotect` `policy route` -> `tun100` -> `next-table default` + Flow 2 masquerade | `test/plugin/ni-lns-return.ci` | Read in full: tests stateful forward & return traffic across `policy route` + `surfprotect` + `next-table default` + NAT masquerade |
+| `firewall backend vpp` per-instance ACLs + `system conntrack` / non-default NAT44-ED refusals + live reload | `test/vpp/vpp-ni-firewall.ci` | Read in full: asserts `ze/t_ni/in/red` & `blue` selective `SwIfIndex` ACL bindings, `ze_vrf` `system conntrack`/`nat44` refusals, and reload preservation |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Kernel `7.4.0-ze` accepted `NFT_META_SDIFNAME`, positive `NFT_META_IIFKIND`, `NFT_CT_ZONE`, and `NFTA_CT_DIRECTION` across `TestNetworkInstanceFirewallEndToEndNetNS`, `TestVRFConntrackZonesCollisionNetNS`, and 80/80 QEMU `ni-firewall-iif.ci` |
+| A-2 | confirmed | Original-only `ct original zone set` (`prerouting`/`output` `-300`) + `postrouting` NAT chain (`105`) preserved same-VRF and cross-VRF return paths in `TestVRFConntrackZonesCollisionNetNS` and 80/80 QEMU `ni-lns-return.ci` (with `100 -> 105` priority fix recorded in Mistake Log) |
+| A-3 | confirmed | `aclInstanceTag` (`instance_acl.go`) compacts `ze/<table>/<chain>/<inst>` deterministically within `aclTagMaxLen` (`63`) and `verifyChain` refuses overflow, proven in `TestVPPNetworkInstanceACLAndRefusals` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Config syntax & VRF firewall user docs (`docs/guide/firewall.md`, `docs/guide/network-instances.md`, `docs/guide/dataplane-features.md`, `docs/features/interfaces.md`, `docs/guide/vpp.md`) | Read updated `docs/guide/firewall.md` anchors (`input-network-instance`/`output-network-instance`, `expandChainACLTargets`, `planNAT`), `docs/features/interfaces.md`, `features/{firewall,network-instance,vpp-firewall-backend}.md`, matched against `validate.go`, `lower_linux.go`, `instance_acl.go`, `conntrack_zones.go` | Yes |
+| Architecture docs (`docs/architecture/firewall/{README,fw-6-firewall-vpp,table-ownership-and-shutdown-flush}.md`, `docs/architecture/doctor-and-health-checks.md`) | Verified `ze_vrf_conntrack` (`table-ownership-and-shutdown-flush.md`, `BuildVRFConntrackTables`), VPP ACL/NAT44-ED/conntrack rules (`fw-6-firewall-vpp.md`), `lowerInputNetworkInstance` (`firewall/README.md`), `doctor-firewall-conntrack-zones-*` (`doctor-and-health-checks.md`) | Yes |
+| Comparison matrix (`website/data/comparisons/nos.json`) & `docs/comparison.md` | Updated `nos.json` (`VRF / routing instances`) to remove `"firewall instances"` gap and describe Phase 7 kernel/VPP VRF firewalling; `rg` confirmed `docs/comparison.md` has no firewall-instance gap | Yes |
+| Published website pages (`website/use-cases/appliance-lifecycle/index.md`, `website/use-cases/fttp-cpe/index.md`, `website/labs/vpp-dataplane/index.html`) | Read in full against diff: no VRF-firewall contradiction; recorded under `checked:` in `website/changes/fragments/vrf-7-firewall-and-conntrack.md` | Yes |
