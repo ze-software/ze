@@ -300,10 +300,13 @@ func TestL3VPNCheckerPredicates(t *testing.T) {
 	if err := requireKernelVRFRouteMPLS("10.201.2.0/24 via 172.30.0.3 dev eth0\n", "red", "10.201.2.0/24", "10.202.2.0/24"); err == nil {
 		t.Error("requireKernelVRFRouteMPLS accepted unencapsulated route")
 	}
-	if err := requireFRRVRFTableRoutes(`{"routes":{"10.201.1.0/24":[],"10.99.1.0/24":[]}}`, "red", "10.201.1.0/24", "10.202.1.0/24"); err != nil {
+	if err := requireFRRVRFTableRoutes(`{"routes":{"10.201.1.0/24":[{"valid":true}],"10.99.1.0/24":[{"valid":true}]}}`, "red", "10.201.1.0/24", "10.202.1.0/24"); err != nil {
 		t.Errorf("requireFRRVRFTableRoutes valid failed: %v", err)
 	}
-	if err := requireFRRVRFTableRoutes(`{"routes":{"10.201.1.0/24":[],"10.202.1.0/24":[]}}`, "red", "10.201.1.0/24", "10.202.1.0/24"); err == nil {
+	if err := requireFRRVRFTableRoutes(`{"routes":{"10.201.1.0/24":[{"valid":false}]}}`, "red", "10.201.1.0/24", "10.202.1.0/24"); err == nil {
+		t.Error("requireFRRVRFTableRoutes accepted invalid path without best path")
+	}
+	if err := requireFRRVRFTableRoutes(`{"routes":{"10.201.1.0/24":[{"valid":true}],"10.202.1.0/24":[{"valid":true}]}}`, "red", "10.201.1.0/24", "10.202.1.0/24"); err == nil {
 		t.Error("requireFRRVRFTableRoutes accepted sibling VRF prefix leak")
 	}
 }

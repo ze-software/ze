@@ -18,8 +18,11 @@ import (
 )
 
 const (
-	l3vpnWaitTimeout = 90 * time.Second
-	l3vpnFamilyIPv6  = "ipv6"
+	l3vpnWaitTimeout    = 90 * time.Second
+	l3vpnFamilyIPv6     = "ipv6"
+	l3vpnFRRShowIPv4VPN = "show bgp ipv4 vpn"
+	l3vpnFRRShowNexthop = "show bgp nexthop"
+	l3vpnFRRRouterVRF   = "router bgp 65000 vrf "
 )
 
 // l3vpnZeLDPNeighborRow is one entry returned by `show ldp neighbor | format json`.
@@ -268,7 +271,21 @@ func requireZeMPLSForwardingL3VPN(output string, redTable, blueTable uint32) (l3
 	return found, nil
 }
 
+// waitL3VPNFRRVRFConvergence waits for FRR BGP NHT to resolve Ze's loopback,
+// re-triggers FRR VRF VPN import/export (working around FRR 10.7.1's startup race
+// where vpn_leak_to_vrf_update runs before zebra connects and resolves NHT),
+// verifies each VRF table holds valid best paths without sibling leaks, and
+// confirms Zebra installed Ze's IPv4/IPv6 routes in both VRFs.
 func waitL3VPNFRRVRFConvergence(ctx context.Context, lab interoplab.CheckerLab) error {
+	if err := waitL3VPNFRRNexthopValid(ctx, lab); err != nil {
+		return err
+	}
+	if err := waitL3VPNFRRVPNPresent(ctx, lab); err != nil {
+		return err
+	}
+	if err := reimportFRRVPN(ctx, lab); err != nil {
+		return err
+	}
 	for _, want := range []struct {
 		vrf, af, present, absent string
 	}{
@@ -282,12 +299,106 @@ func waitL3VPNFRRVRFConvergence(ctx context.Context, lab interoplab.CheckerLab) 
 		{l3vpnBlueName, l3vpnFamilyIPv6, l3vpnOverlapZeV6Prefix, ""},
 	} {
 		cmd := []string{cmdVtysh, "-c", "show bgp vrf " + want.vrf + " " + want.af + " unicast json"}
-		desc := "FRR VRF " + want.vrf + " " + want.af + " holds " + want.present
+		desc := "FRR VRF " + want.vrf + " " + want.af + " holds valid " + want.present
 		if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, l3vpnWaitTimeout, time.Second, desc,
 			func(output string) error {
 				return requireFRRVRFTableRoutes(output, want.vrf, want.present, want.absent)
 			}); err != nil {
-			return fmt.Errorf("%w\n%s", err, l3vpnConvergenceDiagnostics(ctx, lab))
+			return fmt.Errorf("%w\n%s\n%s", err, l3vpnConvergenceDiagnostics(ctx, lab), l3vpnDataPlaneDiagnostics(ctx, lab))
+		}
+	}
+	return waitL3VPNFRRZebraVRFRoutes(ctx, lab)
+}
+
+func waitL3VPNFRRNexthopValid(ctx context.Context, lab interoplab.CheckerLab) error {
+	cmd := []string{cmdVtysh, "-c", l3vpnFRRShowNexthop}
+	desc := "FRR BGP nexthop " + l3vpnZeLoopbackIP + " valid"
+	if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, l3vpnWaitTimeout, time.Second, desc,
+		func(output string) error {
+			for line := range strings.SplitSeq(output, "\n") {
+				if !strings.Contains(line, l3vpnZeLoopbackIP) {
+					continue
+				}
+				if strings.Contains(line, " valid") {
+					return nil
+				}
+			}
+			return fmt.Errorf("FRR BGP nexthop %s not yet valid", l3vpnZeLoopbackIP)
+		}); err != nil {
+		return fmt.Errorf("%w\n%s\n%s", err, l3vpnConvergenceDiagnostics(ctx, lab), l3vpnDataPlaneDiagnostics(ctx, lab))
+	}
+	return nil
+}
+
+func waitL3VPNFRRVPNPresent(ctx context.Context, lab interoplab.CheckerLab) error {
+	for _, want := range []struct {
+		showCmd string
+		prefix  string
+	}{
+		{l3vpnFRRShowIPv4VPN, l3vpnRedZeV4Prefix},
+		{frrShowBGPIPv6VPN, l3vpnRedZeV6Prefix},
+	} {
+		cmd := []string{cmdVtysh, "-c", want.showCmd}
+		desc := "FRR " + want.showCmd + " holds " + want.prefix
+		if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, l3vpnWaitTimeout, time.Second, desc,
+			func(output string) error {
+				if !strings.Contains(output, want.prefix) {
+					return fmt.Errorf("missing %s in %s", want.prefix, want.showCmd)
+				}
+				return nil
+			}); err != nil {
+			return fmt.Errorf("%w\n%s\n%s", err, l3vpnConvergenceDiagnostics(ctx, lab), l3vpnDataPlaneDiagnostics(ctx, lab))
+		}
+	}
+	return nil
+}
+
+// reimportFRRVPN re-triggers FRR VRF-to-VPN and VPN-to-VRF processing once NHT
+// has resolved Ze's loopback, clearing FRR 10.7.1's startup invalid/no-best-path state.
+func reimportFRRVPN(ctx context.Context, lab interoplab.CheckerLab) error {
+	for _, vrf := range []string{l3vpnRedName, l3vpnBlueName} {
+		for _, af := range []string{gobgpFamilyIPv4, l3vpnFamilyIPv6} {
+			cmd := []string{
+				cmdVtysh, "-c", frrConfigureTerminal,
+				"-c", l3vpnFRRRouterVRF + vrf,
+				"-c", "address-family " + af + " unicast",
+				"-c", "no import vpn",
+				"-c", "import vpn",
+				"-c", "no export vpn",
+				"-c", "export vpn",
+			}
+			if _, err := lab.Exec(ctx, peerFRR, cmd, nil); err != nil {
+				return fmt.Errorf("re-trigger FRR VPN import/export (%s %s): %w\n%s", vrf, af, err, l3vpnDataPlaneDiagnostics(ctx, lab))
+			}
+		}
+	}
+	softIn := []string{cmdVtysh, "-c", "clear bgp " + l3vpnZeLoopbackIP + " soft in"}
+	if _, err := lab.Exec(ctx, peerFRR, softIn, nil); err != nil {
+		return fmt.Errorf("clear FRR BGP soft in: %w\n%s", err, l3vpnDataPlaneDiagnostics(ctx, lab))
+	}
+	return nil
+}
+
+func waitL3VPNFRRZebraVRFRoutes(ctx context.Context, lab interoplab.CheckerLab) error {
+	for _, want := range []struct {
+		showCmd string
+		prefix  string
+	}{
+		{"show ip route vrf " + l3vpnRedName + " bgp", l3vpnRedZeV4Prefix},
+		{"show ipv6 route vrf " + l3vpnRedName + " bgp", l3vpnRedZeV6Prefix},
+		{"show ip route vrf " + l3vpnBlueName + " bgp", l3vpnBlueZeV4Prefix},
+		{"show ipv6 route vrf " + l3vpnBlueName + " bgp", l3vpnBlueZeV6Prefix},
+	} {
+		cmd := []string{cmdVtysh, "-c", want.showCmd}
+		desc := "FRR Zebra " + want.showCmd + " holds " + want.prefix
+		if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, l3vpnWaitTimeout, time.Second, desc,
+			func(output string) error {
+				if !strings.Contains(output, want.prefix) {
+					return fmt.Errorf("FRR Zebra route %s missing in %s", want.prefix, want.showCmd)
+				}
+				return nil
+			}); err != nil {
+			return fmt.Errorf("%w\n%s", err, l3vpnDataPlaneDiagnostics(ctx, lab))
 		}
 	}
 	return nil
@@ -299,8 +410,8 @@ func l3vpnConvergenceDiagnostics(ctx context.Context, lab interoplab.CheckerLab)
 		peer  string
 		cmd   []string
 	}{
-		{"frr ipv4 vpn", peerFRR, []string{cmdVtysh, "-c", "show bgp ipv4 vpn"}},
-		{"frr ipv6 vpn", peerFRR, []string{cmdVtysh, "-c", "show bgp ipv6 vpn"}},
+		{"frr ipv4 vpn", peerFRR, []string{cmdVtysh, "-c", l3vpnFRRShowIPv4VPN}},
+		{"frr ipv6 vpn", peerFRR, []string{cmdVtysh, "-c", frrShowBGPIPv6VPN}},
 		{"frr mpls table", peerFRR, []string{cmdVtysh, "-c", "show mpls table"}},
 		{"ze show rib", "ze", zeCommand("show rib")},
 		{"ze show bgp peer", "ze", zeCommand("show bgp peer")},
@@ -324,13 +435,32 @@ func l3vpnConvergenceDiagnostics(ctx context.Context, lab interoplab.CheckerLab)
 	return out.String()
 }
 
+type frrVRFPathStatus struct {
+	Valid bool `json:"valid"`
+}
+
 func requireFRRVRFTableRoutes(output, vrf, present, absent string) error {
 	var envelope niBGPFRRTableEnvelope
 	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
 		return fmt.Errorf("decode FRR VRF %s BGP table: %w", vrf, err)
 	}
-	if _, ok := envelope.Routes[present]; !ok {
+	raw, ok := envelope.Routes[present]
+	if !ok {
 		return fmt.Errorf("FRR VRF %s lacks %s", vrf, present)
+	}
+	var paths []frrVRFPathStatus
+	if err := json.Unmarshal(raw, &paths); err != nil {
+		return fmt.Errorf("decode FRR VRF %s paths for %s: %w", vrf, present, err)
+	}
+	hasValid := false
+	for _, p := range paths {
+		if p.Valid {
+			hasValid = true
+			break
+		}
+	}
+	if !hasValid {
+		return fmt.Errorf("FRR VRF %s prefix %s has %d path(s), none valid (no best path)", vrf, present, len(paths))
 	}
 	if absent != "" {
 		if _, leaked := envelope.Routes[absent]; leaked {
@@ -461,11 +591,14 @@ func l3vpnDataPlaneDiagnostics(ctx context.Context, lab interoplab.CheckerLab) s
 		{"frr table 1001 v4", peerFRR, []string{"ip", "-4", ipObjectRoute, ipActionShow, ipOptionTable, l3vpnRedTable}},
 		{"frr table 1001 v6", peerFRR, []string{"ip", "-6", ipObjectRoute, ipActionShow, ipOptionTable, l3vpnRedTable}},
 		{"frr sysctl", peerFRR, []string{"sysctl", "net.mpls.conf.eth0.input", "net.mpls.conf.lo.input", "net.ipv4.conf.all.rp_filter", "net.ipv4.conf.eth0.rp_filter", "net.ipv4.conf.red.rp_filter"}},
-		{"frr bgp ipv4 vpn", peerFRR, []string{cmdVtysh, "-c", "show bgp ipv4 vpn"}},
+		{"frr bgp ipv4 vpn", peerFRR, []string{cmdVtysh, "-c", l3vpnFRRShowIPv4VPN}},
+		{"frr bgp ipv6 vpn", peerFRR, []string{cmdVtysh, "-c", frrShowBGPIPv6VPN}},
 		{"frr bgp vrf red v4", peerFRR, []string{cmdVtysh, "-c", "show bgp vrf red ipv4 unicast 10.201.1.0/24"}},
 		{"frr bgp vrf red v6", peerFRR, []string{cmdVtysh, "-c", "show bgp vrf red ipv6 unicast fd00:201:1::/64"}},
-		{"frr bgp nexthop", peerFRR, []string{cmdVtysh, "-c", "show bgp nexthop"}},
+		{"frr bgp nexthop", peerFRR, []string{cmdVtysh, "-c", l3vpnFRRShowNexthop}},
+		{"frr bgp vrf red nexthop", peerFRR, []string{cmdVtysh, "-c", "show bgp vrf red nexthop"}},
 		{"frr ip route vrf red", peerFRR, []string{cmdVtysh, "-c", "show ip route vrf red"}},
+		{"frr ipv6 route vrf red", peerFRR, []string{cmdVtysh, "-c", "show ipv6 route vrf red"}},
 		{"frr ip route default", peerFRR, []string{cmdVtysh, "-c", "show ip route 10.255.0.2/32"}},
 		{"frr ldp binding", peerFRR, []string{cmdVtysh, "-c", "show mpls ldp ipv4 binding"}},
 		{"frr log tail", peerFRR, []string{"sh", "-c", "tail -n 60 " + frrLogPath}},
