@@ -290,13 +290,10 @@ func TestRIBSectionRetireWithdrawsAndRestoresOnRollback(t *testing.T) {
 	assert.Equal(t, tableBlue, reboundBlue.tableNumber())
 	require.NoError(t, rp.handleConfigOperationCommit(sdk.ConfigOperationCommitInput{TransactionID: "tx-1"}))
 
-	// 4. Full removal commit removes blue and cleans retired snapshots.
+	// 4. Full removal commit removes blue (and its network-instance/import references) and cleans retired snapshots.
 	_, err = rp.handleConfigOperationApply(&retireInput)
 	require.NoError(t, err)
-	removedSections := []sdk.ConfigSection{
-		{Root: configRootBGP, Data: `{"bgp":{"router-id":"192.0.2.1","local-as":65000}}`},
-		{Root: instanceRootBGP, NetworkInstance: "red", Table: tableRed, Data: `{"network":{"instance":{"red":{"bgp":{"router-id":"192.0.2.1","local-as":65000}}}}}`},
-	}
+	removedSections := vrfLeakSections(map[string]uint32{"red": tableRed}, nil, nil, nil)
 	require.NoError(t, tx.Verify(removedSections))
 	require.NoError(t, rp.applyConfigTx(tx))
 	require.NoError(t, rp.handleConfigOperationCommit(sdk.ConfigOperationCommitInput{TransactionID: "tx-2"}))
