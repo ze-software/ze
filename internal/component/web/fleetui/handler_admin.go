@@ -242,17 +242,23 @@ func joinLines(name string) string {
 }
 
 // adminLabelsContent builds the Labels page: every label key with its values
-// and the count of devices carrying each, which links to those devices.
+// and the count of devices carrying each, which links to those devices. The link
+// is written as the label menu of the devices table writes it, because a key can
+// have the name of a field. A pair the filter grammar cannot carry has no link.
 func adminLabelsContent(_ context.Context, request *PageRequest) (templ.Component, error) {
+	fields := DeviceFilters().Fields()
 	rows := []RowView{}
 	for _, usage := range LabelsInUse(request.Snapshot.Views) {
 		for _, value := range usage.Values {
 			pair := usage.Key + groupSeparator + value.Value
+			count := NumberCell(Own(countText(value.Count)))
+			if filter, carried := SetLabelFilterTerm("", fields, usage.Key, value.Value); carried {
+				count = LinkCell(Own(countText(value.Count)), estateDevicesHref(request, filter))
+			}
 			rows = append(rows, RowView{
 				ID: pair, Name: pair,
 				Cells: []CellView{
-					MonoCell(Own(usage.Key)), MonoCell(Own(value.Value)),
-					LinkCell(Own(countText(value.Count)), estateDevicesHref(request, usage.Key+":"+value.Value)),
+					MonoCell(Own(usage.Key)), MonoCell(Own(value.Value)), count,
 				},
 				Menu: &MenuView{
 					Label: "Actions for " + pair,

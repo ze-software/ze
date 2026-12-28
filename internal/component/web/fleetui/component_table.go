@@ -153,11 +153,14 @@ func (kind ColumnKind) Icon() string {
 // ColumnHeaderView is one header cell. Kind is the kind of value the column
 // holds, which names its icon. SortHref is the address that sorts by the
 // column, the other way when it is already the sort column; a column that
-// cannot be sorted has none. Numeric right aligns the column.
+// cannot be sorted has none. Numeric right aligns the column. Missing is the
+// state of the part the column sorts by, drawn beside the label of a header that
+// is then no link, and nil when the part answered.
 type ColumnHeaderView struct {
 	Label    string
 	Kind     ColumnKind
 	SortHref string
+	Missing  *Shown
 	Sort     SortMark
 	Numeric  bool
 }

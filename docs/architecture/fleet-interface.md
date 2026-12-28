@@ -163,7 +163,7 @@ event stream both read devices from the set, so they work on the same facts.
 | The relay grant of a device | `Connection.RelayProfile`, one `Fact`. Given is the profile the device grants. None is a device that grants no profile, and so refuses every relayed command. A grant the device did not report is "Not reported", and is never drawn as a refusal. A grant that names no profile reads "granted, with no profile name reported" |
 | How an error is reported | For each of the four parts, and beside what the pages show: a warning of the log subsystem `web.fleet` and an event under `doctor-fleet-facts-unreadable`, once for each part in ten minutes. An error that refuses the account, and one of a request that was canceled, are no fault of the part and leave a debug line only |
 | A reader that does not tell an unknown group from no group | The group filter reads a group nobody reported as an empty text, and is refused while the assignment part gives no answer. The group tree level still puts the device among those in no group: package 2f of the spec `fleet-ui-2` owns it |
-| A reader that does not say that the inventory-health part gave no answer | It reads the version or the model as an empty text: the menu of versions, the version tree level, the Software card, and the line "device more than one version behind" of the Needs attention card. Packages 2e, 2f and 2m of the spec `fleet-ui-2` own them |
+| A reader that does not say that the inventory-health part gave no answer | It reads the version or the model as an empty text: the version tree level, the Software card, and the line "device more than one version behind" of the Needs attention card. Packages 2f and 2m of the spec `fleet-ui-2` own them |
 | Questions for one System tab | One to the device and one to the inventory part about that device, beside the batches of the snapshot. So the inventory part is asked twice: in the batch and for the one device. Every section reads the one answer (`PageRequest.deviceSystem`) |
 <!-- source: internal/component/web/fleetui/source_parts.go -- Parts.Devices, Parts.Device, Parts.DeviceSystem, joinedFacts, joinedReport, reportedValue, Inventory.unanswered, joinedHardware, joinedSample, joinedRelayProfile, joinedAssignment, assignedName, joinFact, partFailed -->
 <!-- source: internal/component/web/fleetui/register_doctor_codes.go -- codeDoctorFleetFactsUnreadable, fleetEventCodes -->
@@ -188,14 +188,14 @@ words arrive in the chart's JSON, so no element carries `fleet-failed-history`.
 | Part | Where the state stands |
 |------|------------------------|
 | Views | As the first entry of the tree view menu, which nobody can choose, and after the built-in views on the Tree views page. In place of the saved filters in the menu of the devices table and on the Saved filters page. After the targets of the new rollout form, which keeps "Every device" and the groups. In a line above the tree, when the address names a view that is not built in |
-| Latest sample | In the CPU, Memory and Uptime cells of the devices table, and in the Now section of the side panel. In the Peers, Interfaces, Memory and Storage cards of a device, in place of their content. In the uptime row of the Quick info card and of the System tab, but for an offline device, which has no uptime. In the "Peers up" figure of the Estate and Group cards, and in place of the ranking of the Busiest devices card. Its choices of a figure do not show the state yet: they are sorts, which work package 2e of `spec-fleet-ui-2` owns. "This device has not reported a sample yet" stands in a card only when the part answered |
-| Inventory and health | In the Version cell of the devices table. In the model, serial number, software version and management address of the side panel and of the Quick info card, and in the Health section of the side panel. On the System tab, in the rows of Identity the inventory fills, in place of the Hardware and the Health sections, and in the address row of Management, which then has no link to the device's own interface. The name, the uptime and the clock stay in Identity. An offline device has no uptime and no clock to show, so its Identity section is the state alone, with no note of when a value was reported. In the explanation of Unknown on the Devices card, which then says that the hub cannot say whether the device is healthy. "Reported no hardware", "has not reported its inventory yet" and "has sent no health report yet" stand only when the part answered |
+| Latest sample | In the CPU, Memory and Uptime cells of the devices table, and in the Now section of the side panel. In the Peers, Interfaces, Memory and Storage cards of a device, in place of their content. In the uptime row of the Quick info card and of the System tab, but for an offline device, which has no uptime. In the "Peers up" figure of the Estate and Group cards, and in place of the ranking of the Busiest devices card. In each choice of that card, and in the headers of the three columns. "This device has not reported a sample yet" stands in a card only when the part answered |
+| Inventory and health | In the Version cell of the devices table, in the header of that column, and in the menu of versions. In the model, serial number, software version and management address of the side panel and of the Quick info card, and in the Health section of the side panel. On the System tab, in the rows of Identity the inventory fills, in place of the Hardware and the Health sections, and in the address row of Management, which then has no link to the device's own interface. The name, the uptime and the clock stay in Identity. An offline device has no uptime and no clock to show, so its Identity section is the state alone, with no note of when a value was reported. In the explanation of Unknown on the Devices card, which then says that the hub cannot say whether the device is healthy. "Reported no hardware", "has not reported its inventory yet" and "has sent no health report yet" stand only when the part answered |
 | Relay grant | In the "Relay profile granted" row of the Management section of the System tab, and of the Connection card of the devices table's side panel. In the header of the Console, beside "Profile", when the hub has the device view part. The Console stays open, because nobody said that the device refuses, and the device judges each command |
 | Assignment | In the "Source" and "Group" rows of the state line of a device's Config tab, and the source then links to no template. In the "Configuration group" row of the System tab, and in the "Template" row of the Configuration card of a device's dashboard. In the Group cell of the Devices administration page and the Group row of its side panel. In the side panel of a template, in place of the devices that use it, and in the confirm dialog of its Change, in place of the count of connected devices, after a sentence that says what the hub cannot tell, with Confirm disabled. "Devices using it" comes from the template part and stays. "Its own configuration" and the "No value" dash stand only for a device the part knows to have no template or no group. When the part answered but nobody reported the template of some devices, the side panel of a template counts them beside the known ones, and the dialog gives its count as the least |
 | History | In each figure and in the table of the History page. In each chart: the chart's JSON carries the words as its message, and without the part the card draws them itself and asks for no JSON |
 | Template | On the Templates page, and in the side panel of a template |
 | Access, settings | On the page of each |
-| Activity | In place of the rows, the counts and the menu of kinds of the Alarms and the Tasks tabs and of the task list. In the Alarms card, the "Open alarms" figure and the Alarms cell. In the open alarms of a device's side panel and in the alarm history of an alarm's. In the task panel: its list and the count on each tab. In the name and the tooltip of the header's Tasks button, which then has no number. An alarm badge and a spinner are not drawn: their absence claims nothing |
+| Activity | In place of the rows, the counts and the menu of kinds of the Alarms and the Tasks tabs and of the task list. In the Alarms card, the "Open alarms" figure, and the Alarms cell and header of the devices table. In the open alarms of a device's side panel and in the alarm history of an alarm's. In the task panel: its list and the count on each tab. In the name and the tooltip of the header's Tasks button, which then has no number. An alarm badge and a spinner are not drawn: their absence claims nothing |
 | Rollout | In the Rollouts card, the table of the Rollouts tab and its count, and the page of one rollout. In the Needs attention card, a first line names the paused rollouts and holds the state, and the lines about devices stay |
 | Config history | In the history section of a device's Config tab, in the side panel of a version, and in place of a diff whose texts cannot be read. In the Recent changes card. On the audit page, in place of the rows, the counts and the export links |
 | Device config | In the configuration section of a device's Config tab, in place of the text and of Edit |
@@ -220,8 +220,12 @@ the state of the device ("Failures").
 What draws no page is refused in place of showing a state. The audit export
 answers 503 with an operator error while its part is missing or fails, and never
 an empty file. The event stream answers 503 too. A task action answers an error
-toast, and so do a bulk action and the Start of a rollout over a refused filter. A console command answers a terminal entry, and without the device view
-part nothing is sent to the device.
+toast, and so do a bulk action and the Start of a rollout over a refused filter. A
+Keep or a Restore posted for a diverged device while the divergence part gives no
+answer, or refuses the account, answers one too (`divergenceResolvable`): it says
+that both sides of the divergence are needed, and nothing is done. A console
+command answers a terminal entry, and without the device view part nothing is sent
+to the device.
 <!-- source: internal/component/web/fleetui/source_parts.go -- missingPart, joinFact -->
 <!-- source: internal/component/web/fleetui/handler_dashboard_device.go -- dashboardSampleNote -->
 <!-- source: internal/component/web/fleetui/summary.go -- samplesUnanswered -->
@@ -265,11 +269,25 @@ for all of them. In a scope with no device nothing is refused: no row can match 
 mistake. A part that answered refuses nothing, though it reported nothing of some
 device: a negated term then matches that device.
 
-The menu of versions, the links of the column headers and the choices of the
-Busiest devices card do not show the state of the part yet. The second half of
-package 2e owns them.
-<!-- source: internal/component/web/fleetui/table_part.go -- rowPart, termPartRefused, sortPartRefused -->
-<!-- source: internal/component/web/fleetui/table.go -- deviceFilterOver, sortOver -->
+A control that would lead to such a refusal shows the state of the part where the
+operator would use it:
+
+| Control | While its part gives no answer |
+|---------|--------------------------------|
+| The header of a sort column of the devices table | The label, then the dash a cell of the column shows, with the words of the state as its tooltip and for a screen reader. It is no link |
+| The menu of versions | The words of the state in place of the versions. "Any version" stays, because it removes the term |
+| The choices of the Busiest devices card | Each has its label, then the same dash. None is a link, because each metric is a figure of the last sample |
+| The title of the Busiest devices card | Links to the devices table with no sort |
+
+Two controls still lead to a refusal. An entry of the saved filters whose filter
+reads the part stays a link, because its name comes from the views part, and the
+table then says what was refused. A link of the Software card writes a `version`
+term: package 2m of the spec `fleet-ui-2` owns that card.
+<!-- source: internal/component/web/fleetui/table_part.go -- rowPart, rowPart.missing, termPartRefused, sortPartRefused -->
+<!-- source: internal/component/web/fleetui/table.go -- deviceFilterOver, sortOver, ColumnSet.missing, ColumnSet.answered -->
+<!-- source: internal/component/web/fleetui/handler_devices.go -- devicesHeaders, devicesVersionMenu, devicesSavedMenu -->
+<!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- busiestCardView, busiestHref -->
+<!-- source: internal/component/web/fleetui/unavailable_filter_test.go -- TestAbsentPartFilterAndSortRefused, TestAbsentPartControlsShowTheState, TestAlarmsHeaderFollowsTheAlarms, TestDivergenceResolutionNeedsBothSides -->
 <!-- source: internal/component/web/fleetui/register_devices.go -- deviceFromInventory, deviceFromSamples, deviceFromAssignments, deviceFromAlarms, deviceFromTasks -->
 
 An address can name a declared tree view while the views part is missing or
@@ -310,7 +328,7 @@ When a part refuses the account, the answer depends on what asked it:
 | The content of a page, for any part not named in the rows below | 403, with the unauthorized state in the content region |
 | The audit export, and the opening of the event stream | 403 |
 | `partFact`, for the views, history, template, access, settings, activity, rollout, config-history, device-config, divergence and device-view parts | 200, with the words of the refusal where the answer would stand |
-| A task action, for the activity part | 200, with the refusal as an error toast |
+| A task action, for the activity part, and a Keep or a Restore, for the divergence part | 200, with the refusal as an error toast |
 | The join, for the inventory-health, the latest-sample, the relay-grant or the assignment part | 200, with the words of the refusal in each place of that part |
 | A fragment or the side panel | The unauthorized state in the region. The fragment answers 200, and the panel leaves the status of its page alone |
 | A Console command | 200, with the refusal as the terminal entry |
@@ -707,7 +725,7 @@ for that card alone, and every other card renders.
 | Live cards | A card marked live shows what a device reports now. On the dashboard of an offline device a live card shows the offline state in its place and asks the device nothing. That state is the `dashboard-card` fragment `offline`, answered while the device is offline |
 | Range | The range selector writes `range` (`hour`, `day`, `week`) into the address, and every chart card reads it |
 | Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the series reduced by `Reduce` to at most `dashboardChartBudget` (300) points, each the average and the maximum of its period, `null` for a period with no sample, which the script draws as a gap. A series with no sample answers "No samples have been reported yet" and when one is expected; a history part that fails answers an empty chart carrying its refusal. Without the part, the card draws the not-available state and asks for no JSON |
-| Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default. A device whose last sample does not carry the figure is not ranked, and a ranking with no device reads "Not reported", or shows the state of the latest-sample part when that gave no answer. The bar of a metric that is not a percentage is the device's share of the busiest one's, and 0% when the busiest measured 0. A metric that is no figure of a sample is refused with the list of those that are |
+| Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default. A device whose last sample does not carry the figure is not ranked, and a ranking with no device reads "Not reported", or shows the state of the latest-sample part when that gave no answer, and no metric is then a link. The bar of a metric that is not a percentage is the device's share of the busiest one's, and 0% when the busiest measured 0. A metric that is no figure of a sample is refused with the list of those that are |
 | Links | A count on a card links to the table that lists exactly those rows, with the filter that selects them: the devices table, a device's peers or interfaces by `state:`, the alarms by `device:`, the rollouts by `state:paused` |
 <!-- source: internal/component/web/fleetui/handler_dashboard.go -- dashboardCard, mustRegisterDashboardCard, dashboardContent, dashboardView, renderDashboardCard, dashboardOfflineSlot, dashboardCardFragment -->
 <!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardCharts, dashboardChartBudget, chartAnswer -->

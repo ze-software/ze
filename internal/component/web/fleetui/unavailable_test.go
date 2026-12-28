@@ -542,7 +542,13 @@ func TestLatestSampleMissing(t *testing.T) {
 					assert.Contains(t, busiest, missingLine, "%s", name)
 					assert.Contains(t, busiest, tc.class, "%s", name)
 					assert.Contains(t, sampledText(busiest), tc.words, "%s", name)
-					assert.Contains(t, busiest, ranking, "%s: the choices are links until row 2e of fleet-ui-2", name)
+					assert.Contains(t, busiest, ranking, "%s: the choices stay, each with the state in place of its link", name)
+					assert.NotContains(t, busiest, "fleet-dashboard-choice-link", "%s: no choice leads to a sort", name)
+					assert.Contains(t, busiest, `aria-current="true"`, "%s: the choice in use is marked", name)
+					for _, metric := range dashboardRankMetrics {
+						assert.Contains(t, sampledText(busiest), metric.String()+" - "+tc.words, "%s", name)
+					}
+					assert.NotContains(t, busiest, "sort=", "%s: the title opens the table unsorted", name)
 					assert.NotContains(t, busiest, ranked, "%s", name)
 					assert.NotContains(t, busiest, "Not reported", "%s", name)
 				}

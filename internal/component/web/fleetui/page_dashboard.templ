@@ -5,10 +5,13 @@
 package fleetui
 
 // DashboardChoiceView is one link of a small selector: a chart range, or
-// what the Busiest devices card ranks by. Current marks the one shown.
+// what the Busiest devices card ranks by. Current marks the one shown. Missing is
+// the state of the part the choice reads, drawn beside its label in place of the
+// link, and nil when the part answered.
 type DashboardChoiceView struct {
 	Label   string
 	Href    string
+	Missing *Shown
 	Current bool
 }
 
@@ -34,13 +37,26 @@ templ Dashboard(v DashboardView, cards []templ.Component) {
 	</div>
 }
 
-// dashboardChoices draws the links of a selector, the current one marked.
+// dashboardChoices draws the links of a selector, the current one marked. A
+// choice whose part gave no answer is no link: its label, then the state.
 templ dashboardChoices(choices []DashboardChoiceView) {
 	<ul class="fleet-dashboard-choices">
 		for _, choice := range choices {
 			<li class={ "fleet-dashboard-choice", templ.KV("fleet-dashboard-choice--current", choice.Current) }>
-				@NavLink(NavLinkView{Href: choice.Href, Class: "fleet-dashboard-choice-link", Current: choice.Current}) {
-					{ choice.Label }
+				if choice.Missing != nil {
+					<span
+						class="fleet-dashboard-choice-missing"
+						if choice.Current {
+							aria-current="true"
+						}
+					>
+						{ choice.Label }
+						@cellText(*choice.Missing, shownPlace{})
+					</span>
+				} else {
+					@NavLink(NavLinkView{Href: choice.Href, Class: "fleet-dashboard-choice-link", Current: choice.Current}) {
+						{ choice.Label }
+					}
 				}
 			</li>
 		}

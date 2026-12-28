@@ -13,6 +13,7 @@ package fleetui
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -66,14 +67,24 @@ const (
 	wordReadOnlyOffline = "The device is offline: the hub cannot change its configuration until it connects again."
 )
 
+// The keys of the two resolutions of a divergence. Each gives up one side.
+const (
+	keepDeviceKey = "keep-device"
+	restoreHubKey = "restore-hub"
+)
+
+// ErrResolutionRefused means a divergence was not resolved: the device has not
+// diverged, or the part of the data source that holds both sides gave no answer.
+var ErrResolutionRefused = errors.New("the resolution of the divergence was refused")
+
 // manageActions names every action of the manage family by the key its
 // request carries, with the words its toast says it would have done. The
 // toast is the whole of what a prototype action does.
 var manageActions = map[string]string{
 	"edit-config":     "Edit the configuration",
 	"rollback":        "Roll back to this version",
-	"keep-device":     "Keep the device's changes",
-	"restore-hub":     "Restore the hub's version",
+	keepDeviceKey:     "Keep the device's changes",
+	restoreHubKey:     "Restore the hub's version",
 	"pause":           "Pause the rollout",
 	"resume":          "Resume the rollout",
 	"abort":           "Abort the rollout",
@@ -120,9 +131,10 @@ func manageForm(request *PageRequest) ManageFormView {
 // manageActionAnswer answers the toast of one prototype action. The item
 // field is the action's key and its target. An action nobody declared
 // answers an error toast that names it, since the form's answer is swapped
-// nowhere else. A rollout over a refused target answers the refusal: the page can
-// have been drawn while the part its filter reads still answered.
-func manageActionAnswer(_ context.Context, request *PageRequest, form url.Values) (ToastView, error) {
+// nowhere else. A rollout over a refused target and a resolution of a divergence
+// nobody can read answer the refusal: the page can have been drawn while the part
+// still answered.
+func manageActionAnswer(ctx context.Context, request *PageRequest, form url.Values) (ToastView, error) {
 	key, target, _ := strings.Cut(form.Get(paramItem), manageActionSep)
 
 	word, known := manageActions[key]
@@ -138,6 +150,23 @@ func manageActionAnswer(_ context.Context, request *PageRequest, form url.Values
 			return ToastView{}, err
 		}
 	}
+	if key == keepDeviceKey || key == restoreHubKey {
+		device, err := FindDevice(request.Snapshot.Views, target)
+		if errors.Is(err, ErrObjectUnknown) {
+			return ToastView{
+				Level:   ToastError,
+				Message: "The estate holds no device of this name.",
+				Detail: textbuf.New().Str(word).Str(" on ").Quoted(echoText(target)).
+					Str(" was not done. Reload the page to get its current devices.").String(),
+			}, nil
+		}
+		if err != nil {
+			return ToastView{}, err
+		}
+		if err := divergenceResolvable(ctx, request, device, word); err != nil {
+			return ToastView{}, err
+		}
+	}
 
 	detail := textbuf.New().Str(word)
 	if target != "" {
@@ -146,6 +175,35 @@ func manageActionAnswer(_ context.Context, request *PageRequest, form url.Values
 	detail.Str(" was not done: in the functional interface it goes through the candidate, the diff and the commit.")
 
 	return ToastView{Level: ToastInformational, Message: prototypeNothing, Detail: detail.String()}, nil
+}
+
+// divergenceResolvable refuses a resolution of the divergence of device unless
+// the divergence part answers both sides now. word names the resolution. A device
+// that has not diverged is refused too.
+func divergenceResolvable(ctx context.Context, request *PageRequest, device *DeviceView, word string) error {
+	if name := device.Device.Name; device.Device.Config.State != ConfigStateDiverged {
+		return opererr.Wrap(ErrResolutionRefused, name+" has not diverged.",
+			textbuf.New().Quoted(word).Str(" gives up one side of a divergence, and this device has none, so nothing was done.").Slice(),
+			"reload the page to see the state of its configuration")
+	}
+
+	held, err := divergenceOf(ctx, request, device)
+	if err != nil {
+		return err
+	}
+	if held.missing() == nil {
+		return nil
+	}
+
+	cause := held.failed()
+	fix := "try again once the difference can be read"
+	if cause == nil {
+		fix = "upgrade the hub to a release that answers them, then try again"
+	}
+
+	return partRefused(ErrResolutionRefused, textbuf.New().Quoted(word).Str(" on ").Str(device.Device.Name),
+		"both sides of the divergence", cause,
+		"Without them nobody can tell which changes would be lost, so nothing was done.", fix)
 }
 
 // rowAddress answers the address of the page in hand with row opened.
@@ -475,9 +533,9 @@ func divergenceTitle(name string) string {
 func divergenceMissingView(name string, missing *Shown) DivergenceView {
 	const reason = "The difference cannot be read, so neither side can be chosen."
 
-	keep := manageAction("keep-device", "Keep the device's changes", name, nil)
+	keep := manageAction(keepDeviceKey, "Keep the device's changes", name, nil)
 	keep.Disabled, keep.Reason = true, reason
-	restore := manageAction("restore-hub", "Restore the hub's version", name, nil)
+	restore := manageAction(restoreHubKey, "Restore the hub's version", name, nil)
 	restore.Disabled, restore.Reason = true, reason
 
 	return DivergenceView{
@@ -498,14 +556,14 @@ func divergenceView(request *PageRequest, divergence *Divergence) DivergenceView
 		Link: &LinkView{Label: "Review the difference", Href: subAddress(request, divergenceSub)},
 	}
 
-	keep := manageAction("keep-device", "Keep the device's changes", name, &ConfirmView{
+	keep := manageAction(keepDeviceKey, "Keep the device's changes", name, &ConfirmView{
 		Action:  "Keep the device's changes",
 		Targets: name,
 		Detail: textbuf.New().Str("The hub's version ").Str(divergence.HubVersion).
 			Str(" is replaced by the device's configuration ").Str(divergence.DeviceVersion).Str(".").String(),
 	})
 
-	restore := manageAction("restore-hub", "Restore the hub's version", name, &ConfirmView{
+	restore := manageAction(restoreHubKey, "Restore the hub's version", name, &ConfirmView{
 		Action:  "Restore the hub's version",
 		Targets: name,
 		Detail: textbuf.New().Str("The hub's version ").Str(divergence.HubVersion).

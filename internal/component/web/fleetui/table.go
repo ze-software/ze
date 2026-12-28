@@ -249,6 +249,18 @@ func (set *ColumnSet[T]) answered(scope []T) []string {
 	return keys
 }
 
+// missing answers the state of the part the column key reads when it gave no
+// answer about scope, for a control that sorts by the column, and nil when it
+// answered. key MUST be a registered column.
+func (set *ColumnSet[T]) missing(key string, scope []T) *Shown {
+	column, err := set.column(SortSpec{Column: key})
+	if err != nil {
+		panic("BUG: fleetui: a control sorts " + set.subject + " by " + key + ", which is no registered column")
+	}
+
+	return column.part.missing(scope)
+}
+
 // sortOver is Sort for rows a filter kept out of scope. It also refuses a column
 // that reads a part which gave no answer, as the first row of scope tells
 // (rowPart.unanswered), so a filter that kept no row changes no refusal.

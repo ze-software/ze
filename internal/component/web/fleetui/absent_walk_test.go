@@ -64,28 +64,22 @@ func (entry *walkOpen) covers(finding *walkFinding) bool {
 // pages show its state, and an entry whose places all pass fails the test. The
 // rows named here are those of the Work Packages of spec fleet-ui-2.
 //
-// The activity, the latest-sample and the inventory-health parts are open for the
-// filters and the sorts, and the last for the menu of the versions too, on every
-// page, until the second half of row 2e: a filter and a sort over a missing part
-// are refused, and the menu of values, the headers that sort and the choices of
-// the Busiest devices card do not hold its state yet. The
-// inventory-health part is open for a node of a tree level that is not found
+// The inventory-health part is open for a node of a tree level that is not found
 // without the part, a software version or a display state, until row 2f. It is
 // open until row 2m for the Software card, which counts every device as not
 // reported, and for the Needs attention card, which loses its line about old
 // software. The assignment part is open for a node of the group level, which is
-// not found without the part, until row 2f. No page the walk opens carries a filter
-// on the group, so TestAbsentPartFilterAndSortRefused alone proves that it is
-// refused. Every other place of the four is judged. The event part is not on it:
-// the exemption table excuses the whole of it.
+// not found without the part, until row 2f. Every other place of the two is
+// judged. No page the walk opens carries a filter or a sort over a missing part, so
+// TestAbsentPartFilterAndSortRefused alone proves that each is refused. The walk
+// judges the controls that lead to one: the menu of versions, the headers that
+// sort and the choices of the Busiest devices card. The event part is not on the
+// list: the exemption table excuses the whole of it.
 var walkOpenParts = []walkOpen{
-	{part: "inventory-health", kinds: []walkKind{walkFilter, walkSort, walkMenu}},
 	{part: "inventory-health", kinds: []walkKind{walkLevel}},
 	{part: "inventory-health", kinds: []walkKind{walkCard, walkLegend, walkDonut}, within: `card "Software"`},
 	{part: "inventory-health", kinds: []walkKind{walkCard, walkCount}, within: `card "Needs attention"`},
-	{part: "latest-sample", kinds: []walkKind{walkFilter, walkSort}},
 	{part: "assignment", kinds: []walkKind{walkLevel}},
-	{part: "activity", kinds: []walkKind{walkFilter, walkSort}},
 }
 
 // walkExemption excuses the places of one part that show no state by rule. A
@@ -147,7 +141,6 @@ var walkExemptions = []walkExemption{
 	{part: "activity", kind: walkState, within: " > level ", reads: walkStateWords(), reason: "with no spinner in it, the icon of a row says the state alone"},
 	{part: "activity", kind: walkState, under: `level "estate"`, silent: true, reason: "the estate has no state word, and the one text of its icon is the spinner's"},
 	{part: "activity", kind: walkState, under: `level "group/`, silent: true, reason: "a group has no state word, and the one text of its icon is the spinner's"},
-	{part: "activity", kind: walkLine, reason: "the lines of the Needs attention card have a test of their own"},
 	{part: "inventory-health", kind: walkLine, reason: "the lines of the Needs attention card have a test of their own"},
 	{part: "rollout", kind: walkLine, reason: "the lines of the Needs attention card have a test of their own"},
 	{part: "inventory-health", kind: walkState, reads: []string{"Unknown", "A task is running. Unknown"}, reason: "a device with no health report is Unknown"},

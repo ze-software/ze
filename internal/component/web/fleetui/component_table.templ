@@ -1,6 +1,6 @@
 // Design: docs/architecture/fleet-interface.md -- the fleet table section: query row, actions, selection, table, pager
 // Related: component_table.go -- the view data of every part drawn here
-// Related: component_unavailable.templ -- cellText, which draws the text of a cell or the state of a missing one
+// Related: component_unavailable.templ -- cellText, which draws the text of a cell, or the state of a missing cell or column
 // Related: assets/fleet-components.js -- row selection, the bulk count and the page size select
 
 package fleetui
@@ -143,10 +143,19 @@ templ Pager(v PagerView) {
 
 // headerCell draws one header cell: the icon naming the kind of value, then
 // the label. A sortable header is a link carrying the sort, with the mark of
-// the current direction.
+// the current direction. A column whose part gave no answer sorts nothing, so its
+// header is no link, and the state of the part stands after the label.
 templ headerCell(v ColumnHeaderView) {
 	<th scope="col" class={ "fleet-table-head", templ.KV("fleet-table-head--numeric", v.Numeric) } aria-sort={ v.Sort.Aria() }>
-		if v.SortHref != "" {
+		if v.Missing != nil {
+			<span class="fleet-table-label">
+				if v.Kind != "" {
+					@Icon(v.Kind.Icon())
+				}
+				<span>{ v.Label }</span>
+				@cellText(*v.Missing, shownPlace{})
+			</span>
+		} else if v.SortHref != "" {
 			@NavLink(NavLinkView{Href: v.SortHref, Class: "fleet-table-sort"}) {
 				if v.Kind != "" {
 					@Icon(v.Kind.Icon())

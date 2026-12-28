@@ -58,6 +58,15 @@ func (part *rowPart[T]) unanswered(rows []T) (Fact[struct{}], bool) {
 	return state, state.unanswered() != nil
 }
 
+// missing answers the state of the part to draw in place of a control that would
+// write a refused term or a refused sort, or nil when the part answered. rows are
+// those unanswered reads.
+func (part *rowPart[T]) missing(rows []T) *Shown {
+	state, _ := part.unanswered(rows)
+
+	return state.unanswered()
+}
+
 // termPartRefused is the refusal of a filter term that reads a part which gave
 // no answer. cause is the error of the part, or nil for a part this hub does not
 // have.

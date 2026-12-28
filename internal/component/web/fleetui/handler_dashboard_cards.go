@@ -551,7 +551,7 @@ func dashboardDevicesText(count int) string {
 // address; a metric that is no figure of a last sample is refused, and the card
 // shows the refusal. A figure no device reported leaves nothing to rank, and the
 // card says that it is not reported. Without an answer of the latest-sample part
-// it shows the state of the part.
+// it shows the state of the part, in each choice and in place of the ranking.
 func dashboardBusiestCard(_ context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	view, err := busiestCardView(request, scope, frame)
 	if err != nil {
@@ -577,7 +577,8 @@ func busiestMetric(request *PageRequest) Metric {
 	return metric
 }
 
-// busiestCardView answers the Busiest devices card.
+// busiestCardView answers the Busiest devices card. Every metric it ranks by is a
+// figure of a last sample, so without an answer of that part no choice is a link.
 func busiestCardView(request *PageRequest, scope *dashboardScope, frame CardView) (DashboardBusiestView, error) {
 	metric := busiestMetric(request)
 
@@ -586,8 +587,15 @@ func busiestCardView(request *PageRequest, scope *dashboardScope, frame CardView
 		return DashboardBusiestView{}, err
 	}
 
+	started, _ := samplesUnanswered(scope.views)
+	missing := started.unanswered()
+
 	choices := make([]DashboardChoiceView, 0, len(dashboardRankMetrics))
 	for _, choice := range dashboardRankMetrics {
+		if missing != nil {
+			choices = append(choices, DashboardChoiceView{Label: choice.String(), Missing: missing, Current: choice == metric})
+			continue
+		}
 		target := request.Address
 		target.View.Sort = SortSpec{Column: choice.Key()}
 		if choice == dashboardMetricDefault {
@@ -608,10 +616,8 @@ func busiestCardView(request *PageRequest, scope *dashboardScope, frame CardView
 
 	frame.TitleHref = busiestHref(scope, metric)
 
-	started, _ := samplesUnanswered(scope.views)
-
 	return DashboardBusiestView{
-		Card: frame, Choices: choices, Rows: rows, Missing: started.unanswered(), Empty: wordNotReported,
+		Card: frame, Choices: choices, Rows: rows, Missing: missing, Empty: wordNotReported,
 	}, nil
 }
 
@@ -637,10 +643,11 @@ func busyView(request *PageRequest, metric Metric, entry Ranked, top float64) Da
 }
 
 // busiestHref answers the devices table sorted by the ranked metric, the
-// busiest first, when the table has that column, and unsorted otherwise.
+// busiest first, when the table can sort by that column, and unsorted otherwise:
+// for a metric with no column, and while the part of the column gave no answer.
 func busiestHref(scope *dashboardScope, metric Metric) string {
 	target := scope.tab(dashTabDevices, "")
-	if slices.Contains(DeviceColumns().Keys(), metric.Key()) {
+	if slices.Contains(DeviceColumns().answered(scope.views), metric.Key()) {
 		target.View.Sort = SortSpec{Column: metric.Key(), Descending: true}
 	}
 

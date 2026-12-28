@@ -44,10 +44,18 @@
   color: var(--text-primary);
 }
 
-.fleet-dashboard-choice--current .fleet-dashboard-choice-link {
+.fleet-dashboard-choice--current .fleet-dashboard-choice-link,
+.fleet-dashboard-choice--current .fleet-dashboard-choice-missing {
   background: var(--accent-subtle);
   color: var(--text-primary);
   font-weight: 600;
+}
+
+/* A choice the hub cannot answer is no link, and keeps the room of one. */
+.fleet-dashboard-choice-missing {
+  display: inline-block;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
 }
 
 /* A slot takes no room of its own: the card inside is the grid item, so its

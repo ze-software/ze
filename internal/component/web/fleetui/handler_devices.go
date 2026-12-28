@@ -231,7 +231,7 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 		Query: devicesQueryRow(ctx, request, scope, base, &table),
 		Bulk:  devicesBulk(request, &table),
 		Pager: devicesPager(request, base, &table),
-		Table: devicesTableView(request, base, &table),
+		Table: devicesTableView(request, scope, base, &table),
 	}}, nil
 }
 
@@ -402,7 +402,8 @@ func SetLabelFilterTerm(filter string, fields []string, key, value string) (stri
 
 // devicesVersionMenu is the assisted Version menu: one item per software
 // version the object's devices report, the newest first, and one removing
-// the version term.
+// the version term. While nobody can read the versions, the menu holds the state
+// of the part in their place, and the item that removes the term stays.
 func devicesVersionMenu(request *PageRequest, scope []DeviceView, base ViewParams) MenuView {
 	versions := Versions(scope)
 	items := make([]ActionView, 0, len(versions)+1)
@@ -417,7 +418,9 @@ func devicesVersionMenu(request *PageRequest, scope []DeviceView, base ViewParam
 		Label: "Any version", Href: devicesFilterLink(request, base, RemoveFilterTerm(base.Filter, fieldVersion)),
 	})
 
-	return MenuView{Label: devicesWordVersion, Icon: ColumnKindText.Icon(), Items: items}
+	return MenuView{
+		Label: devicesWordVersion, Icon: ColumnKindText.Icon(), Items: items, Missing: deviceFromInventory.missing(scope),
+	}
 }
 
 // devicesSavedMenu is the Saved filters menu: each item replaces the whole
@@ -482,8 +485,9 @@ func devicesPageLink(request *PageRequest, base ViewParams, number int) string {
 }
 
 // devicesTableView fills the table: its headers, one row per device of the
-// page, and the state it shows when no device matches.
-func devicesTableView(request *PageRequest, base ViewParams, table *devicesTable) TableView {
+// page, and the state it shows when no device matches. scope is the devices of
+// the object, which tell the headers what became of each part.
+func devicesTableView(request *PageRequest, scope []DeviceView, base ViewParams, table *devicesTable) TableView {
 	rows := make([]RowView, 0, len(table.answer.Rows))
 	for index := range table.answer.Rows {
 		rows = append(rows, devicesRow(request, base, &table.answer.Rows[index]))
@@ -492,7 +496,7 @@ func devicesTableView(request *PageRequest, base ViewParams, table *devicesTable
 	return TableView{
 		Name:     devicesTitle,
 		Form:     devicesFormID,
-		Headers:  devicesHeaders(request, base),
+		Headers:  devicesHeaders(request, scope, base),
 		Rows:     rows,
 		Empty:    devicesEmpty(request, base),
 		Controls: true,
@@ -517,8 +521,9 @@ func devicesEmpty(request *PageRequest, base ViewParams) *StateHeroView {
 // devicesHeaders fills the header cells. A sortable header links to the
 // table sorted by its column, the other way round when it is the sort column
 // already, and marks the current sort. The default sort is the first column
-// registered, ascending.
-func devicesHeaders(request *PageRequest, base ViewParams) []ColumnHeaderView {
+// registered, ascending. A sort by a column whose part gave no answer about scope
+// is refused (sortOver), so its header is no link and holds the state of the part.
+func devicesHeaders(request *PageRequest, scope []DeviceView, base ViewParams) []ColumnHeaderView {
 	current := base.Sort.Column
 	if current == "" {
 		current = DeviceColumns().Keys()[0]
@@ -528,6 +533,10 @@ func devicesHeaders(request *PageRequest, base ViewParams) []ColumnHeaderView {
 	for _, column := range devicesColumns {
 		header := ColumnHeaderView{Label: column.label, Kind: column.kind, Numeric: column.numeric}
 		if column.key == "" {
+			headers = append(headers, header)
+			continue
+		}
+		if header.Missing = DeviceColumns().missing(column.key, scope); header.Missing != nil {
 			headers = append(headers, header)
 			continue
 		}

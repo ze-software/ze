@@ -554,6 +554,221 @@ func TestAlarmAndTaskFlagsRefusedApart(t *testing.T) {
 	}
 }
 
+// wantPartNames holds the name each part has in the class of its state.
+var wantPartNames = map[string]string{
+	wantInventory: "inventory-health", wantSamples: "latest-sample", wantAssignments: "assignment", wantActivity: "activity",
+}
+
+// words answers the state of the part as a page writes it in place of a value.
+func (missing *unansweredPart) words() string {
+	problem, failed := strings.CutPrefix(missing.state, wantFailed)
+	if !failed {
+		return wordNotAvailable
+	}
+
+	return problem + " Fix: " + strings.TrimPrefix(missing.fix, ", or clear the cause: ")
+}
+
+// class answers the class of the element that holds the state of the part.
+func (missing *unansweredPart) class() string {
+	if strings.HasPrefix(missing.state, wantFailed) {
+		return "fleet-failed-" + wantPartNames[missing.facts]
+	}
+
+	return "fleet-not-available-" + wantPartNames[missing.facts]
+}
+
+// The header cells and the menus with a label of a page of the devices table.
+var (
+	controlHeaderMarkup = regexp.MustCompile(`(?s)<th scope="col" class="fleet-table-head.*?</th>`)
+	controlMenuMarkup   = regexp.MustCompile(`(?s)<div class="fleet-menu" data-fleet-menu="true">.*?</ul>`)
+)
+
+// controlSortLink is the class of a header that sorts.
+const controlSortLink = "fleet-table-sort"
+
+// controlOf answers the markup find matches in body that holds label.
+func controlOf(t *testing.T, find *regexp.Regexp, body, label string) string {
+	t.Helper()
+
+	for _, markup := range find.FindAllString(body, -1) {
+		if strings.Contains(markup, ">"+label+"</span>") {
+			return markup
+		}
+	}
+	require.Fail(t, "the page has no such control", label)
+
+	return ""
+}
+
+// TestAbsentPartControlsShowTheState opens the devices table of the estate, of a
+// group and under a filter that keeps no row, while each part gives no answer.
+//
+// VALIDATES: the header of a column that reads the part is no link, and holds the
+// words of the part after its label. Every other header still sorts. The Version
+// menu offers no version without the inventory, and holds the words in their
+// place, with the item that removes the term.
+// PREVENTS: a header or a menu entry that looks usable and ends in a refusal.
+func TestAbsentPartControlsShowTheState(t *testing.T) {
+	versions := Versions(testViews())
+	require.NotEmpty(t, versions)
+
+	whole := bodyOver(t, partsOf(newTestSource()), devicesTestPath)
+	for index := range devicesColumns {
+		if column := &devicesColumns[index]; column.key != "" {
+			require.Contains(t, controlOf(t, controlHeaderMarkup, whole, column.label), controlSortLink, "%s", column.label)
+		}
+	}
+	for _, version := range versions {
+		require.Contains(t, controlOf(t, controlMenuMarkup, whole, devicesWordVersion), version)
+	}
+
+	cases := unansweredParts()
+	for index := range cases {
+		missing := &cases[index]
+		t.Run(missing.name, func(t *testing.T) {
+			for _, target := range []string{devicesTestPath, "/fleet/group/site=lon/devices/", devicesTestPath + "?q=no-such-text"} {
+				body := bodyOver(t, missing.parts(), target)
+				for at := range devicesColumns {
+					column := &devicesColumns[at]
+					if column.key == "" {
+						continue
+					}
+					header := controlOf(t, controlHeaderMarkup, body, column.label)
+					if wantColumnParts[column.key] != missing.facts {
+						assert.Contains(t, header, controlSortLink, "%s of %s reads another part", column.label, target)
+						assert.NotContains(t, header, "fleet-absent", "%s of %s", column.label, target)
+
+						continue
+					}
+					assert.NotContains(t, header, "<a ", "%s of %s", column.label, target)
+					assert.Contains(t, header, missing.class(), "%s of %s", column.label, target)
+					assert.Contains(t, html.UnescapeString(header), `title="`+missing.words(), "%s of %s", column.label, target)
+					assert.Contains(t, html.UnescapeString(sampledText(header)), column.label+" - "+missing.words(), "%s", target)
+				}
+
+				menu := controlOf(t, controlMenuMarkup, body, devicesWordVersion)
+				assert.Contains(t, menu, "Any version", "%s", target)
+				if missing.facts != wantInventory {
+					assert.NotContains(t, menu, "fleet-menu-missing", "%s", target)
+
+					continue
+				}
+				assert.Contains(t, menu, missing.class(), "%s", target)
+				assert.Contains(t, html.UnescapeString(sampledText(menu)), missing.words(), "%s", target)
+				for _, version := range versions {
+					assert.NotContains(t, menu, version, "%s", target)
+				}
+			}
+		})
+	}
+}
+
+// TestAlarmsHeaderFollowsTheAlarms opens the devices table while the activity
+// part answers one of its two questions and fails for the other.
+//
+// VALIDATES: the Alarms header holds the state while the alarms fail, and still
+// sorts while the tasks alone fail. A table with no device has no column without
+// a sort, and a key that is no column is a defect.
+// PREVENTS: a header that reads the state of the other question.
+func TestAlarmsHeaderFollowsTheAlarms(t *testing.T) {
+	alarms, tasks := partsOf(newTestSource()), partsOf(newTestSource())
+	alarms.ActivityPart = failingAlarms{alarms.ActivityPart}
+	tasks.ActivityPart = failingTasks{tasks.ActivityPart}
+
+	header := controlOf(t, controlHeaderMarkup, bodyOver(t, alarms, devicesTestPath), devicesWordAlarms)
+	assert.NotContains(t, header, "<a ")
+	assert.Contains(t, header, "fleet-failed-activity")
+	assert.Contains(t, sampledText(header), devicesWordAlarms+" - "+failingActivityWords)
+
+	header = controlOf(t, controlHeaderMarkup, bodyOver(t, tasks, devicesTestPath), devicesWordAlarms)
+	assert.Contains(t, header, controlSortLink)
+	assert.NotContains(t, header, "fleet-failed-activity")
+
+	for _, key := range DeviceColumns().Keys() {
+		assert.Nil(t, DeviceColumns().missing(key, nil), "%s of a table with no device", key)
+	}
+	assert.Panics(t, func() { DeviceColumns().missing("speed", nil) })
+}
+
+// answeringDivergence is a divergence part that answers err.
+type answeringDivergence struct{ err error }
+
+func (part answeringDivergence) Divergence(context.Context, string) (Divergence, error) {
+	return Divergence{}, part.err
+}
+
+// TestDivergenceResolutionNeedsBothSides posts a Keep and a Restore for a
+// diverged device, for one that has not diverged and for one the estate does not
+// hold, while the divergence part is left out, fails and refuses the account.
+//
+// VALIDATES: each answers an error toast that names the resolution, the device and
+// what is missing, and says that nothing was done. While the part answers, both
+// go ahead.
+// PREVENTS: a side given up from a page drawn earlier, when nobody can read what
+// would be lost.
+func TestDivergenceResolutionNeedsBothSides(t *testing.T) {
+	const refusedWords = "Your authorization profile does not allow the divergence."
+
+	target := ActionAddress(manageActionName, testAddress(t, "/fleet/device/"+rsAms01+"/config/"))
+	post := func(t *testing.T, part DivergencePart, key, device string) string {
+		t.Helper()
+
+		parts := partsOf(newManageSource())
+		parts.DivergencePart = part
+		_, toast := postActionOver(t, parts, target, url.Values{paramItem: {key + manageActionSep + device}})
+
+		return toast
+	}
+	failure := "fleet-toast--" + ToastError.Key()
+
+	for _, key := range []string{keepDeviceKey, restoreHubKey} {
+		answered := post(t, newManageSource(), key, rsAms01)
+		assert.Contains(t, answered, prototypeNothing, "%s goes ahead while the part answers", key)
+		assert.NotContains(t, answered, failure)
+
+		same := post(t, newManageSource(), key, edgeLon01)
+		requireAll(t, same, failure, edgeLon01+" has not diverged.", "so nothing was done.")
+		assert.NotContains(t, same, prototypeNothing)
+
+		unknown := post(t, newManageSource(), key, "no-such-device")
+		requireAll(t, unknown, failure, "The estate holds no device of this name.")
+		assert.NotContains(t, unknown, prototypeNothing)
+
+		for _, tc := range []struct {
+			name, state, fix string
+			part             DivergencePart
+		}{
+			{name: "left out", state: wantAbsent, fix: "Fix: upgrade the hub to a release that answers them, then try again"},
+			{
+				name: "failing", part: answeringDivergence{failingPart(failingDivergenceWords)},
+				state: wantFailed + failingDivergenceWords + wantStoreClosed,
+				fix:   "Fix: try again once the difference can be read" + wantFixDoctor,
+			},
+			{
+				name: "refusing", part: answeringDivergence{refusingPart(refusedWords)},
+				state: wantFailed + refusedWords + wantDenied,
+				fix:   "Fix: try again once the difference can be read" + wantFixAdmin,
+			},
+		} {
+			t.Run(key+" "+tc.name, func(t *testing.T) {
+				toast := post(t, tc.part, key, rsAms01)
+				requireAll(t, toast, failure, tc.fix, "so nothing was done.",
+					`"`+manageActions[key]+`" on `+rsAms01+" needs both sides of the divergence, "+tc.state)
+				assert.NotContains(t, toast, prototypeNothing)
+
+				same := post(t, tc.part, key, edgeLon01)
+				requireAll(t, same, failure, edgeLon01+" has not diverged.", "so nothing was done.")
+				assert.NotContains(t, same, prototypeNothing)
+
+				unknown := post(t, tc.part, key, "no-such-device")
+				requireAll(t, unknown, failure, "The estate holds no device of this name.", "no-such-device")
+				assert.NotContains(t, unknown, prototypeNothing)
+			})
+		}
+	}
+}
+
 // TestFieldWithoutPartPanics registers a filter field, a filter flag and a sort
 // column of the devices table that name no part of the data source.
 //
@@ -579,4 +794,50 @@ func TestFieldWithoutPartPanics(t *testing.T) {
 	assert.Equal(t, fields, DeviceFilters().Fields())
 	assert.Equal(t, flags, DeviceFilters().Flags())
 	assert.Equal(t, columns, DeviceColumns().Keys())
+}
+
+// labeledEstate is an estate part whose edge-lon-01 carries two more labels: one
+// with the name of a device field, and one with a value of two words.
+type labeledEstate struct{ EstatePart }
+
+func (part labeledEstate) Devices(ctx context.Context) ([]Device, error) {
+	devices, err := part.EstatePart.Devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for index := range devices {
+		if devices[index].Name == edgeLon01 {
+			devices[index].Labels = append(devices[index].Labels, testLabels("model=rack-one", "owner=two words")...)
+		}
+	}
+
+	return devices, nil
+}
+
+// TestLabelCountsLinkToTheLabel opens the Labels page over a label with the name
+// of a device field and over a value the filter grammar cannot carry, while the
+// part the field reads is left out.
+//
+// VALIDATES: the count of the first links to a filter on the label, which the
+// table answers with the device and without a refusal. The count of the second has
+// no link, and an ordinary label keeps the short form.
+// PREVENTS: a count that opens a filter on the model of the device, or one that is
+// refused.
+func TestLabelCountsLinkToTheLabel(t *testing.T) {
+	const devices = "/fleet/estate/devices/?q="
+
+	parts := partsOf(newManageSource())
+	parts.EstatePart = labeledEstate{parts.EstatePart}
+	parts.InventoryHealthPart = nil
+
+	page := bodyOver(t, parts, "/fleet/admin/labels/")
+	assert.Contains(t, page, `href="`+devices+url.QueryEscape("label:model=rack-one")+`"`)
+	assert.Contains(t, page, `href="`+devices+url.QueryEscape("site:lon")+`"`)
+	assert.Contains(t, page, "two words")
+	assert.NotContains(t, page, "q="+url.QueryEscape("owner:"))
+	assert.NotContains(t, page, "q="+url.QueryEscape("label:owner"))
+
+	refusal, table := tableRefusal(t, parts, devices+url.QueryEscape("label:model=rack-one"))
+	assert.Empty(t, refusal)
+	assert.Contains(t, table, "1 of 7 devices")
 }
