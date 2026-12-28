@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 7 adds `when { input-network-instance; output-network-instance; }`, Linux `meta sdifname` enslaved-interface handling (lifting Phase 3's firewall interface refusal), the full VyOS conntrack-zone fix, VPP per-instance ACL expansion and VPP conntrack/NAT44-ED refusals, and completes the stateful LNS Surfprotect return path. |
 | RFC gaps | - |
-| Depends | spec-vrf-4-protocols-and-services.md, spec-vrf-6-redistribution.md |
+| Depends | spec-vrf-4-protocols-and-services.md |
 | Phase | 7 |
 | Handoff | - |
 | Updated | 2026-12-27 |

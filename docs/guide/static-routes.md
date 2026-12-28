@@ -119,9 +119,12 @@ except these two:
   use [`next-table`](#next-table-routes) (or a
   [cross-connect](configuration.md#join-two-network-instances) for point-to-point
   links).
-- `redistribute` does not import the route yet, because every destination runs in
-  the default instance. See
-  [Rules in a Network Instance](redistribution.md#rules-in-a-network-instance).
+- Within the same instance, `redistribute` imports the instance's static routes
+  into protocols running in that instance (`destination bgp`, `destination ospf`,
+  `destination isis`), and `import` under `network` or `network instance` can leak
+  them into another instance. See
+  [Rules in a Network Instance](redistribution.md#rules-in-a-network-instance) and
+  [Cross-instance route leaking](network-instances.md#cross-instance-route-leaking).
 
 To see the routes, use `show rib static | limit table red`. If a routing table is
 also named `red`, that command lists the routes of both. `show network instance red

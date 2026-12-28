@@ -288,19 +288,21 @@ A route meets its source's chain first, then the `rib` chain. A route is
 selected only when both accept it.
 <!-- source: internal/core/rib/policy/policy.go -- Snapshot.Evaluate -->
 
-Three more chains judge the routes one protocol hands another, never the
+Four more chains judge the routes one protocol or instance hands another, never the
 routes the Loc-RIB selects:
 
 | Config | Chain | Routes it judges |
 |--------|-------|------------------|
 | `redistribute { destination <protocol> { import <source> { ... } } }` | redistribute import | Each route a source offers that destination |
+| `network { import { from <instance> { ipv4\|ipv6 { ... } } } }` / `network { instance <name> { import { ... } } }` | instance import | Each route leaked from another network instance (EventBus protocols and Option B2 BGP-to-BGP) |
 | `isis filter export` | IS-IS export | Each redistributed route before it enters the LSP |
 | `ospf filter export` | OSPF export | Each redistributed route before its AS-external LSA is originated |
 
-A redistributed route meets the redistribute import chain first, then the
-destination's export chain, and a `set metric` or `set tag` in the export chain
+A redistributed or leaked route meets its import chain first, and a destination
+export chain (if any) runs next; a `set metric` or `set tag` in the export chain
 replaces the one the import chain set. [Route Filters and
-Redistribution](redistribution.md) covers both.
+Redistribution](redistribution.md) covers redistribution and [Cross-instance route
+leaking](network-instances.md#cross-instance-route-leaking) covers instance imports.
 
 Every one of these chains, and the five above, judges the same typed route, so
 each attachment registers with `MustRegisterRouteAttachment`, naming the fields
@@ -308,6 +310,7 @@ its routes carry and the fields a filter there may set ("The fields each
 attachment carries", above).
 <!-- source: internal/component/policy/fields.go -- MustRegisterRouteAttachment -->
 <!-- source: internal/plugins/redistribute/register.go -- MustRegisterRouteAttachment chainAttachment -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- MustRegisterRouteAttachment instanceImportAttachment -->
 <!-- source: internal/plugins/isis/register.go -- MustRegisterRouteAttachment exportAttachment -->
 <!-- source: internal/plugins/ospf/register.go -- MustRegisterRouteAttachment exportAttachment -->
 

@@ -121,6 +121,8 @@
     "ze-bfd": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/session_bfd_strict.go",
     "ze-bfd-guide": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/bfd-liveness-detection.md",
     "ze-config": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/yang/ze-bgp-conf.yang",
+    "ze-instance-import-yang": "https://github.com/ze-software/ze/blob/ef56d16ff3527d2e5317dc44f306301b157aad62/internal/component/config/redistribute/yang/ze-instance-import-conf.yang",
+    "ze-rib-leak-go": "https://github.com/ze-software/ze/blob/ef56d16ff3527d2e5317dc44f306301b157aad62/internal/component/bgp/plugins/rib/rib_leak.go",
     "ze-drain": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/drain.go",
     "ze-fuzz": "https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/test/interop",
     "ze-lab": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/deploy/netlab/ze.yml",
@@ -3126,7 +3128,7 @@
         {
           "feature": "Leak routes between VRFs",
           "cells": {
-            "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-27", "explanation": "Each named VRF runs its own BGP instance and routing table, and cross-VRF route leaking is not implemented yet."},
+            "ze": {"status": "Yes", "qualification": "(per-family import from <instance> rules, zero-copy BGP-to-BGP inside bgp-rib)", "source": "ze-rib-leak-go", "references": ["ze-instance-import-yang"], "reviewed": "2026-12-28", "explanation": "Network instances import routes from other instances or default via per-family (ipv4/ipv6) filters under network import and network instance <name> import. Inside bgp-rib, BGP-to-BGP VRF leaking projects best paths directly between VRF tables sharing attrpool.Handle references zero-copy with full path attributes preserved and transitive re-leaking blocked."},
             "bird3": {"status": "Yes", "qualification": "(pipe protocol, or L3VPN route targets)", "source": "bird3-bird-3-4-1-html-l3vpn", "reviewed": "2026-12-26"},
             "bird2": {"status": "Yes", "qualification": "(pipe protocol, or L3VPN route targets)", "source": "bird2-bird-2-20-1-html-l3vpn", "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "qualification": "(`import vrf`)", "source": "frr-bgp-rst-l3593-l3598", "reviewed": "2026-12-26"},

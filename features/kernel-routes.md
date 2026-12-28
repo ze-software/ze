@@ -10,8 +10,9 @@
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/kernel, internal/core/routewatch, internal/core/rtproto |
+| Real-path tests | test/plugin/ni-kernel-import.ci |
 | Docs | docs/architecture/core-design.md |
-| Doc review | 2026-11-29: The Kernel Route Redistribution section matches `handleRouteEvent` on excluding kernel, redirect and Ze protocol IDs, including the IPsec source guard. Eligible adds and removals go through the redistribution event bus. |
+| Doc review | 2026-12-28: verified `features/kernel-routes.md`, `docs/guide/redistribution.md`, and `docs/architecture/core-design.md` against multi-table `routewatch.OpenTable` subscriptions (`internal/plugins/kernel/follow.go`), `(TableID, Prefix)`-keyed `routeObserver` (`internal/plugins/kernel/kernel.go`), and `test/plugin/ni-kernel-import.ci`. |
 | Defect review | 2026-10-07: no immediate spec or journal row names internal/plugins/kernel; test/parse/redistribute-kernel.ci proves config parsing only |
 | Extra criteria | supported: a network-namespace test proving the protocol filter and the withdraw on shutdown = none yet |
 

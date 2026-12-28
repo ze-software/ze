@@ -1,0 +1,316 @@
+# Test: cross-instance EventBus + Option B2 BGP leaking, policy filtering, non-transitive blocking, and SIGHUP withdrawal.
+#
+# QUESTION: When `red` (`table 1001`) configures `import { from default { ipv4 { filters [ ... ]; final accept; } ipv6 { ... } } }`,
+# `blue` (`table 1002`) configures `import { from red { ipv4 { final accept; } } }`, and `green` (`table 1003`) has no import:
+# does Ze leak accepted IPv4 and IPv6 routes (both EventBus static/connected and Option B2 BGP routes with
+# full path attributes such as `AS_PATH` preserved) from `default` into `red`, block denied prefixes per family,
+# block transitive re-leaking (`default -> red -> blue`) while allowing routes originated in `red` itself to leak
+# into `blue`, isolate `green` completely, and cleanly withdraw leaked routes from `red` on SIGHUP reload when
+# `import from default` is removed?
+# WHY NOT A UNIT TEST: Unit tests verify in-process `bgp-rib` and `redistribute` mocks separately; only the live
+# multi-VRF daemon exercises end-to-end YANG config dispatch, simultaneous Option B2 BGP-to-BGP leaking alongside
+# EventBus static leaking into per-table Loc-RIBs -> `sysrib` -> `fib-kernel` (`ip route show table 1001`),
+# transitive blocking between `red` and `blue`, and live SIGHUP removal.
+#
+# VALIDATES: spec-vrf-6-redistribution AC-1.
+# PREVENTS:  BGP attributes stripped on leak, transitive loop leaking across VRF chains, leaked routes
+#            escaping to unrelated VRFs (`green`), or stale leaked routes remaining in table `1001` after reload.
+#
+# CONTROL:   Denied IPv4 prefix (`198.51.200.0/24`) is absent from `red` and `1001`; `green` receives nothing;
+#            `blue` receives `red`'s own `10.120.0.0/24` but NOT `default`'s `10.110.0.0/24` or `10.10.0.0/24`.
+# MUTATION:  Remove `isLeakedEntry` check in `internal/component/bgp/plugins/rib/rib_leak.go` or skip
+#            `NextHopTableID == 0` guard in `internal/plugins/redistribute/instance_import.go`:
+#            `blue` receives `default`'s route via `red`, failing the non-transitive check.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-leak-isolation.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=netns-link:name=eth3:peer=host3
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=peer-def.expect:terminator=EOF_PEER_DEF
+option=tcp_connections:value=1
+option=asn:value=65001
+option=timeout:value=150s
+option=linger:value=true
+option=update:value=send-route:prefix=10.10.0.0/24:next-hop=192.0.2.2:origin-as=65001
+option=update:value=send-route:prefix=198.51.200.0/24:next-hop=192.0.2.2:origin-as=65001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER_DEF
+
+tmpfs=leak-first.conf:terminator=EOF_FIRST
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 { address [ 192.0.2.1/24 ]; }
+			ipv6 { address [ 2001:db8:1::1/64 ]; }
+		}
+	}
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	ethernet eth3 { unit 0 { ipv4 { address [ 172.16.60.1/24 ]; } } }
+}
+static {
+	table default {
+		route 10.110.0.0/24 { next { hop 192.0.2.2 { } } }
+		route 2001:db8:110::/48 { next { hop 2001:db8:1::2 { } } }
+	}
+}
+policy {
+	statement DENY-TESTNET {
+		rule block-198 {
+			when { prefix 198.51.200.0/24; }
+			action deny;
+		}
+		default continue;
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; port $PORT; accept true; }
+			remote { ip 192.0.2.2; connect false; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		static {
+			route 10.120.0.0/24 { next { hop 198.51.100.2 { } } }
+		}
+		bgp {
+			router-id 198.51.100.1;
+			session { asn { local 65100; } }
+		}
+		import {
+			from default {
+				ipv4 {
+					filters [ DENY-TESTNET ];
+					final accept;
+				}
+				ipv6;
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth2 ];
+		bgp {
+			router-id 203.0.113.1;
+			session { asn { local 65200; } }
+		}
+		import {
+			from red {
+				ipv4 {
+					final accept;
+				}
+			}
+		}
+	}
+	instance green {
+		table 1003;
+		interface [ eth3 ];
+		bgp {
+			router-id 172.16.60.1;
+			session { asn { local 65300; } }
+		}
+	}
+}
+EOF_FIRST
+
+tmpfs=leak-second.conf:terminator=EOF_SECOND
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 { address [ 192.0.2.1/24 ]; }
+			ipv6 { address [ 2001:db8:1::1/64 ]; }
+		}
+	}
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 203.0.113.1/24 ]; } } }
+	ethernet eth3 { unit 0 { ipv4 { address [ 172.16.60.1/24 ]; } } }
+}
+static {
+	table default {
+		route 10.110.0.0/24 { next { hop 192.0.2.2 { } } }
+		route 2001:db8:110::/48 { next { hop 2001:db8:1::2 { } } }
+	}
+}
+policy {
+	statement DENY-TESTNET {
+		rule block-198 {
+			when { prefix 198.51.200.0/24; }
+			action deny;
+		}
+		default continue;
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; port $PORT; accept true; }
+			remote { ip 192.0.2.2; connect false; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		static {
+			route 10.120.0.0/24 { next { hop 198.51.100.2 { } } }
+		}
+		bgp {
+			router-id 198.51.100.1;
+			session { asn { local 65100; } }
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth2 ];
+		bgp {
+			router-id 203.0.113.1;
+			session { asn { local 65200; } }
+		}
+		import {
+			from red {
+				ipv4 {
+					final accept;
+				}
+			}
+		}
+	}
+	instance green {
+		table 1003;
+		interface [ eth3 ];
+		bgp {
+			router-id 172.16.60.1;
+			session { asn { local 65300; } }
+		}
+	}
+}
+EOF_SECOND
+
+cmd=foreground:seq=1:exec=ze config validate leak-first.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=4:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zedef$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zedef$PORT address add 2001:db8:1::2/64 dev host0:exit=0
+
+cmd=foreground:seq=7:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=8:name=daemon:exec=ze start leak-first.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=background:seq=9:name=peer-def:exec=ip netns exec zedef$PORT le test peer --mode check --bind 192.0.2.2 --dial 192.0.2.1:$PORT peer-def.expect
+
+# EventBus static (IPv4 + IPv6) and Option B2 BGP (10.10.0.0/24) leak into red;
+# red's native static (10.120.0.0/24) leaks into blue.
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show network instance red rib | json compact" "10.10.0.0/24" "10.110.0.0/24" "2001:db8:110::/48":exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | best | json compact" "10.10.0.0/24" "65001":exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer "10.120.0.0/24" "show network instance blue rib | json compact":exit=0
+
+# Non-transitive guard + filter deny + green isolation.
+cmd=foreground:seq=13:exec=le test fixture runner/run-to-file stdout red-rib.json run ze cli -c "show network instance red rib | json compact":exit=0
+expect=file:path=red-rib.json:not-contains=198.51.200.0/24
+
+cmd=foreground:seq=14:exec=le test fixture runner/run-to-file stdout blue-rib.json run ze cli -c "show network instance blue rib | json compact":exit=0
+expect=file:path=blue-rib.json:contains=10.120.0.0/24
+expect=file:path=blue-rib.json:not-contains=10.10.0.0/24
+expect=file:path=blue-rib.json:not-contains=10.110.0.0/24
+expect=file:path=blue-rib.json:not-contains=198.51.200.0/24
+
+cmd=foreground:seq=15:exec=le test fixture runner/run-to-file stdout green-rib.json run ze cli -c "show network instance green rib | json compact":exit=0
+expect=file:path=green-rib.json:not-contains=10.10.0.0/24
+expect=file:path=green-rib.json:not-contains=10.110.0.0/24
+expect=file:path=green-rib.json:not-contains=10.120.0.0/24
+
+# Kernel table 1001 holds both leaked EventBus and Option B2 BGP routes, not denied 198.51.200.0/24.
+cmd=foreground:seq=16:exec=le test fixture runner/run-to-file stdout tbl1001-v4.out run ip -4 route show table 1001:exit=0
+expect=file:path=tbl1001-v4.out:contains=10.10.0.0/24
+expect=file:path=tbl1001-v4.out:contains=10.110.0.0/24
+expect=file:path=tbl1001-v4.out:not-contains=198.51.200.0/24
+cmd=foreground:seq=17:exec=ip -6 route show table 1001:exit=0
+expect=stdout:contains=2001:db8:110::/48
+
+# SIGHUP reload removing `red import from default` withdraws both EventBus and Option B2 leaked routes cleanly.
+cmd=foreground:seq=18:exec=le test fixture plugin/bus-sighup-reload leak-second.conf leak-first.conf leak-second.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload leak-second.conf applied
+cmd=foreground:seq=19:exec=le test fixture daemon/await-absent 10.10.0.0/24 "show network instance red rib | json compact":exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/await-absent 10.110.0.0/24 "show network instance red rib | json compact":exit=0
+cmd=foreground:seq=21:exec=le test fixture daemon/await-absent 2001:db8:110::/48 "show network instance red rib | json compact":exit=0
+cmd=foreground:seq=22:exec=le test fixture runner/run-to-file stdout red-rib-after.json run ze cli -c "show network instance red rib | json compact":exit=0
+expect=file:path=red-rib-after.json:contains=10.120.0.0/24
+cmd=foreground:seq=23:exec=ze cli -c "show network instance blue rib | json compact":exit=0
+expect=stdout:contains=10.120.0.0/24
+
+cmd=stop:seq=24:name=peer-def
+cmd=stop:seq=25:name=daemon:signal=term
+cmd=foreground:seq=26:exec=ip netns delete zedef$PORT:exit=0

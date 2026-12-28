@@ -49,11 +49,14 @@ The matrices summarize each task. Open the evidence tables on each page for conf
 **Which limitations matter when choosing a router?**
 
 In a VRF, which Ze calls a network instance, Ze supports connected routes,
-static routes (including BFD-tracked next hops), IS-IS, OSPF, unicast BGP (`ipv4/unicast` and `ipv6/unicast`),
-and management listeners (SSH, web, looking glass, gRPC, gNMI, MCP, and
-Prometheus), while cross-VRF route leaking, outbound management clients, and
-non-unicast BGP families in a VRF (EVPN, L3VPN, FlowSpec) are not available
-yet.
+static routes (including BFD-tracked next hops and `next-table` lookup
+redirection), IS-IS, OSPF, unicast BGP (`ipv4/unicast` and `ipv6/unicast`),
+cross-VRF route leaking (`import { from <instance> }` over EventBus and
+zero-copy BGP-to-BGP inside `bgp-rib`), management listeners (SSH, web, looking
+glass, gRPC, gNMI, MCP, and Prometheus), and outbound management clients
+(RADIUS, TACACS+, NTP, syslog, DNS, IRR, RPKI, and BMP sender), while
+non-unicast BGP families in a VRF (EVPN, L3VPN, FlowSpec) and L3VPN route
+targets are not available yet.
 VyOS and freeRtr both expose VRF configuration. For remote changes, Ze and
 VyOS support a timer that reverts an unconfirmed change. The freeRtr
 session-drop safeguard uses a different trigger.
@@ -70,4 +73,7 @@ those routes.
 <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->
 <!-- source: internal/component/bgp/plugins/nlri/evpn/register.go -- init -->
 <!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildVxlan -->
+<!-- source: internal/component/config/redistribute/instance_import.go -- ExtractInstanceImportRules, InstanceImportRule -->
+<!-- source: internal/plugins/redistribute/instance_import.go -- leakManager.applyBatch, leakManager.reconcile -->
+<!-- source: internal/component/bgp/plugins/rib/rib_leak.go -- ribPlugin.projectLeakChange, RIBManager.applyLeakToTarget -->
 <!-- source: internal/component/config/confirm/confirm.go -- Window -->
