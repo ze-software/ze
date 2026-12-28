@@ -244,7 +244,7 @@ func (s *l3vpnPEPeerServer) completeHandshake(conn net.Conn) error {
 		return fmt.Errorf("expected BGP OPEN, got type %d", msgType)
 	}
 
-	openMsg := l3vpnBuildPeerOpen(l3vpnPEASLocal, netip.MustParseAddr(l3vpnPECoreTransportV4NH))
+	openMsg := l3vpnBuildPeerOpen(l3vpnPEASLocal, netip.MustParseAddr(l3vpnPECoreTransportV4NH), s.cfg.sendV6Transport)
 	if _, err := conn.Write(message.PackTo(openMsg, nil)); err != nil {
 		return err
 	}
@@ -285,7 +285,11 @@ func (s *l3vpnPEPeerServer) sendInitialRoutes(conn net.Conn) error {
 	if _, err := conn.Write(message.PackTo(&message.Update{}, nil)); err != nil {
 		return err
 	}
-	for _, afiSafi := range [][2]uint16{{1, 4}, {2, 4}, {1, 128}, {2, 128}} {
+	eorFamilies := [][2]uint16{{1, 4}, {1, 128}, {2, 128}}
+	if s.cfg.sendV6Transport {
+		eorFamilies = append(eorFamilies, [2]uint16{2, 4})
+	}
+	for _, afiSafi := range eorFamilies {
 		if err := l3vpnSendMPEOR(conn, afiSafi[0], byte(afiSafi[1])); err != nil {
 			return err
 		}
@@ -494,9 +498,13 @@ func l3vpnExtractWireRTs(attrs []byte) ([]string, bool) {
 	return out, true
 }
 
-func l3vpnBuildPeerOpen(asn uint32, routerID netip.Addr) *message.Open {
+func l3vpnBuildPeerOpen(asn uint32, routerID netip.Addr, sendV6Transport bool) *message.Open {
 	caps := make([]byte, 0, 38)
-	for _, fam := range [][2]uint16{{1, 1}, {1, 4}, {2, 4}, {1, 128}, {2, 128}} {
+	families := [][2]uint16{{1, 1}, {1, 4}, {1, 128}, {2, 128}}
+	if sendV6Transport {
+		families = append(families, [2]uint16{2, 4})
+	}
+	for _, fam := range families {
 		caps = append(caps, 1, 4, byte(fam[0]>>8), byte(fam[0]), 0, byte(fam[1]))
 	}
 	// Route Refresh (code 2) followed by 4-Octet AS (code 65).

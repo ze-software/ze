@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
@@ -287,10 +288,41 @@ func waitL3VPNFRRVRFConvergence(ctx context.Context, lab interoplab.CheckerLab) 
 			func(output string) error {
 				return requireFRRVRFTableRoutes(output, want.vrf, want.present, want.absent)
 			}); err != nil {
-			return err
+			return fmt.Errorf("%w\n%s", err, l3vpnConvergenceDiagnostics(ctx, lab))
 		}
 	}
 	return nil
+}
+
+func l3vpnConvergenceDiagnostics(ctx context.Context, lab interoplab.CheckerLab) string {
+	probes := []struct {
+		label string
+		peer  string
+		cmd   []string
+	}{
+		{"frr vpnv4 unicast", peerFRR, []string{cmdVtysh, "-c", "show bgp vpnv4 unicast"}},
+		{"frr vpnv6 unicast", peerFRR, []string{cmdVtysh, "-c", "show bgp vpnv6 unicast"}},
+		{"frr mpls table", peerFRR, []string{cmdVtysh, "-c", "show mpls table"}},
+		{"ze show rib", "ze", zeCommand("show rib")},
+		{"ze show bgp peer", "ze", zeCommand("show bgp peer")},
+		{"ze show network instance", "ze", zeCommand("show network instance")},
+		{"ze show doctor", "ze", zeCommand("show doctor")},
+	}
+	var out textbuf.Buffer
+	out.Str("--- l3vpn convergence diagnostics ---")
+	for _, p := range probes {
+		out.Byte('\n').Str("=== ").Str(p.label).Str(" ===\n")
+		ans, qerr := lab.Query(ctx, p.peer, p.cmd, nil)
+		if qerr != nil {
+			out.Str("error: ").Err(qerr)
+			if ans != "" {
+				out.Byte('\n').Str(ans)
+			}
+			continue
+		}
+		out.Str(ans)
+	}
+	return out.String()
 }
 
 func requireFRRVRFTableRoutes(output, vrf, present, absent string) error {

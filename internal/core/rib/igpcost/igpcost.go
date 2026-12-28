@@ -98,7 +98,7 @@ func resolve(rib Reader, prospective *prospectiveReader, addr netip.Addr) Distan
 	const maxHops = 8
 	var visited [maxHops]netip.Addr
 	var distance Distance
-	current := addr
+	current := addr.Unmap()
 	for hop := range maxHops {
 		visited[hop] = current
 		fam := family.IPv6Unicast
@@ -131,12 +131,13 @@ func resolve(rib Reader, prospective *prospectiveReader, addr netip.Addr) Distan
 		if !path.NextHop.IsValid() {
 			return Distance{MissingAIGP: distance.MissingAIGP}
 		}
+		next := path.NextHop.Unmap()
 		// RFC 4271 Section 9.1.2.1: "Mutually recursive routes (routes resolving each
 		// other or themselves) also fail the resolvability check."
-		if slices.Contains(visited[:hop+1], path.NextHop) {
+		if slices.Contains(visited[:hop+1], next) {
 			return Distance{MissingAIGP: distance.MissingAIGP, RecursionLoop: true}
 		}
-		current = path.NextHop
+		current = next
 	}
 	return Distance{MissingAIGP: distance.MissingAIGP}
 }

@@ -132,7 +132,6 @@ func vppL3VPNPEDriver(ctx context.Context, args []string) error {
 	popLabels, err := awaitVPPL3VPNPEStubEvidence(ctx, logPath)
 	if err != nil {
 		dumpVPPStubSummary(logPath)
-		dumpVPPStubLog(logPath)
 		return err
 	}
 
@@ -304,18 +303,25 @@ func dumpVPPStubSummary(logPath string) {
 		return
 	}
 	var dump textbuf.Buffer
-	dump.Str("--- stub FIB summary (mpls_table_add_del / mpls_route_add_del / ip_route_add_del_v2) ---\n")
+	dump.Str("--- stub non-polling summary (max 200 entries) ---\n")
+	printed := 0
 	for _, entry := range entries {
 		switch entry.Message {
-		case vppMsgMPLSTableAddDel, vppMsgMPLSRouteAddDel, vppMsgIPRouteAddDelV2:
-			dump.Str(entry.Message).Byte(' ')
-			if encoded, err := entryFieldsJSON(entry.Fields); err == nil {
-				dump.Str(encoded)
-			}
-			dump.Byte('\n')
+		case "control_ping", "sw_interface_dump", "ip_address_dump":
+			continue
 		}
+		if printed >= 200 {
+			dump.Str("... (truncated after 200 non-polling entries)\n")
+			break
+		}
+		dump.Str(entry.Message).Byte(' ')
+		if encoded, err := entryFieldsJSON(entry.Fields); err == nil {
+			dump.Str(encoded)
+		}
+		dump.Byte('\n')
+		printed++
 	}
-	dump.Str("--- end FIB summary ---\n")
+	dump.Str("--- end stub summary ---\n")
 	_ = dump.StdErr() //nolint:errcheck // diagnostic output for an error already being returned
 }
 
