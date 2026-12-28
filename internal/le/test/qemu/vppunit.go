@@ -798,8 +798,16 @@ printf 'virtio-pci' | sudo tee "/sys/bus/pci/devices/$DPDK_PCI/driver_override" 
 printf '%s\n' "$DPDK_PCI" | sudo tee /run/ze-vpp/cards >/dev/null
 sudo chmod 0644 /run/ze-vpp/cards
 sudo -u ` + vppUnitZeUser + ` -- systemctl --no-ask-password start ` + vppUnitUnitName + `
+for _i in $(seq 1 50); do
+  sudo test -S ` + vppUnitRunDir + `/cli.sock && break
+  sleep 0.2
+done
+sudo test -S ` + vppUnitRunDir + `/cli.sock
 test "$(systemctl is-active ` + vppUnitUnitName + `)" = "active"
 pid=$(systemctl show -p MainPID --value ` + vppUnitUnitName + `)
+test -n "$pid" && test "$pid" -gt 0
+uid_ze=$(id -u ` + vppUnitZeUser + `)
+awk -v want_uid="$uid_ze" '/^Uid:/ { if ($2 != want_uid) { print "BAD_UID:" $2; exit 1 } }' "/proc/$pid/status"
 grep '^CapEff:' "/proc/$pid/status"
 awk '/^CapEff:/ { if ($2 != "` + vppUnitCapsWant + `") { print "BAD_CAPEFF:" $2; exit 1 } }' "/proc/$pid/status"
 drv=$(basename "$(readlink "/sys/bus/pci/devices/$DPDK_PCI/driver")")
@@ -1394,6 +1402,11 @@ deny_check transient-probe sudo -u ze -- systemd-run --unit=ze-transient-probe /
 echo HOSTILE_ALL_DENIED`
 
 	capsCmd := `set -e
+for _i in $(seq 1 50); do
+  sudo test -S ` + vppUnitRunDir + `/cli.sock && break
+  sleep 0.2
+done
+sudo test -S ` + vppUnitRunDir + `/cli.sock
 pid=$(systemctl show -p MainPID --value ` + vppUnitUnitName + `)
 test -n "$pid" && test "$pid" -gt 0
 uid_ze=$(id -u ze)
