@@ -1104,6 +1104,9 @@ func TestPackageUpgradeRemovesOldRuntime(t *testing.T) {
 	if err := os.Remove(filepath.Join(newDir, "ze")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(cardMock); err != nil {
+		t.Fatal(err)
+	}
 	sb.mustRun("postremove", "remove")
 	for _, gone := range []string{"run/ze-vpp", "var/log/ze-vpp", "run/ze-vpp-cards", "usr/lib/ze"} {
 		if _, err := os.Stat(filepath.Join(sb.root, gone)); !os.IsNotExist(err) {

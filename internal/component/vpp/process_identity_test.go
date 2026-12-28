@@ -338,8 +338,8 @@ func TestSystemdModeWritesAndRemovesCardsFile(t *testing.T) {
 		Stats:     StatsSettings{SegmentSize: "512M", SocketPath: filepath.Join(dir, "stats.sock"), PollInterval: 30},
 		DPDK: DPDKSettings{
 			Interfaces: []DPDKInterface{
-				{PCIAddress: "0000:03:00.0"},
-				{PCIAddress: "0000:04:00.0"},
+				{Name: "eth0", PCIAddress: "0000:03:00.0"},
+				{Name: "eth1", PCIAddress: "0000:04:00.0"},
 			},
 		},
 	}
