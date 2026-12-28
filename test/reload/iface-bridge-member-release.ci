@@ -1,0 +1,113 @@
+# Does one SSH commit leave each port on the bridge its new binding selects?
+# Only the running daemon and Linux can show whether the commit succeeded
+# and the kernel released each old master without deleting the port.
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=zbfree
+option=netns-link:name=zbkeep
+option=netns-link:name=zbmove
+option=netns-link:name=zbpeer
+option=netns-link:name=zbport
+option=netns-link:name=zbwire
+# This unrelated link has the logical name of the entry that selects zbwire.
+option=netns-link:name=zbalias
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.interface:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=reload.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+interface {
+	backend kernel;
+	ethernet zbfree { }
+	ethernet zbkeep { }
+	ethernet zbmove { }
+	ethernet zbpeer { }
+	ethernet zbport { }
+	ethernet zbalias { os-name zbwire; }
+	bridge zbmain { member [ zbfree zbkeep zbmove zbalias ]; }
+	bridge zbdest { member [ zbpeer ]; }
+	bridge zbgone { member [ zbport ]; }
+}
+EOF_CONF
+
+tmpfs=edit.script:terminator=EOF_SCRIPT
+send delete interface bridge zbmain member zbfree
+send delete interface bridge zbmain member zbmove
+send insert interface bridge zbdest member zbmove after zbpeer
+send set interface ethernet zbalias os-name zbmissing
+send delete interface bridge zbgone
+send commit now
+wait Session committed:
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start reload.conf:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=interface config operation journal committed
+expect=stderr:contains=no present device answers this bridge member's hardware selector, enslaving deferred
+
+# Anchor each check to the first line so a later command cannot satisfy it.
+cmd=foreground:seq=3:exec=ip link show dev zbfree:exit=0
+expect=stdout:pattern=^\d+: zbfree: .* master zbmain\b
+cmd=foreground:seq=4:exec=ip link show dev zbkeep:exit=0
+expect=stdout:pattern=^\d+: zbkeep: .* master zbmain\b
+cmd=foreground:seq=5:exec=ip link show dev zbmove:exit=0
+expect=stdout:pattern=^\d+: zbmove: .* master zbmain\b
+cmd=foreground:seq=6:exec=ip link show dev zbpeer:exit=0
+expect=stdout:pattern=^\d+: zbpeer: .* master zbdest\b
+cmd=foreground:seq=7:exec=ip link show dev zbport:exit=0
+expect=stdout:pattern=^\d+: zbport: .* master zbgone\b
+cmd=foreground:seq=8:exec=ip link show dev zbwire:exit=0
+expect=stdout:pattern=^\d+: zbwire: .* master zbmain\b
+cmd=foreground:seq=9:exec=ip link show dev zbalias:exit=0
+expect=stdout:pattern=^\d+: zbalias:
+reject=stdout:pattern=^\d+: zbalias: .* master\s
+
+cmd=foreground:seq=10:exec=le test fixture plugin/session-editor $PORT reload.conf edit.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=11:exec=ip link show dev zbfree:exit=0
+expect=stdout:pattern=^\d+: zbfree:
+reject=stdout:pattern=^\d+: zbfree: .* master\s
+cmd=foreground:seq=12:exec=ip link show dev zbkeep:exit=0
+expect=stdout:pattern=^\d+: zbkeep: .* master zbmain\b
+cmd=foreground:seq=13:exec=ip link show dev zbmove:exit=0
+expect=stdout:pattern=^\d+: zbmove: .* master zbdest\b
+cmd=foreground:seq=14:exec=ip link show dev zbpeer:exit=0
+expect=stdout:pattern=^\d+: zbpeer: .* master zbdest\b
+cmd=foreground:seq=15:exec=ip link show dev zbport:exit=0
+expect=stdout:pattern=^\d+: zbport:
+reject=stdout:pattern=^\d+: zbport: .* master\s
+cmd=foreground:seq=16:exec=ip link show dev zbgone:exit=1
+cmd=foreground:seq=17:exec=ip link show dev zbwire:exit=0
+expect=stdout:pattern=^\d+: zbwire:
+reject=stdout:pattern=^\d+: zbwire: .* master\s
+cmd=foreground:seq=18:exec=ip link show dev zbalias:exit=0
+expect=stdout:pattern=^\d+: zbalias:
+reject=stdout:pattern=^\d+: zbalias: .* master\s
+
+cmd=stop:seq=19:name=daemon:signal=term
