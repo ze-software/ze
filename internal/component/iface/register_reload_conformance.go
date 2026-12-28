@@ -522,6 +522,8 @@ type ifaceConformanceHarness struct {
 	bridge            *rpc.DirectBridge
 	done              chan int
 	started           bool
+	stateMu           sync.Mutex
+	stateData         map[string][]byte
 	origBackends      map[string]func() (Backend, error)
 	origActiveBackend Backend
 	origActiveName    string
@@ -581,13 +583,15 @@ func newIfaceConformanceHarness() (*ifaceConformanceHarness, error) {
 	SetEventBus(conformanceIfaceBus{})
 
 	engineEnd, pluginEnd := net.Pipe()
+	bridge := rpc.NewDirectBridge()
 	h := &ifaceConformanceHarness{
 		fake:              fake,
 		engineEnd:         engineEnd,
 		pluginEnd:         pluginEnd,
 		mux:               rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)),
-		bridge:            rpc.NewDirectBridge(),
+		bridge:            bridge,
 		done:              make(chan int, 1),
+		stateData:         make(map[string][]byte),
 		origBackends:      origBackends,
 		origActiveBackend: origActiveBackend,
 		origActiveName:    origActiveName,
@@ -601,8 +605,49 @@ func newIfaceConformanceHarness() (*ifaceConformanceHarness, error) {
 		origResolverBound: origResolverBound,
 		origResolverUnsub: origResolverUnsub,
 	}
+	bridge.SetDispatchRPC(h.handleEngineRPC)
 	go h.runEngine(rpc.NewBridgedConn(pluginEnd, h.bridge), h.done)
 	return h, nil
+}
+
+func (h *ifaceConformanceHarness) handleEngineRPC(_ context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	switch method {
+	case rpc.MethodStateGet:
+		var in rpc.StateInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
+		}
+		h.stateMu.Lock()
+		val, ok := h.stateData[in.Key]
+		h.stateMu.Unlock()
+		if !ok {
+			return json.Marshal(rpc.StateOutput{Status: rpc.StateAbsent})
+		}
+		return json.Marshal(rpc.StateOutput{Status: rpc.StateOK, Data: slices.Clone(val)})
+	case rpc.MethodStatePut:
+		var in rpc.StateInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
+		}
+		h.stateMu.Lock()
+		h.stateData[in.Key] = slices.Clone(in.Data)
+		h.stateMu.Unlock()
+		return json.Marshal(rpc.StateOutput{Status: rpc.StateOK})
+	case rpc.MethodStateRemove:
+		var in rpc.StateInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
+		}
+		h.stateMu.Lock()
+		delete(h.stateData, in.Key)
+		h.stateMu.Unlock()
+		return json.Marshal(rpc.StateOutput{Status: rpc.StateOK})
+	case rpc.MethodReportIssue, rpc.MethodMetricsPublish, rpc.MethodEmitEvent,
+		rpc.MethodSubscribeEvents, rpc.MethodUnsubscribeEvents:
+		return json.RawMessage("{}"), nil
+	default:
+		return nil, fmt.Errorf("interface conformance: unexpected engine RPC %q", method)
+	}
 }
 
 func (h *ifaceConformanceHarness) runEngine(conn net.Conn, done chan<- int) {
