@@ -182,9 +182,11 @@ func (b *backend) PrepareTableRestore(ctx context.Context, previous, candidate [
 			if selected {
 				b.applied = candidateNames
 				b.appliedSets = indexTableSetsByKey(candidate)
+				b.appliedTables = indexAppliedTablesByKey(candidate)
 			} else {
 				b.applied = previousNames
 				b.appliedSets = indexTableSetsByKey(previous)
+				b.appliedTables = indexAppliedTablesByKey(previous)
 			}
 		},
 	}, nil

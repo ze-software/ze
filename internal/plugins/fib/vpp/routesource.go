@@ -162,6 +162,9 @@ func (s *routeSource) sendRoute(op string, isAdd bool, key ipRouteKey, paths []f
 // claim takes key out of the leftovers, because this run decides the route now,
 // and reports whether a previous run had left it in VPP.
 func (s *routeSource) claim(key ipRouteKey) bool {
+	if s == nil {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, stale := s.stale[key]
@@ -169,6 +172,25 @@ func (s *routeSource) claim(key ipRouteKey) bool {
 	delete(s.stale, key)
 	delete(s.failures, key)
 	return stale || failed
+}
+
+// purgeTable removes every leftover and sweep-failure entry tracked for table.
+func (s *routeSource) purgeTable(table uint32) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k := range s.stale {
+		if k.table == table {
+			delete(s.stale, k)
+		}
+	}
+	for k := range s.failures {
+		if k.table == table {
+			delete(s.failures, k)
+		}
+	}
 }
 
 // markStale records every IP route this source holds in VPP. The writer
@@ -307,6 +329,14 @@ func (s *routeSource) sweepForTable(ipTableID uint32) {
 			break
 		}
 		if err != nil {
+			if isNoSuchFIB(err) {
+				s.claim(k)
+				if k.table != ipTableID {
+					s.purgeTable(k.table)
+				}
+				removed++
+				continue
+			}
 			s.recordFailure(k, err)
 			continue
 		}

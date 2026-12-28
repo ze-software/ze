@@ -10,9 +10,12 @@
 package fibkernel
 
 import (
+	"errors"
 	"maps"
+	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -45,6 +48,27 @@ func (e *supersededDeleteError) Error() string {
 
 func (e *supersededDeleteError) Unwrap() error {
 	return e.err
+}
+
+// isMissingTableOrDevice reports whether err says the target kernel routing
+// table or VRF/egress device no longer exists.
+func isMissingTableOrDevice(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, iface.ErrInterfaceNotFound) {
+		return true
+	}
+	if errors.Is(err, syscall.ESRCH) {
+		return true
+	}
+	if errors.Is(err, syscall.ENODEV) {
+		return true
+	}
+	if errors.Is(err, syscall.ENXIO) {
+		return true
+	}
+	return isPlatformMissingTableOrDevice(err)
 }
 
 // sweepDelay is the time to wait before sweeping stale routes after startup.

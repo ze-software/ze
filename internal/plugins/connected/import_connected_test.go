@@ -55,6 +55,20 @@ func TestImportConnectedLoadsConnected(t *testing.T) {
 			},
 		}))
 	}
+	if registry.Lookup("sysctl") == nil {
+		snap := registry.Snapshot()
+		t.Cleanup(func() { registry.Restore(snap) })
+		require.NoError(t, registry.Register(registry.Registration{
+			Name:        "sysctl",
+			Description: "Stub sysctl provider for ResolveDependencies test",
+			RunEngine: func(net.Conn) int {
+				return 0
+			},
+			CLIHandler: func([]string) int {
+				return 0
+			},
+		}))
+	}
 
 	// 1. Named network instance `red { redistribute { destination bgp { import connected; } } }`
 	// with NO `connected` block and NO top-level `bgp` block.

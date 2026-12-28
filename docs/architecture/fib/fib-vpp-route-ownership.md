@@ -338,6 +338,30 @@ in the meantime.
 <!-- test: internal/plugins/fib/vpp/apply_test.go TestFibReportsWedgedDataplane, TestRejectionIsNotAWedgedDataplane -->
 <!-- test: internal/plugins/fib/vpp/srv6_lifecycle_repair_test.go TestFibRecordsRoutesDroppedBySRv6 -->
 
+## Dynamic network-instance retirement and `NO_SUCH_FIB`
+
+During a configuration commit that deletes or rebinds a named network instance,
+`fib-vpp` participates in Phase 2 `OperationSectionRetire` before Zone 2 tears down
+VPP IP tables. `retireTables` purges queued `routeBatcher` entries for each retired
+route table, deletes installed IP, labeled, and SRv6 routes in the corresponding VPP
+table, and clears `installed`, `mplsInstalled`, `srv6Installed`, `routeFailures`,
+`srv6Refusals`, `tableRefusals`, and `routeSource` leftovers so reusing the table ID
+starts clean. If the commit rolls back after retirement, `OnConfigOperationRollback`
+emits `(system-rib, replay-request)` so active routes reinstall into the restored table.
+
+If Zone 2 `DeleteInstanceTable` still races ahead of a withdrawal or stale-route
+sweep, VPP returns `api.NO_SUCH_FIB`. `delVPPRoute`, `processMPLSChange`,
+`removeSRv6Fallback`, `delSRv6Steer`, and `routeSource.sweepForTable` treat
+`NO_SUCH_FIB` on withdrawals as idempotent cleanup and purge remaining tracking for
+non-main tables via `purgeTableLocked`, while `VerbInstall` and `VerbReplace`
+still fail and record `routeFailures` when VPP refuses a missing table.
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- isNoSuchFIB, delVPPRoute, retireTables, purgeTableLocked -->
+<!-- source: internal/plugins/fib/vpp/batcher.go -- routeBatcher.purgeTable -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- routeSource.purgeTable, routeSource.sweepForTable -->
+<!-- source: internal/plugins/fib/vpp/srv6.go -- removeSRv6Fallback, govppSRv6Backend.delSRv6Steer, govppSRv6Backend.steer -->
+<!-- source: internal/plugins/fib/vpp/register.go -- engineRegistration, runFibVPPWithOpener -->
+<!-- test: internal/plugins/fib/vpp/vrf_purge_test.go TestFIBVPPClearsNoSuchFIBAndTablePurge, TestFIBVPPSectionRetireRegistration -->
+
 ## Facts
 
 | Fact | Source | Status | Date |

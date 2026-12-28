@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // routeStore is where the connected prefixes of one route table are published: its
@@ -162,4 +163,121 @@ func (o *routeObserver) applyInstanceAddr(payload []byte, added bool) error {
 		o.announce(redistevents.ActionAdd, route)
 	}
 	return nil
+}
+
+type retiredTableSnapshot struct {
+	table    uint32
+	prefixes prefixSet
+}
+
+// retireTablesForTx withdraws connected prefixes of retired non-default tables
+// from Loc-RIB and redistribution, snapshots them by transaction ID for
+// rollback, and evicts their per-table state and opened stores.
+func (o *routeObserver) retireTablesForTx(txID string, tables []uint32) {
+	if len(tables) == 0 {
+		return
+	}
+	o.emitMu.Lock()
+	defer o.emitMu.Unlock()
+	if o.retired {
+		return
+	}
+	snaps := make([]retiredTableSnapshot, 0, len(tables))
+	for _, table := range tables {
+		if table == 0 {
+			continue
+		}
+		if table == networkinstance.DefaultTableID {
+			continue
+		}
+		o.mu.Lock()
+		prefixes := o.members[table]
+		delete(o.members, table)
+		o.mu.Unlock()
+		for prefix := range prefixes {
+			o.removePath(table, prefix)
+			o.announce(redistevents.ActionRemove, tableRoute{table: table, prefix: prefix})
+		}
+		delete(o.opened, table)
+		snaps = append(snaps, retiredTableSnapshot{table: table, prefixes: prefixes})
+	}
+	if txID != "" && len(snaps) > 0 {
+		if o.retiredByTx == nil {
+			o.retiredByTx = make(map[string][]retiredTableSnapshot)
+		}
+		o.retiredByTx[txID] = snaps
+	}
+}
+
+// rollbackRetired restores connected prefixes and opened stores retired by txID.
+func (o *routeObserver) rollbackRetired(txID string) error {
+	o.emitMu.Lock()
+	defer o.emitMu.Unlock()
+	snaps := o.retiredByTx[txID]
+	delete(o.retiredByTx, txID)
+	if o.retired {
+		return nil
+	}
+	var firstErr error
+	for _, snap := range snaps {
+		if len(snap.prefixes) == 0 {
+			continue
+		}
+		if err := o.openStore(snap.table); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("rollback open table %d store: %w", snap.table, err)
+			}
+			continue
+		}
+		for prefix, covering := range snap.prefixes {
+			o.mu.Lock()
+			if o.members[snap.table] == nil {
+				o.members[snap.table] = make(prefixSet)
+			}
+			o.members[snap.table][prefix] = covering
+			o.mu.Unlock()
+			o.insertPath(snap.table, prefix, covering)
+			o.announce(redistevents.ActionAdd, tableRoute{table: snap.table, prefix: prefix})
+		}
+	}
+	return firstErr
+}
+
+// clearRetired discards the rollback snapshot held for committed transaction txID.
+func (o *routeObserver) clearRetired(txID string) {
+	if txID == "" {
+		return
+	}
+	o.emitMu.Lock()
+	delete(o.retiredByTx, txID)
+	o.emitMu.Unlock()
+}
+
+func retiredConnectedTableIDs(raw json.RawMessage) ([]uint32, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var sections []rpc.ConfigDiffSection
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		return nil, err
+	}
+	seen := make(map[uint32]struct{}, len(sections))
+	tables := make([]uint32, 0, len(sections))
+	for _, s := range sections {
+		if s.Table == 0 {
+			continue
+		}
+		if s.Table == networkinstance.DefaultTableID {
+			continue
+		}
+		if s.NetworkInstance == networkinstance.DefaultName {
+			continue
+		}
+		if _, dup := seen[s.Table]; dup {
+			continue
+		}
+		seen[s.Table] = struct{}{}
+		tables = append(tables, s.Table)
+	}
+	return tables, nil
 }

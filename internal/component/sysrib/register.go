@@ -2,8 +2,11 @@ package sysrib
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -17,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/distance"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
@@ -248,6 +252,27 @@ func runRouteViewPlugin(ctx context.Context, p *sdk.Plugin) (err error) {
 	// Register MUST precede Run. The parser declares defaults even when Stage2
 	// delivers no rib section, so the boot installer always reaches the daemon.
 	tx.Register(p)
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("sysrib: unexpected config operation %q", input.Operation.Type)
+		}
+		tables, err := retiredSysRIBTableIDs(input.Operation.Params.Config)
+		if err != nil {
+			return nil, fmt.Errorf("sysrib: decode section-retire payload: %w", err)
+		}
+		if len(tables) > 0 {
+			s.retireTables(tables)
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		return nil
+	})
 	p.SetEventFormat("json")
 	p.SetEnvelope(true)
 	return p.Run(ctx, &sdk.Registration{
@@ -259,7 +284,41 @@ func runRouteViewPlugin(ctx context.Context, p *sdk.Plugin) (err error) {
 		DoctorChecks: routeViewDoctorDeclarations(),
 		Sends:        sysRIBSends(),
 		Receives:     sysRIBReceives(),
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       configRootRIB,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
 	})
+}
+
+func retiredSysRIBTableIDs(raw json.RawMessage) ([]uint32, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var sections []rpc.ConfigDiffSection
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		return nil, err
+	}
+	seen := make(map[uint32]struct{}, len(sections))
+	tables := make([]uint32, 0, len(sections))
+	for _, s := range sections {
+		if s.Table == 0 {
+			continue
+		}
+		if s.Table == networkinstance.DefaultTableID {
+			continue
+		}
+		if s.NetworkInstance == networkinstance.DefaultName {
+			continue
+		}
+		if _, dup := seen[s.Table]; dup {
+			continue
+		}
+		seen[s.Table] = struct{}{}
+		tables = append(tables, s.Table)
+	}
+	return tables, nil
 }
 
 // routeViewCommandHandler answers the commands of the system RIB. show rib and

@@ -40,3 +40,5 @@ func (u *unsupportedBackend) listZeRoutes() ([]installedRoute, error) {
 }
 
 func (u *unsupportedBackend) close() error { return nil }
+
+func isPlatformMissingTableOrDevice(error) bool { return false }

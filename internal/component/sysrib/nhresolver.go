@@ -231,6 +231,16 @@ func (r *nhResolver) Untrack(nextHop netip.Addr, dependent nhDependent) {
 	}
 }
 
+// hasTracking reports whether any dependent route currently references this resolver.
+func (r *nhResolver) hasTracking() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.tracking) > 0
+}
+
 // Dependents returns all prefixes, of any table, that depend on the given
 // next-hop.
 func (r *nhResolver) Dependents(nextHop netip.Addr) []nhDependent {

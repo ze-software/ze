@@ -3,7 +3,10 @@
 
 package firewall
 
-import "sync/atomic"
+import (
+	"slices"
+	"sync/atomic"
+)
 
 // lastApplied holds the desired-state snapshot from the most recent
 // successful backend.Apply. Readers (CLI show handlers, operational
@@ -38,12 +41,19 @@ func StoreLastApplied(tables []Table) {
 	lastApplied.Store(&cp)
 }
 
+// CloneTables returns an independent deep copy of src. Nil stays nil, and
+// slices and Log pointer fields are cloned so callers cannot alias src.
+func CloneTables(src []Table) []Table {
+	if src == nil {
+		return nil
+	}
+	return deepCopyTables(src)
+}
+
 // deepCopyTables returns an independent copy of the table tree. Each
-// Match and Action is copied by value; any slice field carried by a
-// Match (today: MatchSourcePort.Ranges, MatchDestinationPort.Ranges) is
-// duplicated via cloneMatch so readers of LastApplied() cannot alias
-// the desired-state backing array. Leaf value types (netip.Prefix,
-// strings, ints) are immutable and safe to share.
+// Match and Action is copied by value; slices and Log pointers are duplicated
+// via cloneMatch and cloneAction so callers cannot alias the source arrays.
+// Leaf value types (netip.Prefix, strings, ints) are immutable and safe to share.
 func deepCopyTables(src []Table) []Table {
 	dst := make([]Table, len(src))
 	for i := range src {
@@ -80,7 +90,9 @@ func deepCopyTables(src []Table) []Table {
 						}
 						if len(t.Actions) > 0 {
 							nt.Actions = make([]Action, len(t.Actions))
-							copy(nt.Actions, t.Actions)
+							for ai, a := range t.Actions {
+								nt.Actions[ai] = cloneAction(a)
+							}
 						}
 						dst[i].Chains[j].Terms[k] = nt
 					}
@@ -134,12 +146,37 @@ func deepCopyTables(src []Table) []Table {
 // strings, scalar enums) pass through unchanged.
 func cloneMatch(m Match) Match {
 	switch v := m.(type) {
+	case MatchSourceAddress:
+		return MatchSourceAddress{Prefixes: slices.Clone(v.Prefixes)}
+	case MatchDestinationAddress:
+		return MatchDestinationAddress{Prefixes: slices.Clone(v.Prefixes)}
 	case MatchSourcePort:
 		return MatchSourcePort{Ranges: cloneRanges(v.Ranges)}
 	case MatchDestinationPort:
 		return MatchDestinationPort{Ranges: cloneRanges(v.Ranges)}
 	}
 	return m
+}
+
+func cloneAction(a Action) Action {
+	v, ok := a.(Log)
+	if !ok {
+		return a
+	}
+	return Log{
+		Prefix:  v.Prefix,
+		Level:   clonePtr(v.Level),
+		Group:   clonePtr(v.Group),
+		Snaplen: clonePtr(v.Snaplen),
+	}
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func cloneRanges(src []PortRange) []PortRange {

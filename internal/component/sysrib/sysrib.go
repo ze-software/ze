@@ -197,6 +197,10 @@ type sysRIB struct {
 	resolvers atomic.Pointer[nhResolvers]
 	// Each prefix contains only its one authority-selected protocol value.
 	routes map[prefixKey]map[string]*protocolRoute
+	// tableRouteCount tracks active route counts per table in O(1) so emptied
+	// non-default tables can evict their lazy nhResolvers without scanning routes.
+	tableRouteCount map[uint32]int
+	pendingEvict    map[uint32]struct{}
 	// best[prefixKey] = current system best route.
 	best map[prefixKey]*protocolRoute
 	// lastECMP tracks the last emitted ECMP path set per prefix for
@@ -240,14 +244,95 @@ type sysRIB struct {
 
 func newSysRIB() *sysRIB {
 	s := &sysRIB{
-		fibSpoken:   make(map[string]bool),
-		routes:      make(map[prefixKey]map[string]*protocolRoute),
-		best:        make(map[prefixKey]*protocolRoute),
-		lastECMP:    make(map[prefixKey][]sysribevents.ECMPPath),
-		installed:   make(map[prefixKey]installedPath),
-		ldpBindings: make(map[netip.Prefix]map[string]ldpBinding),
+		fibSpoken:       make(map[string]bool),
+		routes:          make(map[prefixKey]map[string]*protocolRoute),
+		tableRouteCount: make(map[uint32]int),
+		pendingEvict:    make(map[uint32]struct{}),
+		best:            make(map[prefixKey]*protocolRoute),
+		lastECMP:        make(map[prefixKey][]sysribevents.ECMPPath),
+		installed:       make(map[prefixKey]installedPath),
+		ldpBindings:     make(map[netip.Prefix]map[string]ldpBinding),
 	}
 	return s
+}
+
+func (s *sysRIB) incTableRouteCountLocked(table uint32) {
+	if s.tableRouteCount == nil {
+		s.tableRouteCount = make(map[uint32]int)
+	}
+	s.tableRouteCount[table]++
+	delete(s.pendingEvict, table)
+}
+
+func (s *sysRIB) decTableRouteCountLocked(table uint32) {
+	n := s.tableRouteCount[table]
+	if n <= 1 {
+		delete(s.tableRouteCount, table)
+		if table != networkinstance.DefaultTableID {
+			if s.pendingEvict == nil {
+				s.pendingEvict = make(map[uint32]struct{})
+			}
+			s.pendingEvict[table] = struct{}{}
+		}
+		return
+	}
+	s.tableRouteCount[table] = n - 1
+}
+
+// evictEmptyTableResolversLocked evicts non-default nhResolvers for any table
+// that currently has zero routes and no tracked dependents. Caller MUST hold
+// s.mu.
+func (s *sysRIB) evictEmptyTableResolversLocked() {
+	if len(s.pendingEvict) == 0 {
+		return
+	}
+	resolvers := s.resolvers.Load()
+	for table := range s.pendingEvict {
+		if s.tableRouteCount[table] > 0 {
+			delete(s.pendingEvict, table)
+			continue
+		}
+		if resolvers == nil {
+			delete(s.pendingEvict, table)
+			continue
+		}
+		if resolvers.evictIfUnused(table) {
+			delete(s.pendingEvict, table)
+		}
+	}
+}
+
+// evictPendingEmptyTables checks emptied non-default tables after cascadeChanges
+// completes any dependent untracking and evicts unused resolvers.
+func (s *sysRIB) evictPendingEmptyTables() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.evictEmptyTableResolversLocked()
+}
+
+// retireTables marks each retired non-default table for immediate eviction of
+// unused nhResolvers when no routes remain in it.
+func (s *sysRIB) retireTables(tables []uint32) {
+	if len(tables) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pendingEvict == nil {
+		s.pendingEvict = make(map[uint32]struct{})
+	}
+	for _, table := range tables {
+		if table == 0 {
+			continue
+		}
+		if table == networkinstance.DefaultTableID {
+			continue
+		}
+		if s.tableRouteCount[table] == 0 {
+			s.pendingEvict[table] = struct{}{}
+		}
+	}
+	s.evictEmptyTableResolversLocked()
 }
 
 // nextHopResolver answers the main table's resolver, or nil when the consumer

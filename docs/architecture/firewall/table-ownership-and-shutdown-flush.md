@@ -763,6 +763,27 @@ therefore survive restore and rollback.
 <!-- source: internal/plugins/firewall/nft/restore_linux.go -- PrepareTableRestore, nftRestorePlan.Select, stageNftRestoreBatchInPlace -->
 <!-- test: internal/plugins/firewall/nft/restore_batch_linux_test.go TestNftRestoreSendsCompleteBatchWithOrderedRecovery -->
 
+### Differential per-table apply
+
+`backend.Apply` keeps `appliedTables` as a deep-cloned (`firewall.CloneTables`)
+per-table record of the last confirmed ruleset and `PrepareTableRestore`'s
+accepted selection. When a reconcile pass runs (for instance from an indirect
+`FurtherWatchRoots` trigger or a dynamic `network { instance }` policy-route
+update), any `ze_*` table already present in `conn.ListTables()` whose `(Name,
+Family)` and structural `(Table).Equal` match `appliedTables[key]` is neither
+deleted nor re-added, preserving its kernel handles, packet/byte counters, and
+stateful set contents; if no table changed or dropped, no netlink batch is
+flushed. Tables deleted out of band are absent from `ListTables()` and recreated
+automatically, and `noteLostBatch` clears `appliedTables` after any unconfirmed
+batch so the next apply reconciles cleanly.
+<!-- source: internal/component/firewall/equal.go -- Table.Equal -->
+<!-- source: internal/component/firewall/accessor.go -- CloneTables -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply, indexAppliedTablesByKey -->
+<!-- source: internal/plugins/firewall/nft/lost_answer_linux.go -- backend.noteLostBatch -->
+<!-- source: internal/plugins/firewall/nft/restore_linux.go -- backend.PrepareTableRestore -->
+<!-- test: internal/component/firewall/equal_test.go TestTableEqualAndClone -->
+<!-- test: internal/plugins/firewall/nft/differential_apply_linux_test.go TestFirewallNFTPreservesUnchangedTopLevelTables -->
+
 ## The injector plugin, and why it exists
 
 `fakeddos` emits a synthetic `AttackDetected`, waits, then emits

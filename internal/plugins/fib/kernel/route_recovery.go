@@ -170,6 +170,12 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 				}
 				continue
 			}
+			if key.table != mainTableID && isMissingTableOrDevice(err) {
+				f.purgeRouteKeyLocked(key)
+				logger().Info("fib-kernel: dropped route recovery for missing VRF table or device",
+					"prefix", key.prefix, "table", key.table, "error", err)
+				continue
+			}
 			failed++
 			if m != nil {
 				m.errors.With(op).Inc()

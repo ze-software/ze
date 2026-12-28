@@ -19,6 +19,7 @@ import (
 // that Ze itself changed must not look like one that another program made. The next Apply
 // that is confirmed forgets both.
 func (b *backend) noteLostBatch(desired []firewall.Table) {
+	b.appliedTables = nil
 	for name := range tableNameSet(desired) {
 		b.applied[name] = struct{}{}
 	}

@@ -254,6 +254,43 @@ func (b *routeBatcher) finishChunk() {
 	b.mu.Unlock()
 }
 
+// purgeTable drops every queued unsent entry targeting routeTable so pending
+// installs for a retiring network instance cannot flush after pre-teardown.
+func (b *routeBatcher) purgeTable(routeTable uint32) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	if b.head >= len(b.slots) {
+		return
+	}
+	kept := b.slots[:b.head]
+	for i := b.head; i < len(b.slots); i++ {
+		slot := b.slots[i]
+		if slot.change.TableID == routeTable {
+			if slot.keyed {
+				delete(b.index, slot.key)
+			}
+			continue
+		}
+		if slot.keyed {
+			b.index[slot.key] = len(kept)
+		}
+		kept = append(kept, slot)
+	}
+	clear(b.slots[len(kept):])
+	b.slots = kept
+	if b.head == len(b.slots) {
+		b.slots = nil
+		b.head = 0
+		b.firstAt = time.Time{}
+	}
+}
+
 // discard closes the batcher and frees any queued unsent entries immediately
 // on writer retirement or context cancellation.
 func (b *routeBatcher) discard() {

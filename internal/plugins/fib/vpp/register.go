@@ -2,9 +2,11 @@ package fibvpp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -124,10 +127,13 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 	var locatorCfg atomic.Pointer[srv6LocatorConfig]
 	locatorCfg.Store(&srv6LocatorConfig{})
 	var activeBatcher atomic.Pointer[routeBatcher]
+	var fibPtr atomic.Pointer[fibVPP]
 	var fib *fibVPP
 	var unreachable error // why fib is nil after OnStarted; nil before it
 	var runCancel context.CancelFunc
 	var stopped bool
+	var retireMu sync.Mutex
+	retiredByTx := make(map[string][]uint32)
 
 	var vppUnsub func() // VPP reconnect subscription cleanup
 	var bestChangeUnsub func()
@@ -136,6 +142,7 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 		fibMu.Lock()
 		stopped = true
 		activeBatcher.Store(nil)
+		fibPtr.Store(nil)
 		if fib != nil {
 			fib.mu.Lock()
 			fib.retired = true
@@ -177,6 +184,53 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 			"srv6-locators", cfg.srv6Locators.Len(), "srv6-locator", cfg.srv6Locator)
 	}).Register(p)
 
+	p.OnConfigCommitted(func(txID string) error {
+		retireMu.Lock()
+		delete(retiredByTx, txID)
+		retireMu.Unlock()
+		return nil
+	})
+
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("fib-vpp: unexpected config operation %q", input.Operation.Type)
+		}
+		tables, err := retiredVPPTableIDs(input.Operation.Params.Config)
+		if err != nil {
+			return nil, fmt.Errorf("fib-vpp: decode section-retire payload: %w", err)
+		}
+		if len(tables) > 0 {
+			retireMu.Lock()
+			retiredByTx[input.TransactionID] = tables
+			retireMu.Unlock()
+			if f := fibPtr.Load(); f != nil {
+				f.retireTables(tables)
+			}
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		retireMu.Lock()
+		tables := retiredByTx[input.TransactionID]
+		delete(retiredByTx, input.TransactionID)
+		retireMu.Unlock()
+		if len(tables) > 0 {
+			if eb := getEventBus(); eb != nil {
+				if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: replay.Broadcast}); err != nil {
+					lg.Warn("fib-vpp: section-retire rollback replay-request emit failed",
+						"code", codeRouteFailed, "error", err)
+				}
+			}
+		}
+		return nil
+	})
+
 	p.OnStarted(func(ctx context.Context) error {
 		// The plugin-lifetime subscription MUST precede restore and survive
 		// replacement. Its callback shares fibMu so an event arriving during
@@ -199,6 +253,7 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 			}
 
 			activeBatcher.Store(nil)
+			fibPtr.Store(nil)
 			if fib != nil {
 				fib.mu.Lock()
 				fib.retired = true
@@ -217,6 +272,7 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 				// every route. A best-change arriving meanwhile reaches no
 				// writer, and `show fib vpp` answers the cause.
 				fib = nil
+				fibPtr.Store(nil)
 				runCancel = nil
 				unreachable = err
 				lg.Error("fib-vpp: no route is programmed into VPP", "error", err)
@@ -229,6 +285,7 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 			var runCtx context.Context
 			runCtx, runCancel = context.WithCancel(ctx)
 			fib = next
+			fibPtr.Store(next)
 			go next.run(runCtx, false)
 		}
 
@@ -300,11 +357,45 @@ func engineRegistration() *sdk.Registration {
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
 		Sends:        fibVPPSends(),
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       configRoot,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
 		DoctorChecks: []rpc.DoctorCheckDecl{
 			labelEntriesCheckDecl, staleRoutesCheckDecl, srv6CheckDecl, tableIDCheckDecl,
 			refusedRoutesCheckDecl, routeFailuresCheckDecl, sourcePriorityCheckDecl, linuxRoutesCheckDecl,
 		},
 	}
+}
+
+func retiredVPPTableIDs(raw json.RawMessage) ([]uint32, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var sections []rpc.ConfigDiffSection
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		return nil, err
+	}
+	seen := make(map[uint32]struct{}, len(sections))
+	tables := make([]uint32, 0, len(sections))
+	for _, s := range sections {
+		if s.Table == 0 {
+			continue
+		}
+		if s.Table == networkinstance.DefaultTableID {
+			continue
+		}
+		if s.NetworkInstance == networkinstance.DefaultName {
+			continue
+		}
+		if _, dup := seen[s.Table]; dup {
+			continue
+		}
+		seen[s.Table] = struct{}{}
+		tables = append(tables, s.Table)
+	}
+	return tables, nil
 }
 
 // answerDoctorCheck answers the runtime doctor check named name from the

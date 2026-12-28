@@ -201,6 +201,28 @@ func (set *nhResolvers) untrack(hop trackedHop, dependent nhDependent) {
 	}
 }
 
+// evictIfUnused removes table's non-default resolver when it holds no tracked
+// dependents, preventing stale resolver entries after network-instance deletion.
+func (set *nhResolvers) evictIfUnused(table uint32) bool {
+	if set == nil {
+		return false
+	}
+	if table == networkinstance.DefaultTableID {
+		return false
+	}
+	set.mu.Lock()
+	defer set.mu.Unlock()
+	resolver := set.others[table]
+	if resolver == nil {
+		return false
+	}
+	if resolver.hasTracking() {
+		return false
+	}
+	delete(set.others, table)
+	return true
+}
+
 // dependents answers the prefixes, of any table, that need hop.
 func (set *nhResolvers) dependents(hop trackedHop) []nhDependent {
 	resolver := set.held(hop.table)

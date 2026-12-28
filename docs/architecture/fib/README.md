@@ -16,3 +16,15 @@ In `fib-kernel`, single-path routes, discard routes, and kernel LFA/TI-LFA backu
 <!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- nexthopManager, buildMultiPathTargets, addECMPNexthopRoute, replaceECMPNexthopRoute, rawNexthopNetlinkOps -->
 <!-- source: internal/plugins/fib/kernel/backend_replay_linux.go -- reassertRichRoute -->
 <!-- test: internal/plugins/fib/kernel/nexthop_group_integration_linux_test.go -- TestKernelNexhopGroupIntegration -->
+
+## Dynamic network-instance retirement and missing devices
+
+`fib-kernel` participates in Phase 2 `OperationSectionRetire` before Zone 2 tears down Linux VRF devices: `retireTables` flushes owned routes and clears pending retries and diagnostics for each retired non-main table, while `OnConfigOperationRollback` broadcasts `(system-rib, replay-request)` if the transaction rolls back. When VRF deletion races ahead of a withdrawal, `delOwnedRoute`, `delChange`, and `deleteEntriesLocked` treat missing table or device errors (`ESRCH`, `ENODEV`, `ENXIO`, `iface.ErrInterfaceNotFound`, `netlink.LinkNotFoundError`) on removal as idempotent cleanup, and `retryOnePendingLocked` and `recoverMissingRoutes` drop parked retries and recovery entries for non-main tables instead of retrying against a deleted VRF indefinitely (preserving main-table retries for hotplugged interfaces).
+
+<!-- source: internal/plugins/fib/kernel/backend.go -- isMissingTableOrDevice -->
+<!-- source: internal/plugins/fib/kernel/backend_linux.go -- delOwnedRoute, isPlatformMissingTableOrDevice -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- delChange, purgeRouteKeyLocked, retireTables -->
+<!-- source: internal/plugins/fib/kernel/pending_retry.go -- fibKernel.retryOnePendingLocked -->
+<!-- source: internal/plugins/fib/kernel/route_recovery.go -- fibKernel.recoverMissingRoutes -->
+<!-- source: internal/plugins/fib/kernel/register.go -- runFIBKernelPlugin -->
+<!-- test: internal/plugins/fib/kernel/vrf_retire_test.go TestFIBKernelDropsMissingTableRetriesAndRetires, TestFIBKernelSectionRetireParsing -->

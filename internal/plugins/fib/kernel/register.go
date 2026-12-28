@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,8 @@ import (
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/metrics"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -358,6 +361,8 @@ func runFIBKernelPlugin(conn net.Conn) int {
 
 	var activeJournal *sdk.Journal
 	var pendingCfg fibConfig
+	var retireMu sync.Mutex
+	retiredByTx := make(map[string][]uint32)
 
 	p.OnConfigVerify(verifyFIBConfig)
 
@@ -377,9 +382,57 @@ func runFIBKernelPlugin(conn net.Conn) int {
 		return nil
 	})
 
+	p.OnConfigCommitted(func(txID string) error {
+		retireMu.Lock()
+		delete(retiredByTx, txID)
+		retireMu.Unlock()
+		return nil
+	})
+
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("fib-kernel: unexpected config operation %q", input.Operation.Type)
+		}
+		tables, err := retiredKernelTableIDs(input.Operation.Params.Config)
+		if err != nil {
+			return nil, fmt.Errorf("fib-kernel: decode section-retire payload: %w", err)
+		}
+		if len(tables) > 0 {
+			retireMu.Lock()
+			retiredByTx[input.TransactionID] = tables
+			retireMu.Unlock()
+			if f := fibPtr.Load(); f != nil {
+				f.retireTables(tables)
+			}
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		retireMu.Lock()
+		tables := retiredByTx[input.TransactionID]
+		delete(retiredByTx, input.TransactionID)
+		retireMu.Unlock()
+		if len(tables) > 0 {
+			if eb := getEventBus(); eb != nil {
+				if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: replay.Broadcast}); err != nil {
+					logger().Warn("fib-kernel: section-retire rollback replay-request emit failed",
+						"code", reportCodeFIBSyncFailure, "error", err)
+				}
+			}
+		}
+		return nil
+	})
+
 	p.OnConfigRollback(func(_ string) error {
 		j := activeJournal
 		activeJournal = nil
+		// refuse-by-default: guards runFIBKernelPlugin -- OnConfigRollback when no apply opened a journal has nothing applied to undo
 		if j == nil {
 			return nil
 		}
@@ -460,6 +513,11 @@ func runFIBKernelPlugin(conn net.Conn) int {
 		Commands:        commandDecls(),
 		Sends:           fibKernelSends(),
 		DriftSubsystems: []string{pluginName},
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       configRoot,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
 	})
 	if err != nil {
 		logger().Error("fib-kernel plugin failed", "error", err)
@@ -467,6 +525,35 @@ func runFIBKernelPlugin(conn net.Conn) int {
 	}
 
 	return 0
+}
+
+func retiredKernelTableIDs(raw json.RawMessage) ([]uint32, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var sections []rpc.ConfigDiffSection
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		return nil, err
+	}
+	seen := make(map[uint32]struct{}, len(sections))
+	tables := make([]uint32, 0, len(sections))
+	for _, s := range sections {
+		if s.Table == 0 {
+			continue
+		}
+		if s.Table == networkinstance.DefaultTableID {
+			continue
+		}
+		if s.NetworkInstance == networkinstance.DefaultName {
+			continue
+		}
+		if _, dup := seen[s.Table]; dup {
+			continue
+		}
+		seen[s.Table] = struct{}{}
+		tables = append(tables, s.Table)
+	}
+	return tables, nil
 }
 
 // commandDecls names the commands this plugin serves and states what each

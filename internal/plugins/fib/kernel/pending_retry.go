@@ -262,6 +262,12 @@ func (f *fibKernel) retryOnePendingLocked(key routeKey, now time.Time, rb richRo
 		report.ClearWarning(reportSourceFIB, reportCodeFIBSyncFailure, key.String())
 		return
 	}
+	if key.table != mainTableID && isMissingTableOrDevice(err) {
+		f.purgeRouteKeyLocked(key)
+		logger().Info("fib-kernel: dropped pending retry for missing VRF table or device",
+			"prefix", key.prefix, "table", key.table, "error", err)
+		return
+	}
 	entry.attempts++
 	if entry.attempts < f.retryMaxAttempts {
 		entry.nextRetry = now.Add(f.retryBackoff(entry.attempts))

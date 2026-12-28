@@ -235,7 +235,11 @@ func (f *fibVPP) replaceSRv6WithIP(c *vppChange, key srv6RouteKey) error {
 func (f *fibVPP) removeSRv6Fallback(key srv6RouteKey) error {
 	if _, found := f.installed[key]; found {
 		if err := f.backend.delRichRoute(key.prefix, key.table); err != nil {
-			return err
+			if !isNoSuchFIB(err) {
+				return err
+			}
+			logger().Info("fib-vpp: ignoring NO_SUCH_FIB on SRv6 IP fallback withdrawal; table already removed",
+				"prefix", key.prefix, "table", key.table)
 		}
 	}
 	if f.mplsInstalled[key] {
@@ -243,7 +247,11 @@ func (f *fibVPP) removeSRv6Fallback(key srv6RouteKey) error {
 			return errors.New("SRv6 cleanup requires the previous MPLS backend")
 		}
 		if err := f.mplsBackend.delMPLSRoute(key.prefix, key.table); err != nil {
-			return err
+			if !isNoSuchFIB(err) {
+				return err
+			}
+			logger().Info("fib-vpp: ignoring NO_SUCH_FIB on SRv6 MPLS fallback withdrawal; table already removed",
+				"prefix", key.prefix, "table", key.table)
 		}
 	}
 	if backend, ok := f.srv6Backend.(*govppSRv6Backend); ok {
@@ -581,7 +589,26 @@ func (b *govppSRv6Backend) delSRv6Steer(prefix netip.Prefix, tableID uint32) err
 		return nil
 	}
 	if err := b.checkSteeringOwner(key, route); err != nil {
-		return err
+		if key.table == b.tableID {
+			return err
+		}
+		exists, tableErr := hasIPTable(b.ch, key.table)
+		if tableErr != nil {
+			return err
+		}
+		if exists {
+			return err
+		}
+		if err := b.store.RemoveKey(srv6RouteStateKey(key)); err != nil {
+			return b.recoverError(fmt.Errorf("remove SRv6 steering state: %w", err))
+		}
+		delete(b.routes, key)
+		policy := b.policies[route.Current]
+		policy.refs--
+		if err := b.releasePolicy(policy); err != nil {
+			return b.recoverError(err)
+		}
+		return nil
 	}
 	pending := *route
 	pending.Pending = true
@@ -589,7 +616,9 @@ func (b *govppSRv6Backend) delSRv6Steer(prefix netip.Prefix, tableID uint32) err
 		return err
 	}
 	if err := b.steer(route, netip.Addr{}, true); err != nil {
-		return b.recoverError(err)
+		if !isNoSuchFIB(err) {
+			return b.recoverError(err)
+		}
 	}
 	if err := b.store.RemoveKey(srv6RouteStateKey(key)); err != nil {
 		return b.recoverError(fmt.Errorf("remove SRv6 steering state: %w", err))
@@ -612,11 +641,12 @@ func (b *govppSRv6Backend) steer(route *srv6Route, bsid netip.Addr, remove bool)
 		req.BsidAddr = toIP6Address(bsid)
 	}
 	reply := &sr.SrSteeringAddDelReply{}
-	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("sr steering: %w", err)
+	err := b.ch.SendRequest(req).ReceiveReply(reply)
+	if err == nil {
+		err = api.RetvalToVPPApiError(reply.Retval)
 	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("sr steering retval=%d", reply.Retval)
+	if err != nil {
+		return fmt.Errorf("sr steering: %w", err)
 	}
 	return nil
 }

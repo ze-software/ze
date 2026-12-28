@@ -23,6 +23,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.fd.io/govpp/api"
+
 	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
@@ -591,11 +593,148 @@ func (f *fibVPP) delOrdinaryRoute(key srv6RouteKey) error {
 func (f *fibVPP) delVPPRoute(c *vppChange) error {
 	key := c.key()
 	if err := f.delOrdinaryRoute(key); err != nil {
-		return err
+		if !isNoSuchFIB(err) {
+			return err
+		}
+		logger().Info("fib-vpp: ignoring NO_SUCH_FIB on route withdrawal; table already removed",
+			"prefix", key.prefix, "table", key.table)
+		delete(f.installed, key)
+		delete(f.srv6Refusals, key)
+		if key.table == f.srv6TableID {
+			f.routes.claim(ipRouteKey{table: key.table, prefix: key.prefix})
+		} else {
+			f.purgeTableLocked(key.table)
+		}
+		return nil
 	}
 	delete(f.installed, key)
 	delete(f.srv6Refusals, key)
 	return nil
+}
+
+func isNoSuchFIB(err error) bool {
+	return errors.Is(err, api.NO_SUCH_FIB)
+}
+
+// retireTables removes all VPP routes and tracked failures for each retired
+// non-main route table before Zone 2 deletes its VPP IP table, and drops any
+// queued batcher slots targeting those route tables.
+func (f *fibVPP) retireTables(routeTables []uint32) {
+	if f == nil {
+		return
+	}
+	if len(routeTables) == 0 {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.retired {
+		return
+	}
+	for _, rt := range routeTables {
+		if rt == 0 {
+			continue
+		}
+		if rt == mainRouteTable {
+			continue
+		}
+		f.batcher.purgeTable(rt)
+		vppTable, err := vppTableOf(rt, f.srv6TableID)
+		if err != nil {
+			continue
+		}
+		if vppTable == f.srv6TableID {
+			continue
+		}
+		f.retireVPPTableLocked(vppTable)
+	}
+	if m := fibVPPMetricsPtr.Load(); m != nil {
+		m.routesInstalled.Set(float64(len(f.installed)))
+	}
+}
+
+// retireVPPTableLocked removes every VPP entry owned in vppTable and clears all
+// tracking state for that table. Caller MUST hold f.mu.
+func (f *fibVPP) retireVPPTableLocked(vppTable uint32) {
+	for key := range f.installed {
+		if key.table != vppTable {
+			continue
+		}
+		if backend, ok := f.srv6Backend.(*govppSRv6Backend); ok && backend.fallbacks[key] != nil {
+			if err := f.removeSRv6Fallback(key); err != nil && !isNoSuchFIB(err) {
+				logger().Warn("fib-vpp: retire fallback failed",
+					"code", codeRouteFailed, "prefix", key.prefix, "table", key.table, "error", err)
+			}
+			continue
+		}
+		if err := f.delOrdinaryRoute(key); err != nil && !isNoSuchFIB(err) {
+			logger().Warn("fib-vpp: retire del failed",
+				"code", codeRouteFailed, "prefix", key.prefix, "table", key.table, "error", err)
+		}
+	}
+	if f.mplsBackend != nil {
+		for key := range f.mplsInstalled {
+			if key.table != vppTable {
+				continue
+			}
+			if err := f.removeSRv6Fallback(key); err != nil && !isNoSuchFIB(err) {
+				logger().Warn("fib-vpp: retire MPLS del failed",
+					"code", codeRouteFailed, "prefix", key.prefix, "table", key.table, "error", err)
+			}
+		}
+	}
+	if f.srv6Backend != nil {
+		for key := range f.srv6Installed {
+			if key.table != vppTable {
+				continue
+			}
+			if err := f.srv6Backend.delSRv6Steer(key.prefix, key.table); err != nil && !isNoSuchFIB(err) {
+				logger().Warn("fib-vpp: retire SRv6 del failed",
+					"code", codeSRv6Refused, "prefix", key.prefix, "table", key.table, "error", err)
+			}
+		}
+	}
+	f.purgeTableLocked(vppTable)
+}
+
+// purgeTableLocked removes every installed, failure, refusal, and stale record
+// belonging to vppTable. Caller MUST hold f.mu.
+func (f *fibVPP) purgeTableLocked(vppTable uint32) {
+	for key := range f.installed {
+		if key.table == vppTable {
+			delete(f.installed, key)
+		}
+	}
+	for key := range f.mplsInstalled {
+		if key.table == vppTable {
+			delete(f.mplsInstalled, key)
+		}
+	}
+	for key := range f.srv6Installed {
+		if key.table == vppTable {
+			delete(f.srv6Installed, key)
+		}
+	}
+	for key := range f.srv6Refusals {
+		if key.table == vppTable {
+			delete(f.srv6Refusals, key)
+		}
+	}
+	for key := range f.routeFailures {
+		if key.table == vppTable {
+			delete(f.routeFailures, key)
+		}
+	}
+	rt := routeTableOf(vppTable, f.srv6TableID)
+	for key := range f.tableRefusals {
+		if key.table == rt {
+			delete(f.tableRefusals, key)
+		}
+	}
+	f.routes.purgeTable(vppTable)
+	if m := fibVPPMetricsPtr.Load(); m != nil {
+		m.routesInstalled.Set(float64(len(f.installed)))
+	}
 }
 
 // enqueueEvent delivers batch to the writer's batcher when active, or
@@ -805,7 +944,23 @@ func (f *fibVPP) processMPLSChange(c *vppChange) error {
 		}
 		return nil
 	case routeaction.VerbRemove:
-		if err := f.mplsBackend.delMPLSRoute(key.prefix, key.table); err != nil {
+		err := f.mplsBackend.delMPLSRoute(key.prefix, key.table)
+		if isNoSuchFIB(err) {
+			logger().Info("fib-vpp: ignoring NO_SUCH_FIB on MPLS withdrawal; table already removed",
+				"prefix", key.prefix, "table", key.table)
+			delete(f.mplsInstalled, key)
+			delete(f.srv6Refusals, key)
+			if key.table == f.srv6TableID {
+				f.routes.claim(ipRouteKey{table: key.table, prefix: key.prefix})
+			} else {
+				f.purgeTableLocked(key.table)
+			}
+			if m := fibVPPMetricsPtr.Load(); m != nil {
+				m.routeRemovals.Inc()
+			}
+			return nil
+		}
+		if err != nil {
 			logger().Error("fib-vpp: MPLS del failed", "prefix", c.Prefix, "table", key.table, "error", err,
 				"code", codeRouteFailed)
 			return err

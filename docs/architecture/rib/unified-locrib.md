@@ -1038,6 +1038,31 @@ separately prove operator configuration and external process placement.
 <!-- test: internal/plugins/fib/kernel/fibwithhold_integration_linux_test.go -- TestFIBWithholdLeavesNoKernelRoute -->
 <!-- test: internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go -- TestFIBOnLinkAdjacencyAndUnsupportedPrefix -->
 
+## Non-default table resolver and connected-store eviction
+
+To avoid retaining stale per-VRF resolver state or empty radix tries across
+dynamic network-instance deletions, `sysRIB` maintains O(1) `tableRouteCount`
+counts per table, evicts empty non-default `*nhResolver` entries from
+`nhResolvers.others` once `hasTracking()` is false (including after
+`cascadeChanges` and `OperationSectionRetire`), and `selectedProjection.Apply`
+deletes empty `*store.Store` maps on withdrawal while keeping `DefaultTableID`
+intact. In `connected`, live interface address flap still retains
+`o.opened[table]` across `uncover`, whereas Phase 2 `OperationSectionRetire`
+(`retireTablesForTx`) withdraws the instance's connected routes from Loc-RIB and
+redistribution, snapshots them per transaction for `rollbackRetired`, and evicts
+both `o.members[table]` and `o.opened[table]`.
+<!-- source: internal/component/sysrib/route_tables.go -- nhResolvers.evictIfUnused -->
+<!-- source: internal/component/sysrib/nhresolver.go -- nhResolver.hasTracking -->
+<!-- source: internal/component/sysrib/projection.go -- selectedProjection.Apply -->
+<!-- source: internal/component/sysrib/sysrib.go -- sysRIB.evictEmptyTableResolversLocked, sysRIB.retireTables -->
+<!-- source: internal/component/sysrib/route_view_forwarding.go -- sysRIB.applySelectedBatch -->
+<!-- source: internal/component/sysrib/route_view_worker.go -- routeViewWorker.apply -->
+<!-- source: internal/component/sysrib/register.go -- runRouteViewPlugin -->
+<!-- source: internal/plugins/connected/instance.go -- routeObserver.retireTablesForTx, routeObserver.rollbackRetired -->
+<!-- source: internal/plugins/connected/connected.go -- runConnectedPluginWithStores -->
+<!-- test: internal/component/sysrib/vrf_evict_test.go TestSysRIBEvictsDeletedTableResolver -->
+<!-- test: internal/plugins/connected/vrf_retire_test.go TestConnectedSectionRetireEvictsAndRollsBack -->
+
 ## Constraints
 
 **`OnChange` subscribers run synchronously under the locrib write lock, so they

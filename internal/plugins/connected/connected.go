@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
@@ -19,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 	connectedevents "github.com/ze-software/ze/internal/plugins/connected/events"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -94,8 +96,9 @@ type routeObserver struct {
 	remote routeSink
 	// instances opens the store of a named instance, and opened keeps each one
 	// opened, by route table. Both are guarded by emitMu once events flow.
-	instances instanceStores
-	opened    map[uint32]routeStore
+	instances   instanceStores
+	opened      map[uint32]routeStore
+	retiredByTx map[string][]retiredTableSnapshot
 }
 
 // connectedAddr names one address on one interface unit, the identity the
@@ -468,11 +471,44 @@ func runConnectedPluginWithStores(ctx context.Context, conn net.Conn, resolveLoc
 		return obs.executeCommand(instance, name, pipes)
 	})
 
+	p.OnConfigCommitted(func(txID string) error {
+		obs.clearRetired(txID)
+		return nil
+	})
+
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("connected: unexpected config operation %q", input.Operation.Type)
+		}
+		tables, err := retiredConnectedTableIDs(input.Operation.Params.Config)
+		if err != nil {
+			return nil, fmt.Errorf("connected: decode section-retire payload: %w", err)
+		}
+		if len(tables) > 0 {
+			obs.retireTablesForTx(input.TransactionID, tables)
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		return obs.rollbackRetired(input.TransactionID)
+	})
+
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig: []string{pluginName},
 		Sends:       connectedSends(),
 		Receives:    connectedReceives(),
 		Commands:    commandDecls(),
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       pluginName,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
 	}); err != nil {
 		logger().Error("connected plugin failed", "error", err)
 		return 1

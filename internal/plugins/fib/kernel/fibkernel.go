@@ -465,13 +465,126 @@ func (f *fibKernel) replaceChange(c *incomingChange, key routeKey, rb richRouteB
 func (f *fibKernel) delChange(c *incomingChange, key routeKey, rb richRouteBackend) error {
 	if rb != nil {
 		_, err := rb.delRichRoute(c.Prefix, key.table)
+		if isMissingTableOrDevice(err) {
+			return nil
+		}
 		return err
 	}
 	if key.table != mainTableID {
 		return fmt.Errorf("route %s in table %d: this backend removes main-table routes only", key.prefix, key.table)
 	}
 	_, err := f.backend.delRoute(key.prefix)
+	if isMissingTableOrDevice(err) {
+		return nil
+	}
 	return err
+}
+
+// purgeRouteKeyLocked clears all owned, forwarding, pending, and warning state
+// for one route key without removing other keys or tables. Caller MUST hold
+// f.mu.
+func (f *fibKernel) purgeRouteKeyLocked(key routeKey) {
+	delete(f.installed, key)
+	delete(f.forwarding, key)
+	delete(f.forwardingEpoch, key)
+	delete(f.retained, key)
+	delete(f.staleRoutes, key)
+	delete(f.supersededRoutes, key)
+	wasMPLS := f.mplsInstalled[key]
+	delete(f.mplsInstalled, key)
+	delete(f.pending, key)
+	delete(f.pendingChanges, key)
+	delete(f.backups, key)
+	report.ClearWarning(reportSourceFIB, reportCodeFIBSyncFailure, key.String())
+	if m := fibMetricsPtr.Load(); m != nil {
+		m.routesInstalled.Set(float64(len(f.installed)))
+		if wasMPLS {
+			m.mplsRoutesInstalled.Set(float64(f.mplsCountLocked()))
+		}
+	}
+}
+
+// retireTables flushes owned kernel routes and drops all pending retries and
+// tracking state for each retired non-main table ahead of Zone 2 teardown.
+func (f *fibKernel) retireTables(tables []uint32) {
+	if f == nil {
+		return
+	}
+	if len(tables) == 0 {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stopped.Load() {
+		return
+	}
+	rb := f.asRichBackend()
+	for _, table := range tables {
+		if table == 0 {
+			continue
+		}
+		if table == mainTableID {
+			continue
+		}
+		owned := make(map[routeKey]struct{})
+		for key := range f.installed {
+			if key.table == table {
+				owned[key] = struct{}{}
+			}
+		}
+		for key := range f.forwarding {
+			if key.table == table {
+				owned[key] = struct{}{}
+			}
+		}
+		for key := range f.retained {
+			if key.table == table {
+				owned[key] = struct{}{}
+			}
+		}
+		for key := range f.staleRoutes {
+			if key.table == table {
+				owned[key] = struct{}{}
+			}
+		}
+		for key := range f.supersededRoutes {
+			if key.table == table {
+				owned[key] = struct{}{}
+			}
+		}
+		for _, key := range sortedRouteKeys(owned) {
+			if err := f.flushOneLocked(key, rb); err != nil {
+				logger().Warn("fib-kernel: retire route failed",
+					"code", reportCodeFIBFlushIncomplete, "prefix", key.prefix, "table", key.table, "error", err)
+			}
+		}
+		for key := range owned {
+			f.purgeRouteKeyLocked(key)
+		}
+		for key := range f.pending {
+			if key.table == table {
+				f.purgeRouteKeyLocked(key)
+			}
+		}
+		for key := range f.pendingChanges {
+			if key.table == table {
+				f.purgeRouteKeyLocked(key)
+			}
+		}
+		for key := range f.mplsInstalled {
+			if key.table == table {
+				f.purgeRouteKeyLocked(key)
+			}
+		}
+		for key := range f.backups {
+			if key.table == table {
+				f.purgeRouteKeyLocked(key)
+			}
+		}
+	}
+	f.checkPendingLagLocked(time.Now())
+	f.reportBackupsLocked()
+	f.reportSRv6InstanceLocked()
 }
 
 // raiseSyncFailure raises fib-sync-failure in both the error ring (for
@@ -862,6 +975,9 @@ func (f *fibKernel) deleteEntriesLocked(key routeKey, count int, rb richRouteBac
 	var errs error
 	for range count {
 		gone, err := f.delListedLocked(key, rb)
+		if isMissingTableOrDevice(err) {
+			continue
+		}
 		if err != nil {
 			refused++
 			errs = errors.Join(errs, err)

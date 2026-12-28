@@ -149,6 +149,9 @@ func (p *selectedProjection) Apply(page *rpc.RouteViewReadOutput) ([]projectionK
 		if op.remove {
 			if index != nil {
 				index.Delete(op.key.prefix)
+				if index.Len() == 0 {
+					delete(table, at)
+				}
 			}
 		} else {
 			if index == nil {

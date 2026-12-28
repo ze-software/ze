@@ -122,9 +122,16 @@ func (s *sysRIB) applySelectedBatch(changes []routeViewSelectedChange) (map[fami
 		switch value := change.(type) {
 		case routeViewSelectedAdd:
 			route := value.route
+			_, hadKey := s.routes[key]
 			s.routes[key] = map[string]*protocolRoute{route.protocol: &route}
+			if !hadKey {
+				s.incTableRouteCountLocked(key.table)
+			}
 		case routeViewSelectedRemove:
-			delete(s.routes, key)
+			if _, hadKey := s.routes[key]; hadKey {
+				delete(s.routes, key)
+				s.decTableRouteCountLocked(key.table)
+			}
 		}
 	}
 	batches := make(map[family.Family][]outgoingChange)
@@ -140,6 +147,7 @@ func (s *sysRIB) applySelectedBatch(changes []routeViewSelectedChange) (map[fami
 			batches[key.family] = append(batches[key.family], *output)
 		}
 	}
+	s.evictEmptyTableResolversLocked()
 	if current := sysribMetricsPtr.Load(); current != nil {
 		for _, batch := range batches {
 			for i := range batch {

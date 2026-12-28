@@ -30,10 +30,11 @@ const zeTablePrefix = "ze_"
 
 // backend implements firewall.Backend using google/nftables.
 type backend struct {
-	conn         *nftables.Conn
-	newBatchConn func(spec *batchBufferSpec) (*nftables.Conn, error)
-	applied      map[string]struct{}
-	appliedSets  map[tableKey][]firewall.Set
+	conn          *nftables.Conn
+	newBatchConn  func(spec *batchBufferSpec) (*nftables.Conn, error)
+	applied       map[string]struct{}
+	appliedSets   map[tableKey][]firewall.Set
+	appliedTables map[tableKey]firewall.Table
 }
 
 // tableKey uniquely identifies a kernel table by its name and nftables family.
@@ -71,10 +72,11 @@ func newBackend() (firewall.Backend, error) {
 		return nftables.New(withNetlinkDeadline(netlinkTimeout()), nftables.WithSockOptions(netlinkBatchBuffers(spec)))
 	}
 	return &backend{
-		conn:         conn,
-		newBatchConn: newBatchConn,
-		applied:      make(map[string]struct{}),
-		appliedSets:  make(map[tableKey][]firewall.Set),
+		conn:          conn,
+		newBatchConn:  newBatchConn,
+		applied:       make(map[string]struct{}),
+		appliedSets:   make(map[tableKey][]firewall.Set),
+		appliedTables: make(map[tableKey]firewall.Table),
 	}, nil
 }
 
@@ -130,6 +132,7 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	// its own: it never uses the word.
 	deletes := make([]*nftables.Table, 0, len(currentTables))
 	inPlace := make(map[tableKey]*inPlaceTableSnapshot)
+	unchanged := make(map[tableKey]struct{})
 	for _, ct := range currentTables {
 		if sweepLegacy && b.isLegacyTable(ct) {
 			// An earlier ze build wrote this table without the ownership prefix,
@@ -144,23 +147,50 @@ func (b *backend) Apply(desired []firewall.Table) error {
 			continue
 		}
 		key := tableKey{name: ct.Name, family: ct.Family}
-		if dt, ok := desiredByKey[key]; ok && hasDesiredStatefulSet(dt) {
-			snap, hasSurviving, snapErr := snapshotInPlaceTable(b.conn, ct, dt, b.appliedSets[key])
-			if snapErr != nil {
-				if _, isOp := errors.AsType[*opererr.Error](snapErr); isOp {
-					return snapErr
-				}
-				return fmt.Errorf("firewallnft: snapshot table %q: %w", ct.Name, asKernelTimeout(snapErr))
-			}
-			if hasSurviving {
-				inPlace[key] = snap
+		if dt, ok := desiredByKey[key]; ok {
+			if prev, applied := b.appliedTables[key]; applied && prev.Equal(*dt) {
+				unchanged[key] = struct{}{}
 				continue
+			}
+			if hasDesiredStatefulSet(dt) {
+				snap, hasSurviving, snapErr := snapshotInPlaceTable(b.conn, ct, dt, b.appliedSets[key])
+				if snapErr != nil {
+					if _, isOp := errors.AsType[*opererr.Error](snapErr); isOp {
+						return snapErr
+					}
+					return fmt.Errorf("firewallnft: snapshot table %q: %w", ct.Name, asKernelTimeout(snapErr))
+				}
+				if hasSurviving {
+					inPlace[key] = snap
+					continue
+				}
 			}
 		}
 		deletes = append(deletes, ct)
 	}
 
-	spec := batchBufferSpecFor(len(deletes)+inPlaceExtraOps(inPlace), desired)
+	changedDesired := make([]firewall.Table, 0, len(desired))
+	changedFamilies := make([]nftables.TableFamily, 0, len(desired))
+	for i := range desired {
+		family, famErr := lowerFamily(desired[i].Family)
+		if famErr != nil {
+			return fmt.Errorf("firewallnft: table %q: %w", desired[i].Name, famErr)
+		}
+		key := tableKey{name: desired[i].Name, family: family}
+		if _, same := unchanged[key]; same {
+			continue
+		}
+		changedDesired = append(changedDesired, desired[i])
+		changedFamilies = append(changedFamilies, family)
+	}
+	if len(deletes) == 0 && len(inPlace) == 0 && len(changedDesired) == 0 {
+		b.applied = desiredNames
+		b.appliedSets = indexTableSetsByKey(desired)
+		b.appliedTables = indexAppliedTablesByKey(desired)
+		return nil
+	}
+
+	spec := batchBufferSpecFor(len(deletes)+inPlaceExtraOps(inPlace), changedDesired)
 	conn, err := b.newBatchConn(&spec)
 	if err != nil {
 		return fmt.Errorf("firewallnft: prepare netlink batch: %w", err)
@@ -171,21 +201,17 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	}
 
 	// Create or replace desired tables, updating tables with surviving dynamic
-	// sets in place inside the same atomic batch.
-	for i := range desired {
-		family, famErr := lowerFamily(desired[i].Family)
-		if famErr != nil {
-			return fmt.Errorf("firewallnft: table %q: %w", desired[i].Name, famErr)
-		}
-		key := tableKey{name: desired[i].Name, family: family}
+	// sets in place inside the same atomic batch, and leaving unchanged tables untouched.
+	for i := range changedDesired {
+		key := tableKey{name: changedDesired[i].Name, family: changedFamilies[i]}
 		if snap, ok := inPlace[key]; ok {
-			if err := batch.applyTableInPlace(&desired[i], snap); err != nil {
-				return fmt.Errorf("firewallnft: table %q: %w", desired[i].Name, err)
+			if err := batch.applyTableInPlace(&changedDesired[i], snap); err != nil {
+				return fmt.Errorf("firewallnft: table %q: %w", changedDesired[i].Name, err)
 			}
 			continue
 		}
-		if err := batch.applyTable(&desired[i]); err != nil {
-			return fmt.Errorf("firewallnft: table %q: %w", desired[i].Name, err)
+		if err := batch.applyTable(&changedDesired[i]); err != nil {
+			return fmt.Errorf("firewallnft: table %q: %w", changedDesired[i].Name, err)
 		}
 	}
 
@@ -198,6 +224,7 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	}
 	b.applied = desiredNames
 	b.appliedSets = indexTableSetsByKey(desired)
+	b.appliedTables = indexAppliedTablesByKey(desired)
 	return nil
 }
 
@@ -347,6 +374,19 @@ func indexTableSetsByKey(tables []firewall.Table) map[tableKey][]firewall.Set {
 			continue
 		}
 		byKey[tableKey{name: tables[i].Name, family: family}] = slices.Clone(tables[i].Sets)
+	}
+	return byKey
+}
+
+func indexAppliedTablesByKey(tables []firewall.Table) map[tableKey]firewall.Table {
+	cloned := firewall.CloneTables(tables)
+	byKey := make(map[tableKey]firewall.Table, len(cloned))
+	for i := range cloned {
+		family, err := lowerFamily(cloned[i].Family)
+		if err != nil {
+			continue
+		}
+		byKey[tableKey{name: cloned[i].Name, family: family}] = cloned[i]
 	}
 	return byKey
 }

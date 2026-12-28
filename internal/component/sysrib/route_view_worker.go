@@ -314,6 +314,7 @@ func (worker *routeViewWorker) apply(ctx context.Context, changes []routeViewSel
 	for fam, entries := range worker.client.rib.cascadeChanges(affected) {
 		batches[fam] = append(batches[fam], entries...)
 	}
+	worker.client.rib.evictPendingEmptyTables()
 	if worker.pending != nil {
 		for fam, entries := range batches {
 			worker.collect(fam, entries)
