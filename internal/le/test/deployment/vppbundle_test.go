@@ -3,6 +3,8 @@ package testdeployment
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -106,4 +108,44 @@ func TestVPPBundleActionRegistered(t *testing.T) {
 		}
 	}
 	t.Fatalf("action %q not registered in test deployment Actions()", vppBundleVerb)
+}
+
+func TestVPPBundleShortUnixSocketDialOverLongPath(t *testing.T) {
+	shortIn := "/run/ze-vpp/cli.sock"
+	gotShort, cleanupShort, err := prepareUnixDialPath(shortIn)
+	if err != nil {
+		t.Fatalf("prepareUnixDialPath(short): %v", err)
+	}
+	defer cleanupShort()
+	if gotShort != shortIn {
+		t.Fatalf("short path modified: got %q, want %q", gotShort, shortIn)
+	}
+
+	shortDir := t.TempDir()
+	longSock := filepath.Join(shortDir, strings.Repeat("nested-segment/", 8), "r.sock")
+	if len(longSock) <= unixSocketMaxLen {
+		t.Fatalf("expected socket path > %d bytes, got %d: %s", unixSocketMaxLen, len(longSock), longSock)
+	}
+
+	dialPath, cleanupLong, err := prepareUnixDialPath(longSock)
+	if err != nil {
+		t.Fatalf("prepareUnixDialPath(long): %v", err)
+	}
+	if len(dialPath) > unixSocketMaxLen {
+		cleanupLong()
+		t.Fatalf("short dial path %q still exceeds %d bytes", dialPath, unixSocketMaxLen)
+	}
+	target, err := os.Readlink(dialPath)
+	if err != nil {
+		cleanupLong()
+		t.Fatalf("Readlink %s: %v", dialPath, err)
+	}
+	if target != longSock {
+		cleanupLong()
+		t.Fatalf("symlink target %q, want %q", target, longSock)
+	}
+	cleanupLong()
+	if _, err := os.Lstat(dialPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected cleanup to remove %s, got err=%v", dialPath, err)
+	}
 }

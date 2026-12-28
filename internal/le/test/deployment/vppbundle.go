@@ -478,10 +478,37 @@ func vppBundleCommand(manifest *programbundle.Manifest) []string {
 	return append(argv, entryPath, "-c", vppBundleConfPath)
 }
 
-func queryVPPCLISock(ctx context.Context, sockPath, cmd string) (string, error) {
+const unixSocketMaxLen = 100
+
+func prepareUnixDialPath(sockPath string) (dialPath string, cleanup func(), err error) {
+	if len(sockPath) <= unixSocketMaxLen {
+		return sockPath, func() {}, nil
+	}
+	shortDir, err := os.MkdirTemp("/tmp", "zb-")
+	if err != nil {
+		return "", nil, err
+	}
+	linkPath := filepath.Join(shortDir, "s")
+	if err := os.Symlink(sockPath, linkPath); err != nil {
+		_ = os.RemoveAll(shortDir)
+		return "", nil, err
+	}
+	return linkPath, func() { _ = os.RemoveAll(shortDir) }, nil
+}
+
+func dialUnixSocket(ctx context.Context, sockPath string) (net.Conn, error) {
+	dialPath, cleanup, err := prepareUnixDialPath(sockPath)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
 	var dialer net.Dialer
 	dialer.Timeout = 5 * time.Second
-	conn, err := dialer.DialContext(ctx, "unix", sockPath)
+	return dialer.DialContext(ctx, "unix", dialPath)
+}
+
+func queryVPPCLISock(ctx context.Context, sockPath, cmd string) (string, error) {
+	conn, err := dialUnixSocket(ctx, sockPath)
 	if err != nil {
 		return "", err
 	}
