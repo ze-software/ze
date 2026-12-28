@@ -12,6 +12,7 @@ package firewallvpp
 import (
 	"errors"
 	"net/netip"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -25,6 +26,11 @@ const (
 
 	natHookPostrouting = "postrouting"
 	natHookPrerouting  = "prerouting"
+
+	natLeafInputInterface       = "input-interface"
+	natLeafOutputInterface      = "output-interface"
+	natLeafInputNetworkInstance = "input-network-instance"
+	natLeafOutputNetworkInst    = "output-network-instance"
 
 	natFilterPreroutingPriorityLimit = -100
 	natFilterPostroutingPriorityMin  = 100
@@ -59,6 +65,7 @@ const (
 type plannedDNAT struct {
 	Tag       string
 	Location  string
+	Iface     string
 	ExtAddr   netip.Addr
 	Protocol  uint8
 	ExtPort   uint16
@@ -166,6 +173,9 @@ func planNAT(desired []firewall.Table) (natPlan, error) {
 				plan.SNATStart = src.snatStart
 				plan.SNATEnd = src.snatEnd
 			}
+			if instName, inVRF := nonDefaultInterfaceInstance(desired, src.oif); inVRF {
+				errs = append(errs, refuseNonDefaultNATInterface(src.location, src.actionName, natLeafOutputInterface, src.oif, instName))
+			}
 		}
 	} else if len(srcActions) > 1 {
 		first := srcActions[0]
@@ -176,6 +186,11 @@ func planNAT(desired []firewall.Table) (natPlan, error) {
 
 	seenDNAT := make(map[dnatKey]string, len(dnatEntries))
 	for _, entry := range dnatEntries {
+		if entry.iif != "" {
+			if instName, inVRF := nonDefaultInterfaceInstance(desired, entry.iif); inVRF {
+				errs = append(errs, refuseNonDefaultNATInterface(entry.planned.Location, natActionDNAT, natLeafInputInterface, entry.iif, instName))
+			}
+		}
 		if len(srcActions) == 0 {
 			errs = append(errs, refuseDNATWithoutSourceNAT(entry.planned.Location, entry.iif))
 		} else if len(srcActions) == 1 {
@@ -343,6 +358,7 @@ func planNATTerm(
 				planned: plannedDNAT{
 					Tag:       tag,
 					Location:  loc,
+					Iface:     matched.iif,
 					ExtAddr:   matched.extAddr,
 					Protocol:  matched.proto,
 					ExtPort:   matched.extPort,
@@ -561,6 +577,10 @@ func validateNATSourceMatches(loc, action string, matches []firewall.Match) (str
 				"VPP has no Linux device kinds and translates every new connection that leaves by the interface",
 				"delete the input-interface kind match from this term, or "+kernelFix,
 			))
+		case firewall.MatchInputNetworkInstance:
+			errs = append(errs, refuseNATNetworkInstanceMatch(loc, action, natLeafInputNetworkInstance, v.Name))
+		case firewall.MatchOutputNetworkInstance:
+			errs = append(errs, refuseNATNetworkInstanceMatch(loc, action, natLeafOutputNetworkInst, v.Name))
 		default:
 			name := natMatchDisplayName(m)
 			errs = append(errs, opererr.New(
@@ -779,6 +799,12 @@ func validateNATDestMatches(loc string, matches []firewall.Match) (dnatMatches, 
 				"a VPP NAT44 static mapping has no kernel FIB route-type lookup, so the server would be open to more than the term says",
 				kernelFix+", or delete the fib match from this term"+natDNATWiderSuffix,
 			))
+
+		case firewall.MatchInputNetworkInstance:
+			errs = append(errs, refuseNATNetworkInstanceMatch(loc, natActionDNAT, natLeafInputNetworkInstance, v.Name))
+
+		case firewall.MatchOutputNetworkInstance:
+			errs = append(errs, refuseNATNetworkInstanceMatch(loc, natActionDNAT, natLeafOutputNetworkInst, v.Name))
 
 		default:
 			name := natMatchDisplayName(m)
@@ -1051,9 +1077,13 @@ func natMatchDisplayName(m firewall.Match) string {
 	case firewall.MatchProtocol:
 		return "protocol"
 	case firewall.MatchInputInterface:
-		return "input-interface"
+		return natLeafInputInterface
 	case firewall.MatchOutputInterface:
-		return "output-interface"
+		return natLeafOutputInterface
+	case firewall.MatchInputNetworkInstance:
+		return natLeafInputNetworkInstance
+	case firewall.MatchOutputNetworkInstance:
+		return natLeafOutputNetworkInst
 	case firewall.MatchConnState:
 		return "connection-state"
 	case firewall.MatchConnMark:
@@ -1113,6 +1143,8 @@ func natActionDisplayName(a firewall.Action) string {
 		return "notrack"
 	case firewall.SetCtHelper:
 		return "ct helper"
+	case firewall.SetCtZone:
+		return "ct zone"
 	case firewall.SetMark:
 		return "mark-set"
 	case firewall.SetConnMark:
@@ -1135,4 +1167,42 @@ func natActionDisplayName(a firewall.Action) string {
 		// Open set: an action type added to the model later is still refused.
 		return "unsupported"
 	}
+}
+
+func nonDefaultInterfaceInstance(desired []firewall.Table, ifaceName string) (string, bool) {
+	if ifaceName == "" {
+		return "", false
+	}
+	for i := range desired {
+		topo := desired[i].Topology
+		if topo == nil {
+			continue
+		}
+		for j := range topo.Instances {
+			inst := &topo.Instances[j]
+			if slices.Contains(inst.Members, ifaceName) {
+				return inst.Name, true
+			}
+		}
+	}
+	return "", false
+}
+
+func refuseNonDefaultNATInterface(loc, action, leaf, ifaceName, instName string) error {
+	var tb textbuf.Buffer
+	what := tb.Str(loc).Str(": ").Str(action).Str(" on ").Str(leaf).Str(" ").Quoted(ifaceName).
+		Str(" in network-instance ").Quoted(instName).Str(" is not supported by backend vpp").String()
+	why := "VPP NAT44-ED supports the default network instance (VRF 0) only"
+	fix := tb.Reset().Str("remove ").Str(ifaceName).Str(" from network instance ").Str(instName).
+		Str(", or ").Str(kernelFix).String()
+	return opererr.New(what, why, fix)
+}
+
+func refuseNATNetworkInstanceMatch(loc, action, leaf, instName string) error {
+	var tb textbuf.Buffer
+	what := tb.Str(loc).Str(": ").Str(leaf).Str(" ").Quoted(instName).
+		Str(" is not supported with ").Str(action).Str(" by backend vpp").String()
+	why := "VPP NAT44-ED supports the default network instance (VRF 0) only and translates by interface"
+	fix := "delete " + leaf + " from this term, or " + kernelFix
+	return opererr.New(what, why, fix)
 }

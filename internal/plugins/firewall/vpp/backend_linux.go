@@ -38,8 +38,6 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const aclTagPrefix = "ze/"
-
 type backend struct {
 	mu          sync.Mutex
 	connector   func() *vppcomp.Connector
@@ -213,6 +211,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 		return fmt.Errorf("firewall-vpp: %w", err)
 	}
 	nameIndex := interfaceNameIndex(ifaces)
+	ifaceInsts := interfaceInstanceMap(ifaces, desired)
 
 	heldACLs, err := b.discoverACLs(ops, desired)
 	if err != nil {
@@ -226,7 +225,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 		}
 		return fmt.Errorf("firewall-vpp: %w", err)
 	}
-	bindings, err := readACLBindings(ops, nameIndex, heldACLs, acls)
+	bindings, err := readACLBindings(ops, nameIndex, ifaceInsts, heldACLs, acls)
 	if err != nil {
 		return fmt.Errorf("firewall-vpp: %w", err)
 	}
@@ -256,7 +255,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	if err := b.programACLs(ops, acls, heldACLs, newACLIndexes, &undo); err != nil {
 		return b.undoApply(err, undo)
 	}
-	boundIndexes, err := bindACLs(ops, nameIndex, heldACLs, acls, newACLIndexes, &undo)
+	boundIndexes, err := bindACLs(ops, nameIndex, ifaceInsts, heldACLs, acls, newACLIndexes, &undo)
 	if err != nil {
 		return b.undoApply(err, undo)
 	}
@@ -303,6 +302,7 @@ type aclBinding struct {
 func readACLBindings(
 	ops vppOps,
 	nameIndex map[string]interface_types.InterfaceIndex,
+	ifaceInsts map[interface_types.InterfaceIndex]string,
 	held map[uint32]aclDumpEntry,
 	acls []plannedACL,
 ) ([]aclBinding, error) {
@@ -310,15 +310,21 @@ func readACLBindings(
 	for index := range held {
 		owned[index] = true
 	}
-	inputs := 0
-	for i := range acls {
-		if acls[i].input {
-			inputs++
-		}
-	}
 	bindings := make([]aclBinding, 0, len(nameIndex))
 	for _, name := range slices.Sorted(maps.Keys(nameIndex)) {
 		binding := aclBinding{name: name, swIfIndex: nameIndex[name]}
+		ifaceInst := ifaceInsts[binding.swIfIndex]
+		inputs, outputs := 0, 0
+		for i := range acls {
+			if !aclAppliesToInstance(acls[i].instance, ifaceInst) {
+				continue
+			}
+			if acls[i].input {
+				inputs++
+			} else {
+				outputs++
+			}
+		}
 		var err error
 		binding.list, err = ops.aclInterfaceListDump(binding.swIfIndex)
 		if err != nil {
@@ -326,7 +332,7 @@ func readACLBindings(
 		}
 		binding.foreignInput, binding.foreignOutput = splitForeign(binding.list, owned)
 		binding.filtered = slices.ContainsFunc(binding.list.acls, func(index uint32) bool { return owned[index] })
-		if err := refuseTooManyACLs(name, len(binding.foreignInput)+inputs, len(binding.foreignOutput)+len(acls)-inputs); err != nil {
+		if err := refuseTooManyACLs(name, len(binding.foreignInput)+inputs, len(binding.foreignOutput)+outputs); err != nil {
 			return nil, err
 		}
 		bindings = append(bindings, binding)
@@ -394,13 +400,54 @@ func (b *backend) discoverACLs(ops vppOps, desired []firewall.Table) (map[uint32
 func desiredACLTags(desired []firewall.Table) map[string]bool {
 	tags := make(map[string]bool)
 	for i := range desired {
-		for j := range desired[i].Chains {
-			if desired[i].Chains[j].IsBase && desired[i].Chains[j].Type != firewall.ChainNAT {
-				tags[aclTag(desired[i].Name, desired[i].Chains[j].Name)] = true
+		tbl := &desired[i]
+		for j := range tbl.Chains {
+			targets, err := expandChainACLTargets(tbl, &tbl.Chains[j])
+			if err != nil {
+				continue
+			}
+			for k := range targets {
+				tags[targets[k].tag] = true
 			}
 		}
 	}
 	return tags
+}
+
+func interfaceInstanceMap(ifaces []vppInterface, desired []firewall.Table) map[interface_types.InterfaceIndex]string {
+	out := make(map[interface_types.InterfaceIndex]string, len(ifaces))
+	for _, iface := range ifaces {
+		out[iface.Index] = instanceDefaultName
+	}
+	for i := range desired {
+		topo := desired[i].Topology
+		if topo == nil {
+			continue
+		}
+		for j := range topo.Instances {
+			inst := &topo.Instances[j]
+			for _, member := range inst.Members {
+				if iface, ok := resolveVPPInterfaceByMember(ifaces, member); ok {
+					out[iface.Index] = inst.Name
+				}
+			}
+		}
+	}
+	return out
+}
+
+func resolveVPPInterfaceByMember(ifaces []vppInterface, member string) (vppInterface, bool) {
+	for _, iface := range ifaces {
+		if zeName, ok := vppcomp.InterfaceTagName(iface.Tag); ok && zeName == member {
+			return iface, true
+		}
+	}
+	for _, iface := range ifaces {
+		if iface.Name == member {
+			return iface, true
+		}
+	}
+	return vppInterface{}, false
 }
 
 // splitForeign separates an interface's existing ACL list into

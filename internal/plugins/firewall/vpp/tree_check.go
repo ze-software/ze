@@ -37,6 +37,24 @@ func verifyVPPNATTree(tree *config.Tree) error {
 	if err != nil {
 		return err
 	}
+	if plan.Active && plan.OutsideInterface != "" {
+		if instName, ok := treeInterfaceNetworkInstance(tree, plan.OutsideInterface); ok {
+			action := natActionSNAT
+			if plan.SourceKind == natSourceMasquerade {
+				action = natActionMasquerade
+			}
+			return refuseNonDefaultNATInterface(plan.OutsideTermLocation, action, "output-interface", plan.OutsideInterface, instName)
+		}
+	}
+	for i := range plan.DNATs {
+		d := &plan.DNATs[i]
+		if d.Iface == "" {
+			continue
+		}
+		if instName, ok := treeInterfaceNetworkInstance(tree, d.Iface); ok {
+			return refuseNonDefaultNATInterface(d.Location, natActionDNAT, "input-interface", d.Iface, instName)
+		}
+	}
 	if !plan.Active {
 		return nil
 	}
@@ -242,4 +260,73 @@ func sortedTreeKeys(m map[string]*config.Tree) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+func treeInterfaceNetworkInstance(tree *config.Tree, targetIface string) (string, bool) {
+	netTree := tree.GetContainer("network")
+	if netTree == nil {
+		return "", false
+	}
+	if netTree.IsInactive() {
+		return "", false
+	}
+	instances := netTree.GetList("instance")
+	if len(instances) == 0 {
+		return "", false
+	}
+	targetOS, hasTargetOS := resolveTreeEthernetOSName(tree, targetIface)
+	for _, instName := range sortedTreeKeys(instances) {
+		inst := instances[instName]
+		if inst == nil {
+			continue
+		}
+		if inst.IsInactive() {
+			continue
+		}
+		for _, member := range activeTreeLeafList(inst, "interface") {
+			if member == targetIface {
+				return instName, true
+			}
+			if hasTargetOS && member == targetOS {
+				return instName, true
+			}
+			if memberOS, ok := resolveTreeEthernetOSName(tree, member); ok && memberOS == targetIface {
+				return instName, true
+			}
+		}
+	}
+	return "", false
+}
+
+func resolveTreeEthernetOSName(tree *config.Tree, ifaceName string) (string, bool) {
+	ifaceTree := tree.GetContainer("interface")
+	if ifaceTree == nil {
+		return "", false
+	}
+	if ifaceTree.IsInactive() {
+		return "", false
+	}
+	eths := ifaceTree.GetList("ethernet")
+	if len(eths) == 0 {
+		return "", false
+	}
+	parent, vlan, hasVLAN := strings.Cut(ifaceName, ".")
+	entry := eths[parent]
+	if isIfaceEntryDisabled(entry) {
+		return "", false
+	}
+	if entry.IsLeafInactive("os-name") {
+		return "", false
+	}
+	osName, ok := entry.Get("os-name")
+	if !ok {
+		return "", false
+	}
+	if osName == "" {
+		return "", false
+	}
+	if hasVLAN {
+		return osName + "." + vlan, true
+	}
+	return osName, true
 }

@@ -13,6 +13,9 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// aclTagPrefix starts every VPP ACL tag owned by Ze's firewall backend.
+const aclTagPrefix = "ze/"
+
 // aclTagMaxLen is the longest name VPP keeps whole in the string[64] of an ACL
 // tag, a NAT tag and a policer name: the last octet ends the string. VPP refuses
 // an ACL tag of 64 octets (acl_add_list), and cuts a policer name of 64 when it
@@ -28,50 +31,106 @@ const aclTagMaxLen = 63
 // A chain that says the same as the first loses nothing by that. The FlowSpec
 // table is such a pair: the same rules on hook forward and on hook input.
 func refuseHiddenChains(desired []firewall.Table, arriving bool) error {
-	var chains, writers textbuf.Buffer
-	var first *firewall.Chain
-	var firstFamily firewall.TableFamily
-	hidden := false
-	for i := range desired {
-		tbl := &desired[i]
-		here := false
-		for j := range tbl.Chains {
-			ch := &tbl.Chains[j]
-			if !filtersPackets(ch, arriving) {
-				continue
+	type scopeEntry struct {
+		tbl       *firewall.Table
+		orig      *firewall.Chain
+		effective *firewall.Chain
+		scoped    bool
+	}
+	var errs []error
+	seenGlobalConflicts := make(map[string]bool)
+
+	for _, inst := range desiredInstanceScopes(desired, arriving) {
+		var entries []scopeEntry
+		for i := range desired {
+			tbl := &desired[i]
+			for j := range tbl.Chains {
+				ch := &tbl.Chains[j]
+				if !filtersPackets(ch, arriving) {
+					continue
+				}
+				if !chainHasInstanceMatch(ch) {
+					entries = append(entries, scopeEntry{
+						tbl:       tbl,
+						orig:      ch,
+						effective: ch,
+						scoped:    false,
+					})
+					continue
+				}
+				targets, err := expandChainACLTargets(tbl, ch)
+				if err != nil {
+					continue
+				}
+				for k := range targets {
+					if targets[k].instance == inst {
+						entries = append(entries, scopeEntry{
+							tbl:       tbl,
+							orig:      ch,
+							effective: targets[k].chain,
+							scoped:    true,
+						})
+						break
+					}
+				}
 			}
-			here = true
-			if first == nil {
-				first, firstFamily = ch, tbl.Family
-			} else {
+		}
+		if len(entries) <= 1 {
+			continue
+		}
+
+		first := entries[0]
+		hidden := false
+		anyScoped := first.scoped
+		var chains, writers, keyBuf textbuf.Buffer
+		seenWriterTable := make(map[string]bool)
+		for idx, entry := range entries {
+			if idx > 0 {
 				chains.Str(" and ")
-				if tbl.Family != firstFamily || !sameFilter(first, ch) {
+				keyBuf.Byte('|')
+				if entry.tbl.Family != first.tbl.Family || !sameFilter(first.effective, entry.effective) {
 					hidden = true
 				}
 			}
-			chains.Str("table ").Quoted(tbl.OperatorName()).Str(" chain ").Quoted(ch.Name)
+			if entry.scoped {
+				anyScoped = true
+			}
+			chains.Str("table ").Quoted(entry.tbl.OperatorName()).Str(" chain ").Quoted(entry.orig.Name)
+			keyBuf.Str(entry.tbl.Name).Byte('/').Str(entry.orig.Name)
+			if !seenWriterTable[entry.tbl.Name] {
+				seenWriterTable[entry.tbl.Name] = true
+				// The operator wrote no chain in a reserved table, so say who did.
+				if control, reserved := firewall.TableControlOf(entry.tbl.Name); reserved {
+					writers.Str("; the ").Str(control.Plugin).Str(" writes table ").Quoted(entry.tbl.OperatorName()).
+						Str(", its rules follow ").Str(control.Decides).Str(", and this command shows them: ").Str(control.Command)
+				}
+			}
 		}
-		if !here {
+		if !hidden {
 			continue
 		}
-		// The operator wrote no chain in a reserved table, so say who did.
-		if control, reserved := firewall.TableControlOf(tbl.Name); reserved {
-			writers.Str("; the ").Str(control.Plugin).Str(" writes table ").Quoted(tbl.OperatorName()).
-				Str(", its rules follow ").Str(control.Decides).Str(", and this command shows them: ").Str(control.Command)
+		conflictKey := keyBuf.String()
+		if !anyScoped {
+			if seenGlobalConflicts[conflictKey] {
+				continue
+			}
+			seenGlobalConflicts[conflictKey] = true
 		}
+
+		packets := "leave (hooks output and postrouting)"
+		if arriving {
+			packets = "arrive (hooks input, forward, prerouting and ingress)"
+		}
+		if anyScoped {
+			chains.Str(" (network-instance ").Quoted(inst).Byte(')')
+		}
+		what := chains.Str(": more than one filter chain for the packets that ").Str(packets).
+			Str(" is not supported by backend vpp").String()
+		errs = append(errs, opererr.New(what,
+			"VPP reads these chains one after the other, and the policy of the first decides every packet, so the others would do nothing"+writers.String(),
+			"keep one of these chains, with the terms of all of them, or "+kernelFix))
 	}
-	if !hidden {
-		return nil
-	}
-	packets := "leave (hooks output and postrouting)"
-	if arriving {
-		packets = "arrive (hooks input, forward, prerouting and ingress)"
-	}
-	what := chains.Str(": more than one filter chain for the packets that ").Str(packets).
-		Str(" is not supported by backend vpp").String()
-	return opererr.New(what,
-		"VPP reads these chains one after the other, and the policy of the first decides every packet, so the others would do nothing"+writers.String(),
-		"keep one of these chains, with the terms of all of them, or "+kernelFix)
+	return errors.Join(errs...)
 }
 
 // filtersPackets reports a chain that becomes a VPP ACL in that direction.
@@ -178,10 +237,12 @@ func verifyTable(tbl *firewall.Table) error {
 }
 
 func verifyChain(tbl *firewall.Table, ch *firewall.Chain) error {
-	tag := aclTag(tbl.Name, ch.Name)
-	if len(tag) > aclTagMaxLen {
-		return fmt.Errorf("table %q chain %q: ACL tag %q exceeds VPP's %d-byte limit; shorten table or chain name",
-			tbl.OperatorName(), ch.Name, tag, aclTagMaxLen)
+	if !chainHasInstanceMatch(ch) {
+		tag := aclTag(tbl.Name, ch.Name)
+		if len(tag) > aclTagMaxLen {
+			return fmt.Errorf("table %q chain %q: ACL tag %q exceeds VPP's %d-byte limit; shorten table or chain name",
+				tbl.OperatorName(), ch.Name, tag, aclTagMaxLen)
+		}
 	}
 	if !ch.IsBase {
 		return fmt.Errorf("table %q chain %q: non-base chains (jump/goto targets) not supported by backend vpp (VPP ACL is flat rules, no chain traversal)",
@@ -208,6 +269,9 @@ func verifyTerm(tbl *firewall.Table, ch *firewall.Chain, index int) error {
 		if err := verifyMatch(prefix, m); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if err := verifyNetworkInstanceTerm(prefix, tbl, ch, term); err != nil {
+		errs = append(errs, err)
 	}
 	if err := refuseMatchesTogether(prefix, term); err != nil {
 		errs = append(errs, err)
@@ -315,7 +379,9 @@ func verifyMatch(prefix string, m firewall.Match) error {
 	case firewall.MatchProtocol,
 		firewall.MatchICMPType,
 		firewall.MatchICMPv6Type,
-		firewall.MatchTCPFlags:
+		firewall.MatchTCPFlags,
+		firewall.MatchInputNetworkInstance,
+		firewall.MatchOutputNetworkInstance:
 		return nil
 	case firewall.MatchConnState:
 		return verifyConnState(prefix, v)
@@ -406,6 +472,12 @@ func verifyAction(prefix string, a firewall.Action) error {
 		return fmt.Errorf("%s: notrack action not supported by backend vpp", prefix)
 	case firewall.SetCtHelper:
 		return fmt.Errorf("%s: ct helper assignment not supported by backend vpp (VPP has no conntrack helper or ALG)", prefix)
+	case firewall.SetCtZone:
+		return opererr.New(
+			prefix+": ct zone action is not supported by backend vpp",
+			"VPP ACLs are stateless and do not use Linux netfilter conntrack zones",
+			"remove ct zone from this term, or "+kernelFix,
+		)
 	case firewall.SetMark:
 		return nil
 	case firewall.SetConnMark:
@@ -465,4 +537,31 @@ func aclTag(tableName, chainName string) string {
 func natTag(tableName, chainName, termName string) string {
 	var tb textbuf.Buffer
 	return tb.Str("ze/").Str(tableName).Byte('/').Str(chainName).Byte('/').Str(termName).String()
+}
+
+func verifyNetworkInstanceTerm(prefix string, tbl *firewall.Table, ch *firewall.Chain, term *firewall.Term) error {
+	inst, scoped, err := termNetworkInstance(prefix, ch, term)
+	if err != nil {
+		return err
+	}
+	// refuse-by-default: guards verifyTerm -- a term without network-instance matches is unscoped and needs no instance check
+	if !scoped {
+		return nil
+	}
+	if tbl.Topology.HasInstance(inst) {
+		return nil
+	}
+	var tb, why textbuf.Buffer
+	why.Str("Configured network instances: default")
+	if tbl.Topology != nil {
+		for i := range tbl.Topology.Instances {
+			why.Str(", ").Str(tbl.Topology.Instances[i].Name)
+		}
+	}
+	why.Byte('.')
+	return opererr.New(
+		tb.Str(prefix).Str(": network-instance ").Quoted(inst).Str(" names an unknown network instance").String(),
+		why.String(),
+		tb.Reset().Str("set network instance ").Str(inst).Str(" table <id>").String(),
+	)
 }

@@ -627,6 +627,8 @@ func TestNATPlanRefusesEveryOtherMatch(t *testing.T) {
 		"MatchProtocol":                   firewall.MatchProtocol{Protocol: "tcp"},
 		"MatchInputInterface":             firewall.MatchInputInterface{Name: "lan0"},
 		"MatchOutputInterface":            firewall.MatchOutputInterface{Name: "wan1"},
+		"MatchInputNetworkInstance":       firewall.MatchInputNetworkInstance{Name: "red"},
+		"MatchOutputNetworkInstance":      firewall.MatchOutputNetworkInstance{Name: "red"},
 		"MatchConnState":                  firewall.MatchConnState{States: firewall.ConnStateEstablished},
 		"MatchConnMark":                   firewall.MatchConnMark{Value: 1, Mask: 1},
 		"MatchMark":                       firewall.MatchMark{Value: 1, Mask: 1},

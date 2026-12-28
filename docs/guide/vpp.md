@@ -282,7 +282,18 @@ firewall {
   }
 }
 ```
-<!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains, verifyNetworkInstanceTerm -->
+<!-- source: internal/plugins/firewall/vpp/instance_acl.go -- expandChainACLTargets, aclInstanceTag -->
+
+To filter individual network instances separately under `firewall backend vpp`,
+match `input-network-instance` on arriving hooks (`ingress`, `prerouting`,
+`input`, or `forward`) and `output-network-instance` on leaving hooks (`output`,
+`postrouting`, or `egress`). Ze compiles each instance's terms into a stateless
+per-instance ACL (`ACL_ACTION_API_PERMIT`/`ACL_ACTION_API_DENY` only) and binds
+it solely to that instance's member interfaces (or unassigned `default`
+interfaces), allowing one filter chain per direction in each network instance.
+`connection-state`, `ct zone`, and all `system conntrack` settings (`ze:backend
+"kernel"`) remain refused on VPP.
 
 **Some interfaces get no Linux device.** A port, a VLAN or a tunnel without one
 still forwards, but BGP and SSH cannot use its addresses. Ze tries again at each
@@ -748,10 +759,12 @@ or IPv6 VRRPv3 groups exist on `ethernet`, `bond`, or `dummy` interfaces (or
 VLAN units) under `interface backend vpp`; see [VRRP on VPP](vrrp.md#vpp-data-plane).
 
 Ze loads `nat_plugin.so` for a chain of `type nat` and supports single-outside-interface
-IPv4 NAT44-ED (`masquerade`, `snat`, and `dnat` on that interface). See
+IPv4 NAT44-ED (`masquerade`, `snat`, and `dnat` on that interface) in the
+`default` network instance (VRF 0) only. See
 [NAT on VPP](firewall.md#nat-on-vpp) for accepted forms, warnings, and limits.
-Multiple NAT interfaces or unsupported NAT forms require `firewall backend kernel`
-and `interface backend kernel` in one commit.
+Multiple NAT interfaces, non-default `network-instance` NAT44-ED, `system conntrack`,
+or unsupported NAT forms require `firewall backend kernel` and `interface backend kernel`
+in one commit.
 
 VPP loads plugins only when it starts. A commit that uses one of these for the
 first time, or removes the last use, therefore restarts the VPP that Ze

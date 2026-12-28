@@ -73,16 +73,27 @@ in filter and NAT chains, because VPP has no Linux device kinds.
 annotation, so the verifier decides (`verifyConnState`). A VPP ACL rule compares
 header fields and has no test of the state. Its permit+reflect action is not one:
 the rule permits every packet its other fields match, new connections included,
-and opens a session for the replies.
+and opens a session for the replies, so VPP rules emit only stateless
+`ACL_ACTION_API_PERMIT` and `ACL_ACTION_API_DENY`. All `system conntrack`
+settings (`table-size`, timeouts, helpers) carry `ze:backend "kernel"` in
+`ze-system-conf.yang`, and `SetCtZone` (`ct zone`) actions are refused by
+`verifyAction`.
+
+Filter terms may match `input-network-instance` on arriving hooks (`ingress`,
+`prerouting`, `input`, `forward`) and `output-network-instance` on leaving hooks
+(`output`, `postrouting`, `egress`). Wrong-direction matches (such as
+`output-network-instance` on `forward`) and `network-instance` matches beside
+`limit-rate` are refused at verify.
 
 The matches that only Ze's own tables use are refused one by one, each with its
 reason: a TTL or hop limit floor, the packet quoted in an ICMP error, the
 operation and the sender address of ARP, and the target address of neighbor
 discovery. `applyMatch` returns an error for a match it has no case for, so a new
 match type never becomes a rule that leaves it out.
-<!-- source: internal/plugins/firewall/vpp/verify.go -- verifyMatch, refuseMatch, verifyConnState -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- verifyMatch, refuseMatch, verifyConnState, verifyAction, verifyNetworkInstanceTerm -->
 <!-- source: internal/plugins/firewall/vpp/translate.go -- applyMatch -->
 <!-- test: internal/plugins/firewall/vpp/exact_rules_test.go TestVerifyRefusesConnectionState, TestVerifyNamesTheMatchVPPHasNoFieldFor, TestTranslateRefusesAnUnknownMatch -->
+<!-- test: internal/plugins/firewall/vpp/network_instance_test.go TestVPPNetworkInstanceACLAndRefusals -->
 
 ## Exact ACL rules
 
@@ -137,19 +148,28 @@ nothing, because the kernel backend compares the protocol number alone.
 
 VPP filters a packet where it arrives (hooks `input`, `forward`, `prerouting` and
 `ingress`) or where it leaves (`output` and `postrouting`). It reads the ACLs of
-all the chains there in one pass, and the policy at the end of the first chain
-matches every packet, so a later chain would never decide one. The verifier
-therefore accepts one filter chain in each direction, counted over the tables of
-every owner. Chains with the same terms and the same policy, in tables of the same
-family, count as one. FlowSpec writes such a pair, on `forward` and on `input`.
+all the chains bound to an interface in one pass, and the policy at the end of
+the first chain matches every packet, so a later chain on the same interface
+would never decide one. The verifier therefore evaluates collisions per network
+instance (`default` and each configured `network instance`) and accepts one filter
+chain in each direction per instance, counted over the tables of every owner.
+Disjoint per-instance chains (such as one filter chain matching
+`input-network-instance red` and another matching `input-network-instance blue`)
+are accepted, while differing chains covering the same instance — or an unscoped
+global chain colliding with an instance-scoped chain — are refused. Chains with
+the same effective terms and the same policy, in tables of the same family,
+count as one. FlowSpec writes such a pair, on `forward` and on `input`.
 
-The refusal names every chain. For a table that a plugin writes, it also names the
+The refusal names every chain and, when instance-scoped chains collide, the
+colliding network instance. For a table that a plugin writes, it also names the
 plugin, what decides the rules, and the command that shows them. A commit checks
 the tables of the operator and those of each producer apart, so a clash between
 the two is refused when the tables are applied.
 <!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains -->
+<!-- source: internal/plugins/firewall/vpp/instance_acl.go -- desiredInstanceScopes, expandChainACLTargets -->
 <!-- source: internal/component/firewall/producer_verify.go -- verifyProducerTables -->
 <!-- test: internal/plugins/firewall/vpp/exact_rules_test.go TestVerifyRefusesAHiddenChain, TestVerifyNamesTheWriterOfAHiddenChain -->
+<!-- test: internal/plugins/firewall/vpp/network_instance_test.go TestVPPNetworkInstanceACLAndRefusals -->
 
 ## The verifier
 
@@ -226,17 +246,34 @@ control and PPPoE select the same plugin, and startup.conf names it once.
 <!-- source: internal/plugins/firewall/vpp/backend_linux.go -- ACL binding merge, orphan cleanup -->
 
 The configuration parser prefixes table names with `ze_` before handing them
-to a backend. VPP then builds its ACL tag as `ze/<table>/<chain>`: configuration
-table `wan`, chain `input`, produces `ze/ze_wan/input`. Native readback checks
-use that normalized identity for installation, restart and orphan removal.
+to a backend. For unscoped chains, VPP builds its ACL tag as `ze/<table>/<chain>`:
+configuration table `wan`, chain `input`, produces `ze/ze_wan/input`. Chains with
+terms matching `input-network-instance` or `output-network-instance` expand via
+`expandChainACLTargets` into per-instance ACLs tagged `ze/<table>/<chain>/<instance>`,
+stripping the `network-instance` match from each term. When a per-instance tag
+exceeds VPP's 63-byte `aclTagMaxLen` ceiling, `aclInstanceTag` compacts the
+prefix deterministically with a 16-hex-character SHA-256 digest of `(table,
+chain, instance)` so the tag stays within 63 bytes, keeps the `ze/` prefix, and
+remains unique across reloads and restarts. When every term in a chain names a
+network instance, only those instances receive ACLs; when unscoped terms appear
+beside instance-scoped terms, `default` and every configured instance in
+`Table.Topology` receive an expanded ACL preserving chain term order. Native
+readback checks use that normalized identity for installation, restart and
+orphan removal.
 <!-- source: internal/component/firewall/config.go -- parseTableWithDatasets -->
-<!-- source: internal/plugins/firewall/vpp/verify.go -- aclTag -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- aclTag, aclTagMaxLen -->
+<!-- source: internal/plugins/firewall/vpp/instance_acl.go -- expandChainACLTargets, aclInstanceTag -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPFirewallACLTag -->
 
 `ACLInterfaceSetACLList` REPLACES the entire ACL vector on an interface. The
 backend therefore reads the existing bindings with `ACLInterfaceListDump`, strips
-the ze-owned indexes, merges in the new ze ACLs, and writes back. That preserves
-an ACL some other system bound to the same interface.
+the ze-owned indexes, merges in the new ze ACLs whose instance scope matches that
+interface (`interfaceInstanceMap` resolves each VPP `SwIfIndex` via `ze:<name>`
+tag first and native name second, defaulting unassigned interfaces to
+`default`), and writes back. That preserves an ACL some other system bound to
+the same interface and keeps each VRF's ACLs isolated to its own member
+interfaces while live reloads add, update, unbind, or delete per-instance ACLs
+without disturbing `default` rules.
 
 Input and output ACLs go in ONE vector with `nInput` marking the boundary.
 Separate per-direction calls overwrite each other. The first implementation made
@@ -244,11 +281,14 @@ that mistake and review caught it.
 
 VPP counts the vector in one octet, input and output together, so an interface
 holds at most 255 ACLs. An apply that needs more fails with the interface, both
-counts and the limit. It reads and counts the vector of every interface before it
-writes the first, so no binding changes.
-<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- readACLBindings, refuseTooManyACLs -->
-<!-- source: internal/plugins/firewall/vpp/reconcile_linux.go -- bindACLs, restoreInterfaceACLListLocked -->
+counts and the limit. `readACLBindings` counts only the Ze ACLs that target each
+interface's network instance alongside its foreign ACLs before writing the first
+binding, so no binding changes on refusal and one interface's foreign ACL count
+never blocks another instance.
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- readACLBindings, interfaceInstanceMap, refuseTooManyACLs -->
+<!-- source: internal/plugins/firewall/vpp/reconcile_linux.go -- planACLs, bindACLs, restoreInterfaceACLListLocked -->
 <!-- test: internal/plugins/firewall/vpp/exact_rules_linux_test.go TestApplyRefusesMoreACLsThanVPPCounts -->
+<!-- test: internal/plugins/firewall/vpp/network_instance_linux_test.go TestVPPNetworkInstanceSelectiveBindingAndReload -->
 
 ## Links wait for their ACLs
 
@@ -455,13 +495,17 @@ refused NAT form over the merged tables of all owners. `Verify`,
 `planNAT` so commit validation and runtime apply cannot disagree.
 
 - **Single outside interface and output feature:** At most one source NAT action
-  (`masquerade` or `snat`) is accepted across all tables. It sits in `family ip`,
+  (`masquerade` or `snat`) is accepted across all tables, in the `default`
+  network instance (VRF 0) only. It sits in `family ip`,
   `hook postrouting`, `policy accept`, matching one exact `output-interface`.
   Each `dnat` term sits in `family ip`, `hook prerouting`, `policy accept`, and
   references that interface in `input-interface`. It must match one `/32` IPv4
   `destination-address`, `protocol tcp` or `protocol udp`, and one
   `destination-port`, with one IPv4 target address and port. Duplicate external
-  `(address, protocol, port)` mappings and tags over 63 bytes are refused.
+  `(address, protocol, port)` mappings and tags over 63 bytes are refused. Both
+  `planNAT` and `verifyVPPNATTree` refuse `input-network-instance` or
+  `output-network-instance` matches inside NAT terms as well as `masquerade`,
+  `snat`, or `dnat` on an interface assigned to a non-default `network instance`.
 - **Filter chains beside NAT:** On VPP, arriving packets hit input ACLs before
   NAT44 translates them back, and leaving packets hit output ACLs after NAT44
   translates them. `refuseFilterChainsBesideNAT` refuses arriving filter terms

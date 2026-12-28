@@ -390,6 +390,8 @@ func classifyMaskMatch(matches []firewall.Match) (mask, match []byte, err error)
 			}
 			mask[tcpFlagsOctet] = flagsMask
 			match[tcpFlagsOctet] = byte(v.Flags) & flagsMask
+		case firewall.MatchInputNetworkInstance, firewall.MatchOutputNetworkInstance:
+			return nil, nil, errors.New("network-instance match is not supported with limit-rate")
 		default:
 			// Matches are an open set, and a session that left one out would
 			// limit more than the term names.

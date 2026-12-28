@@ -20,10 +20,12 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// plannedACL is the ACL of one filter chain. The index in request is unset.
+// plannedACL is the ACL of one filter chain (or one per-instance slice of a
+// network-instance-scoped chain). The index in request is unset.
 type plannedACL struct {
-	request govppacl.ACLAddReplace
-	input   bool
+	request  govppacl.ACLAddReplace
+	input    bool
+	instance string
 }
 
 type plannedInterfaceBind struct {
@@ -35,32 +37,34 @@ type plannedInterfaceBind struct {
 	prevNonDenyOt []uint32
 }
 
-// planACLs translates every filter chain, so that a chain it refuses leaves VPP
-// as it was.
+// planACLs translates every filter chain, expanding network-instance-scoped
+// chains into per-instance ACLs, so that a chain it refuses leaves VPP as it was.
 func planACLs(desired []firewall.Table) ([]plannedACL, error) {
 	var acls []plannedACL
 	for i := range desired {
 		tbl := &desired[i]
 		for j := range tbl.Chains {
 			ch := &tbl.Chains[j]
-			if !ch.IsBase {
-				continue
-			}
-			if ch.Type == firewall.ChainNAT {
-				continue
-			}
-			rules, err := tableACLRules(tbl.Family, ch)
+			targets, err := expandChainACLTargets(tbl, ch)
 			if err != nil {
 				return nil, fmt.Errorf("table %q: %w", tbl.Name, err)
 			}
-			acls = append(acls, plannedACL{
-				input: hookIsInput(ch.Hook),
-				request: govppacl.ACLAddReplace{
-					Tag:   aclTag(tbl.Name, ch.Name),
-					Count: uint32(len(rules)),
-					R:     rules,
-				},
-			})
+			for k := range targets {
+				target := &targets[k]
+				rules, err := tableACLRules(tbl.Family, target.chain)
+				if err != nil {
+					return nil, fmt.Errorf("table %q: %w", tbl.Name, err)
+				}
+				acls = append(acls, plannedACL{
+					input:    target.input,
+					instance: target.instance,
+					request: govppacl.ACLAddReplace{
+						Tag:   target.tag,
+						Count: uint32(len(rules)),
+						R:     rules,
+					},
+				})
+			}
 		}
 	}
 	return acls, nil
@@ -202,20 +206,12 @@ func removeReplaced(
 func bindACLs(
 	ops vppOps,
 	nameIndex map[string]interface_types.InterfaceIndex,
+	ifaceInsts map[interface_types.InterfaceIndex]string,
 	held map[uint32]aclDumpEntry,
 	acls []plannedACL,
 	aclIndexes map[string]uint32,
 	undo *[]func() error,
 ) ([]uint32, error) {
-	var zeInput, zeOutput []uint32
-	for i := range acls {
-		index := aclIndexes[acls[i].request.Tag]
-		if acls[i].input {
-			zeInput = append(zeInput, index)
-		} else {
-			zeOutput = append(zeOutput, index)
-		}
-	}
 	owned := make(map[uint32]bool, len(held)+len(aclIndexes))
 	for index := range held {
 		owned[index] = true
@@ -235,6 +231,19 @@ func bindACLs(
 	planned := make([]plannedInterfaceBind, 0, len(nameIndex))
 	for _, name := range slices.Sorted(maps.Keys(nameIndex)) {
 		swIfIndex := nameIndex[name]
+		ifaceInst := ifaceInsts[swIfIndex]
+		var zeInput, zeOutput []uint32
+		for i := range acls {
+			if !aclAppliesToInstance(acls[i].instance, ifaceInst) {
+				continue
+			}
+			index := aclIndexes[acls[i].request.Tag]
+			if acls[i].input {
+				zeInput = append(zeInput, index)
+			} else {
+				zeOutput = append(zeOutput, index)
+			}
+		}
 		current, err := ops.aclInterfaceListDump(swIfIndex)
 		if err != nil {
 			return nil, fmt.Errorf("dump ACL list for interface %q: %w", name, err)
@@ -344,4 +353,8 @@ func splitWithoutDenyACLs(existing ifaceACLList, denyACLs map[uint32]bool) (inpu
 		}
 	}
 	return input, output
+}
+
+func aclAppliesToInstance(aclInst, ifaceInst string) bool {
+	return aclInst == "" || aclInst == ifaceInst
 }
