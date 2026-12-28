@@ -16,7 +16,7 @@ import (
 
 const (
 	l3vpnVPPBackboneDev     = "eth1"
-	l3vpnVPPBackboneZeIP    = "10.100.0.2"
+	l3vpnVPPBackboneZeIP    = "10.100.0.10"
 	l3vpnVPPBackboneFRRIP   = "10.100.0.3"
 	l3vpnVPPBackboneFRRCIDR = "10.100.0.3/24"
 	l3vpnVPPBackboneFRRV6   = "fd00:100::3/64"
