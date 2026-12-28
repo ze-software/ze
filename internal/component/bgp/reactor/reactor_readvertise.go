@@ -645,7 +645,8 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 	}
 
 	// 2. Learned routes via explicit-role replay owners.
-	owners := p.policyReplayOwners()
+	instance := p.networkInstance()
+	owners := p.policyReplayOwnersInInstance(instance)
 	if len(owners) == 0 {
 		if p.currentSession() == session {
 			p.clearReadvertiseWarning()
@@ -719,7 +720,7 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 				if cur.Process != storeProc {
 					return "", nil, errReadvertiseStoreChanged
 				}
-				return r.dispatchReadvertiseCommand(dispatchCtx, owner, command, args...)
+				return r.dispatchReadvertiseCommand(dispatchCtx, instance, owner, command, args...)
 			}
 			relayForOwner := func(_ context.Context, _ string, routes []rpc.StoredRoute) error {
 				if p.currentSession() != session {
@@ -750,7 +751,7 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 				if len(batch) == 0 {
 					return nil
 				}
-				return adapter.RelayStoredRoute(p.Settings().Address, batch, owner)
+				return adapter.RelayStoredRouteInInstance(instance, p.Settings().Address, batch, owner)
 			}
 			if _, err := ribevents.RelayReplayFamily(passCtx, dispatchForOwner, relayForOwner, p.addrString, fam, ""); err != nil {
 				relayErr = err
@@ -784,10 +785,14 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 	}
 }
 
+// snapshotLiveReadvertiseSources names the Established peers whose routes dest
+// can hold: those of its own network instance.
 func (r *Reactor) snapshotLiveReadvertiseSources(dest *Peer) []readvertiseSourceSnapshot {
+	instance := dest.networkInstance()
 	r.mu.RLock()
-	sources := make([]readvertiseSourceSnapshot, 0, len(r.peers))
-	for _, src := range r.peers {
+	peers := r.peerMapLocked(instance)
+	sources := make([]readvertiseSourceSnapshot, 0, len(peers))
+	for _, src := range peers {
 		if src == dest {
 			continue
 		}
@@ -864,7 +869,7 @@ func (p *Peer) waitReadvertiseReceiveBarrier(passCtx context.Context, session *S
 	}
 
 	storeDispatch := func(dispatchCtx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-		return r.dispatchReadvertiseCommand(dispatchCtx, sender, command, args...)
+		return r.dispatchReadvertiseCommand(dispatchCtx, p.networkInstance(), sender, command, args...)
 	}
 	covered, err := ribevents.ReadReplaySourceProgress(barrierCtx, storeDispatch, p.addrString, progressSources)
 	if err != nil {
@@ -967,7 +972,7 @@ func (p *Peer) dispatchBoundFamilyCommand(ctx context.Context, session *Session,
 	args := make([]string, 0, 7+len(extraArgs))
 	args = append(args, p.addrString, readvertiseArgOwner, ownerStr, readvertiseArgSession, sessionStr, readvertiseArgFamily, fam.String())
 	args = append(args, extraArgs...)
-	status, _, err := p.reactor.dispatchReadvertiseCommand(ctx, plugin.Sender{}, command, args...)
+	status, _, err := p.reactor.dispatchReadvertiseCommand(ctx, p.networkInstance(), plugin.Sender{}, command, args...)
 	if err != nil {
 		return err
 	}
@@ -982,8 +987,11 @@ func (p *Peer) dispatchBoundFamilyCommand(ctx context.Context, session *Session,
 	return nil
 }
 
-func (r *Reactor) dispatchReadvertiseCommand(ctx context.Context, sender plugin.Sender, command string, args ...string) (string, json.RawMessage, error) {
-	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx, Sender: sender}
+// dispatchReadvertiseCommand runs command in the network instance of the
+// destination it serves. A peer address names a peer inside one instance, so a
+// request that names none is answered from the default instance's store.
+func (r *Reactor) dispatchReadvertiseCommand(ctx context.Context, instance string, sender plugin.Sender, command string, args ...string) (string, json.RawMessage, error) {
+	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx, Sender: sender, Instance: instance}
 	response, err := r.api.Dispatcher().ForwardToPlugin(request, command, args, "*")
 	if err != nil {
 		return "", nil, err

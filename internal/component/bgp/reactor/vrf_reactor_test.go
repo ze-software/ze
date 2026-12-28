@@ -341,8 +341,9 @@ func TestClientSessionFollowsInstance(t *testing.T) {
 	}
 
 	follower := vrffollow.NewFollower(vrffollow.FollowerInputs{
-		Clock: clock.RealClock{},
-		Links: readLinks,
+		Clock:  clock.RealClock{},
+		Links:  readLinks,
+		Looked: func(error) {},
 	})
 	stopFollower := follower.Start()
 	t.Cleanup(stopFollower)
@@ -387,6 +388,7 @@ func TestClientSessionFollowsInstance(t *testing.T) {
 	assert.Equal(t, "red-secret", opts.md5Peers[0].Key)
 
 	// Open listener while VRF device "red" is absent: waits instead of failing.
+	r.ctx = t.Context() // The reactor is not started, and a listener takes its context.
 	r.listenersStarted = true
 	require.NoError(t, r.startListenerForAddressPortInInstance("red", netip.MustParseAddr("192.0.2.1"), 179))
 	r.mu.Unlock()

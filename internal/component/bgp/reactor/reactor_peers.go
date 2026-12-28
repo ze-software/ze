@@ -751,6 +751,13 @@ func (r *Reactor) AddDynamicPeerWithGrantInInstance(networkInstance string, addr
 // recorded when the runtime peer at addr was created, if any. Safe for
 // concurrent use.
 func (r *Reactor) CreatedPeerInheritedRIB(addr netip.Addr) (plugin.BusRIBConfig, string, bool) {
+	return r.CreatedPeerInheritedRIBInInstance("", addr)
+}
+
+// CreatedPeerInheritedRIBInInstance is CreatedPeerInheritedRIB for the runtime
+// peer created at addr in network instance ("" or "default" is the default
+// one). Safe for concurrent use.
+func (r *Reactor) CreatedPeerInheritedRIBInInstance(instance string, addr netip.Addr) (plugin.BusRIBConfig, string, bool) {
 	if r == nil {
 		return plugin.BusRIBConfig{}, "", false
 	}
@@ -760,10 +767,10 @@ func (r *Reactor) CreatedPeerInheritedRIB(addr netip.Addr) (plugin.BusRIBConfig,
 	norm := addr.Unmap()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if _, active := r.createdPeers[norm]; !active {
+	if _, active := r.createdPeersLocked(instance)[norm]; !active {
 		return plugin.BusRIBConfig{}, "", false
 	}
-	meta, ok := r.createdPeerMeta[norm]
+	meta, ok := r.createdPeerMetaLocked(instance)[norm]
 	if !ok {
 		return plugin.BusRIBConfig{}, "", false
 	}
@@ -774,8 +781,9 @@ func (r *Reactor) CreatedPeerInheritedRIB(addr netip.Addr) (plugin.BusRIBConfig,
 }
 
 // CreatedPeerBusPath returns the canonical short bus path of the runtime peer
-// created at addr (e.g. "/bgp/peer/peer-192.0.2.9"), if it is currently tracked
-// as a runtime-created peer. Safe for concurrent use.
+// created at addr in the default network instance (e.g.
+// "/bgp/peer/peer-192.0.2.9"), if it is currently tracked as a runtime-created
+// peer. Safe for concurrent use.
 func (r *Reactor) CreatedPeerBusPath(addr netip.Addr) (string, bool) {
 	if r == nil {
 		return "", false

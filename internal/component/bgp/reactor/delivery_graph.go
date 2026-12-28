@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
@@ -70,12 +69,17 @@ func applyCreatedPeerMetaMap(
 }
 
 // applyCreatedPeerMetaLocked populates runtime-created peer metadata on dp when
-// addr is an active created peer. The caller MUST hold r.mu (read or write).
+// addr is an active created peer of dp's network instance: another instance may
+// hold a created peer at the same address, whose grants are not dp's. The
+// caller MUST hold r.mu (read or write).
 func (r *Reactor) applyCreatedPeerMetaLocked(dp *busgraph.DeliveryPeer, addr netip.Addr) {
 	if r == nil {
 		return
 	}
-	applyCreatedPeerMetaMap(dp, addr, r.createdPeers, r.createdPeerMeta)
+	if dp == nil {
+		return
+	}
+	applyCreatedPeerMetaMap(dp, addr, r.createdPeersLocked(dp.NetworkInstance), r.createdPeerMetaLocked(dp.NetworkInstance))
 }
 
 // applyCreatedPeerMeta populates runtime-created peer metadata on dp when addr
@@ -137,7 +141,7 @@ func dynamicGroupDeliveryPeer(group *DynamicGroupConfig, sourceOnly bool) (busgr
 	node.SourceOnly = sourceOnly
 	node.SecondaryPaths = nil
 	if node.Path == "" && group.GroupName != "" {
-		node.Path = "/bgp/group/" + group.GroupName
+		node.Path = busgraph.InstanceBusPath(node.NetworkInstance, "/bgp/group/"+group.GroupName)
 	}
 	return node, true
 }
@@ -169,18 +173,33 @@ func (r *Reactor) SetDeliveryGraph(g *busgraph.DeliveryGraph) {
 	r.deliveryGraph.Store(g)
 }
 
-// deliveryPeerPathForSettings returns the canonical short bus path for s.
+// deliveryPeerPathForSettings returns the bus participant path for s, in the
+// network instance s belongs to.
+//
+// The instance is applied here, when the path is read, and stored nowhere:
+// PeerSettings.BusPath is relative to its BGP block, because the parser builds
+// it before the loader stamps NetworkInstance. A stored prefix would go stale,
+// or reach another instance with a copy of the settings.
 func deliveryPeerPathForSettings(s *PeerSettings) string {
 	if s == nil {
 		return ""
 	}
+	return busgraph.InstanceBusPath(s.NetworkInstance, blockPeerPath(s))
+}
+
+// BusParticipantPath returns the path the bus knows s by, its network instance
+// included, or "" when s has no name, group or address to build one from.
+func (s *PeerSettings) BusParticipantPath() string {
+	return deliveryPeerPathForSettings(s)
+}
+
+// blockPeerPath returns the path of s relative to its BGP block. s MUST NOT be
+// nil.
+func blockPeerPath(s *PeerSettings) string {
 	if s.BusPath != "" {
 		return s.BusPath
 	}
 	var tb textbuf.Buffer
-	if inst := canonicalInstance(s.NetworkInstance); inst != "" {
-		tb.Str(busgraph.NetworkInstancePathPrefix).Str(inst)
-	}
 	if s.GroupName != "" {
 		if s.Name != "" {
 			return tb.Str("/bgp/group/").Str(s.GroupName).Str("/peer/").Str(s.Name).String()
@@ -200,11 +219,18 @@ func deliveryPeerPathForSettings(s *PeerSettings) string {
 }
 
 // deliveryPeerParentPathForSettings returns the parent group path for a peer
-// belonging to a BGP group, or "" for top-level peers and group templates.
+// belonging to a BGP group, in the network instance of s, or "" for top-level
+// peers and group templates.
 func deliveryPeerParentPathForSettings(s *PeerSettings) string {
 	if s == nil {
 		return ""
 	}
+	return busgraph.InstanceBusPath(s.NetworkInstance, blockGroupPath(s))
+}
+
+// blockGroupPath returns the parent group path of s relative to its BGP block.
+// s MUST NOT be nil.
+func blockGroupPath(s *PeerSettings) string {
 	if s.BusGroupPath != "" {
 		return s.BusGroupPath
 	}
@@ -212,11 +238,8 @@ func deliveryPeerParentPathForSettings(s *PeerSettings) string {
 		return ""
 	}
 	var tb textbuf.Buffer
-	if inst := canonicalInstance(s.NetworkInstance); inst != "" {
-		tb.Str(busgraph.NetworkInstancePathPrefix).Str(inst)
-	}
 	gPath := tb.Str("/bgp/group/").Str(s.GroupName).String()
-	if deliveryPeerPathForSettings(s) == gPath {
+	if blockPeerPath(s) == gPath {
 		return ""
 	}
 	return gPath
@@ -277,7 +300,7 @@ func deliveryPeerFromSettingsWithAS(s *PeerSettings, remoteAS uint32) busgraph.D
 			}
 		}
 	}
-	source := s.BusSource
+	source := busgraph.InstanceBusPath(inst, s.BusSource)
 	if source == "" && !s.Bus.IsEmpty() && pPath != "" {
 		source = pPath + " > bus"
 	}
@@ -293,7 +316,7 @@ func deliveryPeerFromSettingsWithAS(s *PeerSettings, remoteAS uint32) busgraph.D
 		BusSource:       source,
 		OwnBus:          s.OwnBus.Clone(),
 		ParentBus:       s.GroupBus.Clone(),
-		ParentBusSource: s.GroupBusSource,
+		ParentBusSource: busgraph.InstanceBusPath(inst, s.GroupBusSource),
 		Dynamic:         s.IsDynamic,
 		SessionFacts:    deliveryPeerSessionFacts(s, remoteAS),
 	}
@@ -401,10 +424,10 @@ func (r *Reactor) publishDeliveryGraphLocked() {
 		}
 		for _, group := range ic.dynamicGroups {
 			if node, ok := dynamicGroupDeliveryPeer(group, true); ok {
+				// The map the template was read from names its instance, so a
+				// template nobody stamped is still published in the right one.
 				node.NetworkInstance = inst
-				if !strings.HasPrefix(node.Path, busgraph.NetworkInstancePathPrefix) {
-					node.Path = busgraph.NetworkInstancePathPrefix + inst + node.Path
-				}
+				node.Path = busgraph.InstanceBusPath(inst, node.Path)
 				peers = append(peers, node)
 			}
 		}

@@ -196,10 +196,12 @@ func (w *adjOutWrite) recoveryOwedFor(source *Peer) bool {
 }
 
 // ownerReceives reports whether the delivery graph grants command's process
-// source's received UPDATE events. The graph is the operator's attach blocks
-// and an immutable snapshot, and the lookup allocates nothing.
+// source's received UPDATE events, in source's own network instance. The graph
+// is the operator's attach blocks and an immutable snapshot, and the lookup
+// allocates nothing. It runs under the destination's writeMu, so it reads the
+// instance without source.mu, as fwdKeyForSettings documents.
 func (w *recoveryWorker) ownerReceives(command *plugindispatch.RegisteredCommand, source *Peer) bool {
-	granted := w.adapter.r.api.DeliveryGraph().Receivers(events.LookupNamespaceID(bgpevents.Namespace),
+	granted := w.adapter.r.api.DeliveryGraph().ReceiversInInstance(source.settings.NetworkInstance, events.LookupNamespaceID(bgpevents.Namespace),
 		events.LookupEventTypeID(bgpevents.EventUpdate), events.DirReceived, source.addrString)
 	if slices.Contains(granted, command.Process.Name()) {
 		return true
@@ -533,7 +535,10 @@ func (w *recoveryWorker) decide(fam family.Family, chunk []recoveryOwedKey) erro
 			clear(prev[len(chunk):])
 		}
 	}
-	request := ribevents.RecoveryRequest{Destination: w.peer.Settings().Address, DestinationOwner: w.peer.sourceOwner, Family: fam,
+	// The instance names the store that holds the destination's candidates: an
+	// empty one asks the default instance's.
+	request := ribevents.RecoveryRequest{NetworkInstance: w.peer.networkInstance(),
+		Destination: w.peer.Settings().Address, DestinationOwner: w.peer.sourceOwner, Family: fam,
 		Keys: w.reqKeysBuf}
 	for i := range chunk {
 		// The snapshot's excluded set is a copy, so appending to it is safe.

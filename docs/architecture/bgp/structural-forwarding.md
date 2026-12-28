@@ -126,6 +126,16 @@ source.
 <!-- source: internal/component/plugin/registry/registry.go -- RelaysOnRSFastPath -->
 <!-- test: internal/component/bgp/reactor/forward_rs_permission_test.go TestReactorForwardRSHonorsRelaySendPermission, TestReactorForwardRSRetryRechecksRelaySend, TestRSFastPathGateHonorsSourceRelayReceive -->
 
+The fast path stays inside the source's network instance. An address names a
+peer only within one instance, so the destinations, the per-section redo and
+the source's own reflection facts are all read from that instance's peers. A
+forward worker belongs to one peer of one instance for the same reason: it
+writes a whole batch to the peer of the batch's first item, so its key holds
+the instance beside the address and port.
+<!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSectionResult -->
+<!-- source: internal/component/bgp/reactor/instance.go -- fwdKeyForSettings, peerMapLocked -->
+<!-- test: internal/component/bgp/reactor/vrf_relay_test.go TestRSFastPathStaysInTheSourceInstance, TestRSFastPathDefaultSourceKeepsItsPeers, TestForwardWorkerBelongsToOneInstance -->
+
 Both the cached and native forwarding paths prepare accepted source-removal
 groups. If preparation fails, this release closes the captured destination
 session with Cease/Out of Resources. The caller releases any forwarding and

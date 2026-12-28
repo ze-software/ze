@@ -424,6 +424,8 @@ type recoverySourceSnapshot struct {
 
 // recoverySources binds selected bytes to the sessions present before lookup.
 // The cold map is bounded by configured peers and covers both lookup transports.
+// It holds the peers of every network instance: a survivor whose Peer it lacks
+// is judged to have no session, and its route is withdrawn instead of sent.
 // The clock and every Peer's generation are read in one forwardGenerationCut,
 // so no advance straddles the snapshot: every session the receipts name is at
 // or below issued, and every session not named, started after the snapshot by
@@ -434,10 +436,10 @@ func (a *reactorAPIAdapter) recoverySources() recoverySourceSnapshot {
 	snapshot := recoverySourceSnapshot{receipts: make(map[*Peer]recoverySourceReceipt, len(a.r.peers))}
 	forwardGenerationCut.Lock()
 	snapshot.issued = forwardGenerationClock.Load()
-	for _, peer := range a.r.peers {
+	a.r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		snapshot.receipts[peer] = recoverySourceReceipt{generation: peer.forwardGeneration.Load(),
 			cut: peer.receiveCut()}
-	}
+	})
 	forwardGenerationCut.Unlock()
 	return snapshot
 }
@@ -663,7 +665,9 @@ func (a *reactorAPIAdapter) lookupRecovery(ctx context.Context, request *ribeven
 		}
 		// Six heads: four fields and the optional limit pair, then the keys.
 		args := ribevents.AppendRecoveryArgs(make([]string, 0, 6+len(request.Keys)), request)
-		commandContext := &plugindispatch.CommandContext{Server: a.r.api, RequestContext: ctx}
+		// bgp-rib answers from the store of the command's instance, not of the
+		// network-instance argument, so the context names it too.
+		commandContext := &plugindispatch.CommandContext{Server: a.r.api, RequestContext: ctx, Instance: request.NetworkInstance}
 		var response *plugin.Response
 		response, err = a.r.api.Dispatcher().ForwardToPlugin(commandContext, "request bgp rib recovery", args, "*")
 		if err == nil {
@@ -744,7 +748,7 @@ func (a *reactorAPIAdapter) admitRecovery(admission *recoveryAdmission, outcomes
 	// One queue entry decides every key under one writeMu hold, so a key
 	// with nothing to write is settled in the same section as its siblings.
 	dispatched = true
-	if !a.r.fwdPool.dispatchOverflow(fwdKey{peerAddr: admission.peer.Settings().PeerKey()},
+	if !a.r.fwdPool.dispatchOverflow(fwdKeyForSettings(admission.peer.Settings()),
 		&fwdItem{peer: admission.peer, recovery: admission}) {
 		return nil, nil, false, errForwardPoolStopped
 	}
@@ -950,12 +954,14 @@ func (admission *recoveryAdmission) heldSurvivor(key adjOutKey, survivor *ribeve
 func (a *reactorAPIAdapter) recoverySurvivorPolicyStale(survivor *ribevents.RecoveryRoute) bool {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
-	for _, source := range a.r.peers {
+	stale := false // queueRecovery refuses an absent original owner.
+	// An owner id names one Peer across every network instance.
+	a.r.forEachPeerLocked(func(_ peerKey, source *Peer) {
 		if source.sourceOwner == survivor.SourceOwner {
-			return !sourcePolicyCurrent(source, survivor.SourcePolicyEpoch)
+			stale = !sourcePolicyCurrent(source, survivor.SourcePolicyEpoch)
 		}
-	}
-	return false // queueRecovery refuses an absent original owner.
+	})
+	return stale
 }
 
 // recoveryStagedAnnouncement reports whether a candidate's staged sections

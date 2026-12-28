@@ -146,6 +146,13 @@ func buildPeerPopulationsCollectedInInstance(tree *config.Tree, networkInstance 
 	}
 	peers, groups := parsed.peers, parsed.groups
 	schema, bgpTree := parsed.schema, parsed.resolved
+	// The block names its instance to every reader of the population, a doctor
+	// check included, not only to the loader that starts the peers.
+	if networkInstance != "" {
+		for _, ps := range populationSettings(peers, groups) {
+			ps.NetworkInstance = networkInstance
+		}
+	}
 
 	settings := make([]*reactor.PeerSettings, 0, len(peers)+len(groups))
 	settings = append(settings, peers...)

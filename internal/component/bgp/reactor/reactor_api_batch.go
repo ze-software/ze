@@ -630,7 +630,7 @@ func (target announceTarget) queueBatchBodyPreFiltered(ctx context.Context, upda
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	key := fwdKey{peerAddr: target.peer.settings.PeerKey()}
+	key := fwdKeyForSettings(target.peer.settings)
 	dispatch := func(payload []byte) error {
 		item := *owner
 		item.rawBodies = [][]byte{payload}
@@ -1359,7 +1359,7 @@ var errForwardPoolStopped = errors.New("forward pool stopped: update not queued"
 func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bgptypes.ReplayKind, reconcile, allowASSet bool) func(context.Context, *message.Update, int, bool) error {
 	return func(ctx context.Context, update *message.Update, maxMsgSize int, addPath bool) error {
 		_, retirement := plugin.OriginRetirementFromContext(ctx)
-		key := fwdKey{peerAddr: target.peer.settings.PeerKey()}
+		key := fwdKeyForSettings(target.peer.settings)
 		s := message.GetSplitter()
 		defer message.PutSplitter(s)
 		return s.Split(update, maxMsgSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {

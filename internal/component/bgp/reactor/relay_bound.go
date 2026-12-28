@@ -472,7 +472,7 @@ func (stage *boundForwardStage) flush() (result error) {
 		write := getBoundForwardTargetWrite(stage, ctx, item.peer, item.session, item, pool)
 		carrier := fwdItem{peer: item.peer, session: item.session, initialUpdate: item.initialUpdate,
 			boundWrite: write, done: write.signalDone}
-		if !pool.tryDispatchBound(fwdKey{peerAddr: item.peer.settings.PeerKey()}, &carrier) {
+		if !pool.tryDispatchBound(fwdKeyForSettings(item.peer.settings), &carrier) {
 			putBoundForwardTargetWrite(write)
 			result = errors.Join(result, errBoundForwardUnsettled)
 			continue

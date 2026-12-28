@@ -18,7 +18,7 @@ func (p *Peer) updateGrantFix(settings *PeerSettings, process string) string {
 	graph := p.reactor.DeliveryGraph()
 	compiled := graph.Compiled()
 	sender := compiled.Filter(plugin.EndpointPath(process))
-	recipient := compiled.Filter(graph.ParticipantPathForAddr(p.addrString))
+	recipient := compiled.Filter(graph.ParticipantPathForAddrInInstance(settings.NetworkInstance, p.addrString))
 	if sender == nil {
 		return showSubsystemListCommand
 	}
@@ -52,7 +52,7 @@ func (p *Peer) updateGrantFix(settings *PeerSettings, process string) string {
 		edits = append(edits, grantListEdits(receive.FromOrigin, peer, " receive message "+bgpUpdateBusMessage+" from", sender.Path, receive.FromPaths, written, written && receive.FromNone)...)
 	}
 	if len(edits) == 0 {
-		return peerShowFix(p.addrString)
+		return peerShowFixInInstance(settings.NetworkInstance, p.addrString)
 	}
 	return strings.Join(edits, "\n")
 }

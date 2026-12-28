@@ -80,6 +80,8 @@ func (a *reactorAPIAdapter) WithdrawAdvertisedInInstance(ctx context.Context, ne
 // ordinary policy change withdraws unselected output here. Its selected owner
 // reconciles selected output without changing admitted origins.
 func (a *reactorAPIAdapter) withdrawPeerAdvertised(ctx context.Context, peer *Peer, only family.Family, sender plugin.Sender, policySession *Session) (int, error) {
+	// The withdrawal below selects its target by address inside one instance.
+	ctx = command.ContextWithInstance(ctx, peer.networkInstance())
 	peer.staticMu.Lock()
 	defer peer.staticMu.Unlock()
 

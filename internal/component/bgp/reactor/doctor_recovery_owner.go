@@ -30,7 +30,7 @@ func (r *Reactor) recoveryOwnerFindings(rows []diagnostic.Diagnostic) []diagnost
 			if command != nil && command.Process != nil {
 				name := command.Process.Name()
 				graph := r.api.DeliveryGraph()
-				recipients := graph.Receivers(events.LookupNamespaceID(bgpevents.Namespace),
+				recipients := graph.ReceiversInInstance(source.networkInstance(), events.LookupNamespaceID(bgpevents.Namespace),
 					events.LookupEventTypeID(bgpevents.EventUpdate), events.DirReceived, source.addrString)
 				if !slices.Contains(recipients, name) {
 					rows = append(rows, liveDiagnostic(codeDoctorBGPRecoveryOwnerMissing, diagnostic.SeverityError,
@@ -117,11 +117,11 @@ func recoveryTargetCovered(paths []string, target *busgraph.CompiledParticipantF
 func recoveryGrantFix(graph *busgraph.DeliveryGraph, source *Peer, name string) string {
 	const update = bgpevents.Namespace + ":" + bgpevents.EventUpdate
 	const inspect = showSubsystemListCommand
-	srcPath := graph.ParticipantPathForAddr(source.addrString)
+	settings := source.settingsSnapshot()
+	srcPath := graph.ParticipantPathForAddrInInstance(settings.NetworkInstance, source.addrString)
 	epPath := plugin.EndpointPath(name)
 	bus := graph.Compiled()
 	src, dst := bus.Filter(srcPath), bus.Filter(epPath)
-	settings := source.settingsSnapshot()
 	peer := peerListenOwner(settings) + " bus"
 	endpoint := "bus endpoint " + name
 	var fixes []string

@@ -137,7 +137,8 @@ func withoutPeerKeys(peers []*Peer, keys []rpc.ForwardTarget) []*Peer {
 // refused whose withdrawal must be sent one field at a time
 // (withdrawalBySection); wire is single-field when only is non-nil, so that list
 // is then empty.
-// Selection scans current peers once for source reflection facts and skipped
+// Selection scans the current peers of the source's network instance once for
+// source reflection facts and skipped
 // policies, then visits only directly on a retry: O(current peers + selected
 // destinations), with no membership map. The retry MUST recheck current peer
 // identity and live facts before accepting a pointer from the previous pass.
@@ -153,10 +154,17 @@ func reactorForwardRSSection(r *Reactor, update *ReceivedUpdate, wire *wireu.Wir
 func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wireu.WireUpdate, only []*Peer, updateID uint64, sourcePeerAddr netip.Addr, sourcePeer *Peer, result *forwardResult) ([]rpc.ForwardTarget, int, []*Peer) {
 	// Get source session for deferred flush tracking.
 	// Stable because we're on this session's read goroutine; RLock for formal correctness.
+	//
+	// The source's network instance bounds the whole fan-out. An address names a
+	// peer only inside one instance, so the destinations, the redo and the
+	// source's own facts are all read from that instance's peers. A caller that
+	// names no source peer forwards inside the default instance.
 	var srcSession *Session
+	srcInstance := ""
 	if sourcePeer != nil {
 		sourcePeer.mu.RLock()
 		srcSession = sourcePeer.session
+		srcInstance = canonicalInstance(sourcePeer.settings.NetworkInstance)
 		sourcePeer.mu.RUnlock()
 	}
 
@@ -172,7 +180,8 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		r.mu.RLock()
 		defer r.mu.RUnlock()
 
-		for _, peer := range r.peers {
+		instancePeers := r.peerMapLocked(srcInstance)
+		for _, peer := range instancePeers {
 			addr := peer.Settings().Address
 			if addr == sourcePeerAddr {
 				srcIsIBGP = peer.isIBGPLockFree()
@@ -230,7 +239,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		}
 		for _, peer := range only {
 			settings := peer.Settings()
-			if r.peers[settings.PeerKey()] != peer {
+			if instancePeers[settings.PeerKey()] != peer {
 				continue
 			}
 			if settings.Address == sourcePeerAddr {
@@ -284,11 +293,11 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 	var srcFilter filterapi.PeerFilterInfo
 	var srcKnown bool
 	if runsExportChain(matchingPeers) {
-		srcFilter = filterapi.PeerFilterInfo{Address: sourcePeerAddr}
+		srcFilter = filterapi.PeerFilterInfo{NetworkInstance: srcInstance, Address: sourcePeerAddr}
 		func() {
 			r.mu.RLock()
 			defer r.mu.RUnlock()
-			if srcPeer, ok := r.findPeerByAddr(sourcePeerAddr); ok {
+			if srcPeer, ok := r.findPeerByAddrInInstance(srcInstance, sourcePeerAddr); ok {
 				srcKnown = true
 				// Guarded PeerAS: the source peer may be dynamic and still resolving its ASN
 				// on another goroutine; Name/GroupName are immutable after construction.
@@ -601,7 +610,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			policyRemovals = nil
 			if len(retirement.policyRemovals) != 0 {
 				retirementIndex = len(pending)
-				pending = append(pending, pendingFwd{item: retirement, key: fwdKey{peerAddr: facts.peerKey}, withdraw: true, cleanup: true})
+				pending = append(pending, pendingFwd{item: retirement, key: facts.fwdKey(), withdraw: true, cleanup: true})
 				scratch.notePendingLen(len(pending))
 			}
 		}
@@ -761,8 +770,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		var modPoolRef *peerPool
 
 		if !mods.IsWithdraw() && mods.HasModifications() {
-			peerKey := fwdKey{peerAddr: facts.peerKey}
-			modPool := r.fwdPool.outgoingPool(peerKey)
+			modPool := r.fwdPool.outgoingPool(facts.fwdKey())
 
 			// The same dedup as the general rail, from the same implementation.
 			// This is the rail where it matters most: a route server fans every
@@ -1001,7 +1009,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 
 		staged := pendingFwd{
 			item:     item,
-			key:      fwdKey{peerAddr: facts.peerKey},
+			key:      facts.fwdKey(),
 			edits:    rsEdits,
 			withdraw: mods.IsWithdraw(),
 		}

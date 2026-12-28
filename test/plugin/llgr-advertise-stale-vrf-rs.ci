@@ -1,0 +1,247 @@
+# Test: advertise-llgr-stale governs the clients of bgp-rs inside a VRF
+# The one question: a source in network instance red enters its long-lived
+#   period. Does an internal bgp-rs client of red without the setting lose the
+#   route, and does one with it get LLGR_STALE, NO_EXPORT and LOCAL_PREF 0?
+# A unit test cannot decide it: the instance has to reach bgp-rib, which marks the
+#   route, bgp-rs, which relays it, and bgp-gr, which keeps the setting and the
+#   period of each instance apart, from a session on a real VRF device.
+#
+# RFC 9494 Section 4.3: "Note that this requirement implies that such routes
+#   should be withdrawn from any such neighbor."
+# RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be attached to the
+#   stale routes."
+# RFC 9494 Section 4.6: "The stale routes MUST have their LOCAL_PREF set to zero."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-18, for a
+#   client of bgp-rs in a named network instance.
+# PREVENTS: a setting or a long-lived mark read from the default instance, which
+#   here has a bgp block and no peer.
+#
+# NON-VACUITY: both clients hold 10.1.0.0/24 with LOCAL_PREF 100 before the source
+#   closes. The two differ by the setting alone. plain keeps 10.2.0.0/24, of a
+#   source that is up.
+#
+# Each prefix has one source, so no replacement election decides what a client gets.
+#
+# The four test peers share one network namespace, behind the veth pair of red.
+# The runner reads no verdict from a peer started by ip netns exec. A client
+# writes its file only after every byte it asserts, and stages.script waits for it.
+# The endpoint of the script is pinned to red.
+#
+# RUN: ./le test qemu ci test test/plugin/llgr-advertise-stale-vrf-rs.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+# Source (AS 65001, LLGR). 10.1.0.0/24: ORIGIN IGP, AS_PATH [65001], NEXT_HOP
+# 192.0.2.4. Ze sends an internal client LOCAL_PREF 100 with it.
+tmpfs=source.expect:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.4
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000204180A0100
+# The live route, and 198.51.100.0/24, the script's signal to close.
+expect=bgp:conn=1:seq=2:announced=180A0200
+expect=bgp:conn=1:seq=2:announced=18C63364
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=3
+EOF_SOURCE
+
+# Live source (AS 65004, no LLGR). 10.2.0.0/24: AS_PATH [65004], NEXT_HOP 192.0.2.5.
+tmpfs=live.expect:terminator=EOF_LIVE
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=linger:value=true
+option=asn:value=65004
+option=open:value=router-id:id=192.0.2.5
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000205180A0200
+EOF_LIVE
+
+# plain (AS 65000, no LLGR, no setting).
+tmpfs=plain.expect:terminator=EOF_PLAIN
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=repeats:value=true
+# No copy of the route comes with LLGR_STALE, and the live route is kept.
+reject=bgp:conn=1:pattern=FFFF0006
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0200
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=5,00000064
+expect=bgp:conn=1:seq=1:announced=180A0200:attribute=5,00000064
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=plain-fresh
+expect=bgp:conn=1:seq=2:withdrawn=180A0100
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=plain-stale
+# 203.0.113.0/24, the fence: the rejections hold until it arrives.
+expect=bgp:conn=1:seq=3:announced=18CB0071
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=plain-done
+EOF_PLAIN
+
+# opted (AS 65000, no LLGR, advertise-llgr-stale enable).
+tmpfs=opted.expect:terminator=EOF_OPTED
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.3
+option=repeats:value=true
+# Neither route is withdrawn: the marked copy replaces the unmarked one.
+reject=bgp:conn=1:scope=withdrawn:pattern=180A
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=5,00000064
+expect=bgp:conn=1:seq=1:announced=180A0200:attribute=5,00000064
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=opted-fresh
+# LLGR_STALE, then NO_EXPORT, and LOCAL_PREF 0.
+expect=bgp:conn=1:seq=2:announced=180A0100:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=2:announced=180A0100:attribute=5,00000000
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=opted-stale
+expect=bgp:conn=1:seq=3:announced=18CB0071
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=opted-done
+EOF_OPTED
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=vrf.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rs;
+		# Every peer of red, so no route depends on the selection of bgp-rib, where
+		# a next hop has to resolve in the table of red.
+		send { message bgp:update { to [ /network/instance/red/bgp/peer/source /network/instance/red/bgp/peer/live /network/instance/red/bgp/peer/plain /network/instance/red/bgp/peer/opted ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		network-instance red;
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+			filter {
+				import { final accept; }
+				export { final accept; }
+			}
+			router-id 1.2.3.4;
+			session { asn { local 65000; } }
+			peer source {
+				connection { remote { ip 192.0.2.4; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65001; }
+					rs-client true
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+				}
+				behavior { group-updates disable; }
+			}
+			peer live {
+				connection { remote { ip 192.0.2.5; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65004; }
+					rs-client true
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart disable; }
+				}
+				behavior { group-updates disable; }
+			}
+			peer plain {
+				connection { remote { ip 192.0.2.2; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65000; }
+					rs-client true
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart disable; }
+				}
+				behavior { group-updates disable; }
+			}
+			peer opted {
+				connection { remote { ip 192.0.2.3; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65000; }
+					rs-client true
+					advertise-llgr-stale enable;
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart disable; }
+				}
+				behavior { group-updates disable; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file plain-fresh
+await-file opted-fresh
+route 192.0.2.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+# The route is retained in red, and marked: plain does not lose it because the
+# source is gone.
+has show network instance red rib | limit protocol bgp | limit prefix 10.1.0.0/24 | limit community 65535:6 | received => "stale-level":2
+await-file plain-stale
+await-file opted-stale
+# A copy still on its way must reach the clients before the fence.
+has request quiesce => "quiesced"
+route 192.0.2.2 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+route 192.0.2.3 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file plain-done
+await-file opted-done
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zered$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=5:exec=ip -n zered$PORT address add 192.0.2.3/24 dev host1:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT address add 192.0.2.4/24 dev host1:exit=0
+cmd=foreground:seq=7:exec=ip -n zered$PORT address add 192.0.2.5/24 dev host1:exit=0
+
+cmd=background:seq=8:name=daemon:exec=ze start vrf.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What a client prints when a reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED
+
+cmd=background:seq=9:name=source:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.4 --dial 192.0.2.1:$PORT source.expect
+cmd=background:seq=10:name=live:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.5 --dial 192.0.2.1:$PORT live.expect
+cmd=background:seq=11:name=plain:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.2 --dial 192.0.2.1:$PORT plain.expect
+cmd=background:seq=12:name=opted:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.3 --dial 192.0.2.1:$PORT opted.expect
+
+# The script stops ze once every stage passed. The stop step waits for that, so it
+# cuts nothing, and the two files say that each client read all it asserts.
+cmd=stop:seq=13:name=daemon:signal=term:await=Ze stopped.
+cmd=foreground:seq=14:exec=le test fixture plugin/bus-wait-file plain-done:exit=0
+cmd=foreground:seq=15:exec=le test fixture plugin/bus-wait-file opted-done:exit=0
+cmd=foreground:seq=16:exec=ip netns delete zered$PORT:exit=0

@@ -51,7 +51,7 @@ type fwdEndOfRIB struct {
 // selected-output owner flushes its initial retained origins and lowers the
 // fence (SignalAPIReady -> wakeForwardOverflow).
 func (a *reactorAPIAdapter) queueEndOfRIB(target announceTarget, fam family.Family, update *message.Update, ownsClaim, initialUpdate bool) bool {
-	return a.r.fwdPool.dispatchOverflow(fwdKey{peerAddr: target.peer.settings.PeerKey()}, &fwdItem{
+	return a.r.fwdPool.dispatchOverflow(fwdKeyForSettings(target.peer.settings), &fwdItem{
 		updates:            []*message.Update{update},
 		peer:               target.peer,
 		session:            target.session,

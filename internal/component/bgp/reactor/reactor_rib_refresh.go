@@ -167,7 +167,7 @@ func (r *Reactor) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel s
 		if !sel.Matches(peer.Settings().Address) {
 			continue
 		}
-		if !graph.PeerRIBFromDisabledAddr(peer.addrString) {
+		if !graph.PeerRIBFromDisabledAddrInInstance(peer.networkInstance(), peer.addrString) {
 			continue
 		}
 		matched = append(matched, peer)

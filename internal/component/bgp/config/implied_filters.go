@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -87,23 +88,13 @@ func impliedPositionLabel(pos filterapi.ImpliedPosition) string {
 }
 
 func impliedTargetPathForPeer(ps *reactor.PeerSettings) string {
-	if ps.BusPath != "" {
-		return ps.BusPath
-	}
-	if ps.Name != "" {
-		return peerCanonicalPath(ps)
-	}
-	if ps.Address.IsValid() {
-		var tb textbuf.Buffer
-		return tb.Str(bgpSecondaryIPPrefix).Addr(ps.Address).String()
-	}
-	return ""
+	return ps.BusParticipantPath()
 }
 
 func impliedTargetPathForGroup(dg *reactor.DynamicGroupConfig) string {
-	if dg.Settings.BusPath != "" {
-		return dg.Settings.BusPath
+	if path := dg.Settings.BusParticipantPath(); path != "" {
+		return path
 	}
 	var tb textbuf.Buffer
-	return tb.Str("/bgp/group/").Str(dg.GroupName).String()
+	return busgraph.InstanceBusPath(dg.Settings.NetworkInstance, tb.Str("/bgp/group/").Str(dg.GroupName).String())
 }

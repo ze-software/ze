@@ -543,9 +543,10 @@ func (inv *sourceInvalidation) capture() error {
 	if inv.r.api == nil {
 		return fmt.Errorf("peer %s: plugin server unavailable, source-policy owners cannot be captured", inv.peer.addrString)
 	}
-	granted := inv.r.api.DeliveryGraph().Receivers(events.LookupNamespaceID(bgpevents.Namespace),
+	instance := inv.peer.networkInstance()
+	granted := inv.r.api.DeliveryGraph().ReceiversInInstance(instance, events.LookupNamespaceID(bgpevents.Namespace),
 		events.LookupEventTypeID(bgpevents.EventUpdate), events.DirReceived, inv.peer.addrString)
-	owners, err := inv.r.api.CaptureSourcePolicyOwnersOf(granted)
+	owners, err := inv.r.api.CaptureSourcePolicyOwnersOfInInstance(instance, granted)
 	if err != nil {
 		return fmt.Errorf("peer %s: %w", inv.peer.addrString, err)
 	}
@@ -1130,7 +1131,7 @@ func (r *Reactor) joinSourceWriters(ctx context.Context, source *Peer) error {
 			continue
 		}
 		if r.fwdPool != nil {
-			if err := r.fwdPool.barrierPeer(ctx, destination.Settings().PeerKey()); err != nil {
+			if err := r.fwdPool.barrierPeerForKey(ctx, destination.fwdKey()); err != nil {
 				return fmt.Errorf("destination %s: %w", destination.addrString, err)
 			}
 		}

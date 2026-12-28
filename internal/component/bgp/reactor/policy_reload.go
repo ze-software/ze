@@ -69,7 +69,7 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 	}
 	if changed.local && !accepts {
 		if r.fwdPool != nil {
-			if err := r.fwdPool.barrierPeer(ctx, p.Settings().PeerKey()); err != nil {
+			if err := r.fwdPool.barrierPeerForKey(ctx, p.fwdKey()); err != nil {
 				return fmt.Errorf("export final withdrawal: %w", err)
 			}
 		}
@@ -348,7 +348,7 @@ func (p *Peer) flushPolicyReplay(ctx context.Context, session *Session) error {
 	done := make(chan struct{})
 	marker := fwdItem{peer: p, session: session, initialUpdate: true,
 		done: func() { close(done) }}
-	if !pool.dispatchOverflow(fwdKey{peerAddr: p.Settings().PeerKey()}, &marker) {
+	if !pool.dispatchOverflow(fwdKeyForSettings(p.Settings()), &marker) {
 		return errRecoveryDestinationClosed
 	}
 	select {

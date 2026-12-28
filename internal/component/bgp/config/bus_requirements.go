@@ -195,11 +195,12 @@ func buildBGPDeliveryPeersFromTree(
 	peerToAddr = make(map[*reactor.PeerSettings]string, len(peers)+len(groups))
 	peerToPath = make(map[*reactor.PeerSettings]string, len(peers)+len(groups))
 	bgpTree := tree.GetContainer("bgp")
+	instance := populationInstance(peers, groups)
 
 	groupBusBlocks := make(map[string]plugin.BusBlock)
 	if bgpTree != nil {
 		for _, gEntry := range bgpTree.GetListOrdered("group") {
-			gPath := "/bgp/group/" + gEntry.Key
+			gPath := groupBusPath(instance, gEntry.Key)
 			if busSub := gEntry.Value.GetContainer("bus"); busSub != nil {
 				blk, parseErr := plugin.ParseBusBlockFromMap(busSub.ToMap(), gPath+" > bus")
 				if parseErr != nil {
@@ -222,7 +223,7 @@ func buildBGPDeliveryPeersFromTree(
 			if dynamicGroupSet[gEntry.Key] {
 				continue
 			}
-			gPath := "/bgp/group/" + gEntry.Key
+			gPath := groupBusPath(instance, gEntry.Key)
 			groupInputs = append(groupInputs, busgraph.BusParticipantInput{
 				Path:          gPath,
 				OwnBlock:      groupBusBlocks[gEntry.Key].Clone(),
@@ -238,14 +239,16 @@ func buildBGPDeliveryPeersFromTree(
 		pPath := peerCanonicalPath(ps)
 		parentPath := ""
 		if ps.GroupName != "" {
-			parentPath = "/bgp/group/" + ps.GroupName
+			parentPath = groupBusPath(instance, ps.GroupName)
 		}
 		addr := ps.Address.String()
 		if !ps.Address.IsValid() {
 			addr = tb.Reset().Str("peer-").Int(int64(i)).String()
 		}
+		// The /bgp/ip/<addr> lookup path names a default-instance peer only, as in
+		// the graph the reactor publishes.
 		var secondary []string
-		if ps.Address.IsValid() {
+		if instance == "" && ps.Address.IsValid() {
 			secondary = []string{bgpSecondaryIPPrefix + ps.Address.String()}
 		}
 
@@ -254,15 +257,16 @@ func buildBGPDeliveryPeersFromTree(
 			return nil, nil, nil, nil, parseErr
 		}
 		dp := busgraph.DeliveryPeer{
-			Addr:           addr,
-			Name:           ps.Name,
-			Path:           pPath,
-			ParentPath:     parentPath,
-			SecondaryPaths: secondary,
-			Bus:            ownBlock,
-			BusOrigin:      busgraph.BusOriginWritten,
-			BusSource:      pPath + " > bus",
-			SessionFacts:   peerSessionFacts(ps),
+			NetworkInstance: instance,
+			Addr:            addr,
+			Name:            ps.Name,
+			Path:            pPath,
+			ParentPath:      parentPath,
+			SecondaryPaths:  secondary,
+			Bus:             ownBlock,
+			BusOrigin:       busgraph.BusOriginWritten,
+			BusSource:       pPath + " > bus",
+			SessionFacts:    peerSessionFacts(ps),
 		}
 		delivery = append(delivery, dp)
 		peerToAddr[ps] = addr
@@ -270,16 +274,17 @@ func buildBGPDeliveryPeersFromTree(
 	}
 
 	for _, dg := range groups {
-		gPath := "/bgp/group/" + dg.GroupName
+		gPath := groupBusPath(instance, dg.GroupName)
 		addr := "dynamic-group:" + dg.GroupName
 		dp := busgraph.DeliveryPeer{
-			Addr:         addr,
-			Name:         dg.GroupName,
-			Path:         gPath,
-			Bus:          groupBusBlocks[dg.GroupName].Clone(),
-			BusOrigin:    busgraph.BusOriginWritten,
-			BusSource:    gPath + " > bus",
-			SessionFacts: peerSessionFacts(dg.Settings),
+			NetworkInstance: instance,
+			Addr:            addr,
+			Name:            dg.GroupName,
+			Path:            gPath,
+			Bus:             groupBusBlocks[dg.GroupName].Clone(),
+			BusOrigin:       busgraph.BusOriginWritten,
+			BusSource:       gPath + " > bus",
+			SessionFacts:    peerSessionFacts(dg.Settings),
 		}
 		delivery = append(delivery, dp)
 		peerToAddr[dg.Settings] = addr
@@ -289,12 +294,29 @@ func buildBGPDeliveryPeersFromTree(
 	return delivery, peerToAddr, peerToPath, groupInputs, nil
 }
 
-func peerCanonicalPath(ps *reactor.PeerSettings) string {
-	var tb textbuf.Buffer
-	if ps.GroupName != "" {
-		return tb.Str("/bgp/group/").Str(ps.GroupName).Str("/peer/").Str(ps.Name).String()
+// populationInstance answers the network instance of one BGP block's peers and
+// dynamic groups, normalized, "" for the default one. Every member of a
+// population belongs to the one block it was read from, so the first answers
+// for all.
+func populationInstance(peers []*reactor.PeerSettings, groups []*reactor.DynamicGroupConfig) string {
+	for _, ps := range populationSettings(peers, groups) {
+		if ps != nil {
+			return busgraph.NormalizePeerInstance(ps.NetworkInstance)
+		}
 	}
-	return tb.Str("/bgp/peer/").Str(ps.Name).String()
+	return ""
+}
+
+// groupBusPath answers the bus path of the BGP group named group in instance.
+func groupBusPath(instance, group string) string {
+	return busgraph.InstanceBusPath(instance, "/bgp/group/"+group)
+}
+
+func peerCanonicalPath(ps *reactor.PeerSettings) string {
+	if ps.GroupName != "" {
+		return groupBusPath(ps.NetworkInstance, ps.GroupName) + "/peer/" + ps.Name
+	}
+	return busgraph.InstanceBusPath(ps.NetworkInstance, "/bgp/peer/"+ps.Name)
 }
 
 func peerOwnBusBlock(bgpTree *config.Tree, ps *reactor.PeerSettings, pPath string) (plugin.BusBlock, error) {

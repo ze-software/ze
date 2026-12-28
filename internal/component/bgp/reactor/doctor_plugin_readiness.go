@@ -70,6 +70,7 @@ func (p *Peer) noteMarkerReadiness(session *Session) {
 	}
 	p.mu.RLock()
 	r := p.reactor
+	instance := p.settings.NetworkInstance
 	p.mu.RUnlock()
 	names := r.missingBootPlugins()
 	graph := r.DeliveryGraph()
@@ -83,8 +84,8 @@ func (p *Peer) noteMarkerReadiness(session *Session) {
 		receipt.markerWithout[name] = true
 	}
 	for _, name := range names {
-		if graph == nil || slices.Contains(graph.SendersForPeer(p.addrString, bgpevents.SendUpdate), name) ||
-			slices.Contains(graph.SendersForPeer(p.addrString, bgpevents.SendRaw), name) {
+		if graph == nil || slices.Contains(graph.SendersForPeerInInstance(instance, p.addrString, bgpevents.SendUpdate), name) ||
+			slices.Contains(graph.SendersForPeerInInstance(instance, p.addrString, bgpevents.SendRaw), name) {
 			record(name)
 		}
 	}

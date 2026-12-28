@@ -2293,6 +2293,12 @@ func (a *reactorAPIAdapter) CreatedPeerInheritedRIB(addr netip.Addr) (plugin.Bus
 	return a.r.CreatedPeerInheritedRIB(addr)
 }
 
+// CreatedPeerInheritedRIBInInstance is CreatedPeerInheritedRIB for the runtime
+// peer created at addr in network instance.
+func (a *reactorAPIAdapter) CreatedPeerInheritedRIBInInstance(instance string, addr netip.Addr) (plugin.BusRIBConfig, string, bool) {
+	return a.r.CreatedPeerInheritedRIBInInstance(instance, addr)
+}
+
 // CreatedPeerBusPath returns the canonical short bus path of the runtime peer
 // created at addr, if it is currently tracked as a runtime-created peer.
 func (a *reactorAPIAdapter) CreatedPeerBusPath(addr netip.Addr) (string, bool) {

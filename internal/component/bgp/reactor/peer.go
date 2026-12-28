@@ -3302,11 +3302,11 @@ func (p *Peer) wakeForwardOverflow() {
 	if r == nil || r.fwdPool == nil {
 		return
 	}
-	// p.settings.PeerKey() is the key both forwarding rails dispatch under
-	// (peerForwardFacts.peerKey, peer_forward_facts.go). Read without p.mu like
-	// buildForwardFacts reads the same fields: address and port are set at
-	// construction (the contract on Peer.Settings).
-	r.fwdPool.wakeOverflow(fwdKey{peerAddr: p.settings.PeerKey()})
+	// The key both forwarding rails dispatch under (peerForwardFacts.fwdKey,
+	// peer_forward_facts.go). Read without p.mu like buildForwardFacts reads the
+	// same fields: instance, address and port are set before the peer is added
+	// (fwdKeyForSettings).
+	r.fwdPool.wakeOverflow(fwdKeyForSettings(p.settings))
 }
 
 // handOffForwardFlush asks this peer's forward worker to flush session's
@@ -3335,9 +3335,9 @@ func (p *Peer) handOffForwardFlush(session *Session) bool {
 	if r.fwdPool == nil {
 		return false
 	}
-	// p.settings.PeerKey() is the key both forwarding rails dispatch under
-	// (wakeForwardOverflow reads it the same way, without p.mu).
-	key := fwdKey{peerAddr: p.settings.PeerKey()}
+	// The key both forwarding rails dispatch under (wakeForwardOverflow reads it
+	// the same way, without p.mu).
+	key := fwdKeyForSettings(p.settings)
 	flush := fwdItem{peer: p, session: session}
 	if r.fwdPool.TryDispatch(key, &flush) {
 		return true

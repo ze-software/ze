@@ -263,6 +263,14 @@ func (p *Peer) forwardFacts() *peerForwardFacts {
 	return p.fwdFacts.Load()
 }
 
+// fwdKey answers the forward-pool key of the snapshot's peer. It carries the
+// network instance, because one worker writes a whole batch to the peer of its
+// first item (fwdBatchHandler): two instances that hold a peer at one address
+// must never share a worker. It equals Peer.fwdKey for the same peer.
+func (facts *peerForwardFacts) fwdKey() fwdKey {
+	return fwdKey{instance: facts.filterInfo.NetworkInstance, peerAddr: facts.peerKey}
+}
+
 // refreshForwardFacts builds and stores a new forwarding facts snapshot at
 // session establishment. Called at: setEncodingContexts (after unlock),
 // resolveDynamicPeerSettings.

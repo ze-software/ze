@@ -214,10 +214,6 @@ func savePeerSet(ed *cli.Editor, instance string, running, onFile map[string]map
 // `bus { participant <path> { rib { ... } } }` entry so the saved config loads
 // back to the same RIB exchange policy (C-9).
 func writeCreatedPeerInheritedRIB(ed *cli.Editor, r plugin.ReactorLifecycle, instance string, running map[string]map[string]any, added []string) error {
-	provider, ok := r.(createdPeerRIBProvider)
-	if !ok {
-		return nil
-	}
 	for _, name := range added {
 		addrText := peerRemoteAddress(running[name])
 		if addrText == "" {
@@ -227,22 +223,52 @@ func writeCreatedPeerInheritedRIB(ed *cli.Editor, r plugin.ReactorLifecycle, ins
 		if err != nil {
 			continue
 		}
-		ribCfg, _, hasRIB := provider.CreatedPeerInheritedRIB(addr)
+		ribCfg, busPath, hasRIB := createdPeerRIBEntry(r, instance, name, addr)
 		if !hasRIB {
 			continue
 		}
 		if ribCfg.IsEmpty() {
 			continue
 		}
-		busPath, hasPath := provider.CreatedPeerBusPath(addr)
-		if !hasPath || busPath == "" {
-			busPath = bgpBusPeerPath(instance, name)
-		}
 		if err := writeParticipantRIBEntry(ed, busPath, ribCfg); err != nil {
 			return fmt.Errorf("write inherited rib for peer %s (%s): %w", name, busPath, err)
 		}
 	}
 	return nil
+}
+
+// createdPeerInstanceRIBProvider is createdPeerRIBProvider for a peer created
+// in a named network instance, where an address alone names no peer.
+type createdPeerInstanceRIBProvider interface {
+	CreatedPeerInheritedRIBInInstance(instance string, addr netip.Addr) (plugin.BusRIBConfig, string, bool)
+}
+
+// createdPeerRIBEntry answers the inherited RIB policy of the runtime peer
+// created at addr in instance, and the bus path its saved participant entry is
+// written under. It answers false when the peer inherited none, or when r
+// cannot say for that instance.
+func createdPeerRIBEntry(r plugin.ReactorLifecycle, instance, name string, addr netip.Addr) (plugin.BusRIBConfig, string, bool) {
+	if instance != "" {
+		provider, ok := r.(createdPeerInstanceRIBProvider)
+		if !ok {
+			return plugin.BusRIBConfig{}, "", false
+		}
+		ribCfg, _, hasRIB := provider.CreatedPeerInheritedRIBInInstance(instance, addr)
+		return ribCfg, bgpBusPeerPath(instance, name), hasRIB
+	}
+	provider, ok := r.(createdPeerRIBProvider)
+	if !ok {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	ribCfg, _, hasRIB := provider.CreatedPeerInheritedRIB(addr)
+	if !hasRIB {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	busPath, hasPath := provider.CreatedPeerBusPath(addr)
+	if !hasPath || busPath == "" {
+		busPath = bgpBusPeerPath(instance, name)
+	}
+	return ribCfg, busPath, true
 }
 
 func writeParticipantRIBEntry(ed *cli.Editor, busPath string, ribCfg plugin.BusRIBConfig) error {

@@ -5,7 +5,6 @@ package reactor
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -165,8 +164,6 @@ func (r *Reactor) resolveDisseminationSettingsWithRIB(peers []*PeerSettings, gro
 		// resolver takes process-manager locks.
 		groupSettings = append([]*DynamicGroupConfig(nil), r.dynamicGroups...)
 	}
-	created := maps.Clone(r.createdPeers)
-	metaMap := maps.Clone(r.createdPeerMeta)
 	var keptCreated []*PeerSettings
 	for addr := range r.createdPeers {
 		if _, declared := declaredAddrs[addr]; declared {
@@ -176,17 +173,18 @@ func (r *Reactor) resolveDisseminationSettingsWithRIB(peers []*PeerSettings, gro
 			keptCreated = append(keptCreated, running.settingsSnapshot())
 		}
 	}
-	r.mu.RUnlock()
-
 	settings := make([]*PeerSettings, 0, len(peers)+len(keptCreated)+len(groupSettings))
 	settings = append(settings, peers...)
 	settings = append(settings, keptCreated...)
 	delivery := DisseminationPeersFromSettings(settings)
+	// Under the same r.mu hold as the created peers above, so a kept peer is
+	// resolved with the grants it was kept for.
 	for i, peer := range settings {
 		if peer != nil {
-			applyCreatedPeerMetaMap(&delivery[i], peer.Address, created, metaMap)
+			r.applyCreatedPeerMetaLocked(&delivery[i], peer.Address)
 		}
 	}
+	r.mu.RUnlock()
 	groupStart := len(settings)
 	for _, group := range groupSettings {
 		node, ok := dynamicGroupDeliveryPeer(group, false)
@@ -240,8 +238,6 @@ func (r *Reactor) previewDeliveryPeers(newPeers []*PeerSettings, groups dynamicG
 	if !groups.read {
 		groupSettings = append([]*DynamicGroupConfig(nil), r.dynamicGroups...)
 	}
-	created := maps.Clone(r.createdPeers)
-	metaMap := maps.Clone(r.createdPeerMeta)
 	var keptCreated []busgraph.DeliveryPeer
 	for addr := range r.createdPeers {
 		if _, declared := declaredAddrs[addr]; declared {
@@ -249,20 +245,19 @@ func (r *Reactor) previewDeliveryPeers(newPeers []*PeerSettings, groups dynamicG
 		}
 		if running, ok := r.findPeerByAddr(addr); ok {
 			dp := deliveryPeerFromSettingsWithAS(running.settingsSnapshot(), running.resolvedPeerAS.Load())
-			applyCreatedPeerMetaMap(&dp, running.settings.Address, created, metaMap)
+			r.applyCreatedPeerMetaLocked(&dp, running.settings.Address)
 			keptCreated = append(keptCreated, dp)
 		}
 	}
-	r.mu.RUnlock()
-
 	out := make([]busgraph.DeliveryPeer, 0, len(newPeers)+len(keptCreated)+len(groupSettings))
 	for _, p := range newPeers {
 		dp := deliveryPeerFromSettings(p)
 		if p != nil {
-			applyCreatedPeerMetaMap(&dp, p.Address, created, metaMap)
+			r.applyCreatedPeerMetaLocked(&dp, p.Address)
 		}
 		out = append(out, dp)
 	}
+	r.mu.RUnlock()
 	out = append(out, keptCreated...)
 	for _, group := range groupSettings {
 		if node, ok := dynamicGroupDeliveryPeer(group, true); ok {

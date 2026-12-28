@@ -87,5 +87,7 @@ func liveSourceReceiveGranted(peer *Peer, sender plugin.Sender) bool {
 	}
 	bgpNS := events.LookupNamespaceID(bgpevents.Namespace)
 	updateET := events.LookupEventTypeID(bgpevents.EventUpdate)
-	return slices.Contains(g.Receivers(bgpNS, updateET, events.DirReceived, peer.addrString), name)
+	// The held peer.mu rules out networkInstance, which takes it again.
+	granted := g.ReceiversInInstance(peer.settings.NetworkInstance, bgpNS, updateET, events.DirReceived, peer.addrString)
+	return slices.Contains(granted, name)
 }

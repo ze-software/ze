@@ -1233,7 +1233,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			exportRemovals = nil
 			if len(retirement.policyRemovals) != 0 {
 				retirementIndex = len(pending)
-				pending = append(pending, pendingFwd{item: retirement, key: fwdKey{peerAddr: facts.peerKey}, cleanup: true})
+				pending = append(pending, pendingFwd{item: retirement, key: facts.fwdKey(), cleanup: true})
 				scratch.notePendingLen(len(pending))
 			}
 		}
@@ -1407,7 +1407,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				// Materialize policy before partitioning, but not AS_PATH: a bad
 				// announcement path must not consume a sibling's withdrawal.
 				if !withdrawAll && mods.HasModifications() {
-					splitPool = a.r.fwdPool.outgoingPool(fwdKey{peerAddr: facts.peerKey})
+					splitPool = a.r.fwdPool.outgoingPool(facts.fwdKey())
 					modified, bufIdx, modFail := buildModifiedPayload(peerBaseWire.Payload(), mods, a.r.attrModHandlers, splitPool, nil)
 					if modFail.failed() {
 						// RFC 4271 Section 9.1.3: every section of the UPDATE below is
@@ -1655,8 +1655,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					}
 					peerWire = withdrawal
 				} else if mods.HasModifications() {
-					peerKey := fwdKey{peerAddr: facts.peerKey}
-					modPool := a.r.fwdPool.outgoingPool(peerKey)
+					modPool := a.r.fwdPool.outgoingPool(facts.fwdKey())
 
 					// Ask, before rebuilding, whether an earlier destination in this
 					// same fan-out already produced exactly these bytes. A route server
@@ -1918,7 +1917,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				}
 				staged := pendingFwd{
 					item: item,
-					key:  fwdKey{peerAddr: facts.peerKey},
+					key:  facts.fwdKey(),
 				}
 				if len(stepCarried.wires) != 0 {
 					// Sent, but no delivery of the announced routes the policy

@@ -216,7 +216,7 @@ func (r *Reactor) notifyPeerEstablished(peer *Peer) {
 			r.fwdWeights.updateExtMsg(peer.peerAddrLabel(), nc.ExtendedMessage)
 		}
 		if r.fwdPool != nil && nc.ExtendedMessage {
-			r.fwdPool.registerOutgoingPool(fwdKey{peerAddr: peer.Settings().PeerKey()}, message.ExtMsgLen)
+			r.fwdPool.registerOutgoingPool(fwdKeyForSettings(peer.Settings()), message.ExtMsgLen)
 		}
 	}
 

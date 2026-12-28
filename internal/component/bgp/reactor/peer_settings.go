@@ -551,11 +551,13 @@ type PeerSettings struct {
 	GroupBus plugin.BusBlock
 	// GroupBusSource is the human-readable configuration location of GroupBus.
 	GroupBusSource string
-	// BusPath is the canonical short bus path for this peer, e.g. "/bgp/peer/c1",
-	// "/bgp/group/ixp/peer/c1", or "/bgp/ip/192.0.2.1".
+	// BusPath is this peer's path relative to its own BGP block, e.g.
+	// "/bgp/peer/c1", "/bgp/group/ixp/peer/c1", or "/bgp/ip/192.0.2.1". It never
+	// names the network instance: BusParticipantPath answers the path the bus
+	// knows the peer by. BusSource and GroupBusSource are relative the same way.
 	BusPath string
 	// BusGroupPath is the parent group path for group members and dynamic peers,
-	// e.g. "/bgp/group/ixp".
+	// e.g. "/bgp/group/ixp", relative to the BGP block as BusPath is.
 	BusGroupPath string
 
 	// ImportPolicy carries the cumulative import filters and the effective final.

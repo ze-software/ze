@@ -36,6 +36,28 @@ func NormalizePeerInstance(instance string) string {
 	return instance
 }
 
+// bgpBlockPathPrefix starts every bus path written relative to its own BGP
+// block, whichever network instance holds the block.
+const bgpBlockPathPrefix = "/bgp/"
+
+// InstanceBusPath answers path as the bus names it in instance. A path relative
+// to its BGP block ("/bgp/peer/p1") gains the instance prefix in a named
+// instance, and is the bus path itself in the default one. A path that already
+// names an instance, and text that is no BGP block path, are answered as they
+// are, so applying it twice changes nothing. The same holds for the location
+// text built from such a path ("/bgp/peer/p1 > bus").
+func InstanceBusPath(instance, path string) string {
+	inst := NormalizePeerInstance(instance)
+	if inst == "" {
+		return path
+	}
+	if !strings.HasPrefix(path, bgpBlockPathPrefix) {
+		return path
+	}
+	var tb textbuf.Buffer
+	return tb.Str(NetworkInstancePathPrefix).Str(inst).Str(path).String()
+}
+
 // NetworkInstanceFromBusPath extracts the normalized network-instance name
 // from a canonical bus participant path. Top-level paths return "" (default);
 // VRF paths return the normalized VRF name.

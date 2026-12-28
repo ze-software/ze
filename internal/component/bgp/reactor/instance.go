@@ -1009,12 +1009,18 @@ func (p *Peer) vrfDevice() string {
 // fwdKey returns the composite forward-pool key for p.
 func (p *Peer) fwdKey() fwdKey {
 	p.mu.RLock()
-	key := fwdKey{
-		instance: canonicalInstance(p.settings.NetworkInstance),
-		peerAddr: p.settings.PeerKey(),
-	}
+	key := fwdKeyForSettings(p.settings)
 	p.mu.RUnlock()
 	return key
+}
+
+// fwdKeyForSettings returns the composite forward-pool key of the peer s
+// configures. Every rail that queues work for a peer keys it by this value, so
+// one peer has one worker and its writes stay in order. The instance, address
+// and port are set before the peer is added and never written after, so a
+// caller may read them without Peer.mu.
+func fwdKeyForSettings(s *PeerSettings) fwdKey {
+	return fwdKey{instance: canonicalInstance(s.NetworkInstance), peerAddr: s.PeerKey()}
 }
 
 // validateInstanceExistsLocked returns an error if a named instance has not

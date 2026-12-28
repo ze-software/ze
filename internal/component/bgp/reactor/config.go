@@ -1212,13 +1212,14 @@ func parsePeerBusFromTree(name string, tree map[string]any, ps *PeerSettings) er
 }
 
 // assignPeerBusPaths ensures ps.BusPath and ps.BusGroupPath match ps.Name and
-// ps.GroupName once PeersAndSkippedFromTree finishes populating both.
+// ps.GroupName once PeersAndSkippedFromTree finishes populating both. Both paths
+// stay relative to the BGP block (blockPeerPath).
 func assignPeerBusPaths(ps *PeerSettings) {
 	if ps == nil {
 		return
 	}
-	ps.BusPath = deliveryPeerPathForSettings(ps)
-	ps.BusGroupPath = deliveryPeerParentPathForSettings(ps)
+	ps.BusPath = blockPeerPath(ps)
+	ps.BusGroupPath = blockGroupPath(ps)
 	if !ps.Bus.IsEmpty() && ps.BusSource == "" && ps.BusPath != "" {
 		ps.BusSource = ps.BusPath + " > bus"
 	}
