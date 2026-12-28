@@ -77,6 +77,77 @@ func TestConfigFetchResponseCurrent(t *testing.T) {
 	}
 }
 
+// TestConfigFetchNoConfigRoundTrip proves the answer of a hub that has no
+// configuration for a client: every reason has a text, and the status, the
+// reason, the text and the label arrive as the hub sent them.
+func TestConfigFetchNoConfigRoundTrip(t *testing.T) {
+	// VALIDATES: spec-fleet-2 AC-8 and AC-27, the wire half: the exact JSON of
+	// both reasons, with and without a label, the round trip beside the fields
+	// every answer carries, and the refusal of a reason with no text.
+	// PREVENTS: a client that cannot say why it waits, an answer that names a
+	// configuration, and new bytes in an answer that carries one.
+	tests := []struct {
+		name, reason, label, want string
+	}{
+		{
+			name: "a label is not set", reason: NoConfigTemplateNotRendered, label: "site",
+			want: `{"status":"no-config","reason":"template-not-rendered",` +
+				`"text":"the hub cannot build this device's configuration from its template","label":"site"}`,
+		},
+		{
+			name: "nothing assigned", reason: NoConfigNothingAssigned,
+			want: `{"status":"no-config","reason":"nothing-assigned",` +
+				`"text":"the hub holds no configuration file and no template for this device"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			answer, err := NoConfigAnswer(tt.reason, tt.label)
+			if err != nil {
+				t.Fatalf("NoConfigAnswer: %v", err)
+			}
+			data, err := json.Marshal(answer)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if string(data) != tt.want {
+				t.Fatalf("got %s, want %s", data, tt.want)
+			}
+
+			answer.HeldVersion = "2222222222222222"
+			answer.SampleIntervalSeconds = 60
+			data, err = json.Marshal(answer)
+			if err != nil {
+				t.Fatalf("marshal with the common fields: %v", err)
+			}
+			var got ConfigFetchResponse
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if got != answer {
+				t.Fatalf("round trip: got %+v, want %+v", got, answer)
+			}
+		})
+	}
+
+	if answer, err := NoConfigAnswer("no-such-reason", ""); err == nil {
+		t.Fatalf("a reason with no text was accepted: %+v", answer)
+	}
+
+	served, err := json.Marshal(ConfigFetchResponse{
+		Version: "abcdef0123456789", Config: "cGx1Z2luIHsgfQ==", HeldVersion: "2222222222222222",
+		SampleIntervalSeconds: 60, Mode: FetchModeFull, ChainHash: "0123456789012345678901234567890123456789",
+	})
+	if err != nil {
+		t.Fatalf("marshal a served answer: %v", err)
+	}
+	want := `{"version":"abcdef0123456789","config":"cGx1Z2luIHsgfQ==","held-version":"2222222222222222",` +
+		`"sample-interval-seconds":60,"mode":"full","chain-hash":"0123456789012345678901234567890123456789"}`
+	if string(served) != want {
+		t.Fatalf("an answer that carries a configuration changed: got %s, want %s", served, want)
+	}
+}
+
 func TestConfigEnvelopeRoundTrip(t *testing.T) {
 	// VALIDATES: Marshal then unmarshal preserves all fields.
 	// PREVENTS: Field loss during serialization.

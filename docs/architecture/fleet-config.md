@@ -490,7 +490,11 @@ config.
 The daemon cancels its hub client and waits for it, so a configuration the
 client was applying is applied, and its baseline stored, before the connection
 closes. The command needs no hub, no connection and no client, so it is the way
-out for a managed device whose configuration names no hub.
+out for a managed device whose configuration names no hub. The hub itself may
+not run it on a device, whatever its grant allows: the command would close the
+connection that has to carry its answer, and the hub could not put the device
+back. Its handler refuses a command of the hub (see "What a device lets its hub
+run").
 
 `request fleet enable` stores the flag as true, then starts the hub client
 again, with no restart. The client is built from the version of the
@@ -605,6 +609,7 @@ and they are different.
 | Anything | `current` | It applies nothing. When the active hash is not the baseline already, it records the active hash as the baseline. A client that was holding then sends a `config-ack` with `ok:true` |
 | The active hash differs from the baseline | A configuration whose `discard-version` is the active hash | It applies the configuration as a hub push, which records the new baseline (see "Revert" below) |
 | The active hash differs from the baseline | A configuration with no `discard-version`, or one naming another hash | It holds |
+| Anything | `no-config` | It applies nothing, sends no `config-ack` and waits (see "A hub with no configuration for the client" below). When the active hash differs from the baseline it sends the hub its copy, as a client that holds does |
 | The active configuration or the baseline cannot be read | Nothing: no fetch is sent | It applies nothing, sends a `config-ack` with `ok:false` that says it could not compare, logs one warning under `doctor-managed-diverged`, and keeps the connection |
 <!-- source: internal/component/managed/client.go -- fetchAgainstBaseline, settleBaseline, holdFetched, applyReverted, refuseUncompared -->
 <!-- source: internal/component/managed/baseline.go -- Diverged, ActiveVersion, activeConfig -->
@@ -628,9 +633,9 @@ and they are different.
   otherwise it names the manual routes.
   <!-- source: internal/component/managed/client.go -- uploadHeld, heldFix -->
 - It keeps the connection and keeps answering the heartbeat. A hold is not a
-  connection error: the backoff starts again at each successful
-  authentication, so a client that closed the connection would reconnect and
-  hold again about once a second. A device whose local commits keep racing
+  connection error: the backoff starts again when the hub answers the
+  session's first fetch, so a client that closed the connection would
+  reconnect and hold again about once a second. A device whose local commits keep racing
   its hub's pushes pays that cost: each push whose two fetches both meet a
   local commit ends the connection (see "Config Change (Two-Phase)"), so it
   reconnects about once a second while the race lasts, and logs one Info line
@@ -995,7 +1000,7 @@ After `#0 auth`, the hub knows the client's name. All RPCs are scoped to that na
 
 | Verb | Direction | Payload | Response |
 |------|-----------|---------|----------|
-| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>","chain-hash":"<40-hex>","resync":"diff\|full"}` (`chain-hash`, `resync` optional) | `ok {"version":"<hash>","mode":"diff","base-version":"<hash>","diff":"<base64>","chain-hash":"<40-hex>"}`, `ok {"version":"<hash>","mode":"full","config":"<base64>","chain-hash":"<40-hex>"}`, or `ok {"status":"current","chain-hash":"<40-hex>"}` (with optional `"reanchor":true`) |
+| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>","chain-hash":"<40-hex>","resync":"diff\|full"}` (`chain-hash`, `resync` optional) | `ok {"version":"<hash>","mode":"diff","base-version":"<hash>","diff":"<base64>","chain-hash":"<40-hex>"}`, `ok {"version":"<hash>","mode":"full","config":"<base64>","chain-hash":"<40-hex>"}`, `ok {"status":"current","chain-hash":"<40-hex>"}` (with optional `"reanchor":true`), or `ok {"status":"no-config","reason":"<code>","text":"<words>","label":"<key>"}` (`label` optional) |
 | `config-changed` | Hub to client | `{"version":"<hash>","chain-hash":"<40-hex>"}` (`chain-hash` optional) | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
 | `config-ack` | Client to hub | `{"version":"<hash>","ok":true,"chain-hash":"<40-hex>"}` or `{"version":"<hash>","ok":false,"error":"...","holding":true,"reject-kind":"verify\|commit\|resync","chain-hash":"<40-hex>"}` | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
 | `config-held` | Client to hub | `{"version":"<hash>","config":"<base64>","edited-at":"<RFC 3339 time>","chain-hash":"<40-hex>"}` | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`); an error with code `config-held-refused` for a copy the hub refused; any other error from a hub that does not take the verb |
@@ -1006,8 +1011,9 @@ After `#0 auth`, the hub knows the client's name. All RPCs are scoped to that na
 | `ping` | Either direction | `{"chain-hash":"<40-hex>"}` (`PingRequest`, `chain-hash` optional) | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
 
 The `config-fetch` answer that carries a configuration may also carry
-`"held-version":"<hash>"` and `"discard-version":"<hash>"`, and any successful
-`config-fetch` answer (both configuration delivery and `"current"`) may carry
+`"held-version":"<hash>"` and `"discard-version":"<hash>"`, a `"no-config"`
+answer may carry `"held-version"` alone of the two, and any successful
+`config-fetch` answer (configuration delivery, `"current"` and `"no-config"`) may carry
 `"sample-interval-seconds":<N>` when hub-side metric sampling is enabled. Every
 field added after the first four verbs is optional (`omitempty`) and omitted
 when unset, and the payload of `config-held` and every report verb names no
@@ -1028,10 +1034,15 @@ error.
 | `reject-kind` | `ConfigAck` (`ok: false`) | Structured refusal class: `"verify"` (`RejectKindVerify`, YANG validation refusal opening `config-rejected`), `"commit"` (`RejectKindCommit`), or `"resync"` (`RejectKindResync`); non-holding `"commit"` and `"resync"` failures feed `config-resync-failed` and `doctor-managed-chain-drift` |
 | `held-version` | `config-fetch` answer | The version hash of the configuration the hub holds as this client's held copy. Absent when the hub holds none |
 | `discard-version` | `config-fetch` answer | Present only when the hub's operator decided that a client running exactly this version drops it and applies the configuration of the answer (always delivered in full mode) |
-| `sample-interval-seconds` | `config-fetch` answer (full, diff, or `current`) | Hub-configured periodic metric sample interval in seconds (`1..3600`). Omitted when sampling is disabled (`interval 0`) or by older hubs |
+| `sample-interval-seconds` | `config-fetch` answer (full, diff, `current` or `no-config`) | Hub-configured periodic metric sample interval in seconds (`1..3600`). Omitted when sampling is disabled (`interval 0`) or by older hubs |
+| `status` | `config-fetch` answer | `"current"`: the client runs what the hub holds. `"no-config"` (`FetchStatusNoConfig`): the hub has no configuration for the client now. Absent when the answer carries a configuration |
+| `reason` | `config-fetch` answer (`status: "no-config"`) | Why the hub has none: `"template-not-rendered"` (`NoConfigTemplateNotRendered`) or `"nothing-assigned"` (`NoConfigNothingAssigned`). A client accepts a code it does not know |
+| `text` | `config-fetch` answer (`status: "no-config"`) | The one fixed text of that reason (`NoConfigAnswer`), so an operator can read a reason the client's build does not know |
+| `label` | `config-fetch` answer (`status: "no-config"`) | The key of the label that is not set on the client, when that is the cause. Never its value |
 | `holding` | `config-ack` | `true` when the client refused because it holds a configuration of its own, not because the hub's one is invalid |
 | `edited-at` | `config-held` | When the version the client runs was written into its store (the stamp of its active version). Absent when the client's store records no such stamp |
-<!-- source: pkg/fleet/envelope.go -- VerbConfigHeld, VerbSampleReport, VerbFleetAuditReceipts, ManagedReply, DecodeManagedReply, PingRequest, ConfigFetchRequest, ConfigFetchResponse, ConfigChanged, ConfigAck, ConfigHeld, AuditReceiptEntry, AuditReceiptBatch, AuditReceiptAck, FetchModeFull, FetchModeDiff, ResyncModeDiff, ResyncModeFull, RejectKindVerify, RejectKindCommit, RejectKindResync -->
+<!-- source: pkg/fleet/envelope.go -- VerbConfigHeld, VerbSampleReport, VerbFleetAuditReceipts, ManagedReply, DecodeManagedReply, PingRequest, ConfigFetchRequest, ConfigFetchResponse, ConfigChanged, ConfigAck, ConfigHeld, AuditReceiptEntry, AuditReceiptBatch, AuditReceiptAck, FetchModeFull, FetchModeDiff, ResyncModeDiff, ResyncModeFull, RejectKindVerify, RejectKindCommit, RejectKindResync, FetchStatusNoConfig, NoConfigAnswer -->
+<!-- test: pkg/fleet/envelope_test.go TestConfigFetchNoConfigRoundTrip -->
 <!-- test: pkg/fleet/envelope_test.go TestConfigHeldEnvelopeRoundTrip, TestOldPeerIgnoresNewFields -->
 
 The hub caps concurrent unauthenticated handshakes at 32 (`managedMaxHandshakes`)
@@ -1348,7 +1359,8 @@ mismatches follow one hub-to-client synchronization path:
    store writes on ping) and returns `ManagedReply{ChainHash}`. Any mismatch on
    a reply (`checkReplyChain`) increments the mismatch counter and signals
    `notificationLoopWithDrift` over a non-blocking `driftCh` so resync runs
-   serially with `config-changed`.
+   serially with `config-changed`. A client whose hub last answered `no-config`
+   counts no mismatch and starts no resync until the hub gives another answer.
 2. **Hold precedence (`fleet-6`/`fleet-7`):** Before sending any resync fetch,
    the client checks `Diverged(active, baseline)` and never overwrites a local
    edit. Committing any reconstructed diff or full replay still goes through
@@ -1672,11 +1684,47 @@ error stays in the client's own log, on a line under
 `doctor-managed-config-refused`. The client also raises a warning under that
 code, which names the refused version and not the error. The warning clears when
 a configuration from the hub next passes validation, or when the hub answers
-`current`.
+`current` or `no-config`.
 <!-- source: internal/component/managed/handler.go -- ValidateRawConfig, ValidateConfig, clearConfigRefused -->
 <!-- source: internal/component/managed/client.go -- applyFullFetched, handleCurrentFetchResponse -->
 
 The client controls timing. A router in the middle of graceful restart or convergence is not forced to reload.
+
+### A hub with no configuration for the client
+
+A hub can admit a client and have no configuration for it. It then answers the
+`config-fetch` with `status: "no-config"`, a reason and its text. This is an
+answer and not an error, and a running client waits (`answeredNoConfig`):
+
+- It keeps the configuration it runs. It applies, stores and acknowledges
+  nothing.
+- It keeps the session: the heartbeat, the reports and the samples run as after
+  any other answer.
+- When it runs a local edit, it sends the hub its copy (`config-held`), unless
+  the answer's `held-version` names that copy already. The hub's operator can
+  adopt it.
+- It logs one line and raises one warning under
+  `doctor-managed-config-waiting`, with the reason, the text and the label. A
+  later answer with the same reason and label adds nothing.
+- A chain hash that differs in a reply starts no resync and is no drift: the hub
+  offers no configuration to converge to.
+- It fetches again at the next `config-changed`. A notice that arrives while a
+  fetch waits for its answer is read after that answer, so it fetches again.
+- When the fetch after a `config-changed` gets no answer, it ends the session, and
+  its reconnect fetches again. Its heartbeat starts no resync, so nothing else
+  would fetch what the hub announced.
+- An edit made on the device while it waits reaches the hub at its next fetch.
+
+No hub sends this answer yet: a hub with no configuration for a client answers the
+fetch with an error. The client then ends the session and tries again, after a
+delay that grows to a minute.
+
+Any other answer to a fetch ends the wait and clears the warning. So does the
+end of the session: the next session's first fetch says again whether the client
+waits.
+<!-- source: internal/component/managed/client_wait.go -- answeredNoConfig, startConfigWait, endConfigWait -->
+<!-- source: internal/component/managed/chain.go -- startWait, endWait, waits, checkReplyChain -->
+<!-- test: internal/component/managed/client_wait_test.go TestClientWaitsInSession, TestClientWaitUploadsHeld, TestClientWaitWarningOnce, TestClientWaitAfterFailedDiff, TestClientWaitNoResync, TestClientWaitEndsOnAnUnansweredNotice -->
 
 ---
 
@@ -1725,6 +1773,22 @@ The store now has the cached config. On subsequent boots, the config itself prov
 | Maximum delay | 60 seconds |
 | Jitter | 10% random |
 
+The delay starts again from its initial value when the hub answers the
+session's first fetch, and not at the login. A hub that admits a client and
+then fails is therefore dialed less and less often.
+
+| How the session's first fetch ends | The delay |
+|------------------------------------|-----------|
+| The hub answers it: a configuration, `current` or `no-config` | Starts again, whether the client then applies, holds, refuses or waits |
+| Two local commits race it, or the applied configuration changes the hub address | Starts again. The new hub address is dialed at once |
+| The hub answers it with an error | Keeps growing |
+| It passes its 30-second bound, or the connection is lost before the answer | Keeps growing |
+| The hub refuses the login, as for a name already connected | Keeps growing |
+| None is sent, because the client cannot read what it runs or its baseline | Unchanged. The session stays open |
+<!-- source: internal/component/managed/client.go -- RunManagedClient, runConnection, fetchAnswered -->
+<!-- source: internal/component/managed/reconnect.go -- newBackoff, Next, Reset -->
+<!-- test: internal/component/managed/reconnect_test.go TestBackoffResetsOnAnsweredFetch, TestBackoffKeepsGrowingWhenHubRefusesName, TestBackoffDoublesOverUnansweredSessions -->
+
 ---
 
 ## Configuration
@@ -1748,7 +1812,7 @@ The store now has the cached config. On subsequent boots, the config itself prov
 | `bus/hub/client/<name>/secret` | string (min 32 chars) | Auth token |
 | `bus/hub/client/<name>/source-address` | `source-address-value` (`ip-address` or `auto`) | Required local source IP for outbound hub connections, or `auto` (`0.0.0.0` and `::` refused) |
 | `bus/hub/client/<name>/ca` | string (`pki-ca`) | Optional PKI CA entry anchoring the hub certificate |
-| `bus/hub/client/<name>/relay-profile` | string | Optional authorization profile for the commands the hub runs on this device: defined under `system authorization`, or the built-in `admin` or `read-only`. Absent grants none. An unknown name is refused at commit; a start keeps it with the client block and reports `doctor-managed-relay-profile-invalid`. No command uses the grant yet |
+| `bus/hub/client/<name>/relay-profile` | string | Optional authorization profile for the commands the hub runs on this device: defined under `system authorization`, or the built-in `admin` or `read-only`. Absent grants none. An unknown name is refused at commit; a start keeps it with the client block and reports `doctor-managed-relay-profile-invalid`. The hub has no command that uses the grant yet (see "What a device lets its hub run") |
 | `bus/hub/history` | container | Managed device metric sampling and hub-side history store settings |
 | `bus/hub/history/interval` | uint32 (`0..3600`, default `60`) | Advertised sample report interval in seconds (`0` disables sampling) |
 | `bus/hub/history/retention-days` | uint8 (`1..7`, default `7`) | Maximum coarse history retention in days |
@@ -1841,6 +1905,79 @@ is read for the hub address, name and secret only while no config is cached.
 | Client impersonation | Per-client secret + name binding; one connection per name |
 | Config isolation | Client can only fetch its own config (name implicit from auth session) |
 | Multiple servers | Different secrets for different trust levels (local vs. remote) |
+
+### What a device lets its hub run
+
+The device decides what its hub may run on it. No message carries a command yet:
+this section describes the part on the device that will judge one.
+
+**The grant.** `ResolveRelayGrant` reads `relay-profile` from the first `client`
+block, the hub the device connects to. The name must be a profile the
+configuration may use, and not one Ze reserves. In every other case the grant is
+empty, and the device refuses the command before it binds a profile. The device
+binds the granted profile on its local authorizer, so a RADIUS or TACACS+ server
+is never asked. The profile is read again for each command, so one that the
+configuration no longer has allows nothing.
+
+**The class.** The operator of the hub types `run` or `operate` before the
+command. The class can only take away from what the profile allows:
+
+| Class | What it lets through to the profile |
+|-------|-------------------------------------|
+| `run` | A command the device's own dispatcher resolved as one that only reads |
+| `operate` | Every command |
+| None, or one the device does not know | Nothing |
+
+A command that only a plugin declares needs `operate`, because a plugin does not
+say which of its commands only read. The class limit is an authorizer in front of
+the profile (`relayAuthorizer`), so it also judges a command that another one
+starts, such as the line after `system dispatch command`. It has no
+`BindProfiles`, so no later step can take the limit off.
+
+**The name.** Every command of the hub runs under one reserved name, which no
+login can hold and no policy grants anything. The surface of the command is
+`fleet-relay`. The name of the operator on the hub never decides anything on the
+device.
+
+**Before dispatch.** The device also refuses, in both classes:
+
+- a command that keeps a session open, one that a plugin declared included
+- a command of the private configuration workspace of one user (`request config
+  artifact`, `show config artifact` and `delete config artifact`): all commands of
+  a hub have the same name here, so its operators would share one workspace
+- a command that would send a command to another device
+- `| save`, which would write a file on the device
+- a line it cannot read
+
+A refusal of the class names the command to type on the hub, with `operate`. A
+refusal of the profile is the one a local user with that profile gets. When a
+refusal hides a secret value of the command, its fix says to type that value again.
+
+**What the handlers refuse.** Three changes could end the management of the device,
+and the hub could not undo them. The handler of each command therefore refuses the
+hub, whatever the grant and the class are. A user of the device can still make them:
+
+- `request fleet disable`
+- a write or a removal, with `update data key` or `delete data key`, of a key that
+  holds how the device follows its hub: `meta/instance/managed`, and `address`,
+  `token`, `ca` and `trust` under `meta/managed/hub/`
+- a restore of the whole store (`request data restore path <file> full`). It also
+  replaces the managed flag, the address of the hub and the secret for it
+
+**What outlasts the grant.** A profile that allows `update data key` also allows a
+write of the local administrator's password (`meta/auth/local/password`). That
+password still works after the grant is removed.
+<!-- source: internal/component/managed/relay_grant.go -- RelayGrant, ResolveRelayGrant -->
+<!-- source: internal/component/managed/relay_authorizer.go -- relayAuthorizer, RelayClass, bindRelayProfile, relayCommandKind -->
+<!-- source: internal/component/managed/relay_command.go -- AdmitRelayCommand, RelayCommand, isRelayedCall -->
+<!-- source: internal/component/managed/hub/relay_surface.go -- RelaySurface -->
+<!-- source: internal/component/managed/cmd_fleet.go -- handleFleetDisable -->
+<!-- source: internal/component/config/storage/cli/data_rpc_relayed.go -- hubLinkKeys, hubLinkFromHubError, fullRestoreFromHubError -->
+<!-- source: pkg/zefs/keys.go -- KeyInstanceManaged, KeyLocalAdminPassword -->
+<!-- test: internal/component/managed/relay_authorizer_test.go TestRelayAuthorizerInterfaces, TestRelayNestedCommandIsLimited, TestRelayNestedRelayIsRefused, TestResolveRelayGrant, TestAdmitRelayCommandRefusals, TestRelayRefusalSaysAValueIsHidden -->
+<!-- test: internal/component/config/storage/cli/data_rpc_relayed_test.go TestManagedFlagRefusedToAHub, TestFullRestoreRefusedToAHub -->
+<!-- test: internal/component/managed/cmd_relay_test.go TestRelayedFleetDisableRefused -->
+<!-- test: cmd/ze/hub/relay_authority_test.go TestRelayGrantOnTheLiveLocalAuthorizer -->
 
 ### Hub certificate and client trust
 

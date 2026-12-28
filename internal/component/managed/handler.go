@@ -58,8 +58,9 @@ func (h *Handler) ProcessConfig(resp fleet.ConfigFetchResponse) fleet.ConfigAck 
 // with a fixed text: the cause can quote the configuration and its secrets, so
 // it stays on this device, and this line is where its operator reads it. The
 // refusal is also raised on the report bus, without the cause. That warning
-// clears when a configuration passes here, and when the hub answers that this
-// device runs the configuration it holds (handleCurrentFetchResponse).
+// clears when a configuration passes here, when the hub answers that this
+// device runs the configuration it holds (handleCurrentFetchResponse), and when
+// the hub answers that it has none for this device (answeredNoConfig).
 func (h *Handler) ValidateRawConfig(data []byte) error {
 	if h == nil {
 		return nil

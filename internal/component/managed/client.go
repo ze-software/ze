@@ -2,6 +2,7 @@
 // Related: handler.go — processes config responses from hub
 // Related: reconnect.go — backoff for connection retries
 // Related: heartbeat.go — liveness detection
+// Related: client_wait.go -- a fetch the hub answers with no configuration
 // Related: baseline.go — BaselineAccess and Diverged, which decide a hold
 // Related: report.go — per-session fleet inventory and health reporter
 // Related: sample.go — per-session fleet metric sample sender
@@ -44,6 +45,10 @@ var (
 	// errHubClientRemoved ends the client: the applied config has no hub
 	// client block, which is a config that asks for no hub connection.
 	errHubClientRemoved = errors.New("the applied config has no bus hub client block")
+	// errNoticeUnanswered ends a session whose hub announced a configuration to a
+	// device that waits for one, and then gave no answer to its fetch. The
+	// reconnect fetches again.
+	errNoticeUnanswered = errors.New("the hub announced a configuration, and this device could not fetch it")
 )
 
 // ErrNoHubClient is what ClientConfig.Endpoint answers for a config that
@@ -177,6 +182,22 @@ type ClientConfig struct {
 	// receiptTimeout bounds each VerbFleetAuditReceipts RPC round-trip when
 	// positive; zero uses defaultReceiptTimeout.
 	receiptTimeout time.Duration
+	// backoff is the reconnect delay of this client run, set by runConnection
+	// and reset when the hub answers a fetch (fetchAnswered). Only the
+	// connection's goroutine uses it. nil in a unit test that calls a fetch
+	// with no connection around it.
+	backoff *Backoff
+}
+
+// fetchAnswered starts the reconnect delay again from its first step, because
+// the hub answered a fetch of this session. A login alone does not: a hub that
+// admits this device and then never answers would otherwise be dialed about
+// once a second for ever.
+func (cfg *ClientConfig) fetchAnswered() {
+	if cfg.backoff == nil {
+		return
+	}
+	cfg.backoff.Reset()
 }
 
 // heldUploadTimeout bounds one config-held round-trip, the write of the copy
@@ -512,8 +533,10 @@ func serverNameFromAddr(server string) string {
 
 // runConnection handles a single connection to the hub: connect, auth,
 // fetch config, run heartbeat + notification loop. Returns on any error
-// (caller retries with backoff). Resets backoff on successful auth.
+// (caller retries with backoff). It resets backoff when the hub answers a
+// fetch, and not at the login (fetchAnswered).
 func runConnection(ctx context.Context, cfg *ClientConfig, backoff *Backoff) error {
+	cfg.backoff = backoff
 	tlsConf, err := clientTLSConfig(cfg)
 	if err != nil {
 		return cfg.reportSessionFailure(HubSessionStepAnchor, err)
@@ -564,8 +587,6 @@ func runConnection(ctx context.Context, cfg *ClientConfig, backoff *Backoff) err
 		return cfg.reportSessionFailure(HubSessionStepAuth, errAuthRejected)
 	}
 
-	// Auth succeeded -- reset backoff for fresh retry delays on next disconnect.
-	backoff.Reset()
 	cfg.reportConnection(true)
 	defer cfg.reportConnection(false)
 
@@ -580,6 +601,10 @@ func runConnection(ctx context.Context, cfg *ClientConfig, backoff *Backoff) err
 	// before any fetch or worker starts on this connection (AC-11, R-5).
 	cfg.initChainRuntime()
 	driftCh := make(chan string, 1)
+	// A device waits for a configuration only as long as the session that said
+	// so. Registered before the ping loop starts, so it runs after that loop
+	// is joined.
+	defer cfg.endConfigWait()
 
 	// Fetch config. A local commit that landed during both fetches
 	// (errActiveChangedTwice) is logged here, once, and ends the connection:
@@ -724,7 +749,9 @@ func fetchAndProcessOutcomeWithDrift(ctx context.Context, mc *rpc.MuxConn, cfg *
 // discard-version that names any other hash is a decision taken on an older
 // configuration of this device, and the device holds. refetch says whether a
 // push or a revert that meets a local commit landed during this fetch may
-// fetch once more over that newer edit (refetchOverLocalCommitWithDrift).
+// fetch once more over that newer edit (refetchOverLocalCommitWithDrift). An
+// answer that the hub has no configuration for this device changes nothing on
+// it (answeredNoConfig).
 func fetchAgainstBaselineWithMode(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, access *BaselineAccess, refetch revertRefetch, resync, triggerChain string, driftCh chan<- string) (fetchOutcome, error) {
 	active, baseline, err := access.read()
 	// refuse-by-default: guards fetchAndProcessOutcome -- refuseUncompared logged and acked the store read error; keep the session open with hasHubReply false.
@@ -742,11 +769,17 @@ func fetchAgainstBaselineWithMode(ctx context.Context, mc *rpc.MuxConn, cfg *Cli
 	if err != nil {
 		return fetchOutcome{}, fmt.Errorf("fetch: %w", err)
 	}
+	// Here and not on the outcome, which a local commit during both fetches
+	// leaves empty. Every other fetch of a session follows one answered here.
+	cfg.fetchAnswered()
 	outcome := fetchOutcome{
 		sampleIntervalSeconds: resp.SampleIntervalSeconds,
 		hasHubReply:           true,
 	}
 	cfg.reportHubAnswer(hubAnswerOf(resp, active))
+	if answeredNoConfig(ctx, mc, cfg, access, resp, active, baseline) {
+		return outcome, nil
+	}
 	if resp.Status == fetchStatusCurrent {
 		return handleCurrentFetchResponse(ctx, mc, cfg, access, resp, active, baseline, refetch, resync, triggerChain, driftCh)
 	}
@@ -920,6 +953,9 @@ func fetchFullReplayFallback(ctx context.Context, mc *rpc.MuxConn, cfg *ClientCo
 		hasHubReply:           true,
 	}
 	cfg.reportHubAnswer(hubAnswerOf(resp, active))
+	if answeredNoConfig(ctx, mc, cfg, access, resp, active, baseline) {
+		return outcome, nil
+	}
 	if resp.Status == fetchStatusCurrent {
 		return handleCurrentFetchResponse(ctx, mc, cfg, access, resp, active, baseline, refetch, fleet.ResyncModeFull, triggerChain, driftCh)
 	}
@@ -1383,8 +1419,13 @@ func notificationLoopWithDrift(ctx context.Context, mc *rpc.MuxConn, cfg *Client
 // handleDriftMismatchWithSampler handles a chain-hash mismatch signaled by
 // sendPing or a reply check, serially on the notification goroutine. Hold
 // precedence (Diverged(active, baseline)) and the per-connection failed-sync
-// latch are checked before initiating a diff-based resync.
+// latch are checked before initiating a diff-based resync. A mismatch signaled
+// before the hub answered that it has no configuration is dropped here: the
+// device waits for the hub's next config-changed.
 func handleDriftMismatchWithSampler(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, sampler *sessionSampler, hubChain string, driftCh chan<- string) error {
+	if cfg.chain().waits() {
+		return nil
+	}
 	if hubChain != "" && hubChain == cfg.currentChainHash() {
 		return nil
 	}
@@ -1445,9 +1486,12 @@ func handleHubRequestWithDrift(ctx context.Context, mc *rpc.MuxConn, req *rpc.Re
 // when a local commit ended both of its fetches; the caller MUST then end
 // the connection. A fetch that fails, its bound reached included
 // (configFetchTimeout), is logged and the connection is kept: the next
-// notification or connection fetches again. A fetch a local commit ended on
-// both of its fetches (errActiveChangedTwice) is logged at Info, under no hub
-// code, because the hub answered both, and is returned like the two above.
+// notification or connection fetches again. A device that waits for a
+// configuration (answeredNoConfig) is the exception: it returns
+// errNoticeUnanswered, because nothing else would make it fetch what the hub
+// just announced. A fetch a local commit ended on both of its fetches
+// (errActiveChangedTwice) is logged at Info, under no hub code, because the hub
+// answered both, and is returned like the two above.
 func handleConfigChangedRequest(ctx context.Context, mc *rpc.MuxConn, req *rpc.Request, cfg *ClientConfig) error {
 	return handleConfigChangedRequestWithDrift(ctx, mc, req, cfg, nil, nil)
 }
@@ -1476,6 +1520,14 @@ func handleConfigChangedRequestWithDrift(ctx context.Context, mc *rpc.MuxConn, r
 		// the reconnect's fetch is what decides over the newest edit.
 		logLocalCommitTwice(cfg, err)
 		return err
+	}
+	// A device that still waits has no other cause to fetch again: its
+	// heartbeat starts no resync. Its reconnect fetches, after the backoff.
+	if !outcome.hasHubReply && cfg.chain().waits() {
+		if err != nil {
+			return fmt.Errorf("%w: %w", errNoticeUnanswered, err)
+		}
+		return errNoticeUnanswered
 	}
 	// refuse-by-default: guards handleHubRequestWithDrift -- transient fetch error is logged and retried on the next change or connection; keep the session open.
 	if err != nil {

@@ -383,7 +383,10 @@ A client does not need its hub to run.
 | The first start, with no copy yet, and the hub is down | It stops with an error: it has no configuration to run |
 
 The client waits 1 second before the first new attempt, then twice as long
-each time, up to 60 seconds.
+each time, up to 60 seconds. The wait starts again from 1 second once the hub
+has answered the client's request for its configuration. A hub that accepts the
+connection and answers nothing, or answers with an error, does not shorten it.
+<!-- source: internal/component/managed/client.go -- fetchAnswered -->
 <!-- source: internal/component/managed/reconnect.go -- newBackoff -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient -->
 
@@ -1169,7 +1172,8 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | The first start fails with `context deadline exceeded` after 30 seconds | The hub did not send the first configuration in time. The client writes no configuration | Check the link to the hub, then run `ze start` again |
 | `doctor-hub-client-missing` on the client | The client applied a configuration with no `client` block, so it follows no hub | Add the `client` block to its configuration on the hub. Then run `ze init --managed --force` on the client, and start it |
 | `doctor-managed-diverged` on the client | The client runs a configuration that is not the last one its hub gave it, so it holds | See [When a Client Holds](#when-a-client-holds) |
-| `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs | Run `ze show log recent \| limit level warn \| limit component daemon.managed` on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs |
+| `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs | Run `ze show log recent \| limit level warn \| limit component daemon.managed` on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, when the hub holds the configuration the client runs, or when the hub has no configuration for the client any more |
+| `doctor-managed-config-waiting` on the client | The hub has no configuration for this client now. The warning says why, and names the label that is not set when that is the cause. The client keeps the configuration it runs and stays connected | Correct the cause on the hub: `ze show fleet assignment` there shows what each device is assigned. Nothing is wrong on the client. It fetches again by itself when the hub has a configuration for it, and the warning clears then |
 | `doctor-managed-relay-profile-invalid` on the client | The `relay-profile` of the client's `client` block names no authorization profile, so the hub may run no command on the client | On the hub, open the client's configuration with `ze config edit client-<name>.conf`. Name a defined profile, `read-only` or `admin`: `set bus hub client <name> relay-profile read-only`, then commit. A commit on the client is refused, because the hub owns its configuration |
 | `doctor-managed-report-failed` on the client | A periodic `inventory-report` or `health-report` failed to collect, exceeded 64 KiB, timed out after 30 seconds, or was refused by the hub (configuration sync and heartbeats continue) | Run `ze show doctor` and verify hub connectivity and hub version; the warning clears automatically on the next accepted report of that kind |
 | `doctor-managed-history-checkpoint-failed` on the hub | A hub metric history checkpoint or deletion-intent flush failed against the store (dirty samples stay in memory for retry) | Run `ze show data check` and `ze show fleet sample storage` to verify store health and checkpoint age |
@@ -1250,6 +1254,13 @@ the hub, in the client's configuration. If the client already holds a change
 made on the client itself, the correction applies only when
 [the hold ends](#end-the-hold).
 <!-- source: internal/component/managed/relay_profile.go -- judgeRelayProfile, relayProfileHubFix, ReportRelayProfile -->
+
+Before you grant a profile that allows `update data key`, such as `admin`, note
+that this command can also write the password of the client's local
+administrator. That password still works after you remove `relay-profile`. To keep
+the hub from it, grant `read-only`, or a profile that denies `update data key`.
+<!-- source: pkg/zefs/keys.go -- KeyLocalAdminPassword -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyUpdate -->
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus hub client uses zt:endpoint -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping endpoint, address and port -->

@@ -26,6 +26,9 @@ const (
 	// codeDoctorManagedConfigRefused reports a managed client whose hub sent a
 	// configuration that fails validation on this device.
 	codeDoctorManagedConfigRefused = "doctor-managed-config-refused"
+	// codeDoctorManagedConfigWaiting reports a managed client whose hub has no
+	// configuration for it now.
+	codeDoctorManagedConfigWaiting = "doctor-managed-config-waiting"
 	// CodeDoctorManagedAuditReceiptGap reports overflow loss or unreadable state
 	// in a device's offline fleet mode-change audit receipt outbox.
 	CodeDoctorManagedAuditReceiptGap = "doctor-managed-audit-receipt-gap"
@@ -111,9 +114,20 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The configuration the hub sent this managed client fails validation on this device, so the device applied nothing and keeps its active configuration. " +
 			"The warning names the refused version and never the cause, because the cause can quote the configuration and its secrets: the cause is in this device's log, under component daemon.managed. " +
 			"Correct this device's configuration on the hub and commit it there. " +
-			"The warning clears when a configuration from the hub next passes validation, or when the hub answers that this device already runs the configuration it holds.",
+			"The warning clears when a configuration from the hub next passes validation, or when the hub answers that this device already runs the configuration it holds or that it has none for this device.",
 		Examples:     []string{exampleShowDoctor, configRefusedFix, "ze show diagnostic doctor-managed-config-refused"},
-		RelatedCodes: []string{managedhub.CodeDoctorManagedChainDrift, managedhub.CodeDoctorManagedClientRejected},
+		RelatedCodes: []string{managedhub.CodeDoctorManagedChainDrift, managedhub.CodeDoctorManagedClientRejected, codeDoctorManagedConfigWaiting},
+	},
+	{
+		Code:  codeDoctorManagedConfigWaiting,
+		Title: "Hub has no configuration for this managed client",
+		Description: "The hub answered this managed client that it has no configuration for it now, so the device keeps the configuration it runs and waits. " +
+			"The warning gives the reason the hub sent, and the name of the label that is not set when that is the cause. " +
+			"The device stays connected and keeps sending its reports, and it fetches again when the hub announces a configuration. " +
+			"Correct the cause on the hub: nothing is wrong on this device. " +
+			"The warning clears when the hub gives any other answer, and when the hub session ends.",
+		Examples:     []string{exampleShowDoctor, "ze show warnings", "ze show diagnostic doctor-managed-config-waiting"},
+		RelatedCodes: []string{codeDoctorManagedConfigRefused, CodeDoctorManagedDiverged},
 	},
 	{
 		Code:  CodeDoctorManagedAuditReceiptGap,
@@ -139,6 +153,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 var managedEventCodes = []diagnostic.EventCode{
 	{Code: CodeDoctorManagedReportFailed},
 	{Code: codeDoctorManagedConfigRefused},
+	{Code: codeDoctorManagedConfigWaiting},
 }
 
 func init() {

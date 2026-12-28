@@ -2924,9 +2924,21 @@ configuration. The validation error can quote the configuration and its secrets,
 so only the client's own log line carries it: the warning names the refused
 version, and its fix is the command that shows that line
 (`ze show log recent | limit level warn | limit component daemon.managed`). The
-warning clears when a configuration from the hub next passes validation, or
-when the hub answers `current`, because the hub then holds the configuration
-the client runs.
+warning clears when a configuration from the hub next passes validation, when
+the hub answers `current`, because the hub then holds the configuration
+the client runs, or when the hub answers `no-config`, because the hub then
+offers none.
+
+A hub that answers `no-config` has no configuration for the client now. The
+client raises the warning `doctor-managed-config-waiting` from `managed`,
+subject `configuration from the hub`, and logs one line under the same code.
+Both carry the reason and the text the hub sent, and the name of the label that
+is not set when that is the cause. The fix is `ze show fleet assignment`, run
+on the hub, because nothing is wrong on the client. A second answer with the
+same reason and label raises and logs nothing. The warning clears when the hub
+gives any other answer, and when the session ends.
+<!-- source: internal/component/managed/client_wait.go -- answeredNoConfig, startConfigWait, endConfigWait -->
+<!-- test: internal/component/managed/client_wait_test.go TestClientWaitWarningOnce, TestClientWaitClearsRefused -->
 <!-- source: internal/component/managed/handler.go -- ValidateRawConfig, clearConfigRefused -->
 <!-- source: internal/component/managed/client.go -- handleCurrentFetchResponse -->
 <!-- source: internal/component/managed/register_doctor_codes.go -- managedEventCodes -->

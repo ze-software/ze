@@ -60,7 +60,41 @@ const (
 	RejectKindCommit = "commit"
 	// RejectKindResync marks a ConfigAck refusal caused by diff/chain resync failure.
 	RejectKindResync = "resync"
+
+	// FetchStatusNoConfig is the ConfigFetchResponse status of a hub that has
+	// no configuration for the client now (NoConfigAnswer). It is an answer and
+	// not an error: the client keeps the configuration it runs and its session,
+	// and fetches again at the next config-changed.
+	FetchStatusNoConfig = "no-config"
+	// NoConfigTemplateNotRendered is the reason of a client whose template
+	// gives it no configuration.
+	NoConfigTemplateNotRendered = "template-not-rendered"
+	// NoConfigNothingAssigned is the reason of a client that has no
+	// configuration file and no template on its hub.
+	NoConfigNothingAssigned = "nothing-assigned"
 )
+
+// noConfigTexts is the one text of each reason. The hub sends it beside the
+// reason, so an operator can read a reason the client's build does not know.
+var noConfigTexts = map[string]string{
+	NoConfigTemplateNotRendered: "the hub cannot build this device's configuration from its template",
+	NoConfigNothingAssigned:     "the hub holds no configuration file and no template for this device",
+}
+
+// NoConfigAnswer builds the config-fetch answer of a hub that has no
+// configuration for the client now. reason is one of the NoConfig constants,
+// and any other is refused. label is the key of the label that is not set on
+// the client, when that is the cause, and is empty otherwise: a caller MUST
+// NOT pass the value of a label. A caller may add HeldVersion and
+// SampleIntervalSeconds, as on every answer, and MUST leave the fields that
+// carry or name a configuration empty.
+func NoConfigAnswer(reason, label string) (ConfigFetchResponse, error) {
+	text, known := noConfigTexts[reason]
+	if !known {
+		return ConfigFetchResponse{}, fmt.Errorf("fleet: %q is not a reason to have no configuration", reason)
+	}
+	return ConfigFetchResponse{Status: FetchStatusNoConfig, Reason: reason, Text: text, Label: label}, nil
+}
 
 // ManagedReply is the shared reply payload carried on managed RPC answers
 // (ping, config-ack, config-held, config-changed) so both peers compare their
@@ -104,10 +138,14 @@ type ConfigFetchRequest struct {
 // If the client's version matches, Status is "current" and Config is empty.
 // Otherwise, Version is the new hash and Config is base64-encoded config bytes
 // (or Diff when Mode is FetchModeDiff).
+// When the hub has no configuration for the client now, Status is
+// FetchStatusNoConfig: Reason is the reason code, Text says it in words, and
+// Label is the key of a label that is not set on the client, when that is the
+// cause (NoConfigAnswer). A client MUST accept a reason it does not know.
 //
 // HeldVersion, DiscardVersion, SampleIntervalSeconds, Mode, BaseVersion, Diff,
-// Reanchor, and ChainHash are optional, so a client built before them decodes
-// the answer as before and ignores them.
+// Reanchor, ChainHash, Reason, Text and Label are optional, and an answer that
+// sets none of them has the bytes it had before they existed.
 // HeldVersion is the version hash of the configuration the hub holds as this
 // client's held copy, and is absent when the hub holds none. DiscardVersion is
 // present only when the hub's operator decided that a client running exactly
@@ -129,6 +167,9 @@ type ConfigFetchResponse struct {
 	Diff                  string `json:"diff,omitempty"`
 	Reanchor              bool   `json:"reanchor,omitempty"`
 	ChainHash             string `json:"chain-hash,omitempty"`
+	Reason                string `json:"reason,omitempty"`
+	Text                  string `json:"text,omitempty"`
+	Label                 string `json:"label,omitempty"`
 }
 
 // ConfigChanged is sent by the hub to notify a connected client

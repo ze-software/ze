@@ -1,5 +1,6 @@
 // Design: docs/architecture/fleet-config.md — managed client SHA-1 configuration hash chain state and metrics
 // Related: client.go — uses ChainAccess, chainRuntime, and clientChainMetrics during sync and ping
+// Related: client_wait.go -- starts and ends the wait during which a chain mismatch is no drift
 // Related: baseline.go — BaselineAccess, the hold comparison that takes precedence over chain resync
 // Related: cmd_fleet.go — reports ChainStatus in show fleet | status
 // Related: doctor.go — reports unreadable chain store state and active chain drift
@@ -270,8 +271,13 @@ type chainRuntime struct {
 	failedChain        string
 	failedTriggerChain string
 	failedReplyChain   string
-	metrics            *clientChainMetrics
-	onState            func(ChainStatus)
+	// waiting says that the hub last answered it has no configuration for this
+	// device, and wait says why. The hub's chain then names a configuration it
+	// does not offer, so no mismatch counts or starts a resync (waits).
+	waiting bool
+	wait    configWait
+	metrics *clientChainMetrics
+	onState func(ChainStatus)
 }
 
 func newChainRuntime(reg metrics.Registry, onState func(ChainStatus)) *chainRuntime {
@@ -415,6 +421,38 @@ func (r *chainRuntime) isLatchedChain(hubChain string) bool {
 		return true
 	}
 	return false
+}
+
+// startWait records that the hub has no configuration for this device, and
+// answers whether that is news: the device did not wait, or waited for another
+// reason or label.
+func (r *chainRuntime) startWait(wait configWait) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.waiting && r.wait == wait {
+		return false
+	}
+	r.waiting = true
+	r.wait = wait
+	return true
+}
+
+// endWait ends the wait, and answers whether the device was waiting.
+func (r *chainRuntime) endWait() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	was := r.waiting
+	r.waiting = false
+	r.wait = configWait{}
+	return was
+}
+
+// waits reports whether the device waits for its hub to have a configuration
+// for it.
+func (r *chainRuntime) waits() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.waiting
 }
 
 func (r *chainRuntime) recordMismatch() {
@@ -563,12 +601,17 @@ func (cfg *ClientConfig) pingTickInterval() time.Duration {
 }
 
 // checkReplyChain compares the hub's advertised chain hash from a ManagedReply
-// against the client's current chain head and signals driftCh on mismatch.
+// against the client's current chain head and signals driftCh on mismatch. A
+// device that waits for a configuration has none to converge to, so a mismatch
+// is then no drift.
 func (cfg *ClientConfig) checkReplyChain(reply fleet.ManagedReply, driftCh chan<- string) {
 	if reply.ChainHash == "" {
 		return
 	}
 	rt := cfg.chain()
+	if rt.waits() {
+		return
+	}
 	if reply.ChainHash == rt.currentChain() {
 		return
 	}
