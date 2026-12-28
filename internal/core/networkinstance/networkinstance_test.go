@@ -196,3 +196,73 @@ func TestValidateInterfaceCollisions(t *testing.T) {
 	}
 	assert.NoError(t, ValidateInterfaceCollisions(nil, root, kinds))
 }
+
+func TestRemovedOrTableChangedInstances(t *testing.T) {
+	// VALIDATES: RemovedOrTableChangedInstances detects deleted and table-rebound
+	// named instances, preserves running TableID/Interfaces, excludes unchanged
+	// named instances and default, and rejects invalid instance shapes.
+	// PREVENTS: spurious instance drain on unchanged VRFs or missing teardown
+	// when a VRF's kernel table ID changes in place.
+	running := map[string]any{
+		"network": map[string]any{
+			"instance": map[string]any{
+				"blue": map[string]any{
+					"table":     "1001",
+					"interface": []any{"eth1"},
+				},
+				"green": map[string]any{
+					"table":     "1002",
+					"interface": []any{"eth2", "eth3"},
+				},
+				"red": map[string]any{
+					"table":     "1003",
+					"interface": []any{"eth4"},
+				},
+			},
+		},
+	}
+	candidate := map[string]any{
+		"network": map[string]any{
+			"instance": map[string]any{
+				"blue": map[string]any{
+					"table":     "1001",
+					"interface": []any{"eth1", "eth5"},
+				},
+				"green": map[string]any{
+					"table":     "1020",
+					"interface": []any{"eth2"},
+				},
+			},
+		},
+	}
+
+	got, err := RemovedOrTableChangedInstances(running, candidate)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"green", "red"}, InstanceNames(got))
+	assert.Equal(t, []Instance{
+		{Name: "green", TableID: 1002, Interfaces: []string{"eth2", "eth3"}},
+		{Name: "red", TableID: 1003, Interfaces: []string{"eth4"}},
+	}, got)
+
+	same, err := RemovedOrTableChangedInstances(running, running)
+	require.NoError(t, err)
+	assert.Empty(t, same)
+	assert.Nil(t, InstanceNames(same))
+
+	empty, err := RemovedOrTableChangedInstances(nil, candidate)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+
+	allRemoved, err := RemovedOrTableChangedInstances(running, map[string]any{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"blue", "green", "red"}, InstanceNames(allRemoved))
+
+	_, err = RemovedOrTableChangedInstances(running, map[string]any{
+		"network": map[string]any{
+			"instance": map[string]any{
+				"default": map[string]any{"table": "1001"},
+			},
+		},
+	})
+	require.Error(t, err)
+}

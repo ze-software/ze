@@ -2293,6 +2293,12 @@ type ConfigApplyOutput struct {
 // Target.Kind, never the label.
 type ConfigOperationType string
 
+// OperationSectionRetire names the synthesized Phase 2 pre-teardown retire
+// operation sent before Zone 2 tears down removed or table-rebound network
+// instances. Plugins may declare it in Stage-1 ConfigOperations; only the core
+// orchestrator synthesizes it.
+const OperationSectionRetire ConfigOperationType = "section-retire"
+
 // OperationVerb says what an operation does to the resource it targets. It is
 // half of the ordering vocabulary, the target's ResourceKind being the other
 // half, and it is what replaced the central operation enumeration.
@@ -2321,11 +2327,12 @@ const (
 type ResourceKind string
 
 const (
-	ResourceInterface   ResourceKind = "interface"
-	ResourceAddress     ResourceKind = "address"
-	ResourcePeer        ResourceKind = "peer"
-	ResourceListener    ResourceKind = "listener"
-	ResourceStaticRoute ResourceKind = "static-route"
+	ResourceInterface       ResourceKind = "interface"
+	ResourceAddress         ResourceKind = "address"
+	ResourcePeer            ResourceKind = "peer"
+	ResourceListener        ResourceKind = "listener"
+	ResourceStaticRoute     ResourceKind = "static-route"
+	ResourceNetworkInstance ResourceKind = "network-instance"
 )
 
 // ConfigOperationDecl declares operation callback support during Stage 1.

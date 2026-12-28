@@ -9,7 +9,7 @@
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 5 adds live hot reload of running protocols/listeners and graceful drain on instance deletion. |
 | RFC gaps | RFC 8326 Section 4.1 receiver inbound `LOCAL_PREF` on received `GRACEFUL_SHUTDOWN`; owner-approved deviation leaving Ze's own Loc-RIB `LOCAL_PREF` unchanged on stop drain; RSVP-TE RFC 5817 graceful shutdown (`spec-rsvp-te-graceful-shutdown-rfc5817.md`). |
 | Depends | spec-vrf-4-protocols-and-services.md, spec-vrf-management-listeners |
-| Phase | 1/5 |
+| Phase | 2/5 |
 | Disposition | REWORK against HEAD (baseline `9771c398f4`, 2026-12-27): Phase 3 (`spec-vrf-3-linux-instances.md` for Linux `0 <-> 1001` local rule transitions and `spec-vrf.md` for VPP `placeTableInstances`) already implemented dataplane device and table teardown inside `iface`. Reworked onto the remaining orchestration, live scoped drain, pre-teardown listener/protocol/FIB ordering, BGP/IGP/BFD/RIB/sysrib/connected dynamic instance lifecycle, and differential firewall preservation. |
 | Handoff | - |
 | Updated | 2026-12-28 |
@@ -454,7 +454,7 @@ Derived by tracing every producer and consumer of `MethodDrain` (`ze-plugin-call
 ### Assumptions
 | ID | Assumption | Basis | If wrong | Validation |
 |---|---|---|---|---|
-| A-1 | Sibling specs `spec-vrf-4-protocols-and-services.md` and `spec-vrf.md` land clean `iface` Linux & VPP teardown without changing `solver.go` zones | Read `instance_place.go` and `vrf.go`; sibling panes only touch Phase 3/4c/VPP items | Pre-teardown phase order in `solver.go` needs adjustment after rebase | Re-read `solver.go`, `reload_tx.go`, `instance_place.go` right after claiming post-sibling closure |
+| A-1 | Sibling specs `spec-vrf-4-protocols-and-services.md` and `spec-vrf.md` land clean `iface` Linux & VPP teardown without changing `solver.go` zones | Read `instance_place.go` and `vrf.go`; sibling panes only touch Phase 3/4c/VPP items | Pre-teardown phase order in `solver.go` needs adjustment after rebase | confirmed: read `solver.go` (`placeZone3Nodes`, `kahnSort`, `sectionNodePosition`), `reload_tx.go` (`runTxCoordinatorWithDeferred`, `buildTxInputsWithDeferred`), and `instance_place.go` (`placeInterfaces`, `placeTableInstances`); Zone 1–3 solver ordering is intact with Zone 2 `iface` owning dataplane teardown |
 | A-2 | All plugins registered in `DrainRound` use `pkg/plugin/sdk`'s `drainWorker` or tolerate omitted `NetworkInstances` | Verified `pkg/plugin/sdk/sdk_drain.go` and `docs/features/plugins.md` | External or non-SDK plugins unaware of `NetworkInstances` could drain globally on an instance reload | confirmed: `drainCaller.instanceAware` (`hasInstanceConfigRoot` on owned `network/instance/*/` roots excluding `ConfigReads`) filters `Server.BeginInstanceDrain` to instance-aware routing plugins (`bgp`, `ospf`, `isis`), skipping host/unscoped plugins (`iface`, `ddos/detect`, `container`, `ntp`) without modifying them (`TestBeginInstanceDrainSkipsNonInstanceCallers`) |
 | A-3 | `sysrib` `TableID` values are unique per instance across the commit (`networkinstance.ValidateRouteTable`) | Verified `internal/plugins/networkinstance/validate.go` | Pre-teardown purge by `tableID` could affect another instance sharing the table | Keep existing unique-table validation intact and enforce delete-before-add on `table-id` reuse |
 

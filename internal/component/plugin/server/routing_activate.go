@@ -26,6 +26,27 @@ import (
 
 type managementApplyHookContextKey struct{}
 
+type preTeardownHookContextKey struct{}
+
+// WithPreTeardownHook attaches a hub pre-teardown hook to ctx so
+// Server.ReloadConfigWithSelection and Server.ReloadConfigWithFilterRestore
+// invoke it strictly after Zone 1 verify succeeds and before any Phase 2
+// retire or Zone 2 interface/VRF teardown runs, retaining its undo closure.
+func WithPreTeardownHook(ctx context.Context, hook transaction.PreTeardownHook) context.Context {
+	if hook == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, preTeardownHookContextKey{}, hook)
+}
+
+func preTeardownHookFrom(ctx context.Context) transaction.PreTeardownHook {
+	if ctx == nil {
+		return nil
+	}
+	hook, _ := ctx.Value(preTeardownHookContextKey{}).(transaction.PreTeardownHook)
+	return hook
+}
+
 // WithManagementApplyHook attaches a hub management-plane apply hook to ctx so
 // Server.ReloadConfigWithSelection and Server.ReloadConfigWithFilterRestore
 // invoke it at the Zone 2 -> Zone 3 boundary (after addressing settles and

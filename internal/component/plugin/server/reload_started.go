@@ -55,9 +55,13 @@ func startsOnRunning(reg *plugin.PluginRegistration) bool {
 		if _, registered := transaction.OperationDecomposerFor(decl.Root); !registered {
 			return false
 		}
-		// The caller of a transaction passes in the restore of a filter. No decomposer plans it.
+		// The caller of a transaction passes in restore or core-synthesized retire
+		// operations. No decomposer plans them.
 		return slices.ContainsFunc(decl.Operations, func(operation transaction.ConfigOperationType) bool {
-			return operation != transaction.OperationRestoreFilterInputs
+			if operation == transaction.OperationRestoreFilterInputs {
+				return false
+			}
+			return operation != transaction.OperationSectionRetire
 		})
 	})
 }

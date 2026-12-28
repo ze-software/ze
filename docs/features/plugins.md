@@ -160,17 +160,23 @@ without an `OnDrain` handler, and also refuses any loaded plugin named by a
 `redistevents.DrainedBy` disposition that omitted either `OnDrain` or a
 positive `DrainBudget`.
 
-When the daemon stops or restarts, the plugin server fans out one
-`ze-plugin-callback:drain` RPC in parallel through long-lived per-generation
-drain callers, passing the stop kind (`stop` or `restart`), optional restart
-cause (`in-place` or `reboot`), and the hub deadline. Inside each plugin, the
-SDK runs `OnDrain` on a dedicated long-lived per-connection drain worker so the
-main event loop continues answering operational `show` commands during the wait.
+When the daemon stops or restarts (`BeginDrain`), the plugin server fans out
+one `ze-plugin-callback:drain` RPC in parallel through long-lived
+per-generation drain callers, passing the stop kind (`stop` or `restart`),
+optional restart cause (`in-place` or `reboot`), an empty `NetworkInstances`
+slice, and the hub deadline. When a live reload deletes or rebinds named
+network instances (`BeginInstanceDrain`), the server drains only callers that
+own a `network/instance/*/` config root (`drainCaller.instanceAware`), passing
+the removed instance names in `DrainInput.NetworkInstances`. Inside each plugin,
+the SDK runs `OnDrain` on a dedicated long-lived per-connection `drainWorker` so
+the main event loop continues answering operational `show` commands during the
+wait; scoped instance drains run repeatably without latching `stopping`, while
+daemon stop/restart latches `stopping` and preempts any active scoped drain.
 
-<!-- source: pkg/plugin/sdk/sdk_drain.go -- OnDrain -->
+<!-- source: pkg/plugin/sdk/sdk_drain.go -- OnDrain, drainWorker -->
 <!-- source: pkg/plugin/rpc/drain.go -- MethodDrain, DrainInput, DrainOutput, DrainCeilingSeconds -->
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateDrainDecl -->
 <!-- source: internal/component/plugin/server/startup.go -- refuseUndrainedByProtocol -->
-<!-- source: internal/component/plugin/server/drain.go -- BeginDrain, DrainRound.Run, drainCaller -->
+<!-- source: internal/component/plugin/server/drain.go -- BeginDrain, BeginInstanceDrain, DrainRound.Run, drainCaller, hasInstanceConfigRoot -->
 
 <!-- source: internal/component/plugin/process/manager.go -- pluginMetrics -->

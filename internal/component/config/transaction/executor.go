@@ -227,7 +227,12 @@ func (e *OperationExecutor) Verify(ctx context.Context, ops []ConfigOperation) e
 		// A coarse node owes no verify: phase 1 verified the whole candidate
 		// config for its participant before the planner ran, and the plugin
 		// implements no per-operation verify callback to ask twice with.
+		// Synthesized section-retire nodes are likewise excluded from
+		// per-operation verify.
 		if IsSectionApply(op) {
+			continue
+		}
+		if IsSectionRetire(op) {
 			continue
 		}
 		if op.Owner == "" {

@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -733,6 +734,21 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		affected = appendDecomposingPlugins(pm, affected, deferredRoutingSet)
 	}
 
+	var removedInstances []networkinstance.Instance
+	if hasDiff {
+		var rErr error
+		removedInstances, rErr = networkinstance.RemovedOrTableChangedInstances(
+			config.PluginConfigMap(running),
+			config.PluginConfigMap(newTree),
+		)
+		if rErr != nil {
+			return errors.Join(fmt.Errorf("detect removed network instances: %w", rErr), s.autoStopPluginNames(allAutoLoaded))
+		}
+	}
+	if len(removedInstances) > 0 {
+		affected = appendSectionRetirePlugins(pm, affected, deferredRoutingSet)
+	}
+
 	if joinDecomposers && len(affected) == 0 {
 		if err := planWithoutParticipants(ctx, running, newTree); err != nil {
 			return errors.Join(err, s.autoStopPluginNames(allAutoLoaded))
@@ -743,10 +759,17 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		if trace := reloadTraceFrom(ctx); trace != nil {
 			trace.recordTx("no-op", nil)
 		}
+		if preHook := preTeardownHookFrom(ctx); preHook != nil {
+			preUndo, preErr := preHook(ctx)
+			if preErr != nil {
+				return errors.Join(preErr, s.autoStopPluginNames(allAutoLoaded))
+			}
+			acceptance.setPreTeardownUndo(preUndo)
+		}
 		if mgmtHook := managementApplyHookFrom(ctx); mgmtHook != nil {
 			mgmtUndo, mgmtErr := mgmtHook(ctx)
 			if mgmtErr != nil {
-				return errors.Join(mgmtErr, s.autoStopPluginNames(allAutoLoaded))
+				return errors.Join(mgmtErr, acceptance.runPreTeardownUndo(ctx), s.autoStopPluginNames(allAutoLoaded))
 			}
 			acceptance.setManagementUndo(mgmtUndo)
 		}
@@ -1192,6 +1215,45 @@ func appendDecomposingPlugins(pm *process.ProcessManager, affected []affectedPlu
 func declaresDecomposition(decls []rpc.ConfigOperationDecl) bool {
 	for _, decl := range decls {
 		if decl.Decompose {
+			return true
+		}
+	}
+	return false
+}
+
+func appendSectionRetirePlugins(pm *process.ProcessManager, affected []affectedPlugin, deferredRouting map[string]bool) []affectedPlugin {
+	if pm == nil {
+		return affected
+	}
+	joined := make(map[string]struct{}, len(affected))
+	for _, ap := range affected {
+		joined[ap.proc.Name()] = struct{}{}
+	}
+	for _, proc := range pm.AllProcesses() {
+		if _, exists := joined[proc.Name()]; exists {
+			continue
+		}
+		if deferredRouting[proc.Name()] {
+			continue
+		}
+		reg := proc.Registration()
+		if reg == nil {
+			continue
+		}
+		if !declaresSectionRetire(reg.ConfigOperations) {
+			continue
+		}
+		affected = append(affected, affectedPlugin{proc: proc})
+	}
+	return affected
+}
+
+func declaresSectionRetire(decls []transaction.ConfigOperationDecl) bool {
+	for _, decl := range decls {
+		if decl.Decompose {
+			continue
+		}
+		if slices.Contains(decl.Operations, transaction.OperationSectionRetire) {
 			return true
 		}
 	}

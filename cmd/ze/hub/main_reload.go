@@ -28,13 +28,16 @@ import (
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/opid"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/vrfnet"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // reloadSelection is the candidate plugin selection LoadConfig judged and
@@ -820,9 +823,16 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		}
 	}
 	// Extend the outer reload timeout by the inter-protocol routing stagger
-	// allowance so multi-protocol staggered commits never falsely time out.
+	// allowance and any removed-instance drain timers so staggered or draining
+	// commits never falsely hit the base 30s reload timeout.
 	staggerAllowance := s.ReloadRoutingStaggerAllowance(newTree)
-	reloadCtx, reloadCancel := context.WithTimeout(ctx, 30*time.Second+staggerAllowance)
+	runningBudgetTree := runningNetworkConfigForReload(cp, s)
+	budgetRemoved, _ := networkinstance.RemovedOrTableChangedInstances(
+		zeconfig.ActiveConfigMap(runningBudgetTree),
+		zeconfig.ActiveConfigMap(newTree),
+	)
+	drainAllowance := removedInstanceDrainBudget(runningBudgetTree, budgetRemoved)
+	reloadCtx, reloadCancel := context.WithTimeout(ctx, 30*time.Second+staggerAllowance+drainAllowance)
 	defer reloadCancel()
 	// The plugin transaction commits before listener migration and publication.
 	// Only this whole-reload boundary may release irreversible plugin cleanup.
@@ -1122,7 +1132,62 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			mgmtAppliedInTx = true
 			return runUndo, nil
 		}
-		txCtx = pluginserver.WithManagementApplyHook(reloadCtx, mgmtHook)
+		txCtx = pluginserver.WithManagementApplyHook(txCtx, mgmtHook)
+	}
+
+	runningMap := runningConfigMapForReload(priorProvider, s)
+	removedInstances, removedErr := networkinstance.RemovedOrTableChangedInstances(
+		zeconfig.ActiveConfigMap(runningMap),
+		zeconfig.ActiveConfigMap(newTree),
+	)
+	if removedErr != nil {
+		return restorePKIAfter(priorPKI, clearCandidate, fmt.Errorf("reload: %w", removedErr))
+	}
+	removedNames := networkinstance.InstanceNames(removedInstances)
+	var restorePreTeardownListeners func(context.Context) error
+	if len(removedNames) > 0 {
+		preHook := func(hookCtx context.Context) (func(context.Context) error, error) {
+			if s != nil {
+				if s.IsStopping() {
+					return nil, fmt.Errorf("instance drain preempted by daemon stop: %w", transaction.ErrShutdown)
+				}
+				round := s.BeginInstanceDrain(hookCtx, removedNames)
+				if round.Plugins() > 0 {
+					budgetMax := max(round.BudgetMax(), drainAllowance)
+					if budgetMax <= 0 {
+						budgetMax = 5 * time.Second
+					}
+					if budgetMax > drainCeiling {
+						budgetMax = drainCeiling
+					}
+					drainStart := time.Now()
+					deadline := drainStart.Add(budgetMax)
+					drainCtx, drainCancel := context.WithDeadline(hookCtx, deadline)
+					res := round.Run(drainCtx, rpc.DrainInput{
+						Kind:             rpc.DrainKindStop,
+						Deadline:         deadline,
+						NetworkInstances: removedNames,
+					})
+					drainCancel()
+					if res.Aborted {
+						return nil, fmt.Errorf("instance drain preempted by daemon stop: %w", transaction.ErrShutdown)
+					}
+					if s.IsStopping() {
+						return nil, fmt.Errorf("instance drain preempted by daemon stop: %w", transaction.ErrShutdown)
+					}
+				}
+			}
+			if lm != nil {
+				undo, closeErr := lm.closeRemovedInstanceListeners(hookCtx, removedNames)
+				if closeErr != nil {
+					return nil, fmt.Errorf("reload: close removed instance listeners: %w", closeErr)
+				}
+				restorePreTeardownListeners = undo
+				return undo, nil
+			}
+			return func(context.Context) error { return nil }, nil
+		}
+		txCtx = pluginserver.WithPreTeardownHook(txCtx, preHook)
 	}
 
 	txCtx = attachVerifyOrigin(txCtx)
@@ -1315,6 +1380,18 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 				result = withUnwind(result, unwindStep{unwindListenerRollback, wrapped})
 			}
 			return
+		}
+		if restorePreTeardownListeners != nil {
+			if restoreErr := restorePreTeardownListeners(context.WithoutCancel(reloadCtx)); restoreErr != nil {
+				slogutil.Logger("daemon.reload").Error("removed instance listener rollback failed", "code", diagnostic.CodeDoctorInternalDefect, "error", restoreErr)
+				wrapped := wrapIncompleteRollback(restoreErr)
+				if result == nil {
+					result = wrapped
+				} else {
+					result = withUnwind(result, unwindStep{unwindListenerRollback, wrapped})
+				}
+				return
+			}
 		}
 		restoreSourceAccess()
 		restoreIdentity()
@@ -1613,6 +1690,76 @@ func applyLoadedTreeToProvider(cp *zeconfig.Provider, tree map[string]any) {
 	}
 }
 
+func runningConfigMapForReload(prior map[string]map[string]any, s *pluginserver.Server) map[string]any {
+	if len(prior) > 0 {
+		out := make(map[string]any, len(prior))
+		for root, sub := range prior {
+			if sub != nil {
+				out[root] = sub
+			}
+		}
+		return out
+	}
+	if s != nil && s.Reactor() != nil {
+		return s.Reactor().GetConfigTree()
+	}
+	return nil
+}
+
+func runningNetworkConfigForReload(cp *zeconfig.Provider, s *pluginserver.Server) map[string]any {
+	if cp != nil {
+		out := make(map[string]any)
+		for _, root := range []string{networkinstance.ConfigRoot, "bgp"} {
+			sub, err := cp.Get(root)
+			if err == nil && len(sub) > 0 {
+				out[root] = sub
+			}
+		}
+		return out
+	}
+	if s != nil && s.Reactor() != nil {
+		return s.Reactor().GetConfigTree()
+	}
+	return nil
+}
+
+func removedInstanceDrainBudget(running map[string]any, removed []networkinstance.Instance) time.Duration {
+	if len(removed) == 0 {
+		return 0
+	}
+	if len(running) == 0 {
+		return 0
+	}
+	active := zeconfig.ActiveConfigMap(running)
+	var maxSecs int64
+	if bgpCfg, ok := active["bgp"].(map[string]any); ok {
+		if secs, ok := configvalue.Int(bgpCfg["drain-on-shutdown"]); ok && secs > maxSecs {
+			maxSecs = secs
+		}
+	}
+	netCfg, _ := active[networkinstance.ConfigRoot].(map[string]any)
+	instMap, _ := netCfg[networkinstance.InstanceListKey].(map[string]any)
+	for _, inst := range removed {
+		entry, _ := instMap[inst.Name].(map[string]any)
+		for _, val := range entry {
+			sub, ok := val.(map[string]any)
+			if !ok {
+				continue
+			}
+			if secs, ok := configvalue.Int(sub["drain-on-shutdown"]); ok && secs > maxSecs {
+				maxSecs = secs
+			}
+		}
+	}
+	if maxSecs <= 0 {
+		return 0
+	}
+	if maxSecs > int64(rpc.DrainCeilingSeconds) {
+		maxSecs = int64(rpc.DrainCeilingSeconds)
+	}
+	return time.Duration(maxSecs) * time.Second
+}
+
 func restoreProviderSnapshot(cp *zeconfig.Provider, snapshot map[string]map[string]any) {
 	existing := rootsSet(cp.Roots())
 	for root, subtree := range snapshot {
@@ -1632,7 +1779,7 @@ func restoreProviderSnapshot(cp *zeconfig.Provider, snapshot map[string]map[stri
 func rollbackReload(ctx context.Context, s *pluginserver.Server, subsystems *engine.ReloadAttempt, cp *zeconfig.Provider, prior map[string]map[string]any, priorPKI *zepki.PKIConfig) error {
 	if prior == nil {
 		if s != nil {
-			return wrapIncompleteRollback(s.RunPendingManagementUndo(ctx))
+			return wrapIncompleteRollback(errors.Join(s.RunPendingManagementUndo(ctx), s.RunPendingPreTeardownUndo(ctx)))
 		}
 		return nil
 	}

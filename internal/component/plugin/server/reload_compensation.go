@@ -326,7 +326,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 	undo.after = undo.before
 	pending.transactions = s.reload.currentConfigTransactions()
 	pending.mu.Unlock()
-	return errors.Join(pending.runManagementUndo(pending.lifetime), undo.restored.finishWithLock(true, false), pending.completeBatchesBounded(false))
+	return errors.Join(pending.runManagementUndo(pending.lifetime), pending.runPreTeardownUndo(pending.lifetime), undo.restored.finishWithLock(true, false), pending.completeBatchesBounded(false))
 }
 
 // beginConfigReturn tells the reactor that the config now applied is an earlier

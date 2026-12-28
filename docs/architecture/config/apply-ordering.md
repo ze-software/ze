@@ -213,23 +213,29 @@ The rest of this page describes the code.
 for BGP is in "Phases 2 and 5, for BGP" below. For every other binder it does
 nothing, and the next entry says why.
 
-**Phases 2 and 5 are out of reach for a binder nobody decomposes.** Both phases
-need one binder to take TWO steps in one commit, a stop before the addresses
-move and a start after. A participant with no decomposer gets one coarse
-section-apply node, and one node cannot be split in two. `bgp` is the only
-binding root with a decomposer, so every other binder has one lump. The
-`interface` root registers one for the addressing itself.
-The `sysctl` root registers one too. It binds no address, and it answers one
-operation that applies the whole root, only when a `*_l3mdev_accept` setting
-changed and a side of the commit has a named network instance. That operation
-runs before an interface is created, so a setting for an interface of the same commit
-waits until that interface is there. When only the running config has an instance, the
-operation is `apply-sysctl-settings-last`: it runs after `place-interfaces` and
-`configure-interfaces`, because the interface component then lets go of the socket keys.
-Every other `sysctl` change is a section apply, after the interfaces.
+**Phases 2 and 5 require either decomposition or `OperationSectionRetire`.**
+Both phases need a participant to take TWO steps in one commit: a pre-teardown
+withdraw before Zone 2 moves addresses or tears down VRF devices, and an apply
+after Zone 2 for surviving or added config. A participant with no decomposer
+gets one coarse `SectionApplyNode` placed at Phase 5 for surviving/added config;
+that node alone cannot sit in both phases. For non-decomposed participants whose
+instances disappear or change kernel table ID (`RemovedOrTableChangedInstances`),
+Stage-1 `ConfigOperations` may declare `OperationSectionRetire`
+(`section-retire`), for which the planner synthesizes one `SectionRetireNode`
+(`VerbDestroy` on `ResourceNetworkInstance`) carrying `[]rpc.ConfigDiffSection`
+with old `Table`, `Interfaces`, and `Removed: "{}"` in `phaseStopBinder` ahead
+of Zone 2 while preserving the participant's Phase 5 `SectionApplyNode` for
+surviving config. Non-decomposed participants that do not declare
+`OperationSectionRetire` still receive only their Phase 5 `SectionApplyNode`.
+The `interface` root registers a decomposer for addressing itself, and `sysctl`
+registers one when `*_l3mdev_accept` changes alongside a named network
+instance (`apply-sysctl-settings-last` when only running has an instance).
+Every other `sysctl` change is a section apply after the interfaces.
+<!-- source: internal/core/networkinstance/config.go -- RemovedOrTableChangedInstances -->
 <!-- source: internal/component/sysctl/operation.go -- decomposeSysctl, instanceSocketsChanged, registerLastOperationRules -->
-<!-- source: internal/component/config/transaction/operation.go -- RegisterOperationDecomposer -->
+<!-- source: internal/component/config/transaction/operation.go -- RegisterOperationDecomposer, SectionRetireNode, OperationSectionRetire -->
 <!-- source: internal/component/config/transaction/solver.go -- placeZone3Nodes, appendSectionNodes -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- buildPreTeardownRetireOps -->
 
 **The wildcard carve-out is verified for BGP only.** Ze's BGP binds specific
 addresses. `CreateReactorFromTree` sets no global listen address.
@@ -935,9 +941,17 @@ the requirement orders one uncovered participant against another, and the order
 the orchestrator is handed comes from a map walk, so the name is what makes one
 commit apply its sections the same way twice.
 
-One node still cannot carry phases 2 and 5 both, so a coarse binder is started
-against the new addresses and never stopped before the old ones go. That is the
-limit "What is not built" above states.
+A single `SectionApplyNode` still carries only Phase 5 for surviving and added
+config, while non-decomposed participants that declare `OperationSectionRetire`
+receive a separate synthesized `SectionRetireNode` (`VerbDestroy` targeting
+`ResourceNetworkInstance`) in `phaseStopBinder` ahead of Zone 2 whenever
+named instances are removed or reassigned to a new routing table. In addition,
+`TxCoordinator.SetPreTeardownHook` executes hub-owned pre-teardown work (scoped
+instance drain and removed-instance listener closure) strictly after Zone 1
+verification passes and before any Phase 2 retire or Zone 2 operation runs; on
+rollback, Zone 2 VRF restoration and `SectionRetireNode` undo finish before the
+hook's undo closure restores closed instance listeners.
+<!-- source: internal/component/config/transaction/orchestrator.go -- TxCoordinator.SetPreTeardownHook -->
 
 The position is a placement rather than an edge, and `placeZone3Nodes` takes
 it once the sort is done. A coarse node stands for a whole participant section,

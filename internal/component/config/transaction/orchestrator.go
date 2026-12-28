@@ -132,6 +132,10 @@ type TxResult struct {
 	// management applied and the transaction committed. Nil when no management
 	// hook ran, when it returned nil, or when rollback already invoked it.
 	ManagementUndo func(context.Context) error
+	// PreTeardownUndo is the undo closure returned by PreTeardownHook when
+	// pre-teardown ran and the transaction committed. Nil when no hook ran,
+	// when it returned nil, or when rollback already invoked it.
+	PreTeardownUndo func(context.Context) error
 	// PluginSteps records per-plugin verify/apply/rollback timings and outcomes,
 	// sorted deterministically by plugin name.
 	PluginSteps []PluginStepResult
@@ -169,6 +173,11 @@ type OperationPlanner func(context.Context, OperationPlanRequest) ([]ConfigOpera
 // the default instance) when one owner spans multiple distance buckets.
 type RoutingActivateInstanceHook func(ctx context.Context, networkInstances []string) error
 
+// PreTeardownHook runs after Zone 1 verification succeeds and before any
+// Phase 2 pre-teardown retire or Zone 2 interface/VRF teardown runs. It returns
+// an optional undo closure invoked after rollback restores removed VRF devices.
+type PreTeardownHook func(ctx context.Context) (undo func(context.Context) error, err error)
+
 // TxCoordinator coordinates a single config transaction across participants.
 // One TxCoordinator instance per transaction. Not reusable.
 type TxCoordinator struct {
@@ -177,6 +186,7 @@ type TxCoordinator struct {
 	restartFn                    RestartFunc
 	operationPlanner             OperationPlanner
 	operationCutover             func(context.Context) (context.Context, error)
+	preTeardownHook              PreTeardownHook
 	managementApplyHook          ManagementApplyHook
 	routingActivateHooks         map[string]func(context.Context) error
 	routingActivateInstanceHooks map[string]RoutingActivateInstanceHook
@@ -293,6 +303,12 @@ func (o *TxCoordinator) SetOperationCutover(fn func(context.Context) (context.Co
 	o.operationCutover = fn
 }
 
+// SetPreTeardownHook installs the hook invoked strictly after Zone 1
+// verification succeeds and before any Phase 2 retire or Zone 2 teardown runs.
+func (o *TxCoordinator) SetPreTeardownHook(fn PreTeardownHook) {
+	o.preTeardownHook = fn
+}
+
 // SetManagementApplyHook installs the hook invoked at the Zone 2 -> Zone 3
 // boundary (after addressing settles, before routing protocols apply).
 func (o *TxCoordinator) SetManagementApplyHook(fn ManagementApplyHook) {
@@ -406,6 +422,22 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 		return &TxResult{State: StateAborted, Err: riskErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateAborted)}
 	}
 
+	var preTeardownUndo func(context.Context) error
+	if o.preTeardownHook != nil {
+		undo, err := o.preTeardownHook(ctx)
+		if err != nil {
+			if canceledByShutdown(ctx) {
+				return o.abortForShutdown("pre-teardown", err)
+			}
+			if errors.Is(err, ErrShutdown) {
+				return o.abortForShutdown("pre-teardown", err)
+			}
+			o.publishAbort(ctx, "pre-teardown", err.Error())
+			return &TxResult{State: StateAborted, Err: err, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateAborted)}
+		}
+		preTeardownUndo = undo
+	}
+
 	// Phase 2, unordered: the section apply, which is the path when no
 	// operation planner is installed.
 	var mgmtUndo func(context.Context) error
@@ -415,7 +447,7 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 			if canceledByShutdown(ctx) {
 				return o.abortForShutdown("apply", err)
 			}
-			res := o.rollBack(ctx, fmt.Errorf("management apply failed: %w", err))
+			res := o.rollBackWithHooks(ctx, fmt.Errorf("management apply failed: %w", err), nil, preTeardownUndo)
 			res.Warnings = o.snapshotWarnings()
 			return res
 		}
@@ -425,7 +457,7 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 		if canceledByShutdown(ctx) {
 			return o.abortForShutdown("apply", err)
 		}
-		res := o.rollBackWithManagementUndo(ctx, err, mgmtUndo)
+		res := o.rollBackWithHooks(ctx, err, mgmtUndo, preTeardownUndo)
 		res.Warnings = o.snapshotWarnings()
 		return res
 	}
@@ -435,10 +467,11 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 	o.publishApplied()
 
 	return &TxResult{
-		State:          StateCommitted,
-		ManagementUndo: mgmtUndo,
-		Warnings:       o.snapshotWarnings(),
-		PluginSteps:    o.snapshotPluginSteps(StateCommitted),
+		State:           StateCommitted,
+		ManagementUndo:  mgmtUndo,
+		PreTeardownUndo: preTeardownUndo,
+		Warnings:        o.snapshotWarnings(),
+		PluginSteps:     o.snapshotPluginSteps(StateCommitted),
 	}
 }
 
@@ -834,6 +867,22 @@ func (o *TxCoordinator) sectionDiffsFor(diffs map[string][]DiffSection) SectionD
 }
 
 func (o *TxCoordinator) runOperationPath(ctx context.Context, sorted []ConfigOperation, diffs map[string][]DiffSection) *TxResult {
+	var preTeardownUndo func(context.Context) error
+	if o.preTeardownHook != nil {
+		undo, err := o.preTeardownHook(ctx)
+		if err != nil {
+			if canceledByShutdown(ctx) {
+				return o.abortForShutdown("pre-teardown", err)
+			}
+			if errors.Is(err, ErrShutdown) {
+				return o.abortForShutdown("pre-teardown", err)
+			}
+			o.publishAbort(ctx, "pre-teardown", err.Error())
+			return &TxResult{State: StateAborted, Err: err, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateAborted)}
+		}
+		preTeardownUndo = undo
+	}
+
 	priorities := RoutingPrioritiesFromParticipants(o.participants)
 	instancePriorities := InstanceRoutingPrioritiesFromParticipants(o.participants)
 	executor := NewOperationExecutor(o.gateway, o.txID)
@@ -885,6 +934,7 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, sorted []ConfigOpe
 		if canceledByShutdown(ctx) {
 			return o.abortForShutdown("operation apply", applyErr)
 		}
+		applyErr = o.runPreTeardownUndo(ctx, applyErr, preTeardownUndo)
 		return &TxResult{State: StateRolledBack, Err: applyErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
 	}
 
@@ -904,6 +954,7 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, sorted []ConfigOpe
 			if canceledByShutdown(ctx) {
 				return o.abortForShutdown("operation cutover", rollbackErr)
 			}
+			rollbackErr = o.runPreTeardownUndo(ctx, rollbackErr, preTeardownUndo)
 			return &TxResult{State: StateRolledBack, Err: rollbackErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
 		}
 	}
@@ -919,16 +970,18 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, sorted []ConfigOpe
 		if canceledByShutdown(ctx) {
 			return o.abortForShutdown("operation rollback", rollbackErr)
 		}
+		rollbackErr = o.runPreTeardownUndo(ctx, rollbackErr, preTeardownUndo)
 		return &TxResult{State: StateRolledBack, Err: rollbackErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
 	}
 	o.publishCommitted()
 	o.publishApplied()
 	return &TxResult{
-		State:          StateCommitted,
-		Operations:     sorted,
-		ManagementUndo: executor.ManagementUndo(),
-		Warnings:       o.snapshotWarnings(),
-		PluginSteps:    o.snapshotPluginSteps(StateCommitted),
+		State:           StateCommitted,
+		Operations:      sorted,
+		ManagementUndo:  executor.ManagementUndo(),
+		PreTeardownUndo: preTeardownUndo,
+		Warnings:        o.snapshotWarnings(),
+		PluginSteps:     o.snapshotPluginSteps(StateCommitted),
 	}
 }
 
@@ -1035,6 +1088,9 @@ func (p Participant) FilterDiffs(allDiffs map[string][]DiffSection) []DiffSectio
 func (o *TxCoordinator) participantsWithoutOperations(ops []ConfigOperation, diffs map[string][]DiffSection) []string {
 	owners := make(map[string]struct{}, len(ops))
 	for i := range ops {
+		if IsSectionRetire(&ops[i]) {
+			continue
+		}
 		if ops[i].Owner != "" {
 			owners[ops[i].Owner] = struct{}{}
 		}
@@ -1091,6 +1147,9 @@ var ErrParticipantRootUncovered = errors.New("participant decomposes one of its 
 func (o *TxCoordinator) checkOperationRootCoverage(ops []ConfigOperation, diffs map[string][]DiffSection) error {
 	rootsByOwner := make(map[string]map[rpc.SectionKey]struct{}, len(ops))
 	for i := range ops {
+		if IsSectionRetire(&ops[i]) {
+			continue
+		}
 		owner := ops[i].Owner
 		if owner == "" {
 			continue
@@ -1193,6 +1252,27 @@ func (o *TxCoordinator) rollBackWithManagementUndo(ctx context.Context, err erro
 		}
 	}
 	return o.rollBackWithin(rollbackCtx, err)
+}
+
+func (o *TxCoordinator) rollBackWithHooks(ctx context.Context, err error, mgmtUndo, preTeardownUndo func(context.Context) error) *TxResult {
+	res := o.rollBackWithManagementUndo(ctx, err, mgmtUndo)
+	res.Err = o.runPreTeardownUndo(ctx, res.Err, preTeardownUndo)
+	return res
+}
+
+func (o *TxCoordinator) runPreTeardownUndo(ctx context.Context, cause error, undo func(context.Context) error) error {
+	if undo == nil {
+		return cause
+	}
+	if canceledByShutdown(ctx) {
+		return cause
+	}
+	rollbackCtx, cancel := RollbackContext(ctx, o.computeRollbackDeadline())
+	defer cancel()
+	if undoErr := undo(rollbackCtx); undoErr != nil {
+		return errors.Join(cause, &IncompleteRollbackError{Cause: fmt.Errorf("pre-teardown rollback failed: %w", undoErr)})
+	}
+	return cause
 }
 
 // rollBackWithin emits the rollback, waits for every participant's answer

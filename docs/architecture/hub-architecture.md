@@ -649,6 +649,27 @@ and with none registered the stop is as fast as before. The RPC, the budget
 and the deadline are in `docs/architecture/api/process-protocol.md`, "The stop
 drain".
 
+Live reloads that delete a named network instance or change its kernel table
+ID (`networkinstance.RemovedOrTableChangedInstances`) run an ordered
+pre-teardown hook inside the transaction coordinator
+(`pluginserver.WithPreTeardownHook`) strictly **after** Zone 1 candidate
+verification passes and **before** Phase 2 retire or Zone 2 interface/VRF
+teardown begins. The hub extends `reloadCtx` by `removedInstanceDrainBudget`
+from the removed instances' configured `drain-on-shutdown` timers (capped at
+`rpc.DrainCeilingSeconds`), runs repeatable instance-scoped
+`Server.BeginInstanceDrain` across `instanceAware` plugins (aborted cleanly
+with `transaction.ErrShutdown` if whole-daemon stop is signaled), and closes
+listeners bound to removed instances via
+`listenerMigrator.closeRemovedInstanceListeners` while keeping surviving and
+`default` listeners open. If Zone 2/3, listener migration, or candidate
+publication subsequently fails, rollback restores VRF devices first and then
+idempotently restores the closed instance listeners through
+`PreTeardownUndo` / `RunPendingPreTeardownUndo` and the reload unwind tail.
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext, removedInstanceDrainBudget, rollbackReload -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- listenerMigrator.closeRemovedInstanceListeners -->
+<!-- source: internal/component/plugin/server/drain.go -- Server.BeginInstanceDrain -->
+<!-- source: internal/core/networkinstance/config.go -- RemovedOrTableChangedInstances -->
+
 Every stop enters the hub the same way. `request shutdown`, `quit`, SSH `stop`
 and a plugin failure under the `fatal` policy stop nothing themselves: they
 hand the stop to the hub through the daemon shutdown function, so BGP sends

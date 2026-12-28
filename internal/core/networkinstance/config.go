@@ -120,3 +120,58 @@ func missingTableRefusal(name string) error {
 	writeSetTableFix(&fix, name)
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
+
+// RemovedOrTableChangedInstances returns the named instances in running that
+// candidate removes or moves to a different kernel table, sorted by instance
+// name. The returned Instance entries carry running's TableID and Interfaces so
+// pre-teardown callers see the departing resources. The built-in default
+// instance is never included.
+func RemovedOrTableChangedInstances(running, candidate map[string]any) ([]Instance, error) {
+	runReg, err := ParseMap(running)
+	if err != nil {
+		return nil, err
+	}
+	candReg, err := ParseMap(candidate)
+	if err != nil {
+		return nil, err
+	}
+	runNamed := runReg.Named()
+	if len(runNamed) == 0 {
+		return nil, nil
+	}
+	candNamed := candReg.Named()
+	candTables := make(map[string]uint32, len(candNamed))
+	for _, inst := range candNamed {
+		candTables[inst.Name] = inst.TableID
+	}
+	var removed []Instance
+	for _, inst := range runNamed {
+		if inst.Name == "" {
+			continue
+		}
+		if inst.Name == DefaultName {
+			continue
+		}
+		candTable, ok := candTables[inst.Name]
+		if !ok {
+			removed = append(removed, inst)
+			continue
+		}
+		if candTable != inst.TableID {
+			removed = append(removed, inst)
+		}
+	}
+	return removed, nil
+}
+
+// InstanceNames returns the instance names from instances in order.
+func InstanceNames(instances []Instance) []string {
+	if len(instances) == 0 {
+		return nil
+	}
+	names := make([]string, len(instances))
+	for i, inst := range instances {
+		names[i] = inst.Name
+	}
+	return names
+}

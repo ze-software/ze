@@ -11,6 +11,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -167,7 +168,7 @@ func TestHubStopKindRestartSentInDrain(t *testing.T) {
 				t.Fatal("the drain RPC carries no deadline")
 			}
 			got.Deadline = time.Time{}
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("drain input %+v, want %+v", got, tt.want)
 			}
 		})
@@ -192,7 +193,7 @@ func TestRequestRebootStopRecordsCauseBeforeStop(t *testing.T) {
 	requestRebootStop(func() {
 		stopped++
 		want := rpc.DrainInput{Kind: rpc.DrainKindRestart, RestartCause: rpc.DrainRestartReboot}
-		if got := stopDrainInput(); got != want {
+		if got := stopDrainInput(); !reflect.DeepEqual(got, want) {
 			t.Errorf("drain input when BGP stops %+v, want %+v", got, want)
 		}
 		if !rebootRequested.Load() {

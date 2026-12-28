@@ -168,6 +168,9 @@ func (a *reloadAcceptance) ownsInverse(participant reloadParticipant, op *transa
 	if transaction.IsSectionApply(op) {
 		return false
 	}
+	if transaction.IsSectionRetire(op) {
+		return false
+	}
 	return participant.proc.Registration().ConfigCompletion
 }
 

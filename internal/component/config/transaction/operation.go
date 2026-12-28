@@ -61,6 +61,46 @@ func IsSectionApply(op *ConfigOperation) bool {
 	return op.Type == OperationSectionApply
 }
 
+// OperationSectionRetire labels the core-synthesized Phase 2 pre-teardown
+// retire node for removed or table-rebound network instances.
+const OperationSectionRetire = rpc.OperationSectionRetire
+
+// IsSectionRetire reports whether op is a synthesized Phase 2 pre-teardown
+// retire node.
+func IsSectionRetire(op *ConfigOperation) bool {
+	if op == nil {
+		return false
+	}
+	return op.Type == OperationSectionRetire
+}
+
+// SectionRetireNode returns a Phase 2 pre-teardown retire operation for one
+// non-decomposed participant declaring OperationSectionRetire. Its VerbDestroy
+// over ResourceNetworkInstance orders it into phaseStopBinder ahead of Zone 2
+// addressing and VRF device teardown, while Params.Config carries the
+// JSON-encoded []rpc.ConfigDiffSection for removed or table-rebound instances.
+func SectionRetireNode(owner, root string, sections []rpc.ConfigDiffSection) (ConfigOperation, error) {
+	encoded, err := json.Marshal(sections)
+	if err != nil {
+		return ConfigOperation{}, fmt.Errorf("encode section-retire diffs for %s: %w", owner, err)
+	}
+	var tb textbuf.Buffer
+	return ConfigOperation{
+		ID:    tb.Str(string(OperationSectionRetire)).Byte('-').Str(owner).String(),
+		Root:  root,
+		Owner: owner,
+		Type:  OperationSectionRetire,
+		Verb:  VerbDestroy,
+		Target: ResourceRef{
+			Kind: ResourceNetworkInstance,
+			Name: owner,
+		},
+		Params: ConfigOperationParams{
+			Config: encoded,
+		},
+	}, nil
+}
+
 // sectionApplyBucketProperty marks a synthesized SectionApplyNode that
 // activates one (owner, distance) routing bucket carrying explicit
 // network-instances rather than the whole owner in a single "{}" step.
@@ -200,11 +240,12 @@ func validateResourceRefs(op *ConfigOperation, refs []ResourceRef, declaration s
 }
 
 const (
-	ResourceInterface   = rpc.ResourceInterface
-	ResourceAddress     = rpc.ResourceAddress
-	ResourcePeer        = rpc.ResourcePeer
-	ResourceListener    = rpc.ResourceListener
-	ResourceStaticRoute = rpc.ResourceStaticRoute
+	ResourceInterface       = rpc.ResourceInterface
+	ResourceAddress         = rpc.ResourceAddress
+	ResourcePeer            = rpc.ResourcePeer
+	ResourceListener        = rpc.ResourceListener
+	ResourceStaticRoute     = rpc.ResourceStaticRoute
+	ResourceNetworkInstance = rpc.ResourceNetworkInstance
 )
 
 var errOperationRegistryInvalidInput = errors.New("operation registry invalid input")

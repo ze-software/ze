@@ -79,16 +79,17 @@ type reloadAcceptance struct {
 	// (txLock.setCancel). A scope that never entered owns no compensation,
 	// no removal and no place in the owner chain, so its abort has nothing
 	// to wait for.
-	entered        bool
-	accepted       bool
-	settled        bool
-	completeOnce   sync.Once
-	batches        []*reloadOperationBatch
-	finishDone     chan struct{}
-	finishErr      error
-	prepared       []configPrepared
-	filterRestore  *serverFilterRestore
-	managementUndo func(context.Context) error
+	entered         bool
+	accepted        bool
+	settled         bool
+	completeOnce    sync.Once
+	batches         []*reloadOperationBatch
+	finishDone      chan struct{}
+	finishErr       error
+	prepared        []configPrepared
+	filterRestore   *serverFilterRestore
+	managementUndo  func(context.Context) error
+	preTeardownUndo func(context.Context) error
 	// retired holds the processes that the restoration of this scope stopped.
 	retired map[*process.Process]bool
 	// told holds those that heard of the rejection before they stopped.
@@ -128,6 +129,58 @@ func (a *reloadAcceptance) runManagementUndo(ctx context.Context) error {
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), reloadCompletionBudget)
 	defer cancel()
 	return fn(bounded)
+}
+
+func (a *reloadAcceptance) setPreTeardownUndo(fn func(context.Context) error) {
+	if a == nil {
+		return
+	}
+	if fn == nil {
+		return
+	}
+	a.mu.Lock()
+	a.preTeardownUndo = fn
+	a.mu.Unlock()
+}
+
+func (a *reloadAcceptance) runPreTeardownUndo(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	fn := a.preTeardownUndo
+	a.preTeardownUndo = nil
+	a.mu.Unlock()
+	// refuse-by-default: guards compensateReload -- an unset pre-teardown undo slot means no pre-teardown hook ran or its undo already ran
+	if fn == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = a.lifetime
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), reloadCompletionBudget)
+	defer cancel()
+	return fn(bounded)
+}
+
+// RunPendingPreTeardownUndo executes and clears any recorded pre-teardown
+// undo closure attached to ctx's reload acceptance scope. Safe to call multiple
+// times; runs at most once.
+func (s *Server) RunPendingPreTeardownUndo(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
+	if pending == nil {
+		return nil
+	}
+	if pending.server != s {
+		return nil
+	}
+	return pending.runPreTeardownUndo(ctx)
 }
 
 // RunPendingManagementUndo executes and clears any recorded management-plane
@@ -223,6 +276,7 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 	a.accepted = accepted
 	if accepted {
 		a.managementUndo = nil
+		a.preTeardownUndo = nil
 	}
 	transactions := a.transactions
 	claimed, previous, entered := a.claimed, a.previous, a.entered
@@ -266,7 +320,7 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 		if claimed {
 			result = a.server.compensateReload(ctx)
 		} else {
-			result = a.runManagementUndo(ctx)
+			result = errors.Join(a.runManagementUndo(ctx), a.runPreTeardownUndo(ctx))
 		}
 		if result == nil && !a.server.reloadScopePendingBehind(a) {
 			a.complete(false)
@@ -688,6 +742,9 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 	if origin := verifyOriginFrom(ctx); origin != nil {
 		coordinator.SetVerifyOrigin(origin)
 	}
+	if preHook := preTeardownHookFrom(ctx); preHook != nil {
+		coordinator.SetPreTeardownHook(preHook)
+	}
 	if mgmtHook := managementApplyHookFrom(ctx); mgmtHook != nil {
 		coordinator.SetManagementApplyHook(mgmtHook)
 	}
@@ -777,6 +834,9 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 			})
 			if result.ManagementUndo != nil {
 				pending.managementUndo = result.ManagementUndo
+			}
+			if result.PreTeardownUndo != nil {
+				pending.preTeardownUndo = result.PreTeardownUndo
 			}
 			pending.mu.Unlock()
 		}
@@ -907,8 +967,68 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 		if err := validateOperationDeclarations(participants, operations); err != nil {
 			return nil, err
 		}
-		return append(operations, activations...), nil
+		removedInstances, err := networkinstance.RemovedOrTableChangedInstances(
+			config.PluginConfigMap(runningTree),
+			config.PluginConfigMap(candidateTree),
+		)
+		if err != nil {
+			return nil, fmt.Errorf("detect removed network instances: %w", err)
+		}
+		retireOps, err := buildPreTeardownRetireOps(participants, removedInstances)
+		if err != nil {
+			return nil, err
+		}
+		operations = append(operations, activations...)
+		return append(operations, retireOps...), nil
 	}
+}
+
+func buildPreTeardownRetireOps(participants []transaction.Participant, removed []networkinstance.Instance) ([]transaction.ConfigOperation, error) {
+	if len(removed) == 0 {
+		return nil, nil
+	}
+	var ops []transaction.ConfigOperation
+	for _, p := range participants {
+		if p.ActivateOnly {
+			continue
+		}
+		var retireRoots []string
+		seenRoot := make(map[string]struct{})
+		for _, decl := range p.ConfigOperations {
+			if decl.Decompose {
+				continue
+			}
+			if !slices.Contains(decl.Operations, transaction.OperationSectionRetire) {
+				continue
+			}
+			if _, ok := seenRoot[decl.Root]; ok {
+				continue
+			}
+			seenRoot[decl.Root] = struct{}{}
+			retireRoots = append(retireRoots, decl.Root)
+		}
+		if len(retireRoots) == 0 {
+			continue
+		}
+		sections := make([]rpc.ConfigDiffSection, 0, len(removed)*len(retireRoots))
+		for _, root := range retireRoots {
+			for _, inst := range removed {
+				sections = append(sections, rpc.ConfigDiffSection{
+					Root:            root,
+					NetworkInstance: inst.Name,
+					Table:           inst.TableID,
+					Interfaces:      slices.Clone(inst.Interfaces),
+					Removed:         "{}",
+				})
+			}
+		}
+		op, err := transaction.SectionRetireNode(p.Name, retireRoots[0], sections)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, op)
+	}
+	return ops, nil
 }
 
 // decomposeBudget bounds one answer of a plugin that plans its own operations. It
@@ -1446,6 +1566,9 @@ func validateOperationDeclarations(participants []transaction.Participant, opera
 	for i := range operations {
 		op := &operations[i]
 		if op.Type == transaction.OperationSectionApply {
+			return fmt.Errorf("plugin %s returned operation %s for root %s with the reserved type %s", op.Owner, op.ID, op.Root, op.Type)
+		}
+		if op.Type == transaction.OperationSectionRetire {
 			return fmt.Errorf("plugin %s returned operation %s for root %s with the reserved type %s", op.Owner, op.ID, op.Root, op.Type)
 		}
 		if !declaresOperation(participants, op) {

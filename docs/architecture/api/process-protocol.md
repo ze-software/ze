@@ -2816,6 +2816,7 @@ name.
 |-------|------|---------|
 | `kind` | `stop` or `restart` | How the daemon stops; each plugin decides what it means for its protocol |
 | `restart-cause` | `in-place` or `reboot` | On `restart` only: why the daemon restarts |
+| `network-instances` | `[]string` (optional) | Empty on whole-daemon stop/restart; non-empty on live-reload teardown of removed or table-rebound named network instances |
 | `deadline` | RFC 3339 time | This plugin's own deadline: after it the engine reads no answer from this plugin |
 
 Stage 1 declares the drain with two fields. `drain-budget` is the longest the
@@ -2847,17 +2848,32 @@ its failure policy runs, under the generation's context rather than the
 deadline, so an answer that arrives late is still read by the caller and
 dropped by nobody. When the round ends the engine names, in one warning, every
 plugin that did not answer by its deadline, and continues the teardown.
-<!-- source: internal/component/plugin/server/drain.go -- drainCaller, drainCaller.drainDeadline, DrainRound.Run, awaitDrainAnswer -->
+<!-- source: internal/component/plugin/server/drain.go -- drainCaller, drainCaller.drainDeadline, DrainRound.Run, BeginInstanceDrain, hasInstanceConfigRoot, awaitDrainAnswer -->
 <!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopDrainDeadline -->
 
 The SDK runs the handler on one long-lived drain worker per connection, never
 on the event loop, so the plugin keeps answering commands while its drain
 waits; the answer travels for the drain request's own ID, after later
-requests may already have been answered. The first stop-kind `drain` moves the
-worker to `stopping`, and the event loop refuses any later stop-kind `drain`
-on that connection at once, naming the plugin. `OnDrain` has signature
-`func(ctx context.Context, input rpc.DrainInput) error`; `ctx` ends when the
-connection closes.
+requests may already have been answered. Whole-daemon stops and live-reload
+instance teardowns share the worker with distinct lifetime rules:
+
+- **Instance-scoped drains (`len(input.NetworkInstances) > 0`):** run
+  repeatably across commits without moving `drainWorker` to `stopping`. When a
+  reload deletes or rebinds named network instances, `BeginInstanceDrain`
+  snapshots only live callers marked `instanceAware` (`hasInstanceConfigRoot`
+  on owned `network/instance/*/` roots excluding `ConfigReads`), keeping
+  unscoped host and management plugins out of per-VRF teardowns. If a
+  whole-daemon stop begins while an instance-scoped round is waiting, the
+  engine preempts the round (`Aborted: true`), cancels the plugin's scoped drain
+  context, and proceeds straight to daemon teardown without blocking shutdown.
+- **Whole-daemon drains (`len(input.NetworkInstances) == 0`):** the first
+  whole-daemon stop-kind `drain` moves `drainWorker` to `stopping`, cancels
+  any active instance-scoped handler first, and refuses any later whole-daemon
+  stop-kind `drain` on that connection at once, naming the plugin.
+
+`OnDrain` has signature `func(ctx context.Context, input rpc.DrainInput) error`;
+`ctx` ends when the connection closes or when whole-daemon shutdown preempts a
+scoped instance drain.
 <!-- source: pkg/plugin/sdk/sdk_drain.go -- OnDrain, drainWorker -->
 
 #### Who stops the plugin server

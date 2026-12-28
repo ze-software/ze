@@ -1017,6 +1017,120 @@ func (m *listenerMigrator) buildSSHChange(tree *zeconfig.Tree) (serviceChange, b
 	return sc, changed, nil
 }
 
+type closedInstanceService struct {
+	name   string
+	server Reconfigurable
+	closed []vrfnet.Endpoint
+}
+
+// closeRemovedInstanceListeners closes management and service listeners bound
+// to removed or table-rebound network instances before Zone 2 deletes VRF
+// devices and routing tables. Surviving and default-instance listeners remain
+// open. The returned undo closure is idempotent and restores the closed
+// endpoints (waiting for recreated VRF devices) onto whatever addresses each
+// server currently holds.
+func (m *listenerMigrator) closeRemovedInstanceListeners(ctx context.Context, removed []string) (func(context.Context) error, error) {
+	if m == nil {
+		return func(context.Context) error { return nil }, nil
+	}
+	if len(removed) == 0 {
+		return func(context.Context) error { return nil }, nil
+	}
+	removedSet := make(map[string]bool, len(removed))
+	for _, name := range removed {
+		if name == "" {
+			continue
+		}
+		if name == networkinstance.DefaultName {
+			continue
+		}
+		removedSet[name] = true
+	}
+	if len(removedSet) == 0 {
+		return func(context.Context) error { return nil }, nil
+	}
+
+	var applied []closedInstanceService
+	for _, service := range migratedServices {
+		server := service.server(m)
+		if server == nil {
+			continue
+		}
+		current := server.Addresses()
+		var kept []vrfnet.Endpoint
+		var closed []vrfnet.Endpoint
+		for _, ep := range current {
+			scope := ep.Scope()
+			if !scope.IsDefault() && removedSet[scope.Name()] {
+				closed = append(closed, ep)
+				continue
+			}
+			kept = append(kept, ep)
+		}
+		if len(closed) == 0 {
+			continue
+		}
+		m.log().Info("closing removed instance listeners", "service", service.name, "addrs", endpointTexts(closed))
+		if err := server.Reconfigure(listenContext(ctx), kept); err != nil {
+			rbErr := m.restoreClosedInstanceServices(ctx, applied)
+			return func(context.Context) error { return nil }, errors.Join(fmt.Errorf("close %s listeners: %w", service.name, err), rbErr)
+		}
+		m.reportClosedListeners(service.name, closed)
+		applied = append(applied, closedInstanceService{
+			name:   service.name,
+			server: server,
+			closed: closed,
+		})
+	}
+	if len(applied) == 0 {
+		return func(context.Context) error { return nil }, nil
+	}
+	return func(rbCtx context.Context) error {
+		return m.restoreClosedInstanceServices(rbCtx, applied)
+	}, nil
+}
+
+func (m *listenerMigrator) restoreClosedInstanceServices(ctx context.Context, applied []closedInstanceService) error {
+	if len(applied) == 0 {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var errs []error
+	for _, item := range slices.Backward(applied) {
+		current := item.server.Addresses()
+		seen := make(map[string]bool, len(current)+len(item.closed))
+		merged := make([]vrfnet.Endpoint, 0, len(current)+len(item.closed))
+		for _, ep := range current {
+			key := ep.String()
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			merged = append(merged, ep)
+		}
+		added := 0
+		for _, ep := range item.closed {
+			key := ep.String()
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			merged = append(merged, ep)
+			added++
+		}
+		if added == 0 {
+			continue
+		}
+		m.log().Warn("rolling back closed instance listeners", "service", item.name, "addr", endpointTexts(item.closed), "code", pluginserver.CodeDoctorConfigReloadRefused)
+		if err := item.server.Reconfigure(vrffollow.WithWait(ctx), merged); err != nil {
+			errs = append(errs, fmt.Errorf("rollback %s closed listeners: %w", item.name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // reloadSSHListener migrates ONLY the SSH listener at the Zone 2 -> 3
 // management boundary, returning an undo closure that restores the prior SSH
 // listen addresses on rollback.

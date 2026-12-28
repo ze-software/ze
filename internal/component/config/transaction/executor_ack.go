@@ -86,6 +86,9 @@ func owners(ops []ConfigOperation) []string {
 		if IsSectionApply(op) {
 			continue
 		}
+		if IsSectionRetire(op) {
+			continue
+		}
 		if op.Owner == "" {
 			continue
 		}
