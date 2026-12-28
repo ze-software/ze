@@ -42,6 +42,7 @@ func (s *stubVersionService) Stop(string, string) (install.StoppedService, error
 	return nil, errors.New("unused in version tests")
 }
 func (s *stubVersionService) Uninstall(string, string) int      { return 0 }
+func (s *stubVersionService) PurgeAccount() int                 { return 0 }
 func (s *stubVersionService) Running() (bool, error)            { return s.running, s.runningErr }
 func (s *stubVersionService) ActiveExecutable() (string, error) { return s.activeExe, s.activeErr }
 func (s *stubVersionService) UnitStarting(string) (string, error) {

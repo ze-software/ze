@@ -1,6 +1,6 @@
 # Systemd Service Management Plugin (`internal/plugins/systemd`)
 
-Owns `ze install systemd` and `ze uninstall systemd`: generating, verifying, installing, enabling, disabling, and removing the Ze systemd service unit, native binary ownership and trust checks, and the systemd service readiness doctor check. Does not own the top-level `ze install` / `ze uninstall` dispatcher (`cmd/ze/install/`, `cmd/ze/uninstall/`) or the daemon's own signal/drain handler (`cmd/ze/hub/`).
+Owns `ze install systemd` and `ze uninstall systemd`: generating, verifying, installing, enabling, disabling, and removing the Ze systemd service unit (`ze.service`) and single-source VPP dataplane unit setup (`ze-vpp@.service`, polkit authorization rule, `tmpfiles.d`, and `/dev/vhost-net` udev ACL fragment), native binary ownership and trust checks, and the systemd service readiness doctor check. Does not own the top-level `ze install` / `ze uninstall` dispatcher (`cmd/ze/install/`, `cmd/ze/uninstall/`) or the daemon's own signal/drain handler (`cmd/ze/hub/`).
 
 ## Primary design document (read first)
 

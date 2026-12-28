@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/version"
 )
 
 const (
@@ -49,10 +50,12 @@ type serviceOps interface {
 	lstat(string) (fs.FileInfo, error)
 	readFile(string) ([]byte, error)
 	readDir(string) ([]os.DirEntry, error)
+	mkdirAll(string, fs.FileMode) error
 	owner(fs.FileInfo) (uint32, error)
 	lookupUserUID(string) (uint32, bool, error)
 	writeFile(string, []byte, fs.FileMode) error
 	remove(string) error
+	removeAll(string) error
 	run(string, ...string) error
 	output(string, ...string) ([]byte, error)
 	transferOwnership(string, string, string) error
@@ -66,6 +69,18 @@ type serviceRuntime struct {
 	ops        serviceOps
 	unitPath   string
 	binaryPath string
+	vppSetup   *VPPSetupLayout
+}
+
+func (rt *serviceRuntime) vppSetupLayout(launcherPath string) VPPSetupLayout {
+	if rt.vppSetup != nil {
+		layout := *rt.vppSetup
+		if layout.LauncherPath == "" {
+			layout.LauncherPath = launcherPath
+		}
+		return layout
+	}
+	return StandaloneVPPSetupLayout(launcherPath)
 }
 
 type realServiceOps struct {
@@ -191,6 +206,10 @@ func (r realServiceOps) readFile(path string) ([]byte, error) {
 
 func (r realServiceOps) readDir(path string) ([]os.DirEntry, error) { return os.ReadDir(path) }
 
+func (r realServiceOps) mkdirAll(path string, perm fs.FileMode) error {
+	return os.MkdirAll(path, perm)
+}
+
 func (r realServiceOps) writeFile(path string, data []byte, perm fs.FileMode) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".ze-unit-*.tmp")
@@ -227,6 +246,8 @@ func (r realServiceOps) writeFile(path string, data []byte, perm fs.FileMode) er
 }
 
 func (r realServiceOps) remove(path string) error { return os.Remove(path) }
+
+func (r realServiceOps) removeAll(path string) error { return os.RemoveAll(path) }
 
 func (r realServiceOps) run(name string, args ...string) error {
 	cmd := exec.CommandContext(context.Background(), name, args...) // #nosec G204 - command names and args are fixed by service handlers
@@ -266,10 +287,12 @@ func (r realServiceOps) transferOwnership(path, username, groupname string) erro
 	return storage.TransferOwnership(path, uid, gid)
 }
 
-// chownTree transfers ownership of root and its non-symlink descendants to
+// chownTree transfers ownership of root and its non-symlink descendants (plus
+// safe intra-bundle relative symlinks inside <release>/vpp/runtime) to
 // username:groupname without creating store lock files. Used for the Ze home
 // (<prefix>/lib/ze) so the ze user can stage and install new version
-// directories (Q-3 (a), AC-53). Symlinks anywhere under root are refused.
+// directories (Q-3 (a), AC-53). Symlinks outside vpp/runtime or escaping it
+// are refused.
 func (r realServiceOps) chownTree(root, username, groupname string) error {
 	uid, gid, err := lookupUserAndGroup(username, groupname)
 	if err != nil {
@@ -280,10 +303,55 @@ func (r realServiceOps) chownTree(root, username, groupname string) error {
 			return walkErr
 		}
 		if entry.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("refusing to chown symbolic link %s", path)
+			if safeErr := checkSafeBundleSymlink(root, path); safeErr != nil {
+				return fmt.Errorf("refusing to chown symbolic link %s: %w", path, safeErr)
+			}
 		}
-		return os.Lchown(path, uid, gid) //nolint:gosec // G122: symlinks are rejected above and zeHome is verified symlink-free by trustedExecutable before chown
+		return os.Lchown(path, uid, gid) //nolint:gosec // G122: unsafe symlinks are rejected above and os.Lchown never follows symlinks
 	})
+}
+
+func checkSafeBundleSymlink(root, path string) error {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) < 4 {
+		return errors.New("outside version runtime directory")
+	}
+	if !version.IsValidRelease(parts[0]) {
+		return errors.New("invalid release directory")
+	}
+	if parts[1] != "vpp" {
+		return errors.New("outside vpp directory")
+	}
+	if parts[2] != "runtime" {
+		return errors.New("outside vpp/runtime directory")
+	}
+	target, err := os.Readlink(path)
+	if err != nil {
+		return err
+	}
+	if target == "" {
+		return errors.New("empty symlink target")
+	}
+	if filepath.IsAbs(target) {
+		return errors.New("absolute symlink target")
+	}
+	runtimeRoot := filepath.Join(root, parts[0], "vpp", "runtime")
+	dest := filepath.Clean(filepath.Join(filepath.Dir(path), target))
+	destRel, err := filepath.Rel(runtimeRoot, dest)
+	if err != nil {
+		return err
+	}
+	if destRel == ".." {
+		return errors.New("symlink target escapes vpp/runtime")
+	}
+	if strings.HasPrefix(destRel, "../") {
+		return errors.New("symlink target escapes vpp/runtime")
+	}
+	return nil
 }
 
 func lookupUserAndGroup(username, groupname string) (uid, gid int, err error) {

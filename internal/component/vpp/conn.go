@@ -47,7 +47,7 @@ func NewConnector(apiSocket string) *Connector {
 // Does NOT hold the mutex during the blocking wait.
 func (c *Connector) Connect(ctx context.Context, maxAttempts int, retryInterval time.Duration) error {
 	return c.connect(ctx, maxAttempts, retryInterval, func(ctx context.Context) (connectorConnection, error) {
-		connection, err := connectVPPOnce(ctx, c.socket)
+		connection, err := connectVPPOnceFn(ctx, c.socket)
 		if err != nil {
 			return nil, err
 		}

@@ -147,7 +147,7 @@ func defaultRunUnpackChild(ctx context.Context, destDir string) error {
 	if err != nil {
 		return fmt.Errorf("locate running ze binary for VPP unpack: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, exe, componentVPP, "runtime", "unpack", "--dest", destDir) //nolint:gosec // G204: invokes current ze binary to unpack embedded bundle.
+	cmd := exec.CommandContext(ctx, exe, componentVPP, "bundle", "unpack", "--dest", destDir) //nolint:gosec // G204: invokes current ze binary to unpack embedded bundle.
 	out, err := cmd.CombinedOutput()
 	trimmed := strings.TrimSpace(string(out))
 	if err == nil {
@@ -568,6 +568,16 @@ func raiseBundleRefusalReport(refusal *bundleRefusalError) {
 			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
 		logger().Error("vpp: bundle write failed, leaving VPP stopped",
 			"code", doctorVPPFilesWriteCode, "fix", refusal.Fix, "error", refusal.Error())
+	case doctorVPPUnitMissingCode:
+		report.RaiseWarningFix(processReportSource, doctorVPPUnitMissingCode, componentVPP,
+			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
+		logger().Error("vpp: systemd template unit missing, leaving VPP stopped",
+			"code", doctorVPPUnitMissingCode, "fix", refusal.Fix, "error", refusal.Error())
+	case doctorVPPUnitControlCode:
+		report.RaiseWarningFix(processReportSource, doctorVPPUnitControlCode, componentVPP,
+			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})
+		logger().Error("vpp: systemd unit control via polkit unavailable, leaving VPP stopped",
+			"code", doctorVPPUnitControlCode, "fix", refusal.Fix, "error", refusal.Error())
 	default:
 		report.RaiseWarningFix(processReportSource, doctorVPPBundleDamagedCode, componentVPP,
 			refusal.Message, refusal.Fix, map[string]any{reportDetailErrorKey: refusal.Error()})

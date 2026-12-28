@@ -472,13 +472,45 @@ func (f *fakeServiceOps) readDir(path string) ([]os.DirEntry, error) {
 	return entries, nil
 }
 
-func (f *fakeServiceOps) writeFile(path string, data []byte, _ fs.FileMode) error {
+func (f *fakeServiceOps) mkdirAll(path string, perm fs.FileMode) error {
+	f.files[path] = ""
+	f.statModes[path] = os.ModeDir | perm
+	return nil
+}
+
+func (f *fakeServiceOps) writeFile(path string, data []byte, perm fs.FileMode) error {
 	f.files[path] = string(data)
+	if perm != 0 {
+		f.statModes[path] = perm
+	}
 	return nil
 }
 
 func (f *fakeServiceOps) remove(path string) error {
+	if _, ok := f.files[path]; !ok {
+		return os.ErrNotExist
+	}
 	delete(f.files, path)
+	delete(f.statModes, path)
+	return nil
+}
+
+func (f *fakeServiceOps) removeAll(path string) error {
+	delete(f.files, path)
+	delete(f.statModes, path)
+	delete(f.directories, path)
+	prefix := path + "/"
+	for k := range f.files {
+		if strings.HasPrefix(k, prefix) {
+			delete(f.files, k)
+			delete(f.statModes, k)
+		}
+	}
+	for k := range f.directories {
+		if strings.HasPrefix(k, prefix) {
+			delete(f.directories, k)
+		}
+	}
 	return nil
 }
 
@@ -498,6 +530,9 @@ func (f *fakeServiceOps) output(name string, args ...string) ([]byte, error) {
 	}
 	if out, ok := f.outputs[call]; ok {
 		return []byte(out), nil
+	}
+	if call == "systemctl list-units --plain --no-legend --all "+vppUnitPrefix+"*"+vppUnitSuffix {
+		return []byte(""), nil
 	}
 	if call == "systemctl show --property=LoadState --property=FragmentPath --property=DropInPaths ze.service" {
 		fragment := ""

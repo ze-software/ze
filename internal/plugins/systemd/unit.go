@@ -51,6 +51,10 @@ const stopKillMode = "mixed"
 // WritableZeHome, when non-empty on standalone /usr/local installs (never on
 // /usr package installs), emits ReadWritePaths=<WritableZeHome> so the ze
 // service user can install new version directories under ProtectSystem=true.
+// PackageVPPRuntimeDir, when non-empty on /usr package installs (never reusing
+// WritableZeHome), emits ReadWritePaths=<PackageVPPRuntimeDir> for
+// /usr/lib/ze/<release>/vpp while keeping root ownership of the release
+// directory and binary so LoadKernelModulesPreStep stays admitted.
 // LoadKernelModulesPreStep is an explicit fail-closed opt-in (false by default)
 // that emits the root-privileged kernel-module loading pre-step before
 // ExecStart and SIGHUP ExecReload. It MUST ONLY be set for root-owned /usr
@@ -61,6 +65,7 @@ type UnitSpec struct {
 	BinaryPath               string
 	ConfigDir                string
 	WritableZeHome           string
+	PackageVPPRuntimeDir     string
 	LoadKernelModulesPreStep bool
 }
 
@@ -184,6 +189,10 @@ func BuildUnitFile(spec UnitSpec) string {
 	if spec.WritableZeHome != "" {
 		b.Str("ReadWritePaths=")
 		b.Str(spec.WritableZeHome)
+		b.Byte('\n')
+	} else if spec.PackageVPPRuntimeDir != "" {
+		b.Str("ReadWritePaths=")
+		b.Str(spec.PackageVPPRuntimeDir)
 		b.Byte('\n')
 	}
 	b.Str("ProtectHome=true\n")

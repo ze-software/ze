@@ -402,12 +402,18 @@ backtick, or a glob character.
 `ze install systemd` requires `<config-dir>/database/` and refuses while another
 process owns the store. It creates the `ze` user and group if missing,
 recursively transfers the store to `ze:ze`, transfers `/usr/local/lib/ze` to
-`ze:ze` on standalone installs, writes `/etc/systemd/system/ze.service`, runs
-`systemctl daemon-reload`, and enables the service. Storage ownership is strict
+`ze:ze` on standalone installs, writes `/etc/systemd/system/ze.service` along
+with the VPP runtime setup (`ze-vpp@.service`, `/etc/polkit-1/rules.d/50-ze-vpp.rules`,
+`/etc/tmpfiles.d/ze-vpp.conf`, `/usr/local/libexec/ze-vhost-net.tmpfiles`, and
+`/etc/udev/rules.d/99-ze-vhost-net.rules`), runs `systemd-tmpfiles --create`,
+reloads udev, runs `systemctl daemon-reload`, and enables `ze.service` (leaving
+`ze-vpp@.service` disabled until Ze starts an instance). Storage ownership is strict
 even for root: after transfer, offline maintenance runs as `ze` with the daemon
 stopped. Use `--dry-run` to print the unit file without root or systemd,
 `--config <dir>` to override its config directory, `--force` to overwrite an
 existing unit, and `--start` to start the service after enabling it.
+<!-- source: internal/plugins/systemd/cmd_install.go -- serviceRuntime.cmdInstall, serviceRuntime.installVPPSetup -->
+<!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPUnitFile, BuildVPPPolkitRule, BuildVPPTmpfiles, BuildVPPVhstUdevRule -->
 
 The unit sets `XDG_RUNTIME_DIR=/run/ze`. Systemd creates that directory for
 the `ze` account. Keep write access with the service account. To use stored
@@ -525,10 +531,14 @@ sudo ze uninstall all
 holds the store of this prefix (`/etc/ze` for `/usr/local`). It does not find a
 manual daemon that uses another configuration directory, so stop such a daemon
 yourself. A refusal changes nothing and ends with `sudo systemctl stop ze.service`. Once stopped,
-ordinary removal removes the service unit, every version directory under
-`<prefix>/lib/ze/`, and `<prefix>/bin/ze`, while keeping `/etc/ze`, credentials,
-and the `ze` service account. Pass `--purge` only when `/etc/ze` should also be
-removed.
+ordinary removal stops any active `ze-vpp@<release>.service` instances, returns
+any recorded DPDK cards, removes `ze.service`, `ze-vpp@.service`, the VPP
+polkit/tmpfiles/udev setup and runtime directories (`/run/ze-vpp`, `/var/log/ze-vpp`,
+`/run/ze-vpp-cards`), every version directory under `<prefix>/lib/ze/` (both
+`ze` and unpacked `vpp/` files), and `<prefix>/bin/ze`, while keeping `/etc/ze`,
+credentials, and the `ze` service account. Pass `--purge` to also remove `/etc/ze`
+and remove user and group `ze` last after all VPP processes have stopped and
+all files are gone.
 
 The default `/usr/local` prefix shares `/etc/ze` with distribution packages.
 Standalone installation and purge refuse while a package owns that shared

@@ -423,6 +423,8 @@ host-tuning and DPDK readiness checks in `post-config`, and its
 
 | Check | Reports | Codes |
 |-------|---------|-------|
+| `vpp-bundle` | missing VPP runtime bundle in Ze folder, identity mismatch, altered/unlisted/missing file checksums, or unpack disk-space / read-only write errors | `doctor-vpp-bundle-missing`, `doctor-vpp-bundle-mismatch`, `doctor-vpp-bundle-damaged`, `doctor-vpp-files-write` |
+| `vpp-unit` | missing `ze-vpp@.service` template unit, missing polkit rule or polkit `< 0.106` unit control, Ze VPP running outside `ze-vpp@<release>.service`, or foreign VPP on Ze API socket | `doctor-vpp-unit-missing`, `doctor-vpp-unit-control`, `doctor-vpp-outside-unit`, `doctor-vpp-not-ours` |
 | `vpp-hugepages` | missing, clamped, or insufficient boot-time hugepage reservations (per-node on multi-socket systems, global on single-node systems) | `doctor-vpp-hugepages` |
 | `vpp-cpu-isolation` | VPP workers pinned to unisolated CPUs, unknown isolation, or zero CPUs left for Linux | `doctor-vpp-cpu-isolation` |
 | `vpp-numa-alignment` | DPDK PCI NICs and VPP workers spanning different NUMA nodes, or active `kernel.numa_balancing` on multi-node hosts | `doctor-vpp-numa-alignment` |

@@ -607,9 +607,17 @@ is an explicit fail-closed opt-in (false by default, and ignored whenever
 `BuildUnitFile` emits `ExecStartPre=+<binary> kernel module load` and a
 matching `ExecReload=+<binary> kernel module load` line before SIGHUP (derived
 from `KernelModuleLoadCommand`), leaving `User=ze`, `Group=ze`,
-`privilege.DaemonCapabilities()`, and `NoNewPrivileges=true` unchanged.
+`privilege.DaemonCapabilities()`, and `NoNewPrivileges=true` unchanged. A
+separate `UnitSpec.PackageVPPRuntimeDir` field supplies `ReadWritePaths=/usr/lib/ze/<release>/vpp`
+without setting `WritableZeHome`, so `/usr` packages can unpack the VPP bundle
+as `ze` inside `<release>/vpp` while keeping the release directory and `ze`
+binary root-owned and preserving the root kernel-module pre-step.
 Standalone `/usr/local` units omit the root pre-step so a `ze`-writable version
-tree is never executed as root. Generated `ze.service` units
+tree is never executed as root. From the same single source (`vppunit.go`),
+`ze install systemd` (and Linux packages) also install `ze-vpp@.service`,
+`50-ze-vpp.rules` (authorizing user `ze` to manage `ze-vpp@<YY.WW.DR>.service`
+instances via polkit), `ze-vpp.conf` (`tmpfiles.d`), and `/dev/vhost-net`
+udev/tmpfiles ACL configuration without granting broad `/dev/vfio` access. Generated `ze.service` units
 set `TimeoutStopSec=90` (derived from `rpc.DrainCeilingSeconds +
 rpc.DrainTeardownMarginSeconds`: 60 s drain ceiling plus 30 s teardown margin)
 and `KillMode=mixed` so systemd sends `SIGTERM` to `ze` alone rather than
@@ -657,11 +665,13 @@ overrides, arbitrary execution hooks (`ExecStartPre`, `ExecStartPost`,
 alternate configuration arguments refuse the native path before mutation. Ze's
 exact `KernelModuleLoadCommand` pre-step (`ExecStartPre=+` and first
 `ExecReload=+` before SIGHUP) is admitted only for verified root-owned `/usr`
-package installs (`/usr/bin/ze` with root-owned `/usr/lib/ze` and no
-`ReadWritePaths` override), never for `/usr/local` standalone installs. Their
+package installs (`/usr/bin/ze` with root-owned `/usr/lib/ze` and either no
+`ReadWritePaths` override or a single `ReadWritePaths=/usr/lib/ze/<release>/vpp`
+matching `version.IsValidRelease`), never for `/usr/local` standalone installs. Their
 administrator policy remains unchanged.
-<!-- source: internal/plugins/systemd/native_unit.go -- nativeService.effectiveUnit, validateNativePolicy, admitsKernelModulePreStep -->
+<!-- source: internal/plugins/systemd/native_unit.go -- nativeService.effectiveUnit, validateNativePolicy, admitsKernelModulePreStep, isValidPackageVPPRuntimePath -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.compatibleUnit -->
+<!-- source: internal/plugins/systemd/vppunit.go -- VPPSetupLayout, BuildVPPUnitFile, BuildVPPPolkitRule, BuildVPPTmpfiles, BuildVPPVhstUdevRule -->
 <!-- source: internal/plugins/systemd/doctor.go -- parseServiceUnit -->
 
 Complete removal (`ze uninstall all`) never stops a running service. It checks
@@ -669,8 +679,13 @@ Complete removal (`ze uninstall all`) never stops a running service. It checks
 before making any change: while `ze.service` is active it refuses, leaves the
 service and all files untouched, and prints `sudo systemctl stop ze.service` on
 its last line; while a manual daemon holds the store lock of this prefix it
-refuses with the stop command. Once stopped, Go removes the systemd unit and preserves `/etc/ze`
-and the service account unless `--purge` is passed, and the launcher removes
+refuses with the stop command. Once stopped, Go stops any active
+`ze-vpp@<release>.service` instances, returns any cards recorded under
+`/run/ze-vpp-cards`, removes `ze.service`, `ze-vpp@.service`, the polkit/tmpfiles/udev
+VPP files, and `/run/ze-vpp`, `/run/ze-vpp-cards`, `/var/log/ze-vpp`, preserving
+`/etc/ze` and the service account unless `--purge` is passed (in which case
+`<release>/vpp` directories and `/etc/ze` are removed and `NativeService.PurgeAccount`
+removes the `ze` user and group last), and the launcher removes
 every version directory (atomically renamed to `.removing-*` first) and then
 itself. The launcher deletes only its own prefix, so `--prefix` defaults to the
 one the running version is installed under. A version refuses any other prefix and

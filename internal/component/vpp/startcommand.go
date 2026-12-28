@@ -22,15 +22,15 @@ import (
 )
 
 const (
-	vppRuntimeSub        = "runtime"
+	vppRuntimeSub        = "bundle"
 	vppRuntimeExecSub    = "exec"
 	vppRuntimeUnpackSub  = "unpack"
-	vppRuntimeExecPath   = "vpp runtime exec"
-	vppRuntimeUnpackPath = "vpp runtime unpack"
+	vppRuntimeExecPath   = "vpp bundle exec"
+	vppRuntimeUnpackPath = "vpp bundle unpack"
 )
 
 // StartRecord records the identity of the VPP process started through
-// `ze vpp runtime exec` so Ze correlates the API socket via SO_PEERPIDFD
+// `ze vpp bundle exec` so Ze correlates the API socket via SO_PEERPIDFD
 // without reading /proc/<pid>/exe.
 type StartRecord struct {
 	PID            int    `json:"pid"`
@@ -60,8 +60,8 @@ func runVPPCommand(args []string, stdout, stderr io.Writer) int {
 	if sub != vppRuntimeSub {
 		writeVPPOperErr(stderr, opererr.New(
 			"unknown vpp subcommand "+strconv.Quote(sub),
-			"only 'runtime' is supported under 'ze vpp'",
-			"ze vpp runtime exec",
+			"only 'bundle' is supported under 'ze vpp'",
+			"ze vpp bundle exec",
 		))
 		writeVPPUsage(stderr)
 		return 1
@@ -86,9 +86,9 @@ func runVPPRuntime(args []string, stdout, stderr io.Writer) int {
 		return runVPPRuntimeUnpack(args[1:], stdout, stderr)
 	default:
 		writeVPPOperErr(stderr, opererr.New(
-			"unknown vpp runtime action "+strconv.Quote(action),
-			"only 'exec' and 'unpack' are supported under 'ze vpp runtime'",
-			"ze vpp runtime exec",
+			"unknown vpp bundle action "+strconv.Quote(action),
+			"only 'exec' and 'unpack' are supported under 'ze vpp bundle'",
+			"ze vpp bundle exec",
 		))
 		writeVPPRuntimeUsage(stderr)
 		return 1
@@ -122,8 +122,8 @@ func runVPPRuntimeExec(args []string, stdout, stderr io.Writer) int {
 	if fs.NArg() > 0 {
 		writeVPPOperErr(stderr, opererr.New(
 			"unexpected argument "+strconv.Quote(fs.Arg(0)),
-			"ze vpp runtime exec accepts only --config, --start-record, and --bundle-dir flags",
-			"ze vpp runtime exec --config /run/ze-vpp/startup.conf",
+			"ze vpp bundle exec accepts only --config, --start-record, and --bundle-dir flags",
+			"ze vpp bundle exec --config /run/ze-vpp/startup.conf",
 		))
 		return 1
 	}
@@ -320,8 +320,8 @@ func runVPPRuntimeUnpack(args []string, stdout, stderr io.Writer) int {
 	if fs.NArg() > 0 {
 		writeVPPOperErr(stderr, opererr.New(
 			"unexpected argument "+strconv.Quote(fs.Arg(0)),
-			"ze vpp runtime unpack accepts only --dest <dir>",
-			"ze vpp runtime unpack --dest /usr/lib/ze/vpp",
+			"ze vpp bundle unpack accepts only --dest <dir>",
+			"ze vpp bundle unpack --dest /usr/lib/ze/vpp",
 		))
 		return 1
 	}
@@ -386,17 +386,17 @@ func writeVPPOperErr(w io.Writer, err error) {
 }
 
 func writeVPPUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp runtime <exec|unpack> [flags]")
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|unpack> [flags]")
 }
 
 func writeVPPRuntimeUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp runtime <exec|unpack> [flags]")
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|unpack> [flags]")
 }
 
 func writeVPPRuntimeExecUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp runtime exec [--config <path>] [--start-record <path>] [--bundle-dir <dir>]")
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle exec [--config <path>] [--start-record <path>] [--bundle-dir <dir>]")
 }
 
 func writeVPPRuntimeUnpackUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp runtime unpack [--dest <dir>]")
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle unpack [--dest <dir>]")
 }

@@ -483,3 +483,56 @@ func TestValidateNativePolicyKernelModulePreStep(t *testing.T) {
 		}
 	})
 }
+
+// TestPackageUnitPreservesKernelModulePreStep verifies AC-37: a dedicated
+// UnitSpec field for /usr/lib/ze/<release>/vpp preserves emitKernelModulePreStep
+// and admitsKernelModulePreStep on /usr package installs while continuing to
+// refuse WritableZeHome or arbitrary ReadWritePaths alongside the root pre-step.
+//
+// VALIDATES: spec-vpp-embedded-runtime AC-37.
+// PREVENTS: reusing WritableZeHome on package installs and accidentally dropping
+// the root kernel-module pre-step, or admitting arbitrary writable paths.
+func TestPackageUnitPreservesKernelModulePreStep(t *testing.T) {
+	const pkgBinary = "/usr/bin/ze"
+	const vppDir = "/usr/lib/ze/26.50.31/vpp"
+
+	unit := BuildUnitFile(UnitSpec{
+		BinaryPath:               pkgBinary,
+		ConfigDir:                "/etc/ze",
+		PackageVPPRuntimeDir:     vppDir,
+		LoadKernelModulesPreStep: true,
+	})
+	assertContains(t, unit, "ExecStartPre=+"+pkgBinary+" kernel module load\n")
+	assertContains(t, unit, "ExecReload=+"+pkgBinary+" kernel module load\n")
+	assertContains(t, unit, "ReadWritePaths="+vppDir+"\n")
+	if err := validateNativePolicy([]byte(unit), pkgBinary, "/etc/ze", true); err != nil {
+		t.Fatalf("package unit with PackageVPPRuntimeDir refused: %v", err)
+	}
+
+	// Unverified root ownership still refuses the pre-step even with valid path.
+	if err := validateNativePolicy([]byte(unit), pkgBinary, "/etc/ze", false); err == nil {
+		t.Fatal("unverified /usr package pre-step with PackageVPPRuntimeDir admitted")
+	}
+
+	// Invalid ReadWritePaths beside the root pre-step MUST be refused.
+	badPaths := []string{
+		"/usr/lib/ze",
+		"/usr/lib/ze/26.50.31",
+		"/usr/lib/ze/26.50.31/vpp/extra",
+		"/usr/lib/ze/dev/vpp",
+		"/usr/lib/ze/../local/lib/ze/26.50.31/vpp",
+		"/usr/local/lib/ze/26.50.31/vpp",
+		"/usr/lib/ze/26.50.31/vpp /usr/lib/ze/26.50.32/vpp",
+	}
+	basePkgUnit := BuildUnitFile(UnitSpec{
+		BinaryPath:               pkgBinary,
+		ConfigDir:                "/etc/ze",
+		LoadKernelModulesPreStep: true,
+	})
+	for _, bad := range badPaths {
+		candidate := basePkgUnit + "\n[Service]\nReadWritePaths=" + bad + "\n"
+		if err := validateNativePolicy([]byte(candidate), pkgBinary, "/etc/ze", true); err == nil {
+			t.Errorf("admitted unsafe ReadWritePaths=%q alongside root pre-step", bad)
+		}
+	}
+}

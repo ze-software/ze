@@ -20,11 +20,17 @@ import (
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/ze-software/ze/internal/appliance"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/gaterun"
+	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
+	"github.com/ze-software/ze/internal/plugins/systemd"
 )
 
 const (
@@ -39,11 +45,14 @@ const (
 	vppUnitGuestKey      = "guest"
 	vppUnitMemoryMiB     = "2048"
 	vppUnitCPUs          = "2"
-	vppUnitBundlePath    = "/usr/lib/ze/" + vppUnitRelease + "/vpp/runtime"
+	vppUnitPrefix        = "/usr/local"
+	vppUnitLauncherPath  = vppUnitPrefix + "/bin/ze"
+	vppUnitVersionDir    = vppUnitPrefix + "/lib/ze/" + vppUnitRelease
+	vppUnitBinaryPath    = vppUnitVersionDir + "/ze"
+	vppUnitBundlePath    = vppUnitVersionDir + "/vpp/runtime"
 	vppUnitRunDir        = "/run/ze-vpp"
 	vppUnitLogDir        = "/var/log/ze-vpp"
 	vppUnitCardsDir      = "/run/ze-vpp-cards"
-	vppUnitStartHelper   = "/usr/local/libexec/ze-vpp-start"
 	vppUnitVhostTmpfiles = "/usr/local/libexec/ze-vhost-net.tmpfiles"
 	vppUnitCidataMeta    = "meta-data"
 	vppUnitCidataUser    = "user-data"
@@ -55,7 +64,7 @@ const (
 const (
 	ubuntuImageDir   = "https://cloud-images.ubuntu.com/releases/noble/release-20261213/"
 	vppUnitCapsWant  = "0000000000007000"
-	vppUnitPolkitRx  = `^ze-vpp@[0-9]{2}\.(0[1-9]|[1-4][0-9]|5[0-3])\.[1-7][0-9]\.service$`
+	vppUnitPolkitRx  = systemd.VPPPolkitUnitPattern
 	vppUnitBootWait  = 3 * time.Minute
 	vppUnitWorkLimit = 10 * time.Minute
 )
@@ -425,7 +434,11 @@ func (r *Run) ensureUbuntuImage(ctx context.Context, pin ubuntuImagePin, rerun s
 }
 
 func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, guest, archivePath string, manifest *programbundle.Manifest, report *VPPUnitGuestReport) error {
-	if err := r.provisionGuestSystemd(ctx, session, archivePath, manifest, report); err != nil {
+	zeBytes, err := r.buildVPPUnitGuestZe(ctx)
+	if err != nil {
+		return err
+	}
+	if err := r.provisionGuestSystemd(ctx, session, archivePath, manifest, zeBytes, report); err != nil {
 		return err
 	}
 
@@ -444,6 +457,9 @@ func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, gu
 	if err := r.verifyRebootPersistence(ctx, session, report); err != nil {
 		return err
 	}
+	if err := r.verifyUninstallCleanup(ctx, session, zeBytes, report); err != nil {
+		return err
+	}
 	for i := range report.Checks {
 		if report.Checks[i].Verdict != RunVerdictPass {
 			if report.Reason == "" {
@@ -454,6 +470,32 @@ func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, gu
 	}
 	report.Verdict = RunVerdictPass
 	return nil
+}
+
+func (r *Run) buildVPPUnitGuestZe(ctx context.Context) ([]byte, error) {
+	if _, err := yangglue.EnsureBuildCache(ctx, r.Tree); err != nil {
+		return nil, fmt.Errorf("prepare YANG glue cache for vpp-unit guest ze: %w", err)
+	}
+	tags, err := repofeaturetags.DaemonBuildTags(r.Tree, repofeaturetags.DaemonBase)
+	if err != nil {
+		return nil, fmt.Errorf("resolve daemon build tags for vpp-unit guest ze: %w", err)
+	}
+	tc, err := gotoolchain.New(r.Tree)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Go toolchain for vpp-unit guest ze: %w", err)
+	}
+	tmpDir, err := r.ops.FS.MkdirTemp("", "ze-vppunit-guest-*")
+	if err != nil {
+		return nil, fmt.Errorf("create temp build dir for vpp-unit guest ze: %w", err)
+	}
+	defer r.ops.FS.RemoveAll(tmpDir) //nolint:errcheck // temp build dir cleanup
+	outBin := filepath.Join(tmpDir, "ze")
+	environ := tc.Environment(gotoolchain.EnvOptions{GOOS: "linux", GOARCH: r.ops.GOARCH})
+	argv := []string{"go", "build", tagsFlag, tags, "-o", outBin, "./cmd/ze"}
+	if gaterun.Stream(argv, r.Tree, environ) != 0 {
+		return nil, fmt.Errorf("cross-build guest ze binary (%s) failed", tags)
+	}
+	return r.ops.FS.ReadFile(outBin)
 }
 
 func (r *Run) collectVPPUnitFailureReason(ctx context.Context, session dockerLabSession, checks []DebianCheckReport) string {
@@ -482,7 +524,40 @@ func (r *Run) collectVPPUnitFailureReason(ctx context.Context, session dockerLab
 	return tb.String()
 }
 
-func (r *Run) provisionGuestSystemd(ctx context.Context, session dockerLabSession, archivePath string, manifest *programbundle.Manifest, report *VPPUnitGuestReport) error {
+func (r *Run) provisionGuestSystemd(ctx context.Context, session dockerLabSession, archivePath string, manifest *programbundle.Manifest, zeBytes []byte, report *VPPUnitGuestReport) error {
+	// Stream compiled Linux ze binary into /usr/local/lib/ze/<release>/ze and launcher.
+	zeUploadCmd := "sudo mkdir -p " + shellQuote(filepath.Dir(vppUnitLauncherPath)) + " " + shellQuote(vppUnitVersionDir) +
+		" && sudo tee " + shellQuote(vppUnitBinaryPath) + " >/dev/null" +
+		" && sudo chmod 0755 " + shellQuote(vppUnitBinaryPath)
+	zeRes, err := r.runCommand(ctx, commandSpec{
+		Name:     sshProgram,
+		Args:     append(session.args(), zeUploadCmd),
+		Env:      r.ops.Environ(),
+		Stdin:    bytes.NewReader(zeBytes),
+		OwnGroup: true,
+	})
+	if err != nil {
+		return fmt.Errorf("stream guest ze binary into guest: %w", err)
+	}
+	if zeRes.Code != 0 {
+		return fmt.Errorf("write guest ze binary exited %d: %s", zeRes.Code, strings.TrimSpace(zeRes.Stderr))
+	}
+
+	launcherCmd := "sudo tee " + shellQuote(vppUnitLauncherPath) + " >/dev/null && sudo chmod 0755 " + shellQuote(vppUnitLauncherPath)
+	launcherRes, err := r.runCommand(ctx, commandSpec{
+		Name:     sshProgram,
+		Args:     append(session.args(), launcherCmd),
+		Env:      r.ops.Environ(),
+		Stdin:    bytes.NewReader(installlayout.LauncherScript),
+		OwnGroup: true,
+	})
+	if err != nil {
+		return fmt.Errorf("stream launcher into guest: %w", err)
+	}
+	if launcherRes.Code != 0 {
+		return fmt.Errorf("write launcher exited %d: %s", launcherRes.Code, strings.TrimSpace(launcherRes.Stderr))
+	}
+
 	// Stream decompressed tar into the guest so guests need no zstd package.
 	tarStream, err := decompressZstdTarBytes(archivePath)
 	if err != nil {
@@ -607,6 +682,81 @@ sudo -u vhostgrpprobe -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.
 	return err
 }
 
+func (r *Run) verifyUninstallCleanup(ctx context.Context, session dockerLabSession, zeBytes []byte, report *VPPUnitGuestReport) error {
+	// First remove without --purge while ze-vpp is stopped/stopping, keeping /etc/ze and user ze intact.
+	noPurgeCmd := `set -e
+sudo systemctl stop ze.service 2>/dev/null || true
+sudo ` + vppUnitLauncherPath + ` uninstall all --yes
+for p in /etc/systemd/system/ze.service /etc/systemd/system/ze-vpp@.service /etc/polkit-1/rules.d/50-ze-vpp.rules /etc/tmpfiles.d/ze-vpp.conf /etc/udev/rules.d/99-ze-vhost-net.rules /usr/local/libexec/ze-vhost-net.tmpfiles /run/ze-vpp /var/log/ze-vpp /run/ze-vpp-cards /usr/local/lib/ze ` + vppUnitLauncherPath + `; do
+  if test -e "$p"; then echo "LEFTOVER:$p"; exit 1; fi
+done
+test -d /etc/ze
+id -u ze >/dev/null 2>&1
+echo UNINSTALL_NO_PURGE_OK`
+
+	probe := &DebianGuestReport{Verdict: RunVerdictFail, Console: report.Console}
+	passed, err := probe.ask(ctx, session, []debianCheck{{
+		name:    "ze uninstall all removes VPP unit/polkit/tmpfiles/udev/versions/launcher while keeping /etc/ze and user ze",
+		command: noPurgeCmd,
+		judge:   judgeAllSubstrings("UNINSTALL_NO_PURGE_OK"),
+	}})
+	report.Checks = append(report.Checks, probe.Checks...)
+	if err != nil {
+		return err
+	}
+	if !passed {
+		return nil
+	}
+
+	// Re-place launcher + binary + dummy vpp runtime, run ze install systemd, then verify ze uninstall all --yes --purge removes /etc/ze and user/group ze LAST.
+	reinstallCmd := "set -e; umask 022; sudo mkdir -p " + shellQuote(filepath.Dir(vppUnitLauncherPath)) + " " + shellQuote(vppUnitVersionDir+"/vpp/runtime") +
+		" && sudo tee " + shellQuote(vppUnitBinaryPath) + " >/dev/null && sudo chmod 0755 " + shellQuote(vppUnitBinaryPath)
+	reRes, err := r.runCommand(ctx, commandSpec{
+		Name:     sshProgram,
+		Args:     append(session.args(), reinstallCmd),
+		Env:      r.ops.Environ(),
+		Stdin:    bytes.NewReader(zeBytes),
+		OwnGroup: true,
+	})
+	if err != nil {
+		return fmt.Errorf("re-stream guest ze for purge check: %w", err)
+	}
+	if reRes.Code != 0 {
+		return fmt.Errorf("re-write guest ze exited %d: %s", reRes.Code, strings.TrimSpace(reRes.Stderr))
+	}
+	reLauncherRes, err := r.runCommand(ctx, commandSpec{
+		Name:     sshProgram,
+		Args:     append(session.args(), "sudo tee "+shellQuote(vppUnitLauncherPath)+" >/dev/null && sudo chmod 0755 "+shellQuote(vppUnitLauncherPath)),
+		Env:      r.ops.Environ(),
+		Stdin:    bytes.NewReader(installlayout.LauncherScript),
+		OwnGroup: true,
+	})
+	if err != nil {
+		return fmt.Errorf("re-stream launcher for purge check: %w", err)
+	}
+	if reLauncherRes.Code != 0 {
+		return fmt.Errorf("re-write launcher exited %d: %s", reLauncherRes.Code, strings.TrimSpace(reLauncherRes.Stderr))
+	}
+
+	purgeProbe := &DebianGuestReport{Verdict: RunVerdictFail, Console: report.Console}
+	purgeCmd := `set -e
+sudo touch ` + vppUnitVersionDir + `/vpp/runtime/manifest.json
+sudo ` + vppUnitLauncherPath + ` install systemd
+sudo systemctl stop ze.service 2>/dev/null || true
+sudo ` + vppUnitLauncherPath + ` uninstall all --yes --purge
+test ! -e /etc/ze
+if id -u ze >/dev/null 2>&1; then echo "USER_ZE_REMAINS"; exit 1; fi
+if getent group ze >/dev/null 2>&1; then echo "GROUP_ZE_REMAINS"; exit 1; fi
+echo UNINSTALL_PURGE_OK`
+	_, err = purgeProbe.ask(ctx, session, []debianCheck{{
+		name:    "ze uninstall all --purge removes /etc/ze, vpp files, and ze user/group last",
+		command: purgeCmd,
+		judge:   judgeAllSubstrings("UNINSTALL_PURGE_OK"),
+	}})
+	report.Checks = append(report.Checks, purgeProbe.Checks...)
+	return err
+}
+
 func vppUnitFirstBootChecks(guest string) []debianCheck {
 	var polkitProbeCmd textbuf.Buffer
 	polkitProbeCmd.Str("set -e\n").
@@ -617,7 +767,7 @@ func vppUnitFirstBootChecks(guest string) []debianCheck {
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password restart ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password stop ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password start ").Str(vppUnitUnitName).Str("\n").
-		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password kill --signal=SIGKILL ").Str(vppUnitUnitName).Str("\n").
+		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password kill --kill-whom=main --signal=SIGKILL ").Str(vppUnitUnitName).Str("\n").
 		Str("for _i in 1 2 3 4 5 6 7 8 9 10; do systemctl is-active --quiet ").Str(vppUnitUnitName).Str(" || break; sleep 0.2; done\n").
 		Str("systemctl is-failed --quiet ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password reset-failed ").Str(vppUnitUnitName).Str("\n").
@@ -694,8 +844,16 @@ awk '/^HugePages_Total:/ { tot=$2 } /^HugePages_Free:/ { free=$2 } END { print "
 	startRecordCmd := `set -e
 pid=$(systemctl show -p MainPID --value ` + vppUnitUnitName + `)
 sudo cat /run/ze-vpp/start-record
-sudo grep -qx "pid=$pid" /run/ze-vpp/start-record
-sudo grep -qx "version=` + vppUnitRelease + `" /run/ze-vpp/start-record
+sudo python3 - "$pid" "` + vppUnitRelease + `" <<'PY'
+import json, sys
+want_pid = int(sys.argv[1])
+with open("/run/ze-vpp/start-record") as f:
+    rec = json.load(f)
+assert rec["pid"] == want_pid, rec
+assert rec["pidfd_inode"] > 0, rec
+assert len(rec["manifest_sha256"]) == 64, rec
+assert rec["version"], rec
+PY
 sudo -u ze -- kill -0 "$pid"
 echo START_RECORD_SIGNAL_OK`
 
@@ -813,14 +971,11 @@ echo PACKAGE_RW_PRESTEP_OK`
 }
 
 func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []string) string {
-	unitBody := buildVPPUnitText()
-	polkitBody := buildVPPPolkitRule()
-	tmpfilesBody := buildVPPTmpfilesText()
 	startupConf := buildVPPUnitStartupConf(manifest.PluginDir, nonDPDKPlugins)
 	pkgTestUnit := buildPackageRWTestUnit()
 
 	var tb textbuf.Buffer
-	tb.Str("id -u ").Str(vppUnitZeUser).Str(" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ").Str(vppUnitZeUser).Byte('\n')
+	tb.Str("umask 022\n")
 	tb.Str("preinstalled=true\n")
 	tb.Str("if ! command -v pkcheck >/dev/null 2>&1; then\n")
 	tb.Str("  preinstalled=false\n")
@@ -829,29 +984,20 @@ func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []strin
 	tb.Str("fi\n")
 	tb.Str("modprobe vhost_net\n")
 	tb.Str("printf 'vhost_net\\n' > /etc/modules-load.d/ze-vpp-test.conf\n")
-	tb.Str("mkdir -p /usr/local/libexec /etc/tmpfiles.d /etc/polkit-1/rules.d /etc/udev/rules.d\n")
-	tb.Str("cat >").Str(vppUnitVhostTmpfiles).Str(" <<'VHOSTTMP'\n").Str(buildVPPVhstTmpfilesText()).Str("VHOSTTMP\n")
-	tb.Str("chmod 0644 ").Str(vppUnitVhostTmpfiles).Byte('\n')
-	tb.Str("printf 'KERNEL==\"vhost-net\", GROUP=\"kvm\", MODE=\"0660\"\\n' > /etc/udev/rules.d/60-ze-test-vhost-kvm.rules\n")
-	tb.Str("cat >/etc/udev/rules.d/99-ze-vhost-net.rules <<'VHOSTUDEV'\n").Str(buildVPPVhstUdevRule()).Str("VHOSTUDEV\n")
-	tb.Str("chmod 0644 /etc/udev/rules.d/60-ze-test-vhost-kvm.rules /etc/udev/rules.d/99-ze-vhost-net.rules\n")
-	tb.Str("udevadm control --reload && udevadm trigger --action=change /dev/vhost-net && udevadm settle\n")
-	tb.Str("id -u vhostgrpprobe >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin -g kvm vhostgrpprobe\n")
+	tb.Str("chown -R root:root /usr/local/lib/ze /usr/local/bin/ze\n")
+	tb.Str("chmod 0755 /usr/local/lib/ze ").Str(vppUnitVersionDir).Byte(' ').Str(vppUnitVersionDir).Str("/vpp ").Str(vppUnitBundlePath).Byte('\n')
+	tb.Str(vppUnitLauncherPath).Str(" init --automatic\n")
+	tb.Str(vppUnitLauncherPath).Str(" install systemd\n")
+	tb.Str("mkdir -p /usr/lib/ze/").Str(vppUnitRelease).Str("/vpp\n")
 	tb.Str("chown root:root /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chmod 0755 /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chown -R ").Str(vppUnitZeUser).Byte(':').Str(vppUnitZeUser).Str(" /usr/lib/ze/").Str(vppUnitRelease).Str("/vpp\n")
-
-	tb.Str("cat >").Str(vppUnitStartHelper).Str(" <<'HELPER'\n").Str(buildVPPStartHelperScript(manifest)).Str("HELPER\n")
-	tb.Str("chmod 0755 ").Str(vppUnitStartHelper).Byte('\n')
-
-	tb.Str("cat >/etc/tmpfiles.d/ze-vpp.conf <<'TMPFILES'\n").Str(tmpfilesBody).Str("TMPFILES\n")
-	tb.Str("systemd-tmpfiles --create /etc/tmpfiles.d/ze-vpp.conf\n")
-
-	tb.Str("cat >/etc/systemd/system/ze-vpp@.service <<'UNIT'\n").Str(unitBody).Str("UNIT\n")
+	tb.Str("printf 'KERNEL==\"vhost-net\", GROUP=\"kvm\", MODE=\"0660\"\\n' > /etc/udev/rules.d/60-ze-test-vhost-kvm.rules\n")
+	tb.Str("chmod 0644 /etc/udev/rules.d/60-ze-test-vhost-kvm.rules\n")
+	tb.Str("udevadm control --reload && udevadm trigger --action=change /dev/vhost-net && udevadm settle\n")
+	tb.Str("id -u vhostgrpprobe >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin -g kvm vhostgrpprobe\n")
 	tb.Str("cat >/etc/systemd/system/ze-test-pkg.service <<'PKGUNIT'\n").Str(pkgTestUnit).Str("PKGUNIT\n")
-	tb.Str("cat >/etc/polkit-1/rules.d/50-ze-vpp.rules <<'POLKIT'\n").Str(polkitBody).Str("POLKIT\n")
-	tb.Str("chmod 0644 /etc/systemd/system/ze-vpp@.service /etc/systemd/system/ze-test-pkg.service /etc/polkit-1/rules.d/50-ze-vpp.rules\n")
-
+	tb.Str("chmod 0644 /etc/systemd/system/ze-test-pkg.service\n")
 	tb.Str("systemctl restart polkit.service || true\n")
 	tb.Str("systemctl daemon-reload\n")
 	tb.Str("echo 64 > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages\n")
@@ -866,58 +1012,23 @@ func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []strin
 }
 
 func buildVPPUnitText() string {
-	return `[Unit]
-Description=Ze VPP Dataplane (%i)
-After=network-pre.target
-
-[Service]
-Type=simple
-User=ze
-Group=ze
-NoNewPrivileges=yes
-ProtectSystem=true
-LimitMEMLOCK=infinity
-Restart=no
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK
-Environment=ZE_VERSION=%i
-ExecStart=` + vppUnitStartHelper + "\n"
+	return systemd.BuildVPPUnitFile(systemd.StandaloneVPPSetupLayout(vppUnitLauncherPath))
 }
 
 func buildVPPPolkitRule() string {
-	return `polkit.addRule(function(action, subject) {
-    if (subject.user !== "ze") {
-        return polkit.Result.NOT_HANDLED;
-    }
-    if (action.id !== "org.freedesktop.systemd1.manage-units") {
-        return polkit.Result.NOT_HANDLED;
-    }
-    var verb = action.lookup("verb");
-    if (verb !== "start" && verb !== "stop" && verb !== "restart" && verb !== "kill" && verb !== "reset-failed") {
-        return polkit.Result.NOT_HANDLED;
-    }
-    var unit = action.lookup("unit");
-    if (/^ze-vpp@[0-9]{2}\.(0[1-9]|[1-4][0-9]|5[0-3])\.[1-7][0-9]\.service$/.test(unit)) {
-        return polkit.Result.YES;
-    }
-    return polkit.Result.NO;
-});
-`
+	return systemd.BuildVPPPolkitRule()
 }
 
 func buildVPPTmpfilesText() string {
-	return `d /run/ze-vpp 0750 ze ze -
-d /var/log/ze-vpp 0750 ze ze -
-d /run/ze-vpp-cards 0700 root root -
-`
+	return systemd.BuildVPPTmpfiles()
 }
 
 func buildVPPVhstTmpfilesText() string {
-	return "a+ /dev/vhost-net - - - - u:ze:rw\n"
+	return systemd.BuildVPPVhstTmpfiles()
 }
 
 func buildVPPVhstUdevRule() string {
-	return `SUBSYSTEM=="misc", KERNEL=="vhost-net", ACTION=="add|change", RUN+="/usr/bin/systemd-tmpfiles --create ` + vppUnitVhostTmpfiles + `"` + "\n"
+	return systemd.BuildVPPVhstUdevRule(systemd.StandaloneVPPSetupLayout(vppUnitLauncherPath))
 }
 
 func buildPackageRWTestUnit() string {
@@ -933,32 +1044,6 @@ ReadWritePaths=/usr/lib/ze/` + vppUnitRelease + `/vpp
 ExecStartPre=+/bin/sh -c 'echo ok > /run/ze-prestep-proof'
 ExecStart=/bin/sh -c 'touch /usr/lib/ze/` + vppUnitRelease + `/vpp/write-ok && ! touch /usr/lib/ze/` + vppUnitRelease + `/write-forbidden 2>/dev/null'
 `
-}
-
-func buildVPPStartHelperScript(manifest *programbundle.Manifest) string {
-	base := "/usr/lib/ze/${ZE_VERSION}/vpp/runtime"
-	var execLine textbuf.Buffer
-	if manifest.Loader == "" {
-		execLine.Str("exec ")
-	} else {
-		execLine.Str("exec ").Str(base).Byte('/').Str(manifest.Loader).Str(" --library-path ").Str(base).Byte('/').Str(manifest.LibDir)
-		if manifest.LoaderArgv0 != "" {
-			execLine.Byte(' ').Str(manifest.LoaderArgv0).Str(" vpp")
-		}
-		execLine.Byte(' ')
-	}
-	execLine.Str(base).Byte('/').Str(manifest.Entry).Str(" -c ").Str(vppUnitRunDir).Str("/startup.conf\n")
-
-	return `#!/bin/sh
-set -eu
-case "${ZE_VERSION:-}" in
-  [0-9][0-9].[0-9][0-9].[1-7][0-9]) ;;
-  *) echo "invalid ZE_VERSION" >&2; exit 2 ;;
-esac
-tmp="` + vppUnitRunDir + `/start-record.tmp"
-printf 'pid=%s\nversion=%s\n' "$$" "$ZE_VERSION" > "$tmp"
-mv -f "$tmp" "` + vppUnitRunDir + `/start-record"
-` + execLine.String()
 }
 
 func buildVPPUnitStartupConf(pluginDir string, plugins []string) string {

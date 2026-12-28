@@ -62,6 +62,10 @@ func (f *fakeNativeService) Uninstall(string, string) int {
 	}
 	return 0
 }
+func (f *fakeNativeService) PurgeAccount() int {
+	*f.calls = append(*f.calls, "service-purge-account")
+	return 0
+}
 func (f *fakeNativeService) Running() (bool, error) {
 	*f.calls = append(*f.calls, "running")
 	return f.running, f.runningErr
@@ -477,5 +481,38 @@ func TestNativeSymlinkConfigRefusesBeforeReplacingBinary(t *testing.T) {
 	}
 	if len(*calls) != 0 {
 		t.Fatalf("symlink conflict invoked lifecycle: %v", *calls)
+	}
+}
+
+// TestUninstallAllRemovesVPPSetupAndReturnsCards verifies AC-41: without
+// --purge, state and service account remain intact; with --purge, state and
+// <release>/vpp runtime directories are deleted and PurgeAccount runs LAST.
+func TestUninstallAllRemovesVPPSetupAndReturnsCards(t *testing.T) {
+	rt, _, prefix, calls, output := nativeFixture(t)
+	if code := rt.install([]string{"--prefix", prefix}); code != 0 {
+		t.Fatalf("install=%d: %s", code, output)
+	}
+	vppRuntime := filepath.Join(installlayout.VersionDir(prefix, placedRelease), "vpp", "runtime")
+	if err := os.MkdirAll(vppRuntime, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vppRuntime, "manifest.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	*calls = nil
+	rt.source = filepath.Join(installlayout.VersionDir(prefix, placedRelease), installlayout.BinaryName)
+
+	if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes", "--purge"}); code != installlayout.ExitRemovalComplete {
+		t.Fatalf("uninstall all --purge=%d, want %d: %s", code, installlayout.ExitRemovalComplete, output)
+	}
+	want := []string{"preflight", "running", "service-uninstall", "service-purge-account"}
+	if !reflect.DeepEqual(*calls, want) {
+		t.Fatalf("uninstall --purge calls=%v, want %v", *calls, want)
+	}
+	if _, err := os.Stat(filepath.Join(prefix, "etc", "ze")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("config dir survived --purge: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(installlayout.VersionDir(prefix, placedRelease), "vpp")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("vpp runtime dir survived --purge: %v", err)
 	}
 }

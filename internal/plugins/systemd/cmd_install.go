@@ -117,6 +117,10 @@ func (rt *serviceRuntime) cmdInstall(args []string) int {
 		writef(rt.stderr, "error: writing %s: %v\n", rt.unitPath, err)
 		return exitError
 	}
+	if err := rt.installVPPSetup(binaryPath); err != nil {
+		writef(rt.stderr, "error: installing VPP service setup: %v\n", err)
+		return exitError
+	}
 	if err := rt.ops.run("systemctl", "daemon-reload"); err != nil {
 		writef(rt.stderr, "error: %v\n", err)
 		return exitError

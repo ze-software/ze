@@ -165,14 +165,17 @@ func setActiveStatsProvider(sp IfaceStatsReader) {
 // It owns startup, health monitoring, crash recovery, and clean shutdown.
 // Call Run(ctx) to start the lifecycle loop. Run blocks until ctx is canceled.
 type VPPManager struct {
-	settings   *VPPSettings
-	dpdk       *DPDKBinder
-	connector  *Connector
-	confDir    string       // directory to write startup.conf
-	vppCommand []string     // executable plus optional leading args (e.g. bundled loader)
-	hasRunOnce bool         // tracks first vs subsequent starts for connected/reconnected events
-	ready      bool         // this manager currently owns one published readiness lifetime
-	startup    chan<- error // configured before Run; one buffered startup receipt
+	settings        *VPPSettings
+	dpdk            *DPDKBinder
+	connector       *Connector
+	confDir         string       // directory to write startup.conf
+	vppCommand      []string     // executable plus optional leading args (e.g. bundled loader)
+	unitName        string       // systemd template instance (ze-vpp@<release>.service) on systemd hosts
+	manifestSHA256  string       // expected SHA-256 of bundle manifest.json for start-record identity checks
+	startRecordPath string       // path to /run/ze-vpp/start-record
+	hasRunOnce      bool         // tracks first vs subsequent starts for connected/reconnected events
+	ready           bool         // this manager currently owns one published readiness lifetime
+	startup         chan<- error // configured before Run; one buffered startup receipt
 	// requirements holds the messages every VPP of this manager must answer
 	// for. The lifecycle can replace its content while Run is active.
 	requirements         *startupRequirements
@@ -359,6 +362,9 @@ func (m *VPPManager) IsConnected() bool {
 // Expected original-child shutdown returns the exact ctx.Err value. Native
 // cleanup failures retain their separate cause and prevent another child run.
 func (m *VPPManager) runOnce(ctx context.Context, confPath string) (failure error) {
+	if !m.settings.External && m.unitName != "" {
+		return m.runOnceSystemdUnit(ctx)
+	}
 	lg := logger()
 
 	var cmd *exec.Cmd

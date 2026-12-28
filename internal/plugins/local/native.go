@@ -515,6 +515,14 @@ func (rt *nativeRuntime) uninstallAll(args []string) int {
 			return rt.refuse(err)
 		}
 		_, _ = fmt.Fprintln(rt.stdout, "removed state:", target.configDir)
+		if err := removeVersionVPPRuntimes(target.zeHome); err != nil {
+			return rt.refuse(err)
+		}
+		if useService {
+			if code := service.PurgeAccount(); code != exitOK {
+				return code
+			}
+		}
 	} else {
 		_, _ = fmt.Fprintln(rt.stdout, "preserved state:", target.configDir)
 	}
@@ -527,6 +535,27 @@ func (rt *nativeRuntime) uninstallAll(args []string) int {
 	_, _ = fmt.Fprintln(rt.stdout, "removal prepared; the launcher", target.binary, "deletes the versions in", target.zeHome, "and itself")
 	_, _ = fmt.Fprintln(rt.stdout, "if they are still there afterwards, run: sudo rm -rf", nativeShellWord(target.zeHome), nativeShellWord(target.binary))
 	return installlayout.ExitRemovalComplete
+}
+
+// removeVersionVPPRuntimes deletes any unpacked <release>/vpp directories
+// beneath zeHome before service account purge on `ze uninstall all --purge`.
+func removeVersionVPPRuntimes(zeHome string) error {
+	entries, err := os.ReadDir(zeHome)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(zeHome, entry.Name(), "vpp")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // otherServiceRefusal explains err with why and fix when the service check found

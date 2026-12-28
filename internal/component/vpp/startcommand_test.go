@@ -35,7 +35,7 @@ func TestStartCommandRunsNothingAfterFailedCheck(t *testing.T) {
 	confPath := filepath.Join(t.TempDir(), "startup.conf")
 	var stdout, stderr bytes.Buffer
 	rc := runVPPCommand([]string{
-		"runtime", "exec",
+		"bundle", "exec",
 		"--config", confPath,
 		"--start-record", recordPath,
 		"--bundle-dir", bundleDir,
@@ -80,7 +80,7 @@ func TestStartCommandWritesStartRecord(t *testing.T) {
 	confPath := filepath.Join(t.TempDir(), "startup.conf")
 	var stdout, stderr bytes.Buffer
 	rc := runVPPCommand([]string{
-		"runtime", "exec",
+		"bundle", "exec",
 		"--config", confPath,
 		"--start-record", recordPath,
 		"--bundle-dir", bundleDir,
@@ -129,9 +129,9 @@ func TestUnpackCommandExtractsEmbeddedBundle(t *testing.T) {
 
 	dest := filepath.Join(t.TempDir(), componentVPP)
 	var stdout, stderr bytes.Buffer
-	rc := runVPPCommand([]string{"runtime", "unpack", "--dest", dest}, &stdout, &stderr)
+	rc := runVPPCommand([]string{"bundle", "unpack", "--dest", dest}, &stdout, &stderr)
 	if rc != 0 {
-		t.Fatalf("runtime unpack failed (rc=%d): stderr=%s", rc, stderr.String())
+		t.Fatalf("bundle unpack failed (rc=%d): stderr=%s", rc, stderr.String())
 	}
 	runtimeDir := filepath.Join(dest, programbundle.RuntimeSubdir)
 	if strings.TrimSpace(stdout.String()) != runtimeDir {

@@ -1,7 +1,7 @@
 # Test: ze unpacks the embedded bundle on enable, repairs one corruption, and removes it on disable
 #
 # Question: With an embedded bundle fixture active, does ze leave runtime absent
-# while disabled, unpack it into ZE_FOLDER/vpp/runtime via `ze vpp runtime unpack`
+# while disabled, unpack it into ZE_FOLDER/vpp/runtime via `ze vpp bundle unpack`
 # and start the stub on enable, repair a tampered file once on restart, and remove
 # the runtime directory when a commit disables VPP?
 #

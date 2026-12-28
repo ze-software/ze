@@ -36,6 +36,14 @@ const (
 	doctorVPPBundleDamagedCode = "doctor-vpp-bundle-damaged"
 
 	doctorVPPFilesWriteCode = "doctor-vpp-files-write"
+
+	doctorVPPUnitMissingCode = "doctor-vpp-unit-missing"
+
+	doctorVPPUnitControlCode = "doctor-vpp-unit-control"
+
+	doctorVPPOutsideUnitCode = "doctor-vpp-outside-unit"
+
+	doctorVPPNotOursCode = "doctor-vpp-not-ours"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -131,6 +139,30 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Cannot write VPP runtime files into Ze installation folder",
 		Description: "Unpacking Ze's embedded VPP bundle failed due to insufficient free disk space or a read-only installation filesystem (such as /usr mounted read-only). Free disk space or use a /usr/local installation.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPFilesWriteCode},
+	},
+	{
+		Code:        doctorVPPUnitMissingCode,
+		Title:       "VPP systemd template unit is not installed",
+		Description: "VPP is enabled on a systemd host, but ze-vpp@.service is missing. Install the systemd units and polkit rule with sudo ze install systemd.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPUnitMissingCode},
+	},
+	{
+		Code:        doctorVPPUnitControlCode,
+		Title:       "User ze cannot control VPP systemd unit via polkit",
+		Description: "The polkit rule 50-ze-vpp.rules is missing or polkit is absent or older than 0.106, so user ze cannot start or stop ze-vpp@<release>.service without root.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPUnitControlCode},
+	},
+	{
+		Code:        doctorVPPOutsideUnitCode,
+		Title:       "Ze VPP process is running outside ze-vpp systemd unit",
+		Description: "The running VPP matches Ze's start record but does not belong to the expected ze-vpp@<release>.service unit. Ze continues using it while healthy and starts ze-vpp@<release>.service on failure.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPOutsideUnitCode},
+	},
+	{
+		Code:        doctorVPPNotOursCode,
+		Title:       "VPP API socket belongs to a process Ze did not start",
+		Description: "A VPP process answered on Ze's API socket whose peer pidfs identity or bundle manifest digest does not match Ze's /run/ze-vpp/start-record. Ze refuses to program or signal a foreign VPP.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPNotOursCode},
 	},
 }
 

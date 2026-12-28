@@ -94,6 +94,9 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(vppBundleDoctorCheck()); err != nil {
 		panic("BUG: vpp: bundle doctor check registration failed: " + err.Error())
 	}
+	if err := diagnostic.RegisterDoctorCheck(vppUnitDoctorCheck()); err != nil {
+		panic("BUG: vpp: unit doctor check registration failed: " + err.Error())
+	}
 }
 
 func verifyVPPConfig(sections []sdk.ConfigSection) error {
@@ -156,8 +159,32 @@ func runVPPEngine(conn net.Conn) int {
 func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
 	reconnected bool, receipt chan<- error, repair *bundleRepairState) error {
 	var command []string
+	var unitName string
+	var manifestSHA string
 	effective := *settings
 	if !effective.External {
+		if vppUsesSystemdUnit() {
+			if uErr := checkVPPUnitSetup(); uErr != nil {
+				if receipt != nil {
+					receipt <- uErr
+				}
+				return uErr
+			}
+			resolvedUnit, unitErr := resolveVPPUnitName()
+			if unitErr != nil {
+				refusal := &bundleRefusalError{
+					Code:    doctorVPPUnitControlCode,
+					Message: unitErr.Error(),
+					Fix:     vppInstallFix,
+					Cause:   unitErr,
+				}
+				if receipt != nil {
+					receipt <- refusal
+				}
+				return refusal
+			}
+			unitName = resolvedUnit
+		}
 		resolved, err := resolveVPPBundle(ctx, &effective, repair)
 		if err != nil {
 			if receipt != nil {
@@ -169,11 +196,30 @@ func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requ
 			effective.PluginDir = filepath.Join(resolved.Found.Dir, filepath.FromSlash(resolved.Found.Manifest.PluginDir))
 		}
 		command = append([]string{resolved.Command}, resolved.Args...)
+		if unitName != "" {
+			sha, shaErr := manifestFileSHA256(resolved.Found)
+			if shaErr != nil {
+				refusal := &bundleRefusalError{
+					Code:    doctorVPPBundleDamagedCode,
+					Message: "cannot compute VPP manifest digest: " + shaErr.Error(),
+					Fix:     bundleDoctorFixCommand,
+					Cause:   shaErr,
+				}
+				if receipt != nil {
+					receipt <- refusal
+				}
+				return refusal
+			}
+			manifestSHA = sha
+		}
 	}
 
 	manager := NewVPPManagerCommand(&effective, vppRunDir(), command)
 	manager.requirements = requirements
 	manager.hasRunOnce = reconnected
 	manager.startup = receipt
+	manager.unitName = unitName
+	manager.manifestSHA256 = manifestSHA
+	manager.startRecordPath = filepath.Join(vppRunDir(), vppStartRecordFile)
 	return manager.Run(ctx)
 }

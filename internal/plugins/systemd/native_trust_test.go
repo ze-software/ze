@@ -172,3 +172,49 @@ func TestTrustedExecutableVersionDirectory(t *testing.T) {
 		})
 	}
 }
+
+// TestPackageTrustAcceptsServiceOwnedRuntime verifies AC-37: a package install
+// under /usr passes verifyRootOwnedPackageInstall when /usr/lib/ze/<release>/vpp
+// is owned by user ze, while still refusing root-level binaries or version
+// directories owned by user ze.
+func TestPackageTrustAcceptsServiceOwnedRuntime(t *testing.T) {
+	const zeUID uint32 = 999
+	newPkgFixture := func() *fakeServiceOps {
+		fake := newFakeServiceOps()
+		fake.files["/usr/bin"] = ""
+		fake.files["/usr/bin/ze"] = "#!/bin/sh\n"
+		fake.files["/usr/lib"] = ""
+		fake.files["/usr/lib/ze"] = ""
+		fake.files["/usr/lib/ze/26.50.31"] = ""
+		fake.files["/usr/lib/ze/26.50.31/ze"] = "binary"
+		fake.files["/usr/lib/ze/26.50.31/vpp"] = ""
+		fake.statModes["/usr/bin"] = os.ModeDir | 0o755
+		fake.statModes["/usr/bin/ze"] = 0o755
+		fake.statModes["/usr/lib"] = os.ModeDir | 0o755
+		fake.statModes["/usr/lib/ze"] = os.ModeDir | 0o755
+		fake.statModes["/usr/lib/ze/26.50.31"] = os.ModeDir | 0o755
+		fake.statModes["/usr/lib/ze/26.50.31/ze"] = 0o755
+		fake.statModes["/usr/lib/ze/26.50.31/vpp"] = os.ModeDir | 0o755
+		fake.directories["/usr/lib/ze"] = []os.DirEntry{
+			trustDirEntry{name: "26.50.31", isDir: true},
+		}
+		return fake
+	}
+
+	fake := newPkgFixture()
+	fake.statUIDs["/usr/lib/ze/26.50.31/vpp"] = zeUID
+	rt, _, _ := newTestRuntime(fake)
+	if err := (nativeService{rt: rt}).verifyRootOwnedPackageInstall("/usr/bin/ze"); err != nil {
+		t.Fatalf("ze-owned vpp/ subdir caused package trust refusal: %v", err)
+	}
+
+	for _, ownedByZe := range []string{"/usr/lib/ze/26.50.31", "/usr/lib/ze/26.50.31/ze"} {
+		bad := newPkgFixture()
+		bad.statUIDs["/usr/lib/ze/26.50.31/vpp"] = zeUID
+		bad.statUIDs[ownedByZe] = zeUID
+		badRT, _, _ := newTestRuntime(bad)
+		if err := (nativeService{rt: badRT}).verifyRootOwnedPackageInstall("/usr/bin/ze"); err == nil {
+			t.Errorf("ze-owned %s was admitted by verifyRootOwnedPackageInstall", ownedByZe)
+		}
+	}
+}

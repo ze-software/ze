@@ -1,0 +1,18 @@
+# Test: ze starts with VPP enabled when ze-vpp@.service is missing and reports doctor-vpp-unit-missing
+#
+# Question: On a systemd host where ze-vpp@.service is absent, does `ze start`
+# stay running for other services while logging and reporting
+# `doctor-vpp-unit-missing` with `sudo ze install systemd` as the fix in `ze doctor`?
+#
+# Why a unit test cannot decide it: A unit test calls checkVPPUnitSetup in
+# isolation, whereas the live daemon must remain alive across full plugin startup,
+# refuse to start the VPP stub without the unit, and answer `ze doctor config`
+# out-of-process.
+#
+# Requires option=needs-linux: systemd unit enforcement runs only on Linux.
+# Validates: spec-vpp-embedded-runtime AC-30
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/unit-missing:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: missing ze-vpp@.service reported with sudo ze install systemd fix while ze stayed up

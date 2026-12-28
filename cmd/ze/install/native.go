@@ -15,6 +15,7 @@ type NativeService interface {
 	Preflight(binary, configDir string) error
 	Stop(binary, configDir string) (StoppedService, error)
 	Uninstall(binary, configDir string) int
+	PurgeAccount() int
 	Running() (bool, error)
 	ActiveExecutable() (string, error)
 

@@ -43,14 +43,14 @@ func TestVPPUnitGeneratedServicePolkitAndTmpfiles(t *testing.T) {
 	for _, want := range []string{
 		"User=ze",
 		"Group=ze",
-		"NoNewPrivileges=yes",
+		"NoNewPrivileges=true",
 		"ProtectSystem=true",
 		"LimitMEMLOCK=infinity",
 		"Restart=no",
 		"AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK",
 		"CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK",
 		"Environment=ZE_VERSION=%i",
-		"ExecStart=" + vppUnitStartHelper,
+		"ExecStart=" + vppUnitLauncherPath + " vpp bundle exec --config /run/ze-vpp/startup.conf",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("ze-vpp@.service missing %q:\n%s", want, unit)

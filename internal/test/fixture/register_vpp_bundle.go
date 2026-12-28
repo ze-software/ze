@@ -26,14 +26,17 @@ import (
 )
 
 const (
-	vppBundleCodeMissing  = "doctor-vpp-bundle-missing"
-	vppBundleCodeMismatch = "doctor-vpp-bundle-mismatch"
-	vppBundleCodeDamaged  = "doctor-vpp-bundle-damaged"
+	vppBundleCodeMissing     = "doctor-vpp-bundle-missing"
+	vppBundleCodeMismatch    = "doctor-vpp-bundle-mismatch"
+	vppBundleCodeDamaged     = "doctor-vpp-bundle-damaged"
+	vppUnitCodeMissing       = "doctor-vpp-unit-missing"
+	vppUnitMissingFixCommand = "sudo ze install systemd"
 
 	vppBundleStubEntryRel   = "bin/vpp"
 	vppBundleStubPluginRel  = "plugins/acl_plugin.so"
 	vppBundleStubPluginBody = "stub-acl-plugin-v1"
 	vppBundleMismatchVer    = "25.10"
+	vppSystemdModeOff       = "off"
 )
 
 func init() {
@@ -42,6 +45,7 @@ func init() {
 	Register("vpp/bundle-mismatch", vppBundleMismatchDriver)
 	Register("vpp/bundle-damaged", vppBundleDamagedDriver)
 	Register("vpp/bundle-unpack", vppBundleUnpackDriver)
+	Register("vpp/unit-missing", vppUnitMissingDriver)
 }
 
 type vppBundleFixturePaths struct {
@@ -95,6 +99,7 @@ func (p *vppBundleFixturePaths) env(withEmbed bool) []string {
 		"ZE_FOLDER":             p.folder,
 		"ZE_TEST_VPP_RUN_DIR":   p.runDir,
 		"ZE_TEST_VPP_EMBED_DIR": embedVal,
+		"ZE_TEST_VPP_SYSTEMD":   vppSystemdModeOff,
 		envLogVPP:               logLevelInfo,
 		envLogBGP:               logLevelWarn,
 	})
@@ -583,5 +588,72 @@ func vppWaitConnectedCount(ctx context.Context, ze *fixtureProcess, logPath stri
 	}) {
 		return fmt.Errorf("ze did not report %d GoVPP connections:\n%s", wantConnectEvents, ze.output.String())
 	}
+	return nil
+}
+
+func vppUnitMissingDriver(ctx context.Context, args []string) error {
+	if len(args) != 0 {
+		return errors.New("vpp/unit-missing takes no arguments")
+	}
+	paths, err := newVPPBundleFixturePaths("vpp-umiss-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(paths.root) //nolint:errcheck // fixture cleanup
+
+	manifestJSON, _, filesData, err := buildStubBundleData(paths, vppcomp.PinnedBundleIdentity())
+	if err != nil {
+		return err
+	}
+	if err := writeStubBundleToDir(filepath.Join(paths.folder, actionVPPTest), manifestJSON, filesData); err != nil {
+		return err
+	}
+	systemdRoot := filepath.Join(paths.root, "systemd-root")
+	if mkErr := os.MkdirAll(systemdRoot, 0o750); mkErr != nil {
+		return mkErr
+	}
+
+	env := miscEnvironment(map[string]string{
+		envConfigDir:               paths.confDir,
+		vppEnvXDGDataHome:          paths.confDir,
+		"ZE_FOLDER":                paths.folder,
+		"ZE_TEST_VPP_RUN_DIR":      paths.runDir,
+		"ZE_TEST_VPP_SYSTEMD":      "on",
+		"ZE_TEST_VPP_SYSTEMD_ROOT": systemdRoot,
+		envLogVPP:                  logLevelInfo,
+		envLogBGP:                  logLevelWarn,
+	})
+	ze, err := startVPPBundleZe(ctx, paths.confPath, vppBundleConfigText(true, paths.apiSock, paths.statsSock, ""), env)
+	if err != nil {
+		return err
+	}
+	defer stopFixtureProcess(ze, 3*time.Second)
+
+	if !Poll(ctx, WaitAttempts(20, 100*time.Millisecond, 100), 100*time.Millisecond, func() bool {
+		out := ze.output.String()
+		return strings.Contains(out, "Ze running.") && strings.Contains(out, vppUnitCodeMissing)
+	}) {
+		return fmt.Errorf("ze did not stay up and report %s:\n%s", vppUnitCodeMissing, ze.output.String())
+	}
+	if err := assertZeStillRunning(ze); err != nil {
+		return err
+	}
+	if _, statErr := os.Stat(paths.stubLog); !errors.Is(statErr, os.ErrNotExist) {
+		return fmt.Errorf("VPP stub must not start without ze-vpp@.service (stat err=%w)", statErr)
+	}
+
+	diags, rawOut, err := runVPPBundleDoctorConfig(ctx, paths.confPath, env)
+	if err != nil {
+		return err
+	}
+	d, found := findDiagnosticByCode(diags, vppUnitCodeMissing)
+	if !found {
+		return fmt.Errorf("ze doctor did not report %s:\n%s", vppUnitCodeMissing, rawOut)
+	}
+	fix, _ := d["fix"].(string)
+	if !strings.Contains(fix, vppUnitMissingFixCommand) {
+		return fmt.Errorf("%s diagnostic fix %q does not contain %q", vppUnitCodeMissing, fix, vppUnitMissingFixCommand)
+	}
+	_, _ = os.Stderr.WriteString("OK: missing ze-vpp@.service reported with sudo ze install systemd fix while ze stayed up\n")
 	return nil
 }

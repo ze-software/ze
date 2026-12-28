@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/installlayout"
+	"github.com/ze-software/ze/internal/core/version"
 )
 
 const (
@@ -132,6 +133,7 @@ func validateNativePolicyWithReason(data []byte, binary, configDir string, allow
 // admitsKernelModulePreStep reports whether a unit for binary is permitted to
 // carry Ze's root-privileged kernel-module pre-step (Q-5 (a)). Only verified
 // root-owned /usr package installs with no ReadWritePaths sandbox relaxation
+// (other than the single release VPP bundle runtime path /usr/lib/ze/<release>/vpp)
 // are admitted.
 func admitsKernelModulePreStep(unit serviceUnitInfo, binary string, allowRootPreStep bool) bool {
 	if !allowRootPreStep {
@@ -140,7 +142,42 @@ func admitsKernelModulePreStep(unit serviceUnitInfo, binary string, allowRootPre
 	if !isPackageLauncher(binary) {
 		return false
 	}
-	return len(unit.readWritePaths) == 0
+	if len(unit.readWritePaths) == 0 {
+		return true
+	}
+	if len(unit.readWritePaths) != 1 {
+		return false
+	}
+	return isValidPackageVPPRuntimePath(unit.readWritePaths[0])
+}
+
+func isValidPackageVPPRuntimePath(path string) bool {
+	if path == "" {
+		return false
+	}
+	if containsUnitPathUnsafeChar(path) {
+		return false
+	}
+	if strings.Contains(path, "..") {
+		return false
+	}
+	if filepath.Clean(path) != path {
+		return false
+	}
+	const prefix = "/usr/lib/ze/"
+	const suffix = "/vpp"
+	rest, ok := strings.CutPrefix(path, prefix)
+	if !ok {
+		return false
+	}
+	release, ok := strings.CutSuffix(rest, suffix)
+	if !ok {
+		return false
+	}
+	if strings.Contains(release, "/") {
+		return false
+	}
+	return version.IsValidRelease(release)
 }
 
 func validateNativePreStep(unit serviceUnitInfo, binary string, allowRootPreStep bool, rootPackageErr error) error {

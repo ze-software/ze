@@ -1,10 +1,9 @@
-// Design: docs/research/vpp-deployment-reference.md -- offline `ze vpp runtime` command registration.
+// Design: docs/research/vpp-deployment-reference.md -- offline `ze vpp bundle` command registration.
 package vpp
 
 import (
 	"os"
 
-	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
 )
 
@@ -15,7 +14,7 @@ func init() {
 		ShortHelp: "Verify and run or unpack the bundled VPP runtime",
 		Mode:      "offline",
 		Section:   registry.SectionSystem,
-		Subs:      "runtime exec, runtime unpack",
+		Subs:      "bundle exec, bundle unpack",
 	})
 	registry.RegisterCommandFlags(vppRuntimeExecPath, []registry.FlagSpec{
 		{
@@ -41,6 +40,4 @@ func init() {
 			ValueHint:   registry.FlagValueFile,
 		},
 	})
-	command.RegisterShape([]string{vppRuntimeExecPath}, command.ShapeDoc)
-	command.RegisterShape([]string{vppRuntimeUnpackPath}, command.ShapeDoc)
 }

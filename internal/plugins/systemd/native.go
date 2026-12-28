@@ -151,6 +151,13 @@ func (service nativeService) Uninstall(binary, configDir string) int {
 	return service.rt.cmdUninstall(nil)
 }
 
+func (service nativeService) PurgeAccount() int {
+	if !service.rt.requireRoot() {
+		return exitError
+	}
+	return service.rt.purgeServiceAccount()
+}
+
 // UnitStarting answers the path of the ze.service definition systemd would load
 // when it starts binary or a version installed beside it.
 func (service nativeService) UnitStarting(binary string) (string, error) {

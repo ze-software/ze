@@ -22,11 +22,15 @@ const (
 	maxKeep         = 100
 )
 
-var crashDirCandidates = []string{
-	"/perm/ze/crash",
-	"/var/lib/ze/crash",
-	"/tmp/ze-crash",
-}
+var (
+	dirOwnedByOtherUserFn = dirOwnedByOtherUser
+
+	crashDirCandidates = []string{
+		"/perm/ze/crash",
+		"/var/lib/ze/crash",
+		"/tmp/ze-crash",
+	}
+)
 
 func resolveCrashDir() string {
 	if explicit := env.Get("ze.crash.dir"); explicit != "" {
@@ -37,8 +41,16 @@ func resolveCrashDir() string {
 
 	if configDir := paths.DefaultConfigDir(); configDir != "" {
 		candidate := filepath.Join(configDir, "crash")
-		if tryCandidate(candidate) {
-			return candidate
+		if foreignCfg, err := dirOwnedByOtherUserFn(configDir); err == nil {
+			if !foreignCfg {
+				if foreignCrash, err := dirOwnedByOtherUserFn(candidate); err == nil {
+					if !foreignCrash {
+						if tryCandidate(candidate) {
+							return candidate
+						}
+					}
+				}
+			}
 		}
 	}
 
