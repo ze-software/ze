@@ -830,10 +830,11 @@ matched in:
    original flow in the instance's 16-bit zone.
 2. `output` (`filter`, priority `-300`, policy `accept`): sets `ct original zone
    set <tableID>` on `oifname` for locally originated instance traffic.
-3. `postrouting` (`nat`, priority `100`, policy `accept`, empty): registers the
-   `inet` NAT hook so reply tuples kept in `zone 0` trigger kernel tuple
-   reallocation instead of collision drops when two VRFs carry overlapping
-   RFC1918 flows.
+3. `postrouting` (`nat`, priority `105`, policy `accept`, empty): registers the
+   `inet` NAT hook just after standard `srcnat` (`100`) so operator
+   `masquerade`/`snat` chains run first while reply tuples kept in `zone 0`
+   trigger kernel tuple reallocation instead of collision drops when two VRFs
+   carry overlapping RFC1918 flows.
 
 The nftables backend lowers `SetCtZone` to a 16-bit native-endian immediate
 load plus `expr.Ct{Key: expr.CtKeyZONE, SourceRegister: true}` with 1-byte

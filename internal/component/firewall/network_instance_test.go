@@ -322,7 +322,7 @@ func TestNetworkInstanceFirewallValidation(t *testing.T) {
 		assert.Equal(t, "postrouting", ct.Chains[2].Name)
 		assert.Equal(t, ChainNAT, ct.Chains[2].Type)
 		assert.Equal(t, HookPostrouting, ct.Chains[2].Hook)
-		assert.Equal(t, int32(100), ct.Chains[2].Priority)
+		assert.Equal(t, int32(105), ct.Chains[2].Priority)
 		assert.Equal(t, PolicyAccept, ct.Chains[2].Policy)
 		assert.Empty(t, ct.Chains[2].Terms)
 

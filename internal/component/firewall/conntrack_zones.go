@@ -23,7 +23,10 @@ const vrfConntrackTableName = tableNamePrefix + "vrf_conntrack"
 
 const (
 	vrfConntrackRawPriority int32 = -300
-	vrfConntrackNATPriority int32 = 100
+	// Sit strictly above NF_IP_PRI_NAT_SRC (100) so operator postrouting NAT
+	// chains execute before ze_vrf_conntrack's empty NAT hook (otherwise Linux
+	// allocates a null binding at priority 100 and skips operator masquerade/snat).
+	vrfConntrackNATPriority int32 = 105
 )
 
 func vrfZoneSetName(tableID uint32) string {
@@ -47,7 +50,7 @@ func vrfConntrackTablesForBackend(topo *NetworkTopology, backend string) ([]Tabl
 //   - `output` (raw -300 accept): `ct original zone set <tableID>`
 //
 // Reply tuples remain in zone 0 alongside an empty `postrouting` NAT chain
-// (priority 100, policy accept) so cross-instance reply traffic returns cleanly.
+// (priority 105, policy accept) so cross-instance reply traffic returns cleanly.
 func BuildVRFConntrackTables(topo *NetworkTopology) ([]Table, error) {
 	if topo == nil {
 		return nil, nil

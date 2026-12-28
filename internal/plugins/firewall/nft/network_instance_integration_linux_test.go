@@ -709,7 +709,7 @@ func TestVRFConntrackZonesCollisionNetNS(t *testing.T) {
 		// Check empty postrouting NAT chain preserved in readback.
 		var sawNAT bool
 		for _, ch := range ctTbl.Chains {
-			if ch.Name == "postrouting" && ch.Type == firewall.ChainNAT && ch.Hook == firewall.HookPostrouting && ch.Priority == 100 && len(ch.Terms) == 0 {
+			if ch.Name == "postrouting" && ch.Type == firewall.ChainNAT && ch.Hook == firewall.HookPostrouting && ch.Priority == 105 && len(ch.Terms) == 0 {
 				sawNAT = true
 			}
 			if strings.HasPrefix(ch.Name, firewall.DynamicHelperChainPrefix) {
@@ -717,7 +717,7 @@ func TestVRFConntrackZonesCollisionNetNS(t *testing.T) {
 			}
 		}
 		if !sawNAT {
-			t.Fatalf("expected empty postrouting NAT (priority 100) chain in ze_vrf_conntrack readback: %+v", ctTbl.Chains)
+			t.Fatalf("expected empty postrouting NAT (priority 105) chain in ze_vrf_conntrack readback: %+v", ctTbl.Chains)
 		}
 	})
 }
