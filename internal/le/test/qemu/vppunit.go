@@ -606,8 +606,9 @@ func vppUnitFirstBootChecks(guest string) []debianCheck {
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password restart ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password stop ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password start ").Str(vppUnitUnitName).Str("\n").
-		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password kill --signal=SIGTERM ").Str(vppUnitUnitName).Str("\n").
+		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password kill --signal=SIGKILL ").Str(vppUnitUnitName).Str("\n").
 		Str("for _i in 1 2 3 4 5 6 7 8 9 10; do systemctl is-active --quiet ").Str(vppUnitUnitName).Str(" || break; sleep 0.2; done\n").
+		Str("systemctl is-failed --quiet ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password reset-failed ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password start ").Str(vppUnitUnitName).Str("\n").
 		Str("sudo -u ").Str(vppUnitZeUser).Str(" -- systemctl --no-ask-password is-active ").Str(vppUnitUnitName).Str("\n")
