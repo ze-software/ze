@@ -49,12 +49,9 @@ var componentPluginFiles = map[string]string{"lcp": "linux_cp_plugin.so"}
 const comparedVPPCommit = "c3200b88dc46bd380f00a49ca3392a102cc1980b"
 
 // movedToPlugin names each API that comparedVPPCommit serves from a plugin while
-// the header of its binding says core, with the place that shows it. GoVPP's
-// bindings were generated from VPP v25.10.
-var movedToPlugin = map[string]string{
-	"policer":       "src/plugins/policer/policer.api, moved by VPP commit 68c2966f1",
-	"policer_types": "src/plugins/policer/policer_types.api, moved by VPP commit 68c2966f1",
-}
+// the header of its binding says core, with the place that shows it. All
+// vendored bindings are generated from comparedVPPCommit (v26.06), so none remain.
+var movedToPlugin = map[string]string{}
 
 var errMessageNameShape = errors.New("GetMessageName does not have the generated shape, so its message is unknown")
 

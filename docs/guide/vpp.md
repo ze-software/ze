@@ -531,7 +531,7 @@ name, and commit again.
 Today Ze starts the program at `/usr/bin/vpp` and does not install it. On a
 Linux host you install VPP yourself, from your distribution or from FD.io. A
 PPPoE configuration on VPP needs Ze's patched build, which
-`third_party/vpp-patches/README.md` describes. The appliance image holds no VPP
+`third_party/vpp-patches-v26.06/README.md` describes. The appliance image holds no VPP
 program, so a managed VPP cannot start there yet.
 <!-- source: internal/component/vpp/register.go -- defaultVPPBinary, runConfiguredVPP -->
 
