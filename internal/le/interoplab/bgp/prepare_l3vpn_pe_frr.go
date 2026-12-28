@@ -68,6 +68,7 @@ const (
 // enables AF_MPLS input on mplsDev.
 func l3vpnFRRVRFPrestart(mplsDev string) string {
 	return "sysctl -w net.mpls.conf." + mplsDev + ".input=1\n" +
+		"sysctl -w net.ipv4.conf." + mplsDev + ".rp_filter=0\n" +
 		"ip link add " + l3vpnRedName + " type vrf table " + l3vpnRedTable + "\n" +
 		"ip link set dev " + l3vpnRedName + " up\n" +
 		"ip link add dumred type dummy\n" +
@@ -93,7 +94,11 @@ func l3vpnFRRVRFPrestart(mplsDev string) string {
 func l3vpnMPLSSysctlArguments() []string {
 	return []string{
 		dockerSysctlFlag, "net.mpls.platform_labels=1048575",
+		dockerSysctlFlag, "net.mpls.conf.lo.input=1",
 		dockerSysctlFlag, "net.ipv4.ip_forward=1",
+		dockerSysctlFlag, "net.ipv4.conf.all.rp_filter=0",
+		dockerSysctlFlag, "net.ipv4.conf.default.rp_filter=0",
+		dockerSysctlFlag, "net.ipv4.conf.lo.rp_filter=0",
 		dockerSysctlFlag, "net.ipv6.conf.all.forwarding=1",
 	}
 }

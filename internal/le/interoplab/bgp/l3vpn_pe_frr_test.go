@@ -124,7 +124,9 @@ func TestPrepareL3VPNPEFRRPeers(t *testing.T) {
 	joinedArgs := strings.Join(frr.Arguments, " ")
 	for _, wantSysctl := range []string{
 		"--sysctl net.mpls.platform_labels=1048575",
+		"--sysctl net.mpls.conf.lo.input=1",
 		"--sysctl net.ipv4.ip_forward=1",
+		"--sysctl net.ipv4.conf.all.rp_filter=0",
 		"--sysctl net.ipv6.conf.all.forwarding=1",
 	} {
 		if !strings.Contains(joinedArgs, wantSysctl) {

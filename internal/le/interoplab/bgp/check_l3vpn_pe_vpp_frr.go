@@ -216,7 +216,7 @@ func requireL3VPNVPPEndToEndPings(ctx context.Context, lab interoplab.CheckerLab
 		cmd := l3vpnVRFPingCommand(p.vrf, p.src, p.dst, 3, "2s")
 		if err := waitPeerVerdict(ctx, lab, peerFRR, cmd, 30*time.Second, time.Second, p.desc,
 			func(_ string) error { return nil }); err != nil {
-			return fmt.Errorf("%s (%s -> %s): %w", p.desc, p.src, p.dst, err)
+			return fmt.Errorf("%s (%s -> %s): %w\n%s", p.desc, p.src, p.dst, err, l3vpnConvergenceDiagnostics(ctx, lab))
 		}
 	}
 	// Negative isolation check: cross-VRF probes MUST fail across VPP VRFs.

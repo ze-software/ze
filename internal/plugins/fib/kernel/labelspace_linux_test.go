@@ -86,6 +86,40 @@ func TestMPLSPlatformLabelsNotCreatedWhenTheTableIsAbsent(t *testing.T) {
 		"the capability must still read as absent after the repair declined to act")
 }
 
+// VALIDATES: a zero net.mpls.conf.lo.input sysctl is repaired to 1 for
+// stacked-label recirculation on lo, while an already enabled or absent path
+// is left untouched.
+func TestMPLSLoopbackInputEnabledWhenZero(t *testing.T) {
+	root := t.TempDir()
+	loDir := filepath.Join(root, "sys", "net", "mpls", "conf", "lo")
+	require.NoError(t, os.MkdirAll(loDir, 0o755))
+	loInput := filepath.Join(loDir, "input")
+	require.NoError(t, os.WriteFile(loInput, []byte("0\n"), 0o644))
+
+	old := env.Get(procRootEnv)
+	require.NoError(t, env.Set(procRootEnv, root))
+	t.Cleanup(func() { _ = env.Set(procRootEnv, old) })
+
+	repairLoopbackMPLSInput()
+
+	written, err := os.ReadFile(loInput) //nolint:gosec // a path this test created
+	require.NoError(t, err)
+	assert.Equal(t, "1", string(written))
+
+	// Existing enabled value stays untouched.
+	require.NoError(t, os.WriteFile(loInput, []byte("1\n"), 0o644))
+	repairLoopbackMPLSInput()
+	kept, err := os.ReadFile(loInput) //nolint:gosec // a path this test created
+	require.NoError(t, err)
+	assert.Equal(t, "1\n", string(kept))
+
+	// Absent file is not created.
+	require.NoError(t, os.Remove(loInput))
+	repairLoopbackMPLSInput()
+	_, statErr := os.Stat(loInput)
+	assert.True(t, os.IsNotExist(statErr), "repair must not create absent lo input file: %v", statErr)
+}
+
 // VALIDATES: the fib kernel plugin enrolls the MPLS capability, so ze doctor
 // reports it, the startup gate refuses on it and ze show diagnostic resolves its codes.
 // PREVENTS: the capability existing as dead code, which is what an unregistered

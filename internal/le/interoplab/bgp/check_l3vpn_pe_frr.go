@@ -429,7 +429,7 @@ func requireL3VPNKernelEndToEndPings(ctx context.Context, lab interoplab.Checker
 		cmd := l3vpnVRFPingCommand(p.vrf, p.src, p.dst, 3, "2s")
 		if err := waitPeerVerdict(ctx, lab, p.peer, cmd, 30*time.Second, time.Second, p.desc,
 			func(_ string) error { return nil }); err != nil {
-			return fmt.Errorf("%s (%s -> %s): %w", p.desc, p.src, p.dst, err)
+			return fmt.Errorf("%s (%s -> %s): %w\n%s", p.desc, p.src, p.dst, err, l3vpnDataPlaneDiagnostics(ctx, lab))
 		}
 	}
 	// Negative isolation check: cross-VRF traffic MUST fail.
@@ -445,4 +445,36 @@ func requireL3VPNKernelEndToEndPings(ctx context.Context, lab interoplab.Checker
 		}
 	}
 	return nil
+}
+
+func l3vpnDataPlaneDiagnostics(ctx context.Context, lab interoplab.CheckerLab) string {
+	probes := []struct {
+		label string
+		peer  string
+		cmd   []string
+	}{
+		{"ze mpls route", "ze", []string{"ip", "-f", ipFamilyMPLS, ipObjectRoute, ipActionShow}},
+		{"ze table 1001 v4", "ze", []string{"ip", "-4", ipObjectRoute, ipActionShow, ipOptionTable, l3vpnRedTable}},
+		{"ze table 1001 v6", "ze", []string{"ip", "-6", ipObjectRoute, ipActionShow, ipOptionTable, l3vpnRedTable}},
+		{"ze sysctl", "ze", []string{"sysctl", "net.mpls.conf.eth0.input", "net.mpls.conf.lo.input", "net.ipv4.conf.all.rp_filter", "net.ipv4.conf.eth0.rp_filter", "net.ipv4.conf.red.rp_filter"}},
+		{"frr mpls route", peerFRR, []string{"ip", "-f", ipFamilyMPLS, ipObjectRoute, ipActionShow}},
+		{"frr table 1001 v4", peerFRR, []string{"ip", "-4", ipObjectRoute, ipActionShow, ipOptionTable, l3vpnRedTable}},
+		{"frr table 1001 v6", peerFRR, []string{"ip", "-6", ipObjectRoute, ipActionShow, ipOptionTable, l3vpnRedTable}},
+		{"frr sysctl", peerFRR, []string{"sysctl", "net.mpls.conf.eth0.input", "net.mpls.conf.lo.input", "net.ipv4.conf.all.rp_filter", "net.ipv4.conf.eth0.rp_filter", "net.ipv4.conf.red.rp_filter"}},
+	}
+	var out textbuf.Buffer
+	out.Str("--- l3vpn data-plane diagnostics ---")
+	for _, p := range probes {
+		out.Byte('\n').Str("=== ").Str(p.label).Str(" ===\n")
+		ans, qerr := queryAnswered(ctx, lab, p.peer, p.cmd)
+		if qerr != nil {
+			out.Str("error: ").Err(qerr)
+			if ans != "" {
+				out.Byte('\n').Str(ans)
+			}
+			continue
+		}
+		out.Str(ans)
+	}
+	return out.String()
 }

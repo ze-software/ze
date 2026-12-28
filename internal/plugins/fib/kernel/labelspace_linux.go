@@ -19,6 +19,7 @@ package fibkernel
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,7 +60,10 @@ var readLabelSpaceFile = os.ReadFile
 // through netlink and that call reports its own failure with the route it was
 // installing, which is a better message than this one could give.
 func ensureLabelSpace() {
-	labelSpaceOnce.Do(repairLabelSpace)
+	labelSpaceOnce.Do(func() {
+		repairLabelSpace()
+		repairLoopbackMPLSInput()
+	})
 }
 
 // repairLabelSpace is the repair itself, separated from the once so a test can
@@ -81,4 +85,25 @@ func repairLabelSpace() {
 		return
 	}
 	logger().Info("fib-kernel: MPLS label space enabled", "path", path, "size", size)
+}
+
+// repairLoopbackMPLSInput enables net.mpls.conf.lo.input when it is still 0.
+// An outer-label pop installed on lo recirculates remaining inner labels (such
+// as an L3VPN service label beneath a non-PHP LDP transport label) through lo,
+// which Linux drops unless MPLS input is enabled on lo.
+func repairLoopbackMPLSInput() {
+	path := filepath.Join(filepath.Dir(kernelcap.MPLSPlatformLabelsPath()), "conf", "lo", "input")
+	current, err := readLabelSpaceFile(path)
+	if err != nil {
+		return
+	}
+	if strings.TrimSpace(string(current)) != "0" {
+		return
+	}
+	if err := writeFile(path, []byte("1"), 0o644); err != nil {
+		logger().Warn("fib-kernel: cannot enable MPLS loopback input",
+			"path", path, "error", err, "code", codeDoctorMPLSUnknown)
+		return
+	}
+	logger().Info("fib-kernel: MPLS loopback input enabled", "path", path)
 }
