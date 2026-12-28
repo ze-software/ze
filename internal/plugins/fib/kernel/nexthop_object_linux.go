@@ -1381,7 +1381,7 @@ func (o *rawNexthopNetlinkOps) CreateMember(id uint32, spec nhMemberSpec) error 
 		et := make([]byte, 2)
 		binary.NativeEndian.PutUint16(et, spec.key.encapType)
 		req.AddData(nl.NewRtAttr(unix.NHA_ENCAP_TYPE, et))
-		req.AddData(nl.NewRtAttr(unix.NHA_ENCAP, []byte(spec.key.encapBytes)))
+		req.AddData(nl.NewRtAttr(unix.NHA_ENCAP|unix.NLA_F_NESTED, []byte(spec.key.encapBytes)))
 	}
 	_, err := req.Execute(unix.NETLINK_ROUTE, 0)
 	return err

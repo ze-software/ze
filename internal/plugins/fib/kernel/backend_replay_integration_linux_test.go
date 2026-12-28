@@ -49,7 +49,7 @@ func TestKernelReplayPlainRoute(t *testing.T) {
 
 func TestKernelReplayUnchangedRoute(t *testing.T) {
 	withIPv4IdentityProbe(t, func(h *netlink.Handle, _ int) {
-		backend := &netlinkBackend{handle: h}
+		backend := newTestBackend(h).(*netlinkBackend)
 		for _, routeType := range []sysribevents.RouteType{
 			sysribevents.RouteTypeUnicast, sysribevents.RouteTypeBlackhole,
 			sysribevents.RouteTypeUnreachable, sysribevents.RouteTypeProhibit,
@@ -60,7 +60,6 @@ func TestKernelReplayUnchangedRoute(t *testing.T) {
 				rich.NextHop = netip.MustParseAddr("198.18.81.2")
 				rich.PathMTU = 1400
 				rich.Weight = 3
-				rich.ECMPPaths = []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("198.18.81.3"), Weight: 2}}
 			}
 			require.NoError(t, backend.replaceRichRoute(rich))
 			route, err := buildRichRoute(rich)
@@ -72,6 +71,30 @@ func TestKernelReplayUnchangedRoute(t *testing.T) {
 			assert.Equal(t, before, identityProbeSnapshot(t, h, route), "reassertion must retain all forwarding attributes")
 			require.NoError(t, h.RouteDel(route))
 		}
+
+		ecmp := kernelReplayRoute("203.0.118.0/24")
+		ecmp.RouteType = sysribevents.RouteTypeUnicast
+		ecmp.NextHop = netip.MustParseAddr("198.18.81.2")
+		ecmp.PathMTU = 1400
+		ecmp.Weight = 3
+		ecmp.ECMPPaths = []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("198.18.81.3"), Weight: 2}}
+		require.NoError(t, backend.replaceRichRoute(ecmp))
+		route, err := buildRichRoute(ecmp)
+		require.NoError(t, err)
+		before := identityProbeSnapshot(t, h, route)
+		nhGroupBefore := requireECMPNexthopGroup(t, ecmp.Prefix, ecmp.TableID, ecmp.Metric)
+		require.Len(t, nhGroupBefore.members, 2)
+		handled, err := backend.reassertRichRoute(ecmp)
+		assert.False(t, handled, "ECMP RTA_NH_ID routes must fall back to ownership-checked replace")
+		assert.NoError(t, err)
+		require.NoError(t, backend.replaceRichRoute(ecmp))
+		assert.Equal(t, before, identityProbeSnapshot(t, h, route), "ECMP fallback replace must retain all forwarding attributes")
+		nhGroupAfter := requireECMPNexthopGroup(t, ecmp.Prefix, ecmp.TableID, ecmp.Metric)
+		assert.Equal(t, nhGroupBefore.groupID, nhGroupAfter.groupID, "unchanged ECMP replace must reuse the existing nexthop group")
+		del, delErr := backend.delRichRoute(ecmp.Prefix, ecmp.TableID)
+		require.NoError(t, delErr)
+		require.True(t, del)
+		require.Empty(t, zeKernelNexthops(t), "deleting ECMP route must leave zero rtprotZE nexthop objects")
 	})
 }
 
