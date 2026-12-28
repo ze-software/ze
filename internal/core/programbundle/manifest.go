@@ -87,6 +87,24 @@ func ParseManifest(data []byte) (*Manifest, error) {
 	return &m, nil
 }
 
+// UnpackedBytes returns the sum of regular file byte sizes listed in the manifest.
+func (m *Manifest) UnpackedBytes() uint64 {
+	if m == nil {
+		return 0
+	}
+	var total uint64
+	for _, f := range m.Files {
+		if f.Type != EntryTypeFile {
+			continue
+		}
+		if f.Size <= 0 {
+			continue
+		}
+		total += uint64(f.Size)
+	}
+	return total
+}
+
 // Validate checks schema version, required fields, relative clean paths, file
 // hashes, and symlink containment inside the bundle root.
 func (m *Manifest) Validate() error {

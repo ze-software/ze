@@ -250,6 +250,24 @@ func TestParseManifestRejectsBadInputs(t *testing.T) {
 	}
 }
 
+func TestManifestRefusesPathOutsideBundle(t *testing.T) {
+	payload := []byte("ok")
+	for _, badPath := range []string{"../escape", "bin/../../escape", "/abs/path"} {
+		m := validTestManifest(payload)
+		m.Files[0].Path = badPath
+		m.Entry = badPath
+		if err := m.Validate(); err == nil {
+			t.Fatalf("Validate accepted path %q outside bundle", badPath)
+		}
+	}
+
+	m := validTestManifest(payload)
+	m.Files[2].Target = "../../outside"
+	if err := m.Validate(); err == nil {
+		t.Fatal("Validate accepted symlink target escaping bundle root")
+	}
+}
+
 func slicesCopy(in []tarTestEntry) []tarTestEntry {
 	out := make([]tarTestEntry, len(in))
 	copy(out, in)
