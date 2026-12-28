@@ -1,5 +1,6 @@
 // Design: docs/architecture/fleet-interface.md -- the usage bar, the stacked bar and the grouped usage card
 // Related: component_donut.go -- UsageTone and StackedShares
+// Related: component_unavailable.templ -- cellText, which draws the state of a missing percentage
 // Related: component_card.templ -- the card and the figures of a foot
 
 package fleetui
@@ -38,17 +39,9 @@ func usageLabel(v UsageBarView) string {
 	return v.Name + ", " + missing.Words()
 }
 
-// usageMissingClass answers the class of the dash drawn for a percentage that
-// is not given.
-func usageMissingClass(v UsageBarView) string {
-	return "fleet-usage-percent" + v.Percent.Shown(percentText).partClass()
-}
-
-// usageMissingWords answers the tooltip of that dash. The accessible name of
-// the track says the same (usageLabel).
-func usageMissingWords(v UsageBarView) string {
-	return v.Percent.Shown(percentText).Words()
-}
+// usagePlace is where a usage bar draws the state of a percentage that is not
+// given. The accessible name of the track says the state too (usageLabel).
+var usagePlace = shownPlace{missing: "fleet-usage-percent", told: true}
 
 // usageInside says whether the fill is wide enough to hold its percentage.
 func usageInside(v UsageBarView) bool {
@@ -93,11 +86,12 @@ templ UsageBar(v UsageBarView) {
 			<li class="fleet-usage-legend-item">
 				if percent, given := v.Percent.Value(); given {
 					<span class={ "fleet-legend-dot", "fleet-fill", UsageTone(clampPercent(percent)).Class() }></span>
-					<span class="fleet-usage-name">{ v.Name }</span>
+				}
+				<span class="fleet-usage-name">{ v.Name }</span>
+				if percent, given := v.Percent.Value(); given {
 					<span class="fleet-usage-percent">{ percentText(clampPercent(percent)) }</span>
 				} else {
-					<span class="fleet-usage-name">{ v.Name }</span>
-					<span class={ usageMissingClass(v) } title={ usageMissingWords(v) }>-</span>
+					@cellText(v.Percent.Shown(percentText), usagePlace)
 				}
 			</li>
 			for _, part := range v.Extra {
@@ -118,7 +112,7 @@ templ UsageMini(v UsageBarView) {
 		if percent, given := v.Percent.Value(); given {
 			<span class="fleet-usage-percent">{ percentText(clampPercent(percent)) }</span>
 		} else {
-			<span class={ usageMissingClass(v) } title={ usageMissingWords(v) }>-</span>
+			@cellText(v.Percent.Shown(percentText), usagePlace)
 		}
 	</span>
 }

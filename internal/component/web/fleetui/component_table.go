@@ -1,5 +1,6 @@
 // Design: docs/architecture/fleet-interface.md -- view data of the fleet table section
 // Related: component_table.templ -- draws the section, the query row, the table and the pager
+// Related: component_unavailable.templ -- cellText, which draws a Shown as its shownPlace says
 // Related: table.go -- PageWindow, Paginate and the sort the addresses here carry
 // Related: url.go -- ViewParams.Query, which renders every address a table links to
 
@@ -244,6 +245,13 @@ func UsageCell(name string, percent ShownNumber) CellView {
 type shownPlace struct {
 	// class is the class of the span around a given text.
 	class string
+	// missing is the class of the mark of a missing text. Empty is the class
+	// every place without a mark of its own shares, fleet-absent.
+	missing string
+	// told says that the element beside the text names the state for a screen
+	// reader, as the track of a usage bar does, so the short form of a missing
+	// text is the dash alone.
+	told bool
 	// bare draws a given text with no span around it, and an empty text as
 	// nothing: for a link, a title or a count whose element names the place.
 	bare bool
@@ -293,11 +301,24 @@ func (place shownPlace) form(v Shown) shownForm {
 		if place.long {
 			return shownFormWords
 		}
+		if place.told {
+			return shownFormDash
+		}
 
 		return shownFormSentence
 	default:
 		panic("BUG: fleetui: a place was given a Shown in a state neither Own nor a fact sets")
 	}
+}
+
+// missingClass answers the class of the mark the place draws for a missing
+// text.
+func (place shownPlace) missingClass() string {
+	if place.missing == "" {
+		return "fleet-absent"
+	}
+
+	return place.missing
 }
 
 // RowView is one row. ID is the value its checkbox posts and Name the name

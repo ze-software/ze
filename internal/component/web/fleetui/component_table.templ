@@ -1,5 +1,6 @@
 // Design: docs/architecture/fleet-interface.md -- the fleet table section: query row, actions, selection, table, pager
 // Related: component_table.go -- the view data of every part drawn here
+// Related: component_unavailable.templ -- cellText, which draws the text of a cell or the state of a missing one
 // Related: assets/fleet-components.js -- row selection, the bulk count and the page size select
 
 package fleetui
@@ -154,29 +155,6 @@ templ headerCell(v ColumnHeaderView) {
 			</span>
 		}
 	</th>
-}
-
-// cellText draws a Shown in the form its place has room for: the text, or the
-// state of a missing one, as words, as a dash with the words as its tooltip,
-// or as that dash with the words for a screen reader too.
-templ cellText(v Shown, place shownPlace) {
-	switch place.form(v) {
-		case shownFormText:
-			if place.bare {
-				{ v.Words() }
-			} else {
-				<span class={ place.class }>{ v.Words() }</span>
-			}
-		case shownFormDash:
-			<span class={ "fleet-absent" + v.partClass() } title={ v.absence() }>-</span>
-		case shownFormSentence:
-			<span class={ "fleet-absent" + v.partClass() } title={ v.absence() }>
-				<span aria-hidden="true">-</span>
-				<span class="fleet-visually-hidden">{ v.absence() }</span>
-			</span>
-		case shownFormWords:
-			<span class={ "fleet-absent" + v.partClass() }>{ v.absence() }</span>
-	}
 }
 
 // Cell draws the content of one cell, by its kind.

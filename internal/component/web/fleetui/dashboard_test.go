@@ -337,6 +337,29 @@ func TestDashboardCardFragmentAnswersOneCard(t *testing.T) {
 	require.Contains(t, missing.Body.String(), "no-such-card")
 }
 
+// TestDashboardCardFragmentAnswersTheOfflineState checks the slot of the
+// offline state fetched alone.
+//
+// VALIDATES: the address the offline state carries answers that state while the
+// device is offline, and names no card of a connected device.
+// PREVENTS: a page that carries an address the interface refuses.
+func TestDashboardCardFragmentAnswersTheOfflineState(t *testing.T) {
+	fragments := http.HandlerFunc(dashboardHandler(newDashboardSource()).serveFragment)
+	slot := `id="` + dashboardSlotPrefix + dashboardOfflineName + `"`
+	address := func(device string) string {
+		return "/fleet/fragment/" + fragmentDashboardCard + "/device/" + device + "/dashboard/?item=" + dashboardOfflineName
+	}
+
+	offline := getFleet(t, fragments, address(coreAms01))
+	require.Equal(t, http.StatusOK, offline.Code)
+	require.Contains(t, offline.Body.String(), slot)
+
+	connected := getFleet(t, fragments, address(rsAms01))
+	require.Equal(t, http.StatusOK, connected.Code)
+	require.NotContains(t, connected.Body.String(), slot)
+	require.Contains(t, connected.Body.String(), "This dashboard has no card named")
+}
+
 // TestDashboardOfflineDeviceShowsTheOfflineState checks AC-6.
 //
 // VALIDATES: the dashboard of the offline core-ams-01 shows Quick info, the

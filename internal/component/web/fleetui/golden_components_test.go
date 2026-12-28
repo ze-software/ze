@@ -114,7 +114,6 @@ func goldenSpecComponents(t *testing.T) golden.Spec {
 			one("pagerStep", pagerStep(pagerStepView{Href: full.Pager.NextHref, Icon: marks.Icons[0], Name: "Next page", Enabled: true})),
 			one("Pager", Pager(*full.Pager)),
 			one("headerCell", headerCell(table.Headers[0])),
-			one("cellText", cellText(Own(galleryCPE), shownPlace{})),
 			one("Cell", Cell(table.Rows[0].Cells[0])),
 			hostile("tableRow", tableRow(table, table.Rows[0]), tableRow(table, hostileTableRow(table))),
 			one("Table", Table(table)),
@@ -137,6 +136,9 @@ func goldenSpecComponents(t *testing.T) golden.Spec {
 			one("confirmBody", confirmBody(overlays.Routine, false)),
 			one("confirmDialog", confirmDialog()),
 			one("ConfirmPreview", ConfirmPreview(overlays.Destructive)),
+		},
+		"component_unavailable.templ": {
+			one("cellText", cellText(Own(galleryCPE), shownPlace{})),
 		},
 		"component_usage.templ": {
 			one("usageTrack", usageTrack(usage)),

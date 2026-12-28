@@ -1,0 +1,31 @@
+// Design: docs/architecture/fleet-interface.md -- the one drawing of a missing value
+// Related: component_table.go -- shownPlace, which chooses the form a place draws a Shown in
+// Related: fact.go -- Shown, a text or the state of a missing one
+
+package fleetui
+
+// cellText draws a Shown in the form its place has room for: the text, or the
+// state of a missing one, as words, as a dash with the words as its tooltip,
+// or as that dash with the words for a screen reader too. Every place that can
+// meet a missing value draws it here, so each state looks the same on every
+// page, and the class that names the part of an absent or a failed one is
+// written in one place.
+templ cellText(v Shown, place shownPlace) {
+	switch place.form(v) {
+		case shownFormText:
+			if place.bare {
+				{ v.Words() }
+			} else {
+				<span class={ place.class }>{ v.Words() }</span>
+			}
+		case shownFormDash:
+			<span class={ place.missingClass() + v.partClass() } title={ v.absence() }>-</span>
+		case shownFormSentence:
+			<span class={ place.missingClass() + v.partClass() } title={ v.absence() }>
+				<span aria-hidden="true">-</span>
+				<span class="fleet-visually-hidden">{ v.absence() }</span>
+			</span>
+		case shownFormWords:
+			<span class={ place.missingClass() + v.partClass() }>{ v.absence() }</span>
+	}
+}

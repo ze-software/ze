@@ -1,6 +1,6 @@
 // Design: docs/architecture/fleet-interface.md -- a value that knows where it came from
 // Related: component_table.go -- shownPlace, which chooses the form a place draws a Shown in
-// Related: component_table.templ -- cellText, which draws a Shown in every state
+// Related: component_unavailable.templ -- cellText, which draws a Shown in every state
 // Related: source_errors.go -- the errors a part fails with
 
 package fleetui

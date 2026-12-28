@@ -59,7 +59,7 @@ imports it.
 | `shell.templ`, `tree.templ`, `search.templ` | The shell (header, sidebar, main pane, side panel region), the tree, the search results |
 | `assets/fleet-shell.css`, `fleet-theme.js`, `fleet.js` | The styles and the behavior of the shell |
 | `icons.templ` | The icon set, the state marks and the illustrations |
-| `component_*.templ`, `component_*.go` | The components and their view data, one family per file: actions, cards, donut, usage, table, side panel, pane states, toasts, tasks, terminal and diff, gallery |
+| `component_*.templ`, `component_*.go` | The components and their view data, one family per file: actions, cards, donut, usage, table, missing values, side panel, pane states, toasts, tasks, terminal and diff, gallery |
 | `assets/fleet-components.css`, `fleet-components.js`, `fleet-chart.js`, `fleet-terminal.js` | The styles and the behavior of the components |
 | `register_dashboard_pages.go`, `handler_dashboard.go`, `handler_dashboard_cards.go`, `handler_dashboard_device.go`, `handler_chart.go`, `page_dashboard.templ`, `assets/fleet-dashboard.css` | The dashboards: the card registry, the cards of the estate and group dashboards, the cards of a device's, and the JSON of the chart cards |
 | `register_devices_pages.go`, `handler_devices.go`, `handler_devices_action.go`, `page_devices.templ`, `assets/fleet-devices.css` | The devices table of the estate and of a group node, with its query row, selection, bulk actions and side panel |
@@ -68,6 +68,7 @@ imports it.
 | `register_manage_pages.go`, `handler_config.go`, `handler_rollouts.go`, `handler_audit.go`, `handler_admin.go`, `page_config.templ`, `page_rollouts.templ`, `page_admin.templ`, `assets/fleet-manage.css` | A device's Config tab, the rollouts, the audit trail and its export, and the administration pages |
 | `guard_test.go`, `style_test.go`, `golden_test.go` | The markup guards, the style rule and the golden capture, run over this package |
 | `golden_<family>_test.go` | The capture plan of each family's templates, which `golden_test.go` joins |
+| `absent_walk_test.go`, `absent_walk_parts_test.go`, `absent_walk_places_test.go`, `absent_walk_named_test.go`, `absent_walk_judge_test.go`, `absent_walk_faults_test.go`, `export_test.go` | The registry walk: every page, tab, card and fragment over the sample source, with one part changed, left out or failing. `walkOpenParts` lists the parts whose pages are not judged, and an entry whose places all pass fails the test. `walkNamedPlaces` lists the places that show each part, and one the walk does not judge for its part fails the test. A place that came from the part holds its state and no other word of the part, the state may stand in a row that took the place of the part's rows, and an alarm badge or a spinner is not drawn at all. `walkExemptions` holds the exceptions, each with its reason. `export_test.go` shows the walk the private registries |
 | `<family>_test.go`, `fixture_test.go`, `fixture_source_test.go` | The tests of each page family, over a fixed test source |
 
 The package embeds its own assets, so a build without the package carries none
@@ -310,7 +311,7 @@ a source, and no Go file builds markup.
 |------|--------------------------|
 | A state is never colour alone | A `Status` is a `Tone` and a word. The tone chooses one round mark, drawn beside the word. `DisplayStatus`, `HealthStatus`, `ConfigStatus`, `AlarmStatus` and `TaskStatus` answer the status of each state |
 | No style attribute | A donut is SVG whose arcs `DonutArcs` computes as dash lengths. A bar's width is one of the classes `fleet-w-0` to `fleet-w-100`, which `StackedShares` and `Percent` feed |
-| An unknown value is not zero | A view takes a `Shown` for a text and a `ShownNumber` for the figure of a usage bar or a donut segment, and each says why a value is missing. A dash titled "No value" stands for a value known to be absent. A value nobody reported reads "Not reported". A value whose part is absent on this hub, or failed, shows that state and names the part in a class. `cellText` draws all of them: in words where the place has room, elsewhere as a dash whose tooltip holds the words. A usage bar with no figure has no fill. A donut draws its ring from the counts that are given, and the legend line of a missing one shows its state with no link. The total is a value of its own, which the page fills: a total can be known while one of its parts is not reported |
+| An unknown value is not zero | A view takes a `Shown` for a text and a `ShownNumber` for the figure of a usage bar or a donut segment, and each says why a value is missing. A dash titled "No value" stands for a value known to be absent. A value nobody reported reads "Not reported". A value whose part is absent on this hub, or failed, shows that state and names the part in a class. `cellText`, in `component_unavailable.templ`, is the one component that draws them: in words where the place has room, elsewhere as a dash whose tooltip holds the words. A usage bar with no figure has no fill. A donut draws its ring from the counts that are given, and the legend line of a missing one shows its state with no link. The total is a value of its own, which the page fills: a total can be known while one of its parts is not reported |
 | A page's own text says so | A handler wraps its own words, a fact of the estate part and a value of an answered table in `Own`. It takes a text, not a `Fact`, and the methods of a `Fact` answer its value only together with whether it is given. The handlers share the package of `fact.go`, so they can name the private fields, and no check stops them: they ask the methods |
 | Every view has an address | A link is a `NavLink`: a real link whose address htmx loads into `#fleet-content` and pushes. A sort, a page, a filter and an opened row are addresses the page handler renders with `ViewParams.Query` |
 | Behavior is attached by data attributes | `fleet-components.js` delegates from the document: row selection with shift ranges, the bulk count, menus, copy controls, the page size select, toasts and the confirm dialog |
@@ -324,7 +325,8 @@ states page of the prototype, and `TestComponentGalleryDrawsEveryComponent`
 looks in it for the root class of each component.
 <!-- source: internal/component/web/fleetui/component_view.go -- Tone, Status, DisplayStatus, ActionView, Percent, RelativeTime -->
 <!-- source: internal/component/web/fleetui/fact.go -- Fact, Given, None, Shown, Own, ShownNumber, Number -->
-<!-- source: internal/component/web/fleetui/component_table.templ -- cellText -->
+<!-- source: internal/component/web/fleetui/component_unavailable.templ -- cellText -->
+<!-- source: internal/component/web/fleetui/absent_walk_test.go -- walkOpenParts, walkExemptions, TestEveryAbsentPartRendersNotAvailable -->
 <!-- source: internal/component/web/fleetui/icons.templ -- Icon, IconNames, StatusWord, ObjectIcon -->
 <!-- source: internal/component/web/fleetui/component_action.templ -- NavLink, actionControl, Menu -->
 <!-- source: internal/component/web/fleetui/component_donut.go -- DonutArcs, StackedShares, UsageTone -->
@@ -553,7 +555,7 @@ for that card alone, and every other card renders.
 
 | Rule | Detail |
 |------|--------|
-| Live cards | A card marked live shows what a device reports now. On the dashboard of an offline device a live card shows the offline state in its place and asks the device nothing |
+| Live cards | A card marked live shows what a device reports now. On the dashboard of an offline device a live card shows the offline state in its place and asks the device nothing. That state is the `dashboard-card` fragment `offline`, answered while the device is offline |
 | Range | The range selector writes `range` (`hour`, `day`, `week`) into the address, and every chart card reads it |
 | Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the series reduced by `Reduce` to at most `dashboardChartBudget` (300) points, each the average and the maximum of its period, `null` for a period with no sample, which the script draws as a gap. A series with no sample answers "No samples have been reported yet" and when one is expected; a source that fails answers an empty chart carrying its refusal |
 | Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default |

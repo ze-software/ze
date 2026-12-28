@@ -406,16 +406,20 @@ func dashboardOfflineSlot(request *PageRequest, scope *dashboardScope) templ.Com
 }
 
 // dashboardCardFragment answers one card of a dashboard on its own: the
-// fragment a card's retry asks for.
+// fragment a card's retry asks for. The offline state of a device has a slot
+// of its own, so its name is answered too, while the device is offline.
 func dashboardCardFragment(ctx context.Context, request *PageRequest, item string) (templ.Component, error) {
-	card, held := dashboardCards.lookup(request.Address.Kind, item)
-	if !held {
-		return nil, dashboardCardUnknown(item)
-	}
-
 	scope, err := dashboardScopeOf(request)
 	if err != nil {
 		return nil, err
+	}
+	if item == dashboardOfflineName && scope.offline() {
+		return dashboardOfflineSlot(request, &scope), nil
+	}
+
+	card, held := dashboardCards.lookup(request.Address.Kind, item)
+	if !held {
+		return nil, dashboardCardUnknown(item)
 	}
 	if card.Live && scope.offline() {
 		return dashboardOfflineSlot(request, &scope), nil
