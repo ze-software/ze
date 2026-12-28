@@ -820,16 +820,26 @@ echo CARD_START_ACL_OK`
 
 	forwardCmd := `set -e
 . /tmp/ze-iommu-env.sh
+cleanup_dpdk_peer() {
+  sudo ip -n ze-dpdk-peer addr flush dev "$PEER_IF" 2>/dev/null || true
+  sudo ip -n ze-dpdk-peer link set dev "$PEER_IF" netns 1 2>/dev/null || true
+  sudo ip netns del ze-dpdk-peer 2>/dev/null || true
+}
+trap cleanup_dpdk_peer EXIT
 for _i in $(seq 1 50); do
   sudo test -S ` + vppUnitRunDir + `/cli.sock && break
   sleep 0.2
 done
-sudo ip addr flush dev "$PEER_IF"
+sudo ip addr flush dev "$PEER_IF" || true
+sudo ip netns del ze-dpdk-peer 2>/dev/null || true
+sudo ip netns add ze-dpdk-peer
+sudo ip netns exec ze-dpdk-peer ip link set lo up
+sudo ip link set dev "$PEER_IF" netns ze-dpdk-peer
 if command -v ethtool >/dev/null 2>&1; then
-  sudo ethtool -K "$PEER_IF" tx off rx off >/dev/null 2>&1 || true
+  sudo ip netns exec ze-dpdk-peer ethtool -K "$PEER_IF" tx off rx off >/dev/null 2>&1 || true
 fi
-sudo ip link set dev "$PEER_IF" up
-sudo ip addr add 192.0.2.1/30 dev "$PEER_IF"
+sudo ip -n ze-dpdk-peer link set dev "$PEER_IF" up
+sudo ip -n ze-dpdk-peer addr add 192.0.2.1/30 dev "$PEER_IF"
 vpp_if=$(sudo -u ` + vppUnitZeUser + ` -- python3 - <<'PY'
 import re, socket
 def cli(cmd):
@@ -862,17 +872,28 @@ for line in hw.splitlines():
         found = cur
         break
 assert found, f"no DPDK interface found in:\n{hw}"
+cli(f"lcp create {found} host-if zedpdk0")
 cli(f"set interface state {found} up")
 cli(f"set interface ip address {found} 192.0.2.2/30")
 print(found)
 PY
 )
+for _i in $(seq 1 25); do
+  ip link show dev zedpdk0 >/dev/null 2>&1 && break
+  sleep 0.2
+done
+ip link show dev zedpdk0 >/dev/null 2>&1
+sudo ip link set dev zedpdk0 up
+sudo ip addr replace 192.0.2.2/30 dev zedpdk0
 sleep 1
-if ! ping -c 3 -W 2 192.0.2.2; then
+if ! sudo ip netns exec ze-dpdk-peer ping -c 3 -W 2 192.0.2.2; then
   echo "VPP_IF=$vpp_if PEER_IF=$PEER_IF"
-  ip -br link show dev "$PEER_IF" || true
-  ip -br addr show dev "$PEER_IF" || true
-  ip neigh show dev "$PEER_IF" || true
+  ip -n ze-dpdk-peer -br link show dev "$PEER_IF" || true
+  ip -n ze-dpdk-peer -br addr show dev "$PEER_IF" || true
+  ip -n ze-dpdk-peer neigh show dev "$PEER_IF" || true
+  ip -br link show dev zedpdk0 || true
+  ip -br addr show dev zedpdk0 || true
+  ip neigh show dev zedpdk0 || true
   sudo -u ` + vppUnitZeUser + ` env "VPP_IF=$vpp_if" python3 - <<'PY'
 import os, socket
 def cli(cmd):
@@ -893,6 +914,7 @@ def cli(cmd):
     return b"".join(chunks).decode(errors="replace")
 print("=== VPP IF ===\n" + cli("show interface"))
 print("=== VPP HW ===\n" + cli("show hardware-interfaces"))
+print("=== VPP LCP ===\n" + cli("show lcp"))
 print("=== VPP ERR ===\n" + cli("show errors"))
 PY
   exit 1
@@ -921,8 +943,7 @@ tx_m = re.search(r'tx packets\s+(\d+)', stats)
 assert rx_m and int(rx_m.group(1)) >= 3, stats
 assert tx_m and int(tx_m.group(1)) >= 3, stats
 print("IOMMU_DPDK_PING_OK")
-PY
-sudo ip addr flush dev "$PEER_IF" || true`
+PY`
 
 	stopRestoreCmd := `set -e
 . /tmp/ze-iommu-env.sh
