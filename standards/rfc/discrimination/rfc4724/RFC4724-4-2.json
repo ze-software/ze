@@ -35,7 +35,7 @@
   {
     "rid": "RFC4724-4-2",
     "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
+    "unit": "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
     "unit-sha": "36a506119970c290",
     "claim-sha": "bcf66553efa09db3",
     "route": "mutant",
@@ -46,7 +46,7 @@
   {
     "rid": "RFC4724-4-2",
     "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
+    "unit": "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
     "unit-sha": "36a506119970c290",
     "claim-sha": "8f1f09d8b4befd06",
     "route": "mutant",
