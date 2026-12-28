@@ -29,12 +29,18 @@ type vppRichRoute struct {
 	RouteType sysribevents.RouteType
 	Metric    uint32
 	// TableID is the VPP table the route goes in, and NextHopTableID the VPP
-	// table NextHop is looked up in, here and in each member of ECMPPaths.
-	// Zero is VPP table 0.
+	// table NextHop is looked up in, here and in each member of ECMPPaths and
+	// Backup. Zero is VPP table 0.
 	TableID        uint32
 	NextHopTableID uint32
 	ECMPPaths      []sysribevents.ECMPPath
+	Backup         []sysribevents.ECMPPath
 }
+
+const (
+	fibPathPreferencePrimary uint8 = 0
+	fibPathPreferenceBackup  uint8 = 1
+)
 
 // vppBackend abstracts VPP FIB programming via GoVPP. addRoute, delRoute and
 // replaceRoute act on the VPP table of the main route table and look the
@@ -97,15 +103,13 @@ func (b *govppBackend) addRichRoute(r vppRichRoute) error {
 		pathType == fib_types.FIB_API_PATH_TYPE_ICMP_UNREACH ||
 		pathType == fib_types.FIB_API_PATH_TYPE_ICMP_PROHIBIT:
 		paths = []fib_types.FibPath{{Type: pathType, Weight: 1}}
+		key := ipRouteKey{table: r.TableID, prefix: r.Prefix}
+		return b.source.sendRoute("ip_route_add_del_v2 rich", true, key, paths)
 	case len(r.ECMPPaths) > 0:
-		paths = make([]fib_types.FibPath, 0, len(r.ECMPPaths)+1)
+		paths = make([]fib_types.FibPath, 0, len(r.ECMPPaths)+1+len(r.Backup))
 		if namesRichTarget(r.NextHop, r.Interface, r.TableID, targetTable) {
-			p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix, targetTable)
+			p, err := b.buildRichFibPath(r.NextHop, r.Interface, r.Weight, fibPathPreferencePrimary, r.Prefix, targetTable, pathType, r.Labels)
 			if err != nil {
-				return err
-			}
-			p.Type = pathType
-			if err := applyPathLabels(&p, r.Labels); err != nil {
 				return err
 			}
 			paths = append(paths, p)
@@ -115,33 +119,61 @@ func (b *govppBackend) addRichRoute(r vppRichRoute) error {
 			if !namesRichTarget(ep.NextHop, ep.Interface, r.TableID, epTarget) {
 				continue
 			}
-			p, err := toFibPath(ep.NextHop, ep.Interface, ep.Weight, r.Prefix, epTarget)
+			p, err := b.buildRichFibPath(ep.NextHop, ep.Interface, ep.Weight, fibPathPreferencePrimary, r.Prefix, epTarget, pathType, ep.Labels)
 			if err != nil {
-				return err
-			}
-			p.Type = pathType
-			if err := applyPathLabels(&p, ep.Labels); err != nil {
 				return err
 			}
 			paths = append(paths, p)
 		}
 	case namesRichTarget(r.NextHop, r.Interface, r.TableID, targetTable):
-		p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix, targetTable)
+		p, err := b.buildRichFibPath(r.NextHop, r.Interface, r.Weight, fibPathPreferencePrimary, r.Prefix, targetTable, pathType, r.Labels)
 		if err != nil {
 			return err
 		}
-		p.Type = pathType
-		if err := applyPathLabels(&p, r.Labels); err != nil {
-			return err
-		}
-		paths = []fib_types.FibPath{p}
+		paths = make([]fib_types.FibPath, 0, 1+len(r.Backup))
+		paths = append(paths, p)
 	}
 
 	if len(paths) == 0 {
 		return fmt.Errorf("ip_route_add_del_v2 rich: no paths for prefix %v", r.Prefix)
 	}
+	for _, bp := range r.Backup {
+		bpTarget := b.resolveNextHopTable(bp.NextHopTableID)
+		if !namesRichTarget(bp.NextHop, bp.Interface, r.TableID, bpTarget) {
+			continue
+		}
+		if len(paths) >= 255 {
+			return fmt.Errorf("ip_route_add_del_v2 rich: %d paths exceeds uint8 limit for prefix %v", len(paths)+1, r.Prefix)
+		}
+		p, err := b.buildRichFibPath(bp.NextHop, bp.Interface, bp.Weight, fibPathPreferenceBackup, r.Prefix, bpTarget, pathType, bp.Labels)
+		if err != nil {
+			return err
+		}
+		paths = append(paths, p)
+	}
 	key := ipRouteKey{table: r.TableID, prefix: r.Prefix}
 	return b.source.sendRoute("ip_route_add_del_v2 rich", true, key, paths)
+}
+
+func (b *govppBackend) buildRichFibPath(
+	nextHop netip.Addr,
+	ifaceName string,
+	weight, pref uint8,
+	dst netip.Prefix,
+	table uint32,
+	pathType fib_types.FibPathType,
+	labels []uint32,
+) (fib_types.FibPath, error) {
+	p, err := toFibPath(nextHop, ifaceName, weight, dst, table)
+	if err != nil {
+		return fib_types.FibPath{}, err
+	}
+	p.Type = pathType
+	p.Preference = pref
+	if err := applyPathLabels(&p, labels); err != nil {
+		return fib_types.FibPath{}, err
+	}
+	return p, nil
 }
 
 // resolveNextHopTable maps main-table route ID 254 to b.tableID (the VPP
@@ -332,6 +364,7 @@ type richRouteOp struct {
 	metric    uint32
 	tableID   uint32
 	ecmpPaths []sysribevents.ECMPPath
+	backup    []sysribevents.ECMPPath
 }
 
 // richDelOp records a rich route deletion.
@@ -392,6 +425,7 @@ func (m *mockBackend) addRichRoute(r vppRichRoute) error {
 		metric:    r.Metric,
 		tableID:   r.TableID,
 		ecmpPaths: r.ECMPPaths,
+		backup:    r.Backup,
 	})
 	return nil
 }
@@ -415,6 +449,7 @@ func (m *mockBackend) replaceRichRoute(r vppRichRoute) error {
 		metric:    r.Metric,
 		tableID:   r.TableID,
 		ecmpPaths: r.ECMPPaths,
+		backup:    r.Backup,
 	})
 	return nil
 }

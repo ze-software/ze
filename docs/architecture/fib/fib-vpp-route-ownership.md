@@ -174,25 +174,40 @@ in `addLabelRoutes`), relying on the VRF IP table already created via
 A path with a gateway and no device names the VPP table the gateway is looked up
 in: the one of the entry's next-hop table when it names one, otherwise the
 route's own. A path with a device names the device and no table. A discard path
-names no table. The same holds for each equal-cost member and for a labeled
-route.
+names no table. The same holds for each equal-cost member, each LFA/TI-LFA
+backup path, and for a labeled route.
 
 A route can change between a labeled path, a group of equal-cost paths, a plain
-path and a discard. Each announcement goes by what it asks for, not by what the
-writer holds. It is one add under `ze-fib-vpp`, in the same table and without the
-multipath flag, so its path list replaces the one VPP holds. A route that loses its
-label is then an IP route, and VPP stops pushing the label. A withdrawal names no
-path, so it goes by what the writer holds.
+path, a primary-plus-backup route, and a discard. Each announcement goes by what
+it asks for, not by what the writer holds. It is one add under `ze-fib-vpp`, in
+the same table and without the multipath flag, so its path list replaces the one
+VPP holds. A route that loses its label is then an IP route, and VPP stops
+pushing the label. A withdrawal names no path, so it goes by what the writer
+holds.
 
-A discard keeps no label and no SRv6 SID, although BGP can leave them on a route it
-honors `BLACKHOLE` for: a push or a steering would forward the traffic.
-<!-- source: internal/plugins/fib/vpp/fibvpp.go -- isSinglePathMPLS -->
+When `BestChangeEntry.Backup` carries precomputed OSPF LFA or TI-LFA backup
+paths, `fib-vpp` installs them natively under `ze-fib-vpp` alongside the primary
+or ECMP path(s) in the same `ip_route_add_del_v2` path list using
+`FibPath.Preference`: primary and ECMP paths carry `0` (`fibPathPreferencePrimary`),
+and valid backup paths carry `1` (`fibPathPreferenceBackup`, plus uniform-mode
+MPLS repair label stacks via `applyPathLabels` when supplied). Single-path
+labeled routes carrying `Backup` bypass `processMPLSChange` (`singlePathPush`
+returns `false`) so `addRichRoute` installs both the primary labeled path and the
+backup path together; a route with no valid primary path is refused even when
+`Backup` is non-empty. `FibPath.Weight` stays dedicated to ECMP load sharing
+and is unaffected by `BestChangeEntry.Metric`.
+
+A discard keeps no label, no SRv6 SID, and no backup path, although BGP can
+leave them on a route it honors `BLACKHOLE` for: a push, a steering, or a
+backup would forward the traffic.
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- isSinglePathMPLS, singlePathPush -->
+<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute, toFibPath -->
 <!-- test: internal/plugins/fib/vpp/tables_test.go TestVPPLabeledRouteLosesItsLabel, TestVPPLabeledRouteBecomesAGroupAndBack, TestVPPLabelLossThatFailsIsRetried, TestVPPDiscardReplacesSteering -->
 <!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf, vppTableOf, refuseInstanceTable -->
 <!-- source: internal/plugins/fib/vpp/doctor_refused.go -- noteTableVerdictLocked, refusedRouteDoctorFindings -->
 <!-- test: internal/plugins/fib/vpp/doctor_refused_test.go TestFibVPPReportsARefusedRoute, TestFibVPPRefusedRouteClears -->
-<!-- source: internal/plugins/fib/vpp/backend.go -- toFibPath -->
 <!-- test: internal/plugins/fib/vpp/tables_test.go TestVPPMainMapsToConfiguredTable, TestVPPPerTableRouteIdentity, TestVPPPathTableFromNextHopTable -->
+<!-- test: internal/plugins/fib/vpp/fibvpp_test.go TestFibVPPMetricDoesNotChangePathWeight, TestFibVPPBackupHandling -->
 
 ## A committed table-id waits for the next writer
 

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"slices"
 
+	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/networkinstance"
@@ -24,8 +25,9 @@ const mainRouteTable = networkinstance.DefaultTableID
 
 // vppChange is one best-change entry as this writer applies it. Every table
 // number in the entry is a VPP table: TableID holds the route, and
-// NextHopTableID, of the entry and of each ECMP member, is the table a gateway
-// is looked up in. Zero is VPP table 0 and stands for nothing else.
+// NextHopTableID, of the entry, of each ECMP member, and of each backup path,
+// is the table a gateway is looked up in. Zero is VPP table 0 and stands for
+// nothing else.
 type vppChange struct {
 	incomingChange
 	// routeTable is the table the system RIB holds the route in: mainRouteTable
@@ -44,8 +46,9 @@ func (c *vppChange) key() srv6RouteKey {
 // batch. A withdrawal sends no path, so its next-hop tables are not read. A
 // change that names no route table is refused, a withdrawal included: this
 // writer guesses no table and searches for none. A discard loses its label stack,
-// its SID, and its path MTU here: BGP keeps them on a route it honors BLACKHOLE
-// for, and a push or a steering would forward the traffic the route must drop.
+// its SID, its path MTU, and its backup paths here: BGP keeps them on a route it
+// honors BLACKHOLE for, and a push, a steering, or a backup would forward the
+// traffic the route must drop.
 func (f *fibVPP) vppChangeOf(change *incomingChange) (vppChange, error) {
 	c := vppChange{incomingChange: *change, routeTable: change.TableID}
 	var err error
@@ -56,22 +59,33 @@ func (f *fibVPP) vppChangeOf(change *incomingChange) (vppChange, error) {
 		return c, nil
 	}
 	if c.RouteType.Discards() {
-		c.Labels, c.SRv6SID, c.PathMTU = nil, netip.Addr{}, 0
+		c.Labels, c.SRv6SID, c.PathMTU, c.Backup = nil, netip.Addr{}, 0, nil
 	}
 	if c.NextHopTableID, err = f.lookupTableOf(change.NextHopTableID, c.TableID); err != nil {
 		return vppChange{}, err
 	}
-	if len(change.ECMPPaths) == 0 {
-		return c, nil
+	if len(c.ECMPPaths) > 0 {
+		if c.ECMPPaths, err = f.mapPathTables(c.ECMPPaths, c.TableID); err != nil {
+			return vppChange{}, err
+		}
 	}
-	c.ECMPPaths = slices.Clone(change.ECMPPaths)
-	for i := range c.ECMPPaths {
-		member := &c.ECMPPaths[i]
-		if member.NextHopTableID, err = f.lookupTableOf(member.NextHopTableID, c.TableID); err != nil {
+	if len(c.Backup) > 0 {
+		if c.Backup, err = f.mapPathTables(c.Backup, c.TableID); err != nil {
 			return vppChange{}, err
 		}
 	}
 	return c, nil
+}
+
+func (f *fibVPP) mapPathTables(paths []sysribevents.ECMPPath, own uint32) ([]sysribevents.ECMPPath, error) {
+	cloned := slices.Clone(paths)
+	for i := range cloned {
+		var err error
+		if cloned[i].NextHopTableID, err = f.lookupTableOf(cloned[i].NextHopTableID, own); err != nil {
+			return nil, err
+		}
+	}
+	return cloned, nil
 }
 
 // lookupTableOf answers the VPP table a gateway is looked up in: the one of

@@ -508,7 +508,7 @@ func (f *fibVPP) hasRichFields(c *vppChange) bool {
 	// has nowhere to put a device, so a route named by a device would reach VPP
 	// with no path at all.
 	return c.RouteType != 0 || c.Metric != 0 ||
-		c.Interface != "" || c.Weight != 0 || len(c.ECMPPaths) > 0
+		c.Interface != "" || c.Weight != 0 || len(c.ECMPPaths) > 0 || len(c.Backup) > 0
 }
 
 func changeToRichRoute(c *vppChange) vppRichRoute {
@@ -523,6 +523,7 @@ func changeToRichRoute(c *vppChange) vppRichRoute {
 		TableID:        c.TableID,
 		NextHopTableID: c.NextHopTableID,
 		ECMPPaths:      c.ECMPPaths,
+		Backup:         c.Backup,
 	}
 }
 
@@ -538,10 +539,13 @@ func changeToLabeledPush(c *vppChange) mplsPush {
 }
 
 // singlePathPush reports whether c is one labeled path, which the MPLS push
-// handler programs. An entry carrying ECMPPaths always takes the rich path so
-// every member keeps its own next hop and label stack.
+// handler programs. An entry carrying ECMPPaths or Backup always takes the
+// rich path so every member keeps its own next hop, preference, and label stack.
 func (c *vppChange) singlePathPush() bool {
 	if len(c.ECMPPaths) > 0 {
+		return false
+	}
+	if len(c.Backup) > 0 {
 		return false
 	}
 	return len(c.Labels) > 0

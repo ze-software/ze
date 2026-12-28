@@ -767,9 +767,13 @@ ospf {
 <!-- source: internal/plugins/ospf/sr_config.go -- parseSegmentRouting, applySRConfig -->
 
 The `fast-reroute` container enables RFC 5286 LFA / TI-LFA IP fast reroute: SPF
-pre-computes a loop-free backup next-hop per primary. The backup is not yet
-programmed into the kernel FIB, so it is not used when the primary link fails
-(see the fast reroute section of the OSPF guide). `enabled` (default `false`) turns it on; `mode` selects
+pre-computes a loop-free backup next-hop per primary. On `fib-vpp`, Ze programs
+precomputed LFA and TI-LFA backups (including uniform-mode repair labels)
+natively alongside the primary path via `FibPath.Preference` (`0` primary, `1`
+backup) so VPP shifts traffic to the backup in the data plane when the primary
+link fails without a control-plane rewrite. On `fib-kernel`, steady-state
+nexthop backup entries are not installed in the kernel FIB (kernel LFA backup
+rewrites remain separate; see the fast reroute section of the OSPF guide). `enabled` (default `false`) turns it on; `mode` selects
 `lfa` (default, base loop-free alternates only) or `ti-lfa` (adds a Segment-Routing
 repair-list fallback, which requires `segment-routing` with an `srgb` range and carries repair labels on
 IPv4 only); `node-protection` (default `true`) prefers node-protecting alternates.
@@ -4799,12 +4803,27 @@ BMP, `ls-export`, `epe`, `healthcheck`, and `route-server`) stay under top-level
 
 [Network instances](network-instances.md) has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.
+
+When BGP is present (`ze_bgp`), each named instance also accepts optional
+`route-distinguisher <rd>` and `route-target { import [...]; export [...]; both [...]; allow-ce [...]; }`
+settings (`<asn>:<n>`, `<asdot>:<n>`, `<ipv4>:<n>`, or `target:`/`rt:` prefix).
+`both` is a write-time shorthand (`ze:ephemeral`): on configuration load, `ze config fmt`,
+and `ze config migrate`, `both` expands deterministically into deduplicated `import` and
+`export` lists and disappears from saved output so later single-direction edits keep the
+other direction intact. `export` requires a `route-distinguisher`, and each VRF's
+`route-distinguisher` must be unique across instances. `allow-ce` lists CE Route Targets
+preserved when exporting routes learned from CE BGP peers; omitting `allow-ce` strips
+inbound CE Route Targets before attaching the instance's `export` Route Targets.
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- leaf network-instance -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef route-target, grouping route-target-policy -->
+<!-- source: internal/component/config/route_target_both.go -- ExpandRouteTargetBoth -->
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment /network-instance:network/network-instance:instance -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- augment /network-instance:network/network-instance:instance -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
+<!-- source: internal/core/networkinstance/l3vpn.go -- ParseL3VPNMap, ParseInstanceL3VPN -->
 
 ## Storage SMART Management
 

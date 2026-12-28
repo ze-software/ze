@@ -900,6 +900,19 @@ error, never an empty route list.
 <!-- source: internal/plugins/fib/vpp/register.go -- Dependencies: ["rib", "vpp"] -->
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriter, answerShowFibVPP -->
 
+When OSPF `fast-reroute` (`lfa` or `ti-lfa`) supplies precomputed backup
+next hops, `fib-vpp` programs them natively alongside the primary/ECMP paths in
+one `ip_route_add_del_v2` update under `ze-fib-vpp`: primary paths carry
+`FibPath.Preference` `0` and backup paths carry `FibPath.Preference` `1`
+(including uniform-mode MPLS repair label stacks when supplied), so VPP keeps
+steady-state traffic on primary paths and fails over in the data plane when
+the primary path goes down with no control-plane rewrite. (`fib-kernel` keeps
+kernel LFA backup rewrites without steady-state nexthop backup entries.)
+`FibPath.Weight` controls ECMP load sharing only and stays independent of
+route metrics.
+<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- singlePathPush -->
+
 ### When VPP does not answer
 
 Ze waits at most 10 seconds for each answer from VPP. When VPP goes silent, the
