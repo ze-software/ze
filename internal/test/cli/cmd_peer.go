@@ -247,6 +247,9 @@ func zeTestMergePeerFileConfig(config, fileConfig *peer.Config) {
 	if fileConfig.Linger {
 		config.Linger = true
 	}
+	if fileConfig.Repeats {
+		config.Repeats = true
+	}
 	if fileConfig.RemoteClose {
 		config.RemoteClose = true
 	}

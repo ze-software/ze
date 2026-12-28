@@ -348,6 +348,16 @@ func parsePeerOptionLinger(config *Config, kv map[string]string) error {
 	return nil
 }
 
+// parsePeerOptionRepeats reads option=repeats. Any value but true is refused:
+// a mistyped one would leave the peer strict and the fixture flaky.
+func parsePeerOptionRepeats(config *Config, kv map[string]string) error {
+	if kv[keyValue] != optTrue {
+		return fmt.Errorf("option=repeats takes value=true, got %q: remove the line to refuse repeated messages", kv[keyValue])
+	}
+	config.Repeats = true
+	return nil
+}
+
 func parsePeerOptionSilent(config *Config, kv map[string]string) error {
 	config.Silent = kv[keyValue] == optTrue
 	return nil

@@ -198,6 +198,10 @@ type Config struct {
 	// first makes the daemon's close unobservable, because ze dials again on
 	// its retry timer whoever closed.
 	Linger bool
+
+	// Repeats: a check peer accepts an UPDATE identical to the last one it
+	// matched for the same route (option=repeats:value=true).
+	Repeats bool
 	// RemoteClose requires EOF or reset after the last expectation, before success.
 	// It never announces success merely because teardown canceled the peer.
 	RemoteClose bool
@@ -423,10 +427,14 @@ func New(config *Config) (*Peer, error) {
 	if output == nil {
 		output = os.Stdout
 	}
+	if config.Repeats && config.ConnMap != "" {
+		return nil, errors.New("option=repeats cannot be combined with conn_map: the peer holds routes for one connection at a time")
+	}
 	checker, err := newChecker(config.Expect)
 	if err != nil {
 		return nil, fmt.Errorf("invalid expect rules: %w", err)
 	}
+	checker.repeats = config.Repeats
 	// The second half of the pair check LoadExpectFile already ran. The two
 	// halves of a contradiction can arrive one from a command-line flag and one
 	// from the file, and only this point sees both.
@@ -1009,6 +1017,13 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 		lastRead := header[18] == MsgUPDATE && p.stopsReading()
 
 		matched, silentAccept := p.checker.expectedOrKeepalive(msg)
+		if !matched && !silentAccept && p.checker.repeatsHeld(msg) {
+			p.printPayload("msg  repeat", header, body)
+			if lastRead {
+				return p.stopReading(ctx, conn)
+			}
+			continue
+		}
 		if silentAccept {
 			// KEEPALIVE not in expectations, silently accept. A marker that also
 			// matched an expectation still owed is accepted the same way and said

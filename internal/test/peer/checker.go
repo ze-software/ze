@@ -45,6 +45,9 @@ type Checker struct {
 	// Unlike an expectation it is never consumed: it is re-checked against
 	// every frame the peer reads, for as long as that connection lives.
 	rejects map[int][]string
+	// repeats and held serve option=repeats (checker_repeat.go).
+	repeats bool
+	held    map[string]string
 	mu      sync.Mutex
 }
 
@@ -426,6 +429,7 @@ func (c *Checker) Init() bool {
 	// This flag may have been set when loading the next sequence in updateMessagesIfRequired(),
 	// but the actual connection transition happens here.
 	c.connectionJustEnded = false
+	c.held = nil // A new session starts with no route held.
 
 	if len(c.messages) > 0 {
 		return false
@@ -602,6 +606,7 @@ func (c *Checker) expectedOrKeepalive(msg *Message) (matched, silentAccept bool)
 	stream := msg.Stream()
 
 	if c.consumeMatches(stream) {
+		c.holdLocked(msg)
 		return true, false
 	}
 

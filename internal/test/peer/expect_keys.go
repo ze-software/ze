@@ -44,6 +44,7 @@ var peerOptionArms = map[string]peerOptionArm{
 	"established-file": {keys: []string{"path"}, parse: parsePeerOptionEstablishedFile},
 	"linger":           {keys: []string{keyValue}, parse: parsePeerOptionLinger},
 	"remote_close":     {keys: []string{keyValue}, parse: parsePeerOptionRemoteClose},
+	"repeats":          {keys: []string{keyValue}, parse: parsePeerOptionRepeats},
 	"silent":           {keys: []string{keyValue}, parse: parsePeerOptionSilent},
 	"stop-reading":     {keys: []string{keyValue, keyStopReadingConn}, parse: parsePeerOptionStopReading},
 	"tcp_connections":  {keys: []string{keyValue}, parse: parsePeerOptionTCPConnections},
