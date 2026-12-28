@@ -581,14 +581,11 @@ func (r *Run) verifyRebootPersistence(ctx context.Context, session dockerLabSess
 stat -c '%U:%G:%a' /run/ze-vpp
 stat -c '%U:%G:%a' /var/log/ze-vpp
 stat -c '%U:%G:%a' /run/ze-vpp-cards
+stat -c '%U:%G:%a' /dev/vhost-net
+getfacl /dev/vhost-net 2>/dev/null || true
 sudo -u ze -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.O_RDWR); os.close(fd); print("ze_vhost_ok")'
-grp=$(stat -c '%G' /dev/vhost-net)
-if [ "$grp" = "root" ]; then
-  echo "group_vhost_skip_root"
-else
-  sudo -u vhostgrpprobe -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.O_RDWR); os.close(fd); print("grp_vhost_ok")'
-fi`,
-			judge: judgeAllSubstrings("ze:ze:750", "root:root:700", "ze_vhost_ok"),
+sudo -u vhostgrpprobe -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.O_RDWR); os.close(fd); print("grp_vhost_ok")'`,
+			judge: judgeAllSubstrings("ze:ze:750", "root:root:700", "ze_vhost_ok", "grp_vhost_ok"),
 		},
 	}
 	_, err = probe.ask(ctx, session, rebootChecks)
@@ -818,10 +815,10 @@ func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []strin
 	tb.Str("fi\n")
 	tb.Str("modprobe vhost_net\n")
 	tb.Str("printf 'vhost_net\\n' > /etc/modules-load.d/ze-vpp-test.conf\n")
-	tb.Str("grp=$(stat -c '%G' /dev/vhost-net)\n")
-	tb.Str("if [ \"$grp\" != \"root\" ]; then\n")
-	tb.Str("  id -u vhostgrpprobe >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin -g \"$grp\" vhostgrpprobe\n")
-	tb.Str("fi\n")
+	tb.Str("mkdir -p /etc/udev/rules.d\n")
+	tb.Str("printf 'KERNEL==\"vhost-net\", GROUP=\"kvm\", MODE=\"0660\"\\n' > /etc/udev/rules.d/60-ze-test-vhost-kvm.rules\n")
+	tb.Str("udevadm control --reload && udevadm trigger --action=change /dev/vhost-net && udevadm settle\n")
+	tb.Str("id -u vhostgrpprobe >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin -g kvm vhostgrpprobe\n")
 	tb.Str("mkdir -p /usr/local/libexec /etc/tmpfiles.d /etc/polkit-1/rules.d\n")
 	tb.Str("chown root:root /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chmod 0755 /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
