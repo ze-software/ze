@@ -1,0 +1,242 @@
+# Test: End-to-end LNS Surfprotect return path (`policy route` `pref 10000..19999`
+#       -> `tun100` in `surfprotect` VRF -> `next-table default`) alongside
+#       `ze_vrf_conntrack` (original tuples in `zone = tableID`, reply tuples in
+#       `zone 0` + empty `inet` `postrouting` NAT chain) and stateful/NAT flows.
+#
+# QUESTION: When outbound subscriber packets from `default` (`eth0`) are steered
+#           by `policy route` (`pref 10000..19999`) to `surfprotect` (`table 1001`,
+#           holding `tun100`) and return via `surfprotect`'s `0.0.0.0/0
+#           next-table default`, and when `surfprotect` outbound packets traverse
+#           `next-table default` through `masquerade` on `eth1` to a WAN host
+#           with no route back to `192.0.2.0/24`, does `ze_vrf_conntrack`
+#           preserve bidirectional TCP and UDP stateful flows across both paths?
+# WHY NOT A UNIT TEST: Unit tests verify `ze_vrf_conntrack` AST generation,
+# `policyroute` priority bands, and `next-table` route attributes separately;
+# only a live `ze` daemon over Linux netfilter (`ze_pr`, `ze_vrf_conntrack`,
+# `connection-state established,related`, `masquerade`) and `ip rule`/`lwt_next_table`
+# proves real bidirectional TCP and UDP packets traverse the LNS Surfprotect
+# return path end to end.
+#
+# VALIDATES: spec-vrf-7-firewall-and-conntrack AC-3.
+# PREVENTS:  cross-instance reply packets failing `connection-state established,related`
+#            or NAT de-translation across `policy route` (`pref 10000..19999`) ->
+#            `surfprotect` -> `next-table default`, or missing `ze_vrf_conntrack`
+#            zone isolation on `surfprotect`.
+#
+# RUN: ./le test bgp plugin -a --pattern ni-lns-return
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=tun100:peer=host1
+option=netns-link:name=eth1:peer=host2
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=lns.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.10.0.1/24 ];
+			}
+		}
+	}
+	ethernet tun100 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 192.0.2.0/25 { next-table surfprotect; }
+	}
+}
+network {
+	instance surfprotect {
+		table 1001;
+		interface [ tun100 ];
+		static {
+			route 0.0.0.0/0 { next-table default; }
+		}
+	}
+}
+policy {
+	route to-surfprotect {
+		interface [ eth0 ];
+		rule lns-tcp {
+			when {
+				protocol tcp;
+				destination-port 443;
+			}
+			then {
+				network-instance surfprotect;
+				accept;
+			}
+		}
+		rule lns-udp {
+			when {
+				protocol udp;
+				destination-port 443;
+			}
+			then {
+				network-instance surfprotect;
+				accept;
+			}
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table lns_fw {
+		family inet;
+		chain forward {
+			type filter;
+			hook forward;
+			priority 0;
+			policy drop;
+			term fwd-est {
+				when { connection-state established,related; }
+				then { accept; }
+			}
+			term sub-to-surf {
+				when {
+					input-network-instance default;
+					output-network-instance surfprotect;
+					connection-state new;
+				}
+				then { accept; }
+			}
+			term surf-to-wan {
+				when {
+					input-network-instance surfprotect;
+					output-network-instance default;
+					connection-state new;
+				}
+				then { accept; }
+			}
+		}
+		chain nat_out {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term masq-wan {
+				when { output-interface eth1; }
+				then { masquerade; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Subscriber behind eth0 (default), Surfprotect peer behind tun100 (surfprotect), WAN host behind eth1 (default).
+cmd=foreground:seq=1:exec=ip netns add zesub$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zesub$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zesub$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zesub$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zesub$PORT address add 10.10.0.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zesub$PORT route add default via 10.10.0.1:exit=0
+
+cmd=foreground:seq=7:exec=ip netns add zesurf$PORT:exit=0
+cmd=foreground:seq=8:exec=ip link set dev host1 netns zesurf$PORT:exit=0
+cmd=foreground:seq=9:exec=ip -n zesurf$PORT link set dev lo up:exit=0
+cmd=foreground:seq=10:exec=ip -n zesurf$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zesurf$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=12:exec=ip -n zesurf$PORT address add 192.0.2.200/24 dev host1:exit=0
+cmd=foreground:seq=13:exec=ip -n zesurf$PORT route add default via 192.0.2.1 src 192.0.2.2:exit=0
+cmd=foreground:seq=14:exec=ip -n zesurf$PORT route add 10.10.0.0/24 via 192.0.2.1 src 192.0.2.200:exit=0
+
+cmd=foreground:seq=15:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=16:exec=ip link set dev host2 netns zedef$PORT:exit=0
+cmd=foreground:seq=17:exec=ip -n zedef$PORT link set dev lo up:exit=0
+cmd=foreground:seq=18:exec=ip -n zedef$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=19:exec=ip -n zedef$PORT address add 198.51.100.2/24 dev host2:exit=0
+
+cmd=foreground:seq=20:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.tun100.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0:exit=0
+
+cmd=foreground:seq=21:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=22:name=daemon:exec=ze start lns.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Wait for surfprotect next-table default, policy-route rule, and firewall tables.
+cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show network instance surfprotect rib static | json compact" "0.0.0.0/0" '"next-table":"default"':exit=0
+cmd=foreground:seq=24:exec=le test fixture daemon/await-answer-all "show firewall ruleset | limit name vrf_conntrack | json compact" "vrf_conntrack" "vrf-zone-1001":exit=0
+cmd=foreground:seq=25:exec=le test fixture daemon/await-answer-all "show firewall ruleset | limit name lns_fw | json compact" "fwd-est" "sub-to-surf" "surf-to-wan" "masq-wan":exit=0
+
+cmd=foreground:seq=26:exec=ip -4 rule show:exit=0
+expect=stdout:pattern=(?m)^1[0-9]{4}:.*fwmark 0x50000.*lookup 1001([[:space:]]|$)
+
+cmd=foreground:seq=27:exec=ip -4 route show table 1001:exit=0
+expect=stdout:contains=proto 250
+
+cmd=foreground:seq=28:exec=nft list table inet ze_vrf_conntrack:exit=0
+expect=stdout:contains=ct original zone set 1001
+expect=stdout:contains=type nat hook postrouting priority srcnat + 5
+
+cmd=background:seq=29:name=surfhost:ready=surfhost: serving:exec=ip netns exec zesurf$PORT le test fixture iface/packet-serve surfhost 443
+cmd=background:seq=30:name=defhost:ready=defhost: serving:exec=ip netns exec zedef$PORT le test fixture iface/packet-serve defhost 443
+
+# Control: port 80 is not steered by policy route and default has no route to 192.0.2.200.
+cmd=foreground:seq=31:exec=ip netns exec zesub$PORT le test fixture iface/packet-send udp 192.0.2.200 80 unreachable 10.10.0.1:exit=0
+
+# Flow 1: subscriber -> policy route (pref 10000..19999) -> surfprotect (tun100) -> return via next-table default.
+cmd=foreground:seq=32:exec=ip netns exec zesub$PORT le test fixture iface/packet-send udp 192.0.2.200 443 answer surfhost:exit=0
+cmd=foreground:seq=33:exec=ip netns exec zesub$PORT le test fixture iface/packet-send tcp 192.0.2.200 443 answer surfhost:exit=0
+
+# Flow 2: surfprotect (tun100) -> next-table default -> eth1 masquerade -> WAN host (no route to 192.0.2.0/24) -> return via zone 0 + next-table surfprotect.
+cmd=foreground:seq=34:exec=ip netns exec zesurf$PORT le test fixture iface/packet-send udp 198.51.100.2 443 answer defhost:exit=0
+cmd=foreground:seq=35:exec=ip netns exec zesurf$PORT le test fixture iface/packet-send tcp 198.51.100.2 443 answer defhost:exit=0
+
+# Verify stateful return counters and VRF conntrack zone counter incremented.
+cmd=foreground:seq=36:exec=ze cli -c "show firewall ruleset | limit name lns_fw | json compact":exit=0
+reject=stdout:contains="name":"fwd-est","packets":0
+reject=stdout:contains="name":"sub-to-surf","packets":0
+reject=stdout:contains="name":"surf-to-wan","packets":0
+reject=stdout:contains="name":"masq-wan","packets":0
+
+cmd=foreground:seq=37:exec=ze cli -c "show firewall ruleset | limit name vrf_conntrack | json compact":exit=0
+reject=stdout:contains="name":"vrf-zone-1001","packets":0
+
+cmd=stop:seq=38:name=surfhost:signal=term
+cmd=stop:seq=39:name=defhost:signal=term
+cmd=stop:seq=40:name=daemon:signal=term
+cmd=foreground:seq=41:exec=ip netns delete zesub$PORT:exit=0
+cmd=foreground:seq=42:exec=ip netns delete zesurf$PORT:exit=0
+cmd=foreground:seq=43:exec=ip netns delete zedef$PORT:exit=0

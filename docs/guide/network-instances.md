@@ -607,6 +607,13 @@ apply with a reload, so use `commit confirmed` for this change every time.
 - [Policy routing](policy-routing.md#interfaces-of-a-network-instance). A policy names the
   interfaces, its next hop is on a network of the same instance, or its action steers into
   another instance with `then { network-instance <name>; accept|continue; }`.
+- [Firewall](firewall.md#network-instances-and-enslaved-interfaces) rules in the single
+  top-level `firewall { }` block matching `input-network-instance <name>`,
+  `output-network-instance <name>`, or enslaved `input-interface`/`output-interface` (exact,
+  `*` wildcard, and `@interface-group` via `meta sdifname` and positive-guard twin rules on
+  Linux `kernel`, and stateless per-instance ACLs `ze/<table>/<chain>/<inst>` bound to
+  member interfaces on `vpp`), plus automatic `ze_vrf_conntrack` zone isolation on `kernel`
+  preserving stateful and LNS Surfprotect return paths across `policy route` and `next-table default`.
 - [Static routes `next-table`](static-routes.md#next-table-lookup-across-instances) pointing
   into another instance (`default` or a named instance).
 - Cross-instance [route leaking](#cross-instance-route-leaking) (`import { from <instance> ... }`),
@@ -747,7 +754,9 @@ network {
 - IPsec, and the outer packets of a tunnel
 - your own [`routing rule`](policy-routing.md#standalone-routing-rules-routing-rule) entries.
   Use a policy route for an interface of an instance
-- firewall rules that name an interface of the instance
+- `firewall` `flowtable device`, `tproxy to-address`, and `firewall irr interface` bindings
+  that name an interface or address of a named instance, plus VPP NAT44-ED (`masquerade`,
+  `snat`, `dnat`) and kernel-only `system conntrack` under `firewall backend vpp`
 - `show ping` and `show traceroute`: both send from the default instance and have no setting
   to choose another. Test from a host on the network of the instance
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, ValidateInterfaceUses -->
@@ -768,6 +777,7 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A `cross-connect` with `vlan-id` units, in a `bridge`, or used by BGP/host listeners under `backend vpp` | VPP `pipe` pairs carry untagged traffic between two instances only, with no LCP host shadow |
 | Non-zero WireGuard `fwmark` under `backend vpp` | VPP selects the outer underlay table via `WireguardPeer.TableID` (`fib vpp table-id`) rather than Linux packet marks (`ze:backend "kernel"`) |
 | `interface bridge ... stp true` under `backend vpp` | VPP bridge domains do not run IEEE 802.1D STP (`list bridge` itself remains `ze:backend "kernel"`) |
+| `system conntrack`, `ct zone`, `connection-state`, wrong-direction `network-instance` hooks (`input-network-instance` on `output`, `output-network-instance` on `forward`/`input`), or non-default `network-instance` NAT44-ED under `firewall backend vpp` | VPP ACLs are stateless (`ACL_ACTION_API_PERMIT`/`DENY`), `system conntrack` carries `ze:backend "kernel"`, and VPP NAT44-ED runs in the `default` instance only |
 | A table outside 1000 to 1999 | Ze keeps these numbers for network instances, and other tables have other owners |
 | A table in two instances | The two instances would share their routes |
 | An interface in two instances | An interface belongs to one instance only |

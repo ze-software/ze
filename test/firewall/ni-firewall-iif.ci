@@ -1,0 +1,477 @@
+# Test: Top-level firewall network-instance matching, enslaved input-interface
+#       (exact, wildcard, @interface-group via meta sdifname + positive twin
+#       rules), auto-loaded ze_vrf_conntrack, and live reload without disturbing
+#       default rules.
+#
+# QUESTION: When a live `ze` daemon boots with named network instances and no
+#           `firewall {}` or `system conntrack {}` block, reloads into a single
+#           top-level `firewall {}` matching `input-network-instance`,
+#           `output-network-instance`, and enslaved `input-interface` (exact,
+#           wildcard `eth*`, `@interface-group`), and later updates a `blue`
+#           rule live:
+#           1. Does `network-instance -> firewall` auto-load `ze_vrf_conntrack`?
+#           2. Does `nft list table inet ze_ni_fw` emit `meta sdifname` and
+#              positive-guard twin rules with zero `iifkind !=` / `oifkind !=`?
+#           3. Do overlapping RFC1918 stateful flows (`red` vs `blue`), kindless
+#              `default` + `lo` traffic, single-increment counters, and live
+#              `blue` reload without disturbing `default` rules all succeed?
+# WHY NOT A UNIT TEST: Unit and isolated NetNS tests construct `firewall.Table`
+# and `NetworkTopology` structs directly without exercising full `ze` startup
+# (`network-instance` `ConfigNeeds` auto-loading `firewall` without a `firewall`
+# block), YANG validation/refusals, `ze_vrf_conntrack` generation, live
+# `bus-sighup-reload` / `session-editor` commits, `show firewall ruleset` /
+# `show firewall trace` / `show system drift` RPCs, and multi-namespace L3
+# forwarding together.
+#
+# VALIDATES: spec-vrf-7-firewall-and-conntrack AC-1, AC-2, AC-5.
+# PREVENTS:  enslaved `input-interface` refusals blocking firewall rules,
+#            `iifkind != "vrf"` breaking kindless NICs/`lo`, double-counted
+#            wildcard twin rules, missing `ze_vrf_conntrack` autoload, or live
+#            VRF firewall edits disrupting `default` rules.
+#
+# RUN: ./le test firewall -a --pattern ni-firewall-iif
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=netns-link:name=eth3:peer=host3
+option=netns-link:name=eth4:peer=host4
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.firewall:value=info
+
+stdin=bad-unknown-ni:refused=config-plugin-verify:terminator=EOF_BAD_UNKNOWN
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+	table bad {
+		family inet;
+		chain in {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term t1 {
+				when { input-network-instance green; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_BAD_UNKNOWN
+
+stdin=bad-hook-dir:refused=config-plugin-verify:terminator=EOF_BAD_HOOK
+interface {
+	backend kernel;
+}
+network {
+	instance red {
+		table 1001;
+	}
+}
+firewall {
+	backend kernel;
+	table bad {
+		family inet;
+		chain out {
+			type filter;
+			hook output;
+			priority 0;
+			policy accept;
+			term t1 {
+				when { input-network-instance red; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_BAD_HOOK
+
+stdin=bad-flowtable-enslaved:refused=config-network-instance:terminator=EOF_BAD_FT
+interface {
+	backend kernel;
+	ethernet eth1 { }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+	}
+}
+firewall {
+	backend kernel;
+	table ft_bad {
+		family inet;
+		flowtable fast {
+			hook ingress;
+			device [ eth1 ];
+		}
+	}
+}
+EOF_BAD_FT
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Stage 1 boot config: NO `firewall {}` and NO `system conntrack {}` block.
+tmpfs=ze-ni.conf:terminator=EOF_AUTOLOAD
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 { ipv4 { address [ 10.10.0.1/24 ]; } }
+	}
+	ethernet eth1 {
+		unit 0 { ipv4 { address [ 10.20.0.1/24 ]; } }
+	}
+	ethernet eth2 {
+		unit 0 { ipv4 { address [ 10.20.0.1/24 ]; } }
+	}
+	ethernet eth3 {
+		unit 0 { ipv4 { address [ 172.16.0.1/24 ]; } }
+	}
+	ethernet eth4 {
+		unit 0 { ipv4 { address [ 172.16.0.1/24 ]; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 eth3 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth2 eth4 ];
+	}
+}
+EOF_AUTOLOAD
+
+# Stage 2 config: adds policy interface-group and single top-level firewall {}.
+tmpfs=fw-full.conf:terminator=EOF_FULL
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 { ipv4 { address [ 10.10.0.1/24 ]; } }
+	}
+	ethernet eth1 {
+		unit 0 { ipv4 { address [ 10.20.0.1/24 ]; } }
+	}
+	ethernet eth2 {
+		unit 0 { ipv4 { address [ 10.20.0.1/24 ]; } }
+	}
+	ethernet eth3 {
+		unit 0 { ipv4 { address [ 172.16.0.1/24 ]; } }
+	}
+	ethernet eth4 {
+		unit 0 { ipv4 { address [ 172.16.0.1/24 ]; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 eth3 ];
+	}
+	instance blue {
+		table 1002;
+		interface [ eth2 eth4 ];
+	}
+}
+policy {
+	interface-group mixed-ifs {
+		interface [ eth0 eth1 ];
+	}
+}
+firewall {
+	backend kernel;
+	table ni_fw {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term in-ni-red {
+				when {
+					input-network-instance red;
+					protocol udp;
+					destination-port 24101;
+				}
+				then { mark-set { value 0x1; } }
+			}
+			term in-ni-default {
+				when {
+					input-network-instance default;
+					protocol udp;
+					destination-port 24101;
+				}
+				then { mark-set { value 0x1; } }
+			}
+			term in-if-lo {
+				when {
+					input-interface lo;
+					protocol udp;
+					destination-port 24101;
+				}
+				then { mark-set { value 0x1; } }
+			}
+			term in-if-red1 {
+				when {
+					input-interface eth1;
+					protocol udp;
+					destination-port 24101;
+				}
+				then { mark-set { value 0x1; } }
+			}
+			term in-if-wild {
+				when {
+					input-interface "eth*";
+					protocol udp;
+					destination-port 24101;
+				}
+				then { mark-set { value 0x1; } }
+			}
+			term in-if-group {
+				when {
+					input-interface @mixed-ifs;
+					protocol udp;
+					destination-port 24101;
+				}
+				then { mark-set { value 0x1; } }
+			}
+		}
+		chain forward {
+			type filter;
+			hook forward;
+			priority 0;
+			policy drop;
+			term fwd-est {
+				when { connection-state established,related; }
+				then { accept; }
+			}
+			term fwd-red-new {
+				when {
+					input-network-instance red;
+					output-network-instance red;
+					connection-state new;
+					protocol tcp;
+					destination-port 443;
+				}
+				then { accept; }
+			}
+			term fwd-blue-new {
+				when {
+					input-network-instance blue;
+					output-network-instance blue;
+					connection-state new;
+					protocol tcp;
+					destination-port 443;
+				}
+				then { accept; }
+			}
+		}
+		chain output {
+			type filter;
+			hook output;
+			priority 0;
+			policy accept;
+			term out-ni-default {
+				when {
+					output-network-instance default;
+					protocol udp;
+					destination-port 24102;
+				}
+				then { mark-set { value 0x1; } }
+			}
+		}
+	}
+}
+EOF_FULL
+
+tmpfs=reload-blue.script:terminator=EOF_RELOAD
+send set firewall table ni_fw chain forward term blue-extra when input-network-instance blue
+send set firewall table ni_fw chain forward term blue-extra when protocol udp
+send set firewall table ni_fw chain forward term blue-extra when destination-port 24103
+send set firewall table ni_fw chain forward term blue-extra then accept
+send commit now
+wait Session committed:
+kill
+EOF_RELOAD
+
+# Offline refusal checks.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=bad-unknown-ni:exit=1
+expect=stdout:contains=unknown network instance
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bad-hook-dir:exit=1
+expect=stdout:contains=Hook output cannot match input-network-instance
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=bad-flowtable-enslaved:exit=1
+expect=stdout:contains=flowtable
+
+cmd=foreground:seq=4:exec=ze config validate fw-full.conf:exit=0
+expect=stdout:contains=configuration valid
+
+# Provision default, red, and blue peer namespaces (red and blue use identical overlapping 10.20.0.0/24 and 172.16.0.0/24).
+cmd=foreground:seq=5:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zedef$PORT link set dev lo up:exit=0
+cmd=foreground:seq=8:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=9:exec=ip -n zedef$PORT address add 10.10.0.2/24 dev host0:exit=0
+cmd=foreground:seq=10:exec=ip -n zedef$PORT route add default via 10.10.0.1:exit=0
+
+cmd=foreground:seq=11:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=12:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=13:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=14:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=15:exec=ip -n zered$PORT address add 10.20.0.2/24 dev host1:exit=0
+cmd=foreground:seq=16:exec=ip -n zered$PORT route add default via 10.20.0.1:exit=0
+
+cmd=foreground:seq=17:exec=ip netns add zeblu$PORT:exit=0
+cmd=foreground:seq=18:exec=ip link set dev host2 netns zeblu$PORT:exit=0
+cmd=foreground:seq=19:exec=ip -n zeblu$PORT link set dev lo up:exit=0
+cmd=foreground:seq=20:exec=ip -n zeblu$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=21:exec=ip -n zeblu$PORT address add 10.20.0.2/24 dev host2:exit=0
+cmd=foreground:seq=22:exec=ip -n zeblu$PORT route add default via 10.20.0.1:exit=0
+
+cmd=foreground:seq=23:exec=ip netns add zeredsrv$PORT:exit=0
+cmd=foreground:seq=24:exec=ip link set dev host3 netns zeredsrv$PORT:exit=0
+cmd=foreground:seq=25:exec=ip -n zeredsrv$PORT link set dev lo up:exit=0
+cmd=foreground:seq=26:exec=ip -n zeredsrv$PORT link set dev host3 up:exit=0
+cmd=foreground:seq=27:exec=ip -n zeredsrv$PORT address add 172.16.0.2/24 dev host3:exit=0
+cmd=foreground:seq=28:exec=ip -n zeredsrv$PORT route add default via 172.16.0.1:exit=0
+
+cmd=foreground:seq=29:exec=ip netns add zeblusrv$PORT:exit=0
+cmd=foreground:seq=30:exec=ip link set dev host4 netns zeblusrv$PORT:exit=0
+cmd=foreground:seq=31:exec=ip -n zeblusrv$PORT link set dev lo up:exit=0
+cmd=foreground:seq=32:exec=ip -n zeblusrv$PORT link set dev host4 up:exit=0
+cmd=foreground:seq=33:exec=ip -n zeblusrv$PORT address add 172.16.0.2/24 dev host4:exit=0
+cmd=foreground:seq=34:exec=ip -n zeblusrv$PORT route add default via 172.16.0.1:exit=0
+
+cmd=foreground:seq=35:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0 net.ipv4.conf.eth3.rp_filter=0 net.ipv4.conf.eth4.rp_filter=0:exit=0
+
+# Stage 1: Boot with NO firewall {} and NO system conntrack {} and verify ze_vrf_conntrack auto-loads.
+cmd=foreground:seq=36:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=37:name=daemon:exec=ze start ze-ni.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=38:exec=le test fixture daemon/await-answer-all "show firewall ruleset | limit name vrf_conntrack | json compact" "vrf_conntrack" "vrf-zone-1001" "vrf-zone-1002":exit=0
+cmd=foreground:seq=39:exec=nft list table inet ze_vrf_conntrack:exit=0
+expect=stdout:contains=ct original zone set 1001
+expect=stdout:contains=ct original zone set 1002
+expect=stdout:contains=type nat hook postrouting priority srcnat + 5
+
+# Stage 2: Reload into full firewall {} config and inspect nftables lowering + zero drift.
+cmd=foreground:seq=40:exec=le test fixture plugin/bus-sighup-reload fw-full.conf ze-ni.conf stage2.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload fw-full.conf applied
+
+cmd=foreground:seq=41:exec=le test fixture daemon/await-answer-all "show firewall ruleset | limit name ni_fw | json compact" "in-ni-red" "in-if-red1" "in-if-wild" "in-if-group" "fwd-red-new" "fwd-blue-new" "out-ni-default":exit=0
+
+cmd=foreground:seq=42:exec=nft list table inet ze_ni_fw:exit=0
+expect=stdout:contains=meta sdifname
+expect=stdout:contains=meta iifkind "vrf"
+reject=stdout:contains=iifkind !=
+reject=stdout:contains=oifkind !=
+
+cmd=foreground:seq=43:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+reject=stdout:pattern="status":\s*"drifted"
+reject=stdout:pattern="status":\s*"error"
+
+cmd=foreground:seq=44:exec=ze cli -c "show firewall trace table ni_fw chain input protocol udp source-address 10.20.0.2 destination-address 10.20.0.1 destination-port 24101 | json":exit=0
+expect=stdout:contains=unevaluated predicate: input-network-instance red
+expect=stdout:pattern="incomplete":\s*true
+
+# Send real input, output, and overlapping RFC1918 stateful forwarded packets.
+cmd=background:seq=45:name=redsrv:ready=redsrv: serving:exec=ip netns exec zeredsrv$PORT le test fixture iface/packet-serve redsrv 443
+cmd=background:seq=46:name=bluesrv:ready=bluesrv: serving:exec=ip netns exec zeblusrv$PORT le test fixture iface/packet-serve bluesrv 443
+
+cmd=foreground:seq=47:exec=ip netns exec zedef$PORT le test fixture iface/packet-send udp 10.10.0.1 24101 no-listener:exit=0
+cmd=foreground:seq=48:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 10.20.0.1 24101 no-listener:exit=0
+cmd=foreground:seq=49:exec=ip netns exec zeblu$PORT le test fixture iface/packet-send udp 10.20.0.1 24101 no-listener:exit=0
+cmd=foreground:seq=50:exec=le test fixture iface/packet-send udp 127.0.0.1 24101 no-listener:exit=0
+cmd=foreground:seq=51:exec=le test fixture iface/packet-send udp 10.10.0.2 24102 no-listener:exit=0
+
+cmd=foreground:seq=52:exec=ip netns exec zered$PORT le test fixture iface/packet-send tcp 172.16.0.2 443 answer redsrv:exit=0
+cmd=foreground:seq=53:exec=ip netns exec zeblu$PORT le test fixture iface/packet-send tcp 172.16.0.2 443 answer bluesrv:exit=0
+
+# Check single-increment counters on ni_fw and zone counters on ze_vrf_conntrack.
+cmd=foreground:seq=54:exec=ze cli -c "show firewall ruleset | limit name ni_fw | json compact":exit=0
+expect=stdout:contains="name":"in-ni-red","packets":1
+expect=stdout:contains="name":"in-ni-default","packets":2
+expect=stdout:contains="name":"in-if-lo","packets":1
+expect=stdout:contains="name":"in-if-red1","packets":1
+expect=stdout:contains="name":"in-if-wild","packets":3
+expect=stdout:contains="name":"in-if-group","packets":2
+expect=stdout:contains="name":"out-ni-default","packets":1
+expect=stdout:contains="name":"fwd-red-new","packets":1
+expect=stdout:contains="name":"fwd-blue-new","packets":1
+reject=stdout:contains="name":"fwd-est","packets":0
+
+cmd=foreground:seq=55:exec=ze cli -c "show firewall ruleset | limit name vrf_conntrack | json compact":exit=0
+reject=stdout:contains="name":"vrf-zone-1001","packets":0
+reject=stdout:contains="name":"vrf-zone-1002","packets":0
+
+# Stage 3: Live commit adding a blue rule leaves default rules and traffic undisturbed.
+cmd=foreground:seq=56:exec=le test fixture plugin/session-editor $PORT2 ze-ni.conf reload-blue.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=57:exec=ip netns exec zedef$PORT le test fixture iface/packet-send udp 10.10.0.1 24101 no-listener:exit=0
+cmd=foreground:seq=58:exec=ze cli -c "show firewall ruleset | limit name ni_fw | json compact":exit=0
+expect=stdout:contains="name":"blue-extra"
+expect=stdout:contains="name":"in-ni-default","packets":1
+expect=stdout:contains="name":"out-ni-default"
+
+cmd=foreground:seq=59:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+
+cmd=stop:seq=60:name=redsrv:signal=term
+cmd=stop:seq=61:name=bluesrv:signal=term
+cmd=stop:seq=62:name=daemon:signal=term
+cmd=foreground:seq=63:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=64:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=65:exec=ip netns delete zeblu$PORT:exit=0
+cmd=foreground:seq=66:exec=ip netns delete zeredsrv$PORT:exit=0
+cmd=foreground:seq=67:exec=ip netns delete zeblusrv$PORT:exit=0
