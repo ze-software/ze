@@ -3,7 +3,7 @@
 // Design: docs/functional-tests.md -- Linux round-trip proof for the VPP v2 memfd statseg stub.
 // Related: cmd_vpp_stub_stats_linux.go -- VPP v2 memfd statseg server under test.
 
-package cli
+package vppstub
 
 import (
 	"context"

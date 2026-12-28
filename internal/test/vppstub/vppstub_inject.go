@@ -1,7 +1,7 @@
 // Design: docs/functional-tests.md -- fault injection in the VPP stub.
 // Related: cmd_vpp_stub.go -- the stub that reads one request at a time.
 
-package cli
+package vppstub
 
 import (
 	"errors"

@@ -6,7 +6,7 @@
 // Native loopback names: src/vnet/ethernet/interface.c,
 // format_simulated_ethernet_name and loopback_instance_alloc.
 
-package cli
+package vppstub
 
 import (
 	"encoding/binary"
@@ -14,7 +14,6 @@ import (
 	"io"
 	"net"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -251,10 +250,12 @@ func (table *vppStubInterfaceTable) mutate(
 		}
 		reply := interfaces.CreateLoopbackReply{Retval: int32(api.LIMIT_EXCEEDED), SwIfIndex: ^interface_types.InterfaceIndex(0)}
 		if index, ok := table.allocateIndexLocked(); ok {
+			var ifName textbuf.Buffer
+			ifName.Str("loop").Uint(uint64(index - 1))
 			details := interfaces.SwInterfaceDetails{
 				SwIfIndex: index, SupSwIfIndex: uint32(index),
 				L2Address:        request.MacAddress,
-				InterfaceName:    "loop" + strconv.FormatUint(uint64(index-1), 10),
+				InterfaceName:    ifName.String(),
 				InterfaceDevType: "Loopback",
 			}
 			if details.L2Address == [6]uint8{} {

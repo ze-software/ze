@@ -1,6 +1,6 @@
 // Design: docs/functional-tests.md -- VPP stub SRv6 policy, steering, and IP table readback.
 
-package cli
+package vppstub
 
 import (
 	"encoding/json"

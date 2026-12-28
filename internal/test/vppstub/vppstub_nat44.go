@@ -2,7 +2,7 @@
 // Related: cmd_vpp_stub.go -- dispatches NAT44-ED mutations and dumps.
 // Upstream: https://github.com/FDio/vpp/blob/v26.06/src/plugins/nat/nat44-ed/nat44_ed.api.
 
-package cli
+package vppstub
 
 import (
 	"encoding/binary"

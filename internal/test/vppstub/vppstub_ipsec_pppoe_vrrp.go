@@ -4,7 +4,7 @@
 // Upstream: https://github.com/FDio/vpp/blob/v26.06/src/vnet/ipsec/ipsec.api,
 // src/plugins/pppoe/pppoe.api, and src/plugins/vrrp/vrrp.api.
 
-package cli
+package vppstub
 
 import (
 	"fmt"

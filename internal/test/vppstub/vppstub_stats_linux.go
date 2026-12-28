@@ -5,7 +5,7 @@
 // Related: cmd_vpp_stub.go -- VPP binary API stub running in the same OS process for SO_PEERPIDFD pinning.
 // Related: cmd_vpp_stub_stats_other.go -- non-Linux refusal stub.
 
-package cli
+package vppstub
 
 import (
 	"context"

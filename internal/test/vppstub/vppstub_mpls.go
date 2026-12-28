@@ -6,7 +6,7 @@
 // `show mpls forwarding` on the vpp data plane reads back what fib-vpp wrote.
 // Only MPLS table 0 is kept: it is the only label table fib-vpp writes.
 
-package cli
+package vppstub
 
 import (
 	"encoding/binary"

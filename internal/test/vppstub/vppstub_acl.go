@@ -4,7 +4,7 @@
 // Upstream: https://github.com/FDio/vpp/blob/v26.06/src/plugins/acl/acl.api
 // and src/plugins/acl/acl_types.api; generated GoVPP messages carry Ze's ACL requests/replies.
 
-package cli
+package vppstub
 
 import (
 	"encoding/binary"

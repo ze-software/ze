@@ -5,7 +5,7 @@
 // Native names: src/vnet/ethernet/interface.c, format_simulated_ethernet_name
 // and loopback_instance_alloc; a fresh dynamic loopback is loop0.
 
-package cli
+package vppstub
 
 import (
 	"bufio"

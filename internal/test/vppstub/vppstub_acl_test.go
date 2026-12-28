@@ -1,6 +1,6 @@
 // Design: docs/functional-tests.md -- VPP stub ACL, VLAN subif, and IPIP tunnel readback.
 
-package cli
+package vppstub
 
 import (
 	"encoding/binary"

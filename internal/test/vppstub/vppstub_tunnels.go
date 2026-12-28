@@ -5,7 +5,7 @@
 // src/vnet/vxlan/vxlan.api, src/plugins/wireguard/wireguard.api,
 // src/vnet/span/span.api, src/plugins/linux-cp/lcp.api, and src/vlib/vlib.api.
 
-package cli
+package vppstub
 
 import (
 	"fmt"

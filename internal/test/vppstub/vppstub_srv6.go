@@ -3,7 +3,7 @@
 // Upstream: https://github.com/FDio/vpp/blob/v26.06/src/vnet/srv6/sr.api
 // and src/vnet/ip/ip.api; generated GoVPP messages carry Ze's requests/replies.
 
-package cli
+package vppstub
 
 import (
 	"bytes"
@@ -324,7 +324,7 @@ func (table *vppStubSRv6Table) mutateIPTable(body []byte) (map[string]any, []byt
 		vppStubFieldIsAdd:   request.IsAdd,
 		vppStubFieldTableID: key.tableID,
 		vppStubFieldIsIP6:   key.isIP6,
-		keyName:             name,
+		vppStubFieldName:    name,
 		vppStubFieldRetval:  reply.Retval,
 	}
 	encoded, err := reply.Marshal(nil)

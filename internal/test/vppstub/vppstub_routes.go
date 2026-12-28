@@ -3,7 +3,7 @@
 // Upstream: https://github.com/FDio/vpp/blob/v26.06/src/vnet/ip/ip.api,
 // src/vnet/ip-neighbor/ip_neighbor.api, and src/vnet/fib/fib.api.
 
-package cli
+package vppstub
 
 import (
 	"fmt"
@@ -96,8 +96,8 @@ func (table *vppStubRouteTable) addFibSource(body []byte) (map[string]any, []byt
 	}
 	srcName := strings.TrimRight(request.Src.Name, "\x00")
 	fields := map[string]any{
-		"priority": request.Src.Priority,
-		keyName:    srcName,
+		"priority":       request.Src.Priority,
+		vppStubFieldName: srcName,
 	}
 
 	table.mu.Lock()

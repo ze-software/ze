@@ -6,7 +6,7 @@
 // src/plugins/urpf/urpf.api, src/vnet/ipsec/ipsec.api, src/plugins/pppoe/pppoe.api,
 // and src/plugins/vrrp/vrrp.api.
 
-package cli
+package vppstub
 
 import (
 	"fmt"

@@ -3,7 +3,7 @@
 // Upstream: https://github.com/FDio/vpp/blob/v26.06/src/vnet/interface.api
 // and src/vnet/ethernet/interface.c; these tests cover inventory, not a VPP FIB.
 
-package cli
+package vppstub
 
 import (
 	"bufio"

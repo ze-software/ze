@@ -4,7 +4,7 @@
 // Related: cmd_vpp_stub.go -- VPP binary API stub flags and lifecycle.
 // Related: cmd_vpp_stub_stats_linux.go -- Linux VPP v2 memfd statseg server.
 
-package cli
+package vppstub
 
 import (
 	"context"

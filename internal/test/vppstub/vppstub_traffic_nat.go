@@ -4,7 +4,7 @@
 // src/vnet/classify/classify.api, src/vnet/feature/feature.api,
 // and src/plugins/nat/nat44-ed/nat44_ed.api.
 
-package cli
+package vppstub
 
 import (
 	"encoding/binary"
@@ -160,7 +160,7 @@ func (table *vppStubTrafficTable) policerAdd(body []byte) (map[string]any, []byt
 	}
 	table.mu.Unlock()
 
-	fields := map[string]any{keyName: name, vppStubFieldPolicerIndex: reply.PolicerIndex}
+	fields := map[string]any{vppStubFieldName: name, vppStubFieldPolicerIndex: reply.PolicerIndex}
 	encoded, err := reply.Marshal(nil)
 	return fields, encoded, err
 }
@@ -220,7 +220,7 @@ func (table *vppStubTrafficTable) policerAddDel(body []byte) (map[string]any, []
 	}
 	table.mu.Unlock()
 
-	fields := map[string]any{vppStubFieldIsAdd: request.IsAdd, keyName: name, vppStubFieldPolicerIndex: reply.PolicerIndex}
+	fields := map[string]any{vppStubFieldIsAdd: request.IsAdd, vppStubFieldName: name, vppStubFieldPolicerIndex: reply.PolicerIndex}
 	encoded, err := reply.Marshal(nil)
 	return fields, encoded, err
 }
@@ -345,7 +345,7 @@ func (table *vppStubTrafficTable) policerBindName(body []byte) (map[string]any, 
 	}
 	table.mu.Unlock()
 
-	fields := map[string]any{keyName: name, vppStubFieldSwIfIndex: request.SwIfIndex, "apply": request.Apply}
+	fields := map[string]any{vppStubFieldName: name, vppStubFieldSwIfIndex: request.SwIfIndex, "apply": request.Apply}
 	encoded, err := reply.Marshal(nil)
 	return fields, encoded, err
 }
