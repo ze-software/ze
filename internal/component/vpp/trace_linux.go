@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	defaultCLISocket = "/run/vpp/cli.sock"
+	defaultCLISocket = DefaultCLISocket
 	cliTimeout       = 10 * time.Second
 )
 

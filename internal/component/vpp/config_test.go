@@ -28,8 +28,8 @@ func TestParseSettings(t *testing.T) {
 				if !s.Enabled {
 					t.Error("expected enabled=true")
 				}
-				if s.APISocket != "/run/vpp/api.sock" {
-					t.Errorf("api-socket default: got %q", s.APISocket)
+				if s.APISocket != DefaultAPISocket {
+					t.Errorf("api-socket default: got %q, want %q", s.APISocket, DefaultAPISocket)
 				}
 				if s.Memory.Buffers != 128000 {
 					t.Errorf("buffers default: got %d", s.Memory.Buffers)
@@ -344,7 +344,7 @@ func TestParseCPUPollSleepBounds(t *testing.T) {
 		},
 		{
 			name:    "wrong unit rejected",
-			input:   `{"cpu":{"poll-sleep":"10us"}}`,
+			input:   `{"cpu":{"poll-sleep":"10ns"}}`,
 			wantErr: true,
 		},
 		{
@@ -399,9 +399,9 @@ func TestValidate(t *testing.T) {
 	validBase := func() VPPSettings {
 		return VPPSettings{
 			Enabled:   true,
-			APISocket: "/run/vpp/api.sock",
+			APISocket: DefaultAPISocket,
 			Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
-			Stats:     StatsSettings{SegmentSize: "512M", SocketPath: "/run/vpp/stats.sock"},
+			Stats:     StatsSettings{SegmentSize: "512M", SocketPath: DefaultStatsSocket, PollInterval: 30},
 			LCP:       LCPSettings{Enabled: true, Netns: "dataplane"},
 			DPDK: DPDKSettings{
 				Interfaces: []DPDKInterface{
@@ -672,8 +672,8 @@ func TestParseConfigSection(t *testing.T) {
 				if !s.Enabled {
 					t.Error("expected enabled=true after unwrap")
 				}
-				if s.APISocket != "/run/vpp/api.sock" {
-					t.Errorf("api-socket default: got %q", s.APISocket)
+				if s.APISocket != DefaultAPISocket {
+					t.Errorf("api-socket default: got %q, want %q", s.APISocket, DefaultAPISocket)
 				}
 			},
 		},
@@ -1054,5 +1054,47 @@ func TestValidateRefusesStatsWhenVPPDisabled(t *testing.T) {
 				t.Errorf("Validate(%s) = %v, want nil", tc.input, err)
 			}
 		})
+	}
+}
+
+func TestParsePollSleepMicroseconds(t *testing.T) {
+	cases := []struct {
+		name     string
+		input    string
+		wantUsec uint32
+		wantErr  bool
+	}{
+		{name: "0us", input: `{"cpu":{"poll-sleep":"0us"}}`, wantUsec: 0},
+		{name: "500us", input: `{"cpu":{"poll-sleep":"500us"}}`, wantUsec: 500},
+		{name: "100000us (last valid)", input: `{"cpu":{"poll-sleep":"100000us"}}`, wantUsec: 100000},
+		{name: "100001us (over max)", input: `{"cpu":{"poll-sleep":"100001us"}}`, wantErr: true},
+		{name: "negative us", input: `{"cpu":{"poll-sleep":"-1us"}}`, wantErr: true},
+		{name: "5s invalid unit", input: `{"cpu":{"poll-sleep":"5s"}}`, wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := ParseSettings(json.RawMessage(tc.input))
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for %s, got %+v", tc.input, s.CPU.PollSleepMicroseconds)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseSettings(%s): %v", tc.input, err)
+			}
+			if s.CPU.PollSleepMicroseconds == nil || *s.CPU.PollSleepMicroseconds != tc.wantUsec {
+				t.Fatalf("PollSleepMicroseconds = %v, want %d", s.CPU.PollSleepMicroseconds, tc.wantUsec)
+			}
+		})
+	}
+
+	s, err := ParseSettings(json.RawMessage(`{"enabled":"true","cpu":{"poll-sleep":"500us"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := generateToString(t, s)
+	if !strings.Contains(out, "poll-sleep-usec 500\n") {
+		t.Fatalf("expected poll-sleep-usec 500 in startup.conf:\n%s", out)
 	}
 }

@@ -6,6 +6,7 @@ package vpp
 import (
 	"context"
 	"net"
+	"path/filepath"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -15,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
@@ -33,13 +35,10 @@ func vppSends() []rpc.MessageSendDecl {
 	}
 }
 
-// defaultVPPBinary is the default path to the VPP executable.
 const (
 	componentVPP = "vpp"
 	// dependencyKernel names the doctor check every VPP check runs behind.
 	dependencyKernel = "kernel"
-	defaultVPPBinary = "/usr/bin/vpp"
-	defaultConfDir   = "/etc/vpp"
 )
 
 func init() {
@@ -91,6 +90,10 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(vppInterfaceInUseDoctorCheck()); err != nil {
 		panic("BUG: vpp: doctor check registration failed: " + err.Error())
 	}
+	programbundle.MustRegister(programbundle.ProgramSpec{Name: componentVPP})
+	if err := diagnostic.RegisterDoctorCheck(vppBundleDoctorCheck()); err != nil {
+		panic("BUG: vpp: bundle doctor check registration failed: " + err.Error())
+	}
 }
 
 func verifyVPPConfig(sections []sdk.ConfigSection) error {
@@ -116,7 +119,11 @@ func runVPPEngine(conn net.Conn) int {
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	runtime := newVPPLifecycle(ctx, runConfiguredVPP)
+	repair := &bundleRepairState{}
+	runtime := newVPPLifecycle(ctx, func(runCtx context.Context, settings *VPPSettings, requirements *startupRequirements,
+		reconnected bool, receipt chan<- error) error {
+		return runConfiguredVPPWithRepair(runCtx, settings, requirements, reconnected, receipt, repair)
+	})
 	cfgTx := newVPPConfigTx(runtime)
 	cfgTx.Register(p)
 	registerVPPVerifyWarnings(p, cfgTx)
@@ -148,7 +155,28 @@ func runVPPEngine(conn net.Conn) int {
 
 func runConfiguredVPP(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
 	reconnected bool, receipt chan<- error) error {
-	manager := NewVPPManager(settings, defaultConfDir, defaultVPPBinary)
+	return runConfiguredVPPWithRepair(ctx, settings, requirements, reconnected, receipt, &bundleRepairState{})
+}
+
+func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
+	reconnected bool, receipt chan<- error, repair *bundleRepairState) error {
+	var command []string
+	effective := *settings
+	if !effective.External {
+		resolved, err := resolveVPPBundle(ctx, &effective, repair)
+		if err != nil {
+			if receipt != nil {
+				receipt <- err
+			}
+			return err
+		}
+		if resolved.Found.Manifest.PluginDir != "" {
+			effective.PluginDir = filepath.Join(resolved.Found.Dir, filepath.FromSlash(resolved.Found.Manifest.PluginDir))
+		}
+		command = append([]string{resolved.Command}, resolved.Args...)
+	}
+
+	manager := NewVPPManagerCommand(&effective, vppRunDir(), command)
 	manager.requirements = requirements
 	manager.hasRunOnce = reconnected
 	manager.startup = receipt

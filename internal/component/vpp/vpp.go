@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -168,7 +169,7 @@ type VPPManager struct {
 	dpdk       *DPDKBinder
 	connector  *Connector
 	confDir    string       // directory to write startup.conf
-	vppBinary  string       // path to VPP binary
+	vppCommand []string     // executable plus optional leading args (e.g. bundled loader)
 	hasRunOnce bool         // tracks first vs subsequent starts for connected/reconnected events
 	ready      bool         // this manager currently owns one published readiness lifetime
 	startup    chan<- error // configured before Run; one buffered startup receipt
@@ -184,12 +185,22 @@ type VPPManager struct {
 // confDir is the directory where startup.conf will be written.
 // vppBinary is the path to the VPP executable.
 func NewVPPManager(settings *VPPSettings, confDir, vppBinary string) *VPPManager {
+	var command []string
+	if strings.TrimSpace(vppBinary) != "" {
+		command = []string{vppBinary}
+	}
+	return NewVPPManagerCommand(settings, confDir, command)
+}
+
+// NewVPPManagerCommand creates a VPP lifecycle manager from parsed settings,
+// writing startup.conf under confDir and invoking command followed by -c <confPath>.
+func NewVPPManagerCommand(settings *VPPSettings, confDir string, command []string) *VPPManager {
 	return &VPPManager{
 		settings:     settings,
 		dpdk:         newDPDKBinder(),
 		connector:    NewConnector(settings.APISocket),
 		confDir:      confDir,
-		vppBinary:    vppBinary,
+		vppCommand:   slices.Clone(command),
 		requirements: newStartupRequirements(settings),
 		linkHold:     ActiveLinkHold(),
 	}
@@ -359,7 +370,13 @@ func (m *VPPManager) runOnce(ctx context.Context, confPath string) (failure erro
 		if err := checkManagedStartupCLI(m.settings, openStartupCLIFile); err != nil {
 			return err
 		}
-		cmd = exec.CommandContext(ctx, m.vppBinary, "-c", confPath) //nolint:gosec // vppBinary is set at registration, not user input
+		if len(m.vppCommand) == 0 {
+			return errors.New("start vpp: no program command resolved")
+		}
+		argv := make([]string, 0, len(m.vppCommand)+2)
+		argv = append(argv, m.vppCommand[1:]...)
+		argv = append(argv, "-c", confPath)
+		cmd = exec.CommandContext(ctx, m.vppCommand[0], argv...) //nolint:gosec // vppCommand comes from validated programbundle resolution or caller
 		stop = trackManagedChildStop(cmd)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

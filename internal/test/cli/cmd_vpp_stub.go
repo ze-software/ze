@@ -266,7 +266,7 @@ func (state *vppStubState) clearDeletedInterface(swIfIndex interface_types.Inter
 // CmdVPPStub is the harness command `le test vpp stub`, registered by
 // internal/le/test/vpp. It answers the process exit code.
 func CmdVPPStub(args []string) int {
-	flags := flag.NewFlagSet("vpp stub", flag.ContinueOnError)
+	flags := flag.NewFlagSet("le test vpp stub", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
 	socketPath := flags.String("socket", "", "Unix socket path")
 	logPath := flags.String("log", "", "JSONL log path")

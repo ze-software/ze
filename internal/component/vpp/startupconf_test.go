@@ -108,7 +108,7 @@ func TestGenerateStartupConf(t *testing.T) {
 	}{
 		{"unix section", "unix {"},
 		{"nodaemon", "nodaemon"},
-		{"cli-listen", "cli-listen /run/vpp/cli.sock"},
+		{"cli-listen", "cli-listen /run/ze-vpp/cli.sock"},
 		{"full-coredump", "full-coredump"},
 		{"cpu section", "cpu {"},
 		{"main-core", "main-core 0"},
@@ -301,7 +301,7 @@ func TestStartupConfConsumerGrammar(t *testing.T) {
 				"buffers {\n  buffers-per-numa 128000\n  default data-size 2048\n  page-size " + tt.page + "\n}\n",
 				"linux-nl {\n  nl-rx-buffer-size 67108864\n}\n",
 				"memory {\n  main-heap-size 1G\n}\n",
-				"statseg {\n  size 512M\n  page-size " + tt.page + "\n  socket-name /run/vpp/stats.sock\n}\n",
+				"statseg {\n  size 512M\n  page-size " + tt.page + "\n  socket-name /run/ze-vpp/stats.sock\n}\n",
 			} {
 				if !strings.Contains(out, section) {
 					t.Errorf("missing VPP v26.06 section %q:\n%s", section, out)
@@ -520,7 +520,7 @@ func TestStartupConfPollSleep(t *testing.T) {
 func defaultTestSettings() *VPPSettings {
 	return &VPPSettings{
 		Enabled:   true,
-		APISocket: "/run/vpp/api.sock",
+		APISocket: DefaultAPISocket,
 		Memory: MemorySettings{
 			MainHeap:     "1G",
 			HugepageSize: "2M",
@@ -528,7 +528,7 @@ func defaultTestSettings() *VPPSettings {
 		},
 		Stats: StatsSettings{
 			SegmentSize: "512M",
-			SocketPath:  "/run/vpp/stats.sock",
+			SocketPath:  DefaultStatsSocket,
 		},
 		LCP: LCPSettings{
 			Enabled:    true,

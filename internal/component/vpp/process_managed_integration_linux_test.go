@@ -194,6 +194,79 @@ func TestVPPManagedActualChildMatchesOnlyItsSocket(t *testing.T) {
 	}
 }
 
+func findHostDynamicLoader(t *testing.T) string {
+	t.Helper()
+	candidates := []string{
+		"/lib64/ld-linux-x86-64.so.2",
+		"/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+		"/lib/ld-linux-aarch64.so.1",
+		"/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+	}
+	for _, candidate := range candidates {
+		info, err := os.Stat(candidate)
+		if err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	t.Fatalf("no Linux dynamic linker found in %v", candidates)
+	return ""
+}
+
+// TestManagedStartThroughLoaderBindsWitness proves A-6: starting a child
+// binary via the dynamic linker with --argv0 preserves process ownership so
+// SO_PEERPIDFD / bindManagedProcess matches the launched loader child.
+func TestManagedStartThroughLoaderBindsWitness(t *testing.T) {
+	t.Chdir(t.TempDir())
+	loader := findHostDynamicLoader(t)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	t.Cleanup(cancel)
+	socket := "loader-peer.sock"
+	command := exec.CommandContext(ctx, loader, "--argv0", "vpp", executable,
+		"-test.run=^TestVPPManagedPeerChild$", "--", "vpp-managed-peer-child", socket)
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	output, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(errors.Join(err, closeManagedFixturePipe(output)))
+	}
+	witness, err := startManagedProcess(command)
+	if err != nil {
+		t.Fatal(errors.Join(err, closeManagedFixturePipe(input), closeManagedFixturePipe(output)))
+	}
+	child := &managedPeerChild{cmd: command, witness: witness, input: input}
+	t.Cleanup(func() {
+		if err := child.stop(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	line, err := bufio.NewReader(output).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(line, "READY ") {
+		t.Fatalf("unexpected loader child readiness %q", line)
+	}
+
+	peer := captureManagedFixtureSocket(t, socket)
+	connector := NewConnector("unused")
+	connector.conn = &managedPeerTestConnection{peer: peer, test: t}
+	connector.connected = true
+	connector.generation = 9
+	t.Cleanup(connector.Close)
+	if _, err := connector.bindManagedProcess(t.Context(), child.witness); err != nil {
+		t.Fatalf("bindManagedProcess through loader failed: %v", err)
+	}
+}
+
 // The child reports PID1 in its own namespace while cmd.Process names it in
 // the parent namespace. Stable pidfs identity, rather than reported integers,
 // accepts this valid server and refuses an unrelated process.

@@ -28,6 +28,14 @@ const (
 	doctorVPPDPDKQueuesUnreadableCode = "doctor-vpp-dpdk-queues-unreadable"
 
 	doctorVPPDPDKQueuesSkippedCode = "doctor-vpp-dpdk-queues-skipped"
+
+	doctorVPPBundleMissingCode = "doctor-vpp-bundle-missing"
+
+	doctorVPPBundleMismatchCode = "doctor-vpp-bundle-mismatch"
+
+	doctorVPPBundleDamagedCode = "doctor-vpp-bundle-damaged"
+
+	doctorVPPFilesWriteCode = "doctor-vpp-files-write"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -99,6 +107,30 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "At VPP startup, a configured rx-queues or tx-queues count exceeded the kernel driver's ETHTOOL_GCHANNELS maximum, so Ze omitted that directive from startup.conf instead of blocking boot.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPDPDKQueuesSkippedCode},
 		HostVerdict: true,
+	},
+	{
+		Code:        doctorVPPBundleMissingCode,
+		Title:       "VPP bundle missing from Ze installation folder",
+		Description: "VPP is enabled in managed mode, but no VPP runtime bundle was found in the Ze installation folder and this binary carries no embedded VPP bundle. Install the packaged Ze release carrying the VPP bundle or place a matching bundle in the Ze folder; Ze never falls back to /usr/bin/vpp.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPBundleMissingCode},
+	},
+	{
+		Code:        doctorVPPBundleMismatchCode,
+		Title:       "Installed VPP bundle does not match Ze build identity",
+		Description: "The VPP bundle present in the Ze installation folder was built from a different VPP version, commit, or patch series than this Ze binary expects. Reinstall or rebuild so the image and Ze share the same pinned VPP bundle.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPBundleMismatchCode},
+	},
+	{
+		Code:        doctorVPPBundleDamagedCode,
+		Title:       "VPP runtime bundle files failed integrity verification",
+		Description: "One or more files under the VPP bundle runtime directory are missing, unlisted, group/world-writable, or fail checksum or size verification (including after an automatic repair attempt).",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPBundleDamagedCode},
+	},
+	{
+		Code:        doctorVPPFilesWriteCode,
+		Title:       "Cannot write VPP runtime files into Ze installation folder",
+		Description: "Unpacking Ze's embedded VPP bundle failed due to insufficient free disk space or a read-only installation filesystem (such as /usr mounted read-only). Free disk space or use a /usr/local installation.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPFilesWriteCode},
 	},
 }
 

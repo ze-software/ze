@@ -42,6 +42,7 @@ type VPPSettings struct {
 	Stats          StatsSettings
 	LCP            LCPSettings
 	Plugins        PluginSettings
+	PluginDir      string           // runtime bundle plugin directory set by managed startup (not parsed from YANG)
 	startup        []startupFeature // validated declarations selected from the delivered candidate
 }
 
@@ -354,7 +355,7 @@ func ParseSettings(section json.RawMessage) (*VPPSettings, error) {
 	}
 
 	cfg := &VPPSettings{
-		APISocket: "/run/vpp/api.sock",
+		APISocket: DefaultAPISocket,
 		Memory: MemorySettings{
 			MainHeap:     "1G",
 			HugepageSize: "2M",
@@ -362,7 +363,7 @@ func ParseSettings(section json.RawMessage) (*VPPSettings, error) {
 		},
 		Stats: StatsSettings{
 			SegmentSize:  "512M",
-			SocketPath:   "/run/vpp/stats.sock",
+			SocketPath:   DefaultStatsSocket,
 			PollInterval: 30,
 		},
 		LCP: LCPSettings{
@@ -551,7 +552,7 @@ func parseCPU(data json.RawMessage, cpu *CPUSettings) error {
 		cpu.WorkerCores = cores
 	}
 	if v, ok := raw["poll-sleep"]; ok {
-		usec, err := parsePollSleepMs(strings.Trim(string(v), `"`))
+		usec, err := parsePollSleep(strings.Trim(string(v), `"`))
 		if err != nil {
 			return fmt.Errorf("vpp cpu poll-sleep: %w", err)
 		}
@@ -560,13 +561,24 @@ func parseCPU(data json.RawMessage, cpu *CPUSettings) error {
 	return nil
 }
 
-// parsePollSleepMs parses a whole-millisecond poll-sleep value ("10ms"; ms is
-// the only accepted unit) into microseconds for the VPP unix { poll-sleep-usec }
-// directive. Range 0ms..100ms.
-func parsePollSleepMs(s string) (uint32, error) {
-	num, ok := strings.CutSuffix(strings.ToLower(strings.TrimSpace(s)), "ms")
+// parsePollSleep parses a whole-millisecond ("10ms") or whole-microsecond
+// ("500us") poll-sleep value into microseconds for the VPP
+// unix { poll-sleep-usec } directive. Range 0us..100000us (0ms..100ms).
+func parsePollSleep(s string) (uint32, error) {
+	trimmed := strings.ToLower(strings.TrimSpace(s))
+	if num, ok := strings.CutSuffix(trimmed, "us"); ok {
+		us, err := strconv.ParseUint(strings.TrimSpace(num), 10, 32)
+		if err != nil {
+			return 0, fmt.Errorf("not a microsecond number: %q", s)
+		}
+		if us > 100000 {
+			return 0, fmt.Errorf("must be 0us..100000us, got %q", s)
+		}
+		return uint32(us), nil
+	}
+	num, ok := strings.CutSuffix(trimmed, "ms")
 	if !ok {
-		return 0, fmt.Errorf("must be a whole-millisecond value like 10ms, got %q", s)
+		return 0, fmt.Errorf("must be a whole-millisecond or whole-microsecond value like 10ms or 500us, got %q", s)
 	}
 	ms, err := strconv.ParseUint(strings.TrimSpace(num), 10, 32)
 	if err != nil {

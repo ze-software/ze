@@ -37,15 +37,10 @@ func TestBundlePluginListMatchesDeclarations(t *testing.T) {
 	}
 
 	wantSet := map[string]bool{
-		"af_packet_plugin.so": true,
-		"dpdk_plugin.so":      true,
-		"lacp_plugin.so":      true,
-		"linux_cp_plugin.so":  true,
-		"linux_nl_plugin.so":  true,
-		"sflow_plugin.so":     true,
-		"tap_plugin.so":       true,
-		"urpf_plugin.so":      true,
-		"wireguard_plugin.so": true,
+		"sflow_plugin.so": true,
+	}
+	for _, plug := range vppcomp.BuiltinPlugins() {
+		wantSet[plug] = true
 	}
 	for _, feature := range vppcomp.RegisteredStartupFeatures() {
 		wantSet[feature.Plugin] = true

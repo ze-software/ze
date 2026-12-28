@@ -20,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/le/interoplab"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
@@ -399,5 +400,26 @@ func assertLinuxCPReferencePin(t *testing.T, readmePath string) {
 	}
 	if strings.Contains(text, "frozen at VPP v25.10") {
 		t.Errorf("%s still pins v25.10", readmePath)
+	}
+}
+
+func TestBundlePinMatchesPatchDirectory(t *testing.T) {
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := appliance.VPPBundleCacheKey(root, "amd64", appliance.VPPBundlePlatformDefault)
+	if err != nil {
+		t.Fatalf("VPPBundleCacheKey: %v", err)
+	}
+	pin := vppcomp.PinnedBundleIdentity()
+	if strings.TrimPrefix(key.Version, "v") != pin.Version {
+		t.Fatalf("PinnedVPPVersion = %q, want %q", pin.Version, strings.TrimPrefix(key.Version, "v"))
+	}
+	if key.Commit != pin.SourceCommit {
+		t.Fatalf("PinnedVPPSourceCommit = %q, want %q", pin.SourceCommit, key.Commit)
+	}
+	if key.PatchDigest != pin.PatchDigest {
+		t.Fatalf("PinnedVPPPatchDigest = %q, want %q", pin.PatchDigest, key.PatchDigest)
 	}
 }

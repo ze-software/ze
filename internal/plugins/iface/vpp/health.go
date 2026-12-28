@@ -20,7 +20,7 @@ import (
 
 // vppSocketPath is the YANG default of `vpp { api-socket }`, read by the
 // offline doctor check when the config names no socket.
-const vppSocketPath = "/run/vpp/api.sock"
+const vppSocketPath = vppcomp.DefaultAPISocket
 
 // vppHealthFix is the command every down answer of the health row names.
 const vppHealthFix = "; run `ze doctor` to see why VPP is not answering"

@@ -64,6 +64,7 @@ func (r *startupRequirements) holdsLinks() bool {
 // is no part of the answer, because VPP loads a plugin once for all of them.
 func startsSameVPP(running, candidate *VPPSettings) bool {
 	runningBlock, candidateBlock := *running, *candidate
+	runningBlock.PluginDir, candidateBlock.PluginDir = "", ""
 	runningBlock.startup, candidateBlock.startup = nil, nil
 	// Stats group selection and poll interval hot-reload in place without
 	// changing startup.conf or restarting VPP. SegmentSize, SocketPath, and

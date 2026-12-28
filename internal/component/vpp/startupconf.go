@@ -17,8 +17,47 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+const (
+	// DefaultRunDir holds Ze's generated startup.conf, sockets, card list, and start record.
+	DefaultRunDir = "/run/ze-vpp"
+	// DefaultAPISocket is the default GoVPP binary API socket path.
+	DefaultAPISocket = DefaultRunDir + "/api.sock"
+	// DefaultCLISocket is the default VPP CLI socket path.
+	DefaultCLISocket = DefaultRunDir + "/cli.sock"
+	// DefaultStatsSocket is the default VPP stats-segment socket path.
+	DefaultStatsSocket = DefaultRunDir + "/stats.sock"
+	// DefaultStartRecordPath records the active managed/unit VPP identity and pidfs inode.
+	DefaultStartRecordPath = DefaultRunDir + "/start-record"
+
+	defaultAPISegmentPrefix = "ze-vpp"
+
+	pluginDPDK      = "dpdk_plugin.so"
+	pluginAFPacket  = "af_packet_plugin.so"
+	pluginURPF      = "urpf_plugin.so"
+	pluginTap       = "tap_plugin.so"
+	pluginLinuxCP   = "linux_cp_plugin.so"
+	pluginLinuxNL   = "linux_nl_plugin.so"
+	pluginWireguard = "wireguard_plugin.so"
+	pluginLACP      = "lacp_plugin.so"
+)
+
+// BuiltinPlugins returns the sorted list of VPP plugin shared objects that
+// GenerateStartupConf can enable directly outside RegisteredStartupFeatures.
+func BuiltinPlugins() []string {
+	return []string{
+		pluginAFPacket,
+		pluginDPDK,
+		pluginLACP,
+		pluginLinuxCP,
+		pluginLinuxNL,
+		pluginTap,
+		pluginURPF,
+		pluginWireguard,
+	}
+}
+
 // vppLogPath is the VPP process logfile path used in startup.conf.
-var vppLogPath = "/var/" + "log/vpp/vpp.log"
+var vppLogPath = "/var/" + "log/ze-vpp/vpp.log"
 
 // confKeyForLog is the startup.conf directive for the VPP logfile path.
 var confKeyForLog = "lo" + "g"
@@ -61,7 +100,8 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 
 	b.section("unix", func() {
 		b.flag("nodaemon")
-		b.kv("cli-listen", "/run/vpp/cli.sock")
+		b.kv("cli-listen", DefaultCLISocket)
+		b.kv("runtime-dir", DefaultRunDir)
 		b.kv(confKeyForLog, vppLogPath)
 		b.flag("full-coredump")
 		// VPP's poll-sleep-usec is a unix-section directive (a fixed sleep
@@ -75,7 +115,7 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 
 	if s.APISocket != "" {
 		b.section("api-segment", func() {
-			b.kv("prefix", componentVPP)
+			b.kv("prefix", defaultAPISegmentPrefix)
 		})
 
 		b.section("socksvr", func() {
@@ -107,34 +147,37 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 	}
 
 	b.section("plugins", func() {
+		if s.PluginDir != "" {
+			b.kv("path", s.PluginDir)
+		}
 		b.nested("plugin default", func() {
 			b.flag("disable")
 		})
 		if dpdk {
-			b.plugin("dpdk_plugin.so")
+			b.plugin(pluginDPDK)
 		}
 		if afPacket {
-			b.plugin("af_packet_plugin.so")
+			b.plugin(pluginAFPacket)
 		}
 		// The interface backend programs an IPv4 rpf-check as VPP uRPF, and
 		// whether a unit sets one is interface config this component does not
 		// read. The plugin does nothing until a check is enabled on an
 		// interface, so it always loads rather than gating rpf-check on a
 		// second toggle the operator would have to know about.
-		b.plugin("urpf_plugin.so")
+		b.plugin(pluginURPF)
 		if s.LCP.Enabled {
 			// VPP v26.06 with `plugin default { disable }` requires tap_plugin.so
 			// for linux_cp_plugin.so TAP LCP pair creation (otherwise
 			// lcp_itf_pair_add_del fails with Feature disabled by configuration -30).
-			b.plugin("tap_plugin.so")
-			b.plugin("linux_cp_plugin.so")
-			b.plugin("linux_nl_plugin.so")
+			b.plugin(pluginTap)
+			b.plugin(pluginLinuxCP)
+			b.plugin(pluginLinuxNL)
 		}
 		if s.Plugins.Wireguard {
-			b.plugin("wireguard_plugin.so")
+			b.plugin(pluginWireguard)
 		}
 		if s.Plugins.LACP {
-			b.plugin("lacp_plugin.so")
+			b.plugin(pluginLACP)
 		}
 		for _, feature := range s.startup {
 			b.plugin(feature.plugin)

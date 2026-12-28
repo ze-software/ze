@@ -92,7 +92,12 @@ func (r *vppLifecycle) Start() error {
 	r.started = true
 	setActiveVPPSettings(r.settings)
 	r.setDesiredHold(r.settings.HoldsLinks())
-	return r.replace(r.settings)
+	err := r.replace(r.settings)
+	if refusal, ok := errors.AsType[*bundleRefusalError](err); ok {
+		raiseBundleRefusalReport(refusal)
+		return nil
+	}
+	return err
 }
 
 // Install MUST restore the old manager after a failed candidate's confirmed
@@ -130,6 +135,9 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	}
 	previous := r.settings
 	if err := r.replace(settings); err != nil {
+		if refusal, ok := errors.AsType[*bundleRefusalError](err); ok {
+			raiseBundleRefusalReport(refusal)
+		}
 		if r.active != nil {
 			return sdk.RunningConfigLost(err,
 				"VPP could not restore its original native resources", "ze doctor")
@@ -144,6 +152,14 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	}
 	r.settings = settings
 	setActiveVPPSettings(settings)
+	if !settings.Enabled {
+		if rmErr := removeVPPBundleRuntime(); rmErr != nil {
+			logger().Warn("vpp: failed to remove unpacked runtime bundle",
+				"code", doctorVPPFilesWriteCode,
+				"fix", "Check permissions under the Ze installation directory",
+				"error", rmErr)
+		}
+	}
 	return nil
 }
 

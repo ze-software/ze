@@ -9,6 +9,10 @@ module ze-vpp-conf {
          Manages VPP process startup, DPDK NIC binding, GoVPP connection,
          and LCP (Linux Control Plane) plugin settings.";
 
+    revision 2026-12-28 {
+        description "Embedded VPP runtime defaults (/run/ze-vpp sockets) and microsecond poll-sleep.";
+    }
+
     revision 2026-12-26 {
         description "Add selectable stats-segment telemetry groups and per-node-counters.";
     }
@@ -22,7 +26,7 @@ module ze-vpp-conf {
     }
 
     container vpp {
-        description "Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A commit that changes
+        description "Ze writes /run/ze-vpp/startup.conf from this subtree and runs Ze's bundled VPP runtime. A commit that changes
             startup settings here stops VPP and starts it again with the new settings, while changes limited to stats
             groups or stats poll-interval hot-reload telemetry in place without restarting VPP. VPP forwards no traffic
             until it is ready again. A commit elsewhere also restarts VPP when it changes which plugins VPP must load,
@@ -46,7 +50,7 @@ module ze-vpp-conf {
             default false;
             description "When this leaf is true, Ze does not exec or supervise the VPP process, generate startup.conf, or
                 bind DPDK NICs. The external supervisor owns all of that. Ze only connects through GoVPP to
-                api-socket. Use this leaf for systemd-managed VPP, for a container sidecar deployment, or for the
+                api-socket. Use this leaf for an externally managed VPP or for the
                 `le test vpp` stub harness. The default is false, where Ze owns the VPP lifecycle.";
             ze:help "Let an external supervisor own the VPP process, false by default.";
         }
@@ -71,7 +75,7 @@ module ze-vpp-conf {
 
         leaf api-socket {
             type string;
-            default "/run/vpp/api.sock";
+            default "/run/ze-vpp/api.sock";
             description
                 "Ze writes this path into the socksvr section of startup.conf and then connects to it through GoVPP.
                 The path MUST be absolute, MUST NOT contain \"..\", and MUST be 108 characters or less, which is the
@@ -135,14 +139,15 @@ module ze-vpp-conf {
 
             leaf poll-sleep {
                 type string {
-                    pattern '[0-9]+ms';
+                    pattern '[0-9]+(ms|us)';
                 }
-                description "Fixed sleep between VPP main-loop polls, expressed in whole milliseconds, which is the only accepted
-                    unit, for example 10ms. Ze emits it as unix { poll-sleep-usec N } in startup.conf, where 1ms is 1000
-                    microseconds. Omit the leaf for VPP's default, where the workers busy-poll at 100% CPU with no
-                    sleep, and the latency is lowest. Set a non-zero value up to 100ms on a shared or dev host, to trade
-                    latency for idle CPU. An explicit 0ms is emitted and equals the default.";
-                ze:help "Fixed sleep between VPP main-loop polls, in whole milliseconds.";
+                description "Fixed sleep between VPP main-loop polls, expressed in whole milliseconds (0ms..100ms) or whole
+                    microseconds (0us..100000us), for example 10ms or 500us. Ze emits it as unix { poll-sleep-usec N }
+                    in startup.conf, where 1ms is 1000 microseconds. Omit the leaf for VPP's default, where the workers
+                    busy-poll at 100% CPU with no sleep, and the latency is lowest. Set a non-zero value up to 100ms
+                    (100000us) on a shared or dev host, to trade latency for idle CPU. An explicit 0ms or 0us is emitted
+                    and equals the default.";
+                ze:help "Fixed sleep between VPP main-loop polls, in ms (0ms..100ms) or us (0us..100000us).";
             }
         }
 
@@ -275,7 +280,7 @@ module ze-vpp-conf {
 
             leaf socket-path {
                 type string;
-                default "/run/vpp/stats.sock";
+                default "/run/ze-vpp/stats.sock";
                 description "Ze writes this path into the statseg section of startup.conf as socket-name, and the telemetry poller
                     connects to it to read VPP's counters. The path MUST be absolute, MUST NOT contain \"..\", and MUST
                     be 108 characters or less, which is the Unix socket path limit. This is a different socket from

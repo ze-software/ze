@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	defaultVPPAPISocket         = "/run/vpp/api.sock"
-	defaultVPPStatsSocket       = "/run/vpp/stats.sock"
+	defaultVPPAPISocket         = DefaultAPISocket
+	defaultVPPStatsSocket       = DefaultStatsSocket
 	defaultVPPStatsPollInterval = uint16(30)
 
 	statGroupStateOK           = "ok"

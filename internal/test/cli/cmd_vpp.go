@@ -150,7 +150,7 @@ func (cli *vppCLIFlags) selection() runner.Selection {
 }
 
 func zeTestParseVPPCLI(args []string) (*vppCLIFlags, error) {
-	fs := flag.NewFlagSet("vpp", flag.ContinueOnError)
+	fs := flag.NewFlagSet("le test vpp", flag.ContinueOnError)
 	cli := &vppCLIFlags{}
 	fs.BoolVar(&cli.all, "a", false, "run all tests")
 	fs.BoolVar(&cli.all, "all", false, "run all tests")
