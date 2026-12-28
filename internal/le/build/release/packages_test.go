@@ -882,3 +882,112 @@ func TestDebAndRPMPayloadAndScriptsComplete(t *testing.T) {
 		t.Error("rpm file index missing /usr/share/licenses/ze/LICENSE")
 	}
 }
+
+// VALIDATES: spec-vpp-embedded-runtime AC-24 and AC-37: a VPP-enabled release
+// package carries exact single-source VPP setup files, preserves the root
+// kernel-module pre-step alongside ReadWritePaths=/usr/lib/ze/<T>/vpp, documents
+// bundled VPP licenses in /usr/share/doc/ze/copyright, and refuses any VPP
+// binary, library, or plugin member.
+// PREVENTS: shipping loose VPP binaries/libraries in DEB/RPM or dropping the
+// kernel-module pre-step on /usr packages.
+func TestPackageHoldsNoVPPFile(t *testing.T) {
+	target, err := LookupTarget(osLinux, archAMD64)
+	if err != nil {
+		t.Fatalf("LookupTarget: %v", err)
+	}
+	dir := t.TempDir()
+	opts := makePackageTestOptions(t, target)
+	opts.IncludeVPP = true
+	opts.VPPLicenses = []VPPComponentLicense{
+		{Component: "vpp", License: "Apache-2.0", Copyright: "FD.io", Text: "Apache License 2.0"},
+		{Component: "glibc", License: "LGPL-2.1-or-later", Copyright: "FSF", Text: "GNU LGPL 2.1"},
+	}
+
+	debPath := filepath.Join(dir, DebName(testBuildTag, target))
+	if err := WriteDebPackage(debPath, &opts); err != nil {
+		t.Fatalf("WriteDebPackage: %v", err)
+	}
+	rpmPath := filepath.Join(dir, RPMName(testBuildTag, target))
+	if err := WriteRPMPackage(t.Context(), rpmPath, &opts); err != nil {
+		t.Fatalf("WriteRPMPackage: %v", err)
+	}
+
+	wantUnit := PackageUnitContentForRelease(testBuildTag)
+	if !bytes.Contains(wantUnit, []byte("ReadWritePaths=/usr/lib/ze/"+testBuildTag+"/vpp\n")) {
+		t.Fatalf("package unit missing dedicated ReadWritePaths:\n%s", wantUnit)
+	}
+	if !bytes.Contains(wantUnit, []byte("ExecStartPre="+systemd.KernelModuleLoadCommand("/usr/bin/ze")+"\n")) {
+		t.Fatalf("package unit lost kernel module pre-step:\n%s", wantUnit)
+	}
+
+	deb := readDebPackage(t, debPath)
+	rpm := readRPMPackage(t, rpmPath)
+
+	if got := deb.dataFiles["./usr/lib/systemd/system/ze.service"].body; !bytes.Equal(got, wantUnit) {
+		t.Errorf("deb ze.service mismatch:\ngot:\n%s\nwant:\n%s", got, wantUnit)
+	}
+	if got := rpm.cpioFiles["/usr/lib/systemd/system/ze.service"].body; !bytes.Equal(got, wantUnit) {
+		t.Errorf("rpm ze.service mismatch:\ngot:\n%s\nwant:\n%s", got, wantUnit)
+	}
+
+	setupFiles := systemd.BuildVPPSetupFiles(systemd.PackageVPPSetupLayout())
+	allowedVPP := make(map[string]bool, len(setupFiles))
+	for _, f := range setupFiles {
+		allowedVPP[f.Path] = true
+		debEntry, ok := deb.dataFiles["."+f.Path]
+		if !ok {
+			t.Errorf("deb missing VPP setup file %s", f.Path)
+		} else if debEntry.body == nil || string(debEntry.body) != f.Body {
+			t.Errorf("deb setup file %s body mismatch", f.Path)
+		}
+		rpmEntry, ok := rpm.cpioFiles[f.Path]
+		if !ok {
+			t.Errorf("rpm missing VPP setup file %s", f.Path)
+		} else if string(rpmEntry.body) != f.Body {
+			t.Errorf("rpm setup file %s body mismatch", f.Path)
+		}
+	}
+
+	for _, pkgCopyright := range [][]byte{
+		deb.dataFiles["./usr/share/doc/ze/copyright"].body,
+		rpm.cpioFiles["/usr/share/doc/ze/copyright"].body,
+	} {
+		text := string(pkgCopyright)
+		for _, want := range []string{"Component: vpp", "Apache-2.0", "Component: glibc", "LGPL-2.1-or-later"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("/usr/share/doc/ze/copyright missing %q:\n%s", want, text)
+			}
+		}
+	}
+
+	// Verify no forbidden VPP binary, library, or plugin path entered either payload.
+	checkAllowed := func(kind string, absPath string) {
+		t.Helper()
+		lower := strings.ToLower(absPath)
+		if strings.HasSuffix(lower, ".so") || strings.Contains(lower, "/vpp_plugins/") {
+			t.Errorf("%s unexpectedly shipped shared library/plugin %s", kind, absPath)
+		}
+		if strings.Contains(lower, "vpp") && !allowedVPP[absPath] {
+			t.Errorf("%s shipped non-setup VPP member %s", kind, absPath)
+		}
+	}
+	for p := range deb.dataFiles {
+		checkAllowed("deb", strings.TrimPrefix(p, "."))
+	}
+	for p := range rpm.cpioFiles {
+		checkAllowed("rpm", p)
+	}
+
+	// Verify validatePackageFilePath refuses VPP binaries, libs, and plugins even when IncludeVPP is true.
+	for _, forbidden := range []string{
+		"/usr/bin/vpp",
+		"/usr/lib/ze/" + testBuildTag + "/vpp/runtime/bin/vpp",
+		"/usr/lib/ze/" + testBuildTag + "/vpp/runtime/lib/vpp_plugins/acl_plugin.so",
+		"/usr/lib/ze/vpp-bundle.tar.zst",
+		"/usr/lib/x86_64-linux-gnu/libvppinfra.so",
+	} {
+		if err := validatePackageFilePath(forbidden, true); err == nil {
+			t.Errorf("validatePackageFilePath(%q, true) succeeded; want refusal", forbidden)
+		}
+	}
+}

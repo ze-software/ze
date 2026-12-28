@@ -25,8 +25,10 @@ const (
 	vppRuntimeSub        = "bundle"
 	vppRuntimeExecSub    = "exec"
 	vppRuntimeUnpackSub  = "unpack"
+	vppRuntimeInfoSub    = "info"
 	vppRuntimeExecPath   = "vpp bundle exec"
 	vppRuntimeUnpackPath = "vpp bundle unpack"
+	vppRuntimeInfoPath   = "vpp bundle info"
 )
 
 // StartRecord records the identity of the VPP process started through
@@ -84,10 +86,12 @@ func runVPPRuntime(args []string, stdout, stderr io.Writer) int {
 		return runVPPRuntimeExec(args[1:], stdout, stderr)
 	case vppRuntimeUnpackSub:
 		return runVPPRuntimeUnpack(args[1:], stdout, stderr)
+	case vppRuntimeInfoSub:
+		return runVPPRuntimeInfo(args[1:], stdout, stderr)
 	default:
 		writeVPPOperErr(stderr, opererr.New(
 			"unknown vpp bundle action "+strconv.Quote(action),
-			"only 'exec' and 'unpack' are supported under 'ze vpp bundle'",
+			"only 'exec', 'unpack', and 'info' are supported under 'ze vpp bundle'",
 			"ze vpp bundle exec",
 		))
 		writeVPPRuntimeUsage(stderr)
@@ -367,6 +371,78 @@ func unpackEmbeddedVPPTo(destDir string) (string, error) {
 	return unpackArchiveFn(target, bytes.NewReader(archiveBytes), manifest, programbundle.UnpackOptions{})
 }
 
+type bundleInfoOutput struct {
+	Carried      bool   `json:"carried"`
+	Version      string `json:"version,omitempty"`
+	SourceCommit string `json:"source_commit,omitempty"`
+	PatchDigest  string `json:"patch_digest,omitempty"`
+}
+
+func runVPPRuntimeInfo(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 {
+		if isVPPHelpArg(args[0]) {
+			writeVPPRuntimeInfoUsage(stdout)
+			return 0
+		}
+	}
+
+	fs := flag.NewFlagSet("ze "+vppRuntimeInfoPath, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { writeVPPRuntimeInfoUsage(stderr) }
+	asJSON := fs.Bool("json", false, "emit carried VPP bundle identity as JSON")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 1
+	}
+	if fs.NArg() > 0 {
+		writeVPPOperErr(stderr, opererr.New(
+			"unexpected argument "+strconv.Quote(fs.Arg(0)),
+			"ze vpp bundle info accepts only --json",
+			"ze vpp bundle info --json",
+		))
+		return 1
+	}
+
+	// Read only the manifest metadata so the embedded archive stays untouched
+	// and memlock usage does not grow (AC-40).
+	manifest, hasEmbedded, err := embeddedBundleManifestParsed()
+	if err != nil {
+		writeVPPOperErr(stderr, opererr.New(
+			err.Error(),
+			"Verify the embedded VPP manifest with 'ze doctor'",
+			"ze doctor",
+		))
+		return 1
+	}
+
+	info := bundleInfoOutput{Carried: hasEmbedded}
+	if hasEmbedded && manifest != nil {
+		info.Version = manifest.Version
+		info.SourceCommit = manifest.SourceCommit
+		info.PatchDigest = manifest.PatchDigest
+	}
+	if *asJSON {
+		encoded, marshalErr := json.Marshal(info)
+		if marshalErr != nil {
+			writeVPPOperErr(stderr, opererr.Wrap(marshalErr, "cannot encode VPP bundle info", "JSON encoding failed.", "ze doctor"))
+			return 1
+		}
+		_, _ = fmt.Fprintln(stdout, string(encoded))
+		return 0
+	}
+	if !info.Carried {
+		_, _ = fmt.Fprintln(stdout, "none")
+		return 0
+	}
+	var line textbuf.Buffer
+	line.Str(info.Version).Str(" commit=").Str(info.SourceCommit).Str(" patches=").Str(info.PatchDigest)
+	_, _ = fmt.Fprintln(stdout, line.String())
+	return 0
+}
+
 func isVPPHelpArg(arg string) bool {
 	if arg == "-h" {
 		return true
@@ -386,11 +462,11 @@ func writeVPPOperErr(w io.Writer, err error) {
 }
 
 func writeVPPUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|unpack> [flags]")
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|unpack|info> [flags]")
 }
 
 func writeVPPRuntimeUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|unpack> [flags]")
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle <exec|unpack|info> [flags]")
 }
 
 func writeVPPRuntimeExecUsage(w io.Writer) {
@@ -399,4 +475,8 @@ func writeVPPRuntimeExecUsage(w io.Writer) {
 
 func writeVPPRuntimeUnpackUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle unpack [--dest <dir>]")
+}
+
+func writeVPPRuntimeInfoUsage(w io.Writer) {
+	_, _ = fmt.Fprintln(w, "Usage: ze vpp bundle info [--json]")
 }

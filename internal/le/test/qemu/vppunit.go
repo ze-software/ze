@@ -66,7 +66,8 @@ const (
 	vppUnitCapsWant  = "0000000000007000"
 	vppUnitPolkitRx  = systemd.VPPPolkitUnitPattern
 	vppUnitBootWait  = 3 * time.Minute
-	vppUnitWorkLimit = 10 * time.Minute
+	vppUnitWorkLimit = 15 * time.Minute
+	vppUnitNextRel   = "26.50.32"
 )
 
 var vppUnitReleaseRegex = regexp.MustCompile(vppUnitPolkitRx)
@@ -269,10 +270,15 @@ func (r *Run) vppUnitInSlot(ctx context.Context, guest string) (*VPPUnitReport, 
 		Verdict:   RunVerdictFail,
 	}
 
+	debs, err := r.buildVPPUnitDebPackages(ctx, entry, manifest)
+	if err != nil {
+		return nil, err
+	}
+
 	guests := vppUnitSelectedGuests(guest)
 	allPassed := true
 	for _, g := range guests {
-		gr, err := r.runOneVPPUnitGuest(ctx, g, entry.ArchivePath, manifest)
+		gr, err := r.runOneVPPUnitGuest(ctx, g, entry.ArchivePath, manifest, debs)
 		if gr != nil {
 			report.Guests = append(report.Guests, *gr)
 			if gr.Verdict != RunVerdictPass {
@@ -302,7 +308,12 @@ func vppUnitSelectedGuests(guest string) []string {
 	}
 }
 
-func (r *Run) runOneVPPUnitGuest(ctx context.Context, guest, archivePath string, manifest *programbundle.Manifest) (*VPPUnitGuestReport, error) {
+type vppUnitDebPair struct {
+	debOld []byte
+	debNew []byte
+}
+
+func (r *Run) runOneVPPUnitGuest(ctx context.Context, guest, archivePath string, manifest *programbundle.Manifest, debs vppUnitDebPair) (*VPPUnitGuestReport, error) {
 	var imagePath string
 	var label string
 	if guest == vppUnitGuestUbuntu {
@@ -357,7 +368,7 @@ func (r *Run) runOneVPPUnitGuest(ctx context.Context, guest, archivePath string,
 		Console:     vm.console,
 		Verdict:     RunVerdictFail,
 	}
-	if err := r.runVPPUnitChecks(workCtx, session, guest, archivePath, manifest, report); err != nil {
+	if err := r.runVPPUnitChecks(workCtx, session, guest, archivePath, manifest, debs, report); err != nil {
 		return report, err
 	}
 	return report, nil
@@ -433,7 +444,7 @@ func (r *Run) ensureUbuntuImage(ctx context.Context, pin ubuntuImagePin, rerun s
 	return image, nil
 }
 
-func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, guest, archivePath string, manifest *programbundle.Manifest, report *VPPUnitGuestReport) error {
+func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, guest, archivePath string, manifest *programbundle.Manifest, debs vppUnitDebPair, report *VPPUnitGuestReport) error {
 	zeBytes, err := r.buildVPPUnitGuestZe(ctx)
 	if err != nil {
 		return err
@@ -458,6 +469,9 @@ func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, gu
 		return err
 	}
 	if err := r.verifyUninstallCleanup(ctx, session, zeBytes, report); err != nil {
+		return err
+	}
+	if err := r.verifyDebPackageLifecycle(ctx, session, manifest, debs, report); err != nil {
 		return err
 	}
 	for i := range report.Checks {
@@ -757,6 +771,279 @@ echo UNINSTALL_PURGE_OK`
 	return err
 }
 
+// VPPTestDebRequest describes a Linux .deb package built for QEMU systemd
+// upgrade/rollback/remove lifecycle verification (`vpp-unit`).
+type VPPTestDebRequest struct {
+	Tag        string
+	Arch       string
+	BinaryPath string
+	License    []byte
+	Readme     []byte
+	Launcher   []byte
+	CommitTime time.Time
+	Licences   []programbundle.ManifestLicence
+	DestPath   string
+}
+
+var vppTestDebWriter func(req VPPTestDebRequest) error
+
+// RegisterVPPTestDebWriter installs the release .deb assembler used by
+// `vpp-unit` without creating a testqemu -> buildrelease import cycle.
+func RegisterVPPTestDebWriter(fn func(req VPPTestDebRequest) error) {
+	vppTestDebWriter = fn
+}
+
+func (r *Run) buildVPPUnitDebPackages(ctx context.Context, entry appliance.VPPBundleEntry, manifest *programbundle.Manifest) (vppUnitDebPair, error) {
+	if vppTestDebWriter == nil {
+		return vppUnitDebPair{}, errors.New("vpp-unit deb builder callback is not registered")
+	}
+	if _, err := yangglue.EnsureBuildCache(ctx, r.Tree); err != nil {
+		return vppUnitDebPair{}, fmt.Errorf("prepare YANG glue cache for vpp-unit deb packages: %w", err)
+	}
+	tags, err := repofeaturetags.DaemonBuildTags(r.Tree, repofeaturetags.DaemonBase)
+	if err != nil {
+		return vppUnitDebPair{}, fmt.Errorf("resolve daemon build tags for vpp-unit deb packages: %w", err)
+	}
+	tags = tags + " " + appliance.VPPRuntimeBuildTag
+
+	tmpDir, err := r.ops.FS.MkdirTemp("", "ze-vppunit-deb-*")
+	if err != nil {
+		return vppUnitDebPair{}, err
+	}
+	defer r.ops.FS.RemoveAll(tmpDir) //nolint:errcheck // temp deb build workspace
+
+	stagingSrc := filepath.Join(tmpDir, "src")
+	if err := appliance.StageCheckoutWithEmbeddedVPP(r.Tree, stagingSrc, entry.ManifestPath, entry.ArchivePath); err != nil {
+		return vppUnitDebPair{}, fmt.Errorf("stage checkout with VPP bundle for deb packages: %w", err)
+	}
+
+	licenseBytes, err := r.ops.FS.ReadFile(filepath.Join(r.Tree, "LICENSE"))
+	if err != nil {
+		licenseBytes = []byte("Apache License 2.0\n")
+	}
+	readmeBytes, err := r.ops.FS.ReadFile(filepath.Join(r.Tree, "README.md"))
+	if err != nil {
+		readmeBytes = []byte("# Ze Network OS\n")
+	}
+	stamp := time.Now().UTC().Truncate(time.Second)
+
+	buildOneDeb := func(tag string) ([]byte, error) {
+		tc, err := gotoolchain.NewRelease(stagingSrc, tag, "0123456789abcdef0123456789abcdef01234567", stamp.Format(time.RFC3339))
+		if err != nil {
+			return nil, fmt.Errorf("resolve release Go toolchain for %s: %w", tag, err)
+		}
+		binPath := filepath.Join(tmpDir, "ze-"+tag)
+		environ := tc.Environment(gotoolchain.EnvOptions{GOOS: "linux", GOARCH: r.ops.GOARCH})
+		args := make([]string, 0, 12)
+		args = append(args, "go", "build", "-mod=vendor", tagsFlag, tags)
+		args = append(args, tc.ReleaseBuildFlags()...)
+		args = append(args, "-o", binPath, "./cmd/ze")
+		if gaterun.Stream(args, stagingSrc, environ) != 0 {
+			return nil, fmt.Errorf("build release ze (%s) failed", tag)
+		}
+		var debNameBuf textbuf.Buffer
+		debNameBuf.Str("ze-").Str(tag).Str(".deb")
+		debPath := filepath.Join(tmpDir, debNameBuf.String())
+		req := VPPTestDebRequest{
+			Tag:        tag,
+			Arch:       r.ops.GOARCH,
+			BinaryPath: binPath,
+			License:    licenseBytes,
+			Readme:     readmeBytes,
+			Launcher:   installlayout.LauncherScript,
+			CommitTime: stamp,
+			Licences:   manifest.Licences,
+			DestPath:   debPath,
+		}
+		if err := vppTestDebWriter(req); err != nil {
+			return nil, err
+		}
+		return r.ops.FS.ReadFile(debPath)
+	}
+
+	debOld, err := buildOneDeb(vppUnitRelease)
+	if err != nil {
+		return vppUnitDebPair{}, err
+	}
+	debNew, err := buildOneDeb(vppUnitNextRel)
+	if err != nil {
+		return vppUnitDebPair{}, err
+	}
+	return vppUnitDebPair{debOld: debOld, debNew: debNew}, nil
+}
+
+func (r *Run) verifyDebPackageLifecycle(ctx context.Context, session dockerLabSession, manifest *programbundle.Manifest, debs vppUnitDebPair, report *VPPUnitGuestReport) error {
+	nonDPDK, err := vppUnitNonDPDKPlugins(manifest)
+	if err != nil {
+		return err
+	}
+	confOld := buildVPPUnitStartupConfAt(vppUnitPkgPluginPath(vppUnitRelease, manifest.PluginDir), nonDPDK)
+	confNew := buildVPPUnitStartupConfAt(vppUnitPkgPluginPath(vppUnitNextRel, manifest.PluginDir), nonDPDK)
+
+	uploadGuestFile := func(remotePath string, body []byte) error {
+		uploadRes, err := r.runCommand(ctx, commandSpec{
+			Name:     sshProgram,
+			Args:     append(session.args(), "cat >"+shellQuote(remotePath)),
+			Env:      r.ops.Environ(),
+			Stdin:    bytes.NewReader(body),
+			OwnGroup: true,
+		})
+		if err != nil {
+			return fmt.Errorf("stream %s to guest: %w", remotePath, err)
+		}
+		if uploadRes.Code != 0 {
+			return fmt.Errorf("write %s exited %d: %s", remotePath, uploadRes.Code, strings.TrimSpace(uploadRes.Stderr))
+		}
+		return nil
+	}
+
+	debOldPath := "/dev/shm/ze-" + vppUnitRelease + ".deb"
+	debNewPath := "/dev/shm/ze-" + vppUnitNextRel + ".deb"
+	defer func() {
+		_, _ = session.remote(ctx, "rm -f "+debOldPath+" "+debNewPath+" /tmp/ze-fail-upgrade.out /tmp/ze-dpkg.out", nil)
+	}()
+
+	dpkgHelper := `run_dpkg() {
+  _d_tries=0
+  while true; do
+    _d_rc=0
+    sudo DEBIAN_FRONTEND=noninteractive dpkg "$@" >/tmp/ze-dpkg.out 2>&1 || _d_rc=$?
+    if [ "$_d_rc" -eq 0 ]; then
+      cat /tmp/ze-dpkg.out
+      return 0
+    fi
+    if grep -qiE "frontend lock|status database is locked" /tmp/ze-dpkg.out && [ "$_d_tries" -lt 15 ]; then
+      _d_tries=$((_d_tries + 1))
+      sleep 2
+      continue
+    fi
+    cat /tmp/ze-dpkg.out
+    return "$_d_rc"
+  done
+}`
+
+	installCmd := `set -e
+` + dpkgHelper + `
+sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
+sudo apt-get clean >/dev/null 2>&1 || true
+sudo rm -rf /var/lib/apt/lists/*
+echo 64 | sudo tee /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages >/dev/null
+sudo rm -rf /usr/lib/ze /etc/systemd/system/ze-test-pkg.service /etc/udev/rules.d/60-ze-test-vhost-kvm.rules
+sudo systemctl daemon-reload
+run_dpkg -i ` + debOldPath + `
+rm -f ` + debOldPath + `
+systemctl is-active --quiet ze.service
+test -f /usr/lib/systemd/system/ze-vpp@.service
+test -f /usr/share/polkit-1/rules.d/50-ze-vpp.rules
+test -f /usr/lib/tmpfiles.d/ze-vpp.conf
+test -f /usr/lib/udev/rules.d/99-ze-vhost-net.rules
+test -f /usr/lib/ze/vpp-vhost-net.tmpfiles
+grep -q '^ExecStartPre=+/usr/bin/ze kernel module load$' /usr/lib/systemd/system/ze.service
+grep -q '^ReadWritePaths=/usr/lib/ze/` + vppUnitRelease + `/vpp$' /usr/lib/systemd/system/ze.service
+test "$(stat -c '%U:%G:%a' /usr/lib/ze/` + vppUnitRelease + `/vpp)" = "ze:ze:750"
+sudo -u ze -- /usr/lib/ze/` + vppUnitRelease + `/ze vpp bundle info --json | grep -q '"carried":true'
+sudo -u ze -- /usr/lib/ze/` + vppUnitRelease + `/ze vpp bundle unpack --dest /usr/lib/ze/` + vppUnitRelease + `/vpp
+sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/runtime/manifest.json
+cat <<'CONF' | sudo tee /run/ze-vpp/startup.conf >/dev/null
+` + confOld + `CONF
+sudo chown ze:ze /run/ze-vpp/startup.conf
+sudo -u ze -- systemctl --no-ask-password start ze-vpp@` + vppUnitRelease + `.service
+for _i in $(seq 1 50); do sudo test -S /run/ze-vpp/cli.sock && break; sleep 0.2; done
+systemctl is-active --quiet ze-vpp@` + vppUnitRelease + `.service
+echo DEB_INSTALL_VPP_OK`
+
+	failUpgradeCmd := `set -e
+` + dpkgHelper + `
+sudo ln -sf /dev/null /etc/systemd/system/ze-vpp@` + vppUnitNextRel + `.service
+sudo systemctl daemon-reload
+set +e
+run_dpkg -i ` + debNewPath + ` >/tmp/ze-fail-upgrade.out 2>&1
+rc=$?
+set -e
+rm -f ` + debNewPath + `
+if [ "$rc" -eq 0 ] || ! grep -q "keeping prior VPP runtime files intact" /tmp/ze-fail-upgrade.out || ! sudo test -x /usr/lib/ze/` + vppUnitNextRel + `/ze || ! sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/runtime/manifest.json; then
+  echo "FAIL_UPGRADE_DIAG rc=$rc has_new=$(sudo test -x /usr/lib/ze/` + vppUnitNextRel + `/ze && echo yes || echo no) has_old=$(sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/runtime/manifest.json && echo yes || echo no)" >&2
+  cat /tmp/ze-fail-upgrade.out >&2
+  exit 1
+fi
+echo DEB_FAILED_UPGRADE_KEPT_OLD_VPP`
+
+	cleanUpgradeCmd := `set -e
+` + dpkgHelper + `
+sudo rm -f /etc/systemd/system/ze-vpp@` + vppUnitNextRel + `.service
+sudo systemctl daemon-reload
+sudo -u ze -- /usr/lib/ze/` + vppUnitNextRel + `/ze vpp bundle unpack --dest /usr/lib/ze/` + vppUnitNextRel + `/vpp
+sudo test -f /usr/lib/ze/` + vppUnitNextRel + `/vpp/runtime/manifest.json
+sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/runtime/manifest.json
+sudo -u ze -- systemctl --no-ask-password stop ze-vpp@` + vppUnitRelease + `.service
+sudo rm -f /run/ze-vpp/cli.sock /run/ze-vpp/api.sock /run/ze-vpp/stats.sock
+cat <<'CONF' | sudo tee /run/ze-vpp/startup.conf >/dev/null
+` + confNew + `CONF
+sudo chown ze:ze /run/ze-vpp/startup.conf
+sudo -u ze -- systemctl --no-ask-password start ze-vpp@` + vppUnitNextRel + `.service
+for _i in $(seq 1 50); do sudo test -S /run/ze-vpp/cli.sock && break; sleep 0.2; done
+systemctl is-active --quiet ze-vpp@` + vppUnitNextRel + `.service
+run_dpkg --configure -a
+sudo test ! -e /usr/lib/ze/` + vppUnitRelease + `
+sudo test -f /usr/lib/ze/` + vppUnitNextRel + `/vpp/runtime/manifest.json
+systemctl is-active --quiet ze-vpp@` + vppUnitNextRel + `.service
+echo DEB_CLEAN_UPGRADE_OK`
+
+	removeCmd := `set -e
+` + dpkgHelper + `
+run_dpkg -r ze
+if systemctl is-active --quiet ze-vpp@` + vppUnitNextRel + `.service; then echo VPP_STILL_ACTIVE; exit 1; fi
+for p in /run/ze-vpp /var/log/ze-vpp /run/ze-vpp-cards /usr/lib/ze; do
+  if sudo test -e "$p"; then echo "LEFTOVER:$p"; exit 1; fi
+done
+sudo test -d /etc/ze
+run_dpkg -P ze
+sudo test ! -e /etc/ze
+echo DEB_REMOVE_PURGE_OK`
+
+	if err := uploadGuestFile(debOldPath, debs.debOld); err != nil {
+		return err
+	}
+	debProbe := &DebianGuestReport{Verdict: RunVerdictFail, Console: report.Console}
+	installOK, checkErr := debProbe.ask(ctx, session, []debianCheck{
+		{
+			name:    "DEB install preserves kernel pre-step, unpacks embedded VPP, and runs ze-vpp@release",
+			command: installCmd,
+			judge:   judgeAllSubstrings("DEB_INSTALL_VPP_OK"),
+		},
+	})
+	if checkErr != nil {
+		report.Checks = append(report.Checks, debProbe.Checks...)
+		return checkErr
+	}
+	if !installOK {
+		report.Checks = append(report.Checks, debProbe.Checks...)
+		return nil
+	}
+	if err := uploadGuestFile(debNewPath, debs.debNew); err != nil {
+		return err
+	}
+	_, checkErr = debProbe.ask(ctx, session, []debianCheck{
+		{
+			name:    "DEB failed upgrade keeps prior release VPP runtime files intact (AC-42)",
+			command: failUpgradeCmd,
+			judge:   judgeAllSubstrings("DEB_FAILED_UPGRADE_KEPT_OLD_VPP"),
+		},
+		{
+			name:    "DEB clean upgrade removes old VPP runtime only after new ze-vpp starts (AC-33, AC-35, AC-42)",
+			command: cleanUpgradeCmd,
+			judge:   judgeAllSubstrings("DEB_CLEAN_UPGRADE_OK"),
+		},
+		{
+			name:    "DEB remove stops ze-vpp and removes /usr/lib/ze and runtime dirs while keeping /etc/ze (AC-35)",
+			command: removeCmd,
+			judge:   judgeAllSubstrings("DEB_REMOVE_PURGE_OK"),
+		},
+	})
+	report.Checks = append(report.Checks, debProbe.Checks...)
+	return checkErr
+}
+
 func vppUnitFirstBootChecks(guest string) []debianCheck {
 	var polkitProbeCmd textbuf.Buffer
 	polkitProbeCmd.Str("set -e\n").
@@ -1047,6 +1334,16 @@ ExecStart=/bin/sh -c 'touch /usr/lib/ze/` + vppUnitRelease + `/vpp/write-ok && !
 }
 
 func buildVPPUnitStartupConf(pluginDir string, plugins []string) string {
+	return buildVPPUnitStartupConfAt(filepath.ToSlash(filepath.Join(vppUnitBundlePath, pluginDir)), plugins)
+}
+
+func vppUnitPkgPluginPath(releaseTag, pluginDir string) string {
+	var tb textbuf.Buffer
+	tb.Str("/usr/lib/ze/").Str(releaseTag).Str("/vpp/").Str(programbundle.RuntimeSubdir).Byte('/').Str(pluginDir)
+	return tb.String()
+}
+
+func buildVPPUnitStartupConfAt(pluginPath string, plugins []string) string {
 	var tb textbuf.Buffer
 	tb.Str("unix {\n")
 	tb.Str("  nodaemon\n")
@@ -1062,7 +1359,7 @@ func buildVPPUnitStartupConf(pluginDir string, plugins []string) string {
 	tb.Str("buffers {\n  buffers-per-numa 16384\n  default data-size 2048\n  page-size default-hugepage\n}\n")
 	tb.Str("memory {\n  main-heap-size 128M\n}\n")
 	tb.Str("plugins {\n")
-	tb.Str("  path ").Str(filepath.ToSlash(filepath.Join(vppUnitBundlePath, pluginDir))).Str("\n")
+	tb.Str("  path ").Str(pluginPath).Str("\n")
 	tb.Str("  plugin default { disable }\n")
 	for _, plug := range plugins {
 		tb.Str("  plugin ").Str(plug).Str(" { enable }\n")

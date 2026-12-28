@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,22 +18,13 @@ import (
 
 func (rt *serviceRuntime) installVPPSetup(binaryPath string) error {
 	layout := rt.vppSetupLayout(binaryPath)
-	files := []struct {
-		path string
-		body string
-	}{
-		{path: layout.UnitPath, body: BuildVPPUnitFile(layout)},
-		{path: layout.PolkitRulePath, body: BuildVPPPolkitRule()},
-		{path: layout.TmpfilesPath, body: BuildVPPTmpfiles()},
-		{path: layout.VhostTmpfilesPath, body: BuildVPPVhstTmpfiles()},
-		{path: layout.VhostUdevRulePath, body: BuildVPPVhstUdevRule(layout)},
-	}
+	files := BuildVPPSetupFiles(layout)
 	for _, f := range files {
-		if err := rt.ops.mkdirAll(filepath.Dir(f.path), 0o755); err != nil {
-			return fmt.Errorf("create directory for %s: %w", f.path, err)
+		if err := rt.ops.mkdirAll(filepath.Dir(f.Path), 0o755); err != nil {
+			return fmt.Errorf("create directory for %s: %w", f.Path, err)
 		}
-		if err := rt.ops.writeFile(f.path, []byte(f.body), 0o644); err != nil {
-			return fmt.Errorf("write %s: %w", f.path, err)
+		if err := rt.ops.writeFile(f.Path, []byte(f.Body), fs.FileMode(f.Mode)); err != nil {
+			return fmt.Errorf("write %s: %w", f.Path, err)
 		}
 	}
 	if _, err := rt.ops.lookPath("systemd-tmpfiles"); err == nil {

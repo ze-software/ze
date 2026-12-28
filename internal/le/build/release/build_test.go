@@ -12,6 +12,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/mldsa"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -26,6 +28,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
@@ -734,5 +737,180 @@ func TestBuildReusesOrCompilesHostBinaryForCompletions(t *testing.T) {
 	wantHostSuffix := filepath.Join("host", "ze")
 	if !strings.HasSuffix(receivedHostBin, wantHostSuffix) {
 		t.Errorf("GenerateCompletions hostBinary = %q, want suffix %q", receivedHostBin, wantHostSuffix)
+	}
+}
+
+func makeTestVPPBundlePin(t *testing.T, arch string) (*VPPBundlePin, string, string) {
+	t.Helper()
+	assetDir := t.TempDir()
+	binSum := sha256.Sum256([]byte("vpp-bin"))
+	manifest := programbundle.Manifest{
+		SchemaVersion: programbundle.ManifestSchemaVersion,
+		Name:          "vpp",
+		Version:       "26.06",
+		SourceCommit:  "c3200b88dc46bd380f00a49ca3392a102cc1980b",
+		PatchDigest:   "348543de7fd19e55c3d5f4ba62b5dce5e6b7d7086e647b3b63916b9dbb6b97b3",
+		Arch:          arch,
+		Entry:         "bin/vpp",
+		PluginDir:     "lib/vpp_plugins",
+		Files: []programbundle.ManifestFile{
+			{
+				Path:   "bin/vpp",
+				Type:   programbundle.EntryTypeFile,
+				Mode:   0o755,
+				Size:   7,
+				SHA256: hex.EncodeToString(binSum[:]),
+			},
+		},
+	}
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	archiveBytes := []byte("synthetic-zstd-vpp-bundle-" + arch)
+	sourceBytes := []byte("synthetic-glibc-lgpl-source-archive\n")
+
+	manifestPath := filepath.Join(assetDir, "manifest-"+arch+".json")
+	archivePath := filepath.Join(assetDir, "vpp-bundle-"+arch+".tar.zst")
+	sourceName := "glibc-2.39-vpp-source.tar.xz"
+	sourcePath := filepath.Join(assetDir, sourceName)
+
+	for path, body := range map[string][]byte{
+		manifestPath: manifestBytes,
+		archivePath:  archiveBytes,
+		sourcePath:   sourceBytes,
+	} {
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+
+	hexDigest := func(b []byte) string {
+		s := sha256.Sum256(b)
+		return hex.EncodeToString(s[:])
+	}
+	manifestSHA := hexDigest(manifestBytes)
+	archiveSHA := hexDigest(archiveBytes)
+	sourceSHA := hexDigest(sourceBytes)
+
+	pin := &VPPBundlePin{
+		Version:      manifest.Version,
+		SourceCommit: manifest.SourceCommit,
+		PatchDigest:  manifest.PatchDigest,
+		Bundles: map[string]VPPPinnedBundle{
+			"linux/" + arch: {
+				ArchiveName:    "vpp-bundle.tar.zst",
+				ArchiveURL:     "file://" + filepath.ToSlash(archivePath),
+				ArchiveSHA256:  archiveSHA,
+				ManifestName:   "manifest.json",
+				ManifestURL:    "file://" + filepath.ToSlash(manifestPath),
+				ManifestSHA256: manifestSHA,
+			},
+		},
+		Sources: []VPPPinnedSource{
+			{
+				Name:      sourceName,
+				Component: "glibc",
+				License:   "LGPL-2.1-or-later",
+				URL:       "file://" + filepath.ToSlash(sourcePath),
+				SHA256:    sourceSHA,
+			},
+		},
+		Licenses: []VPPComponentLicense{
+			{
+				Component: "vpp",
+				License:   "Apache-2.0",
+				Copyright: "FD.io VPP Contributors",
+				Text:      "Apache License Version 2.0",
+			},
+			{
+				Component: "glibc",
+				License:   "LGPL-2.1-or-later",
+				Copyright: "Free Software Foundation",
+				Text:      "GNU Lesser General Public License",
+			},
+		},
+	}
+	return pin, archivePath, sourceName
+}
+
+// VALIDATES: spec-vpp-embedded-runtime AC-25: pinned VPP bundle and LGPL
+// source archives are fetched by SHA-256 without building VPP, mismatched
+// digests fail naming both digests and the re-fetch command, and LGPL source
+// archives appear in outputDir and checksums.txt.
+// PREVENTS: rebuilding VPP during release builds or silently accepting corrupt
+// or tampered bundle/source digests.
+func TestReleaseBuildFetchesBundleByDigest(t *testing.T) {
+	repoDir, commitSHA, commitTime := initTestGitRepo(t)
+	pin, archivePath, sourceName := makeTestVPPBundlePin(t, archAMD64)
+
+	outDir := filepath.Join(t.TempDir(), "dist-vpp", testBuildTag)
+	opts := testBuildOptions(repoDir, commitSHA, commitTime, outDir)
+	opts.GPGSigner = nil
+	opts.UpdateSigner = nil
+	opts.Targets = []string{"linux/amd64"}
+	opts.VPPBundlePin = pin
+	opts.BuildBinary = func(_ context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error {
+		if target.OS != osLinux {
+			return os.WriteFile(outputPath, []byte("ze-host:"+meta.Tag+":"+target.Pair()), 0o755) //nolint:gosec // synthetic test binary
+		}
+		manifestBody, err := os.ReadFile(filepath.Join(srcDir, "internal", "component", "vpp", "embedded", "manifest.json"))
+		if err != nil {
+			return err
+		}
+		archiveBody, err := os.ReadFile(filepath.Join(srcDir, "internal", "component", "vpp", "embedded", "vpp-bundle.tar.zst"))
+		if err != nil {
+			return err
+		}
+		body := append([]byte("ze:"+meta.Tag+":"+target.Pair()+":"), manifestBody...)
+		body = append(body, archiveBody...)
+		return os.WriteFile(outputPath, body, 0o755) //nolint:gosec // synthetic test binary
+	}
+
+	res, err := Rebuild(t.Context(), &opts)
+	if err != nil {
+		t.Fatalf("Rebuild with VPPBundlePin: %v", err)
+	}
+	if err := VerifyReleaseEnvelope(outDir); err != nil {
+		t.Fatalf("VerifyReleaseEnvelope(dist-vpp): %v", err)
+	}
+	checksumsBody, err := os.ReadFile(res.Checksums)
+	if err != nil {
+		t.Fatalf("read checksums: %v", err)
+	}
+	if !strings.Contains(string(checksumsBody), sourceName) {
+		t.Errorf("checksums.txt missing LGPL source archive %s:\n%s", sourceName, checksumsBody)
+	}
+
+	// Corrupt pinned archive digest -> build MUST fail naming BOTH expected and actual digests + re-fetch command.
+	badPin, _, _ := makeTestVPPBundlePin(t, archAMD64)
+	entry := badPin.Bundles["linux/amd64"]
+	wrongWant := strings.Repeat("0", 64)
+	actualBytes, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actualSum := sha256.Sum256(actualBytes)
+	actualHex := hex.EncodeToString(actualSum[:])
+	entry.ArchiveURL = "file://" + filepath.ToSlash(archivePath)
+	entry.ArchiveSHA256 = wrongWant
+	badPin.Bundles["linux/amd64"] = entry
+
+	badOut := filepath.Join(t.TempDir(), "dist-bad", testBuildTag)
+	badOpts := testBuildOptions(repoDir, commitSHA, commitTime, badOut)
+	badOpts.GPGSigner = nil
+	badOpts.UpdateSigner = nil
+	badOpts.Targets = []string{"linux/amd64"}
+	badOpts.VPPBundlePin = badPin
+
+	_, badErr := Rebuild(t.Context(), &badOpts)
+	if badErr == nil {
+		t.Fatal("Rebuild accepted mismatched VPP bundle SHA-256")
+	}
+	msg := badErr.Error()
+	for _, want := range []string{wrongWant, actualHex, "fetch "} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("digest mismatch error missing %q:\n%s", want, msg)
+		}
 	}
 }

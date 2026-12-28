@@ -153,21 +153,22 @@ and `linux_nl_plugin.so`. On a VPP built
 without it, no interface gets a Linux device. A port, a VLAN or a tunnel still
 forwards, but BGP cannot use its addresses. A dummy or a bond fails the WHOLE
 apply at the binary-API layer, with a raw VPP error that names the failing message
-rather than the missing plugin. `ze doctor` reports `doctor-vpp-lcp-plugin` first. The probe reads the
-RUNNING VPP with `vppctl show plugins`, not the filesystem: what matters is what
-the loaded VPP has, not whether a copy exists on disk. An absent `enabled` leaf
-reads as on, matching the YANG default.
+rather than the missing plugin. `ze doctor` reports `doctor-vpp-lcp-plugin` first. The probe
+connects to the RUNNING VPP over its binary API socket (`probeVPPLCPPluginAPI`)
+and queries its live message table via `channel.CheckCompatiblity` for
+`linux_cp` messages without invoking `vppctl`, rather than scanning the
+filesystem: what matters is what the loaded VPP serves, not whether a copy
+exists on disk. An absent `enabled` leaf reads as on, matching the YANG
+default.
 
-Severity follows what the probe proved. A probe that answers and does not list
-the plugin is an ERROR, and `ze doctor` reports the host as not ready. A probe
-that cannot answer degrades to a WARNING and never claims the plugin is missing.
-`vppctl` exits non-zero identically for an absent binary, an absent socket, and a
-wedged VPP. A zero exit counts as an answer only when the output carries the
-`Plugin path is:` line VPP prints ahead of the plugin rows: empty or truncated
-output lists no plugin at all, so it is a WARNING too. None of those is evidence
-about which plugins VPP loaded.
-<!-- source: internal/plugins/iface/vpp/doctor.go -- checkVPPLCPPlugin, lcpEnabled, lcpPluginSO, vppctlPluginsHeader -->
+Severity follows what the probe proved. A `*api.CompatibilityError` answer
+proving VPP loaded without `linux_cp` is an ERROR, and `ze doctor` reports the
+host as not ready. Any socket or connection failure degrades to a WARNING and
+never claims the plugin is missing, because an unreachable or wedged VPP yields
+no evidence about which plugins VPP loaded.
+<!-- source: internal/plugins/iface/vpp/doctor.go -- checkVPPLCPPlugin, lcpEnabled, lcpPluginSO, probeVPPLCPPluginAPI -->
 <!-- source: internal/plugins/iface/vpp/register_doctor_codes.go -- doctor-vpp-lcp-plugin -->
+<!-- test: internal/plugins/iface/vpp/doctor_test.go TestLCPPluginCheckReadsAPITable -->
 
 <!-- source: internal/component/vpp/yang/ze-vpp-conf.yang -- lcp container netns, empty default -->
 <!-- source: internal/core/network/network.go -- RealListenerFactory.Listen binds via net.ListenConfig, no netns awareness -->
@@ -554,7 +555,10 @@ Ze runs only its own patched VPP v26.06 bundle
   `ze-vpp@<YY.WW.DR>.service` units. The unit executes `ze vpp bundle exec`,
   which verifies every file in the bundle, writes `/run/ze-vpp/start-record`
   with its pidfs inode and manifest digest, and execs VPP using runtime state in
-  `/run/ze-vpp` and logs in `/var/log/ze-vpp`.
+  `/run/ze-vpp` and logs in `/var/log/ze-vpp`. Run `ze vpp bundle info` (or
+  `ze vpp bundle info --json`) to inspect the embedded bundle's VPP version,
+  source commit, patch digest, architecture, entry program, loader, and file
+  digests without starting VPP.
 - **Process identity:** On connect, Ze compares the API peer's `SO_PEERPIDFD`
   inode and bundle digest against `/run/ze-vpp/start-record`. A foreign VPP
   on Ze's socket is reported under `doctor-vpp-not-ours` and never programmed or
@@ -563,7 +567,7 @@ Ze runs only its own patched VPP v26.06 bundle
   pidfd on failure so `ze-vpp@<release>.service` can take over.
 <!-- source: internal/component/vpp/register.go -- runVPPEngine, runConfiguredVPPWithRepair -->
 <!-- source: internal/component/vpp/bundle.go -- resolveVPPBundle, removeVPPBundleRuntime, vppBundleDoctorCheck -->
-<!-- source: internal/component/vpp/startcommand.go -- runVPPRuntimeExec, executeVerifiedVPP, StartRecord -->
+<!-- source: internal/component/vpp/startcommand.go -- runVPPRuntimeExec, executeVerifiedVPP, cmdBundleInfo, StartRecord -->
 <!-- source: internal/component/vpp/unit_doctor.go -- vppUnitDoctorCheck, checkVPPUnitSetup -->
 <!-- source: internal/component/vpp/process_identity.go -- classifyUnitPeer, runOnceSystemdUnit -->
 <!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPUnitFile, BuildVPPPolkitRule, BuildVPPTmpfiles -->

@@ -8,7 +8,12 @@ set -eu
 
 STATE_DIR="/var/lib/ze-package"
 STATE_FILE="/var/lib/ze-package/transaction.json"
+PRIOR_VPP_FILE="/var/lib/ze-package/prior-vpp-unit"
 CONFIG_DIR="/etc/ze"
+ZE_LIB_DIR="/usr/lib/ze"
+VPP_UNIT="/usr/lib/systemd/system/ze-vpp@.service"
+VPP_TMPFILES_CONF="/usr/lib/tmpfiles.d/ze-vpp.conf"
+VPP_VHOST_TMPFILES="/usr/lib/ze/vpp-vhost-net.tmpfiles"
 ETC_UNIT="/etc/systemd/system/ze.service"
 SYSTEMD_RUN_DIR="/run/systemd/system"
 POLICY_RCD="/usr/sbin/policy-rc.d"
@@ -161,6 +166,8 @@ ensure_ze_identity_and_dirs() {
     systemd-tmpfiles --create "$TMPFILES_ZE_CONF" "$TMPFILES_PKG_CONF"
   fi
 
+  ensure_vpp_runtime_dirs
+
   if [ -L "$CONFIG_DIR" ]; then
     printf '%s\n' "error: $CONFIG_DIR must not be a symbolic link" >&2
     exit 1
@@ -175,6 +182,121 @@ ensure_ze_identity_and_dirs() {
   fi
   chmod 0700 "$STATE_DIR"
   chown 0:0 "$STATE_DIR"
+}
+
+release_to_int() {
+  _rti_rel="$1"
+  _rti_yy="${_rti_rel%%.*}"
+  _rti_rest="${_rti_rel#*.}"
+  _rti_ww="${_rti_rest%.*}"
+  _rti_dr="${_rti_rel##*.}"
+  printf '%s%s%s' "$_rti_yy" "$_rti_ww" "$_rti_dr"
+}
+
+detect_installed_release() {
+  _dir_best=""
+  _best_num=0
+  if [ ! -d "$ZE_LIB_DIR" ] || [ -L "$ZE_LIB_DIR" ]; then
+    printf '%s' ""
+    return 0
+  fi
+  for _cand in "$ZE_LIB_DIR"/*; do
+    [ -d "$_cand" ] || continue
+    [ ! -L "$_cand" ] || continue
+    _rel="$(basename "$_cand")"
+    case "$_rel" in
+      [0-9][0-9].[0-9][0-9].[0-9][0-9]) ;;
+      *) continue ;;
+    esac
+    if [ -f "$_cand/ze" ] && [ ! -L "$_cand/ze" ] && [ -x "$_cand/ze" ]; then
+      _rel_num="$(release_to_int "$_rel")"
+      if [ -z "$_dir_best" ] || [ "$_rel_num" -gt "$_best_num" ]; then
+        _dir_best="$_rel"
+        _best_num="$_rel_num"
+      fi
+    fi
+  done
+  printf '%s' "$_dir_best"
+}
+
+ensure_vpp_runtime_dirs() {
+  if [ ! -f "$VPP_UNIT" ]; then
+    return 0
+  fi
+  if command -v systemd-tmpfiles >/dev/null 2>&1; then
+    if [ -f "$VPP_TMPFILES_CONF" ]; then
+      systemd-tmpfiles --create "$VPP_TMPFILES_CONF"
+    fi
+    if [ -f "$VPP_VHOST_TMPFILES" ] && [ -e /dev/vhost-net ]; then
+      systemd-tmpfiles --create "$VPP_VHOST_TMPFILES" >/dev/null 2>&1 || true
+    fi
+  fi
+  if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload >/dev/null 2>&1 || true
+    if [ -e /dev/vhost-net ]; then
+      udevadm trigger --action=change /dev/vhost-net >/dev/null 2>&1 || true
+    fi
+  fi
+  _cur_rel="$(detect_installed_release)"
+  if [ -n "$_cur_rel" ]; then
+    _vpp_dir="$ZE_LIB_DIR/$_cur_rel/vpp"
+    if [ -L "$_vpp_dir" ]; then
+      printf '%s\n' "error: $_vpp_dir must not be a symbolic link" >&2
+      exit 1
+    fi
+    if [ -e "$_vpp_dir" ] && [ ! -d "$_vpp_dir" ]; then
+      printf '%s\n' "error: $_vpp_dir exists and is not a directory" >&2
+      exit 1
+    fi
+    mkdir -p "$_vpp_dir"
+    chown ze:ze "$_vpp_dir"
+    chmod 0750 "$_vpp_dir"
+  fi
+}
+
+cleanup_orphaned_vpp_dirs() {
+  if [ ! -d "$ZE_LIB_DIR" ] || [ -L "$ZE_LIB_DIR" ]; then
+    return 0
+  fi
+  for _old_dir in "$ZE_LIB_DIR"/*; do
+    [ -d "$_old_dir" ] || continue
+    [ ! -L "$_old_dir" ] || continue
+    _old_rel="$(basename "$_old_dir")"
+    case "$_old_rel" in
+      [0-9][0-9].[0-9][0-9].[0-9][0-9]) ;;
+      *) continue ;;
+    esac
+    if [ -e "$_old_dir/ze" ]; then
+      continue
+    fi
+    if [ -L "$_old_dir/vpp" ]; then
+      printf '%s\n' "error: refusing to unlink symlinked $_old_dir/vpp" >&2
+      exit 1
+    fi
+    if [ -e "$_old_dir/vpp" ]; then
+      rm -rf "$_old_dir/vpp"
+    fi
+    rmdir "$_old_dir" 2>/dev/null || true
+  done
+}
+
+wait_for_new_vpp_active() {
+  _w_rel="$1"
+  if [ -z "$_w_rel" ]; then
+    return 1
+  fi
+  _w_unit="ze-vpp@${_w_rel}.service"
+  _w_tries=0
+  while [ "$_w_tries" -lt 30 ]; do
+    if systemctl is-active --quiet "$_w_unit"; then
+      return 0
+    fi
+    _w_tries=$((_w_tries + 1))
+    if [ "$_w_tries" -lt 30 ]; then
+      sleep 1
+    fi
+  done
+  return 1
 }
 
 run_ze_init_automatic() {
@@ -273,6 +395,9 @@ case "$arg1" in
     fi
     if [ -e "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ] && [ -f "$STATE_FILE" ]; then
       rm -f "$STATE_FILE"
+    fi
+    if [ -e "$PRIOR_VPP_FILE" ] && [ ! -L "$PRIOR_VPP_FILE" ] && [ -f "$PRIOR_VPP_FILE" ]; then
+      rm -f "$PRIOR_VPP_FILE"
     fi
     exit 0
     ;;
@@ -418,6 +543,28 @@ if [ -d "$SYSTEMD_RUN_DIR" ] && command -v systemctl >/dev/null 2>&1; then
       fi
     fi
   fi
+fi
+
+if [ "$action" = "upgrade" ]; then
+  if [ -L "$PRIOR_VPP_FILE" ]; then
+    printf '%s\n' "error: $PRIOR_VPP_FILE must not be a symbolic link" >&2
+    exit 1
+  fi
+  prior_vpp=""
+  if [ -f "$PRIOR_VPP_FILE" ]; then
+    prior_vpp="$(head -n 1 "$PRIOR_VPP_FILE" || true)"
+  fi
+  if [ -n "$prior_vpp" ] && [ -d "$SYSTEMD_RUN_DIR" ] && command -v systemctl >/dev/null 2>&1 && [ -f "$VPP_UNIT" ]; then
+    new_vpp_rel="$(detect_installed_release)"
+    if ! wait_for_new_vpp_active "$new_vpp_rel"; then
+      printf '%s\n' "error: ze-vpp@${new_vpp_rel}.service did not start cleanly; keeping prior VPP runtime files intact" >&2
+      exit 1
+    fi
+  fi
+  if [ -e "$PRIOR_VPP_FILE" ] && [ ! -L "$PRIOR_VPP_FILE" ]; then
+    rm -f "$PRIOR_VPP_FILE"
+  fi
+  cleanup_orphaned_vpp_dirs
 fi
 
 if [ -e "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ]; then

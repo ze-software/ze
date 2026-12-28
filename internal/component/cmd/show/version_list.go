@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	zeversion "github.com/ze-software/ze/internal/core/version"
 )
@@ -32,10 +33,12 @@ const (
 	DaemonRunningYes     = "yes"
 	DaemonRunningNo      = "no"
 	DaemonRunningUnknown = "unknown"
+
+	// VPPBundleNone is reported when a Ze version carries no embedded VPP bundle.
+	VPPBundleNone = "none"
 )
 
 // VersionListRow holds one row of `show version list`.
-// No vpp field exists in the first release (spec-release-build AC-39).
 type VersionListRow struct {
 	Release       string `json:"release"`
 	Latest        bool   `json:"latest"`
@@ -43,6 +46,8 @@ type VersionListRow struct {
 	DaemonRunning string `json:"daemon-running"`
 	Owner         string `json:"owner"`
 	Path          string `json:"path"`
+	VPPBundle     string `json:"vpp-bundle"`
+	VPPOnDisk     bool   `json:"vpp-on-disk"`
 }
 
 // VersionListProducer computes the rows for `show version list`.
@@ -62,7 +67,7 @@ func registerShowVersionList() {
 	})
 	command.RegisterShape([]string{cmdShowVersionList}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowVersionList}, command.ColumnOrder{
-		"release", "latest", "selected", "daemon-running", "owner", "path",
+		"release", "latest", "selected", "daemon-running", "owner", "path", "vpp-bundle", "vpp-on-disk",
 	})
 }
 
@@ -147,7 +152,7 @@ func defaultVersionList(daemonContext bool) ([]VersionListRow, error) {
 
 	platform, platErr := host.DetectPlatform()
 	if platErr == nil && platform != nil && platform.Type == host.PlatformGokrazy {
-		return singleDefaultVersionRow(exe, daemonContext), nil
+		return singleDefaultVersionRow(exe, daemonContext)
 	}
 
 	if prefix, runningRel, versioned := installlayout.PrefixFromBinary(exe); versioned {
@@ -171,6 +176,10 @@ func defaultVersionList(daemonContext bool) ([]VersionListRow, error) {
 						daemonState = DaemonRunningNo
 					}
 				}
+				onDisk, err := vppRuntimeOnDisk(filepath.Join(entry.Dir, "vpp"))
+				if err != nil {
+					return nil, err
+				}
 				rows = append(rows, VersionListRow{
 					Release:       entry.Release,
 					Latest:        i == 0,
@@ -178,19 +187,29 @@ func defaultVersionList(daemonContext bool) ([]VersionListRow, error) {
 					DaemonRunning: daemonState,
 					Owner:         pathOwnerName(entry.Dir),
 					Path:          entry.Dir,
+					VPPBundle:     VPPBundleNone,
+					VPPOnDisk:     onDisk,
 				})
 			}
 			return rows, nil
 		}
 	}
 
-	return singleDefaultVersionRow(exe, daemonContext), nil
+	return singleDefaultVersionRow(exe, daemonContext)
 }
 
-func singleDefaultVersionRow(exe string, daemonContext bool) []VersionListRow {
+func singleDefaultVersionRow(exe string, daemonContext bool) ([]VersionListRow, error) {
 	running := DaemonRunningUnknown
 	if daemonContext {
 		running = DaemonRunningYes
+	}
+	vppDir := filepath.Join(filepath.Dir(exe), "vpp")
+	if folder, err := programbundle.Folder(); err == nil {
+		vppDir = filepath.Join(folder, "vpp")
+	}
+	onDisk, err := vppRuntimeOnDisk(vppDir)
+	if err != nil {
+		return nil, err
 	}
 	return []VersionListRow{{
 		Release:       zeversion.Release(),
@@ -199,7 +218,23 @@ func singleDefaultVersionRow(exe string, daemonContext bool) []VersionListRow {
 		DaemonRunning: running,
 		Owner:         pathOwnerName(exe),
 		Path:          exe,
-	}}
+		VPPBundle:     VPPBundleNone,
+		VPPOnDisk:     onDisk,
+	}}, nil
+}
+
+func vppRuntimeOnDisk(vppProgramDir string) (bool, error) {
+	if vppProgramDir == "" {
+		return false, nil
+	}
+	info, err := os.Lstat(filepath.Join(vppProgramDir, programbundle.RuntimeSubdir, programbundle.ManifestFileName))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return info.Mode().IsRegular(), nil
 }
 
 func pathOwnerName(path string) string {

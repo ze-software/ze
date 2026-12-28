@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
+	testqemu "github.com/ze-software/ze/internal/le/test/qemu"
 )
 
 func init() {
@@ -21,4 +22,36 @@ func init() {
 	})
 	leroot.RegisterActions(area, Actions)
 	leroot.RegisterShape(area, command.ShapeMap)
+	testqemu.RegisterVPPTestDebWriter(writeVPPTestDeb)
+}
+
+func writeVPPTestDeb(req testqemu.VPPTestDebRequest) error {
+	target, err := LookupTarget(osLinux, req.Arch)
+	if err != nil {
+		return err
+	}
+	vppLicenses := make([]VPPComponentLicense, 0, len(req.Licences))
+	for _, lic := range req.Licences {
+		vppLicenses = append(vppLicenses, VPPComponentLicense{
+			Component: lic.Component,
+			License:   lic.Licence,
+		})
+	}
+	opts := PackageOptions{
+		Tag:        req.Tag,
+		Target:     target,
+		BinaryPath: req.BinaryPath,
+		License:    req.License,
+		Readme:     req.Readme,
+		Launcher:   req.Launcher,
+		Completions: PackageCompletions{
+			Bash: []byte("# bash completion for ze\n"),
+			Zsh:  []byte("#compdef ze\n"),
+			Fish: []byte("# fish completion for ze\n"),
+		},
+		CommitTime:  req.CommitTime,
+		IncludeVPP:  true,
+		VPPLicenses: vppLicenses,
+	}
+	return WriteDebPackage(req.DestPath, &opts)
 }

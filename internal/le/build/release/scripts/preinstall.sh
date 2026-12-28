@@ -7,6 +7,7 @@ set -eu
 
 STATE_DIR="/var/lib/ze-package"
 STATE_FILE="/var/lib/ze-package/transaction.json"
+PRIOR_VPP_FILE="/var/lib/ze-package/prior-vpp-unit"
 ETC_UNIT="/etc/systemd/system/ze.service"
 SYSTEMD_RUN_DIR="/run/systemd/system"
 
@@ -255,6 +256,26 @@ else
     val_unit="${val_unit#UnitFileState=}"
     if [ -n "$val_unit" ]; then
       prior_unit_state="$val_unit"
+    fi
+    if [ "$action" = "upgrade" ]; then
+      if [ -L "$PRIOR_VPP_FILE" ]; then
+        printf '%s\n' "error: $PRIOR_VPP_FILE must not be a symbolic link" >&2
+        exit 1
+      fi
+      val_vpp="$(systemctl list-units --plain --no-legend --state=active,activating 'ze-vpp@*.service' 2>/dev/null | awk '{print $1}' | head -n 1 || true)"
+      if [ -n "$val_vpp" ]; then
+        _vpp_tmp="${STATE_DIR}/.prior-vpp-unit.tmp.$$"
+        rm -f "$_vpp_tmp"
+        (
+          umask 077
+          printf '%s\n' "$val_vpp" > "$_vpp_tmp"
+        )
+        chmod 0600 "$_vpp_tmp"
+        chown 0:0 "$_vpp_tmp"
+        mv -f "$_vpp_tmp" "$PRIOR_VPP_FILE"
+      elif [ -e "$PRIOR_VPP_FILE" ]; then
+        rm -f "$PRIOR_VPP_FILE"
+      fi
     fi
   fi
 fi

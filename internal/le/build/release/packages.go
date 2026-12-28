@@ -93,6 +93,8 @@ type PackageOptions struct {
 	Completions PackageCompletions
 	CommitTime  time.Time
 	GPGSigner   GPGSigner
+	IncludeVPP  bool
+	VPPLicenses []VPPComponentLicense
 }
 
 type packageFile struct {
@@ -122,10 +124,25 @@ func RPMName(tag string, target Target) string {
 // pre-step because /usr/lib/ze is root-owned (AC-14,
 // spec-ze-loads-kernel-modules-on-vendor-kernels AC-15).
 func PackageUnitContent() []byte {
+	return PackageUnitContentForRelease("")
+}
+
+// PackageUnitContentForRelease renders the canonical package systemd unit
+// admitting only the dedicated /usr/lib/ze/<tag>/vpp runtime directory for
+// embedded VPP extraction while preserving the root kernel-module pre-step
+// (`spec-vpp-embedded-runtime` AC-37).
+func PackageUnitContentForRelease(tag string) []byte {
+	var vppRuntimeDir string
+	if tag != "" {
+		var dirBuf textbuf.Buffer
+		dirBuf.Str(pkgPrefix).Byte('/').Str(installlayout.HomeRelPath).Byte('/').Str(tag).Str("/vpp")
+		vppRuntimeDir = dirBuf.String()
+	}
 	return []byte(systemd.BuildUnitFile(systemd.UnitSpec{
 		BinaryPath:               pkgLauncherPath,
 		ConfigDir:                pkgConfigDir,
 		LoadKernelModulesPreStep: true,
+		PackageVPPRuntimeDir:     vppRuntimeDir,
 	}))
 }
 
@@ -140,10 +157,33 @@ func PackageServiceFiles() map[string][]byte {
 	}
 }
 
+// PackageServiceFilesWithVPP returns all base service files with the dedicated
+// <tag>/vpp unit directive plus every single-source VPP setup file rendered for
+// distribution packages (`AC-36`).
+func PackageServiceFilesWithVPP(tag string) map[string][]byte {
+	files := map[string][]byte{
+		pkgSystemdUnitPath: PackageUnitContentForRelease(tag),
+		pkgSysusersPath:    []byte(pkgSysusersContent),
+		pkgTmpfilesZePath:  []byte(pkgTmpfilesZeContent),
+		pkgTmpfilesPkgPath: []byte(pkgTmpfilesPkgContent),
+	}
+	for _, f := range systemd.BuildVPPSetupFiles(systemd.PackageVPPSetupLayout()) {
+		files[f.Path] = []byte(f.Body)
+	}
+	return files
+}
+
 // RenderPackageCopyright renders /usr/share/doc/ze/copyright deterministically
 // from the repository LICENSE and vendored Go module list in vendor/modules.txt
 // with zero VPP components (AC-14, AC-56).
 func RenderPackageCopyright(license, modulesTxt []byte) []byte {
+	return RenderPackageCopyrightWithVPP(license, modulesTxt, nil)
+}
+
+// RenderPackageCopyrightWithVPP renders /usr/share/doc/ze/copyright including
+// attribution for each bundled VPP component when vppLicenses is non-empty
+// (`spec-vpp-embedded-runtime` AC-24).
+func RenderPackageCopyrightWithVPP(license, modulesTxt []byte, vppLicenses []VPPComponentLicense) []byte {
 	var tb textbuf.Buffer
 	tb.Str("Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n")
 	tb.Str("Upstream-Name: ze\n")
@@ -166,6 +206,26 @@ func RenderPackageCopyright(license, modulesTxt []byte) []byte {
 		tb.Str("\nBundled Go Modules:\n")
 		for _, mod := range modules {
 			tb.Str(" - ").Str(mod).Byte('\n')
+		}
+	}
+	if len(vppLicenses) > 0 {
+		tb.Str("\nBundled VPP Components:\n")
+		for _, comp := range vppLicenses {
+			tb.Str("\nComponent: ").Str(comp.Component).Byte('\n')
+			if comp.Copyright != "" {
+				tb.Str("Copyright: ").Str(comp.Copyright).Byte('\n')
+			}
+			tb.Str("License: ").Str(comp.License).Byte('\n')
+			trimmed := strings.TrimSpace(comp.Text)
+			if trimmed != "" {
+				for line := range strings.SplitSeq(trimmed, "\n") {
+					if strings.TrimSpace(line) == "" {
+						tb.Str(" .\n")
+						continue
+					}
+					tb.Byte(' ').Str(line).Byte('\n')
+				}
+			}
 		}
 	}
 	return []byte(tb.String())
@@ -297,13 +357,26 @@ func buildPackagePayload(opts *PackageOptions, method string) ([]packageFile, er
 		{absPath: pkgInstallMethod, mode: archiveFileMode, body: []byte(method + "\n")},
 	}
 	// The final sort by absolute path fixes the order for both package formats.
-	for name, body := range PackageServiceFiles() {
-		files = append(files, packageFile{absPath: name, mode: archiveFileMode, body: body})
+	if opts.IncludeVPP {
+		files = append(files,
+			packageFile{absPath: pkgSystemdUnitPath, mode: archiveFileMode, body: PackageUnitContentForRelease(opts.Tag)},
+			packageFile{absPath: pkgSysusersPath, mode: archiveFileMode, body: []byte(pkgSysusersContent)},
+			packageFile{absPath: pkgTmpfilesZePath, mode: archiveFileMode, body: []byte(pkgTmpfilesZeContent)},
+			packageFile{absPath: pkgTmpfilesPkgPath, mode: archiveFileMode, body: []byte(pkgTmpfilesPkgContent)},
+		)
+		for _, setupFile := range systemd.BuildVPPSetupFiles(systemd.PackageVPPSetupLayout()) {
+			files = append(files, packageFile{absPath: setupFile.Path, mode: int64(setupFile.Mode), body: []byte(setupFile.Body)})
+		}
+	} else {
+		for name, body := range PackageServiceFiles() {
+			files = append(files, packageFile{absPath: name, mode: archiveFileMode, body: body})
+		}
 	}
+	copyrightBody := RenderPackageCopyrightWithVPP(opts.License, opts.ModulesTxt, opts.VPPLicenses)
 	switch method {
 	case installlayout.InstallMethodDeb:
 		files = append(files,
-			packageFile{absPath: pkgCopyrightPath, mode: archiveFileMode, body: RenderPackageCopyright(opts.License, opts.ModulesTxt)},
+			packageFile{absPath: pkgCopyrightPath, mode: archiveFileMode, body: copyrightBody},
 			packageFile{absPath: pkgDebZshCompPath, mode: archiveFileMode, body: opts.Completions.Zsh},
 		)
 	case installlayout.InstallMethodRPM:
@@ -312,26 +385,69 @@ func buildPackagePayload(opts *PackageOptions, method string) ([]packageFile, er
 			packageFile{absPath: pkgRPMLicensePath, mode: archiveFileMode, body: opts.License, rpmType: rpmpack.LicenceFile},
 			packageFile{absPath: pkgRPMZshCompPath, mode: archiveFileMode, body: opts.Completions.Zsh},
 		)
+		if opts.IncludeVPP {
+			files = append(files,
+				packageFile{absPath: pkgCopyrightPath, mode: archiveFileMode, body: copyrightBody},
+			)
+		}
 	}
 	slices.SortFunc(files, func(a, b packageFile) int {
 		return cmp.Compare(a.absPath, b.absPath)
 	})
 	for i := range files {
-		if err := validatePackageFilePath(files[i].absPath); err != nil {
+		if err := validatePackageFilePath(files[i].absPath, opts.IncludeVPP); err != nil {
 			return nil, err
 		}
 	}
 	return files, nil
 }
 
-func validatePackageFilePath(absPath string) error {
+func isAllowedPackageVPPSetupPath(absPath string) bool {
+	layout := systemd.PackageVPPSetupLayout()
+	allowed := []string{
+		layout.UnitPath,
+		layout.PolkitRulePath,
+		layout.TmpfilesPath,
+		layout.VhostUdevRulePath,
+		layout.VhostTmpfilesPath,
+		layout.CardHelperPath,
+	}
+	return slices.Contains(allowed, absPath)
+}
+
+func validatePackageFilePath(absPath string, includeVPP bool) error {
 	lower := strings.ToLower(absPath)
 	if strings.Contains(lower, "vpp") {
-		return opererr.New(
-			"forbidden VPP path in release package: "+absPath,
-			"First-release packages must carry no VPP files (AC-56).",
-			targetsCommand,
-		)
+		if !includeVPP {
+			return opererr.New(
+				"forbidden VPP path in release package: "+absPath,
+				"First-release packages must carry no VPP files (AC-56).",
+				targetsCommand,
+			)
+		}
+		if !isAllowedPackageVPPSetupPath(absPath) {
+			return opererr.New(
+				"forbidden VPP payload path in release package: "+absPath,
+				"Release packages carry VPP inside /usr/lib/ze/<release>/ze and include only systemd/udev/polkit setup companions, never VPP binaries, libraries, or plugins (AC-24).",
+				targetsCommand,
+			)
+		}
+	}
+	if includeVPP {
+		if strings.HasSuffix(lower, ".so") {
+			return opererr.New(
+				"forbidden VPP shared library path in release package: "+absPath,
+				"Release packages carry VPP inside /usr/lib/ze/<release>/ze and never ship loose VPP libraries or plugins (AC-24).",
+				targetsCommand,
+			)
+		}
+		if strings.Contains(lower, "/vpp_plugins/") {
+			return opererr.New(
+				"forbidden VPP shared library path in release package: "+absPath,
+				"Release packages carry VPP inside /usr/lib/ze/<release>/ze and never ship loose VPP libraries or plugins (AC-24).",
+				targetsCommand,
+			)
+		}
 	}
 	if strings.HasPrefix(lower, "/etc/ze") {
 		return opererr.New(
@@ -620,6 +736,9 @@ func WriteRPMPackage(ctx context.Context, destPath string, opts *PackageOptions)
 		"/usr/lib/ze/" + opts.Tag,
 		"/usr/share/licenses/ze",
 		"/usr/share/ze",
+	}
+	if opts.IncludeVPP {
+		ownedDirs = append(ownedDirs, "/usr/share/doc/ze")
 	}
 	for _, dir := range ownedDirs {
 		rpm.AddFile(rpmpack.RPMFile{

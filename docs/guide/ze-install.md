@@ -101,11 +101,19 @@ systemctl status ze.service
 ```
 
 Package upgrades and downgrades snapshot prior service state atomically into
-`/var/lib/ze-package/transaction.json` (`0600 root:root`), preserve `/etc/ze`,
+`/var/lib/ze-package/transaction.json` (`0600 root:root`), record any active
+`ze-vpp@<release>.service` instance in `/var/lib/ze-package/prior-vpp-unit`,
+preserve `/etc/ze`,
 administrator drop-ins under `/etc/systemd/system/ze.service.d/`, and `/dev/null`
 masks byte-identically, restart `ze.service` only if it was active before the
-transaction, and survive interrupted-transaction retries. Removing the package
-(`apt remove ze` / `dnf remove ze`) stops the service while keeping `/etc/ze`
+transaction, wait up to 30 seconds for `ze-vpp@<new-release>.service` before
+cleaning orphaned `<old-release>/vpp` directories (leaving old VPP files intact
+if the upgrade or new VPP service start fails), and survive interrupted-transaction
+retries. Removing the package
+(`apt remove ze` / `dnf remove ze`) stops `ze.service` and any active
+`ze-vpp@*.service` instance while keeping `/etc/ze`
+and removes VPP runtime directories (`/run/ze-vpp`, `/var/log/ze-vpp`,
+`/run/ze-vpp-cards`) and `/usr/lib/ze`.
 and user `ze`; only `dpkg --purge ze` / `apt purge ze` removes `/etc/ze` and
 `/var/lib/ze-package`. Because the package manager owns binary upgrades,
 `system { update-check { auto-apply true; } }` emits
@@ -450,7 +458,12 @@ Older versions remain under `/usr/local/lib/ze/`. A running daemon stays on
 the version it started with until it restarts, when the launcher runs the new
 latest version. When `ze install release` replaces the version the service runs
 with a build of the same number, `ze show version list` prints `unknown` for the
-daemon until you restart the service. Configuration and credentials in `/etc/ze` are untouched.
+daemon until you restart the service. The listing and its JSON output also report
+each installed release's embedded VPP bundle (`vpp-bundle`: `none`, `error`, or
+`<vpp-version> (<source-commit>, patch <digest>)`) and whether unpacked VPP
+files sit under `<prefix>/lib/ze/<release>/vpp` (`vpp-on-disk`), and
+`ze uninstall version <release>` deletes `<release>/vpp/` along with `ze`
+while leaving all other versions intact. Configuration and credentials in `/etc/ze` are untouched.
 Inspect installed versions and which one the daemon runs with:
 
 ```bash

@@ -56,6 +56,11 @@ case "$arg1" in
 esac
 
 if [ "$is_remove" -eq 1 ] && [ -d "$SYSTEMD_RUN_DIR" ] && command -v systemctl >/dev/null 2>&1; then
+  for _vpp_unit in $(systemctl list-units --plain --no-legend --state=active,activating 'ze-vpp@*.service' 2>/dev/null | awk '{print $1}'); do
+    if [ -n "$_vpp_unit" ]; then
+      systemctl stop "$_vpp_unit" >/dev/null 2>&1 || true
+    fi
+  done
   systemctl stop ze.service >/dev/null 2>&1 || true
   if ! is_unit_masked; then
     systemctl disable ze.service >/dev/null 2>&1 || true

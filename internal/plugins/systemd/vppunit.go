@@ -41,6 +41,27 @@ type VPPSetupLayout struct {
 	CardsDir          string
 }
 
+// VPPSetupFile describes one rendered host setup file produced from a single
+// source for both `ze install systemd` and distribution packages.
+type VPPSetupFile struct {
+	Path string
+	Mode uint32
+	Body string
+}
+
+// BuildVPPSetupFiles returns every host VPP setup file rendered for layout
+// in deterministic path order.
+func BuildVPPSetupFiles(layout VPPSetupLayout) []VPPSetupFile {
+	const setupFileMode = 0o644
+	return []VPPSetupFile{
+		{Path: layout.UnitPath, Mode: setupFileMode, Body: BuildVPPUnitFile(layout)},
+		{Path: layout.PolkitRulePath, Mode: setupFileMode, Body: BuildVPPPolkitRule()},
+		{Path: layout.TmpfilesPath, Mode: setupFileMode, Body: BuildVPPTmpfiles()},
+		{Path: layout.VhostTmpfilesPath, Mode: setupFileMode, Body: BuildVPPVhstTmpfiles()},
+		{Path: layout.VhostUdevRulePath, Mode: setupFileMode, Body: BuildVPPVhstUdevRule(layout)},
+	}
+}
+
 // StandaloneVPPSetupLayout returns the host setup paths installed by
 // `ze install systemd` for launcherPath.
 func StandaloneVPPSetupLayout(launcherPath string) VPPSetupLayout {

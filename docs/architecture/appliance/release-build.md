@@ -32,7 +32,16 @@ installed layout:
   (`YY.WW.DR`, validated by `internal/core/version`; every field has a fixed
   width, so the launcher and Go order names field by field and that order
   equals their text order). First-release directories carry `ze`, `LICENSE`,
-  and `README.md` with no `vpp/` directory (VPP is post-release).
+  and `README.md` with no `vpp/` directory (VPP is post-release). Post-release
+  VPP-enabled release builds embed the pinned VPP bundle into `ze` via
+  `ze_vpp_runtime`, fetch the bundle and LGPL source archives strictly by
+  SHA-256 (`VPPBundlePin` in `vppbundle.go`) without ever building VPP during
+  the release build, publish LGPL source archives into `checksums.txt`,
+  `SHA256SUMS`, and `release-manifest.json`, include zero VPP binaries/libraries
+  directly as package/tarball members, and add `ze-vpp@.service` companions
+  plus `/usr/share/doc/ze/copyright` naming all bundled VPP components on DEB
+  and RPM (`IncludeVPP`, `PackageServiceFilesWithVPP`,
+  `RenderPackageCopyrightWithVPP`).
 - `<prefix>/share/ze/install-method` -- optional package-manager ownership
   marker (`deb`, `rpm`, or `homebrew`).
 

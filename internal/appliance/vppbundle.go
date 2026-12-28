@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,6 +39,8 @@ const (
 	VPPBundlePlatformDefault = "default"
 	// VPPBundlePlatformOcteon10 selects the arm64 octeon10 hardware target.
 	VPPBundlePlatformOcteon10 = "octeon10"
+	// VPPRuntimeBuildTag is the Go build tag that embeds the VPP runtime bundle into ze.
+	VPPRuntimeBuildTag = "ze_vpp_runtime"
 )
 
 const (
@@ -402,4 +405,114 @@ func lockVPPBundleEntry(namespace, entryName string) (*os.File, error) {
 		return nil, fmt.Errorf("lock VPP bundle cache %s: %w", path, err)
 	}
 	return file, nil
+}
+
+// StageCheckoutWithEmbeddedVPP mirrors srcRoot into dstRoot using hardlinks
+// (falling back to regular file copies across filesystems) while omitting
+// transient top-level directories, then places manifestPath and archivePath
+// under dstRoot/internal/component/vpp/embedded/ so ze_vpp_runtime builds never
+// mutate the source checkout.
+func StageCheckoutWithEmbeddedVPP(srcRoot, dstRoot, manifestPath, archivePath string) error {
+	cleanSrc := filepath.Clean(srcRoot)
+	cleanDst := filepath.Clean(dstRoot)
+	if err := os.MkdirAll(cleanDst, 0o750); err != nil {
+		return err
+	}
+
+	if err := mirrorBundleCheckoutDir(cleanSrc, cleanDst, "", 0); err != nil {
+		return err
+	}
+
+	embedDir := filepath.Join(cleanDst, "internal", "component", "vpp", "embedded")
+	if err := os.MkdirAll(embedDir, 0o750); err != nil {
+		return err
+	}
+	if err := copyBundleRegularFile(manifestPath, filepath.Join(embedDir, VPPBundleManifestName)); err != nil {
+		return err
+	}
+	return copyBundleRegularFile(archivePath, filepath.Join(embedDir, VPPBundleArchiveName))
+}
+
+func mirrorBundleCheckoutDir(srcDir, dstDir, relPrefix string, depth int) error {
+	const maxCheckoutDepth = 64
+	if depth > maxCheckoutDepth {
+		return fmt.Errorf("staging checkout depth exceeded %d at %s", maxCheckoutDepth, relPrefix)
+	}
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return err
+	}
+	const embedRelDir = "internal/component/vpp/embedded/"
+	skipTop := map[string]bool{
+		".git":    true,
+		".claude": true,
+		"bin":     true,
+		"dist":    true,
+		"tmp":     true,
+	}
+	for _, d := range entries {
+		name := d.Name()
+		if depth == 0 && skipTop[name] {
+			continue
+		}
+		relSlash := name
+		if relPrefix != "" {
+			relSlash = relPrefix + "/" + name
+		}
+		if relSlash == embedRelDir+VPPBundleManifestName {
+			continue
+		}
+		if relSlash == embedRelDir+VPPBundleArchiveName {
+			continue
+		}
+		srcPath := filepath.Join(srcDir, name)
+		dstPath := filepath.Join(dstDir, name)
+		if d.IsDir() {
+			if err := os.MkdirAll(dstPath, 0o755); err != nil { //nolint:gosec // G301: staging directory inside scratch workspace
+				return err
+			}
+			if err := mirrorBundleCheckoutDir(srcPath, dstPath, relSlash, depth+1); err != nil {
+				return err
+			}
+			continue
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(srcPath)
+			if err != nil {
+				return err
+			}
+			if err := os.Symlink(target, dstPath); err != nil {
+				return err
+			}
+			continue
+		}
+		if linkErr := os.Link(srcPath, dstPath); linkErr == nil {
+			continue
+		}
+		if err := copyBundleRegularFile(srcPath, dstPath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyBundleRegularFile(srcPath, dstPath string) error {
+	info, err := os.Stat(srcPath)
+	if err != nil {
+		return err
+	}
+	in, err := os.Open(srcPath) //nolint:gosec // G304: internal build staging copy
+	if err != nil {
+		return err
+	}
+	defer in.Close()                                                                         //nolint:errcheck // read-only staging source
+	out, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm()) //nolint:gosec // G304: internal build staging dest
+	if err != nil {
+		return err
+	}
+	if _, copyErr := io.Copy(out, in); copyErr != nil {
+		_ = out.Close()
+		return copyErr
+	}
+	return out.Close()
 }

@@ -299,6 +299,16 @@ mkdir -p "`+etcZeDir+`" "`+stateDir+`"
 chmod 0700 "`+etcZeDir+`" "`+stateDir+`"
 `, 0o755)
 
+	writeFile("mockbin/udevadm", `#!/bin/sh
+set -eu
+printf 'udevadm %s\n' "$*" >> "`+callsLog+`"
+exit 0
+`, 0o755)
+
+	writeFile("mockbin/sleep", `#!/bin/sh
+exit 0
+`, 0o755)
+
 	writeFile("mockbin/systemctl", `#!/bin/sh
 set -eu
 printf 'systemctl %s\n' "$*" >> "`+callsLog+`"
@@ -307,8 +317,15 @@ if [ -f "`+mockState+`/fail-systemctl" ]; then
   exit 1
 fi
 sub="${1:-}"
+shift || true
 case "$sub" in
   daemon-reload)
+    exit 0
+    ;;
+  list-units)
+    if [ -f "`+mockState+`/vpp-units" ]; then
+      cat "`+mockState+`/vpp-units"
+    fi
     exit 0
     ;;
   show)
@@ -325,8 +342,22 @@ case "$sub" in
     esac
     ;;
   is-active)
-    cur="$(cat "`+mockState+`/active")"
-    [ "$cur" = "active" ]
+    unit=""
+    for a in "$@"; do
+      case "$a" in
+        -*) ;;
+        *) unit="$a" ;;
+      esac
+    done
+    case "$unit" in
+      ze-vpp@*.service)
+        [ -f "`+mockState+`/vpp-active-unit" ] && [ "$(cat "`+mockState+`/vpp-active-unit")" = "$unit" ]
+        ;;
+      *)
+        cur="$(cat "`+mockState+`/active")"
+        [ "$cur" = "active" ]
+        ;;
+    esac
     ;;
   is-enabled)
     cur="$(cat "`+mockState+`/unit-file-state")"
@@ -349,7 +380,21 @@ case "$sub" in
     printf 'active\n' > "`+mockState+`/active"
     ;;
   stop)
-    printf 'inactive\n' > "`+mockState+`/active"
+    unit=""
+    for a in "$@"; do
+      case "$a" in
+        -*) ;;
+        *) unit="$a" ;;
+      esac
+    done
+    case "$unit" in
+      ze-vpp@*.service)
+        rm -f "`+mockState+`/vpp-active-unit" "`+mockState+`/vpp-units"
+        ;;
+      *)
+        printf 'inactive\n' > "`+mockState+`/active"
+        ;;
+    esac
     ;;
 esac
 `, 0o755)
@@ -390,12 +435,29 @@ done
 exec "$@"
 `, 0o755)
 
+	zeLibDir := filepath.Join(root, "usr", "lib", "ze")
+	priorVPPFile := filepath.Join(stateDir, "prior-vpp-unit")
+	vppUnit := filepath.Join(root, "usr", "lib", "systemd", "system", "ze-vpp@.service")
+	vppTmpfilesConf := filepath.Join(root, "usr", "lib", "tmpfiles.d", "ze-vpp.conf")
+	vppVhostTmpfiles := filepath.Join(root, "usr", "lib", "ze", "vpp-vhost-net.tmpfiles")
+	vppRunDir := filepath.Join(root, "run", "ze-vpp")
+	vppLogDir := filepath.Join(root, "var", "log", "ze-vpp")
+	vppCardsDir := filepath.Join(root, "run", "ze-vpp-cards")
+
 	// Materialize sandbox-scoped copies of all 4 scripts replacing only literal root paths.
 	rawScripts := PackageMaintainerScripts()
 	replacer := strings.NewReplacer(
 		`STATE_DIR="/var/lib/ze-package"`, `STATE_DIR="`+stateDir+`"`,
 		`STATE_FILE="/var/lib/ze-package/transaction.json"`, `STATE_FILE="`+stateFile+`"`,
+		`PRIOR_VPP_FILE="/var/lib/ze-package/prior-vpp-unit"`, `PRIOR_VPP_FILE="`+priorVPPFile+`"`,
 		`CONFIG_DIR="/etc/ze"`, `CONFIG_DIR="`+etcZeDir+`"`,
+		`ZE_LIB_DIR="/usr/lib/ze"`, `ZE_LIB_DIR="`+zeLibDir+`"`,
+		`VPP_UNIT="/usr/lib/systemd/system/ze-vpp@.service"`, `VPP_UNIT="`+vppUnit+`"`,
+		`VPP_TMPFILES_CONF="/usr/lib/tmpfiles.d/ze-vpp.conf"`, `VPP_TMPFILES_CONF="`+vppTmpfilesConf+`"`,
+		`VPP_VHOST_TMPFILES="/usr/lib/ze/vpp-vhost-net.tmpfiles"`, `VPP_VHOST_TMPFILES="`+vppVhostTmpfiles+`"`,
+		`VPP_RUN_DIR="/run/ze-vpp"`, `VPP_RUN_DIR="`+vppRunDir+`"`,
+		`VPP_LOG_DIR="/var/log/ze-vpp"`, `VPP_LOG_DIR="`+vppLogDir+`"`,
+		`VPP_CARDS_DIR="/run/ze-vpp-cards"`, `VPP_CARDS_DIR="`+vppCardsDir+`"`,
 		`ETC_UNIT="/etc/systemd/system/ze.service"`, `ETC_UNIT="`+etcUnit+`"`,
 		`SYSTEMD_RUN_DIR="/run/systemd/system"`, `SYSTEMD_RUN_DIR="`+systemdRunDir+`"`,
 		`POLICY_RCD="/usr/sbin/policy-rc.d"`, `POLICY_RCD="`+policyRcd+`"`,
@@ -500,6 +562,7 @@ func populateHostPOSIXBinDir(t *testing.T, hostBinDir string) {
 		"awk",
 		"sed",
 		"mkdir",
+		"rmdir",
 		"chmod",
 		"mv",
 		"rm",
@@ -517,6 +580,7 @@ func populateHostPOSIXBinDir(t *testing.T, hostBinDir string) {
 		"wc",
 		"mktemp",
 		"printf",
+		"sleep",
 		"test",
 		"[",
 		"true",
@@ -932,4 +996,138 @@ func TestMaintainerScriptsPOSIXAndTransactions(t *testing.T) {
 			t.Errorf("deb purge removed ze passwd state: %v", err)
 		}
 	})
+}
+
+func seedVPPPackageSandbox(t *testing.T, sb *scriptSandbox, oldRel, newRel string) (oldManifest, newDir string) {
+	t.Helper()
+	systemdDir := filepath.Join(sb.root, "usr", "lib", "systemd", "system")
+	if err := os.MkdirAll(systemdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(systemdDir, "ze-vpp@.service"), []byte("[Unit]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldRuntime := filepath.Join(sb.root, "usr", "lib", "ze", oldRel, "vpp", "runtime")
+	if err := os.MkdirAll(oldRuntime, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	oldManifest = filepath.Join(oldRuntime, "manifest.json")
+	if err := os.WriteFile(oldManifest, []byte(`{"version":"26.06"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	newDir = filepath.Join(sb.root, "usr", "lib", "ze", newRel)
+	if err := os.MkdirAll(newDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(newDir, "ze"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sb.mockState, "active"), []byte("active\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sb.mockState, "vpp-units"), []byte("ze-vpp@"+oldRel+".service loaded active running Ze VPP\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sb.mockState, "vpp-active-unit"), []byte("ze-vpp@"+oldRel+".service\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return oldManifest, newDir
+}
+
+// VALIDATES: spec-vpp-embedded-runtime AC-35 and AC-42: orphaned old VPP
+// runtime directories are deleted ONLY after ze.service restarts AND the new
+// ze-vpp@<new>.service instance is active; removal stops VPP and cleans runtime
+// state while keeping /etc/ze.
+// PREVENTS: deleting old VPP files prematurely before the upgraded VPP service
+// starts cleanly, or leaving stale VPP runtime dirs behind on remove.
+func TestPackageUpgradeRemovesOldRuntime(t *testing.T) {
+	sb := newScriptSandbox(t, true)
+	oldRel := "26.48.61"
+	newRel := "26.49.41"
+	oldManifest, newDir := seedVPPPackageSandbox(t, sb, oldRel, newRel)
+
+	// Simulate active ze.service + ze-vpp@26.48.61.service before upgrade.
+	sb.mustRun("preinstall", "upgrade", oldRel, newRel)
+	if _, err := os.Stat(oldManifest); err != nil {
+		t.Fatalf("preinstall removed old VPP files before upgrade: %v", err)
+	}
+
+	// Emulate ze.service restart bringing ze-vpp@26.49.41.service active.
+	hostSystemctl := filepath.Join(sb.mockBin, "systemctl")
+	oldSystemctl, err := os.ReadFile(hostSystemctl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped := strings.Replace(string(oldSystemctl),
+		"  start|restart)\n    printf 'active\\n' > \""+sb.mockState+"/active\"\n",
+		"  start|restart)\n    printf 'active\\n' > \""+sb.mockState+"/active\"\n    printf 'ze-vpp@"+newRel+".service\\n' > \""+sb.mockState+"/vpp-active-unit\"\n    printf 'ze-vpp@"+newRel+".service loaded active running Ze VPP\\n' > \""+sb.mockState+"/vpp-units\"\n",
+		1,
+	)
+	if err := os.WriteFile(hostSystemctl, []byte(wrapped), 0o755); err != nil { //nolint:gosec // sandbox mock script
+		t.Fatal(err)
+	}
+
+	sb.mustRun("postinstall", "configure", oldRel)
+
+	if _, err := os.Stat(filepath.Join(sb.root, "usr", "lib", "ze", oldRel)); !os.IsNotExist(err) {
+		t.Errorf("upgraded postinstall left orphaned %s behind", oldRel)
+	}
+	if _, err := os.Stat(filepath.Join(newDir, "vpp")); err != nil {
+		t.Errorf("postinstall did not create new %s/vpp dir: %v", newRel, err)
+	}
+
+	// Removal stops ze-vpp@26.49.41.service, removes runtime dirs, and keeps /etc/ze.
+	if err := os.MkdirAll(filepath.Join(sb.root, "etc", "ze"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, rdir := range []string{"run/ze-vpp", "var/log/ze-vpp", "run/ze-vpp-cards"} {
+		if err := os.MkdirAll(filepath.Join(sb.root, rdir), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sb.clearCalls()
+	sb.mustRun("preremove", "remove")
+	if !strings.Contains(sb.calls(), "systemctl stop ze-vpp@"+newRel+".service") {
+		t.Errorf("preremove did not stop active VPP unit:\n%s", sb.calls())
+	}
+	if err := os.Remove(filepath.Join(newDir, "ze")); err != nil {
+		t.Fatal(err)
+	}
+	sb.mustRun("postremove", "remove")
+	for _, gone := range []string{"run/ze-vpp", "var/log/ze-vpp", "run/ze-vpp-cards", "usr/lib/ze"} {
+		if _, err := os.Stat(filepath.Join(sb.root, gone)); !os.IsNotExist(err) {
+			t.Errorf("postremove left %s behind", gone)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(sb.root, "etc", "ze")); err != nil {
+		t.Errorf("postremove unexpectedly removed /etc/ze: %v", err)
+	}
+}
+
+// VALIDATES: spec-vpp-embedded-runtime AC-42: when ze-vpp@<new>.service fails
+// to become active or an upgrade aborts, orphaned old VPP files stay intact so
+// rollback or the running VPP needs no rewrite.
+// PREVENTS: deleting old VPP runtime files during a broken upgrade.
+func TestFailedUpgradeKeepsOldVPPRuntime(t *testing.T) {
+	sb := newScriptSandbox(t, true)
+	oldRel := "26.48.61"
+	newRel := "26.49.41"
+	oldManifest, _ := seedVPPPackageSandbox(t, sb, oldRel, newRel)
+
+	sb.mustRun("preinstall", "upgrade", oldRel, newRel)
+
+	// New VPP unit never transitions to active after ze.service restart -> postinstall MUST fail AND keep old VPP files.
+	if out, err := sb.run("postinstall", "configure", oldRel); err == nil {
+		t.Fatalf("postinstall succeeded when ze-vpp@%s.service remained inactive:\n%s", newRel, out)
+	}
+	if _, err := os.Stat(oldManifest); err != nil {
+		t.Fatalf("failed upgrade deleted old VPP manifest %s: %v", oldManifest, err)
+	}
+
+	// Aborting the upgrade also keeps old VPP runtime intact.
+	sb.mustRun("postinstall", "abort-upgrade", oldRel)
+	sb.mustRun("postremove", "abort-upgrade", oldRel)
+	if _, err := os.Stat(oldManifest); err != nil {
+		t.Fatalf("abort-upgrade deleted old VPP manifest %s: %v", oldManifest, err)
+	}
 }

@@ -145,3 +145,35 @@ func TestUnpackCommandExtractsEmbeddedBundle(t *testing.T) {
 		t.Fatalf("VerifyDir after unpack: %v", err)
 	}
 }
+
+func TestBundleInfoCommand(t *testing.T) {
+	setupTestEmbedDir(t, "")
+	var stdout, stderr bytes.Buffer
+	rc := runVPPCommand([]string{"bundle", "info", "--json"}, &stdout, &stderr)
+	if rc != 0 {
+		t.Fatalf("bundle info without embed failed (rc=%d): stderr=%s", rc, stderr.String())
+	}
+	if got := strings.TrimSpace(stdout.String()); got != `{"carried":false}` {
+		t.Fatalf("bundle info without embed = %q, want {\"carried\":false}", got)
+	}
+
+	embedDir := t.TempDir()
+	manifestJSON, _, _ := buildTestVPPBundlePayload(t, PinnedBundleIdentity(), false, 64)
+	if err := os.WriteFile(filepath.Join(embedDir, programbundle.ManifestFileName), manifestJSON, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	setupTestEmbedDir(t, embedDir)
+
+	stdout.Reset()
+	stderr.Reset()
+	rc = runVPPCommand([]string{"bundle", "info", "--json"}, &stdout, &stderr)
+	if rc != 0 {
+		t.Fatalf("bundle info with embed failed (rc=%d): stderr=%s", rc, stderr.String())
+	}
+	got := stdout.String()
+	for _, want := range []string{`"carried":true`, PinnedVPPVersion, PinnedVPPSourceCommit, PinnedVPPPatchDigest} {
+		if !strings.Contains(got, want) {
+			t.Errorf("bundle info JSON missing %q:\n%s", want, got)
+		}
+	}
+}

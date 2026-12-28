@@ -1085,3 +1085,37 @@ func TestInstallMethod(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: spec-vpp-embedded-runtime AC-26: launcher `ze uninstall version
+// <rel>` removes `<zeHome>/<rel>/vpp/` together with `<zeHome>/<rel>/ze` while
+// leaving every other installed version's `ze` and `vpp/` intact.
+// PREVENTS: stranding unpacked VPP bundles or corrupting sibling versions.
+func TestVersionDeleteRemovesBundle(t *testing.T) {
+	prefix := filepath.Join(t.TempDir(), "usr", "local")
+	launcherPath, zeHome := placeLauncher(t, prefix)
+
+	stub := "#!/bin/sh\nif [ \"$1\" = \"uninstall\" ] && [ \"$2\" = \"check-version\" ] && [ \"$3\" = \"26.48.61\" ]; then\n  exit 0\nfi\nexit 1\n"
+	writeStubVersion(t, zeHome, "26.48.61", stub)
+	writeStubVersion(t, zeHome, "26.49.41", stub)
+
+	for _, rel := range []string{"26.48.61", "26.49.41"} {
+		rtDir := filepath.Join(zeHome, rel, "vpp", "runtime")
+		if err := os.MkdirAll(rtDir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(rtDir, "manifest.json"), []byte(`{"version":"26.06"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res := runLauncher(t, launcherPath, nil, []string{"uninstall", "version", "26.48.61"})
+	if res.exitCode != 0 {
+		t.Fatalf("launcher uninstall version failed (%d): stdout=%s stderr=%s", res.exitCode, res.stdout, res.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(zeHome, "26.48.61")); !os.IsNotExist(err) {
+		t.Errorf("version directory 26.48.61 (including vpp/) still exists")
+	}
+	if _, err := os.Stat(filepath.Join(zeHome, "26.49.41", "vpp", "runtime", "manifest.json")); err != nil {
+		t.Errorf("sibling version 26.49.41 vpp runtime missing after delete: %v", err)
+	}
+}

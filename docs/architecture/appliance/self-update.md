@@ -10,7 +10,7 @@ Linux deployments; package-managed installs refuse self-update, and a gokrazy
 appliance has its own update mechanism.
 
 <!-- source: internal/component/config/system/selfupdate.go -- selfUpdater, downloadArchive, attemptStage, restart, Rollback, updateResultConfigIncompatible -->
-<!-- source: internal/component/config/system/selfupdate_archive.go -- stageVersionDirectory, extractReleaseArchive, defaultVerifyStagedBinary, defaultValidateStagedConfig, errConfigIncompatible -->
+<!-- source: internal/component/config/system/selfupdate_archive.go -- stageVersionDirectory, extractReleaseArchive, defaultVerifyStagedBinary, defaultValidateStagedConfig, defaultUnpackStagedVPP, errConfigIncompatible, errVPPUnpackFailed, activeConfigUsesVPP -->
 <!-- source: internal/component/config/system/register_doctor_codes.go -- codeUpdateConfigIncompatible -->
 <!-- source: internal/component/config/cli/validate_route.go -- judgeConfigWithLocal -->
 <!-- source: internal/component/config/system/update_verify.go -- fetchAndVerifyManifest, verifyManifestResponse, resolveTrustedKeys -->
@@ -67,11 +67,18 @@ appliance has its own update mechanism.
   records `failed-config-incompatible` in history (in both `attemptStage` and
   `manualApply`), raises `doctor-update-config-incompatible` on the report bus
   with its fix, and returns an `*opererr.Error` wrapping
-  `errConfigIncompatible`. When validation passes, it clears any prior
-  `doctor-update-config-incompatible` warning and publishes the archive
+  `errConfigIncompatible`. When validation passes and the active configuration
+  uses VPP (`activeConfigUsesVPP`), `stageVersionDirectory` runs
+  `unpackVPPFunc` (`defaultUnpackStagedVPP`) into `<staging>/vpp/runtime` BEFORE
+  publishing; any VPP unpack error (`errVPPUnpackFailed`) deletes the staging
+  directory without renaming or touching the running version's VPP files. Once
+  both validation and optional VPP unpacking succeed, it clears any prior
+  `doctor-update-config-incompatible` warning and publishes the directory
   atomically via `os.Rename` from the staging directory to
-  `<prefix>/lib/ze/<release>`, leaving every file of the running version
-  untouched. An unwritable Ze home stops after manifest verification, records
+  `<prefix>/lib/ze/<release>`, leaving every file of the running version and
+  earlier versions (including their `vpp/` files) untouched; forwarding restarts
+  only if the new release switches `ze-vpp@<release>.service` to a different
+  bundle. An unwritable Ze home stops after manifest verification, records
   the failure in history, and returns an operator error naming the Ze home, its
   owner, `sudo ze install systemd`, and `ze doctor`. Restart re-executes the
   prefix launcher `<prefix>/bin/ze` with `ZE_VERSION` removed from the

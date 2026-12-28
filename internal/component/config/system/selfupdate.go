@@ -117,6 +117,7 @@ type selfUpdater struct {
 	restartFunc        func(launcherPath string, environ []string) error
 	verifyBinaryFunc   func(ctx context.Context, binPath, expectedRelease string) error
 	validateConfigFunc func(ctx context.Context, stagedBin, expectedRelease string) error
+	unpackVPPFunc      func(ctx context.Context, stagedBin, stagingDir, expectedRelease string) error
 	nowFunc            func() time.Time
 	identityFunc       func() string
 	restartDrainDelay  time.Duration

@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -37,6 +38,7 @@ const (
 	maxArchiveUnpackedBytes         = downloadMaxBytes * 2
 	verifyBinaryTimeout             = 10 * time.Second
 	validateConfigTimeout           = 15 * time.Second
+	unpackVPPTimeout                = 60 * time.Second
 	configIncompatibleMaxSummaryLen = 512
 
 	envPrefixZeVersion = "ZE_VERSION="
@@ -46,6 +48,7 @@ const (
 
 	archiveFixRebuilt           = "verify the release archive on the update server and re-sign it with ze appliance sign binary <archive> version <v>"
 	configIncompatibleWhy       = "running version unchanged; staging directory removed and no restart performed"
+	vppUnpackFailedWhy          = "running version and its VPP files unchanged; staging directory removed"
 	fixUpdateConfigIncompatible = "correct the reported line (or run ze config migrate), then retry update system firmware apply"
 	configValidateTimeoutMsg    = "validation timed out after 15s"
 )
@@ -53,6 +56,10 @@ const (
 // errConfigIncompatible marks a staging refusal caused by the staged release
 // rejecting the daemon's active configuration.
 var errConfigIncompatible = errors.New("staged release refused active configuration")
+
+// errVPPUnpackFailed marks a staging refusal caused by failing to unpack the
+// staged release's VPP bundle before atomic directory promotion.
+var errVPPUnpackFailed = errors.New("staged release failed to unpack VPP bundle")
 
 type archiveMemberKind uint8
 
@@ -162,6 +169,14 @@ func (su *selfUpdater) stageVersionDirectory(ctx context.Context, archivePath, e
 		validateFn = su.defaultValidateStagedConfig
 	}
 	if err := validateFn(ctx, stagedBin, expectedRelease); err != nil {
+		return "", err
+	}
+
+	unpackFn := su.unpackVPPFunc
+	if unpackFn == nil {
+		unpackFn = su.defaultUnpackStagedVPP
+	}
+	if err := unpackFn(ctx, stagedBin, stagingDir, expectedRelease); err != nil {
 		return "", err
 	}
 
@@ -624,6 +639,101 @@ func configIncompatibleError(expectedRelease, configLabel, summary string) *oper
 		msg,
 		configIncompatibleWhy,
 		fixUpdateConfigIncompatible,
+	)
+}
+
+func (su *selfUpdater) activeConfigUsesVPP() (bool, error) {
+	if su.configAuthority.configFilePath == "" {
+		if su.configAuthority.readConfigBytes == nil {
+			return false, nil
+		}
+	}
+
+	var data []byte
+	var err error
+	if su.configAuthority.configFilePath != "" {
+		data, err = os.ReadFile(su.configAuthority.configFilePath) //nolint:gosec // G304: active config file path supplied by hub
+	} else {
+		data, err = su.configAuthority.readConfigBytes()
+	}
+	if err != nil {
+		return false, err
+	}
+	tree, err := config.ParseTreeForValidation(string(data))
+	if err != nil {
+		return false, err
+	}
+	if tree == nil {
+		return false, nil
+	}
+	running := tree.ToRunningMap()
+	rawVPP, ok := running["vpp"]
+	if !ok {
+		return false, nil
+	}
+	vppMap, ok := rawVPP.(map[string]any)
+	if !ok {
+		return false, nil
+	}
+	rawEnabled, ok := vppMap["enabled"]
+	if !ok {
+		return false, nil
+	}
+	switch v := rawEnabled.(type) {
+	case bool:
+		return v, nil
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "true"), nil
+	default:
+		return false, errors.New("unexpected non-boolean vpp.enabled value in configuration")
+	}
+}
+
+// defaultUnpackStagedVPP unpacks the staged release's embedded VPP bundle into
+// <stagingDir>/vpp before atomic directory rename when the active configuration
+// enables VPP (AC-33, AC-42).
+func (su *selfUpdater) defaultUnpackStagedVPP(ctx context.Context, binPath, stagingDir, expectedRelease string) error {
+	enabled, err := su.activeConfigUsesVPP()
+	if err != nil {
+		var problem textbuf.Buffer
+		problem.Str("cannot inspect active configuration before unpacking VPP for ").Str(expectedRelease)
+		return opererr.Wrap(err, problem.String(), vppUnpackFailedWhy, "ze doctor")
+	}
+	if !enabled {
+		return nil
+	}
+
+	vppDir := filepath.Join(stagingDir, "vpp")
+	if err := os.MkdirAll(vppDir, 0o750); err != nil { //nolint:gosec // G301: staged vpp runtime directory inside dot-prefixed staging dir
+		var problem textbuf.Buffer
+		problem.Str("cannot create staged VPP directory ").Str(vppDir)
+		return opererr.Wrap(err, problem.String(), vppUnpackFailedWhy, "ze doctor")
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, unpackVPPTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, binPath, "vpp", "bundle", "unpack", "--dest", vppDir) //nolint:gosec // G204: binPath is the verified staged binary inside stagingDir
+	cmd.Env = envWithoutVersion(os.Environ())
+	if su.configAuthority.configDir != "" {
+		cmd.Dir = su.configAuthority.configDir
+	}
+	out, runErr := cmd.CombinedOutput()
+	if runErr == nil {
+		return nil
+	}
+
+	summary := strings.TrimSpace(string(out))
+	var problem textbuf.Buffer
+	problem.Str("update to ").Str(expectedRelease).Str(" blocked: staged VPP unpack failed")
+	if summary != "" {
+		problem.Str(": ").Str(truncateUTF8(stripControlChars(summary), configIncompatibleMaxSummaryLen))
+	}
+	return opererr.Wrap(
+		errors.Join(errVPPUnpackFailed, runErr),
+		problem.String(),
+		vppUnpackFailedWhy,
+		"ze doctor",
 	)
 }
 

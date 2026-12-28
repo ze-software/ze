@@ -12,6 +12,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -234,5 +235,79 @@ func TestArchiveLinuxFinalPaths(t *testing.T) {
 	wantLast := testLibPrefix + testArchiveTag + "/ze"
 	if last != wantLast {
 		t.Errorf("last archive member = %q, want %q", last, wantLast)
+	}
+}
+
+// VALIDATES: spec-vpp-embedded-runtime AC-24: tarball, DEB, and RPM carry the
+// exact same ze binary bytes containing the staged VPP bundle for Linux, while
+// macOS compiles receive no staged VPP bundle files.
+// PREVENTS: divergent ze binaries across distribution formats or leaking VPP
+// bundle bytes into macOS builds.
+func TestEveryArtifactHoldsTheSameZe(t *testing.T) {
+	repoDir, commitSHA, commitTime := initTestGitRepo(t)
+	pin, _, _ := makeTestVPPBundlePin(t, archAMD64)
+	outDir := filepath.Join(t.TempDir(), "dist-same-ze", testBuildTag)
+
+	opts := testBuildOptions(repoDir, commitSHA, commitTime, outDir)
+	opts.GPGSigner = nil
+	opts.UpdateSigner = nil
+	opts.Targets = []string{"linux/amd64", "darwin/arm64"}
+	opts.VPPBundlePin = pin
+	opts.BuildBinary = func(_ context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error {
+		manifestPath := filepath.Join(srcDir, "internal", "component", "vpp", "embedded", "manifest.json")
+		archivePath := filepath.Join(srcDir, "internal", "component", "vpp", "embedded", "vpp-bundle.tar.zst")
+		if target.Pair() == "darwin/arm64" {
+			if _, err := os.Stat(manifestPath); err == nil {
+				t.Fatalf("darwin/arm64 unexpectedly saw staged manifest.json")
+			}
+			return os.WriteFile(outputPath, []byte("ze-darwin:"+meta.Tag), 0o755) //nolint:gosec // synthetic test binary
+		}
+		manifestBody, err := os.ReadFile(manifestPath)
+		if err != nil {
+			return err
+		}
+		archiveBody, err := os.ReadFile(archivePath)
+		if err != nil {
+			return err
+		}
+		payload := append([]byte("ze-linux-vpp:"+meta.Tag+":"), manifestBody...)
+		payload = append(payload, archiveBody...)
+		return os.WriteFile(outputPath, payload, 0o755) //nolint:gosec // synthetic test binary
+	}
+
+	if _, err := Rebuild(t.Context(), &opts); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+
+	amd64Target, err := LookupTarget(osLinux, archAMD64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tarEntries := readTarGzEntries(t, filepath.Join(outDir, ArchiveName(testBuildTag, amd64Target)))
+	var tarZe []byte
+	for i := range tarEntries {
+		if tarEntries[i].hdr.Name == testLibPrefix+testBuildTag+"/ze" {
+			tarZe = tarEntries[i].body
+			break
+		}
+	}
+	if len(tarZe) == 0 {
+		t.Fatal("linux/amd64 tarball missing ze binary")
+	}
+
+	deb := readDebPackage(t, filepath.Join(outDir, DebName(testBuildTag, amd64Target)))
+	debZe := deb.dataFiles["./usr/lib/ze/"+testBuildTag+"/ze"].body
+	if !bytes.Equal(tarZe, debZe) {
+		t.Errorf("deb ze differs from tarball ze")
+	}
+
+	rpm := readRPMPackage(t, filepath.Join(outDir, RPMName(testBuildTag, amd64Target)))
+	rpmZe := rpm.cpioFiles["/usr/lib/ze/"+testBuildTag+"/ze"].body
+	if !bytes.Equal(tarZe, rpmZe) {
+		t.Errorf("rpm ze differs from tarball ze")
+	}
+
+	if !bytes.Contains(tarZe, []byte("synthetic-zstd-vpp-bundle-amd64")) {
+		t.Errorf("release ze binary missing staged VPP bundle bytes")
 	}
 }

@@ -106,6 +106,8 @@ type BuildOptions struct {
 	GateDeps            GateDeps
 	GPGSigner           GPGSigner
 	UpdateSigner        UpdateSigner
+	VPPBundlePin        *VPPBundlePin
+	VPPFetcher          VPPAssetFetcher
 	ExtractArchive      func(ctx context.Context, repoRoot, tag, destDir string) error
 	BuildBinary         func(ctx context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error
 	GenerateCompletions func(ctx context.Context, srcDir string, meta TagMetadata, hostBinary string) (PackageCompletions, error)
@@ -400,6 +402,7 @@ func buildArtifacts(
 
 	binRoot := filepath.Join(workDir, "bin")
 	binaries := make(map[string]string, len(targets))
+	hasVPPForTarget := make(map[string]bool, len(targets))
 	archiveHashes := make(map[string]string, len(targets))
 	artifacts := make([]ArtifactRecord, 0, len(targets)*4+2)
 
@@ -420,8 +423,28 @@ func buildArtifacts(
 		if err := os.MkdirAll(filepath.Dir(binPath), 0o750); err != nil {
 			return nil, err
 		}
-		if err := buildFn(ctx, srcDir, meta, target, binPath); err != nil {
-			return nil, err
+		stagedVPP, stageErr := StageEmbeddedVPPBundle(ctx, srcDir, target, opts.VPPBundlePin, opts.VPPFetcher)
+		if stageErr != nil {
+			return nil, stageErr
+		}
+		hasVPPForTarget[target.Pair()] = stagedVPP
+		if opts.BuildBinary != nil {
+			if err := buildFn(ctx, srcDir, meta, target, binPath); err != nil {
+				return nil, err
+			}
+		} else {
+			var extraTags []string
+			if stagedVPP {
+				extraTags = []string{VPPRuntimeBuildTag}
+			}
+			if err := buildReleaseBinaryWithTags(ctx, opts.RepoRoot, srcDir, meta, target, binPath, extraTags); err != nil {
+				return nil, err
+			}
+		}
+		if stagedVPP {
+			if cleanErr := CleanStagedEmbeddedVPPBundle(srcDir); cleanErr != nil {
+				return nil, cleanErr
+			}
 		}
 		binaries[target.Pair()] = binPath
 	}
@@ -489,6 +512,10 @@ func buildArtifacts(
 		})
 
 		if target.OS == osLinux {
+			var vppLicenses []VPPComponentLicense
+			if opts.VPPBundlePin != nil {
+				vppLicenses = opts.VPPBundlePin.Licenses
+			}
 			pkgOpts := PackageOptions{
 				Tag:         meta.Tag,
 				Target:      target,
@@ -500,6 +527,8 @@ func buildArtifacts(
 				Completions: completions,
 				CommitTime:  meta.CommitTime,
 				GPGSigner:   rpmSigner,
+				IncludeVPP:  hasVPPForTarget[target.Pair()],
+				VPPLicenses: vppLicenses,
 			}
 			debFile := DebName(meta.Tag, target)
 			debPath := filepath.Join(outputDir, debFile)
@@ -593,6 +622,14 @@ func buildArtifacts(
 		SHA256: changelogSum,
 	})
 
+	if opts.VPPBundlePin != nil {
+		sourceArtifacts, err := CopyPinnedVPPSources(ctx, outputDir, opts.VPPBundlePin, opts.VPPFetcher)
+		if err != nil {
+			return nil, err
+		}
+		artifacts = append(artifacts, sourceArtifacts...)
+	}
+
 	for _, hook := range opts.PostArchiveHooks {
 		if hook == nil {
 			continue
@@ -660,6 +697,17 @@ func buildReleaseBinary(
 	target Target,
 	outputPath string,
 ) error {
+	return buildReleaseBinaryWithTags(ctx, repoRoot, srcDir, meta, target, outputPath, nil)
+}
+
+func buildReleaseBinaryWithTags(
+	ctx context.Context,
+	repoRoot, srcDir string,
+	meta TagMetadata,
+	target Target,
+	outputPath string,
+	extraTags []string,
+) error {
 	tc, err := gotoolchain.NewRelease(srcDir, meta.Tag, meta.CommitFull, meta.CommitTime.Format(time.RFC3339))
 	if err != nil {
 		return err
@@ -672,6 +720,7 @@ func buildReleaseBinary(
 		GOARM64:   target.GOARM64,
 		GO386:     target.GO386,
 		CacheRoot: repoRoot,
+		ExtraTags: extraTags,
 	}
 	_, err = buildcompile.BuildRelease(ctx, srcDir, tc, compileTarget, outputPath)
 	return err

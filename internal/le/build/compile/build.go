@@ -203,6 +203,7 @@ type ReleaseTarget struct {
 	GOARM64   string
 	GO386     string
 	CacheRoot string
+	ExtraTags []string
 }
 
 // ReleaseBuildPlan describes the exact compiler invocation and environment
@@ -291,6 +292,17 @@ func BuildRelease(
 			"Release binaries derive their feature tags from feature-gates.txt inside the tagged tree.",
 			"verify feature-gates.txt is present in the tagged commit",
 		)
+	}
+	for _, extra := range target.ExtraTags {
+		trimmed := strings.TrimSpace(extra)
+		if trimmed == "" {
+			continue
+		}
+		if tags == "" {
+			tags = trimmed
+			continue
+		}
+		tags = tags + "," + trimmed
 	}
 	rplan, err := ReleasePlan(tc, srcDir, target, outputPath, tags)
 	if err != nil {

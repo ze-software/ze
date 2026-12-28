@@ -8,11 +8,13 @@ import (
 	"archive/tar"
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,18 +27,24 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	"github.com/ze-software/ze/internal/le/interoplab"
+	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 const (
 	vppBundleVerb        = "vpp-bundle"
-	vppBundleMount       = "/usr/lib/ze/26.50.31/vpp/runtime"
+	vppBundleVersionDir  = "/usr/lib/ze/26.50.31"
+	vppBundleMount       = vppBundleVersionDir + "/vpp/runtime"
 	vppBundleRunDir      = "/run/ze-vpp"
 	vppBundleLogDir      = "/var/log/ze-vpp"
 	vppBundleConfPath    = vppBundleRunDir + "/startup.conf"
 	vppBundleCLISockPath = vppBundleRunDir + "/cli.sock"
 	vppBundleAPISegment  = "ze-vpp"
 	vppBundleDefaultVer  = "vpp v26.06-release"
+	vppBundleShellBin    = "/bin/sh"
+	vppBundleGOOSLinux   = "linux"
 	vppBundleNonRootID   = "1000"
 	vppBundleDPDKPlugin  = "dpdk_plugin.so"
 )
@@ -200,8 +208,272 @@ func (r *vppBundleRunner) Run(ctx context.Context) (VPPBundleReport, error) {
 			allPassed = false
 		}
 	}
+
+	relRes := r.runReleaseZeProof(work, arch, entry, startupConf, plugins)
+	report.Cases = append(report.Cases, relRes)
+	if !relRes.Passed {
+		allPassed = false
+	}
+	if relRes.ContainerRemoval != "" {
+		allPassed = false
+	}
 	report.Passed = allPassed
 	return report, nil
+}
+
+func (r *vppBundleRunner) runReleaseZeProof(work, arch string, entry appliance.VPPBundleEntry, startupConf string, wantPlugins []string) VPPBundleCaseReport {
+	res := VPPBundleCaseReport{
+		Name:    "alpine-release-ze-nonroot",
+		Image:   "alpine:3.20",
+		NonRoot: true,
+	}
+	if err := ensureImage(r.ctx, r.Docker, res.Image, r.Progress); err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	zeBinPath, capExecPath, err := buildReleaseZeAndCapExec(r.ctx, r.Tree, arch, entry, work)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+
+	caseDir := filepath.Join(work, res.Name)
+	verDir := filepath.Join(caseDir, "ver")
+	vppDir := filepath.Join(verDir, "vpp")
+	runDir := filepath.Join(caseDir, "run")
+	logDir := filepath.Join(caseDir, "log")
+	for _, dir := range []string{verDir, vppDir, runDir, logDir} {
+		if err := os.MkdirAll(dir, 0o777); err != nil { //nolint:gosec // G301: container bind-mount scratch directories
+			res.Error = err.Error()
+			return res
+		}
+	}
+	zeBytes, err := os.ReadFile(zeBinPath) //nolint:gosec // G304: freshly compiled binary in temp scratch dir
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	if err := os.WriteFile(filepath.Join(verDir, "ze"), zeBytes, 0o755); err != nil { //nolint:gosec // G306: container executable ze binary
+		res.Error = err.Error()
+		return res
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "startup.conf"), []byte(startupConf), 0o644); err != nil { //nolint:gosec // G306: container-readable startup config
+		res.Error = err.Error()
+		return res
+	}
+
+	var nameBuf textbuf.Buffer
+	cname := nameBuf.Str("ze-vpp-bundle-").Str(res.Name).Byte('-').Int(int64(os.Getpid())).String()
+	spec := interoplab.DetachedContainer{
+		Name:              cname,
+		Image:             res.Image,
+		Capabilities:      []string{capabilityNetAdmin, vppBundleCapNetRaw, vppBundleCapIPCLock},
+		Devices:           []string{vppBundleTunDevice, vppBundleVhostDevice},
+		LockedMemoryBytes: vppBundleMemlockBytes,
+		Mounts: []interoplab.Mount{
+			{Source: verDir, Target: vppBundleVersionDir},
+			{Source: capExecPath, Target: "/usr/local/bin/capexec", ReadOnly: true},
+			{Source: runDir, Target: vppBundleRunDir},
+			{Source: logDir, Target: vppBundleLogDir},
+		},
+		Entrypoint: vppBundleShellBin,
+		Command:    []string{"-c", "sleep infinity"},
+	}
+	remove, err := startProofContainer(r.ctx, r.Docker, spec)
+	if remove != nil {
+		defer func() {
+			_, _ = r.exec(cname, vppBundleShellBin, "-c", "rm -rf "+vppBundleRunDir+"/* "+vppBundleLogDir+"/* "+vppBundleVersionDir+"/vpp/*")
+			res.ContainerRemoval = remove()
+		}()
+	}
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+
+	setupScript := "chown 0:0 " + vppBundleVersionDir + " " + vppBundleVersionDir + "/ze && " +
+		"chmod 0755 " + vppBundleVersionDir + " " + vppBundleVersionDir + "/ze && " +
+		"chown 1000:1000 " + vppBundleVersionDir + "/vpp && chmod 0750 " + vppBundleVersionDir + "/vpp && " +
+		"chown -R 1000:1000 " + vppBundleRunDir + " " + vppBundleLogDir + " && " +
+		"chgrp 1000 " + vppBundleVhostDevice + " && chmod 0660 " + vppBundleVhostDevice
+	if out, err := r.exec(cname, vppBundleShellBin, "-c", setupScript); err != nil {
+		res.Error = fmt.Errorf("prepare release container permissions: %w (%s)", err, out).Error()
+		return res
+	}
+
+	infoOut, err := r.exec(cname, "/usr/local/bin/capexec", vppBundleVersionDir+"/ze", "vpp", "bundle", "info", "--json")
+	if err != nil {
+		res.Error = fmt.Errorf("ze vpp bundle info: %w (%s)", err, infoOut).Error()
+		return res
+	}
+	var infoJSON struct {
+		Carried bool   `json:"carried"`
+		Version string `json:"version"`
+	}
+	if jsonErr := json.Unmarshal([]byte(infoOut), &infoJSON); jsonErr != nil {
+		res.Error = fmt.Errorf("parse bundle info %q: %w", infoOut, jsonErr).Error()
+		return res
+	}
+	if !infoJSON.Carried {
+		res.Error = "release ze reported carried=false"
+		return res
+	}
+	if infoJSON.Version != entry.Key.Version {
+		if infoJSON.Version != strings.TrimPrefix(entry.Key.Version, "v") {
+			var tb textbuf.Buffer
+			tb.Str("bundle info version ").Str(infoJSON.Version).Str(" != ").Str(entry.Key.Version)
+			res.Error = tb.String()
+			return res
+		}
+	}
+
+	if out, err := r.exec(cname, "/usr/local/bin/capexec", vppBundleVersionDir+"/ze", "vpp", "bundle", "unpack", "--dest", vppBundleVersionDir+"/vpp"); err != nil {
+		res.Error = fmt.Errorf("ze vpp bundle unpack: %w (%s)", err, out).Error()
+		return res
+	}
+	if _, err := os.Stat(filepath.Join(vppDir, "runtime", programbundle.ManifestFileName)); err != nil {
+		res.Error = fmt.Errorf("unpacked manifest missing: %w", err).Error()
+		return res
+	}
+
+	launchCmd := []string{
+		vppBundleShellBin, "-c",
+		"exec 2>" + vppBundleLogDir + "/vpp-stderr.log; exec /usr/local/bin/capexec " +
+			vppBundleVersionDir + "/ze vpp bundle exec --config " + vppBundleConfPath + " --start-record " + vppBundleRunDir + "/start-record",
+	}
+	if err := r.Docker.ExecDetached(r.ctx, cname, launchCmd, nil); err != nil {
+		res.Error = fmt.Errorf("exec release ze vpp bundle: %w", err).Error()
+		return res
+	}
+	if !waitForPath(filepath.Join(runDir, "api.sock"), r.SocketWait) {
+		res.Error = "api.sock did not appear\n" + r.readStartupLogs(logDir)
+		return res
+	}
+	if !waitForPath(filepath.Join(runDir, "cli.sock"), r.SocketWait) {
+		res.Error = "cli.sock did not appear\n" + r.readStartupLogs(logDir)
+		return res
+	}
+
+	res = r.verifyContainerVPP(cname, runDir, wantPlugins, true, res)
+	if !res.Passed {
+		return res
+	}
+	recRaw, err := os.ReadFile(filepath.Join(runDir, "start-record")) //nolint:gosec // G304: scratch start-record path
+	if err != nil {
+		res.Passed = false
+		res.Error = fmt.Errorf("read start-record: %w", err).Error()
+		return res
+	}
+	var rec struct {
+		PID            int    `json:"pid"`
+		PidfdInode     uint64 `json:"pidfd_inode"`
+		ManifestSHA256 string `json:"manifest_sha256"`
+	}
+	if err := json.Unmarshal(recRaw, &rec); err != nil {
+		res.Passed = false
+		res.Error = fmt.Errorf("parse start-record: %w", err).Error()
+		return res
+	}
+	if rec.PID <= 0 {
+		res.Passed = false
+		var tb textbuf.Buffer
+		tb.Str("invalid start-record PID ").Int(int64(rec.PID))
+		res.Error = tb.String()
+		return res
+	}
+	if rec.PidfdInode == 0 {
+		res.Passed = false
+		res.Error = "start-record pidfd_inode is 0"
+		return res
+	}
+	if len(rec.ManifestSHA256) != 64 {
+		res.Passed = false
+		var tb textbuf.Buffer
+		tb.Str("start-record manifest_sha256 length = ").Int(int64(len(rec.ManifestSHA256))).Str(", want 64")
+		res.Error = tb.String()
+		return res
+	}
+	return res
+}
+
+func buildReleaseZeAndCapExec(ctx context.Context, tree, arch string, entry appliance.VPPBundleEntry, work string) (zeBin, capExecBin string, err error) {
+	if _, err := yangglue.EnsureBuildCache(ctx, tree); err != nil {
+		return "", "", fmt.Errorf("prepare YANG cache: %w", err)
+	}
+	tags, err := repofeaturetags.DaemonBuildTags(tree, repofeaturetags.DaemonBase)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve daemon build tags: %w", err)
+	}
+	tags = tags + " " + appliance.VPPRuntimeBuildTag
+
+	stagingSrc := filepath.Join(work, "src")
+	if err := appliance.StageCheckoutWithEmbeddedVPP(tree, stagingSrc, entry.ManifestPath, entry.ArchivePath); err != nil {
+		return "", "", fmt.Errorf("stage source tree with embedded VPP: %w", err)
+	}
+
+	capDir := filepath.Join(stagingSrc, "tmpcapexec")
+	if err := os.MkdirAll(capDir, 0o750); err != nil {
+		return "", "", err
+	}
+	const capExecSource = `package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		os.Exit(2)
+	}
+	cmd := exec.Command(os.Args[1], os.Args[2:]...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Credential: &syscall.Credential{Uid: 1000, Gid: 1000},
+		AmbientCaps: []uintptr{
+			unix.CAP_NET_ADMIN,
+			unix.CAP_NET_RAW,
+			unix.CAP_IPC_LOCK,
+		},
+	}
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(capDir, "main.go"), []byte(capExecSource), 0o600); err != nil {
+		return "", "", err
+	}
+
+	tc, err := gotoolchain.New(stagingSrc)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve Go toolchain: %w", err)
+	}
+	env := tc.Environment(gotoolchain.EnvOptions{GOOS: vppBundleGOOSLinux, GOARCH: arch})
+
+	zeBin = filepath.Join(work, "release-ze")
+	zeCmd := exec.CommandContext(ctx, "go", "build", "-mod=vendor", "-tags", tags, "-o", zeBin, "./cmd/ze") //nolint:gosec // G204: compiles checked-out ./cmd/ze inside temp staging dir
+	zeCmd.Dir = stagingSrc
+	zeCmd.Env = env
+	if out, buildErr := zeCmd.CombinedOutput(); buildErr != nil {
+		return "", "", fmt.Errorf("build release ze (%s): %w\n%s", tags, buildErr, strings.TrimSpace(string(out)))
+	}
+
+	capExecBin = filepath.Join(work, "capexec")
+	capCmd := exec.CommandContext(ctx, "go", "build", "-mod=vendor", "-o", capExecBin, "./tmpcapexec") //nolint:gosec // G204: compiles ephemeral uid+ambient-cap helper in temp staging dir
+	capCmd.Dir = stagingSrc
+	capCmd.Env = env
+	if out, capErr := capCmd.CombinedOutput(); capErr != nil {
+		return "", "", fmt.Errorf("build capexec helper: %w\n%s", capErr, strings.TrimSpace(string(out)))
+	}
+	return zeBin, capExecBin, nil
 }
 
 func (r *vppBundleRunner) runCase(work, bundleDir, startupConf string, launchArgs, wantPlugins []string, tc vppBundleCase) VPPBundleCaseReport {
@@ -239,13 +511,13 @@ func (r *vppBundleRunner) runCase(work, bundleDir, startupConf string, launchArg
 			{Source: runDir, Target: vppBundleRunDir},
 			{Source: logDir, Target: vppBundleLogDir},
 		},
-		Entrypoint: "/bin/sh",
+		Entrypoint: vppBundleShellBin,
 		Command:    []string{"-c", "sleep infinity"},
 	}
 	remove, err := startProofContainer(r.ctx, r.Docker, spec)
 	if remove != nil {
 		defer func() {
-			_, _ = r.exec(cname, "/bin/sh", "-c", "rm -rf "+vppBundleRunDir+"/* "+vppBundleLogDir+"/*")
+			_, _ = r.exec(cname, vppBundleShellBin, "-c", "rm -rf "+vppBundleRunDir+"/* "+vppBundleLogDir+"/*")
 			res.ContainerRemoval = remove()
 		}()
 	}
@@ -295,7 +567,7 @@ func (r *vppBundleRunner) startBundledVPP(cname, runDir string, launchArgs []str
 		cmd = append(cmd, launchArgs...)
 	}
 	wrapped := make([]string, 0, 4+len(cmd))
-	wrapped = append(wrapped, "/bin/sh", "-c", "exec 2>"+vppBundleLogDir+"/vpp-stderr.log; exec \"$@\"", "vpp-launch")
+	wrapped = append(wrapped, vppBundleShellBin, "-c", "exec 2>"+vppBundleLogDir+"/vpp-stderr.log; exec \"$@\"", "vpp-launch")
 	wrapped = append(wrapped, cmd...)
 	if err := r.Docker.ExecDetached(r.ctx, cname, wrapped, nil); err != nil {
 		return fmt.Errorf("exec bundled vpp: %w", err)
@@ -327,7 +599,7 @@ func (r *vppBundleRunner) readStartupLogs(logDir string) string {
 
 func (r *vppBundleRunner) verifyContainerVPP(cname, runDir string, wantPlugins []string, nonRoot bool, res VPPBundleCaseReport) VPPBundleCaseReport {
 	sock := filepath.Join(runDir, "cli.sock")
-	if out, err := r.exec(cname, "/bin/sh", "-c", "test ! -e /run/vpp"); err != nil {
+	if out, err := r.exec(cname, vppBundleShellBin, "-c", "test ! -e /run/vpp"); err != nil {
 		res.Error = "default /run/vpp unexpectedly exists (" + out + ")"
 		return res
 	}
