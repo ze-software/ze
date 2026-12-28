@@ -97,12 +97,12 @@ One hub-side resolver answers the effective configuration of a device. Fetch, ch
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/component/managed/hub/managed.go` -- `HandleConfigFetch` calls `s.readConfig(clientName)`, hashes the bytes with `fleet.VersionHash` and answers current, diff or full
+- [ ] `internal/component/managed/hub/managed.go` -- `HandleConfigFetch` hands the request to `handleConfigFetchWithReason`, which calls `s.readConfig(clientName)`, hashes the bytes with `fleet.VersionHash` and answers current, diff or full
   -> Constraint: the reader interface accommodates rendering transparently
 - [ ] `pkg/fleet/envelope.go` -- `ConfigFetchResponse`
   -> Constraint: the answers that carry a configuration, and the answer `current`, keep their fields. The answer without a configuration is a new status
 - [ ] `internal/component/managed/client.go`, `internal/component/managed/reconnect.go` -- `runConnection` resets the backoff at login. When the first fetch fails it ends the session before it starts reports, sampling and the heartbeat, so a device whose fetch the hub refuses reconnects about once a second, uploads nothing and reports nothing
-  -> Constraint: `fetchAgainstBaselineWithMode` and `fetchFullReplayFallback` both read an empty configuration as a failure, so both must know the new answer
+  -> Constraint: `fetchFullReplayFallback` reads an empty configuration as a failure, and `fetchAgainstBaselineWithMode` does so only for `resync: full`: any other fetch logs it at debug level and does nothing. Both must know the new answer
 - [ ] `internal/component/managed/hub/managed_serve.go` -- `handleRequest` counts and audits every answer that is not `current` as served, and `recordFetch` stores it as served
   -> Constraint: the new answer needs its own branch in both
 - [ ] `cmd/ze/ze_core_start.go` -- `fetchInitialConfig` fetches once, and `cmdStartManaged` exits when it gets no configuration. `cmdStart` skips an option it does not know, and `startConfigPath` then takes the next word as the configuration path
@@ -116,7 +116,7 @@ One hub-side resolver answers the effective configuration of a device. Fetch, ch
 - [ ] `internal/component/managed/cmd_divergence.go`, `internal/component/managed/cmd_divergence_show.go`, `internal/component/managed/doctor.go` -- `revertHeldLocked`, `readServedConfig` and `hubVersionOf` read the client file directly
 - [ ] `cmd/ze/hub/managed_server.go`, `cmd/ze/hub/main_reload.go` -- the reader is installed at start; `prepareManagedReload` runs before consumers apply and `ApplyManagedListeners` after acceptance
 - [ ] `internal/component/config/loader_extract.go` -- `ExtractHubConfig` receives the parsed tree and no schema. Ten non-test callers: `cmd/ze/hub/main.go`, `cmd/ze/hub/managed_server.go`, `internal/component/bgp/config/loader_create.go`, `internal/component/config/cli/cmd_validate.go`, `internal/component/config/first_pass.go`, `internal/component/config/validate_semantic.go`, `internal/component/plugin/doctor/check_managed_listener.go`, and three checks in `internal/component/managed/doctor.go`
-- [ ] `internal/component/config/mask.go` -- `RejectMaskedSecretLeaves` receives the tree and the schema that parsed it. `loadConfig`, `ze config validate`, the editor's validator and the three commit paths of the editor call it
+- [ ] `internal/component/config/mask.go` -- `RejectMaskedSecretLeaves` receives the tree and the schema that parsed it. `loadConfig`, `ze config validate`, the editor's validator and the four commit paths of the editor call it. The fourth is in `internal/component/cli/editor_delta.go`, and REST, gRPC and gNMI commit through it
   -> Constraint: `loadConfig` calls this guard at start too, and a refusal there ends the start. What the guard refuses inside a template must therefore not be asked by a load. The source check refuses the same source there, at its block
 - [ ] `internal/component/config/yang_schema.go`, `internal/component/config/loader.go` -- `YANGSchema` answers the one schema of the process, joined with the modules of external plugins. `parseTreeWithYANG` in `loader.go` parses with that schema when the caller names none
 - [ ] `internal/component/config/service_blocks.go`, `internal/component/config/tree_validators_located.go` -- a registered validator can name the block it refuses. A strict load refuses the text; a start load leaves that block out, or keeps it as a closed block when its owner registered it with `RegisterClosedBlock`
@@ -151,7 +151,7 @@ One hub-side resolver answers the effective configuration of a device. Fetch, ch
 | Mechanism | Source | Use in this design |
 |-----------|--------|--------------------|
 | Desired configuration reader | `internal/component/managed/hub/managed.go`, `ConfigReader`, `HandleConfigFetch`, `BuildConfigChanged`, `ExpectedChainHash` | All three hash the bytes one reader supplies. The resolver is that reader. |
-| Config tokenizer and parser | `internal/component/config/tokenizer.go`, `tokenizer.scanToken`; `internal/component/config/parser.go`, `Parser`; `internal/component/config/parser_record.go`, `Parser.KeepRefusedValues` | Add a placeholder option to the tokenizer and parser. No second parser. |
+| Config tokenizer and parser | `internal/component/config/tokenizer.go`, `tokenizer.scanToken`; `internal/component/config/parser.go`, `Parser`; `internal/component/config/parser_record.go`, `Parser.KeepRefusedValues` | Add a placeholder option to the tokenizer and parser. No second parser. `KeepRefusedValues` still refuses a list key, so the placeholder option covers list keys itself. |
 | Serializer | `internal/component/config/serialize.go`, `Serialize` | Prints the rendered tree. `SerializeStamped` is not used: its stamp names the hub's release and would change every version at a hub upgrade. |
 | Secret text | `internal/component/config/secret_text.go`, `encodeSecretLeaf`; `internal/component/config/cli/cmd_secret.go` (`ze secret encode`) | A `$9$` value keeps its text through parse and print. The refusal of a clear secret names `ze secret encode`. |
 | Display mask | `internal/component/config/mask.go`, `maskWalk`, `MaskSecrets`, `MaskSecretsInPlace`, `MaskBcrypt`, `SecretDataPlaceholder` | The walk also calls the template mask on a leaf the schema marks `ze:config-template`. `LeafHoldsSecret` does not change. |
@@ -580,15 +580,15 @@ This is simpler than serving such a template at start, which would need a second
 
 An override of `bus hub server` keeps today's behavior: the hub does not read it before a reload. A group reference that arrives that way is read at that reload, and one that names no group is that device's `problem`.
 
-Ze also hides the value of any override that can hold a secret. A value is secret when its node is, or contains at any depth, a `ze:sensitive`, `ze:bcrypt` or `ze:config-template` leaf. The rule covers leaves, leaf-lists, lists and containers, so it closes the same gap for every other list.
+Ze also hides the value of any override that can hold a secret. A value is secret when its node is, or contains at any depth, a `ze:sensitive`, `ze:bcrypt` or `ze:config-template` leaf. The rule covers leaves, lists and containers, so it closes the same gap for every other list. No leaf-list can carry one of these marks today.
 
 | Where an override is reported | Today | After |
 |-------------------------------|-------|-------|
 | The log line of an applied override, and its stored record | The value of a list is printed | Hidden |
 | The finding for an invalid value: startup log, `ze doctor`, `ze config validate` | The value of a list, and a reason that quotes part of it | Both hidden. The finding names the path and the kind of error |
 | The refusal of an option: `applyDerivedCLIArg` and `unknownRootWord` in `ze_core_dispatch.go`, `cmdStart` in `ze_core_start.go` | The value is quoted, even for a secret leaf | Hidden. The option is named |
-| The record of an option that replaces an environment variable, in `SetCLI` | Hidden only for a registered secret variable | Also hidden for a configuration path that holds a secret |
-| The warning that a secret on a command line shows in a process listing | Not given for a list | Given for a list that holds a secret |
+| The record of an option that replaces an environment variable, in `SetCLI`, and in `SetCLISecret` for a path that holds a secret | Hidden only for a registered secret variable | Also hidden for a configuration path that holds a secret |
+| The warning that a secret on a command line shows in a process listing | Not given for a list | Given for a list that holds a secret. Not given for the boolean of a presence container, which is no secret |
 
 The findings for an unknown path, a refused path and an overlap print no value. Option help prints none either.
 
@@ -756,9 +756,9 @@ Rules on a running client:
 | Session | It stays open. Receipts, reports, samples and the heartbeat start as after any fetch |
 | Configuration | The active one stays. No acknowledgement is sent |
 | Edit it holds | Uploaded with `uploadHeld`, unless the hub names that copy as held |
-| Report to its operator | One log line and the warning `doctor-managed-config-waiting` when the reason or the label changes. They hold the text and the label, and the fix `ze show fleet assignment` to run on the hub. Any other fetch answer clears the warning, and so does the end of the session |
+| Report to its operator | One log line and the warning `doctor-managed-config-waiting` when the reason or the label changes. They hold the text and the label, and the fix `ze show fleet assignment` to run on the hub. Any other fetch answer clears the warning, and so does the end of the session. The answer also clears `doctor-managed-config-refused`, because the hub no longer offers the configuration the device refused |
 | Chain | While it waits, a chain mismatch starts no resync and records no drift |
-| Next fetch | At the next notice. A notice that arrives while the fetch is open is not lost: the client fetches again after the answer |
+| Next fetch | At the next notice. A notice that arrives while the fetch is open is not lost: the client fetches again after the answer. When that fetch gets no answer, the waiting client ends its session, and the reconnect fetches again, because its heartbeat starts no fetch |
 
 The wait before a new connection resets when the session's first fetch is answered. One place in the client does this, where the answer arrives.
 
@@ -912,7 +912,7 @@ Two limits follow:
 
 The size of the trail matters too. It keeps the newest 10,000 entries by default. A change that reaches about 4,000 devices writes about 12,000 entries: a push, a fetch and an answer for each device. Such a change can push out its own `template.changed` entry, and the account is then no longer in the trail. `set bus hub audit max-entries <number>` raises the limit, up to 100,000. The guide says so.
 
-**The account of a commit.** No reload carries an account today. `sourceaccess.CommitOrigin` already reaches the reload from every surface where an operator commits, and it holds the surface and the addresses. It gains the account that logged in. The account is a parameter of `RemoteCommitOrigin`, so no network surface can leave it out without saying so. It comes from the authenticated session, as the addresses do, and never from a header or from the account that opened the editor session. `prepareManagedReload` reads it from the context of the reload and puts it in the plan with the surface. The lockout check does not read it.
+**The account of a commit.** No reload carries an account today. `sourceaccess.CommitOrigin` already reaches the reload from every surface where an operator commits, and it holds the surface and the addresses. It gains the account that logged in. The account is a parameter of `RemoteCommitOrigin`, so no network surface can leave it out without saying so. It comes from the authenticated session, as the addresses do, and never from a header or from the account that opened the editor session. `prepareManagedReload` takes no context today and gains one: it reads the account from the context of the reload and puts it in the plan with the surface. A reload by signal carries an origin without an account (`sighupReload` attaches `LocalCommitOrigin`), so the actor is `system` when the account is empty, and not only when the origin is missing. The upload of a whole configuration on the web loses its origin today: `applyCommittedContent` hands the daemon's commit the text alone, with no context. Package 17 carries it through. The editor of an SSH session copies the address and the network instance from the origin of that session one by one (`cmd/ze/hub/session_factory.go`), so it must take the account in the same way. `ToVerifyOrigin` fills a public plugin message, and the account does not go there. The lockout check does not read it.
 
 ### Audit and doctor
 
@@ -1066,6 +1066,7 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 | `TestTemplateStartKeepsHub` | `internal/component/config/loader_extract_template_test.go` | AC-12 at start: a refused source, a missing template, a missing group, a disagreement, a refused template name, a refused group name and an entry past a bound each leave out that block alone; the server block and the other clients stay | |
 | `TestOverrideListValueHidden` | `internal/component/config/config_path_override_test.go` | AC-26: the log line, the record, the finding and its reason hide the value of a list, a nested list and a container that hold a secret | |
 | `TestOverrideNoOverrideList` | `internal/component/config/config_path_override_test.go` | AC-26: the template and group lists are not changed, and the finding says where to write them | |
+| `TestOverrideSchemaErrorIsLogged` | `internal/component/config/config_path_override_test.go` | AC-26: a linked schema that cannot be read is logged by the three entry points, and nothing is applied | |
 | `TestCLIOverrideRefusalHidesValue` | `cmd/ze/cli_auto_flags_test.go` | AC-26: the refusal of an option names the option and not its value, for a list, a secret leaf and a value that starts with a dash | |
 | `TestCrossLayerOverrideHidesSecretPath` | `internal/core/env/cli_layer_test.go` | AC-26: the record of an option that replaces an environment variable hides the value of a secret configuration path | |
 | `TestTemplateRender` | `internal/component/managed/hub/managed_template_test.go` | Basic variable substitution (AC-2) | |
@@ -1115,7 +1116,7 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 | `TestTemplateNoConfigAnswer` | `internal/component/managed/hub/managed_template_test.go` | AC-8, AC-27: the answer, the stored result and the metric for both reasons; a storage failure stays an error; one audit entry for each reason and problem, kept over an error and a restart, and none for `nothing-assigned` | |
 | `TestTemplateEndsTheWait` | `internal/component/managed/hub/managed_template_test.go` | AC-27: a publication, a direct file and an adopt each notify a device that waits | |
 | `TestTemplatePushAuditJoins` | `internal/component/managed/hub/managed_template_test.go` | AC-4 of the umbrella. One account changes the template of a group of two connected devices. Starting from the push entry of either device, the reader finds that account by template and hash, and the device's answer by version; one device applies and one refuses. The `template.changed` entry has a lower sequence number than both pushes. A third device was away: its fetch entry gives the same account. A device with a direct file has neither field. A second change by another account gives another hash, and the first push still leads to the first account. A template with a secret leaf: no entry holds any part of its text | |
-| `TestManagedReloadCarriesAccount` | `cmd/ze/hub/managed_server_test.go` | The account and the surface of the commit reach the `template.changed` entry; a reload without an origin gives the actor `system` | |
+| `TestManagedReloadCarriesAccount` | `cmd/ze/hub/managed_server_test.go` | The account and the surface of the commit reach the `template.changed` entry; a reload without an origin, and one whose origin has no account, such as a SIGHUP, give the actor `system` | |
 | `TestRemoteCommitOriginAccount` | `internal/core/sourceaccess/commit_guard_test.go` | The account is kept over each `With` function, and the lockout verdict is the same with and without it | |
 | `TestWebCommitOriginCarriesLocalAddr`, `TestSSHCommitOriginCarriesLocalAddr`, `TestRESTCommitOriginCarriesLocalAddr`, `TestGRPCCommitOriginCarriesLocalAddr`, `TestSurfaceCommitOriginPlumbing`, `TestExecuteCarriesLocalAddr`, `TestSessionEditorCommitCarriesLocalAddr`, `TestCommandCommitOriginCarriesLocalAddr` | the test files of web, SSH, REST, gRPC, gNMI, the API engine, the hub session and the store commands | Extended: each surface also passes the account that logged in | |
 | `TestFirstStartWaits` | `cmd/ze/ze_core_start_bootstrap_test.go` | AC-28: both reasons, the root stored before the wait, a second connection, the stop signal, and nothing written | |
