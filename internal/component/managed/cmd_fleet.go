@@ -3,6 +3,7 @@
 // Related: baseline.go -- the managed flag, the active hash and the baseline this answer reports
 // Related: register.go -- registers the commands, the status shape and its column order
 // Related: client.go -- DeclaredEndpoint, the hub block these commands read, and the callbacks that report a connection and a hold
+// Related: relay_command.go -- isRelayedCall, which tells a command of the hub from one typed on the device
 
 // `show fleet` says where a device stands with its hub. Most of the
 // answer is in the store, which any `ze` process reads: the managed flag, the
@@ -909,7 +910,17 @@ func noDeclaredHub() *opererr.Error {
 // here would be a second writer, which the owner lock refuses. The model
 // declares no leaf for the command, so the dispatcher refuses any word typed
 // after it before this runs.
+//
+// It refuses the hub, whatever its grant allows: leaving closes the connection
+// that has to carry the answer, and the hub could not put the device back.
 func handleFleetDisable(cmdCtx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if isRelayedCall(cmdCtx) {
+		refusal := opererr.New(
+			pathFleetDisable+": a hub may not run this command on a device",
+			"it would end the connection between this device and its hub, and the hub could then not put the device back. The device is still in the fleet",
+			relayOnDevice(pathFleetDisable))
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
 	actor, surface := divergenceAuditContext(cmdCtx)
 	return fleetChangeResponse(disableOnDaemonWithAudit(statestore.Store(), statestore.Write, fleetTarget.Load(), actor, surface))
 }

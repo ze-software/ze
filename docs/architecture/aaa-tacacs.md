@@ -394,6 +394,10 @@ matches the bare command is skipped, because the first look judged it. An `allow
 for the full line ends the look, and a profile default is not read. A login with no local
 profile has no second look. An authorizer that does not implement `FullLineDenier`
 refuses the form, so a new wrapper cannot drop an entry without a sign.
+The class limit on the commands a hub runs on a device is such a wrapper: it judges
+the bare command and hands the second look to the granted profile
+([fleet-config.md](fleet-config.md#what-a-device-lets-its-hub-run)).
+<!-- source: internal/component/managed/relay_authorizer.go -- relayAuthorizer.DeniesFullLine -->
 <!-- source: internal/component/aaa/full_line.go -- FullLineDenier, DeniesFullLine -->
 <!-- source: internal/component/tacacs/full_line.go -- tacacsAuthorizer.DeniesFullLine -->
 <!-- source: cmd/ze/hub/aaa_full_line.go -- the second look of each live authorizer -->

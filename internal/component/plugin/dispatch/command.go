@@ -2237,8 +2237,8 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 				}
 				return d.dispatchInteractiveBounded(ctx, prefix, input, validated)
 			}
-			// dispatchPlugin re-resolves and logs the registry contents.
-			return d.dispatchPlugin(ctx, pluginInput, pluginLower, peerSelector)
+			// Refused, and not looked up again: nothing authorized this line.
+			return nil, d.unmatchedLineRefusal(pluginInput, pluginLower)
 		}
 	}
 
@@ -2722,29 +2722,8 @@ func (d *Dispatcher) CommandSpelling(name string) string {
 // lowerInput must already be lowercased by the caller (Dispatch).
 func (d *Dispatcher) dispatchPlugin(ctx *CommandContext, input, lowerInput, peerSelector string) (*plugin.Response, error) {
 	matchedPlugin := d.MatchPluginCommand(lowerInput)
-
 	if matchedPlugin == nil {
-		// A prefix of registered commands is refused with the whole forms, so
-		// stopping before the selector never reaches an all-effect.
-		if err := d.incompleteCommand(lowerInput); err != nil {
-			return nil, err
-		}
-		// A line on the node of an external plugin's module is that plugin's
-		// command: every surface offers it, and the plugin is not running.
-		if refusal, reached := externalCommandRefusal(lowerInput); reached {
-			return nil, refusal
-		}
-		all := d.registry.All()
-		names := make([]string, len(all))
-		for i, c := range all {
-			names[i] = c.Name
-		}
-		// The line is unmatched, so nothing says which of its words is a
-		// secret: it is logged through config.DisplayCommand, as the audit
-		// detail is, so a mistyped `update data key <k> content <base64>` or a
-		// password never reaches the log in clear.
-		logger().Debug("dispatchPlugin: no match", "input", config.DisplayCommand(lowerInput), "registry_count", len(all), "registered", textbuf.Join(names, ", "))
-		return nil, d.UnknownCommandRefusal(input)
+		return nil, d.unmatchedLineRefusal(input, lowerInput)
 	}
 
 	args, err := WordsAfterCommand(input, matchedPlugin.LowerName)
@@ -2758,6 +2737,33 @@ func (d *Dispatcher) dispatchPlugin(ctx *CommandContext, input, lowerInput, peer
 		return plugin.OperatorErrorResponse(shapeErr), shapeErr
 	}
 	return resp, routeErr
+}
+
+// unmatchedLineRefusal is the answer to a line that matches no command. It only
+// refuses, so a caller that has not authorized the line may ask it: a plugin
+// that registers the command at this moment does not run.
+func (d *Dispatcher) unmatchedLineRefusal(input, lowerInput string) error {
+	// A prefix of registered commands is refused with the whole forms, so
+	// stopping before the selector never reaches an all-effect.
+	if err := d.incompleteCommand(lowerInput); err != nil {
+		return err
+	}
+	// A line on the node of an external plugin's module is that plugin's
+	// command: every surface offers it, and the plugin is not running.
+	if refusal, reached := externalCommandRefusal(lowerInput); reached {
+		return refusal
+	}
+	all := d.registry.All()
+	names := make([]string, len(all))
+	for i, c := range all {
+		names[i] = c.Name
+	}
+	// The line is unmatched, so nothing says which of its words is a
+	// secret: it is logged through config.DisplayCommand, as the audit
+	// detail is, so a mistyped `update data key <k> content <base64>` or a
+	// password never reaches the log in clear.
+	logger().Debug("dispatchPlugin: no match", "input", config.DisplayCommand(lowerInput), "registry_count", len(all), "registered", textbuf.Join(names, ", "))
+	return d.UnknownCommandRefusal(input)
 }
 
 // routeToProcess sends a command request to a plugin process via synchronous RPC.

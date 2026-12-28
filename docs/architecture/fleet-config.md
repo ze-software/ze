@@ -297,7 +297,19 @@ configuration, answered that the device is current, or encountered a read
 error. Each acknowledgement records its version and outcome. The hub
 records a holding acknowledgement when it has a copy of the version the
 device runs. It records a refusal when that copy is missing.
+
+The hub also keeps the version the device last said it runs
+(`running-version`). A fetch sets it to the version the device presented, and
+an acknowledgement sets it only when the device applied the configuration. A
+refused or a holding acknowledgement leaves it, because the device then still
+runs what it ran. The version of the last fetch (`device-version`) cannot stand
+for it: a device fetches before it applies, and does not fetch again after. The
+hub stores the value in the device record, so a restart keeps it. It learns of
+an edit made on the device from the next fetch. A record saved before this
+value existed has none until the device fetches, which it does each time it
+connects.
 <!-- source: internal/component/managed/hub/managed_registry.go -- recordFetch, recordAck -->
+<!-- source: internal/component/managed/hub/managed_registry_test.go -- TestRegistryRunningVersionFollowsTheDevice -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- handleRequest, handleConfigAck, holdShownFromCopy -->
 
 ### What doctor reads from the managed listener
@@ -442,7 +454,9 @@ reports saves by result (`ok` or `failed`). An interrupted hub can lose events s
 waiting for the writer. A failed write leaves the live facts visible with
 `persisted` false and the next event retries it. Doctor names the device and
 the store error. A stored record with unknown fields or an invalid value
-stays visible with `unreadable` true until a new event replaces it.
+stays visible with `unreadable` true until a new event replaces it. Both the
+device list and the detail of one device carry `unreadable`, because the other
+facts of such a device are empty as they are for one that never connected.
 
 Deleting a device record with `ze data rm meta/fleet/device/<name>/record`
 also clears the running hub's copy. An undeclared device disappears from
@@ -1953,16 +1967,20 @@ A refusal of the class names the command to type on the hub, with `operate`. A
 refusal of the profile is the one a local user with that profile gets. When a
 refusal hides a secret value of the command, its fix says to type that value again.
 
-**What the handlers refuse.** Three changes could end the management of the device,
-and the hub could not undo them. The handler of each command therefore refuses the
-hub, whatever the grant and the class are. A user of the device can still make them:
+**What the handlers refuse.** Some changes could end the management of the device,
+and the hub could not undo them. The handlers of these changes refuse the hub,
+whatever the grant and the class are. A user of the device can still make them:
 
 - `request fleet disable`
 - a write or a removal, with `update data key` or `delete data key`, of a key that
-  holds how the device follows its hub: `meta/instance/managed`, and `address`,
-  `token`, `ca` and `trust` under `meta/managed/hub/`
+  holds how the device follows its hub: `meta/instance/managed`, the name of the
+  device (`meta/instance/name`), and `address`, `token`, `ca`, `trust` and
+  `dns-server` under `meta/managed/hub/`
 - a restore of the whole store (`request data restore path <file> full`). It also
   replaces the managed flag, the address of the hub and the secret for it
+
+**What the grant includes.** A profile that allows `request shutdown` or `request
+halt` also lets the hub stop Ze. Somebody must then start it on the device.
 
 **What outlasts the grant.** A profile that allows `update data key` also allows a
 write of the local administrator's password (`meta/auth/local/password`). That

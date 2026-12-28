@@ -1,5 +1,6 @@
 // Design: docs/architecture/hub-architecture.md -- request data RPCs beside request reload.
 // Related: register_data_rpc.go -- registers the handlers.
+// Related: data_rpc_relayed.go -- hubLinkFromHubError, the refusal of a hub.
 // Related: cmd/ze/hub/main.go -- the daemon installs the target, with the reload a SIGHUP runs (main_reload.go).
 
 package cli
@@ -417,7 +418,7 @@ func parseDataRestoreArgs(args []string) (dataRestoreArgs, error) {
 // runtime-state key through the store handle the daemon owns: opening the store
 // afresh here would be a second writer, which the owner lock refuses. Every
 // refusal runs before the store is touched. The answer names the key removed.
-func handleDataKeyDelete(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataKeyDelete(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return zePlugin.OperatorErrorResponse(opererr.New(
@@ -437,6 +438,9 @@ func handleDataKeyDelete(_ *plugindispatch.CommandContext, validated command.Val
 	}
 	if zefs.IsFleetAuditProtectedKey(key) {
 		return zePlugin.OperatorErrorResponse(fleetAuditProtectedKeyError(pathDeleteDataKey, key)), nil
+	}
+	if refusal := hubLinkFromHubError(ctx, pathDeleteDataKey, key); refusal != nil {
+		return zePlugin.OperatorErrorResponse(refusal), nil
 	}
 	if refusal := runningOwnerError(pathDeleteDataKey, key); refusal != nil {
 		return zePlugin.OperatorErrorResponse(refusal), nil
@@ -458,7 +462,7 @@ func handleDataKeyDelete(_ *plugindispatch.CommandContext, validated command.Val
 // do is refused. The decoded bytes are the key's value and nothing else, never
 // a path. Every refusal runs before the store is touched, and none quotes the
 // content. The answer names the key and the bytes written.
-func handleDataKeyUpdate(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataKeyUpdate(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return zePlugin.OperatorErrorResponse(opererr.New(
@@ -485,6 +489,9 @@ func handleDataKeyUpdate(_ *plugindispatch.CommandContext, validated command.Val
 	}
 	if zefs.IsFleetAuditProtectedKey(key) {
 		return zePlugin.OperatorErrorResponse(fleetAuditProtectedKeyError(pathUpdateDataKey, key)), nil
+	}
+	if refusal := hubLinkFromHubError(ctx, pathUpdateDataKey, key); refusal != nil {
+		return zePlugin.OperatorErrorResponse(refusal), nil
 	}
 	if refusal := runningOwnerError(pathUpdateDataKey, key); refusal != nil {
 		return zePlugin.OperatorErrorResponse(refusal), nil

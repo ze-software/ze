@@ -1,5 +1,6 @@
 // Design: docs/architecture/hub-architecture.md -- accepted recovery after daemon teardown.
 // Related: data_rpc.go -- the target and the path-based full restore adapter.
+// Related: data_rpc_relayed.go -- fullRestoreFromHubError, the refusal of a hub.
 package cli
 
 import (
@@ -24,6 +25,9 @@ func AcceptFullRestoreWriter(ctx *plugindispatch.CommandContext, write func(io.W
 }
 
 func acceptFullRestore(ctx *plugindispatch.CommandContext, stage func(*storage.RecoveryAdmission, func(string) error) (storage.RecoveryReceipt, error)) (*zePlugin.Response, error) {
+	if refusal := fullRestoreFromHubError(ctx); refusal != nil {
+		return zePlugin.OperatorErrorResponse(refusal), nil
+	}
 	target := dataRPC.Load()
 	if target == nil {
 		return fullRestoreLifecycleUnavailable(), nil

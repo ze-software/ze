@@ -1826,8 +1826,10 @@ declaration assigns the label `site=lon`. A removed device has no labels.
 |---------|--------------------|
 | `connected`, `ever-connected`, `connected-since`, `last-seen`, `source-address` | Whether the device has a session now, whether it has ever authenticated, when the most recent session opened and closed, and which address the hub saw |
 | `hub-version`, `device-version`, `last-fetch`, `last-fetch-result` | The hash the hub currently serves, the hash the device presented on its last fetch, when it fetched, and whether the hub served a configuration, confirmed it was current or returned an error |
+| `running-version` | The hash the device last said it runs: the one it presented on a fetch or the one it acknowledged as applied, whichever came last. After a push it is the new hash, while `device-version` is still the one before. A configuration edited on the device shows here from its next fetch on |
 | `config-state`, `diverged` | A held configuration is `diverged`. Otherwise a device that has never fetched is `never-fetched`, a refused acknowledgement is `rejected`, and an applied acknowledgement for the hub's current hash is `in-sync`. The other devices are `pending` |
 | `labels`, `removed` | The labels on the current declaration and whether the hub retains history for a device whose declaration is gone |
+| `unreadable` | Whether the hub holds a history record of the device that it cannot read. The empty times and versions of such a row are then unknown, and do not mean that the device never connected. `ze show doctor` names the record |
 
 Run `ze cli -c "show fleet device | limit name edge-01"` to read the same fields
 for one device with its first connection, most recent acknowledgement,
@@ -5482,6 +5484,13 @@ SSH exec log and the session transcript record the command with
 the command. The credential keys named above can be restored this way from a
 copy, without stopping ze.
 <!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyUpdate, configurationKeyError, runningOwnerError -->
+
+On a managed device, `delete data key` and `update data key` refuse the keys that
+hold how the device follows its hub when the hub sends the command, because the
+change could end the connection between them. These keys are `meta/instance/managed`,
+`meta/instance/name` and the keys under `meta/managed/hub/`. Log in to the device to
+change them.
+<!-- source: internal/component/config/storage/cli/data_rpc_relayed.go -- hubLinkKeys, hubLinkFromHubError -->
 <!-- source: internal/component/config/storage/yang/ze-data-cmd.yang -- update data key, the content leaf -->
 <!-- source: internal/component/command/argvalidate.go -- outsideEveryLength -->
 
@@ -5527,8 +5536,11 @@ staging. Refresh the required input on the source and take a new backup.
 
 A `full` restore stages the entire artifact. The daemon returns an acceptance
 receipt with its byte count and digest and applies the recovery after a clean
-shutdown. This form takes neither a config name nor a managed client.
+shutdown. This form takes neither a config name nor a managed client. A managed
+device refuses it when the hub sends it, because the backup also replaces what
+the device knows about its hub.
 <!-- source: internal/component/config/storage/cli/data_rpc_full_restore.go -- acceptFullRestore -->
+<!-- source: internal/component/config/storage/cli/data_rpc_relayed.go -- fullRestoreFromHubError -->
 
 `client <name>` restores the config a hub serves to one managed client when
 the selected config requires no saved filter inputs. It becomes a new active
