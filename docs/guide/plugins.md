@@ -407,6 +407,13 @@ automatically sends and receives what it registered for, and `show config runnin
 | implied` prints those registered defaults beside what you wrote.
 <!-- source: internal/component/config/cli/running_rpc.go -- handleShowConfigRunning -->
 
+A BGP peer or group of a named [network instance](network-instances.md#bgp-in-a-network-instance)
+has the instance in its path: `/network/instance/<instance>/bgp/peer/<name>` and
+`/network/instance/<instance>/bgp/group/<group>`. The `/bgp/ip/<address>` form
+names a peer of the default instance only.
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- InstanceBusPath -->
+<!-- source: internal/component/bgp/reactor/delivery_graph.go -- deliveryPeerFromSettingsWithAS -->
+
 Write a `bus { ... }` block on a participant — or directly inside
 `bus { endpoint <name> { ... } }` or centrally under
 `bus { participant <path> { ... } }` — only when you want to override those

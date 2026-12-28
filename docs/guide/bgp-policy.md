@@ -724,7 +724,7 @@ is decided by that filter's `on-error`, and the log line names the owner.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertiseUnit, decideStaleReadvertise -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainFor, runStaleChain -->
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runFinalJudges -->
-<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress, lostLLGRStale -->
+<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress, lacksLLGRStale -->
 
 
 ## Common policy building blocks
@@ -1126,8 +1126,13 @@ loud rather than silently: `OTC` (RFC 9234 Section 5) and `ORIGINATOR_ID` (RFC
 4456 Section 8) must be preserved unchanged once set, so a suppression of either
 is logged and not applied.
 
+Two standard communities also stay when `standard` is not selected: LLGR_STALE on
+any route that carries it, and the NO_EXPORT that Ze attaches to a long-lived stale
+route for an internal neighbor without LLGR.
+
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- session/community/send -->
-<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyFactsSendCommunity -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyFactsSendCommunity, applyTreatmentCommunities -->
+<!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues -->
 
 ## Route-server control communities
 

@@ -405,12 +405,12 @@ suppressed for anyone.
 
 RFC 9494 stale-route handling is applied per destination on both normal
 forwarding and RIB readvertisement. An LLGR-capable peer receives the stale
-route unchanged. A non-LLGR peer, eBGP or iBGP, receives a withdrawal.
+route with LLGR_STALE. A non-LLGR peer, eBGP or iBGP, receives a withdrawal.
 `session { advertise-llgr-stale enable; }` on a peer or its group sends the route
-to a non-LLGR iBGP peer instead, with `NO_EXPORT` and `LOCAL_PREF=0`, so that a
-partial deployment keeps reachability without preferring stale information. Ze
-refuses the setting on a peer configured as eBGP, and an eBGP member of a listen
-range that has it still receives a withdrawal.
+to a non-LLGR iBGP peer instead, with LLGR_STALE, `NO_EXPORT` and `LOCAL_PREF=0`,
+so that a partial deployment keeps reachability without preferring stale
+information. Ze refuses the setting on a peer configured as eBGP. A non-LLGR eBGP
+member of a listen range that has it still receives a withdrawal.
 This applies to a route at the LLGR stale level, one Ze marked LLGR stale or one
 received with LLGR_STALE from a neighbor Ze sent LLGR to, on every path that
 advertises it: live forwarding, RIB replay and route refresh, and the
@@ -423,6 +423,7 @@ route sent before the peer's export policy last changed, for a route the policy
 had withdrawn, and for a peer whose policy has no such member.
 
 <!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter -->
+<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress -->
 <!-- source: internal/component/bgp/plugins/gr/gr_advertise_stale.go -- enabledFor, refuseExternalAdvertiseStale -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertise, sendStaleForwardWithoutOptedRail -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainFor, staleChainForBatch, runStaleChainWithMeta -->

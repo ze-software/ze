@@ -196,6 +196,13 @@ and referenced by name.
   `bgp-aigp`, and the capability plugins) serves all configured instances from one process.
   `bgp-rpki` shares one VRP/ASPA cache across VRFs and `bgp-filter-irr` shares one compiled
   dataset cache.
+- **Route server and route reflector:** `bgp-rs` and `bgp-rr` relay a route only to peers of
+  the instance that received it. To name a peer or a group of `red` in a `bus` `to` or `from`
+  list, write `/network/instance/red/bgp/peer/<name>` or `/network/instance/red/bgp/group/<name>`.
+  The short form `/bgp/peer/<name>` names a peer of the default instance.
+- **Long-lived stale routes:** `session { advertise-llgr-stale enable; }` works on a peer or a
+  group of an instance, and applies to that instance alone. See
+  [Graceful Restart](graceful-restart.md#stale-routes-toward-a-neighbor-without-llgr).
 - **Session protection and liveness:** TCP-MD5, GTSM (`ze_gtsm` and per-table `RTAX_HOPLIMIT`
   host routes), CoPP (`ze_copp` per-VRF neighbor sets), and BFD (including strict mode)
   isolate each instance on its own VRF device.
@@ -208,6 +215,9 @@ and referenced by name.
 - **Default-only refusals:** Inside an instance `bgp` block, Ze refuses non-unicast families (`l2vpn/evpn`, `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, FlowSpec, and others). It also refuses default-only plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), router-global `as-notation`, and unpinned external plugins. Each refusal names the exact `delete` command that fixes the configuration. Backbone `ipv4/mpls-vpn` and `ipv6/mpls-vpn` sessions run in `default` and connect to instances through [L3VPN PE configuration](#l3vpn-pe-in-a-network-instance).
 <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks, checkInstanceBGPFamilies, checkInstanceBGPPlugins -->
 <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
+<!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSectionResult -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- InstanceBusPath -->
+<!-- source: internal/component/bgp/plugins/gr/gr_advertise_stale.go -- advertiseStaleSettings, enabledFor -->
 <!-- source: internal/component/config/storage/restart_record.go -- restartTableSlot, restartMarkerRecord.encode -->
 <!-- source: internal/component/gtsm/instance.go -- SetPeersForInstance, FilterTablesForInstances -->
 <!-- source: internal/plugins/copp/translate.go -- translatePolicy -->

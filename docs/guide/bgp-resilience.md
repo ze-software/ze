@@ -51,7 +51,11 @@ bgp {
 `upstream1` is an external peer. RFC 8212 rejects every route in a direction that has no explicit policy, so without the `filter` block there would be no routes to retain. This example accepts the peer's routes and announces nothing. To announce your own prefixes, name them in an [export policy](bgp-policy.md). The prefix maximum leaves room above a full IPv4 table, which held [1,083,585 routes on 10 October 2026](https://seclists.org/nanog/2026/Oct/13).
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
-Long-Lived Graceful Restart extends the stale period and deprioritises stale routes. It is active only when both peers negotiate it. Routes carrying `NO_LLGR` are removed rather than retained.
+Long-Lived Graceful Restart (LLGR) extends the stale period and deprioritizes stale routes. It is active only when both peers negotiate it. Routes carrying `NO_LLGR` are removed rather than retained.
+
+Ze withdraws a long-lived stale route from every neighbor that did not advertise LLGR, internal neighbors included. To send these routes to an internal neighbor without LLGR, set `advertise-llgr-stale enable` in the `session` block of that peer or its group. See [Stale routes toward a neighbor without LLGR](graceful-restart.md#stale-routes-toward-a-neighbor-without-llgr).
+<!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter -->
+<!-- source: internal/component/bgp/plugins/gr/gr_advertise_stale.go -- enabledFor -->
 
 Ze runs `bgp-gr` in the daemon. To run it in a separate process, declare `bus { endpoint gr { internal bgp-gr; process separate; } }`. The RFC 9494 egress filter and the retention verdict the route reflector reads both run over the plugin connection, so either placement behaves the same. Both `bgp-gr` and `bgp-rib` receive and send the bus messages they registered for by default, with no per-peer attachment needed.
 

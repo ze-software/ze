@@ -262,6 +262,14 @@ retain departs at once, as above.
 <!-- source: internal/component/bgp/reactor/relay_recovery.go -- oweDeparture, departureOweFraming -->
 <!-- source: internal/component/bgp/reactor/rr_withdrawal_replacement_test.go -- TestRRDepartureRecoversThroughOwedSet, TestRRDepartureHonoursRetention, TestRRGRPurgeRecoversSurvivor -->
 
+When Long-Lived Graceful Restart (LLGR) follows the restart time, a client of the
+route server or the reflector that did not advertise LLGR loses the stale routes
+at the start of the long-lived period. An internal client keeps them, as a last
+resort, when it has `session { advertise-llgr-stale enable; }`. See
+[Stale routes toward a neighbor without LLGR](graceful-restart.md#stale-routes-toward-a-neighbor-without-llgr).
+<!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter -->
+<!-- source: test/plugin/llgr-advertise-stale-reload-rr.ci -- a bgp-rr client with and without the setting -->
+
 The VPN daemon fixtures wait for the owning server or reflector to report both
 peers UP before releasing the source's first route. They then fence each marker
 on the destination's sent UPDATE count; the receiving peer checks the actual

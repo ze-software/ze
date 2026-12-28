@@ -899,9 +899,11 @@ and prints the command that repairs it. A session that is internal through
 `asn migration` is accepted.
 
 A group with a listen range may write `enable`, because the AS of a member is known
-only when it connects. An external member of such a group gets no long-lived stale
-route. The `bgp-gr` log says so once for each session of that member, at level
-`info`, with the member, its group and both AS numbers:
+only when it connects. An external member that advertised LLGR gets long-lived stale
+routes, as any neighbor with LLGR does. An external member that did not gets none,
+and the setting does not change that. The `bgp-gr` log says so once for each session
+of that member, when the first such route is withheld, at level `info`, with the
+member, its group and both AS numbers:
 
 ```text
 long-lived stale routes are withdrawn from this member: its session is external
@@ -909,6 +911,13 @@ long-lived stale routes are withdrawn from this member: its session is external
 <!-- source: internal/component/bgp/plugins/gr/gr_advertise_stale.go -- refuseExternalAdvertiseStale, noteExternalMember, enabledFor -->
 <!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter -->
 <!-- test: internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR, TestAdvertiseLLGRStaleInheritance, TestAdvertiseLLGRStaleRefusedForExternalPeer -->
+
+The setting works in each network instance on its own. A peer or group under
+`network { instance <name> { bgp { ... } } }` takes it from that instance alone, and
+a peer with the same address in another instance is not affected. See
+[BGP in a network instance](network-instances.md#bgp-in-a-network-instance).
+<!-- source: internal/component/bgp/plugins/gr/gr_advertise_stale.go -- advertiseStaleSettings, enabledFor -->
+<!-- source: internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang -- advertise-llgr-stale-config -->
 
 ### Original source ownership
 

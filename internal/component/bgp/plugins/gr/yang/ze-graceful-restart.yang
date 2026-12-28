@@ -142,7 +142,7 @@ module ze-graceful-restart {
                 Routers that do not know LLGR can then select differently, which can form a forwarding loop (RFC 9494
                 Section 5.2). The value of a peer replaces the value of its group. When neither has the leaf, the
                 route is withdrawn. Ze refuses enable for an external peer. A group with a listen range can have it,
-                and Ze then withholds the route from each member whose session is external.";
+                and Ze then withholds the route from each external member that did not advertise the capability.";
             ze:help "Long-lived stale routes toward an internal neighbor without LLGR.";
         }
     }
