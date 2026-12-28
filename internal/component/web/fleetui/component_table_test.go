@@ -102,7 +102,7 @@ func TestTableMarkup(t *testing.T) {
 		},
 		Rows: []RowView{{
 			ID: "edge-lon-04", Name: "edge-lon-04", Opened: true, EyeHref: "/fleet/estate/devices/?id=edge-lon-04",
-			Cells: []CellView{LinkCell("edge-lon-04", "/fleet/device/edge-lon-04/"), MonoCell("")},
+			Cells: []CellView{LinkCell(Own("edge-lon-04"), "/fleet/device/edge-lon-04/"), MonoCell(Own(""))},
 		}},
 	}))
 

@@ -114,7 +114,7 @@ func defaultFilterCell(filter *SavedFilter) CellView {
 		return StatusCell(Status{Tone: ToneAccent, Word: "Default"})
 	}
 
-	return TextCell("")
+	return TextCell(Own(""))
 }
 
 // adminDevicesContent builds the Devices page: every declared device.
@@ -126,7 +126,7 @@ func adminDevicesContent(_ context.Context, request *PageRequest) (templ.Compone
 
 		tags := make([]TagView, 0, len(device.Labels))
 		for _, label := range device.Labels {
-			tags = append(tags, TagView{Key: label.Key, Value: label.Value})
+			tags = append(tags, TagView{Key: label.Key, Value: Own(label.Value)})
 		}
 
 		rows = append(rows, RowView{
@@ -134,8 +134,8 @@ func adminDevicesContent(_ context.Context, request *PageRequest) (templ.Compone
 			EyeHref: rowAddress(request, device.Name),
 			Opened:  request.Address.View.Row == device.Name,
 			Cells: []CellView{
-				LinkCell(device.Name, deviceTabHref(request, device.Name, tabDeviceDashboard)),
-				TextCell(device.Group), TagsCell(tags), StatusCell(secretStatus(device)), StatusCell(connectionStatus(device)),
+				LinkCell(Own(device.Name), deviceTabHref(request, device.Name, tabDeviceDashboard)),
+				TextCell(Own(device.Group)), TagsCell(tags), StatusCell(secretStatus(device)), StatusCell(connectionStatus(device)),
 			},
 			Menu: &MenuView{
 				Label: "Actions for " + device.Name,
@@ -183,8 +183,8 @@ func adminDevicesPanel(_ context.Context, request *PageRequest) (templ.Component
 		return PanelContent(PanelView{
 			Title: device.Device.Name, CloseHref: closeHref,
 			Cards: []PanelCardView{{Title: "Declared", Rows: []ValueView{
-				{Label: devicesWordName, Text: device.Device.Name, Mono: true, Copy: true},
-				{Label: devicesWordGroup, Text: device.Device.Group},
+				{Label: devicesWordName, Text: Own(device.Device.Name), Mono: true, Copy: true},
+				{Label: devicesWordGroup, Text: Own(device.Device.Group)},
 				{Label: "Secret", Status: secretStatus(&device.Device)},
 				{Label: devicesWordConnection, Status: connectionStatus(&device.Device)},
 			}}},
@@ -251,8 +251,8 @@ func adminLabelsContent(_ context.Context, request *PageRequest) (templ.Componen
 			rows = append(rows, RowView{
 				ID: pair, Name: pair,
 				Cells: []CellView{
-					MonoCell(usage.Key), MonoCell(value.Value),
-					LinkCell(countText(value.Count), estateDevicesHref(request, usage.Key+":"+value.Value)),
+					MonoCell(Own(usage.Key)), MonoCell(Own(value.Value)),
+					LinkCell(Own(countText(value.Count)), estateDevicesHref(request, usage.Key+":"+value.Value)),
 				},
 				Menu: &MenuView{
 					Label: "Actions for " + pair,
@@ -301,8 +301,8 @@ func adminTreeViewsContent(_ context.Context, request *PageRequest) (templ.Compo
 		rows = append(rows, RowView{
 			ID: view.Name, Name: view.Name,
 			Cells: []CellView{
-				MonoCell(view.Name), TextCell(view.Title),
-				TextCell(textbuf.New().Join(view.Levels, ", then ").String()), TextCell(kind),
+				MonoCell(Own(view.Name)), TextCell(Own(view.Title)),
+				TextCell(Own(textbuf.New().Join(view.Levels, ", then ").String())), TextCell(Own(kind)),
 			},
 			Menu: menu,
 		})
@@ -342,7 +342,7 @@ func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Compo
 		rows = append(rows, RowView{
 			ID: filter.Name, Name: filter.Name,
 			Cells: []CellView{
-				TextCell(filter.Name), LinkCell(filter.Filter, estateDevicesHref(request, filter.Filter)), defaultFilterCell(&filter),
+				TextCell(Own(filter.Name)), LinkCell(Own(filter.Filter), estateDevicesHref(request, filter.Filter)), defaultFilterCell(&filter),
 			},
 			Menu: &MenuView{
 				Label: "Actions for " + filter.Name,
@@ -388,8 +388,8 @@ func adminTemplatesContent(ctx context.Context, request *PageRequest) (templ.Com
 			EyeHref: rowAddress(request, template.Name),
 			Opened:  request.Address.View.Row == template.Name,
 			Cells: []CellView{
-				MonoCell(template.Name), TextCell(textbuf.New().Join(template.Groups, ", ").String()),
-				NumberCell(countText(template.Devices)), whenCell(request, template.Changed), TextCell(template.Actor),
+				MonoCell(Own(template.Name)), TextCell(Own(textbuf.New().Join(template.Groups, ", ").String())),
+				NumberCell(Own(countText(template.Devices))), whenCell(request, template.Changed), TextCell(Own(template.Actor)),
 			},
 		})
 	}
@@ -435,7 +435,7 @@ func adminTemplatesPanel(ctx context.Context, request *PageRequest) (templ.Compo
 
 	groups := make([]ValueView, 0, len(template.Groups))
 	for _, group := range template.Groups {
-		groups = append(groups, ValueView{Label: devicesWordGroup, Text: group})
+		groups = append(groups, ValueView{Label: devicesWordGroup, Text: Own(group)})
 	}
 
 	using, connected := []ValueView{}, 0
@@ -449,7 +449,7 @@ func adminTemplatesPanel(ctx context.Context, request *PageRequest) (templ.Compo
 			connected++
 		}
 		using = append(using, ValueView{
-			Label: "Preview for", Text: device.Name, Href: deviceTabHref(request, device.Name, tabDeviceConfig),
+			Label: "Preview for", Text: Own(device.Name), Href: deviceTabHref(request, device.Name, tabDeviceConfig),
 		})
 	}
 
@@ -461,10 +461,10 @@ func adminTemplatesPanel(ctx context.Context, request *PageRequest) (templ.Compo
 			Title: template.Name, CloseHref: rowAddress(request, ""), Actions: []ActionView{change},
 			Cards: []PanelCardView{
 				{Title: "Template", Rows: []ValueView{
-					{Label: devicesWordName, Text: template.Name, Mono: true},
-					{Label: "Devices using it", Text: countText(template.Devices)},
-					{Label: "Last change", Text: whenText(request, template.Changed)},
-					{Label: auditWordActor, Text: template.Actor},
+					{Label: devicesWordName, Text: Own(template.Name), Mono: true},
+					{Label: "Devices using it", Text: Own(countText(template.Devices))},
+					{Label: "Last change", Text: Own(whenText(request, template.Changed))},
+					{Label: auditWordActor, Text: Own(template.Actor)},
 				}},
 				{Title: "Groups assigned", Rows: groups},
 				{Title: "Preview", Rows: using},
@@ -498,7 +498,7 @@ func adminAccessContent(ctx context.Context, request *PageRequest) (templ.Compon
 		rows = append(rows, RowView{
 			ID: profile.Name, Name: profile.Name,
 			Cells: []CellView{
-				MonoCell(profile.Name), accessStatus(profile.FleetMode), accessStatus(profile.Console),
+				MonoCell(Own(profile.Name)), accessStatus(profile.FleetMode), accessStatus(profile.Console),
 				accessStatus(profile.Diagnostics), accessStatus(profile.ConfigPush), accessStatus(profile.Rollouts),
 			},
 			Menu: &MenuView{Label: "Actions for " + profile.Name, Items: []ActionView{
@@ -538,8 +538,8 @@ func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Compo
 		rows = append(rows, RowView{
 			ID: device.Device, Name: device.Device,
 			Cells: []CellView{
-				LinkCell(device.Device, deviceTabHref(request, device.Device, tabDeviceDashboard)),
-				NumberCell(bytesText(device.SizeBytes)),
+				LinkCell(Own(device.Device), deviceTabHref(request, device.Device, tabDeviceDashboard)),
+				NumberCell(Own(bytesText(device.SizeBytes))),
 			},
 		})
 	}
@@ -549,9 +549,9 @@ func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Compo
 	return AdminPage(AdminPageView{
 		Note: pendingNote(),
 		Facts: &QuickInfoView{Card: CardView{Title: "Metric history", Span: 12}, Items: []ValueView{
-			{Label: "Retention", Text: durationText(usage.Retention)},
-			{Label: "Size", Text: size, Usage: &UsageBarView{Name: "History size against its cap", Percent: percent, Known: known, Scale: true}},
-			{Label: "Oldest sample", Text: whenText(request, usage.Oldest)},
+			{Label: "Retention", Text: Own(durationText(usage.Retention))},
+			{Label: "Size", Text: Own(size), Usage: &UsageBarView{Name: "History size against its cap", Percent: usagePercent(percent, known), Scale: true}},
+			{Label: "Oldest sample", Text: Own(whenText(request, usage.Oldest))},
 		}},
 		FactsAction: &retention,
 		Table: TableSectionView{Title: "Devices using most", Table: TableView{
@@ -576,7 +576,7 @@ func adminSettingsContent(ctx context.Context, request *PageRequest) (templ.Comp
 	setting := func(name, value string) RowView {
 		return RowView{
 			ID: name, Name: name,
-			Cells: []CellView{TextCell(name), MonoCell(value)},
+			Cells: []CellView{TextCell(Own(name)), MonoCell(Own(value))},
 			Menu: &MenuView{Label: "Actions for " + name, Items: []ActionView{
 				changeAction("change-setting", wordChange, name, "The setting is changed in the hub's configuration."),
 			}},

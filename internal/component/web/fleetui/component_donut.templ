@@ -6,20 +6,25 @@ package fleetui
 
 // DonutView is one status donut: what it counts, the icon of the object in
 // its centre, and its segments. Every segment is listed in the legend, a
-// count of zero included, so the legend's shape never changes.
+// count of zero included, so the legend's shape never changes. Total is what
+// the card states, not what the segments add up to: a total can be known while
+// one of its parts is not reported. A Total left out reads "Not reported".
 type DonutView struct {
 	Caption  string
 	Icon     string
 	Segments []DonutSegmentView
+	Total    ShownNumber
 }
 
-// donutLabel answers the accessible name of the ring.
+// donutLabel answers the accessible name of the ring, with the total the card
+// states.
 func donutLabel(v DonutView) string {
-	return v.Caption + ", total " + countText(DonutTotal(v.Segments))
+	return v.Caption + ", total " + v.Total.Shown(countText).Words()
 }
 
 // donutRing draws the ring: the empty track, then one arc per segment that
-// counts something, with a small gap between neighbors.
+// counts something, with a small gap between neighbors. A segment whose count
+// is missing has no arc.
 templ donutRing(v DonutView) {
 	<div class="fleet-donut-ring">
 		<svg class="fleet-donut-svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label={ donutLabel(v) }>
@@ -35,18 +40,23 @@ templ donutRing(v DonutView) {
 }
 
 // legendLine draws the dot, the word and the count of one segment. The word
-// and the count are one link when the segment has rows to open.
+// and the count are one link when the segment has rows to open. A missing count
+// shows its state, with no link.
 templ legendLine(segment DonutSegmentView) {
 	<li class="fleet-legend-line">
 		<span class={ "fleet-legend-dot", "fleet-fill", donutColorClass(segment) }></span>
-		if segment.Href != "" {
+		if _, given := segment.Count.Value(); given && segment.Href != "" {
 			@NavLink(NavLinkView{Href: segment.Href, Class: "fleet-legend-link"}) {
 				<span class="fleet-legend-word">{ segment.Word }</span>
-				<span class="fleet-legend-count">{ countText(segment.Count) }</span>
+				<span class="fleet-legend-count">
+					@cellText(segment.Count.Shown(countText), shownPlace{bare: true})
+				</span>
 			}
 		} else {
 			<span class="fleet-legend-word">{ segment.Word }</span>
-			<span class="fleet-legend-count">{ countText(segment.Count) }</span>
+			<span class="fleet-legend-count">
+				@cellText(segment.Count.Shown(countText), shownPlace{bare: true})
+			</span>
 		}
 		if segment.Info != "" {
 			<span class="fleet-info-mark" title={ segment.Info } tabindex="0">
@@ -72,7 +82,9 @@ templ Donut(v DonutView) {
 		</div>
 		<dl class="fleet-donut-total">
 			<dt class="fleet-figure-caption">Total</dt>
-			<dd class="fleet-donut-total-figure">{ countText(DonutTotal(v.Segments)) }</dd>
+			<dd class="fleet-donut-total-figure">
+				@cellText(v.Total.Shown(countText), shownPlace{bare: true})
+			</dd>
 		</dl>
 	</div>
 }

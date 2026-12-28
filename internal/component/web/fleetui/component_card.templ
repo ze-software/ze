@@ -96,13 +96,23 @@ templ Card(v CardView) {
 }
 
 // FigureView is one large figure under its caption. Unit is written as a
-// small suffix on the baseline. Href links the figure to the rows it counts.
+// small suffix on the baseline. Href links the figure to the rows it counts. A
+// missing figure shows its state in words, with no unit and no link.
 type FigureView struct {
 	Caption string
-	Value   string
+	Value   Shown
 	Unit    string
 	Href    string
 	Tone    Tone
+}
+
+// figureUnit answers the unit drawn after a figure: none after a missing one.
+func figureUnit(v FigureView) string {
+	if _, given := v.Value.Value(); !given {
+		return ""
+	}
+
+	return v.Unit
 }
 
 // Figure draws one pair of an uppercase caption and a large figure.
@@ -110,15 +120,17 @@ templ Figure(v FigureView) {
 	<div class="fleet-figure">
 		<dt class="fleet-figure-caption">{ v.Caption }</dt>
 		<dd class={ "fleet-figure-value", templ.KV(v.Tone.Class(), v.Tone != ToneUnspecified) }>
-			if v.Href != "" {
+			if value, given := v.Value.Value(); !given {
+				@cellText(v.Value, shownPlace{long: true})
+			} else if v.Href != "" {
 				@NavLink(NavLinkView{Href: v.Href, Class: "fleet-figure-link"}) {
-					{ v.Value }
+					{ value }
 				}
 			} else {
-				{ v.Value }
+				{ value }
 			}
-			if v.Unit != "" {
-				<span class="fleet-figure-unit">{ v.Unit }</span>
+			if figureUnit(v) != "" {
+				<span class="fleet-figure-unit">{ figureUnit(v) }</span>
 			}
 		</dd>
 	</div>

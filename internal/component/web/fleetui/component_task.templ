@@ -171,7 +171,7 @@ templ TaskList(v TaskListView) {
 type TaskTabView struct {
 	Label  string
 	Href   string
-	Count  int
+	Count  Shown
 	Active bool
 }
 
@@ -232,12 +232,16 @@ templ TaskPanel(v TaskPanelView) {
 				if v.Preview {
 					<button type="button" role="tab" class={ "fleet-task-tab", templ.KV("fleet-task-tab--active", tab.Active) } aria-selected={ boolText(tab.Active) } aria-disabled="true">
 						<span>{ tab.Label }</span>
-						<span class="fleet-pill">{ countText(tab.Count) }</span>
+						<span class="fleet-pill">
+							@cellText(tab.Count, shownPlace{bare: true})
+						</span>
 					</button>
 				} else {
 					<button type="button" role="tab" class={ "fleet-task-tab", templ.KV("fleet-task-tab--active", tab.Active) } aria-selected={ boolText(tab.Active) } hx-get={ tab.Href } hx-target={ "#" + taskPanelElementID(v) } hx-swap="outerHTML">
 						<span>{ tab.Label }</span>
-						<span class="fleet-pill">{ countText(tab.Count) }</span>
+						<span class="fleet-pill">
+							@cellText(tab.Count, shownPlace{bare: true})
+						</span>
 					</button>
 				}
 			}

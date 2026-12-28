@@ -252,7 +252,7 @@ func TestEstatePagesShowAddDevice(t *testing.T) {
 // whole text, with no truncation class or attribute. Whether the chip is
 // wide enough for it is the stylesheet's, checked in a browser.
 func TestShortTagIsDrawnWhole(t *testing.T) {
-	markup := renderMarkup(t, Tag(TagView{Key: "site", Value: "london-dc-001"}))
+	markup := renderMarkup(t, Tag(TagView{Key: "site", Value: Own("london-dc-001")}))
 
 	assert.Equal(t,
 		`<span class="fleet-chip"><span class="fleet-chip-text" title="site=london-dc-001">site=london-dc-001</span> </span>`,

@@ -14,7 +14,7 @@ const unitsTolerance = 1e-9
 func segmentsOf(counts ...int) []DonutSegmentView {
 	segments := make([]DonutSegmentView, len(counts))
 	for index, count := range counts {
-		segments[index] = DonutSegmentView{Word: "segment", Count: count, Tone: ToneAccent}
+		segments[index] = DonutSegmentView{Word: "segment", Count: OwnNumber(count), Tone: ToneAccent}
 	}
 
 	return segments
@@ -139,9 +139,9 @@ func TestDonutArcsBeyondTheRingsRoom(t *testing.T) {
 // total is written.
 // PREVENTS: a legend whose shape changes with the data.
 func TestDonutLegendListsZeroCounts(t *testing.T) {
-	markup := componentMarkup(t, Donut(DonutView{Caption: "Devices", Icon: "device", Segments: []DonutSegmentView{
-		{Word: "Healthy", Count: 3, Tone: ToneSuccess},
-		{Word: "Down", Count: 0, Tone: ToneError},
+	markup := componentMarkup(t, Donut(DonutView{Caption: "Devices", Icon: "device", Total: OwnNumber(3), Segments: []DonutSegmentView{
+		{Word: "Healthy", Count: OwnNumber(3), Tone: ToneSuccess},
+		{Word: "Down", Count: OwnNumber(0), Tone: ToneError},
 	}}))
 
 	if got := strings.Count(markup, "fleet-legend-line"); got != 2 {
@@ -213,7 +213,7 @@ func TestUsageToneThresholds(t *testing.T) {
 			t.Errorf("%d%%: tone %q, want %q", test.percent, got.Key(), test.tone.Key())
 		}
 
-		markup := componentMarkup(t, UsageBar(UsageBarView{Name: "CPU", Percent: test.percent, Known: true}))
+		markup := componentMarkup(t, UsageBar(UsageBarView{Name: "CPU", Percent: OwnNumber(test.percent)}))
 		if !markupHasClass(markup, test.tone.Class()) {
 			t.Errorf("%d%%: the bar is not drawn with %q", test.percent, test.tone.Class())
 		}
@@ -254,14 +254,14 @@ func TestUsageInsideFigure(t *testing.T) {
 		view   UsageBarView
 		inside bool
 	}{
-		{UsageBarView{Percent: 14, Known: true, Tall: true}, false},
-		{UsageBarView{Percent: 15, Known: true, Tall: true}, true},
-		{UsageBarView{Percent: 60, Known: true}, false},
+		{UsageBarView{Percent: OwnNumber(14), Tall: true}, false},
+		{UsageBarView{Percent: OwnNumber(15), Tall: true}, true},
+		{UsageBarView{Percent: OwnNumber(60)}, false},
 	}
 
 	for _, test := range cases {
 		if got := usageInside(test.view); got != test.inside {
-			t.Errorf("%d%%, tall %v: inside %v, want %v", test.view.Percent, test.view.Tall, got, test.inside)
+			t.Errorf("%s, tall %v: inside %v, want %v", test.view.Percent.Shown(percentText).Words(), test.view.Tall, got, test.inside)
 		}
 	}
 }

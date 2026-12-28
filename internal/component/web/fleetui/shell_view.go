@@ -152,7 +152,7 @@ type TreeRowView struct {
 	// Key identifies the row in the browser's expansion state and in the
 	// address of the fragment that loads its children.
 	Key   string
-	Title string
+	Title Shown
 	Href  string
 	Icon  ObjectIconView
 	// Busy reports that a task targets the row, so a spinner replaces the
@@ -161,11 +161,11 @@ type TreeRowView struct {
 	// Count is "connected/total" for the estate and a group node. It is
 	// empty for a device.
 	Count string
+	// Alarms is the number of open alarms of a device row.
+	Alarms int
 	// Attention reports that a device below the row is not healthy, so the
 	// count takes the warning color.
-	Attention bool
-	// Alarms is the number of open alarms of a device row.
-	Alarms     int
+	Attention  bool
 	Selected   bool
 	Expandable bool
 	Expanded   bool
@@ -203,7 +203,7 @@ type MainView struct {
 // ObjectHeaderView is the header of the object the page shows.
 type ObjectHeaderView struct {
 	Icon ObjectIconView
-	Name string
+	Name Shown
 	// Stated reports that the object has a display state, which a device
 	// has and the estate, a group node and a page list do not.
 	Stated bool
@@ -220,7 +220,7 @@ type ObjectHeaderView struct {
 
 // CrumbView is one step of the breadcrumb.
 type CrumbView struct {
-	Title string
+	Title Shown
 	Href  string
 	// Current marks the last step, which is the page in hand and no link.
 	Current bool
@@ -457,7 +457,7 @@ func tabTitle(address Address) string {
 // estateCrumb answers the first step of every breadcrumb: the estate, a link,
 // because the estate page itself shows no breadcrumb.
 func estateCrumb(request *PageRequest) CrumbView {
-	return CrumbView{Title: request.Snapshot.Estate.Name, Href: estateAddress(request).String()}
+	return CrumbView{Title: Own(request.Snapshot.Estate.Name), Href: estateAddress(request).String()}
 }
 
 // groupCrumbs answers one step per level of path, each the group node of the
@@ -466,7 +466,7 @@ func groupCrumbs(request *PageRequest, path []GroupLevel, last bool) []CrumbView
 	crumbs := make([]CrumbView, 0, len(path))
 	for index, level := range path {
 		crumbs = append(crumbs, CrumbView{
-			Title:   groupTitle(level),
+			Title:   Own(groupTitle(level)),
 			Href:    groupAddress(request, path[:index+1]).String(),
 			Current: last && index == len(path)-1,
 		})

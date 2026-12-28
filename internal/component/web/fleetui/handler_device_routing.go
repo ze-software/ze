@@ -299,14 +299,14 @@ func peersTable(request *PageRequest, view *DeviceView, peers []Peer) templ.Comp
 			EyeHref: openRowAddress(address, key),
 			Opened:  address.View.Row == key,
 			Cells: []CellView{
-				MonoCell(key),
-				TextCell(row.Group),
-				NumberCell(textbuf.StringUint32(row.RemoteAS)),
+				MonoCell(Own(key)),
+				TextCell(Own(row.Group)),
+				NumberCell(Own(textbuf.StringUint32(row.RemoteAS))),
 				StatusCell(peerStatus(row)),
 				sinceCell(now, row.Since),
-				NumberCell(uintText(row.PrefixesReceived)),
-				NumberCell(uintText(row.PrefixesSent)),
-				TextCell(row.LastError),
+				NumberCell(Own(uintText(row.PrefixesReceived))),
+				NumberCell(Own(uintText(row.PrefixesSent))),
+				TextCell(Own(row.LastError)),
 			},
 		})
 	}
@@ -344,10 +344,10 @@ func familiesTable(view *DeviceView, families []FamilySummary) templ.Component {
 			ID:   family.Family,
 			Name: family.Family,
 			Cells: []CellView{
-				MonoCell(family.Family),
-				NumberCell(textbuf.StringInt(int64(family.PeersEstablished))),
-				NumberCell(uintText(family.Routes)),
-				NumberCell(uintText(family.BestRoutes)),
+				MonoCell(Own(family.Family)),
+				NumberCell(Own(textbuf.StringInt(int64(family.PeersEstablished)))),
+				NumberCell(Own(uintText(family.Routes))),
+				NumberCell(Own(uintText(family.BestRoutes))),
 			},
 		})
 	}
@@ -379,8 +379,8 @@ func adjacencyTable(request *PageRequest, view *DeviceView, protocol *ProtocolAd
 			ID:   adjacency.Neighbor,
 			Name: adjacency.Neighbor,
 			Cells: []CellView{
-				MonoCell(adjacency.Neighbor),
-				MonoCell(adjacency.Interface),
+				MonoCell(Own(adjacency.Neighbor)),
+				MonoCell(Own(adjacency.Interface)),
 				StatusCell(AdjacencyStatus(&adjacency)),
 				sinceCell(now, adjacency.Since),
 			},
@@ -440,16 +440,16 @@ func peerPanel(ctx context.Context, request *PageRequest) (templ.Component, erro
 			Icon:      ObjectIconView{Icon: iconDevice, Status: peerStatus(row), Marked: true},
 			Cards: []PanelCardView{
 				{Title: "Session", Rows: []ValueView{
-					{Label: "Address", Text: row.Address.String(), Mono: true, Copy: true},
-					{Label: devicesWordGroup, Text: row.Group},
-					{Label: "Remote AS", Text: textbuf.StringUint32(row.RemoteAS), Mono: true},
+					{Label: "Address", Text: Own(row.Address.String()), Mono: true, Copy: true},
+					{Label: devicesWordGroup, Text: Own(row.Group)},
+					{Label: "Remote AS", Text: Own(textbuf.StringUint32(row.RemoteAS)), Mono: true},
 					{Label: columnWordState, Status: peerStatus(row)},
-					{Label: wordSince, Text: since},
-					{Label: "Last error", Text: row.LastError},
+					{Label: wordSince, Text: Own(since)},
+					{Label: "Last error", Text: Own(row.LastError)},
 				}},
 				{Title: "Prefixes", Rows: []ValueView{
-					{Label: "Received", Text: uintText(row.PrefixesReceived)},
-					{Label: "Sent", Text: uintText(row.PrefixesSent)},
+					{Label: "Received", Text: Own(uintText(row.PrefixesReceived))},
+					{Label: "Sent", Text: Own(uintText(row.PrefixesSent))},
 				}},
 			},
 		}), nil

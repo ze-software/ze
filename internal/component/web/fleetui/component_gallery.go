@@ -191,11 +191,11 @@ func NewGalleryView() GalleryView {
 
 func galleryTags() []TagView {
 	return []TagView{
-		{Key: galleryLabelSite, Value: gallerySiteLondon},
-		{Key: galleryLabelRole, Value: galleryRoleEdge},
-		{Key: "customer", Value: "acme"},
-		{Key: "model", Value: "zx-4"},
-		{Key: "rack", Value: "r12"},
+		{Key: galleryLabelSite, Value: Own(gallerySiteLondon)},
+		{Key: galleryLabelRole, Value: Own(galleryRoleEdge)},
+		{Key: "customer", Value: Own("acme")},
+		{Key: "model", Value: Own("zx-4")},
+		{Key: "rack", Value: Own("r12")},
 	}
 }
 
@@ -228,8 +228,8 @@ func galleryMarks() *GalleryMarksView {
 			{Icon: iconDevice, Status: DisplayStatus(DisplayStateOffline), Marked: true},
 		},
 		Tags: []TagView{
-			{Key: galleryLabelSite, Value: gallerySiteLondon},
-			{Key: galleryLabelRole, Value: galleryRoleEdge, Remove: &ActionView{
+			{Key: galleryLabelSite, Value: Own(gallerySiteLondon)},
+			{Key: galleryLabelRole, Value: Own(galleryRoleEdge), Remove: &ActionView{
 				Label: "Remove role=edge", Icon: glyphClose, Form: galleryForm, Name: "remove-label", Value: "role=edge",
 			}},
 		},
@@ -301,7 +301,7 @@ func galleryStateSegments() []DonutSegmentView {
 	for index, state := range DisplayStates() {
 		status := DisplayStatus(state)
 		segment := DonutSegmentView{
-			Word: status.Word, Count: counts[index], Tone: status.Tone,
+			Word: status.Word, Count: OwnNumber(counts[index]), Tone: status.Tone,
 			Href: galleryFiltered(fieldState, state.Key()),
 		}
 		if state == DisplayStateDiverged {
@@ -316,22 +316,22 @@ func galleryStateSegments() []DonutSegmentView {
 
 func galleryVersionSegments() []DonutSegmentView {
 	return []DonutSegmentView{
-		{Word: galleryVersion, Count: 31, Color: 1, Href: galleryFiltered(fieldVersion, galleryVersion)},
-		{Word: "1.4.1", Count: 12, Color: 2, Href: galleryFiltered(fieldVersion, "1.4.1")},
-		{Word: "1.3.9", Count: 1, Color: 3, Href: galleryFiltered(fieldVersion, "1.3.9")},
-		{Word: "Older", Count: 0, Color: 6},
+		{Word: galleryVersion, Count: OwnNumber(31), Color: 1, Href: galleryFiltered(fieldVersion, galleryVersion)},
+		{Word: "1.4.1", Count: OwnNumber(12), Color: 2, Href: galleryFiltered(fieldVersion, "1.4.1")},
+		{Word: "1.3.9", Count: OwnNumber(1), Color: 3, Href: galleryFiltered(fieldVersion, "1.3.9")},
+		{Word: "Older", Count: OwnNumber(0), Color: 6},
 	}
 }
 
 func galleryUsageBars() []UsageBarView {
 	return []UsageBarView{
-		{Name: "CPU at 79%", Percent: 79, Known: true, Scale: true},
-		{Name: "CPU at 80%", Percent: 80, Known: true, Scale: true},
-		{Name: "CPU at 89%", Percent: 89, Known: true, Scale: true},
-		{Name: "CPU at 90%", Percent: 90, Known: true, Scale: true},
-		{Name: galleryStorage, Percent: 8, Known: true, Tall: true},
-		{Name: galleryUsed, Percent: 46, Known: true, Tall: true, Extra: []UsagePartView{{Name: "Cache", Percent: 21}}},
-		{Name: "Not reported", Scale: true},
+		{Name: "CPU at 79%", Percent: OwnNumber(79), Scale: true},
+		{Name: "CPU at 80%", Percent: OwnNumber(80), Scale: true},
+		{Name: "CPU at 89%", Percent: OwnNumber(89), Scale: true},
+		{Name: "CPU at 90%", Percent: OwnNumber(90), Scale: true},
+		{Name: galleryStorage, Percent: OwnNumber(8), Tall: true},
+		{Name: galleryUsed, Percent: OwnNumber(46), Tall: true, Extra: []UsagePartView{{Name: "Cache", Percent: 21}}},
+		{Name: wordNotReported, Scale: true},
 	}
 }
 
@@ -373,33 +373,33 @@ func galleryQuickInfo() QuickInfoView {
 	return QuickInfoView{
 		Card: CardView{Title: "Quick info", Span: 12, TitleHref: galleryDeviceTab(galleryDevice, tabDeviceSystem)},
 		Items: []ValueView{
-			{Label: devicesWordName, Text: galleryDevice, Mono: true, Copy: true},
+			{Label: devicesWordName, Text: Own(galleryDevice), Mono: true, Copy: true},
 			{Label: galleryState, Status: DisplayStatus(DisplayStateHealthy)},
 			{Label: galleryLabels, Tags: galleryTags()[:2]},
-			{Label: devicesWordModel, Text: "zx-4"},
-			{Label: devicesWordSerial, Text: "ZX4-0092-7731", Mono: true, Copy: true},
-			{Label: devicesWordVersion, Text: galleryVersion, Mono: true},
+			{Label: devicesWordModel, Text: Own("zx-4")},
+			{Label: devicesWordSerial, Text: Own("ZX4-0092-7731"), Mono: true, Copy: true},
+			{Label: devicesWordVersion, Text: Own(galleryVersion), Mono: true},
 			{Label: wordConfigTitle, Status: ConfigStatus(ConfigStateInSync)},
-			{Label: devicesWordGroup, Text: "lon / edge", Icon: iconGroup, Href: Address{
+			{Label: devicesWordGroup, Text: Own("lon / edge"), Icon: iconGroup, Href: Address{
 				Kind: ObjectGroup, Tab: TabDashboard,
 				Group: []GroupLevel{{Key: galleryLabelSite, Value: gallerySiteLondon}, {Key: galleryLabelRole, Value: galleryRoleEdge}},
 			}.String()},
-			{Label: galleryAddressName, Text: galleryAddress, Mono: true, Copy: true},
-			{Label: devicesWordUptime, Text: "41 days"},
-			{Label: devicesWordLastSeen, Text: "now"},
-			{Label: "Location"},
+			{Label: galleryAddressName, Text: Own(galleryAddress), Mono: true, Copy: true},
+			{Label: devicesWordUptime, Text: Own("41 days")},
+			{Label: devicesWordLastSeen, Text: Own("now")},
+			{Label: "Location", Text: Own("")},
 		},
 	}
 }
 
 func galleryCards() *GalleryCardsView {
-	devices := DonutView{Caption: "Devices by state", Icon: iconDevice, Segments: galleryStateSegments()}
-	versions := DonutView{Caption: "Software versions", Icon: iconAdmin, Segments: galleryVersionSegments()}
-	none := DonutView{Caption: "Peers", Icon: iconGroup, Segments: []DonutSegmentView{
-		{Word: "Established", Tone: ToneSuccess}, {Word: "Not established", Tone: ToneError},
+	devices := DonutView{Caption: "Devices by state", Icon: iconDevice, Total: OwnNumber(44), Segments: galleryStateSegments()}
+	versions := DonutView{Caption: "Software versions", Icon: iconAdmin, Total: OwnNumber(44), Segments: galleryVersionSegments()}
+	none := DonutView{Caption: "Peers", Icon: iconGroup, Total: OwnNumber(0), Segments: []DonutSegmentView{
+		{Word: "Established", Count: OwnNumber(0), Tone: ToneSuccess}, {Word: "Not established", Count: OwnNumber(0), Tone: ToneError},
 	}}
-	single := DonutView{Caption: titleInterfaces, Icon: iconDevice, Segments: []DonutSegmentView{
-		{Word: "Up", Count: 12, Tone: ToneSuccess}, {Word: enumWordDown, Tone: ToneError},
+	single := DonutView{Caption: titleInterfaces, Icon: iconDevice, Total: OwnNumber(12), Segments: []DonutSegmentView{
+		{Word: "Up", Count: OwnNumber(12), Tone: ToneSuccess}, {Word: enumWordDown, Count: OwnNumber(0), Tone: ToneError},
 	}}
 
 	return &GalleryCardsView{
@@ -411,10 +411,10 @@ func galleryCards() *GalleryCardsView {
 		Figures: FiguresCardView{
 			Card: CardView{Title: "Estate", Span: 3, Figure: "9 alarms", FigureTone: ToneError},
 			Figures: []FigureView{
-				{Caption: galleryDevices, Value: "44", Href: galleryDevicesHref},
-				{Caption: "Sites", Value: "4"},
-				{Caption: "Peers up", Value: "412", Unit: "of 420"},
-				{Caption: "History", Value: "2.3", Unit: "TiB"},
+				{Caption: galleryDevices, Value: Own("44"), Href: galleryDevicesHref},
+				{Caption: "Sites", Value: Own("4")},
+				{Caption: "Peers up", Value: Own("412"), Unit: "of 420"},
+				{Caption: "History", Value: Own("2.3"), Unit: "TiB"},
 			},
 		},
 		Usage: galleryUsageBars(),
@@ -423,21 +423,21 @@ func galleryCards() *GalleryCardsView {
 			Columns: []UsageColumnView{
 				{
 					Title: galleryMemory, Subtitle: "Reported 20 seconds ago",
-					Bar: UsageBarView{Name: galleryMemory, Percent: 72, Known: true, Scale: true, Tall: true},
+					Bar: UsageBarView{Name: galleryMemory, Percent: OwnNumber(72), Scale: true, Tall: true},
 					Foot: []FigureView{
-						{Caption: galleryUsed, Value: "5.8", Unit: galleryGiB},
-						{Caption: "Available", Value: "2.2", Unit: galleryGiB},
-						{Caption: galleryTotal, Value: "8", Unit: galleryGiB},
+						{Caption: galleryUsed, Value: Own("5.8"), Unit: galleryGiB},
+						{Caption: "Available", Value: Own("2.2"), Unit: galleryGiB},
+						{Caption: galleryTotal, Value: Own("8"), Unit: galleryGiB},
 					},
 				},
 				{
 					Title: galleryStorage, Subtitle: "System volume",
-					Bar:  UsageBarView{Name: galleryStorage, Percent: 93, Known: true, Scale: true, Tall: true},
-					Foot: []FigureView{{Caption: galleryUsed, Value: "29.8", Unit: galleryGiB}, {Caption: galleryTotal, Value: "32", Unit: galleryGiB}},
+					Bar:  UsageBarView{Name: galleryStorage, Percent: OwnNumber(93), Scale: true, Tall: true},
+					Foot: []FigureView{{Caption: galleryUsed, Value: Own("29.8"), Unit: galleryGiB}, {Caption: galleryTotal, Value: Own("32"), Unit: galleryGiB}},
 				},
 			},
 		},
-		Stacked:   StackedBarView{Name: wordConfigTitle, Segments: galleryStateSegments()},
+		Stacked:   StackedBarView{Name: wordConfigTitle, Total: OwnNumber(44), Segments: galleryStateSegments()},
 		Charts:    galleryCharts(),
 		QuickInfo: galleryQuickInfo(),
 		Callout: CalloutView{
@@ -470,26 +470,26 @@ func galleryHeaders() []ColumnHeaderView {
 
 func galleryRow(name string, state DisplayState, cpu int, known, opened bool) RowView {
 	href := galleryDeviceTab(name, TabDashboard)
-	seen := TimeCell("now", "connected")
-	address := MonoCell(galleryAddress)
+	seen := TimeCell(Own("now"), "connected")
+	address := MonoCell(Own(galleryAddress))
 	if state == DisplayStateOffline {
-		seen = TimeCell("2 hours ago", "today 12:02")
-		address = MonoCell("")
+		seen = TimeCell(Own("2 hours ago"), "today 12:02")
+		address = MonoCell(Own(""))
 	}
 
 	return RowView{
 		ID: name, Name: name, Opened: opened,
 		EyeHref: galleryDevicesView(ViewParams{Row: name}),
 		Cells: []CellView{
-			ObjectCell(ObjectIconView{Icon: iconDevice, Status: DisplayStatus(state), Marked: true}, name, href),
+			ObjectCell(ObjectIconView{Icon: iconDevice, Status: DisplayStatus(state), Marked: true}, Own(name), href),
 			StatusCell(DisplayStatus(state)),
 			TagsCell(galleryTags()),
-			MonoCell(galleryVersion),
+			MonoCell(Own(galleryVersion)),
 			address,
-			UsageCell(galleryCPU, cpu, known),
-			NumberCell("2"),
+			UsageCell(galleryCPU, usagePercent(cpu, known)),
+			NumberCell(Own("2")),
 			seen,
-			LinkCell("In sync", galleryDeviceTab(name, tabDeviceConfig)),
+			LinkCell(Own("In sync"), galleryDeviceTab(name, tabDeviceConfig)),
 		},
 		Menu: &MenuView{
 			Label: "More actions for " + name,
@@ -589,7 +589,7 @@ func galleryTables() *GalleryTablesView {
 			Table: TableView{
 				Name: "Devices, not filtered", Headers: headers[:4],
 				Rows: []RowView{{ID: galleryCPE, Name: galleryCPE, Cells: []CellView{
-					ObjectCell(ObjectIconView{Icon: iconDevice}, galleryCPE, galleryDeviceTab(galleryCPE, TabDashboard)),
+					ObjectCell(ObjectIconView{Icon: iconDevice}, Own(galleryCPE), galleryDeviceTab(galleryCPE, TabDashboard)),
 					StatusCell(DisplayStatus(DisplayStateUnknown)),
 					TagsCell(nil),
 					{},
@@ -613,16 +613,16 @@ func galleryPanels() *GalleryPanelsView {
 			}},
 			Cards: []PanelCardView{
 				{Title: "Identity", Rows: []ValueView{
-					{Label: devicesWordName, Text: galleryDevice, Mono: true, Copy: true},
+					{Label: devicesWordName, Text: Own(galleryDevice), Mono: true, Copy: true},
 					{Label: galleryState, Status: DisplayStatus(DisplayStateHealthy)},
-					{Label: devicesWordSerial, Text: "ZX4-0092-7731", Mono: true, Copy: true},
-					{Label: galleryAddressName, Text: galleryAddress, Mono: true, Copy: true},
-					{Label: "Location"},
+					{Label: devicesWordSerial, Text: Own("ZX4-0092-7731"), Mono: true, Copy: true},
+					{Label: galleryAddressName, Text: Own(galleryAddress), Mono: true, Copy: true},
+					{Label: "Location", Text: Own("")},
 				}},
 				{Title: galleryLabels, Rows: []ValueView{{Label: galleryLabels, Tags: galleryTags()[:3]}}},
 				{Title: "Now", Rows: []ValueView{
-					{Label: galleryCPU, Usage: &UsageBarView{Name: galleryCPU, Percent: 12, Known: true}},
-					{Label: galleryMemory, Usage: &UsageBarView{Name: galleryMemory, Percent: 84, Known: true}},
+					{Label: galleryCPU, Usage: &UsageBarView{Name: galleryCPU, Percent: OwnNumber(12)}},
+					{Label: galleryMemory, Usage: &UsageBarView{Name: galleryMemory, Percent: OwnNumber(84)}},
 					{Label: galleryStorage, Usage: &UsageBarView{Name: galleryStorage}},
 				}},
 				{
@@ -734,10 +734,10 @@ func galleryOverlays() *GalleryOverlaysView {
 		Tasks: TaskPanelView{
 			Open: true, Preview: true, AllHref: galleryTasksHref,
 			Tabs: []TaskTabView{
-				{Label: enumWordRunning, Count: 2, Href: tab(taskTabRunning), Active: true},
-				{Label: enumWordSucceeded, Count: 18, Href: tab(taskTabSucceeded)},
-				{Label: enumWordFailed, Count: 3, Href: tab(taskTabFailed)},
-				{Label: "All", Count: 23, Href: tab(taskTabAll)},
+				{Label: enumWordRunning, Count: Own(countText(2)), Href: tab(taskTabRunning), Active: true},
+				{Label: enumWordSucceeded, Count: Own(countText(18)), Href: tab(taskTabSucceeded)},
+				{Label: enumWordFailed, Count: Own(countText(3)), Href: tab(taskTabFailed)},
+				{Label: "All", Count: Own(countText(23)), Href: tab(taskTabAll)},
 			},
 			List: TaskListView{Rows: galleryTaskRows()},
 		},

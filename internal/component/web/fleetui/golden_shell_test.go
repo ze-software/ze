@@ -81,7 +81,7 @@ func goldenSpecShell(t *testing.T) golden.Spec {
 
 	busy := ObjectHeaderView{
 		Icon:       ObjectIconView{Icon: iconDevice, Status: DisplayStatus(DisplayStateDegraded), Marked: true},
-		Name:       cpe0113,
+		Name:       Own(cpe0113),
 		Stated:     true,
 		State:      DisplayStateDegraded,
 		Busy:       true,
@@ -96,7 +96,7 @@ func goldenSpecShell(t *testing.T) golden.Spec {
 
 	busyRow := TreeRowView{
 		Key:      treeKeyDevice + cpe0113,
-		Title:    cpe0113,
+		Title:    Own(cpe0113),
 		Href:     "/fleet/device/" + cpe0113 + "/dashboard/",
 		Icon:     ObjectIconView{Icon: iconDevice, Status: DisplayStatus(DisplayStateDegraded), Marked: true},
 		Busy:     true,

@@ -152,7 +152,7 @@ func requireSegmentsEqualTheirRows(t *testing.T, request *PageRequest, card Donu
 
 	for _, donut := range card.Donuts {
 		for _, segment := range donut.Segments {
-			require.Equal(t, segment.Count, dashboardRowsBehind(t, request, segment.Href),
+			require.Equal(t, segment.Count, OwnNumber(dashboardRowsBehind(t, request, segment.Href)),
 				"the %s segment %q of %s", card.Card.Title, segment.Word, segment.Href)
 		}
 	}
@@ -221,11 +221,11 @@ func TestDashboardEstateFiguresLinkTheirRows(t *testing.T) {
 	scope := dashboardScopeFor(t, request)
 
 	figures := estateFigures(request, scope)
-	require.Equal(t, "7", figures[0].Value)
+	require.Equal(t, Own("7"), figures[0].Value)
 	require.Equal(t, 7, dashboardRowsBehind(t, request, figures[0].Href))
 
 	alarms := figures[len(figures)-1]
-	require.Equal(t, "3", alarms.Value)
+	require.Equal(t, Own("3"), alarms.Value)
 	require.Equal(t, dashTabAlarms, testAddress(t, alarms.Href).Tab)
 }
 
@@ -247,8 +247,8 @@ func TestDashboardGroupCountsOnlyItsDevices(t *testing.T) {
 	requireSegmentsEqualTheirRows(t, request, devices)
 
 	group := groupCardView(request, scope, CardView{Title: "Group"})
-	require.Equal(t, []TagView{{Key: "site", Value: "lon"}}, group.Labels)
-	require.Equal(t, "3", group.Figures[0].Value)
+	require.Equal(t, []TagView{{Key: "site", Value: Own("lon")}}, group.Labels)
+	require.Equal(t, Own("3"), group.Figures[0].Value)
 }
 
 // TestDashboardEmptyAlarmsShowGoodNews checks the Alarms card of a node
@@ -519,7 +519,7 @@ func TestDashboardBusiestRanksByTheAddressChoice(t *testing.T) {
 	view, err := busiestCardView(request, scope, CardView{Title: titleBusiest})
 	require.NoError(t, err)
 	require.Equal(t, edgeLon02, view.Rows[0].Device)
-	require.Equal(t, 91, view.Rows[0].Bar.Percent)
+	require.Equal(t, OwnNumber(91), view.Rows[0].Bar.Percent)
 	for _, choice := range view.Choices {
 		require.Equal(t, choice.Label == MetricMemory.String(), choice.Current)
 	}

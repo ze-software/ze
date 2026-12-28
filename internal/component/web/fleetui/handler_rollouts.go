@@ -153,11 +153,11 @@ func rolloutsTable(ctx context.Context, request *PageRequest) (templ.Component, 
 		rows = append(rows, RowView{
 			ID: rollout.Name, Name: rollout.Name,
 			Cells: []CellView{
-				LinkCell(rollout.Name, rolloutsAddress(request, rollout.Name, "").String()),
-				TextCell(rollout.Target),
+				LinkCell(Own(rollout.Name), rolloutsAddress(request, rollout.Name, "").String()),
+				TextCell(Own(rollout.Target)),
 				StatusCell(rolloutStatus(rollout.State)),
-				TextCell(rolloutProgress(rollout)),
-				TextCell(rollout.Actor),
+				TextCell(Own(rolloutProgress(rollout))),
+				TextCell(Own(rollout.Actor)),
 				whenCell(request, rollout.Started),
 			},
 		})
@@ -201,10 +201,10 @@ func rolloutPage(ctx context.Context, request *PageRequest, name string) (templ.
 		Name:   rollout.Name,
 		Status: rolloutStatus(rollout.State),
 		Facts: QuickInfoView{Card: CardView{Title: "Rollout", Span: 12}, Items: []ValueView{
-			{Label: "Target", Text: rollout.Target},
-			{Label: rolloutsWordProgress, Text: rolloutProgress(rollout)},
-			{Label: auditWordActor, Text: rollout.Actor},
-			{Label: rolloutsWordStarted, Text: whenText(request, rollout.Started)},
+			{Label: "Target", Text: Own(rollout.Target)},
+			{Label: rolloutsWordProgress, Text: Own(rolloutProgress(rollout))},
+			{Label: auditWordActor, Text: Own(rollout.Actor)},
+			{Label: rolloutsWordStarted, Text: Own(whenText(request, rollout.Started))},
 		}},
 		Form: manageForm(request),
 	}
@@ -284,7 +284,7 @@ func rolloutDevices(request *PageRequest, detail *RolloutDetail) TableSectionVie
 	for index := range detail.Devices {
 		device := &detail.Devices[index]
 
-		when := TextCell("")
+		when := TextCell(Own(""))
 		if device.Answered {
 			when = whenCell(request, device.At)
 		}
@@ -292,10 +292,10 @@ func rolloutDevices(request *PageRequest, detail *RolloutDetail) TableSectionVie
 		rows = append(rows, RowView{
 			ID: device.Device, Name: device.Device,
 			Cells: []CellView{
-				LinkCell(device.Device, deviceTabHref(request, device.Device, tabDeviceConfig)),
-				NumberCell(strconv.Itoa(device.Batch)),
+				LinkCell(Own(device.Device), deviceTabHref(request, device.Device, tabDeviceConfig)),
+				NumberCell(Own(strconv.Itoa(device.Batch))),
 				StatusCell(RolloutResultStatus(device.Result)),
-				TextCell(device.Answer),
+				TextCell(Own(device.Answer)),
 				when,
 			},
 		})

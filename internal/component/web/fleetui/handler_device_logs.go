@@ -210,8 +210,8 @@ func logsBody(ctx context.Context, request *PageRequest, view *DeviceView) templ
 			Cells: []CellView{
 				sinceCell(now, row.At),
 				StatusCell(levelStatus(row)),
-				MonoCell(row.Source),
-				TextCell(row.Message),
+				MonoCell(Own(row.Source)),
+				TextCell(Own(row.Message)),
 			},
 		})
 	}

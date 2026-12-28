@@ -529,5 +529,5 @@ func TestDeviceErrorsNameTheirFix(t *testing.T) {
 	request := &PageRequest{Source: partsOf(newDeviceTestSource())}
 	rows := clockRows(t.Context(), request, cpe0113)
 	require.Len(t, rows, 1)
-	assert.Contains(t, rows[0].Text, "Fix: "+testGrantLine)
+	assert.Contains(t, rows[0].Text.Words(), "Fix: "+testGrantLine)
 }

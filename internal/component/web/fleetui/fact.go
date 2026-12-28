@@ -1,0 +1,209 @@
+// Design: docs/architecture/fleet-interface.md -- a value that knows where it came from
+// Related: component_table.go -- shownPlace, which chooses the form a place draws a Shown in
+// Related: component_table.templ -- cellText, which draws a Shown in every state
+// Related: source_errors.go -- the errors a part fails with
+
+package fleetui
+
+// A fact nobody reported must never read as an empty or a zero value. So what
+// a part answers is a Fact, which says whether it holds a value and why not,
+// and what a place draws is a Shown, which says the same of a text. Their
+// methods answer a value only together with whether there is one, or as words
+// that say there is none. The handlers are in this package and can name the
+// private fields, which nothing checks: they MUST ask the methods.
+
+// factState says whether a fact holds a value, and why it holds none.
+type factState uint8
+
+const (
+	// factNotReported is the zero value: the part left the fact alone.
+	factNotReported factState = iota
+	// factGiven is a value, a measured 0 included.
+	factGiven
+	// factNone means the part knows that there is no value.
+	factNone
+	// factNotAvailable means no part answers the fact on this hub.
+	factNotAvailable
+	// factFailed means the part answered an error in place of the fact.
+	factFailed
+)
+
+// Fact is one value a part answers, or the reason there is none. The zero
+// value is a fact nobody reported. A part answers Given or None. Only the join
+// answers notAvailableFact and failedFact, because only it knows what became
+// of the part, so both are private to this package.
+type Fact[T any] struct {
+	value   T
+	failure error
+	part    string
+	state   factState
+}
+
+// Given answers a fact that holds value, which may be the zero of its type.
+func Given[T any](value T) Fact[T] {
+	return Fact[T]{value: value, state: factGiven}
+}
+
+// None answers a fact the part knows has no value, such as the group of a
+// device that is in none.
+func None[T any]() Fact[T] {
+	return Fact[T]{state: factNone}
+}
+
+// notAvailableFact answers a fact of a part this hub does not have. part is
+// the kebab-case name of the part.
+func notAvailableFact[T any](part string) Fact[T] {
+	return Fact[T]{part: part, state: factNotAvailable}
+}
+
+// failedFact answers a fact of a part that answered err, which MUST be
+// non-nil. part is the kebab-case name of the part.
+func failedFact[T any](part string, err error) Fact[T] {
+	return Fact[T]{part: part, failure: err, state: factFailed}
+}
+
+// Value answers the value and true, or the zero of the type and false for a
+// fact in any other state.
+func (fact Fact[T]) Value() (T, bool) {
+	return fact.value, fact.state == factGiven
+}
+
+// Shown answers what a place draws for the fact: the text write makes of its
+// value, or the state of the missing one. write is called for a given fact
+// only.
+func (fact Fact[T]) Shown(write func(T) string) Shown {
+	switch fact.state {
+	case factGiven:
+		return Own(write(fact.value))
+	case factFailed:
+		return Shown{text: activityRefusalText(fact.failure), part: fact.part, state: factFailed}
+	case factNotReported, factNone, factNotAvailable:
+		return Shown{part: fact.part, state: fact.state}
+	default:
+		panic("BUG: fleetui: Fact.Shown met a state no constructor of a fact sets")
+	}
+}
+
+// Shown is what a place of a page draws: a text, or the state of a missing
+// one. The zero value is a text nobody reported, so a view that leaves its
+// Shown out says so. A Shown comes from a Fact, or from Own.
+type Shown struct {
+	// text is the given text, or the words of the error of a failed part.
+	text string
+	// part names the part a missing text would have come from.
+	part  string
+	state factState
+}
+
+// Own answers a text that needs no origin: the page's own words, a fact of the
+// estate part, and a value of a table whose one part has answered. It takes a
+// text and not a Fact, whose Shown method answers what a place draws for it.
+// An empty text is a value known to be absent, and a place with room for a
+// mark draws the "No value" dash for it.
+func Own(text string) Shown {
+	return Shown{text: text, state: factGiven}
+}
+
+// ShownNumber is what a place draws as a length as well as a text: the count
+// of a donut segment, the percentage of a usage bar. It is a number, or the
+// state of a missing one, and the zero value is a number nobody reported. A
+// view holds it in place of a Fact, whose type parameter the typed-data guard
+// of the views cannot follow.
+type ShownNumber struct {
+	// state is what is drawn in place of a missing number. It is given, with
+	// no text, for a number there is.
+	state  Shown
+	number int
+}
+
+// Number answers what a place draws as a length for the fact: the number read
+// makes of its value, or the state of the missing one. It is Fact.Shown for a
+// number, and read is called for a given fact only.
+func Number[T any](fact Fact[T], read func(T) int) ShownNumber {
+	shown := ShownNumber{state: fact.Shown(func(T) string { return "" })}
+	if value, given := fact.Value(); given {
+		shown.number = read(value)
+	}
+
+	return shown
+}
+
+// OwnNumber answers a number that needs no origin, as Own does for a text.
+func OwnNumber(number int) ShownNumber {
+	return ShownNumber{state: Own(""), number: number}
+}
+
+// Value answers the number and true, or 0 and false for a missing one.
+func (shown ShownNumber) Value() (int, bool) {
+	return shown.number, shown.state.state == factGiven
+}
+
+// Shown answers the text write makes of the number, or the state of a missing
+// one.
+func (shown ShownNumber) Shown(write func(int) string) Shown {
+	if shown.state.state != factGiven {
+		return shown.state
+	}
+
+	return Own(write(shown.number))
+}
+
+// The words of a missing value.
+const (
+	wordNoValue      = "No value"
+	wordNotReported  = "Not reported"
+	wordNotAvailable = "Not available on this hub yet."
+)
+
+// Value answers the text and true, or the empty text and false for a missing
+// one.
+func (shown Shown) Value() (string, bool) {
+	if shown.state != factGiven {
+		return "", false
+	}
+
+	return shown.text, true
+}
+
+// Words answers the text, or the words of the state of a missing one, for a
+// place that holds text and no markup: a document title, a tooltip, an
+// accessible name.
+func (shown Shown) Words() string {
+	switch shown.state {
+	case factGiven, factFailed:
+		return shown.text
+	case factNone:
+		return wordNoValue
+	case factNotReported:
+		return wordNotReported
+	case factNotAvailable:
+		return wordNotAvailable
+	default:
+		panic("BUG: fleetui: Shown.Words met a state neither Own nor a fact sets")
+	}
+}
+
+// absence answers the words of a Shown that a place draws no text for. An
+// empty text is no value.
+func (shown Shown) absence() string {
+	if shown.state == factGiven {
+		return wordNoValue
+	}
+
+	return shown.Words()
+}
+
+// partClass answers the class that names the part of a missing value, with a
+// space before it, or the empty text for a state that names no part.
+func (shown Shown) partClass() string {
+	// The other states name no part.
+	//exhaustive:ignore
+	switch shown.state {
+	case factNotAvailable:
+		return " fleet-not-available-" + shown.part
+	case factFailed:
+		return " fleet-failed-" + shown.part
+	}
+
+	return ""
+}

@@ -238,9 +238,9 @@ func auditContent(ctx context.Context, request *PageRequest) (templ.Component, e
 
 // auditRow answers the row of one entry.
 func auditRow(request *PageRequest, entry *AuditEntry) RowView {
-	target := TextCell(entry.Target)
+	target := TextCell(Own(entry.Target))
 	if _, err := FindDevice(request.Snapshot.Views, entry.Target); err == nil {
-		target = LinkCell(entry.Target, deviceTabHref(request, entry.Target, tabDeviceDashboard))
+		target = LinkCell(Own(entry.Target), deviceTabHref(request, entry.Target, tabDeviceDashboard))
 	}
 
 	return RowView{
@@ -248,8 +248,8 @@ func auditRow(request *PageRequest, entry *AuditEntry) RowView {
 		EyeHref: rowAddress(request, entry.ID),
 		Opened:  request.Address.View.Row == entry.ID,
 		Cells: []CellView{
-			whenCell(request, entry.At), TextCell(entry.Actor), MonoCell(entry.Event),
-			target, StatusCell(AuditResultStatus(entry.Result)), TextCell(entry.Summary),
+			whenCell(request, entry.At), TextCell(Own(entry.Actor)), MonoCell(Own(entry.Event)),
+			target, StatusCell(AuditResultStatus(entry.Result)), TextCell(Own(entry.Summary)),
 		},
 	}
 }
@@ -334,18 +334,18 @@ func auditPanel(ctx context.Context, request *PageRequest) (templ.Component, err
 	entry := &entries[index]
 
 	rows := []ValueView{
-		{Label: "Entry", Text: entry.ID, Mono: true, Copy: true},
-		{Label: wordTime, Text: whenText(request, entry.At)},
-		{Label: auditWordActor, Text: entry.Actor},
-		{Label: "Event", Text: entry.Event, Mono: true},
-		{Label: "Device or target", Text: entry.Target},
-		{Label: devicesWordDevices, Text: countText(entry.Devices)},
+		{Label: "Entry", Text: Own(entry.ID), Mono: true, Copy: true},
+		{Label: wordTime, Text: Own(whenText(request, entry.At))},
+		{Label: auditWordActor, Text: Own(entry.Actor)},
+		{Label: "Event", Text: Own(entry.Event), Mono: true},
+		{Label: "Device or target", Text: Own(entry.Target)},
+		{Label: devicesWordDevices, Text: Own(countText(entry.Devices))},
 		{Label: auditWordResult, Status: AuditResultStatus(entry.Result)},
-		{Label: wordSummary, Text: entry.Summary},
+		{Label: wordSummary, Text: Own(entry.Summary)},
 	}
 	if entry.TaskID != "" {
 		task := Address{Kind: ObjectTasks, View: ViewParams{Row: entry.TaskID, TreeView: request.Address.View.TreeView}}
-		rows = append(rows, ValueView{Label: "Task", Text: entry.TaskID, Href: task.String()})
+		rows = append(rows, ValueView{Label: "Task", Text: Own(entry.TaskID), Href: task.String()})
 	}
 
 	view := PanelDiffView{Panel: PanelView{

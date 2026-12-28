@@ -89,7 +89,7 @@ templ treeRow(row TreeRowView) {
 	>
 		<div class={ "fleet-tree-row", templ.KV("fleet-tree-row--selected", row.Selected) }>
 			if row.Expandable {
-				<button type="button" class="fleet-tree-toggle" data-fleet-action="tree-toggle" aria-label={ "Expand or collapse " + row.Title } tabindex="-1">
+				<button type="button" class="fleet-tree-toggle" data-fleet-action="tree-toggle" aria-label={ "Expand or collapse " + row.Title.Words() } tabindex="-1">
 					@Icon("chevron-right")
 				</button>
 			} else {
@@ -105,7 +105,9 @@ templ treeRow(row TreeRowView) {
 						@ObjectIcon(row.Icon)
 					}
 				</span>
-				<span class="fleet-tree-name">{ row.Title }</span>
+				<span class="fleet-tree-name">
+					@cellText(row.Title, shownPlace{bare: true})
+				</span>
 			}
 			if row.Count != "" {
 				<span class={ "fleet-tree-count", templ.KV("fleet-tree-count--attention", row.Attention) } title="Connected devices over all devices">{ row.Count }</span>

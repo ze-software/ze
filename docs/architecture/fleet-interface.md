@@ -38,6 +38,7 @@ imports it.
 | `source_events.go` | The live event subscription: `Event`, `Feed`, `Subscription` |
 | `source_errors.go` | The failures a source reports, and `FailureOf`, which reads the state a page shows for one |
 | `state.go` | The display state and its precedence, and the configuration, health, alarm and task states with their words and keys |
+| `fact.go` | `Fact`, a value a part answers or the reason there is none, and `Shown` and `ShownNumber`, what a place of a page draws for one |
 | `derive.go` | `DeviceView`: one device with everything derived from its facts, built once per request |
 | `url.go`, `tabs.go` | The addresses of the interface, parsed and rendered, and the registered tabs of each kind of object |
 | `filter.go` | The filter language of the tables |
@@ -309,7 +310,8 @@ a source, and no Go file builds markup.
 |------|--------------------------|
 | A state is never colour alone | A `Status` is a `Tone` and a word. The tone chooses one round mark, drawn beside the word. `DisplayStatus`, `HealthStatus`, `ConfigStatus`, `AlarmStatus` and `TaskStatus` answer the status of each state |
 | No style attribute | A donut is SVG whose arcs `DonutArcs` computes as dash lengths. A bar's width is one of the classes `fleet-w-0` to `fleet-w-100`, which `StackedShares` and `Percent` feed |
-| An unknown value is not zero | A usage bar whose figure was not reported shows a dash and no fill. An absent text is a dash |
+| An unknown value is not zero | A view takes a `Shown` for a text and a `ShownNumber` for the figure of a usage bar or a donut segment, and each says why a value is missing. A dash titled "No value" stands for a value known to be absent. A value nobody reported reads "Not reported". A value whose part is absent on this hub, or failed, shows that state and names the part in a class. `cellText` draws all of them: in words where the place has room, elsewhere as a dash whose tooltip holds the words. A usage bar with no figure has no fill. A donut draws its ring from the counts that are given, and the legend line of a missing one shows its state with no link. The total is a value of its own, which the page fills: a total can be known while one of its parts is not reported |
+| A page's own text says so | A handler wraps its own words, a fact of the estate part and a value of an answered table in `Own`. It takes a text, not a `Fact`, and the methods of a `Fact` answer its value only together with whether it is given. The handlers share the package of `fact.go`, so they can name the private fields, and no check stops them: they ask the methods |
 | Every view has an address | A link is a `NavLink`: a real link whose address htmx loads into `#fleet-content` and pushes. A sort, a page, a filter and an opened row are addresses the page handler renders with `ViewParams.Query` |
 | Behavior is attached by data attributes | `fleet-components.js` delegates from the document: row selection with shift ranges, the bulk count, menus, copy controls, the page size select, toasts and the confirm dialog |
 | A destructive action is confirmed | A control carrying a `ConfirmView` opens the one confirm dialog that `ToastArea` draws. A destructive action is confirmed by typing the target's name or the count |
@@ -321,6 +323,8 @@ The gallery draws every component in every state from fixed data. It is the
 states page of the prototype, and `TestComponentGalleryDrawsEveryComponent`
 looks in it for the root class of each component.
 <!-- source: internal/component/web/fleetui/component_view.go -- Tone, Status, DisplayStatus, ActionView, Percent, RelativeTime -->
+<!-- source: internal/component/web/fleetui/fact.go -- Fact, Given, None, Shown, Own, ShownNumber, Number -->
+<!-- source: internal/component/web/fleetui/component_table.templ -- cellText -->
 <!-- source: internal/component/web/fleetui/icons.templ -- Icon, IconNames, StatusWord, ObjectIcon -->
 <!-- source: internal/component/web/fleetui/component_action.templ -- NavLink, actionControl, Menu -->
 <!-- source: internal/component/web/fleetui/component_donut.go -- DonutArcs, StackedShares, UsageTone -->

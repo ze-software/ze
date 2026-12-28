@@ -115,13 +115,13 @@ func identitySection(ctx context.Context, request *PageRequest, view *DeviceView
 	}
 
 	rows := slices.Concat([]ValueView{
-		{Label: devicesWordName, Text: device.Name, Mono: true, Copy: true},
-		{Label: devicesWordModel, Text: inventory.Model},
-		{Label: devicesWordSerial, Text: inventory.Serial, Mono: true, Copy: true},
-		{Label: devicesWordSoftware, Text: inventory.SoftwareVersion, Mono: true},
-		{Label: "Build", Text: inventory.Build, Mono: true, Copy: true},
-		{Label: "Kernel", Text: inventory.Kernel, Mono: true},
-		{Label: devicesWordUptime, Text: uptime},
+		{Label: devicesWordName, Text: Own(device.Name), Mono: true, Copy: true},
+		{Label: devicesWordModel, Text: Own(inventory.Model)},
+		{Label: devicesWordSerial, Text: Own(inventory.Serial), Mono: true, Copy: true},
+		{Label: devicesWordSoftware, Text: Own(inventory.SoftwareVersion), Mono: true},
+		{Label: "Build", Text: Own(inventory.Build), Mono: true, Copy: true},
+		{Label: "Kernel", Text: Own(inventory.Kernel), Mono: true},
+		{Label: devicesWordUptime, Text: Own(uptime)},
 	}, clockRows(ctx, request, device.Name))
 
 	return deviceFacts(DeviceFactsView{Title: titleIdentity, Reported: reportedNote(request, view), Rows: rows})
@@ -152,12 +152,12 @@ func (request *PageRequest) deviceSystem(ctx context.Context, name string) (Devi
 func clockRows(ctx context.Context, request *PageRequest, name string) []ValueView {
 	system, err := request.deviceSystem(ctx, name)
 	if err != nil {
-		return []ValueView{{Label: "System time", Text: activityRefusalText(err)}}
+		return []ValueView{{Label: "System time", Text: Own(activityRefusalText(err))}}
 	}
 
 	return []ValueView{
-		{Label: "System time", Text: exactTime(system.Time), Mono: true},
-		{Label: "Offset from the hub", Text: offsetText(system.Time.Sub(request.Snapshot.Now))},
+		{Label: "System time", Text: Own(exactTime(system.Time)), Mono: true},
+		{Label: "Offset from the hub", Text: Own(offsetText(system.Time.Sub(request.Snapshot.Now)))},
 	}
 }
 
@@ -228,7 +228,7 @@ func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView
 		if item.Detail != "" {
 			text.Str(", ").Str(item.Detail)
 		}
-		rows = append(rows, ValueView{Label: item.Kind, Text: text.String()})
+		rows = append(rows, ValueView{Label: item.Kind, Text: Own(text.String())})
 	}
 
 	return deviceFacts(DeviceFactsView{Title: titleHardware, Rows: rows})
@@ -253,8 +253,8 @@ func resourcesSection(ctx context.Context, request *PageRequest, view *DeviceVie
 		Columns: []UsageColumnView{
 			{
 				Title: devicesWordCPU, Subtitle: "Load " + load,
-				Bar:  UsageBarView{Name: devicesWordCPU, Percent: cpu, Known: cpuKnown, Tall: true},
-				Foot: []FigureView{{Caption: "LOAD", Value: load}},
+				Bar:  UsageBarView{Name: devicesWordCPU, Percent: usagePercent(cpu, cpuKnown), Tall: true},
+				Foot: []FigureView{{Caption: "LOAD", Value: Own(load)}},
 			},
 			usageColumn("Memory", memory, memoryKnown, resources.MemoryUsedBytes, resources.MemoryTotalBytes),
 			usageColumn("Storage", storage, storageKnown, resources.StorageUsedBytes, resources.StorageTotalBytes),
@@ -267,11 +267,11 @@ func usageColumn(title string, percent int, known bool, used, total uint64) Usag
 	return UsageColumnView{
 		Title:    title,
 		Subtitle: bytesText(used) + " of " + bytesText(total),
-		Bar:      UsageBarView{Name: title, Percent: percent, Known: known, Tall: true},
+		Bar:      UsageBarView{Name: title, Percent: usagePercent(percent, known), Tall: true},
 		Foot: []FigureView{
-			{Caption: "USED", Value: bytesText(used)},
-			{Caption: "AVAILABLE", Value: bytesText(total - min(used, total))},
-			{Caption: "TOTAL", Value: bytesText(total)},
+			{Caption: "USED", Value: Own(bytesText(used))},
+			{Caption: "AVAILABLE", Value: Own(bytesText(total - min(used, total)))},
+			{Caption: "TOTAL", Value: Own(bytesText(total))},
 		},
 	}
 }
@@ -290,7 +290,7 @@ func healthSection(_ context.Context, request *PageRequest, view *DeviceView) te
 			ID:   component.Name,
 			Name: component.Name,
 			Cells: []CellView{
-				MonoCell(component.Name), StatusCell(HealthStatus(component.State)), TextCell(component.Detail),
+				MonoCell(Own(component.Name)), StatusCell(HealthStatus(component.State)), TextCell(Own(component.Detail)),
 			},
 		})
 	}
@@ -315,12 +315,12 @@ func labelsSection(_ context.Context, _ *PageRequest, view *DeviceView) templ.Co
 
 	tags := make([]TagView, 0, len(device.Labels))
 	for _, label := range device.Labels {
-		tags = append(tags, TagView{Key: label.Key, Value: label.Value})
+		tags = append(tags, TagView{Key: label.Key, Value: Own(label.Value)})
 	}
 
 	return deviceFacts(DeviceFactsView{Title: titleLabels, Rows: []ValueView{
-		{Label: devicesWordLabels, Tags: tags},
-		{Label: "Configuration group", Text: device.Group, Mono: true},
+		{Label: devicesWordLabels, Text: Own(""), Tags: tags},
+		{Label: "Configuration group", Text: Own(device.Group), Mono: true},
 	}})
 }
 
@@ -354,10 +354,10 @@ func managementSection(_ context.Context, request *PageRequest, view *DeviceView
 	return deviceFacts(DeviceFactsView{
 		Title: titleManagement,
 		Rows: []ValueView{
-			{Label: devicesWordAddress, Text: address, Mono: true, Copy: true},
-			{Label: "Connected since", Text: connectedText(request, connection)},
-			{Label: "Connection from", Text: source, Mono: true, Copy: true},
-			{Label: "Relay profile granted", Text: profile, Mono: connection.RelayGranted},
+			{Label: devicesWordAddress, Text: Own(address), Mono: true, Copy: true},
+			{Label: "Connected since", Text: Own(connectedText(request, connection))},
+			{Label: "Connection from", Text: Own(source), Mono: true, Copy: true},
+			{Label: "Relay profile granted", Text: Own(profile), Mono: connection.RelayGranted},
 		},
 		External: external,
 	})

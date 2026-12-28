@@ -156,12 +156,26 @@ templ headerCell(v ColumnHeaderView) {
 	</th>
 }
 
-// cellText draws a text, or a dash for an absent one.
-templ cellText(text string, class string) {
-	if text != "" {
-		<span class={ class }>{ text }</span>
-	} else {
-		<span class="fleet-absent" title="No value">-</span>
+// cellText draws a Shown in the form its place has room for: the text, or the
+// state of a missing one, as words, as a dash with the words as its tooltip,
+// or as that dash with the words for a screen reader too.
+templ cellText(v Shown, place shownPlace) {
+	switch place.form(v) {
+		case shownFormText:
+			if place.bare {
+				{ v.Words() }
+			} else {
+				<span class={ place.class }>{ v.Words() }</span>
+			}
+		case shownFormDash:
+			<span class={ "fleet-absent" + v.partClass() } title={ v.absence() }>-</span>
+		case shownFormSentence:
+			<span class={ "fleet-absent" + v.partClass() } title={ v.absence() }>
+				<span aria-hidden="true">-</span>
+				<span class="fleet-visually-hidden">{ v.absence() }</span>
+			</span>
+		case shownFormWords:
+			<span class={ "fleet-absent" + v.partClass() }>{ v.absence() }</span>
 	}
 }
 
@@ -169,16 +183,16 @@ templ cellText(text string, class string) {
 templ Cell(v CellView) {
 	switch v.Kind {
 		case CellText:
-			@cellText(v.Text, "fleet-cell-text")
+			@cellText(v.Text, shownPlace{class: "fleet-cell-text"})
 		case CellMono:
-			@cellText(v.Text, "fleet-mono")
+			@cellText(v.Text, shownPlace{class: "fleet-mono"})
 		case CellNumber:
-			@cellText(v.Text, "fleet-mono fleet-cell-number")
+			@cellText(v.Text, shownPlace{class: "fleet-mono fleet-cell-number"})
 		case CellObject:
 			<span class="fleet-cell-object">
 				@ObjectIcon(v.Icon)
 				@NavLink(NavLinkView{Href: v.Href, Class: "fleet-object-link"}) {
-					{ v.Text }
+					@cellText(v.Text, shownPlace{bare: true})
 				}
 			</span>
 		case CellStatus:
@@ -198,17 +212,17 @@ templ Cell(v CellView) {
 		case CellUsage:
 			@UsageMini(v.Usage)
 		case CellTime:
-			if v.Text != "" {
-				<span class="fleet-cell-time" title={ v.Title }>{ v.Text }</span>
+			if text, given := v.Text.Value(); given && text != "" {
+				<span class="fleet-cell-time" title={ v.Title }>{ text }</span>
 			} else {
-				<span class="fleet-absent" title="No value">-</span>
+				@cellText(v.Text, shownPlace{})
 			}
 		case CellLink:
 			@NavLink(NavLinkView{Href: v.Href, Class: "fleet-link"}) {
-				{ v.Text }
+				@cellText(v.Text, shownPlace{bare: true})
 			}
 		default:
-			<span class="fleet-absent" title="No value">-</span>
+			@cellText(Own(""), shownPlace{})
 	}
 }
 

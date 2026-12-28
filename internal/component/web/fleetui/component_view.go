@@ -283,6 +283,16 @@ func Percent(part, whole float64) (int, bool) {
 	return clampPercent(int(part/whole*widthPercentMax + 0.5)), true
 }
 
+// usagePercent answers the percentage of a usage bar, or a figure nobody
+// reported when it is not known. It takes what Percent answers.
+func usagePercent(percent int, known bool) ShownNumber {
+	if !known {
+		return ShownNumber{}
+	}
+
+	return OwnNumber(percent)
+}
+
 // The words of a relative time.
 const (
 	relativeNow    = "now"

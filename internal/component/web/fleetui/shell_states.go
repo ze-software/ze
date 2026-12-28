@@ -277,7 +277,7 @@ func taskPanelTab(ctx context.Context, request *PageRequest, active taskTab, ope
 		view.Tabs = append(view.Tabs, TaskTabView{
 			Label:  taskTabLabels[tab],
 			Href:   FragmentLink(fragmentTasks, page, taskTabKeys[tab]),
-			Count:  count,
+			Count:  Own(countText(count)),
 			Active: tab == active,
 		})
 	}

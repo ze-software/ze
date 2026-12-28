@@ -30,12 +30,13 @@ const donutCircumference = 2 * math.Pi * donutRadius
 // DonutSegmentView is one segment of a donut and one line of its legend. A
 // state's segment is drawn in its Tone; any other, a software version for
 // example, in the chart color Color, 1 to 6. Href opens the rows the segment
-// counts. Info, when set, explains the word in a tooltip.
+// counts, and is no link when the count is missing. Info, when set, explains the
+// word in a tooltip.
 type DonutSegmentView struct {
 	Word  string
 	Href  string
 	Info  string
-	Count int
+	Count ShownNumber
 	Color int
 	Tone  Tone
 }
@@ -75,12 +76,30 @@ func donutColorClass(segment DonutSegmentView) string {
 	return chartColorClass(segment.Color)
 }
 
-// DonutTotal answers the sum of the segments' counts. A count below zero
-// counts nothing.
+// drawnCount answers the count the segment takes of the ring or the bar, and
+// whether it takes any: 0 and false for a count that is not above zero, and
+// for one that is not given, whose legend line says why.
+func (segment *DonutSegmentView) drawnCount() (int, bool) {
+	count, given := segment.Count.Value()
+	if !given {
+		return 0, false
+	}
+	if count <= 0 {
+		return 0, false
+	}
+
+	return count, true
+}
+
+// DonutTotal answers the sum of the counts the segments draw, which the ring is
+// shared by. It is the total a card states only when every count is given: a
+// caller that lacks one fills DonutView.Total from what it knows.
 func DonutTotal(segments []DonutSegmentView) int {
 	total := 0
 	for index := range segments {
-		total += max(segments[index].Count, 0)
+		if count, draws := segments[index].drawnCount(); draws {
+			total += count
+		}
 	}
 
 	return total
@@ -102,7 +121,7 @@ func DonutArcs(segments []DonutSegmentView) []DonutArc {
 
 	drawn := 0
 	for index := range segments {
-		if segments[index].Count > 0 {
+		if _, draws := segments[index].drawnCount(); draws {
 			drawn++
 		}
 	}
@@ -121,11 +140,12 @@ func DonutArcs(segments []DonutSegmentView) []DonutArc {
 	offset := 0.0
 	for index := range segments {
 		segment := segments[index]
-		if segment.Count <= 0 {
+		count, draws := segment.drawnCount()
+		if !draws {
 			continue
 		}
 
-		length := arcMin + shared*float64(segment.Count)/float64(total)
+		length := arcMin + shared*float64(count)/float64(total)
 		arcs = append(arcs, DonutArc{Class: donutColorClass(segment), Length: length, Offset: offset})
 		offset += length + gap
 	}

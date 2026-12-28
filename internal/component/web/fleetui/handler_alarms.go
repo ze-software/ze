@@ -295,10 +295,10 @@ func alarmTable(request *PageRequest, rows []alarmRow) TableView {
 			Cells: []CellView{
 				StatusCell(AlarmStatus(alarm.Severity)),
 				alarmDeviceCell(request, row),
-				TextCell(alarm.Summary),
-				TextCell(alarm.Detail),
-				TimeCell(RelativeTime(now.Sub(alarm.Since)), activityTime(alarm.Since)),
-				TextCell(activityDuration(now.Sub(alarm.Since))),
+				TextCell(Own(alarm.Summary)),
+				TextCell(Own(alarm.Detail)),
+				TimeCell(Own(RelativeTime(now.Sub(alarm.Since))), activityTime(alarm.Since)),
+				TextCell(Own(activityDuration(now.Sub(alarm.Since)))),
 			},
 		})
 	}
@@ -311,15 +311,15 @@ func alarmTable(request *PageRequest, rows []alarmRow) TableView {
 // hub itself; the bare name of a device the estate no longer holds.
 func alarmDeviceCell(request *PageRequest, row *alarmRow) CellView {
 	if row.Alarm.Device == "" {
-		return TextCell(request.Snapshot.Estate.Name)
+		return TextCell(Own(request.Snapshot.Estate.Name))
 	}
 	if row.Device == nil {
-		return TextCell(row.Alarm.Device)
+		return TextCell(Own(row.Alarm.Device))
 	}
 
 	icon := ObjectIconView{Icon: iconDevice, Status: DisplayStatus(row.Device.State), Marked: true}
 
-	return ObjectCell(icon, row.Alarm.Device, deviceAddress(request, row.Alarm.Device).String())
+	return ObjectCell(icon, Own(row.Alarm.Device), deviceAddress(request, row.Alarm.Device).String())
 }
 
 // alarmHeaders answers the header cells of the alarm table, each sortable
@@ -442,25 +442,25 @@ func alarmCard(request *PageRequest, row *alarmRow) PanelCardView {
 	alarm := &row.Alarm
 	now := request.Snapshot.Now
 
-	device := ValueView{Label: devicesWordDevice, Text: request.Snapshot.Estate.Name}
+	device := ValueView{Label: devicesWordDevice, Text: Own(request.Snapshot.Estate.Name)}
 	if alarm.Device != "" {
-		device.Text = alarm.Device
+		device.Text = Own(alarm.Device)
 	}
 	if row.Device != nil {
 		device = ValueView{
-			Label: devicesWordDevice, Text: alarm.Device, Href: deviceAddress(request, alarm.Device).String(), Icon: iconDevice,
+			Label: devicesWordDevice, Text: Own(alarm.Device), Href: deviceAddress(request, alarm.Device).String(), Icon: iconDevice,
 		}
 	}
 
 	return PanelCardView{Title: "Alarm", Rows: []ValueView{
 		{Label: "Severity", Status: AlarmStatus(alarm.Severity)},
 		device,
-		{Label: wordKind, Text: alarm.Kind, Mono: true},
-		{Label: "Alarm", Text: alarm.Summary},
-		{Label: wordDetail, Text: alarm.Detail},
-		{Label: wordSince, Text: activityTime(alarm.Since)},
-		{Label: "Open for", Text: activityDuration(now.Sub(alarm.Since))},
-		{Label: "Identifier", Text: alarm.ID, Mono: true, Copy: true},
+		{Label: wordKind, Text: Own(alarm.Kind), Mono: true},
+		{Label: "Alarm", Text: Own(alarm.Summary)},
+		{Label: wordDetail, Text: Own(alarm.Detail)},
+		{Label: wordSince, Text: Own(activityTime(alarm.Since))},
+		{Label: "Open for", Text: Own(activityDuration(now.Sub(alarm.Since)))},
+		{Label: "Identifier", Text: Own(alarm.ID), Mono: true, Copy: true},
 	}}
 }
 
@@ -486,10 +486,10 @@ func alarmHistoryCard(request *PageRequest, row *alarmRow, history []AlarmEvent)
 			text.Str(", still open")
 		}
 
-		rows = append(rows, ValueView{Label: "Opened " + RelativeTime(now.Sub(event.Opened)), Text: text.String()})
+		rows = append(rows, ValueView{Label: "Opened " + RelativeTime(now.Sub(event.Opened)), Text: Own(text.String())})
 	}
 	if len(rows) == 0 {
-		rows = append(rows, ValueView{Label: "Last week", Text: "No alarm opened on this device."})
+		rows = append(rows, ValueView{Label: "Last week", Text: Own("No alarm opened on this device.")})
 	}
 
 	return PanelCardView{

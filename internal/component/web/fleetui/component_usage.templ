@@ -11,41 +11,63 @@ type UsagePartView struct {
 	Percent int
 }
 
-// UsageBarView is one usage bar. Known is false when the device has reported
-// no figure: the bar then shows a dash, never 0%. Scale shows the 0%, 50%,
-// 100% line above the track. Tall draws a thicker track that holds its own
-// percentage when the fill is wide enough.
+// UsageBarView is one usage bar. A Percent that is not given is drawn as a
+// dash that names its state, never as 0%. Scale shows the 0%, 50%, 100% line
+// above the track. Tall draws a thicker track that holds its own percentage
+// when the fill is wide enough.
 type UsageBarView struct {
 	Name    string
 	Extra   []UsagePartView
-	Percent int
-	Known   bool
+	Percent ShownNumber
 	Scale   bool
 	Tall    bool
 }
 
 // usageLabel answers the accessible name of a usage bar.
 func usageLabel(v UsageBarView) string {
-	if !v.Known {
+	percent, given := v.Percent.Value()
+	if given {
+		return v.Name + " " + percentText(clampPercent(percent))
+	}
+
+	missing := v.Percent.Shown(percentText)
+	if missing.state == factNotReported {
 		return v.Name + ", not reported"
 	}
 
-	return v.Name + " " + percentText(clampPercent(v.Percent))
+	return v.Name + ", " + missing.Words()
+}
+
+// usageMissingClass answers the class of the dash drawn for a percentage that
+// is not given.
+func usageMissingClass(v UsageBarView) string {
+	return "fleet-usage-percent" + v.Percent.Shown(percentText).partClass()
+}
+
+// usageMissingWords answers the tooltip of that dash. The accessible name of
+// the track says the same (usageLabel).
+func usageMissingWords(v UsageBarView) string {
+	return v.Percent.Shown(percentText).Words()
 }
 
 // usageInside says whether the fill is wide enough to hold its percentage.
 func usageInside(v UsageBarView) bool {
-	return v.Tall && clampPercent(v.Percent) >= usageInsidePercent
+	percent, given := v.Percent.Value()
+	if !given {
+		return false
+	}
+
+	return v.Tall && clampPercent(percent) >= usageInsidePercent
 }
 
 // usageTrack draws the track of a usage bar and its fill. The fill is in the
 // accent colour, the warning colour from 80% and the error colour from 90%.
 templ usageTrack(v UsageBarView) {
 	<div class={ "fleet-usage-track", templ.KV("fleet-usage-track--tall", v.Tall) } role="img" aria-label={ usageLabel(v) }>
-		if v.Known {
-			<span class={ "fleet-usage-fill", "fleet-fill", widthClass(v.Percent), UsageTone(clampPercent(v.Percent)).Class() }>
+		if percent, given := v.Percent.Value(); given {
+			<span class={ "fleet-usage-fill", "fleet-fill", widthClass(percent), UsageTone(clampPercent(percent)).Class() }>
 				if usageInside(v) {
-					<span class="fleet-usage-inside">{ percentText(clampPercent(v.Percent)) }</span>
+					<span class="fleet-usage-inside">{ percentText(clampPercent(percent)) }</span>
 				}
 			</span>
 			for _, part := range v.Extra {
@@ -69,13 +91,13 @@ templ UsageBar(v UsageBarView) {
 		@usageTrack(v)
 		<ul class="fleet-usage-legend">
 			<li class="fleet-usage-legend-item">
-				if v.Known {
-					<span class={ "fleet-legend-dot", "fleet-fill", UsageTone(clampPercent(v.Percent)).Class() }></span>
+				if percent, given := v.Percent.Value(); given {
+					<span class={ "fleet-legend-dot", "fleet-fill", UsageTone(clampPercent(percent)).Class() }></span>
 					<span class="fleet-usage-name">{ v.Name }</span>
-					<span class="fleet-usage-percent">{ percentText(clampPercent(v.Percent)) }</span>
+					<span class="fleet-usage-percent">{ percentText(clampPercent(percent)) }</span>
 				} else {
 					<span class="fleet-usage-name">{ v.Name }</span>
-					<span class="fleet-usage-percent" title="Not reported">-</span>
+					<span class={ usageMissingClass(v) } title={ usageMissingWords(v) }>-</span>
 				}
 			</li>
 			for _, part := range v.Extra {
@@ -93,10 +115,10 @@ templ UsageBar(v UsageBarView) {
 templ UsageMini(v UsageBarView) {
 	<span class="fleet-usage-mini">
 		@usageTrack(v)
-		if v.Known {
-			<span class="fleet-usage-percent">{ percentText(clampPercent(v.Percent)) }</span>
+		if percent, given := v.Percent.Value(); given {
+			<span class="fleet-usage-percent">{ percentText(clampPercent(percent)) }</span>
 		} else {
-			<span class="fleet-usage-percent" title="Not reported">-</span>
+			<span class={ usageMissingClass(v) } title={ usageMissingWords(v) }>-</span>
 		}
 	</span>
 }
@@ -136,16 +158,21 @@ templ UsageGroup(v UsageGroupView) {
 
 // StackedBarView is one bar split by category, with a legend. Its segments
 // are the donut's: a word, a count, a colour and the rows the count opens.
+// Total is the total its accessible name states, as DonutView.Total is.
 type StackedBarView struct {
 	Name     string
 	Segments []DonutSegmentView
+	Total    ShownNumber
 }
 
-// stackedCounts answers the counts of the segments, in order.
+// stackedCounts answers the count each segment takes of the bar, in order, and
+// 0 for a segment that takes none.
 func stackedCounts(segments []DonutSegmentView) []int {
 	counts := make([]int, len(segments))
 	for index := range segments {
-		counts[index] = segments[index].Count
+		if count, draws := segments[index].drawnCount(); draws {
+			counts[index] = count
+		}
 	}
 
 	return counts
@@ -153,7 +180,7 @@ func stackedCounts(segments []DonutSegmentView) []int {
 
 // stackedLabel answers the accessible name of a stacked bar.
 func stackedLabel(v StackedBarView) string {
-	return v.Name + ", total " + countText(DonutTotal(v.Segments))
+	return v.Name + ", total " + v.Total.Shown(countText).Words()
 }
 
 // StackedBar draws one bar whose segments share its width in proportion to

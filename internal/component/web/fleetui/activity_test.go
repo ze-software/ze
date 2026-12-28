@@ -225,7 +225,7 @@ func TestTaskPanelCountsEqualTheRows(t *testing.T) {
 		require.True(t, known, "the panel tab %s", tab.Label)
 
 		body := activityFragment(t, source, withFilter("/fleet/fragment/content/tasks/", filter))
-		assert.Equal(t, tab.Count, taskRows(body), "the %s tab counts the rows of %q", tab.Label, filter)
+		assert.Equal(t, tab.Count, Own(countText(taskRows(body))), "the %s tab counts the rows of %q", tab.Label, filter)
 	}
 }
 

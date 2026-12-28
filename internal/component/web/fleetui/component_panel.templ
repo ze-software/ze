@@ -6,12 +6,13 @@ package fleetui
 
 // ValueView is one labeled value. Exactly one form is drawn, the first that
 // is set, in this order: a usage bar, tags, a state, an object (Icon and
-// Href), a link (Href), a text. A text that is absent is a dash. Mono draws
-// an identifier, an address, a version or a hash in the monospace font, and
-// Copy adds a copy control at the row's right edge.
+// Href), a link (Href), a text. A missing text shows its state, in words
+// where it has some, and an empty one is a dash. Mono draws an identifier, an
+// address, a version or a hash in the monospace font, and Copy adds a copy
+// control at the row's right edge.
 type ValueView struct {
 	Label  string
-	Text   string
+	Text   Shown
 	Href   string
 	Icon   string
 	Tags   []TagView
@@ -23,6 +24,18 @@ type ValueView struct {
 	// technology only: for a card whose title already names the one value,
 	// such as Labels.
 	Whole bool
+}
+
+// copyText answers the text the copy control of a row copies, and whether the
+// row has one: there is nothing to copy from an empty or a missing text.
+func copyText(v ValueView) (string, bool) {
+	if !v.Copy {
+		return "", false
+	}
+
+	text, given := v.Text.Value()
+
+	return text, given && text != ""
 }
 
 // valueContent draws the value of a row, without its label.
@@ -37,19 +50,19 @@ templ valueContent(v ValueView) {
 		</span>
 	} else if v.Status.Tone != ToneUnspecified {
 		@StatusWord(v.Status)
-	} else if v.Text == "" {
-		<span class="fleet-absent" title="No value">-</span>
+	} else if text, given := v.Text.Value(); !given || text == "" {
+		@cellText(v.Text, shownPlace{long: true})
 	} else if v.Href != "" {
 		<span class="fleet-cell-object">
 			if v.Icon != "" {
 				@Icon(v.Icon)
 			}
 			@NavLink(NavLinkView{Href: v.Href, Class: "fleet-link"}) {
-				{ v.Text }
+				{ text }
 			}
 		</span>
 	} else {
-		<span class={ templ.KV("fleet-mono", v.Mono) }>{ v.Text }</span>
+		<span class={ templ.KV("fleet-mono", v.Mono) }>{ text }</span>
 	}
 }
 
@@ -67,8 +80,8 @@ templ KeyValueList(v KeyValueListView) {
 				<dt class={ "fleet-kv-label", templ.KV("fleet-visually-hidden", row.Whole) }>{ row.Label }</dt>
 				<dd class="fleet-kv-value">
 					@valueContent(row)
-					if row.Copy && row.Text != "" {
-						@CopyButton(CopyView{Text: row.Text, Name: row.Label})
+					if text, copies := copyText(row); copies {
+						@CopyButton(CopyView{Text: text, Name: row.Label})
 					}
 				</dd>
 			</div>
@@ -195,8 +208,8 @@ templ QuickInfo(v QuickInfoView) {
 					<dt class="fleet-kv-label">{ item.Label }</dt>
 					<dd class="fleet-kv-value">
 						@valueContent(item)
-						if item.Copy && item.Text != "" {
-							@CopyButton(CopyView{Text: item.Text, Name: item.Label})
+						if text, copies := copyText(item); copies {
+							@CopyButton(CopyView{Text: text, Name: item.Label})
 						}
 					</dd>
 				</div>

@@ -578,12 +578,12 @@ func devicesCells(request *PageRequest, view *DeviceView) []CellView {
 	device := &view.Device
 
 	return []CellView{
-		ObjectCell(devicesIcon(view), device.Name, deviceAddress(request, device.Name).String()),
+		ObjectCell(devicesIcon(view), Own(device.Name), deviceAddress(request, device.Name).String()),
 		StatusCell(DisplayStatus(view.State)),
 		TagsCell(devicesRowTags(device)),
-		MonoCell(device.Inventory.SoftwareVersion),
+		MonoCell(Own(device.Inventory.SoftwareVersion)),
 		StatusCell(ConfigStatus(device.Config.State)),
-		TextCell(devicesUptime(view)),
+		TextCell(Own(devicesUptime(view))),
 		devicesSeenCell(request, view),
 		devicesUsageCell(devicesWordCPU, device.Latest.CPUPercent, device.Latest.Reported),
 		devicesUsageCell(devicesWordMemory, device.Latest.MemoryPercent, device.Latest.Reported),
@@ -601,7 +601,7 @@ func devicesRowTags(device *Device) []TagView {
 		if label.Key == fieldModel {
 			continue
 		}
-		tags = append(tags, TagView{Key: label.Key, Value: label.Value})
+		tags = append(tags, TagView{Key: label.Key, Value: Own(label.Value)})
 	}
 
 	return tags
@@ -611,7 +611,7 @@ func devicesRowTags(device *Device) []TagView {
 func devicesTags(device *Device) []TagView {
 	tags := make([]TagView, 0, len(device.Labels))
 	for _, label := range device.Labels {
-		tags = append(tags, TagView{Key: label.Key, Value: label.Value})
+		tags = append(tags, TagView{Key: label.Key, Value: Own(label.Value)})
 	}
 
 	return tags
@@ -656,20 +656,20 @@ func devicesSeenCell(request *PageRequest, view *DeviceView) CellView {
 	now := request.Snapshot.Now
 
 	if view.Device.Connection.Connected {
-		return TimeCell(relativeNow, devicesExact(now))
+		return TimeCell(Own(relativeNow), devicesExact(now))
 	}
 	if view.SeenKnown {
-		return TimeCell(RelativeTime(view.SeenAgo), devicesExact(now.Add(-view.SeenAgo)))
+		return TimeCell(Own(RelativeTime(view.SeenAgo)), devicesExact(now.Add(-view.SeenAgo)))
 	}
 
-	return TimeCell("", "")
+	return TimeCell(Own(""), "")
 }
 
 // devicesUsageCell fills a usage cell from a percentage the device reported.
 func devicesUsageCell(name string, percent float64, reported bool) CellView {
 	whole, known := Percent(percent, widthPercentMax)
 
-	return UsageCell(name, whole, known && reported)
+	return UsageCell(name, usagePercent(whole, known && reported))
 }
 
 // devicesAlarmsLink answers the address of the estate's alarms filtered on
@@ -690,15 +690,15 @@ func devicesAlarmsLink(request *PageRequest, name string) string {
 // to them when there is one.
 func devicesAlarmsCell(request *PageRequest, view *DeviceView) CellView {
 	if view.AlarmsOpen == 0 {
-		return NumberCell(countText(0))
+		return NumberCell(Own(countText(0)))
 	}
 
 	link := devicesAlarmsLink(request, view.Device.Name)
 	if link == "" {
-		return NumberCell(countText(view.AlarmsOpen))
+		return NumberCell(Own(countText(view.AlarmsOpen)))
 	}
 
-	return LinkCell(countText(view.AlarmsOpen), link)
+	return LinkCell(Own(countText(view.AlarmsOpen)), link)
 }
 
 // devicesTabLink answers the address of one tab of a device.
@@ -759,7 +759,7 @@ func devicesPanelView(request *PageRequest, view *DeviceView) PanelView {
 		Menu: devicesMenu(request, name),
 		Cards: []PanelCardView{
 			{Title: "Identity", Rows: devicesIdentityRows(view)},
-			{Title: devicesWordLabels, Rows: []ValueView{{Label: devicesWordLabels, Whole: true, Tags: devicesTags(&view.Device)}}},
+			{Title: devicesWordLabels, Rows: []ValueView{{Label: devicesWordLabels, Whole: true, Text: Own(""), Tags: devicesTags(&view.Device)}}},
 			{Title: devicesWordConnection, Rows: devicesConnectionRows(request, view)},
 			{Title: devicesWordHealth, Rows: devicesHealthRows(view)},
 			{Title: "Now", Rows: devicesNowRows(view)},
@@ -788,12 +788,12 @@ func devicesIdentityRows(view *DeviceView) []ValueView {
 	inventory := &view.Device.Inventory
 
 	return []ValueView{
-		{Label: devicesWordName, Text: view.Device.Name, Mono: true, Copy: true},
+		{Label: devicesWordName, Text: Own(view.Device.Name), Mono: true, Copy: true},
 		{Label: devicesWordState, Status: DisplayStatus(view.State)},
-		{Label: devicesWordModel, Text: inventory.Model, Copy: true},
-		{Label: devicesWordSerial, Text: inventory.Serial, Mono: true, Copy: true},
-		{Label: devicesWordSoftware, Text: inventory.SoftwareVersion, Mono: true, Copy: true},
-		{Label: devicesWordAddress, Text: devicesAddress(inventory.ManagementAddr), Mono: true, Copy: true},
+		{Label: devicesWordModel, Text: Own(inventory.Model), Copy: true},
+		{Label: devicesWordSerial, Text: Own(inventory.Serial), Mono: true, Copy: true},
+		{Label: devicesWordSoftware, Text: Own(inventory.SoftwareVersion), Mono: true, Copy: true},
+		{Label: devicesWordAddress, Text: Own(devicesAddress(inventory.ManagementAddr)), Mono: true, Copy: true},
 	}
 }
 
@@ -806,13 +806,13 @@ func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 
 	rows := make([]ValueView, 0, 5)
 	if connection.Connected {
-		rows = append(rows, ValueView{Label: "Connected since", Text: devicesExact(connection.Since)})
+		rows = append(rows, ValueView{Label: "Connected since", Text: Own(devicesExact(connection.Since))})
 	} else {
 		seen := ""
 		if view.SeenKnown {
 			seen = devicesExact(request.Snapshot.Now.Add(-view.SeenAgo))
 		}
-		rows = append(rows, ValueView{Label: devicesWordLastSeen, Text: seen})
+		rows = append(rows, ValueView{Label: devicesWordLastSeen, Text: Own(seen)})
 	}
 
 	fetched := ""
@@ -821,9 +821,9 @@ func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 	}
 
 	return append(rows,
-		ValueView{Label: "Source address", Text: devicesAddress(connection.SourceAddr), Mono: true, Copy: true},
-		ValueView{Label: "Last configuration fetch", Text: fetched},
-		ValueView{Label: "Fetch result", Text: config.LastFetchResult},
+		ValueView{Label: "Source address", Text: Own(devicesAddress(connection.SourceAddr)), Mono: true, Copy: true},
+		ValueView{Label: "Last configuration fetch", Text: Own(fetched)},
+		ValueView{Label: "Fetch result", Text: Own(config.LastFetchResult)},
 		ValueView{Label: wordConfigTitle, Status: ConfigStatus(config.State)},
 	)
 }
@@ -832,10 +832,10 @@ func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 // reported, with its state word.
 func devicesHealthRows(view *DeviceView) []ValueView {
 	if !view.Device.HealthReported {
-		return []ValueView{{Label: devicesWordHealth, Text: "Not reported"}}
+		return []ValueView{{Label: devicesWordHealth, Text: Own(wordNotReported)}}
 	}
 	if len(view.Device.Health) == 0 {
-		return []ValueView{{Label: devicesWordHealth, Text: "No component reported"}}
+		return []ValueView{{Label: devicesWordHealth, Text: Own("No component reported")}}
 	}
 
 	rows := make([]ValueView, 0, len(view.Device.Health))
@@ -855,7 +855,7 @@ func devicesNowRows(view *DeviceView) []ValueView {
 		{Label: devicesWordCPU, Usage: devicesUsageBar(devicesWordCPU, latest.CPUPercent, latest.Reported)},
 		{Label: devicesWordMemory, Usage: devicesUsageBar(devicesWordMemory, latest.MemoryPercent, latest.Reported)},
 		{Label: devicesWordStorage, Usage: devicesUsageBar(devicesWordStorage, latest.StoragePercent, latest.Reported)},
-		{Label: devicesWordUptime, Text: devicesUptime(view)},
+		{Label: devicesWordUptime, Text: Own(devicesUptime(view))},
 	}
 }
 
@@ -863,7 +863,7 @@ func devicesNowRows(view *DeviceView) []ValueView {
 func devicesUsageBar(name string, percent float64, reported bool) *UsageBarView {
 	whole, known := Percent(percent, widthPercentMax)
 
-	return &UsageBarView{Name: name, Percent: whole, Known: known && reported}
+	return &UsageBarView{Name: name, Percent: usagePercent(whole, known && reported)}
 }
 
 // devicesAlarmRows fills the Open alarms card: the most severe open alarms of
@@ -876,7 +876,7 @@ func devicesAlarmRows(request *PageRequest, name string) []ValueView {
 		}
 	}
 	if len(own) == 0 {
-		return []ValueView{{Label: devicesWordAlarms, Text: "No alarm open"}}
+		return []ValueView{{Label: devicesWordAlarms, Text: Own("No alarm open")}}
 	}
 
 	top := TopAlarms(own, devicesPanelAlarmsMax)

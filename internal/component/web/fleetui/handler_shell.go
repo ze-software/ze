@@ -287,7 +287,7 @@ func refusedOutcome(request *PageRequest, err error, status int) *pageOutcome {
 		status: status,
 		title:  notFoundTitle,
 		main: MainView{
-			Object: ObjectHeaderView{Icon: ObjectIconView{Icon: iconAlert}, Name: notFoundTitle},
+			Object: ObjectHeaderView{Icon: ObjectIconView{Icon: iconAlert}, Name: Own(notFoundTitle)},
 			Crumbs: []CrumbView{estateCrumb(request)},
 		},
 		content: failureHero(request, err),
@@ -304,7 +304,7 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 	switch address.Kind {
 	case ObjectEstate:
 		name := request.Snapshot.Estate.Name
-		header := ObjectHeaderView{Icon: ObjectIconView{Icon: iconEstate}, Name: name}
+		header := ObjectHeaderView{Icon: ObjectIconView{Icon: iconEstate}, Name: Own(name)}
 
 		// The estate is the root: a breadcrumb would only repeat the name the
 		// object header shows directly above it, so it has none.
@@ -318,7 +318,7 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 
 		header := ObjectHeaderView{
 			Icon: ObjectIconView{Icon: iconGroup},
-			Name: groupTitle(address.Group[len(address.Group)-1]),
+			Name: Own(groupTitle(address.Group[len(address.Group)-1])),
 		}
 		for index := range members {
 			if members[index].TasksActive > 0 {
@@ -338,7 +338,7 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 
 		header := ObjectHeaderView{
 			Icon:   ObjectIconView{Icon: iconDevice, Status: DisplayStatus(view.State), Marked: true},
-			Name:   view.Device.Name,
+			Name:   Own(view.Device.Name),
 			Stated: true,
 			State:  view.State,
 			Busy:   view.TasksActive > 0,
@@ -346,23 +346,23 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 
 		crumbs := append([]CrumbView{estateCrumb(request)}, groupCrumbs(request, devicePath(request, view), false)...)
 		crumbs = append(crumbs, CrumbView{
-			Title: view.Device.Name, Href: deviceAddress(request, view.Device.Name).String(), Current: true,
+			Title: Own(view.Device.Name), Href: deviceAddress(request, view.Device.Name).String(), Current: true,
 		})
 
 		return header, crumbs, nil
 
 	case ObjectTasks:
-		header := ObjectHeaderView{Icon: ObjectIconView{Icon: iconTasks}, Name: tasksTitle}
-		crumbs := []CrumbView{estateCrumb(request), {Title: tasksTitle, Href: address.Path(), Current: true}}
+		header := ObjectHeaderView{Icon: ObjectIconView{Icon: iconTasks}, Name: Own(tasksTitle)}
+		crumbs := []CrumbView{estateCrumb(request), {Title: Own(tasksTitle), Href: address.Path(), Current: true}}
 
 		return header, crumbs, nil
 
 	case ObjectAdmin:
-		header := ObjectHeaderView{Icon: ObjectIconView{Icon: iconAdmin}, Name: adminTitle}
+		header := ObjectHeaderView{Icon: ObjectIconView{Icon: iconAdmin}, Name: Own(adminTitle)}
 		crumbs := []CrumbView{
 			estateCrumb(request),
-			{Title: adminTitle, Href: address.Path()},
-			{Title: tabTitle(address), Href: address.Path(), Current: true},
+			{Title: Own(adminTitle), Href: address.Path()},
+			{Title: Own(tabTitle(address)), Href: address.Path(), Current: true},
 		}
 
 		return header, crumbs, nil
@@ -382,10 +382,13 @@ func describePage(request *PageRequest) *pageOutcome {
 	if err != nil {
 		return refusedOutcome(request, err, failureStatus(err))
 	}
+	// The document title and the labels hold text alone, so a name that is
+	// missing is written there as the words of its state.
+	name := object.Name.Words()
 
 	if request.treeViewRefusal != nil {
 		outcome := refusedOutcome(request, request.treeViewRefusal, http.StatusBadRequest)
-		outcome.title = object.Name
+		outcome.title = name
 		outcome.main.Object = object
 		outcome.selects = true
 
@@ -395,17 +398,17 @@ func describePage(request *PageRequest) *pageOutcome {
 	address := request.Address
 	object.Menu = objectMenu(request, Address{
 		Kind: address.Kind, Group: address.Group, Device: address.Device, Tab: TabDashboard, View: linkView(request),
-	}, object.Name)
+	}, name)
 	object.Primary, object.HasPrimary = objectPrimary(request)
 
 	return &pageOutcome{
 		status: http.StatusOK,
-		title:  object.Name,
+		title:  name,
 		main: MainView{
 			Object:    object,
 			Crumbs:    crumbs,
 			Tabs:      tabViews(request),
-			TabsLabel: object.Name + " tabs",
+			TabsLabel: name + " tabs",
 		},
 		selects: true,
 	}

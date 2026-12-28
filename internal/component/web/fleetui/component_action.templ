@@ -263,7 +263,7 @@ templ DotsMenu(v MenuView) {
 // may remove the label.
 type TagView struct {
 	Key    string
-	Value  string
+	Value  Shown
 	Remove *ActionView
 }
 
@@ -271,7 +271,14 @@ type TagView struct {
 // the operator may edit it.
 templ Tag(v TagView) {
 	<span class="fleet-chip">
-		<span class="fleet-chip-text" title={ v.Key + "=" + v.Value }>{ v.Key }={ v.Value }</span>
+		if value, given := v.Value.Value(); given {
+			<span class="fleet-chip-text" title={ v.Key + "=" + value }>{ v.Key }={ value }</span>
+		} else {
+			<span class="fleet-chip-text" title={ v.Key + "=" + v.Value.Words() }>
+				{ v.Key + "=" }
+				@cellText(v.Value, shownPlace{})
+			</span>
+		}
 		if v.Remove != nil {
 			@actionControl(*v.Remove, actionLookIcon)
 		}

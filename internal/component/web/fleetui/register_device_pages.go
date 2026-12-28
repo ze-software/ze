@@ -141,10 +141,10 @@ func exactTime(at time.Time) string {
 // time the device did not give is a dash.
 func sinceCell(now, at time.Time) CellView {
 	if at.IsZero() {
-		return TextCell("")
+		return TextCell(Own(""))
 	}
 
-	return TimeCell(RelativeTime(now.Sub(at)), exactTime(at))
+	return TimeCell(Own(RelativeTime(now.Sub(at))), exactTime(at))
 }
 
 // reportedNote answers the note a section fed by hub-held facts carries for

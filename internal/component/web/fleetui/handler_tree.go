@@ -168,7 +168,7 @@ func (build *treeBuild) nodeRow(node *TreeNode, depth int) TreeRowView {
 
 	row := TreeRowView{
 		Key:        nodeKey(node.Path),
-		Title:      node.Title,
+		Title:      Own(node.Title),
 		Href:       address.String(),
 		Icon:       ObjectIconView{Icon: icon},
 		Busy:       nodeBusy(node),
@@ -219,7 +219,7 @@ func (build *treeBuild) deviceRow(device *TreeDevice) TreeRowView {
 
 	return TreeRowView{
 		Key:      treeKeyDevice + device.Name,
-		Title:    device.Name,
+		Title:    Own(device.Name),
 		Href:     address.String(),
 		Icon:     ObjectIconView{Icon: iconDevice, Status: DisplayStatus(device.State), Marked: true},
 		Busy:     device.Busy,

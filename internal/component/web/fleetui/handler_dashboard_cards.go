@@ -53,7 +53,7 @@ var dashboardRankMetrics = []Metric{MetricCPU, MetricMemory, MetricTrafficIn, Me
 // The words a card shows for a segment that is not a state.
 const (
 	wordVersionOlder      = "Older"
-	wordVersionUnreported = "Not reported"
+	wordVersionUnreported = wordNotReported
 )
 
 // dashboardDevicesCard is the Devices card: a donut of the scope's devices by
@@ -73,14 +73,14 @@ func devicesCardView(scope *dashboardScope, frame CardView) DonutCardView {
 			Word:  count.State.String(),
 			Href:  scope.devicesWith(fieldState, false, count.State.Key()),
 			Info:  displayStateInfo(count.State),
-			Count: count.Count,
+			Count: OwnNumber(count.Count),
 			Tone:  DisplayStatus(count.State).Tone,
 		})
 	}
 
 	frame.TitleHref = scope.tab(dashTabDevices, "").String()
 
-	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Segments: segments}}}
+	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(DonutTotal(segments)), Segments: segments}}}
 }
 
 // displayStateInfo answers what the information mark of a display state
@@ -116,14 +116,14 @@ func configCardView(scope *dashboardScope, frame CardView) DonutCardView {
 			Word:  count.State.String(),
 			Href:  scope.devicesWith(fieldConfig, false, count.State.Key()),
 			Info:  configStateInfo(count.State),
-			Count: count.Count,
+			Count: OwnNumber(count.Count),
 			Tone:  ConfigStatus(count.State).Tone,
 		})
 	}
 
 	frame.TitleHref = scope.tab(dashTabDevices, "").String()
 
-	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconAdmin, Segments: segments}}}
+	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconAdmin, Total: OwnNumber(DonutTotal(segments)), Segments: segments}}}
 }
 
 // configStateInfo answers what the information mark of a configuration
@@ -159,7 +159,7 @@ func softwareCardView(scope *dashboardScope, frame CardView) DonutCardView {
 
 	segments := make([]DonutSegmentView, 0, len(counts))
 	for index, count := range counts {
-		segment := DonutSegmentView{Count: count.Count, Href: softwareHref(scope, count)}
+		segment := DonutSegmentView{Count: OwnNumber(count.Count), Href: softwareHref(scope, count)}
 		switch count.Bucket {
 		case VersionBucketNamed:
 			segment.Word = count.Versions[0]
@@ -178,7 +178,7 @@ func softwareCardView(scope *dashboardScope, frame CardView) DonutCardView {
 
 	frame.TitleHref = scope.tab(dashTabDevices, "").String()
 
-	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Segments: segments}}}
+	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(DonutTotal(segments)), Segments: segments}}}
 }
 
 // softwareHref answers the devices one segment of the Software card counts:
@@ -216,14 +216,14 @@ func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
 	labels := Address{Kind: ObjectAdmin, Tab: dashTabLabels, View: linkView(request)}
 
 	return []FigureView{
-		{Caption: titleDevices, Value: strconv.Itoa(figures.Devices), Href: scope.tab(dashTabDevices, "").String()},
-		{Caption: "Sites", Value: strconv.Itoa(figures.Sites), Href: labels.String()},
+		{Caption: titleDevices, Value: Own(strconv.Itoa(figures.Devices)), Href: scope.tab(dashTabDevices, "").String()},
+		{Caption: "Sites", Value: Own(strconv.Itoa(figures.Sites)), Href: labels.String()},
 		{
 			Caption: "Peers up",
-			Value:   strconv.Itoa(figures.PeersEstablished),
+			Value:   Own(strconv.Itoa(figures.PeersEstablished)),
 			Unit:    "of " + strconv.Itoa(figures.PeersConfigured),
 		},
-		{Caption: wordOpenAlarms, Value: strconv.Itoa(figures.AlarmsOpen), Href: scope.alarmsHref()},
+		{Caption: wordOpenAlarms, Value: Own(strconv.Itoa(figures.AlarmsOpen)), Href: scope.alarmsHref()},
 	}
 }
 
@@ -241,9 +241,9 @@ func dashboardGroupCard(_ context.Context, request *PageRequest, scope *dashboar
 func groupCardView(request *PageRequest, scope *dashboardScope, frame CardView) DashboardGroupView {
 	labels := make([]TagView, 0, len(scope.object.Group))
 	for _, level := range scope.object.Group {
-		tag := TagView{Key: level.Key, Value: level.Value}
+		tag := TagView{Key: level.Key, Value: Own(level.Value)}
 		if level.Missing {
-			tag.Value = "(none)"
+			tag.Value = Own("(none)")
 		}
 		labels = append(labels, tag)
 	}
@@ -550,13 +550,12 @@ func busyView(request *PageRequest, metric Metric, entry Ranked, top float64) Da
 	view.Bar = UsageBarView{Name: metric.String()}
 
 	if metric.Unit() == "%" {
-		view.Bar.Percent = int(math.Round(entry.Value))
-		view.Bar.Known = true
+		view.Bar.Percent = OwnNumber(int(math.Round(entry.Value)))
 
 		return view
 	}
 
-	view.Bar.Percent, view.Bar.Known = Percent(entry.Value, top)
+	view.Bar.Percent = usagePercent(Percent(entry.Value, top))
 	view.Value = metricValueText(metric, entry.Value)
 
 	return view

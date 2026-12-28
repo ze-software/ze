@@ -164,9 +164,10 @@ const (
 )
 
 // CellView is one cell. Kind decides which fields the cell reads; the
-// constructors below fill exactly those. An absent text is drawn as a dash.
+// constructors below fill exactly those. Text is drawn in every state by
+// cellText, in the short form of a missing one.
 type CellView struct {
-	Text   string
+	Text   Shown
 	Href   string
 	Title  string
 	Tags   []TagView
@@ -178,33 +179,33 @@ type CellView struct {
 }
 
 // TextCell answers a cell of plain text.
-func TextCell(text string) CellView {
+func TextCell(text Shown) CellView {
 	return CellView{Kind: CellText, Text: text}
 }
 
 // MonoCell answers a cell holding an identifier, an address or a version.
-func MonoCell(text string) CellView {
+func MonoCell(text Shown) CellView {
 	return CellView{Kind: CellMono, Text: text}
 }
 
 // NumberCell answers a cell holding a figure.
-func NumberCell(text string) CellView {
+func NumberCell(text Shown) CellView {
 	return CellView{Kind: CellNumber, Text: text}
 }
 
 // LinkCell answers a cell holding a link.
-func LinkCell(label, href string) CellView {
+func LinkCell(label Shown, href string) CellView {
 	return CellView{Kind: CellLink, Text: label, Href: href}
 }
 
 // TimeCell answers a cell holding a relative time ("3 minutes ago") with the
 // time itself as its tooltip.
-func TimeCell(relative, exact string) CellView {
+func TimeCell(relative Shown, exact string) CellView {
 	return CellView{Kind: CellTime, Text: relative, Title: exact}
 }
 
 // ObjectCell answers a cell holding an object's icon and its name as a link.
-func ObjectCell(icon ObjectIconView, name, href string) CellView {
+func ObjectCell(icon ObjectIconView, name Shown, href string) CellView {
 	return CellView{Kind: CellObject, Icon: icon, Text: name, Href: href}
 }
 
@@ -226,16 +227,77 @@ func TagsCell(tags []TagView) CellView {
 		if index > 0 {
 			hidden.Str(", ")
 		}
-		hidden.Str(tag.Key).Byte('=').Str(tag.Value)
+		hidden.Str(tag.Key).Byte('=').Str(tag.Value.Words())
 	}
 
 	return CellView{Kind: CellTags, Tags: tags[:shown], More: len(tags) - shown, Title: hidden.String()}
 }
 
 // UsageCell answers a cell holding a percentage with a thin usage bar. A
-// figure the device has not reported is not known, and the cell shows a dash.
-func UsageCell(name string, percent int, known bool) CellView {
-	return CellView{Kind: CellUsage, Usage: UsageBarView{Name: name, Percent: percent, Known: known}}
+// percentage that is not given is drawn as a dash and no fill.
+func UsageCell(name string, percent ShownNumber) CellView {
+	return CellView{Kind: CellUsage, Usage: UsageBarView{Name: name, Percent: percent}}
+}
+
+// shownPlace is how one place of a page draws a Shown. The zero value draws a
+// text in a span of no class, and a missing one in the short form.
+type shownPlace struct {
+	// class is the class of the span around a given text.
+	class string
+	// bare draws a given text with no span around it, and an empty text as
+	// nothing: for a link, a title or a count whose element names the place.
+	bare bool
+	// long has room for the words of a missing text. A place without it draws
+	// a dash whose tooltip holds the words.
+	long bool
+}
+
+// shownForm is the markup a Shown is drawn as. The zero value is not a form,
+// and shownPlace.form, the one source of a form, never answers it.
+type shownForm uint8
+
+const (
+	// shownFormText is the text itself.
+	shownFormText shownForm = iota + 1
+	// shownFormDash is a dash with the words as its tooltip.
+	shownFormDash
+	// shownFormSentence is a dash to the eye, with the words in the same
+	// element for a screen reader and as the tooltip.
+	shownFormSentence
+	// shownFormWords is the words of the state.
+	shownFormWords
+)
+
+// form answers how the place draws v. A value known to be absent is a dash in
+// every place, because there is nothing more to say of it.
+func (place shownPlace) form(v Shown) shownForm {
+	switch v.state {
+	case factGiven:
+		if place.bare {
+			return shownFormText
+		}
+		if v.text != "" {
+			return shownFormText
+		}
+
+		return shownFormDash
+	case factNone:
+		return shownFormDash
+	case factNotReported:
+		if place.long {
+			return shownFormWords
+		}
+
+		return shownFormDash
+	case factNotAvailable, factFailed:
+		if place.long {
+			return shownFormWords
+		}
+
+		return shownFormSentence
+	default:
+		panic("BUG: fleetui: a place was given a Shown in a state neither Own nor a fact sets")
+	}
 }
 
 // RowView is one row. ID is the value its checkbox posts and Name the name

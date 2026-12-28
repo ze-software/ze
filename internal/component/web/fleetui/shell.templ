@@ -285,7 +285,9 @@ templ objectRegion(view MainView) {
 templ objectHeader(view ObjectHeaderView) {
 	<div class="fleet-object-header">
 		@ObjectIcon(view.Icon)
-		<h1 class="fleet-object-name">{ view.Name }</h1>
+		<h1 class="fleet-object-name">
+			@cellText(view.Name, shownPlace{bare: true})
+		</h1>
 		if view.Stated {
 			@StateWord(view.State)
 		}
@@ -311,10 +313,12 @@ templ breadcrumb(crumbs []CrumbView) {
 			for _, crumb := range crumbs {
 				<li class="fleet-breadcrumb-step">
 					if crumb.Current {
-						<span class="fleet-breadcrumb-current" aria-current="page">{ crumb.Title }</span>
+						<span class="fleet-breadcrumb-current" aria-current="page">
+							@cellText(crumb.Title, shownPlace{bare: true})
+						</span>
 					} else {
 						@NavLink(NavLinkView{Href: crumb.Href, Class: "fleet-breadcrumb-link"}) {
-							{ crumb.Title }
+							@cellText(crumb.Title, shownPlace{bare: true})
 						}
 					}
 				</li>

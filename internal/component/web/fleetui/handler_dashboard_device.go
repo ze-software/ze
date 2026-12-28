@@ -58,7 +58,7 @@ func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 
 	labels := make([]TagView, 0, len(facts.Labels))
 	for _, label := range facts.Labels {
-		labels = append(labels, TagView{Key: label.Key, Value: label.Value})
+		labels = append(labels, TagView{Key: label.Key, Value: Own(label.Value)})
 	}
 
 	uptime := ""
@@ -84,17 +84,17 @@ func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 	frame.TitleHref = scope.tab(tabDeviceSystem, "").String()
 
 	return QuickInfoView{Card: frame, Items: []ValueView{
-		{Label: devicesWordName, Text: facts.Name, Mono: true, Copy: true},
+		{Label: devicesWordName, Text: Own(facts.Name), Mono: true, Copy: true},
 		{Label: devicesWordState, Status: DisplayStatus(device.State)},
-		{Label: devicesWordLabels, Tags: labels},
-		{Label: devicesWordModel, Text: facts.Inventory.Model},
-		{Label: devicesWordSerial, Text: facts.Inventory.Serial, Mono: true, Copy: true},
-		{Label: devicesWordSoftware, Text: deviceVersion(device), Mono: true},
-		{Label: devicesWordUptime, Text: uptime},
+		{Label: devicesWordLabels, Text: Own(""), Tags: labels},
+		{Label: devicesWordModel, Text: Own(facts.Inventory.Model)},
+		{Label: devicesWordSerial, Text: Own(facts.Inventory.Serial), Mono: true, Copy: true},
+		{Label: devicesWordSoftware, Text: Own(deviceVersion(device)), Mono: true},
+		{Label: devicesWordUptime, Text: Own(uptime)},
 		{Label: wordConfigTitle, Status: ConfigStatus(facts.Config.State)},
-		{Label: "Configuration version", Text: facts.Config.HubVersion, Mono: true, Copy: true},
-		{Label: devicesWordLastSeen, Text: seen},
-		{Label: devicesWordAddress, Text: address, Mono: true, Copy: true},
+		{Label: "Configuration version", Text: Own(facts.Config.HubVersion), Mono: true, Copy: true},
+		{Label: devicesWordLastSeen, Text: Own(seen)},
+		{Label: devicesWordAddress, Text: Own(address), Mono: true, Copy: true},
 	}}
 }
 
@@ -154,11 +154,11 @@ func deviceConfigView(request *PageRequest, scope *dashboardScope, frame CardVie
 
 	return DashboardConfigView{Card: frame, Rows: []ValueView{
 		{Label: devicesWordState, Status: ConfigStatus(config.State)},
-		{Label: "Hub version", Text: config.HubVersion, Mono: true},
-		{Label: "Device version", Text: config.DeviceVersion, Mono: true},
-		{Label: "Template", Text: config.Template},
-		{Label: "Last fetch", Text: fetched},
-		{Label: "Fetch result", Text: config.LastFetchResult},
+		{Label: "Hub version", Text: Own(config.HubVersion), Mono: true},
+		{Label: "Device version", Text: Own(config.DeviceVersion), Mono: true},
+		{Label: "Template", Text: Own(config.Template)},
+		{Label: "Last fetch", Text: Own(fetched)},
+		{Label: "Fetch result", Text: Own(config.LastFetchResult)},
 	}}
 }
 
@@ -195,12 +195,14 @@ func dashboardPeersCard(_ context.Context, _ *PageRequest, scope *dashboardScope
 		return scope.tab(dashTabRouting, filter).String()
 	}
 
-	return DonutCard(DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Segments: []DonutSegmentView{
-		{Word: "Established", Href: routing(setFixedFilterTerm("", fieldState, dashPeerEstablished)), Count: latest.PeersEstablished, Tone: ToneSuccess},
+	total := latest.PeersEstablished + latest.PeersDown + latest.PeersAdminDown
+
+	return DonutCard(DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(total), Segments: []DonutSegmentView{
+		{Word: "Established", Href: routing(setFixedFilterTerm("", fieldState, dashPeerEstablished)), Count: OwnNumber(latest.PeersEstablished), Tone: ToneSuccess},
 		// A peer that is not established is in whatever state the device
 		// names, so the link asks for none of the other two segments' words.
-		{Word: "Not established", Href: routing(dashPeersNotEstablished()), Count: latest.PeersDown, Tone: ToneError},
-		{Word: "Administratively down", Href: routing(setFixedFilterTerm("", fieldState, dashStateAdminDown)), Count: latest.PeersAdminDown, Tone: ToneMuted},
+		{Word: "Not established", Href: routing(dashPeersNotEstablished()), Count: OwnNumber(latest.PeersDown), Tone: ToneError},
+		{Word: "Administratively down", Href: routing(setFixedFilterTerm("", fieldState, dashStateAdminDown)), Count: OwnNumber(latest.PeersAdminDown), Tone: ToneMuted},
 	}}}}), nil
 }
 
@@ -217,10 +219,12 @@ func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboard
 		return scope.tab(dashTabInterfaces, setFixedFilterTerm("", fieldState, state)).String()
 	}
 
-	return DonutCard(DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Segments: []DonutSegmentView{
-		{Word: "Up", Href: interfaces(dashInterfaceUp), Count: latest.InterfacesUp, Tone: ToneSuccess},
-		{Word: enumWordDown, Href: interfaces(dashStateDown), Count: latest.InterfacesDown, Tone: ToneError},
-		{Word: "Administratively down", Href: interfaces(dashStateAdminDown), Count: latest.InterfacesAdminDown, Tone: ToneMuted},
+	total := latest.InterfacesUp + latest.InterfacesDown + latest.InterfacesAdminDown
+
+	return DonutCard(DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(total), Segments: []DonutSegmentView{
+		{Word: "Up", Href: interfaces(dashInterfaceUp), Count: OwnNumber(latest.InterfacesUp), Tone: ToneSuccess},
+		{Word: enumWordDown, Href: interfaces(dashStateDown), Count: OwnNumber(latest.InterfacesDown), Tone: ToneError},
+		{Word: "Administratively down", Href: interfaces(dashStateAdminDown), Count: OwnNumber(latest.InterfacesAdminDown), Tone: ToneMuted},
 	}}}}), nil
 }
 
@@ -252,10 +256,10 @@ func usageCard(scope *dashboardScope, frame CardView, reported bool, percent flo
 	totalValue, totalUnit := bytesFigure(total)
 
 	return UsageGroup(UsageGroupView{Card: frame, Columns: []UsageColumnView{{
-		Bar: UsageBarView{Name: "Used", Percent: int(math.Round(percent)), Known: true, Tall: true},
+		Bar: UsageBarView{Name: "Used", Percent: OwnNumber(int(math.Round(percent))), Tall: true},
 		Foot: []FigureView{
-			{Caption: "Used", Value: usedValue, Unit: usedUnit},
-			{Caption: "Total", Value: totalValue, Unit: totalUnit},
+			{Caption: "Used", Value: Own(usedValue), Unit: usedUnit},
+			{Caption: "Total", Value: Own(totalValue), Unit: totalUnit},
 		},
 	}}})
 }

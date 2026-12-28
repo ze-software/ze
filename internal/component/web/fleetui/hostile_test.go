@@ -30,7 +30,7 @@ func hostileTableRow(table TableView) RowView {
 	row.Name = hostileText
 	row.EyeHref = hostileHref
 	row.Cells = slices.Clone(row.Cells)
-	row.Cells[0] = CellView{Kind: CellText, Text: hostileText, Title: hostileText, Href: hostileHref}
+	row.Cells[0] = CellView{Kind: CellText, Text: Own(hostileText), Title: hostileText, Href: hostileHref}
 
 	return row
 }
@@ -39,7 +39,7 @@ func hostileTableRow(table TableView) RowView {
 // hostileText.
 func hostileTreeRow(base TreeRowView) TreeRowView {
 	base.Key = hostileText
-	base.Title = hostileText
+	base.Title = Own(hostileText)
 	base.Href = hostileHref
 	base.Children = nil
 

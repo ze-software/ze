@@ -165,7 +165,7 @@ func deviceTabHref(request *PageRequest, device, tab string) string {
 
 // whenCell answers the cell of a time, relative to the hub's clock.
 func whenCell(request *PageRequest, at time.Time) CellView {
-	return TimeCell(RelativeTime(request.Snapshot.Now.Sub(at)), at.Format(exactTimeLayout))
+	return TimeCell(Own(RelativeTime(request.Snapshot.Now.Sub(at))), at.Format(exactTimeLayout))
 }
 
 // whenText answers a time as a page writes it beside a word: relative, then
@@ -257,19 +257,19 @@ func configStateRows(request *PageRequest, device *DeviceView) []ValueView {
 
 	rows := []ValueView{
 		{Label: wordConfigTitle, Status: ConfigStatus(facts.State)},
-		{Label: "Device runs", Text: versionText(facts.DeviceVersion), Mono: true, Copy: facts.DeviceVersion != ""},
-		{Label: "Hub holds", Text: versionText(facts.HubVersion), Mono: true, Copy: facts.HubVersion != ""},
-		{Label: "Last fetch", Text: fetch},
+		{Label: "Device runs", Text: Own(versionText(facts.DeviceVersion)), Mono: true, Copy: facts.DeviceVersion != ""},
+		{Label: "Hub holds", Text: Own(versionText(facts.HubVersion)), Mono: true, Copy: facts.HubVersion != ""},
+		{Label: "Last fetch", Text: Own(fetch)},
 	}
 
 	if facts.Template == "" {
-		return append(rows, ValueView{Label: "Source", Text: "Its own configuration"})
+		return append(rows, ValueView{Label: "Source", Text: Own("Its own configuration")})
 	}
 
 	template := Address{Kind: ObjectAdmin, Tab: tabAdminTemplates, View: ViewParams{Row: facts.Template}}
-	rows = append(rows, ValueView{Label: "Source", Text: "Template " + facts.Template, Href: template.String()})
+	rows = append(rows, ValueView{Label: "Source", Text: Own("Template " + facts.Template), Href: template.String()})
 	if device.Device.Group != "" {
-		rows = append(rows, ValueView{Label: devicesWordGroup, Text: device.Device.Group})
+		rows = append(rows, ValueView{Label: devicesWordGroup, Text: Own(device.Device.Group)})
 	}
 
 	return rows
@@ -347,8 +347,8 @@ func configHistoryFragment(ctx context.Context, request *PageRequest, _ string) 
 			EyeHref: rowAddress(request, version.Version),
 			Opened:  request.Address.View.Row == version.Version,
 			Cells: []CellView{
-				whenCell(request, version.At), MonoCell(version.Version), TextCell(version.Actor),
-				TextCell(version.Summary), StatusCell(ConfigVersionResultStatus(version.Result)),
+				whenCell(request, version.At), MonoCell(Own(version.Version)), TextCell(Own(version.Actor)),
+				TextCell(Own(version.Summary)), StatusCell(ConfigVersionResultStatus(version.Result)),
 			},
 			Menu: &MenuView{Label: "Actions for version " + version.Version, Items: []ActionView{rollback}},
 		})
@@ -466,10 +466,10 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 		return PanelWithDiff(PanelDiffView{Panel: PanelView{
 			Title: "Divergence of " + name, CloseHref: closeHref,
 			Cards: []PanelCardView{{Title: "Both sides", Rows: []ValueView{
-				{Label: "Hub holds", Text: divergence.HubVersion, Mono: true},
-				{Label: "Device holds", Text: divergence.DeviceVersion, Mono: true},
-				{Label: "Local edits", Text: countText(divergence.Changes)},
-				{Label: "Last edit", Text: whenText(request, divergence.EditedAt)},
+				{Label: "Hub holds", Text: Own(divergence.HubVersion), Mono: true},
+				{Label: "Device holds", Text: Own(divergence.DeviceVersion), Mono: true},
+				{Label: "Local edits", Text: Own(countText(divergence.Changes))},
+				{Label: "Last edit", Text: Own(whenText(request, divergence.EditedAt))},
 			}}},
 		}}), nil
 	}
@@ -485,14 +485,14 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 	}
 
 	rows := []ValueView{
-		{Label: configWordVersion, Text: version.Version, Mono: true, Copy: true},
-		{Label: wordTime, Text: whenText(request, version.At)},
-		{Label: auditWordActor, Text: version.Actor},
-		{Label: wordSummary, Text: version.Summary},
+		{Label: configWordVersion, Text: Own(version.Version), Mono: true, Copy: true},
+		{Label: wordTime, Text: Own(whenText(request, version.At))},
+		{Label: auditWordActor, Text: Own(version.Actor)},
+		{Label: wordSummary, Text: Own(version.Summary)},
 		{Label: "Result on the device", Status: ConfigVersionResultStatus(version.Result)},
 	}
 	if version.Answer != "" {
-		rows = append(rows, ValueView{Label: "Device answer", Text: version.Answer})
+		rows = append(rows, ValueView{Label: "Device answer", Text: Own(version.Answer)})
 	}
 
 	return PanelWithDiff(PanelDiffView{

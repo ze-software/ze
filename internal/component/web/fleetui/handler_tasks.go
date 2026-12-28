@@ -415,23 +415,23 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 	task := &detail.Task
 
 	rows := []ValueView{
-		{Label: "Identifier", Text: task.ID, Mono: true, Copy: true},
-		{Label: wordKind, Text: TaskKindWords(task.Kind)},
+		{Label: "Identifier", Text: Own(task.ID), Mono: true, Copy: true},
+		{Label: wordKind, Text: Own(TaskKindWords(task.Kind))},
 		{Label: columnWordState, Status: TaskStatus(task.State)},
-		{Label: rolloutsWordProgress, Text: ProgressText(task.Finished, len(task.Devices))},
-		{Label: enumWordFailed, Text: textbuf.StringInt(int64(task.Failed))},
-		{Label: auditWordActor, Text: task.Actor},
-		{Label: "Targets", Text: task.Target},
-		{Label: rolloutsWordStarted, Text: activityTime(task.Started)},
+		{Label: rolloutsWordProgress, Text: Own(ProgressText(task.Finished, len(task.Devices)))},
+		{Label: enumWordFailed, Text: Own(textbuf.StringInt(int64(task.Failed)))},
+		{Label: auditWordActor, Text: Own(task.Actor)},
+		{Label: "Targets", Text: Own(task.Target)},
+		{Label: rolloutsWordStarted, Text: Own(activityTime(task.Started))},
 	}
 	if !task.State.Active() {
 		rows = append(rows,
-			ValueView{Label: "Ended", Text: activityTime(task.Ended)},
-			ValueView{Label: "Duration", Text: activityDuration(task.Ended.Sub(task.Started))})
+			ValueView{Label: "Ended", Text: Own(activityTime(task.Ended))},
+			ValueView{Label: "Duration", Text: Own(activityDuration(task.Ended.Sub(task.Started)))})
 	}
 	audit := Address{Kind: ObjectAdmin, Tab: activityTabAudit, View: linkView(request)}
 	rows = append(rows, ValueView{
-		Label: "Audit entries", Text: strings.Join(detail.AuditIDs, ", "), Href: audit.String(), Icon: iconAdmin,
+		Label: "Audit entries", Text: Own(strings.Join(detail.AuditIDs, ", ")), Href: audit.String(), Icon: iconAdmin,
 	})
 
 	cards := make([]PanelCardView, 0, len(detail.Results)+2)
@@ -445,8 +445,8 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 			Title: result.Device,
 			Rows: []ValueView{
 				{Label: auditWordResult, Status: TaskStatus(result.State)},
-				{Label: "Answer", Text: answerText(result), Mono: true},
-				{Label: "Took", Text: activityDuration(result.Duration)},
+				{Label: "Answer", Text: Own(answerText(result)), Mono: true},
+				{Label: "Took", Text: Own(activityDuration(result.Duration))},
 			},
 			Link: &LinkView{Label: "Open the device", Href: deviceAddress(request, result.Device).String()},
 		})
@@ -460,7 +460,7 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 	}
 	if len(waiting) > 0 {
 		cards = append(cards, PanelCardView{Title: "Waiting for an answer", Rows: []ValueView{
-			{Label: devicesWordDevices, Text: strings.Join(waiting, ", ")},
+			{Label: devicesWordDevices, Text: Own(strings.Join(waiting, ", "))},
 		}})
 	}
 
