@@ -44,8 +44,8 @@ func TestFirewallNFTPreservesUnchangedTopLevelTables(t *testing.T) {
 	b := &backend{
 		conn: conn,
 		newBatchConn: func(*batchBufferSpec) (*nftables.Conn, error) {
+			commits++
 			return nftables.New(nftables.WithTestDial(func(batch []netlink.Message) ([]netlink.Message, error) {
-				commits++
 				for _, m := range batch {
 					if m.Header.Type != nftMessageType(unix.NFT_MSG_NEWTABLE) &&
 						m.Header.Type != nftMessageType(unix.NFT_MSG_DELTABLE) {
