@@ -644,7 +644,11 @@ cat "/proc/$pid/cmdline" | tr '\0' ' '; echo`
 
 	vppAndHugepagesCmd := `set -e
 grep '^HugePages_' /proc/meminfo
-python3 - <<'PY'
+for _i in $(seq 1 50); do
+  sudo test -S /run/ze-vpp/cli.sock && break
+  sleep 0.2
+done
+sudo -u ze -- python3 - <<'PY'
 import socket
 def cli(cmd):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -678,13 +682,13 @@ awk '/^HugePages_Total:/ { tot=$2 } /^HugePages_Free:/ { free=$2 } END { print "
 
 	startRecordCmd := `set -e
 pid=$(systemctl show -p MainPID --value ` + vppUnitUnitName + `)
-cat /run/ze-vpp/start-record
-grep -qx "pid=$pid" /run/ze-vpp/start-record
-grep -qx "version=` + vppUnitRelease + `" /run/ze-vpp/start-record
+sudo cat /run/ze-vpp/start-record
+sudo grep -qx "pid=$pid" /run/ze-vpp/start-record
+sudo grep -qx "version=` + vppUnitRelease + `" /run/ze-vpp/start-record
 sudo -u ze -- kill -0 "$pid"
 echo START_RECORD_SIGNAL_OK`
 
-	shmCoexistCmd := `set -e
+	shmCoexistCmd := `sudo bash -eu <<'ROOTSH'
 cat >/tmp/second-vpp.conf <<'CONF'
 unix {
   nodaemon
@@ -695,7 +699,11 @@ unix {
 }
 api-segment { prefix vpp }
 socksvr { socket-name /run/vpp/api.sock }
-statseg { socket-name /run/vpp/stats.sock }
+statseg {
+  size 32M
+  page-size 4K
+  socket-name /run/vpp/stats.sock
+}
 buffers {
   buffers-per-numa 8192
   default data-size 2048
@@ -730,13 +738,14 @@ for path in ["/run/ze-vpp/cli.sock", "/run/vpp/cli.sock"]:
     assert "vpp v26.06-release" in out, (path, out)
 print("SHM_COEXIST_OK")
 PY
-ls -la /dev/shm`
+ls -la /dev/shm
+ROOTSH`
 
 	rwPreStepCmd := `set -e
-systemctl start ze-test-pkg.service
-test -f /run/ze-prestep-proof
-test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/write-ok
-test ! -e /usr/lib/ze/` + vppUnitRelease + `/write-forbidden
+sudo systemctl start ze-test-pkg.service
+sudo test -f /run/ze-prestep-proof
+sudo test -f /usr/lib/ze/` + vppUnitRelease + `/vpp/write-ok
+sudo test ! -e /usr/lib/ze/` + vppUnitRelease + `/write-forbidden
 echo PACKAGE_RW_PRESTEP_OK`
 
 	return []debianCheck{
