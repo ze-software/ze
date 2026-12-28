@@ -1010,3 +1010,33 @@ func DelegationSourceValidator() yang.CustomValidator {
 		},
 	}
 }
+
+// RouteTargetValidator checks RFC 4360 / RFC 5668 / RFC 5396 Route Target
+// values and provides editor completion examples.
+func RouteTargetValidator() yang.CustomValidator {
+	return yang.CustomValidator{
+		ValidateFn: func(_ string, value any) error {
+			str, ok := value.(string)
+			if !ok {
+				return fmt.Errorf("expected string, got %T", value)
+			}
+			if _, err := attribute.ParseRouteTarget(str); err != nil {
+				return err
+			}
+			return nil
+		},
+		CompleteFn: func() []string {
+			return []string{"65000:100", "192.0.2.1:100"}
+		},
+		DescribeFn: func(candidate string) string {
+			switch candidate {
+			case "65000:100":
+				return "2-octet, 4-octet, or asdot AS Route Target (<asn>:<n>)"
+			case "192.0.2.1:100":
+				return "IPv4 administrator Route Target (<ipv4>:<n>)"
+			default:
+				return ""
+			}
+		},
+	}
+}

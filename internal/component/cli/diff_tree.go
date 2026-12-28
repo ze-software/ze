@@ -235,10 +235,14 @@ func diffWalkNode(lines *[]diffLine, orig, mod *config.Tree, name string, node c
 		diffMultiLeaf(lines, orig, mod, name, prefix)
 
 	case *config.BracketLeafListNode:
-		diffBracketLeaf(lines, orig, mod, name, prefix)
+		if !n.Ephemeral {
+			diffBracketLeaf(lines, orig, mod, name, prefix)
+		}
 
 	case *config.ValueOrArrayNode:
-		diffValueOrArray(lines, orig, mod, name, prefix)
+		if !n.Ephemeral {
+			diffValueOrArray(lines, orig, mod, name, prefix)
+		}
 
 	case *config.ContainerNode:
 		if n.Ephemeral {

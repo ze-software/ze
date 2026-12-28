@@ -244,6 +244,9 @@ func serializeBlameTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 		}
 
 	case *BracketLeafListNode:
+		if n.Ephemeral {
+			break
+		}
 		if body, ok := bracketBody(tree, name); ok {
 			writeBlameGutter(b, meta, name)
 			b.Str(prefix)
@@ -260,6 +263,9 @@ func serializeBlameTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 		}
 
 	case *ValueOrArrayNode:
+		if n.Ephemeral {
+			break
+		}
 		// Direct access: caller holds tree.mu.RLock via serializeBlameTree.
 		if items, present := tree.multiValues[name]; present {
 			// Same form as the plain hierarchical serializer: bare members

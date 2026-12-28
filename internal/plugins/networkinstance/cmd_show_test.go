@@ -210,3 +210,67 @@ func TestShowNetworkInstanceRefusalBoundsTheList(t *testing.T) {
 	writeHeld(&pastBound, append(values, "16"))
 	assert.Equal(t, listed+" and 1 more", pastBound.String())
 }
+
+// VALIDATES: `show network instance` surfaces configured RD and Route Targets
+// while keeping the default and non-VPN instances free of L3VPN keys and
+// preserving command payload contract invariants.
+func TestShowNetworkInstanceSurfacesL3VPNFields(t *testing.T) {
+	root := map[string]any{
+		ni.ConfigRoot: map[string]any{
+			ni.InstanceListKey: map[string]any{
+				"red": map[string]any{
+					ni.TableLeaf:              "1001",
+					ni.RouteDistinguisherLeaf: "65000:10",
+					ni.RouteTargetContainer: map[string]any{
+						ni.RouteTargetImportLeaf:  []string{"65000:10", "65000:20"},
+						ni.RouteTargetExportLeaf:  []string{"65000:10"},
+						ni.RouteTargetAllowCELeaf: []string{"65000:99"},
+					},
+				},
+				"plain": map[string]any{
+					ni.TableLeaf: "1002",
+				},
+			},
+		},
+	}
+	reg, err := ni.ParseMap(root)
+	require.NoError(t, err)
+	view, err := newInstanceView(reg, root)
+	require.NoError(t, err)
+	view.kernel = linksOf(
+		kernelLink{name: "red", index: 11, table: 1001},
+		kernelLink{name: "plain", index: 12, table: 1002},
+	)
+
+	rows, err := view.rows(nil)
+	require.NoError(t, err)
+	encoded, err := json.Marshal(rows)
+	require.NoError(t, err)
+
+	commandtest.AssertCommandPayloadContract(t, cmdShowNetworkInstance, encoded)
+
+	var decoded []map[string]any
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	byName := make(map[string]map[string]any, len(decoded))
+	for _, r := range decoded {
+		name, _ := r["name"].(string)
+		byName[name] = r
+	}
+
+	// Default and non-VPN instances omit L3VPN fields.
+	for _, omitted := range []string{"default", "plain"} {
+		row := byName[omitted]
+		require.NotNil(t, row)
+		assert.NotContains(t, row, "route-distinguisher")
+		assert.NotContains(t, row, "route-target-import")
+		assert.NotContains(t, row, "route-target-export")
+		assert.NotContains(t, row, "route-target-allow-ce")
+	}
+
+	red := byName["red"]
+	require.NotNil(t, red)
+	assert.Equal(t, "0:65000:10", red["route-distinguisher"])
+	assert.Equal(t, []any{"65000:10", "65000:20"}, red["route-target-import"])
+	assert.Equal(t, []any{"65000:10"}, red["route-target-export"])
+	assert.Equal(t, []any{"65000:99"}, red["route-target-allow-ce"])
+}

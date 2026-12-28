@@ -1569,6 +1569,13 @@ network {
     instance <name> {
         table <1000..1999>;
         interface [ <interface> ... ];
+        route-distinguisher <rd>;
+        route-target {
+            import [ <rt> ... ];
+            export [ <rt> ... ];
+            both [ <rt> ... ];
+            allow-ce [ <rt> ... ];
+        }
         static {
             route <prefix> { ... }
         }
@@ -1597,6 +1604,8 @@ network {
 | `<name>` | 1 to 15 characters. `default`, `all`, `lo` and the name of a configured interface are refused |
 | `table` | Mandatory, 1000 to 1999, and used by one instance only |
 | `interface` | Interfaces this config declares. An interface belongs to one instance only |
+| `route-distinguisher` | Optional RFC 4364 Route Distinguisher (`<asn>:<n>`, `<asdot>:<n>`, or `<ipv4>:<n>`), augmented by `ze-rib.yang` under `ze_bgp`; unique across instances and required whenever `route-target export` is set |
+| `route-target` | Optional `route-target-policy` container (`import`, `export`, ephemeral `both`, `allow-ce`), augmented by `ze-rib.yang` under `ze_bgp`. `both` expands deterministically via `ExpandRouteTargetBoth` into canonical deduplicated `import` and `export` lists on load, `ze config fmt`, and `ze config migrate` (`<asn>:<n>`, `<asdot>:<n>`, `<ipv4>:<n>`, `target:`, `rt:`) |
 | `static` | The routes of the instance, as in `static { table default { ... } }` and with no `table` around them. The static plugin owns the block. A `bfd` block opens a single-hop BFD session in the instance; an interface outside the instance (or naming an instance) is refused |
 | `isis` | IS-IS (Level 1 and Level 2, IPv4 and IPv6) inside the instance, reusing `grouping isis-instance-config` and `policy:igp-export-filter` (omitting `filter import` and default-only SRv6 locator publication). The `isis` plugin owns the block; interfaces outside the instance and VRF master devices are refused |
 | `ospf` | OSPFv2 and OSPFv3 inside the instance, reusing `grouping ospf-config` and `policy:igp-export-filter` (omitting `filter import` and refusing default-only extensions: `segment-routing`, `fast-reroute mode ti-lfa`, `opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`, `ldp-sync`, and OSPFv3 `ipsec`). The `ospf` plugin owns the block; interfaces outside the instance and VRF master devices are refused |
@@ -1608,9 +1617,7 @@ A block that breaks a rule is refused for that rule. A correct one is accepted o
 Linux with the kernel data plane. On another system the last check of the block
 refuses it with `network instance <name>: network instances need Linux`. The `vpp`
 backend is refused too. On a Linux kernel without VRF support, the refusal names
-the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`route-distinguisher`,
-`route-target`) is an unknown field, and the refusal names the keys an instance
-accepts. A router-global BGP key placed inside
+the missing option, `CONFIG_NET_VRF`. Any unrecognized key inside an instance is refused, naming the keys an instance accepts. A router-global BGP key placed inside
 `network instance <name> bgp` is diagnosed from the schema at top-level `bgp`,
 naming the full path, stating that the key runs in the default instance only,
 and giving the `delete` fix.
@@ -1618,6 +1625,10 @@ and giving the `delete` fix.
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment of /network/instance -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- augment of /network/instance -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- augment of /network/instance -->
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- augment of /network/instance for route-distinguisher and route-target -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef route-target, grouping route-target-policy -->
+<!-- source: internal/component/config/route_target_both.go -- ExpandRouteTargetBoth -->
+<!-- source: internal/core/networkinstance/l3vpn.go -- ParseL3VPNMap, ParseInstanceL3VPN -->
 <!-- source: internal/component/config/bgp_blocks.go -- BGPBlocks, WalkBGPBlocks -->
 <!-- source: internal/component/config/parser_default_only.go -- defaultOnlyInstanceKeyRefusal -->
 <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks -->

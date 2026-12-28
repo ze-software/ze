@@ -274,6 +274,10 @@ func pruneNodeEphemeral(node Node) bool {
 		return n.Ephemeral
 	case *ListNode:
 		return n.Ephemeral
+	case *BracketLeafListNode:
+		return n.Ephemeral
+	case *ValueOrArrayNode:
+		return n.Ephemeral
 	}
 	return false
 }

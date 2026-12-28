@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-28 {
+        description "Add typedef route-target and grouping route-target-policy.";
+    }
+
     revision 2026-12-25 {
         description "Add network-instance-label and network-instance-name, moved from ze-network-instance-conf.
                      Add network-instance to the listener grouping.";
@@ -1196,6 +1200,50 @@ module ze-types {
             pattern '(([02]:)?[0-9]+(\.[0-9]+)?|(1:)?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):[0-9]+';
         }
         description "Route Distinguisher (RFC 4364 Type 0, 1, or 2; supports asplain, RFC 5396 asdot, IPv4, and optional explicit type prefix)";
+    }
+
+    typedef route-target {
+        type string {
+            pattern '((target|rt|TARGET|RT):)?(([0-9]+(\.[0-9]+)?L?)|([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)):[0-9]+';
+        }
+        ze:validate "route-target";
+        description "BGP Route Target extended community (RFC 4360 Type 0, 1, or RFC 5668 Type 2; supports asplain, RFC 5396 asdot, IPv4, and optional target: or rt: prefix)";
+    }
+
+    grouping route-target-policy {
+        container route-target {
+            description "RFC 4364 Route Target import and export policy.";
+            ze:help "Route Target import and export policy.";
+
+            leaf-list import {
+                type route-target;
+                ze:validate "route-target";
+                description "Route Targets accepted when importing VPN routes into this instance.";
+                ze:help "Import Route Target(s) (<asn>:<n>, <asdot>:<n>, or <ipv4>:<n>).";
+            }
+
+            leaf-list export {
+                type route-target;
+                ze:validate "route-target";
+                description "Route Targets attached when exporting instance routes as VPN routes.";
+                ze:help "Export Route Target(s) (<asn>:<n>, <asdot>:<n>, or <ipv4>:<n>).";
+            }
+
+            leaf-list both {
+                type route-target;
+                ze:ephemeral;
+                ze:validate "route-target";
+                description "Shorthand configuring both import and export Route Targets; expanded into import and export lists on load, format, and commit.";
+                ze:help "Route Target(s) expanded into both import and export lists.";
+            }
+
+            leaf-list allow-ce {
+                type route-target;
+                ze:validate "route-target";
+                description "RFC 4364 Section 4.3.1 Route Targets permitted from CE BGP peers on export; when omitted, all CE Route Targets are stripped.";
+                ze:help "CE Route Target(s) preserved on VPN export.";
+            }
+        }
     }
 
     // IPC types

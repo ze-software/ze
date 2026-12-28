@@ -344,3 +344,44 @@ func TestLabelBindingJSONAndEventRegistration(t *testing.T) {
 		t.Fatalf("BindingReplayRequestEvent delivered %v, want emitted request", gotReplay)
 	}
 }
+
+// TestSourceL3VPNIsDistinctAndAccepted verifies SourceL3VPN is distinct from
+// existing protocol source IDs (1..5) and passes ValidateEntry on VRF OpPop and
+// ActionRemoveLabelSource entries.
+//
+// VALIDATES: spec-vrf-8b Phase 1 -- SourceL3VPN == 6 and valid VRF OpPop / cleanup entries.
+// PREVENTS: label-ownership collisions between L3VPN PE and LDP/RSVP-TE/OSPF/EPE.
+func TestSourceL3VPNIsDistinctAndAccepted(t *testing.T) {
+	if SourceL3VPN != 6 {
+		t.Fatalf("SourceL3VPN = %d, want 6", SourceL3VPN)
+	}
+	v4Pop := Entry{
+		Action:  ActionAdd,
+		Op:      OpPop,
+		InLabel: 100000,
+		FEC:     netip.MustParsePrefix("0.0.0.0/0"),
+		TableID: 1001,
+		Source:  SourceL3VPN,
+	}
+	if err := ValidateEntry(&v4Pop); err != nil {
+		t.Fatalf("ValidateEntry(v4Pop) = %v, want nil", err)
+	}
+	v6Pop := Entry{
+		Action:  ActionAdd,
+		Op:      OpPop,
+		InLabel: 100001,
+		FEC:     netip.MustParsePrefix("::/0"),
+		TableID: 1001,
+		Source:  SourceL3VPN,
+	}
+	if err := ValidateEntry(&v6Pop); err != nil {
+		t.Fatalf("ValidateEntry(v6Pop) = %v, want nil", err)
+	}
+	cleanup := Entry{
+		Action: ActionRemoveLabelSource,
+		Source: SourceL3VPN,
+	}
+	if err := ValidateEntry(&cleanup); err != nil {
+		t.Fatalf("ValidateEntry(cleanup) = %v, want nil", err)
+	}
+}

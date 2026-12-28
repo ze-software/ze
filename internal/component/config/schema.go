@@ -727,6 +727,7 @@ type BracketLeafListNode struct {
 	// Tree.AppendSequence.
 	Ordered      bool
 	rejectsEmpty bool // The reference source must see an explicit empty list.
+	Ephemeral    bool // ze:ephemeral -- present in schema, not persisted to config file
 	// ReplaceWhole marks this leaf-list as replacing an inherited value whole.
 	ReplaceWhole bool
 }
@@ -763,6 +764,7 @@ type ValueOrArrayNode struct {
 	// of deduplicating. See Tree.AppendSequence.
 	Ordered      bool
 	rejectsEmpty bool // The reference source must see an explicit empty list.
+	Ephemeral    bool // ze:ephemeral -- present in schema, not persisted to config file
 	// ReplaceWhole marks this leaf-list as replacing an inherited value whole.
 	ReplaceWhole bool
 }

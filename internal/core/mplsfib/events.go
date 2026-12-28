@@ -106,6 +106,9 @@ type Entry struct {
 	Source uint16
 }
 
+// SourceL3VPN identifies MPLS FIB entries installed by the BGP L3VPN PE controller.
+const SourceL3VPN uint16 = 6
+
 // EntryBatch is the payload of (mpls-fib, entry): a set of entries from one
 // producer applied together.
 type EntryBatch struct {

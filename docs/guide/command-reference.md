@@ -6386,7 +6386,7 @@ ze show routing rule '|' limit table tproxy  # rules targeting routing table tpr
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`, `interfaces`) |
+| `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`, `interfaces`, and optional `route-distinguisher`, `route-target-import`, `route-target-export`, `route-target-allow-ce` when configured) |
 | `show network instance \| limit name <name>` | read-only | Show one instance by name (default selector: `show network instance <name>`) |
 | `show network instance \| limit table <id>` | read-only | Show the instance of a kernel routing table |
 | `<verb> network instance <name> <command>` | that of the command | Run a command in one instance: `show network instance red rib` is `show rib` for `red`. Today `show rib` (including `connected`, `static`, `isis`, `ospf`, `bgp`, and `rpf`), `show`/`clear isis ...`, `show`/`clear`/`request ospf ...`, every BGP verb (`show`/`clear`/`request`/`monitor`/`update`/`create`/`delete`/`send` for BGP, peer, RIB, RPKI, IRR, route-server, and route-reflector commands), `show route`, `show route lookup <ip>`, and `show mtu host <address>` answer in an instance, and any other command is refused with the line to use in place |
@@ -6397,7 +6397,10 @@ of `default` are the configured interfaces that no instance lists, with each VLA
 under its device name (`eth0.100`) and both ends of a veth pair. The loopback is not
 listed. Those of a named instance are the ones the kernel has in it, so an interface
 that did not join is absent. `state` is `active`, or `failed` when the Linux device of
-the instance is missing or has another table. The command needs no `network` block in
+the instance is missing or has another table. When a named instance configures a
+`route-distinguisher` or `route-target` (`import`, `export`, `allow-ce`), those
+canonical fields appear on that instance's row; `default` and non-VPN instances omit
+them. The command needs no `network` block in
 the config, and refuses a filter value that no instance holds.
 
 ```
@@ -6406,7 +6409,8 @@ ze show network instance default             # default selector (same as | limit
 ze show network instance '|' limit table 254  # the instance of kernel table 254
 ```
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-cmd.yang -- show network instance -->
-<!-- source: internal/plugins/networkinstance/cmd_show.go -- commandDecls, pipeDecls, instanceView.rows -->
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- commandDecls, pipeDecls, instanceView.rows, buildNetworkInstanceRow -->
+<!-- source: internal/core/networkinstance/l3vpn.go -- ParseL3VPNMap -->
 
 ### Connected Routes
 

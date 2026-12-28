@@ -267,6 +267,10 @@ func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tre
 	warnPlaintextOnDisk(configPath, hashed)
 	warnWeakPassword(hashed)
 
+	if _, err := ExpandRouteTargetBoth(tree, schema); err != nil {
+		return nil, err
+	}
+
 	result, err := finalizeConfigLoad(tree, configPath, effectiveCLI)
 	if err != nil {
 		return nil, err

@@ -53,12 +53,17 @@ const (
 )
 
 // showNetworkInstanceRow is one row of `show network instance`. Interfaces is
-// never nil, so an instance with none answers an empty list.
+// never nil, so an instance with none answers an empty list. L3VPN fields
+// appear only when configured on that instance.
 type showNetworkInstanceRow struct {
-	Name       string   `json:"name"`
-	TableID    uint32   `json:"table-id"`
-	State      string   `json:"state"`
-	Interfaces []string `json:"interfaces"`
+	Name               string   `json:"name"`
+	TableID            uint32   `json:"table-id"`
+	State              string   `json:"state"`
+	Interfaces         []string `json:"interfaces"`
+	RouteDistinguisher string   `json:"route-distinguisher,omitempty"`
+	RouteTargetImport  []string `json:"route-target-import,omitempty"`
+	RouteTargetExport  []string `json:"route-target-export,omitempty"`
+	RouteTargetAllowCE []string `json:"route-target-allow-ce,omitempty"`
 }
 
 // instanceView is what `show network instance` reads of one config. The zero
@@ -71,6 +76,8 @@ type instanceView struct {
 	unassigned []string
 	// devices maps each configured interface to its kernel device.
 	devices map[string]ni.InterfaceDevice
+	// l3vpn holds optional RD/RT policies keyed by canonical instance name.
+	l3vpn map[string]ni.InstanceL3VPN
 	// kernel reads the links of the kernel. It MUST be set when instances holds a
 	// named instance, and nothing calls it otherwise.
 	kernel kernelReader
@@ -84,10 +91,15 @@ func newInstanceView(instances *ni.Registry, root map[string]any) (instanceView,
 		return instanceView{}, opererr.Wrap(err, "the interfaces of the network instances could not be read",
 			"the compiled interface schema is unavailable", "ze doctor")
 	}
+	l3vpn, err := ni.ParseL3VPNMap(root)
+	if err != nil {
+		return instanceView{}, err
+	}
 	return instanceView{
 		instances:  instances,
 		unassigned: ni.UnassignedInterfaces(instances, root, kinds),
 		devices:    ni.InterfaceDevices(root, kinds),
+		l3vpn:      l3vpn,
 		kernel:     readKernelLinks,
 	}, nil
 }
@@ -250,14 +262,36 @@ func (v instanceView) rows(pipe []sdk.PipeOperation) ([]showNetworkInstanceRow, 
 			}
 			interfaces = members
 		}
-		rows = append(rows, showNetworkInstanceRow{
-			Name:       instances[i].Name,
-			TableID:    instances[i].TableID,
-			State:      state,
-			Interfaces: append([]string{}, interfaces...),
-		})
+		rows = append(rows, buildNetworkInstanceRow(instances[i], state, interfaces, v.l3vpn))
 	}
 	return rows, nil
+}
+
+func buildNetworkInstanceRow(inst ni.Instance, state string, interfaces []string, l3vpn map[string]ni.InstanceL3VPN) showNetworkInstanceRow {
+	row := showNetworkInstanceRow{
+		Name:       inst.Name,
+		TableID:    inst.TableID,
+		State:      state,
+		Interfaces: append([]string{}, interfaces...),
+	}
+	if inst.Name == ni.DefaultName {
+		return row
+	}
+	cfg, ok := l3vpn[inst.Name]
+	if !ok {
+		return row
+	}
+	row.RouteDistinguisher = cfg.RouteDistinguisher
+	if len(cfg.RouteTargets.Import) > 0 {
+		row.RouteTargetImport = slices.Clone(cfg.RouteTargets.Import)
+	}
+	if len(cfg.RouteTargets.Export) > 0 {
+		row.RouteTargetExport = slices.Clone(cfg.RouteTargets.Export)
+	}
+	if len(cfg.RouteTargets.AllowCE) > 0 {
+		row.RouteTargetAllowCE = slices.Clone(cfg.RouteTargets.AllowCE)
+	}
+	return row
 }
 
 // kernelInstances reads the kernel when filter admits a named instance, and
@@ -314,6 +348,10 @@ func rowsOnVPP(instances *ni.Registry, root map[string]any, kinds []string, pipe
 		return nil, err
 	}
 	if err := refuseUnknownTable(all, filter); err != nil {
+		return nil, err
+	}
+	l3vpn, err := ni.ParseL3VPNMap(root)
+	if err != nil {
 		return nil, err
 	}
 	unassigned := ni.UnassignedInterfaces(instances, root, kinds)
@@ -376,12 +414,7 @@ func rowsOnVPP(instances *ni.Registry, root map[string]any, kinds []string, pipe
 			}
 			interfaces = byTable[all[i].TableID]
 		}
-		rows = append(rows, showNetworkInstanceRow{
-			Name:       all[i].Name,
-			TableID:    all[i].TableID,
-			State:      state,
-			Interfaces: append([]string{}, interfaces...),
-		})
+		rows = append(rows, buildNetworkInstanceRow(all[i], state, interfaces, l3vpn))
 	}
 	return rows, nil
 }

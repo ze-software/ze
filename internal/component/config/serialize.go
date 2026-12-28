@@ -137,9 +137,15 @@ func (f Form) canInlineContainer(tree *Tree, node *ContainerNode) bool {
 		_, held := multiLeafText(tree, name)
 		return held
 	case *BracketLeafListNode:
+		if child.Ephemeral {
+			return false
+		}
 		_, held := bracketBody(tree, name)
 		return held
 	case *ValueOrArrayNode:
+		if child.Ephemeral {
+			return false
+		}
 		_, present := tree.multiValues[name]
 		return present
 	case *ListNode:
@@ -308,6 +314,10 @@ func childPrints(child Node, extraValue bool) bool {
 		return !n.Ephemeral
 	case *ListNode:
 		return !n.Ephemeral
+	case *BracketLeafListNode:
+		return !n.Ephemeral
+	case *ValueOrArrayNode:
+		return !n.Ephemeral
 	}
 	return true
 }
@@ -462,6 +472,9 @@ func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool
 			return true
 		}
 	case *BracketLeafListNode:
+		if n.Ephemeral {
+			return false
+		}
 		if body, ok := bracketBody(tree, name); ok {
 			b.Str(" ")
 			b.Str(name)
@@ -471,6 +484,9 @@ func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool
 			return true
 		}
 	case *ValueOrArrayNode:
+		if n.Ephemeral {
+			return false
+		}
 		if items, present := tree.multiValues[name]; present {
 			b.Str(" ")
 			b.Str(name)
@@ -692,9 +708,15 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 		}
 
 	case *BracketLeafListNode:
+		if n.Ephemeral {
+			break
+		}
 		serializeBracketLeafList(b, tree, name, prefix)
 
 	case *ValueOrArrayNode:
+		if n.Ephemeral {
+			break
+		}
 		// Direct access: caller holds tree.mu.RLock, calling GetSlice
 		// would recursively RLock the same mutex (unsafe per Go docs).
 		if items, present := tree.multiValues[name]; present {

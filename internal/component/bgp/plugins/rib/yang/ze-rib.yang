@@ -13,6 +13,11 @@ module ze-rib {
          Tracks Adj-RIB-In (routes from peers) and Adj-RIB-Out (routes to peers).
          Supports ADD-PATH (RFC 7911) with per-path-id storage.";
 
+    revision 2026-12-28 {
+        description
+          "Augment /network-instance:network/network-instance:instance with optional route-distinguisher and uses zt:route-target-policy.";
+    }
+
     revision 2026-12-26 {
         description
           "Augment /network-instance:network/network-instance:instance/bgp:bgp and its group and peer scopes with grouping rib-settings while keeping read-only container rib top-level only.";
@@ -335,6 +340,16 @@ module ze-rib {
 
     augment "/network-instance:network/network-instance:instance/bgp:bgp" {
         uses rib-settings;
+    }
+
+    augment "/network-instance:network/network-instance:instance" {
+        leaf route-distinguisher {
+            type zt:route-distinguisher;
+            description "RFC 4364 Route Distinguisher for this network instance's L3VPN routes.";
+            ze:help "Route Distinguisher (<asn>:<n>, <asdot>:<n>, or <ipv4>:<n>).";
+        }
+
+        uses zt:route-target-policy;
     }
 
     augment "/bgp:bgp" {

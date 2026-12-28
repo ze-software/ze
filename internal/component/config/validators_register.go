@@ -50,4 +50,5 @@ func RegisterValidators(reg *yang.ValidatorRegistry) {
 	reg.Register("crash-memory-image", crashMemoryImageValidator())
 	reg.Register("update-trusted-key", UpdateTrustedKeyValidator())
 	reg.Register("log-subsystem", LogSubsystemValidator())
+	reg.Register("route-target", RouteTargetValidator())
 }

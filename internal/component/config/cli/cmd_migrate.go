@@ -386,6 +386,9 @@ func configMigrateBytes(data []byte, inputPath, outputForm string) (migratedConf
 	if err != nil {
 		return migratedConfig{}, err
 	}
+	if _, err := config.ExpandRouteTargetBoth(result.Tree, schema); err != nil {
+		return migratedConfig{}, err
+	}
 
 	// Serialize in the requested output form (default: set).
 	// Both printers write each ze:sensitive key in the $9$ form, as fmt does.

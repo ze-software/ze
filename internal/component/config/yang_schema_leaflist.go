@@ -84,6 +84,7 @@ func (b *schemaBuilder) yangToBracketLeafList(cursor yang.Cursor, path string) *
 		FractionDigits: value.FractionDigits, Constraint: value.Constraint,
 		Ordered:      getOrderedExtension(entry),
 		rejectsEmpty: yang.RejectsEmptyLeafList(cursor),
+		Ephemeral:    hasEphemeralExtension(entry),
 		ReplaceWhole: hasReplaceWholeExtension(entry),
 	}
 }
@@ -98,6 +99,7 @@ func (b *schemaBuilder) yangToValueOrArray(cursor yang.Cursor, path string) *Val
 		FractionDigits: value.FractionDigits, Constraint: value.Constraint,
 		Ordered:      getOrderedExtension(entry),
 		rejectsEmpty: yang.RejectsEmptyLeafList(cursor),
+		Ephemeral:    hasEphemeralExtension(entry),
 		ReplaceWhole: hasReplaceWholeExtension(entry),
 	}
 }

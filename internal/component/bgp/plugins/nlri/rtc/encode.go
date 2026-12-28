@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -131,25 +131,11 @@ func parseMembership(args []string) (*RTC, error) {
 // RFC 4360 Section 4: "The value of the high-order octet of the Type field for
 // the Route Target Community can be 0x00, 0x01, or 0x02. The value of the
 // low-order octet of the Type field for this community is 0x02." Both octets
-// are checked.
+// are enforced by attribute.ParseRouteTarget.
 func parseRouteTarget(value string) (routeTarget, error) {
-	spelling := value
-	if !strings.HasPrefix(strings.ToLower(value), "target:") {
-		spelling = "target:" + value
-	}
-	communities, _, err := route.ParseExtendedCommunities([]string{spelling})
+	community, err := attribute.ParseRouteTarget(value)
 	if err != nil {
 		return routeTarget{}, fmt.Errorf("%w: %q: %w", errRTCRouteTarget, value, err)
-	}
-	if len(communities) != 1 {
-		return routeTarget{}, fmt.Errorf("%w: %q", errRTCRouteTarget, value)
-	}
-	community := communities[0]
-	if community[0] > 0x02 {
-		return routeTarget{}, fmt.Errorf("%w: %q", errRTCRouteTarget, value)
-	}
-	if community[1] != 0x02 {
-		return routeTarget{}, fmt.Errorf("%w: %q", errRTCRouteTarget, value)
 	}
 	rt := routeTarget{Type: binary.BigEndian.Uint16(community[:2])}
 	copy(rt.Value[:], community[2:])

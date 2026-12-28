@@ -245,6 +245,9 @@ func (f Form) serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *Me
 		}
 
 	case *BracketLeafListNode:
+		if n.Ephemeral {
+			break
+		}
 		if body, ok := bracketBody(tree, name); ok {
 			writeAnnotatedLeafGutter(b, meta, name, columns)
 			b.Str(prefix)
@@ -261,6 +264,9 @@ func (f Form) serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *Me
 		}
 
 	case *ValueOrArrayNode:
+		if n.Ephemeral {
+			break
+		}
 		// Direct access: caller holds tree.mu.RLock via serializeAnnotatedTree.
 		if items, present := tree.multiValues[name]; present {
 			// Same form as the plain hierarchical serializer: bare members
@@ -795,6 +801,9 @@ func serializeAnnotatedSetChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 		}
 
 	case *BracketLeafListNode:
+		if n.Ephemeral {
+			return
+		}
 		if body, ok := bracketBody(tree, name); ok {
 			writeAnnotatedLeafGutter(b, meta, name, columns)
 			b.Str(setOrNop(tree, name)).Str(path).Str(" [ ").Str(body).Str(" ]\n")
@@ -807,6 +816,9 @@ func serializeAnnotatedSetChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 		}
 
 	case *ValueOrArrayNode:
+		if n.Ephemeral {
+			return
+		}
 		if items, present := tree.multiValues[name]; present {
 			if len(items) == 0 {
 				writeAnnotatedLeafGutter(b, meta, name, columns)
