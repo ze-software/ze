@@ -1,0 +1,406 @@
+Ze-Reviewed-Against: charm.land/fantasy v0.48.6
+
+Licensed under the Apache License, Version 2.0 (matching charm.land/fantasy).
+
+Upstream pull request: none opened yet.
+
+Narrow charm.land/fantasy's SDK client construction and optional cloud/compression
+imports to trim unused code from compiled Ze binaries:
+
+1. Construct only openai.ChatCompletionService or responses.ResponseService
+   instead of openai.NewClient, and anthropic.MessageService instead of
+   anthropic.NewClient, so Go's linker can dead-code-eliminate the unused
+   OpenAI/Anthropic services even when reflect.Value.MethodByName is linked.
+2. Omit the unused AWS Bedrock and Google Vertex cloud SDK imports in the
+   Anthropic provider (returning an error if WithBedrock or WithVertex is used).
+3. Stub brotliForWire in the OpenAI request compressor so the go-brrr Brotli
+   encoder table is not linked (gzip and uncompressed fallback remain active).
+
+Design: docs/contributing/patching-the-standard-library.md, "Patching a
+vendored module". Deliver through ./le setup install and commit its vendor
+result.
+
+diff --git a/vendor/charm.land/fantasy/providers/anthropic/anthropic.go b/vendor/charm.land/fantasy/providers/anthropic/anthropic.go
+index fc32a2fe82..b8760860f0 100644
+--- a/vendor/charm.land/fantasy/providers/anthropic/anthropic.go
++++ b/vendor/charm.land/fantasy/providers/anthropic/anthropic.go
+@@ -20,12 +20,8 @@ import (
+ 	"charm.land/fantasy/object"
+ 	"charm.land/fantasy/providers/internal/httpheaders"
+ 	"github.com/anthropics/anthropic-sdk-go"
+-	"github.com/anthropics/anthropic-sdk-go/bedrock"
+ 	"github.com/anthropics/anthropic-sdk-go/option"
+ 	"github.com/anthropics/anthropic-sdk-go/packages/param"
+-	"github.com/anthropics/anthropic-sdk-go/vertex"
+-	"github.com/aws/aws-sdk-go-v2/config"
+-	"golang.org/x/oauth2/google"
+ )
+ 
+ // betaRequestOptions converts beta flag strings into request
+@@ -273,7 +269,7 @@ func WithObjectMode(om fantasy.ObjectMode) Option {
+ 	}
+ }
+ 
+-func (a *provider) LanguageModel(ctx context.Context, modelID string) (fantasy.LanguageModel, error) {
++func (a *provider) LanguageModel(_ context.Context, modelID string) (fantasy.LanguageModel, error) {
+ 	clientOptions := make([]option.RequestOption, 0, 5+len(a.options.headers))
+ 	clientOptions = append(clientOptions, option.WithMaxRetries(0))
+ 
+@@ -292,66 +288,30 @@ func (a *provider) LanguageModel(ctx context.Context, modelID string) (fantasy.L
+ 		clientOptions = append(clientOptions, option.WithHTTPClient(a.options.client))
+ 	}
+ 	if a.options.vertexProject != "" && a.options.vertexLocation != "" {
+-		var credentials *google.Credentials
+-		if a.options.skipAuth {
+-			credentials = &google.Credentials{TokenSource: &googleDummyTokenSource{}}
+-		} else {
+-			var err error
+-			credentials, err = google.FindDefaultCredentials(ctx, VertexAuthScope)
+-			if err != nil {
+-				return nil, err
+-			}
+-		}
+-
+-		clientOptions = append(
+-			clientOptions,
+-			vertex.WithCredentials(
+-				ctx,
+-				a.options.vertexLocation,
+-				a.options.vertexProject,
+-				credentials,
+-			),
+-		)
++		return nil, errors.New("anthropic: vertex is not enabled in this build")
+ 	}
+ 	if a.options.useBedrock {
+-		if a.options.skipAuth || a.options.apiKey != "" {
+-			clientOptions = append(
+-				clientOptions,
+-				bedrock.WithConfig(bedrockBasicAuthConfig(a.options.apiKey, a.options.bedrockRegion)),
+-			)
+-		} else {
+-			if cfg, err := config.LoadDefaultConfig(ctx); err == nil {
+-				// The upstream Anthropic SDK prioritizes a BearerAuthTokenProvider
+-				// over SigV4 credentials. When using AWS SSO, the default config
+-				// populates both, causing the SSO bearer token to be sent to
+-				// Bedrock, which rejects it ("Invalid API Key format"). Clear
+-				// the provider so the SDK falls back to SigV4 signing.
+-				// AWS_BEARER_TOKEN_BEDROCK is still honored by bedrock.WithConfig
+-				// when the provider is nil.
+-				cfg.BearerAuthTokenProvider = nil
+-				cfg.Region = cmp.Or(a.options.bedrockRegion, cfg.Region)
+-				clientOptions = append(
+-					clientOptions,
+-					bedrock.WithConfig(cfg),
+-				)
+-			}
+-		}
+-		if a.options.baseURL != "" {
+-			clientOptions = append(clientOptions, option.WithBaseURL(a.options.baseURL))
+-		}
++		return nil, errors.New("anthropic: bedrock is not enabled in this build")
++	}
++	var defaults []option.RequestOption
++	if option.HasWithoutEnvironmentDefaults(clientOptions) {
++		defaults = []option.RequestOption{option.WithEnvironmentProduction()}
++	} else {
++		defaults = anthropic.DefaultClientOptions()
+ 	}
++	messages := anthropic.NewMessageService(append(defaults, clientOptions...)...)
+ 	return languageModel{
+ 		modelID:  modelID,
+ 		provider: a.options.name,
+ 		options:  a.options,
+-		client:   anthropic.NewClient(clientOptions...),
++		messages: messages,
+ 	}, nil
+ }
+ 
+ type languageModel struct {
+ 	provider string
+ 	modelID  string
+-	client   anthropic.Client
++	messages anthropic.MessageService
+ 	options  options
+ }
+ 
+@@ -1326,7 +1286,7 @@ func (a languageModel) Generate(ctx context.Context, call fantasy.Call) (*fantas
+ 	}
+ 	reqOpts := buildRequestOptions(call, rawTools, betaFlags)
+ 
+-	response, err := a.client.Messages.New(ctx, *params, reqOpts...)
++	response, err := a.messages.New(ctx, *params, reqOpts...)
+ 	if err != nil {
+ 		return nil, toProviderErr(err)
+ 	}
+@@ -1465,7 +1425,7 @@ func (a languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
+ 
+ 	reqOpts := buildRequestOptions(call, rawTools, betaFlags)
+ 
+-	stream := a.client.Messages.NewStreaming(ctx, *params, reqOpts...)
++	stream := a.messages.NewStreaming(ctx, *params, reqOpts...)
+ 	acc := anthropic.Message{}
+ 	return func(yield func(fantasy.StreamPart) bool) {
+ 		var receivedAt time.Time
+diff --git a/vendor/charm.land/fantasy/providers/anthropic/bedrock.go b/vendor/charm.land/fantasy/providers/anthropic/bedrock.go
+index b8ac35e6ed..45872267b4 100644
+--- a/vendor/charm.land/fantasy/providers/anthropic/bedrock.go
++++ b/vendor/charm.land/fantasy/providers/anthropic/bedrock.go
+@@ -1,15 +1,3 @@
+ package anthropic
+ 
+-import (
+-	"cmp"
+-
+-	"github.com/aws/aws-sdk-go-v2/aws"
+-	"github.com/aws/smithy-go/auth/bearer"
+-)
+-
+-func bedrockBasicAuthConfig(apiKey string, region string) aws.Config {
+-	return aws.Config{
+-		Region:                  cmp.Or(region, "us-east-1"),
+-		BearerAuthTokenProvider: bearer.StaticTokenProvider{Token: bearer.Token{Value: apiKey}},
+-	}
+-}
++// Bedrock helpers omitted when the AWS Bedrock backend is disabled in Ze.
+diff --git a/vendor/charm.land/fantasy/providers/anthropic/google.go b/vendor/charm.land/fantasy/providers/anthropic/google.go
+index a4e4ece329..09de76daf3 100644
+--- a/vendor/charm.land/fantasy/providers/anthropic/google.go
++++ b/vendor/charm.land/fantasy/providers/anthropic/google.go
+@@ -1,11 +1,3 @@
+ package anthropic
+ 
+-import (
+-	"golang.org/x/oauth2"
+-)
+-
+-type googleDummyTokenSource struct{}
+-
+-func (googleDummyTokenSource) Token() (*oauth2.Token, error) {
+-	return &oauth2.Token{AccessToken: "dummy-token"}, nil
+-}
++// Vertex/Google OAuth helpers omitted when the Vertex backend is disabled in Ze.
+diff --git a/vendor/charm.land/fantasy/providers/openai/language_model.go b/vendor/charm.land/fantasy/providers/openai/language_model.go
+index ed0763eedd..d025819d58 100644
+--- a/vendor/charm.land/fantasy/providers/openai/language_model.go
++++ b/vendor/charm.land/fantasy/providers/openai/language_model.go
+@@ -27,7 +27,7 @@ import (
+ type languageModel struct {
+ 	provider                   string
+ 	modelID                    string
+-	client                     openai.Client
++	completions                openai.ChatCompletionService
+ 	objectMode                 fantasy.ObjectMode
+ 	prepareCallFunc            LanguageModelPrepareCallFunc
+ 	mapFinishReasonFunc        LanguageModelMapFinishReasonFunc
+@@ -114,11 +114,11 @@ func WithLanguageModelObjectMode(om fantasy.ObjectMode) LanguageModelOption {
+ 	}
+ }
+ 
+-func newLanguageModel(modelID string, provider string, client openai.Client, opts ...LanguageModelOption) languageModel {
++func newLanguageModel(modelID string, provider string, completions openai.ChatCompletionService, opts ...LanguageModelOption) languageModel {
+ 	model := languageModel{
+ 		modelID:                    modelID,
+ 		provider:                   provider,
+-		client:                     client,
++		completions:                completions,
+ 		objectMode:                 fantasy.ObjectModeAuto,
+ 		prepareCallFunc:            DefaultPrepareCallFunc,
+ 		mapFinishReasonFunc:        DefaultMapFinishReasonFunc,
+@@ -370,7 +370,7 @@ func (o languageModel) Generate(ctx context.Context, call fantasy.Call) (*fantas
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	response, err := o.client.Chat.Completions.New(ctx, *params, capture.requestOptions(o.headerFunc, append(callUARequestOptions(call), callHeadersRequestOptions(call)...))...)
++	response, err := o.completions.New(ctx, *params, capture.requestOptions(o.headerFunc, append(callUARequestOptions(call), callHeadersRequestOptions(call)...))...)
+ 	if err != nil {
+ 		return nil, toProviderErr(err)
+ 	}
+@@ -463,7 +463,7 @@ func (o languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
+ 		IncludeUsage: openai.Bool(true),
+ 	}
+ 
+-	stream := o.client.Chat.Completions.NewStreaming(ctx, *params, capture.requestOptions(o.headerFunc, append(callUARequestOptions(call), callHeadersRequestOptions(call)...))...)
++	stream := o.completions.NewStreaming(ctx, *params, capture.requestOptions(o.headerFunc, append(callUARequestOptions(call), callHeadersRequestOptions(call)...))...)
+ 	isActiveText := false
+ 	toolCalls := make(map[int64]streamToolCall)
+ 
+@@ -953,7 +953,7 @@ func (o languageModel) generateObjectWithJSONMode(ctx context.Context, call fant
+ 		},
+ 	}
+ 
+-	response, err := o.client.Chat.Completions.New(ctx, *params, append(objectCallUARequestOptions(call), objectCallHeadersRequestOptions(call)...)...)
++	response, err := o.completions.New(ctx, *params, append(objectCallUARequestOptions(call), objectCallHeadersRequestOptions(call)...)...)
+ 	if err != nil {
+ 		return nil, toProviderErr(err)
+ 	}
+@@ -1037,7 +1037,7 @@ func (o languageModel) streamObjectWithJSONMode(ctx context.Context, call fantas
+ 		IncludeUsage: openai.Bool(true),
+ 	}
+ 
+-	stream := o.client.Chat.Completions.NewStreaming(ctx, *params, append(objectCallUARequestOptions(call), objectCallHeadersRequestOptions(call)...)...)
++	stream := o.completions.NewStreaming(ctx, *params, append(objectCallUARequestOptions(call), objectCallHeadersRequestOptions(call)...)...)
+ 
+ 	return func(yield func(fantasy.ObjectStreamPart) bool) {
+ 		if len(warnings) > 0 {
+diff --git a/vendor/charm.land/fantasy/providers/openai/openai.go b/vendor/charm.land/fantasy/providers/openai/openai.go
+index 8b9b93fc28..b0b829f3d4 100644
+--- a/vendor/charm.land/fantasy/providers/openai/openai.go
++++ b/vendor/charm.land/fantasy/providers/openai/openai.go
+@@ -10,6 +10,7 @@ import (
+ 	"charm.land/fantasy/providers/internal/httpheaders"
+ 	"github.com/charmbracelet/openai-go"
+ 	"github.com/charmbracelet/openai-go/option"
++	"github.com/charmbracelet/openai-go/responses"
+ )
+ 
+ const (
+@@ -197,27 +198,29 @@ func (o *provider) LanguageModel(_ context.Context, modelID string) (fantasy.Lan
+ 
+ 	openaiClientOptions = append(openaiClientOptions, o.options.sdkOptions...)
+ 
+-	client := openai.NewClient(openaiClientOptions...)
++	// Construct only the service this model uses so openai.NewClient does not
++	// retain all 25 sub-services when MethodByName disables linker method pruning.
++	clientOpts := append(openai.DefaultClientOptions(), openaiClientOptions...)
+ 
+ 	if o.options.useResponsesAPI && o.isResponsesModel(modelID) {
+ 		// Not supported for responses API
+ 		objectMode := o.options.objectMode
+ 		if objectMode == fantasy.ObjectModeJSON {
+ 			objectMode = fantasy.ObjectModeAuto
+ 		}
+ 		// The responses language model has its own parameter and usage
+ 		// handling; of the language model options, only the header hook
+ 		// is shared with the chat completions model.
+-		return newResponsesLanguageModel(modelID, o.options.name, client, objectMode, languageModelHeaderFunc(o.options.languageModelOptions)), nil
++		return newResponsesLanguageModel(modelID, o.options.name, responses.NewResponseService(clientOpts...), objectMode, languageModelHeaderFunc(o.options.languageModelOptions)), nil
+ 	}
+ 
+ 	languageModelOptions := append([]LanguageModelOption{}, o.options.languageModelOptions...)
+ 	languageModelOptions = append(languageModelOptions, WithLanguageModelObjectMode(o.options.objectMode))
+ 
+ 	return newLanguageModel(
+ 		modelID,
+ 		o.options.name,
+-		client,
++		openai.NewChatCompletionService(clientOpts...),
+ 		languageModelOptions...,
+ 	), nil
+ }
+diff --git a/vendor/charm.land/fantasy/providers/openai/request_compression.go b/vendor/charm.land/fantasy/providers/openai/request_compression.go
+index 76b87335f7..b585b97dfe 100644
+--- a/vendor/charm.land/fantasy/providers/openai/request_compression.go
++++ b/vendor/charm.land/fantasy/providers/openai/request_compression.go
+@@ -10,7 +10,6 @@ import (
+ 	"time"
+ 
+ 	"github.com/charmbracelet/openai-go/option"
+-	brrr "github.com/molecule-man/go-brrr"
+ )
+ 
+ // Request compression is for clients that re-upload a whole conversation on
+@@ -29,10 +28,6 @@ const (
+ 	// the critical path of every request.
+ 	requestCompressionGzipLevel = 6
+ 
+-	// requestCompressionBrotliLevel balances compression ratio against latency
+-	// on the critical path of every request.
+-	requestCompressionBrotliLevel = 4
+-
+ 	// sdkDefaultResponseHeaderTimeout mirrors the SDK's own default client
+ 	// (openai-go default_http_client.go) so that enabling compression
+ 	// without supplying a client changes nothing about how requests fail
+@@ -293,15 +288,10 @@ func gzipForWire(body []byte) ([]byte, bool) {
+ 	return buf.Bytes(), true
+ }
+ 
+-// brotliForWire is the same judgment for brotli. The one-shot API feeds the
+-// encoder the exact input size as its SizeHint, so no writer or pooled
+-// buffer is needed for a body that is already in memory.
+-func brotliForWire(body []byte) ([]byte, bool) {
+-	out, err := brrr.Compress(body, requestCompressionBrotliLevel)
+-	if err != nil || len(out) >= len(body) {
+-		return nil, false
+-	}
+-	return out, true
++// brotliForWire falls back to gzip/uncompressed without linking the go-brrr
++// encoder table.
++func brotliForWire([]byte) ([]byte, bool) {
++	return nil, false
+ }
+ 
+ // requestWithBody rebuilds req around a body the caller already holds. The
+diff --git a/vendor/charm.land/fantasy/providers/openai/responses_language_model.go b/vendor/charm.land/fantasy/providers/openai/responses_language_model.go
+index 365a103c9c..47048f1c72 100644
+--- a/vendor/charm.land/fantasy/providers/openai/responses_language_model.go
++++ b/vendor/charm.land/fantasy/providers/openai/responses_language_model.go
+@@ -16,29 +16,28 @@ import (
+ 	"charm.land/fantasy"
+ 	"charm.land/fantasy/object"
+ 	"charm.land/fantasy/schema"
+-	"github.com/charmbracelet/openai-go"
+ 	"github.com/charmbracelet/openai-go/packages/param"
+ 	"github.com/charmbracelet/openai-go/responses"
+ 	"github.com/charmbracelet/openai-go/shared"
+ 	"github.com/google/uuid"
+ )
+ 
+ const topLogprobsMax = 20
+ 
+ type responsesLanguageModel struct {
+ 	provider   string
+ 	modelID    string
+-	client     openai.Client
++	responses  responses.ResponseService
+ 	objectMode fantasy.ObjectMode
+ 	headerFunc LanguageModelHeaderFunc
+ }
+ 
+ // newResponsesLanguageModel implements a responses api model.
+-func newResponsesLanguageModel(modelID string, provider string, client openai.Client, objectMode fantasy.ObjectMode, headerFunc LanguageModelHeaderFunc) responsesLanguageModel {
++func newResponsesLanguageModel(modelID string, provider string, respSvc responses.ResponseService, objectMode fantasy.ObjectMode, headerFunc LanguageModelHeaderFunc) responsesLanguageModel {
+ 	return responsesLanguageModel{
+ 		modelID:    modelID,
+ 		provider:   provider,
+-		client:     client,
++		responses:  respSvc,
+ 		objectMode: objectMode,
+ 		headerFunc: headerFunc,
+ 	}
+@@ -736,7 +735,7 @@ func (o responsesLanguageModel) Generate(ctx context.Context, call fantasy.Call)
+ 		return nil, err
+ 	}
+ 
+-	response, err := o.client.Responses.New(ctx, *params, capture.requestOptions(o.headerFunc, append(callUARequestOptions(call), callHeadersRequestOptions(call)...))...)
++	response, err := o.responses.New(ctx, *params, capture.requestOptions(o.headerFunc, append(callUARequestOptions(call), callHeadersRequestOptions(call)...))...)
+ 	if err != nil {
+ 		return nil, toProviderErr(err)
+ 	}
+@@ -930,7 +929,7 @@ func (o responsesLanguageModel) Stream(ctx context.Context, call fantasy.Call) (
+ 		return nil, err
+ 	}
+ 
+-	stream := o.client.Responses.NewStreaming(ctx, *params, capture.requestOptions(o.headerFunc, append(callUARequestOptions(call), callHeadersRequestOptions(call)...))...)
++	stream := o.responses.NewStreaming(ctx, *params, capture.requestOptions(o.headerFunc, append(callUARequestOptions(call), callHeadersRequestOptions(call)...))...)
+ 
+ 	finishReason := fantasy.FinishReasonUnknown
+ 	var usage fantasy.Usage
+@@ -1464,7 +1463,7 @@ func (o responsesLanguageModel) generateObjectWithJSONMode(ctx context.Context,
+ 
+ 	// Make request
+ 	capture := responseCapture{}
+-	response, err := o.client.Responses.New(ctx, *params, capture.requestOptions(o.headerFunc, append(objectCallUARequestOptions(call), objectCallHeadersRequestOptions(call)...))...)
++	response, err := o.responses.New(ctx, *params, capture.requestOptions(o.headerFunc, append(objectCallUARequestOptions(call), objectCallHeadersRequestOptions(call)...))...)
+ 	if err != nil {
+ 		return nil, toProviderErr(err)
+ 	}
+@@ -1567,7 +1566,7 @@ func (o responsesLanguageModel) streamObjectWithJSONMode(ctx context.Context, ca
+ 	}
+ 
+ 	capture := responseCapture{}
+-	stream := o.client.Responses.NewStreaming(ctx, *params, capture.requestOptions(o.headerFunc, append(objectCallUARequestOptions(call), objectCallHeadersRequestOptions(call)...))...)
++	stream := o.responses.NewStreaming(ctx, *params, capture.requestOptions(o.headerFunc, append(objectCallUARequestOptions(call), objectCallHeadersRequestOptions(call)...))...)
+ 
+ 	return func(yield func(fantasy.ObjectStreamPart) bool) {
+ 		if len(warnings) > 0 {

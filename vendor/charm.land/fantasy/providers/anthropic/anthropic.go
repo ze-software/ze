@@ -20,12 +20,8 @@ import (
 	"charm.land/fantasy/object"
 	"charm.land/fantasy/providers/internal/httpheaders"
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/bedrock"
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/anthropics/anthropic-sdk-go/packages/param"
-	"github.com/anthropics/anthropic-sdk-go/vertex"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"golang.org/x/oauth2/google"
 )
 
 // betaRequestOptions converts beta flag strings into request
@@ -273,7 +269,7 @@ func WithObjectMode(om fantasy.ObjectMode) Option {
 	}
 }
 
-func (a *provider) LanguageModel(ctx context.Context, modelID string) (fantasy.LanguageModel, error) {
+func (a *provider) LanguageModel(_ context.Context, modelID string) (fantasy.LanguageModel, error) {
 	clientOptions := make([]option.RequestOption, 0, 5+len(a.options.headers))
 	clientOptions = append(clientOptions, option.WithMaxRetries(0))
 
@@ -292,66 +288,30 @@ func (a *provider) LanguageModel(ctx context.Context, modelID string) (fantasy.L
 		clientOptions = append(clientOptions, option.WithHTTPClient(a.options.client))
 	}
 	if a.options.vertexProject != "" && a.options.vertexLocation != "" {
-		var credentials *google.Credentials
-		if a.options.skipAuth {
-			credentials = &google.Credentials{TokenSource: &googleDummyTokenSource{}}
-		} else {
-			var err error
-			credentials, err = google.FindDefaultCredentials(ctx, VertexAuthScope)
-			if err != nil {
-				return nil, err
-			}
-		}
-
-		clientOptions = append(
-			clientOptions,
-			vertex.WithCredentials(
-				ctx,
-				a.options.vertexLocation,
-				a.options.vertexProject,
-				credentials,
-			),
-		)
+		return nil, errors.New("anthropic: vertex is not enabled in this build")
 	}
 	if a.options.useBedrock {
-		if a.options.skipAuth || a.options.apiKey != "" {
-			clientOptions = append(
-				clientOptions,
-				bedrock.WithConfig(bedrockBasicAuthConfig(a.options.apiKey, a.options.bedrockRegion)),
-			)
-		} else {
-			if cfg, err := config.LoadDefaultConfig(ctx); err == nil {
-				// The upstream Anthropic SDK prioritizes a BearerAuthTokenProvider
-				// over SigV4 credentials. When using AWS SSO, the default config
-				// populates both, causing the SSO bearer token to be sent to
-				// Bedrock, which rejects it ("Invalid API Key format"). Clear
-				// the provider so the SDK falls back to SigV4 signing.
-				// AWS_BEARER_TOKEN_BEDROCK is still honored by bedrock.WithConfig
-				// when the provider is nil.
-				cfg.BearerAuthTokenProvider = nil
-				cfg.Region = cmp.Or(a.options.bedrockRegion, cfg.Region)
-				clientOptions = append(
-					clientOptions,
-					bedrock.WithConfig(cfg),
-				)
-			}
-		}
-		if a.options.baseURL != "" {
-			clientOptions = append(clientOptions, option.WithBaseURL(a.options.baseURL))
-		}
+		return nil, errors.New("anthropic: bedrock is not enabled in this build")
 	}
+	var defaults []option.RequestOption
+	if option.HasWithoutEnvironmentDefaults(clientOptions) {
+		defaults = []option.RequestOption{option.WithEnvironmentProduction()}
+	} else {
+		defaults = anthropic.DefaultClientOptions()
+	}
+	messages := anthropic.NewMessageService(append(defaults, clientOptions...)...)
 	return languageModel{
 		modelID:  modelID,
 		provider: a.options.name,
 		options:  a.options,
-		client:   anthropic.NewClient(clientOptions...),
+		messages: messages,
 	}, nil
 }
 
 type languageModel struct {
 	provider string
 	modelID  string
-	client   anthropic.Client
+	messages anthropic.MessageService
 	options  options
 }
 
@@ -1326,7 +1286,7 @@ func (a languageModel) Generate(ctx context.Context, call fantasy.Call) (*fantas
 	}
 	reqOpts := buildRequestOptions(call, rawTools, betaFlags)
 
-	response, err := a.client.Messages.New(ctx, *params, reqOpts...)
+	response, err := a.messages.New(ctx, *params, reqOpts...)
 	if err != nil {
 		return nil, toProviderErr(err)
 	}
@@ -1465,7 +1425,7 @@ func (a languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 
 	reqOpts := buildRequestOptions(call, rawTools, betaFlags)
 
-	stream := a.client.Messages.NewStreaming(ctx, *params, reqOpts...)
+	stream := a.messages.NewStreaming(ctx, *params, reqOpts...)
 	acc := anthropic.Message{}
 	return func(yield func(fantasy.StreamPart) bool) {
 		var receivedAt time.Time

@@ -1,0 +1,42 @@
+Ze-Reviewed-Against: github.com/kaptinlin/jsonschema v0.9.10
+
+Licensed under the MIT License (matching github.com/kaptinlin/jsonschema).
+
+Upstream pull request: none opened yet.
+
+Drop github.com/goccy/go-yaml from Compiler.setupMediaTypes so JSON Schema
+validation used by charm.land/fantasy does not link a YAML parser for the
+unused application/yaml media type.
+
+Design: docs/contributing/patching-the-standard-library.md, "Patching a
+vendored module". Deliver through ./le setup install and commit its vendor
+result.
+
+diff --git a/vendor/github.com/kaptinlin/jsonschema/compiler.go b/vendor/github.com/kaptinlin/jsonschema/compiler.go
+index b1b8e2ed94..a67fbc52ba 100644
+--- a/vendor/github.com/kaptinlin/jsonschema/compiler.go
++++ b/vendor/github.com/kaptinlin/jsonschema/compiler.go
+@@ -14,8 +14,6 @@ import (
+ 
+ 	"encoding/json/jsontext"
+ 	"encoding/json/v2"
+-
+-	"github.com/goccy/go-yaml"
+ )
+ 
+ var numberUnmarshalOptions = json.WithUnmarshalers(json.JoinUnmarshalers(
+@@ -302,12 +300,8 @@ func (c *Compiler) setupMediaTypes() {
+ 		return temp, nil
+ 	}
+ 
+-	c.MediaTypes["application/yaml"] = func(data []byte) (any, error) {
+-		var temp any
+-		if err := yaml.Unmarshal(data, &temp); err != nil {
+-			return nil, fmt.Errorf("%w: %w", ErrYAMLUnmarshal, err)
+-		}
+-		return temp, nil
++	c.MediaTypes["application/yaml"] = func([]byte) (any, error) {
++		return nil, ErrYAMLUnmarshal
+ 	}
+ }
+ 

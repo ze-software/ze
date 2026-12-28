@@ -14,8 +14,6 @@ import (
 
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-
-	"github.com/goccy/go-yaml"
 )
 
 var numberUnmarshalOptions = json.WithUnmarshalers(json.JoinUnmarshalers(
@@ -302,12 +300,8 @@ func (c *Compiler) setupMediaTypes() {
 		return temp, nil
 	}
 
-	c.MediaTypes["application/yaml"] = func(data []byte) (any, error) {
-		var temp any
-		if err := yaml.Unmarshal(data, &temp); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrYAMLUnmarshal, err)
-		}
-		return temp, nil
+	c.MediaTypes["application/yaml"] = func([]byte) (any, error) {
+		return nil, ErrYAMLUnmarshal
 	}
 }
 

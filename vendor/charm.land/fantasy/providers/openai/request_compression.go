@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/openai-go/option"
-	brrr "github.com/molecule-man/go-brrr"
 )
 
 // Request compression is for clients that re-upload a whole conversation on
@@ -28,10 +27,6 @@ const (
 	// requestCompressionGzipLevel balances compression ratio against CPU on
 	// the critical path of every request.
 	requestCompressionGzipLevel = 6
-
-	// requestCompressionBrotliLevel balances compression ratio against latency
-	// on the critical path of every request.
-	requestCompressionBrotliLevel = 4
 
 	// sdkDefaultResponseHeaderTimeout mirrors the SDK's own default client
 	// (openai-go default_http_client.go) so that enabling compression
@@ -293,15 +288,10 @@ func gzipForWire(body []byte) ([]byte, bool) {
 	return buf.Bytes(), true
 }
 
-// brotliForWire is the same judgment for brotli. The one-shot API feeds the
-// encoder the exact input size as its SizeHint, so no writer or pooled
-// buffer is needed for a body that is already in memory.
-func brotliForWire(body []byte) ([]byte, bool) {
-	out, err := brrr.Compress(body, requestCompressionBrotliLevel)
-	if err != nil || len(out) >= len(body) {
-		return nil, false
-	}
-	return out, true
+// brotliForWire falls back to gzip/uncompressed without linking the go-brrr
+// encoder table.
+func brotliForWire([]byte) ([]byte, bool) {
+	return nil, false
 }
 
 // requestWithBody rebuilds req around a body the caller already holds. The
