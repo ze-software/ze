@@ -230,12 +230,18 @@ func TestPrepareL3VPNPEVPPFRRPeers(t *testing.T) {
 	}
 	for _, wantPre := range []string{
 		"10.100.0.3/24 dev eth1",
+		"0x8946",
 		"sysctl -w net.mpls.conf.eth1.input=1",
 		"ip link add blue type vrf table 1002",
 	} {
 		if !strings.Contains(frr.Prestart, wantPre) {
 			t.Errorf("FRR Prestart missing %q:\n%s", wantPre, frr.Prestart)
 		}
+	}
+	if !slices.ContainsFunc(ze.DiagnosticCommands, func(cmd []string) bool {
+		return slices.Equal(cmd, []string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "errors"})
+	}) {
+		t.Errorf("ze.DiagnosticCommands missing `vppctl show errors`: %+v", ze.DiagnosticCommands)
 	}
 
 	if _, missingRoot := prep([]interoplab.PeerConfig{{Name: "ze"}, {Name: peerFRR}}, "", fakeRendered); missingRoot == nil {

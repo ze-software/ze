@@ -105,6 +105,7 @@ func prepareL3VPNPEVPPFRRPeers(peers []interoplab.PeerConfig, root, rendered str
 	zePeer.LogFiles = append(slices.Clone(zePeer.LogFiles), l3vpnVPPLogFile, l3vpnVPPStdoutLogFile)
 	zePeer.DiagnosticCommands = append(slices.Clone(zePeer.DiagnosticCommands),
 		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "interface"},
+		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "errors"},
 		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "mpls", vppCommandFIB},
 		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, "ip", vppCommandFIB, ipOptionTable, l3vpnRedTable},
 		[]string{l3vpnVPPCtlBin, "-s", l3vpnVPPCLISocket, ipActionShow, vppFamilyIP6, vppCommandFIB, ipOptionTable, l3vpnRedTable},
@@ -116,8 +117,14 @@ func prepareL3VPNPEVPPFRRPeers(peers []interoplab.PeerConfig, root, rendered str
 	frrPeer.Mounts = append(slices.Clone(frrPeer.Mounts),
 		interoplab.Mount{Source: stagedLe, Target: l3vpnLeBinaryTarget, ReadOnly: true},
 	)
+	if frrPeer.Prestart != "" {
+		if !strings.HasSuffix(frrPeer.Prestart, "\n") {
+			frrPeer.Prestart += "\n"
+		}
+	}
 	frrPeer.Prestart += "ip -4 address add " + l3vpnVPPBackboneFRRCIDR + " dev " + l3vpnVPPBackboneDev + "\n" +
 		"ip -6 address add " + l3vpnVPPBackboneFRRV6 + " dev " + l3vpnVPPBackboneDev + " nodad\n" +
+		l3vpnFRRDisableTXOffloadScript(containerInterface, l3vpnVPPBackboneDev) +
 		l3vpnFRRVRFPrestart(l3vpnVPPBackboneDev)
 
 	return peers, nil
@@ -141,6 +148,29 @@ func l3vpnVPPPrestartScript() string {
 		Str("chmod 0666 ").Str(l3vpnVPPAPISocket).Byte('\n').
 		Str(l3vpnVPPCtlBin).Str(" -s ").Str(l3vpnVPPCLISocket).Str(" create host-interface name ").Str(l3vpnVPPBackboneDev).Byte('\n').
 		Str(l3vpnVPPCtlBin).Str(" -s ").Str(l3vpnVPPCLISocket).Str(" set interface state host-").Str(l3vpnVPPBackboneDev).Str(" up\n")
+	return script.String()
+}
+
+// l3vpnFRRDisableTXOffloadScript disables TX checksum, SG, TSO, and GSO
+// offloads on Docker veth/VLAN devices via SIOCETHTOOL (0x8946). Linux
+// mpls_xmit preserves CHECKSUM_PARTIAL on veth devices advertising hardware
+// checksum offload; VPP af_packet does not resolve checksum offloads inside
+// 0x8847 MPLS frames, causing ip4-local to drop MPLS-encapsulated BGP TCP
+// packets with "bad tcp checksum".
+func l3vpnFRRDisableTXOffloadScript(devs ...string) string {
+	var script textbuf.Buffer
+	script.Str("python3 -c 'import array,fcntl,socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\n")
+	script.Str("for d in (")
+	for i, dev := range devs {
+		if i > 0 {
+			script.Byte(',')
+		}
+		script.Byte('"').Str(dev).Byte('"')
+	}
+	script.Str(",):\n")
+	script.Str("  for c in (0x17,0x19,0x1f,0x24):\n")
+	script.Str("    b=array.array(\"I\",[c,0]); fcntl.ioctl(s.fileno(),0x8946,struct.pack(\"16sP16x\",d.encode(),b.buffer_info()[0]))\n")
+	script.Str("'\n")
 	return script.String()
 }
 
