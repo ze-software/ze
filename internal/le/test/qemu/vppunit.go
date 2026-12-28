@@ -825,6 +825,9 @@ for _i in $(seq 1 50); do
   sleep 0.2
 done
 sudo ip addr flush dev "$PEER_IF"
+if command -v ethtool >/dev/null 2>&1; then
+  sudo ethtool -K "$PEER_IF" tx off rx off >/dev/null 2>&1 || true
+fi
 sudo ip link set dev "$PEER_IF" up
 sudo ip addr add 192.0.2.1/30 dev "$PEER_IF"
 vpp_if=$(sudo -u ` + vppUnitZeUser + ` -- python3 - <<'PY'
@@ -865,7 +868,35 @@ print(found)
 PY
 )
 sleep 1
-ping -c 3 -W 2 192.0.2.2
+if ! ping -c 3 -W 2 192.0.2.2; then
+  echo "VPP_IF=$vpp_if PEER_IF=$PEER_IF"
+  ip -br link show dev "$PEER_IF" || true
+  ip -br addr show dev "$PEER_IF" || true
+  ip neigh show dev "$PEER_IF" || true
+  sudo -u ` + vppUnitZeUser + ` env "VPP_IF=$vpp_if" python3 - <<'PY'
+import os, socket
+def cli(cmd):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(5)
+    s.connect("` + vppUnitRunDir + `/cli.sock")
+    s.sendall((cmd + "\nquit\n").encode())
+    chunks = []
+    while True:
+        try:
+            d = s.recv(4096)
+        except socket.timeout:
+            break
+        if not d:
+            break
+        chunks.append(d)
+    s.close()
+    return b"".join(chunks).decode(errors="replace")
+print("=== VPP IF ===\n" + cli("show interface"))
+print("=== VPP HW ===\n" + cli("show hardware-interfaces"))
+print("=== VPP ERR ===\n" + cli("show errors"))
+PY
+  exit 1
+fi
 sudo -u ` + vppUnitZeUser + ` env "VPP_IF=$vpp_if" python3 - <<'PY'
 import os, re, socket
 def cli(cmd):
