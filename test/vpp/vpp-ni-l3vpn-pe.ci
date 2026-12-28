@@ -1,0 +1,43 @@
+# Test: L3VPN PE control plane on VPP -- dual-stack PE VRF (`table 1000`,
+#       `route-distinguisher 65000:10`, `route-target { both [ 65000:10 ]; }`),
+#       per-(VRF, AF) DEAG `OpPop` (`0.0.0.0/0` + `::/0`), RFC 4659 `::ffff:`
+#       mapped next-hop unmapping, stacked `[transport, vpn]` pushes in
+#       `ip_route_add_del_v2`, and `show mpls forwarding` + `show network instance`
+#       readback.
+#
+# Question: Against the VPP binary-API stub (`le test vpp stub`), when a live
+#           Ze daemon runs real `bgp-rib`, `sysrib`, and `fib-vpp` with a
+#           dual-stack PE VRF (`cust-a`, `table 1000`) and a backbone BGP
+#           speaker sending a table-254 labeled transport LSP (`203.0.113.1/32`
+#           label `100`), a VPNv4 route (`10.99.0.0/24`, RT `65000:10`, label `200`),
+#           a VPNv6 route (`2001:db8:99::/48`, RT `65000:10`, label `300`,
+#           next-hop `::ffff:203.0.113.1`), and an unmatched-RT VPNv4 route
+#           (`10.98.0.0/24`, RT `65000:99`), does `fib-vpp` program BOTH
+#           per-(VRF, AF) DEAG `OpPop` labels in `mpls_route_add_del` (`eos: 1`
+#           and `eos: 0`), program stacked `[100, 200]` and `[100, 300]`
+#           pushes in `ip_route_add_del_v2` `table_id: 1000` (without leaking
+#           `10.98.0.0/24`), and return the exact `pop` + `push` rows in
+#           `show mpls forwarding | json` and expanded RTs in
+#           `show network instance | json`?
+# Why not a unit test: unit tests in `rib_l3vpn_pe_test.go`, `sysrib/l3vpn_stack_test.go`,
+#           and `fib/vpp/l3vpn_test.go` exercise each component over fakes. Only a
+#           live daemon proves end-to-end `bgp-rib` -> `ze-plugin:mpls-fib-apply` ->
+#           `fib-vpp` DEAG `OpPop`, `::ffff:` unmapping -> `sysrib` `[100, 300]`
+#           stacking -> `ip_route_add_del_v2`, and SSH `show` readback.
+#
+# VALIDATES: spec-vrf-8b-l3vpn-pe AC-1, AC-2, AC-5 -- dual-stack VPP L3VPN PE
+#            DEAG `OpPop`, `::ffff:` IPv4-mapped next-hop tunneling, RT filtering,
+#            and `show` JSON readback.
+# PREVENTS:  single-label collision across IPv4/IPv6 DEAG `OpPop`, `::ffff:` next
+#            hop failing IPv4 transport lookup in `sysrib`, unmatched RTs leaking
+#            into VPP VRF table 1000, or `show mpls forwarding` omitting VRF pops.
+
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+option=needs-linux
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-ni-l3vpn-pe $PORT:timeout=80s:exit=0
+expect=stderr:contains=OK: VPP stub observed dual-stack DEAG pop labels
+expect=stderr:contains=OK: VPP show network instance + show mpls forwarding verified dual-stack DEAG pops and stacked pushes in table 1000
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

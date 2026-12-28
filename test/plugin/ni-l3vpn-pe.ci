@@ -1,0 +1,531 @@
+# Test: L3VPN PE control plane on Linux kernel -- per-(VRF, AF) MPLS OpPop onto
+#       *netlink.Vrf, RT-isolated VPNv4/VPNv6 install across BGP and non-BGP
+#       VRFs, `both` RT expansion, live SIGHUP reload, and forked `bgp-rib`.
+#
+# Question: When a live Ze daemon runs with real `bgp-rib`, `sysrib`, `fib-kernel`,
+#           and three VRFs (`cust-a` table 1001 with `route-target { both [ 65000:10 ]; }`,
+#           `cust-b` table 1002 with separate `import`/`export [ 65000:20 ]`, and
+#           non-BGP `cust-static` table 1003 with `both [ 65000:30 ]` and a
+#           static route), does Ze:
+#           (a) expand `both` cleanly in `show network instance | json`,
+#           (b) allocate 6 distinct per-(VRF, AF) MPLS `OpPop` labels in kernel
+#               onto `*netlink.Vrf` devices (never `lo`) via `ze-plugin:mpls-fib-apply`
+#               BEFORE originating `cust-static`'s VPNv4 route on the backbone peer,
+#           (c) install RT-matched VPNv4 and VPNv6 routes into the exact kernel
+#               VRF tables with stacked `[transport, vpn]` MPLS encap while
+#               rejecting cross-VRF and unmatched-RT (`65000:99`) routes,
+#           (d) cleanly remove `cust-b`, update `cust-a` RTs (including Section
+#               4.3.6 same-PE delivery from `cust-static`), and preserve
+#               `cust-static` across live SIGHUP reload, and
+#           (e) run identically when `bgp-rib` runs forked (`process separate`)?
+# Why not a unit test: unit tests in `rib_l3vpn_pe_test.go`, `sysrib/l3vpn_stack_test.go`,
+#           and `fib/kernel/l3vpn_test.go` mock the RPC/event boundaries or netlink.
+#           Only a live daemon exercises the full end-to-end pipeline across config
+#           expansion, `ze-plugin:mpls-fib-apply`, BGP wire sessions, `bgp-rib`
+#           (both internal and forked), `locrib`, `sysrib`, `fib-kernel`, Linux
+#           `*netlink.Vrf` + `AF_MPLS`, live SIGHUP reload, and SSH CLI readback.
+#
+# VALIDATES: spec-vrf-8b-l3vpn-pe AC-1, AC-2, AC-3, AC-4, AC-5 -- end-to-end
+#            kernel L3VPN PE control plane and dataplane wiring.
+# PREVENTS:  VPNv4 origination racing ahead of kernel `OpPop` install, `both`
+#            failing to expand into `import`/`export`, cross-VRF or unmatched-RT
+#            route leakage, reload dropping surviving VRFs, or forked `bgp-rib`
+#            diverging from in-process `bgp-rib`.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+connected {}
+interface {
+	backend kernel;
+	dummy zel3vpn0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.254/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:2::254/64 ];
+			}
+		}
+	}
+	dummy zecust1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.10.1/24 ];
+			}
+		}
+	}
+	dummy zecust2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.20.1/24 ];
+			}
+		}
+	}
+	dummy zecust3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.30.1/24 ];
+			}
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+}
+network {
+	instance cust-a {
+		table 1001;
+		route-distinguisher 65000:10;
+		route-target {
+			both [ 65000:10 ];
+		}
+		interface [ zecust1 ];
+		bgp {
+			router-id 10.1.0.1;
+			session {
+				asn {
+					local 65000;
+				}
+			}
+		}
+	}
+	instance cust-b {
+		table 1002;
+		route-distinguisher 65000:20;
+		route-target {
+			import [ 65000:20 ];
+			export [ 65000:20 ];
+		}
+		interface [ zecust2 ];
+		bgp {
+			router-id 10.2.0.1;
+			session {
+				asn {
+					local 65000;
+				}
+			}
+		}
+	}
+	instance cust-static {
+		table 1003;
+		route-distinguisher 65000:30;
+		route-target {
+			both [ 65000:30 ];
+		}
+		interface [ zecust3 ];
+		static {
+			route 10.30.1.0/24 {
+				next {
+					hop 192.0.30.2 { }
+				}
+			}
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer bb {
+		connection {
+			local {
+				ip 127.0.0.1;
+				accept false;
+			}
+			remote {
+				ip 127.0.0.1;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65000;
+			}
+			family {
+				ipv4/unicast { prefix { maximum 1000; } }
+				ipv4/mpls-label { prefix { maximum 1000; } }
+				ipv6/mpls-label { prefix { maximum 1000; } }
+				ipv4/mpls-vpn { prefix { maximum 1000; } }
+				ipv6/mpls-vpn { prefix { maximum 1000; } }
+			}
+			capability {
+				graceful-restart disable;
+			}
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=reload.conf:terminator=EOF_RELOAD
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+connected {}
+interface {
+	backend kernel;
+	dummy zel3vpn0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.254/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:2::254/64 ];
+			}
+		}
+	}
+	dummy zecust1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.10.1/24 ];
+			}
+		}
+	}
+	dummy zecust2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.20.1/24 ];
+			}
+		}
+	}
+	dummy zecust3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.30.1/24 ];
+			}
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+}
+network {
+	instance cust-a {
+		table 1001;
+		route-distinguisher 65000:10;
+		route-target {
+			import [ 65000:10 65000:30 ];
+			export [ 65000:10 ];
+		}
+		interface [ zecust1 ];
+		bgp {
+			router-id 10.1.0.1;
+			session {
+				asn {
+					local 65000;
+				}
+			}
+		}
+	}
+	instance cust-static {
+		table 1003;
+		route-distinguisher 65000:30;
+		route-target {
+			both [ 65000:30 ];
+		}
+		interface [ zecust3 ];
+		static {
+			route 10.30.1.0/24 {
+				next {
+					hop 192.0.30.2 { }
+				}
+			}
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer bb {
+		connection {
+			local {
+				ip 127.0.0.1;
+				accept false;
+			}
+			remote {
+				ip 127.0.0.1;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65000;
+			}
+			family {
+				ipv4/unicast { prefix { maximum 1000; } }
+				ipv4/mpls-label { prefix { maximum 1000; } }
+				ipv6/mpls-label { prefix { maximum 1000; } }
+				ipv4/mpls-vpn { prefix { maximum 1000; } }
+				ipv6/mpls-vpn { prefix { maximum 1000; } }
+			}
+			capability {
+				graceful-restart disable;
+			}
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_RELOAD
+
+tmpfs=forked.conf:terminator=EOF_FORKED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+connected {}
+interface {
+	backend kernel;
+	dummy zel3vpn0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.254/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:2::254/64 ];
+			}
+		}
+	}
+	dummy zecust1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.10.1/24 ];
+			}
+		}
+	}
+	dummy zecust2 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.20.1/24 ];
+			}
+		}
+	}
+	dummy zecust3 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.30.1/24 ];
+			}
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		process separate;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+}
+network {
+	instance cust-a {
+		table 1001;
+		route-distinguisher 65000:10;
+		route-target {
+			both [ 65000:10 ];
+		}
+		interface [ zecust1 ];
+		bgp {
+			router-id 10.1.0.1;
+			session {
+				asn {
+					local 65000;
+				}
+			}
+		}
+	}
+	instance cust-b {
+		table 1002;
+		route-distinguisher 65000:20;
+		route-target {
+			import [ 65000:20 ];
+			export [ 65000:20 ];
+		}
+		interface [ zecust2 ];
+		bgp {
+			router-id 10.2.0.1;
+			session {
+				asn {
+					local 65000;
+				}
+			}
+		}
+	}
+	instance cust-static {
+		table 1003;
+		route-distinguisher 65000:30;
+		route-target {
+			both [ 65000:30 ];
+		}
+		interface [ zecust3 ];
+		static {
+			route 10.30.1.0/24 {
+				next {
+					hop 192.0.30.2 { }
+				}
+			}
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer bb {
+		connection {
+			local {
+				ip 127.0.0.1;
+				accept false;
+			}
+			remote {
+				ip 127.0.0.1;
+				port $PORT;
+			}
+		}
+		session {
+			asn {
+				remote 65000;
+			}
+			family {
+				ipv4/unicast { prefix { maximum 1000; } }
+				ipv4/mpls-label { prefix { maximum 1000; } }
+				ipv6/mpls-label { prefix { maximum 1000; } }
+				ipv4/mpls-vpn { prefix { maximum 1000; } }
+				ipv6/mpls-vpn { prefix { maximum 1000; } }
+			}
+			capability {
+				graceful-restart disable;
+			}
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_FORKED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=bbpeer:exec=le test fixture plugin/ni-l3vpn-pe-peer $PORT bbpeer-events.json:ready=L3VPN-PE-PEER: listening on
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=background:seq=3:name=daemon:exec=ze start ze-bgp.conf:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=foreground:seq=4:exec=le test fixture plugin/ni-l3vpn-pe-check initial bbpeer-events.json:exit=0
+expect=stdout:contains=OK: initial kernel L3VPN PE verified 3 VRFs, 6 distinct OpPop labels, RT isolation, and static VPNv4 origination
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload reload.conf ze-bgp.conf reload.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload reload.conf applied
+
+cmd=foreground:seq=6:exec=le test fixture plugin/ni-l3vpn-pe-check reloaded bbpeer-events.json:exit=0
+expect=stdout:contains=OK: reloaded kernel L3VPN PE removed cust-b (table 1002), updated cust-a RT import + same-PE 4.3.6, and kept cust-static intact
+
+cmd=stop:seq=7:name=daemon:signal=term
+
+cmd=background:seq=8:name=forked:exec=ze start forked.conf:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=foreground:seq=9:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"bgp-rib"[^}]*"process-mode":"external"|"process-mode":"external"[^}]*"name":"bgp-rib"
+
+cmd=foreground:seq=10:exec=le test fixture plugin/ni-l3vpn-pe-check forked bbpeer-events.json:exit=0
+expect=stdout:contains=OK: forked kernel L3VPN PE verified 3 VRFs, 6 distinct OpPop labels, RT isolation, and static VPNv4 origination
+
+cmd=stop:seq=11:name=forked:signal=term
+cmd=stop:seq=12:name=bbpeer:signal=term
