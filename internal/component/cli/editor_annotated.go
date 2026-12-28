@@ -5,15 +5,11 @@
 package cli
 
 import (
-	"errors"
-	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // annotatedView returns config content annotated with the enabled metadata columns.
@@ -278,18 +274,20 @@ func (e *Editor) setDiffGutter(enabled bool) {
 	e.diffGutter = enabled
 }
 
-// contentWithoutUser returns the config as it would be without the specified user's changes.
+// treeWithoutUser returns the config as it would be without the specified user's changes.
 // Clones the working tree, then reverts each leaf that the user changed to its Previous value.
 // Leaves with no Previous value (new additions by the user) are deleted.
-// Returns serialized tree content, or empty string if no metadata or no changes by that user.
-func (e *Editor) contentWithoutUser(username string) string {
+// Returns nil when the editor records no owners, or its working config does not parse.
+// The tree is never read back from text: the candidate can hold a value that no
+// parser accepts.
+func (e *Editor) treeWithoutUser(username string) *config.Tree {
 	if e.meta == nil || e.tree == nil || e.schema == nil || !e.treeValid {
-		return ""
+		return nil
 	}
 
 	clone := e.tree.Clone()
 	e.revertUserChanges(clone, e.meta, username, nil)
-	return config.Serialize(clone, e.schema)
+	return clone
 }
 
 // revertUserChanges walks the MetaTree and reverts leaves changed by the specified user.
@@ -342,24 +340,4 @@ func (e *Editor) revertUserChanges(tree *config.Tree, meta *config.MetaTree, use
 			}
 		}
 	}
-}
-
-// savedDraftContent returns the content of the saved draft file on disk.
-// Returns empty string when no store is attached or no draft exists.
-func (e *Editor) savedDraftContent() string {
-	if e.store == nil {
-		return ""
-	}
-	var tb textbuf.Buffer
-	draftPath := tb.Str(e.originalPath).Str(".draft").String()
-	data, err := e.store.ReadFile(draftPath)
-	// refuse-by-default: guards cmdShowDisplayWithSource -- absent draft returns empty string so show saved prints noSavedDraft; non-NotExist errors log at WARN
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			draftLogger.Warn("failed to read saved draft",
-				"code", diagnostic.CodeDoctorStoreIntegrity, "path", draftPath, "error", err)
-		}
-		return ""
-	}
-	return string(data)
 }

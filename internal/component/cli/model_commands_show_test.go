@@ -578,9 +578,11 @@ func TestEditorShowColumnPreferences(t *testing.T) {
 	assert.False(t, ed.showColumnEnabled("invalid"))
 }
 
-// TestEditorSavedDraftContent verifies savedDraftContent returns draft or empty.
+// TestEditorSavedDraftContent verifies savedDraftToShow returns the draft, or
+// says that there is none.
 //
-// VALIDATES: savedDraftContent returns content when draft exists, empty otherwise.
+// VALIDATES: savedDraftToShow returns the settings when a draft exists, and
+// answers absent otherwise.
 // PREVENTS: Panic on missing draft file.
 func TestEditorSavedDraftContent(t *testing.T) {
 	tmpDir := t.TempDir()
@@ -593,15 +595,20 @@ func TestEditorSavedDraftContent(t *testing.T) {
 	require.NoError(t, err)
 	defer ed.Close() //nolint:errcheck,gosec // test cleanup
 
-	// No draft exists -- empty string
-	assert.Empty(t, ed.savedDraftContent())
+	// No draft exists
+	_, present, err := ed.savedDraftToShow()
+	require.NoError(t, err)
+	assert.False(t, present)
 
 	// Create a draft file
 	draftPath := configPath + ".draft"
-	err = store.WriteFile(draftPath, []byte("draft content here"), 0o600)
+	err = store.WriteFile(draftPath, []byte("# ze-draft\nset bgp router-id 8.8.8.8\n"), 0o600)
 	require.NoError(t, err)
 
-	assert.Equal(t, "draft content here", ed.savedDraftContent())
+	tree, present, err := ed.savedDraftToShow()
+	require.NoError(t, err)
+	assert.True(t, present)
+	assert.Equal(t, "set bgp router-id 8.8.8.8\n", config.SerializeSet(tree, ed.schema))
 }
 
 // TestWalkMetaPath verifies metadata tree navigation in parallel with config tree.
@@ -902,7 +909,7 @@ func TestCmdShowSaved(t *testing.T) {
 
 	store := newTestTreeStore(t, configPath)
 	// Create a draft file with different content.
-	draftContent := "set bgp router-id 8.8.8.8\nset bgp local as 65000\n"
+	draftContent := "# ze-draft\nset bgp router-id 8.8.8.8\nset bgp session asn local 65000\n"
 	draftPath := configPath + ".draft"
 	err = store.WriteFile(draftPath, []byte(draftContent), 0o600)
 	require.NoError(t, err)

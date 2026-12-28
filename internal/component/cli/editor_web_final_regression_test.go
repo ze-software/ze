@@ -16,13 +16,14 @@ import (
 // while retaining the ordinary comparison when the same baseline exists.
 func TestCompareMissingSavedBaseline(t *testing.T) {
 	m := testShowModel(t)
-	require.Empty(t, m.editor.savedDraftContent())
+	require.False(t, m.editor.HasDraft())
 	result, err := m.compareView(fmtTree, srcSaved, "")
 	require.NoError(t, err)
 	assert.Contains(t, result.output, "no saved draft")
 	assert.Nil(t, result.configView, "missing saved content cannot mean an empty baseline")
 
-	require.NoError(t, m.editor.store.WriteFile(m.editor.originalPath+".draft", []byte(m.editor.OriginalContent()), 0o600))
+	draft := "# ze-draft\n" + config.SerializeSet(m.editor.Tree(), m.editor.schema)
+	require.NoError(t, m.editor.store.WriteFile(DraftPath(m.editor.originalPath), []byte(draft), 0o600))
 	result, err = m.compareView(fmtTree, srcSaved, "")
 	require.NoError(t, err)
 	require.NotNil(t, result.configView)

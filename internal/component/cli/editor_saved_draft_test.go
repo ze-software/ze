@@ -430,7 +430,9 @@ func TestDraftRecordInvisibleToReaders(t *testing.T) {
 			require.NotNil(t, shown.configView)
 			assert.Contains(t, shown.configView.content, "moved")
 			assert.NotContains(t, shown.configView.content, "ze-")
-			assert.Equal(t, model.renderRawSourceAtPath(bare, nil, format, config.FormScreen), shown.configView.content)
+			settings, _, err := parseConfigWithFormat(bare, ed.schema)
+			require.NoError(t, err)
+			assert.Equal(t, model.renderTreeAtPath(settings, nil, format, config.FormScreen), shown.configView.content)
 
 			compared, err := model.cmdShowDisplayWithSource(format, srcConfirmed, srcSaved)
 			require.NoError(t, err)

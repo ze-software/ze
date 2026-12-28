@@ -588,7 +588,7 @@ Discarding a saved copy removes the new name and leaves the source as it is.
 Discarding a saved rename of a committed entry removes the new name and brings
 back the name the configuration holds. After `rename a to b` and `rename b to c`
 that is `a`, not `b`.
-<!-- source: internal/component/cli/editor_saved_delete.go -- assignmentsUnderDelete, restoreDeletedNodes, restoreMovedEntries -->
+<!-- source: internal/component/cli/editor_saved_delete.go -- restoreDeletedNodes, restoreMovedEntries -->
 
 An entry you created with `set` alone can be renamed or copied before you commit
 it, saved or not. `show | changes` then lists its creation as one more change,
@@ -673,13 +673,18 @@ below. Without an active session, comparison also uses that tree view.
 <!-- source: internal/component/cli/model_load.go -- cmdShowPipe, ClassifyShowPipes -->
 
 `show` follows the working configuration's recorded list-entry order.
-`show | compare saved` reports `(no saved draft)` when that baseline does not exist.
+`show saved` and `show | compare saved` report `(no saved draft)` when nobody saved one.
+A saved draft that cannot be read is refused with the command that clears it, as
+`save` refuses it. Its text is never printed, because it can hold the secrets of
+every user who saved.
 An unchanged scoped comparison produces empty output. Tree comparisons can show
 a modified leaf's replacement value with a `*` marker. The line comparison used
 for flat set commands keeps separate removed and added statements: matching
 indentation alone cannot prove that two flat statements address the same item,
 and must not hide a deleted setting when another setting changes.
-<!-- source: internal/component/cli/model_commands_show.go -- Model.compareView -->
+<!-- source: internal/component/cli/model_commands_show.go -- Model.compareView, Model.savedSource -->
+<!-- test: internal/component/cli/model_show_unreadable_test.go TestShowRefusesUnreadableDraft, TestShowAbsentDraft, TestShowDraftStoreFault, TestShowReadableDraftMasked -->
+<!-- test: test/editor/session/show-saved-unreadable-draft.et -->
 <!-- source: internal/component/cli/diff.go -- detectModifications, diffRunHasFlatStatements -->
 
 Tree comparison omits unchanged entries, except for the context retained within

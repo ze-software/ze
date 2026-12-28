@@ -92,23 +92,17 @@ func (m *Model) cmdShowDisplayWithSource(format, compareTarget, source string) (
 		return m.compareView(format, compareTarget, source)
 	}
 
-	// For alternate sources, render that source's content directly.
-	if source == srcConfirmed {
-		raw, err := m.editor.liveCommittedContent()
+	// For alternate sources, render that source directly.
+	if !candidateSource(source) {
+		shown, msg, err := m.alternateSource(source)
 		if err != nil {
 			return commandResult{}, err
 		}
-		result := m.showAlternateSource(m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormScreen))
-		m.attachImpliedPlainNotice(&result, m.parseSourceTree(raw))
-		return result, nil
-	}
-	if source == srcSaved {
-		draft := m.editor.savedDraftContent()
-		if draft == "" {
-			return commandResult{output: noSavedDraft}, nil
+		if msg != "" {
+			return commandResult{output: msg}, nil
 		}
-		result := m.showAlternateSource(m.renderRawSourceAtPath(draft, m.contextPath, format, config.FormScreen))
-		m.attachImpliedPlainNotice(&result, m.parseSourceTree(draft))
+		result := m.showAlternateSource(m.renderSource(shown, format, config.FormScreen))
+		m.attachImpliedPlainNotice(&result, shown.tree)
 		return result, nil
 	}
 
@@ -359,23 +353,6 @@ func (m *Model) showAlternateSource(content string) commandResult {
 	}}
 }
 
-// renderRawSourceAtPath parses raw source content, then serializes only the
-// requested path in the requested format. Returns raw root content on parse
-// failure so legacy files remain visible instead of blank.
-func (m *Model) renderRawSourceAtPath(raw string, path []string, format string, form config.Form) string {
-	if m.editor == nil || m.editor.schema == nil {
-		return raw
-	}
-	tree, _, err := parseConfigWithFormat(raw, m.editor.schema)
-	if err != nil {
-		if len(path) > 0 {
-			return ""
-		}
-		return raw
-	}
-	return m.renderTreeAtPath(tree, path, format, form)
-}
-
 // renderShowContent produces display content using the appropriate serializer
 // based on enabled columns and format preference.
 func (m *Model) renderShowContent(columns config.ShowColumns, format string) string {
@@ -507,14 +484,12 @@ func (m *Model) showColumns() config.ShowColumns {
 // forceChanges: the markers ARE the output of compare, so they cannot depend on the
 // changes column the way a plain `show` does (setViewportData gates on it).
 func (m *Model) compareView(format, compareTarget, source string) (commandResult, error) {
-	if NormalizeCompareTarget(compareTarget) == srcSaved {
-		if m.editor.savedDraftContent() == "" {
-			return commandResult{output: noSavedDraft}, nil
-		}
-	}
-	baseline, err := m.resolveCompareBaselineTree(compareTarget)
+	baseline, msg, err := m.compareBaseline(compareTarget)
 	if err != nil {
 		return commandResult{}, err
+	}
+	if msg != "" {
+		return commandResult{output: msg}, nil
 	}
 
 	displayed, msg, err := m.sourceTree(source)
@@ -525,8 +500,8 @@ func (m *Model) compareView(format, compareTarget, source string) (commandResult
 		return commandResult{output: msg}, nil
 	}
 
-	// Metadata columns annotate the working config only: the alternate sources were
-	// always rendered through renderRawSourceAtPath, which ignores them.
+	// Metadata columns annotate the working config only: the alternate sources
+	// have none to show.
 	var columns config.ShowColumns
 	if source == "" {
 		columns = m.showColumns()
@@ -534,18 +509,22 @@ func (m *Model) compareView(format, compareTarget, source string) (commandResult
 
 	// Without both trees there is nothing to prune against. Fall back to the
 	// unpruned text views so a legacy or corrupt file stays VISIBLE rather than
-	// blank -- renderRawSourceAtPath returns raw content on parse failure for
-	// exactly this reason. Isolation is lost here; visibility is not.
-	if displayed == nil || baseline == nil || m.editor.schema == nil {
+	// blank: renderSource answers its raw text for exactly this reason. Isolation
+	// is lost here; visibility is not. The saved draft never gets here unread: it
+	// was refused above.
+	if displayed == nil {
+		return m.compareViewUnpruned(format, compareTarget, source, columns)
+	}
+	if baseline.tree == nil {
 		return m.compareViewUnpruned(format, compareTarget, source, columns)
 	}
 
 	// Both trees are still unmasked here, so this is the last point that can see
 	// a rotated secret. The rendering below masks each side to the same
 	// placeholder, and the text diff then reads the two as equal.
-	secrets := m.editor.changedSecretsBetween(baseline, displayed, m.contextPath)
+	secrets := m.editor.changedSecretsBetween(baseline.tree, displayed, m.contextPath)
 
-	content, original := m.comparePrunedViews(displayed, baseline, columns, format)
+	content, original := m.comparePrunedViews(displayed, baseline.tree, columns, format)
 	return commandResult{configView: &viewportData{
 		content:         content,
 		originalContent: original,
@@ -562,10 +541,14 @@ func (m *Model) compareView(format, compareTarget, source string) (commandResult
 // compareViewUnpruned is the pre-prune compare rendering, kept for a source or
 // baseline the parser cannot turn into a tree.
 func (m *Model) compareViewUnpruned(format, compareTarget, source string, columns config.ShowColumns) (commandResult, error) {
-	original, err := m.resolveCompareBaseline(compareTarget, format)
+	baseline, msg, err := m.compareBaseline(compareTarget)
 	if err != nil {
 		return commandResult{}, err
 	}
+	if msg != "" {
+		return commandResult{output: msg}, nil
+	}
+	original := m.renderSource(baseline, format, config.FormFile)
 	content, err := m.sourceContent(source, columns, format)
 	if err != nil {
 		return commandResult{}, err
@@ -588,50 +571,120 @@ func (m *Model) compareViewUnpruned(format, compareTarget, source string, column
 	return commandResult{configView: view}, nil
 }
 
+// candidateSource reports whether a show source is the working config.
+func candidateSource(source string) bool {
+	return source == "" || source == cmdEdit
+}
+
+// configSource is a configuration other than the candidate, read to be shown or
+// compared. tree is unmasked: render it with renderSource. It is nil when the
+// text does not parse, and raw is then that text.
+type configSource struct {
+	tree *config.Tree
+	raw  string
+}
+
 // sourceTree returns the parsed tree for a show source, or a message when the source
 // has nothing to show. A nil tree with an empty message means the source could not be
 // parsed: the caller falls back to the unpruned text views.
 func (m *Model) sourceTree(source string) (*config.Tree, string, error) {
-	switch source {
-	case "", "edit":
+	if candidateSource(source) {
 		if !m.editor.treeValid {
 			return nil, "", nil
 		}
 		return m.editor.tree, "", nil
-	case srcConfirmed:
-		raw, err := m.editor.liveCommittedContent()
-		if err != nil {
-			return nil, "", err
-		}
-		return m.parseSourceTree(raw), "", nil
-	case srcSaved:
-		draft := m.editor.savedDraftContent()
-		if draft == "" {
-			return nil, noSavedDraft, nil
-		}
-		return m.parseSourceTree(draft), "", nil
-	default:
-		return nil, "", fmt.Errorf("unknown config source: %q", source)
 	}
+	shown, msg, err := m.alternateSource(source)
+	return shown.tree, msg, err
+}
+
+// alternateSource returns a show source other than the candidate, or a message
+// when that source has nothing to show.
+func (m *Model) alternateSource(source string) (configSource, string, error) {
+	switch source {
+	case srcConfirmed:
+		committed, err := m.committedSource()
+		return committed, "", err
+	case srcSaved:
+		return m.savedSource()
+	default:
+		return configSource{}, "", fmt.Errorf("unknown config source: %q", source)
+	}
+}
+
+// savedSource returns the settings of the saved draft, or the message that
+// there is none. A draft that cannot be read is an error: its text is never
+// shown, because it holds the secrets of every user who saved.
+func (m *Model) savedSource() (configSource, string, error) {
+	tree, present, err := m.editor.savedDraftToShow()
+	if err != nil {
+		return configSource{}, "", err
+	}
+	// refuse-by-default: guards Model.alternateSource -- the message says that nobody saved a draft; one that cannot be read is an error above
+	if !present {
+		return configSource{}, noSavedDraft, nil
+	}
+	return configSource{tree: tree}, "", nil
+}
+
+// committedSource returns the committed configuration.
+func (m *Model) committedSource() (configSource, error) {
+	raw, err := m.editor.liveCommittedContent()
+	if err != nil {
+		return configSource{}, err
+	}
+	return m.parseSource(raw), nil
+}
+
+// parseSource parses a committed configuration or a stored version, by the rule
+// of Editor.displayTreeOf: a text that the strict parse refuses is parsed again
+// without its unknown fields, so that its secrets can be masked. A text that
+// neither parse accepts is kept as it is, because the operator needs to see it
+// to repair it. That text can show a secret.
+func (m *Model) parseSource(raw string) configSource {
+	unparsed := configSource{raw: raw}
+	if m.editor.schema == nil {
+		return unparsed
+	}
+	if raw == "" {
+		return unparsed
+	}
+	if tree, _, err := parseConfigWithFormat(raw, m.editor.schema); err == nil {
+		return configSource{tree: tree}
+	}
+	if tree, _, err := parseConfigLenient(raw, m.editor.schema); err == nil {
+		return configSource{tree: tree}
+	}
+	return unparsed
+}
+
+// renderSource renders source at the context path with its secrets masked. A
+// source that does not parse has no paths, so its raw text is the answer at the
+// root and nothing is the answer below it.
+func (m *Model) renderSource(source configSource, format string, form config.Form) string {
+	if source.tree != nil {
+		return m.renderTreeAtPath(source.tree, m.contextPath, format, form)
+	}
+	if len(m.contextPath) > 0 {
+		return ""
+	}
+	return source.raw
 }
 
 // sourceContent renders a show source as text, the way it was rendered before
 // tree-level pruning existed.
 func (m *Model) sourceContent(source string, columns config.ShowColumns, format string) (string, error) {
-	switch source {
-	case "", "edit":
+	if candidateSource(source) {
 		return m.renderShowContent(columns, format), nil
-	case srcConfirmed:
-		raw, err := m.editor.liveCommittedContent()
-		if err != nil {
-			return "", err
-		}
-		return m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormFile), nil
-	case srcSaved:
-		return m.renderRawSourceAtPath(m.editor.savedDraftContent(), m.contextPath, format, config.FormFile), nil
-	default:
-		return "", fmt.Errorf("unknown config source: %q", source)
 	}
+	shown, msg, err := m.alternateSource(source)
+	if err != nil {
+		return "", err
+	}
+	if msg != "" {
+		return msg, nil
+	}
+	return m.renderSource(shown, format, config.FormFile), nil
 }
 
 // comparePrunedViews renders both sides of a compare, each pruned to what differs.
@@ -642,8 +695,8 @@ func (m *Model) sourceContent(source string, columns config.ShowColumns, format 
 // only in the baseline, so nothing but the second direction can show it.
 //
 // The two sides keep the rendering they had before pruning: content honors the
-// metadata columns (as renderShowContent does), original does not (as
-// renderRawSourceAtPath did). Pruning changes WHICH nodes are rendered, not how.
+// metadata columns (as renderShowContent does), original does not. Pruning
+// changes WHICH nodes are rendered, not how.
 func (m *Model) comparePrunedViews(displayed, baseline *config.Tree, columns config.ShowColumns, format string) (content, original string) {
 	displayedPruned := displayed.Clone()
 	config.PruneUnchanged(displayedPruned, baseline, m.editor.schema)
@@ -663,93 +716,31 @@ func (m *Model) renderPrunedContent(tree *config.Tree, columns config.ShowColumn
 	return m.renderTreeAtPath(tree, m.contextPath, format, config.FormFile)
 }
 
-// resolveCompareBaselineTree is resolveCompareBaseline returning the parsed tree
-// instead of rendered text, so the caller can prune against it.
+// compareBaseline returns the configuration a compare target names, or a message
+// when the target has nothing to compare with.
 // Handles: "confirmed"/"committed", "saved", "rollback N", or a username.
-// Returns nil (not an error) when the source cannot be parsed -- the caller falls
-// back to unpruned views.
-func (m *Model) resolveCompareBaselineTree(target string) (*config.Tree, error) {
-	normalized := NormalizeCompareTarget(target)
-	if normalized == srcSaved {
-		return m.parseSourceTree(m.editor.savedDraftContent()), nil
-	}
-
-	if normalized == cmdRollback {
+func (m *Model) compareBaseline(target string) (configSource, string, error) {
+	switch NormalizeCompareTarget(target) {
+	case srcSaved:
+		return m.savedSource()
+	case cmdRollback:
 		raw, err := m.resolveRollbackBaseline(strings.TrimPrefix(strings.TrimSpace(target), "rollback "))
 		if err != nil {
-			return nil, err
+			return configSource{}, "", err
 		}
-		return m.parseSourceTree(raw), nil
-	}
-
-	if normalized == srcConfirmed {
-		raw, err := m.editor.liveCommittedContent()
-		if err != nil {
-			return nil, err
-		}
-		return m.parseSourceTree(raw), nil
+		return m.parseSource(raw), "", nil
+	case srcConfirmed:
+		committed, err := m.committedSource()
+		return committed, "", err
 	}
 
 	// Treat as username: build baseline by reverting that user's changes.
-	baseline := m.editor.contentWithoutUser(target)
-	if baseline == "" {
-		// No metadata or no changes by that user -- fall back to committed.
-		raw, err := m.editor.liveCommittedContent()
-		if err != nil {
-			return nil, err
-		}
-		return m.parseSourceTree(raw), nil
+	if baseline := m.editor.treeWithoutUser(target); baseline != nil {
+		return configSource{tree: baseline}, "", nil
 	}
-	return m.parseSourceTree(baseline), nil
-}
-
-// parseSourceTree parses raw config text into a tree, or nil if it cannot be parsed.
-func (m *Model) parseSourceTree(raw string) *config.Tree {
-	if m.editor == nil || m.editor.schema == nil || raw == "" {
-		return nil
-	}
-	tree, _, err := parseConfigWithFormat(raw, m.editor.schema)
-	if err != nil {
-		return nil
-	}
-	return tree
-}
-
-// resolveCompareBaseline returns the content for a compare target.
-// Handles: "confirmed"/"committed", "saved", "rollback N", or a username.
-func (m *Model) resolveCompareBaseline(target, format string) (string, error) {
-	normalized := NormalizeCompareTarget(target)
-	if normalized == srcSaved {
-		return m.renderRawSourceAtPath(m.editor.savedDraftContent(), m.contextPath, format, config.FormFile), nil
-	}
-
-	if normalized == cmdRollback {
-		raw, err := m.resolveRollbackBaseline(strings.TrimPrefix(strings.TrimSpace(target), "rollback "))
-		if err != nil {
-			return "", err
-		}
-		return m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormFile), nil
-	}
-
-	if normalized == srcConfirmed {
-		raw, err := m.editor.liveCommittedContent()
-		if err != nil {
-			return "", err
-		}
-		return m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormFile), nil
-	}
-
-	// Treat as username: build baseline by reverting that user's changes.
-	baseline := m.editor.contentWithoutUser(target)
-	if baseline == "" {
-		// No metadata or no changes by that user -- fall back to committed.
-		raw, err := m.editor.liveCommittedContent()
-		if err != nil {
-			return "", err
-		}
-		return m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormFile), nil
-	}
-	return m.renderRawSourceAtPath(baseline, m.contextPath, format, config.FormFile), nil
+	// The editor records no owners -- fall back to committed.
+	committed, err := m.committedSource()
+	return committed, "", err
 }
 
 // NormalizeCompareTarget maps compare aliases to the shared target names used

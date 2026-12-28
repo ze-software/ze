@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- the one reader and the one writer of the shared draft
 // Related: editor_draft.go -- SaveDraft, LoadDraft and checkDraftChanged
+// Related: editor_draft_rebuild.go -- computes the settings from the record
 // Related: editor_resume.go -- a resume moves what the draft says of a session
 // Related: editor_discard_saved.go -- a discard takes the settings of a session out
 // Related: editor_create_entry.go -- a discard takes the operations out
@@ -66,6 +67,25 @@ func (e *Editor) readSavedDraft(reader savedDraftReader) (savedDraft, error) {
 		return savedDraft{}, e.unreadableDraft(fmt.Errorf("%w: %w", errDraftUnreadable, err))
 	}
 	return savedDraft{present: true, tree: tree, meta: meta, record: record}, nil
+}
+
+// savedDraftToShow reads the settings of the shared draft for a command that
+// shows or compares them. present is false when nothing was ever saved. An error
+// is a refusal the operator can act on.
+func (e *Editor) savedDraftToShow() (tree *config.Tree, present bool, err error) {
+	// refuse-by-default: guards Model.savedSource -- an editor with no store has nowhere to save a draft, so there is none
+	if e.store == nil {
+		return nil, false, nil
+	}
+	draft, err := e.readSavedDraft(e.store)
+	if err == nil {
+		return draft.tree, draft.present, nil
+	}
+	if errors.Is(err, errDraftUnreadable) {
+		return nil, false, err
+	}
+	return nil, false, opererr.Wrap(err, "the saved draft cannot be shown",
+		"the configuration store did not answer, so nobody can tell what is saved", "run show doctor")
 }
 
 // readSavedDraftForEdit reads the shared draft for an edit, which is recorded

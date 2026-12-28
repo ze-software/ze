@@ -1,0 +1,56 @@
+# Test: a saved draft that cannot be read is refused, never printed
+# VALIDATES: show saved, show saved in a context, show saved | compare and
+#            show | compare saved answer the refusal that save answers, with the
+#            command that clears the draft
+# PREVENTS: the raw file on the screen, with every saved secret in it and the
+#           lines of its record, or an empty configuration inside a context
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4
+  session {
+    asn {
+      local 65000
+    }
+  }
+}
+EOF_CONF
+
+tmpfs=test.conf.draft:terminator=EOF_DRAFT
+# ze-draft
+set bgp router-id 9.9.9.9
+set bgp peer alpha connection md5 password saved-md5-key
+set bgp no-such-setting 1
+EOF_DRAFT
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=local
+
+input=type:text=show saved
+input=enter
+expect=error:contains=cannot be read
+expect=error:contains=line 4
+expect=error:contains=ze data rm file/active/test.conf.draft
+expect=viewport:not-contains=saved-md5-key
+expect=viewport:not-contains=ze-draft
+
+input=type:text=show saved | compare
+input=enter
+expect=error:contains=ze data rm file/active/test.conf.draft
+expect=viewport:not-contains=saved-md5-key
+
+input=type:text=show | compare saved
+input=enter
+expect=error:contains=ze data rm file/active/test.conf.draft
+expect=viewport:not-contains=saved-md5-key
+
+input=type:text=edit bgp
+input=enter
+expect=error:none
+
+input=type:text=show saved
+input=enter
+expect=error:contains=ze data rm file/active/test.conf.draft
+expect=viewport:not-contains=saved-md5-key
+expect=viewport:not-contains=empty configuration
