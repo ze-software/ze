@@ -209,6 +209,12 @@ revises when that receipt changes, even if the selected path's attributes and
 monitoring identity remain equal. Capturing a receipt transports identity; it
 does not itself acquire engine authorization to send the route.
 
+A recovery snapshot also carries the route's stale level. `request bgp rib
+mark-stale` can mark the routes of a connected source, so an election can choose
+one, and the export policy must judge it as stale (RFC 9494 Section 4.3).
+<!-- source: internal/component/bgp/plugins/rib/rib_recovery.go -- recoveryCandidateWithLabels -->
+<!-- source: internal/component/bgp/reactor/relay_recovery.go -- queueRecovery -->
+
 The ordinary RIB acquires a source lease before admitting an authorized received
 candidate. Every current candidate, including an unelected alternate, and every
 owned `RouteEntry` clone holds a local reference to that lease. Equal-attribute

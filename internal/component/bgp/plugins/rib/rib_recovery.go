@@ -285,7 +285,8 @@ func recoveryCandidateWithLabels(fam family.Family, prefix netip.Prefix, best *C
 	route := ribevents.RecoveryRoute{Source: best.PeerIP, SourceOwner: best.PeerOwner, NLRI: raw, Attributes: attrs,
 		MessageID: best.entry.MsgID, SourcePolicyEpoch: best.entry.SourcePolicyEpoch,
 		SourceReceipt: best.entry.SourceReceipt,
-		PathID:        best.PathID, AddPath: best.AddPath}
+		PathID:        best.PathID, AddPath: best.AddPath,
+		StaleLevel: storage.AdvertisedStaleLevel(best.entry.StaleLevel, best.entry.ReceivedLLGRStale)}
 	iter := attribute.NewAttrIterator(attrs)
 	for code, _, value, valid := iter.Next(); valid; code, _, value, valid = iter.Next() {
 		if code == attribute.AttrNextHop && fam == family.IPv4Unicast {

@@ -1019,6 +1019,7 @@ None is open.
 | `view-reads-one-instance-of-several.md` | 2026-12-28 | ADD-PATH identifier release (`validationRetainsPath`, `internal/component/bgp/reactor/forward_validation.go`) -- fixed by the instance in the origin of a path identifier (A-15) |
 | `unchanged-route-advertised-again.md` | 2026-12-28 | selected routes at the start of an ordinary graceful restart (`matches`, `internal/component/bgp/plugins/rib/rib_advertise_capture.go`) -- fixed |
 | `unchanged-route-advertised-again.md` | 2026-12-28 | selected routes at the start of the long-lived period (`readvertiseLLGR`, `internal/component/bgp/plugins/gr/gr_consecutive.go`) -- open: a repeat on the wire, no wrong route |
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-28 | stale level of the route an election chooses (`queueRecovery`, `internal/component/bgp/reactor/relay_recovery.go`) -- fixed: the survivor carries its level |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-12-28 | replacement election for a `bgp-rr` or `bgp-rs` client (`recoveryEligibleLocked`, `queueRecovery`) -- open: a retained route is never the replacement |
 | `view-reads-one-instance-of-several.md` | 2026-12-28 | replacement election for a client in a VRF (`recoveryWorker.ownerReceives`) -- open: none runs there |
 

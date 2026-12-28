@@ -85,6 +85,10 @@ type RecoveryRoute struct {
 	// a consumer compares a candidate without re-deriving it from NLRI framing.
 	PathID  uint32 `json:"path-id"`
 	AddPath bool   `json:"add-path"`
+	// StaleLevel is the level the route is ranked and advertised at
+	// (storage.AdvertisedStaleLevel), zero for a fresh route. An operator can mark
+	// the routes of a connected source stale, and only bgp-rib knows it.
+	StaleLevel uint8 `json:"stale-level"`
 }
 
 // FormatRecoveryKey writes one key as a command argument:

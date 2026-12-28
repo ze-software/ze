@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -1006,6 +1007,14 @@ func (a *reactorAPIAdapter) queueRecovery(destination *Peer, route *rpc.StoredRo
 		return err
 	}
 	defer a.r.recentUpdates.Release(id)
+	if survivor.StaleLevel != 0 {
+		// RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any
+		// neighbor from which the Long-Lived Graceful Restart Capability has not
+		// been received."
+		// The rebuilt bytes hold no level bgp-rib gave the route, so the export
+		// chain reads it here. The shared relayRebuiltMeta is never written.
+		update.Meta = map[string]any{filterapi.MetaKeyRebuilt: true, metaStaleKey: survivor.StaleLevel}
+	}
 	source.info.sender, source.info.recovery = sender, admission
 	return a.forwardUpdateCore(update, id, []*Peer{destination}, source.info)
 }
