@@ -80,6 +80,14 @@ var actions = leaction.New(area,
 		AnswerArgs: runVPPHere,
 	},
 	leaction.Action{
+		Verb:    vppBundleVerb,
+		Does:    doesRun,
+		Summary: "run the cached VPP bundle across Linux container distros",
+		Why: "unpack the cached self-contained VPP bundle and run it via its bundled loader across Alpine, Debian, Ubuntu (root and uid 1000), and Rocky Linux containers. " +
+			"Needs Docker, `/dev/net/tun`, and `/dev/vhost-net`",
+		Answer: signalRooted(runVPPBundleAt),
+	},
+	leaction.Action{
 		Verb:       l2tpPPPoXDiagnosticName,
 		Does:       doesRun,
 		Summary:    "diagnose the netlink socket, PPPoX and PPP ioctl path",
