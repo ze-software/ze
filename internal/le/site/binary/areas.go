@@ -35,11 +35,12 @@ type part struct {
 	Paths []string `json:"paths"`
 }
 
-// libraries names the area of the code Ze did not write.
+// libraries names the top-level areas of code Ze did not write, and the bucket
+// under standard for compiler-generated code that names no package of its own.
 type libraries struct {
-	Name     string `json:"name"`
-	Modules  string `json:"modules"`
-	Standard string `json:"standard"`
+	Modules   string `json:"modules"`
+	Standard  string `json:"standard"`
+	Generated string `json:"generated"`
 }
 
 // readAreas reads the areas of one program and refuses a file that would leave a box
@@ -54,13 +55,22 @@ func readAreas(website string, of program) (*Areas, error) {
 	if err := json.Unmarshal(content, &areas); err != nil {
 		return nil, fmt.Errorf("read %s: %w", areasPath, err)
 	}
-	if slices.Contains([]string{areas.Libraries.Name, areas.Libraries.Modules, areas.Libraries.Standard}, "") {
-		return nil, fmt.Errorf("%s leaves a name under libraries empty; give name, modules and standard one each", areasPath)
+	if slices.Contains([]string{areas.Libraries.Modules, areas.Libraries.Standard, areas.Libraries.Generated}, "") {
+		return nil, fmt.Errorf("%s leaves a name under libraries empty; give modules, standard and generated one each", areasPath)
+	}
+	if areas.Libraries.Modules == areas.Libraries.Standard {
+		return nil, fmt.Errorf("%s gives modules and standard the same name %q; keep them distinct", areasPath, areas.Libraries.Modules)
 	}
 	claimed := make(map[string]string)
 	for _, area := range areas.Areas {
 		if area.Name == "" {
 			return nil, fmt.Errorf("%s holds an area with no name; give it one", areasPath)
+		}
+		if area.Name == areas.Libraries.Modules {
+			return nil, fmt.Errorf("%s uses %q for both an area and a library area; keep them distinct", areasPath, area.Name)
+		}
+		if area.Name == areas.Libraries.Standard {
+			return nil, fmt.Errorf("%s uses %q for both an area and a library area; keep them distinct", areasPath, area.Name)
 		}
 		for _, part := range area.Parts {
 			if part.Name == "" {
@@ -86,6 +96,9 @@ func readAreas(website string, of program) (*Areas, error) {
 // place answers where one source file sits in the map, box by box, and false
 // for a file the map leaves out. own is the import path prefix of Ze's code.
 func (a *Areas) place(source, own string, modules []string) (where []string, counted bool, err error) {
+	if source == generatedFile {
+		return []string{a.Libraries.Standard, a.Libraries.Generated}, true, nil
+	}
 	if inside, ours := strings.CutPrefix(source, own); ours {
 		for _, piece := range a.Excluded {
 			if strings.Contains(inside, piece) {
@@ -96,7 +109,7 @@ func (a *Areas) place(source, own string, modules []string) (where []string, cou
 	}
 	first, _, _ := strings.Cut(source, "/")
 	if !strings.Contains(first, ".") { // only a module path starts with a domain name
-		return append([]string{a.Libraries.Name, a.Libraries.Standard}, strings.Split(source, "/")...), true, nil
+		return append([]string{a.Libraries.Standard}, strings.Split(source, "/")...), true, nil
 	}
 	module := ""
 	for _, candidate := range modules {
@@ -108,7 +121,7 @@ func (a *Areas) place(source, own string, modules []string) (where []string, cou
 		return nil, false, fmt.Errorf("the binary holds code of %s, and its build record names no module for it", source)
 	}
 	files := strings.Split(source[len(module)+1:], "/")
-	return append([]string{a.Libraries.Name, a.Libraries.Modules, strings.TrimPrefix(module, "github.com/")}, files...), true, nil
+	return append([]string{a.Libraries.Modules, strings.TrimPrefix(module, "github.com/")}, files...), true, nil
 }
 
 // placeOwn places one of Ze's own files under the part with the longest

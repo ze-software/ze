@@ -16,7 +16,7 @@ const testAreas = `{
       {"name": "BGP RIB", "paths": ["internal/component/bgp/plugins/rib", "internal/core/rib"]}]},
     {"name": "Core", "parts": [{"name": "Rest", "paths": [""]}]}
   ],
-  "libraries": {"name": "Libraries", "modules": "Modules", "standard": "Standard"},
+  "libraries": {"modules": "Modules", "standard": "Standard", "generated": "Generated"},
   "excluded": ["internal/test/", "zetest"]
 }`
 
@@ -46,9 +46,10 @@ func TestPlaceNamesTheAreaOfEachFile(t *testing.T) {
 		"example.org/ze/internal/component/bgp/plugins/rib/rib.go": "Routing|BGP RIB|rib.go",
 		"example.org/ze/internal/core/rib/store.go":                "Routing|BGP RIB|core|rib|store.go",
 		"example.org/ze/internal/component/ssh/server.go":          "Core|Rest|ssh|server.go",
-		"net/http/server.go":                       "Libraries|Standard|net|http|server.go",
-		"github.com/a/b/v2/c/d.go":                 "Libraries|Modules|a/b/v2|c|d.go",
-		"golang.org/x/net/html/parse.go":           "Libraries|Modules|golang.org/x/net|html|parse.go",
+		"net/http/server.go":                       "Standard|net|http|server.go",
+		"github.com/a/b/v2/c/d.go":                 "Modules|a/b/v2|c|d.go",
+		"golang.org/x/net/html/parse.go":           "Modules|golang.org/x/net|html|parse.go",
+		generatedFile:                              "Standard|Generated",
 		"example.org/ze/internal/test/x.go":        "",
 		"example.org/ze/cmd/ze/register_zetest.go": "",
 	} {
@@ -69,10 +70,13 @@ func TestPlaceNamesTheAreaOfEachFile(t *testing.T) {
 // one path, is refused.
 func TestReadAreasRefusesAnUnusableFile(t *testing.T) {
 	for name, change := range map[string][2]string{
-		"no part takes the rest": {`[""]`, `["cmd/"]`},
-		"one path in two parts":  {`"internal/core/rib"`, `"internal/component/bgp"`},
-		"a part with no name":    {`"BGP RIB"`, `""`},
-		"an unnamed library box": {`"Modules"`, `""`},
+		"no part takes the rest":  {`[""]`, `["cmd/"]`},
+		"one path in two parts":   {`"internal/core/rib"`, `"internal/component/bgp"`},
+		"a part with no name":     {`"BGP RIB"`, `""`},
+		"an unnamed library box":  {`"Modules"`, `""`},
+		"an unnamed generated":    {`"Generated"`, `""`},
+		"same modules & standard": {`"Standard"`, `"Modules"`},
+		"area collides with lib":  {`"Routing"`, `"Modules"`},
 	} {
 		if !strings.Contains(testAreas, change[0]) {
 			t.Fatalf("%s: the fixture does not hold %s", name, change[0])
@@ -93,7 +97,7 @@ func TestTheCommittedAreasAreUsable(t *testing.T) {
 }
 
 // VALIDATES: a function is counted under its own package, not under one named
-// in a type argument, and code naming no package goes to the runtime.
+// in a type argument, and code naming no package answers empty.
 func TestPackageOfReadsTheLongestKnownPackage(t *testing.T) {
 	packages := map[string]bool{"a.org/x": true, "a.org/x/y": true, "gopkg.in/yaml.v3": true, "b.org/z": true}
 	for name, want := range map[string]string{
@@ -101,8 +105,11 @@ func TestPackageOfReadsTheLongestKnownPackage(t *testing.T) {
 		"a.org/x.Map[b.org/z.Key]":     "a.org/x",
 		"gopkg.in/yaml%2ev3.Unmarshal": "gopkg.in/yaml.v3",
 		"type:.eq.a.org/x.T":           "a.org/x",
+		"type:.eq.[4]a.org/x.T":        "a.org/x",
+		"type:.eq.*[]a.org/x.T":        "a.org/x",
 		"main.main":                    "main",
-		"type:.eq.struct { F int }":    "runtime",
+		"type:.eq.struct { F int }":    "",
+		"type:.eq.M1K7SM1K7S":          "",
 	} {
 		if got := packageOf(name, packages); got != want {
 			t.Errorf("%s belongs to %q, want %q", name, got, want)

@@ -908,7 +908,7 @@ Keep the logs if a check fails.</code></pre>
             <section id="inside-ze" class="home-section-panel" aria-labelledby="inside-ze-title">
                 <div class="section-head reveal cat-platform">
                     <h2 id="inside-ze-title">Inside Ze</h2>
-                    <p>Ze is one program. This map shows how much of it each part takes, down to a single source file.</p>
+                    <p>Ze is one program. This map shows the compiled code of a full build by area, down to a single source file (excluding static data and Go’s symbol tables). Optional subsystems such as the AI provider SDKs or VPP can be compiled out.</p>
                 </div>
                 <div class="vis-binary" data-vis-file="data/binary-map.json">
                     <nav class="vis-path" aria-label="Position in the Ze binary"></nav>
