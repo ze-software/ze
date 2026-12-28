@@ -20,13 +20,23 @@ import (
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
-// selectAddressGroupRestoreInputs captures active RIR manifests, their verified
-// chunks, and matching country-group datasets/pointers when the candidate
-// configuration defines any country-sourced address group.
+// selectAddressGroupRestoreInputs captures DNS answers for the groups a
+// consumer selects and the shared RIR inputs for configured country groups.
 func selectAddressGroupRestoreInputs(ctx context.Context, sections []rpc.ConfigSection, capture *storage.RestoreInputCapture) error {
 	cfg, err := parseOwnerConfig(sections)
 	if err != nil {
 		return err
+	}
+	for i := range cfg.groups {
+		group := &cfg.groups[i]
+		if group.Source.Kind != sourceKindDNS {
+			continue
+		}
+		if err := capture.WhenSelected(policygroup.PointerKey(group.Name), func() error {
+			return captureDNSAnswers(ctx, capture, group)
+		}); err != nil {
+			return err
+		}
 	}
 	if !cfg.hasCountryGroups() {
 		return nil
@@ -130,6 +140,32 @@ func selectAddressGroupRestoreInputs(ctx context.Context, sections []rpc.ConfigS
 		}
 		if err := capture.Keep(dsKey, dsRaw); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// The aggregate dataset cannot tell a recorded empty answer from a missing
+// record, or recover each name's expiry and outage times.
+func captureDNSAnswers(ctx context.Context, capture *storage.RestoreInputCapture, group *groupConfig) error {
+	for _, name := range group.DNSNames {
+		for _, family := range dnsFamilies {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			key := dnsUnitKey(dnsNameKey{group: group.Name, name: name, family: family})
+			raw, err := capture.ReadKey(key)
+			if err == nil {
+				_, err = decodeSavedAnswer(raw, family)
+			}
+			if err != nil {
+				var tb textbuf.Buffer
+				return errors.New(tb.Str("cannot restore the ").Str(family.label).Str(" DNS answer for ").
+					Str(name).Str(" in address group ").Str(group.Name).Str(": ").Err(err).String())
+			}
+			if err := capture.Keep(key, raw); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

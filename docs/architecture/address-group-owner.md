@@ -296,14 +296,26 @@ explicit `update policy address-group <name>`.
   safety and management rules in a separate table from sourced-group rules, and
   keep in mind that any permit rule keyed on a URL or DNS name trusts whoever
   serves it.
-- **Live configuration restore:** `selectAddressGroupRestoreInputs` captures
-  saved datasets, pointers, and (when `country` groups are configured) all five
-  verified RIR manifests and chunk sets. `prepareRestoreAddressGroupInputs`
-  rebases generations and orders RIR chunks ahead of manifests for atomic
-  publication. `live_restore.go` fences refresh and clear publication while
-  `sourced_restore.go` switches the complete firewall ruleset atomically. On
-  acceptance, the owner adopts the restored schedule and RIR state. On refusal,
-  it restores the prior state.
+- **Configuration restore:** The firewall selects the saved pointer and dataset
+  for each sourced group its rules use. For each selected DNS group, the owner
+  reads the saved A and AAAA answers for every configured name under its own
+  grant. It keeps the original expiry and outage times. An authoritative empty
+  answer is valid. A missing or invalid answer stops the restore before staging,
+  even when the destination has a valid answer. Unused DNS groups and old names
+  in the backup stay out of the selection.
+  <!-- source: internal/component/firewall/sourced_restore.go -- selectSourcedGroupRestoreInputs -->
+  <!-- source: internal/plugins/addressgroup/restore_inputs.go -- selectAddressGroupRestoreInputs, captureDNSAnswers -->
+  <!-- source: internal/plugins/addressgroup/dns_cache.go -- decodeSavedAnswer -->
+
+  For country groups, the owner captures the matching datasets and pointers
+  and all five verified RIR manifests and chunk sets. The destination assigns
+  generations and writes RIR chunks before manifests. During live restore,
+  the owner holds refresh and clear operations while the firewall switches
+  the complete ruleset. On acceptance, the owner loads the published DNS
+  answers and RIR state and starts the new schedule. On refusal, it resumes
+  the previous schedule.
+  <!-- source: internal/plugins/addressgroup/restore_inputs.go -- prepareRestoreAddressGroupInputs -->
+  <!-- source: internal/plugins/addressgroup/live_restore.go -- fenceRestore, completeRestore, adoptRestoredState -->
 
 ## Show, completion, enricher, metrics, and doctor
 

@@ -658,9 +658,14 @@ entry naming a missing one. Restore parses the selected text
 with the available schema. It checks the external endpoints' projected
 references against that snapshot without running a program named in the
 archive. Each registered filter owner validates the saved inputs that its
-configuration requires. Source selection owns those bytes before
-closing the archive. Missing or invalid required records refuse before a
-destination write.
+configuration requires. An owner can register a `WhenSelected` callback for a
+key it can read. After all selectors run, the owner captures private records
+only for keys the selectors retained. For example, a firewall rule selects
+an address-group pointer. The address-group owner then reads the DNS answers
+under its own grant. The same archive lock covers both steps. A missing or
+invalid required record stops the restore before a destination write.
+<!-- source: internal/component/config/storage/restore_inputs.go -- RestoreInputCapture.WhenSelected, selectRestoreInputs -->
+<!-- source: internal/plugins/addressgroup/restore_inputs.go -- selectAddressGroupRestoreInputs -->
 <!-- source: internal/component/config/storage/restore.go -- ReadRestoreSourceWithInputs, viewRestoreSource -->
 <!-- source: internal/component/config/storage/cli/cmd_restore.go -- ReadSelectedRestoreSource -->
 <!-- source: internal/component/config/plugin_verify.go -- CheckEndpointSections -->

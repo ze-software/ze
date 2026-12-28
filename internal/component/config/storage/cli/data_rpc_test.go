@@ -580,12 +580,20 @@ firewall {
 	when := time.Date(2026, time.November, 1, 12, 0, 0, 0, time.UTC)
 	ptrKey, sourcePtr, sourceDSKey, sourceDS := filterRestoreAddressGroupEntry(t, "cdn", "api.example.com", "192.0.2.8/32", "2001:db8::8/128", 9, when)
 	_, priorPtr, priorDSKey, priorDS := filterRestoreAddressGroupEntry(t, "cdn", "api.example.com", "192.0.2.9/32", "2001:db8::9/128", 4, when)
+	a := policygroup.DNSAnswerKey("cdn", restoreDNSName, "ipv4")
+	aaaa := policygroup.DNSAnswerKey("cdn", restoreDNSName, "ipv6")
 	path := filepath.Join(t.TempDir(), "backup.zefs")
 	artifact, err := storage.CreateBlobPopulated(path, func(source storage.Storage) error {
 		if _, err := storage.RestoreConfig(source, "router.conf", []byte(inputConfig)); err != nil {
 			return err
 		}
 		if err := source.WriteKey(sourceDSKey, sourceDS); err != nil {
+			return err
+		}
+		if err := source.WriteKey(a, []byte(restoreDNSA)); err != nil {
+			return err
+		}
+		if err := source.WriteKey(aaaa, []byte(restoreDNSAAAA)); err != nil {
 			return err
 		}
 		if err := source.WriteKey(policygroup.GenerationKey(), []byte{0, 0, 0, 9}); err != nil {
@@ -622,6 +630,10 @@ firewall {
 	assert.Contains(t, response.Error, "Cannot restore configuration router.conf to managed client edge.")
 	assert.Contains(t, response.Error, "Managed delivery carries only configuration text.")
 	assert.Empty(t, published)
+	for _, key := range []string{a, aaaa} {
+		_, err := store.ReadKey(key)
+		assert.ErrorIs(t, err, fs.ErrNotExist, key)
+	}
 	requireActive(t, store, edge, "edge before")
 	versionsAfter, err := store.ListVersions(edge)
 	require.NoError(t, err)

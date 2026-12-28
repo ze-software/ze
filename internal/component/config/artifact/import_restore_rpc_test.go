@@ -267,6 +267,10 @@ firewall {
 	ptrKey := policygroup.PointerKey("cdn")
 	sourceDSKey, sourceDSBytes, sourcePtrBytes := buildEntry("192.0.2.8/32", "2001:db8::8/128", 9)
 	previousDSKey, previousDSBytes, previousPtrBytes := buildEntry("192.0.2.9/32", "2001:db8::9/128", 4)
+	answers := map[string][]byte{
+		policygroup.DNSAnswerKey("cdn", "api.example.com", "ipv4"): []byte(`{"addresses":["192.0.2.8"],"status":"NOERROR","resolved-at":"2026-11-01T12:00:00Z","expires-at":"2026-11-01T12:05:00Z"}`),
+		policygroup.DNSAnswerKey("cdn", "api.example.com", "ipv6"): []byte(`{"addresses":["2001:db8::8"],"status":"NOERROR","resolved-at":"2026-11-01T12:00:00Z","expires-at":"2026-11-01T12:05:00Z"}`),
+	}
 
 	fixture := newPolicyHTTP(t, nil, false)
 	id := artifactOperationUpload(t, fixture)
@@ -276,6 +280,11 @@ firewall {
 		}
 		if err := source.WriteKey(sourceDSKey, sourceDSBytes); err != nil {
 			return err
+		}
+		for key, answer := range answers {
+			if err := source.WriteKey(key, answer); err != nil {
+				return err
+			}
 		}
 		if err := source.WriteKey(policygroup.GenerationKey(), []byte{0, 0, 0, 9}); err != nil {
 			return err
@@ -319,6 +328,11 @@ firewall {
 	gotDS, err := store.ReadKey(sourceDSKey)
 	require.NoError(t, err, sourceDSKey)
 	require.Equal(t, sourceDSBytes, gotDS, sourceDSKey)
+	for key, answer := range answers {
+		got, err := store.ReadKey(key)
+		require.NoError(t, err, key)
+		require.Equal(t, answer, got, key)
+	}
 	gotPtrBytes, err := store.ReadKey(ptrKey)
 	require.NoError(t, err, ptrKey)
 	gotPtr, err := policygroup.DecodePointer(gotPtrBytes)

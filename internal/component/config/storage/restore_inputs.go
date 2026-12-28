@@ -60,8 +60,8 @@ func RegisterRestoreInputPublisher(owner string, prepare RestoreInputPublisher) 
 }
 
 // RestoreInputSelector identifies and validates the references one plugin
-// enforces. The callback MUST finish capture while its invocation holds the
-// immutable source access. It MUST perform no destination write or query.
+// enforces. The selector and its WhenSelected callbacks MUST finish capture
+// under the source lock. They MUST perform no destination write or query.
 type RestoreInputSelector func(context.Context, []rpc.ConfigSection, *RestoreInputCapture) error
 
 type restoreSelector struct {
@@ -137,15 +137,33 @@ type restoreInputRecord struct {
 type restoreInputSet struct {
 	byKey   map[string][]byte
 	records []restoreInputRecord
+	related map[string][]func() error
 }
 
 // RestoreInputCapture belongs to one compiled selector. Its source handle
-// is valid only while that selector runs. It is not safe for concurrent use.
+// is valid only during that selector and its WhenSelected callbacks.
+// It is not safe for concurrent use.
 type RestoreInputCapture struct {
 	source Storage
 	inputs *restoreInputSet
 	owner  string
 	seen   map[string]struct{}
+}
+
+// WhenSelected lets an owner capture private inputs for a key selected by
+// a consumer. A selector MUST register these callbacks during its first pass.
+// They run once per registration, after all selectors and before source close.
+func (c *RestoreInputCapture) WhenSelected(key string, read func() error) error {
+	if !statestore.PluginKeyReadable(c.owner, key) {
+		return fmt.Errorf("%s may not read filter input %q", c.owner, key)
+	}
+	c.inputs.related[key] = append(c.inputs.related[key], func() error {
+		if err := read(); err != nil {
+			return fmt.Errorf("%s: %w", c.owner, err)
+		}
+		return nil
+	})
+	return nil
 }
 
 // ReadKey reads owned bytes from the source while the archive is held. A
@@ -231,7 +249,10 @@ func selectRestoreInputs(ctx context.Context, source Storage, config []byte, par
 		return nil, err
 	}
 
-	inputs := restoreInputSet{byKey: make(map[string][]byte)}
+	inputs := restoreInputSet{
+		byKey:   make(map[string][]byte),
+		related: make(map[string][]func() error),
+	}
 	for _, selector := range selectors {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -245,6 +266,17 @@ func selectRestoreInputs(ctx context.Context, source Storage, config []byte, par
 		capture := &RestoreInputCapture{source: source, inputs: &inputs, owner: selector.owner, seen: make(map[string]struct{})}
 		if err := selector.read(ctx, published, capture); err != nil {
 			return nil, fmt.Errorf("%s: %w", selector.owner, err)
+		}
+	}
+	// Range visits only the original selection. Shared keys trigger one
+	// lookup even when several consumers retained the same record.
+	for _, record := range inputs.records {
+		reads := inputs.related[record.key]
+		delete(inputs.related, record.key)
+		for _, read := range reads {
+			if err := read(); err != nil {
+				return nil, err
+			}
 		}
 	}
 	slices.SortFunc(inputs.records, compareRestoreInputRecords)

@@ -73,6 +73,81 @@ firewall {
 
 var filterRestoreGroupPointerKey = policygroup.PointerKey(filterRestoreGroup)
 
+const (
+	restoreDNSName  = "api.example.com"
+	restoreDNSA     = `{"addresses":["192.0.2.8"],"status":"SERVFAIL","resolved-at":"2026-11-01T11:45:00Z","expires-at":"2026-11-01T11:55:00Z","failing-since":"2026-11-01T11:56:00Z"}`
+	restoreDNSAAAA  = `{"addresses":["2001:db8::8"],"status":"NOERROR","resolved-at":"2026-11-01T12:00:00Z","expires-at":"2026-11-01T12:05:00Z"}`
+	restoreDNSEmpty = `{"addresses":[],"status":"NOERROR","resolved-at":"2026-11-01T12:00:00Z","expires-at":"2026-11-01T12:03:00Z"}`
+)
+
+// VALIDATES: AC-2 restores the exact source answers, expiry and outage state.
+// PREVENTS: the next refresh reusing a conflicting destination answer.
+func TestOfflineRestoreDNSAnswers(t *testing.T) {
+	a := policygroup.DNSAnswerKey(filterRestoreGroup, restoreDNSName, "ipv4")
+	aaaa := policygroup.DNSAnswerKey(filterRestoreGroup, restoreDNSName, "ipv6")
+	unused := policygroup.DNSAnswerKey(filterRestoreUnusedGroup, "unused.example.com", "ipv4")
+	obsolete := policygroup.DNSAnswerKey(filterRestoreGroup, "old.example.com", "ipv6")
+	for _, name := range []string{"outage", "known-empty"} {
+		t.Run(name, func(t *testing.T) {
+			inputs := filterRestoreSourceKeys(t)
+			inputs[unused] = []byte("unreadable unused answer")
+			inputs[obsolete] = []byte("unreadable obsolete answer")
+			if name == "known-empty" {
+				when := time.Date(2026, time.November, 1, 12, 0, 0, 0, time.UTC)
+				pk, ptr, dk, ds := filterRestoreAddressGroupEntry(t, filterRestoreGroup, restoreDNSName, "", "", 9, when)
+				inputs[pk], inputs[dk] = ptr, ds
+				inputs[a], inputs[aaaa] = []byte(restoreDNSEmpty), []byte(restoreDNSEmpty)
+			}
+			target, _ := filterRestoreTarget(t, "tree")
+			previous := []byte(`{"addresses":["192.0.2.9"],"status":"NOERROR","resolved-at":"2026-11-01T12:00:00Z","expires-at":"2026-11-02T12:00:00Z"}`)
+			require.NoError(t, target.WriteKey(a, previous))
+			require.NoError(t, target.WriteKey(unused, previous))
+			_, _, err := restoreConfig(target, filterRestoreArtifact(t, inputs), filterRestoreDevice)
+			require.NoError(t, err)
+			for _, key := range []string{a, aaaa} {
+				got, err := target.ReadKey(key)
+				assert.NoError(t, err, key)
+				assert.Equal(t, inputs[key], got, key)
+			}
+			got, err := target.ReadKey(unused)
+			require.NoError(t, err)
+			assert.Equal(t, previous, got)
+			_, err = target.ReadKey(obsolete)
+			require.ErrorIs(t, err, os.ErrNotExist)
+		})
+	}
+}
+
+// VALIDATES: AC-3 requires a valid answer for each family before staging.
+// PREVENTS: filling a gap from the target or treating a bad record as empty.
+func TestOfflineRestoreDNSRefusal(t *testing.T) {
+	key := policygroup.DNSAnswerKey(filterRestoreGroup, restoreDNSName, "ipv6")
+	for _, tc := range []struct{ name, record string }{
+		{"missing", ""},
+		{"malformed", "{"},
+		{"uninitialized", "{}"},
+		{"wrong-family", restoreDNSA},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inputs := filterRestoreSourceKeys(t)
+			delete(inputs, key)
+			if tc.record != "" {
+				inputs[key] = []byte(tc.record)
+			}
+			target, _ := filterRestoreTarget(t, "tree")
+			require.NoError(t, target.WriteKey(key, []byte(restoreDNSAAAA)))
+			before := filterRestoreSnapshot(t, target)
+			_, _, err := restoreConfig(target, filterRestoreArtifact(t, inputs), filterRestoreDevice)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, filterRestoreSource)
+			assert.ErrorContains(t, err, filterRestoreGroup)
+			assert.ErrorContains(t, err, restoreDNSName)
+			assert.ErrorContains(t, err, "ipv6")
+			assert.Equal(t, before, filterRestoreSnapshot(t, target))
+		})
+	}
+}
+
 // VALIDATES: AC-1, AC-2, AC-4 and AC-7 through the standalone restore path.
 // PREVENTS: text-only restore, copying unrelated records, and updating a writable artifact in place.
 func TestOfflineRestorePublishesSelectedFilterInputs(t *testing.T) {
@@ -405,6 +480,8 @@ func filterRestoreSourceKeys(t *testing.T) map[string][]byte {
 		policygroup.GenerationKey():      {0, 0, 0, 9},
 		zefs.KeyLocalAdminUsername.Key(): []byte("source-admin"),
 	}
+	inputs[policygroup.DNSAnswerKey(filterRestoreGroup, restoreDNSName, "ipv4")] = []byte(restoreDNSA)
+	inputs[policygroup.DNSAnswerKey(filterRestoreGroup, restoreDNSName, "ipv6")] = []byte(restoreDNSAAAA)
 	for _, ag := range []struct{ name, dnsName, v4, v6 string }{
 		{filterRestoreGroup, "api.example.com", "192.0.2.8/32", "2001:db8::8/128"},
 		{filterRestoreUnusedGroup, "unused.example.com", "203.0.113.8/32", ""},
@@ -457,6 +534,8 @@ func verifyFilterRestoreInputs(t *testing.T, target storage.Storage, inputs map[
 	t.Helper()
 	for _, key := range []string{
 		filterRestoreAddressGroupDatasetKey(t, inputs, filterRestoreGroup),
+		policygroup.DNSAnswerKey(filterRestoreGroup, restoreDNSName, "ipv4"),
+		policygroup.DNSAnswerKey(filterRestoreGroup, restoreDNSName, "ipv6"),
 		irrstore.BindingKey(filterRestoreASN),
 		filterRestoreDatasetKey(t, inputs, filterRestoreExplicit),
 		filterRestoreDatasetKey(t, inputs, filterRestoreBound),
