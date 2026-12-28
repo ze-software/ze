@@ -1,0 +1,195 @@
+# Test: kernel route redistribution across named network instances vs default and unowned tables.
+#
+# QUESTION: When `network instance red` (`table 1001`) and `default` (`main`, `254`) each
+# enable `redistribute destination bgp import kernel`, and another program adds `10.7.0.0/16`
+# to table `1001` (via `eth1`) and `main` (via `eth0`) plus `10.8.0.0/16` to unowned kernel
+# table `1050` (via `eth2`), does `red` redistribute `10.7.0.0/16` from table `1001` while
+# `default` keeps `main`'s `10.7.0.0/16`, does removing `10.7.0.0/16` from `1001` withdraw
+# `red`'s advertisement alone without disturbing `default`, and is `10.8.0.0/16` in table `1050`
+# ignored by both?
+# WHY NOT A UNIT TEST: Only the live daemon + Linux kernel netlink socket delivers real
+# `RTM_NEWROUTE`/`RTM_DELROUTE` updates stamped with `RTA_TABLE` (`1001`, `254`, `1050`)
+# into `kernel`'s multi-table `routewatch` followers, across `redistevents`, into `bgp-rib`.
+#
+# VALIDATES: spec-vrf-6-redistribution AC-5.
+# PREVENTS:  cross-VRF kernel route leaking into `default`, missing withdrawal when an
+#            instance's external kernel route is removed, or importing unowned kernel tables.
+#
+# CONTROL:   `default` holds `10.7.0.0/16` (`192.0.2.1` nhop) before and after `red`'s
+#            table `1001` route (`198.51.100.1` nhop) is added and removed; `10.8.0.0/16`
+#            from unowned table `1050` never appears in either instance's BGP RIB.
+# MUTATION:  Filter `routeObserver.routes` solely by `Prefix` (dropping `TableID` from
+#            `tablePrefix`) or publish all tables to `DefaultTableID` in
+#            `internal/plugins/kernel/kernel.go`: removing `1001`'s `10.7.0.0/16` either
+#            withdraws `default`'s route or never separates `red` and `default`.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-kernel-import.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=kernel-import.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 172.16.50.1/24 ]; } } }
+}
+kernel { }
+policy {
+	statement allow-v4 {
+		rule all {
+			when { family [ ipv4/unicast ]; }
+			action accept;
+		}
+		default deny;
+	}
+}
+redistribute {
+	destination bgp {
+		import kernel {
+			filters [ allow-v4 ];
+			final accept;
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; port $PORT; }
+			remote { ip 192.0.2.2; port $PORT; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 198.51.100.1;
+			session { asn { local 65100; } }
+			peer red-peer {
+				connection {
+					local { ip 198.51.100.1; port $PORT; }
+					remote { ip 198.51.100.2; port $PORT; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 1000; } } }
+					capability { graceful-restart disable; }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+		redistribute {
+			destination bgp {
+				import kernel {
+					filters [ allow-v4 ];
+					final accept;
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate kernel-import.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=4:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zedef$PORT address add 192.0.2.2/24 dev host0:exit=0
+
+cmd=foreground:seq=6:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=7:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=8:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=9:exec=ip -n zered$PORT address add 198.51.100.2/24 dev host1:exit=0
+
+cmd=background:seq=10:name=peer-def:ready=listening on 192.0.2.2:exec=ip netns exec zedef$PORT le test peer --mode sink --bind 192.0.2.2 --port $PORT --asn 65001
+cmd=background:seq=11:name=peer-red:ready=listening on 198.51.100.2:exec=ip netns exec zered$PORT le test peer --mode sink --bind 198.51.100.2 --port $PORT --asn 65010
+
+cmd=foreground:seq=12:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=13:name=daemon:exec=ze start kernel-import.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=14:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"name":"def-peer"' '"state":"established"':exit=0
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | json compact" '"name":"red-peer"' '"state":"established"':exit=0
+
+# External kernel routes: main (10.7.0.0/16 via 192.0.2.2), table 1001 (10.7.0.0/16 via 198.51.100.2),
+# and unowned table 1050 (10.8.0.0/16 via 172.16.50.2).
+cmd=foreground:seq=16:exec=ip route add 10.7.0.0/16 via 192.0.2.2 dev eth0 proto 42:exit=0
+cmd=foreground:seq=17:exec=ip route add 10.7.0.0/16 via 198.51.100.2 dev eth1 proto 42 table 1001:exit=0
+cmd=foreground:seq=18:exec=ip route add 10.8.0.0/16 via 172.16.50.2 dev eth2 proto 42 table 1050:exit=0
+
+# Fence route in both main and 1001 so negative assertions on 10.8.0.0/16 run after kernel dump settles.
+cmd=foreground:seq=19:exec=ip route add 10.77.0.0/16 via 192.0.2.2 dev eth0 proto 42:exit=0
+cmd=foreground:seq=20:exec=ip route add 10.77.0.0/16 via 198.51.100.2 dev eth1 proto 42 table 1001:exit=0
+
+cmd=foreground:seq=21:exec=le test fixture daemon/await-answer-all "show rib bgp | limit table default | advertised | json compact" "10.7.0.0/16" "10.77.0.0/16":exit=0
+cmd=foreground:seq=22:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | advertised | json compact" "10.7.0.0/16" "10.77.0.0/16":exit=0
+
+# Check strict table isolation and unowned table 1050 exclusion.
+cmd=foreground:seq=23:exec=le test fixture runner/run-to-file stdout def-adv.json run ze cli -c "show rib bgp | limit table default | advertised | json compact":exit=0
+expect=file:path=def-adv.json:contains=10.7.0.0/16
+expect=file:path=def-adv.json:not-contains=198.51.100.1
+expect=file:path=def-adv.json:not-contains=10.8.0.0/16
+
+cmd=foreground:seq=24:exec=le test fixture runner/run-to-file stdout red-adv.json run ze cli -c "show network instance red rib bgp | advertised | json compact":exit=0
+expect=file:path=red-adv.json:contains=10.7.0.0/16
+expect=file:path=red-adv.json:not-contains=192.0.2.1
+expect=file:path=red-adv.json:not-contains=10.8.0.0/16
+
+# Withdraw 10.7.0.0/16 from table 1001: red must withdraw it, while default keeps main's 10.7.0.0/16.
+cmd=foreground:seq=25:exec=ip route del 10.7.0.0/16 table 1001:exit=0
+cmd=foreground:seq=26:exec=le test fixture daemon/await-absent 10.7.0.0/16 "show network instance red rib bgp | advertised | json compact":exit=0
+cmd=foreground:seq=27:exec=le test fixture runner/run-to-file stdout def-after-del.json run ze cli -c "show rib bgp | limit table default | advertised | json compact":exit=0
+expect=file:path=def-after-del.json:contains=10.7.0.0/16
+
+cmd=foreground:seq=28:exec=ip route del 10.8.0.0/16 table 1050:exit=0
+cmd=foreground:seq=29:exec=ip route del 10.7.0.0/16:exit=0
+cmd=foreground:seq=30:exec=ip route del 10.77.0.0/16:exit=0
+cmd=foreground:seq=31:exec=ip route del 10.77.0.0/16 table 1001:exit=0
+
+cmd=stop:seq=32:name=daemon:signal=term
+cmd=stop:seq=33:name=peer-def
+cmd=stop:seq=34:name=peer-red
+cmd=foreground:seq=35:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=36:exec=ip netns delete zered$PORT:exit=0

@@ -24,9 +24,13 @@ func TestPolicyRouteKernelCapabilities(t *testing.T) {
 		{"auto table", "next-hop", "192.0.2.1", "", "", true, false},
 		{"IPv6 only", "table", "101", "2001:db8::/32", "kernel", false, true},
 		{"mixed group", "table", "101", "@both", "", true, true},
+		{"network instance", "network-instance", "red", "", "", true, true},
 		{"other backend", "table", "101", "", "vpp", false, false},
 	} {
 		tree := policyRouteTree()
+		inst := config.NewTree()
+		inst.Set("table", "1001")
+		tree.GetOrCreateContainer("network").AddListEntry("instance", "red", inst)
 		if tc.backend != "" {
 			tree.GetOrCreateContainer("interface").Set("backend", tc.backend)
 		}
@@ -38,7 +42,11 @@ func TestPolicyRouteKernelCapabilities(t *testing.T) {
 		if tc.match != "" {
 			rule.GetOrCreateContainer("when").SetLeafListMembers(leafDestAddr, []string{tc.match})
 		}
-		rule.GetOrCreateContainer("then").Set(tc.action, tc.value)
+		then := rule.GetOrCreateContainer("then")
+		if tc.action != "drop" {
+			then.Set("accept", "")
+		}
+		then.Set(tc.action, tc.value)
 		want := map[string]bool{
 			"policy-route-ipv4": tc.v4,
 			"policy-route-ipv6": tc.v6,
