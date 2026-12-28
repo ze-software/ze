@@ -47,7 +47,7 @@ large). Every item has one owner:
 
 | Spec | Owns |
 |------|------|
-| This spec | D11, D12, D16 to D19, D22 and D23; V2; AC-8 (a), AC-11 to AC-16 and AC-26 to AC-28; the NOTIFICATION phase of `bgp-graceful-restart-frr` and the four `bgp-gr-*` interop scenarios; the rows of its `## Owned journal rows` |
+| This spec | D11, D12, D16 to D19 and D22 to D24; V2; AC-8 (a), AC-11 to AC-16, AC-26 to AC-28 and AC-30; the NOTIFICATION phase of `bgp-graceful-restart-frr` and the four `bgp-gr-*` interop scenarios; the rows of its `## Owned journal rows` |
 | "The child": `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md` | D7, D13 (deferral by default), D14 and D15 (when the Restart State bit is owed), its own AC-1 to AC-16 and the journal rows it lists |
 | "The LLGR egress child": `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-2-llgr-egress.md` | D5a, D5b, D8, D9, D10, D20, D21 and V1; AC-1 to AC-7, AC-8 (b), AC-9, AC-10, AC-17 to AC-25 and AC-29; the interop scenario `bgp-llgr-stale-received-frr`; the audits of `RFC9494-4.2-6`, `RFC9494-4.3-2`, `RFC9494-4.3-3`, `RFC9494-4.6-1`, `RFC9494-4.6-2` and `RFC9494-4.6-3`; the audits of `RFC4724-4-2` and `RFC4724-4.2-4` made on 2026-12-28; its journal rows |
 
@@ -70,7 +70,7 @@ The two bits a restarted Ze sends are split between this spec and the child:
   prefixes, `registry.ForwardingStateHeld`, with its tests (its AC-16). This spec
   reads the answer and asks nothing itself.
 
-The two items below, and D12, D16 to D19, V2, D22 and D23 in their own sections,
+The two items below, and D12, D16 to D19, V2 and D22 to D24 in their own sections,
 are the work of this spec:
 
 | ID | RFC section | Verbatim quote | Producer | What Ze still does wrong at HEAD (2026-11-26) |
@@ -408,9 +408,10 @@ is down (`recoveryEligibleLocked` in `internal/component/bgp/plugins/rib`,
 `queueRecovery` in `internal/component/bgp/reactor`), while a replay and a reload
 accept it under its retained lease. This was read in the code and not run. The
 direction is to rank retained routes too, and to send the winner under its lease.
-**D22 needs its own design first**, and no code is written for it before that.
+The design is under "D22: the design" below. No code is written before an
+independent judge has judged it.
 
-Two facts for that design, both of 2026-12-28:
+Two facts behind that design, both of 2026-12-28:
 
 - **What others do.** A separate clean-room research agent read the source of FRR
   10.7.1 and BIRD 3.4.1. In this case both send the client the retained route of the
@@ -428,6 +429,383 @@ family again. A neighbor gets each stale route twice, and every route of the oth
 sources once more. The functional test `llgr-stale-withheld-from-internal-peer`
 showed it on the wire. The direction is to resend only to the neighbors that the
 mark does not reach, without losing a replay that is already in progress.
+
+### Scope added on 2026-12-28 (D24)
+
+**D24: the cleanup after an End-of-RIB and an election can wait for each other.**
+This was found while D22 was designed. The child did not hand it over. It was found
+by reading the code and was not reproduced. RFC 4724 Section 4.2 asks a helper to
+remove the routes that are still stale as soon as the End-of-RIB arrives. Four waits
+can form a circle:
+
+1. A is back and sends its End-of-RIB for a family that Ze retained. The worker that
+   delivers A's events waits until every plugin has handled that event
+   (`onEORReceived` in `internal/component/bgp/server/events.go`).
+2. `bgp-gr` handles it (`handleEOREvent`). Its cleanup waits for `bgp-rs` to settle
+   the departures of all sources, before it sends `purge-stale`.
+3. The departure of another source is settled only when an election has decided each
+   of its prefixes at each client.
+4. Each round of an election waits until everything that Ze received from every
+   source, A included, has been delivered. A's worker is still in step 1.
+
+A round takes at most 500 prefixes, so a larger departure needs several rounds, and
+the End-of-RIB can arrive between two of them. `bgp-rs` can meet this with any
+source, and `bgp-rr` rarely. `bgp-gr` also handles its events one after another:
+while it cleans up for one neighbor that went down, the End-of-RIB of any other
+neighbor waits behind it.
+
+A time limit ends the circle. The cleanup gives up after 30 seconds, and
+`purge-stale` is then never sent. `release-routes` can add another 30 seconds. With
+a forked `bgp-gr` the delivery times out after 5 seconds. A client keeps the routes
+of the departed source for 30 to 60 seconds. The routes that A did not send again
+stay until `bgp-rib`'s safety timer ends. No session is reset. It is likely when
+several members with large tables go down and return together, and rare otherwise.
+That is a judgment, not a measurement.
+
+D22 adds no wait to this circle. Its additional elections make it somewhat more
+likely (R-41).
+
+The direction is to give the End-of-RIB events of a session a queue of their own, in
+order. The end of the session waits for that queue before it is announced, and the
+worker that delivers A's other events does not wait for it. It was not checked
+whether another subscriber to the End-of-RIB event relies on its order with the
+UPDATEs. This spec has no design for D24 yet. No code is written before one is
+written and an independent judge has judged it.
+
+### D22: the design
+
+Everything here was read in the code on 2026-12-28. Nothing was run. In this
+section A is the neighbor that restarts, B is another source of the same prefix,
+and the client is a neighbor that `bgp-rr` or `bgp-rs` serves.
+
+**In one paragraph.** An election ranks every route Ze still holds, the retained
+ones included, in the order Ze already uses to choose a best route. A retained
+winner leaves under the lease that `bgp-rib` already holds for it. The export chain
+judges it as it judges any other route. When the retention ends, the purge that
+exists today takes the route back and starts the next election. An election never
+waits to learn whether a source is retained. No message, setting or command is
+added.
+
+**1. Which routes take part, and in what order**
+
+What FRR and BIRD do is in the Facts of `docs/architecture/testing/interop.md`, the
+five rows of 2026-12-28 on retained routes.
+
+| Route | Takes part | Rank |
+|-------|------------|------|
+| From a source whose session is up | Yes, as today | Best-path order |
+| Retained in the Restart Time (stale level 1) | Yes, new | Best-path order, as an equal of a fresh route. BIRD does not test staleness here. FRR tests it only at its last tie-break, where the stale route loses. Ze follows `RFC4724-4.2-5`, which forbids telling them apart, and does not test it |
+| Retained in the long-lived period, or carrying LLGR_STALE (stale level 2 and above) | Yes, new when its source is down | After every route below level 2 (`RFC9494-4.3-1`, `RFC9494-4.4-1`) |
+| Source down, nothing retained | No, as today | - |
+| The client's own route, or a source the request excludes | No, as today | - |
+
+`compareBeforeMED` in `bgp-rib` already gives this order: it compares the stale
+level only from `storage.DepreferenceThreshold` (2) up. The one change in `bgp-rib`'s
+choice of candidates is that a source that is down stays eligible while
+`retainedPeers` names it.
+
+**2. When an election runs**
+
+| Event | Today | With this design |
+|-------|-------|------------------|
+| B withdraws, or B's session ends, and the client holds B's route | An election runs and skips A: withdrawal | The same election can choose A |
+| B announces a worse route, and the client holds A's retained route | An election runs and moves the client to B | The better route stays or wins, whichever it is |
+| A is back and has not sent the prefix again, then B withdraws | An election runs. A counts as up, but its old route belongs to the ended session and cannot be sent: withdrawal | A's old route is sent under its lease until A's End-of-RIB, or until the retention ends in another way |
+| The retention of the route the client holds ends | The purge removes the client's copy. That removal starts an election | The same |
+| The long-lived period starts for the route the client holds, and the client has no LLGR | The client's withdrawal already starts an election | The same |
+| The same, and the client has LLGR | **No election.** The client gets A's route again with LLGR_STALE and stays on it, although B is fresh | An election runs, and the client moves to B. Without another route it keeps A's, marked |
+
+The last row breaks `RFC9494-4.4-1` today, and it is the only new trigger. The
+resend that reaches these clients (`readvertiseLLGR`, which D23 must keep for them)
+carries the stale level. When the final writer meets such a resend at level 2 or
+above, for a key whose withdrawal it would leave to an election (`owesWithdrawal`),
+it leaves the key to an election and does not write the resend. In two cases it
+writes the resend and also owes the prefix:
+
+- **A client with a PATHS-LIMIT.** The client may keep that path, and the limited
+  election can still give the slot to a fresh route.
+- **A source whose ended session still has an open receipt (part 4).** `bgp-gr` sends
+  this resend from inside its handler at a first loss of a family that has only a
+  long-lived period, and at a second loss during that period. An election at that
+  moment passes over A, so a resend left to it would be lost with its mark. Today's
+  resend is kept because the client then holds the mark whatever happens next. The
+  cost is at most one more UPDATE, for a client that then moves to B.
+
+"Writes the resend" means the announcement. For a client that may not hold a
+long-lived stale route, the export chain makes a withdrawal in its place. Without
+ADD-PATH that withdrawal is left to the election, as today, also while the receipt is
+open. The client then keeps A's route until the receipt closes, and the election after
+the close gives it the next route or the withdrawal. With ADD-PATH the withdrawal is
+written at once, as today.
+
+Every other resend is written as today. After the receipt closed, a client with LLGR
+holds A's route marked, or B's. A client that may not hold a long-lived stale route
+holds B's, or none. When a delivery of the end of A's session did not complete, an
+election sends A's route to nobody, and every client it decides for holds B's or none
+(part 4).
+
+An election whose answer the client already holds writes nothing. The writer compares
+the bytes for that, so the same route with LLGR_STALE added is sent. A copy whose
+bytes were not recorded is judged by its revision alone today (`holdsRecovered`).
+At stale level 2 and above such a copy is sent again, or the mark would be lost.
+
+**3. Who may receive a long-lived stale winner.** The election sends the winner's
+stale level with the route, and the export chain of the client decides, as the
+second child spec orders:
+
+- A client that advertised LLGR gets the route with LLGR_STALE.
+- An internal client without LLGR, with `advertise-llgr-stale enable`, gets it with
+  NO_EXPORT and LOCAL_PREF 0.
+- Every other client is refused the route. The election then tries the next
+  eligible route, and sends the withdrawal when none is left.
+
+This spec adds no rule here.
+
+**4. How a retained winner is sent, and what takes it back**
+
+- **The right to send.** When the client's writer admits the round, under the
+  client's write lock, the round takes one write token for each ended session whose
+  route it is about to write. The token is of the lease that the electing `bgp-rib`
+  holds on that session. It is refused when the lease is gone or not retained, when
+  the peer is being removed, or when the import policy that admitted the route was
+  replaced. The round gives its tokens back in the one place where every round
+  ends: written, refused, canceled or stopped. A round that waits behind a slow
+  client holds no token, so a purge never waits for the queue, only for a write
+  that has started. The purge's own withdrawal to that client waits for the same
+  write today.
+- **Whose facts.** The route is judged and encoded with the facts of the session
+  that received it, which the receipt keeps, never with those of A's next session.
+- **All the checks agree.** Three places refuse a route whose session ended. The
+  lookup of the source (`queueRecovery`) then accepts an ended session whose lease
+  is retained, and makes every other test that the token makes. The admission of the
+  staged round (`recoveryAdmission.admit`) takes the token. The forward worker (`sourceCurrent`) accepts a section that a token of
+  its round covers.
+- **A purge before the write.** When the purge ended the lease, no token is given,
+  the key stays owed, and the next round finds the next route or none. A purge of
+  one family leaves the lease in place. The route is then written, and the next
+  rule removes it.
+- **A purge between the write and its record in `bgp-rib`.** Covered today:
+  `projectRecoveryWriteLocked` sees that the candidate is gone and queues the
+  removal that the purge could not send.
+- **A purge after both.** The purge removes the client's copy, as for any copy.
+- **A announces the prefix again during the election.** Covered today: the key is
+  owed again, and the client ends on A's new route.
+- **The long-lived period starts during the election.** `llgr-egress` already marks
+  or refuses a route it judges after the period started (the child's D21). For a
+  route judged just before, `projectRecoveryWriteLocked` compares the levels: when
+  the stored route has crossed level 2 and the sent copy has not, it queues the
+  same removal as for a purged route, and that starts an election.
+- **A's session has just ended, and Ze does not know yet whether its routes are
+  retained.** The election does not wait. It leaves A out, as today, and sends the
+  next route or the withdrawal. In the same step it notes the client and the prefix
+  on the receipt of A's session. The notes are acted on when that receipt closes,
+  once the delivery of that session's end to every plugin is over. The engine then
+  takes the notes, marks each noted prefix owed again and wakes the client's worker.
+  It does so whatever became of A's routes: the next round finds that out, by the rule
+  for a closed receipt below. The notes are dropped in two cases only. When no process
+  answers elections, a prefix owed then would reset the client's session, and the end
+  of `bgp-rib` takes the retained routes back itself. When the whole daemon stops,
+  nothing is sent. Where this section says that the decision to retain arrives, it
+  means this moment.
+
+  This is not a wait. No election waits for the receipt to close: it decides without
+  A at once, and the close only makes the prefix owed again.
+
+  **One rule says when a note is made.** A round notes a prefix on the receipt of
+  every source it passes over because the session has ended and its receipt is still
+  open. What the round writes does not matter. The rule covers three outcomes:
+  - The round excludes A and sends the next route or the withdrawal.
+  - The client already holds A's route. The round then writes nothing and excludes
+    nobody, and today it also forgets the prefix (`recoveryKeyHeld`).
+  - A limited election leaves A's path out and plans again without it
+    (`pathsLimitSurvivorSkipped`). Today it also forgets the prefix.
+
+  The second outcome is common. `bgp-gr` handles the end of a session before
+  `bgp-rib` does, so `bgp-rib` still counts A as up and still offers A's route while
+  `bgp-gr` marks it. A route left out because A departed is not passed over, and
+  gets no note.
+
+  A note belongs to one session. At a second loss, A's routes from the earlier
+  session have a closed receipt and can be elected at once. Only the routes of the
+  session that has just ended are noted.
+
+  An election may choose the route of an ended session only when three facts hold: its
+  lease is retained, its receipt is closed, and every delivery of its end completed.
+  The lease alone is not enough. `bgp-gr` retains the routes first. Then it sets stale
+  level 1, records the long-lived period, removes the routes with NO_LLGR, and marks
+  the others LLGR_STALE at level 2. An election between those steps could send a route
+  unmarked, send it to a client without LLGR, send a route with NO_LLGR, or rank A's
+  route as an equal of a fresh one. The receipt closes after all of them.
+
+  **The rule for a closed receipt.** A route of an ended session whose receipt is
+  closed is either sent under a token or passed over. The round then tries the next
+  route of the same answer, as it does for a route whose import policy was replaced,
+  and the withdrawal follows when none is left. This holds also when the client
+  already holds that route: no round settles a prefix as held on it. Nothing is
+  excluded, so the routes of A's next session stay eligible.
+
+  A client with a PATHS-LIMIT needs one more step. The answer names at most as many
+  routes as the limit, so the next best route can be missing from it. The round
+  therefore excludes that ended session on the owed prefix and asks again, by the path
+  that exists (`recoveryKeyReowed`). The exclusion covers that session and earlier
+  ones only, and an announcement of A's next session lifts it, as today.
+
+  **Why this ends.** While a receipt is open, a client and a prefix have one note on
+  it, and a receipt closes once. After the close, a client without a PATHS-LIMIT gets
+  its decision in that same round. A round excludes one session at most once for one
+  owed prefix, with a receipt open or closed. When a later answer names that session
+  again, the round passes over the route and excludes nothing. The lookup makes the
+  tests of the token, so a route that was refused a token is not chosen again.
+
+  Three rules make the notes safe. The test of the receipt, the exclusion of A if
+  there is one, and the note are one step under the lock that the closing takes. A
+  round that finds the receipt closed by then excludes nobody and makes no note: the
+  prefix stays owed, and the next round applies the rule for a closed receipt. The
+  notes are acted on after that lock is released, and acting on one also moves the
+  epoch of a record that still exists, so a round in progress cannot remove it. Only
+  the exclusion an election made for that session is lifted, never one that a
+  departure of A made.
+
+  Two limits remain. When the removal of the routes with NO_LLGR fails, such a route
+  stays retained and is marked, as today, so an election can choose it after the
+  close. A family with both times enters the long-lived period from its timer, long
+  after the close, and the record of that period comes before every command. The
+  election of part 2 corrects a choice made just before.
+
+  **When a delivery of the end does not complete.** A forked `bgp-gr` that exceeds the
+  delivery timeout (5 seconds by default) is stopped, and the receipt closes with the
+  marks unfinished. The lease is that of `bgp-rib`, the retain step set it retained,
+  and nothing read here takes that back when `bgp-gr` stops: `liveSourceReceipt.close`
+  runs on every path and does not look at how the delivery ended. So the receipt
+  records success: every process that the end was sent to has handled it without an
+  error. A refused, failed or timed-out delivery leaves no record, and neither does a
+  panic or an announcement that was skipped. Without the record, that session counts as
+  not retained for elections, and the rule for a closed receipt passes over its routes.
+  The rule names no plugin.
+
+  The reactor does not learn how the deliveries ended today. `deliverPeerState` passes
+  over a process that refuses the event without a word, and it stops a process whose
+  delivery failed or timed out. `OnPeerStateChange` returns nothing. The record
+  therefore travels as `PeerUpReceipt` does at a session's start: the `down` event's
+  `plugin.PeerInfo` carries a recorder that belongs to the ended session.
+  `OnPeerClosed` sets it, it stays in the engine, and no plugin sees it.
+  `deliverPeerState` calls it once, after the last delivery, and only when all of them
+  completed. The session announces its end and then closes its receipt in one
+  goroutine, and the announcement returns only when every delivery has ended, so the
+  record always comes first. The end that is announced to one plugin alone, when it is
+  unbound from a peer, carries no recorder: that session did not end.
+
+  Until the receipt closes, a route the client already holds is treated as today: a
+  path keeps its slot at a client with a PATHS-LIMIT, and a policy reload keeps the
+  route away from an election. A replay uses the lease as today in every case.
+
+  **What a client that holds A's route gets after such a failure.** The close owes each
+  noted prefix again, and the election passes over A. The client gets the next route or
+  the withdrawal, whether or not `bgp-gr` had published its verdict. Where it published
+  none, `bgp-rr` and `bgp-rs` also read that as "nothing is retained" (`Ledger.Take` in
+  `internal/component/bgp/retention`) and treat the end as an ordinary departure. A
+  prefix that no election touches keeps A's route during the Restart Time, as today. If
+  the Restart Time then ends into the long-lived period, part 2 leaves each client
+  without ADD-PATH to an election, which passes over A. A client with ADD-PATH that may
+  not hold the route is sent the withdrawal at once. So no client without LLGR keeps a
+  long-lived stale route of that session. The cost: after a failure, a client with LLGR
+  can also lose a route that `bgp-rib` still retains, because Ze cannot know whether
+  its marks are complete.
+- **`bgp-rib` stops.** Its leases are revoked, and no election can choose A any more.
+  Only `bgp-rib` could take back a retained route a client holds, and a restarted
+  `bgp-rib` cannot: it is told only of sessions that are up, it has neither A's old
+  route nor a lease on it, and a new lease on an ended session is refused. The
+  cleanup that already runs when the process ends therefore also withdraws, from
+  every client, each route of an ended session that was retained under that
+  process's lease. This covers a copy an election sent and one the client held since
+  the loss. It runs after the revocation, so no write under a token can follow it.
+  Nothing is sent when the whole daemon stops, as for the other outputs. If
+  `bgp-rib` runs again, it asks the live sources for their routes again, and a
+  client gets another source's route when that route arrives.
+
+  The revocation deletes each lease, and the fact that it was retained goes with it.
+  The set of retained sessions is therefore taken in the same step under the same
+  lock, and the cleanup works from that set. It does not ask whether the receipt of
+  a session has closed.
+
+  `bgp-gr` keeps running. Its hard dependency on `bgp-rib` orders the starts and the
+  stops, and nothing read here stops a plugin because one it depends on ended.
+  `bgp-rib` declares no failure policy, so the engine carries on without it. A's
+  session can therefore end while `bgp-rib` ends, or later. The step that retains a
+  lease takes the lock of the revocation, so there are two cases:
+  - The retain step came first. A's session is in the set, and the cleanup withdraws
+    its routes, also while `bgp-gr` still handles the end of the session.
+  - The revocation came first, or `bgp-rib` is gone, or a new one runs that holds no
+    lease on that session. `retain-routes` is refused. Today `bgp-gr` still
+    publishes the families it meant to retain, `bgp-rr` and `bgp-rs` keep them at
+    the client, and nothing ever removes them. The rule: when `retain-routes` was
+    not applied, `bgp-gr` drops its cycle and its timers for that session, sends no
+    marks, and publishes an empty verdict. `bgp-rr` and `bgp-rs` then treat the end as
+    an ordinary departure. With a new `bgp-rib` running, an election gives each client
+    the next route or the withdrawal. With no `bgp-rib` to ask, the departure resets
+    the session of every Established client that has the family, also one that holds no
+    route of A (`recoverNLRIBatch`). Today this happens for a neighbor without graceful
+    restart, and D22 extends it to one with it.
+
+**What the client sees.** When B goes in the short time between the end of A's
+session and the decision to retain, the client can receive a withdrawal, or a worse
+route, and then A's route. This happens at most once per client, prefix and ended
+session. When the decision came first, the client receives A's route alone. The time
+lasts until every plugin has handled the end of A's session. It is normally short. It
+grows by up to 30 seconds for each cleanup that does not finish. When many sessions
+end at once, their ends are handled one after another, so the last one waits for the
+others.
+
+RFC 4271 Section 9.2 asks for the withdrawal while no replacement can be sent and for
+the route once it can, and RFC 4724 Section 4.2 asks Ze to retain the route, which it
+does. RFC 4271 Section 9.2.1.1 asks for a minimum time between two UPDATEs for one
+destination. Ze has no such timer today for any change of route, and the withdrawal
+followed by the route is one more pair it does not space. FRR and BIRD send no
+withdrawal in this case. Today the client stays without the prefix until A is back.
+
+**A client with a PATHS-LIMIT.** Today a held path of an ended source keeps its slot
+whatever comes, because no election could rank it. It can be ranked now. While the
+electing `bgp-rib` holds the retained lease, such a path is ranked with the others:
+it keeps its slot while it is among the best, and loses it otherwise. Without this a
+long-lived stale path would hold a slot against a fresh one. A path with no such
+lease keeps its slot, as today. So does a path of A until the receipt of A's session
+closes. The round notes the prefix, and the election after the close ranks the path.
+When a delivery of the end of A's session did not complete, that election treats the
+path as one of a departed source and withdraws it. An ADD-PATH client without a limit
+gets every path and needs no election.
+
+**A policy reload.** `offersRetained` and `leavesRetained` keep a retained route
+away from an election during a reload, because an election could not choose it. They
+stay for a source that no electing process receives, and for a source whose receipt is
+still open. Every other retained route goes to the election, as a live one does.
+
+**5. Network instances.** Nothing is added. A request names the client's instance,
+and `bgp-rib` keeps one store per instance, so only the sources of that instance
+are ranked. The child's AC-23 made this true for live routes, and AC-27 (i) proves
+it for retained ones.
+
+**6. Cost.** `retainedPeers` is read only for a source that is down, and a token is
+taken only for a session that has ended. An election among live sources does the work
+it does today. No withdrawal waits for a decision on another source, with or without
+graceful restart.
+
+When a route server loses many sources at once, an election that passes over an ended
+source runs as today, and makes a note by the one rule of part 4: at most one per
+client, prefix and ended session, also when the client already holds that source's
+route. A note makes its prefix owed again once, when the receipt of that session
+closes, also when nothing was retained. It costs one more ranked prefix and at most
+one more UPDATE, and an answer equal to what the client holds writes nothing. `bgp-gr`
+handles the ends one after another, so the decision for the last source waits for the
+others, and a client can be without a prefix for that long. A cleanup that does not
+finish adds up to 30 seconds.
+
+**7. Internal and forked.** The request and the answer between the reactor and
+`bgp-rib` do not change. The answer already names the receipt and the stale level of
+each route. The token is taken in the engine, on the lease of the process that
+answered, so a forked `bgp-rib` needs nothing more.
+
+**What an approval covers.** An approval of this section covers D22 only. D23 and D24
+have no design here, and each needs its own judgment once it is written.
 
 ## Required Reading
 
@@ -453,7 +831,7 @@ mark does not reach, without losing a replay that is already in progress.
   → Constraint: RFC scope is frozen: no enrolment of new RFCs, and `standards/rfc/short/rfc8538.md` stays blocked
 
 **Key insights:**
-- D1, D2, D3, D4, and D6 are already implemented in HEAD. D2, D3, D4 and D6 are `enforced`. D1 was `weak` (`RFC4724-4-2`), because two proofs were missing. Both now exist, and the audit of 2026-12-28 gave `enforced`. They landed in `d8c8a93e4c` (V2). What remains here is D11 and D16 (Forwarding State bit), D12 (refresh before End-of-RIB), D17 (limit on a peer's stale time), D18 (stale routes after the return), D19 (purge by hand), D22 (an election that counts retained routes), D23 (each route sent once at the start of the long-lived period), and five Docker interop proofs.
+- D1, D2, D3, D4, and D6 are already implemented in HEAD. D2, D3, D4 and D6 are `enforced`. D1 was `weak` (`RFC4724-4-2`), because two proofs were missing. Both now exist, and the audit of 2026-12-28 gave `enforced`. They landed in `d8c8a93e4c` (V2). What remains here is D11 and D16 (Forwarding State bit), D12 (refresh before End-of-RIB), D17 (limit on a peer's stale time), D18 (stale routes after the return), D19 (purge by hand), D22 (an election that counts retained routes), D23 (each route sent once at the start of the long-lived period), D24 (an End-of-RIB that does not wait for an election), and five Docker interop proofs.
 - The Forwarding State bit is a claim about the forwarding plane across the restart. The child spec's retained-routes record, bound to the kernel boot, says what the stop left; the kernel table, read before the first plugin tier, says whether it is still there (D11).
 
 ## Current Behavior (MANDATORY)
@@ -474,8 +852,9 @@ mark does not reach, without losing a replay that is already in progress.
 - D17: `max-stale-time` limits how long Ze keeps a peer's long-lived stale routes, whatever the peer asked for.
 - D18: a peer that is back within its Restart Time keeps its stale routes until its End-of-RIB, or until `end-of-rib-wait` ends, counted from the return.
 - D19: the operator's `purge-stale` keeps the restart cycle that `bgp-gr` opened, so the later commands of `bgp-gr` are answered and no failure is reported. The engine ends a retention with its own hidden command, `purge-retained`.
-- D22: the election for a client of `bgp-rr` or `bgp-rs` also counts a route that Ze retains from a restarting neighbor. Its own design comes first.
+- D22: the election for a client of `bgp-rr` or `bgp-rs` also counts a route that Ze retains from a restarting neighbor, in best-path order, and sends it under its retained lease. When the long-lived period starts for the route a client holds, an election runs for every such client, with or without LLGR.
 - D23: the start of the long-lived period sends each stale route to a neighbor once, and sends no unchanged route of another source.
+- D24: the cleanup after an End-of-RIB and an election no longer wait for each other, so the End-of-RIB removes the stale routes while another source's departure goes on. It has no design yet.
 - V2 changes no behavior.
 
 ## Existing Mechanisms (MANDATORY)
@@ -501,8 +880,18 @@ egress child):
 | Restarting Speaker bits | `internal/component/bgp/config/loader.go::readGRMarker`, `consumeGRMarker`; `internal/component/bgp/reactor/peer_gr_flags.go::restartFlagsFor`; `internal/component/plugin/registry/registry.go::ForwardingStatePreserved`; `internal/plugins/fib/kernel/register.go::preservesForwardingState` | R from the marker's window, F from this start's configuration alone, and one answer for every family | Extends (D11, D16): F follows "The rule for F" in the Task, per family. `ForwardingStatePreserved` stays one of its conditions. R is the child's (D14, D15) |
 | Retained-routes record bound to the kernel boot (child spec, not yet landed) | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`, Task items 1 and 2, Data Flow steps 1 and 4, AC-9 and AC-10; `docs/architecture/storage-backends.md`, Facts (`/proc/sys/kernel/random/boot_id`) | Written by BGP's restart preparation at every stop that opens a retention window while its running configuration preserves forwarding state, a header-only record when the Loc-RIB holds no BGP best (child AC-10); handed back once at the next start; decoded by the child's start hook, which hands the reactor the consumed grant, the record-valid fact and the recorded prefixes that the forwarding plane lost (child Data Flow step 4, AC-9) | Reuses (D11): the reactor reads the three. Nothing here reads the record or the boot identity again |
 | Question about the routes the kernel still holds (child spec, not yet landed) | `registry.ForwardingStateHeld` and `fib-kernel`'s answer to it, child Data Flow and AC-16 | Asks every plane that preserves state, by route table and prefix, before the first plugin tier, and answers the missing prefixes. A listing that fails holds nothing | Reuses (D11): the child asks and hands over the answer. This spec adds no question and no listing |
-| Election of a replacement route for a client | `recoveryEligibleLocked` (`internal/component/bgp/plugins/rib/rib_recovery.go`); `queueRecovery` (`internal/component/bgp/reactor/relay_recovery.go`) | Chooses the next route after a withdrawal. Refuses every route whose source is down, a retained one included | Extends (D22): counts retained routes too. How it does so is the subject of D22's own design |
+| Election of a replacement route for a client | `recoveryEligibleLocked` (`internal/component/bgp/plugins/rib/rib_recovery.go`); `queueRecovery` (`internal/component/bgp/reactor/relay_recovery.go`) | Chooses the next route after a withdrawal. Refuses every route whose source is down, a retained one included | Extends (D22): a retained route is eligible, and is sent under a write token |
+| Best-path order with the stale level | `compareBeforeMED` (`internal/component/bgp/plugins/rib/bestpath.go`), `storage.DepreferenceThreshold` | Level 1 is equal to fresh. Level 2 and above loses to everything below it | Uses as it is (D22) |
+| Lease of `bgp-rib` on a received route | `sourceReceiptLease` (`internal/component/bgp/reactor/source_receipt.go`); `sourceLeases` (`internal/component/bgp/plugins/rib`) | `bgp-rib` holds a lease for every route it stores. Retained, the lease lets a replay or a reload send the route after its session ended. A purge revokes it and waits for the writes that are out | Extends (D22): an election sends under the same lease. No second kind of right is added |
+| Owed prefixes and the recovery worker | `adjOutOwed`, `recoveryWorker` (`internal/component/bgp/reactor/recovery_owed.go`), `owesWithdrawal` (`session_ownership.go`) | A withdrawal or a contested announcement at a client leaves the prefix owed. One worker per client session asks `bgp-rib` and writes the answer | Extends (D22): one more trigger, the resend of a long-lived stale route, and the decision to retain a source that an election left out |
+| Cleanup of a selecting process that ended | `sourceGenerationCleanup` (`internal/component/bgp/reactor/register_source_lease.go`), `RetireSelectedOwner` (`selected_cleanup.go`) | Revokes the leases of the ended process and withdraws the outputs it selected. A copy that an election sent has no selection, so it stays at the client | Extends (D22): also withdraws the routes of ended sessions that were retained under its leases |
+| Late projection of a recovery write | `projectRecoveryWriteLocked` (`internal/component/bgp/plugins/rib/rib_sent_lifecycle.go`) | Queues the removal that a purge could not send, because the client's copy was not recorded yet | Extends (D22): also when the route became long-lived stale in between |
+| Export rules for long-lived stale routes | `llgr-egress` and the child's D21 record (`internal/component/bgp/plugins/gr`) | Mark, withhold, or send with NO_EXPORT and LOCAL_PREF 0. The election passes the stale level and tries the next route after a refusal | Uses as it is (D22) |
+| Retained routes in a policy reload | `offersRetained`, `leavesRetained` (`internal/component/bgp/reactor/session_ownership.go`) | Keep a retained route away from an election | Replaces (D22) wherever an electing process receives the source. Stays where none does |
+| Slots of a PATHS-LIMIT client | `pathsLimitHeldState`, `planPathsLimitElection` (`internal/component/bgp/reactor/session_paths_limit_elect.go`) | A path of an ended source keeps its slot, and no election moves it | Extends (D22): with a retained lease it is ranked like the others |
 | Whole-family resend at the start of the long-lived period | `readvertiseLLGR` (`internal/component/bgp/plugins/gr/gr_consecutive.go`) | Asks `bgp-rib` for the whole family after the stale mark already sent the changed routes | Extends (D23): asks only for the neighbors that the mark does not reach |
+| Delivery of a session's start and end to the plugins | `deliverPeerState` (`internal/component/bgp/server/events.go`); `PeerUpReceipt` in `plugin.PeerInfo` (`internal/component/plugin/types_bgp.go`) | Delivers to one process after another and waits for each. At a start, `PeerUpReceipt` reports to the reactor. At an end the reactor learns nothing of a refusal, a failure or a timeout | Extends (D22): the `down` event carries a recorder of the same kind, for those three cases |
+| Delivery of a received End-of-RIB | `onEORReceived` (`internal/component/bgp/server/events.go`); `handleEOREvent` (`internal/component/bgp/plugins/gr/gr.go`) | The worker that delivers the session's events waits until every plugin has handled it, the cleanup of `bgp-gr` included | Extends (D24): that worker does not wait. Not designed yet |
 | Retired journal fixes already in HEAD | `gr_state.go::onSessionDownPlan` (LLGR-only family retention; `RFC9494-4.2-1`/`4.2-2` `enforced`); `internal/component/bgp/format/decode.go::formatCapability` (`buf[2:]` header strip); `gr_capability.go::parseGRCapValue` (GR family tuples; `RFC4724-4-4` `enforced`); `adj_rib_in/rib_validation_config_test.go::TestLateReflectorClaimsExistingReplayOwner` (`NewBridgedConn`); `rib_source_mutation.go::retainPhysicalStateLocked` (`peerMeta` retention + `dispatchSourceAnswer`) | Each defect recorded in the earlier owned journal rows is already fixed in HEAD source | Does not apply for code; journal rows stay listed in `## Owned journal rows` and are verified and marked `fixed:` during closure Commit A |
 
 ## Design documents
@@ -621,7 +1010,23 @@ egress child):
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4." | agrees | Touches no VPN helper scenario |
 | `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-30 | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write" | agrees | Touches no condition-flip rebuild. An answer that D12 keeps is dropped with its session (AC-14 (f)) |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 | "Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile compiled from its filter" | agrees | This spec adds no new engine operation; the existing request for a refresh marker gains a named refusal (D12) |
-| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | No event queue or delivery behavior is changed; lossless event delivery guarantees GR/RIB state-event ordering |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | D22 reads how each delivery of a session's end finished, and changes no queue, no order and no delivery. D24 is to give the End-of-RIB events of a session a queue of their own, and has no design yet. That design must keep two things: no event is lost, and every End-of-RIB of a session is handled before the end of that session |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "An install of Ze that is not a package lives under /usr/local" | agrees | Changes no install path and no package layout |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The launcher runs the latest installed version" | agrees | Changes neither the launcher nor the choice of a version |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The systemd unit that ze install systemd writes runs the launcher." | agrees | Changes no service unit |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Old versions are kept: installing a version removes no other." | agrees | Installs and removes no version |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The version commands take the spelling the CLI grammar requires" | agrees | Adds and renames no version command |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "There is no install.sh." | agrees | Adds no installer and no release artifact |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Ze does not require root to run." | agrees | Needs no new privilege. The recorder of D22 stays in the engine's memory |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "A first-release version directory holds ze alone" | agrees | Ships no VPP file |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-12-06 | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | Loads no kernel module and changes no pre-step of the service |
+| `docs/architecture/cli/command-completion.md` | Design decisions | decision of 2026-12-10 | "completes its value from that declaration" | agrees | Adds no `limit` key and changes no completion. The hidden `request bgp rib purge-retained` (D19) has no such key |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "claims every discovered device by default, including the ones another program owns" | agrees | Touches no `ze init` and no device discovery |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "takes only an explicit answer" | agrees | Asks the operator nothing and changes no prompt |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-12-06 | "MTU, MAC address, and interface/IP migration are declarative through configuration editing and" | agrees | Adds no interface command and no interface RPC |
+| `docs/architecture/mcp/overview.md` | Design decisions | decision of 2026-12-22 | "MCP gives no access to a caller that did not log in." | agrees | Changes no listener and no credential check |
+| `docs/architecture/fleet-alarms.md` | Design decisions | decision of 2026-11-25 | "After the configured offline grace period from declaration" | agrees | Touches no fleet device and no alarm timer. The timers here belong to BGP sessions |
+| `docs/architecture/policyroute/policy-routing.md` | Design decisions | decision of 2026-12-27 | "rule must declare an explicit disposition" | agrees | Touches no policy route rule |
 | `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-23 | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in (`session { flowspec-redirect-next-hop true; }`, default `false`), written automatically by `ze exabgp migrate` when a migrated neighbor uses Simpson actions or serves an API process on a FlowSpec family" | agrees | This spec does not touch FlowSpec MP_REACH next-hop emission or `flowspec-redirect-next-hop` |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires (`Suite.KernelCapabilities` unioned with selected `ScenarioPlan.KernelCapabilities`); suites whose selected scenarios require none run without unrelated kernel features (such as SRv6 or IPsec)" | agrees | `bgp-graceful-restart-frr` and the four `bgp-gr-*` scenarios require no unrelated kernel capability |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "starts each declared external program in query mode, never its run loop" | agrees | The families a plane keeps (D16) are a plain value of its registration, readable without a run loop |
@@ -682,6 +1087,14 @@ egress child):
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-25 | "A duplicate watchdog route, or a watchdog route of an address family Ze does not know" | agrees | Touches no watchdog route |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-24 | "On a service that binds its own listeners" | agrees | Adds no source address |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-24 | "root protection row above stands with the earlier-configuration start path" | agrees | Touches no `policy` configuration |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "The shared draft of the session editor keeps the full text of every saved change" | agrees | Changes no editor draft |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "Pending changes carry no numbers" | agrees | Changes no pending change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "When Ze cannot tell what the operator meant" | agrees | Changes no commit or discard |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "An entry renamed, saved, and renamed again shows as two pending changes." | agrees | Changes no rename |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "When you delete an entry in which a colleague had saved an edit" | agrees | Changes no delete |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "clears a shared draft that Ze cannot read" | agrees | Changes no discard command |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "confirms a discard that Ze stopped" | agrees | Changes no discard command |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "Resuming a session that clashes with the current one" | agrees | Changes no editing session |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "A commit that removes an address BGP uses is refused." | agrees | Removes no address |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "The loss of its local address does not stop an established session." | agrees | Stops no session and starts none. The timers of D17 and D18 follow the loss and the return of a session, whatever caused them |
 | `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "No default: refuse to start Looking Glass unless auth-mode" | agrees | Touches no web surface |
@@ -741,6 +1154,12 @@ egress child):
 | `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "A backup never arms another router" | agrees | D11 reads only what the child's record, kept beside the marker and bound to this database and kernel boot, hands back; a backup or another router's restore gets no record and therefore no Forwarding State bit |
 | `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 | "fib-kernel itself rewrites each protected kernel route to its precomputed LFA or TI-LFA backup" | agrees | D11 reads the child's answer and touches no kernel route. The child compares by route table and prefix, never by next hop, so a route that takeover moved to its backup next hop still answers for its prefix |
 | `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 | "Fast-reroute metrics are split by layer" | agrees | D11 adds no metric and no event from `fib-kernel` back to a protocol: its outcome is a log line |
+| `docs/architecture/core-design.md` | 18a. BGP Peer Reload: Swap or Restart | anchored to `session_ownership.go` | "A retained route is never left to an election, because an election ranks routes of live sessions only." | departs | D22 removes the reason: an election ranks retained routes. The page keeps the rule for a source that no electing process receives. It describes the code and records no decision of Thomas |
+| `docs/architecture/plugin/rib-storage-design.md` | Source-DOWN replacement and sent ordering | `// Design:` of `rib_recovery.go` | "The RIB skips every candidate of an excluded source, the destination's own candidates and those of down peers" | departs | D22: a down peer whose routes are retained is not skipped. The other two rules stay |
+| `docs/architecture/update-building.md` | Shared ownership admission | anchored to `session_paths_limit_elect.go` | "graceful restart retains is pinned and keeps its slot" | departs | D22: ranked while the electing process holds the retained lease |
+| `docs/guide/add-path.md` | Best paths under the peer's limit | `// Design:` of `session_paths_limit_elect.go` | "Nothing: it keeps its slot." | departs | D22, as the row above |
+| `docs/architecture/api/process-protocol.md` | Current selection validation | `// Design:` of `source_receipt.go` | "The deciding plugin owns retention and MUST revoke its lease on expiry, purge or removal." | agrees | D22 takes tokens of that lease and never extends it |
+| `docs/architecture/api/process-protocol.md` | Original source leases | anchored to `register_source_lease.go` | "It revokes and joins original-source writes before retiring that incarnation's current selected output through the server's own reactor." | departs | D22: the cleanup of the process that answers elections also withdraws the routes retained under its leases |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -750,6 +1169,7 @@ egress child):
 - D17: the loss of a session whose peer sent a Long-Lived Stale Time.
 - D18: the return of a session whose stale routes Ze keeps.
 - D19: `request bgp rib purge-stale` typed by an operator, and the engine's purge when a peer loses its import policy or a dynamic peer changes its AS.
+- D22: a withdrawal, a worse announcement or the end of a session at a source whose route a client holds; the end of a retention; the start of the long-lived period for the route a client holds; the decision to retain a source that an election left out; and the end of the `bgp-rib` process.
 
 ### Transformation Path
 
@@ -774,16 +1194,29 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
    - The operator's `purge-stale` removes the stale routes and withdraws their copies, as today. `bgp-rib` then deletes the cycle only when no source connection owns it. A cycle of `bgp-gr` keeps its connection, its earlier connections and its safety timer.
    - The next source commands of `bgp-gr` find the cycle. They mark or remove zero routes, and `release-routes` ends the cycle.
    - The engine announces the end of the retention, waits for `bgp-gr`, and sends `purge-retained`. `bgp-rib` removes the stale routes and deletes the cycle.
+13. **D22 (retained routes in an election):**
+   - The final writer of the client leaves the prefix owed, in place of a bare withdrawal or of the resend of a long-lived stale route. The client's recovery worker asks `bgp-rib`.
+   - `bgp-rib` answers every eligible route in best-path order, retained ones included, each with its receipt and stale level.
+   - For each route in turn: a live source is sent as today. A source whose session ended needs a retained lease and a closed receipt that records that every delivery of the end completed. While its receipt is open the round passes over it and notes the prefix on that receipt, also when the client already holds that source's route. Once the receipt is closed, a route that lacks one of these is passed over for the next one, also when the client holds it. For a client with a PATHS-LIMIT the round excludes that session once and asks again.
+   - The `down` event of the ended session carries a recorder. `deliverPeerState` calls it once, after the last delivery, when every process handled the event without an error. The record is on the receipt before the receipt closes.
+   - When the receipt closes, the noted prefixes are owed again. The notes are dropped only when no process answers elections or the whole daemon stops.
+   - The export chain judges the route with its stale level. A refusal moves on to the next route, and the last refusal ends in the withdrawal.
+   - The round takes the token when the client's writer admits it, and gives it back once the bytes are flushed or the round ends otherwise.
+   - `bgp-rib` records the sent copy. When the route was purged or became long-lived stale in between, it queues the removal, and the prefix is elected again.
+   - When `bgp-rib` ends, the step that revokes its leases also returns the sessions that were retained, and the cleanup withdraws the routes of those sessions from every client.
+14. **D24 (End-of-RIB during an election):** the four waits are under "Scope added on 2026-12-28 (D24)". The new path is not designed yet.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
+| `internal/component/bgp/server` ↔ `reactor`, whether every delivery of a session's end completed (D22) | The recorder in the `plugin.PeerInfo` of the `down` event, in process and in the engine only. No plugin sees it, internal or forked | No |
 | Child's start hook ↔ `reactor` | The consumed grant, the record-valid fact and the missing prefixes, handed in process before the reactor is built (child Data Flow step 4, AC-9) | No |
 | `reactor` ↔ the FIB plugin's registration (D16) | The families a plane declares, read from the registry in process, as `ForwardingStatePreserved` is today. `fib-kernel` runs in the daemon only | No |
 | `bgp-gr` (internal or forked) ↔ `bgp-rib` at the return (D18) | The source `mark-stale` command that exists, one per family, over the bus | No |
 | `reactor` ↔ `bgp-rib` (internal or forked), a refused BoRR (D12) | A named refusal in the plugin RPC | No |
 | `bgp-rib` (internal or forked) ↔ the peer-group reset command (D12) | The result `postponed` with its reason, in the answer that carries `replayed` today | No |
 | `reactor` ↔ `bgp-rib` (internal or forked), the engine's purge (D19) | The hidden command `request bgp rib purge-retained`, sent where `purge-stale` is sent today | No |
+| `reactor` ↔ `bgp-rib` (internal or forked), an election (D22) | The recovery request and answer that exist, unchanged: in process, or `request bgp rib recovery` over the bus. The write token stays in the engine | No |
 
 ### Changed-Wire Census
 
@@ -810,6 +1243,8 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 - D12: the named refusal in `pkg/plugin/rpc`, and the result `postponed` between `bgp-rib` and the peer-group reset command
 - D17 and D18: `max-stale-time` and `end-of-rib-wait` in the YANG module of `bgp-gr`, and the source `mark-stale` command at the return
 - D19: `purgeStaleCommand` and the hidden `purge-retained` beside it in `bgp-rib`, and `purgeStalePaths` in the reactor, which sends the hidden command
+- D22: `recoveryEligibleLocked` and `projectRecoveryWriteLocked` in `bgp-rib`; `queueRecovery`, the admission of a round, the forward worker, the final writer and `pathsLimitHeldState` in the reactor; the closing of a source receipt with a retained lease, which marks the noted prefixes owed again; the recorder on the `down` event, which `OnPeerClosed` sets and `deliverPeerState` calls; and the cleanup of an ended process (`sourceGenerationCleanup`), which works from the retained sessions that the revocation returns
+- D24: `onEORReceived` in `internal/component/bgp/server` and `handleEOREvent` in `bgp-gr`. Its design names the rest
 - `internal/le/interoplab/bgp/` checker registration for `bgp-graceful-restart-frr`, `bgp-gr-restart-bits-frr`, `bgp-gr-restart-bits-bird`, `bgp-gr-helper-timers-frr` and `bgp-gr-helper-timers-bird`
 
 ### Architectural Verification
@@ -817,8 +1252,8 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 |-------|--------|----------|
 | No bypassed layers (data flows through the intended path) | Yes (design) | `bgp-gr` moves the deadline of `bgp-rib` through the source `mark-stale` command that exists (D18), and a postponed answer still passes `checkBoRRAllowedHeld` (D12) |
 | No unintended coupling (components stay isolated) | Yes (design) | `bgp-gr` and `bgp-rib` meet over the bus alone, and a refusal crosses the plugin RPC by name (D12) |
-| No duplicated functionality (extends existing, does not recreate) | Yes (design) | Reuses the retry of `selectedDispatch.refreshStep` (D12), the child's record and its question to the plane (D11), and the removal of `purgeStaleCommand` (D19) |
-| Zero-copy preserved where applicable (refs, not copies) | N-A | No forwarding path changes |
+| No duplicated functionality (extends existing, does not recreate) | Yes (design) | Reuses the retry of `selectedDispatch.refreshStep` (D12), the child's record and its question to the plane (D11), and the removal of `purgeStaleCommand` (D19). D22 reuses the retained lease, the owed prefixes and the export chain, and adds no second election |
+| Zero-copy preserved where applicable (refs, not copies) | Yes (design) | D22 changes no copy: a retained winner is rebuilt from the bytes `bgp-rib` answers, as every election winner is |
 | Registration over hardcoding, outbound | Yes (design) | `fib-kernel` declares its families in its own registration (D16); the two leaves stand in `bgp-gr`'s own YANG module (D17, D18) |
 | Registration over hardcoding, inbound | Yes (design) | The reactor reads the declared families from the registry, so a second plane needs no edit in BGP (D16) |
 | Forwarding State bit from evidence, not prediction (D11) | Yes (design) | F needs the record, the kernel's own answer and a declared family ("The rule for F"). The child hands the evidence to the reactor in process, before any plugin runs. The families come from a registration, so no BGP package names `fib-kernel` or its families |
@@ -831,6 +1266,9 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 | A-6 | The child's start hook hands the reactor the consumed grant, the record-valid fact and the missing prefixes with their families, whatever `max-delay` and `flush-on-stop` say, and the child writes a record at every stop that opens a retention window and preserves forwarding, header-only when no BGP best exists | Child Data Flow steps 1 and 4, AC-9, AC-10 and AC-16 | AC-11 needs a second channel from the record to the reactor, or a stop with no BGP best clears F | Read against the child's text of 2026-12-22; the child's own tests prove the implementation | validated (design) |
 | A-9 | Every prefix the record names had a route of Ze in the kernel at the stop | Child Data Flow step 1 and AC-16 (a): a best that `sysrib` left unprogrammed is not recorded | A prefix the kernel refused reads as lost and clears F for its family: correct, because it was not forwarded either | The child's AC-16 tests | unvalidated |
 | A-10 | A source `mark-stale` sent at the return, on the original connection, finds only the routes that are still stale and keeps the recorded time of the loss | Read in `markPhysicalSourceCommand` (`internal/component/bgp/plugins/rib`) | A route the peer already sent again would be marked stale once more, and End-of-RIB would remove it | `TestReturnMovesStaleDeadlineOfStaleRoutesOnly` | unvalidated |
+| A-16 | `bgp-rib` holds a lease on every route it stores, and `bgp-gr`'s retention is recorded on that lease by the retain step, before `bgp-rib` handles the end of the session and before the receipt of the ended session closes (D22) | Read in `sourceLeases` and `rib_source_lease.go` of `bgp-rib`, and in `liveSourceReceipt.close` | A retained route has no token, and the client gets the withdrawal it gets today | `TestElectionDoesNotWaitForRetentionDecision`, `gr-election-keeps-retained-route` and its forked form | unvalidated |
+| A-17 | No plugin waits for a prefix that the decision to retain marks owed again (D22) | Read in the round, which waits for two things: the receive cut of every source (`drainRecoverySources`), and the events `bgp-rib` still has to apply (`DrainEventsApplied`). Neither waits for a noted prefix. `recoverNLRIBatch` waits only for its own records. Also read in `lease.retain` and `liveSourceReceipt.close`, which take one lock and return at once | `bgp-gr`'s cleanup and an election would wait for each other for up to 30 seconds, and the purge would not be sent | `TestElectionDoesNotWaitForRetentionDecision`, `TestGRCleanupWithDepartureInProgress` and `gr-election-during-cleanup` | unvalidated |
+| A-18 | The child's D21 record in `llgr-egress` names a source before any route is judged after its long-lived period started (D22) | The child's D21 | A copy could stay unmarked. The check at the late projection is the second line | `TestElectionCrossingLongLivedStart` | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -846,6 +1284,15 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 | R-14 | The default of `max-stale-time` shortens a retention an operator relies on (D17) | The log line that names the peer, the family and both numbers | The operator raises the limit for that family. C-1 weighs the default |
 | R-15 | A postponed answer is never sent, because nobody requests the End-of-RIB of a `manual-eor` peer (D12) | The Info line names the peer and the family; `clear bgp rib out` lists the family as postponed | The RFC forbids an earlier BoRR. The kept entry is one per family, and it goes with the session |
 | R-16 | A script on a `manual-eor` peer waits for a refresh before it requests the End-of-RIB, and the refresh waits for the End-of-RIB (D12) | `TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB`, script case | The refresh event is delivered to plugins at once, as today. Only Ze's own answer waits |
+| R-32 | A write token is not given back on one way out, and the next purge of that source waits for it (D22) | The purge reports that its final writes did not finish, under the existing lease cleanup code | One place owns the tokens of a round. `TestElectionTokenReturnedOnEveryExit` drives each way out. The write also publishes a sent event to `bgp-rib`, so a full event queue of `bgp-rib` can hold a token, as it can for the token of a live or bound write today |
+| R-33 | A client keeps a purged route, because one of the late checks was missed (D22) | `TestElectionRacesPurge` | When the purge ended the lease, no token is given and nothing is written. When it purged one family and left the lease, the route is written and the projection removes the copy. The test stops at each step |
+| R-34 | A note is lost, or is acted on twice, and a client stays without a route Ze retains (D22) | `TestElectionDoesNotWaitForRetentionDecision`, with the decision placed before, between and after the steps | The exclusion, the test of the lease and the note are one step. A lost note leaves the client as it is today |
+| R-35 | The start of the long-lived period owes many prefixes at once at a client (D22) | The time to empty the owed set | The worker already takes them in bounded chunks, and the client is sent one UPDATE per changed prefix, as the resend does today. An answer equal to what the client holds writes nothing |
+| R-36 | The receipt store is read while the client's locks are held (D22) | A deadlock in the race tests | The store's lock is taken last and never held over a wait, as `adjOutWrite.allow` does today. The notes are acted on after it is released |
+| R-37 | The end of `bgp-rib` withdraws every retained route from the clients, also where a live source offers the prefix, until that source's route arrives again (D22) | The client's withdrawal after a `bgp-rib` stop | Without it a route of a neighbor that never returns would stay for ever, which RFC 4724 Section 4.2 forbids |
+| R-38 | A forked `bgp-gr` exceeds the delivery timeout during the end of a session. The receipt closes with the lease retained and the marks unfinished, and an election sends a route unmarked or one with NO_LLGR (D22) | `gr-election-during-cleanup-forked`, its timeout case | The receipt records that every delivery of the session's end completed, through the recorder the `down` event carries (design part 4). A refused, failed or timed-out delivery, a panic or a skipped announcement leaves no record, and that session then counts as not retained for elections. An election passes over its routes, also at a client that holds one. The same goroutine announces the end and closes the receipt, so the record comes first |
+| R-40 | A's session ends while `bgp-rib` ends or after it, and a client keeps a route that nothing can remove (D22) | `TestSessionEndRacesEndOfRIB`, `TestRefusedRetainPublishesEmptyVerdict` | The revocation returns the retained sessions in one step, and a refused `retain-routes` makes the end an ordinary departure |
+| R-41 | The cleanup after an End-of-RIB and an election wait for each other, until the cleanup gives up after 30 seconds and `purge-stale` is not sent (D24). The additional elections of D22 make it somewhat more likely | After an End-of-RIB, a cleanup of `bgp-gr` reaches its time limit | It was found by reading and not reproduced. Phase 5j removes it. Until then the time limit ends the wait, and `bgp-rib`'s safety timer removes the stale routes |
 
 ## Blast Radius
 
@@ -868,8 +1315,13 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 | `request restart` of a daemon with `fib kernel`, then the next start's OPEN | → | child's start hook (grant, record-valid fact, missing prefixes) -> reactor -> `restartFlagsFor` | `test/plugin/gr-restart-forwarding-bit.ci` and `TestForwardingStateBitNeedsRecordOfThisBoot` |
 | Real peer daemon (FRR 10.7.1) | → | NOTIFICATION teardown (D1) | `test/interop/scenarios/bgp-graceful-restart-frr/` |
 | Ze ends a session with a NOTIFICATION, or receives one while it retains routes of an earlier restart (V2) | → | `sessionCloseFor` -> `down` event -> `onSessionDownPlan` -> purge in `bgp-rib` and `bgp-adj-rib-in` | `TestCloseCauseReachesTheStateEvent`, from the end of the session to the `down` event a subscribed process reads. `TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart`, from a `down` with `rpc.ReasonNotification` handed to `bgp-gr` to the two stores. No single test covers the whole path |
-| A neighbor withdraws a prefix that Ze retains from another, restarting neighbor (D22) | → | withdrawal -> election -> retained route sent to the client | `test/plugin/gr-election-keeps-retained-route.ci` |
+| A neighbor withdraws a prefix that Ze retains from another, restarting neighbor (D22) | → | withdrawal -> prefix owed -> `bgp-rib` ranks the retained route -> write token -> export chain -> the client | `test/plugin/gr-election-keeps-retained-route.ci`, `-forked.ci` and `-rr.ci` |
+| B's session ends while `bgp-gr` handles the end of A's session (D22) | → | `bgp-gr` cleanup and the departure in `bgp-rr` or `bgp-rs` -> election without A -> decision to retain -> prefix owed again -> A's route | `test/plugin/gr-election-during-cleanup.ci` and `-forked.ci` |
+| `bgp-rib` ends while a client holds a retained route (D22) | → | `sourceGenerationCleanup` -> leases revoked -> withdrawal to the client | `test/plugin/gr-election-rib-stops.ci` |
+| The long-lived period starts for the route a client holds, and another source has a fresh one (D22) | → | `readvertiseLLGR` -> prefix owed at the final writer -> election -> the fresh route | `test/plugin/gr-election-moves-off-long-lived.ci` |
 | The Restart Time of a lost peer with a long-lived period ends (D23) | → | stale mark -> `readvertiseLLGR` -> each route once | `test/plugin/llgr-start-sends-each-route-once.ci` |
+| A is lost, for a family listed only in `long-lived`, while a client holds A's route (D22, AC-27 (t) and (u)) | → | `bgp-gr` marks the routes -> the round finds the route already held and notes the prefix -> the receipt closes -> election -> B's route, A's with its mark, or the withdrawal | `test/plugin/gr-election-held-route.ci` |
+| A returned neighbor sends its End-of-RIB while another source's departure is being decided (D24) | → | `onEORReceived` -> `handleEOREvent` -> `purge-stale`, while the election rounds of the departure go on | `test/plugin/gr-eor-during-departure.ci` and `-forked.ci` |
 
 ## Acceptance Criteria
 
@@ -883,8 +1335,9 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 | AC-15 | Ze is the helper of a peer that announced a Restart Time of 5 seconds, with `end-of-rib-wait 20`, and `bgp-gr` internal and forked. The peer is lost without a NOTIFICATION and returns after 2 seconds with F set for `ipv4/unicast` and `ipv6/unicast`. It then (a) sends half of its `ipv4/unicast` routes at once and its End-of-RIB 15 seconds after the loss; (b) sends the same half and never an End-of-RIB; (c) is lost again 5 seconds after its return; (d) as (b), with `bgp-gr` stopped after the return; (e) does not return at all; (f) as (b), for a family already in its long-lived period at the return | (a) Ze keeps every stale route until the End-of-RIB and then removes the ones not sent again. (b) Ze removes them 20 seconds after the return, keeps the half that was sent, and logs the peer and the two families. (c) The timer of the return never fires, and the new loss starts the Restart Time again. (d) `bgp-rib` removes them 25 seconds after the return. (e) Ze removes them when the 5 seconds end, as today. (f) The long-lived deadline of the family decides, and the return does not move it | A route the peer sent again is never removed by the timer. A family the peer lists without F, or does not list, loses its stale routes at the return (RFC 4724 Section 4.2). A route the operator marked with `request bgp rib mark-stale` keeps the time the operator gave |
 | AC-16 | Ze is the helper of a peer with stale routes in `ipv4/unicast` and `ipv6/unicast` after a loss without a NOTIFICATION. (a) The operator runs `request bgp rib purge-stale <peer>`; the peer returns and sends its End-of-RIB for both families before the safety timer ends. (b) As (a), but the operator purges `ipv4/unicast` alone. (c) As (a), for a peer with a long-lived period whose Restart Time ends before it returns | In every case `show errors`, `ze doctor` and the log carry no `doctor-bgp-gr-rib-command-failed`, and `show rib bgp \| received \| status` no longer lists the peer under `gr-state` after the last End-of-RIB. (a) and (c) Another peer receives the withdrawal of every stale route at the purge. (b) It receives the `ipv4/unicast` withdrawals at the purge, and those of `ipv6/unicast` routes not sent again only after that family's End-of-RIB | A command that `bgp-rib` refuses for another reason is still reported. A purge of routes an operator marked with `request bgp rib mark-stale` still ends that cycle. The engine's own purge leaves no `gr-state` row |
 | AC-26 | The two missing proofs of `RFC4724-4-2` (V2). (a) Ze ends a session with a NOTIFICATION that it sends: an operator's teardown, and the end of the hold timer. (b) A peer that sent two routes loses its TCP session, connects again and sends one of the two routes again. Before its End-of-RIB the session ends with a NOTIFICATION | (a) The `down` event carries `rpc.ReasonNotification`, the reason that makes `bgp-gr` retain nothing. A transport failure carries another reason. `TestCloseCauseReachesTheStateEvent` has positive and negative `RFC4724-4-2` tags and a discrimination record for each. (b) Both routes are gone from the real RIB. The test goes red when `purgeAllPrevious` is dropped from the NOTIFICATION branch of `onSessionDownPlan`, and that red run is recorded. After (a) and (b) an independent audit judges `RFC4724-4-2` again | A session that ends without a NOTIFICATION still retains its routes |
-| AC-27 | A client of (a) `bgp-rr` and (b) `bgp-rs` holds a prefix that two neighbors offer. One neighbor is restarting and Ze retains its route. The other one withdraws the prefix (D22). **This criterion needs its own design first**: that design may add cases, and no code is written before it | The client keeps the prefix: it receives the retained route and no withdrawal. When the retention ends and no other route is left, the client receives the withdrawal | A retained route that the export rules refuse for that client is not sent. A long-lived stale route is withheld from a neighbor without LLGR, as the LLGR egress child decides |
+| AC-27 | A and B offer one prefix, and Ze retains A's route after A's session ended (D22). The client holds B's route unless a case says otherwise. In (a) to (d) and (q) the decision for A is known before B goes. (a) B withdraws the prefix, and the client is served by `bgp-rr`; (b) the same with `bgp-rs`; (c) each of the two with `bgp-rib` forked; (d) B's session ends without retention, in place of the withdrawal; (e) the client holds A's better route, and B announces a worse one; (f) A is back, has sent neither the prefix nor its End-of-RIB, and B withdraws; (g) A's route is in its long-lived period when B withdraws; (h) the client holds A's better route, B's is fresh, and A's long-lived period starts; (i) as (a), with A, B and the client in a network instance, and the default instance holding another route for the same prefix; (j) a client with a PATHS-LIMIT of 1 on an ADD-PATH session, as (a) and as (h); (k) B withdraws after A's session ended and before the decision to retain; (l) A's retention ends during the election, before the write, and in another run after the write and before `bgp-rib` records it; (m) A announces the prefix again during the election; (n) A's long-lived period starts between the ranking and the record of the sent copy; (o) as (a), and then a reload changes the client's export policy; (p) as (a), with an import policy of A replaced after A's route was admitted; (q) as (a), with no route of A retained; (r) B's session ends while `bgp-gr` handles the end of A's session and its cleanup runs, with `bgp-rr` and with `bgp-rs`, with `bgp-gr` and `bgp-rib` internal and forked, at a first loss, at a first loss of a family listed only in `long-lived` (with a client that has LLGR and an external one that does not), and at a second loss before End-of-RIB; (s) `bgp-rib` ends while a client holds A's retained route, sent by an election, and in another run held since the loss, and then `bgp-rib` runs again; (t) the client holds A's better route when A is lost for the first time, for a family listed only in `long-lived`, with and without LLGR at the client, with and without a fresh route of B; (u) the same four at a second loss, while the long-lived period of the first one runs; (v) a client with a PATHS-LIMIT of 1 holds A's path, and an election for it runs after A's session ended and before its receipt closes, at the losses of (t) and (u); (w) a process refuses the end of A's session, or fails or times out while handling it, with the client holding B's route as in (k), and in another run holding A's as in (t); (x) the client holds A's route, and A's session ends while `bgp-rib` ends, and in another run after it ended | (a) to (d) The client receives A's route and never a withdrawal. When the retention ends and no other route is left, it receives the withdrawal. (e) The client stays on A's route. (f) When A's new graceful restart capability lists the family with F set, the client receives A's old route, and after A's End-of-RIB the withdrawal if A did not send the prefix. Otherwise A's old routes went at its return (`RFC4724-4.2-8`), and the client receives the withdrawal. (g) A client with LLGR receives A's route with LLGR_STALE. An internal client without LLGR and with `advertise-llgr-stale enable` receives it with NO_EXPORT and LOCAL_PREF 0. Any other client receives the withdrawal, or the next route it may have. (h) Every client ends on B's route, with or without LLGR. (i) The client receives A's route of its own instance. (j) The same as (a) and as (h), and the client never holds two paths. (k) The election does not wait: the client receives the next route or the withdrawal. If A's routes are retained, it receives A's route once every plugin has handled the end of A's session, with no other event. If not, it receives nothing more. No other prefix waits. When a forked `bgp-gr` in (r) exceeds its delivery timeout during the end of A's session, no election sends A's route: the client keeps the next route or the withdrawal. (l) The client ends with no route, or with the next one. (m) The client ends on A's new route. (n) A client with LLGR ends with a marked route, and one without ends with none. (o) The client keeps A's route when the new policy permits it, and loses it when it does not. (p) and (q) The client receives the withdrawal. (r) The cleanup ends without reaching its time limit, its purge is sent, and nothing is reported under `doctor-bgp-gr-rib-command-failed`. The client ends on A's route. For the family listed only in `long-lived`, the client with LLGR ends on A's route marked LLGR_STALE and never holds it unmarked, the client without LLGR never receives it, and a route with NO_LLGR reaches neither. (s) The client receives the withdrawal. After the restart it receives a live source's route once that source sends it again, and never A's old route. When the whole daemon stops, no withdrawal precedes the end of the session. (t) and (u) With no other event after the receipt closed: where B has a route, every client ends on it. Where B has none, a client with LLGR ends on A's route marked LLGR_STALE, and one that may not hold it ends with no route. (v) The client never holds two paths, and after the receipt closed it ends as in (t). (w) No election sends A's route or leaves a client on it. In the first run the client keeps the next route or the withdrawal. In the second, once the receipt closed, every client ends on the next route or the withdrawal, with and without LLGR, with and without a PATHS-LIMIT, and whether the failure came before or after `bgp-gr` published its verdict. In a third run the family has a Restart Time and a long-lived period, the client holds A's route, a process other than `bgp-gr` fails after the verdict, and no election runs before the Restart Time ends: when the long-lived period starts from its timer, every client ends on the next route or the withdrawal. In a fourth run A comes back after the failure and announces the prefix: the client can be given A's new route. (x) No client holds A's route once both ends are handled. It received the next route or the withdrawal, or its session was reset because no process answers elections. That reset reaches every Established client that has the family, also one that holds no route of A | An election among live sources sends what it sends today, at the same cost. A route that the export rules refuse for a client is not sent to it. A copy equal to what the client holds is not sent again |
 | AC-28 | A peer with a long-lived period is lost, and its Restart Time ends. Other sources have routes in the same family (D23). (a) A neighbor that the stale mark reaches. (b) A neighbor that the mark does not reach. (c) A neighbor whose replay is in progress at that moment | (a) The neighbor receives each stale route once, and no unchanged route of another source. (b) The neighbor receives each stale route once. (c) The replay is completed, and no route is missing after it | A neighbor that must not hold a long-lived stale route receives its withdrawal, as today |
+| AC-30 | A is back after a restart, and Ze still holds stale routes of A. Another source has left, and its departure has more than 500 prefixes at one client of `bgp-rs`. A's End-of-RIB arrives between two election rounds of that departure (D24). (a) `bgp-gr` is internal. (b) `bgp-gr` is forked | In both cases the departure completes, and A's routes that are still stale are removed at the End-of-RIB and withdrawn from the client. No cleanup reaches its time limit, no delivery times out, and nothing is reported under `doctor-bgp-gr-rib-command-failed` | A route that A sent again before its End-of-RIB stays. The end of A's session is still handled after every End-of-RIB that A sent before it |
 
 ## End-to-End User Stories
 
@@ -896,6 +1349,7 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 | 7 | Sets `max-stale-time` for a peer that asks for 194 days (D17) | received time -> smaller value -> timer -> purge | `test/plugin/llgr-received-stale-time-limit.ci` |
 | 8 | Restarts a neighbor that needs minutes before it advertises again (D18) | loss -> stale routes -> return -> `end-of-rib-wait` -> End-of-RIB | `test/plugin/gr-helper-keeps-stale-after-return.ci`, `test/interop/scenarios/bgp-gr-helper-timers-frr/`, `test/interop/scenarios/bgp-gr-helper-timers-bird/` |
 | 9 | Removes the stale routes of a restarting peer by hand (D19) | `purge-stale` -> routes withdrawn, cycle kept -> return -> End-of-RIB -> cycle released with no error | `test/plugin/gr-manual-purge-before-end-of-rib.ci` |
+| 10 | Restarts one of two neighbors that offer a prefix to the clients of a route server or route reflector, while the other one withdraws it (D22) | withdrawal -> election -> retained route under its lease -> client; end of retention -> purge -> election -> withdrawal | `test/plugin/gr-election-keeps-retained-route.ci`, `test/plugin/gr-election-keeps-retained-route-rr.ci`, `test/interop/scenarios/bgp-gr-helper-timers-frr/` |
 
 ## 🧪 TDD Test Plan
 
@@ -916,6 +1370,25 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 | `TestRefreshRefusalNameCrossesRPC` | `pkg/plugin/rpc/` | AC-14 (a), forked: "End-of-RIB not sent yet" keeps its name across the RPC and is not taken for an ended session | new |
 | `TestCloseCauseReachesTheStateEvent` | `internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go` | AC-26 (a): a session that Ze ends with a NOTIFICATION reports the reason that forbids retention, and a transport failure does not. It had no tag. It now has positive and negative `RFC4724-4-2` tags and a discrimination record for each | exists, tagged and recorded (`d8c8a93e4c`); the file got this name in `de9affd27d` |
 | `TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart` | `internal/component/bgp/plugins/gr/rfc4724_notification_prior_cycle_test.go` | AC-26 (b): TCP loss, reconnection, one route sent again, then a `down` with `rpc.ReasonNotification` handed to `bgp-gr`. The route still stale from the first connection is gone from the real `bgp-rib` and `bgp-adj-rib-in` before either handles that `down`. Afterwards neither store holds either route. Its recorded red drops `purgeAllPrevious` from the NOTIFICATION branch of `onSessionDownPlan` (tagged `RFC4724-4-2`, positive). It sends no NOTIFICATION on a session | written and recorded (`d8c8a93e4c`) |
+| `TestRFC4724ElectionRanksRetainedRoute` | `internal/component/bgp/plugins/rib/` | AC-27 (a), (e), (g), (h), (i) and (q) at the ranking: a retained route at level 1 is ranked by its attributes alone, one at level 2 after every fresh route, and a source that is down with nothing retained is left out. Tagged `RFC4724-4.2-5` and `RFC9494-4.4-1` | new |
+| `TestElectionSendsRetainedWinnerUnderLease` | `internal/component/bgp/reactor/` | AC-27 (a), (f) and (p): the winner's session has ended, and the route is written with the facts of that session, also when A has a new one. A replaced import policy refuses it. A live winner asks for no token | new |
+| `TestElectionTokenReturnedOnEveryExit` | `internal/component/bgp/reactor/` | R-32: the token is back after a write, a refusal by the export chain, an equal copy, a canceled round, a stopped worker and a closed client session. A purge started before each of them ends. While a round is queued behind a blocked client, a purge does not wait | new |
+| `TestElectionRacesPurge` | `internal/component/bgp/reactor/` and `internal/component/bgp/plugins/rib/` | AC-27 (l) and (m): the purge or the new announcement is held at each step of the write | new |
+| `TestElectionDoesNotWaitForRetentionDecision` | `internal/component/bgp/reactor/` | AC-27 (k) and R-34: the decision is placed before the lookup, between staging and admission, before the exclusion is written, and after the withdrawal was flushed. An end without retention owes the notes once, and writes nothing at a client that already holds the answer. With no process to answer elections, and at a daemon stop, the notes are dropped. An exclusion made by a departure is not lifted. A session that only `bgp-rr`'s lease retains is passed over. A lease retained while the receipt is still open lifts no exclusion | new |
+| `TestGRCleanupWithDepartureInProgress` | `internal/component/bgp/reactor/`, or a fixture that spans the plugins: the phase names the package | AC-27 (r), internal: `bgp-gr`'s real cleanup runs while B departs, for `bgp-rr` and `bgp-rs` and all three kinds of loss. It asserts on state, not on time | new |
+| `TestEndedRIBTakesBackRetainedRoutes` | `internal/component/bgp/reactor/` | AC-27 (s): the end of `bgp-rib` withdraws the retained routes under its leases, sent by an election or held since the loss. The end of `bgp-rr` alone withdraws nothing | new |
+| `TestElectionCrossingLongLivedStart` | `internal/component/bgp/plugins/rib/` | AC-27 (n): a copy recorded below level 2 for a route that is now at level 2 is removed and elected again | new |
+| `TestLongLivedResendIsLeftToElection` | `internal/component/bgp/reactor/` | AC-27 (h): a resend at level 2 of a received route is owed. When A's route is still the only one, it is sent with its mark, also over a copy whose bytes were not recorded. For a PATHS-LIMIT client the resend is written and the prefix is owed. The same holds for every client while the receipt of the source's ended session is open (AC-27 (t) and (u)). After a failed delivery of that end the resend is left to the election, which passes over A (AC-27 (w)). A resend below level 2, one toward an ADD-PATH client without a limit, and one whose source no electing process receives are written as today | new |
+| `TestElectionNotesHeldRouteOfEndingSource` | `internal/component/bgp/reactor/` | AC-27 (t) and (u): the client holds A's route and the round runs before the receipt closes. Nothing is written, no source is excluded, and the prefix is noted. The close owes it again, also when a round for the same prefix is in progress and settles after the close. With the receipt closed and the lease retained before the settle, the prefix stays owed. At a second loss a route of the earlier session is elected at once | new |
+| `TestPathsLimitElectionNotesPassedSource` | `internal/component/bgp/reactor/` | AC-27 (v): a limited election that leaves A's path out notes the prefix, and the election after the close ranks the path. A source left out because it departed gets no note | new |
+| `TestPeerDownCompletionReachesRecorder` | `internal/component/bgp/server/` | AC-27 (w): the recorder of the `down` event is called once when every process handled the event, before `OnPeerStateChange` returns. It is not called when a process refuses the event, when its handler returns an error or panics, or when a forked process times out. The `down` of an unbound plugin carries no recorder. The recorder is not in the event a forked plugin reads | new |
+| `TestFailedDownDeliveryKeepsSourceOutOfElections` | `internal/component/bgp/reactor/` | AC-27 (w): the session puts the record on its receipt before the receipt closes. Without the record no election, lookup or admission accepts the source, although its lease is retained. The close owes the noted prefixes again, and the client gets B's route or the withdrawal, also when it holds A's route, and also when the long-lived period starts later from its timer. A client with a PATHS-LIMIT gets the next path after one more round. A's next session stays electable, also when A sends several paths and the old one ranks first, and the rounds end | new |
+| `TestRefusedRetainPublishesEmptyVerdict` | `internal/component/bgp/plugins/gr/` | AC-27 (x): `retain-routes` is refused, and the verdict for that session names no family. When it is applied, the verdict names the retained families, as today | new |
+| `TestSessionEndRacesEndOfRIB` | `internal/component/bgp/reactor/` | AC-27 (x): the retain step is held before and after the revocation. Before it, the session is in the set the revocation returns and its routes are withdrawn, with the receipt still open and closed. After it, the step is refused | new |
+| `TestPathsLimitElectionRanksRetainedPath` | `internal/component/bgp/reactor/` | AC-27 (j): a held path with a retained lease keeps its slot only while it is ranked among the best. A path without a lease keeps it. `TestPathsLimitElectionRetainedSurvivorFillsOneSlot` states the old rule for a retained path. It changes only after `ze-test-judge` judged the change | new |
+| `TestElectionAmongLiveSourcesCostsNothingMore` | `internal/component/bgp/reactor/` and `internal/component/bgp/plugins/rib/` | Design point 6: with no retained source, the withdrawal path and the election make the same number of allocations and requests as before the change. The numbers are taken before the first edit | new |
+| `TestPolicyReloadRestoresRetainedRouteWithoutElection`, `TestPolicyReloadRetainedRouteYieldsToLiveSource` | `internal/component/bgp/reactor/policy_reload_retained_election_test.go` | AC-27 (o). The first one asserts that no election runs, which stays true only for a source that no electing process receives. Its change goes to `ze-test-judge` first, and a new case holds that the route is restored through the election. The second one keeps its assertion | exist |
+| `TestRecoveryLookupRejectsReconnectedSource`, `TestRecoverySourceLossBeforeEnqueueReowes` | `internal/component/bgp/reactor/relay_recovery_test.go` | Both end the winner's session during an election and require that its old route is never sent. That stays true, because nothing retains it, and both hold unchanged. A change to them goes to `ze-test-judge` | exist |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -927,14 +1400,24 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
+| `gr-election-during-cleanup` and `-forked` | `test/plugin/gr-election-during-cleanup.ci`, `test/plugin/gr-election-during-cleanup-forked.ci` | AC-27 (r): one client of `bgp-rs` and one of `bgp-rr`. B's session ends while `bgp-gr` handles the end of A's session. Both clients end on A's route, and the test rejects `doctor-bgp-gr-rib-command-failed` on stderr. The forked form has one more case (R-38): `bgp-gr` exceeds its delivery timeout during the end of A's session, and no election sends A's route | new |
+| `gr-election-rib-stops` | `test/plugin/gr-election-rib-stops.ci` | AC-27 (s): `bgp-rib` ends while a client holds A's retained route, and the client receives the withdrawal. Red before the fix | new |
 | `refresh-before-end-of-rib` | `test/plugin/refresh-before-end-of-rib.ci` | AC-14 (b) and (d) through the real entry point: a peer with `manual-eor` asks for a refresh and receives nothing for it; after the End-of-RIB is requested it receives the End-of-RIB, then BoRR, the routes and EoRR. Red before the fix | new |
 | `llgr-received-stale-time-limit` | `test/plugin/llgr-received-stale-time-limit.ci` | AC-13 (a) through the real entry point: a peer asks for 16777215 with `max-stale-time` set low, drops its TCP session, and a second peer that sent the long-lived capability receives the withdrawal once the limit ran out. Red before the fix | new |
 | `gr-restart-forwarding-bit-per-family` | `test/plugin/gr-restart-forwarding-bit-per-family.ci` (`option=needs-linux`) | AC-12 (a) and (b): the peer's first OPEN has F clear in both capabilities, and its OPEN after `request restart` has F set for `ipv4/unicast` alone in both. Red before the fix | new |
 | `gr-restart-forwarding-bit` | `test/plugin/gr-restart-forwarding-bit.ci` (`option=needs-linux`) | AC-11 (a) and (e) through `request restart`: with `fib kernel` and `flush-on-stop` false the peer's next OPEN carries R and F; with `flush-on-stop` true it carries R and no F. Cases (b) to (d) need a kernel boot or a damaged record, and cases (g) to (i) a kernel change between the stop and the start that a `.ci` cannot place there, so they are proven by `TestForwardingStateBitNeedsRecordOfThisBoot` and, against a real kernel, by the child's AC-16 tests | new |
 | `gr-helper-keeps-stale-after-return` and `-forked` | `test/plugin/gr-helper-keeps-stale-after-return.ci`, `test/plugin/gr-helper-keeps-stale-after-return-forked.ci` | AC-15 (a) through the real entry point: the peer announces a Restart Time of 5, drops its TCP session, returns, and sends its End-of-RIB later than 10 seconds after the loss. A second peer receives no withdrawal before that End-of-RIB, and one for each route that was not sent again after it. Red before the fix | new |
 | `gr-manual-purge-before-end-of-rib` | `test/plugin/gr-manual-purge-before-end-of-rib.ci` | AC-16 (a) to (c) through the real entry point, with one restarting peer per case and one watching peer. The test rejects `doctor-bgp-gr-rib-command-failed` on stderr and reads `gr-state` after the last End-of-RIB. Red before the fix, on the rejected diagnostic. The engine's purge is held by one more check in the existing `test/plugin/gr-dynamic-member-as-change.ci`: no `gr-state` row for the member after its AS changed | new |
-| `gr-election-keeps-retained-route` | `test/plugin/gr-election-keeps-retained-route.ci` | AC-27 (a) and (b) through the real entry point: the other source withdraws, and the client receives the retained route and no withdrawal. Red before the fix. D22's own design settles the cases and any unit test | new, after its design |
+| `gr-election-keeps-retained-route` | `test/plugin/gr-election-keeps-retained-route.ci` | AC-27 (b) through the real entry point: `bgp-rs`, B withdraws, and the client receives the retained route and no withdrawal. The end of the retention then brings the withdrawal, which the draft does not check yet. Red before the fix. The header of the draft says that `bgp-rs` holds the lease that counts. It is the lease of `bgp-rib`, and the header is corrected | draft in `test/draft/plugin/`, not run |
+| `gr-election-keeps-retained-route-rr` | `test/plugin/gr-election-keeps-retained-route-rr.ci` | AC-27 (a): the same for `bgp-rr`, with the ORIGINATOR_ID of A's ended session. Red before the fix | draft in `test/draft/plugin/`, not run |
+| `gr-election-keeps-retained-route-forked` | `test/plugin/gr-election-keeps-retained-route-forked.ci` | AC-27 (c): both cases with `bgp-rib` in its own process, one client of `bgp-rs` and one of `bgp-rr`. Red before the fix | new |
+| `gr-election-long-lived` | `test/plugin/gr-election-long-lived.ci` | AC-27 (g): B withdraws in A's long-lived period. The client with LLGR receives A's route with LLGR_STALE, and an external one without LLGR receives the withdrawal. The first half is red before the fix. The second half passes today and holds the rule | draft in `test/draft/plugin/`, not run |
+| `gr-election-moves-off-long-lived` | `test/plugin/gr-election-moves-off-long-lived.ci` | AC-27 (h): the client with LLGR moves from A's route to B's when the long-lived period starts. Predicted red before the fix from reading the code | draft in `test/draft/plugin/`, not run |
+| `gr-election-returned-source` | `test/plugin/gr-election-returned-source.ci` | AC-27 (d) and (f): B's session ends, and in a second part A is back and silent about the prefix when B withdraws. After A's End-of-RIB the client receives the withdrawal. Red before the fix | new |
+| `gr-election-network-instance` | `test/plugin/gr-election-network-instance.ci` | AC-27 (i). Red before the fix | new |
 | `llgr-start-sends-each-route-once` | `test/plugin/llgr-start-sends-each-route-once.ci` | AC-28 (a) through the real entry point: a watching peer counts the UPDATEs at the start of the long-lived period. Red before the fix. Cases (b) and (c) need a unit test, which the phase names | new |
+| `gr-election-held-route` | `test/plugin/gr-election-held-route.ci` | AC-27 (t) and (u): two clients, one with LLGR and an external one without, hold A's better routes when A is lost, for a family listed only in `long-lived`. B offers one of the two prefixes. Both clients end on B's route for that one. For the other, the first client ends on A's route with LLGR_STALE and the second with none. A then returns and is lost again during the long-lived period, with the same result. Predicted red before the fix from reading the code | new |
+| `gr-eor-during-departure` and `-forked` | `test/plugin/gr-eor-during-departure.ci`, `test/plugin/gr-eor-during-departure-forked.ci` | AC-30: a source with more than 500 prefixes leaves `bgp-rs`, and a returned neighbor sends its End-of-RIB between two rounds. The client receives every withdrawal, and the test rejects `doctor-bgp-gr-rib-command-failed` on stderr. The design of D24 says how the test holds the moment between two rounds. Predicted red before the fix from reading the code | new |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -942,7 +1425,7 @@ Steps 1 to 4 and 11 are the LLGR egress child's. The other steps keep their numb
 | `bgp-graceful-restart-frr` (extended) | `test/interop/scenarios/bgp-graceful-restart-frr/` | FRR 10.7.1 | AC-8 (a): FRR's hard `clear bgp <ze>` sends Cease/Administrative Reset (no N bit exchanged); Ze holds none of FRR's routes within a bound far below Restart Time and withdraws onward (D1) | extend |
 | `bgp-gr-restart-bits-frr` | `test/interop/scenarios/bgp-gr-restart-bits-frr/` | FRR 10.7.1 as the helper | AC-12: Ze restarts with `fib kernel`. FRR accepts `short-lived { restart-time 0; }` with families beside `long-lived`, reads the F bits of AC-12 (e), and keeps Ze's unicast routes until the End-of-RIB. With `long-lived` alone it drops them at the return. AC-14: FRR asks for a refresh before Ze's End-of-RIB and gets BoRR, the routes and EoRR after it | new |
 | `bgp-gr-restart-bits-bird` | `test/interop/scenarios/bgp-gr-restart-bits-bird/` | BIRD 3.4.1 as the helper | The same as the FRR scenario, on the second implementation | new |
-| `bgp-gr-helper-timers-frr` | `test/interop/scenarios/bgp-gr-helper-timers-frr/` | FRR 10.7.1 as the restarting neighbor, started with `-K` | AC-15: FRR returns in time and waits for a peer that stays down. Ze keeps its stale routes until its End-of-RIB. AC-13: FRR announces a long-lived stale time above `max-stale-time`, stays down, and Ze removes its routes at the limit | new |
+| `bgp-gr-helper-timers-frr` | `test/interop/scenarios/bgp-gr-helper-timers-frr/` | FRR 10.7.1 as the restarting neighbor, started with `-K` | AC-15: FRR returns in time and waits for a peer that stays down. Ze keeps its stale routes until its End-of-RIB. AC-13: FRR announces a long-lived stale time above `max-stale-time`, stays down, and Ze removes its routes at the limit. AC-27 (a) and (b): while FRR is down, a second source withdraws a prefix that FRR also announced, and a client of Ze keeps it through FRR's retained route | new |
 | `bgp-gr-helper-timers-bird` | `test/interop/scenarios/bgp-gr-helper-timers-bird/` | BIRD 3.4.1 as the restarting neighbor, started with `-R` | The same as the FRR scenario, on the second implementation | new |
 
 Each new scenario runs once with its fix reverted, and that red run is recorded.
@@ -953,7 +1436,7 @@ Each new scenario runs once with its fix reverted, and that red run is recorded.
 - `internal/le/interoplab/bgp/` - the checkers of the four new scenarios and the NOTIFICATION phase of the `bgp-graceful-restart-frr` checker.
 - `test/plugin/` - the functional tests named in the TDD Test Plan (`gr-restart-forwarding-bit`, `gr-restart-forwarding-bit-per-family`, `refresh-before-end-of-rib`, `llgr-received-stale-time-limit`, `gr-helper-keeps-stale-after-return` internal and forked).
 - `test/interop/scenarios/bgp-graceful-restart-frr/` - the configuration the NOTIFICATION teardown phase needs.
-- `test/interop/scenarios/` - the configurations of the four new scenarios: Ze with FRR or BIRD, for D12, D16, D17 and D18.
+- `test/interop/scenarios/` - the configurations of the four new scenarios: Ze with FRR or BIRD, for D12, D16, D17, D18 and D22.
 - `internal/component/bgp/reactor/` - D12: the refusal of an early BoRR gets a name, and the answer for a `rib from disable` peer is kept until the End-of-RIB is sent, then leaves from the peer's worker. D11 and D16: "The rule for F" per family, applied to code 64 and code 71.
 - `internal/component/bgp/plugins/rib/` - D12: every answer path keeps a family whose BoRR is refused by that name and asks again; the two `clear` commands and the answer of a bound replay report it as postponed. D18: the safety timer takes a new deadline at the return.
 - `internal/component/bgp/plugins/cmd/peer/` - D12: the peer-group reset knows the result `postponed` and prints its reason.
@@ -966,10 +1449,12 @@ Each new scenario runs once with its fix reverted, and that red run is recorded.
 - `internal/component/bgp/plugins/cmd/rib/` - D19: the hidden node and the forwarding entry of `purge-retained`, as `query-retained` has.
 - `internal/core/bgp/ribevents/` - D19: the name of `purge-retained`, beside `QueryRetainedCommand`.
 - `internal/component/bgp/reactor/` - D19: `purgeStalePaths` sends `purge-retained`; the repair text keeps `purge-stale`.
-- `test/plugin/` - D19: `gr-manual-purge-before-end-of-rib`, and one more check in `gr-dynamic-member-as-change`. D22: `gr-election-keeps-retained-route`. D23: `llgr-start-sends-each-route-once`.
-- `internal/component/bgp/reactor/` - V2: tags on `TestCloseCauseReachesTheStateEvent`. D22: the election sends a retained winner under its lease.
-- `internal/component/bgp/plugins/rib/` - D22: the election ranks retained routes too.
-- `internal/component/bgp/plugins/gr/` - V2: the new test for a NOTIFICATION after a reconnection. D23: `readvertiseLLGR` asks only for the neighbors that the stale mark does not reach.
+- `test/plugin/` - D19: `gr-manual-purge-before-end-of-rib`, and one more check in `gr-dynamic-member-as-change`. D22: the eleven `gr-election-*` tests of the Functional Tests table. D23: `llgr-start-sends-each-route-once`. D24: `gr-eor-during-departure` and its forked form.
+- `internal/component/bgp/reactor/` - V2: tags on `TestCloseCauseReachesTheStateEvent`. D22: the election sends a retained winner under a write token of its lease, elects again when a source it left out is retained, withdraws retained routes when `bgp-rib` ends, and leaves the resend of a long-lived stale route to an election; a PATHS-LIMIT election ranks a held retained path; a reload leaves retained routes to the election.
+- `internal/component/bgp/plugins/rib/` - D22: the election ranks retained routes too, and the late projection also compares the stale level.
+- `internal/component/bgp/server/` - D22: `deliverPeerState` calls the recorder of a `down` event once, when every process has handled the event without an error. D24: how a received End-of-RIB is delivered, once its design is written.
+- `internal/component/plugin/` - D22: `plugin.PeerInfo` carries that recorder, beside `PeerUpReceipt` and never on the wire.
+- `internal/component/bgp/plugins/gr/` - V2: the new test for a NOTIFICATION after a reconnection. D22: a refused `retain-routes` retains nothing and publishes an empty verdict. D23: `readvertiseLLGR` asks only for the neighbors that the stale mark does not reach.
 - `standards/rfc/audit/rfc4724/` - V2: the new verdict of `RFC4724-4-2`, written by an independent audit.
 
 The pages this change updates are named in the Documentation Update Checklist (rows 2, 3, 5, 6, 8 to 10, 12 and 15 to 17).
@@ -999,13 +1484,13 @@ The pages this change updates are named in the Documentation Update Checklist (r
 | 3 | CLI command added/changed? | Yes | No new operator command. Three commands gain the answer "postponed" (D12): `docs/architecture/api/commands.md`. The same page describes the hidden `purge-retained` beside `query-retained` (D19) |
 | 4 | API/RPC added/changed? | No | The one change to the plugin protocol, the name of a refusal (D12), is in row 8 |
 | 5 | Plugin added/changed? | Yes | `docs/guide/graceful-restart.md` |
-| 6 | Has a user guide page? | Yes | `docs/guide/graceful-restart.md`: when Ze sets the Forwarding State bit after a restart ("The rule for F", D11 and D16), what a peer with `long-lived` alone costs at the return and the `restart-time 0` form that avoids it (D16), how long Ze keeps the routes of a peer that is back ("Peer Restarts" and "Fail-Safe", D18), and what a purge by hand leaves and which command the engine runs to end a retention (D19); `docs/architecture/storage-backends.md` ("BGP graceful-restart permission"): the longer grant |
+| 6 | Has a user guide page? | Yes | `docs/guide/graceful-restart.md`: when Ze sets the Forwarding State bit after a restart ("The rule for F", D11 and D16), what a peer with `long-lived` alone costs at the return and the `restart-time 0` form that avoids it (D16), how long Ze keeps the routes of a peer that is back ("Peer Restarts" and "Fail-Safe", D18), and what a purge by hand leaves and which command the engine runs to end a retention (D19), and that a client of `bgp-rr` or `bgp-rs` can be given a retained route when another source withdraws, and what a stop of `bgp-rib` does to retained routes (D22); `docs/guide/add-path.md`: the PATHS-LIMIT row on a retained path (D22); `docs/architecture/storage-backends.md` ("BGP graceful-restart permission"): the longer grant |
 | 7 | Wire format changed? | No | The format of both capabilities is unchanged. Only the value of a bit changes (D11, D16) |
 | 8 | Plugin SDK/protocol changed? | Yes | `pkg/plugin/rpc` gains the name of the answer "End-of-RIB not sent yet" (D12), documented in `docs/architecture/api/process-protocol.md`. No message changes its fields |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | The discrimination records of the requirements that this spec's tagged tests name: `RFC4724-4-2` (V2, with a new audit), `RFC4724-4.2-13`, `RFC7313-4-1`, `RFC7313-4-6`, `RFC7313-4-13`, `RFC2918-4-3`, `RFC9494-4.2-11` and `RFC9494-4.2-12`, and `RFC9494-3.1-2`, whose two tests change |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | The discrimination records of the requirements that this spec's tagged tests name: `RFC4724-4-2` (V2, with a new audit), `RFC4724-4.2-13`, `RFC7313-4-1`, `RFC7313-4-6`, `RFC7313-4-13`, `RFC2918-4-3`, `RFC9494-4.2-11` and `RFC9494-4.2-12`, and `RFC9494-3.1-2`, whose two tests change. For D22, `RFC4724-4.2-5` and `RFC9494-4.4-1` |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md` |
 | 11 | Affects daemon comparison? | No | No daemon comparison table rows change |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/plugin/plugin-system.md` (the registration fields: the families a plane keeps, D16); `docs/architecture/plugin/rib-storage-design.md` ("Stale Route Tracking (Graceful Restart)": the deadline after the return, D18, and which purge ends a cycle, D19); `docs/architecture/behavior/peer-lifecycle.md` (the sentence that names the command of the engine's purge, D19) |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/api/process-protocol.md` ("Original source leases": the cleanup of an ended process also withdraws retained routes, D22); `docs/architecture/plugin/plugin-system.md` (the registration fields: the families a plane keeps, D16); `docs/architecture/plugin/rib-storage-design.md` ("Stale Route Tracking (Graceful Restart)": the deadline after the return, D18, and which purge ends a cycle, D19); `docs/architecture/behavior/peer-lifecycle.md` (the sentence that names the command of the engine's purge, D19); for D22, `docs/architecture/core-design.md` ("Routes of an ended source"), `docs/architecture/plugin/rib-storage-design.md` (the rule on down peers in an election) and `docs/architecture/update-building.md` (the PATHS-LIMIT election) |
 | 13 | Route metadata keys added/changed? | No | `stale` and `rebuilt` metadata keys are already documented at HEAD |
 | 14 | Prometheus counters added/changed? | No | None added |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | One hidden command, `request bgp rib purge-retained` (D19), on the pages of rows 3 and 12. No new plugin, event, send type, or capability |
@@ -1024,7 +1509,7 @@ and D23, which come after it. One FRR
 
 Two unit proofs of that flush are added as well (V2). They change no behavior.
 
-Seven changes concern what an operator sees at a restart:
+Eight changes concern what an operator sees at a restart:
 
 - **What Ze claims after its own restart (D11, D16).** Ze sets the Forwarding
   State bit for a family only when the kernel kept every route of that family
@@ -1040,10 +1525,14 @@ Seven changes concern what an operator sees at a restart:
 - **A purge by hand reports no false failure (D19).** The operator removes the
   stale routes of a peer, and Ze raises no error when that peer returns.
 - **A client keeps a prefix that Ze still retains (D22).** Another source withdraws
-  the prefix, and the client gets the retained route. This change needs its own
-  design first.
+  the prefix, and the client gets the retained route. It keeps that route until the
+  retention ends or a better one comes. When the long-lived period starts, a client
+  moves to a fresh route if there is one. There is nothing to configure.
 - **The start of the long-lived period sends each route once (D23).** Today a
   neighbor gets the stale routes twice, and the routes of the other sources again.
+- **An End-of-RIB takes effect while another source leaves (D24).** Today the two can
+  wait for each other for 30 seconds, and the stale routes then stay until the safety
+  timer. This was found by reading and not reproduced, and it has no design yet.
 
 ### Before and after
 
@@ -1078,7 +1567,12 @@ Items 1 to 4, 6, 15 and 16 are the LLGR egress child's.
     - After: the routes go, and Ze raises nothing.
 17. **Two neighbors offer 198.51.100.0/24 to a client of `bgp-rs`. One is restarting, and the other withdraws the prefix (D22, read in the code and not run):**
     - Before: the client gets a withdrawal, though Ze retains the route of the restarting neighbor.
-    - After: the client gets the retained route. The design of this change is still to be written.
+    - After: the client gets the retained route, in one UPDATE that replaces the other one. If the restarting neighbor does not come back, or comes back without the prefix, the client gets the withdrawal when the retention ends.
+    - An operator who looks at the client's session sees a route whose source is down. `show rib bgp | received | status` names that source under `gr-state`.
+    - If the restarting neighbor is already in its long-lived period, a client with LLGR gets the route marked LLGR_STALE. An external client without LLGR gets the withdrawal, as today.
+    - If the other neighbor goes in the short time before Ze has decided to retain the routes, the client can get a withdrawal, or a worse route, and then the retained route.
+    - If the `bgp-rib` process ends, every client gets the withdrawal of the retained routes. A route of a live neighbor comes back when that neighbor has sent it again.
+    - If the client held the restarting neighbor's route and the other neighbor still offers the prefix, the client moves to that one when the long-lived period starts. Before, a client with LLGR stayed on the stale route.
 18. **The Restart Time of a lost peer ends and its long-lived period starts (D23):**
     - Before: a neighbor gets each stale route twice, and every route of the other sources in that family once more.
     - After: it gets each stale route once, and nothing else.
@@ -1106,16 +1600,31 @@ Items 1 to 4, 6, 15 and 16 are the LLGR egress child's.
 | Have `bgp-rib` remember the connections it finished (D19) | A list with no natural end. `physicalSourceKnownLocked` accepts only a connection that still has a lifetime |
 | Keep one command for the operator and the engine (D19) | After the engine's purge nobody releases the cycle, so `gr-state` would name a retention that is over, for hours with a long-lived period |
 | Have `bgp-gr` release the cycle when the engine announces the end (D19) | The engine's purge would no longer be the one that removes the routes and reports a failure. The order that `runRetainedPurge` documents would change for a wrong log line |
+| Rank retained routes last in the Restart Time too (D22) | `RFC4724-4.2-5` forbids telling them apart. BIRD does not test staleness there, and FRR tests it only at its last tie-break. A client would leave a better route for the length of a restart |
+| Send the withdrawal, then have `bgp-rr`, `bgp-rs` or `bgp-rib` replay the retained route (D22) | A replay ranks nothing |
+| A second election in the reactor for retained routes alone (D22) | Two rankings of one prefix can disagree. The reactor holds no routes |
+| Send a retained winner without a write token, on the word of `bgp-rib` (D22) | A purge could finish while the write is still under way, and nothing would take the route back |
+| Wait, for the one prefix, until it is known whether the source is retained (D22) | `bgp-gr`'s purge of an earlier cycle comes before its decision and waits for `bgp-rs` to settle every departure, and a departure waits for its election. They would wait for each other for 30 seconds, and the purge would not be sent. Limiting the wait to sources with graceful restart does not change that order |
+| Let an election choose a source as soon as its lease is retained, and have `bgp-gr` record the long-lived period before it retains (D22) | That stops an unmarked route and a route to a client without LLGR. An election could still send a route with NO_LLGR, or rank the route as an equal of a fresh one |
+| Judge from the capabilities and the reason of the close (D22) | They can only say that nothing is retained. The right to send comes from the lease, which `bgp-gr` decides |
+| Reset the client's session when `bgp-rib` ends (D22) | It would cost every route of that client, for the few that were retained |
+| Have `bgp-rib` withdraw every long-lived stale route from its clients, to start the elections (D22) | A client with LLGR and no other route would lose the prefix for a moment |
+| Keep `offersRetained` for every retained route (D22) | A reload would then restore a retained route by another rule than the election uses, and the two could choose differently |
 | Keep D7 (Restarting Speaker forwarding deferral vs IGP) inside this spec | D7 touches `locrib`, `sysrib`, `zefs`, and Linux/QEMU kernel verification, completely disjoint from BGP filter/community/interop work; splitting into child spec `spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md` keeps both designs focused |
 
 ### Documents departed from
 
 | Document | Section | Before | After | Rationale and doc update |
 |----------|---------|--------|-------|--------------------------|
+| `docs/architecture/api/process-protocol.md` | Original source leases | The cleanup of an ended process *"revokes and joins original-source writes before retiring that incarnation's current selected output"* | For the process that answers elections, it also withdraws the retained routes under its leases | D22. The page describes the code of today and records no decision of Thomas here. Row 12 of the checklist |
 | `docs/guide/graceful-restart.md` | Fail-Safe | *"The timer keeps running after the peer reconnects"* | The return gives the timer a new deadline: `end-of-rib-wait` plus 5 seconds, counted from the return | D18. The page describes the code of today, and none of its decision rows says it, so no decision of Thomas is departed from. Rows 2 and 6 of the checklist |
 | `docs/architecture/plugin/rib-storage-design.md` | Stale Route Tracking (Graceful Restart) | A family in conventional GR *"keeps its own Restart Time plus five seconds."* | True until the session is back; from then on `end-of-rib-wait` plus 5 seconds | D18, as above. Row 12 of the checklist |
 | `docs/architecture/plugin/rib-storage-design.md` | Stale Route Tracking (Graceful Restart) | The RIB discards the cycle when the peer goes down without *"retention or an operator purges the last stale path, even with no Adj-RIB-In."* | An operator's purge ends only a cycle that an operator opened. A cycle of `bgp-gr` stays until `bgp-gr` releases it, its safety timer ends or the engine ends the retention | D19. The page describes the code of today and records no decision of Thomas here. Row 12 of the checklist |
 | `docs/guide/graceful-restart.md` | When the engine ends a retention | *"The engine runs `request bgp rib purge-stale` for the address."* | The engine runs the hidden `request bgp rib purge-retained` | D19, as above. Row 6 of the checklist |
+| `docs/architecture/core-design.md` | 18a. BGP Peer Reload: Swap or Restart | *"A retained route is never left to an election, because an election ranks routes of live sessions only."* | A retained route goes to the election like any other. The old rule stays for a source that no electing process receives | D22. The page describes the code of today and records no decision of Thomas here. Row 12 of the checklist |
+| `docs/architecture/plugin/rib-storage-design.md` | Source-DOWN replacement and sent ordering | The RIB skips the candidates of *"down peers"* | It skips those of a down peer whose routes are not retained | D22, as above. Row 12 of the checklist |
+| `docs/architecture/update-building.md` | Shared ownership admission | *"graceful restart retains is pinned and keeps its slot"* | It is ranked, and keeps its slot while it is among the best | D22, as above. Row 12 of the checklist |
+| `docs/guide/add-path.md` | Best paths under the peer's limit | A path graceful restart retains: *"Nothing: it keeps its slot."* | The same change | D22, as above. Row 6 of the checklist |
 
 The decision of 2026-11-22 in `docs/guide/graceful-restart.md` is not departed
 from: a peer with `long-lived` alone keeps `0000` in code 64 (D16).
@@ -1206,15 +1715,16 @@ wiring tests of its own rows in the Wiring Test table, red, before its feature c
 5d. **Phase: D17 (limit on a received stale time), independent of the child** -- the leaf, its default (C-1), and the one place that lowers the received value. Tests: `TestRFC9494ReceivedStaleTimeIsLimited`, `test/plugin/llgr-received-stale-time-limit.ci` (AC-13). Pages: `docs/guide/graceful-restart.md`, with the setting's syntax and an example.
 5e. **Phase: D12 (refresh before the End-of-RIB), independent of the child** -- the named refusal in `pkg/plugin/rpc/` and the reactor, then the kept family in `internal/component/bgp/plugins/rib/` for every answer path and in `internal/component/bgp/reactor/` for `rib from disable`, then the word "postponed" in the three commands. Tests: `TestRefreshRefusalNameCrossesRPC`, `TestPeerGroupResetReportsPostponed`, `TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt`, `TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB`, `test/plugin/refresh-before-end-of-rib.ci` (AC-14). Pages: `docs/architecture/update-building.md`, `docs/architecture/api/process-protocol.md`, and the guide text on `clear bgp rib out`.
 5g. **Phase: V2 (the two proofs of `RFC4724-4-2`), independent of both children** -- tag `TestCloseCauseReachesTheStateEvent`, write `TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart`, and record the discrimination of both. The second test is shown red with `purgeAllPrevious` dropped from the NOTIFICATION branch of `onSessionDownPlan`. Then an independent audit judges the requirement again (AC-26). State on 2026-12-28: both tests are written and recorded, and the audit gave `enforced`. All of it landed in `d8c8a93e4c`.
-5h. **Phase: D23 (each route once), after the LLGR egress child lands** -- `readvertiseLLGR` asks only for the neighbors that the stale mark does not reach, and a replay in progress loses no route. Tests: `test/plugin/llgr-start-sends-each-route-once.ci`, red first, and a unit test for AC-28 (b) and (c).
-5i. **Phase: D22 (retained routes in an election), after the LLGR egress child lands and after its own design** -- the design comes first, and it settles how a retained route is ranked, which lease it leaves under, and what ends it. Then the code. Test: `test/plugin/gr-election-keeps-retained-route.ci`, red first (AC-27).
-6. **Phase: Interop (I1's NOTIFICATION phase, and D12, D16, D17, D18)** -- extend `test/interop/scenarios/bgp-graceful-restart-frr/` with the NOTIFICATION teardown phase, add the four `bgp-gr-restart-bits` and `bgp-gr-helper-timers` scenarios, each with its checker in `internal/le/interoplab/bgp/`, confirm red with each fix reverted and green with it in place, and update `docs/architecture/testing/interop.md`.
-7. **Phase: Records & Journal Closure** -- record the discrimination records of the requirements in row 9 of the Documentation Update Checklist, verify `./le rfc check` clean, and mark every owned journal row `fixed:` in Commit A. The row `announced-state-never-replayed` (2026-12-27) has no phase here yet: it needs its own design first. The row `guard-added-to-one-half-of-a-pair` (2026-12-28) is marked after phase 5i, which also needs its own design first.
+5h. **Phase: D22 (retained routes in an election), after the LLGR egress child lands, and after its design is judged** -- in four steps, landed together, because the ranking without the token changes nothing a client sees. (1) Run the four drafts and record what each does today, and take the numbers of `TestElectionAmongLiveSourcesCostsNothingMore`. (2) The write token through the round, the forward worker and every way out, then the ranking in `bgp-rib`, then the notes on a source that an election left out, then the withdrawal of retained routes at the end of `bgp-rib`. The exclusion is written in `recoveryAdmission.settle`, under the client's table lock, so the test of the lease and the note belong there. Only the process that answers elections triggers the withdrawal, never `bgp-rr` or `bgp-rs`, which hold leases on the same sessions. Its command is already unregistered when the cleanup runs, so that fact comes from what the process declared. The cleanup writes the withdrawal itself, because a prefix owed with no elector resets the client's session (`errRecoveryOwnerGone`). (3) The start of the long-lived period: the resend left to an election, and the level check at the late projection. (4) The PATHS-LIMIT rank and the reload rule, each after `ze-test-judge` judged the existing test it changes. Tests: every D22 row of the Unit Tests and Functional Tests tables, the `.ci` ones red first and promoted from `test/draft/plugin/` as `/ze-test` says (AC-27). Pages: rows 6 and 12 of the Documentation Update Checklist.
+5i. **Phase: D23 (each route once), after 5h, and after its own design is written and judged: this spec has none yet** -- `readvertiseLLGR` asks only for the neighbors that the stale mark does not reach, and a replay in progress loses no route. It must keep the resend of a long-lived stale route toward the clients of `bgp-rr` and `bgp-rs`, which 5h depends on. Tests: `test/plugin/llgr-start-sends-each-route-once.ci`, red first, and a unit test for AC-28 (b) and (c).
+5j. **Phase: D24 (End-of-RIB during an election), after 5i, and after its own design is written and judged: this spec has none yet** -- a received End-of-RIB no longer holds up the worker that delivers the events of its session, and the end of a session still comes after every End-of-RIB received before it. The design first checks whether another subscriber relies on the order of the End-of-RIB and the UPDATEs. Tests: `test/plugin/gr-eor-during-departure.ci` and `-forked.ci`, red first (AC-30). The journal row `goroutine-waits-on-its-own-exit` (2026-12-28) is marked after this phase.
+6. **Phase: Interop (I1's NOTIFICATION phase, and D12, D16, D17, D18 and D22), after 5h** -- extend `test/interop/scenarios/bgp-graceful-restart-frr/` with the NOTIFICATION teardown phase, add the four `bgp-gr-restart-bits` and `bgp-gr-helper-timers` scenarios, each with its checker in `internal/le/interoplab/bgp/`, confirm red with each fix reverted and green with it in place, and update `docs/architecture/testing/interop.md`.
+7. **Phase: Records & Journal Closure** -- record the discrimination records of the requirements in row 9 of the Documentation Update Checklist, verify `./le rfc check` clean, and mark every owned journal row `fixed:` in Commit A. The row `announced-state-never-replayed` (2026-12-27) has no phase here yet: it needs its own design first. The row `guard-added-to-one-half-of-a-pair` (2026-12-28) is marked after phase 5h.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | AC-8 (a), every AC-11..AC-16 and every AC-26..AC-28 have an implementation and a passing test (AC-26 adds proofs only) |
+| Completeness | AC-8 (a), every AC-11..AC-16 and every AC-26..AC-28 and AC-30 have an implementation and a passing test (AC-26 adds proofs only) |
 | Feature completeness | Both internal and forked `bgp-gr` pass `gr-helper-keeps-stale-after-return` |
 | Correctness | F is equal in code 64 and code 71 for every family listed in both (AC-12); a kept refresh is answered once and dies with its session (AC-14); a route the peer sent again is never removed by the timer of the return (AC-15) |
 | Data flow | The reactor reads the child's evidence and asks the kernel nothing itself; the engine ends a retention only with `purge-retained` |
@@ -1232,6 +1742,7 @@ wiring tests of its own rows in the Wiring Test table, red, before its feature c
 |-------|-----------------|
 | False protocol claim | The Forwarding State bit is set for a family only under the five conditions of "The rule for F" (AC-11, AC-12); every unproven case, a failed listing included, clears it |
 | A peer that holds Ze's memory | `max-stale-time` bounds a peer that is gone (D17), and `end-of-rib-wait` a peer that is back and never says it is done (D18) |
+| A route sent without a right to it | An election sends a route of an ended session only under a valid token (D22). A removed peer, a replaced import policy or a purge refuses it (AC-27 (l), (p) and (q)) |
 
 ### Failure Routing
 | Failure | Route To |
@@ -1258,7 +1769,8 @@ wiring tests of its own rows in the Wiring Test table, red, before its feature c
 | `requirement-applied-outside-the-case-it-names.md` | 2026-12-22 | the Restart Time plus 5 seconds, counted from the loss, ends the stale routes of a neighbor that is back (`autoExpireStale`, `grTimerMargin`) -- open, D18 / AC-15 |
 | `announced-state-never-replayed.md` | 2026-12-27 | an operator's `request bgp rib mark-stale` does not reach a `bgp-rr` or `bgp-rs` client that connects later (`markStaleCommand`, `rib/rib_commands.go`) -- open, found by the second child; needs its own design here after that child lands |
 | `unchanged-route-advertised-again.md` | 2026-12-28 | start of the long-lived period (`readvertiseLLGR`, `gr/gr_consecutive.go`) -- open, found by the second child; D23 / AC-28, after that child lands |
-| `guard-added-to-one-half-of-a-pair.md` | 2026-12-28 | replacement election for a `bgp-rr` or `bgp-rs` client (`recoveryEligibleLocked`, `queueRecovery`) -- open, found by the second child; D22 / AC-27, needs its own design first |
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-28 | replacement election for a `bgp-rr` or `bgp-rs` client (`recoveryEligibleLocked`, `queueRecovery`) -- open, found by the second child; D22 / AC-27, designed in "D22: the design", after that child lands |
+| `goroutine-waits-on-its-own-exit.md` | 2026-12-28 | the cleanup after an End-of-RIB and an election wait for each other (`onEORReceived`, `handleEOREvent`) -- open, found by reading while D22 was designed; D24 / AC-30, no design yet |
 
 ## Work Not Done
 
@@ -1278,6 +1790,7 @@ wiring tests of its own rows in the Wiring Test table, red, before its feature c
 | D16: the grant lasts for the longest sum of the Restart Time and the Long-Lived Stale Time, and lands with the rule for F | Keep the Restart Time alone; list long-lived families in code 64 | A helper keeps Ze's routes for that sum (RFC 9494 Section 4.2). The decision of 2026-11-22 keeps code 64 at `0000` for a peer with `long-lived` alone |
 | D18: a returned peer's stale routes stay until its End-of-RIB or until `end-of-rib-wait` ends, counted from the return | Keep the Restart Time plus 5 seconds from the loss; no limit; a timer in `bgp-rib` alone | RFC 4724 Section 4.2 limits the time before the return and leaves the time after it to an optional, configurable timer. The default is C-3, still a proposal |
 | D19: an operator's purge keeps the cycle that `bgp-gr` opened, and the engine ends a retention with its own hidden command | Ignore the refusal in `bgp-gr`; answer zero for an unknown connection, or remember finished ones, in `bgp-rib`; one command for both callers | The owner of a cycle ends it, as the source `purge-stale` already leaves it to `bgp-gr`. Real refusals stay reported |
+| D22: one election ranks every route Ze holds, retained ones included, and sends a retained winner under the lease `bgp-rib` already holds. The start of the long-lived period starts an election for every client that holds the route. An election never waits for the decision to retain. A prefix whose election left that source out is elected again | Rank retained routes last; withdraw and then replay; a second election in the reactor; send without a token; wait for the decision | RFC 4724 Section 4.2 and RFC 9494 Section 4.4 give the order, and FRR and BIRD do the same but for FRR's last tie-break. The lease already joins a write with a purge. An election that waited could hold up the cleanup of `bgp-gr` that it waits for |
 | Split D7 into child spec `spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md` | Keep D7 inside this control-plane spec | D7 spans `locrib`, `sysrib`, `zefs`, and Linux/QEMU kernel forwarding verification, completely independent of BGP filter/community/interop phases |
 | Split the advertisement of long-lived stale routes into `spec-bgp-graceful-restart-rfc-defects-2-llgr-egress.md` (2026-12-27) | Keep it here | This spec had grown too large for one package, and neither half needed the other. Since 2026-12-28 D22 and D23, which that child found, land here after it |
 
@@ -1289,6 +1802,11 @@ wiring tests of its own rows in the Wiring Test table, red, before its feature c
 - One missing prefix clears F for its whole family (D11), because the bit has no finer unit. A removal that happens after the start hook ran is a change to forwarding after the restart and is not reported by the bit.
 - A peer with `long-lived` alone loses Ze's stale routes when Ze is back, whatever F says in code 71 (D16). The guide gives the form that keeps them.
 - `plan/post-release/features/spec-gr-advanced.md` (its AC-7 and Q-1) keeps the one wait for End-of-RIB that D18 does not end: a family whose long-lived timer ran out after the return. Ze has removed its routes by then and keeps only its state.
+- The end of `bgp-rib` withdraws every retained route from the clients, also where a live source offers the prefix, until that source's route arrives again (D22, R-37).
+- When the removal of the routes with NO_LLGR fails, such a route stays retained and is marked, as today, so an election can choose it (D22).
+- When a process refuses, fails or times out on the end of a session, an election no longer uses the routes Ze retains from that session. A client can then lose such a route although `bgp-rib` still retains it (D22, R-38).
+- When a session of a neighbor with graceful restart ends and no `bgp-rib` answers, Ze resets the session of every Established client that has the family, also one that holds no route of that neighbor (D22). Today this happens for a neighbor without graceful restart.
+- A client with a PATHS-LIMIT can hold fewer paths than its limit allows until the prefix next changes, when three things meet: a delivery of the end of a neighbor's session failed, that neighbor sends several paths for the prefix, and it is back (D22).
 
 ## RFC Documentation (Scope: protocol)
 
@@ -1298,13 +1816,17 @@ forwarding state has indeed been preserved for that address family during
 the restart") where the reactor decides F per family (D11, D16); RFC 9494
 Section 4.2 (the sum of both times) at the retention window (D16) and
 (`RFC9494-4.2-11`) at the limit on the received time (D17); RFC 4724 Section 4.2
-(the optional timer on stale routes) at the timer of D18; and RFC 7313 Section 4
-(`RFC7313-4-6`) where an answer is kept until the End-of-RIB (D12).
+(the optional timer on stale routes) at the timer of D18; RFC 7313 Section 4
+(`RFC7313-4-6`) where an answer is kept until the End-of-RIB (D12); and, for D22,
+RFC 4724 Section 4.2 (`RFC4724-4.2-5`) where a retained route becomes eligible and
+RFC 9494 Section 4.4 (`RFC9494-4.4-1`) where the resend of a long-lived stale route
+is left to an election.
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
 | RFC 4724 Section 4.2 (`RFC4724-4.2-13`, `RFC4724-4.2-7`, D18) | The stale routes of a returned peer stay until its End-of-RIB, or until the default of `end-of-rib-wait` (C-3) ends. A peer that does not return in its Restart Time loses them then | `end-of-rib-wait` set by the operator; a family in its long-lived period keeps its own deadline | `TestEndOfRIBWaitEndsStaleRoutesAfterReturn` cases (a), (b), (c) and (e) | the same test, case (f) and the reload case, and `test/plugin/gr-helper-keeps-stale-after-return.ci` |
 | RFC 4724 Section 4 (`RFC4724-4-2`, V2) | A session that ends with a NOTIFICATION, sent or received, retains no route, the routes of an earlier restart included | None: Ze does not implement the N bit of RFC 8538 | `TestCloseCauseReachesTheStateEvent` (the reason in the `down` event, sent and received), `TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart` (what `bgp-gr` does with that reason, the routes of an earlier restart included) | - |
+| RFC 4724 Section 4.2 (`RFC4724-4.2-5`) and RFC 9494 Sections 4.3 and 4.4 (`RFC9494-4.4-1`), D22 | A client is sent the best route Ze holds. A retained route is equal to a fresh one in the Restart Time and loses to every fresh one in the long-lived period | `advertise-llgr-stale` and the export policy of the client decide whether it may have the winner; a PATHS-LIMIT bounds how many it gets | `TestRFC4724ElectionRanksRetainedRoute`, `test/plugin/gr-election-keeps-retained-route.ci`, `test/plugin/gr-election-moves-off-long-lived.ci` | `test/plugin/gr-election-long-lived.ci`, `TestPathsLimitElectionRanksRetainedPath` |
 | RFC 4724 Section 4.1 (Forwarding State bit, D11) | Default `fib { kernel { } }` with `flush-on-stop` absent (false): a `request restart` on the same kernel boot, with the child's retained-routes record handed back valid, advertises R, and F for each family the kernel plane keeps and of which the kernel still holds every recorded prefix, until the deferral ends; every case without a valid record of this kernel boot (a `request reboot`, a stop whose running configuration flushed the kernel, a failed write, a damaged or foreign record), and a kernel that cannot be listed, advertises R with F clear | `flush-on-stop true` keeps its meaning: the kernel is flushed at stop and the next start advertises R only; when R is owed is the child's rule (D14, D15) | `TestForwardingStateBitNeedsRecordOfThisBoot` cases (a) to (d) and (f) to (k) (a cold start sets neither bit), `test/plugin/gr-restart-forwarding-bit.ci` case (a) | `TestForwardingStateBitNeedsRecordOfThisBoot` case (e), `test/plugin/gr-restart-forwarding-bit.ci` case (e) (`flush-on-stop true` -> R only) |
 | RFC 9494 Section 3.1 and Section 5 (F bit of code 71, D16) | F in code 71 is set for a family only when its forwarding state was preserved, and equals F in code 64 for that family | None: whether to offer a setting that always claims preserved state is C-2 | `TestForwardingStateBitPerFamily`, `TestLLGRConfiguredValueCarriesFClear`, `test/plugin/gr-restart-forwarding-bit-per-family.ci` | `TestKernelPlaneDeclaresOnlyFamiliesItKeeps` |
 | RFC 9494 Section 4.2 (`RFC9494-4.2-11`, `RFC9494-4.2-12`, D17) | A received Long-Lived Stale Time is reduced to the default of `max-stale-time` (C-1) | `max-stale-time` set higher keeps the peer's value; `0` keeps no long-lived stale routes | `TestRFC9494ReceivedStaleTimeIsLimited` case (b) | the same test, cases (a), (c), (d) and (e), and `test/plugin/llgr-received-stale-time-limit.ci` |
@@ -1326,7 +1848,7 @@ Section 4.2 (the sum of both times) at the retention window (D16) and
 - [ ] Integration Checklist marks every row Yes / No / N-A with reason
 
 ### Goal Gates (MUST pass)
-- [ ] AC-8 (a), AC-11..AC-16 and AC-26..AC-28 all demonstrated
+- [ ] AC-8 (a), AC-11..AC-16 and AC-26..AC-28 and AC-30 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] Targeted package, functional `.ci`, and interop tests pass in the main checkout (run by the main thread; GitHub CI runs whole-tree verification on push)
