@@ -47,9 +47,13 @@ His answer:
 > Accept the group
 
 What it decides: the commit accepts the group, although the AS of a member is
-known only when that member connects. A member that turns out to be external
-never gets a long-lived stale route. A single peer that the configuration shows
-to be external is still refused.
+known only when that member connects. A member that turns out to be external and
+did not advertise LLGR never gets a long-lived stale route. A single peer that
+the configuration shows to be external is still refused.
+
+This narrower reading of "any member that turns out to be external" is the
+design's, not his words. An external member that advertised LLGR gets the route,
+as RFC 9494 Section 4.3 allows and as `LLGREgressFilter` does.
 
 The design adds that Ze logs why it withholds, once per session of that member.
 That detail is the design's, not his words.
