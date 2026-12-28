@@ -18,6 +18,7 @@ import (
 
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netlink/nl"
+	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/iface"
@@ -724,7 +725,7 @@ func (n *netlinkBackend) ensureNexthopManager() (*nexthopManager, nexthopNetlink
 			n.nh = newNexthopManager()
 		}
 		if n.nhOps == nil {
-			n.nhOps = rawNexthopNetlinkOps{}
+			n.nhOps = newRawNexthopNetlinkOps()
 		}
 	})
 	return n.nh, n.nhOps
@@ -1276,8 +1277,61 @@ func (n *netlinkBackend) enrichListedRoutesWithNexthops(listed []installedRoute)
 }
 
 // rawNexthopNetlinkOps sends raw NETLINK_ROUTE messages for RTM_*NEXTHOP and
-// RTA_NH_ID routes using golang.org/x/sys/unix and github.com/vishvananda/netlink/nl.
-type rawNexthopNetlinkOps struct{}
+// RTA_NH_ID routes over a persistent socket bound to the backend's network
+// namespace, so monitor goroutines write into the same namespace as Add/Replace.
+type rawNexthopNetlinkOps struct {
+	sockets map[int]*nl.SocketHandle
+}
+
+func newRawNexthopNetlinkOps() *rawNexthopNetlinkOps {
+	s, err := nl.GetNetlinkSocketAt(netns.None(), netns.None(), unix.NETLINK_ROUTE)
+	if err != nil {
+		return &rawNexthopNetlinkOps{}
+	}
+	if err := s.SetSendTimeout(&nl.SocketTimeoutTv); err != nil {
+		s.Close()
+		return &rawNexthopNetlinkOps{}
+	}
+	if err := s.SetReceiveTimeout(&nl.SocketTimeoutTv); err != nil {
+		s.Close()
+		return &rawNexthopNetlinkOps{}
+	}
+	if nl.EnableErrorMessageReporting {
+		_ = s.SetExtAck(true)
+	}
+	return &rawNexthopNetlinkOps{
+		sockets: map[int]*nl.SocketHandle{
+			unix.NETLINK_ROUTE: {Socket: s},
+		},
+	}
+}
+
+func (o *rawNexthopNetlinkOps) close() {
+	if o == nil {
+		return
+	}
+	for _, sh := range o.sockets {
+		sh.Close()
+	}
+	o.sockets = nil
+}
+
+func (o *rawNexthopNetlinkOps) newRequest(proto, flags int) *nl.NetlinkRequest {
+	if o == nil {
+		return nl.NewNetlinkRequest(proto, flags)
+	}
+	if len(o.sockets) == 0 {
+		return nl.NewNetlinkRequest(proto, flags)
+	}
+	return &nl.NetlinkRequest{
+		NlMsghdr: unix.NlMsghdr{
+			Len:   uint32(unix.SizeofNlMsghdr),
+			Type:  uint16(proto),
+			Flags: unix.NLM_F_REQUEST | uint16(flags),
+		},
+		Sockets: o.sockets,
+	}
+}
 
 type nhMsgData struct {
 	unix.Nhmsg
@@ -1301,7 +1355,7 @@ func serializeNhmsg(msg unix.Nhmsg) []byte {
 	return body[:]
 }
 
-func (rawNexthopNetlinkOps) CreateMember(id uint32, spec nhMemberSpec) error {
+func (o *rawNexthopNetlinkOps) CreateMember(id uint32, spec nhMemberSpec) error {
 	hdr := unix.Nhmsg{
 		Family:   spec.key.family,
 		Scope:    unix.RT_SCOPE_UNIVERSE,
@@ -1310,7 +1364,7 @@ func (rawNexthopNetlinkOps) CreateMember(id uint32, spec nhMemberSpec) error {
 	if spec.key.onLink {
 		hdr.Flags |= unix.RTNH_F_ONLINK
 	}
-	req := nl.NewNetlinkRequest(unix.RTM_NEWNEXTHOP, unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
+	req := o.newRequest(unix.RTM_NEWNEXTHOP, unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
 	req.AddData(&nhMsgData{Nhmsg: hdr})
 	req.AddData(nl.NewRtAttr(unix.NHA_ID, nl.Uint32Attr(id)))
 	req.AddData(nl.NewRtAttr(unix.NHA_OIF, nl.Uint32Attr(uint32(spec.key.ifindex)))) //nolint:gosec // kernel ifindex is positive
@@ -1333,13 +1387,13 @@ func (rawNexthopNetlinkOps) CreateMember(id uint32, spec nhMemberSpec) error {
 	return err
 }
 
-func (rawNexthopNetlinkOps) CreateGroup(id uint32, members []nhGroupMember) error {
+func (o *rawNexthopNetlinkOps) CreateGroup(id uint32, members []nhGroupMember) error {
 	hdr := unix.Nhmsg{
 		Family:   unix.AF_UNSPEC,
 		Scope:    unix.RT_SCOPE_UNIVERSE,
 		Protocol: uint8(rtprotZE),
 	}
-	req := nl.NewNetlinkRequest(unix.RTM_NEWNEXTHOP, unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
+	req := o.newRequest(unix.RTM_NEWNEXTHOP, unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
 	req.AddData(&nhMsgData{Nhmsg: hdr})
 	req.AddData(nl.NewRtAttr(unix.NHA_ID, nl.Uint32Attr(id)))
 
@@ -1359,17 +1413,17 @@ func (rawNexthopNetlinkOps) CreateGroup(id uint32, members []nhGroupMember) erro
 	return err
 }
 
-func (rawNexthopNetlinkOps) DeleteNexthop(id uint32) error {
-	req := nl.NewNetlinkRequest(unix.RTM_DELNEXTHOP, unix.NLM_F_ACK)
+func (o *rawNexthopNetlinkOps) DeleteNexthop(id uint32) error {
+	req := o.newRequest(unix.RTM_DELNEXTHOP, unix.NLM_F_ACK)
 	req.AddData(&nhMsgData{})
 	req.AddData(nl.NewRtAttr(unix.NHA_ID, nl.Uint32Attr(id)))
 	_, err := req.Execute(unix.NETLINK_ROUTE, 0)
 	return err
 }
 
-func (rawNexthopNetlinkOps) DumpNexthops() ([]dumpedNexthop, error) {
+func (o *rawNexthopNetlinkOps) DumpNexthops() ([]dumpedNexthop, error) {
 	return nldump.Complete(func() ([]dumpedNexthop, error) {
-		req := nl.NewNetlinkRequest(unix.RTM_GETNEXTHOP, unix.NLM_F_DUMP)
+		req := o.newRequest(unix.RTM_GETNEXTHOP, unix.NLM_F_DUMP)
 		req.AddData(&nhMsgData{})
 		msgs, err := req.Execute(unix.NETLINK_ROUTE, unix.RTM_NEWNEXTHOP)
 		if err != nil {
@@ -1431,14 +1485,14 @@ func (rawNexthopNetlinkOps) DumpNexthops() ([]dumpedNexthop, error) {
 	})
 }
 
-func (rawNexthopNetlinkOps) WriteNHRoute(spec nhRouteSpec, replace bool) error {
+func (o *rawNexthopNetlinkOps) WriteNHRoute(spec nhRouteSpec, replace bool) error {
 	flags := unix.NLM_F_CREATE | unix.NLM_F_ACK
 	if replace {
 		flags |= unix.NLM_F_REPLACE
 	} else {
 		flags |= unix.NLM_F_EXCL
 	}
-	req := nl.NewNetlinkRequest(unix.RTM_NEWROUTE, flags)
+	req := o.newRequest(unix.RTM_NEWROUTE, flags)
 
 	addr := spec.prefix.Masked().Addr().Unmap()
 	msg := nl.NewRtMsg()
@@ -1479,11 +1533,11 @@ func (rawNexthopNetlinkOps) WriteNHRoute(spec nhRouteSpec, replace bool) error {
 	return err
 }
 
-func (rawNexthopNetlinkOps) DumpRouteNexthopIDs() (map[routeNHSlot]uint32, error) {
+func (o *rawNexthopNetlinkOps) DumpRouteNexthopIDs() (map[routeNHSlot]uint32, error) {
 	result := make(map[routeNHSlot]uint32)
 	for _, family := range []uint8{unix.AF_INET, unix.AF_INET6} {
 		msgs, err := nldump.Complete(func() ([][]byte, error) {
-			req := nl.NewNetlinkRequest(unix.RTM_GETROUTE, unix.NLM_F_DUMP)
+			req := o.newRequest(unix.RTM_GETROUTE, unix.NLM_F_DUMP)
 			req.AddData(&nl.RtMsg{
 				Family:   family,
 				Table:    unix.RT_TABLE_UNSPEC,

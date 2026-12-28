@@ -109,7 +109,7 @@ func TestKernelNexhopGroupIntegration(t *testing.T) {
 
 			backend := &netlinkBackend{handle: h}
 			fk := newFIBKernel(backend)
-			ops := rawNexthopNetlinkOps{}
+			ops := &rawNexthopNetlinkOps{}
 
 			// 1. Install ECMP route via gateway-only IPv4 + IPv4-via-IPv6 (on-link).
 			pfx := netip.MustParsePrefix("10.200.0.0/24")
@@ -222,7 +222,7 @@ func TestKernelNexhopGroupIntegration(t *testing.T) {
 			createNHTestLink(t, h, "zempls1", "198.51.100.1/24", "")
 
 			fk := newFIBKernel(&netlinkBackend{handle: h})
-			ops := rawNexthopNetlinkOps{}
+			ops := &rawNexthopNetlinkOps{}
 
 			pfx := netip.MustParsePrefix("10.210.0.0/24")
 			fk.processEvent(makeSysribPayload([]incomingChange{{

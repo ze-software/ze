@@ -80,7 +80,7 @@ func newBackend() routeBackend {
 		logger().Error("fib-kernel: netlink handle failed, route programming disabled", "error", err)
 		return &failedBackend{err: fmt.Errorf("netlink socket unavailable: %w", err)}
 	}
-	backend := &netlinkBackend{handle: h}
+	backend := &netlinkBackend{handle: h, nhOps: newRawNexthopNetlinkOps()}
 	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
 		if err := backend.ensureMPLSGuard(family); err != nil {
 			logger().Error("fib-kernel: private MPLS guard unavailable", "family", family, "error", err)
@@ -160,13 +160,30 @@ func ownedRouteKey(prefix string, tableID uint32) (*netlink.Route, error) {
 // do not count it as a route they removed.
 func delOwnedRoute(h netlinkHandle, route *netlink.Route) (bool, error) {
 	err := h.RouteDel(route)
-	if errors.Is(err, unix.ESRCH) {
+	if isMissingTableOrDevice(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func isPlatformMissingTableOrDevice(err error) bool {
+	if errors.Is(err, unix.ESRCH) {
+		return true
+	}
+	if errors.Is(err, unix.ENODEV) {
+		return true
+	}
+	if errors.Is(err, unix.ENXIO) {
+		return true
+	}
+	if _, linkMissing := errors.AsType[netlink.LinkNotFoundError](err); linkMissing {
+		return true
+	}
+	_, linkPtrMissing := errors.AsType[*netlink.LinkNotFoundError](err)
+	return linkPtrMissing
 }
 
 func (n *netlinkBackend) replaceRoute(prefix, nextHop string) error {
@@ -231,7 +248,7 @@ func (n *netlinkBackend) replaceOwnedRoute(route *netlink.Route) error {
 			continue
 		}
 		err := n.handle.RouteDel(&current[i])
-		if errors.Is(err, unix.ESRCH) {
+		if isMissingTableOrDevice(err) {
 			continue
 		}
 		if err != nil {
@@ -341,6 +358,9 @@ func (n *netlinkBackend) close() error {
 	}
 	n.contexts.closed = true
 	err := n.closeMPLSContexts()
+	if raw, ok := n.nhOps.(*rawNexthopNetlinkOps); ok {
+		raw.close()
+	}
 	if n.handle != nil {
 		n.handle.Close()
 	}

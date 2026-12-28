@@ -151,7 +151,7 @@ func requireUnroutable(t *testing.T, h *netlink.Handle, dest string) {
 // newTestBackend creates a kernel FIB backend using a pre-existing handle.
 // Allows injection of a namespace-scoped handle for integration testing.
 func newTestBackend(h *netlink.Handle) routeBackend {
-	return &netlinkBackend{handle: h}
+	return &netlinkBackend{handle: h, nhOps: newRawNexthopNetlinkOps()}
 }
 
 // addLoopback brings up the loopback interface in the namespace.
