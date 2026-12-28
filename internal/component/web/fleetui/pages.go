@@ -46,10 +46,9 @@ type Snapshot struct {
 // operator error: a shell drawn over half an estate would show wrong counts.
 // The device-fact parts, the views part and the activity part are the
 // exceptions, and the snapshot stands when one of them fails. The
-// inventory-health, latest-sample and relay-grant parts give their state in each
-// of their facts, and the assignment part gives no group and no template
-// (Parts.Devices). The views part gives its state in TreeViews, and the activity
-// part in Alarms and Tasks.
+// inventory-health, latest-sample, relay-grant and assignment parts give their
+// state in each of their facts (Parts.Devices). The views part gives its state in
+// TreeViews, and the activity part in Alarms and Tasks.
 func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 	now, err := source.Now(ctx)
 	if err != nil {

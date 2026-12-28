@@ -180,15 +180,27 @@ type LinkView struct {
 // ConfirmView is what the confirm dialog shows before an action runs. Expect
 // is the text the operator types before a destructive action is enabled: the
 // name of the target, or the count of targets. Missing is the state of the part
-// that carries the action out, shown in place of Detail with no way to confirm,
-// and nil when this hub has the part.
+// that carries the action out, or that says what the action reaches, when that
+// part gave no answer. It is shown in place of Detail, with no way to confirm, and
+// is nil when the part answered. Unknown is the sentence before it, which says what
+// the hub cannot tell. Empty shows the state alone.
 type ConfirmView struct {
 	Action      string
 	Targets     string
 	Detail      string
 	Expect      string
 	Missing     *Shown
+	Unknown     string
 	Destructive bool
+}
+
+// missingWords answers what the dialog says while Missing is set.
+func (confirm *ConfirmView) missingWords() string {
+	if confirm.Unknown == "" {
+		return confirm.Missing.Words()
+	}
+
+	return confirm.Unknown + " " + confirm.Missing.Words()
 }
 
 // ActionView is one action an operator can take. With Href it is a link. With

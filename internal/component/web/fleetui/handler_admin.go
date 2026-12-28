@@ -135,7 +135,7 @@ func adminDevicesContent(_ context.Context, request *PageRequest) (templ.Compone
 			Opened:  request.Address.View.Row == device.Name,
 			Cells: []CellView{
 				LinkCell(Own(device.Name), deviceTabHref(request, device.Name, tabDeviceDashboard)),
-				TextCell(Own(device.Group)), TagsCell(tags), StatusCell(secretStatus(device)), StatusCell(connectionStatus(device)),
+				TextCell(device.Group.Shown(ownText)), TagsCell(tags), StatusCell(secretStatus(device)), StatusCell(connectionStatus(device)),
 			},
 			Menu: &MenuView{
 				Label: "Actions for " + device.Name,
@@ -184,7 +184,7 @@ func adminDevicesPanel(_ context.Context, request *PageRequest) (templ.Component
 			Title: device.Device.Name, CloseHref: closeHref,
 			Cards: []PanelCardView{{Title: "Declared", Rows: []ValueView{
 				{Label: devicesWordName, Text: Own(device.Device.Name), Mono: true, Copy: true},
-				{Label: devicesWordGroup, Text: Own(device.Device.Group)},
+				{Label: devicesWordGroup, Text: device.Device.Group.Shown(ownText)},
 				{Label: "Secret", Status: secretStatus(&device.Device)},
 				{Label: devicesWordConnection, Status: connectionStatus(&device.Device)},
 			}}},
@@ -411,7 +411,8 @@ func adminTemplatesContent(ctx context.Context, request *PageRequest) (templ.Com
 // and the devices it would be previewed for. The source answers neither the
 // template's text nor a rendering, and the panel says so rather than show a
 // diff it cannot compute. When the templates are missing, the panel holds their
-// state under the name the address gives.
+// state under the name the address gives. When nobody could tell which device uses
+// the template, the Preview card and the dialog of the change hold that state.
 func adminTemplatesPanel(ctx context.Context, request *PageRequest) (templ.Component, error) {
 	name := request.Address.View.Row
 
@@ -439,23 +440,9 @@ func adminTemplatesPanel(ctx context.Context, request *PageRequest) (templ.Compo
 		groups = append(groups, ValueView{Label: devicesWordGroup, Text: Own(group)})
 	}
 
-	using, connected := []ValueView{}, 0
-	views := request.Snapshot.Views
-	for index := range views {
-		device := &views[index].Device
-		if device.Config.Template != template.Name {
-			continue
-		}
-		if device.Connection.Connected {
-			connected++
-		}
-		using = append(using, ValueView{
-			Label: "Preview for", Text: Own(device.Name), Href: deviceTabHref(request, device.Name, tabDeviceConfig),
-		})
-	}
-
-	change := changeAction("edit-template", wordChange, template.Name, textbuf.New().Int(int64(connected)).
-		Str(" connected devices would receive a new configuration; the functional interface offers to push it as a rollout instead of at once.").String())
+	use := templateUseOf(request.Snapshot.Views, template.Name)
+	change := changeAction("edit-template", wordChange, template.Name, use.changeDetail())
+	change.Confirm.Missing, change.Confirm.Unknown = use.missing, "The hub cannot say which devices use this template."
 
 	return PanelWithDiff(PanelDiffView{
 		Panel: PanelView{
@@ -468,12 +455,97 @@ func adminTemplatesPanel(ctx context.Context, request *PageRequest) (templ.Compo
 					{Label: auditWordActor, Text: Own(template.Actor)},
 				}},
 				{Title: "Groups assigned", Rows: groups},
-				{Title: "Preview", Rows: using},
+				{Title: "Preview", Rows: use.previewRows(request)},
 			},
 		},
 		Note: "The source answers neither the template's text, its variables nor a rendering for a device, " +
 			"so no preview or diff can be computed here: each device's configuration is on its Config tab.",
 	}), nil
+}
+
+// templateUse is which devices use one template, as far as the hub can tell.
+type templateUse struct {
+	// missing is the state of the assignment part when it gave no answer. Nothing
+	// else is known then. It is nil when the part answered.
+	missing *Shown
+	// devices names the devices that use the template, and connected counts the
+	// connected ones among them.
+	devices   []string
+	connected int
+	// untold counts the devices whose template nobody reported, and
+	// untoldConnected the connected ones among them. Each may use the template.
+	untold          int
+	untoldConnected int
+}
+
+// templateUseOf answers which devices of views use the template named name.
+func templateUseOf(views []DeviceView, name string) templateUse {
+	use := templateUse{}
+	for index := range views {
+		device := &views[index].Device
+		// The part answers for every device at once, so one state speaks for all.
+		if missing := device.Config.Template.unanswered(); missing != nil {
+			return templateUse{missing: missing}
+		}
+
+		held, given := device.Config.Template.Value()
+		switch {
+		case given && held == name:
+			use.devices = append(use.devices, device.Name)
+			if device.Connection.Connected {
+				use.connected++
+			}
+		case !given && !device.Config.Template.none():
+			use.untold++
+			if device.Connection.Connected {
+				use.untoldConnected++
+			}
+		}
+	}
+
+	return use
+}
+
+// changeDetail answers what a change of the template would do. It is empty when
+// the part gave no answer: the dialog then shows the state in its place.
+func (use *templateUse) changeDetail() string {
+	if use.missing != nil {
+		return ""
+	}
+
+	text := textbuf.New()
+	if use.untoldConnected > 0 {
+		text.Str("At least ")
+	}
+	text.Str(unitWords(int64(use.connected), "connected device")).
+		Str(" would receive a new configuration; the functional interface offers to push it as a rollout instead of at once.")
+	if use.untoldConnected > 0 {
+		text.Str(" Nobody reported the template of ").
+			Str(unitWords(int64(use.untoldConnected), "connected device")).Byte('.')
+	}
+
+	return text.String()
+}
+
+// previewRows answers the rows of the Preview card: one for each device that uses
+// the template, with a link to its configuration, and the count of the devices
+// that may use it too. When the part gave no answer, its state is the only row.
+func (use *templateUse) previewRows(request *PageRequest) []ValueView {
+	if use.missing != nil {
+		return []ValueView{{Label: devicesWordDevices, Text: *use.missing}}
+	}
+
+	rows := make([]ValueView, 0, len(use.devices)+1)
+	for _, name := range use.devices {
+		rows = append(rows, ValueView{
+			Label: "Preview for", Text: Own(name), Href: deviceTabHref(request, name, tabDeviceConfig),
+		})
+	}
+	if use.untold > 0 {
+		rows = append(rows, ValueView{Label: "Devices whose template is not reported", Text: Own(countText(use.untold))})
+	}
+
+	return rows
 }
 
 // accessStatus answers whether a profile may use a capability.

@@ -338,7 +338,7 @@ func TestSampleEstateInvariants(t *testing.T) {
 
 		fromTemplate := 0
 		for at := range facts.devices {
-			if facts.devices[at].Config.Template != "" {
+			if _, given := facts.devices[at].Config.Template.Value(); given {
 				fromTemplate++
 			}
 		}
@@ -608,11 +608,20 @@ func TestSamplePartsAnswerDeviceFacts(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, batch, len(deviceRows))
 
+		// The core routers and the route servers hold their own configuration.
+		wanted := map[role]fleetui.Assignment{
+			roleEdge:        {Group: fleetui.Given("edge-routers"), Template: fleetui.Given("edge-standard")},
+			roleCore:        {Group: fleetui.Given("core-routers"), Template: fleetui.None[string]()},
+			roleRouteServer: {Group: fleetui.Given("route-servers"), Template: fleetui.None[string]()},
+			roleCPE:         {Group: fleetui.Given("cpe"), Template: fleetui.Given("cpe-standard")},
+		}
+
 		for at := range deviceRows {
 			row := &deviceRows[at]
 			require.Contains(t, batch, row.name)
+			require.Contains(t, wanted, row.role)
 
-			want := fleetui.Assignment{Group: roleTable[row.role].group, Template: roleTable[row.role].template}
+			want := wanted[row.role]
 			assert.Equal(t, want, batch[row.name], row.name)
 
 			one, oneErr := source.AssignmentOf(ctx, row.name)
@@ -648,8 +657,8 @@ func TestSampleEstatePartFillsNoDeviceFact(t *testing.T) {
 		require.NoError(t, oneErr)
 		assert.Equal(t, *device, one)
 
-		assert.Empty(t, device.Group, device.Name)
-		assert.Empty(t, device.Config.Template, device.Name)
+		assert.Equal(t, fleetui.Fact[string]{}, device.Group, device.Name)
+		assert.Equal(t, fleetui.Fact[string]{}, device.Config.Template, device.Name)
 		assert.Equal(t, fleetui.Fact[string]{}, device.Connection.RelayProfile, device.Name)
 		assert.False(t, device.HealthReported, device.Name)
 		assert.Empty(t, device.Health, device.Name)
@@ -659,8 +668,8 @@ func TestSampleEstatePartFillsNoDeviceFact(t *testing.T) {
 
 	joined, err := set.Device(t.Context(), deviceEdgeLon01)
 	require.NoError(t, err)
-	assert.NotEmpty(t, joined.Group)
-	assert.NotEmpty(t, joined.Config.Template)
+	assert.Equal(t, fleetui.Given(groupEdge), joined.Group)
+	assert.Equal(t, fleetui.Given(templateEdge), joined.Config.Template)
 	assert.Equal(t, fleetui.Given(relayProfile), joined.Connection.RelayProfile)
 	assert.True(t, joined.HealthReported)
 	assert.True(t, joined.Inventory.Reported)

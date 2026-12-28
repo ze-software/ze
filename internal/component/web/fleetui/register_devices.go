@@ -74,7 +74,9 @@ func registerDeviceFields() {
 		return view.Device.Config.State.Key()
 	}))
 	deviceFilters.MustRegisterField(TextField(fieldGroup, nil, func(view *DeviceView) string {
-		return view.Device.Group
+		group, _ := view.Device.Group.Value()
+
+		return group
 	}))
 	deviceFilters.MustRegisterField(NumberField(fieldCPU, deviceCPU))
 	deviceFilters.MustRegisterField(NumberField(fieldMemory, deviceMemory))
@@ -148,9 +150,9 @@ func registerDeviceLevels() {
 	})
 	MustRegisterTreeLevel(TreeLevel{
 		Key: fieldGroup,
-		Value: func(view *DeviceView) (string, bool) {
-			return view.Device.Group, view.Device.Group != ""
-		},
+		// A level holds no state: a device whose group nobody could tell stands
+		// among those in no group.
+		Value: func(view *DeviceView) (string, bool) { return view.Device.Group.Value() },
 	})
 }
 

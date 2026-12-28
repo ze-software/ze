@@ -178,7 +178,7 @@ func deviceConfigView(request *PageRequest, scope *dashboardScope, frame CardVie
 		{Label: devicesWordState, Status: ConfigStatus(config.State)},
 		{Label: "Hub version", Text: Own(config.HubVersion), Mono: true},
 		{Label: "Device version", Text: Own(config.DeviceVersion), Mono: true},
-		{Label: "Template", Text: Own(config.Template)},
+		{Label: "Template", Text: config.Template.Shown(ownText)},
 		{Label: "Last fetch", Text: Own(fetched)},
 		{Label: "Fetch result", Text: Own(config.LastFetchResult)},
 	}}

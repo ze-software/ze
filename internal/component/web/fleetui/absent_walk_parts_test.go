@@ -218,6 +218,16 @@ func walkFill(answer any) {
 	}
 }
 
+// walkAssigned answers the fact of a group or a template named name, or None for
+// no name.
+func walkAssigned(name string) fleetui.Fact[string] {
+	if name == "" {
+		return fleetui.None[string]()
+	}
+
+	return fleetui.Given(name)
+}
+
 // place writes the changed values that must fit the rest of the estate: the
 // device of an alarm and of a task, and a version, a group and a template,
 // which stay values some device has, because a group address holds them.
@@ -255,10 +265,18 @@ func (part *walkPart) place(answer, changed any) {
 		}
 	case *map[string]fleetui.Assignment:
 		if other, held := changed.(*map[string]fleetui.Assignment); held {
-			groups := walkRotated(*first, func(fact fleetui.Assignment) string { return fact.Group })
-			templates := walkRotated(*first, func(fact fleetui.Assignment) string { return fact.Template })
+			groups := walkRotated(*first, func(fact fleetui.Assignment) string {
+				group, _ := fact.Group.Value()
+
+				return group
+			})
+			templates := walkRotated(*first, func(fact fleetui.Assignment) string {
+				template, _ := fact.Template.Value()
+
+				return template
+			})
 			for name := range *first {
-				(*other)[name] = fleetui.Assignment{Group: groups[name], Template: templates[name]}
+				(*other)[name] = fleetui.Assignment{Group: walkAssigned(groups[name]), Template: walkAssigned(templates[name])}
 			}
 		}
 	}

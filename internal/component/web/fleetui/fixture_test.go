@@ -97,14 +97,14 @@ func testConnected(name, version string, cpu, memory float64, labels ...string) 
 // Each call builds its own devices.
 func testDevices() []Device {
 	first := testConnected(edgeLon01, "1.4.2", 71, 40, "site=lon", "role=edge")
-	first.Group = "edge"
+	first.Group = Given("edge")
 	first.Latest.StartedAt = Given(testNow.Add(-41 * 24 * time.Hour))
 	first.Latest.PeersEstablished = Given(10)
 	first.Latest.PeersDown = Given(1)
 	first.Latest.PeersAdminDown = Given(1)
 
 	second := testConnected(edgeLon02, "1.4.2", 12, 91, "site=lon", "role=edge")
-	second.Group = "edge"
+	second.Group = Given("edge")
 	second.Config.State = ConfigStatePending
 
 	down := testConnected(coreLon01, "1.4.1", 95, 50, "site=lon", "role=core")

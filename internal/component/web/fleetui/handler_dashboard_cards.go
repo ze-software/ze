@@ -112,7 +112,7 @@ func displayStateInfo(state DisplayState) string {
 	case DisplayStateDiverged:
 		return "The device runs a configuration edited on the device, which differs from the hub's."
 	case DisplayStateUnknown:
-		return "The device is connected but has not reported its health yet."
+		return "The device is connected but has not reported its health yet, or reported a state this hub does not know."
 	case DisplayStateOffline:
 		return "The device is not connected to the hub."
 	case DisplayStateHealthy, DisplayStateDegraded, DisplayStateDown, DisplayStateUnspecified:

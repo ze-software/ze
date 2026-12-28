@@ -158,9 +158,19 @@ func (source *testSource) RelayGrants(ctx context.Context) (map[string]RelayGran
 	})
 }
 
+// Assignments answers None for a group or a template no test states: this part
+// knows every device, and a test of one nobody reported uses a double of its own.
 func (source *testSource) Assignments(ctx context.Context) (map[string]Assignment, error) {
+	known := func(name Fact[string]) Fact[string] {
+		if name == (Fact[string]{}) {
+			return None[string]()
+		}
+
+		return name
+	}
+
 	return testFacts(ctx, source, func(device *Device) Assignment {
-		return Assignment{Group: device.Group, Template: device.Config.Template}
+		return Assignment{Group: known(device.Group), Template: known(device.Config.Template)}
 	})
 }
 

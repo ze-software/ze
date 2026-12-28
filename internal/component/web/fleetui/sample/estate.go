@@ -617,11 +617,17 @@ func relayGrantOf(row *deviceRow) fleetui.RelayGrant {
 }
 
 // assignmentOf answers the configuration group and template of a device,
-// which its role decides.
+// which its role decides. A role without a template is None: the sample knows
+// that its devices hold their own configuration.
 func assignmentOf(row *deviceRow) fleetui.Assignment {
 	facts := &roleTable[row.role]
 
-	return fleetui.Assignment{Group: facts.group, Template: facts.template}
+	template := fleetui.None[string]()
+	if facts.template != templateNone {
+		template = fleetui.Given(facts.template)
+	}
+
+	return fleetui.Assignment{Group: fleetui.Given(facts.group), Template: template}
 }
 
 // factsByDevice answers what fact answers for every device, by name.

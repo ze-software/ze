@@ -28,10 +28,9 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// partLog logs a device-fact part that failed. The pages show the error of the
-// inventory, of the last samples and of the relay grants, and not yet that of the
-// assignments. The log and the event of partFailed hold the cause for all four, so
-// it is found with no page open.
+// partLog logs a device-fact part that failed. The pages show the error of each
+// of the four. The log and the event of partFailed hold the cause too, so it is
+// found with no page open.
 var partLog = slogutil.LazyLoggerWithDesc("web.fleet", "Fleet interface")
 
 // partSlots holds the parts a build registers: each member of set is the slot
@@ -88,11 +87,11 @@ func mustRegisterPart[T any](slot *T, part T) {
 // part and none can reach the estate part's answer by the same call.
 //
 // A device-fact part that is absent or that fails gives no fact. Every field of
-// the inventory, the hardware, every figure of the last sample and the relay grant
-// then hold the state of their part, so a page says why it shows none. The health
-// has no state of its own: Inventory.unanswered answers it. The group and the
-// template have none yet, and are empty. A failure is reported (partFailed) and
-// never fails the answer, because the estate part alone says which devices exist.
+// the inventory, the hardware, every figure of the last sample, the relay grant,
+// the group and the template then hold the state of their part, so a page says why
+// it shows none. The health has no state of its own: Inventory.unanswered answers
+// it. A failure is reported (partFailed) and never fails the answer, because the
+// estate part alone says which devices exist.
 
 // joinedPart names a device-fact part.
 type joinedPart struct {
@@ -192,9 +191,7 @@ func (facts *joinedFacts) fill(device *Device) {
 	device.HealthReported = report.HealthReported
 	device.Health = report.Health
 
-	// The fields of this part hold no state yet, so a missing answer leaves
-	// them zero.
-	assignment, _ := facts.assignment.Value()
+	assignment := joinedAssignment(&facts.assignment)
 	device.Group = assignment.Group
 	device.Config.Template = assignment.Template
 
@@ -314,6 +311,31 @@ func joinedRelayProfile(fact Fact[RelayGrant]) Fact[string] {
 	}
 
 	return Given(grant.RelayProfile)
+}
+
+// joinedAssignment answers the group and the template of a device, each None for
+// a device known to have none, and not reported when nobody said. When the part
+// gave no answer, both hold its state.
+func joinedAssignment(fact *Fact[Assignment]) Assignment {
+	assignment, given := fact.Value()
+	if !given {
+		state := stateOf[string](*fact)
+
+		return Assignment{Group: state, Template: state}
+	}
+
+	return Assignment{Group: assignedName(assignment.Group), Template: assignedName(assignment.Template)}
+}
+
+// assignedName answers name, or None in place of an empty one. A part that breaks
+// the rule of Assignment and gives an empty name then cannot make a page link to a
+// template with no name.
+func assignedName(name Fact[string]) Fact[string] {
+	if text, given := name.Value(); given && text == "" {
+		return None[string]()
+	}
+
+	return name
 }
 
 // joinFact is partFact for a device-fact part. The join reports a failure too

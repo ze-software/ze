@@ -66,12 +66,11 @@ type EstatePart interface {
 // The set asks them, not the pages. Parts.Devices and Parts.Device join each
 // answer to the estate's devices by name, and ignore a name the estate does
 // not hold. A part that is absent, or that answers an error, gives no fact. The
-// fields of the inventory, the hardware, the figures of the last sample and the
-// relay grant then hold that state, with the error of a part that failed or
-// refused the account, and each page shows it. The group and the template read as
-// none, and no page shows the error of the assignment part yet. The error of any
-// of the four is also raised as a doctor event, unless it refuses the account or
-// the request was canceled.
+// fields of the inventory, the hardware, the figures of the last sample, the
+// relay grant, the group and the template then hold that state, with the error of
+// a part that failed or refused the account, and each page shows it. The error of
+// any of the four is also raised as a doctor event, unless it refuses the account
+// or the request was canceled.
 //
 // Inventory fills Device.Inventory, HealthReported and Health, and the hardware
 // of a DeviceSystem. The last sample fills Device.Latest. The relay grant fills
@@ -212,8 +211,9 @@ type Device struct {
 	// source gives them. A key appears once.
 	Labels []Label
 	// Group is the configuration group of the device, the unit that assigns
-	// a configuration template. It is empty when the device is in none.
-	Group string
+	// a configuration template. It is None when the device is in none, and it
+	// holds the state of the assignment part when that gave no answer.
+	Group Fact[string]
 	// SecretSet reports whether the hub holds a secret for the device. The
 	// secret itself never leaves the hub.
 	SecretSet  bool
@@ -267,8 +267,9 @@ type ConfigFacts struct {
 	// device never fetched one.
 	DeviceVersion string
 	// Template is the name of the template the configuration comes from. It
-	// is empty when the configuration is the device's own.
-	Template string
+	// is None when the configuration is the device's own, and it holds the state
+	// of the assignment part when that gave no answer.
+	Template Fact[string]
 	// Fetched reports whether the device has fetched a configuration.
 	Fetched bool
 	// LastFetch is when the device last fetched. It means nothing while
@@ -374,14 +375,15 @@ type RelayGrant struct {
 }
 
 // Assignment is the configuration group of one device and the template its
-// configuration comes from.
+// configuration comes from. The zero value is an assignment nobody reported. A
+// part MUST answer None for a device it knows to have no group or no template,
+// and never an empty name, which the join reads as None.
 type Assignment struct {
-	// Group is the configuration group. It is empty when the device is in
-	// none.
-	Group string
-	// Template is the name of the template. It is empty when the
-	// configuration is the device's own.
-	Template string
+	// Group is the configuration group, or None when the device is in none.
+	Group Fact[string]
+	// Template is the name of the template, or None when the configuration is
+	// the device's own.
+	Template Fact[string]
 }
 
 // LabelEdit is what became of one label edit over several devices. Every

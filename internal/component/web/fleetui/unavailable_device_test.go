@@ -554,9 +554,39 @@ func TestInventoryHealthNotReported(t *testing.T) {
 		}
 
 		devices := inventoryCard(t, dashboard, pathEstate, cardDevices)
-		assert.Contains(t, devices, "The device is connected but has not reported its health yet.")
+		assert.Contains(t, devices, unknownHealthWords)
 		assert.NotContains(t, devices, "The hub cannot say")
 	})
+}
+
+// unknownHealthWords is the explanation of the Unknown state while the
+// inventory-health part answers.
+const unknownHealthWords = "The device is connected but has not reported its health yet, or reported a state this hub does not know."
+
+// TestUnknownHealthStateIsExplained opens the Devices card over a device that sent
+// a health report with a state this hub does not know.
+//
+// VALIDATES: the device is Unknown though it reported its health, and the
+// explanation of Unknown says that a device may have reported such a state.
+// PREVENTS: a device running newer software said to have reported nothing.
+func TestUnknownHealthStateIsExplained(t *testing.T) {
+	const stateOfNewerSoftware = HealthState(200)
+
+	parts := partsOf(newDashboardSource())
+	parts.InventoryHealthPart = answeringInventory{reports: map[string]InventoryHealth{edgeLon01: {
+		HealthReported: true, Health: []HealthComponent{{Name: "bgp", State: stateOfNewerSoftware}},
+	}}}
+
+	snapshot, err := ReadSnapshot(t.Context(), parts)
+	require.NoError(t, err)
+	view, err := FindDevice(snapshot.Views, edgeLon01)
+	require.NoError(t, err)
+	require.True(t, view.Device.HealthReported)
+	require.Equal(t, DisplayStateUnknown, view.State)
+
+	for _, page := range []string{pathEstate, pathDashboardGroup} {
+		assert.Contains(t, sampledText(inventoryCard(t, parts, page, cardDevices)), unknownHealthWords, "%s", page)
+	}
 }
 
 // TestMissingDeviceViewLeavesNoHalfAnswer opens the section of the Routing tab,

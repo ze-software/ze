@@ -12,7 +12,8 @@
 // view part is missing, fails or refuses the account, the resources and the
 // clock say so, and the hardware, which the inventory-health part holds, still
 // shows. While the inventory-health part gives no answer, the identity, the
-// health, the hardware and the management address say so.
+// health, the hardware and the management address say so, and the configuration
+// group says so of the assignment part.
 
 package fleetui
 
@@ -368,7 +369,7 @@ func healthSection(_ context.Context, request *PageRequest, view *DeviceView) te
 }
 
 // labelsSection shows the device's labels as tags and its configuration
-// group.
+// group, or the state of the assignment part when that gave no answer.
 func labelsSection(_ context.Context, _ *PageRequest, view *DeviceView) templ.Component {
 	device := &view.Device
 
@@ -379,7 +380,7 @@ func labelsSection(_ context.Context, _ *PageRequest, view *DeviceView) templ.Co
 
 	return deviceFacts(DeviceFactsView{Title: titleLabels, Rows: []ValueView{
 		{Label: devicesWordLabels, Text: Own(""), Tags: tags},
-		{Label: "Configuration group", Text: Own(device.Group), Mono: true},
+		{Label: "Configuration group", Text: device.Group.Shown(ownText), Mono: true},
 	}})
 }
 

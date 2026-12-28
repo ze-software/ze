@@ -289,9 +289,9 @@
     var expect = expectedText(control);
     var destructive = control.getAttribute('data-confirm-kind') === 'destructive';
 
-    // The state of the part that carries the action out, when this hub does
-    // not have it: it stands in place of the detail, and nothing can be
-    // confirmed.
+    // The state of the part that carries the action out, or that says what the
+    // action reaches, when that part gave no answer: it stands in place of the
+    // detail, and nothing can be confirmed.
     var missing = control.getAttribute('data-confirm-missing') || '';
     if (missing !== '') expect = '';
 

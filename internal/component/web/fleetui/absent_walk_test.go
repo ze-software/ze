@@ -71,15 +71,18 @@ func (entry *walkOpen) covers(finding *walkFinding) bool {
 // without the part, a software version or a display state, until row 2f. It is
 // open until row 2m for the Software card, which counts every device as not
 // reported, and for the Needs attention card, which loses its line about old
-// software. Every other place of the three is judged. The event part is not on
-// it: the exemption table excuses the whole of it.
+// software. The assignment part is open for a node of the group level, which is
+// not found without the part, until row 2f. The filter on the group reads a missing
+// group as empty until row 2e, and has no entry, because no page the walk opens
+// carries that filter. Every other place of the four is judged. The event part is
+// not on it: the exemption table excuses the whole of it.
 var walkOpenParts = []walkOpen{
 	{part: "inventory-health", kinds: []walkKind{walkFilter, walkSort, walkMenu}},
 	{part: "inventory-health", kinds: []walkKind{walkLevel}},
 	{part: "inventory-health", kinds: []walkKind{walkCard, walkLegend, walkDonut}, within: `card "Software"`},
 	{part: "inventory-health", kinds: []walkKind{walkCard, walkCount}, within: `card "Needs attention"`},
 	{part: "latest-sample", kinds: []walkKind{walkFilter, walkSort}},
-	{part: "assignment"},
+	{part: "assignment", kinds: []walkKind{walkLevel}},
 	{part: "activity", kinds: []walkKind{walkFilter, walkSort}},
 }
 
@@ -1186,7 +1189,7 @@ func (part walkOneGroup) Assignments(ctx context.Context) (map[string]fleetui.As
 
 	same := make(map[string]fleetui.Assignment, len(facts))
 	for name, fact := range facts {
-		same[name] = fleetui.Assignment{Group: "core", Template: fact.Template}
+		same[name] = fleetui.Assignment{Group: fleetui.Given("core"), Template: fact.Template}
 	}
 
 	return same, nil

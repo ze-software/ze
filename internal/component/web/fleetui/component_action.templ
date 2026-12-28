@@ -189,7 +189,7 @@ templ actionControl(v ActionView, look string) {
 				data-confirm-expect={ v.Confirm.Expect }
 				data-confirm-kind={ confirmKind(v.Confirm) }
 				if v.Confirm.Missing != nil {
-					data-confirm-missing={ v.Confirm.Missing.Words() }
+					data-confirm-missing={ v.Confirm.missingWords() }
 					data-confirm-missing-class={ strings.TrimSpace(v.Confirm.Missing.partClass()) }
 				}
 			}

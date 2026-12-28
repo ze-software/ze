@@ -246,9 +246,11 @@ func configStateFragment(_ context.Context, request *PageRequest, _ string) (tem
 	return KeyValueList(KeyValueListView{Rows: configStateRows(request, device)}), nil
 }
 
-// configStateRows answers the rows of the state line.
+// configStateRows answers the rows of the state line. The group of a device with
+// its own configuration is left out, because it assigns no template. When nobody
+// could tell the template or the group, the row holds the state and stands.
 func configStateRows(request *PageRequest, device *DeviceView) []ValueView {
-	facts := device.Device.Config
+	facts := &device.Device.Config
 
 	fetch := wordNever
 	if facts.Fetched {
@@ -262,14 +264,17 @@ func configStateRows(request *PageRequest, device *DeviceView) []ValueView {
 		{Label: "Last fetch", Text: Own(fetch)},
 	}
 
-	if facts.Template == "" {
+	if facts.Template.none() {
 		return append(rows, ValueView{Label: "Source", Text: Own("Its own configuration")})
 	}
 
-	template := Address{Kind: ObjectAdmin, Tab: tabAdminTemplates, View: ViewParams{Row: facts.Template}}
-	rows = append(rows, ValueView{Label: "Source", Text: Own("Template " + facts.Template), Href: template.String()})
-	if device.Device.Group != "" {
-		rows = append(rows, ValueView{Label: devicesWordGroup, Text: Own(device.Device.Group)})
+	source := ValueView{Label: "Source", Text: facts.Template.Shown(func(name string) string { return "Template " + name })}
+	if name, given := facts.Template.Value(); given {
+		source.Href = Address{Kind: ObjectAdmin, Tab: tabAdminTemplates, View: ViewParams{Row: name}}.String()
+	}
+	rows = append(rows, source)
+	if !device.Device.Group.none() {
+		rows = append(rows, ValueView{Label: devicesWordGroup, Text: device.Device.Group.Shown(ownText)})
 	}
 
 	return rows
