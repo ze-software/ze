@@ -9,11 +9,14 @@
 package reactor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -827,6 +830,50 @@ func (r *Reactor) installDynamicGroupsInInstanceLocked(instance string, groups [
 			logListenRefusal(err)
 		}
 	}
+	r.stopUnclaimedListenersInInstanceLocked(inst)
+}
+
+func (r *Reactor) stopUnclaimedListenersInInstanceLocked(inst string) {
+	listeners := r.listenerMapLocked(inst)
+	for lkey, listener := range listeners {
+		if listener == nil {
+			continue
+		}
+		port, err := listenerPortFromKeyOrAddr(lkey, listener)
+		if err != nil {
+			continue
+		}
+		binding := newListenerBinding(netip.Addr{}, port, listener).withStoredDeclaration(lkey)
+		claimants, _, known := r.listenerClaimantsForBindingInInstance(inst, binding)
+		if !known {
+			continue
+		}
+		if claimants != 0 {
+			continue
+		}
+		listener.Stop()
+		waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = listener.Wait(waitCtx)
+		cancel()
+		delete(listeners, lkey)
+	}
+}
+
+func listenerPortFromKeyOrAddr(lkey string, listener *Listener) (int, error) {
+	if listener != nil {
+		if bound, ok := unwrapTCPAddr(listener.Addr()); ok && bound != nil && bound.Port > 0 {
+			return bound.Port, nil
+		}
+	}
+	_, portStr, err := net.SplitHostPort(lkey)
+	if err != nil {
+		return 0, err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return 0, err
+	}
+	return port, nil
 }
 
 // resolveDynamicPeerSettings sets PeerAS from the OPEN message and resolves

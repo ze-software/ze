@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
@@ -28,21 +29,27 @@ const (
 	kwDrainGeneration = "generation"
 	kwDrainEpoch      = "epoch"
 	kwDrainCut        = "cut"
+	kwDrainInstance   = "instance"
+	jsonKeyResent     = "resent"
 )
 
 // drainReplayRequest carries the validated arguments of
-// "request bgp rib drain-replay generation <G> epoch <N> [cut <M>]".
+// "request bgp rib drain-replay generation <G> epoch <N> [cut <M>] [instance <name...>]".
 type drainReplayRequest struct {
-	epoch drainverdict.Epoch
-	cut   uint64
+	epoch     drainverdict.Epoch
+	cut       uint64
+	instances []string
 }
 
 // drainReplayCommand handles the hidden internal command
-// "request bgp rib drain-replay generation <G> epoch <N> [cut <M>]".
+// "request bgp rib drain-replay generation <G> epoch <N> [cut <M>] [instance <name...>]".
 func (r *RIBManager) drainReplayCommand(_ string, args []string) (string, any, error) {
 	req, err := parseDrainReplayArgs(args)
 	if err != nil {
 		return statusError, nil, err
+	}
+	if !drainReplayMatchesInstance(r.networkInstance, req.instances) {
+		return statusDone, map[string]any{jsonKeyResent: 0, reconcileKeyRefused: 0, jsonKeyPeers: 0}, nil
 	}
 	result, err := r.drainReplayWalk(req)
 	if err != nil {
@@ -51,21 +58,28 @@ func (r *RIBManager) drainReplayCommand(_ string, args []string) (string, any, e
 	return statusDone, result, nil
 }
 
-// parseDrainReplayArgs parses "generation <G> epoch <N> [cut <M>]".
+// drainReplayMatchesInstance reports whether mgrInstance is targeted by a
+// parsed instance filter (empty filter targets every instance).
+func drainReplayMatchesInstance(mgrInstance string, instances []string) bool {
+	if len(instances) == 0 {
+		return true
+	}
+	return slices.Contains(instances, normalizeInstanceName(mgrInstance))
+}
+
+// parseDrainReplayArgs parses "generation <G> epoch <N> [cut <M>] [instance <name...>]".
 func parseDrainReplayArgs(args []string) (drainReplayRequest, error) {
 	refuse := func(detail string) (drainReplayRequest, error) {
 		var problem textbuf.Buffer
 		problem.Str(cmdDrainReplay).Str(": ").Str(detail)
 		return drainReplayRequest{}, opererr.New(
 			problem.String(),
-			"Drain replay requires unsigned integer arguments: generation <G> epoch <N> [cut <M>].",
+			"Drain replay requires unsigned integer arguments: generation <G> epoch <N> [cut <M>] [instance <name...>].",
 			"request bgp rib drain-replay generation 0 epoch 1 cut 0",
 		)
 	}
-	if len(args) != 4 {
-		if len(args) != 6 {
-			return refuse("expected generation <G> epoch <N> [cut <M>]")
-		}
+	if len(args) < 4 {
+		return refuse("expected generation <G> epoch <N> [cut <M>] [instance <name...>]")
 	}
 	if args[0] != kwDrainGeneration {
 		return refuse("expected generation keyword")
@@ -81,21 +95,49 @@ func parseDrainReplayArgs(args []string) (drainReplayRequest, error) {
 	if err != nil {
 		return refuse("epoch must be an unsigned integer")
 	}
+	pos := 4
 	var cut uint64
-	if len(args) == 6 {
-		if args[4] != kwDrainCut {
-			return refuse("expected cut keyword")
+	if pos < len(args) && args[pos] == kwDrainCut {
+		if pos+1 >= len(args) {
+			return refuse("expected cut value")
 		}
-		parsedCut, cutErr := strconv.ParseUint(args[5], 10, 64)
+		parsedCut, cutErr := strconv.ParseUint(args[pos+1], 10, 64)
 		if cutErr != nil {
 			return refuse("cut must be an unsigned integer")
 		}
 		cut = parsedCut
+		pos += 2
+	}
+	var instances []string
+	if pos < len(args) {
+		if args[pos] != kwDrainInstance {
+			return refuse("expected cut or instance keyword")
+		}
+		instances = parseDrainReplayInstances(args[pos+1:])
+		if len(instances) == 0 {
+			return refuse("expected at least one instance name after instance keyword")
+		}
 	}
 	return drainReplayRequest{
-		epoch: drainverdict.Epoch{Generation: gen, Counter: counter},
-		cut:   cut,
+		epoch:     drainverdict.Epoch{Generation: gen, Counter: counter},
+		cut:       cut,
+		instances: instances,
 	}, nil
+}
+
+// parseDrainReplayInstances normalizes and deduplicates instance names supplied
+// either as separate trailing tokens or a single space-separated rest-of-line value.
+func parseDrainReplayInstances(raw []string) []string {
+	var out []string
+	for _, token := range raw {
+		for field := range strings.FieldsSeq(token) {
+			norm := normalizeInstanceName(field)
+			if !slices.Contains(out, norm) {
+				out = append(out, norm)
+			}
+		}
+	}
+	return out
 }
 
 // drainReplayWalk snapshots every up peer's ribOut under the peerMu write lock,

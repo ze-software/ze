@@ -31,12 +31,19 @@ type bgpDrainReactor interface {
 	RunStopDrain(ctx context.Context, generation uint64, waitDuration time.Duration, deadline time.Time) error
 }
 
+// bgpInstanceDrainReactor is the instance-scoped drain surface invoked when
+// rpc.DrainInput names removed or rebound network instances.
+type bgpInstanceDrainReactor interface {
+	RunInstanceDrain(ctx context.Context, instances []string, generation uint64, waitDuration time.Duration, deadline time.Time) error
+}
+
 // handleBGPDrain executes the BGP plugin's response to rpc.MethodDrain.
 //
 // On DrainKindRestart BGP replies at once without sending GRACEFUL_SHUTDOWN or
 // waiting, because Graceful Restart preserves forwarding across a restart.
-// On DrainKindStop, when bgp drain-on-shutdown is above 0, BGP delegates the
-// ordering sequence and bounded wait to the reactor's RunStopDrain.
+// On DrainKindStop, when bgp drain-on-shutdown is above 0, BGP delegates either
+// scoped instance drain (when NetworkInstances is non-empty) or whole-daemon
+// stop drain to the reactor.
 func handleBGPDrain(ctx context.Context, input rpc.DrainInput, handle registry.BGPReactorHandle) error {
 	// DrainKind is open on the wire; refuse an unspecified or unknown kind
 	// instead of silently guessing how to stop.
@@ -57,6 +64,13 @@ func handleBGPDrain(ctx context.Context, input rpc.DrainInput, handle registry.B
 		wait := drainer.DrainOnShutdown()
 		if wait <= 0 {
 			return nil
+		}
+		if input.IsInstanceScoped() {
+			instDrainer, ok := handle.(bgpInstanceDrainReactor)
+			if !ok {
+				return errors.New("bgp drain: reactor handle does not implement instance-scoped stop drain")
+			}
+			return instDrainer.RunInstanceDrain(ctx, input.NetworkInstances, 0, wait, input.Deadline)
 		}
 		return drainer.RunStopDrain(ctx, 0, wait, input.Deadline)
 	case rpc.DrainKindUnspecified:

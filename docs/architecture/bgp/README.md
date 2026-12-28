@@ -74,6 +74,20 @@ Across the boundary, `importobserve.Session` carries `NetworkInstance`, `bgp/ser
 <!-- source: internal/component/bgp/plugins/filter_irr/instance.go -- irrInstanceState -->
 <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks -->
 
+## Dynamic Network-Instance Lifecycle (Phase 3a)
+
+- **Pre-Zone-2 withdrawal and rollback (`bgp-rib`):** `bgp-rib` declares `OperationSectionRetire` on `network-instances/network-instance/bgp`. In `phaseStopBinder`, before Zone 2 tears down VRF devices or tables, `ribPlugin.handleConfigOperationApply` removes only the retired instance's `RIBManager`, withdraws its cross-instance leaks, tears down its local table handles, and snapshots its config so `handleConfigOperationRollback` restores it if Zone 2 aborts (and `applyConfigTx` recreates surviving rebound instances even when `ribPluginConfig` is unchanged).
+- **Scoped graceful shutdown drain (`bgp` + `reactor`):** When `rpc.DrainInput.NetworkInstances` names removed or rebound instances, `handleBGPDrain` delegates exclusively to `Reactor.RunInstanceDrain` (never falling back to whole-daemon `RunStopDrain`). `RunInstanceDrain` publishes per-instance scopes in `instanceDrainScopes` (isolated from `default` and surviving VRFs) and forwards `request bgp rib drain-replay generation <G> epoch <N> cut <M> instance <name...>`. Drained VRF peer/instance teardown sends RFC 4486 Cease Administrative Shutdown (`NotifyCeaseAdminShutdown`), while undrained removal sends Peer De-configured (`NotifyCeasePeerDeconfigured`).
+- **Decomposed live add/remove/rebind ordering:** Named-instance `AddPeer` and `ReconcilePeers` carry `table` and `interfaces` placement in `Params.Spec`, allowing live instance creation and rebind in Zone 3 (`ensureInstanceForOperation`). When a named instance's `bgp` section is removed, `RemovePeer` consumes `ResourceNetworkInstance` and `ReconcilePeers` runs as a `VerbDestroy` producer of `ResourceNetworkInstance` so both execute in `phaseStopBinder` (`RemovePeer -> ReconcilePeers -> Zone 2`), while dynamic group replacement closes unclaimed listeners (`stopUnclaimedListenersInInstanceLocked`) and stops departed dynamic peers (`SetDynamicGroupsInInstance`).
+<!-- source: internal/component/bgp/plugins/rib/rib_vrf_runtime.go -- handleConfigOperationApply, handleConfigOperationRollback, applyConfigTx, drainReplayCommand -->
+<!-- source: internal/component/bgp/plugins/rib/rib_drain.go -- parseDrainReplayArgs, drainReplayMatchesInstance -->
+<!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, bgpInstanceDrainReactor -->
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, bgpResidualOperation -->
+<!-- source: internal/component/bgp/reactor/drain.go -- RunInstanceDrain, loadSessionDrainScope, clearInstanceDrainScope -->
+<!-- source: internal/component/bgp/reactor/instance.go -- ConfigureInstance, RemoveInstance, SetDynamicGroupsInInstance -->
+<!-- source: internal/component/bgp/reactor/operation.go -- ensureInstanceForOperation, removeInstanceForOperation -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- installDynamicGroupsInInstanceLocked, stopUnclaimedListenersInInstanceLocked -->
+
 ## Load-Bearing Wire and Filter Invariants
 
 - **65535-octet extended message ceiling:** RFC 4271's 4096-octet cap is deliberately not enforced as a hard ceiling because RFC 8654 extended messages permit up to 65535 octets (and peer/attribute limits follow the negotiated peer maximum rather than a fixed 4096 cap). An RFC pass reading only RFC 4271 must not re-impose a 4096-byte rejection.

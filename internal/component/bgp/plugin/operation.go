@@ -212,6 +212,14 @@ func init() {
 	}
 }
 
+// bgpInstancePlacementSpec carries the kernel routing table and interface
+// bindings of a named network-instance BGP operation when it runs on the
+// decomposed operation path without a full section-apply tree reload.
+type bgpInstancePlacementSpec struct {
+	Table      uint32   `json:"table,omitempty"`
+	Interfaces []string `json:"interfaces,omitempty"`
+}
+
 func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([]configtx.ConfigOperation, error) {
 	isInstanceRoot := false
 	switch req.Root {
@@ -272,13 +280,25 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 	disturbed := req.DisturbedAddresses
 	peersDiffer := bgpOperationPeersDiffer(activePeers, candidatePeers)
 	blockAddedOrRemoved := (len(activeRoot) == 0) != (len(candidateRoot) == 0)
+	blockRemoved := isInstanceRoot && len(activeRoot) > 0 && len(candidateRoot) == 0
+	placementGiven := isInstanceRoot && len(candidateRoot) > 0 && (req.Diff.Table != 0 || len(req.Diff.Interfaces) > 0)
+	var placementSpec json.RawMessage
+	if placementGiven {
+		placementSpec, err = json.Marshal(bgpInstancePlacementSpec{
+			Table:      req.Diff.Table,
+			Interfaces: req.Diff.Interfaces,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("bgp operation decompose placement: %w", err)
+		}
+	}
 	hasDiff := bgpDiffHasChanges(req.Diff)
 	skeletonChanged, err := bgpPeerlessSkeletonChanged(req.Root, activeRoot, candidateRoot)
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation decompose skeleton: %w", err)
 	}
 	if isInstanceRoot {
-		if !touchesPeer && len(disturbed) == 0 && !bgpImportLayersChanged(activePeers, candidatePeers) && !peersDiffer && !blockAddedOrRemoved && !hasDiff && !skeletonChanged {
+		if !touchesPeer && len(disturbed) == 0 && !bgpImportLayersChanged(activePeers, candidatePeers) && !peersDiffer && !blockAddedOrRemoved && !hasDiff && !skeletonChanged && !placementGiven {
 			return nil, nil
 		}
 	} else {
@@ -322,6 +342,9 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 		}
 		ops = append(ops, bgpPeerOperationInInstance(req.Root, instance, configop.RemovePeer, name, active.localAddress, candidate.raw, active.raw, disturbed))
 		add := bgpPeerOperationInInstance(req.Root, instance, configop.AddPeer, name, candidate.localAddress, candidate.raw, nil, disturbed)
+		if len(placementSpec) > 0 {
+			add.Params.Spec = placementSpec
+		}
 		if reassigned[name] {
 			replacements = append(replacements, add)
 			return
@@ -333,7 +356,15 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 		activePeer := activePeers[name]
 		candidatePeer, exists := candidatePeers[name]
 		if !exists {
-			ops = append(ops, bgpPeerOperationInInstance(req.Root, instance, configop.RemovePeer, name, activePeer.localAddress, nil, activePeer.raw, disturbed))
+			rem := bgpPeerOperationInInstance(req.Root, instance, configop.RemovePeer, name, activePeer.localAddress, nil, activePeer.raw, disturbed)
+			if blockRemoved {
+				rem.Consumes = append(rem.Consumes, configtx.ResourceRef{
+					Kind:            configtx.ResourceNetworkInstance,
+					Name:            instance,
+					NetworkInstance: instance,
+				})
+			}
+			ops = append(ops, rem)
 			continue
 		}
 		// Phase 2 and phase 5 of the requirement: the session is stopped
@@ -374,10 +405,14 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 			continue
 		}
 		candidatePeer := candidatePeers[name]
-		ops = append(ops, bgpPeerOperationInInstance(req.Root, instance, configop.AddPeer, name, candidatePeer.localAddress, candidatePeer.raw, nil, disturbed))
+		add := bgpPeerOperationInInstance(req.Root, instance, configop.AddPeer, name, candidatePeer.localAddress, candidatePeer.raw, nil, disturbed)
+		if len(placementSpec) > 0 {
+			add.Params.Spec = placementSpec
+		}
+		ops = append(ops, add)
 	}
-	forceCover := len(ops) == 0 && (blockAddedOrRemoved || (isInstanceRoot && (hasDiff || skeletonChanged)))
-	residual, err := bgpResidualOperation(req.Root, instance, activeRoot, candidateRoot, ops, disturbed, forceCover)
+	forceCover := len(ops) == 0 && (blockAddedOrRemoved || (isInstanceRoot && (hasDiff || skeletonChanged || placementGiven)))
+	residual, err := bgpResidualOperation(req.Root, instance, activeRoot, candidateRoot, ops, disturbed, forceCover, blockRemoved, placementSpec)
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation decompose residual: %w", err)
 	}
@@ -401,8 +436,8 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 // produce, so the graph runs it after them and the peers they already moved are
 // unchanged by it; it consumes the local address of each residual peer the
 // candidate keeps, as a binder does.
-func bgpResidualOperation(root, instance string, activeRoot, candidateRoot map[string]any, ops []configtx.ConfigOperation, disturbed []string, forceCover bool) ([]configtx.ConfigOperation, error) {
-	if len(ops) == 0 && !forceCover {
+func bgpResidualOperation(root, instance string, activeRoot, candidateRoot map[string]any, ops []configtx.ConfigOperation, disturbed []string, forceCover, blockRemoved bool, placementSpec json.RawMessage) ([]configtx.ConfigOperation, error) {
+	if len(ops) == 0 && !forceCover && !blockRemoved {
 		return nil, nil
 	}
 	active, err := collectBGPEffectivePeers(root, activeRoot)
@@ -443,12 +478,37 @@ func bgpResidualOperation(root, instance string, activeRoot, candidateRoot map[s
 	if err != nil {
 		return nil, err
 	}
-	if len(residual) == 0 && !skeletonChanged && !forceCover {
+	if !blockRemoved && len(residual) == 0 && !skeletonChanged && !forceCover {
 		return nil, nil
 	}
 	data, err := json.Marshal(candidateRoot)
 	if err != nil {
 		return nil, fmt.Errorf("marshal candidate root: %w", err)
+	}
+	if blockRemoved {
+		// Wait for every RemovePeer in this removed VRF via ResourceNetworkInstance
+		// without consuming ResourcePeer, which would create a cycle in the destroy
+		// graph (depgraph addDerivedEdges).
+		var removeConsumes []configtx.ResourceRef
+		if len(ops) == 0 && len(disturbed) > 0 {
+			removeConsumes = peerAddressConsumesInInstance("", instance, disturbed)
+		}
+		return []configtx.ConfigOperation{{
+			ID:     bgpOperationID(instance, "bgp-reconcile-peers"),
+			Root:   root,
+			Owner:  pluginNameBGP,
+			Type:   configop.ReconcilePeers,
+			Verb:   configtx.VerbDestroy,
+			Target: configtx.ResourceRef{Kind: configtx.ResourcePeer, NetworkInstance: instance},
+			Produces: []configtx.ResourceRef{{
+				Kind:            configtx.ResourceNetworkInstance,
+				Name:            instance,
+				NetworkInstance: instance,
+			}},
+			Consumes:        removeConsumes,
+			Params:          configtx.ConfigOperationParams{Config: data},
+			NetworkInstance: instance,
+		}}, nil
 	}
 	var consumes []configtx.ResourceRef
 	for _, name := range slices.Sorted(maps.Keys(covered)) {
@@ -467,7 +527,7 @@ func bgpResidualOperation(root, instance string, activeRoot, candidateRoot map[s
 		Verb:            configtx.VerbModify,
 		Target:          configtx.ResourceRef{Kind: configtx.ResourcePeer, NetworkInstance: instance},
 		Consumes:        consumes,
-		Params:          configtx.ConfigOperationParams{Config: data},
+		Params:          configtx.ConfigOperationParams{Config: data, Spec: placementSpec},
 		NetworkInstance: instance,
 	}}, nil
 }
@@ -718,6 +778,14 @@ func bgpSubtree(layer map[string]any, key string) (map[string]any, error) {
 
 func decomposeBGPOperationInput(ctx context.Context, input sdk.ConfigOperationDecomposeInput) (*sdk.ConfigOperationDecomposeOutput, error) {
 	instance := cmp.Or(input.Active.NetworkInstance, input.Candidate.NetworkInstance, input.Diff.NetworkInstance)
+	diffTable := input.Candidate.Table
+	if diffTable == 0 {
+		diffTable = input.Diff.Table
+	}
+	diffInterfaces := input.Candidate.Interfaces
+	if len(diffInterfaces) == 0 {
+		diffInterfaces = input.Diff.Interfaces
+	}
 	ops, err := decomposeBGPOperations(ctx, configtx.DecomposeRequest{
 		TransactionID:   input.TransactionID,
 		Root:            input.Root,
@@ -730,6 +798,8 @@ func decomposeBGPOperationInput(ctx context.Context, input sdk.ConfigOperationDe
 			Removed:         input.Diff.Removed,
 			Changed:         input.Diff.Changed,
 			NetworkInstance: instance,
+			Table:           diffTable,
+			Interfaces:      slices.Clone(diffInterfaces),
 		},
 		DisturbedAddresses: input.DisturbedAddresses,
 	})

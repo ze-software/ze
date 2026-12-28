@@ -644,10 +644,13 @@ type Reactor struct {
 	// and armed only when Config.UpdateDelay names a max-delay (update_delay.go).
 	updateDelay updateDelayHold
 
-	// drainMu serializes drain scope transitions and RunStopDrain runs.
-	// drainScope holds the immutable scope read lock-free by Session.writeUpdateBody.
-	drainMu    sync.Mutex
-	drainScope atomic.Pointer[drainverdict.Scope]
+	// drainMu serializes drain scope transitions and RunStopDrain / RunInstanceDrain runs.
+	// drainScope and instanceDrainScopes hold immutable scopes read lock-free
+	// by Session.writeUpdateBody.
+	drainMu             sync.Mutex
+	drainScope          atomic.Pointer[drainverdict.Scope]
+	instanceDrainScopes atomic.Pointer[map[string]drainverdict.Scope]
+	drainEpochCounter   uint64
 
 	mu sync.RWMutex
 
@@ -807,6 +810,8 @@ func New(config *Config) *Reactor {
 	r.peerList.Store(&[]*Peer{})
 	// The initial drain scope is undrained (epoch 0, replaced equals active).
 	r.drainScope.Store(&drainverdict.Scope{})
+	emptyInstScopes := make(map[string]drainverdict.Scope)
+	r.instanceDrainScopes.Store(&emptyInstScopes)
 
 	if config.ConfigTree != nil {
 		t := config.ConfigTree

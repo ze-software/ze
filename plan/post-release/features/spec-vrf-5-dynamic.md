@@ -9,7 +9,7 @@
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 5 adds live hot reload of running protocols/listeners and graceful drain on instance deletion. |
 | RFC gaps | RFC 8326 Section 4.1 receiver inbound `LOCAL_PREF` on received `GRACEFUL_SHUTDOWN`; owner-approved deviation leaving Ze's own Loc-RIB `LOCAL_PREF` unchanged on stop drain; RSVP-TE RFC 5817 graceful shutdown (`spec-rsvp-te-graceful-shutdown-rfc5817.md`). |
 | Depends | spec-vrf-4-protocols-and-services.md, spec-vrf-management-listeners |
-| Phase | 2/5 |
+| Phase | 5/5 |
 | Disposition | REWORK against HEAD (baseline `9771c398f4`, 2026-12-27): Phase 3 (`spec-vrf-3-linux-instances.md` for Linux `0 <-> 1001` local rule transitions and `spec-vrf.md` for VPP `placeTableInstances`) already implemented dataplane device and table teardown inside `iface`. Reworked onto the remaining orchestration, live scoped drain, pre-teardown listener/protocol/FIB ordering, BGP/IGP/BFD/RIB/sysrib/connected dynamic instance lifecycle, and differential firewall preservation. |
 | Handoff | - |
 | Updated | 2026-12-28 |

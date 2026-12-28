@@ -1019,6 +1019,15 @@ func runRIBPlugin(conn net.Conn) int {
 		}
 		return configTx.Configure(sections)
 	})
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
+		return rp.applyConfigTx(configTx)
+	})
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*rpc.ConfigOperationApplyOutput, error) {
+		return rp.handleConfigOperationApply(&input)
+	})
+	p.OnConfigOperationRollback(rp.handleConfigOperationRollback)
+	p.OnConfigOperationCommit(rp.handleConfigOperationCommit)
+	p.OnConfigComplete(rp.handleConfigComplete)
 
 	// Event subscriptions come from Stage 1 Receives (ribBusReceives in
 	// register.go), activated atomically at Stage 5 before SignalAPIReady.
@@ -1051,7 +1060,14 @@ func runRIBPlugin(conn net.Conn) int {
 		// Receive BGP policy (default and named instances), system distances,
 		// network cross-instance imports, and global policy definitions at Stage 2
 		// and on reload.
-		WantsConfig:         []string{configRootBGP, instanceRootBGP, configRootRIB, policy.RootName, ni.ConfigRoot},
+		WantsConfig: []string{configRootBGP, instanceRootBGP, configRootRIB, policy.RootName, ni.ConfigRoot},
+		ConfigOperations: []rpc.ConfigOperationDecl{
+			{
+				Root:       instanceRootBGP,
+				Decompose:  false,
+				Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+			},
+		},
 		Commands:            commandDecls(),
 		Dissemination:       disseminationDecls(),
 		Sends:               ribBusSends(),

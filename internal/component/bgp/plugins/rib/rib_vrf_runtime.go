@@ -75,6 +75,17 @@ type ribPlugin struct {
 	prevEBSlot          *ze.EventBus
 	importBySource      map[string][]configredist.InstanceImportRule
 	importByTarget      map[string][]configredist.InstanceImportRule
+	runningCfg          *ribPluginConfig
+	installEpoch        uint64
+	retired             map[string]retiredRIBInstance
+}
+
+type retiredRIBInstance struct {
+	instance string
+	tableID  uint32
+	hasCfg   bool
+	cfg      instanceRIBConfig
+	imports  []configredist.InstanceImportRule
 }
 
 // newRIBPlugin creates an uninitialized multi-VRF bgp-rib runtime bound to the
@@ -300,10 +311,42 @@ func (rp *ribPlugin) newConfigTx() *sdk.ConfigTx[ribPluginConfig] {
 		if err := rp.installConfig(cfg); err != nil {
 			return err
 		}
-		running.Store(&cfg)
+		rp.mu.Lock()
+		cfgCopy := cfg
+		rp.runningCfg = &cfgCopy
+		rp.installEpoch++
+		rp.mu.Unlock()
 		return nil
 	}
 	return sdk.NewConfigTx(initial, parse, install)
+}
+
+// applyConfigTx runs tx.Apply and, if a prior SectionRetire removed a VRF
+// whose ribPluginConfig remained unchanged (for instance an interface-only
+// rebind with identical table-id), reinstalls runningCfg so the surviving
+// rebound instance regains its RIBManager after Zone 2.
+func (rp *ribPlugin) applyConfigTx(tx *sdk.ConfigTx[ribPluginConfig]) error {
+	rp.mu.RLock()
+	beforeEpoch := rp.installEpoch
+	rp.mu.RUnlock()
+
+	if err := tx.Apply(); err != nil {
+		return err
+	}
+
+	rp.mu.RLock()
+	needsRebind := rp.installEpoch == beforeEpoch && len(rp.retired) > 0 && rp.runningCfg != nil
+	var cfgCopy *ribPluginConfig
+	if needsRebind {
+		c := *rp.runningCfg
+		cfgCopy = &c
+	}
+	rp.mu.RUnlock()
+
+	if cfgCopy == nil {
+		return nil
+	}
+	return rp.installConfig(*cfgCopy)
 }
 
 // installConfig reconciles default and all named-instance RIBManagers to match
@@ -837,7 +880,8 @@ func extractNestedNetworkInstance(raw json.RawMessage) (string, error) {
 }
 
 // handleExecuteCommand dispatches an operator or internal command to the
-// RIBManager for instance, with per-table routing for wire-inject.
+// RIBManager for instance, with per-table routing for wire-inject and
+// multi-instance routing for drain-replay.
 func (rp *ribPlugin) handleExecuteCommand(instance sdk.CommandInstance, _, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
 	if command == cmdInjectWireRoute {
 		if len(pipe) > 0 {
@@ -845,11 +889,257 @@ func (rp *ribPlugin) handleExecuteCommand(instance sdk.CommandInstance, _, comma
 		}
 		return rp.injectWireRouteCommand(instance, args)
 	}
+	if command == cmdDrainReplay {
+		if len(pipe) > 0 {
+			return statusError, "", refuseUndeclaredOperation(command, pipe[0].Name)
+		}
+		return rp.drainReplayCommand(instance.Name, args)
+	}
 	mgr, ok := rp.ribForInstance(instance.Name)
 	if !ok {
 		return statusError, "", errNoRIBForInstance(instance.Name)
 	}
 	return mgr.handleCommand(command, peer, args, pipe...)
+}
+
+// drainReplayCommand walks either one named RIBManager (when instanceName is
+// non-empty), only the filtered instances named in "instance <name...>", or
+// every active RIBManager when neither instance scope is given.
+func (rp *ribPlugin) drainReplayCommand(instanceName string, args []string) (string, any, error) {
+	req, err := parseDrainReplayArgs(args)
+	if err != nil {
+		return statusError, nil, err
+	}
+	if instanceName != "" {
+		if !drainReplayMatchesInstance(instanceName, req.instances) {
+			return statusDone, map[string]any{jsonKeyResent: 0, reconcileKeyRefused: 0, jsonKeyPeers: 0}, nil
+		}
+		mgr, ok := rp.ribForInstance(instanceName)
+		if !ok {
+			return statusError, "", errNoRIBForInstance(instanceName)
+		}
+		result, err := mgr.drainReplayWalk(req)
+		if err != nil {
+			return statusError, nil, err
+		}
+		return statusDone, result, nil
+	}
+
+	targets := rp.drainReplayTargets(req.instances)
+	totalResent, totalRefused, totalPeers := 0, 0, 0
+	for _, mgr := range targets {
+		res, walkErr := mgr.drainReplayWalk(req)
+		if walkErr != nil {
+			return statusError, nil, walkErr
+		}
+		if n, ok := res[jsonKeyResent].(int); ok {
+			totalResent += n
+		}
+		if n, ok := res[reconcileKeyRefused].(int); ok {
+			totalRefused += n
+		}
+		if n, ok := res[jsonKeyPeers].(int); ok {
+			totalPeers += n
+		}
+	}
+	return statusDone, map[string]any{jsonKeyResent: totalResent, reconcileKeyRefused: totalRefused, jsonKeyPeers: totalPeers}, nil
+}
+
+func (rp *ribPlugin) drainReplayTargets(instances []string) []*RIBManager {
+	if len(instances) == 0 {
+		targets := rp.allRIBs()
+		slices.SortFunc(targets, func(a, b *RIBManager) int {
+			return cmp.Compare(a.networkInstance, b.networkInstance)
+		})
+		return targets
+	}
+	targets := make([]*RIBManager, 0, len(instances))
+	for _, inst := range instances {
+		if mgr, ok := rp.ribForInstance(inst); ok {
+			targets = append(targets, mgr)
+		}
+	}
+	return targets
+}
+
+// handleConfigOperationApply executes pre-Zone-2 SectionRetire operations for
+// removed or rebound named instances' BGP sections, tearing down each retired
+// RIBManager and withdrawing its cross-instance leaks before VRF teardown.
+func (rp *ribPlugin) handleConfigOperationApply(input *sdk.ConfigOperationApplyInput) (*rpc.ConfigOperationApplyOutput, error) {
+	if input.Operation.Type != rpc.OperationSectionRetire {
+		return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	}
+	instances := retiredBGPInstances(&input.Operation)
+	if len(instances) == 0 {
+		return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	}
+
+	type retiringManager struct {
+		inst string
+		mgr  *RIBManager
+	}
+	var retiring []retiringManager
+
+	rp.mu.Lock()
+	if rp.retired == nil {
+		rp.retired = make(map[string]retiredRIBInstance)
+	}
+	for _, inst := range instances {
+		mgr, exists := rp.ribs[inst]
+		if !exists {
+			continue
+		}
+		snap := retiredRIBInstance{
+			instance: inst,
+			tableID:  mgr.tableNumber(),
+		}
+		if rp.runningCfg != nil {
+			if icfg, ok := rp.runningCfg.instances[inst]; ok {
+				snap.hasCfg = true
+				snap.cfg = icfg
+				snap.imports = slices.Clone(rp.runningCfg.imports)
+			}
+		}
+		if !snap.hasCfg {
+			snap.cfg = instanceRIBConfig{
+				instance: inst,
+				tableID:  mgr.tableNumber(),
+				cfg:      unconfiguredRIB(),
+			}
+		}
+		rp.retired[inst] = snap
+		delete(rp.ribs, inst)
+		delete(rp.tableToInstance, mgr.tableNumber())
+		retiring = append(retiring, retiringManager{inst: inst, mgr: mgr})
+	}
+	rp.mu.Unlock()
+
+	for _, r := range retiring {
+		rp.withdrawAllLeaksFrom(r.mgr.tableNumber())
+		r.mgr.teardownInstance()
+	}
+	return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+}
+
+// handleConfigOperationRollback restores any retired instance RIBManagers if
+// the transaction aborts during Zone 2 before ConfigTx.Apply runs.
+func (rp *ribPlugin) handleConfigOperationRollback(_ sdk.ConfigOperationRollbackInput) error {
+	return rp.restoreRetiredInstances()
+}
+
+// handleConfigOperationCommit discards SectionRetire undo state once the
+// transaction commits.
+func (rp *ribPlugin) handleConfigOperationCommit(_ sdk.ConfigOperationCommitInput) error {
+	rp.clearRetiredInstances()
+	return nil
+}
+
+// handleConfigComplete settles SectionRetire undo state at the whole-reload
+// boundary when accepted or restores retired instances if rejected.
+func (rp *ribPlugin) handleConfigComplete(_ context.Context, input sdk.ConfigCompleteInput) error {
+	if input.Accepted {
+		rp.clearRetiredInstances()
+		return nil
+	}
+	return rp.restoreRetiredInstances()
+}
+
+func (rp *ribPlugin) clearRetiredInstances() {
+	rp.mu.Lock()
+	rp.retired = nil
+	rp.mu.Unlock()
+}
+
+func (rp *ribPlugin) restoreRetiredInstances() error {
+	rp.mu.Lock()
+	if len(rp.retired) == 0 {
+		rp.mu.Unlock()
+		return nil
+	}
+	snapshots := make([]retiredRIBInstance, 0, len(rp.retired))
+	for inst := range rp.retired {
+		snapshots = append(snapshots, rp.retired[inst])
+	}
+	rp.retired = nil
+	rp.mu.Unlock()
+
+	slices.SortFunc(snapshots, func(a, b retiredRIBInstance) int {
+		return cmp.Compare(a.instance, b.instance)
+	})
+
+	var restoredImports []configredist.InstanceImportRule
+	restoreImports := false
+	for i := range snapshots {
+		snap := &snapshots[i]
+		if existing, ok := rp.ribForInstance(snap.instance); ok && existing.tableNumber() == snap.tableID {
+			continue
+		}
+		created, err := rp.createInstanceManager(snap.instance, snap.tableID)
+		if err != nil {
+			return err
+		}
+		if err := created.installConfig(snap.cfg.cfg, false); err != nil {
+			created.teardownInstance()
+			return err
+		}
+		rp.mu.Lock()
+		if rp.stopped {
+			rp.mu.Unlock()
+			created.teardownInstance()
+			return errRIBStopped
+		}
+		if existing, busy := rp.tableToInstance[snap.tableID]; busy && existing != snap.instance {
+			rp.mu.Unlock()
+			created.teardownInstance()
+			return fmt.Errorf("bgp-rib: table-id %d already owned by instance %q on rollback", snap.tableID, existing)
+		}
+		rp.ribs[snap.instance] = created
+		rp.tableToInstance[snap.tableID] = snap.instance
+		started := rp.started
+		workerCtx := rp.workerCtx
+		rp.mu.Unlock()
+		if started && workerCtx != nil {
+			if err := created.startInstanceWorkers(workerCtx); err != nil {
+				return err
+			}
+		}
+		if snap.hasCfg {
+			restoreImports = true
+			restoredImports = snap.imports
+		}
+	}
+	if restoreImports {
+		rp.reconcileImportRules(restoredImports)
+	}
+	return nil
+}
+
+func retiredBGPInstances(op *rpc.ConfigOperation) []string {
+	var out []string
+	if len(op.Params.Config) > 0 {
+		var sections []rpc.ConfigDiffSection
+		if err := json.Unmarshal(op.Params.Config, &sections); err == nil {
+			for _, sec := range sections {
+				if sec.Root != instanceRootBGP {
+					continue
+				}
+				inst := normalizeInstanceName(sec.NetworkInstance)
+				if inst != "" && !slices.Contains(out, inst) {
+					out = append(out, inst)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+	if op.Root == instanceRootBGP || op.NetworkInstance != "" {
+		inst := normalizeInstanceName(op.NetworkInstance)
+		if inst != "" {
+			out = append(out, inst)
+		}
+	}
+	return out
 }
 
 // injectWireRouteCommand decodes `request bgp rib wire-inject` for either a

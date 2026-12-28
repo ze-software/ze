@@ -266,7 +266,7 @@ func positionalCommands() []positionalCommand {
 			keyword("limit"), rest("key"),
 		}},
 		{wireMethod: "ze-bgp:rib-drain-replay", path: "request bgp rib drain-replay",
-			leaves: []positionalLeaf{keyword("generation"), keyword("epoch"), keyword("cut")}},
+			leaves: []positionalLeaf{keyword("generation"), keyword("epoch"), keyword("cut"), restKeyword("instance")}},
 		{wireMethod: "ze-bgp:rib-reconcile-export-local", path: "request bgp rib reconcile-export-local",
 			leaves: []positionalLeaf{value(leafDestination), value(leafPeerOwner), value("session-id")}},
 		{wireMethod: "ze-bgp:rib-refeed-local", path: "request bgp rib refeed-local", leaves: boundSession},

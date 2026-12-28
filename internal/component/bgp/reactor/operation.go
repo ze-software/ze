@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
@@ -17,6 +18,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -73,6 +76,9 @@ func (a *reactorAPIAdapter) verifyConfigOperation(txID string, op *rpc.ConfigOpe
 			return err
 		}
 		if inst := operationInstance(op); inst != "" {
+			if len(tree) == 0 {
+				return nil
+			}
 			loadedInst, err := a.r.loadInstanceConfig(inst, tree)
 			if err != nil {
 				return err
@@ -138,6 +144,9 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 		if err != nil {
 			return nil, err
 		}
+		if err := a.ensureInstanceForOperation(op, settings, j); err != nil {
+			return nil, err
+		}
 		return a.addPeerForOperation(settings, j)
 	case configop.RemovePeer:
 		settings, err := a.runningPeerSettings(op)
@@ -152,6 +161,8 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 			// The remove half of a remove and add pair (bgpPeerOperation):
 			// the peer stays configured, under the config it carries.
 			subcode = message.NotifyCeaseOtherConfigChange
+		} else if inst := canonicalInstance(settings.NetworkInstance); inst != "" && a.r.isInstanceDraining(inst) {
+			subcode = message.NotifyCeaseAdminShutdown
 		}
 		if err := j.Record(
 			func() error { return a.removePeerForOperation(settings, subcode) },
@@ -190,6 +201,13 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 			return nil, err
 		}
 		if inst := operationInstance(op); inst != "" {
+			if len(tree) == 0 {
+				return a.removeInstanceForOperation(inst, j)
+			}
+			placement, hasPlacement, err := a.resolveOperationInstancePlacement(inst, op)
+			if err != nil {
+				return nil, err
+			}
 			a.r.mu.RLock()
 			ic := a.r.instances[inst]
 			var tableID uint32
@@ -201,11 +219,17 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 				members = slices.Clone(ic.MemberIfaces)
 			}
 			a.r.mu.RUnlock()
+			if placement.Table != 0 {
+				tableID = placement.Table
+			}
+			if hasPlacement && placement.Interfaces != nil {
+				members = slices.Clone(placement.Interfaces)
+			}
 			if tableID == 0 {
-				if len(tree) == 0 {
-					return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
-				}
 				return nil, fmt.Errorf("bgp operation %s: network instance %q is not configured", op.Type, inst)
+			}
+			if ic == nil {
+				a.r.clearInstanceDrainScope(inst)
 			}
 			if err := a.r.reconcileInstanceWithJournal(inst, tableID, vrfDevice, members, tree, false, j); err != nil {
 				return nil, err
@@ -242,6 +266,227 @@ func (r *Reactor) CommitConfigOperations(txID string) error {
 	// gets its route and its filter rules, and a removed one leaves none.
 	r.publishGTSMKernelState()
 	return nil
+}
+
+// operationInstancePlacement carries the kernel table and interface bindings
+// passed via Params.Spec or resolved from the candidate transaction tree.
+type operationInstancePlacement struct {
+	Table      uint32   `json:"table,omitempty"`
+	Interfaces []string `json:"interfaces,omitempty"`
+}
+
+func (a *reactorAPIAdapter) resolveOperationInstancePlacement(inst string, op *rpc.ConfigOperation) (operationInstancePlacement, bool, error) {
+	var placement operationInstancePlacement
+	hasSpec := false
+	if op != nil && len(op.Params.Spec) > 0 {
+		if err := json.Unmarshal(op.Params.Spec, &placement); err != nil {
+			return operationInstancePlacement{}, false, fmt.Errorf("bgp operation %s instance placement: %w", op.Type, err)
+		}
+		hasSpec = placement.Table != 0 || len(placement.Interfaces) > 0
+	}
+	if placement.Table == 0 && a != nil && a.r != nil {
+		a.r.operationCandidate.mu.Lock()
+		tree := a.r.operationCandidate.treeMap
+		a.r.operationCandidate.mu.Unlock()
+		if fromTree, ok := treeInstancePlacement(tree, inst); ok {
+			placement.Table = fromTree.Table
+			if len(placement.Interfaces) == 0 {
+				placement.Interfaces = fromTree.Interfaces
+			}
+			hasSpec = true
+		}
+	}
+	return placement, hasSpec, nil
+}
+
+func treeInstancePlacement(tree map[string]any, inst string) (operationInstancePlacement, bool) {
+	if len(tree) == 0 {
+		return operationInstancePlacement{}, false
+	}
+	if inst == "" {
+		return operationInstancePlacement{}, false
+	}
+	netMap := configvalue.Section(networkinstance.ConfigRoot, tree)
+	if netMap == nil {
+		return operationInstancePlacement{}, false
+	}
+	for _, entry := range configvalue.ListEntries(netMap[networkinstance.InstanceListKey]) {
+		if entry.Key != inst {
+			continue
+		}
+		var out operationInstancePlacement
+		switch raw := entry.Fields["table"].(type) {
+		case float64:
+			if raw > 0 {
+				out.Table = uint32(raw)
+			}
+		case int:
+			if raw > 0 {
+				out.Table = uint32(raw)
+			}
+		case uint32:
+			out.Table = raw
+		case string:
+			if n, err := strconv.ParseUint(raw, 10, 32); err == nil {
+				out.Table = uint32(n)
+			}
+		}
+		for _, ifaceEntry := range configvalue.ListEntries(entry.Fields["interface"]) {
+			if ifaceEntry.Key != "" {
+				out.Interfaces = append(out.Interfaces, ifaceEntry.Key)
+			}
+		}
+		return out, out.Table != 0 || len(out.Interfaces) > 0
+	}
+	return operationInstancePlacement{}, false
+}
+
+func (a *reactorAPIAdapter) ensureInstanceForOperation(op *rpc.ConfigOperation, settings *PeerSettings, j configJournal) error {
+	inst := canonicalInstance(settings.NetworkInstance)
+	if inst == "" {
+		return nil
+	}
+	placement, hasPlacement, err := a.resolveOperationInstancePlacement(inst, op)
+	if err != nil {
+		return err
+	}
+
+	a.r.mu.RLock()
+	prevIC := a.r.instances[inst]
+	hadPrev := prevIC != nil
+	var prevTableID uint32
+	var prevVRFDevice string
+	var prevMembers []string
+	var prevCfg *Config
+	if hadPrev {
+		prevTableID = prevIC.TableID
+		prevVRFDevice = prevIC.VRFDevice
+		prevMembers = slices.Clone(prevIC.MemberIfaces)
+		prevCfg = &Config{
+			Port:                prevIC.Port,
+			RouterID:            prevIC.RouterID,
+			LocalAS:             prevIC.LocalAS,
+			SharedRouterID:      prevIC.SharedRouterID,
+			UpdateDelay:         prevIC.UpdateDelay,
+			DrainOnShutdownSec:  prevIC.DrainOnShutdownSec,
+			RestartUntil:        prevIC.RestartUntil,
+			ForwardingPreserved: prevIC.ForwardingPreserved,
+		}
+	}
+	defaultPort := a.r.config.Port
+	defaultDrainSec := a.r.config.DrainOnShutdownSec
+	a.r.mu.RUnlock()
+
+	if !hadPrev {
+		if placement.Table == 0 {
+			return fmt.Errorf("%w: %s", ErrInstanceNotFound, inst)
+		}
+		cfg := &Config{
+			Port:               defaultPort,
+			RouterID:           settings.RouterID,
+			LocalAS:            settings.LocalAS,
+			DrainOnShutdownSec: defaultDrainSec,
+		}
+		members := slices.Clone(placement.Interfaces)
+		return j.Record(
+			func() error {
+				a.r.clearInstanceDrainScope(inst)
+				return a.r.ConfigureInstance(inst, placement.Table, "", members, cfg)
+			},
+			func() error { return a.r.RemoveInstance(inst) },
+		)
+	}
+
+	nextTableID := prevTableID
+	if placement.Table != 0 {
+		nextTableID = placement.Table
+	}
+	nextMembers := prevMembers
+	if hasPlacement && placement.Interfaces != nil {
+		nextMembers = slices.Clone(placement.Interfaces)
+	}
+	placementChanged := nextTableID != prevTableID || !slices.Equal(nextMembers, prevMembers)
+	if !placementChanged {
+		a.r.clearInstanceDrainScope(inst)
+		return nil
+	}
+	return j.Record(
+		func() error {
+			a.r.clearInstanceDrainScope(inst)
+			return a.r.ConfigureInstance(inst, nextTableID, prevVRFDevice, nextMembers, prevCfg)
+		},
+		func() error {
+			return a.r.ConfigureInstance(inst, prevTableID, prevVRFDevice, prevMembers, prevCfg)
+		},
+	)
+}
+
+type removedInstanceSnapshot struct {
+	tableID   uint32
+	vrfDevice string
+	members   []string
+	cfg       *Config
+	groups    []*DynamicGroupConfig
+	peers     []*PeerSettings
+}
+
+func (a *reactorAPIAdapter) snapshotInstanceForRemoval(inst string) (removedInstanceSnapshot, bool) {
+	a.r.mu.RLock()
+	defer a.r.mu.RUnlock()
+	ic := a.r.instances[inst]
+	if ic == nil {
+		return removedInstanceSnapshot{}, false
+	}
+	snap := removedInstanceSnapshot{
+		tableID:   ic.TableID,
+		vrfDevice: ic.VRFDevice,
+		members:   slices.Clone(ic.MemberIfaces),
+		cfg: &Config{
+			Port:                ic.Port,
+			RouterID:            ic.RouterID,
+			LocalAS:             ic.LocalAS,
+			SharedRouterID:      ic.SharedRouterID,
+			UpdateDelay:         ic.UpdateDelay,
+			DrainOnShutdownSec:  ic.DrainOnShutdownSec,
+			RestartUntil:        ic.RestartUntil,
+			ForwardingPreserved: ic.ForwardingPreserved,
+		},
+		groups: slices.Clone(ic.dynamicGroups),
+	}
+	for _, peer := range ic.peers {
+		ps := peer.reloadSettingsSnapshot()
+		if !ps.IsDynamic {
+			snap.peers = append(snap.peers, ps)
+		}
+	}
+	return snap, true
+}
+
+func (a *reactorAPIAdapter) removeInstanceForOperation(inst string, j configJournal) (*rpc.ConfigOperationApplyOutput, error) {
+	snap, exists := a.snapshotInstanceForRemoval(inst)
+	if !exists {
+		return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	}
+	if err := j.Record(
+		func() error { return a.r.RemoveInstance(inst) },
+		func() error {
+			if err := a.r.ConfigureInstance(inst, snap.tableID, snap.vrfDevice, snap.members, snap.cfg); err != nil {
+				return err
+			}
+			if len(snap.groups) > 0 {
+				a.r.SetDynamicGroupsInInstance(inst, snap.groups)
+			}
+			for _, ps := range snap.peers {
+				if err := a.r.AddPeerInInstance(inst, ps); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	); err != nil {
+		return nil, err
+	}
+	return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
 }
 
 // operationBGPTree reads the candidate bgp root a reconcile-peers operation

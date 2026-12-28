@@ -373,8 +373,6 @@ func (r *Reactor) ConfigureInstance(instance string, tableID uint32, vrfDevice s
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	if r.instances == nil {
 		r.instances = make(map[string]*instanceBGPConfig)
 	}
@@ -428,6 +426,11 @@ func (r *Reactor) ConfigureInstance(instance string, tableID uint32, vrfDevice s
 		r.rmetrics.setInfoForInstance(inst, localRouterIDString(existing.RouterID), textbuf.StringUint(uint64(existing.LocalAS)))
 		r.rmetrics.peersConfigured.With(metricInstanceLabel(inst)).Set(float64(len(r.peerMapLocked(inst))))
 	}
+	r.mu.Unlock()
+
+	if inst != "" && prevTableID != tableID {
+		r.clearInstanceDrainScope(inst)
+	}
 	return nil
 }
 
@@ -438,6 +441,11 @@ func (r *Reactor) RemoveInstance(instance string) error {
 	inst := canonicalInstance(instance)
 	if inst == "" {
 		return errors.New("bgp reactor: cannot remove the default network instance")
+	}
+
+	ceaseSubcode := message.NotifyCeasePeerDeconfigured
+	if r.isInstanceDraining(inst) {
+		ceaseSubcode = message.NotifyCeaseAdminShutdown
 	}
 
 	r.mu.Lock()
@@ -455,7 +463,7 @@ func (r *Reactor) RemoveInstance(instance string) error {
 	}
 	for _, k := range keys {
 		peer := ic.peers[k]
-		removals = append(removals, r.removePeerInInstanceLocked(inst, k, peer, message.NotifyCeasePeerDeconfigured))
+		removals = append(removals, r.removePeerInInstanceLocked(inst, k, peer, ceaseSubcode))
 	}
 
 	// Stop all remaining listeners in this instance.
@@ -492,8 +500,15 @@ func (r *Reactor) RemoveInstance(instance string) error {
 
 	if len(removals) > 0 {
 		r.completeRemovals(removals...)
+	} else {
+		r.mu.Lock()
+		if r.deliveryPublished {
+			r.publishDeliveryGraphLocked()
+		}
+		r.mu.Unlock()
 	}
 	r.withdrawGTSMInstance(inst)
+	r.clearInstanceDrainScope(inst)
 	return nil
 }
 
@@ -522,12 +537,37 @@ func (r *Reactor) PeersInInstance(instance string) []*Peer {
 	return peers
 }
 
-// SetDynamicGroupsInInstance installs the dynamic groups for instance.
+// SetDynamicGroupsInInstance installs the dynamic groups for instance, closes
+// any dynamic peer whose group departed, and reconciles instance listeners.
 func (r *Reactor) SetDynamicGroupsInInstance(instance string, groups []*DynamicGroupConfig) {
 	inst := canonicalInstance(instance)
 	r.mu.Lock()
 	r.installDynamicGroupsInInstanceLocked(inst, groups)
+	keepGroups := make(map[string]bool, len(groups))
+	for _, g := range groups {
+		if g != nil {
+			keepGroups[g.GroupName] = true
+		}
+	}
+	var removals []peerRemoval
+	for _, peer := range r.peerMapLocked(inst) {
+		settings := peer.Settings()
+		if !settings.IsDynamic {
+			continue
+		}
+		if keepGroups[settings.GroupName] {
+			continue
+		}
+		removals = append(removals, r.removeDynamicPeer(peer, message.NotifyCeaseOtherConfigChange))
+	}
+	if len(removals) > 0 {
+		r.publishPeersLocked()
+	}
 	r.mu.Unlock()
+
+	if len(removals) > 0 {
+		r.completeRemovals(removals...)
+	}
 }
 
 // SetInstanceRestartMarker sets the GR restart deadline and forwarding-state

@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
@@ -92,8 +93,76 @@ func (r *Reactor) loadDrainScope() drainverdict.Scope {
 }
 
 // DrainScope returns the reactor's current immutable drain scope.
+// DrainScope returns the active whole-router drain scope (read lock-free).
 func (r *Reactor) DrainScope() drainverdict.Scope {
 	return r.loadDrainScope()
+}
+
+// InstanceDrainScope returns the effective drain scope for networkInstance:
+// the active whole-router scope when Router is draining globally, otherwise any
+// active per-instance drain scope for canonicalInstance(networkInstance).
+func (r *Reactor) InstanceDrainScope(networkInstance string) drainverdict.Scope {
+	return r.loadSessionDrainScope(networkInstance)
+}
+
+// loadSessionDrainScope reads the whole-router drain scope first and falls back
+// to any per-instance drain scope when networkInstance names a draining VRF.
+func (r *Reactor) loadSessionDrainScope(networkInstance string) drainverdict.Scope {
+	if scope := r.loadDrainScope(); scope.Router {
+		return scope
+	}
+	inst := canonicalInstance(networkInstance)
+	if inst == "" {
+		return drainverdict.Scope{}
+	}
+	if ptr := r.instanceDrainScopes.Load(); ptr != nil {
+		if scope, ok := (*ptr)[inst]; ok {
+			return scope
+		}
+	}
+	return drainverdict.Scope{}
+}
+
+// isInstanceDraining reports whether whole-router drain or instance-scoped
+// drain is active for networkInstance.
+func (r *Reactor) isInstanceDraining(networkInstance string) bool {
+	return r.loadSessionDrainScope(networkInstance).Router
+}
+
+// setInstanceDrainScopes atomically stores new immutable per-instance scopes
+// for the named instances. Caller MUST hold r.drainMu.
+func (r *Reactor) setInstanceDrainScopesLocked(updates map[string]drainverdict.Scope) {
+	next := make(map[string]drainverdict.Scope, len(updates))
+	if ptr := r.instanceDrainScopes.Load(); ptr != nil {
+		maps.Copy(next, *ptr)
+	}
+	maps.Copy(next, updates)
+	r.instanceDrainScopes.Store(&next)
+}
+
+// clearInstanceDrainScope removes any active per-instance drain scope for
+// networkInstance (called when VRF removal finishes or replacement starts fresh).
+func (r *Reactor) clearInstanceDrainScope(networkInstance string) {
+	inst := canonicalInstance(networkInstance)
+	if inst == "" {
+		return
+	}
+	r.drainMu.Lock()
+	defer r.drainMu.Unlock()
+	ptr := r.instanceDrainScopes.Load()
+	if ptr == nil {
+		return
+	}
+	if _, exists := (*ptr)[inst]; !exists {
+		return
+	}
+	next := make(map[string]drainverdict.Scope, len(*ptr)-1)
+	for k, v := range *ptr {
+		if k != inst {
+			next[k] = v
+		}
+	}
+	r.instanceDrainScopes.Store(&next)
 }
 
 // setDrainScope atomically publishes a new immutable drain scope.
@@ -111,10 +180,11 @@ func (r *Reactor) DrainOnShutdown() time.Duration {
 	return time.Duration(sec) * time.Second
 }
 
-// RunStopDrain executes the BGP graceful-shutdown stop-drain ordering sequence:
+// RunStopDrain executes the BGP graceful-shutdown stop-drain ordering sequence
+// across every active peer in the reactor.
 //
 //  1. Snapshot each peer's pre-drain counters (including owedRefused).
-//  2. Atomically publish the whole-router drain scope with epoch (generation, counter+1).
+//  2. Atomically publish the whole-router drain scope with a strictly increasing epoch.
 //  3. Resolve bgp-rib from the dispatcher registry by "request bgp rib drain-replay".
 //  4. Take and release Session.writeMu on every Established peer so every write
 //     preceding the scope change has enqueued its sent event for bgp-rib.
@@ -136,24 +206,133 @@ func (r *Reactor) RunStopDrain(ctx context.Context, generation uint64, waitDurat
 	}
 	started := clk.Now()
 	peers := r.snapshotPeersLockFree()
-	before := make(map[*Peer]peerDrainCounts, len(peers))
-	for _, p := range peers {
-		before[p] = snapshotPeerDrainCounts(p)
-	}
+	before := snapshotPeerDrainMap(peers)
 
 	r.drainMu.Lock()
 	prev := r.loadDrainScope()
+	r.drainEpochCounter++
+	counter := max(r.drainEpochCounter, prev.Epoch.Counter+1)
+	r.drainEpochCounter = counter
 	next := drainverdict.Scope{
 		Router: true,
 		Epoch: drainverdict.Epoch{
 			Generation: generation,
-			Counter:    prev.Epoch.Counter + 1,
+			Counter:    counter,
 		},
 		Replaced: prev.Fields(),
 	}
 	r.setDrainScope(next)
 	r.drainMu.Unlock()
 
+	return r.executeDrain(ctx, peers, before, clk, started, next.Epoch, waitDuration, deadline, nil)
+}
+
+// RunInstanceDrain executes the graceful-shutdown stop-drain sequence scoped
+// to the named non-default network instances (omitting default and unconfigured
+// instances cleanly). Surviving instances remain undrained during and after
+// the drain, and whole-daemon cancellation preempts waitDuration cleanly.
+func (r *Reactor) RunInstanceDrain(ctx context.Context, instances []string, generation uint64, waitDuration time.Duration, deadline time.Time) error {
+	targets := r.resolveDrainTargetInstances(instances)
+	if len(targets) == 0 {
+		return nil
+	}
+
+	clk := r.clock
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
+	started := clk.Now()
+
+	targetSet := make(map[string]bool, len(targets))
+	for _, inst := range targets {
+		targetSet[inst] = true
+	}
+
+	allPeers := r.snapshotPeersLockFree()
+	targetPeers := make([]*Peer, 0, len(allPeers))
+	for _, p := range allPeers {
+		if targetSet[canonicalInstance(p.settings.NetworkInstance)] {
+			targetPeers = append(targetPeers, p)
+		}
+	}
+	before := snapshotPeerDrainMap(targetPeers)
+
+	r.drainMu.Lock()
+	r.drainEpochCounter++
+	counter := r.drainEpochCounter
+	if ptr := r.instanceDrainScopes.Load(); ptr != nil {
+		for _, inst := range targets {
+			if existing, ok := (*ptr)[inst]; ok && existing.Epoch.Counter >= counter {
+				counter = existing.Epoch.Counter + 1
+			}
+		}
+	}
+	r.drainEpochCounter = counter
+	epoch := drainverdict.Epoch{
+		Generation: generation,
+		Counter:    counter,
+	}
+	updates := make(map[string]drainverdict.Scope, len(targets))
+	existingPtr := r.instanceDrainScopes.Load()
+	for _, inst := range targets {
+		var prev drainverdict.Scope
+		if existingPtr != nil {
+			prev = (*existingPtr)[inst]
+		}
+		updates[inst] = drainverdict.Scope{
+			Router:   true,
+			Epoch:    epoch,
+			Replaced: prev.Fields(),
+		}
+	}
+	r.setInstanceDrainScopesLocked(updates)
+	r.drainMu.Unlock()
+
+	return r.executeDrain(ctx, targetPeers, before, clk, started, epoch, waitDuration, deadline, targets)
+}
+
+func (r *Reactor) resolveDrainTargetInstances(instances []string) []string {
+	if len(instances) == 0 {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var targets []string
+	for _, raw := range instances {
+		inst := canonicalInstance(raw)
+		if inst == "" {
+			continue
+		}
+		if _, configured := r.instances[inst]; !configured {
+			continue
+		}
+		if !slices.Contains(targets, inst) {
+			targets = append(targets, inst)
+		}
+	}
+	slices.Sort(targets)
+	return targets
+}
+
+func snapshotPeerDrainMap(peers []*Peer) map[*Peer]peerDrainCounts {
+	before := make(map[*Peer]peerDrainCounts, len(peers))
+	for _, p := range peers {
+		before[p] = snapshotPeerDrainCounts(p)
+	}
+	return before
+}
+
+func (r *Reactor) executeDrain(
+	ctx context.Context,
+	peers []*Peer,
+	before map[*Peer]peerDrainCounts,
+	clk clock.Clock,
+	started time.Time,
+	epoch drainverdict.Epoch,
+	waitDuration time.Duration,
+	deadline time.Time,
+	targetInstances []string,
+) error {
 	var replayErr error
 	var dispatcher *plugindispatch.Dispatcher
 	if r.api != nil {
@@ -168,7 +347,7 @@ func (r *Reactor) RunStopDrain(ctx context.Context, generation uint64, waitDurat
 			"code", codeDoctorBGPDrainIncomplete)
 		replayErr = errors.New("bgp-rib is not loaded")
 	} else {
-		// Step 4: take and release Session.writeMu on every Established peer.
+		// Step 4: take and release Session.writeMu on every Established target peer.
 		// Every write that completed before the scope change has enqueued its
 		// sent event on bgp-rib's event FIFO before we read the cut M.
 		for _, p := range peers {
@@ -195,9 +374,13 @@ func (r *Reactor) RunStopDrain(ctx context.Context, generation uint64, waitDurat
 		} else {
 			// Step 7: dispatch the hidden Adj-RIB-Out drain replay command.
 			args := []string{
-				"generation", textbuf.StringUint(next.Epoch.Generation),
-				"epoch", textbuf.StringUint(next.Epoch.Counter),
+				"generation", textbuf.StringUint(epoch.Generation),
+				"epoch", textbuf.StringUint(epoch.Counter),
 				"cut", textbuf.StringUint(cut),
+			}
+			if len(targetInstances) > 0 {
+				args = append(args, "instance")
+				args = append(args, targetInstances...)
 			}
 			resp, err := dispatcher.ForwardToPlugin(&plugindispatch.CommandContext{RequestContext: replayCtx}, drainReplayCommand, args, "*")
 			if err == nil && resp != nil && resp.Status == plugin.StatusError {
@@ -374,7 +557,7 @@ func (s *Session) drainPeerName() string {
 // loadDrainScope loads the owning reactor's drain scope lock-free.
 func (s *Session) loadDrainScope() drainverdict.Scope {
 	if p := s.drainPeer(); p != nil && p.reactor != nil {
-		return p.reactor.loadDrainScope()
+		return p.reactor.loadSessionDrainScope(s.settings.NetworkInstance)
 	}
 	return drainverdict.Scope{}
 }
