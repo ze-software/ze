@@ -135,6 +135,29 @@ func deepCopyTables(src []Table) []Table {
 			dst[i].CtHelpers = make([]CtHelper, len(src[i].CtHelpers))
 			copy(dst[i].CtHelpers, src[i].CtHelpers)
 		}
+		if src[i].Topology != nil {
+			dst[i].Topology = cloneNetworkTopology(src[i].Topology)
+		}
+	}
+	return dst
+}
+
+func cloneNetworkTopology(src *NetworkTopology) *NetworkTopology {
+	if src == nil {
+		return nil
+	}
+	dst := &NetworkTopology{
+		DefaultInterfaces: slices.Clone(src.DefaultInterfaces),
+	}
+	if len(src.Instances) > 0 {
+		dst.Instances = make([]NetworkInstanceTopology, len(src.Instances))
+		for i := range src.Instances {
+			dst.Instances[i] = NetworkInstanceTopology{
+				Name:    src.Instances[i].Name,
+				TableID: src.Instances[i].TableID,
+				Members: slices.Clone(src.Instances[i].Members),
+			}
+		}
 	}
 	return dst
 }

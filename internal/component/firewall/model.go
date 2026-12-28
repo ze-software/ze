@@ -625,6 +625,14 @@ type MatchOutputInterface struct {
 	Wildcard bool
 }
 
+// MatchInputNetworkInstance matches packets arriving via the named network
+// instance ("default" or a configured instance name).
+type MatchInputNetworkInstance struct{ Name string }
+
+// MatchOutputNetworkInstance matches packets leaving via the named network
+// instance ("default" or a configured instance name).
+type MatchOutputNetworkInstance struct{ Name string }
+
 // MatchConnState matches packets by connection tracking state bitmask.
 type MatchConnState struct{ States ConnState }
 
@@ -839,26 +847,28 @@ type MatchTCPFlags struct {
 // Interface compliance: every Match type implements Match. Keep this list
 // exhaustive with the struct definitions above -- a markerless type compiles
 // but silently fails the `m.(Match)` assertion at runtime.
-func (MatchSourceAddress) matchMarker()      {}
-func (MatchDestinationAddress) matchMarker() {}
-func (MatchDestinationLocal) matchMarker()   {}
-func (MatchFIBType) matchMarker()            {}
-func (MatchSocketTransparent) matchMarker()  {}
-func (MatchSourcePort) matchMarker()         {}
-func (MatchDestinationPort) matchMarker()    {}
-func (MatchProtocol) matchMarker()           {}
-func (MatchInputInterface) matchMarker()     {}
-func (MatchOutputInterface) matchMarker()    {}
-func (MatchConnState) matchMarker()          {}
-func (MatchConnMark) matchMarker()           {}
-func (MatchMark) matchMarker()               {}
-func (MatchDSCP) matchMarker()               {}
-func (MatchInSet) matchMarker()              {}
-func (MatchICMPType) matchMarker()           {}
-func (MatchICMPv6Type) matchMarker()         {}
-func (MatchTCPFlags) matchMarker()           {}
-func (MatchUnicast) matchMarker()            {}
-func (MatchIPsecTransform) matchMarker()     {}
+func (MatchSourceAddress) matchMarker()         {}
+func (MatchDestinationAddress) matchMarker()    {}
+func (MatchDestinationLocal) matchMarker()      {}
+func (MatchFIBType) matchMarker()               {}
+func (MatchSocketTransparent) matchMarker()     {}
+func (MatchSourcePort) matchMarker()            {}
+func (MatchDestinationPort) matchMarker()       {}
+func (MatchProtocol) matchMarker()              {}
+func (MatchInputInterface) matchMarker()        {}
+func (MatchOutputInterface) matchMarker()       {}
+func (MatchInputNetworkInstance) matchMarker()  {}
+func (MatchOutputNetworkInstance) matchMarker() {}
+func (MatchConnState) matchMarker()             {}
+func (MatchConnMark) matchMarker()              {}
+func (MatchMark) matchMarker()                  {}
+func (MatchDSCP) matchMarker()                  {}
+func (MatchInSet) matchMarker()                 {}
+func (MatchICMPType) matchMarker()              {}
+func (MatchICMPv6Type) matchMarker()            {}
+func (MatchTCPFlags) matchMarker()              {}
+func (MatchUnicast) matchMarker()               {}
+func (MatchIPsecTransform) matchMarker()        {}
 
 func (MatchInputInterfaceKind) matchMarker()     {}
 func (MatchHopLimit) matchMarker()               {}
@@ -954,6 +964,44 @@ type FlowOffload struct{ FlowtableName string }
 // kernel assigns a helper only from such an explicit rule, so this action is
 // the only way a helper ever sees a connection.
 type SetCtHelper struct{ Name string }
+
+// CtZoneDirection selects which conntrack tuple direction receives the zone ID.
+type CtZoneDirection uint8
+
+const (
+	// CtZoneDirBoth assigns the zone ID to both directions when supported.
+	CtZoneDirBoth CtZoneDirection = iota
+	// CtZoneDirOriginal assigns the zone ID to the original tuple direction.
+	CtZoneDirOriginal
+	// CtZoneDirReply assigns the zone ID to the reply tuple direction.
+	CtZoneDirReply
+)
+
+// String returns the canonical textual representation of d.
+func (d CtZoneDirection) String() string {
+	switch d {
+	case CtZoneDirBoth:
+		return "both"
+	case CtZoneDirOriginal:
+		return "original"
+	case CtZoneDirReply:
+		return "reply"
+	default:
+		return "invalid"
+	}
+}
+
+// Valid reports whether d is a recognized conntrack zone direction.
+func (d CtZoneDirection) Valid() bool {
+	return d <= CtZoneDirReply
+}
+
+// SetCtZone assigns the conntrack zone ID for the packet's connection.
+// Daemon-only: used by ze_vrf_conntrack to isolate per-VRF conntrack entries.
+type SetCtZone struct {
+	Zone      uint16
+	Direction CtZoneDirection
+}
 
 // --- Modifier types (9, also implement Action) ---
 
@@ -1061,6 +1109,7 @@ func (TProxy) actionMarker()            {}
 func (Notrack) actionMarker()           {}
 func (FlowOffload) actionMarker()       {}
 func (SetCtHelper) actionMarker()       {}
+func (SetCtZone) actionMarker()         {}
 func (SetMark) actionMarker()           {}
 func (SetConnMark) actionMarker()       {}
 func (SetDSCP) actionMarker()           {}
@@ -1127,6 +1176,45 @@ type SetElement struct {
 	IntervalEnd bool          // marks the exclusive upper bound of an interval range
 }
 
+// NetworkInstanceTopology records one named network instance and its resolved
+// kernel table ID and member interface device names for firewall lowering and
+// VPP verification.
+type NetworkInstanceTopology struct {
+	Name    string
+	TableID uint32
+	Members []string
+}
+
+// NetworkTopology carries resolved network-instance and default-instance
+// interface membership from configuration for firewall backends. It is runtime
+// metadata attached to desired Table values and ignored on kernel readback.
+type NetworkTopology struct {
+	Instances         []NetworkInstanceTopology
+	DefaultInterfaces []string
+}
+
+// Instance looks up a named network instance in n by name.
+func (n *NetworkTopology) Instance(name string) (NetworkInstanceTopology, bool) {
+	if n == nil {
+		return NetworkInstanceTopology{}, false
+	}
+	for i := range n.Instances {
+		if n.Instances[i].Name == name {
+			return n.Instances[i], true
+		}
+	}
+	return NetworkInstanceTopology{}, false
+}
+
+// HasInstance reports whether name is "default" or a configured named instance in n.
+func (n *NetworkTopology) HasInstance(name string) bool {
+	if name == "default" {
+		return true
+	}
+	_, ok := n.Instance(name)
+	return ok
+}
+
 // --- Composite types ---
 
 // Table represents an nftables table owned by ze (kernel name: ze_<Name>).
@@ -1137,6 +1225,7 @@ type Table struct {
 	Sets       []Set
 	Flowtables []Flowtable
 	CtHelpers  []CtHelper
+	Topology   *NetworkTopology
 }
 
 // Validate checks that the table has a valid name and family.

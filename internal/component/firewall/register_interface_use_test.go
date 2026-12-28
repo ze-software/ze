@@ -22,6 +22,12 @@ const (
 	useTProxyPath    = "firewall/table/chain/term/then/tproxy/to-address"
 )
 
+func interfaceUsesForPath(path string) []ni.InterfaceUse {
+	return slices.DeleteFunc(ni.InterfaceUses(), func(use ni.InterfaceUse) bool {
+		return !slices.Contains(use.SchemaPaths, path)
+	})
+}
+
 // interfaceUseOf answers the one registration that covers path, a path the
 // compiled schema must have.
 func interfaceUseOf(t *testing.T, path string) ni.InterfaceUse {
@@ -72,20 +78,18 @@ func judgeInterfaceUse(t *testing.T, use ni.InterfaceUse, text string) error {
 	return ni.ValidateInterfaceUses(registry, root, []string{"ethernet"})
 }
 
-// VALIDATES: AC-17 for the firewall: a term, a flowtable and a tproxy action
-// that name an interface or an address of a named instance are refused, by
-// name, by pattern and by group, with the path of the leaf, the feature and the
-// fix. A value of the default instance is accepted, and so are `any` and `auto`,
-// which are no word of these leaves and name no member.
-// PREVENTS: a rule the operator sees in place and that never matches.
-//
-// MUTATION: in init of register_interface_use.go make the kind of the rules
-// InterfaceUseName, and the pattern and group rows are accepted. In
-// termInterfaces remove "output-interface" from the loop, and the two output
-// rows are accepted. In flowtableDevices return after the first device, and "a
-// second device" is accepted. In tproxyAddresses read "to-port", and the tproxy
-// row is accepted. Remove one registration, and interfaceUseOf fails.
+// VALIDATES: a flowtable and a tproxy action that name an interface or an
+// address of a named instance are refused, while firewall term input-interface
+// and output-interface matches no longer restrict enslaved interfaces.
+// PREVENTS: silent regression re-adding a firewall rule interface-use block, or
+// dropping flowtable / tproxy member refusals.
 func TestFirewallInterfaceUses(t *testing.T) {
+	if got := interfaceUsesForPath(useInputPath); len(got) != 0 {
+		t.Fatalf("%s: got %d registrations, want 0", useInputPath, len(got))
+	}
+	if got := interfaceUsesForPath(useOutputPath); len(got) != 0 {
+		t.Fatalf("%s: got %d registrations, want 0", useOutputPath, len(got))
+	}
 	term := func(when, then string) string {
 		return "firewall {\n\ttable edge {\n\t\tchain forward {\n\t\t\tterm t1 {\n" +
 			"\t\t\t\twhen { " + when + " }\n\t\t\t\tthen { " + then + " }\n\t\t\t}\n\t\t}\n\t}\n}\n"
@@ -103,32 +107,11 @@ func TestFirewallInterfaceUses(t *testing.T) {
 	const (
 		termPath = "firewall table edge chain forward term t1 "
 		member   = `, which belongs to network instance red`
-		rule     = "a firewall rule works in the default network instance only"
 	)
 
 	for _, tc := range []struct {
 		name, schemaPath, text, problem, why string
 	}{
-		{
-			"input name", useInputPath, input("eth0"),
-			termPath + `when input-interface: interface "eth0" belongs to network instance red`, rule,
-		},
-		{
-			"input pattern", useInputPath, input(`"eth*"`),
-			termPath + `when input-interface: "eth*" matches interface "eth0"` + member, rule,
-		},
-		{
-			"input group", useInputPath, input("@uplinks"),
-			termPath + `when input-interface: "@uplinks" matches interface "eth0"` + member, rule,
-		},
-		{
-			"output name", useOutputPath, output("eth0"),
-			termPath + `when output-interface: interface "eth0" belongs to network instance red`, rule,
-		},
-		{
-			"output group", useOutputPath, output("@uplinks"),
-			termPath + `when output-interface: "@uplinks" matches interface "eth0"` + member, rule,
-		},
 		{
 			"flowtable with one device", useFlowtablePath, flowtable("eth0"),
 			`firewall table edge flowtable fast device: interface "eth0" belongs to network instance red`,
@@ -164,13 +147,6 @@ func TestFirewallInterfaceUses(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ name, schemaPath, text string }{
-		{"input name", useInputPath, input("eth1")},
-		{"input pattern", useInputPath, input(`"eth1*"`)},
-		{"input group", useInputPath, input("@lans")},
-		{"input any", useInputPath, input("any")},
-		{"input auto", useInputPath, input("auto")},
-		{"output name", useOutputPath, output("eth1")},
-		{"output pattern", useOutputPath, output(`"eth1*"`)},
 		{"flowtable", useFlowtablePath, flowtable("eth1 eth2")},
 		{"tproxy address of the default instance", useTProxyPath, tproxy("192.0.2.2")},
 		{"tproxy address no interface holds", useTProxyPath, tproxy("127.0.0.1")},
@@ -182,15 +158,31 @@ func TestFirewallInterfaceUses(t *testing.T) {
 			}
 		})
 	}
+
+	// Verify enslaved input/output-interface leaves (literal, wildcard, group) are not refused by any registered interface-use check.
+	registeredUses := ni.InterfaceUses()
+	for _, tc := range []struct{ name, text string }{
+		{"enslaved input name", input("eth0")},
+		{"enslaved input pattern", input(`"eth*"`)},
+		{"enslaved input group", input("@uplinks")},
+		{"enslaved output name", output("eth0")},
+		{"enslaved output group", output("@uplinks")},
+	} {
+		t.Run("lifted/"+tc.name, func(t *testing.T) {
+			for _, use := range registeredUses {
+				if err := judgeInterfaceUse(t, use, tc.text); err != nil {
+					t.Errorf("unexpected refusal from %s: %v", use.Feature, err)
+				}
+			}
+		})
+	}
 }
 
 // VALIDATES: every table, chain, term and flowtable is read, a NAT chain
 // included, tables and chains by name and terms in the order of the config.
 // PREVENTS: a member that is refused in the first chain and accepted in the next.
 //
-// MUTATION: in configuredTerms return after the first table, chain or term, and
-// values are missing. Sort the terms by name, and t2 and t1 change places. In
-// flowtableDevices return after the first flowtable, and eth3 is missing.
+// MUTATION: in tproxyAddresses or flowtableDevices return after the first entry, and later entries are missing.
 func TestFirewallInterfaceUsesReadEveryTerm(t *testing.T) {
 	tree, err := config.ParseTreeForValidation(`firewall {
 	table lan {
@@ -202,8 +194,8 @@ func TestFirewallInterfaceUsesReadEveryTerm(t *testing.T) {
 		chain postrouting {
 			type nat;
 			hook postrouting;
-			term t2 { when { output-interface eth4; } }
-			term t1 { when { input-interface eth3; output-interface "ppp*"; } }
+			term t2 { then { tproxy { to-address 192.0.2.2; to-port 12345; } } }
+			term t1 { then { tproxy { to-address 192.0.2.1; to-port 12345; } } }
 		}
 		chain forward { term first { when { input-interface @lans; } } }
 	}
@@ -214,18 +206,15 @@ func TestFirewallInterfaceUsesReadEveryTerm(t *testing.T) {
 	}
 	root := tree.ToPluginMap()
 
-	want := []ni.InterfaceUseValue{
-		{Value: "@lans", Path: "firewall table edge chain forward term first when input-interface"},
-		{Value: "eth4", Path: "firewall table edge chain postrouting term t2 when output-interface"},
-		{Value: "eth3", Path: "firewall table edge chain postrouting term t1 when input-interface"},
-		{Value: "ppp*", Path: "firewall table edge chain postrouting term t1 when output-interface"},
-		{Value: "eth5", Path: "firewall table lan chain input term only when input-interface"},
+	wantTProxy := []ni.InterfaceUseValue{
+		{Value: "192.0.2.2", Path: "firewall table edge chain postrouting term t2 then tproxy to-address"},
+		{Value: "192.0.2.1", Path: "firewall table edge chain postrouting term t1 then tproxy to-address"},
 	}
-	if got := interfaceUseOf(t, useInputPath).Values(root); !slices.Equal(got, want) {
-		t.Errorf("rules name %+v, want %+v", got, want)
+	if got := interfaceUseOf(t, useTProxyPath).Values(root); !slices.Equal(got, wantTProxy) {
+		t.Errorf("tproxy %+v, want %+v", got, wantTProxy)
 	}
 
-	want = []ni.InterfaceUseValue{
+	want := []ni.InterfaceUseValue{
 		{Value: "eth1", Path: "firewall table lan flowtable a device"},
 		{Value: "eth2", Path: "firewall table lan flowtable a device"},
 		{Value: "eth3", Path: "firewall table lan flowtable b device"},
@@ -239,9 +228,8 @@ func TestFirewallInterfaceUsesReadEveryTerm(t *testing.T) {
 // that names nothing gives the check no value.
 // PREVENTS: an empty name compared with the interfaces of an instance.
 //
-// MUTATION: remove the check of an empty name in termInterfaces or in
-// flowtableDevices, or the address check in tproxyAddresses, and the empty and
-// `auto` configs answer a value.
+// MUTATION: remove the check of an empty name in flowtableDevices, or the
+// address check in tproxyAddresses, and the empty and `auto` configs answer a value.
 func TestFirewallInterfaceUsesNameNothing(t *testing.T) {
 	configured := func(when, then map[string]any, device any) map[string]any {
 		return map[string]any{"firewall": map[string]any{"table": map[string]any{"edge": map[string]any{
@@ -258,7 +246,7 @@ func TestFirewallInterfaceUsesNameNothing(t *testing.T) {
 		"auto address": configured(nil, map[string]any{"tproxy": map[string]any{"to-address": "auto"}}, nil),
 		"any address":  configured(nil, map[string]any{"tproxy": map[string]any{"to-address": "any"}}, nil),
 	} {
-		for _, path := range []string{useInputPath, useFlowtablePath, useTProxyPath} {
+		for _, path := range []string{useFlowtablePath, useTProxyPath} {
 			if got := interfaceUseOf(t, path).Values(root); len(got) != 0 {
 				t.Errorf("%s: %s names %+v, want nothing", name, path, got)
 			}

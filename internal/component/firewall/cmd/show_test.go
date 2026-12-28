@@ -340,3 +340,21 @@ func TestFormatFIBAndMaskedTCPFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatNetworkInstanceAndCtZone(t *testing.T) {
+	if got := matchTypeName(firewall.MatchInputNetworkInstance{}); got != "firewall.MatchInputNetworkInstance" {
+		t.Errorf("matchTypeName(MatchInputNetworkInstance) = %q", got)
+	}
+	if got := matchTypeName(firewall.MatchOutputNetworkInstance{}); got != "firewall.MatchOutputNetworkInstance" {
+		t.Errorf("matchTypeName(MatchOutputNetworkInstance) = %q", got)
+	}
+	if got := formatMatch(firewall.MatchInputNetworkInstance{Name: "red"}); got != "input network-instance red" {
+		t.Errorf("formatMatch(MatchInputNetworkInstance) = %q", got)
+	}
+	if got := formatMatch(firewall.MatchOutputNetworkInstance{Name: "default"}); got != "output network-instance default" {
+		t.Errorf("formatMatch(MatchOutputNetworkInstance) = %q", got)
+	}
+	if got := formatAction(firewall.SetCtZone{Zone: 1001, Direction: firewall.CtZoneDirOriginal}); got != "ct original zone set 1001" {
+		t.Errorf("formatAction(SetCtZone) = %q", got)
+	}
+}

@@ -354,6 +354,10 @@ func matchSummary(matches []firewall.Match) string {
 				name += "*"
 			}
 			parts = append(parts, "oif "+name)
+		case firewall.MatchInputNetworkInstance:
+			parts = append(parts, "iif instance "+v.Name)
+		case firewall.MatchOutputNetworkInstance:
+			parts = append(parts, "oif instance "+v.Name)
 		case firewall.MatchConnState:
 			parts = append(parts, "ct state "+connStateStr(v.States))
 		case firewall.MatchConnMark:
@@ -509,6 +513,13 @@ func actionSummary(actions []firewall.Action) string {
 			parts = append(parts, "flow offload "+v.FlowtableName)
 		case firewall.SetCtHelper:
 			parts = append(parts, "ct helper set "+v.Name)
+		case firewall.SetCtZone:
+			var bZone textbuf.Buffer
+			if v.Direction == firewall.CtZoneDirBoth {
+				parts = append(parts, bZone.Str("ct zone set ").Uint16(v.Zone).String())
+			} else {
+				parts = append(parts, bZone.Str("ct ").Str(v.Direction.String()).Str(" zone set ").Uint16(v.Zone).String())
+			}
 		case firewall.Counter:
 			parts = append(parts, "counter")
 		case firewall.Log:

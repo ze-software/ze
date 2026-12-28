@@ -11,19 +11,11 @@ import (
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 )
 
-// The input hook sees the device of an instance and never its member, so a rule
-// that names a member would match nothing. The commit refuses such a rule, a
-// flowtable on a member, and a tproxy listener on an address only a member holds.
+// A flowtable cannot take a member of a named instance, and a tproxy listener
+// cannot use an address only a member holds. Firewall term input-interface and
+// output-interface rules support both default and named instance interfaces.
 func init() {
 	for _, use := range []ni.InterfaceUse{{
-		Feature: "a firewall rule",
-		SchemaPaths: []string{
-			"firewall/table/chain/term/when/input-interface",
-			"firewall/table/chain/term/when/output-interface",
-		},
-		Kind:   ni.InterfaceUsePattern,
-		Values: termInterfaces,
-	}, {
 		Feature:     "a firewall flowtable",
 		SchemaPaths: []string{"firewall/table/flowtable/device"},
 		Kind:        ni.InterfaceUseName,
@@ -68,23 +60,6 @@ func configuredTerms(root map[string]any) []configuredTerm {
 		}
 	}
 	return configured
-}
-
-// termInterfaces answers the interface names, patterns and groups the terms
-// match. A group stays as written, because the check expands it.
-func termInterfaces(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	for _, term := range configuredTerms(root) {
-		when, _ := term.fields["when"].(map[string]any) // a term with no when block names no interface
-		for _, leaf := range []string{"input-interface", "output-interface"} {
-			name, _ := when[leaf].(string) // nor does a when block without the leaf
-			if name == "" {
-				continue
-			}
-			values = append(values, ni.InterfaceUseValue{Value: name, Path: term.path + " when " + leaf})
-		}
-	}
-	return values
 }
 
 // flowtableDevices answers the devices of every flowtable.

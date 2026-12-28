@@ -134,6 +134,10 @@ func formatMatch(m firewall.Match) string {
 		return "ipsec transform"
 	case firewall.MatchOutputInterface:
 		return tb.Str("output interface ").Str(formatIface(v.Name, v.Wildcard)).String()
+	case firewall.MatchInputNetworkInstance:
+		return tb.Str("input network-instance ").Str(v.Name).String()
+	case firewall.MatchOutputNetworkInstance:
+		return tb.Str("output network-instance ").Str(v.Name).String()
 	case firewall.MatchICMPType:
 		return textbuf.StrInt("icmp type ", int64(v.Type))
 	case firewall.MatchICMPv6Type:
@@ -230,6 +234,11 @@ func formatAction(a firewall.Action) string {
 		return tb.Str("flow offload @").Str(v.FlowtableName).String()
 	case firewall.SetCtHelper:
 		return tb.Str("ct helper set ").Str(v.Name).String()
+	case firewall.SetCtZone:
+		if v.Direction == firewall.CtZoneDirBoth {
+			return textbuf.StrUint("ct zone set ", uint64(v.Zone))
+		}
+		return tb.Str("ct ").Str(v.Direction.String()).Str(" zone set ").Uint16(v.Zone).String()
 	case firewall.SNAT:
 		return tb.Str("snat to ").Str(formatNATTarget(v.Address, v.AddressEnd, v.Port, v.PortEnd)).String()
 	case firewall.DNAT:
@@ -533,6 +542,10 @@ func matchTypeName(m firewall.Match) string {
 		return "firewall.MatchIPsecTransform"
 	case firewall.MatchOutputInterface:
 		return "firewall.MatchOutputInterface"
+	case firewall.MatchInputNetworkInstance:
+		return "firewall.MatchInputNetworkInstance"
+	case firewall.MatchOutputNetworkInstance:
+		return "firewall.MatchOutputNetworkInstance"
 	case firewall.MatchICMPType:
 		return "firewall.MatchICMPType"
 	case firewall.MatchICMPv6Type:

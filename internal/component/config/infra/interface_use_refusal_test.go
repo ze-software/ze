@@ -99,7 +99,6 @@ func TestMemberUseRefused(t *testing.T) {
 		{feature: "a BGP health check", kind: name, setting: "bgp healthcheck probe web ip-setup interface", value: "eth0"},
 		{feature: "a DHCP client", kind: name, setting: "interface ethernet eth0 unit 0 ipv4 dhcp enabled", value: "true"},
 		{feature: "a firewall flowtable", kind: name, setting: "firewall table edge flowtable fast device", value: "eth0"},
-		{feature: "a firewall rule", kind: pattern, setting: "firewall table edge chain forward term t1 when input-interface", value: "eth0*"},
 		{
 			feature: "a link-local connection to a plugin hub", kind: name,
 			setting: "bus hub client north address", value: "fe80::1%eth0",
@@ -266,4 +265,25 @@ network { instance red { table 1001; interface [ d0 ]; } }
 	const refused = `address 192.0.2.1 is only on interface "d0", which belongs to network instance red`
 	require.ErrorContains(t, load("192.0.2.1"), refused)
 	require.NoError(t, load("0.0.0.0"), "the wildcard address answers in the default instance")
+}
+
+// TestInterfaceUseLiftedForFirewallRules proves that firewall term
+// input-interface and output-interface matches accept interfaces enslaved to
+// named network instances (by name, wildcard, and policy interface-group),
+// while firewall flowtables and tproxy listeners on enslaved interfaces remain
+// refused.
+func TestInterfaceUseLiftedForFirewallRules(t *testing.T) {
+	useLinuxSchema(t)
+	for _, tc := range []struct {
+		name, line string
+	}{
+		{"input-interface exact", "set firewall table edge chain forward term t1 when input-interface eth0"},
+		{"input-interface wildcard", `set firewall table edge chain forward term t1 when input-interface "eth0*"`},
+		{"output-interface exact", "set firewall table edge chain postrouting term t1 when output-interface eth0"},
+		{"output-interface wildcard", `set firewall table edge chain postrouting term t1 when output-interface "eth0*"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, judgeMemberUse(t, tc.line))
+		})
+	}
 }

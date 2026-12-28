@@ -29,7 +29,28 @@ func (t Table) Equal(other Table) bool {
 	if !slices.EqualFunc(t.Flowtables, other.Flowtables, flowtableEqual) {
 		return false
 	}
-	return slices.Equal(t.CtHelpers, other.CtHelpers)
+	if !slices.Equal(t.CtHelpers, other.CtHelpers) {
+		return false
+	}
+	return networkTopologyEqual(t.Topology, other.Topology)
+}
+
+func networkTopologyEqual(a, b *NetworkTopology) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil {
+		return len(b.Instances) == 0 && len(b.DefaultInterfaces) == 0
+	}
+	if b == nil {
+		return len(a.Instances) == 0 && len(a.DefaultInterfaces) == 0
+	}
+	if !slices.Equal(a.DefaultInterfaces, b.DefaultInterfaces) {
+		return false
+	}
+	return slices.EqualFunc(a.Instances, b.Instances, func(x, y NetworkInstanceTopology) bool {
+		return x.Name == y.Name && x.TableID == y.TableID && slices.Equal(x.Members, y.Members)
+	})
 }
 
 func chainEqual(a, b Chain) bool {

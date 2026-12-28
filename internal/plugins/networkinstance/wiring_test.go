@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 
 	// Its import also registers the source the interface leaf-list reads.
+	_ "github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/iface"
 )
 

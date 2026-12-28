@@ -7,6 +7,10 @@ module ze-system-conf {
 
     description "System identity, DNS, logging, and config archive settings";
 
+    revision 2026-12-28 {
+        description "Mark system conntrack as a kernel-only data plane container.";
+    }
+
     revision 2026-12-25 {
         description "Add system log container with output-type sub-blocks, keyed subsystem lists, bounded buffer, and multi-host syslog.";
     }
@@ -542,6 +546,7 @@ module ze-system-conf {
 
         // Connection tracking management
         container conntrack {
+            ze:backend "kernel";
             description "The container holds the helper modules to load, the table
                          bounds, the protocol timeouts and the TCP behavior flags. Ze
                          writes each one to its net.netfilter sysctl key.";

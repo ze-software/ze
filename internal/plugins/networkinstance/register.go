@@ -80,7 +80,13 @@ func init() {
 		YANG:        niyang.ZeNetworkInstanceConf,
 		ConfigRoots: []string{ni.ConfigRoot},
 		// The interface component makes the VRF device of each instance.
-		Dependencies: []string{interfaceSection},
+		Dependencies:         []string{interfaceSection},
+		OptionalDependencies: []string{"firewall"},
+		ConfigNeeds: []registry.ConfigNeed{{
+			Path:      []string{ni.ConfigRoot, ni.InstanceListKey},
+			Value:     registry.AnyValue,
+			Providers: []string{"firewall"},
+		}},
 		// `show network instance` lists the interfaces of the default instance,
 		// so a commit that changes only `interface` has to reach this plugin.
 		ConfigReads:       []string{interfaceSection},

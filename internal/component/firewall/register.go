@@ -63,9 +63,11 @@ func getEventBusRef() ze.EventBus {
 // value is refused at validate, commit and boot, before LoadBackend would fail
 // at apply.
 const (
-	vppPlugin        = "vpp"
-	backendVPP       = "vpp"
-	configRootPolicy = "policy"
+	vppPlugin           = "vpp"
+	backendVPP          = "vpp"
+	configRootPolicy    = "policy"
+	configRootNetwork   = "network"
+	configRootInterface = "interface"
 )
 
 func init() { //nolint:gochecknoinits // plugin registration
@@ -105,6 +107,14 @@ func init() { //nolint:gochecknoinits // plugin registration
 		Command: "show firewall ruleset | limit name conntrack_helpers",
 	}, conntrackHelperTableInet, conntrackHelperTableIP)
 
+	// The VRF conntrack-zone table is this engine's own, registered under
+	// vrfConntrackOwner; an operator table of the same name would merge into it.
+	MustReserveTableNames(vrfConntrackOwner, TableControl{
+		Plugin:  "firewall component's VRF conntrack zones",
+		Decides: "the original-direction conntrack zones of configured network instances",
+		Command: "show firewall ruleset | limit name vrf_conntrack",
+	}, vrfConntrackTableName)
+
 	reg := registry.Registration{
 		Name:        "firewall",
 		Description: "Packet filter and NAT rules (nftables on Linux)",
@@ -115,7 +125,7 @@ func init() { //nolint:gochecknoinits // plugin registration
 		// `firewall {}` block, and the transaction verifies, applies and rolls
 		// back the helper tables with the firewall tables (engine.go).
 		ConfigRoots:          []string{ConfigRoot, configRootConntrack},
-		ConfigReads:          []string{configRootPolicy},
+		ConfigReads:          []string{configRootPolicy, configRootNetwork, configRootInterface},
 		OptionalDependencies: []string{vppPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
 			Path:      []string{"firewall", "backend"},

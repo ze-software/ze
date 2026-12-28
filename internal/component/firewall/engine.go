@@ -56,22 +56,26 @@ const backendLeafPath = "/firewall/backend"
 // (ConntrackHelperTables), which the engine registers under
 // conntrackHelperOwner beside its own.
 type firewallConfig struct {
-	Backend           string
-	Tables            []Table
-	StaticTables      []Table
-	SourcedTables     []SourcedTableMeta
-	SourcedByTable    map[string]Table
-	DestTermsByTable  map[string][]AppliedDestTerm
-	AllSourcedGroups  []string
-	SourcedIdentities map[string]policygroup.SourceIdentity
-	VerifiedDatasets  map[string]policygroup.StoredDataset
-	PolicySection     map[string]any
-	ExtraSections     map[string]map[string]any
-	RawData           string
-	FlushOnShutdown   bool
-	Configured        bool
-	Helpers           []string
-	HelperTables      []Table
+	Backend            string
+	Tables             []Table
+	StaticTables       []Table
+	SourcedTables      []SourcedTableMeta
+	SourcedByTable     map[string]Table
+	DestTermsByTable   map[string][]AppliedDestTerm
+	AllSourcedGroups   []string
+	SourcedIdentities  map[string]policygroup.SourceIdentity
+	VerifiedDatasets   map[string]policygroup.StoredDataset
+	PolicySection      map[string]any
+	NetworkSection     map[string]any
+	InterfaceSection   map[string]any
+	Topology           *NetworkTopology
+	ExtraSections      map[string]map[string]any
+	RawData            string
+	FlushOnShutdown    bool
+	Configured         bool
+	Helpers            []string
+	HelperTables       []Table
+	VRFConntrackTables []Table
 }
 
 func (c *firewallConfig) policyLookup() policygroup.Lookup {
@@ -85,16 +89,31 @@ func (c *firewallConfig) policyLookup() policygroup.Lookup {
 }
 
 func (c *firewallConfig) attachLoweredSourced(parsed *ParsedFirewallConfig, datasets map[string]policygroup.StoredDataset) {
-	c.Tables = parsed.Tables
-	c.StaticTables = parsed.StaticTables
+	c.Tables = attachTopologyToTables(parsed.Tables, c.Topology)
+	c.StaticTables = attachTopologyToTables(parsed.StaticTables, c.Topology)
 	c.SourcedTables = parsed.SourcedTables
 	c.AllSourcedGroups = parsed.AllSourcedGroups()
 	c.DestTermsByTable = parsed.DestTermsByTable
-	c.SourcedByTable = sourcedTablesByBareName(parsed)
+	c.SourcedByTable = sourcedTablesByBareName(parsed, c.Topology)
 	c.VerifiedDatasets = datasets
 }
 
-func sourcedTablesByBareName(parsed *ParsedFirewallConfig) map[string]Table {
+func (c *firewallConfig) refreshTableTopology() {
+	c.Tables = attachTopologyToTables(c.Tables, c.Topology)
+	c.StaticTables = attachTopologyToTables(c.StaticTables, c.Topology)
+	if len(c.SourcedByTable) == 0 {
+		return
+	}
+	next := make(map[string]Table, len(c.SourcedByTable))
+	for bare, tbl := range c.SourcedByTable {
+		cloned := CloneTables([]Table{tbl})
+		cloned[0].Topology = cloneNetworkTopology(c.Topology)
+		next[bare] = cloned[0]
+	}
+	c.SourcedByTable = next
+}
+
+func sourcedTablesByBareName(parsed *ParsedFirewallConfig, topo *NetworkTopology) map[string]Table {
 	if parsed == nil {
 		return nil
 	}
@@ -108,7 +127,9 @@ func sourcedTablesByBareName(parsed *ParsedFirewallConfig) map[string]Table {
 	}
 	for _, tbl := range parsed.Tables {
 		if bare, ok := sourcedSet[tbl.Name]; ok {
-			byName[bare] = tbl
+			cloned := CloneTables([]Table{tbl})
+			cloned[0].Topology = cloneNetworkTopology(topo)
+			byName[bare] = cloned[0]
 		}
 	}
 	return byName
@@ -123,23 +144,43 @@ func sourcedTablesByBareName(parsed *ParsedFirewallConfig) map[string]Table {
 func parseConfigSections(sections []sdk.ConfigSection, base *firewallConfig) (*firewallConfig, error) {
 	cfg := &firewallConfig{Backend: defaultBackendName, FlushOnShutdown: true}
 	var baseExtra map[string]map[string]any
+	var baseNetwork, baseInterface map[string]any
 	if base != nil {
 		running := *base
 		cfg = &running
 		baseExtra = base.ExtraSections
+		baseNetwork = base.NetworkSection
+		baseInterface = base.InterfaceSection
+	}
+	netSec, hasNet, err := sectionRootMap(sections, configRootNetwork)
+	if err != nil {
+		return nil, err
+	}
+	if !hasNet {
+		netSec = baseNetwork
+	}
+	ifaceSec, hasIface, err := sectionRootMap(sections, configRootInterface)
+	if err != nil {
+		return nil, err
+	}
+	if !hasIface {
+		ifaceSec = baseInterface
 	}
 	extraSecs, extraChanged, err := extractExtraConfigSections(sections, baseExtra)
 	if err != nil {
 		return nil, err
 	}
 	cfg.ExtraSections = extraSecs
-	if hasFirewallSection(sections) {
+	fwSectionDelivered := hasFirewallSection(sections)
+	relowered := false
+	if fwSectionDelivered {
 		fw, err := parseFirewallSections(sections, extraSecs)
 		if err != nil {
 			return nil, err
 		}
 		fw.Helpers, fw.HelperTables = cfg.Helpers, cfg.HelperTables
 		cfg = fw
+		relowered = true
 	} else if base != nil && base.Configured {
 		policySec, hasPolicy, err := policySectionFromSections(sections)
 		if err != nil {
@@ -158,6 +199,7 @@ func parseConfigSections(sections []sdk.ConfigSection, base *firewallConfig) (*f
 			cfg.PolicySection = policySec
 			cfg.SourcedIdentities = identities
 			cfg.attachLoweredSourced(parsed, nil)
+			relowered = true
 		} else if extraChanged {
 			if len(base.AllSourcedGroups) > 0 {
 				identities, err := extractSourcedIdentitiesWithSections(base.AllSourcedGroups, cfg.policyLookup(), extraSecs)
@@ -167,6 +209,23 @@ func parseConfigSections(sections []sdk.ConfigSection, base *firewallConfig) (*f
 				cfg.SourcedIdentities = identities
 			}
 		}
+	}
+	cfg.NetworkSection = netSec
+	cfg.InterfaceSection = ifaceSec
+	topo, hasTopo, err := networkTopologyFromSections(cfg.NetworkSection, cfg.InterfaceSection)
+	if err != nil {
+		return nil, err
+	}
+	if hasTopo {
+		cfg.Topology = &topo
+	} else {
+		cfg.Topology = nil
+	}
+	if relowered || hasNet || hasIface {
+		cfg.refreshTableTopology()
+	}
+	if !cfg.Configured {
+		cfg.Backend = resolveIdleFirewallBackend(cfg.InterfaceSection)
 	}
 	modules, delivered, err := conntrackSectionModules(sections)
 	if err != nil {
@@ -179,25 +238,59 @@ func parseConfigSections(sections []sdk.ConfigSection, base *firewallConfig) (*f
 		}
 		cfg.Helpers, cfg.HelperTables = modules, tables
 	}
+	vrfTables, err := vrfConntrackTablesForBackend(cfg.Topology, cfg.Backend)
+	if err != nil {
+		return nil, err
+	}
+	cfg.VRFConntrackTables = vrfTables
 	return cfg, nil
 }
 
-// desiredTables is every table the engine registers, its own and the helper
-// tables, as one backend verifier judges them.
+func sectionRootMap(sections []sdk.ConfigSection, rootName string) (map[string]any, bool, error) {
+	for _, s := range sections {
+		if s.Root != rootName {
+			continue
+		}
+		if strings.TrimSpace(s.Data) == "" {
+			return nil, true, nil
+		}
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return nil, true, fmt.Errorf("firewall config: decode %s: %w", rootName, err)
+		}
+		return root, true, nil
+	}
+	return nil, false, nil
+}
+
+func resolveIdleFirewallBackend(ifaceSec map[string]any) string {
+	ifaceMap := configvalue.Section(configRootInterface, ifaceSec)
+	if backend, _ := ifaceMap["backend"].(string); backend != "" {
+		return backend
+	}
+	return defaultBackendName
+}
+
+// desiredTables is every table the engine registers, its own, the helper
+// tables, and VRF conntrack-zone tables, as one backend verifier judges them.
 func (c *firewallConfig) desiredTables() []Table {
-	return append(slices.Clone(c.Tables), c.HelperTables...)
+	out := make([]Table, 0, len(c.Tables)+len(c.HelperTables)+len(c.VRFConntrackTables))
+	out = append(out, c.Tables...)
+	out = append(out, c.HelperTables...)
+	out = append(out, c.VRFConntrackTables...)
+	return out
 }
 
 // registerConfigTables is applyEngineTables for the tables of cfg, which are the
 // running config only once they are accepted.
 func registerConfigTables(cfg *firewallConfig) error {
 	isConfigApply := cfg.Configured || len(cfg.Tables) > 0
-	return applyEngineTables(cfg.Tables, cfg.HelperTables, cfg.Helpers, keepAccepted, isConfigApply)
+	return applyEngineTables(cfg.Tables, cfg.HelperTables, cfg.VRFConntrackTables, cfg.Helpers, keepAccepted, isConfigApply)
 }
 
-// applyEngineTables applies the tables of both of the engine's table owners in
+// applyEngineTables applies the tables of the engine's table owners in
 // one pass, as ApplyTables does for one owner. After an error the registry holds
-// the previous tables of both, unless keep is keepAlways. The error says what the
+// the previous tables of all owners, unless keep is keepAlways. The error says what the
 // dataplane holds (Backend.Apply), and names the helper fixes when the kernel can
 // have refused a helper.
 //
@@ -208,15 +301,22 @@ func registerConfigTables(cfg *firewallConfig) error {
 // It answers errTableRestoreOwnsBackend, and changes nothing, while a filter
 // restore replaces the engine's tables. The caller MUST NOT record the tables as
 // applied then: the restore can still go back to the ones before it.
-func applyEngineTables(fwTables, helperTables []Table, helperNames []string, keep candidateRule, isConfigApply bool) error {
+func applyEngineTables(fwTables, helperTables, vrfConntrackTables []Table, helperNames []string, keep candidateRule, isConfigApply bool) error {
 	if err := verifyTableOwner(ConfigRoot, fwTables); err != nil {
 		return err
 	}
 	if err := verifyTableOwner(conntrackHelperOwner, helperTables); err != nil {
 		return err
 	}
+	if err := verifyTableOwner(vrfConntrackOwner, vrfConntrackTables); err != nil {
+		return err
+	}
 	_, err := applyPass(reconcilePass{
-		candidate:     map[string][]Table{ConfigRoot: fwTables, conntrackHelperOwner: helperTables},
+		candidate: map[string][]Table{
+			ConfigRoot:           fwTables,
+			conntrackHelperOwner: helperTables,
+			vrfConntrackOwner:    vrfConntrackTables,
+		},
 		keep:          keep,
 		isConfigApply: isConfigApply,
 	})
@@ -457,7 +557,7 @@ func parseAndVerifyFirewallSections(sections []sdk.ConfigSection, base *firewall
 			return nil, err
 		}
 	}
-	if len(cfg.Tables) == 0 && len(cfg.HelperTables) == 0 {
+	if len(cfg.Tables) == 0 && len(cfg.HelperTables) == 0 && len(cfg.VRFConntrackTables) == 0 {
 		return cfg, nil
 	}
 	if cfg.Backend == "" {
@@ -476,7 +576,7 @@ func validateConfiguredFirewallTables(cfg *firewallConfig) error {
 	if err := refuseReservedTableNames(cfg.Tables); err != nil {
 		return err
 	}
-	kernel := cfg.Backend == "kernel"
+	kernel := cfg.Backend == backendKernel
 	if err := validateTables(cfg.Tables, kernel); err != nil {
 		return err
 	}
@@ -487,6 +587,9 @@ func validateConfiguredFirewallTables(cfg *firewallConfig) error {
 	}
 	if err := ValidateTables(cfg.HelperTables); err != nil {
 		return fmt.Errorf("system conntrack module: %w", err)
+	}
+	if err := ValidateTables(cfg.VRFConntrackTables); err != nil {
+		return fmt.Errorf("vrf conntrack: %w", err)
 	}
 	return nil
 }
@@ -659,7 +762,7 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 	if err != nil {
 		return err
 	}
-	if !cfg.Configured && len(cfg.HelperTables) == 0 {
+	if !cfg.Configured && len(cfg.HelperTables) == 0 && len(cfg.VRFConntrackTables) == 0 {
 		log.Debug("firewall: no configuration, plugin idle")
 		activeCfg.Store(cfg)
 		// No one-time legacy sweep here. This branch is reached only when
@@ -695,7 +798,7 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 	// Step A (OnConfigure): apply static tables and conntrack helpers now with
 	// zero StateGet calls; tables referencing sourced policy address-groups stay
 	// pending until Step B (OnStarted) binds the state reader.
-	if err := applyEngineTables(cfg.StaticTables, cfg.HelperTables, cfg.Helpers, keepAccepted, cfg.Configured); err != nil {
+	if err := applyEngineTables(cfg.StaticTables, cfg.HelperTables, cfg.VRFConntrackTables, cfg.Helpers, keepAccepted, cfg.Configured); err != nil {
 		return fmt.Errorf("firewall config apply: %w", err)
 	}
 	activeCfg.Store(cfg)
@@ -713,8 +816,15 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 // loaded backend so the empty table set flushes existing rules on that
 // dataplane (e.g., VPP) instead of switching to the default kernel backend.
 func resolveReloadBackend(cfg, previousCfg *firewallConfig, previousBackend string) string {
-	if !cfg.Configured && previousBackend != "" {
-		return previousBackend
+	if !cfg.Configured {
+		if len(cfg.HelperTables) > 0 || len(cfg.VRFConntrackTables) > 0 {
+			if cfg.Backend != "" {
+				return cfg.Backend
+			}
+		}
+		if previousBackend != "" {
+			return previousBackend
+		}
 	}
 	desiredBackend := cfg.Backend
 	if desiredBackend == "" && previousCfg != nil {
@@ -876,7 +986,7 @@ func runEngine(conn net.Conn) int {
 				if loadErr := loadPreviousBackend(); loadErr != nil {
 					return ReconcileUnspecified, loadErr
 				}
-				result, applyErr := putBackTables(ConfigRoot, conntrackHelperOwner)
+				result, applyErr := putBackTables(ConfigRoot, conntrackHelperOwner, vrfConntrackOwner)
 				if applyErr != nil {
 					return ReconcileUnspecified, fmt.Errorf("firewall rollback: %w", applyErr)
 				}
@@ -1023,7 +1133,7 @@ func flushOnStop(removed bool) error {
 	if !removed {
 		return FlushAllTables()
 	}
-	err := applyEngineTables(nil, nil, nil, keepAlways, false)
+	err := applyEngineTables(nil, nil, nil, nil, keepAlways, false)
 	if errors.Is(err, errTableRestoreOwnsBackend) {
 		return nil // The restore that removes this plugin decides its tables.
 	}

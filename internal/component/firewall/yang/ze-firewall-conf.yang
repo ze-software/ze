@@ -11,6 +11,10 @@ module ze-firewall-conf {
                  priority, policy, flowtable) with readable keyword names.
                  Table names in config are bare; ze_ prefix added by component.";
 
+    revision 2026-12-28 {
+        description "Add input-network-instance and output-network-instance firewall term matches.";
+    }
+
     revision 2026-12-21 {
         description "Share transport matches and the tcp-mss action with policy routing. Use the shared rate type.";
     }
@@ -366,6 +370,18 @@ module ze-firewall-conf {
             description "Output interface name, trailing '*' prefix wildcard (for example 'veth*'), or @name
                 referencing a policy interface-group.";
             ze:help "Output interface name, prefix wildcard ('veth*'), or @interface-group.";
+        }
+
+        leaf input-network-instance {
+            type zt:network-instance-name;
+            description "Match packets arriving on 'default' or a named network instance (ingress, prerouting, input, or forward hooks).";
+            ze:help "Input network instance ('default' or named instance).";
+        }
+
+        leaf output-network-instance {
+            type zt:network-instance-name;
+            description "Match packets leaving via 'default' or a named network instance (forward, output, postrouting, or egress hooks).";
+            ze:help "Output network instance ('default' or named instance).";
         }
         leaf connection-state {
             type connection-state;

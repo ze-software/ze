@@ -84,7 +84,7 @@ func RestoreTableBuilderOwners() []string {
 // RestoreConfigRoots names the built-in firewall config roots read during restore,
 // including any extra read-only roots registered by sourced address-group owners.
 func RestoreConfigRoots() []string {
-	roots := []string{ConfigRoot, configRootConntrack, configRootPolicy}
+	roots := []string{ConfigRoot, configRootConntrack, configRootPolicy, configRootNetwork, configRootInterface}
 	for _, extra := range policygroup.ExtraConfigReads() {
 		if !slices.Contains(roots, extra) {
 			roots = append(roots, extra)
@@ -104,7 +104,11 @@ func RestoreConfigTables(tree *config.Tree) (string, map[string][]Table, error) 
 	if err != nil {
 		return "", nil, err
 	}
-	return cfg.Backend, map[string][]Table{ConfigRoot: cfg.Tables, conntrackHelperOwner: cfg.HelperTables}, nil
+	return cfg.Backend, map[string][]Table{
+		ConfigRoot:           cfg.Tables,
+		conntrackHelperOwner: cfg.HelperTables,
+		vrfConntrackOwner:    cfg.VRFConntrackTables,
+	}, nil
 }
 
 // RegisterConfigTableBuilder registers a producer's config-time table builder

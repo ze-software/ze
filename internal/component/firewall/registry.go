@@ -180,6 +180,7 @@ func readmitFlushedTables() bool {
 	tableRegistry.flushed = nil
 	delete(flushed, ConfigRoot)
 	delete(flushed, conntrackHelperOwner)
+	delete(flushed, vrfConntrackOwner)
 	if len(flushed) == 0 {
 		return false
 	}
@@ -640,6 +641,9 @@ func mergeSameNameTables(tables []Table) []Table {
 			merged[idx].Sets = append(merged[idx].Sets, t.Sets...)
 			merged[idx].Flowtables = append(merged[idx].Flowtables, t.Flowtables...)
 			merged[idx].CtHelpers = append(merged[idx].CtHelpers, t.CtHelpers...)
+			if merged[idx].Topology == nil && t.Topology != nil {
+				merged[idx].Topology = cloneNetworkTopology(t.Topology)
+			}
 		} else {
 			groups[k] = len(merged)
 			merged = append(merged, t)

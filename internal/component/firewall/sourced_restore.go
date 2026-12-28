@@ -108,7 +108,7 @@ func selectSourcedGroupRestoreInputs(ctx context.Context, sections []rpc.ConfigS
 		return err
 	}
 	candidate := *cfg
-	candidate.Tables = parsed.Tables
+	candidate.Tables = attachTopologyToTables(parsed.Tables, cfg.Topology)
 	if err := validateConfiguredFirewallTables(&candidate); err != nil {
 		return err
 	}
@@ -151,11 +151,11 @@ func buildRestoredFirewallTables(ctx context.Context, tree *config.Tree, read fu
 		return nil, err
 	}
 	candidate := *cfg
-	candidate.Tables = parsed.Tables
+	candidate.Tables = attachTopologyToTables(parsed.Tables, cfg.Topology)
 	if err := validateConfiguredFirewallTables(&candidate); err != nil {
 		return nil, err
 	}
-	return parsed.Tables, nil
+	return candidate.Tables, nil
 }
 
 func readSourcedRestoreDatasets(ctx context.Context, cfg *firewallConfig, read transaction.FilterRestoreReader) (map[string]policygroup.StoredDataset, error) {

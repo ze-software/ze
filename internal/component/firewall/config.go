@@ -16,10 +16,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dscp"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -550,6 +552,28 @@ func parseNonAddressWhenBlock(m map[string]any, groups policygroup.Lookup, table
 			return nil, fmt.Errorf("output-interface: %w", err)
 		}
 		matches = append(matches, match)
+	}
+
+	if raw, present := m["input-network-instance"]; present {
+		v, ok := raw.(string)
+		if !ok {
+			return nil, errors.New("input-network-instance: non-empty instance name required")
+		}
+		if strings.TrimSpace(v) == "" {
+			return nil, errors.New("input-network-instance: non-empty instance name required")
+		}
+		matches = append(matches, MatchInputNetworkInstance{Name: v})
+	}
+
+	if raw, present := m["output-network-instance"]; present {
+		v, ok := raw.(string)
+		if !ok {
+			return nil, errors.New("output-network-instance: non-empty instance name required")
+		}
+		if strings.TrimSpace(v) == "" {
+			return nil, errors.New("output-network-instance: non-empty instance name required")
+		}
+		matches = append(matches, MatchOutputNetworkInstance{Name: v})
 	}
 
 	if v, ok := m["icmp-type"].(string); ok {
@@ -1859,3 +1883,96 @@ func ExtractGlobalOptions(data string) (map[string]string, error) {
 
 // Ensure slog is used (package has loggerPtr in backend.go).
 var _ = slog.Default
+
+func networkTopologyFromSections(networkSec, ifaceSec map[string]any) (NetworkTopology, bool, error) {
+	if len(networkSec) == 0 && len(ifaceSec) == 0 {
+		return NetworkTopology{}, false, nil
+	}
+	reg, err := ni.ParseMap(networkSec)
+	if err != nil {
+		return NetworkTopology{}, false, err
+	}
+	kinds, err := interfaceKindsFromSchema()
+	if err != nil {
+		return NetworkTopology{}, false, err
+	}
+	devices := ni.InterfaceDevices(ifaceSec, kinds)
+	named := reg.Named()
+	instances := make([]NetworkInstanceTopology, 0, len(named))
+	for _, inst := range named {
+		members := resolveTopologyDevices(inst.Interfaces, devices)
+		instances = append(instances, NetworkInstanceTopology{
+			Name:    inst.Name,
+			TableID: inst.TableID,
+			Members: members,
+		})
+	}
+	unassigned := ni.UnassignedInterfaces(reg, ifaceSec, kinds)
+	defaultIfaces := resolveTopologyDevices(unassigned, devices)
+	if len(instances) == 0 && len(defaultIfaces) == 0 {
+		return NetworkTopology{}, false, nil
+	}
+	return NetworkTopology{
+		Instances:         instances,
+		DefaultInterfaces: defaultIfaces,
+	}, true, nil
+}
+
+func resolveTopologyDevices(ifaces []string, devices map[string]ni.InterfaceDevice) []string {
+	if len(ifaces) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(ifaces))
+	out := make([]string, 0, len(ifaces))
+	for _, name := range ifaces {
+		resolved := name
+		if dev, ok := devices[name]; ok && dev.Name != "" {
+			resolved = dev.Name
+		}
+		if resolved == "" {
+			continue
+		}
+		if _, ok := seen[resolved]; ok {
+			continue
+		}
+		seen[resolved] = struct{}{}
+		out = append(out, resolved)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func interfaceKindsFromSchema() ([]string, error) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return nil, err
+	}
+	node := schema.Get(configRootInterface)
+	if node == nil {
+		// Isolated non-interface unit tests may omit iface YANG registration.
+		return nil, nil
+	}
+	container, ok := node.(*config.ContainerNode)
+	if !ok {
+		return nil, fmt.Errorf("interface schema node is %T, want a container", node)
+	}
+	var kinds []string
+	for _, child := range container.Children() {
+		if container.Get(child).Kind() == config.NodeList {
+			kinds = append(kinds, child)
+		}
+	}
+	slices.Sort(kinds)
+	return kinds, nil
+}
+
+func attachTopologyToTables(tables []Table, topo *NetworkTopology) []Table {
+	if len(tables) == 0 {
+		return tables
+	}
+	cloned := CloneTables(tables)
+	for i := range cloned {
+		cloned[i].Topology = cloneNetworkTopology(topo)
+	}
+	return cloned
+}

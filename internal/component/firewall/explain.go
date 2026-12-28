@@ -482,6 +482,12 @@ func evalTermActions(state *traceState, chain *Chain, term *Term, step *TraceSte
 			step.Actions = append(step.Actions, tb.Reset().Str("flow-offload ").Str(a.FlowtableName).String())
 		case SetCtHelper:
 			step.Actions = append(step.Actions, tb.Reset().Str("set-ct-helper ").Str(a.Name).String())
+		case SetCtZone:
+			if a.Direction == CtZoneDirBoth {
+				step.Actions = append(step.Actions, tb.Reset().Str("ct zone set ").Uint16(a.Zone).String())
+			} else {
+				step.Actions = append(step.Actions, tb.Reset().Str("ct ").Str(a.Direction.String()).Str(" zone set ").Uint16(a.Zone).String())
+			}
 		case AddToGroup:
 			step.Actions = append(step.Actions, tb.Reset().Str("add-to-group @").Str(a.Group).Str(" field ").Str(a.Field).String())
 		case TProxy:
@@ -611,6 +617,12 @@ func evalMatch(m Match, query *TraceQuery, sets map[string]*Set) (matchOutcome, 
 	case MatchInputInterfaceKind:
 		return matchUnevaluated, tb.Reset().Str("unevaluated predicate: input-interface kind ").Str(v.Kind).
 			Str(" (a trace has the name of the interface, and not the kind of its device)").String()
+	case MatchInputNetworkInstance:
+		return matchUnevaluated, tb.Reset().Str("unevaluated predicate: input-network-instance ").Str(v.Name).
+			Str(" (a trace has the name of the interface, and not its network instance)").String()
+	case MatchOutputNetworkInstance:
+		return matchUnevaluated, tb.Reset().Str("unevaluated predicate: output-network-instance ").Str(v.Name).
+			Str(" (a trace has the name of the interface, and not its network instance)").String()
 	case MatchUnicast:
 		return matchUnevaluated, "unevaluated predicate: unicast"
 	case MatchIPsecTransform:

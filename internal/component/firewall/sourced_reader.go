@@ -356,7 +356,7 @@ func (r *sourcedReader) verifyCandidate(ctx context.Context, cfg *firewallConfig
 		return nil, nil, err
 	}
 	candidate := *cfg
-	candidate.Tables = parsed.Tables
+	candidate.Tables = attachTopologyToTables(parsed.Tables, cfg.Topology)
 	if err := validateConfiguredFirewallTables(&candidate); err != nil {
 		return nil, nil, err
 	}
@@ -428,7 +428,7 @@ func (r *sourcedReader) rollbackAndRestoreSnapshot(ctx context.Context, previous
 
 	prevTables := assembleDesiredFirewallTables(previous.StaticTables, snap.enforcedSourcedTables)
 	isConfigApply := previous.Configured || len(prevTables) > 0
-	err := applyEngineTables(prevTables, previous.HelperTables, previous.Helpers, keepAlways, isConfigApply)
+	err := applyEngineTables(prevTables, previous.HelperTables, previous.VRFConntrackTables, previous.Helpers, keepAlways, isConfigApply)
 	r.restoreSnapshotLocked(ctx, snap)
 	return err
 }
@@ -686,6 +686,7 @@ func (r *sourcedReader) runPassLocked(ctx context.Context, req sourcedPassReq) (
 		// All groups for this table have verified datasets: re-lower this table alone (R-8).
 		tbl, _, destTerms, exists, lowerErr := parseSingleTableFromData(cfg.RawData, meta.BareName, lookup, sourcedDatasetMap(candidateDatasets))
 		if lowerErr == nil && exists {
+			tbl.Topology = cloneNetworkTopology(cfg.Topology)
 			lowerErr = validateSingleSourcedTable(cfg.Backend, tbl)
 		}
 		if lowerErr != nil {
@@ -709,7 +710,7 @@ func (r *sourcedReader) runPassLocked(ctx context.Context, req sourcedPassReq) (
 
 	if needsApply {
 		desiredTables := assembleDesiredFirewallTables(cfg.StaticTables, nextTables)
-		err := applyEngineTables(desiredTables, cfg.HelperTables, cfg.Helpers, keepAccepted, false)
+		err := applyEngineTables(desiredTables, cfg.HelperTables, cfg.VRFConntrackTables, cfg.Helpers, keepAccepted, false)
 		if errors.Is(err, errTableRestoreOwnsBackend) {
 			// Not a failure of these tables, so nothing is reported. The caller
 			// tries again: the restore can go back to the tables from before this

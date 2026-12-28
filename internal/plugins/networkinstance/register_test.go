@@ -21,6 +21,13 @@ func TestNetworkInstanceNeedsTheInterfaceComponent(t *testing.T) {
 	reg := registry.LookupWithoutYANG(pluginName)
 	require.NotNil(t, reg)
 	assert.Contains(t, reg.Dependencies, interfaceSection)
+	assert.Contains(t, reg.OptionalDependencies, "firewall")
+	require.NotEmpty(t, reg.ConfigNeeds)
+	assert.Contains(t, reg.ConfigNeeds, registry.ConfigNeed{
+		Path:      []string{"network", "instance"},
+		Value:     registry.AnyValue,
+		Providers: []string{"firewall"},
+	})
 }
 
 // VALIDATES: the registered `show network instance` completes its one argument with

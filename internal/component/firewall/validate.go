@@ -246,6 +246,14 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		if err := validateInterfaceName(tbl, ch, term, "output-interface", v.Name); err != nil {
 			return err
 		}
+	case MatchInputNetworkInstance:
+		if err := validateNetworkInstanceMatch(tbl, ch, term, "input-network-instance", v.Name, true); err != nil {
+			return err
+		}
+	case MatchOutputNetworkInstance:
+		if err := validateNetworkInstanceMatch(tbl, ch, term, "output-network-instance", v.Name, false); err != nil {
+			return err
+		}
 	case MatchDSCP:
 		// DSCP lives in the IPv4 TOS byte (offset 1 of the network
 		// header). Lowering is IPv4-only; in ip6/arp/bridge/netdev
@@ -714,6 +722,19 @@ func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains map[stri
 			return fmt.Errorf("table %q chain %q term %q: assigns unknown ct helper %q",
 				tbl.OperatorName(), ch.Name, term.Name, v.Name)
 		}
+	case SetCtZone:
+		if !isIPTableFamily(tbl.Family) {
+			return fmt.Errorf("table %q chain %q term %q: ct zone set requires family ip, ip6, or inet (got %s)",
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
+		}
+		if v.Zone == 0 {
+			return fmt.Errorf("table %q chain %q term %q: ct zone must be non-zero",
+				tbl.OperatorName(), ch.Name, term.Name)
+		}
+		if !v.Direction.Valid() {
+			return fmt.Errorf("table %q chain %q term %q: invalid ct zone direction %d",
+				tbl.OperatorName(), ch.Name, term.Name, v.Direction)
+		}
 	case Counter:
 		if v.Name != "" {
 			return fmt.Errorf("table %q chain %q term %q: named counter %q not yet supported; omit the name for an anonymous counter",
@@ -1140,4 +1161,112 @@ func tableHasCtHelper(tbl *Table, name string) bool {
 		}
 	}
 	return false
+}
+
+func validateNetworkInstanceMatch(tbl *Table, ch *Chain, term *Term, leaf, instanceName string, isInput bool) error {
+	var tb textbuf.Buffer
+	table := tbl.OperatorName()
+	editTerm := tb.Str("edit firewall table ").Str(table).Str(" chain ").Str(ch.Name).Str(" term ").Str(term.Name).String()
+
+	if strings.TrimSpace(instanceName) == "" {
+		return opererr.New(
+			tb.Reset().Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+				Str(": ").Str(leaf).Str(" requires a network instance name").String(),
+			"Specify \"default\" or a configured network instance name.",
+			editTerm,
+		)
+	}
+	if !tbl.Topology.HasInstance(instanceName) {
+		return opererr.New(
+			tb.Reset().Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+				Str(": ").Str(leaf).Str(" ").Quoted(instanceName).Str(" names an unknown network instance").String(),
+			unknownNetworkInstanceWhy(tbl.Topology),
+			tb.Reset().Str("set network instance ").Str(instanceName).Str(" table <id>").String(),
+		)
+	}
+
+	allowed := outputNetworkInstanceHookAllowed
+	allowedDesc := "forward, output, postrouting, or egress"
+	if isInput {
+		allowed = inputNetworkInstanceHookAllowed
+		allowedDesc = "ingress, prerouting, input, or forward"
+	}
+	if base := incompatibleHookBase(tbl, ch, allowed); base != nil {
+		problem := tb.Reset().Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+			Str(" cannot use ").Str(leaf).String()
+		if ch.IsBase {
+			return opererr.New(
+				problem,
+				tb.Reset().Str("Hook ").Str(base.Hook.String()).Str(" cannot match ").Str(leaf).
+					Str("; ").Str(leaf).Str(" is allowed only on ").Str(allowedDesc).Str(" hooks.").String(),
+				editTerm,
+			)
+		}
+		return opererr.New(
+			problem,
+			tb.Reset().Str("Base chain ").Quoted(base.Name).Str(" at hook ").Str(base.Hook.String()).
+				Str(" reaches chain ").Quoted(ch.Name).Str(" through jump or goto; ").
+				Str(leaf).Str(" is allowed only on ").Str(allowedDesc).Str(" hooks.").String(),
+			editTerm,
+		)
+	}
+	return nil
+}
+
+func unknownNetworkInstanceWhy(topo *NetworkTopology) string {
+	var tb textbuf.Buffer
+	tb.Str("Configured network instances: default")
+	if topo != nil {
+		for i := range topo.Instances {
+			tb.Str(", ").Str(topo.Instances[i].Name)
+		}
+	}
+	tb.Byte('.')
+	return tb.String()
+}
+
+func inputNetworkInstanceHookAllowed(h ChainHook) bool {
+	switch h {
+	case HookIngress, HookPrerouting, HookInput, HookForward:
+		return true
+	case chainHookUnknown, HookOutput, HookPostrouting, HookEgress:
+		return false
+	}
+	return false
+}
+
+func outputNetworkInstanceHookAllowed(h ChainHook) bool {
+	switch h {
+	case HookForward, HookOutput, HookPostrouting, HookEgress:
+		return true
+	case chainHookUnknown, HookIngress, HookPrerouting, HookInput:
+		return false
+	}
+	return false
+}
+
+func incompatibleHookBase(tbl *Table, ch *Chain, allowed func(ChainHook) bool) *Chain {
+	if ch.IsBase {
+		if !allowed(ch.Hook) {
+			return ch
+		}
+		return nil
+	}
+	byName := make(map[string]*Chain, len(tbl.Chains))
+	for i := range tbl.Chains {
+		byName[tbl.Chains[i].Name] = &tbl.Chains[i]
+	}
+	for i := range tbl.Chains {
+		base := &tbl.Chains[i]
+		if !base.IsBase {
+			continue
+		}
+		if allowed(base.Hook) {
+			continue
+		}
+		if chainReaches(byName, base, ch.Name) {
+			return base
+		}
+	}
+	return nil
 }
