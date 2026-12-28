@@ -48,7 +48,7 @@ func goldenSpecDashboard(t *testing.T) golden.Spec {
 	device := dashboardRequest(t, newDashboardSource(), pathDevice)
 	offline := dashboardRequest(t, newDashboardSource(), pathDashboardOffline)
 
-	lines, err := NeedsAttention(estateScope.views, newDashboardSource().rollouts)
+	lines, err := NeedsAttention(estateScope.views, Given(newDashboardSource().rollouts))
 	require.NoError(t, err)
 
 	busiest, err := busiestCardView(estate, estateScope, CardView{Title: titleBusiest, Span: 4})

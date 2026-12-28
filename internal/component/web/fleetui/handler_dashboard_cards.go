@@ -168,14 +168,23 @@ func configStateInfo(state ConfigState) string {
 }
 
 // dashboardSoftwareCard is the Software card: a donut of the scope's devices
-// by software version.
+// by software version. While the inventory-health part gives no answer, the card
+// holds its state in place of the donut, so it counts no device as not reported
+// and links to no version, a filter the devices table would refuse.
 func dashboardSoftwareCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
+	if missing := deviceFromInventory.missing(scope.views); missing != nil {
+		frame.TitleHref = scope.tab(dashTabDevices, "").String()
+
+		return dashboardNote(DashboardNoteView{Card: frame, Missing: missing}), nil
+	}
+
 	return DonutCard(softwareCardView(scope, frame)), nil
 }
 
 // softwareCardView answers the Software card: the newest versions each on
 // their own, then the older ones together, then the devices that reported
-// none. A version segment has a chart color, as a version is not a state.
+// none. A version segment has a chart color, as a version is not a state. The
+// inventory-health part MUST have answered, which dashboardSoftwareCard asks.
 func softwareCardView(scope *dashboardScope, frame CardView) DonutCardView {
 	counts := CountByVersion(scope.views)
 
@@ -232,19 +241,17 @@ func dashboardEstateCard(_ context.Context, request *PageRequest, scope *dashboa
 // card: devices, sites, BGP peers up (established) of those configured, and
 // open alarms. The caption is short so it holds on one line and the two by
 // two grid keeps its baselines. The peers live on each device's routing tab, so
-// their figure links nowhere. While the alarms are missing, their figure holds
-// their state.
+// their figure links nowhere. A figure whose part gave no answer holds the state
+// of the part.
 func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
-	alarms, _ := scope.alarms.Value()
-	figures := Figures(scope.views, alarms, dashboardSiteKey)
-	open := scope.alarms.Shown(func([]Alarm) string { return strconv.Itoa(figures.AlarmsOpen) })
+	figures := Figures(scope.views, scope.alarms, dashboardSiteKey)
 	labels := Address{Kind: ObjectAdmin, Tab: dashTabLabels, View: linkView(request)}
 
 	return []FigureView{
 		{Caption: titleDevices, Value: Own(strconv.Itoa(figures.Devices)), Href: scope.tab(dashTabDevices, "").String()},
 		{Caption: "Sites", Value: Own(strconv.Itoa(figures.Sites)), Href: labels.String()},
 		peersUpFigure(&figures),
-		{Caption: wordOpenAlarms, Value: open, Href: scope.alarmsHref()},
+		{Caption: wordOpenAlarms, Value: figures.AlarmsOpen.Shown(strconv.Itoa), Href: scope.alarmsHref()},
 	}
 }
 
@@ -375,49 +382,51 @@ func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView)
 
 // dashboardAttentionCard is the Needs attention card. The estate counts the
 // paused rollouts too; a rollout belongs to no group, so a group counts its
-// devices only. While the rollouts are missing, the first line names the paused
-// rollouts and holds their state, and the lines about devices stay.
+// devices only. A condition whose part gave no answer has a line that names it
+// and holds the state of the part, after the lines that are counted.
 func dashboardAttentionCard(ctx context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
-	held := Given([]Rollout{})
+	rollouts := Given([]Rollout{})
 	if scope.object.Kind == ObjectEstate {
-		held = partFact(ctx, request.Source.RolloutPart, partRollout, RolloutPart.Rollouts)
+		rollouts = partFact(ctx, request.Source.RolloutPart, partRollout, RolloutPart.Rollouts)
 	}
-	rollouts, _ := held.Value()
 
 	lines, err := NeedsAttention(scope.views, rollouts)
 	if err != nil {
 		return nil, err
 	}
 
-	view := attentionCardView(scope, lines, frame)
-	if missing := held.missing(); missing != nil {
-		view.Lines = slices.Insert(view.Lines, 0, DashboardLineView{
-			Text: AttentionRolloutPaused.String(), Href: scope.tab(dashTabRollouts, "").String(), Missing: missing,
-		})
-	}
-
-	return dashboardAttention(view), nil
+	return dashboardAttention(attentionCardView(scope, lines, frame)), nil
 }
 
 // attentionCardView answers the Needs attention card: each line links to the
 // view its filter keeps, the rollouts table for the paused rollouts and the
-// devices table of the scope for the others.
+// devices table of the scope for the others. A line with no filter links to
+// the whole table: it has no count, or no filter can hold what it counts. The
+// good news of a group says nothing of rollouts, because its card does not ask
+// for them.
 func attentionCardView(scope *dashboardScope, lines []AttentionLine, frame CardView) DashboardAttentionView {
 	views := make([]DashboardLineView, 0, len(lines))
-	for _, line := range lines {
+	for index := range lines {
+		line := &lines[index]
 		href := scope.tab(dashTabDevices, line.Filter).String()
 		if line.Kind == AttentionRolloutPaused {
 			href = scope.tab(dashTabRollouts, line.Filter).String()
 		}
-		views = append(views, DashboardLineView{Count: line.Count, Text: line.Kind.String(), Href: href})
+		count, _ := line.Count.Value()
+		views = append(views, DashboardLineView{Count: count, Text: line.Kind.String(), Href: href, Missing: line.Count.missing()})
 	}
 
 	frame.TitleHref = scope.tab(dashTabDevices, "").String()
 
+	waits := "No device waits for an operator."
+	if scope.object.Kind == ObjectEstate {
+		waits = "No device and no rollout waits for an operator."
+	}
+
 	return DashboardAttentionView{
 		Card:  frame,
 		Lines: views,
-		Empty: GoodNewsView{First: "Nothing needs attention.", Second: "No device and no rollout waits for an operator."},
+		Empty: GoodNewsView{First: "Nothing needs attention.", Second: waits},
 	}
 }
 

@@ -2,7 +2,11 @@ package fleetui
 
 import (
 	"cmp"
+	"context"
+	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -160,9 +164,44 @@ func sign(order int) int {
 // with no sample counted among those the peers cover.
 func TestEstateFigures(t *testing.T) {
 	assert.Equal(t, EstateFigures{
-		Devices: 7, Connected: 6, Sites: 2, AlarmsOpen: 3,
+		Devices: 7, Connected: 6, Sites: 2, AlarmsOpen: Given(3),
 		Peers: Given(PeerFigures{Established: 10, Configured: 12, Devices: 5}),
-	}, Figures(testViews(), testAlarms(), "site"))
+	}, Figures(testViews(), Given(testAlarms()), "site"))
+}
+
+// TestEstateFiguresKeepMissingParts reads the figures while the activity part
+// and the latest-sample part are left out, fail and refuse the account.
+//
+// VALIDATES: the open alarms and the peers hold the state of their own part, in
+// the whole words of it, and the figures of the estate part stay.
+// PREVENTS: a 0 beside "Open alarms" or "Peers up" that nobody counted.
+func TestEstateFiguresKeepMissingParts(t *testing.T) {
+	activity := map[string]ActivityPart{"left out": nil, "failing": failingActivity{}, "refusing": refusingActivity{}}
+	activityWords := map[string]string{
+		"left out": wordNotAvailable, "failing": failingActivityWords, "refusing": refusedActivityWords,
+	}
+
+	for _, tc := range withoutSamples {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := partsOf(newTestSource())
+			parts.ActivityPart, parts.LatestSamplePart = activity[tc.name], tc.part
+			snapshot, err := ReadSnapshot(t.Context(), parts)
+			require.NoError(t, err)
+
+			figures := Figures(snapshot.Views, snapshot.Alarms, "site")
+			assert.Equal(t, []int{7, 6, 2}, []int{figures.Devices, figures.Connected, figures.Sites})
+
+			_, given := figures.AlarmsOpen.Value()
+			assert.False(t, given, "nobody counted the alarms")
+			require.NotNil(t, figures.AlarmsOpen.missing())
+			assert.Contains(t, figures.AlarmsOpen.missing().Words(), activityWords[tc.name])
+
+			_, given = figures.Peers.Value()
+			assert.False(t, given, "nobody counted the peers")
+			require.NotNil(t, figures.Peers.missing())
+			assert.Contains(t, figures.Peers.missing().Words(), tc.words)
+		})
+	}
 }
 
 // TestNeedsAttention reads the lines of the Needs attention card over the
@@ -179,16 +218,162 @@ func TestNeedsAttention(t *testing.T) {
 		{Name: "core-refresh", State: RolloutStateComplete},
 	}
 
-	lines, err := NeedsAttention(testViews(), rollouts)
+	lines, err := NeedsAttention(testViews(), Given(rollouts))
 	require.NoError(t, err)
 
 	assert.Equal(t, []AttentionLine{
-		{Kind: AttentionRolloutPaused, Count: 1, Filter: "state:paused"},
-		{Kind: AttentionDeviceDiverged, Count: 1, Filter: "state:diverged"},
-		{Kind: AttentionConfigRejected, Count: 1, Filter: "config:rejected"},
-		{Kind: AttentionOfflineLong, Count: 1, Filter: "state:offline last-seen:>24h"},
-		{Kind: AttentionSoftwareBehind, Count: 1, Filter: "version:1.3.9"},
+		{Kind: AttentionRolloutPaused, Count: Given(1), Filter: "state:paused"},
+		{Kind: AttentionDeviceDiverged, Count: Given(1), Filter: "state:diverged"},
+		{Kind: AttentionConfigRejected, Count: Given(1), Filter: "config:rejected"},
+		{Kind: AttentionOfflineLong, Count: Given(1), Filter: "state:offline last-seen:>24h"},
+		{Kind: AttentionSoftwareBehind, Count: Given(1), Filter: "version:1.3.9"},
 	}, lines)
+}
+
+// refusingRollouts is a rollout part that refuses the account the list.
+type refusingRollouts struct{ RolloutPart }
+
+func (refusingRollouts) Rollouts(context.Context) ([]Rollout, error) {
+	return nil, refusingPart(refusedRolloutWords)
+}
+
+// refusedRolloutWords is the problem refusingRollouts answers.
+const refusedRolloutWords = "Your authorization profile does not allow reading the rollouts."
+
+// TestAttentionCardNamesPartsNotAsked draws the Needs attention card of the
+// estate and of a group while the inventory-health part, the rollout part and
+// both are left out, fail and refuse the account.
+//
+// VALIDATES: the card draws the lines it can count, then one line for each
+// condition whose part gave no answer. That line names the condition, holds the
+// whole state of the part, has no count and links to the whole table. A group
+// that needs nothing else has that line in place of the good news, and does not
+// name the rollouts, which no group has.
+// PREVENTS: a card that loses its line about old software, or says that nothing
+// needs attention, because nobody could read the versions, and a link the devices
+// table refuses.
+func TestAttentionCardNamesPartsNotAsked(t *testing.T) {
+	const good = "Nothing needs attention"
+
+	software, paused := AttentionSoftwareBehind.String(), AttentionRolloutPaused.String()
+	counted := []string{
+		"1 " + AttentionDeviceDiverged.String(), "1 " + AttentionConfigRejected.String(), "1 " + AttentionOfflineLong.String(),
+	}
+
+	whole := partsOf(newDashboardSource())
+	full := sampledText(inventoryCard(t, whole, pathEstate, cardAttention))
+	requireAll(t, full, append(counted, "1 "+paused, "1 "+software)...)
+	require.Contains(t, inventoryCard(t, whole, pathDashboardGroup, cardAttention), good)
+
+	rolloutParts := map[string]RolloutPart{"left out": nil, "failing": failingRollouts{}, "refusing": refusingRollouts{}}
+	rolloutWords := map[string]string{
+		"left out": "Not available on this hub yet.",
+		"failing":  failingRolloutWords + " The store is closed. Fix: ze show doctor",
+		"refusing": refusedRolloutWords + " The hub denied the command. Fix: ask an administrator",
+	}
+
+	for _, tc := range withoutInventory {
+		softwareLine := software + " " + tc.words
+		pausedLine := paused + " " + rolloutWords[tc.name]
+
+		for _, set := range []struct {
+			name                 string
+			noVersions, noPaused bool
+			counted, missing     []string
+		}{
+			{name: "inventory", noVersions: true, counted: []string{"1 " + paused}, missing: []string{softwareLine}},
+			{name: "rollouts", noPaused: true, counted: []string{"1 " + software}, missing: []string{pausedLine}},
+			{name: "both", noVersions: true, noPaused: true, missing: []string{pausedLine, softwareLine}},
+		} {
+			t.Run(tc.name+"/"+set.name, func(t *testing.T) {
+				parts := partsOf(newDashboardSource())
+				if set.noVersions {
+					parts.InventoryHealthPart = tc.part
+				}
+				if set.noPaused {
+					parts.RolloutPart = rolloutParts[tc.name]
+				}
+
+				body := inventoryCard(t, parts, pathEstate, cardAttention)
+				text := sampledText(body)
+				assert.NotContains(t, body, good)
+
+				last := 0
+				for _, line := range slices.Concat(counted, set.counted) {
+					require.Contains(t, text, line)
+					last = max(last, strings.Index(text, line))
+				}
+				for _, line := range set.missing {
+					require.Contains(t, text, line)
+					assert.Greater(t, strings.Index(text, line), last, "%q comes after every counted line", line)
+				}
+				assert.Equal(t, len(counted)+len(set.counted), strings.Count(body, "fleet-dashboard-line-count"),
+					"a line nobody counted has no count")
+				if set.noVersions {
+					assert.Contains(t, body, tc.class)
+					assert.NotContains(t, body, "version%3A", "the devices table refuses the term")
+				}
+
+				group := inventoryCard(t, parts, pathDashboardGroup, cardAttention)
+				assert.NotContains(t, group, paused, "a group has no rollout")
+				if !set.noVersions {
+					assert.Contains(t, group, good)
+
+					return
+				}
+				assert.NotContains(t, group, good)
+				assert.Contains(t, sampledText(group), softwareLine)
+				assert.NotContains(t, group, "fleet-dashboard-line-count")
+				assert.NotContains(t, group, "version%3A")
+			})
+		}
+	}
+}
+
+// TestAttentionGoodNewsOfAGroup draws the Needs attention card of a group that
+// needs nothing, and of an estate that needs nothing.
+//
+// VALIDATES: the card of a group speaks of its devices only, and the card of the
+// estate of the rollouts too.
+// PREVENTS: a group whose card says that no rollout waits, which it never asked.
+func TestAttentionGoodNewsOfAGroup(t *testing.T) {
+	good := func(target string) string {
+		scope := dashboardScopeFor(t, dashboardRequest(t, newDashboardSource(), target))
+
+		return attentionCardView(scope, nil, CardView{Title: titleAttention}).Empty.Second
+	}
+
+	assert.Equal(t, "No device waits for an operator.", good(pathDashboardGroup))
+	assert.Equal(t, "No device and no rollout waits for an operator.", good(pathEstate))
+}
+
+// TestDevicesKeptRefusesAMissingPart counts the devices a filter keeps while the
+// inventory-health part gives no answer.
+//
+// VALIDATES: a term over the part is refused, and a term over another one is
+// counted.
+// PREVENTS: a line of the Needs attention card that reads a missing version as a
+// match of nothing, and vanishes.
+func TestDevicesKeptRefusesAMissingPart(t *testing.T) {
+	kept, err := devicesKept(testViews(), "version:1.3.9")
+	require.NoError(t, err)
+	assert.Equal(t, 1, kept)
+
+	for _, tc := range withoutInventory {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := partsOf(newTestSource())
+			parts.InventoryHealthPart = tc.part
+			snapshot, err := ReadSnapshot(t.Context(), parts)
+			require.NoError(t, err)
+
+			_, err = devicesKept(snapshot.Views, "version:1.3.9")
+			require.ErrorIs(t, err, ErrFilterRefused)
+
+			kept, err := devicesKept(snapshot.Views, "state:diverged")
+			require.NoError(t, err)
+			assert.Equal(t, 1, kept)
+		})
+	}
 }
 
 // TestNeedsAttentionCountsEqualTheirFilters applies the filter of each device
@@ -197,12 +382,79 @@ func TestNeedsAttention(t *testing.T) {
 // VALIDATES: the count of a line is the number of rows its filter keeps.
 // PREVENTS: a Needs attention line that leads to a table of another length.
 func TestNeedsAttentionCountsEqualTheirFilters(t *testing.T) {
-	lines, err := NeedsAttention(testViews(), nil)
+	lines, err := NeedsAttention(testViews(), Given([]Rollout{}))
 	require.NoError(t, err)
 	require.Len(t, lines, 4)
 
 	for _, line := range lines {
-		assert.Len(t, filterNames(t, line.Filter), line.Count, line.Kind.String())
+		count, given := line.Count.Value()
+		require.True(t, given, line.Kind.String())
+		assert.Len(t, filterNames(t, line.Filter), count, line.Kind.String())
+	}
+}
+
+// viewsWithOldVersions answers one device for each of versions, after two that run
+// newer ones, so each of versions is more than one version behind.
+func viewsWithOldVersions(versions ...string) []DeviceView {
+	names := append([]string{"9.2", "9.1"}, versions...)
+	views := make([]DeviceView, 0, len(names))
+	for _, version := range names {
+		view := testViews()[0]
+		view.Device.Inventory.SoftwareVersion = Given(version)
+		views = append(views, view)
+	}
+
+	return views
+}
+
+// TestNeedsAttentionOverVersionsNoFilterHolds counts old software whose versions
+// the filter grammar cannot carry, and more versions than one filter can name.
+//
+// VALIDATES: the line about old software counts its devices whatever text they
+// report as a version. It has a filter only when the devices table accepts it, and
+// the same holds for the links of the Software card.
+// PREVENTS: one device whose version holds a space hiding the line for every other
+// device, or one whose version reads as an unknown field taking the whole card
+// away, and with it the diverged and the offline devices.
+func TestNeedsAttentionOverVersionsNoFilterHolds(t *testing.T) {
+	many := make([]string, 0, 60)
+	for index := range 60 {
+		many = append(many, "1."+strconv.Itoa(index)+"-build-20261228")
+	}
+
+	for _, tc := range []struct {
+		name     string
+		versions []string
+		filter   string
+	}{
+		{"versions the grammar carries", []string{"1.2", "1.1"}, "version:1.2,1.1"},
+		{"a space", []string{"1.2", "1.0 beta"}, ""},
+		{"a space and a colon", []string{"1.2", "1.0 x:y"}, ""},
+		{"a comma", []string{"1.2", "1.0,1.1"}, ""},
+		{"more than one filter holds", many, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			views := viewsWithOldVersions(tc.versions...)
+
+			lines, err := NeedsAttention(views, Given([]Rollout{}))
+			require.NoError(t, err)
+			assert.Equal(t, []AttentionLine{
+				{Kind: AttentionSoftwareBehind, Count: Given(len(tc.versions)), Filter: tc.filter},
+			}, lines)
+
+			scope := &dashboardScope{object: Address{Kind: ObjectEstate}, views: views}
+			for _, count := range CountByVersion(views) {
+				href := softwareHref(scope, count)
+				if href == "" {
+					continue
+				}
+				link, err := url.Parse(href)
+				require.NoError(t, err)
+				kept, err := devicesKept(views, link.Query().Get(paramFilter))
+				require.NoError(t, err)
+				assert.Equal(t, count.Count, kept, href)
+			}
+		})
 	}
 }
 
@@ -212,7 +464,7 @@ func TestNeedsAttentionCountsEqualTheirFilters(t *testing.T) {
 // VALIDATES: a condition that holds for nothing has no line.
 // PREVENTS: a card listing zero counts as things to do.
 func TestNeedsAttentionIsEmptyForAHealthyEstate(t *testing.T) {
-	lines, err := NeedsAttention(testViews()[:2], nil)
+	lines, err := NeedsAttention(testViews()[:2], Given([]Rollout{}))
 	require.NoError(t, err)
 
 	assert.Empty(t, lines)
@@ -232,11 +484,11 @@ func TestOfflineLongBoundary(t *testing.T) {
 		return DeriveDevices([]Device{device}, Given([]Alarm{}), Given([]Task{}), testNow)
 	}
 
-	recent, err := NeedsAttention(offlineFor(OfflineLongAfter-time.Minute), nil)
+	recent, err := NeedsAttention(offlineFor(OfflineLongAfter-time.Minute), Given([]Rollout{}))
 	require.NoError(t, err)
 	assert.Empty(t, recent)
 
-	long, err := NeedsAttention(offlineFor(OfflineLongAfter+time.Minute), nil)
+	long, err := NeedsAttention(offlineFor(OfflineLongAfter+time.Minute), Given([]Rollout{}))
 	require.NoError(t, err)
 	require.Len(t, long, 1)
 	assert.Equal(t, AttentionOfflineLong, long[0].Kind)

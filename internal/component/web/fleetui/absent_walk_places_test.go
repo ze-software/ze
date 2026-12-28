@@ -19,11 +19,10 @@ import (
 )
 
 // walkKind is the kind of a place. Its text starts the name of the place, and
-// an open entry and an exemption name kinds.
+// an exemption names a kind.
 type walkKind string
 
-// The kinds of place. An entry of the open list that names kinds names the
-// level, the figure, the menu, the sort or the filter.
+// The kinds of place.
 const (
 	walkPage      walkKind = "page"
 	walkTitle     walkKind = "title"

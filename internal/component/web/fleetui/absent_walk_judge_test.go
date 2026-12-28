@@ -1,18 +1,14 @@
 // Design: docs/architecture/fleet-interface.md -- how the registry walk judges an answer without one part
-// Related: absent_walk_test.go -- the walk, its open list and its exemption table
+// Related: absent_walk_test.go -- the walk and its exemption table
 // Related: absent_walk_places_test.go -- the places and the regions of an answer
 
 package fleetui_test
 
 import (
 	"maps"
-	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/ze-software/ze/internal/component/web/fleetui"
 )
 
 // judge compares one answer without part, got, with those of the two whole
@@ -27,7 +23,7 @@ func (walk *absentWalk) judge(part, run string, second, got *walkAnswer) (findin
 		if answer.problem != "" {
 			// The answer has none of its places: one finding stands for all.
 			return []walkFinding{{
-				part: part, run: run, address: got.address, kind: walk.refusedKind(answer), problem: answer.problem,
+				part: part, run: run, address: got.address, problem: answer.problem,
 			}}, slices.Collect(maps.Keys(first.places))
 		}
 	}
@@ -68,7 +64,7 @@ func (walk *absentWalk) judge(part, run string, second, got *walkAnswer) (findin
 			continue
 		}
 		findings = append(findings, walkFinding{
-			part: part, run: run, address: got.address, place: name, kind: kind,
+			part: part, run: run, address: got.address, place: name,
 			problem: problem + "\n  whole:   " + walkBrief(first.places[name].content) +
 				"\n  without: " + walkBrief(got.places[at].content),
 		})
@@ -139,7 +135,7 @@ func (walk *absentWalk) drawnMarks(part, run string, second, got *walkAnswer) (f
 		for name, place := range got.places {
 			if place.kind == row.kind {
 				findings = append(findings, walkFinding{
-					part: part, run: run, address: got.address, place: name, kind: row.kind,
+					part: part, run: run, address: got.address, place: name,
 					problem: "the mark is drawn without the part: " + walkBrief(place.content),
 				})
 			}
@@ -147,27 +143,6 @@ func (walk *absentWalk) drawnMarks(part, run string, second, got *walkAnswer) (f
 	}
 
 	return findings, kinds
-}
-
-// refusedKind answers the kind an open entry sets a refused answer aside by. A
-// node of a tree level that the hub does not find is the level, and any other
-// refusal has no kind, so no entry covers it.
-func (walk *absentWalk) refusedKind(answer *walkAnswer) walkKind {
-	if answer.status != http.StatusNotFound {
-		return ""
-	}
-	target, err := url.Parse(answer.address)
-	if err != nil {
-		return ""
-	}
-	page, held := walkPageOf(target)
-	if held && slices.ContainsFunc(page.Group, func(level fleetui.GroupLevel) bool {
-		return slices.Contains(walk.registry.Levels, level.Key)
-	}) {
-		return walkLevel
-	}
-
-	return ""
 }
 
 // excuses reports whether a row of the exemption table excuses a place that

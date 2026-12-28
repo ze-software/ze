@@ -116,7 +116,9 @@ type VersionCount struct {
 // CountByVersion counts the devices of views by software version: the
 // newest VersionsNamedMax versions each on their own, newest first, then the
 // older versions together, then the devices that have reported none. A
-// bucket that holds no device is left out.
+// bucket that holds no device is left out. A caller MUST ask first whether the
+// inventory-health part answered (deviceFromInventory): without it every device
+// would be counted as one that reported no version.
 func CountByVersion(views []DeviceView) []VersionCount {
 	perVersion := make(map[string]int)
 	unreported := 0
@@ -322,8 +324,9 @@ type EstateFigures struct {
 	// It is not reported when no device's does, and holds the state of the
 	// latest-sample part when that gave no answer.
 	Peers Fact[PeerFigures]
-	// AlarmsOpen counts the open alarms given.
-	AlarmsOpen int
+	// AlarmsOpen counts the open alarms, or holds the state of the activity part
+	// when that gave no answer.
+	AlarmsOpen Fact[int]
 }
 
 // PeerFigures is the BGP peers of several devices, counted over those whose
@@ -362,9 +365,14 @@ func (peers *PeerFigures) add(latest *LatestSample) {
 
 // Figures answers the figures of the Estate card over views and the open
 // alarms of the same scope. siteKey is the label key whose values are the
-// sites.
-func Figures(views []DeviceView, alarms []Alarm, siteKey string) EstateFigures {
-	figures := EstateFigures{Devices: len(views), AlarmsOpen: len(alarms)}
+// sites. A figure that reads a part which gave no answer holds the state of the
+// part. The devices, the connected ones and the sites are facts of the estate
+// part, which always answered.
+func Figures(views []DeviceView, alarms Fact[[]Alarm], siteKey string) EstateFigures {
+	figures := EstateFigures{
+		Devices:    len(views),
+		AlarmsOpen: factOf(alarms, func(open []Alarm) int { return len(open) }),
+	}
 
 	var peers PeerFigures
 	sites := make(map[string]struct{})
@@ -421,7 +429,7 @@ const (
 	// OfflineLongAfter.
 	AttentionOfflineLong
 	// AttentionSoftwareBehind is a device more than one software version
-	// behind the newest in the estate.
+	// behind the newest of the scope: the estate, or the group of the card.
 	AttentionSoftwareBehind
 )
 
@@ -438,28 +446,33 @@ func (kind AttentionKind) String() string {
 
 // AttentionLine is one line of the Needs attention card.
 type AttentionLine struct {
-	Kind  AttentionKind
-	Count int
+	Kind AttentionKind
+	// Count is above zero, or holds the state of the part the line reads when
+	// that gave no answer. The line then has no filter, because the hub would
+	// refuse it.
+	Count Fact[int]
 	// Filter is the filter of the line's link: over the devices table for a
 	// line about devices, over the rollouts table for the paused rollouts.
-	// The count is the number of rows that filter keeps.
+	// The count is the number of rows that filter keeps. Empty is the whole
+	// table: the line has no count, or no filter can hold what it counts.
 	Filter string
 }
 
-// NeedsAttention answers the lines of the Needs attention card over views
-// and the rollouts of the hub. A condition that holds for nothing has no
-// line. Each device line is counted by applying the filter its link carries,
-// so the count and the rows behind it cannot differ.
-func NeedsAttention(views []DeviceView, rollouts []Rollout) ([]AttentionLine, error) {
+// NeedsAttention answers the lines of the Needs attention card over views and
+// the rollouts of the hub: the lines it can count, then one for each condition
+// whose part gave no answer. A condition that holds for nothing has no line, so
+// no line at all says that every part answered and nothing needs attention. Each
+// device line is counted by applying the filter its link carries, so the count
+// and the rows behind it cannot differ. Only a line about versions that no filter
+// can hold (softwareBehind) is counted without one.
+func NeedsAttention(views []DeviceView, rollouts Fact[[]Rollout]) ([]AttentionLine, error) {
 	lines := make([]AttentionLine, 0, len(attentionWords))
+	untold := make([]AttentionLine, 0, len(attentionWords))
 
-	paused := 0
-	for index := range rollouts {
-		if rollouts[index].State == RolloutStatePaused {
-			paused++
-		}
-	}
-	if paused > 0 {
+	paused := factOf(rollouts, rolloutsPaused)
+	if count, given := paused.Value(); !given {
+		untold = append(untold, AttentionLine{Kind: AttentionRolloutPaused, Count: paused})
+	} else if count > 0 {
 		lines = append(lines, AttentionLine{
 			Kind:   AttentionRolloutPaused,
 			Count:  paused,
@@ -472,27 +485,77 @@ func NeedsAttention(views []DeviceView, rollouts []Rollout) ([]AttentionLine, er
 		{Kind: AttentionConfigRejected, Filter: fieldConfig + filterFieldSeparator + ConfigStateRejected.Key()},
 		{Kind: AttentionOfflineLong, Filter: offlineLongFilter()},
 	}
-	if behind := versionsBehind(views); len(behind) > 0 {
-		deviceLines = append(deviceLines, AttentionLine{
-			Kind:   AttentionSoftwareBehind,
-			Filter: textbuf.New().Str(fieldVersion).Str(filterFieldSeparator).Join(behind, filterListSeparator).Slice(),
-		})
+	if state, unanswered := deviceFromInventory.unanswered(views); unanswered {
+		untold = append(untold, AttentionLine{Kind: AttentionSoftwareBehind, Count: stateOf[int](state)})
+	} else if behind, held := softwareBehind(views); held {
+		deviceLines = append(deviceLines, behind)
 	}
 
-	labelKeys := LabelKeys(views)
-	for _, line := range deviceLines {
-		filter, err := DeviceFilters().Parse(line.Filter, labelKeys)
+	for index := range deviceLines {
+		line := &deviceLines[index]
+		if line.Filter == "" {
+			lines = append(lines, *line)
+			continue
+		}
+		kept, err := devicesKept(views, line.Filter)
 		if err != nil {
 			return nil, err
 		}
-
-		line.Count = len(filter.Apply(views))
-		if line.Count > 0 {
-			lines = append(lines, line)
+		if kept > 0 {
+			line.Count = Given(kept)
+			lines = append(lines, *line)
 		}
 	}
 
-	return lines, nil
+	return append(lines, untold...), nil
+}
+
+// softwareBehind answers the line of the devices more than one version behind,
+// and whether there is any. A version is text the device reports: it may hold a
+// space, and a large estate may run more versions than one filter names. No filter
+// holds those, so the line then carries its count and no filter. With a filter the
+// line has no count yet: NeedsAttention counts what the filter keeps.
+func softwareBehind(views []DeviceView) (AttentionLine, bool) {
+	behind := versionsBehind(views)
+	if len(behind) == 0 {
+		return AttentionLine{}, false
+	}
+	if filter, held := singleTermFilter(fieldVersion, false, behind); held {
+		return AttentionLine{Kind: AttentionSoftwareBehind, Filter: filter}, true
+	}
+
+	count := 0
+	for index := range views {
+		if slices.Contains(behind, deviceVersion(&views[index])) {
+			count++
+		}
+	}
+
+	return AttentionLine{Kind: AttentionSoftwareBehind, Count: Given(count)}, true
+}
+
+// rolloutsPaused counts the paused rollouts.
+func rolloutsPaused(rollouts []Rollout) int {
+	paused := 0
+	for index := range rollouts {
+		if rollouts[index].State == RolloutStatePaused {
+			paused++
+		}
+	}
+
+	return paused
+}
+
+// devicesKept counts the devices of views that a filter keeps. It parses the
+// filter as the devices table does, so it refuses a term over a part that gave no
+// answer, and never counts such a term as a match of nothing.
+func devicesKept(views []DeviceView, text string) (int, error) {
+	filter, err := deviceFilterOver(views, text)
+	if err != nil {
+		return 0, err
+	}
+
+	return len(filter.Apply(views)), nil
 }
 
 // offlineLongFilter answers the filter that keeps the devices offline for
@@ -506,7 +569,9 @@ func offlineLongFilter() string {
 }
 
 // versionsBehind answers the software versions more than one version behind
-// the newest the devices of views report.
+// the newest the devices of views report. It is asked only when the
+// inventory-health part answered: without it no version is read, which would
+// look like an estate with none behind.
 func versionsBehind(views []DeviceView) []string {
 	versions := Versions(views)
 	if len(versions) > 2 {

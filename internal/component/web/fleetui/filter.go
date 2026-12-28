@@ -739,6 +739,23 @@ func setFilterTerm(filter, field string, negated bool, values []string) (string,
 	return placeFilterTerm(filter, prefix, term.Slice()), true
 }
 
+// singleTermFilter answers the filter that holds the one term of field over
+// values, or over none of them when negated is true. It answers false for a term
+// the grammar cannot carry (SetFilterTerm), and for one longer than the
+// FilterLengthMax characters a table accepts: a list of values the devices report
+// has no bound of its own.
+func singleTermFilter(field string, negated bool, values []string) (string, bool) {
+	filter, carried := setFilterTerm("", field, negated, values)
+	if !carried {
+		return "", false
+	}
+	if utf8.RuneCountInString(filter) > FilterLengthMax {
+		return "", false
+	}
+
+	return filter, true
+}
+
 // filterFieldCarried reports whether the grammar reads field back as the
 // field of a term.
 func filterFieldCarried(field string) bool {

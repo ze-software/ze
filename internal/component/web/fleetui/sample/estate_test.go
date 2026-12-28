@@ -203,12 +203,14 @@ func TestSampleEstateInvariants(t *testing.T) {
 	})
 
 	t.Run("needs attention", func(t *testing.T) {
-		lines, err := fleetui.NeedsAttention(facts.views, facts.rollouts)
+		lines, err := fleetui.NeedsAttention(facts.views, fleetui.Given(facts.rollouts))
 		require.NoError(t, err)
 
 		counts := map[fleetui.AttentionKind]int{}
 		for _, line := range lines {
-			counts[line.Kind] = line.Count
+			count, given := line.Count.Value()
+			require.True(t, given, line.Kind.String())
+			counts[line.Kind] = count
 		}
 		assert.Equal(t, map[fleetui.AttentionKind]int{
 			fleetui.AttentionRolloutPaused:  1,

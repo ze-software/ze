@@ -490,6 +490,45 @@ func TestInventoryHealthMissing(t *testing.T) {
 	}
 }
 
+// TestSoftwareCardWithoutInventory draws the Software card of the estate and of a
+// group while the inventory-health part answers, is left out, fails, and refuses
+// the account.
+//
+// VALIDATES: without the part, the card keeps its title and holds the whole state
+// of the part in place of the donut: no legend, no total, no device counted as
+// not reported. Its one link opens the devices table with no filter.
+// PREVENTS: a card that says every device reported no version because nobody
+// could read them, and a legend link the devices table refuses.
+func TestSoftwareCardWithoutInventory(t *testing.T) {
+	const (
+		legend = "fleet-legend"
+		donut  = "fleet-donut"
+		term   = "?q="
+	)
+	pages := map[string]string{pathEstate: devicesTestPath, pathDashboardGroup: "/fleet/group/site=lon/devices/"}
+
+	for page := range pages {
+		requireAll(t, inventoryCard(t, partsOf(newDashboardSource()), page, cardSoftware), legend, donut, term+"version%3A1.4.2")
+	}
+
+	for _, tc := range withoutInventory {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := partsOf(newDashboardSource())
+			parts.InventoryHealthPart = tc.part
+
+			for page, devices := range pages {
+				card := inventoryCard(t, parts, page, cardSoftware)
+				assert.Contains(t, card, tc.class, "%s", page)
+				assert.Equal(t, titleSoftware+" "+tc.words, sampledText(card), "%s", page)
+				assert.Contains(t, card, `href="`+devices+`"`, "%s", page)
+				for _, claim := range []string{legend, donut, term, "ot reported"} {
+					assert.NotContains(t, card, claim, "%s", page)
+				}
+			}
+		})
+	}
+}
+
 // TestInventoryHealthNotReported opens the same places while the part answers: a
 // report that lacks every text, one that gives them empty, and a device that
 // reported nothing.

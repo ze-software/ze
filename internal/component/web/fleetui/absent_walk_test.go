@@ -12,6 +12,15 @@
 // Then it asks for the same addresses again with one part of the data source
 // changed, left out or failing. A place that changes came from that part, so
 // without the part it must hold the not-available state, or the error.
+//
+// Every part is judged at every place, but for the rows of walkExemptions. Two
+// things the walk does not open. The node of a tree level whose part gave no
+// answer: no page of a whole run links to it, and TestAbsentLevelTitleCrumbAndCard
+// opens it. A filter or a sort over a missing part: no page carries one, and
+// TestAbsentPartFilterAndSortRefused proves that each is refused. The walk judges
+// the controls that would lead to one: the menu of versions, the headers that
+// sort, the legend of the Software card and the choices of the Busiest devices
+// card.
 
 package fleetui_test
 
@@ -41,44 +50,6 @@ import (
 	"github.com/ze-software/ze/internal/component/web/fleetui/sample"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
-
-// walkOpen is an entry of the open list: a part whose places are not all
-// judged. With no kind the whole part is open: its handlers do not ask whether
-// it is there, so the walk only looks for one place that proves it. With kinds,
-// the places of those kinds are set aside and every other one is judged. A part
-// may have several entries with kinds, each judged stale on its own.
-type walkOpen struct {
-	part  string
-	kinds []walkKind
-	// within is part of the name of the places. Empty is every name, and it is
-	// for an entry with kinds only.
-	within string
-}
-
-// covers reports whether an entry with kinds sets a finding aside.
-func (entry *walkOpen) covers(finding *walkFinding) bool {
-	return slices.Contains(entry.kinds, finding.kind) && strings.Contains(finding.place, entry.within)
-}
-
-// walkOpenParts is the open list of the interface. Each part leaves it when its
-// pages show its state, and an entry whose places all pass fails the test. The
-// rows named here are those of the Work Packages of spec fleet-ui-2.
-//
-// The inventory-health part is open until row 2m for the Software card, which
-// counts every device as not reported, and for the Needs attention card, which
-// loses its line about old software. Every other place of the part is judged. The
-// walk opens the address of a value of each tree level. It does not open the node
-// of a level whose part gave no answer, because no page of a whole run links to
-// it: TestAbsentLevelTitleCrumbAndCard does. No page the walk opens carries a
-// filter or a sort over a missing part, so TestAbsentPartFilterAndSortRefused
-// alone proves that each is refused. The walk judges the controls that lead to
-// one: the menu of versions, the headers that sort and the choices of the Busiest
-// devices card. The event part is not on the list: the exemption table excuses
-// the whole of it.
-var walkOpenParts = []walkOpen{
-	{part: "inventory-health", kinds: []walkKind{walkCard, walkLegend, walkDonut}, within: `card "Software"`},
-	{part: "inventory-health", kinds: []walkKind{walkCard, walkCount}, within: `card "Needs attention"`},
-}
 
 // walkExemption excuses the places of one part that show no state by rule. A
 // row with a part and a reason alone excuses the whole part, which then needs
@@ -132,15 +103,23 @@ var walkOfflineHardware = []string{
 }
 
 // walkExemptions is the exemption table of the interface. A row nothing uses
-// fails the test once its part has left the open list.
+// fails the test.
+//
+// The walk opens the address of a value of each tree level. It does not open the
+// node of a level whose part gave no answer, because no page of a whole run links
+// to it: TestAbsentLevelTitleCrumbAndCard does. No page the walk opens carries a
+// filter or a sort over a missing part, so TestAbsentPartFilterAndSortRefused
+// alone proves that each is refused. The walk judges the controls that lead to
+// one: the menu of versions, the headers that sort and the choices of the Busiest
+// devices card.
 var walkExemptions = []walkExemption{
 	{part: "activity", kind: walkBadge, gone: true, reason: "a missing alarm badge claims nothing"},
 	{part: "activity", kind: walkSpinner, gone: true, reason: "a missing spinner claims nothing"},
 	{part: "activity", kind: walkState, within: " > level ", reads: walkStateWords(), reason: "with no spinner in it, the icon of a row says the state alone"},
 	{part: "activity", kind: walkState, under: `level "estate"`, silent: true, reason: "the estate has no state word, and the one text of its icon is the spinner's"},
 	{part: "activity", kind: walkState, under: `level "group/`, silent: true, reason: "a group has no state word, and the one text of its icon is the spinner's"},
-	{part: "inventory-health", kind: walkLine, reason: "the lines of the Needs attention card have a test of their own"},
-	{part: "rollout", kind: walkLine, reason: "the lines of the Needs attention card have a test of their own"},
+	{part: "inventory-health", kind: walkLine, within: `"device more than one version behind"`, reads: []string{"device more than one version behind"}, reason: "a scope with no old software gets the line only without the part, and TestAttentionCardNamesPartsNotAsked reads it"},
+	{part: "rollout", kind: walkLine, within: `"rollout paused"`, reads: []string{"rollout paused"}, reason: "the changed run has no paused rollout, and TestAttentionCardNamesPartsNotAsked reads the line"},
 	{part: "inventory-health", kind: walkState, reads: []string{"Unknown", "A task is running. Unknown"}, reason: "a device with no health report is Unknown"},
 	{part: "inventory-health", kind: walkLegend, within: `card "Devices"`, reason: "the donut counts the display states"},
 	{part: "inventory-health", kind: walkDonut, within: `card "Devices"`, reason: "the donut counts the display states"},
@@ -184,7 +163,6 @@ type walkFinding struct {
 	run     string
 	address string
 	place   string
-	kind    walkKind
 	problem string
 }
 
@@ -227,7 +205,6 @@ type absentWalk struct {
 	objects  []fleetui.Address
 	quiet    string
 	diverged string
-	open     []walkOpen
 	exempt   []walkExemption
 	named    []walkNamed
 	// follow says to ask for the addresses the answers hold too.
@@ -255,7 +232,7 @@ func newAbsentWalk(t *testing.T, source *fleetui.Parts) *absentWalk {
 	walk := &absentWalk{
 		registry: fleetui.BuildWalkRegistry(),
 		routes:   func(parts *fleetui.Parts) http.Handler { return fleetui.NewRoutes(parts, "insecure") },
-		source:   source, open: walkOpenParts, exempt: walkExemptions, named: walkNamedPlaces, follow: true,
+		source:   source, exempt: walkExemptions, named: walkNamedPlaces, follow: true,
 		whole: map[string]*walkAnswer{}, reached: map[string]bool{}, labels: map[string]bool{},
 		excused: map[int]bool{}, unchanged: &walkUnchanged{fields: map[string]bool{}},
 	}
@@ -772,39 +749,27 @@ func (walk *absentWalk) changeAll(ctx context.Context) []walkFinding {
 	return findings
 }
 
-// judgePart runs the walk over addresses with part changed, left out and
-// failing, and judges each place that came from it. judged holds those places.
-// With untilFirst set it stops at the first address that has a finding.
-func (walk *absentWalk) judgePart(
-	ctx context.Context, part string, addresses []string, untilFirst bool,
-) (findings []walkFinding, judged map[walkJudged]bool) {
+// judgePart runs the walk with part changed, left out and failing, and judges
+// each place that came from it. judged holds those places.
+func (walk *absentWalk) judgePart(ctx context.Context, part string) (findings []walkFinding, judged map[walkJudged]bool) {
 	judged = map[walkJudged]bool{}
 	second := walk.routes(walkSetPart(walk.parts, part, walk.part(part, walkChanges)))
 	leftOut := walk.routes(walkSetPart(walk.parts, part, nil))
 	failing := walk.routes(walkSetPart(walk.parts, part, walk.part(part, walkFails)))
 
-	step := len(addresses)
-	if untilFirst {
-		step = 1
-	}
-	for batch := range slices.Chunk(addresses, max(step, 1)) {
-		changed := walk.askAsking(ctx, second, part, batch)
-		without := walk.askAll(ctx, leftOut, part, batch)
-		failed := walk.askAsking(ctx, failing, part, batch)
-		for index, address := range batch {
-			for _, run := range []struct {
-				name string
-				got  *walkAnswer
-			}{{walkRunLeftOut, without[index]}, {walkRunFailing, failed[index]}} {
-				found, places := walk.judge(part, run.name, changed[index], run.got)
-				findings = append(findings, found...)
-				for _, place := range places {
-					judged[walkJudged{address: address, place: place}] = true
-				}
+	changed := walk.askAsking(ctx, second, part, walk.addresses)
+	without := walk.askAll(ctx, leftOut, part, walk.addresses)
+	failed := walk.askAsking(ctx, failing, part, walk.addresses)
+	for index, address := range walk.addresses {
+		for _, run := range []struct {
+			name string
+			got  *walkAnswer
+		}{{walkRunLeftOut, without[index]}, {walkRunFailing, failed[index]}} {
+			found, places := walk.judge(part, run.name, changed[index], run.got)
+			findings = append(findings, found...)
+			for _, place := range places {
+				judged[walkJudged{address: address, place: place}] = true
 			}
-		}
-		if untilFirst && len(findings) > 0 {
-			break
 		}
 	}
 
@@ -822,77 +787,24 @@ func (walk *absentWalk) checkParts(ctx context.Context, parts []string) [][]walk
 	return findings
 }
 
-// checkPart judges one part as the open list says. An entry with no kind opens the
-// whole part, whatever other entries the part has. Safe for concurrent use.
+// checkPart judges one part: each place that came from it, that at least one did
+// unless an exemption excuses the whole part, and that each named place is among
+// them. Safe for concurrent use.
 func (walk *absentWalk) checkPart(ctx context.Context, part string) []walkFinding {
-	entries := []walkOpen{}
-	for _, entry := range walk.open {
-		if entry.part == part {
-			entries = append(entries, entry)
-		}
-	}
-	stale := walkFinding{part: part, run: walkRunLeftOut, problem: "every place of this entry of the open list passes: take the entry off"}
-
-	if slices.ContainsFunc(entries, func(entry walkOpen) bool { return len(entry.kinds) == 0 }) {
-		asking := slices.DeleteFunc(slices.Clone(walk.addresses), func(address string) bool {
-			return !walk.whole[address].asked[part]
-		})
-		asked := len(asking) > 0
-		if !asked {
-			// A page may ask whether the part is there, and no question of it.
-			asking = walk.addresses
-		}
-		findings, judged := walk.judgePart(ctx, part, asking, asked)
-		if len(findings) > 0 {
-			return nil
-		}
-		if !asked && len(judged) == 0 && !walk.excusesWhole(part) {
-			// Nothing shows the state yet, so the part is still open.
-			return nil
-		}
-
-		return []walkFinding{stale}
-	}
-
-	findings, judged := walk.judgePart(ctx, part, walk.addresses, false)
+	findings, judged := walk.judgePart(ctx, part)
 	if len(judged) == 0 && !walk.excusesWhole(part) {
 		findings = append(findings, walkFinding{part: part, run: walkRunLeftOut, problem: "no place came from this part"})
 	}
-	findings = append(findings, walk.unjudged(part, judged)...)
 
-	kept := []walkFinding{}
-	needed := make([]bool, len(entries))
-	for at := range findings {
-		covered := false
-		for index := range entries {
-			if entries[index].covers(&findings[at]) {
-				needed[index], covered = true, true
-			}
-		}
-		if !covered {
-			kept = append(kept, findings[at])
-		}
-	}
-	for index := range entries {
-		if !needed[index] {
-			unneeded := stale
-			unneeded.place = fmt.Sprintf("%v within %q", entries[index].kinds, entries[index].within)
-			kept = append(kept, unneeded)
-		}
-	}
-
-	return kept
+	return append(findings, walk.unjudged(part, judged)...)
 }
 
-// unusedExemptions answers a finding for each exemption nothing used whose part
-// is judged. It MUST run after checkPart ran for every part.
+// unusedExemptions answers a finding for each exemption nothing used. It MUST run
+// after checkPart ran for every part.
 func (walk *absentWalk) unusedExemptions() []walkFinding {
 	findings := []walkFinding{}
 	for index, row := range walk.exempt {
 		if walk.excused[index] {
-			continue
-		}
-		if slices.ContainsFunc(walk.open, func(entry walkOpen) bool { return entry.part == row.part }) {
 			continue
 		}
 		findings = append(findings, walkFinding{part: row.part, place: string(row.kind), problem: "nothing uses this exemption: " + row.reason})
@@ -1059,23 +971,14 @@ func requireNothingFound(t *testing.T, findings []walkFinding) {
 // declared route is walked or named, and each place that came from a part
 // holds the part's not-available state while the part is left out, and its
 // error while it fails, with status 200 on every answer. Each place of
-// walkNamedPlaces is drawn, and is among those judged for its part. The places an
-// entry of walkOpenParts covers are not judged: the walk shows only that one of
-// them still fails.
+// walkNamedPlaces is drawn, and is among those judged for its part.
 // PREVENTS: a page that shows a fact nobody answered as a normal value, a page
-// no test visits, and an entry of the open list or of the exemption table that
-// outlives its reason.
+// no test visits, and an entry of the exemption table that outlives its reason.
 func TestEveryAbsentPartRendersNotAvailable(t *testing.T) {
 	source := sample.New(func() time.Time { return galleryClock })
 	t.Cleanup(source.Close)
 	walk := newAbsentWalk(t, source.Parts())
 
-	for _, entry := range walk.open {
-		require.Contains(t, walkPartNames(), entry.part, "the open list names a part")
-		if entry.within != "" {
-			require.NotEmpty(t, entry.kinds, "an entry of the open list that names a place names its kinds")
-		}
-	}
 	assert.Empty(t, walkUnnamedRoutes(fleetui.WalkPatterns(), walkRoutesWithoutPage),
 		"a declared route is walked, or named with the reason it draws no page")
 
@@ -1227,7 +1130,7 @@ func walkTestRefuses(_ context.Context, request *fleetui.PageRequest) (templ.Com
 }
 
 // newTestWalk answers a walk over a page registry that holds pages alone, with
-// nothing on the open list, and with what its first two runs found.
+// no exemption and no named place, and with what its first two runs found.
 func newTestWalk(t *testing.T, pages ...fleetui.Page) (walk *absentWalk, whole, second []walkFinding) {
 	t.Helper()
 
@@ -1258,7 +1161,7 @@ func newTestWalkOf(
 	}
 
 	walk = newAbsentWalk(t, parts)
-	walk.open, walk.exempt, walk.named = nil, nil, nil
+	walk.exempt, walk.named = nil, nil
 	// The pages of the test are those of the estate and of its groups.
 	walk.follow = setup.follow
 	walk.objects = slices.DeleteFunc(walk.objects, func(object fleetui.Address) bool {
@@ -1304,10 +1207,9 @@ func walkFoundValues(findings []walkFinding, run string) []string {
 // value that is empty in both whole runs, a route nobody named, a changed part
 // that leaves a value as it was,
 // a named place that no answer draws or that did not come from its part, and
-// an open entry or an exemption nothing needs any more. An open entry that names
-// a place hides no finding of another place, and each entry of a part is judged
-// stale on its own. The walk asks for the address of a form only as a button of
-// the page sends it.
+// an exemption nothing needs any more. Of two places it refuses the faulty one
+// alone, and an exemption that names a place hides no finding of another. The
+// walk asks for the address of a form only as a button of the page sends it.
 // PREVENTS: a walk that passes because it looks at nothing.
 func TestAbsentPartWalkFindsAPlainValue(t *testing.T) {
 	const devices, alarms = walkTestTab, "alarms"
@@ -1333,30 +1235,18 @@ func TestAbsentPartWalkFindsAPlainValue(t *testing.T) {
 		assert.Empty(t, walkFoundValues(second, walkRunSecond))
 		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart))
 
-		walk.open = []walkOpen{{part: walkTestPart}}
-		assert.Len(t, walk.checkPart(t.Context(), walkTestPart), 1, "an open part whose places all pass")
-		walk.open = []walkOpen{{part: walkTestPart, kinds: []walkKind{walkMenu}}}
-		assert.Len(t, walk.checkPart(t.Context(), walkTestPart), 1, "an open kind whose places all pass")
-
-		walk.open = nil
 		walk.exempt = []walkExemption{{part: walkTestPart, kind: walkValue, reason: "nothing uses it"}}
 		assert.Len(t, walk.unusedExemptions(), 1, "an exemption nothing used")
 	})
 
-	t.Run("an open part and an exemption that are needed", func(t *testing.T) {
+	t.Run("an exemption that is needed", func(t *testing.T) {
 		walk, _, _ := newTestWalk(t, page(true))
-		walk.open = []walkOpen{{part: walkTestPart}}
-		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart))
-		walk.open = []walkOpen{{part: walkTestPart, kinds: []walkKind{walkValue}}}
-		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart))
-
-		walk.open = nil
 		walk.exempt = []walkExemption{{part: walkTestPart, kind: walkValue, reason: "the test page"}}
 		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart))
 		assert.Empty(t, walk.unusedExemptions())
 	})
 
-	t.Run("an open entry that names a place", func(t *testing.T) {
+	t.Run("one place of two", func(t *testing.T) {
 		both := []string{walkRunLeftOut, walkRunFailing}
 		const first, second = "First", "Second"
 		// cards answers a page of two cards that show the actor. Without the part
@@ -1375,31 +1265,29 @@ func TestAbsentPartWalkFindsAPlainValue(t *testing.T) {
 				return markup
 			})
 		}
-		entry := func(name string) walkOpen {
-			return walkOpen{part: walkTestPart, kinds: []walkKind{walkCard}, within: `card "` + name + `"`}
-		}
 
 		walk, _, _ := newTestWalk(t, cards(first, second))
-		walk.open = []walkOpen{entry(first)}
 		findings := walk.checkPart(t.Context(), walkTestPart)
-		assert.Len(t, findings, 2, "the other card, once in each run: %v", findings)
+		assert.Len(t, findings, 4, "each card, once in each run: %v", findings)
+		for _, run := range both {
+			assert.True(t, walkFound(findings, run, `card "`+first+`"`), "%s: %v", run, findings)
+			assert.True(t, walkFound(findings, run, `card "`+second+`"`), "%s: %v", run, findings)
+		}
+
+		walk.exempt = []walkExemption{{part: walkTestPart, kind: walkCard, within: `card "` + first + `"`, reason: "the test page"}}
+		findings = walk.checkPart(t.Context(), walkTestPart)
+		assert.Len(t, findings, 2, "an exemption that names a card hides no other card: %v", findings)
+		for _, run := range both {
+			assert.True(t, walkFound(findings, run, `card "`+second+`"`), "%s: %v", run, findings)
+		}
+
+		walk, _, _ = newTestWalk(t, cards(second))
+		findings = walk.checkPart(t.Context(), walkTestPart)
+		assert.Len(t, findings, 2, "the faulty card, once in each run: %v", findings)
 		for _, run := range both {
 			assert.True(t, walkFound(findings, run, `card "`+second+`"`), "%s: %v", run, findings)
 			assert.False(t, walkFound(findings, run, `card "`+first+`"`), "%s: %v", run, findings)
 		}
-
-		walk.open = []walkOpen{entry(first), entry(second)}
-		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart), "each entry covers a card of its own")
-
-		walk.open = []walkOpen{{part: walkTestPart, kinds: []walkKind{walkValue}, within: `card "` + first + `"`}}
-		assert.Len(t, walk.checkPart(t.Context(), walkTestPart), 5, "another kind covers neither card, and is stale")
-
-		walk, _, _ = newTestWalk(t, cards(second))
-		walk.open = []walkOpen{entry(first), entry(second)}
-		findings = walk.checkPart(t.Context(), walkTestPart)
-		require.Len(t, findings, 1, "the entry whose card passes is stale: %v", findings)
-		assert.Contains(t, findings[0].problem, "take the entry off")
-		assert.Contains(t, findings[0].place, first)
 	})
 
 	t.Run("a page that panics", func(t *testing.T) {
@@ -1425,11 +1313,6 @@ func TestAbsentPartWalkFindsAPlainValue(t *testing.T) {
 		walk.named = []walkNamed{{part: walkTestPart, within: `card "Walked" > value "Right"`}}
 		assert.Empty(t, walk.undrawn())
 		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart))
-
-		walk.named = []walkNamed{{part: walkTestPart, within: `card "Walked" > sort "Gone"`}}
-		walk.open = []walkOpen{{part: walkTestPart, kinds: []walkKind{walkSort}}}
-		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart), "a named place of an open kind")
-		walk.open = nil
 
 		walk.named = []walkNamed{{part: walkTestPart, within: `card "Gone"`}}
 		assert.Len(t, walk.undrawn(), 1, "a place no answer draws")
@@ -1457,26 +1340,18 @@ func TestAbsentPartWalkFindsAPlainValue(t *testing.T) {
 		level := func(finding walkFinding) bool { return strings.Contains(finding.address, "/version=") }
 		findings := walk.checkPart(t.Context(), walkTestPart)
 		assert.True(t, slices.ContainsFunc(findings, level), "%v", findings)
-
-		walk.open = []walkOpen{{part: walkTestPart, kinds: []walkKind{walkLevel}}}
-		findings = walk.checkPart(t.Context(), walkTestPart)
-		assert.False(t, slices.ContainsFunc(findings, level), "an open level: %v", findings)
 		assert.True(t, slices.ContainsFunc(findings, func(finding walkFinding) bool {
-			return strings.Contains(finding.problem, "the status is 404")
-		}), "the group of a label is no level: %v", findings)
+			return !level(finding) && strings.Contains(finding.problem, "the status is 404")
+		}), "the group of a label too: %v", findings)
 	})
 
 	t.Run("a part no page asks", func(t *testing.T) {
 		const part = "label-edit"
 		walk, _, _ := newTestWalk(t, page(false))
 		assert.Len(t, walk.checkPart(t.Context(), part), 1, "no place came from it")
-		walk.open = []walkOpen{{part: part}}
-		assert.Empty(t, walk.checkPart(t.Context(), part), "it is still open")
 
 		walk.exempt = []walkExemption{{part: part, reason: "the test page"}}
-		assert.Len(t, walk.checkPart(t.Context(), part), 1, "a part excused whole is not open")
-		walk.open = nil
-		assert.Empty(t, walk.checkPart(t.Context(), part))
+		assert.Empty(t, walk.checkPart(t.Context(), part), "a part excused whole needs no place")
 		assert.Empty(t, walk.unusedExemptions())
 	})
 

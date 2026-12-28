@@ -52,6 +52,8 @@ var walkNamedPlaces = []walkNamed{
 
 	{part: "inventory-health", on: walkEstateCard, within: `card "Software"`},
 	{part: "inventory-health", on: walkGroupCard, within: `card "Software"`},
+	{part: "inventory-health", on: walkEstateCard, within: `card "Needs attention" > attention-line "device more than one version behind"`},
+	{part: "inventory-health", on: walkGroupCard, within: `card "Needs attention"`},
 	{part: "inventory-health", on: walkEstateCard, within: walkUnknownInfo},
 	{part: "inventory-health", on: walkGroupCard, within: walkUnknownInfo},
 	{part: "inventory-health", within: `cell "Version"`},
@@ -149,6 +151,7 @@ var walkNamedPlaces = []walkNamed{
 	{part: "divergence", within: `card "config-divergence"`},
 	{part: "divergence", on: "/dashboard/", within: `card "Configuration" > callout`},
 
+	{part: "rollout", on: walkEstateCard, within: `card "Needs attention" > attention-line "rollout paused"`},
 	{part: "rollout", on: "/dashboard/", within: `card "Rollouts"`},
 	{part: "rollout", within: `table "Rollouts"`},
 	{part: "rollout", within: `card "Rollout"`},
@@ -176,17 +179,9 @@ func (row walkNamed) names(address, place string) bool {
 	return strings.Contains(address, row.on) && strings.Contains(place, row.within)
 }
 
-// kind answers the kind of the place the row names: the last one of within.
-func (row walkNamed) kind() walkKind {
-	last := row.within[strings.LastIndex(row.within, " > ")+1:]
-	kind, _, _ := strings.Cut(strings.TrimPrefix(last, "> "), ` "`)
-
-	return walkKind(kind)
-}
-
 // finding answers the row as something the walk refuses.
 func (row walkNamed) finding(run, problem string) walkFinding {
-	return walkFinding{part: row.part, run: run, address: row.on, place: row.within, kind: row.kind(), problem: problem}
+	return walkFinding{part: row.part, run: run, address: row.on, place: row.within, problem: problem}
 }
 
 // undrawn answers a finding for each named place that no answer of the first

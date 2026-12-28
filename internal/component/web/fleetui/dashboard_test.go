@@ -193,7 +193,7 @@ func TestDashboardAttentionCountsEqualTheirRows(t *testing.T) {
 	request := dashboardRequest(t, source, pathEstate)
 	scope := dashboardScopeFor(t, request)
 
-	lines, err := NeedsAttention(scope.views, source.rollouts)
+	lines, err := NeedsAttention(scope.views, Given(source.rollouts))
 	require.NoError(t, err)
 	view := attentionCardView(scope, lines, CardView{Title: titleAttention})
 	require.NotEmpty(t, view.Lines)

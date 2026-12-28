@@ -239,9 +239,9 @@ func (scope *dashboardScope) tab(tab, filter string) Address {
 // devicesWith answers the devices tab of the scope's object filtered to the
 // devices whose field holds one of values, or none of them when negated: the
 // rows a count of a card stands for. It answers the empty text, no link, for
-// values the filter grammar cannot carry (SetFilterTerm).
+// values no filter can hold (singleTermFilter).
 func (scope *dashboardScope) devicesWith(field string, negated bool, values ...string) string {
-	filter, carried := setFilterTerm("", field, negated, values)
+	filter, carried := singleTermFilter(field, negated, values)
 	if !carried {
 		return ""
 	}

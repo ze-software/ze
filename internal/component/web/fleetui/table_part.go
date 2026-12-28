@@ -61,8 +61,8 @@ func (part *rowPart[T]) unanswered(rows []T) (Fact[struct{}], bool) {
 }
 
 // missing answers the state of the part to draw in place of a control that would
-// write a refused term or a refused sort, or nil when the part answered. rows are
-// those unanswered reads.
+// write a refused term or a refused sort, or of a count taken on what the term
+// reads, or nil when the part answered. rows are those unanswered reads.
 func (part *rowPart[T]) missing(rows []T) *Shown {
 	state, _ := part.unanswered(rows)
 
