@@ -224,3 +224,40 @@ host the run also needs `ZE_VPP_DOCKER_PLATFORM=linux/arm64` and
 `ZE_VPP_DOCKER_GOARCH=arm64`.
 <!-- source: internal/le/build/vpp/deployment.go -- deploymentImageRecipe, buildDeploymentImage -->
 <!-- source: internal/le/test/deployment/vppiface.go -- readyImage -->
+
+## Product bundle (`Dockerfile.bundle`)
+
+`Dockerfile.bundle` builds the self-contained, portable VPP v26.06 + DPDK 26.03
+archive cached by `./le build vpp bundle` and declared in
+[`bundle-plugins.txt`](bundle-plugins.txt) (all 16 plugins Ze configures:
+`acl`, `af_packet`, `dpdk`, `gre`, `lacp`, `linux_cp`, `linux_nl`, `nat`,
+`policer`, `pppoe`, `sflow`, `tap`, `urpf`, `vrrp`, `vxlan`, `wireguard`).
+Unlike `Dockerfile` (which compiles natively for the build host and skips DPDK),
+`Dockerfile.bundle` builds external DPDK 26.03 with `DPDK_MACHINE=generic` and
+VPP with `-DVPP_BUILD_NATIVE_ONLY=OFF` (so `dpdk_plugin.so` compiles patch
+`0107` and runs on any 64-bit CPU of that architecture). It bundles `bin/vpp`,
+transitive system libraries resolved via `ldd`, the GNU dynamic loader
+(`lib/ld-linux-x86-64.so.2 --argv0`, or the host-arch equivalent), the 16
+plugins, `vpp_crypto_engines/`, `vpp_drivers/`, licence texts under `licences/`,
+and `manifest.json`, packed deterministically into `vpp-bundle.tar.zst` (`17.72 MB`
+packed / `87.36 MB` unpacked on `linux/amd64` with `73` entries, no hard links
+and no empty files).
+
+Every bundled binary component's licence and distribution clause (reviewed against
+`licences/` and Ubuntu 24.04 package copyright notices before shipping):
+
+| Component | Licence | Source archive | Distribution clause relied on |
+|-----------|---------|----------------|-------------------------------|
+| `vpp` (and Ze's patches `0098`–`0112`, `ze/0100`–`0105`, `vpp_plugins`, `vpp_crypto_engines`, `vpp_drivers`) | `Apache-2.0` | Not required | Apache-2.0 §4(a),(c): redistribute binary object form with a copy of the Licence (`licences/vpp-LICENSE`) and retain existing notices |
+| `dpdk` (`libdpdk.a` linked into `dpdk_plugin.so`) | `BSD-3-Clause` | Not required | BSD-3-Clause clauses 1–3: redistribute binaries reproducing copyright notice, conditions, and disclaimer (`licences/dpdk-LICENSE`) |
+| `libc6` (`libc.so.6`, `libm.so.6`, `ld-linux-x86-64.so.2`) | `LGPL-2.1-or-later` | `sources/glibc_*.orig.tar.xz` (+ `.debian.tar.xz`, `.dsc`) | LGPL-2.1 §4 / §6(a): binary redistribution accompanied by copyright notice (`licences/libc6-copyright`) and the complete corresponding machine-readable source code as release assets |
+| `libnl-3-200`, `libnl-route-3-200` (`libnl-3.so.200`, `libnl-route-3.so.200`) | `LGPL-2.1-only` | `sources/libnl3_*.orig.tar.gz` (+ `.debian.tar.xz`, `.dsc`) | LGPL-2.1 §4 / §6(a): binary shared-library redistribution with notice (`licences/libnl-3-200-copyright`, `licences/libnl-route-3-200-copyright`) and complete corresponding source archives |
+| `libnuma1` (`libnuma.so.1`) | `LGPL-2.1-only` | `sources/numactl_*.orig.tar.gz` (+ `.debian.tar.xz`, `.dsc`) | LGPL-2.1 §4 / §6(a): `libnuma` shared library is licensed under LGPL v2.1 (GPL applies only to `numactl` CLI binaries, not bundled); shipped with notice (`licences/libnuma1-copyright`) and complete source archive |
+| `liblzma5` (`liblzma.so.5`) | `0BSD` (public domain) | Not required | XZ Utils copyright: `liblzma` library is public-domain / 0BSD (GNU LGPL/GPL applies only to optional CLI tools not bundled); notice retained (`licences/liblzma5-copyright`) |
+| `libssl3t64` (`libcrypto.so.3`) | `Apache-2.0` | Not required | OpenSSL 3.0 Apache-2.0 §4: redistribute with licence notice (`licences/libssl3t64-copyright`) |
+| `libunwind8` (`libunwind.so.8`) | `MIT` (Expat) | Not required | Expat/MIT permission notice: redistribute binaries accompanied by copyright and permission notice (`licences/libunwind8-copyright`) |
+
+Any unknown runtime shared-library package encountered by `ldd` fails the build
+rather than guessing a licence.
+<!-- source: third_party/vpp-patches-v26.06/Dockerfile.bundle -- KNOWN_PKG_LICENCES, bundle-plugins.txt -->
+<!-- source: internal/le/build/vpp/bundle.go -- buildBundle -->

@@ -202,23 +202,35 @@ licences = [
         "text_path": "licences/dpdk-LICENSE",
     },
 ]
+# Verified SPDX classification for Ubuntu 24.04 runtime shared library packages.
+# Third element records whether corresponding source archive must ship in /out/sources.
+KNOWN_PKG_LICENCES = {
+    "libc6": ("LGPL-2.1-or-later", True),
+    "libgcc-s1": ("GPL-3.0-with-GCC-exception", False),
+    "liblzma5": ("0BSD", False),
+    "libnl-3-200": ("LGPL-2.1-only", True),
+    "libnl-route-3-200": ("LGPL-2.1-only", True),
+    "libnuma1": ("LGPL-2.1-only", True),
+    "libssl3t64": ("Apache-2.0", False),
+    "libunwind8": ("MIT", False),
+}
+
 downloaded_src_pkgs = set()
 for pkg in sorted(sys_owners):
+    if pkg not in KNOWN_PKG_LICENCES:
+        raise SystemExit(f"unreviewed runtime dependency in bundle: {pkg}; classify its copyright in Dockerfile.bundle before shipping")
     cpath = pathlib.Path(f"/usr/share/doc/{pkg}/copyright")
     if not cpath.is_file():
-        continue
+        raise SystemExit(f"missing copyright file for bundled package {pkg}: {cpath}")
     rel_lic = f"licences/{pkg}-copyright"
     shutil.copy2(cpath, bundle / rel_lic)
-    ctext = cpath.read_text(errors="replace")
-    lic_name = "LGPL-2.1+" if "LGPL" in ctext or "Lesser General Public" in ctext else (
-        "GPL" if "General Public License" in ctext else "BSD/Permissive"
-    )
+    lic_name, needs_source = KNOWN_PKG_LICENCES[pkg]
     entry = {
         "component": pkg,
         "licence": lic_name,
         "text_path": rel_lic,
     }
-    if "LGPL" in lic_name or lic_name == "GPL":
+    if needs_source:
         src_pkg = subprocess.check_output(
             ["dpkg-query", "-f=${source:Package}\n", "-W", pkg], text=True
         ).strip() or pkg
@@ -229,8 +241,9 @@ for pkg in sorted(sys_owners):
             )
             downloaded_src_pkgs.add(src_pkg)
         tars = sorted(sources_dir.glob(f"{src_pkg}_*.orig.tar.*")) + sorted(sources_dir.glob(f"{src_pkg}_*.tar.*"))
-        if tars:
-            entry["source_tar"] = f"sources/{tars[0].name}"
+        if not tars:
+            raise SystemExit(f"missing downloaded source tarball for {pkg} ({src_pkg})")
+        entry["source_tar"] = f"sources/{tars[0].name}"
     licences.append(entry)
 
 if not any(sources_dir.iterdir()):
