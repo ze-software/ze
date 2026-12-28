@@ -26,6 +26,8 @@ func TestVPPBundleQueryCLISockOverLongPath(t *testing.T) {
 	go func() {
 		conn, acceptErr := ln.Accept()
 		if acceptErr == nil {
+			buf := make([]byte, 64)
+			_, _ = conn.Read(buf)
 			_, _ = conn.Write([]byte("pong"))
 			_ = conn.Close()
 		}
