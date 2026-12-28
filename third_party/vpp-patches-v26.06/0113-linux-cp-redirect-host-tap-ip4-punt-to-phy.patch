@@ -29,22 +29,21 @@ Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980
 diff --git a/src/plugins/linux-cp/lcp_interface.c b/src/plugins/linux-cp/lcp_interface.c
 --- a/src/plugins/linux-cp/lcp_interface.c
 +++ b/src/plugins/linux-cp/lcp_interface.c
-@@ -309,6 +309,13 @@ lcp_itf_pair_add (u32 host_sw_if_index, u32 phy_sw_if_index, u8 *host_name,
-   rpaths[0].frp_proto = DPO_PROTO_IP6;
+@@ -310,6 +310,13 @@ lcp_itf_pair_add (u32 host_sw_if_index, u32 phy_sw_if_index, u8 *host_name,
  
    ip6_punt_redirect_add_paths (lip->lip_phy_sw_if_index, rpaths);
-+
+ 
 +  if (lip->lip_host_type == LCP_ITF_HOST_TAP)
 +    {
 +      rpaths[0].frp_proto = DPO_PROTO_IP4;
 +      rpaths[0].frp_sw_if_index = lip->lip_phy_sw_if_index;
 +      ip4_punt_redirect_add_paths (lip->lip_host_sw_if_index, rpaths);
 +    }
- 
++
    vec_free (rpaths);
  
-@@ -442,7 +449,9 @@ lcp_itf_pair_del (u32 phy_sw_if_index)
-   lcp_itf_unset_adjs (lip);
+   lcp_itf_set_adjs (lip);
+@@ -443,6 +450,8 @@ lcp_itf_pair_del (u32 phy_sw_if_index)
  
    ip4_punt_redirect_del (lip->lip_phy_sw_if_index);
    ip6_punt_redirect_del (lip->lip_phy_sw_if_index);
