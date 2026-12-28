@@ -193,6 +193,7 @@ type fakeNHNetlinkHandle struct {
 	netlinkHandle
 	kernel         *fakeNexthopKernel
 	foreignRoutes  []netlink.Route
+	deletedRoutes  []netlink.Route
 	supersededFail error
 }
 
@@ -211,6 +212,9 @@ func (h *fakeNHNetlinkHandle) RouteReplace(route *netlink.Route) error {
 func (h *fakeNHNetlinkHandle) RouteDel(route *netlink.Route) error {
 	h.kernel.mu.Lock()
 	defer h.kernel.mu.Unlock()
+	if route != nil {
+		h.deletedRoutes = append(h.deletedRoutes, *route)
+	}
 	if route.Priority != 0 && h.supersededFail != nil {
 		return h.supersededFail
 	}
@@ -753,5 +757,42 @@ func TestKernelNexhopGroup(t *testing.T) {
 		err = backend.replaceRichRoute(ecmpRoute)
 		require.True(t, errors.Is(err, unix.EEXIST))
 		assert.Empty(t, k.nexthops, "foreign ownership refusal must not leak nexthop objects")
+	})
+
+	t.Run("superseded ECMP priority delete omits compat MultiPath and Gw", func(t *testing.T) {
+		k := newFakeNexthopKernel()
+		backend, h := newFakeNHBackend(k)
+
+		_, cidr, err := net.ParseCIDR("10.61.0.0/24")
+		require.NoError(t, err)
+		k.routes[routeNHSlot{prefix: "10.61.0.0/24", table: mainTableID, priority: 20}] = minAllocatedNexthopID + 99
+		h.foreignRoutes = []netlink.Route{{
+			Dst:      cidr,
+			Table:    int(mainTableID),
+			Priority: 20,
+			Protocol: rtprotZE,
+			MultiPath: []*netlink.NexthopInfo{
+				{LinkIndex: 2, Gw: net.ParseIP("192.0.2.1")},
+				{LinkIndex: 3, Gw: net.ParseIP("192.0.2.2")},
+			},
+		}}
+
+		ecmpRoute := RichRoute{
+			Prefix:    netip.MustParsePrefix("10.61.0.0/24"),
+			NextHop:   netip.MustParseAddr("192.0.2.1"),
+			TableID:   mainTableID,
+			Distance:  200,
+			ECMPPaths: []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("192.0.2.2")}},
+		}
+		require.NoError(t, backend.replaceRichRoute(ecmpRoute))
+		require.Len(t, h.deletedRoutes, 1)
+		delReq := h.deletedRoutes[0]
+		assert.Equal(t, 20, delReq.Priority)
+		assert.Equal(t, netlink.RouteProtocol(rtprotZE), delReq.Protocol)
+		assert.Equal(t, int(mainTableID), delReq.Table)
+		assert.Nil(t, delReq.MultiPath)
+		assert.Nil(t, delReq.Gw)
+		assert.Nil(t, delReq.Encap)
+		assert.Zero(t, delReq.LinkIndex)
 	})
 }

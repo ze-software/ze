@@ -1132,7 +1132,13 @@ func (n *netlinkBackend) replaceECMPNexthopRoute(r RichRoute) error {
 		if current[i].Priority == lookupPriority {
 			continue
 		}
-		dErr := n.handle.RouteDel(&current[i])
+		dErr := n.handle.RouteDel(&netlink.Route{
+			Dst:      cidr,
+			Table:    int(table), //nolint:gosec // bounded by validateRouteScalarBounds
+			Priority: current[i].Priority,
+			Protocol: rtprotZE,
+			Tos:      current[i].Tos,
+		})
 		if errors.Is(dErr, unix.ESRCH) {
 			continue
 		}
