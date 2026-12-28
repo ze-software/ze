@@ -48,7 +48,7 @@ func (*ControlPingReply) GetMessageType() api.MessageType { return api.ReplyMess
 `
 
 // VALIDATES: checkVPPStubParity reports missing RequestMessage handlers and
-// missing binapi imports in cmd_vpp_stub*.go, ignores Reply/Details/Event
+// missing binapi imports in vppstub*.go, ignores Reply/Details/Event
 // types, and passes against the real repository tree.
 // PREVENTS: a production GoVPP request type being added without a native stub
 // handler or package import, or non-request types causing false positives.
@@ -61,7 +61,7 @@ func TestVPPStubParityFailsOnMissingAndIgnoresNonRequest(t *testing.T) {
 import interfaces "go.fd.io/govpp/binapi/interface"
 func create() any { return &interfaces.CreateLoopback{} }
 `,
-			"internal/test/cli/cmd_vpp_stub.go": `package cli
+			"internal/test/vppstub/vppstub.go": `package vppstub
 import _ "go.fd.io/govpp/binapi/interface"
 func handleStub(name string) {
 	switch name {
@@ -93,7 +93,7 @@ func handleStub(name string) {
 import ifaceapi "go.fd.io/govpp/binapi/interface"
 func create() any { return &ifaceapi.CreateLoopback{} }
 `,
-			"internal/test/cli/cmd_vpp_stub.go": `package cli
+			"internal/test/vppstub/vppstub.go": `package vppstub
 func handleStub(name string) {
 	switch name {
 	case "create_loopback":
@@ -132,7 +132,7 @@ func observe() []any {
 	}
 }
 `,
-			"internal/test/cli/cmd_vpp_stub.go": `package cli
+			"internal/test/vppstub/vppstub.go": `package vppstub
 `,
 		})
 		findings, err := checkVPPStubParity(root)

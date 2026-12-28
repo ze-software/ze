@@ -21,7 +21,7 @@ import (
 
 const (
 	vppVendorBinapiDir   = "vendor/go.fd.io/govpp/binapi"
-	vppStubFilesGlob     = "internal/test/cli/cmd_vpp_stub*.go"
+	vppStubFilesGlob     = "internal/test/vppstub/vppstub*.go"
 	vppDefaultModulePath = "github.com/ze-software/ze"
 	vppLocalMemclntDir   = "internal/component/l2tp/pppoe/dataplane/vpp/binapi/memclnt"
 	vppCanonicalMemclnt  = "go.fd.io/govpp/binapi/memclnt"
@@ -63,7 +63,7 @@ type vppUsedRequest struct {
 // local GoVPP binapi .ba.go packages, scans non-test production Go files under
 // internal/ for uses of those request types, and verifies that every used
 // request has both an explicit handler and a binapi package import in
-// internal/test/cli/cmd_vpp_stub*.go.
+// internal/test/vppstub/vppstub*.go.
 func checkVPPStubParity(tree string) ([]Finding, error) {
 	modulePath, err := readVPPParityModulePath(tree)
 	if err != nil {
@@ -102,11 +102,11 @@ func checkVPPStubParity(tree string) ([]Finding, error) {
 		if !stubHandled[req.wireName] {
 			var tb textbuf.Buffer
 			problem := tb.Str("VPP binapi request '").Str(req.wireName).Str("' (").
-				Str(req.importPath).Str(") has no explicit handler in internal/test/cli/cmd_vpp_stub*.go").String()
+				Str(req.importPath).Str(") has no explicit handler in internal/test/vppstub/vppstub*.go").String()
 			msg := opererr.New(
 				problem,
 				"unhandled GoVPP requests fall through or fail --strict VPP stub runs",
-				"add an explicit case in internal/test/cli/cmd_vpp_stub*.go and re-run ./le repo check",
+				"add an explicit case in internal/test/vppstub/vppstub*.go and re-run ./le repo check",
 			).Error()
 			findings = append(findings, Finding{
 				Severity: severityIssue,
@@ -118,11 +118,11 @@ func checkVPPStubParity(tree string) ([]Finding, error) {
 		if !stubImports[req.importPath] {
 			var tb textbuf.Buffer
 			problem := tb.Str("VPP binapi package '").Str(req.importPath).Str("' (used by '").
-				Str(req.wireName).Str("') is not imported by internal/test/cli/cmd_vpp_stub*.go").String()
+				Str(req.wireName).Str("') is not imported by internal/test/vppstub/vppstub*.go").String()
 			msg := opererr.New(
 				problem,
 				"unimported binapi packages cannot register message CRCs in the native VPP stub",
-				"import this binapi package in internal/test/cli/cmd_vpp_stub*.go and re-run ./le repo check",
+				"import this binapi package in internal/test/vppstub/vppstub*.go and re-run ./le repo check",
 			).Error()
 			findings = append(findings, Finding{
 				Severity: severityIssue,

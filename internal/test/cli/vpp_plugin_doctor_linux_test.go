@@ -1,7 +1,7 @@
 //go:build linux && ze_vpp
 
 // Design: docs/architecture/doctor-and-health-checks.md -- doctor checks of the VPP plugins a config needs
-// Related: cmd_vpp_stub.go -- the GoVPP socket stub whose message table stands for the loaded plugins
+// Related: ../vppstub/vppstub.go -- the GoVPP socket stub whose message table stands for the loaded plugins
 
 // The stub's message table holds every binding this binary links, and the
 // firewall and interface backends link only in a ze_vpp build. Ze's VPP client
@@ -10,9 +10,6 @@
 package cli
 
 import (
-	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/test/vppstub"
 )
 
 // Each registered check runs its production path: a GoVPP client asks a VPP on
@@ -120,49 +118,18 @@ func parseVPPDoctorTree(t *testing.T, socket, block string) *config.Tree {
 }
 
 // serveVPPWithout serves a VPP API socket whose message table lacks the named
-// messages, and answers its path. The directory is short because a Unix socket
-// path holds about 100 bytes and t.TempDir carries the test's name.
+// messages, and answers its path. vppstub places its socket under /tmp/vpps-*
+// so Unix sun_path limits stay well within bounds.
 func serveVPPWithout(t *testing.T, absent []string) string {
 	t.Helper()
-	directory, err := os.MkdirTemp("", "zevpp") //nolint:usetesting // the socket path must stay short
+	srv, err := vppstub.Start(t.Context(), vppstub.Options{OmitMessages: absent})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(directory) }) //nolint:errcheck // test cleanup
-	state, err := newVPPStubState(filepath.Join(directory, "stub.jsonl"), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range absent {
-		message, held := state.messages[name]
-		if !held {
-			t.Fatalf("the stub does not hold %s, so removing it proves nothing", name)
-		}
-		delete(state.names, message.id)
-		delete(state.messages, name)
-	}
-	socket := filepath.Join(directory, "api.sock")
-	listener, err := net.Listen("unix", socket) //nolint:noctx // closed by the test cleanup
-	if err != nil {
-		t.Fatal(err)
-	}
-	served := make(chan struct{})
-	go func() {
-		defer close(served)
-		// One client at a time, until the cleanup closes the listener.
-		for {
-			connection, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			_ = serveVPPClient(state, connection)
-			_ = connection.Close()
-		}
-	}()
 	t.Cleanup(func() {
-		listener.Close() //nolint:errcheck // test cleanup
-		<-served
-		state.log.Close() //nolint:errcheck // test cleanup
+		if cerr := srv.Close(); cerr != nil {
+			t.Errorf("close vpp stub: %v", cerr)
+		}
 	})
-	return socket
+	return srv.SocketPath()
 }

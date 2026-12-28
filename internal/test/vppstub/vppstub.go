@@ -333,6 +333,7 @@ type Options struct {
 	StatsErrorBumpFile   string
 	Inject               []string
 	InitialIPTables      []uint32
+	OmitMessages         []string
 }
 
 // Server is a running in-process GoVPP binary-API emulator.
@@ -361,6 +362,7 @@ func startWithConfigs(
 	silent vppStubSilence,
 	statsCfg *vppStubStatsConfig,
 	initialIPTables []uint32,
+	omitMessages []string,
 	ownDir string,
 ) (*Server, error) {
 	if ctx == nil {
@@ -384,6 +386,16 @@ func startWithConfigs(
 		return nil, err
 	}
 	state.strict = strict
+	for _, name := range omitMessages {
+		msg, held := state.messages[name]
+		if !held {
+			cancel()
+			_ = state.log.Close()
+			return nil, fmt.Errorf("vpp stub: omit unknown message %q", name)
+		}
+		delete(state.names, msg.id)
+		delete(state.messages, name)
+	}
 	if err := silent.check(state.messages); err != nil {
 		cancel()
 		_ = state.log.Close()
@@ -506,7 +518,7 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 		return nil, err
 	}
 
-	srv, err := startWithConfigs(ctx, socketPath, logPath, opts.Deadline, opts.Verbose, opts.Strict, silent, statsCfg, opts.InitialIPTables, ownDir)
+	srv, err := startWithConfigs(ctx, socketPath, logPath, opts.Deadline, opts.Verbose, opts.Strict, silent, statsCfg, opts.InitialIPTables, opts.OmitMessages, ownDir)
 	if err != nil {
 		if ownDir != "" {
 			_ = os.RemoveAll(ownDir)
@@ -706,7 +718,7 @@ func newVPPStubState(logPath string, verbose bool) (*vppStubState, error) {
 func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	srv, err := startWithConfigs(ctx, socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, "")
+	srv, err := startWithConfigs(ctx, socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, nil, "")
 	if err != nil {
 		return err
 	}
