@@ -89,3 +89,31 @@ func TestVPPUnitActionRegistered(t *testing.T) {
 	}
 	t.Fatalf("action %q not registered in test qemu Actions()", vppUnitVerb)
 }
+
+func TestVPPUnitReportTextIncludesFailures(t *testing.T) {
+	rep := VPPUnitReport{
+		BundleKey: "abc123",
+		Version:   "v26.06",
+		Verdict:   RunVerdictFail,
+		Guests: []VPPUnitGuestReport{{
+			Guest:            "Debian 13",
+			SystemdVersion:   "systemd 257",
+			PolkitVersion:    "pkcheck 126",
+			PolkitPreinstall: true,
+			Verdict:          RunVerdictFail,
+			Reason:           "polkit denied start",
+			Console:          "/tmp/console.log",
+			Checks: []DebianCheckReport{{
+				Name:    "check-2",
+				Verdict: RunVerdictFail,
+				Reason:  "exit 1",
+			}},
+		}},
+	}
+	txt := rep.Text()
+	for _, want := range []string{"Debian 13", "check-2: exit 1", "detail: polkit denied start"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("Text() missing %q:\n%s", want, txt)
+		}
+	}
+}

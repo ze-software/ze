@@ -123,6 +123,26 @@ type VPPBundleReport struct {
 	Boots              []VPPBundleBootReport `json:"boots"`
 }
 
+// Text formats the vpp-bundle report with root size and per-CPU boot details.
+func (r VPPBundleReport) Text() string {
+	var tb textbuf.Buffer
+	tb.Str("vpp-bundle (arch=").Str(r.Arch).Str(", key=").Str(r.BundleKey).Str("): ").Str(r.Verdict.String()).Byte('\n')
+	tb.Str("  bundle archive bytes: ").Int(r.BundleArchiveBytes).Str(" | root squashfs bytes: ").Uint(r.RootBytes).Str(" / ").Uint(r.RootPartitionBytes).Byte('\n')
+	for i := range r.Boots {
+		b := &r.Boots[i]
+		tb.Str("  ").Str(b.Name).Str(" (cpu=").Str(b.CPUModel).Str(", accel=").Str(b.Accelerator).Str("): ").Str(b.Verdict.String())
+		if b.Reason != "" {
+			tb.Str(": ").Str(b.Reason)
+		}
+		tb.Byte('\n')
+		if b.Probe != nil {
+			tb.Str("    comm=").Str(b.Probe.ProcessComm).Str(" vpp=").Str(b.Probe.VPPVersion).Str(" plugins=").Int(int64(len(b.Probe.LoadedPlugins))).Byte('\n')
+		}
+		tb.Str("    console: ").Str(b.Console).Byte('\n')
+	}
+	return tb.String()
+}
+
 type vppBundleProbeWire struct {
 	Passed             bool     `json:"passed"`
 	MachineIDPresent   bool     `json:"machine_id_present"`

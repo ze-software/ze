@@ -191,3 +191,32 @@ func TestVPPBundleActionRegistered(t *testing.T) {
 	}
 	t.Fatalf("action %q not registered in test qemu Actions()", vppBundleVerb)
 }
+
+func TestVPPBundleReportTextIncludesRootAndBoots(t *testing.T) {
+	rep := VPPBundleReport{
+		Arch:               ArchAMD64,
+		BundleKey:          "abc123",
+		BundleArchiveBytes: 17724463,
+		RootBytes:          120000000,
+		RootPartitionBytes: 524288000,
+		Verdict:            RunVerdictPass,
+		Boots: []VPPBundleBootReport{{
+			Name:        "portable",
+			CPUModel:    "Nehalem",
+			Accelerator: acceleratorKVM,
+			Verdict:     RunVerdictPass,
+			Console:     "/tmp/console.log",
+			Probe: &VPPBundleProbeReport{
+				ProcessComm:   "vpp",
+				VPPVersion:    "vpp v26.06-release",
+				LoadedPlugins: []string{"linux_cp_plugin.so"},
+			},
+		}},
+	}
+	txt := rep.Text()
+	for _, want := range []string{"120000000 / 524288000", "cpu=Nehalem", "comm=vpp"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("Text() missing %q:\n%s", want, txt)
+		}
+	}
+}

@@ -110,6 +110,7 @@ type VPPUnitGuestReport struct {
 	PolkitVersion    string              `json:"polkit-version,omitempty"`
 	PolkitPreinstall bool                `json:"polkit-preinstalled"`
 	Verdict          RunVerdict          `json:"verdict"`
+	Reason           string              `json:"reason,omitempty"`
 	Checks           []DebianCheckReport `json:"checks"`
 }
 
@@ -119,6 +120,36 @@ type VPPUnitReport struct {
 	Version   string               `json:"version"`
 	Verdict   RunVerdict           `json:"verdict"`
 	Guests    []VPPUnitGuestReport `json:"guests"`
+}
+
+// Text formats the vpp-unit report including every guest check result and failure detail.
+func (r VPPUnitReport) Text() string {
+	var tb textbuf.Buffer
+	tb.Str("vpp-unit (").Str(r.Version).Str(", key=").Str(r.BundleKey).Str("): ").Str(r.Verdict.String()).Byte('\n')
+	for i := range r.Guests {
+		g := &r.Guests[i]
+		tb.Str("  ").Str(g.Guest).Str(" [").Str(g.Verdict.String()).Str("] ")
+		tb.Str(g.SystemdVersion).Str(" | ").Str(g.PolkitVersion).Str(" | preinstalled=")
+		if g.PolkitPreinstall {
+			tb.Str("true")
+		} else {
+			tb.Str("false")
+		}
+		tb.Byte('\n')
+		for j := range g.Checks {
+			c := &g.Checks[j]
+			tb.Str("    ").Str(c.Verdict.String()).Str("  ").Str(c.Name)
+			if c.Reason != "" {
+				tb.Str(": ").Str(c.Reason)
+			}
+			tb.Byte('\n')
+		}
+		if g.Reason != "" {
+			tb.Str("    detail: ").Str(g.Reason).Byte('\n')
+		}
+		tb.Str("    console: ").Str(g.Console).Byte('\n')
+	}
+	return tb.String()
 }
 
 func vppUnitLine(guest string) string {
@@ -405,6 +436,7 @@ func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, gu
 		return err
 	}
 	if !passed {
+		report.Reason = r.collectVPPUnitFailureReason(ctx, session, probe.Checks)
 		return nil
 	}
 
@@ -413,11 +445,40 @@ func (r *Run) runVPPUnitChecks(ctx context.Context, session dockerLabSession, gu
 	}
 	for i := range report.Checks {
 		if report.Checks[i].Verdict != RunVerdictPass {
+			if report.Reason == "" {
+				report.Reason = r.collectVPPUnitFailureReason(ctx, session, report.Checks)
+			}
 			return nil
 		}
 	}
 	report.Verdict = RunVerdictPass
 	return nil
+}
+
+func (r *Run) collectVPPUnitFailureReason(ctx context.Context, session dockerLabSession, checks []DebianCheckReport) string {
+	var tb textbuf.Buffer
+	for i := range checks {
+		c := &checks[i]
+		if c.Verdict == RunVerdictPass {
+			continue
+		}
+		tb.Str(c.Name)
+		if c.Reason != "" {
+			tb.Str(": ").Str(c.Reason)
+		}
+		if c.Observed != "" {
+			tb.Str(" [stdout=").Str(c.Observed).Byte(']')
+		}
+		break
+	}
+	diagCmd := "sudo systemctl status " + vppUnitUnitName + " --no-pager -l 2>&1 || true; echo ---JOURNAL---; sudo journalctl -u " + vppUnitUnitName + " -u polkit.service -u dbus --no-pager -n 40 2>&1 || true"
+	if diagRes, err := session.remote(ctx, diagCmd, nil); err == nil {
+		combined := strings.TrimSpace(diagRes.Stdout + "\n" + diagRes.Stderr)
+		if combined != "" {
+			tb.Str("\n").Str(combined)
+		}
+	}
+	return tb.String()
 }
 
 func (r *Run) provisionGuestSystemd(ctx context.Context, session dockerLabSession, archivePath string, manifest *programbundle.Manifest, report *VPPUnitGuestReport) error {
