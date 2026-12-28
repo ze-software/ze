@@ -72,7 +72,8 @@ func TestVPPBundleStartupConfAndCommand(t *testing.T) {
 	for _, want := range []string{
 		"cli-listen /run/ze-vpp/cli.sock",
 		"log /var/log/ze-vpp/vpp.log",
-		"api-segment { prefix ze-vpp }",
+		"prefix ze-vpp",
+		"page-size 4K",
 		"path " + vppBundleMount + "/lib/vpp_plugins",
 		"plugin acl_plugin.so { enable }",
 		"plugin pppoe_plugin.so { enable }",

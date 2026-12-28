@@ -255,7 +255,11 @@ func (r *vppBundleRunner) runCase(work, bundleDir, startupConf string, launchArg
 	}
 
 	if err := r.startBundledVPP(cname, runDir, launchArgs, tc.nonRoot); err != nil {
-		res.Error = err.Error()
+		if detail := r.readStartupLogs(logDir); detail == "" {
+			res.Error = err.Error()
+		} else {
+			res.Error = err.Error() + "\n" + detail
+		}
 		return res
 	}
 	if !tc.nonRoot {
@@ -282,16 +286,35 @@ func (r *vppBundleRunner) startBundledVPP(cname, runDir string, launchArgs []str
 		)
 		cmd = append(cmd, launchArgs...)
 	}
-	if err := r.Docker.ExecDetached(r.ctx, cname, cmd, nil); err != nil {
+	wrapped := make([]string, 0, 4+len(cmd))
+	wrapped = append(wrapped, "/bin/sh", "-c", "exec 2>"+vppBundleLogDir+"/vpp-stderr.log; exec \"$@\"", "vpp-launch")
+	wrapped = append(wrapped, cmd...)
+	if err := r.Docker.ExecDetached(r.ctx, cname, wrapped, nil); err != nil {
 		return fmt.Errorf("exec bundled vpp: %w", err)
 	}
 	if !waitForPath(filepath.Join(runDir, "api.sock"), r.SocketWait) {
-		return fmt.Errorf("api.sock did not appear; container logs:\n%s", r.logs(cname))
+		return errors.New("api.sock did not appear")
 	}
 	if !waitForPath(filepath.Join(runDir, "cli.sock"), r.SocketWait) {
-		return fmt.Errorf("cli.sock did not appear; container logs:\n%s", r.logs(cname))
+		return errors.New("cli.sock did not appear")
 	}
 	return nil
+}
+
+func (r *vppBundleRunner) readStartupLogs(logDir string) string {
+	var tb textbuf.Buffer
+	for _, name := range []string{"vpp-stderr.log", "vpp.log"} {
+		data, err := os.ReadFile(filepath.Join(logDir, name)) //nolint:gosec // G304: bounded per-run scratch log file
+		if err != nil {
+			continue
+		}
+		trimmed := strings.TrimSpace(string(data))
+		if trimmed == "" {
+			continue
+		}
+		tb.Str(name).Str(": ").Str(trimmed).Byte('\n')
+	}
+	return strings.TrimSpace(tb.String())
 }
 
 func (r *vppBundleRunner) verifyContainerVPP(cname, runDir string, wantPlugins []string, nonRoot bool, res VPPBundleCaseReport) VPPBundleCaseReport {
@@ -381,14 +404,6 @@ func (r *vppBundleRunner) exec(cname string, argv ...string) (string, error) {
 	return strings.TrimSpace(out.String()), err
 }
 
-func (r *vppBundleRunner) logs(cname string) string {
-	l, err := r.Docker.Logs(r.ctx, cname, containerLogLines)
-	if err != nil {
-		return err.Error()
-	}
-	return l.Text
-}
-
 func vppBundleNonDPDKPlugins(manifest *programbundle.Manifest) ([]string, error) {
 	prefix := manifest.PluginDir + "/"
 	var plugins []string
@@ -418,9 +433,17 @@ func vppBundleStartupConf(pluginDir string, plugins []string) string {
 	tb.Str("  cli-listen ").Str(vppBundleCLISockPath).Str("\n")
 	tb.Str("  runtime-dir ").Str(vppBundleRunDir).Str("\n")
 	tb.Str("}\n")
-	tb.Str("api-segment { prefix ").Str(vppBundleAPISegment).Str(" }\n")
-	tb.Str("socksvr { socket-name ").Str(vppBundleRunDir).Str("/api.sock }\n")
-	tb.Str("statseg { size 32M; page-size 4K; socket-name ").Str(vppBundleRunDir).Str("/stats.sock }\n")
+	tb.Str("api-segment {\n")
+	tb.Str("  prefix ").Str(vppBundleAPISegment).Str("\n")
+	tb.Str("}\n")
+	tb.Str("socksvr {\n")
+	tb.Str("  socket-name ").Str(vppBundleRunDir).Str("/api.sock\n")
+	tb.Str("}\n")
+	tb.Str("statseg {\n")
+	tb.Str("  size 32M\n")
+	tb.Str("  page-size 4K\n")
+	tb.Str("  socket-name ").Str(vppBundleRunDir).Str("/stats.sock\n")
+	tb.Str("}\n")
 	tb.Str("buffers {\n")
 	tb.Str("  buffers-per-numa 16384\n")
 	tb.Str("  default data-size 2048\n")
