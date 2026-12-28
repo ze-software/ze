@@ -5,12 +5,15 @@ package kernel
 import (
 	"context"
 	"net"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	kernelevents "github.com/ze-software/ze/internal/plugins/kernel/events"
@@ -33,9 +36,10 @@ var sourcesOnce sync.Once
 func registerKernelSources() {
 	sourcesOnce.Do(func() {
 		_ = redistribute.RegisterSource(redistribute.RouteSource{
-			Name:        pluginName,
-			Protocol:    pluginName,
-			Description: "externally-installed kernel routes (DHCP, PPP, manual)",
+			Name:           pluginName,
+			Protocol:       pluginName,
+			Description:    "externally-installed kernel routes (DHCP, PPP, manual)",
+			InstanceRoutes: true,
 		})
 	})
 }
@@ -52,6 +56,7 @@ func init() {
 		Features:    "yang",
 		YANG:        kernelyang.ZeKernelConf,
 		ConfigRoots: []string{pluginName},
+		ConfigReads: []string{networkinstance.ConfigRoot},
 		Sends:       kernelSends(),
 		RunEngine:   runKernelPlugin,
 		ConfigureEngineLogger: func(loggerName string) {
@@ -101,6 +106,8 @@ func runKernelPlugin(conn net.Conn) int {
 	// The faults are held in this process, which may be a forked one.
 	p.OnDoctorCheck(obs.answerDoctorCheck)
 
+	sdk.NewConfigTx([]uint32{networkinstance.DefaultTableID}, parseKernelTables, obs.applyConfiguredTables).Register(p)
+
 	p.OnStarted(func(ctx context.Context) error {
 		issues = issuequeue.Start(p)
 		obs.issues = issues
@@ -108,13 +115,8 @@ func runKernelPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	// The kernel container is empty: the plugin keeps WantsConfig so the root
-	// autoloads it and counts it as a consumer, and a reload has nothing for it
-	// to apply.
-	p.DeclareAppliesNothing("its config container holds no leaf")
-
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{pluginName},
+		WantsConfig:  []string{pluginName, networkinstance.ConfigRoot},
 		Sends:        kernelSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{routeImportCheckDecl},
 	}); err != nil {
@@ -122,4 +124,43 @@ func runKernelPlugin(conn net.Conn) int {
 		return 1
 	}
 	return 0
+}
+
+// parseKernelTables extracts the sorted list of kernel routing tables the
+// importer should follow: always networkinstance.DefaultTableID (254) plus any
+// configured named instance table (1000..1999) from the `network` section.
+func parseKernelTables(sections []sdk.ConfigSection) ([]uint32, bool, error) {
+	present := false
+	tables := []uint32{networkinstance.DefaultTableID}
+	for _, section := range sections {
+		if section.Root == pluginName {
+			present = true
+			continue
+		}
+		if section.Root != networkinstance.ConfigRoot {
+			continue
+		}
+		present = true
+		trimmed := strings.TrimSpace(section.Data)
+		if trimmed == "" {
+			continue
+		}
+		if trimmed == "{}" {
+			continue
+		}
+		reg, err := networkinstance.ParseConfig(section.Data)
+		if err != nil {
+			return nil, true, err
+		}
+		for _, inst := range reg.Named() {
+			if !slices.Contains(tables, inst.TableID) {
+				tables = append(tables, inst.TableID)
+			}
+		}
+	}
+	if !present {
+		return nil, false, nil
+	}
+	slices.Sort(tables)
+	return tables, true, nil
 }

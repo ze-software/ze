@@ -198,7 +198,7 @@ func (s *sysRIB) ecmpGroup(protocols map[string]*protocolRoute, winner *protocol
 		if route.metric != winner.metric {
 			continue
 		}
-		if !namesATarget(route.nextHop, route.nextHopInterface) {
+		if !namesATarget(route.nextHop, route.nextHopInterface, route.nextHopTable) {
 			continue
 		}
 		if !permits(route.protocol) {
@@ -210,7 +210,7 @@ func (s *sysRIB) ecmpGroup(protocols map[string]*protocolRoute, winner *protocol
 	// admin distance + metric, different next-hop), recovered from the Loc-RIB
 	// path-group. The target and metadata belong to that selected member.
 	for i, nh := range winner.ecmpNextHops {
-		if !namesATarget(nh.Addr, nh.Interface) {
+		if !namesATarget(nh.Addr, nh.Interface, siblingNextHopTable(winner, i)) {
 			continue
 		}
 		if sameTarget(winner, i) {
@@ -241,10 +241,17 @@ func ecmpWeight(declared uint8) uint8 {
 }
 
 // namesATarget reports whether a next-hop names somewhere to forward to: a
-// gateway address, an outgoing device, or both. A member that names neither is
-// not a next-hop and never enters a multipath group.
-func namesATarget(addr netip.Addr, iface string) bool {
-	return addr.IsValid() || iface != ""
+// gateway address, an outgoing device, a next-hop lookup table, or a
+// combination. A member that names none is not a next-hop and never enters a
+// multipath group.
+func namesATarget(addr netip.Addr, iface string, nextHopTable uint32) bool {
+	if addr.IsValid() {
+		return true
+	}
+	if iface != "" {
+		return true
+	}
+	return nextHopTable != 0
 }
 
 // sameTarget reports whether the winner's sibling at index is the winner's own
@@ -316,8 +323,9 @@ func selectedTarget(path *forwardingPath) memberTarget {
 }
 
 // programmedTarget is a member's identity as the FIB programs it: the gateway
-// and the device. The table the gateway was looked up in is spent by then, so
-// two lookups that end at one gateway and device are one next-hop.
+// and the device, or the target table when redirecting lookup without a gateway
+// or device. The table a gateway was looked up in is spent by then, so two
+// gateway lookups that end at one gateway and device are one next-hop.
 //
 // Linux 6.12 does not merge a repeated next-hop. IPv6 refuses the WHOLE route
 // with EEXIST when two members agree on device, gateway and encapsulation
@@ -325,6 +333,9 @@ func selectedTarget(path *forwardingPath) memberTarget {
 // rt6_duplicate_nexthop). IPv4 compares no members (net/ipv4/fib_semantics.c,
 // fib_get_nhs), so it takes both and the next-hop gets two shares.
 func programmedTarget(path *forwardingPath) memberTarget {
+	if !path.NextHop.IsValid() && path.Interface == "" {
+		return memberTarget{table: path.NextHopTableID}
+	}
 	return memberTarget{addr: path.NextHop, iface: path.Interface}
 }
 
@@ -362,6 +373,9 @@ func withoutPrimary(fam family.Family, primary *forwardingPath, members []forwar
 	return slices.DeleteFunc(members, func(member forwardingPath) bool {
 		if programmedTarget(&member) != programmedTarget(primary) {
 			return false
+		}
+		if !primary.NextHop.IsValid() && primary.Interface == "" {
+			return true
 		}
 		if !primary.srv6SID.IsValid() && !slices.Equal(member.Labels, primary.Labels) {
 			return false

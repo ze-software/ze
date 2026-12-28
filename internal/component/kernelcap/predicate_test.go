@@ -163,3 +163,62 @@ func TestIPsecInUseFalseForVPPBackend(t *testing.T) {
 		t.Error("a nil tree must not be in use")
 	}
 }
+
+// VALIDATES: StaticNextTableInUse returns true when the kernel FIB loads and
+// either static/table/default/route/* or network/instance/*/static/route/* sets
+// next-table, and returns false on non-kernel FIBs, plain static routes, or
+// nil trees.
+// PREVENTS: probing or refusing stock kernels when next-table is unused or on
+// VPP, or skipping the gate when next-table is configured only in an instance.
+func TestStaticNextTableInUse(t *testing.T) {
+	withKernelFIB := func() *config.Tree {
+		tree := config.NewTree()
+		tree.GetOrCreateContainer("fib").GetOrCreateContainer("kernel")
+		return tree
+	}
+
+	defaultNextTable := withKernelFIB()
+	defTbl := config.NewTree()
+	defRoute := config.NewTree()
+	defRoute.Set("next-table", "red")
+	defTbl.AddListEntry("route", "10.1.0.0/24", defRoute)
+	defaultNextTable.GetOrCreateContainer("static").AddListEntry("table", "default", defTbl)
+	if !StaticNextTableInUse(defaultNextTable) {
+		t.Error("kernel FIB + static/table/default/route next-table must be in use")
+	}
+
+	instanceNextTable := withKernelFIB()
+	inst := config.NewTree()
+	instRoute := config.NewTree()
+	instRoute.Set("next-table", "default")
+	inst.GetOrCreateContainer("static").AddListEntry("route", "192.0.2.0/24", instRoute)
+	instanceNextTable.GetOrCreateContainer("network").AddListEntry("instance", "surfprotect", inst)
+	if !StaticNextTableInUse(instanceNextTable) {
+		t.Error("kernel FIB + network/instance/*/static/route next-table must be in use")
+	}
+
+	plainStatic := withKernelFIB()
+	plainTbl := config.NewTree()
+	plainRoute := config.NewTree()
+	plainRoute.GetOrCreateContainer("next").AddListEntry("hop", "192.0.2.1", config.NewTree())
+	plainTbl.AddListEntry("route", "10.2.0.0/24", plainRoute)
+	plainStatic.GetOrCreateContainer("static").AddListEntry("table", "default", plainTbl)
+	if StaticNextTableInUse(plainStatic) {
+		t.Error("plain static route without next-table must not trigger StaticNextTableInUse")
+	}
+
+	vppFIB := config.NewTree()
+	vppFIB.GetOrCreateContainer("fib").GetOrCreateContainer("vpp")
+	vppTbl := config.NewTree()
+	vppRoute := config.NewTree()
+	vppRoute.Set("next-table", "red")
+	vppTbl.AddListEntry("route", "10.1.0.0/24", vppRoute)
+	vppFIB.GetOrCreateContainer("static").AddListEntry("table", "default", vppTbl)
+	if StaticNextTableInUse(vppFIB) {
+		t.Error("static next-table on VPP FIB must not trigger kernelcap StaticNextTableInUse")
+	}
+
+	if StaticNextTableInUse(nil) {
+		t.Error("a nil tree must not be in use")
+	}
+}

@@ -135,7 +135,7 @@ The winner's existing SID reachability check still applies before promotion.
 A Service SID, the route's own or a member's, is always looked up in the main
 table, whatever table holds the route and whatever table its next hop names.
 <!-- source: internal/component/sysrib/fibimport.go -- trackNextHops, untrackNextHops -->
-<!-- source: internal/component/sysrib/sysrib.go -- resolveECMPMember, fibEntry -->
+<!-- source: internal/component/sysrib/sysrib.go -- resolveECMPMemberWithLDP, fibEntry -->
 
 **The Loc-RIB lives in `internal/core/rib/locrib/`, not inside a component.**
 BGP is a candidate source and a reader. Sysrib is a candidate source and the FIB

@@ -14,8 +14,12 @@ const (
 	// instanceRoot is the `redistribute` block of a network instance, as a declared
 	// root. The engine makes one section for each instance that has one.
 	instanceRoot = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRoot
+	// importRoot is the cross-instance `import` block of the default network instance.
+	importRoot = ni.ConfigRoot + "/import"
+	// instanceImportRoot is the cross-instance `import` block of a named network instance.
+	instanceImportRoot = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/import"
 	// instancePlugin owns the list of network instances. It carries the need that
-	// loads this plugin when only an instance has a `redistribute` block.
+	// loads this plugin when only an instance has a `redistribute` or `import` block.
 	instancePlugin = "network-instance"
 )
 

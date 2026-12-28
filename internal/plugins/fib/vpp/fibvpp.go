@@ -501,6 +501,9 @@ func (f *fibVPP) hasRichFields(c *vppChange) bool {
 	if c.NextHopTableID != f.srv6TableID {
 		return true
 	}
+	if !c.NextHop.IsValid() {
+		return true
+	}
 	// The outgoing device counts: the plain backend takes an address alone and
 	// has nowhere to put a device, so a route named by a device would reach VPP
 	// with no path at all.

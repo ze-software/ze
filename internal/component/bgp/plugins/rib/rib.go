@@ -54,7 +54,9 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -707,6 +709,19 @@ type RIBManager struct {
 	// on a struct so family strings containing separator characters
 	// cannot confuse the split on delete.
 	lastMetricsBestprev map[bestprevLabelKey]bool
+
+	// vrfLeaks holds BGP routes leaked into this RIBManager from other active
+	// network instances (Option B2), protected by peerMu.
+	vrfLeaks *vrfLeakStore
+	// hasImporters reports whether at least one target VRF imports from r.
+	hasImporters atomic.Bool
+	// nextLeakSeq provides a strict causal sequence across source shard locks.
+	nextLeakSeq atomic.Uint64
+	// onLeakChange projects captured native best changes after releasing sh.mu.
+	onLeakChange func(leakSnapshot)
+	// resolveSourceTableDistance resolves next-hop reachability in a source
+	// instance's routing table when gathering leaked candidates.
+	resolveSourceTableDistance func(tableID uint32, nextHop netip.Addr) igpcost.Distance
 }
 
 // runMetricsLoop periodically updates RIB route count gauges.
@@ -933,6 +948,7 @@ func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 		bestPrev:         newBestPrevShards(),
 		bestPathInterner: newBestPrevInterner(),
 		routeClock:       newRouteClock(clock.RealClock{}),
+		vrfLeaks:         newVRFLeakStore(),
 	}
 	r.maximumPaths.Store(1)
 	return r
@@ -1033,8 +1049,9 @@ func runRIBPlugin(conn net.Conn) int {
 	p.OnEventSettlement(rp.settleEvents)
 	err := p.Run(ctx, &sdk.Registration{
 		// Receive BGP policy (default and named instances), system distances,
-		// and global policy definitions at Stage 2 and on reload.
-		WantsConfig:         []string{configRootBGP, instanceRootBGP, configRootRIB, policy.RootName},
+		// network cross-instance imports, and global policy definitions at Stage 2
+		// and on reload.
+		WantsConfig:         []string{configRootBGP, instanceRootBGP, configRootRIB, policy.RootName, ni.ConfigRoot},
 		Commands:            commandDecls(),
 		Dissemination:       disseminationDecls(),
 		Sends:               ribBusSends(),

@@ -2579,7 +2579,10 @@ with an in-process BGP evaluator (`policychain/register.go`).
   the captured physical Session, with the same exact numeric Fields
   representation; unlike the stable owner it changes on reconnect. Configuration-only
   facts omit it. It is read-only and is not an insertion condition or authority
-  to receive or send. Consumers of `ibgp` use the reactor's classification,
+  to receive or send. `source-peer-owner` and `source-connection-id` are the same
+  two identities of the session an exported route was received on, read-only in
+  the same way. They still name that session after it ended. A route with no
+  source, or on a rail that names none, omits both. Consumers of `ibgp` use the reactor's classification,
   including configured RFC 7705 migration sessions, rather than comparing ASNs.
 - **Export authority belongs to one run.** The mandatory final argument of
   `ExportSession` supplies engine-derived authority independently of `SourceKnown`; missing source
@@ -4198,8 +4201,8 @@ Known limits:
   and a replaced object changes nothing.
 <!-- source: internal/plugins/kernel/kernel.go -- routeObserver, handleRouteEvent, publishPreferred, reemitAll, withdrawAll -->
 <!-- source: internal/plugins/kernel/held.go -- heldRoutes, sameRoute, settle -->
-<!-- source: internal/plugins/kernel/follow.go -- followMainTable, reader, startRound, takeRound, settleRead -->
-<!-- source: internal/plugins/kernel/doctor.go -- importFault, noteFollowFault, noteReadFault, findings, reportLostEvents -->
+<!-- source: internal/plugins/kernel/follow.go -- followTable, reader, startRound, takeRound, settleReadFor -->
+<!-- source: internal/plugins/kernel/doctor.go -- importFault, noteFollowFaultFor, noteReadFaultFor, findings, reportLostEventsFor -->
 <!-- source: internal/core/routewatch/maintable_linux.go -- MainTable, AwaitLinkChanges, ReadRoutes, deliver, hidesIPv6Losses, ipv6AddressRemoved, limitedToSource -->
 <!-- source: internal/plugins/kernel/register.go -- runKernelPlugin -->
 <!-- test: internal/plugins/kernel/stop_test.go -- TestKernelPluginStopWithdrawsBeforeItReturns -->

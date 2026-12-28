@@ -71,9 +71,39 @@ other VRFs untouched.
 <!-- source: internal/core/bgp/ribevents/flowspec.go -- FlowSpecChange -->
 <!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- grouping rib-settings -->
 <!-- source: internal/component/bgp/plugins/rib/rib_vrf_runtime.go -- ribPlugin, installConfig, startWorkers, handleInjectWireRouteForTable, teardownInstance -->
-<!-- source: internal/component/bgp/plugins/rib/config_tx.go -- ribPluginConfig, parseRIBPluginConfigSections, parseInstanceRIBSection -->
+<!-- source: internal/component/bgp/plugins/rib/config_tx.go -- ribPluginConfig, parseRIBPluginConfigSections, parseInstanceRIBSection, parsePluginInstanceImports, compileInstanceImportFamilyChain -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- instanceImportAttachment -->
+<!-- source: internal/component/bgp/plugins/rib/rib_leak.go -- vrfLeakStore, captureLeakSnapshot, overrideEntryMED, projectLeakChange, reconcileImportRules, withdrawAllLeaksFrom, resolveTableDistance -->
 <!-- source: internal/component/bgp/plugins/rib/rib_inject.go -- handleInjectWireRouteForTable -->
 <!-- test: internal/component/bgp/plugins/rib/vrf_rib_test.go -- TestSingleProcessBGPRIBIsolatesVRFs -->
+<!-- test: internal/component/bgp/plugins/rib/vrf_leak_test.go -- TestVRFLeakConfigValidationRefusals, TestVRFLeakZeroCopyAndLocRIBNextHopTableID, TestVRFLeakPerFamilyFiltersAndSets, TestVRFLeakTransitiveBlocked, TestVRFLeakLiveReloadAndTeardown -->
+
+#### In-process BGP-to-BGP VRF leaking (Option B2)
+
+`bgp-rib` reads the shared `network` root (`network/import` and
+`network/instance/*/import`) via `ConfigReads` / `WantsConfig` without claiming
+root ownership, compiling per-family `ipv4`/`ipv6` import chains against `policy`
+via `policy.CompileRouteChain` under attachment `"bgp-rib instance import"` and
+refusing invalid imports (self-import, unknown instance, `filters` without
+`final`) identically to `redistribute`.
+
+When both source and target network instances have active `RIBManager`s inside
+the single `bgp-rib` process, `electRoute` captures native best-path updates
+for `ipv4/unicast` and `ipv6/unicast` under the source shard lock using
+`RouteEntry.Clone()` (`captureLeakSnapshot`) and projects them to importing
+targets after releasing all source locks (`projectLeakChange`), strictly ordered
+per prefix by a shard-serialized monotonic sequence number. Routes that were
+themselves leaked (`leakedFromTable != 0`) are never re-projected, blocking
+transitive leaking (`default -> red -> blue`) whenever a source lacks or loses
+its native winner. Unchanged-MED leaks share the source `Bundle` and `ASPath`
+handles zero-copy; a policy `set metric` re-interns only `Bundle.MED` while
+keeping `ASPath` and all other handles shared. Target candidate gathering
+resolves leaked next hops and SRv6 Service SIDs in the source routing table
+(`resolveTableDistance`), and winning leaked routes mirror to target `locrib.Path`
+with `NextHopTableID` set to the source table (`254` for `default`,
+`1000..1999` for named VRFs) plus imported `Metric`, `DistanceOverride`, and
+`Tag` sets while preserving full BGP path attributes for inspection and
+Adj-RIB-Out advertisement.
 
 ### JSON received-route reconciliation
 

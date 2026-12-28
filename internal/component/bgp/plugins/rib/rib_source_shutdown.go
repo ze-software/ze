@@ -223,6 +223,7 @@ func (r *RIBManager) shutdownReceivedSourcesWith(withdrawLocRIB bool) {
 			transaction.releaseSent()
 		}
 		r.ribOut.ReleaseAll()
+		r.vrfLeaks.releaseAllLocked()
 		r.retireAllReplayStateLocked()
 		clear(r.bgpPeers)
 		clear(r.ribInPool)

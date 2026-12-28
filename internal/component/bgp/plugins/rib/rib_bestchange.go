@@ -35,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/nexthop"
+	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
 	"github.com/ze-software/ze/internal/core/rib/store"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -934,7 +935,7 @@ func (r *RIBManager) hasAnyBGPPrefixLocked(fam family.Family, pfx netip.Prefix) 
 			return true
 		}
 	}
-	return false
+	return r.vrfLeaks.hasPrefixLocked(fam, pfx)
 }
 
 // hasAnyBGPRouteKeyLocked reports whether any BGP peer still holds at least one
@@ -1202,19 +1203,38 @@ func (r *RIBManager) withdrawIfUnheld(fam family.Family, pfx netip.Prefix, route
 		routeKey = key
 		sh = fs.shardForNLRI(routeKey)
 	}
+	unheld, leakSnap, hasLeak := r.withdrawIfUnheldLocked(sh, fam, pfx, routeKey)
+	r.dispatchLeakSnapshot(leakSnap, hasLeak)
+	return unheld
+}
+
+func (r *RIBManager) withdrawIfUnheldLocked(sh *bestPrevShard, fam family.Family, pfx netip.Prefix, routeKey []byte) (bool, leakSnapshot, bool) {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	if _, _, held := sh.store.lookup(pfx, routeKey); held {
-		return false
+		return false, leakSnapshot{}, false
 	}
+	var leakSnap leakSnapshot
+	var hasLeak bool
 	if pfx.IsValid() {
 		if r.purgeRemoveHook != nil {
 			r.purgeRemoveHook(fam, pfx)
 		}
 		r.removeLocRIB(fam, pfx)
+		if r.hasImporters.Load() && isLeakableFamily(fam) {
+			leakSnap = leakSnapshot{
+				sourceInstance: r.metricInstance(),
+				sourceTable:    r.tableNumber(),
+				fam:            fam,
+				pfx:            pfx,
+				present:        false,
+				seq:            r.nextLeakSeq.Add(1),
+			}
+			hasLeak = true
+		}
 	}
 	r.removeAdvertise(fam, pfx, routeKey)
-	return true
+	return true, leakSnap, hasLeak
 }
 
 // parseNextHopAddr converts raw NEXT_HOP attribute bytes into a netip.Addr.
@@ -1327,9 +1347,8 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 	// UPDATE, which is most of them, never pays for it.
 	cidr := storage.IsCIDRFamily(fam)
 	var (
-		pfx        netip.Prefix
-		routeKey   []byte
-		candidates []*Candidate
+		pfx      netip.Prefix
+		routeKey []byte
 	)
 	if cidr {
 		var prefixOK bool
@@ -1353,7 +1372,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 	fs := r.bestPrev.familyShards(fam, false)
 	if fs == nil {
 		r.peerMu.RLock()
-		havePeers := len(r.bgpPeers) != 0 || len(r.ribInPool[bgpProtocolID]) != 0
+		havePeers := len(r.bgpPeers) != 0 || len(r.ribInPool[bgpProtocolID]) != 0 || (r.vrfLeaks != nil && len(r.vrfLeaks.entries) != 0)
 		r.peerMu.RUnlock()
 		if !havePeers {
 			r.clearAllUnresolved()
@@ -1367,6 +1386,15 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 	} else {
 		sh = fs.shardForNLRI(routeKey)
 	}
+	entry, changed, leakSnap, hasLeak := r.checkRouteBestChangeLocked(sh, fam, routeKey, pfx, cidr, forward)
+	r.dispatchLeakSnapshot(leakSnap, hasLeak)
+	return entry, changed
+}
+
+func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Family, routeKey []byte, pfx netip.Prefix, cidr bool, forward locrib.ForwardHandle) (bestChangeEntry, bool, leakSnapshot, bool) {
+	var leakSnap leakSnapshot
+	var hasLeak bool
+	var candidates []*Candidate
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	prev, prevRoute, havePrev := sh.store.lookup(pfx, routeKey)
@@ -1440,14 +1468,28 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 		winnerPathID  uint32
 		winnerAddPath bool
 		winnerPath    storedPath
+		winnerMED     uint32
+		winnerAIGP    uint64
+		winnerHasAIGP bool
+		leakedTable   uint32
+		leakedSets    ribpolicy.Sets
 	)
 	if newBest != nil {
 		winnerPathID, winnerAddPath = newBest.PathID, newBest.AddPath
 		winnerPath = candidatePath(newBest, cidr, pfx)
+		winnerMED = newBest.MED
+		winnerAIGP = newBest.AIGP
+		winnerHasAIGP = newBest.HasAIGP
+		leakedTable = newBest.leakedFromTable
+		leakedSets = newBest.leakedSets
 		nextHop = entryNextHopAddr(fam, newBest.entry)
 		isEBGP = r.protocolType(newBest) == routeaction.ProtocolEBGP
 		if fam.SAFI == family.SAFIMPLSLabel {
-			bestLabels = pool.ResolveLabels(newBest.labelHandle)
+			if newBest.leakedFromTable != 0 {
+				bestLabels = newBest.leakedLabels
+			} else {
+				bestLabels = pool.ResolveLabels(newBest.labelHandle)
+			}
 		}
 		if fam.SAFI != family.SAFIMPLSLabel {
 			srv6SID = entrySRv6SID(fam, winnerPath, newBest.entry)
@@ -1480,13 +1522,16 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 	}
 
 	if newBest == nil {
+		if havePrev {
+			leakSnap, hasLeak = r.captureLeakSnapshot(fam, pfx, nil, true)
+		}
 		releaseCandidates(candidates)
 		r.peerMu.RUnlock()
 		peerLocked = false
 		sh.store.clearUnrecorded(pfx, routeKey)
 		// No candidates remain -- withdraw if we had a previous best.
 		if !havePrev {
-			return bestChangeEntry{}, false
+			return bestChangeEntry{}, false, leakSnap, hasLeak
 		}
 		var oldCIDRSibs []bestPrevSibling
 		var oldOpaqueSibs []opaqueBestPrevSibling
@@ -1518,14 +1563,14 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 				NLRI:    framedRouteNLRI(nil, prevRoute, prev.pathID, prev.addPath),
 				AddPath: prev.addPath,
 				PathID:  prev.pathID,
-			}, true
+			}, true, leakSnap, hasLeak
 		}
 		return bestChangeEntry{
 			Action:  ribevents.BestChangeWithdraw,
 			Prefix:  pfx,
 			AddPath: prev.addPath,
 			PathID:  prev.pathID,
-		}, true
+		}, true, leakSnap, hasLeak
 	}
 
 	// All prior interner values were resolved before taking peerMu. An unchanged
@@ -1559,7 +1604,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 			releaseCandidates(candidates)
 			r.peerMu.RUnlock()
 			peerLocked = false
-			return bestChangeEntry{}, false
+			return bestChangeEntry{}, false, leakSnap, hasLeak
 		}
 	}
 	var newCIDRSiblings []bestPrevSibling
@@ -1581,7 +1626,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 					releaseCandidates(candidates)
 					r.peerMu.RUnlock()
 					peerLocked = false
-					return bestChangeEntry{}, false
+					return bestChangeEntry{}, false, leakSnap, hasLeak
 				}
 				newCIDRSiblings = append(newCIDRSiblings, bestPrevSibling{
 					pathID:  s.PathID,
@@ -1602,7 +1647,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 					releaseCandidates(candidates)
 					r.peerMu.RUnlock()
 					peerLocked = false
-					return bestChangeEntry{}, false
+					return bestChangeEntry{}, false, leakSnap, hasLeak
 				}
 				newOpaqueSiblings = append(newOpaqueSiblings, opaqueBestPrevSibling{
 					pathID:  s.PathID,
@@ -1652,6 +1697,9 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 			}
 		}
 	}
+	if !sameBest && r.hasImporters.Load() {
+		leakSnap, hasLeak = r.captureLeakSnapshot(fam, pfx, newBest, havePrev)
+	}
 	releaseCandidates(candidates)
 	r.peerMu.RUnlock()
 	peerLocked = false
@@ -1680,18 +1728,27 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 		// No distance and Metric carries MED. The Loc-RIB ranks the path at the
 		// distance `rib { distance { } }` declares for its class, ebgp or ibgp,
 		// which IsEBGP selects, and re-ranks it when a reload changes that.
+		locMetric := winnerMED
+		if leakedSets.HasMetric {
+			locMetric = leakedSets.Metric
+		}
 		r.insertLocRIB(fam, pfx, locrib.Path{
-			Source:   bgpProtocolID,
-			Instance: bgpLocRIBInstance,
-			NextHop:  nextHop,
+			Source:         bgpProtocolID,
+			Instance:       bgpLocRIBInstance,
+			NextHop:        nextHop,
+			NextHopTableID: leakedTable,
 			// Carry the eBGP/iBGP class explicitly: the Loc-RIB picks the
 			// declared ebgp or ibgp distance by it, and the sysrib replay path
 			// classifies the protocol type by it.
-			IsEBGP:      isEBGP,
-			IsBGP:       true,
-			AIGP:        newBest.AIGP,
-			AIGPPresent: newBest.HasAIGP,
-			Metric:      newBest.MED,
+			IsEBGP:              isEBGP,
+			IsBGP:               true,
+			AIGP:                winnerAIGP,
+			AIGPPresent:         winnerHasAIGP,
+			Metric:              locMetric,
+			DistanceOverride:    leakedSets.Distance,
+			HasDistanceOverride: leakedSets.HasDistance,
+			Tag:                 leakedSets.Tag,
+			HasTag:              leakedSets.HasTag,
 			// Carry the label stack into the Loc-RIB so labeled-unicast routes
 			// reach the kernel as MPLS push entries. sysrib prefers the Loc-RIB
 			// path, so without this the labels are dropped and a plain IP route
@@ -1728,7 +1785,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 		// publishing to Adj-RIB-Out so advertised destinations are forwardable.
 		mirrorToLocRIB()
 		r.commitReceivedAdvertise(fam, pfx, routeKey, learnedBest, selected)
-		return bestChangeEntry{}, false
+		return bestChangeEntry{}, false, leakSnap, hasLeak
 	}
 
 	nhIdx, ok := r.bestPathInterner.internNextHop(nextHop)
@@ -1739,7 +1796,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 			r.releaseOpaqueSiblingPeers(newOpaqueSiblings)
 		}
 		sh.store.markUnrecorded(pfx, routeKey)
-		return bestChangeEntry{}, false
+		return bestChangeEntry{}, false, leakSnap, hasLeak
 	}
 	metricIdx, ok := r.bestPathInterner.internMetric(bestPathMetrics{MED: newBest.MED, AIGP: newBest.AIGP, HasAIGP: newBest.HasAIGP})
 	if !ok {
@@ -1749,7 +1806,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 			r.releaseOpaqueSiblingPeers(newOpaqueSiblings)
 		}
 		sh.store.markUnrecorded(pfx, routeKey)
-		return bestChangeEntry{}, false
+		return bestChangeEntry{}, false, leakSnap, hasLeak
 	}
 	var flags uint16
 	if isEBGP {
@@ -1818,7 +1875,7 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 	// The owned AS_PATH and attribute snapshots were made before releasing the
 	// peer admission; DOWN may already have released the original pool handles.
 	setEntryPath(&entry, asPath, attrs)
-	return entry, true
+	return entry, true, leakSnap, hasLeak
 }
 
 // setEntryPath records the winner's AS_PATH, the origin AS it ends with, and
@@ -1891,6 +1948,22 @@ func storedASPath(handle attrpool.Handle) (asPath []uint32, ok bool) {
 func (r *RIBManager) replayPath(fam family.Family, pfx netip.Prefix, routeKey []byte, owner uint64, peer string, pathID uint32) (asPath []uint32, attrs []byte, peerOwner, connectionID uint64, held bool) {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
+	if isLeakedStoreOwner(owner) && routeKey == nil {
+		entry, ok := r.vrfLeaks.getRetainedLocked(leakedSourceTable(owner), fam, pfx)
+		if !ok {
+			return nil, nil, 0, 0, false
+		}
+		defer entry.Release()
+		asPath, held = storedASPath(entry.ASPath)
+		if held {
+			var attrsErr error
+			attrs, attrsErr = storedAttributes(&entry)
+			held = attrsErr == nil
+			peerOwner = entry.SourcePeerOwner()
+			connectionID = entry.SourceConnectionID()
+		}
+		return asPath, attrs, peerOwner, connectionID, held
+	}
 	peerRIB := r.bgpPeers[owner]
 	if owner == 0 {
 		peerRIB = r.ribInPool[bgpProtocolID][peer]
@@ -2094,6 +2167,7 @@ func srv6SIDFromResult(fam family.Family, nlriBytes []byte, addPath bool, result
 	}
 	// RFC 9252 Section 3.2.1
 	label, ok := nlrisplit.TranspositionLabel(fam, nlriBytes, addPath)
+	// refuse-by-default: guards entrySRv6SID -- invalid netip.Addr{} is the explicit sentinel checked via .IsValid() by every caller and isSRv6Ineligible excludes ineligible SRv6 paths
 	if !ok {
 		return netip.Addr{}
 	}
@@ -2482,21 +2556,24 @@ func (r *RIBManager) collectBestPaths() map[family.Family][]bestChangeEntry {
 			if !pfx.IsValid() {
 				return
 			}
+			owner := r.bestPathInterner.ownerAt(rec.peerIdx())
+			peerAddr := r.bestPathInterner.peerAt(rec.peerIdx())
+			askValidate := validate && !isLeakedStoreOwner(owner)
 			var peer netip.Addr
-			if validate {
-				parsed, err := netip.ParseAddr(r.bestPathInterner.peerAt(rec.peerIdx()))
+			if askValidate {
+				parsed, err := netip.ParseAddr(peerAddr)
 				if err != nil {
 					return
 				}
 				peer = parsed
 			}
-			asPath, attrs, peerOwner, connectionID, held := r.replayPath(fam, pfx, nil, r.bestPathInterner.ownerAt(rec.peerIdx()), r.bestPathInterner.peerAt(rec.peerIdx()), pathID)
+			asPath, attrs, peerOwner, connectionID, held := r.replayPath(fam, pfx, nil, owner, peerAddr, pathID)
 			if !held {
 				return
 			}
 			e := rec.resolve(r.bestPathInterner, ribevents.BestChangeAdd, pfx, pathID, prev.addPath)
 			setEntryPath(&e, asPath, attrs)
-			if validate {
+			if askValidate {
 				asked = append(asked, len(changes))
 				queries = append(queries, ribevents.EligibilityQuery{Route: ribevents.ValidationRoute{
 					NetworkInstance: r.networkInstance, Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, Prefix: pfx, PathID: pathID,

@@ -32,8 +32,9 @@ func Global() *Evaluator {
 // evaluates routes against them. A rule judges only the routes of its own table.
 // Thread-safe: rules are swapped atomically on config reload.
 type Evaluator struct {
-	mu    sync.RWMutex
-	rules []ImportRule
+	mu              sync.RWMutex
+	rules           []ImportRule
+	instanceImports []InstanceImportRule
 }
 
 // NewEvaluator creates a redistribution evaluator with the given import rules.
@@ -41,11 +42,26 @@ func NewEvaluator(rules []ImportRule) *Evaluator {
 	return &Evaluator{rules: rules}
 }
 
+// NewEvaluatorWithImports creates a redistribution evaluator holding both
+// intra-instance protocol import rules and cross-instance import rules.
+func NewEvaluatorWithImports(rules []ImportRule, imports []InstanceImportRule) *Evaluator {
+	return &Evaluator{rules: rules, instanceImports: imports}
+}
+
 // Reload replaces the import rules (called on config reload).
 func (e *Evaluator) Reload(rules []ImportRule) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.rules = rules
+}
+
+// ReloadWithImports replaces both intra-instance rules and cross-instance
+// import rules atomically.
+func (e *Evaluator) ReloadWithImports(rules []ImportRule, imports []InstanceImportRule) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.rules = rules
+	e.instanceImports = imports
 }
 
 // Accept checks whether a route should be imported into the given protocol.
@@ -122,4 +138,59 @@ func (e *Evaluator) HasDestination(table uint32, dest string) bool {
 		}
 	}
 	return false
+}
+
+// InstanceImports returns a copy of the current cross-instance import rules.
+func (e *Evaluator) InstanceImports() []InstanceImportRule {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]InstanceImportRule, len(e.instanceImports))
+	for i, r := range e.instanceImports {
+		out[i] = InstanceImportRule{
+			TargetInstance: r.TargetInstance,
+			TargetTable:    r.TargetTable,
+			SourceInstance: r.SourceInstance,
+			SourceTable:    r.SourceTable,
+			IPv4: InstanceImportFamily{
+				Enabled: r.IPv4.Enabled,
+				Filters: slices.Clone(r.IPv4.Filters),
+				Final:   r.IPv4.Final,
+				Chain:   r.IPv4.Chain,
+			},
+			IPv6: InstanceImportFamily{
+				Enabled: r.IPv6.Enabled,
+				Filters: slices.Clone(r.IPv6.Filters),
+				Final:   r.IPv6.Final,
+				Chain:   r.IPv6.Chain,
+			},
+		}
+	}
+	return out
+}
+
+// HasAnyInstanceImport reports whether any cross-instance import rule is configured.
+func (e *Evaluator) HasAnyInstanceImport() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return len(e.instanceImports) > 0
+}
+
+// AcceptInstanceImport evaluates whether a route from sourceTable should leak
+// into targetTable, returning the accepting chain's Sets when accepted.
+func (e *Evaluator) AcceptInstanceImport(sourceTable, targetTable uint32, route ribpolicy.Route) (ribpolicy.Sets, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for i := range e.instanceImports {
+		rule := &e.instanceImports[i]
+		if rule.SourceTable != sourceTable {
+			continue
+		}
+		if rule.TargetTable != targetTable {
+			continue
+		}
+		if sets, ok := rule.Accept(route); ok {
+			return sets, true
+		}
+	}
+	return ribpolicy.Sets{}, false
 }

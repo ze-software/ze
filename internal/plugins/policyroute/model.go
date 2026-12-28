@@ -119,14 +119,16 @@ const (
 	ActionNone PolicyActionType = iota
 	ActionTable
 	ActionNextHop
+	ActionNetworkInstance
 )
 
 // PolicyAction describes what to do with matching packets.
 type PolicyAction struct {
-	Type        PolicyActionType
-	Disposition PolicyDisposition
-	Table       uint32
-	NextHop     netip.Addr
+	Type            PolicyActionType
+	Disposition     PolicyDisposition
+	Table           uint32
+	NextHop         netip.Addr
+	NetworkInstance string
 	// Member is the interface that leads to NextHop in a named network instance, and empty
 	// in the default one (placePolicies).
 	Member string

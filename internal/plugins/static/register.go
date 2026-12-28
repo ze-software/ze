@@ -175,8 +175,10 @@ func init() {
 		// (candidateTables): a table and a route in it then commit together.
 		// The interface root supplies both declared dynamic interface names
 		// (candidateDeclaredNames) and the configured data-plane selector
-		// (candidateDataPlane) for named-table route backends.
-		ConfigReads: []string{bfdapi.ConfigRoot, routingtable.ConfigRoot, iface.ConfigRoot},
+		// (candidateDataPlane) for named-table route backends. The network root
+		// supplies declared network instances and table IDs for static next-table
+		// resolution and cycle checking.
+		ConfigReads: []string{bfdapi.ConfigRoot, routingtable.ConfigRoot, iface.ConfigRoot, ni.ConfigRoot},
 		// The system RIB is where a static route of a Loc-RIB is arbitrated against
 		// every other protocol offering the same prefix, so static cannot run
 		// without it. It is not a data-plane choice: sysrib seeds every
@@ -429,6 +431,9 @@ func verifyStaticSections(sections []sdk.ConfigSection, tables *routingtable.Reg
 	if !found {
 		return nil, false, nil
 	}
+	if err := resolveAndValidateNextTables(routes, sections); err != nil {
+		return nil, true, err
+	}
 	if err := checkBFDProfiles(routes, sections); err != nil {
 		return nil, true, err
 	}
@@ -654,7 +659,7 @@ func runStaticPluginWithStores(ctx context.Context, conn net.Conn, resolveLocRIB
 		// (server reloadConfigSections): an interface-only reload re-parses the
 		// unchanged static section and applyRoutes diffs it to a no-op
 		// (spec-fixit-static-interface-nexthops C-8/R-10/R-11).
-		WantsConfig:        []string{pluginName, instanceRoot, "interface"},
+		WantsConfig:        []string{pluginName, instanceRoot, "interface", ni.ConfigRoot},
 		RoutingDistanceKey: pluginName,
 		VerifyBudget:       1,
 		ApplyBudget:        applyBudgetSeconds(),

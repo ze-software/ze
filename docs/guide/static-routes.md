@@ -115,8 +115,10 @@ except these two:
 - An interface that you name must be in the instance. In the same way, a route of
   the main table or of a named routing table cannot name an interface of an
   instance. No route can name an instance as its interface, and a route of `red`
-  cannot name `red`. To send packets from one instance to another, use a
-  [cross-connect](configuration.md#join-two-network-instances).
+  cannot name `red`. To steer a prefix across instances at the routing lookup,
+  use [`next-table`](#next-table-routes) (or a
+  [cross-connect](configuration.md#join-two-network-instances) for point-to-point
+  links).
 - `redistribute` does not import the route yet, because every destination runs in
   the default instance. See
   [Rules in a Network Instance](redistribution.md#rules-in-a-network-instance).
@@ -128,6 +130,51 @@ rib static` lists those of the instance only.
 <!-- source: internal/plugins/static/inject.go -- setupBFDLocked -->
 <!-- source: internal/plugins/static/register_interface_use.go -- init, inEachInstance -->
 <!-- source: internal/core/networkinstance/interface_use.go -- deviceInInstanceRefusal -->
+
+### Next-table routes
+
+Use `next-table <instance>` to continue route lookup for a matching prefix in
+another network instance (`default` or any declared `network instance <name>`).
+This is valid in `static { table default { ... } }` and in
+`network { instance <name> { static { ... } } }`:
+
+```ze
+network {
+    instance surfprotect {
+        table 1001
+        static {
+            route 192.0.2.0/24 {
+                next-table default
+            }
+        }
+    }
+}
+static {
+    table default {
+        route 10.1.0.0/24 {
+            next-table surfprotect
+        }
+    }
+}
+```
+<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- case next-table -->
+
+- **Named routing tables refuse `next-table`.** Routes under
+  `routing { table <name> { static { ... } } }` sit outside network instances
+  and bypass the shared Loc-RIB, so configuring `next-table` there is refused at
+  validation and commit.
+- **Direct self-loops and exact-prefix cycles are refused.** Ze rejects
+  `default -> default`, `red -> red`, and any multi-instance cycle for the same
+  canonical prefix (such as `red` `10.9.0.0/24 -> blue` and `blue`
+  `10.9.0.0/24 -> red`), naming the cyclic prefix and participating instances.
+- **Overlapping two-way `next-table` routes are allowed.** A configuration such
+  as `surfprotect` `0.0.0.0/0 -> default` paired with `default`
+  `10.1.0.0/24 -> surfprotect` uses distinct prefixes and validates cleanly;
+  packets that bounce without matching a more-specific concrete route are dropped
+  at the data-plane lookup depth limit (`fib-vpp` uses VPP's table lookup;
+  `fib-kernel` programming for `next-table` requires Ze's Linux kernel).
+<!-- source: internal/plugins/static/validate.go -- resolveAndValidateNextTables, detectNextTableCycle -->
+<!-- source: internal/plugins/static/config.go -- nextTableInRoutingTableError -->
 
 ### Interface-only next-hops
 
@@ -468,9 +515,10 @@ The last command lists the static routes of one
 
 `show rib static` lists every configured static route, in the main table, in
 named tables and in network instances, the routes Ze skipped included, as rows of `show rib`: one row per
-next hop, and one for a blackhole, reject, or local route (a `local` route sets
+next hop, and one for a blackhole, reject, `next-table`, or `local` route (a `local` route sets
 `attributes.forwarding-action` to `"local"` and top-level `interface` to its
-configured interface). A row is `selected` when
+configured interface; a `next-table` route sets `attributes.forwarding-action` to
+`"next-table"` and `attributes.next-table` to the target instance name). A row is `selected` when
 static installed that next hop. `table` is `default` for the main table, and
 otherwise the name of the routing table or of the network instance. The static fields sit under `attributes`: the
 `forwarding-action`, the next hop's `weight`, `bfd-profile` and `active` flag,

@@ -6,6 +6,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -20,7 +21,8 @@ import (
 )
 
 const (
-	pluginName = "bgp-rib"
+	pluginName               = "bgp-rib"
+	instanceImportAttachment = "bgp-rib instance import"
 	// instanceRootBGP is the `bgp` block of a network instance, as a declared
 	// root. The engine makes one section for each instance that has one.
 	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
@@ -98,6 +100,15 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorBGPSelectedOutput}); err != nil {
 		panic("BUG: bgp rib: selected output event registration failed: " + err.Error())
 	}
+
+	policy.MustRegisterRouteAttachment(pluginName, instanceImportAttachment,
+		[]policy.Field{
+			policy.FieldPrefix, policy.FieldFamily, policy.FieldProtocol,
+			policy.FieldNextHop, policy.FieldMetric, policy.FieldTag,
+			policy.FieldRPKIValidationState,
+		},
+		[]policy.Field{policy.FieldTag, policy.FieldMetric, policy.FieldDistance},
+	)
 	// Publish the TABLE_DUMP_V2 snapshot provider through the leaf registry
 	// seam. MRT reads it from there, so neither plugin imports the other and
 	// the always-on hub no longer names a BGP package (spec-feature-gate-10).
@@ -129,7 +140,8 @@ func init() {
 		RFCs:                    []string{"4271"},
 		Features:                "yang",
 		ConfigRoots:             []string{configRootBGP, instanceRootBGP},
-		ConfigReads:             []string{configRootRIB, "policy"},
+		ConfigReads:             []string{configRootRIB, policy.RootName, ni.ConfigRoot},
+		Dependencies:            []string{policy.PluginName},
 		InProcessConfigVerifier: verifyRIBConfig,
 		DoctorChecks:            []registry.DoctorCheckDef{familyConfigDoctorCheck},
 		YANG:                    ribyang.ZeRib,

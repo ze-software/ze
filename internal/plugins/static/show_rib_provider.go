@@ -74,6 +74,7 @@ type ribRowAttributes struct {
 	// TableID is the kernel table of a route of a routing table or of a
 	// network instance; a main-table route names none.
 	TableID    *uint32 `json:"table-id,omitempty"`
+	NextTable  string  `json:"next-table,omitempty"`
 	SkipReason string  `json:"skip-reason,omitempty"`
 	// skipped marks the row of a route the plugin could not program, the
 	// rows `| skipped` keeps. It is not written: skip-reason says it.
@@ -235,6 +236,9 @@ func (r *ribRoute) appendRows(rows []ribRow, query *ribrows.Query) []ribRow {
 	}
 	if route.Action == actionLocal {
 		row.Interface = ribrows.Text(route.LocalInterface)
+	}
+	if route.Action == actionNextTable {
+		row.Attributes.NextTable = route.NextTable
 	}
 	if len(route.NextHops) == 0 {
 		row.Selected = r.programmed != nil

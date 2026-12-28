@@ -14,6 +14,9 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -25,43 +28,235 @@ const configRoot = "redistribute"
 // carries.
 const chainAttachment = "redistribute import"
 
-// rulesFromSections builds the import rules from each delivered `redistribute`
-// section, the one of the top level and the one of each network instance, with
-// the one parser the config component owns, so this plugin and the config
-// doors refuse the same rules in the same words, then compiles each rule's
-// chain against the delivered policy root. A delivery with no such section, or
-// an empty one (a reload that deleted the root), answers no rules:
-// redistribution then moves nothing, which is what the config says.
-func rulesFromSections(sections []sdk.ConfigSection) ([]configredist.ImportRule, error) {
-	var policyCfg map[string]any
-	for i := range sections {
-		if sections[i].Root != policy.RootName {
-			continue
-		}
-		data, err := sectionData(&sections[i])
-		if err != nil {
-			return nil, err
-		}
-		// The section carries the root wrapped in its own path; an absent
-		// or empty policy root defines no instance.
-		policyCfg, _ = data[policy.RootName].(map[string]any)
+// rulesAndImportsFromSections builds both intra-instance `redistribute` rules
+// and cross-instance `network ... import` rules from sections, along with the
+// set of table IDs running BGP (used to defer BGP-to-BGP leaking to Option B2).
+func rulesAndImportsFromSections(sections []sdk.ConfigSection) ([]configredist.ImportRule, []configredist.InstanceImportRule, map[uint32]bool, error) {
+	policyCfg, instanceTables, bgpTables, err := extractSectionMetadata(sections)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	var rules []configredist.ImportRule
+	var (
+		rules   []configredist.ImportRule
+		imports []configredist.InstanceImportRule
+	)
 	for i := range sections {
 		section := &sections[i]
-		if section.Root != configRoot && section.Root != instanceRoot {
+		switch section.Root {
+		case importRoot:
+			found, err := extractDefaultImportSection(section, instanceTables, policyCfg)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			imports = append(imports, found...)
+		case instanceImportRoot:
+			found, err := extractInstanceImportSection(section, instanceTables, policyCfg)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			imports = append(imports, found...)
+		case configRoot, instanceRoot:
+			found, err := sectionRules(section)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if err := compileRuleChains(blockPath(section.NetworkInstance), found, policyCfg); err != nil {
+				return nil, nil, nil, err
+			}
+			rules = append(rules, found...)
+		}
+	}
+	return rules, imports, bgpTables, nil
+}
+
+// verifyRedistributeConfig is the offline InProcessConfigVerifier for
+// `ze config validate` and commit validation: it validates all cross-instance
+// `import` sections and compiles filter chains against `policy`. Intra-instance
+// `redistribute` source/destination errors are left to config.RefuseRedistributeRules.
+func verifyRedistributeConfig(sections []sdk.ConfigSection) error {
+	policyCfg, instanceTables, _, err := extractSectionMetadata(sections)
+	if err != nil {
+		return err
+	}
+	for i := range sections {
+		section := &sections[i]
+		switch section.Root {
+		case importRoot:
+			if _, err := extractDefaultImportSection(section, instanceTables, policyCfg); err != nil {
+				return err
+			}
+		case instanceImportRoot:
+			if _, err := extractInstanceImportSection(section, instanceTables, policyCfg); err != nil {
+				return err
+			}
+		case configRoot, instanceRoot:
+			found, err := sectionRules(section)
+			if err != nil {
+				// config.RefuseRedistributeRules already reports syntax/source/destination errors.
+				continue
+			}
+			if err := compileRuleChains(blockPath(section.NetworkInstance), found, policyCfg); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func extractSectionMetadata(sections []sdk.ConfigSection) (policyCfg map[string]any, instanceTables map[string]uint32, bgpTables map[uint32]bool, err error) {
+	instanceTables = map[string]uint32{ni.DefaultName: mainTable}
+	bgpTables = make(map[uint32]bool)
+	for i := range sections {
+		section := &sections[i]
+		switch section.Root {
+		case policy.RootName:
+			data, err := sectionData(section)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			policyCfg, _ = data[policy.RootName].(map[string]any)
+		case "bgp":
+			data, err := sectionData(section)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if bgpMap, ok := data["bgp"].(map[string]any); ok && len(bgpMap) > 0 {
+				bgpTables[mainTable] = true
+			}
+		case ni.ConfigRoot:
+			data, err := sectionData(section)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			networkMap, _ := data[ni.ConfigRoot].(map[string]any)
+			for _, entry := range configvalue.ListEntries(networkMap[ni.InstanceListKey]) {
+				tableVal, ok := configvalue.Int(entry.Fields[ni.TableLeaf])
+				if !ok {
+					continue
+				}
+				if tableVal <= 0 {
+					continue
+				}
+				tableID := uint32(tableVal)
+				if err := ni.ValidateTableID(entry.Key, tableID); err != nil {
+					continue
+				}
+				instanceTables[entry.Key] = tableID
+				if bgpMap, ok := entry.Fields["bgp"].(map[string]any); ok && len(bgpMap) > 0 {
+					bgpTables[tableID] = true
+				}
+			}
+		case instanceRoot, instanceImportRoot:
+			if section.NetworkInstance != "" && section.Table != 0 {
+				if _, exists := instanceTables[section.NetworkInstance]; !exists {
+					instanceTables[section.NetworkInstance] = section.Table
+				}
+			}
+		}
+	}
+	return policyCfg, instanceTables, bgpTables, nil
+}
+
+func extractDefaultImportSection(section *sdk.ConfigSection, instanceTables map[string]uint32, policyCfg map[string]any) ([]configredist.InstanceImportRule, error) {
+	data, err := sectionData(section)
+	if err != nil {
+		return nil, err
+	}
+	networkMap, _ := data[ni.ConfigRoot].(map[string]any)
+	if networkMap == nil {
+		return nil, nil
+	}
+	importMap, _ := networkMap["import"].(map[string]any)
+	if importMap == nil {
+		return nil, nil
+	}
+	rules, err := configredist.ExtractInstanceImportRules(ni.DefaultName, mainTable, importMap, instanceTables)
+	if err != nil {
+		return nil, err
+	}
+	if err := compileInstanceImportChains(rules, policyCfg); err != nil {
+		return nil, err
+	}
+	return rules, nil
+}
+
+func extractInstanceImportSection(section *sdk.ConfigSection, instanceTables map[string]uint32, policyCfg map[string]any) ([]configredist.InstanceImportRule, error) {
+	data, err := sectionData(section)
+	if err != nil {
+		return nil, err
+	}
+	networkMap, _ := data[ni.ConfigRoot].(map[string]any)
+	if networkMap == nil {
+		return nil, nil
+	}
+	var all []configredist.InstanceImportRule
+	for _, entry := range configvalue.ListEntries(networkMap[ni.InstanceListKey]) {
+		targetInst := entry.Key
+		if section.NetworkInstance != "" && targetInst != section.NetworkInstance {
+			return nil, fmt.Errorf("redistribute: the section of network instance %q holds the import block of %q", section.NetworkInstance, targetInst)
+		}
+		targetTable := section.Table
+		if targetTable == 0 {
+			targetTable = instanceTables[targetInst]
+		}
+		if err := ni.ValidateTableID(targetInst, targetTable); err != nil {
+			return nil, err
+		}
+		importMap, _ := entry.Fields["import"].(map[string]any)
+		if importMap == nil {
 			continue
 		}
-		found, err := sectionRules(section)
+		rules, err := configredist.ExtractInstanceImportRules(targetInst, targetTable, importMap, instanceTables)
 		if err != nil {
 			return nil, err
 		}
-		if err := compileRuleChains(blockPath(section.NetworkInstance), found, policyCfg); err != nil {
+		if err := compileInstanceImportChains(rules, policyCfg); err != nil {
 			return nil, err
 		}
-		rules = append(rules, found...)
+		all = append(all, rules...)
 	}
-	return rules, nil
+	return all, nil
+}
+
+func compileInstanceImportChains(rules []configredist.InstanceImportRule, policyCfg map[string]any) error {
+	for i := range rules {
+		r := &rules[i]
+		pathPrefix := "network import from " + configtext.QuoteCommandWord(r.SourceInstance)
+		if r.TargetInstance != ni.DefaultName {
+			pathPrefix = "network instance " + configtext.QuoteCommandWord(r.TargetInstance) + " import from " + configtext.QuoteCommandWord(r.SourceInstance)
+		}
+		if err := compileInstanceFamilyChain(pathPrefix+" ipv4", &r.IPv4, policyCfg); err != nil {
+			return err
+		}
+		if err := compileInstanceFamilyChain(pathPrefix+" ipv6", &r.IPv6, policyCfg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func compileInstanceFamilyChain(path string, fam *configredist.InstanceImportFamily, policyCfg map[string]any) error {
+	if !fam.Enabled {
+		return nil
+	}
+	if fam.Final == "" {
+		return nil
+	}
+	var final policy.Final
+	switch fam.Final {
+	case "accept":
+		final = policy.FinalAccept
+	case "deny":
+		final = policy.FinalReject
+	default:
+		return fmt.Errorf("%s: invalid final %q; write final accept or final deny", path, fam.Final)
+	}
+	chain, err := policy.CompileRouteChain(chainAttachment, fam.Filters, final, policyCfg)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	fam.Chain = chain
+	return nil
 }
 
 // sectionData decodes the data of one delivered section.
@@ -149,34 +344,40 @@ func tablesFromSections(sections []sdk.ConfigSection) map[uint32]string {
 type ruleState struct {
 	// runtimeContext keeps this original SDK instance's report queue on
 	// apply and rollback. A zero-value test state has no running reporter.
-	runtimeContext context.Context
-	hub            *tableConsumerHub
-	mu             sync.Mutex
-	activeTables   map[uint32]string
-	pending        []configredist.ImportRule
-	pendingTables  map[uint32]string // non-nil when verify succeeded for the current transaction
-	verified       bool
-	previous       *configredist.Evaluator
-	prevTables     map[uint32]string // non-nil when apply replaced the running rules
+	runtimeContext   context.Context
+	hub              *tableConsumerHub
+	mu               sync.Mutex
+	activeTables     map[uint32]string
+	activeBGPTables  map[uint32]bool
+	pending          []configredist.ImportRule
+	pendingImports   []configredist.InstanceImportRule
+	pendingTables    map[uint32]string // non-nil when verify succeeded for the current transaction
+	pendingBGPTables map[uint32]bool
+	verified         bool
+	previous         *configredist.Evaluator
+	prevTables       map[uint32]string // non-nil when apply replaced the running rules
+	prevBGPTables    map[uint32]bool
 }
 
 // configure installs the startup rules. A config this plugin cannot turn into
 // rules refuses the startup: a missing evaluator disables every rule in the
 // file, and the operator would see nothing move with no reason given.
 func (s *ruleState) configure(sections []sdk.ConfigSection) error {
-	rules, err := rulesFromSections(sections)
+	rules, imports, bgpTables, err := rulesAndImportsFromSections(sections)
 	if err != nil {
 		return err
 	}
 	tables := tablesFromSections(sections)
 	s.mu.Lock()
 	s.activeTables = tables
+	s.activeBGPTables = maps.Clone(bgpTables)
 	hub := s.hub
 	s.mu.Unlock()
 	if hub != nil {
 		hub.syncTables(tables)
 	}
-	consumerHeld.install(configredist.NewEvaluator(rules))
+	instanceLeaks.setBGPTables(bgpTables)
+	consumerHeld.install(configredist.NewEvaluatorWithImports(rules, imports))
 	return nil
 }
 
@@ -187,13 +388,16 @@ func (s *ruleState) verify(sections []sdk.ConfigSection) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending, s.verified = nil, false
-	s.pendingTables = nil
-	rules, err := rulesFromSections(sections)
+	s.pendingImports = nil
+	s.pendingTables, s.pendingBGPTables = nil, nil
+	rules, imports, bgpTables, err := rulesAndImportsFromSections(sections)
 	if err != nil {
 		return err
 	}
 	s.pending, s.verified = rules, true
+	s.pendingImports = imports
 	s.pendingTables = tablesFromSections(sections)
+	s.pendingBGPTables = bgpTables
 	return nil
 }
 
@@ -216,15 +420,20 @@ func (s *ruleState) apply() error {
 	}
 	s.previous = configredist.Global()
 	s.prevTables = prevTables
+	s.prevBGPTables = maps.Clone(s.activeBGPTables)
 	newTables := s.pendingTables
 	if newTables == nil {
 		newTables = map[uint32]string{mainTable: ""}
 	}
+	newBGPTables := s.pendingBGPTables
 	s.activeTables = newTables
-	ev := configredist.NewEvaluator(s.pending)
+	s.activeBGPTables = maps.Clone(newBGPTables)
+	ev := configredist.NewEvaluatorWithImports(s.pending, s.pendingImports)
+	instanceLeaks.setBGPTables(newBGPTables)
 	consumerHeld.install(ev)
 	s.pending, s.verified = nil, false
-	s.pendingTables = nil
+	s.pendingImports = nil
+	s.pendingTables, s.pendingBGPTables = nil, nil
 	if s.hub != nil {
 		s.hub.syncTables(newTables)
 	}
@@ -243,7 +452,10 @@ func (s *ruleState) rollback() error {
 	defer s.mu.Unlock()
 	if s.prevTables != nil {
 		restoredTables := s.prevTables
+		restoredBGPTables := s.prevBGPTables
 		s.activeTables = restoredTables
+		s.activeBGPTables = maps.Clone(restoredBGPTables)
+		instanceLeaks.setBGPTables(restoredBGPTables)
 		consumerHeld.install(s.previous)
 		if s.hub != nil {
 			s.hub.syncTables(restoredTables)
@@ -255,8 +467,11 @@ func (s *ruleState) rollback() error {
 	}
 	s.previous = nil
 	s.prevTables = nil
+	s.prevBGPTables = nil
 	s.pending = nil
+	s.pendingImports = nil
 	s.pendingTables = nil
+	s.pendingBGPTables = nil
 	return nil
 }
 
@@ -276,6 +491,7 @@ func reconcileConsumers(ctx context.Context, ev *configredist.Evaluator) {
 		ctx = context.Background()
 	}
 	withdrawRejectedHeld(ctx, ev)
+	instanceLeaks.reconcile(ev)
 	replayConsumers(getEventBus(), getReplayCoordinator())
 }
 
@@ -285,4 +501,5 @@ func (s *ruleState) committed() {
 	defer s.mu.Unlock()
 	s.previous = nil
 	s.prevTables = nil
+	s.prevBGPTables = nil
 }

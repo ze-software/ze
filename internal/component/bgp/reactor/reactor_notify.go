@@ -97,7 +97,7 @@ func sentEventTypeID(msgType msgtype.MessageType, filtered bool) events.EventTyp
 // Returns false whenever r.api or r.eventDispatcher is nil, or receiver is not
 // r.eventDispatcher, so unit tests with mock or wrapping MessageReceivers keep
 // receiving every sent callback unchanged.
-func (r *Reactor) skipSentDelivery(receiver MessageReceiver, msgType msgtype.MessageType, filtered bool, peerAddr, peerName string) bool {
+func (r *Reactor) skipSentDelivery(receiver MessageReceiver, msgType msgtype.MessageType, filtered bool, networkInstance, peerAddr, peerName string) bool {
 	if r.api == nil {
 		return false
 	}
@@ -125,7 +125,7 @@ func (r *Reactor) skipSentDelivery(receiver MessageReceiver, msgType msgtype.Mes
 	if etID == events.EventTypeUnknown {
 		return true
 	}
-	return len(r.api.PeerScopedProcs(nsID, etID, events.DirSent, peerAddr, peerName)) == 0
+	return len(r.api.PeerScopedProcsInInstance(networkInstance, nsID, etID, events.DirSent, peerAddr, peerName)) == 0
 }
 
 // safeIngressFilter calls an engine ingress step with panic recovery.
@@ -773,7 +773,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		return false
 	}
 	if direction == rpc.DirectionSent {
-		if r.skipSentDelivery(receiver, msgType, filtered, peerInfo.AddressStr, peerInfo.Name) {
+		if r.skipSentDelivery(receiver, msgType, filtered, peerInfo.NetworkInstance, peerInfo.AddressStr, peerInfo.Name) {
 			if msgType == msgtype.TypeUPDATE && !filtered && r.eventBus != nil {
 				addrStr := peerInfo.AddressStr
 				if addrStr == "" {

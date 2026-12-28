@@ -40,6 +40,10 @@ func redistributeReceives() []rpc.MessageReceiveDecl {
 var _ configredist.RouteUpdater = (*sdk.Plugin)(nil)
 
 func init() {
+	// Reserve the dedicated non-redistributable "vrf-leak" protocol identity
+	// without registering it as an operator-importable source.
+	redistevents.RegisterVRFLeakProtocol()
+
 	// The filter attachment points this plugin's config holds, with the route
 	// fields their routes carry and a filter there may set (the route field
 	// vocabulary, internal/component/policy/fields.go).
@@ -65,13 +69,28 @@ func init() {
 		panic("BUG: redistribution no-table event registration: " + err.Error())
 	}
 
+	// Cross-instance leak failures when a target Loc-RIB or evaluator is unavailable.
+	if err := diagnostic.Register(instanceImportSinkMeta); err != nil {
+		panic("BUG: redistribution instance-leak diagnostic registration: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: instanceImportSinkCode}); err != nil {
+		panic("BUG: redistribution instance-leak event registration: " + err.Error())
+	}
+
+	configReads := []string{policy.RootName, ni.ConfigRoot}
+	configReads = append(configReads, bgpConfigReadRoots()...)
+
 	reg := registry.Registration{
 		Name:        Name,
 		Description: "Redistribute orchestrator: dispatches protocol route events to registered consumers",
-		ConfigRoots: []string{configRoot, instanceRoot},
+		ConfigRoots: []string{configRoot, instanceRoot, importRoot, instanceImportRoot},
 		// policy: each import's chain names instances under the policy root,
 		// which this plugin compiles itself (compileRuleChains).
-		ConfigReads: []string{policy.RootName},
+		// network: resolves `from <instance>` names and per-instance BGP presence.
+		// bgp (under ze_bgp): detects whether the default instance runs BGP
+		// so BGP-to-BGP leaking defers to Option B2 bgp-rib.
+		ConfigReads:             configReads,
+		InProcessConfigVerifier: verifyRedistributeConfig,
 		// policy: the redistribute import chains name filters under the policy root.
 		Dependencies: []string{policy.PluginName},
 		// bgp is order only. A destination such as BGP whose consumer a
@@ -113,6 +132,13 @@ func init() {
 		Providers: []string{Name},
 	}); err != nil {
 		panic("BUG: " + Name + ": config need of the network instances: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, "import"},
+		Value:     registry.AnyValue,
+		Providers: []string{Name},
+	}); err != nil {
+		panic("BUG: " + Name + ": config need of cross-instance imports: " + err.Error())
 	}
 }
 
@@ -180,6 +206,7 @@ func runPlugin(conn net.Conn) int {
 	})
 
 	p.OnStarted(func(startedCtx context.Context) error {
+		instanceLeaks.setRuntime(ctx, p)
 		hub.start()
 		workers.Go(func() {
 			run(withRedistributionIssues(startedCtx, issues))
@@ -243,8 +270,10 @@ func runPlugin(conn net.Conn) int {
 		return nil
 	})
 
+	wantsConfig := []string{configRoot, instanceRoot, importRoot, instanceImportRoot, policy.RootName, ni.ConfigRoot}
+	wantsConfig = append(wantsConfig, bgpConfigReadRoots()...)
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRoot, instanceRoot, policy.RootName},
+		WantsConfig: wantsConfig,
 		Sends:       redistributeSends(),
 		Receives:    redistributeReceives(),
 	}); err != nil {

@@ -76,6 +76,7 @@ func (b *inertCountingBus) requireRuntimeSubscriptions(t *testing.T, when string
 	t.Helper()
 	want := map[string]int{
 		redistevents.ReplayRequestEvent.Namespace() + "/" + redistevents.ReplayRequestEvent.EventType(): 1,
+		vppevents.Namespace + "/" + vppevents.EventConnected:                                            1,
 		vppevents.Namespace + "/" + vppevents.EventReconnected:                                          1,
 	}
 	b.mu.Lock()

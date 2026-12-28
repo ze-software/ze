@@ -142,7 +142,9 @@ func validateProjectionPath(path *rpc.RouteViewPath) error {
 		member := &path.ECMP[i]
 		if !member.NextHop.IsValid() {
 			if member.Interface == "" {
-				return fmt.Errorf("routing view ECMP member %d has no gateway or device; read the system routing view again", i)
+				if member.NextHopTableID == 0 {
+					return fmt.Errorf("routing view ECMP member %d has no gateway, device, or next-hop table; read the system routing view again", i)
+				}
 			}
 		}
 		if err := projectionNextHopTable(member.NextHopTableID); err != nil {

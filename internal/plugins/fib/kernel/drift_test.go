@@ -2,6 +2,7 @@ package fibkernel
 
 import (
 	"errors"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -180,4 +181,34 @@ func TestFIBKernelDriftTruncation(t *testing.T) {
 	handlerOut, err := f.handleDriftCheck(pluginName)
 	require.NoError(t, err)
 	assert.Equal(t, out, handlerOut)
+}
+
+// VALIDATES: routes with an invalid NextHop (such as static next-table routes)
+// record an empty next-hop string rather than "invalid IP", so checkDrift
+// matches netlinkBackend.listZeRoutes cleanly with StatusClean.
+// PREVENTS: false doctor-dataplane-drift findings on static next-table routes.
+func TestFIBKernelNextTableDriftClean(t *testing.T) {
+	b := &driftRouteBackend{
+		routes: []installedRoute{
+			{prefix: "0.0.0.0/0", nextHop: "", table: 1001},
+		},
+	}
+	f := newFIBKernel(b)
+	key := routeKey{prefix: "0.0.0.0/0", table: 1001}
+	change := &incomingChange{
+		TableID:        1001,
+		Prefix:         netip.MustParsePrefix("0.0.0.0/0"),
+		NextHopTableID: 254,
+	}
+	f.mu.Lock()
+	f.recordInstalledLocked(key, change, false, false)
+	f.mu.Unlock()
+
+	assert.Empty(t, f.installed[key], "next-table route must not store invalid IP")
+
+	out := f.checkDrift()
+	assert.Equal(t, string(drift.StatusClean), out.Status)
+	assert.Equal(t, 1, out.Checked)
+	assert.Equal(t, 0, out.Drifted)
+	assert.Empty(t, out.Findings)
 }

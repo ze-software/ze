@@ -360,3 +360,92 @@ func TestRouteViewOutputPreservesPathMTU(t *testing.T) {
 		t.Fatalf("decoded batch lost PathMTU: %+v", decoded.Changes)
 	}
 }
+
+// VALIDATES: Phase 2 sysrib contract: unicast BestChangeEntry and Loc-RIB
+// selected changes carrying NextHopTableID != 0 with invalid NextHop and empty
+// Interface/SRv6SID/ECMPPaths are accepted as valid forwarding targets, skip
+// gateway resolution, and propagate NextHopTableID on BestChangeEntry, while
+// NextHopTableID == 0 with no target remains refused.
+// PREVENTS: routeViewUnicastMissingTarget or resolveMember rejecting or
+// dropping static next-table routes, or relaxing targetless NextHopTableID == 0.
+func TestSysribUnicastNextHopTableAllowed(t *testing.T) {
+	redistevents.RegisterProtocol("static")
+
+	t.Run("next-table target accepted by output validation", func(t *testing.T) {
+		entry := sysribevents.BestChangeEntry{
+			Action:         routeaction.Add,
+			Prefix:         netip.MustParsePrefix("10.1.0.0/24"),
+			TableID:        1001,
+			NextHopTableID: 254,
+			Protocol:       "static",
+			RouteType:      routetype.Unicast,
+		}
+		if routeViewUnicastMissingTarget(&entry) {
+			t.Fatal("routeViewUnicastMissingTarget = true for NextHopTableID=254, want false")
+		}
+		if err := routeViewValidateOutputEntry(family.IPv4Unicast, &entry); err != nil {
+			t.Fatalf("routeViewValidateOutputEntry refused next-table entry: %v", err)
+		}
+	})
+
+	t.Run("missing target with NextHopTableID 0 remains refused", func(t *testing.T) {
+		entry := sysribevents.BestChangeEntry{
+			Action:    routeaction.Add,
+			Prefix:    netip.MustParsePrefix("10.1.0.0/24"),
+			TableID:   1001,
+			Protocol:  "static",
+			RouteType: routetype.Unicast,
+		}
+		if !routeViewUnicastMissingTarget(&entry) {
+			t.Fatal("routeViewUnicastMissingTarget = false for NextHopTableID=0 with no target, want true")
+		}
+		err := routeViewValidateOutputEntry(family.IPv4Unicast, &entry)
+		var missingTarget *routeViewMissingTargetError
+		if !errors.As(err, &missingTarget) {
+			t.Fatalf("routeViewValidateOutputEntry err = %v, want *routeViewMissingTargetError", err)
+		}
+	})
+
+	t.Run("applySelectedBatch skips gateway lookup and propagates NextHopTableID", func(t *testing.T) {
+		tables := locrib.NewTableSet()
+		s := newSysRIB()
+		s.resolvers.Store(localNHResolvers(tables))
+
+		staticID, ok := redistevents.ProtocolIDOf("static")
+		if !ok {
+			t.Fatal("static protocol not registered")
+		}
+		prepared, err := prepareRouteViewSelected(&locrib.Change{
+			Kind:    locrib.ChangeAdd,
+			TableID: 1001,
+			Family:  family.IPv4Unicast,
+			Prefix:  netip.MustParsePrefix("192.0.2.0/24"),
+			Best: locrib.Path{
+				Source:         staticID,
+				RouteType:      routetype.Unicast,
+				NextHopTableID: 254,
+			},
+		})
+		if err != nil {
+			t.Fatalf("prepareRouteViewSelected: %v", err)
+		}
+		batches, err := s.applySelectedBatch([]routeViewSelectedChange{prepared})
+		if err != nil {
+			t.Fatalf("applySelectedBatch: %v", err)
+		}
+		entries := batches[family.IPv4Unicast]
+		if len(entries) != 1 {
+			t.Fatalf("emitted %d BestChangeEntry values, want 1", len(entries))
+		}
+		got := entries[0]
+		if got.TableID != 1001 || got.NextHopTableID != 254 {
+			t.Fatalf("emitted tables = (table=%d, nhTable=%d), want (1001, 254)", got.TableID, got.NextHopTableID)
+		}
+		if got.NextHop.IsValid() || got.Interface != "" {
+			t.Fatalf("emitted unexpected target nh=%v iface=%q", got.NextHop, got.Interface)
+		}
+		if err := routeViewValidateOutputEntry(family.IPv4Unicast, &got); err != nil {
+			t.Fatalf("emitted entry failed output validation: %v", err)
+		}
+	})
+}

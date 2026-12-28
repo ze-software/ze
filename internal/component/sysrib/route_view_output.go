@@ -348,6 +348,9 @@ func routeViewUnicastMissingTarget(entry *sysribevents.BestChangeEntry) bool {
 	if entry.Interface != "" {
 		return false
 	}
+	if entry.NextHopTableID != 0 {
+		return false
+	}
 	if entry.SRv6SID.IsValid() {
 		return false
 	}
@@ -432,7 +435,9 @@ func routeViewValidateOutputEntry(fam family.Family, entry *sysribevents.BestCha
 		for _, hop := range hops {
 			if !hop.NextHop.IsValid() {
 				if hop.Interface == "" {
-					return routeViewRefusal("Routing publication forwarding member has no target", "Each member needs a gateway or device", routeViewOutputFix)
+					if hop.NextHopTableID == 0 {
+						return routeViewRefusal("Routing publication forwarding member has no target", "Each member needs a gateway, device, or next-hop table", routeViewOutputFix)
+					}
 				}
 			}
 			if err := routeViewValidateOutputTarget(hop.NextHop, hop.Interface, hop.Labels); err != nil {

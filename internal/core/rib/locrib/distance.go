@@ -36,6 +36,21 @@ func resolvedDistance(p Path) uint8 {
 // declared under its registered protocol name.
 func DistanceProtocol(p Path) string {
 	name := redistevents.ProtocolName(p.Source)
+	if name == redistevents.VRFLeakProtocolName {
+		if p.IsEBGP {
+			return "ebgp"
+		}
+		if p.IsBGP {
+			return "ibgp"
+		}
+		origName := redistevents.ProtocolName(redistevents.ProtocolID(p.Instance & 0xffff))
+		if origName == "bgp" {
+			return "ibgp"
+		}
+		if origName != "" {
+			return origName
+		}
+	}
 	if p.IsEBGP {
 		return "ebgp"
 	}

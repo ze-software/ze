@@ -41,9 +41,10 @@ import (
 // removed in between releases its handles under the storage lock alone
 // (PeerRIB.LookupRetained).
 type bestEntry struct {
-	item    RouteItem
-	peerRIB *storage.PeerRIB // the winning peer's RIB, nil when it has gone
-	nlri    []byte           // the key of the winning route inside that RIB
+	item            RouteItem
+	peerRIB         *storage.PeerRIB // the winning peer's RIB, nil when it has gone
+	nlri            []byte           // the key of the winning route inside that RIB
+	leakedFromTable uint32           // non-zero when winning path is in vrfLeaks
 }
 
 // bestFault names one route whose best-path election could not be recorded
@@ -103,6 +104,7 @@ func (f bestFault) matchesStages(stages []pipelineStage) bool {
 // The caller MUST call release when it stops pulling, whatever stopped it, so
 // the last reference does not outlive the walk.
 type bestSource struct {
+	rib     *RIBManager
 	entries []bestEntry
 	faults  []bestFault
 	idx     int
@@ -202,6 +204,27 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 		}
 		collect(peerRIB)
 	}
+	if r.vrfLeaks != nil {
+		for k, leak := range r.vrfLeaks.entries {
+			if !r.selectsLeakedMemberLocked(sel, leakedStoreOwner(k.sourceTable), leak.peerAddr) {
+				continue
+			}
+			var nlriBuf [cidrKeyOctetsMax]byte
+			nlri := store.PrefixToNLRIInto(k.pfx, nlriBuf[:])
+			if nlri == nil {
+				continue
+			}
+			ek := electionKey{fam: k.fam, pfx: k.pfx.Masked()}
+			if _, ok := seen[ek]; !ok {
+				seen[ek] = routeKey{
+					fam:        k.fam,
+					nlriKey:    string(nlri),
+					familyName: formatFamily(k.fam),
+					prefix:     k.pfx.String(),
+				}
+			}
+		}
+	}
 	r.peerMu.RUnlock()
 
 	// Phase 2: read each route's recorded selection with NO peerMu held (R-14).
@@ -260,6 +283,9 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 	entries := make([]bestEntry, 0, len(resolved))
 	r.peerMu.RLock()
 	matchesMember := func(member recordedMember) bool {
+		if isLeakedStoreOwner(member.owner) {
+			return r.selectsLeakedMemberLocked(sel, member.owner, member.peer)
+		}
 		if member.owner != 0 {
 			return r.selectsPeer(sel, member.owner)
 		}
@@ -314,7 +340,7 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 		return faults[i].prefix < faults[j].prefix
 	})
 
-	return &bestSource{entries: entries, faults: faults}
+	return &bestSource{rib: r, entries: entries, faults: faults}
 }
 
 // bestRecordedEntry builds one bestEntry from a recorded selection member
@@ -353,7 +379,10 @@ func (r *RIBManager) bestRecordedEntry(
 	// a row is built from are read under a reference and never from a handle
 	// this construction happened to see.
 	var peerRIB *storage.PeerRIB
-	if member.owner == 0 {
+	var leakedFromTable uint32
+	if isLeakedStoreOwner(member.owner) {
+		leakedFromTable = leakedSourceTable(member.owner)
+	} else if member.owner == 0 {
 		peerRIB = r.ribInPool[bgpProtocolID][member.peer]
 	} else {
 		peerRIB = r.bgpPeers[member.owner]
@@ -375,7 +404,7 @@ func (r *RIBManager) bestRecordedEntry(
 		storeOwner:        member.owner,
 		nativeDestination: routeKey,
 	}
-	return bestEntry{item: item, peerRIB: peerRIB, nlri: nlri}
+	return bestEntry{item: item, peerRIB: peerRIB, nlri: nlri, leakedFromTable: leakedFromTable}
 }
 
 // Next resolves the item's pool entry and RETAINS it, so every consumer
@@ -416,6 +445,13 @@ func (s *bestSource) Next() (RouteItem, bool) {
 			item.InEntry = held
 			// The guard that keeps a best row's `age` null: with no reading
 			// the row has no age to write (RouteTime.AgeAt).
+			item.readAt = storage.RouteTimeUnrecorded
+		}
+	} else if entry.leakedFromTable != 0 && s.rib != nil && item.route.IsValid() {
+		if held, ok := s.rib.lookupLeakedRetained(entry.leakedFromTable, item.Family, item.route); ok {
+			s.held, s.heldValid = held, true
+			item.HasInEntry = true
+			item.InEntry = held
 			item.readAt = storage.RouteTimeUnrecorded
 		}
 	}

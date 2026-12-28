@@ -279,6 +279,9 @@ func parsePolicyAction(m map[string]any) (PolicyAction, error) {
 	if _, ok := m["next-hop"]; ok {
 		targets = append(targets, "next-hop")
 	}
+	if _, ok := m["network-instance"]; ok {
+		targets = append(targets, "network-instance")
+	}
 	if len(targets) > 1 {
 		return PolicyAction{}, fmt.Errorf("conflicting actions: %s (only one routing target allowed per rule)", textbuf.Join(targets, ", "))
 	}
@@ -291,7 +294,7 @@ func parsePolicyAction(m map[string]any) (PolicyAction, error) {
 			invalid = append(invalid, "tcp-mss")
 		}
 		if len(invalid) > 1 {
-			return PolicyAction{}, fmt.Errorf("conflicting actions: %s (drop cannot combine with table, next-hop, or tcp-mss)", textbuf.Join(invalid, ", "))
+			return PolicyAction{}, fmt.Errorf("conflicting actions: %s (drop cannot combine with table, next-hop, network-instance, or tcp-mss)", textbuf.Join(invalid, ", "))
 		}
 		return action, nil
 	}
@@ -319,6 +322,16 @@ func parsePolicyAction(m map[string]any) (PolicyAction, error) {
 		}
 		action.Type = ActionNextHop
 		action.NextHop = addr
+		return action, nil
+	}
+
+	if v, ok := m["network-instance"].(string); ok {
+		name := strings.TrimSpace(v)
+		if name == "" {
+			return PolicyAction{}, errors.New("network-instance: requires a non-empty network instance name")
+		}
+		action.Type = ActionNetworkInstance
+		action.NetworkInstance = name
 		return action, nil
 	}
 

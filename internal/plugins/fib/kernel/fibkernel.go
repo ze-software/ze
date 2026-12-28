@@ -331,27 +331,28 @@ func newFIBKernel(backend routeBackend) *fibKernel {
 // The main table does not count: the plain backend installs there, so a change
 // that names the main table and nothing else stays on the plain path.
 func hasRichFields(c *incomingChange) bool {
-	return c.RouteType != 0 || c.Distance != 0 || c.Metric != 0 || c.TableID != mainTableID || c.Interface != "" ||
-		c.OnLink || c.Weight != 0 || len(c.ECMPPaths) > 0 || len(c.Labels) > 0 ||
+	return c.RouteType != 0 || c.Distance != 0 || c.Metric != 0 || c.TableID != mainTableID || c.NextHopTableID != 0 ||
+		c.Interface != "" || c.OnLink || c.Weight != 0 || len(c.ECMPPaths) > 0 || len(c.Labels) > 0 ||
 		c.PathMTU != 0 || c.SRv6SID.IsValid() || len(c.Backup) > 0
 }
 
 func changeToRichRoute(c *incomingChange) RichRoute {
 	return RichRoute{
-		Prefix:    c.Prefix,
-		NextHop:   c.NextHop,
-		Interface: c.Interface,
-		OnLink:    c.OnLink,
-		Weight:    c.Weight,
-		RouteType: c.RouteType,
-		Distance:  c.Distance,
-		Metric:    c.Metric,
-		TableID:   c.TableID,
-		Labels:    c.Labels,
-		PathMTU:   c.PathMTU,
-		SRv6SID:   c.SRv6SID,
-		ECMPPaths: c.ECMPPaths,
-		Backup:    c.Backup,
+		Prefix:         c.Prefix,
+		NextHop:        c.NextHop,
+		Interface:      c.Interface,
+		OnLink:         c.OnLink,
+		Weight:         c.Weight,
+		RouteType:      c.RouteType,
+		Distance:       c.Distance,
+		Metric:         c.Metric,
+		TableID:        c.TableID,
+		NextHopTableID: c.NextHopTableID,
+		Labels:         c.Labels,
+		PathMTU:        c.PathMTU,
+		SRv6SID:        c.SRv6SID,
+		ECMPPaths:      c.ECMPPaths,
+		Backup:         c.Backup,
 	}
 }
 
@@ -501,7 +502,11 @@ func (f *fibKernel) markForwardingMutatedLocked(key routeKey) {
 // install or replace completed without a partial-apply error. Caller MUST hold
 // f.mu.
 func (f *fibKernel) recordInstalledLocked(key routeKey, c *incomingChange, isReplace, countOperation bool) {
-	f.installed[key] = c.NextHop.String()
+	var installedNH string
+	if c.NextHop.IsValid() {
+		installedNH = c.NextHop.String()
+	}
+	f.installed[key] = installedNH
 	f.forwarding[key] = cloneForwardingChange(c)
 	f.markForwardingMutatedLocked(key)
 	delete(f.staleRoutes, key)

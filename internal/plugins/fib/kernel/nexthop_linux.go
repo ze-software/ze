@@ -7,6 +7,7 @@
 package fibkernel
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -21,6 +22,117 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+const (
+	lwtunnelEncapNextTable = 11
+	lwtNextTableIDAttr     = 1
+	nlattrHeaderSize       = 4
+	nlattrU32Size          = 8
+)
+
+type nextTableEncap struct {
+	TableID uint32
+}
+
+// Type returns LWTUNNEL_ENCAP_NEXT_TABLE.
+func (e *nextTableEncap) Type() int {
+	return lwtunnelEncapNextTable
+}
+
+// Encode serializes LWT_NEXT_TABLE_ID as a netlink u32 attribute.
+func (e *nextTableEncap) Encode() ([]byte, error) {
+	if e == nil {
+		return nil, errors.New("next-table encap is nil")
+	}
+	if e.TableID == 0 {
+		return nil, errors.New("next-table encap requires a non-zero table ID")
+	}
+	buf := make([]byte, nlattrU32Size)
+	binary.NativeEndian.PutUint16(buf[0:2], nlattrU32Size)
+	binary.NativeEndian.PutUint16(buf[2:4], lwtNextTableIDAttr)
+	binary.NativeEndian.PutUint32(buf[4:8], e.TableID)
+	return buf, nil
+}
+
+// Decode parses LWT_NEXT_TABLE_ID from nested RTA_ENCAP bytes.
+func (e *nextTableEncap) Decode(buf []byte) error {
+	for len(buf) >= nlattrHeaderSize {
+		attrLen := int(binary.NativeEndian.Uint16(buf[0:2]))
+		attrType := binary.NativeEndian.Uint16(buf[2:4])
+		if attrLen < nlattrHeaderSize {
+			return fmt.Errorf("next-table encap: attribute length %d below minimum %d", attrLen, nlattrHeaderSize)
+		}
+		if attrLen > len(buf) {
+			return fmt.Errorf("next-table encap: attribute length %d exceeds buffer %d", attrLen, len(buf))
+		}
+		if attrType == lwtNextTableIDAttr {
+			if attrLen != nlattrU32Size {
+				return fmt.Errorf("next-table encap: invalid table ID attribute length %d", attrLen)
+			}
+			id := binary.NativeEndian.Uint32(buf[4:8])
+			if id == 0 {
+				return errors.New("next-table encap: table ID must be non-zero")
+			}
+			e.TableID = id
+			return nil
+		}
+		aligned := (attrLen + 3) &^ 3
+		if aligned > len(buf) {
+			break
+		}
+		buf = buf[aligned:]
+	}
+	return errors.New("next-table encap: missing LWT_NEXT_TABLE_ID attribute")
+}
+
+// String formats the encap for diagnostics.
+func (e *nextTableEncap) String() string {
+	if e == nil {
+		return "next-table <nil>"
+	}
+	var tb textbuf.Buffer
+	tb.Str("next-table ").Uint32(e.TableID)
+	return tb.String()
+}
+
+// Equal reports whether x is a *nextTableEncap with the same table ID.
+func (e *nextTableEncap) Equal(x netlink.Encap) bool {
+	o, ok := x.(*nextTableEncap)
+	if !ok {
+		return false
+	}
+	if e == o {
+		return true
+	}
+	if e == nil {
+		return false
+	}
+	if o == nil {
+		return false
+	}
+	return e.TableID == o.TableID
+}
+
+// resolveLoopbackIndex returns the Linux kernel ifindex for loopback ("lo"),
+// checking Ze's interface resolver first and falling back to a direct netlink
+// lookup when lo is not configured in iface (or in unit tests without an iface
+// backend). A var so unit tests without netlink privileges can override it.
+var resolveLoopbackIndex = func() (int, error) {
+	if idx, err := iface.ResolveLinuxIndex("lo"); err == nil && idx > 0 {
+		return idx, nil
+	}
+	link, err := netlink.LinkByName("lo")
+	if err != nil {
+		return 0, fmt.Errorf("resolve loopback interface lo: %w", err)
+	}
+	if link.Attrs() == nil {
+		return 0, errors.New("resolve loopback interface lo: missing link attributes")
+	}
+	if link.Attrs().Index <= 0 {
+		return 0, errors.New("resolve loopback interface lo: invalid interface index")
+	}
+	return link.Attrs().Index, nil
+}
 
 // maxNetlinkInt is the largest value this build can carry in one of the
 // netlink library int-typed route fields (netlink.Route.Table, .Priority). On a
@@ -40,7 +152,7 @@ func (n *netlinkBackend) addRichRoute(r RichRoute) error {
 	if needsLabelSpace(r) {
 		ensureLabelSpace()
 	}
-	return wrapSEG6InstallError(r.Prefix, route, n.handle.RouteAdd(route))
+	return wrapInstallError(r.Prefix, route, n.handle.RouteAdd(route))
 }
 
 func (n *netlinkBackend) delRichRoute(prefix netip.Prefix, tableID uint32) (bool, error) {
@@ -61,7 +173,59 @@ func (n *netlinkBackend) replaceRichRoute(r RichRoute) error {
 	if needsLabelSpace(r) {
 		ensureLabelSpace()
 	}
-	return wrapSEG6InstallError(r.Prefix, route, n.replaceOwnedRoute(route))
+	return wrapInstallError(r.Prefix, route, n.replaceOwnedRoute(route))
+}
+
+func wrapInstallError(prefix netip.Prefix, route *netlink.Route, err error) error {
+	err = wrapSEG6InstallError(prefix, route, err)
+	return wrapNextTableInstallError(prefix, route, err)
+}
+
+// routeHasNextTableEncap reports whether route or any of its multipath members
+// carries a Linux next-table lwtunnel encapsulation.
+func routeHasNextTableEncap(route *netlink.Route) bool {
+	if route == nil {
+		return false
+	}
+	if _, ok := route.Encap.(*nextTableEncap); ok {
+		return true
+	}
+	for _, member := range route.MultiPath {
+		if member == nil {
+			continue
+		}
+		if _, ok := member.Encap.(*nextTableEncap); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// wrapNextTableInstallError turns a kernel EOPNOTSUPP on a netlink route
+// carrying nextTableEncap into an operator error naming the prefix,
+// CONFIG_LWTUNNEL_NEXT_TABLE, "run Ze on Ze's own kernel (-ze)", and ze doctor.
+func wrapNextTableInstallError(prefix netip.Prefix, route *netlink.Route, err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, partial := errors.AsType[*supersededDeleteError](err); partial {
+		return err
+	}
+	if !routeHasNextTableEncap(route) {
+		return err
+	}
+	if !errors.Is(err, unix.EOPNOTSUPP) {
+		return err
+	}
+	var problem textbuf.Buffer
+	problem.Str("static next-table route for ").Prefix(prefix).
+		Str(" was not installed: kernel has no next-table lwtunnel support")
+	return opererr.Wrap(
+		err,
+		problem.String(),
+		"The running Linux kernel lacks CONFIG_LWTUNNEL_NEXT_TABLE, so lwtunnel refused the next-table encap route; run Ze on Ze's own kernel (-ze), then confirm with ze doctor",
+		"ze doctor",
+	)
 }
 
 // routeHasSEG6Encap reports whether route or any of its multipath members
@@ -203,20 +367,28 @@ func buildRichRoute(r RichRoute) (*netlink.Route, error) {
 		}
 		// A route may name an outgoing device instead of, or beside, a gateway.
 		// Without the index the kernel gets a route with no next-hop at all and
-		// refuses it, which is how an interface-only route disappears.
+		// refuses it, which is how an interface-only route disappears. A
+		// targetless next-table route binds to loopback (lo) so Linux
+		// fib_check_nh_nongw accepts the nexthop without an external device.
 		if r.Interface != "" {
 			idx, ifErr := iface.ResolveLinuxIndex(r.Interface)
 			if ifErr != nil {
 				return nil, ifErr
 			}
 			route.LinkIndex = idx
+		} else if !r.NextHop.IsValid() && r.NextHopTableID != 0 {
+			loIdx, loErr := resolveLoopbackIndex()
+			if loErr != nil {
+				return nil, loErr
+			}
+			route.LinkIndex = loIdx
 		}
 	}
 
 	// An ECMP member owns its encapsulation. A route-level stack would also
 	// apply to a member whose producer supplied a different stack or plain IP.
 	if len(route.MultiPath) == 0 {
-		route.Encap = buildRouteEncap(r.Labels, r.SRv6SID)
+		route.Encap = buildRouteEncap(r.Labels, r.SRv6SID, r.NextHop, r.Interface, r.NextHopTableID)
 	}
 
 	// r.Backup, a fast-reroute backup (RFC 5286 LFA, TI-LFA), is not encoded.
@@ -233,12 +405,16 @@ func buildRichRoute(r RichRoute) (*netlink.Route, error) {
 // forwardingScope makes an IPv4 device-only cover available to the kernel's
 // gateway lookup. That lookup requires link scope even when the interface's
 // configured subnet does not cover the gateway. Judge the completed group so a
-// gateway in an ECMP member cannot acquire a device-only scope.
+// gateway in an ECMP member cannot acquire a device-only scope. Routes
+// carrying nextTableEncap keep SCOPE_UNIVERSE even with loopback LinkIndex.
 func forwardingScope(route *netlink.Route) netlink.Scope {
 	if route.Dst.IP.To4() == nil {
 		return netlink.SCOPE_UNIVERSE
 	}
 	if route.Type != unix.RTN_UNICAST {
+		return netlink.SCOPE_UNIVERSE
+	}
+	if routeHasNextTableEncap(route) {
 		return netlink.SCOPE_UNIVERSE
 	}
 	if len(route.Gw) > 0 {
@@ -292,39 +468,46 @@ func routeTypeToLinux(rt events.RouteType) int {
 // unweighted group gets the same traffic.
 func buildMultiPath(r RichRoute, ecmpPaths []events.ECMPPath) ([]*netlink.NexthopInfo, error) {
 	paths := make([]*netlink.NexthopInfo, 0, len(ecmpPaths)+1)
-	if namesATarget(r.NextHop, r.Interface) {
-		primary, err := buildNexthopInfo(r.Prefix, r.NextHop, r.Interface, r.Weight, r.OnLink)
+	if namesATarget(r.NextHop, r.Interface, r.NextHopTableID) {
+		primary, err := buildNexthopInfo(r.Prefix, r.NextHop, r.Interface, r.Weight, r.OnLink, r.NextHopTableID)
 		if err != nil {
 			return nil, err
 		}
-		primary.Encap = buildRouteEncap(r.Labels, r.SRv6SID)
+		primary.Encap = buildRouteEncap(r.Labels, r.SRv6SID, r.NextHop, r.Interface, r.NextHopTableID)
 		paths = append(paths, primary)
 	}
 	for _, p := range ecmpPaths {
-		nhi, err := buildNexthopInfo(r.Prefix, p.NextHop, p.Interface, p.Weight, p.OnLink)
+		nhi, err := buildNexthopInfo(r.Prefix, p.NextHop, p.Interface, p.Weight, p.OnLink, p.NextHopTableID)
 		if err != nil {
 			return nil, err
 		}
-		nhi.Encap = buildRouteEncap(p.Labels, r.SRv6SID)
+		nhi.Encap = buildRouteEncap(p.Labels, r.SRv6SID, p.NextHop, p.Interface, p.NextHopTableID)
 		paths = append(paths, nhi)
 	}
 	return paths, nil
 }
 
 // namesATarget reports whether a next-hop names somewhere to forward to: a
-// gateway address, an outgoing device, or both. A member that names neither is
-// not a next-hop and never enters a multipath list.
-func namesATarget(addr netip.Addr, ifaceName string) bool {
-	return addr.IsValid() || ifaceName != ""
+// gateway address, an outgoing device, a next-table target, or a combination.
+// A member that names none is not a next-hop and never enters a multipath list.
+func namesATarget(addr netip.Addr, ifaceName string, nextHopTableID uint32) bool {
+	if addr.IsValid() {
+		return true
+	}
+	if ifaceName != "" {
+		return true
+	}
+	return nextHopTableID != 0
 }
 
 // buildNexthopInfo renders one multipath member.
 //
-// A member without a gateway or device rejects the whole route, because
-// silently removing it would change the producer's forwarding decision.
-func buildNexthopInfo(prefix netip.Prefix, addr netip.Addr, ifaceName string, weight uint8, onLink bool) (*netlink.NexthopInfo, error) {
-	if !namesATarget(addr, ifaceName) {
-		return nil, fmt.Errorf("next hop for %s has no gateway or device", prefix)
+// A member without a gateway, device, or next-table target rejects the whole
+// route, because silently removing it would change the producer's forwarding
+// decision.
+func buildNexthopInfo(prefix netip.Prefix, addr netip.Addr, ifaceName string, weight uint8, onLink bool, nextHopTableID uint32) (*netlink.NexthopInfo, error) {
+	if !namesATarget(addr, ifaceName, nextHopTableID) {
+		return nil, fmt.Errorf("next hop for %s has no gateway, device, or next-table target", prefix)
 	}
 	gw, via, err := buildGateway(prefix, addr)
 	if err != nil {
@@ -340,6 +523,12 @@ func buildNexthopInfo(prefix netip.Prefix, addr netip.Addr, ifaceName string, we
 			return nil, err
 		}
 		nhi.LinkIndex = idx
+	} else if !addr.IsValid() && nextHopTableID != 0 {
+		loIdx, err := resolveLoopbackIndex()
+		if err != nil {
+			return nil, err
+		}
+		nhi.LinkIndex = loIdx
 	}
 	if weight > 1 {
 		nhi.Hops = int(weight) - 1
@@ -364,13 +553,17 @@ func buildGateway(prefix netip.Prefix, addr netip.Addr) (net.IP, netlink.Destina
 }
 
 // buildRouteEncap gives the Service SID precedence over NLRI label fields,
-// which can hold SID transposition bits (RFC 9252 Section 5; standards/rfc/short/rfc9252.md).
-func buildRouteEncap(labels []uint32, sid netip.Addr) netlink.Encap {
+// which can hold SID transposition bits (RFC 9252 Section 5; standards/rfc/short/rfc9252.md),
+// and attaches nextTableEncap for targetless static next-table routes.
+func buildRouteEncap(labels []uint32, sid, addr netip.Addr, ifaceName string, nextHopTableID uint32) netlink.Encap {
 	if sid.Is6() {
 		return buildSEG6Encap(sid)
 	}
 	if len(labels) > 0 {
 		return buildMPLSEncap(labels)
+	}
+	if !addr.IsValid() && ifaceName == "" && nextHopTableID != 0 {
+		return &nextTableEncap{TableID: nextHopTableID}
 	}
 	return nil
 }

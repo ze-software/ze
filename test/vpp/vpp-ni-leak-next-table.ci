@@ -1,0 +1,34 @@
+# Test: fib-vpp programs cross-instance leaked routes and static next-table routes into VPP tables.
+#
+# QUESTION: When cross-instance leaked routes (`NextHopTableID = 254` with gateway `10.32.98.1`),
+# static `next-table default` redirects (`0.0.0.0/0` in table `1001` with `NextHopTableID = 254`),
+# and reverse `next-table red` redirects (`10.99.0.0/16` in main table with `NextHopTableID = 1001`)
+# enter `sysrib`, does `fib-vpp` program each into its VPP table (`1001` vs configured `fib vpp
+# table-id`, tested for `0` and `7`) via `ip_route_add_del_v2`, and does withdrawing `0.0.0.0/0`
+# remove only that route without disturbing `10.32.0.0/24` or `10.99.0.0/16`?
+# WHY NOT A UNIT TEST: Unit tests invoke `fib-vpp` directly; only the live daemon proves
+# `route-install` RPC -> `locrib` -> `sysrib` -> `fib-vpp` -> wire `ip_route_add_del_v2` against
+# `vpp_stub` with both default (`0`) and non-zero (`7`) VPP main tables.
+#
+# VALIDATES: spec-vrf-6-redistribution AC-1, AC-3 (VPP stub path).
+# PREVENTS:  `sysrib` rejecting targetless `NextHopTableID` paths, `fib-vpp` dropping static
+#            `next-table` routes, or `fib-vpp` mapping `DefaultTableID` (`254`) to the wrong VPP table.
+#
+# CONTROL:   Runs twice: once with default `fib vpp` (table `0`) and once with `table-id 7`,
+#            confirming `10.99.0.0/16` lands in VPP table `0` vs `7` while `10.32.0.0/24` and
+#            `0.0.0.0/0` land in VPP table `1001`, and withdrawing `0.0.0.0/0` touches no other route.
+# MUTATION:  Drop `NextHopTableID` check in `internal/component/sysrib/route_view_output.go`:
+#            `route-install` refuses `0.0.0.0/0` and seq 1 fails.
+#
+# RUN: ./le test vpp --pattern vpp-ni-leak-next-table
+
+option=timeout:value=110s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-ni-leak-next-table 0:timeout=50s:exit=0
+expect=stderr:contains=OK: fib-vpp programmed leaked and next-table routes across VPP tables and withdrew selectively
+
+cmd=foreground:seq=2:exec=le test fixture vpp/vpp-ni-leak-next-table 7:timeout=50s:exit=0
+expect=stderr:contains=OK: fib-vpp programmed leaked and next-table routes across VPP tables and withdrew selectively
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

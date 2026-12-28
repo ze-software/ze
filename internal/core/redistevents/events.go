@@ -132,6 +132,13 @@ type RouteChangeEntry struct {
 	// main table.
 	Table uint32
 
+	// NextHopTableID is the routing table in which NextHop is resolved when a
+	// route was leaked from another instance (254 for default, 1000..1999 for
+	// a named instance). Zero means the route's own Table (native intra-table
+	// path). Cross-instance EventBus leaking skips entries with nonzero
+	// NextHopTableID to prevent multi-hop transitive re-leaking.
+	NextHopTableID uint32
+
 	// SourceInstance identifies a producer-owned contribution to this native
 	// prefix. Zero is the explicit aggregate used by single-projection sources;
 	// independent contributions MUST use the same instance on add/replay/remove.

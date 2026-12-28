@@ -89,6 +89,7 @@ func (b *govppBackend) replaceRichRoute(r vppRichRoute) error {
 
 func (b *govppBackend) addRichRoute(r vppRichRoute) error {
 	pathType := routeTypeToVPP(r.RouteType)
+	targetTable := b.resolveNextHopTable(r.NextHopTableID)
 
 	var paths []fib_types.FibPath
 	switch {
@@ -98,8 +99,8 @@ func (b *govppBackend) addRichRoute(r vppRichRoute) error {
 		paths = []fib_types.FibPath{{Type: pathType, Weight: 1}}
 	case len(r.ECMPPaths) > 0:
 		paths = make([]fib_types.FibPath, 0, len(r.ECMPPaths)+1)
-		if namesATarget(r.NextHop, r.Interface) {
-			p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix, r.NextHopTableID)
+		if namesRichTarget(r.NextHop, r.Interface, r.TableID, targetTable) {
+			p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix, targetTable)
 			if err != nil {
 				return err
 			}
@@ -110,10 +111,11 @@ func (b *govppBackend) addRichRoute(r vppRichRoute) error {
 			paths = append(paths, p)
 		}
 		for _, ep := range r.ECMPPaths {
-			if !namesATarget(ep.NextHop, ep.Interface) {
+			epTarget := b.resolveNextHopTable(ep.NextHopTableID)
+			if !namesRichTarget(ep.NextHop, ep.Interface, r.TableID, epTarget) {
 				continue
 			}
-			p, err := toFibPath(ep.NextHop, ep.Interface, ep.Weight, r.Prefix, ep.NextHopTableID)
+			p, err := toFibPath(ep.NextHop, ep.Interface, ep.Weight, r.Prefix, epTarget)
 			if err != nil {
 				return err
 			}
@@ -123,8 +125,8 @@ func (b *govppBackend) addRichRoute(r vppRichRoute) error {
 			}
 			paths = append(paths, p)
 		}
-	case namesATarget(r.NextHop, r.Interface):
-		p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix, r.NextHopTableID)
+	case namesRichTarget(r.NextHop, r.Interface, r.TableID, targetTable):
+		p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix, targetTable)
 		if err != nil {
 			return err
 		}
@@ -140,6 +142,29 @@ func (b *govppBackend) addRichRoute(r vppRichRoute) error {
 	}
 	key := ipRouteKey{table: r.TableID, prefix: r.Prefix}
 	return b.source.sendRoute("ip_route_add_del_v2 rich", true, key, paths)
+}
+
+// resolveNextHopTable maps main-table route ID 254 to b.tableID (the VPP
+// table configured by fib vpp table-id, 0 by default) while leaving already
+// resolved VPP table IDs unchanged.
+func (b *govppBackend) resolveNextHopTable(nextHopTable uint32) uint32 {
+	if nextHopTable == mainRouteTable {
+		return b.tableID
+	}
+	return nextHopTable
+}
+
+// namesRichTarget reports whether a path carries a forwarding target: a gateway
+// address, an outgoing interface, or a next-hop table lookup in another VPP
+// table than the route's own.
+func namesRichTarget(nextHop netip.Addr, ifaceName string, ownTable, targetTable uint32) bool {
+	if nextHop.IsValid() {
+		return true
+	}
+	if ifaceName != "" {
+		return true
+	}
+	return targetTable != ownTable
 }
 
 // applyPathLabels validates and attaches a uniform-mode MPLS push label stack
@@ -231,18 +256,20 @@ func namesATarget(nextHop netip.Addr, ifaceName string) bool {
 	return nextHop.IsValid() || ifaceName != ""
 }
 
-// toFibPath renders one FIB path: a gateway, an outgoing interface, or both,
-// with the share the producer declared.
+// toFibPath renders one FIB path: a gateway, an outgoing interface, a
+// next-table lookup target, or a combination, with the share the producer
+// declared.
 //
-// dst is the ROUTE's prefix and it decides the protocol for an interface-only
-// path. A zero netip.Addr reports Is4() == false, so deriving the family from an
-// absent next-hop would encode an IPv4 route as PROTO_IP6 with an all-zero IPv6
-// gateway (docs/architecture/static-routes.md).
+// dst is the ROUTE's prefix and it decides the protocol for an address-less
+// path (interface-only or next-table). A zero netip.Addr reports Is4() == false,
+// so deriving the family from an absent next-hop would encode an IPv4 route as
+// PROTO_IP6 with an all-zero IPv6 gateway (docs/architecture/static-routes.md).
 //
-// table is the VPP table nextHop is looked up in. VPP reads it only on a path
-// that names no interface, so a path with one leaves it out.
+// table is the VPP table nextHop (or a next-table lookup) is looked up in.
+// VPP reads it only on a path that names no interface (sw_if_index == ~0), so
+// a path with one leaves it out.
 //
-// REQUIRES: namesATarget reports true for (nextHop, ifaceName).
+// REQUIRES: namesATarget or namesRichTarget reports true for this path.
 func toFibPath(nextHop netip.Addr, ifaceName string, weight uint8, dst netip.Prefix, table uint32) (fib_types.FibPath, error) {
 	// A path that names no device carries ~0: VPP reads sw_if_index 0 as
 	// local0 and makes the path attached to it (fib_path_create), where it

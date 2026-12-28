@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
@@ -155,6 +156,14 @@ type Candidate struct {
 	// storeOwner identifies the containing observation for forwarding/show
 	// only. It MUST NOT replace PeerOwner or create a source receipt.
 	storeOwner uint64
+
+	// leakedFromTable is non-zero when this candidate was leaked in-process
+	// from another network instance's RIBManager (Option B2). It holds the
+	// source routing table ID (254 for default, 1000..1999 for named VRFs).
+	// Transitive cross-VRF leaking skips candidates with leakedFromTable != 0.
+	leakedFromTable uint32
+	leakedLabels    []uint32
+	leakedSets      ribpolicy.Sets
 }
 
 // partitionReceivedCandidates uses the existing caller-owned pointer scratch and retains
@@ -282,6 +291,9 @@ func compareCandidateAfterMED(a, b *Candidate) int {
 // O(1). When either handle is invalid (AS_PATH attribute absent from the
 // route entry) the comparison falls back to length-only.
 func multipathEqual(a, b *Candidate, relaxASPath bool) bool {
+	if a.leakedFromTable != b.leakedFromTable {
+		return false
+	}
 	// Step 1: LOCAL_PREF.
 	if a.LocalPref != b.LocalPref {
 		return false

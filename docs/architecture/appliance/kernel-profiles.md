@@ -732,6 +732,22 @@ repair a kernel built without the action or psample.
 <!-- source: internal/plugins/flowexport/sampling/tc_linux.go -- SetupSampling, buildSampleFilter -->
 <!-- source: internal/plugins/flowexport/sampling/psample_linux.go -- NewPsampleReader -->
 
+The runtime fragment and manifest also require built-in
+`CONFIG_LWTUNNEL_NEXT_TABLE` from
+`deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch`, which adds
+`LWTUNNEL_ENCAP_NEXT_TABLE` (`LWT_NEXT_TABLE_ID`), direct table lookup helpers
+(`ip_route_input_table` and `ip_route_output_table` for IPv4; `fib6_get_table`
+with `ip6_pol_route` for IPv6), and the per-CPU BH-guarded recursion cap
+(`NEXT_TABLE_MAX_DEPTH = 16`). `fib-kernel` enrolls mandatory capability
+`static-next-table` (`SourceZeKernelOnly`) and refuses startup, reload, and
+validation on stock kernels when `static next-table` is configured.
+<!-- source: deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch -- LWTUNNEL_ENCAP_NEXT_TABLE, LWT_NEXT_TABLE_ID, ip_route_input_table, ip_route_output_table, CONFIG_LWTUNNEL_NEXT_TABLE -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_LWTUNNEL_NEXT_TABLE -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_LWTUNNEL_NEXT_TABLE -->
+<!-- source: internal/plugins/fib/kernel/kernelcap_linux.go -- staticNextTableCapability -->
+<!-- source: internal/component/kernelcap/probe_next_table_linux.go -- NextTable -->
+<!-- source: internal/component/kernelcap/predicate.go -- StaticNextTableInUse -->
+
 Named network instances require three built-in options: `CONFIG_NET_VRF` for the
 VRF device, `CONFIG_NET_L3_MASTER_DEV` for the routing rule that sends its
 packets to its table, and `CONFIG_NF_CONNTRACK_ZONES` for a connection tracking

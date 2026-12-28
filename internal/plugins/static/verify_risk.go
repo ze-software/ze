@@ -114,6 +114,12 @@ func staticForwardingChanged(before, after staticRoute) bool {
 	if before.LocalInterface != after.LocalInterface {
 		return true
 	}
+	if before.NextTable != after.NextTable {
+		return true
+	}
+	if before.NextTableID != after.NextTableID {
+		return true
+	}
 	if before.Metric != after.Metric {
 		return true
 	}

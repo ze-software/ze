@@ -6,8 +6,10 @@ Loc-RIB of that table, where the system RIB ranks it against every other protoco
 offering the same prefix and the FIB plugin programs the winner. A route in a NAMED table goes straight to the data plane, on
 Linux through netlink and on VPP through GoVPP. Both support ECMP with weighted
 next hops, BFD-tracked failover, blackhole and reject routes, interface-only next
-hops, and redistribution into BGP; named tables on the Linux kernel data plane
-also support `local` routes (`RTN_LOCAL`, `rtproto.Static`).
+hops, and redistribution into BGP; routes of the main table and of network
+instances also support `next-table <instance>` lookup redirection across
+instances, while named tables on the Linux kernel data plane also support `local`
+routes (`RTN_LOCAL`, `rtproto.Static`).
 
 <!-- source: internal/plugins/static/model.go -- route data model -->
 <!-- source: internal/plugins/static/backend.go -- backend abstraction -->
@@ -196,6 +198,48 @@ session succeeds.
 <!-- source: internal/plugins/static/register_interface_use.go -- inEachInstance -->
 <!-- test: internal/plugins/static/instance_test.go TestStaticInstanceRouteUsesItsLocRIB, TestStaticInstanceInterfaceOutsideRefused -->
 <!-- test: internal/plugins/static/instance_bfd_test.go TestClientSessionFollowsInstance, TestInstanceRenameMovesBFDSession, TestInstanceProfileRefusalNamesInstance, TestRefusedBFDSessionIsReported -->
+
+### Cross-instance `next-table` routes
+
+Static routes in `static { table default { ... } }` and
+`network { instance <name> { static { ... } } }` accept `next-table <instance>`
+(`actionNextTable`), redirecting matching packets to continue lookup in another
+network instance's table (`default` -> `254`, named instances -> `1000..1999`).
+Named routing tables (`/routing/table/*/static`) sit outside network instances
+and bypass the shared Loc-RIB, so `parseRoute` refuses `next-table` there with
+`nextTableInRoutingTableError`.
+
+At verify and configure time, static declares `network` in `ConfigReads` so
+`verifyStaticSections` receives the candidate `network` section alongside all
+`static` and `network/instance/*/static` blocks. `resolveAndValidateNextTables`
+resolves every target instance name to `NextTableID` (causing `routesEqual` to
+invalidate when an instance's table ID moves), refuses unknown instances and
+direct self-loops (`default -> default`, `red -> red`), and runs a three-color
+DFS per canonical prefix to refuse exact-same-prefix cycles across instances
+(`A -> B -> ... -> A`) while permitting overlapping two-way `next-table` routes
+(such as `surfprotect` `0.0.0.0/0 -> default` paired with `default`
+`10.1.0.0/24 -> surfprotect`).
+
+`staticPath` lowers `actionNextTable` into `locrib.Path{RouteType: routetype.Unicast, NextHopTableID: r.NextTableID}`
+with empty `NextHop` and `Interface`. `sysrib` (`routeViewUnicastMissingTarget`,
+`namesATarget`, `resolveMember`, and `resolvedFibEntry`) treats `NextHopTableID != 0`
+as a complete forwarding target without gateway resolution and propagates
+`NextHopTableID` in `BestChangeEntry` while still refusing targetless unicast
+routes with `NextHopTableID == 0`. `fib-vpp` (`hasRichFields`, `addRichRoute`,
+`resolveNextHopTable`, and `toFibPath`) maps `254` to `fib vpp table-id` (`0` by
+default) and named instance tables directly via `vppTableOf`, emitting
+`fib_types.FibPath{SwIfIndex: ~0, TableID: targetVPPTable, Type: FIB_API_PATH_TYPE_NORMAL}`.
+Kernel dataplane programming (`fib-kernel` + `LWTUNNEL_ENCAP_NEXT_TABLE`) is
+handled separately from VPP.
+<!-- source: internal/plugins/static/validate.go -- resolveAndValidateNextTables, detectNextTableCycle -->
+<!-- source: internal/plugins/static/locrib.go -- staticPath -->
+<!-- source: internal/component/sysrib/route_view_output.go -- routeViewUnicastMissingTarget -->
+<!-- source: internal/component/sysrib/sysrib.go -- resolveMemberChecked, resolvedFibEntry -->
+<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute, resolveNextHopTable, toFibPath -->
+<!-- test: internal/plugins/static/validate_test.go TestNextTableCycleValidation -->
+<!-- test: internal/plugins/static/locrib_test.go TestStaticNextTableLocRIBLowering -->
+<!-- test: internal/component/sysrib/route_view_output_test.go TestSysribUnicastNextHopTableAllowed -->
+<!-- test: internal/plugins/fib/vpp/backend_test.go TestFIBVPPNextTableFibPath -->
 
 ## ECMP and BFD
 

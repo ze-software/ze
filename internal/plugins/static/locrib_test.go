@@ -19,8 +19,10 @@ import (
 	ribdistance "github.com/ze-software/ze/internal/core/rib/distance"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/nexthop"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
 	staticevents "github.com/ze-software/ze/internal/plugins/static/events"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // declareStaticDistance publishes d as the operator's `rib { distance { static } }`
@@ -511,5 +513,95 @@ func TestStaticMainTableFollowsDevice(t *testing.T) {
 	rec.next(t, 2)
 	if got := links.cancels(dev); got != 1 {
 		t.Errorf("%s subscription ended %d times at shutdown, want once", dev, got)
+	}
+}
+
+// VALIDATES: AC-4 -- static next-table routes in default (next-table red ->
+// table 1001) and in a named network instance (surfprotect table 1001
+// next-table default -> table 254) lower into each owning table's Loc-RIB as
+// unicast paths with NextHopTableID set, no NextHop/Interface, preserved
+// DistanceOverride/Tag, and show rib static reporting forwarding-action
+// "next-table" and next-table target name.
+// PREVENTS: staticPath dropping NextHopTableID, putting surfprotect routes in
+// the main table, or refusing targetless next-table paths.
+func TestStaticNextTableLocRIBLowering(t *testing.T) {
+	sections := []sdk.ConfigSection{
+		{
+			Root: "network",
+			Data: `{"network":{"instance":{"surfprotect":{"table":"1001"},"red":{"table":"1002"}}}}`,
+		},
+		{
+			Root: pluginName,
+			Data: `{"static":{"table":{"default":{"route":{"10.2.0.0/24":{"next-table":"red","distance":15,"tag":77}}}}}}`,
+		},
+		{
+			Root:            instanceRoot,
+			NetworkInstance: "surfprotect",
+			Table:           1001,
+			Data:            `{"network":{"instance":{"surfprotect":{"static":{"route":{"192.0.2.0/24":{"next-table":"default"}}}}}}}`,
+		},
+	}
+
+	routes, found, err := verifyCandidateStatic(sections)
+	if err != nil {
+		t.Fatalf("verifyCandidateStatic: %v", err)
+	}
+	if !found || len(routes) != 2 {
+		t.Fatalf("verifyCandidateStatic found=%v len=%d, want true and 2", found, len(routes))
+	}
+
+	tables := locrib.NewTableSet()
+	rm := newRouteManager(&mockStaticBackend{})
+	rm.setLocRIB(tables.Main(), nil)
+	rm.setInstanceStores(localInstanceStores(tables))
+	if err := rm.applyRoutes(routes); err != nil {
+		t.Fatalf("applyRoutes: %v", err)
+	}
+
+	mainPath, ok := tables.Main().Best(family.IPv4Unicast, netip.MustParsePrefix("10.2.0.0/24"))
+	if !ok {
+		t.Fatal("default table missing 10.2.0.0/24 next-table route")
+	}
+	if mainPath.RouteType != routetype.Unicast {
+		t.Errorf("main RouteType = %v, want Unicast", mainPath.RouteType)
+	}
+	if mainPath.NextHopTableID != 1002 {
+		t.Errorf("main NextHopTableID = %d, want 1002", mainPath.NextHopTableID)
+	}
+	if mainPath.NextHop.IsValid() || mainPath.Interface != "" {
+		t.Errorf("main next-table path carried unexpected target: nh=%v iface=%q", mainPath.NextHop, mainPath.Interface)
+	}
+	if !mainPath.HasDistanceOverride || mainPath.DistanceOverride != 15 {
+		t.Errorf("main distance = (%d,%v), want (15,true)", mainPath.DistanceOverride, mainPath.HasDistanceOverride)
+	}
+	if !mainPath.HasTag || mainPath.Tag != 77 {
+		t.Errorf("main tag = (%d,%v), want (77,true)", mainPath.Tag, mainPath.HasTag)
+	}
+
+	surfRIB, err := tables.Table(1001)
+	if err != nil {
+		t.Fatalf("tables.Table(1001): %v", err)
+	}
+	surfPath, ok := surfRIB.Best(family.IPv4Unicast, netip.MustParsePrefix("192.0.2.0/24"))
+	if !ok {
+		t.Fatal("surfprotect table 1001 missing 192.0.2.0/24 next-table route")
+	}
+	if surfPath.RouteType != routetype.Unicast {
+		t.Errorf("surfprotect RouteType = %v, want Unicast", surfPath.RouteType)
+	}
+	if surfPath.NextHopTableID != 254 {
+		t.Errorf("surfprotect NextHopTableID = %d, want 254", surfPath.NextHopTableID)
+	}
+
+	var query ribrows.Query
+	rows := rm.ribRows(&query)
+	if len(rows) != 2 {
+		t.Fatalf("show rib static rows = %d, want 2", len(rows))
+	}
+	if rows[0].Attributes.ForwardingAction != "next-table" || rows[0].Attributes.NextTable != "red" {
+		t.Errorf("row[0] attrs = %+v, want forwarding-action=next-table next-table=red", rows[0].Attributes)
+	}
+	if rows[1].Attributes.ForwardingAction != "next-table" || rows[1].Attributes.NextTable != "default" {
+		t.Errorf("row[1] attrs = %+v, want forwarding-action=next-table next-table=default", rows[1].Attributes)
 	}
 }

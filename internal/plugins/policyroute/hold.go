@@ -413,7 +413,7 @@ func wantedPlaces(policies []PolicyRoute, tables map[string]uint32) []wantedPlac
 
 func policySteers(policy *PolicyRoute) bool {
 	return slices.ContainsFunc(policy.Rules, func(rule PolicyRule) bool {
-		return rule.Action.Type == ActionTable || rule.Action.Type == ActionNextHop
+		return rule.Action.Type == ActionTable || rule.Action.Type == ActionNextHop || rule.Action.Type == ActionNetworkInstance
 	})
 }
 

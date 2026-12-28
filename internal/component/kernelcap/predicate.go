@@ -157,6 +157,52 @@ func SRv6InUse(tree *config.Tree) bool {
 	return false
 }
 
+// StaticNextTableInUse reports whether the configuration asks the Linux kernel
+// FIB to install a static next-table redirection route: a config that loads
+// the kernel FIB writer (kernelFIBLoads) and configures `next-table` under
+// `static/table/default/route/*` or `network/instance/*/static/route/*`.
+func StaticNextTableInUse(tree *config.Tree) bool {
+	if !kernelFIBLoads(tree) {
+		return false
+	}
+	if staticNode := tree.GetContainer("static"); staticNode != nil {
+		for _, table := range staticNode.GetListOrdered("table") {
+			if table.Key != "default" {
+				continue
+			}
+			if routesHaveNextTable(table.Value) {
+				return true
+			}
+		}
+	}
+	if networkNode := tree.GetContainer("network"); networkNode != nil {
+		for _, inst := range networkNode.GetListOrdered("instance") {
+			if inst.Value == nil {
+				continue
+			}
+			if routesHaveNextTable(inst.Value.GetContainer("static")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func routesHaveNextTable(container *config.Tree) bool {
+	if container == nil {
+		return false
+	}
+	for _, route := range container.GetListOrdered("route") {
+		if route.Value == nil {
+			continue
+		}
+		if target, ok := route.Value.Get("next-table"); ok && target != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // mplsConfigured reports whether any MPLS-forwarding config is present,
 // whatever the FIB writer. MPLSInUse gates it on the kernel FIB writer.
 func mplsConfigured(tree *config.Tree) bool {

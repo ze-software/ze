@@ -1,0 +1,206 @@
+# Test: policy route `then { network-instance <name>; accept; }` steers live traffic into a VRF.
+#
+# QUESTION: When `policy route to-red` on ingress `eth0` matches UDP/443 with
+# `then { network-instance red; accept; }`, where `red` (`table 1001`, `eth1`) and
+# `default` (`main`, `eth2`) both hold host `203.0.113.5/32`, does Ze steer UDP/443 to
+# `red`'s host and leave control UDP/80 in `default`, emitting an `ip rule` directly to
+# table `1001` with a `0x50000..0x5FFFF` fwmark and ZERO auto-allocated `2000..2999`
+# tables, while refusing VPP dataplane configs?
+# WHY NOT A UNIT TEST: Unit tests check nftables AST and `iprule.Rule` slices, never
+# kernel prerouting fwmark classification (`ze_pr`), `ip rule` table lookup into `red`,
+# or real packet delivery to isolated destination namespaces.
+#
+# VALIDATES: spec-vrf-6-redistribution AC-6.
+# PREVENTS:  policy rules allocating unnecessary `2000..2999` tables, ignoring
+#            `network-instance` table mappings, or failing to steer packets into `red`.
+#
+# CONTROL:   UDP/80 (unmatched by policy) hits `default`'s `203.0.113.5` listener;
+#            UDP/443 hits `red`'s `203.0.113.5` listener; `ze config validate` with
+#            `interface { backend vpp; }` refuses the policy route.
+# MUTATION:  Clear `Action.Table` in `internal/plugins/policyroute/network_instance.go`
+#            or allocate a 2000..2999 table: UDP/443 goes to `main`, failing seq 27.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-policy-instance.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=exclusive:group=policy-route-nftables
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=vpp-refused.conf:refused=config-validator-unavailable:terminator=EOF_VPP_REFUSED
+vpp {
+	enabled true;
+}
+interface {
+	backend vpp;
+	ethernet eth0 { unit 0 { ipv4 { address [ 10.0.0.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+	}
+}
+policy {
+	route to-red {
+		interface [ eth0 ];
+		rule web {
+			when {
+				protocol udp;
+				destination-port 443;
+			}
+			then {
+				network-instance red;
+				accept;
+			}
+		}
+	}
+}
+EOF_VPP_REFUSED
+
+tmpfs=policy.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth2 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 203.0.113.5/32 { next { hop 198.51.100.2 { } } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		static {
+			route 10.0.0.0/24 { next-table default; }
+			route 203.0.113.5/32 { next { hop 192.0.2.2 { } } }
+		}
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	route to-red {
+		interface [ eth0 ];
+		rule web {
+			when {
+				protocol udp;
+				destination-port 443;
+			}
+			then {
+				network-instance red;
+				accept;
+			}
+		}
+	}
+}
+EOF_CONF
+
+# AC-6: VPP dataplane refusal (Planes: ["kernel"]).
+cmd=foreground:seq=1:exec=ze config validate vpp-refused.conf:exit=1
+expect=stdout:contains=policy route
+expect=stdout:contains=kernel
+
+cmd=foreground:seq=2:exec=ip netns add zesend$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host0 netns zesend$PORT:exit=0
+cmd=foreground:seq=4:exec=ip -n zesend$PORT link set dev lo up:exit=0
+cmd=foreground:seq=5:exec=ip -n zesend$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=6:exec=ip -n zesend$PORT address add 10.0.0.2/24 dev host0:exit=0
+cmd=foreground:seq=7:exec=ip -n zesend$PORT route add default via 10.0.0.1:exit=0
+
+cmd=foreground:seq=8:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=9:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=10:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=11:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=12:exec=ip -n zered$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=13:exec=ip -n zered$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=14:exec=ip -n zered$PORT route add default via 192.0.2.1 src 203.0.113.5:exit=0
+
+cmd=foreground:seq=15:exec=ip netns add zemain$PORT:exit=0
+cmd=foreground:seq=16:exec=ip link set dev host2 netns zemain$PORT:exit=0
+cmd=foreground:seq=17:exec=ip -n zemain$PORT link set dev lo up:exit=0
+cmd=foreground:seq=18:exec=ip -n zemain$PORT link set dev host2 up:exit=0
+cmd=foreground:seq=19:exec=ip -n zemain$PORT address add 198.51.100.2/24 dev host2:exit=0
+cmd=foreground:seq=20:exec=ip -n zemain$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=21:exec=ip -n zemain$PORT route add default via 198.51.100.1 src 203.0.113.5:exit=0
+
+cmd=foreground:seq=22:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0 net.ipv4.conf.eth2.rp_filter=0:exit=0
+
+cmd=foreground:seq=23:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=24:name=daemon:exec=ze start policy.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=background:seq=25:name=host-red:ready=red: serving:exec=ip netns exec zered$PORT le test fixture iface/packet-serve red 443 80
+reject=stdout:contains=red: got udp4 80
+cmd=background:seq=26:name=host-main:ready=main: serving:exec=ip netns exec zemain$PORT le test fixture iface/packet-serve main 443 80
+reject=stdout:contains=main: got udp4 443
+
+# Wait for both policy ip rules and return route before probing.
+cmd=foreground:seq=27:exec=le test fixture daemon/await-answer-all "show network instance red rib static | json compact" "10.0.0.0/24" "203.0.113.5/32":exit=0
+
+# Control: UDP/80 uses default instance (main).
+cmd=foreground:seq=28:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 80 answer main:exit=0
+# Policy match: UDP/443 uses red (table 1001).
+cmd=foreground:seq=29:exec=ip netns exec zesend$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer red:exit=0
+
+# Check direct ip rule targeting red (table 1001) via fwmark 0x50000 and no 2000..2999 tables.
+cmd=foreground:seq=30:exec=le test fixture runner/run-to-file stdout iprule.out run ip -4 rule show:exit=0
+expect=file:path=iprule.out:contains=fwmark 0x50000
+expect=file:path=iprule.out:contains=lookup 1001
+expect=file:path=iprule.out:not-contains=lookup 2000
+
+cmd=stop:seq=31:name=host-red:signal=term
+cmd=stop:seq=32:name=host-main:signal=term
+cmd=stop:seq=33:name=daemon:signal=term
+cmd=foreground:seq=34:exec=ip netns delete zesend$PORT:exit=0
+cmd=foreground:seq=35:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=36:exec=ip netns delete zemain$PORT:exit=0

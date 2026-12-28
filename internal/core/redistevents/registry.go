@@ -215,6 +215,20 @@ func RegisterProtocol(name string, disp ...DrainDisposition) ProtocolID {
 	return id
 }
 
+// VRFLeakProtocolName is the canonical protocol name reserved for routes
+// leaked across network instances into a target Loc-RIB. It is registered via
+// RegisterVRFLeakProtocol without a producer or operator-importable source so
+// operators cannot write `import vrf-leak` while target Loc-RIBs, sysrib, and
+// route-install RPCs recognize it cleanly.
+const VRFLeakProtocolName = "vrf-leak"
+
+// RegisterVRFLeakProtocol registers or looks up the dedicated non-redistributable
+// "vrf-leak" protocol identity with a valid NoDrain disposition. Safe to call
+// repeatedly from init() and runtime callers.
+func RegisterVRFLeakProtocol() ProtocolID {
+	return RegisterProtocol(VRFLeakProtocolName, NoDrain("cross-instance leaked routes carry no routing protocol session of their own"))
+}
+
 // RegisterProducer marks the named protocol as having a producer. Called
 // from a producer's init() AFTER its events.Register call so consumers know
 // to subscribe. Idempotent: calling twice for the same ID is a no-op.

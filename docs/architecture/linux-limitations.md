@@ -922,6 +922,59 @@ For a `library` entry, read the module in the module cache:
 <!-- source: internal/plugins/fib/kernel/register_doctor_codes.go -- doctorDiagnosticCodes -->
 <!-- source: internal/component/kernelcap/probe_srv6_linux.go -- SRv6ForwardFrag -->
 
+### LL-NEXT-TABLE-LWTUNNEL
+
+- **Kind:** kernel
+- **Effect:** constrains design
+- **Status:** verified
+- **Checked:** Linux 7.4, 2026-12-27
+- **Limitation:** Stock Linux has no lightweight tunnel encapsulation or nexthop
+  attribute that redirects packet forwarding directly into another IPv4/IPv6
+  routing table. `enum lwtunnel_encap_types` stops at `LWTUNNEL_ENCAP_XFRM`,
+  `lwtunnel_build_state` rejects any encap type above `LWTUNNEL_ENCAP_MAX` with
+  `-EINVAL`, `fib_check_nh_nongw` requires a live output device on a
+  gatewayless route, and IPv4 `route.c` has no exported single-table input or
+  output lookup bypassing policy rules (`fib_lookup`).
+- **Blocks:** Direct Linux dataplane lowering of `static route <prefix>
+  next-table <instance>` across network instances without veth loops or policy
+  routing table allocations. No RFC requirement.
+- **Evidence:** `include/uapi/linux/lwtunnel.h` `enum lwtunnel_encap_types`
+  ends at `LWTUNNEL_ENCAP_XFRM,` before `__LWTUNNEL_ENCAP_MAX,`.
+  `net/core/lwtunnel.c` `lwtunnel_build_state` rejects unknown encap types at
+  `if (encap_type == LWTUNNEL_ENCAP_NONE ||` `encap_type > LWTUNNEL_ENCAP_MAX) {`
+  with `-EINVAL`, and `lwtunnel_encap_str` has no next-table case.
+  `net/ipv4/route.c` `ip_route_input_slow` and `ip_route_output_key_hash_rcu`
+  both resolve via `err = fib_lookup(net, &fl4, res, 0);` and export no direct
+  single-table input or output entry point. `net/ipv4/fib_semantics.c`
+  `fib_check_nh_nongw` resolves `in_dev = inetdev_by_index(net, nh->fib_nh_oif);`
+  with no table-redirection nexthop form.
+- **Re-check:** Read `include/uapi/linux/lwtunnel.h`, `net/core/lwtunnel.c`,
+  `net/ipv4/route.c`, and `net/ipv4/fib_semantics.c` at the new kernel version.
+  Lift this entry only if upstream adds an equivalent next-table lightweight
+  tunnel or nexthop redirection primitive with bounded loop protection. Until
+  then, verify `deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch`
+  applies with `--fuzz=0`.
+- **Ze meanwhile:** Ze's runtime kernel carries
+  `deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch`
+  (`CONFIG_LWTUNNEL_NEXT_TABLE=y` pinned in
+  `deploy/kernel/runtime/runtime.require`), adding `LWTUNNEL_ENCAP_NEXT_TABLE`
+  (`LWT_NEXT_TABLE_ID`), `ip_route_input_table` / `ip_route_output_table` for
+  IPv4, `fib6_get_table` + `ip6_pol_route` for IPv6, and per-CPU BH-guarded
+  recursion limiting (`NEXT_TABLE_MAX_DEPTH = 16`, freeing the skb and
+  returning `-ELOOP` on overflow). `fib-kernel` encodes `nextTableEncap` bound
+  to `lo` at `SCOPE_UNIVERSE` and enrolls mandatory capability
+  `static-next-table` (`SourceZeKernelOnly`, no `Degrades`), probed
+  behaviorally in a throwaway namespace (`kernelcap.NextTable`), so configuring
+  `static next-table` on a stock kernel refuses startup, reload, and
+  validation.
+
+<!-- source: deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch -- LWTUNNEL_ENCAP_NEXT_TABLE, LWT_NEXT_TABLE_ID, ip_route_input_table, ip_route_output_table, CONFIG_LWTUNNEL_NEXT_TABLE -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_LWTUNNEL_NEXT_TABLE -->
+<!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- nextTableEncap, buildRichRoute, wrapNextTableInstallError -->
+<!-- source: internal/plugins/fib/kernel/kernelcap_linux.go -- staticNextTableCapability -->
+<!-- source: internal/component/kernelcap/probe_next_table_linux.go -- NextTable -->
+<!-- source: internal/component/kernelcap/predicate.go -- StaticNextTableInUse -->
+
 ### LL-IPV6-NO-RP-FILTER
 
 - **Kind:** kernel

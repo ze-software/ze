@@ -147,6 +147,7 @@ func run(ctx context.Context) {
 
 	logger().Debug(Name+": running", "producers", len(unsubs))
 	<-ctx.Done()
+	instanceLeaks.withdrawLocalPaths()
 	var tb2 textbuf.Buffer
 	logger().Debug(tb2.Str(Name).Str(": stopped").Slice())
 }
@@ -189,6 +190,7 @@ func replayConsumers(bus ze.EventBus, coord *replayCoordinator) {
 	for _, key := range configredist.ConsumerKeys() {
 		coord.onConsumerRegistered(bus, key.Table, key.Name)
 	}
+	coord.onInstanceImportReplay(bus)
 }
 
 func subscribe(ctx context.Context, bus ze.EventBus, skipIDs map[redistevents.ProtocolID]bool) []func() {
@@ -258,6 +260,10 @@ func handleBatch(ctx context.Context, skipIDs map[redistevents.ProtocolID]bool, 
 	// Recorded before any dispatch, so a replay batch handled after this one
 	// knows a route this batch removed (replayCoordinator.noteIncremental).
 	getReplayCoordinator().noteIncremental(name, famVal, b.Entries)
+
+	// Cross-instance EventBus leaking runs even when no intra-instance
+	// RedistConsumer is registered.
+	instanceLeaks.applyBatch(ev, b, false, nil)
 
 	consumers := configredist.ConsumerKeys()
 	if len(consumers) == 0 {

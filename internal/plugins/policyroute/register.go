@@ -426,6 +426,8 @@ func formatRuleAction(act *PolicyAction) string {
 		b.Str("table ").Int(int64(act.Table)).Byte(' ')
 	case ActionNextHop:
 		b.Str("next-hop ").Addr(act.NextHop).Byte(' ')
+	case ActionNetworkInstance:
+		b.Str("network-instance ").Str(act.NetworkInstance).Byte(' ')
 	default:
 		panic("BUG: invalid policy route action")
 	}

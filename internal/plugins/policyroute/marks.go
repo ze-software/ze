@@ -73,7 +73,7 @@ func (b ruleBand) rulesMax() int {
 // it shared a mark with a rule that sends IPv6 to that table, its IPv6 packets would
 // go there too.
 type destination struct {
-	// Table is the table a `table` action names, and 0 for a next hop.
+	// Table is the table a `table` or `network-instance` action targets, and 0 for a next hop.
 	Table uint32
 	// NextHop is the gateway of a `next-hop` action, and invalid for a table.
 	NextHop netip.Addr

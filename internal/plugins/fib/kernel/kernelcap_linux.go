@@ -39,6 +39,7 @@ func init() {
 	kernelcap.MustRegister(srv6EncapCapability)
 	kernelcap.MustRegister(srv6ForwardTTLCapability)
 	kernelcap.MustRegister(srv6ForwardFragCapability)
+	kernelcap.MustRegister(staticNextTableCapability)
 }
 
 // transitMTUCapability is the path MTU an RSVP-TE transit route carries. Only
@@ -118,4 +119,22 @@ var srv6ForwardFragCapability = kernelcap.Capability{
 	Order:        742,
 	InUse:        kernelcap.SRv6InUse,
 	Probe:        kernelcap.SRv6ForwardFrag,
+}
+
+// staticNextTableCapability is cross-table route lookup redirection via
+// LWTUNNEL_ENCAP_NEXT_TABLE (CONFIG_LWTUNNEL_NEXT_TABLE,
+// deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch). Only Ze's
+// patched runtime kernel carries this encap type, so configuring static
+// next-table on a stock kernel refuses start, reload, and validation.
+var staticNextTableCapability = kernelcap.Capability{
+	Subsystem:    "static-next-table",
+	Component:    pluginName,
+	Kernel:       "CONFIG_LWTUNNEL_NEXT_TABLE",
+	ConfigLeaf:   "a static next-table route on the kernel FIB",
+	ModuleSource: kernelcap.SourceZeKernelOnly,
+	CodeAbsent:   codeDoctorStaticNextTableUnavailable,
+	CodeUnknown:  codeDoctorStaticNextTableUnknown,
+	Order:        743,
+	InUse:        kernelcap.StaticNextTableInUse,
+	Probe:        kernelcap.NextTable,
 }

@@ -85,13 +85,26 @@ func configWith(policies []PolicyRoute, sections []sdk.ConfigSection) (policyCon
 }
 
 // placePolicies notes on each interface of each policy the network instance that lists it,
-// and on each next hop of an instance the member that leads to it. It refuses a policy that
-// would send packets out of their instance. A router with no member has nothing to refuse
-// here, and its policies are left as they are.
+// resolves each `then { network-instance <name>; }` target to its kernel table ID, and
+// notes on each next hop of an instance the member that leads to it. It refuses an unknown
+// network instance or a policy that would send packets out of their instance.
 func placePolicies(policies []PolicyRoute, sections []sdk.ConfigSection) error {
 	layout, err := readInstances(sections)
 	if err != nil {
 		return err
+	}
+	for i := range policies {
+		for j := range policies[i].Rules {
+			rule := &policies[i].Rules[j]
+			if rule.Action.Type != ActionNetworkInstance {
+				continue
+			}
+			table, err := resolveNetworkInstanceTable(&policies[i], rule, layout)
+			if err != nil {
+				return err
+			}
+			rule.Action.Table = table
+		}
 	}
 	if len(layout.members) == 0 {
 		return nil
@@ -117,12 +130,37 @@ func placePolicies(policies []PolicyRoute, sections []sdk.ConfigSection) error {
 	return nil
 }
 
-// placePolicy judges the rules that send packets to a table or a next hop. A rule that
-// accepts, drops or only sets the TCP MSS leaves the routing alone.
+// resolveNetworkInstanceTable resolves a `then { network-instance <name>; }`
+// target to the instance's kernel routing table (254 for "default", or 1000..1999
+// for a configured named instance), refusing unknown names.
+func resolveNetworkInstanceTable(policy *PolicyRoute, rule *PolicyRule, layout instanceLayout) (uint32, error) {
+	name := rule.Action.NetworkInstance
+	if name == networkinstance.DefaultName {
+		return networkinstance.DefaultTableID, nil
+	}
+	if table, ok := layout.tables[name]; ok {
+		return table, nil
+	}
+	var fix textbuf.Buffer
+	fix.Str("set policy route ").Str(policy.Name).Str(" rule ").Str(rule.Name).
+		Str(" then network-instance ").Str(networkinstance.DefaultName)
+	if len(layout.names) > 0 {
+		fix.Str(", or use a configured network instance (").Str(textbuf.Join(layout.names, ", ")).Byte(')')
+	}
+	return 0, opererr.New(
+		ruleProblem(policy, rule).Str("network instance ").Quoted(name).Str(" is not configured").String(),
+		"then network-instance requires \"default\" or a configured network instance",
+		fix.String(),
+	)
+}
+
+// placePolicy judges the rules that send packets to a table, a next hop, or a
+// network instance. A rule that accepts, drops or only sets the TCP MSS leaves
+// the routing alone.
 func placePolicy(policy *PolicyRoute, layout instanceLayout, addresses []configuredAddress) error {
 	for i := range policy.Rules {
 		rule := &policy.Rules[i]
-		if rule.Action.Type != ActionTable && rule.Action.Type != ActionNextHop {
+		if rule.Action.Type != ActionTable && rule.Action.Type != ActionNextHop && rule.Action.Type != ActionNetworkInstance {
 			continue
 		}
 		if err := checkNamedInterfaces(policy, rule, layout, addresses); err != nil {
@@ -250,7 +288,7 @@ func (p *policyInstall) takenMembers(known map[string][]string) []error {
 		}
 		for j := range policy.Rules {
 			rule := &policy.Rules[j]
-			if rule.Action.Type != ActionTable && rule.Action.Type != ActionNextHop {
+			if rule.Action.Type != ActionTable && rule.Action.Type != ActionNextHop && rule.Action.Type != ActionNetworkInstance {
 				continue
 			}
 			if err := checkNamedInterfaces(policy, rule, layout, p.configured); err != nil {

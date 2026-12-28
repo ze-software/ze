@@ -303,17 +303,15 @@ func (b *showRIBRowBuilder) appendCandidateRows(entry *candidateEntry, path *can
 // equal-cost set has no next hop of its own to list.
 func candidateTargets(targets []candidateNextHop, path *candidatePath) []candidateNextHop {
 	primary := candidateNextHop{NextHop: path.NextHop, Interface: path.Interface, NextHopTableID: path.NextHopTableID}
-	if namesATarget(primary.NextHop, primary.Interface) {
+	if namesATarget(primary.NextHop, primary.Interface, primary.NextHopTableID) {
 		targets = append(targets, primary)
 	} else if len(path.ECMP) == 0 {
 		// A path with no next hop at all, such as a discard, still has its row.
 		targets = append(targets, primary)
 	}
 	for _, hop := range path.ECMP {
-		if hop.NextHop == primary.NextHop {
-			if hop.Interface == primary.Interface {
-				continue
-			}
+		if hop.NextHop == primary.NextHop && hop.Interface == primary.Interface && hop.NextHopTableID == primary.NextHopTableID {
+			continue
 		}
 		targets = append(targets, hop)
 	}

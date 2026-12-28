@@ -270,7 +270,7 @@ listed.
 
 A policy also works on an interface of a [network instance](network-instances.md).
 As soon as an instance lists an interface, Ze checks every policy of the router that has a
-rule with `table` or `next-hop`:
+rule with `table`, `next-hop`, or `network-instance`:
 
 - The policy must name its interfaces. Ze refuses a policy with no `interface`, and a
   pattern such as `eth*` that matches an interface or the device of an instance. Delete
@@ -305,8 +305,8 @@ compare the addresses of the instance with the sets `member4_<instance>` and
 <!-- source: internal/plugins/policyroute/register_doctor_codes.go -- policyState.checkGuards -->
 
 If the kernel has an interface in another instance than your configuration says when Ze
-installs the policy, Ze drops the packets of that interface that a `table` or `next-hop` rule
-matches. The policy would send them by the wrong routes. An interface that you move by hand
+installs the policy, Ze drops the packets of that interface that a `table`, `next-hop`, or
+`network-instance` rule matches. The policy would send them by the wrong routes. An interface that you move by hand
 after that gets no drop. `ze show doctor` reports `doctor-policy-route-held` with the
 interface, the policy, both instances and what to do, for example
 `ip link set dev eth1 nomaster`. The drop ends by itself within 5 seconds once the interface
@@ -317,7 +317,7 @@ began. The next commit of a policy route can end the drop sooner.
 ### A commit that moves an interface
 
 A commit moves an interface when it changes its network instance, or the table of that
-instance. If a `table` or `next-hop` rule matches packets of the interface, Ze drops those
+instance. If a `table`, `next-hop`, or `network-instance` rule matches packets of the interface, Ze drops those
 packets from before the move until the new policy is installed. The rule would otherwise send
 them by the routes of the wrong instance.
 
@@ -394,13 +394,14 @@ and ignores the other flags. `syn/syn,rst` also requires RST to be clear.
 | `continue` | disposition | Apply any `table`, `next-hop`, or `tcp-mss` and keep evaluating later rules in `ze_pr` |
 | `table N` | target | Route via kernel table N (user must populate the table; pair with `accept` or `continue`) |
 | `next-hop IP` | target | Route via the specified next-hop (table auto-managed; pair with `accept` or `continue`) |
-| `tcp-mss N` | modifier | Clamp TCP MSS to at most N bytes (combine with `accept` or `continue`, with or without `table`/`next-hop`) |
+| `network-instance NAME` | target | Steer matching packets into the named network instance's routing table (`default` or a configured instance; pair with `accept` or `continue`) |
+| `tcp-mss N` | modifier | Clamp TCP MSS to at most N bytes (combine with `accept` or `continue`, with or without `table`, `next-hop`, or `network-instance`) |
 
 Every rule MUST end with exactly one disposition (`accept`, `drop`, or
-`continue`). At most one routing target (`table` or `next-hop`) may accompany
-`accept` or `continue`. Missing dispositions, conflicting dispositions or
-targets, and `drop` paired with `table`, `next-hop`, or `tcp-mss` are refused
-at commit.
+`continue`). At most one routing target (`table`, `next-hop`, or
+`network-instance`) may accompany `accept` or `continue`. Missing
+dispositions, conflicting dispositions or targets, and `drop` paired with
+`table`, `next-hop`, `network-instance`, or `tcp-mss` are refused at commit.
 
 `tcp-mss N` is an upper bound, never a value written over the one a host
 offered. A SYN that offers a larger MSS leaves with N, one that offers N or less
@@ -453,6 +454,44 @@ the longest prefix wins, then the first name. Ze refuses the commit when no pref
 instance holds the next hop, or when the next hop is an address of the router. The same
 next hop in two instances counts as two.
 <!-- source: internal/plugins/policyroute/placement.go -- memberTo -->
+
+### network-instance action
+
+`then { network-instance <name>; accept; }` (or `continue;`) steers matching
+packets directly into the routing table of `default` (kernel table `254`) or
+a configured [network instance](network-instances.md) (kernel table
+`1000-1999`). Like `table`, it allocates an fwmark from `0x50000-0x5FFFF` and
+installs `ip rule` entries pointing straight to the target instance's kernel
+table. It allocates no table in `2000-2999` and installs no static default
+route.
+<!-- source: internal/plugins/policyroute/placement.go -- placePolicies, resolveNetworkInstanceTable -->
+<!-- source: internal/plugins/policyroute/translate.go -- destinationOf, buildActions -->
+<!-- test: internal/plugins/policyroute/network_instance_test.go TestPolicyRouteNetworkInstance -->
+
+When `when` omits `source-address` and `destination-address`, Ze installs both
+IPv4 and IPv6 `ip rule` entries so dual-stack traffic reaches the target
+instance's table. When `when` includes address filters, Ze installs `ip rule`
+entries only for the surviving address families. Unknown network instance
+names are refused at commit and in `ze config validate`, even when the router
+has no member interfaces assigned.
+<!-- source: internal/plugins/policyroute/translate.go -- ruleIPRuleFamilies -->
+<!-- source: internal/plugins/policyroute/placement.go -- resolveNetworkInstanceTable -->
+
+When a policy binds to an interface of a named network instance (`bandMember`
+priorities `100-999`), the rule carries the same `member4_`/`member6_` return
+guards as `table`. Note that Linux retains the `fwmark` when forwarding IPv6
+packets outbound through a VRF device (`vrf_process_v6_outbound`): an IPv6
+member-interface rule whose target table routes out of a VRF device circles
+until its hop limit expires. Policies on default-instance interfaces
+(`bandDefault` priorities `10000-19999`, after `l3mdev` at `1000` and `local`
+at `1001`) steer both IPv4 and IPv6 traffic into a named instance cleanly.
+<!-- source: internal/plugins/policyroute/marks.go -- bandMember, bandDefault -->
+<!-- source: internal/plugins/policyroute/guard.go -- guardChain, guardSets -->
+
+Policy routing programs Linux kernel `ip rule` entries and nftables marks only,
+so `policy route` rules using `network-instance` are refused under
+`interface { backend vpp; }`.
+<!-- source: internal/plugins/policyroute/register.go -- init, DataPlaneFeatures -->
 
 ### What stays after a stop or a crash
 
@@ -737,7 +776,7 @@ the IPv6 twin of a dual-family rule, with `-<N>` per interface when several
 interfaces are listed). Referenced policy groups become table-local sets
 (`pg4_`, `pg6_`, `pgp_`, `pgh_`, `pg4__empty`, `pg6__empty`) inside `ze_pr`.
 
-When a rule has `table` or `next-hop`, the table starts with a rule that jumps to the
+When a rule has `table`, `next-hop`, or `network-instance`, the table starts with a rule that jumps to the
 chain `arrival`. It clears the mark of a packet that comes back into the router, so the
 policies judge it again. For an interface of a network instance the mark is set in a
 chain `guard-<N>`, which first returns the packets for the router: the sets

@@ -1,0 +1,64 @@
+# Test: VPP cycle validation refusal and overlapping two-way next-table programming.
+#
+# QUESTION: On a VPP configuration (`interface backend vpp`), does `ze config validate`
+# refuse an exact-same-prefix `next-table` cycle (`red` -> `blue` -> `red` for `10.9.0.0/24`),
+# accept overlapping two-way `next-table` routes (`red` `0.0.0.0/0 -> default`, `default`
+# `10.99.0.0/16 -> red`), and does `fib-vpp` install and withdraw both overlapping `next-table`
+# `FibPath` entries against `vpp_stub` without error or loop?
+# WHY NOT A UNIT TEST: Only the daemon validation gate + `sysrib` -> `fib-vpp` wire path
+# proves overlapping `next-table` routes traverse config validation and `ip_route_add_del_v2`
+# serialization on `vpp_stub`. Real VPP packet bounce-drop is verified separately on `Rex Claude`.
+#
+# VALIDATES: spec-vrf-6-redistribution AC-2, AC-3 (VPP stub + config path).
+# PREVENTS:  VPP configs accepting exact-prefix cycles or failing to install overlapping
+#            `next-table` pairs into VPP tables `1001` and `0`.
+#
+# CONTROL:   `exact-cycle-vpp.conf` exits 1 naming `10.9.0.0/24`, `red`, and `blue`;
+#            `overlap-vpp.conf` validates cleanly; `vpp/vpp-next-table-bounce-drop` installs
+#            and removes both overlapping routes on `vpp_stub`.
+# MUTATION:  Reject overlapping asymmetric `next-table` routes in `internal/plugins/static/validate.go`:
+#            seq 2 (`overlap-vpp.conf`) fails validation.
+#
+# RUN: ./le test vpp --pattern vpp-next-table-bounce-drop
+
+option=timeout:value=110s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=exact-cycle-vpp.conf:refused=config-validator-unavailable:terminator=EOF_CYCLE_VPP
+vpp {
+	enabled true;
+	external true;
+}
+interface {
+	backend vpp;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 10.9.0.0/24 { next-table blue; }
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 ];
+		static {
+			route 10.9.0.0/24 { next-table red; }
+		}
+	}
+}
+EOF_CYCLE_VPP
+
+cmd=foreground:seq=1:exec=ze config validate exact-cycle-vpp.conf:exit=1
+expect=stdout:contains=routing cycle
+expect=stdout:contains=10.9.0.0/24
+
+cmd=foreground:seq=2:exec=le test fixture vpp/vpp-next-table-bounce-drop:timeout=50s:exit=0
+expect=stderr:contains=OK: fib-vpp programmed overlapping two-way next-table routes across VPP tables without error
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

@@ -100,12 +100,12 @@ func (nopHistogramVec) Delete(...string) bool            { return false }
 
 func resetMetricsState(t *testing.T) {
 	t.Helper()
+	t.Cleanup(redistevents.PreserveForTest())
 	redistevents.ResetForTest()
 	configredist.SetGlobal(nil)
 	configredist.ResetConsumersForTest()
 	metricsPtr.Store(nil)
 	t.Cleanup(func() {
-		redistevents.ResetForTest()
 		configredist.SetGlobal(nil)
 		configredist.ResetConsumersForTest()
 		metricsPtr.Store(nil)

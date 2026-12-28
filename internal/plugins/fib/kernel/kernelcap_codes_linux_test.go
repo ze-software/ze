@@ -157,3 +157,69 @@ func TestSRv6CapabilitiesDegrade(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: static-next-table is enrolled as a mandatory SourceZeKernelOnly
+// capability with CONFIG_LWTUNNEL_NEXT_TABLE, registers both diagnostic codes
+// with Title, Description, and Remedy, and refuses a config using static
+// next-table when forced absent.
+// PREVENTS: configuring static next-table on a stock kernel silently passing
+// validation or startup.
+func TestStaticNextTableCapabilityRegisteredAndRefuses(t *testing.T) {
+	diagnostic.RegisterBuiltinCodes()
+
+	if !slices.Contains(kernelcap.Enrolled(), "static-next-table") {
+		t.Fatal("the static-next-table kernel capability is not enrolled")
+	}
+	if staticNextTableCapability.Degrades != "" {
+		t.Errorf("static-next-table Degrades = %q, want empty (mandatory refusal)", staticNextTableCapability.Degrades)
+	}
+	if staticNextTableCapability.Kernel != "CONFIG_LWTUNNEL_NEXT_TABLE" {
+		t.Errorf("static-next-table Kernel = %q, want CONFIG_LWTUNNEL_NEXT_TABLE", staticNextTableCapability.Kernel)
+	}
+	if staticNextTableCapability.ModuleSource != kernelcap.SourceZeKernelOnly {
+		t.Errorf("static-next-table ModuleSource = %v, want SourceZeKernelOnly", staticNextTableCapability.ModuleSource)
+	}
+
+	for _, code := range []string{codeDoctorStaticNextTableUnavailable, codeDoctorStaticNextTableUnknown} {
+		meta := diagnostic.Lookup(code)
+		if meta == nil {
+			t.Errorf("diagnostic code %q is declared by static-next-table but not registered", code)
+			continue
+		}
+		if meta.Title == "" || meta.Description == "" || !strings.Contains(meta.Description, "Remedy:") {
+			t.Errorf("diagnostic code %q metadata incomplete: %+v", code, meta)
+		}
+	}
+
+	t.Cleanup(kernelcap.ForceAnswersForTest("static-next-table=absent"))
+
+	tree := config.NewTree()
+	tree.GetOrCreateContainer("fib").GetOrCreateContainer("kernel")
+	tbl := config.NewTree()
+	rt := config.NewTree()
+	rt.Set("next-table", "red")
+	tbl.AddListEntry("route", "10.1.0.0/24", rt)
+	tree.GetOrCreateContainer("static").AddListEntry("table", "default", tbl)
+
+	err := kernelcap.Refuse(tree)
+	if err == nil {
+		t.Fatal("static-next-table=absent did not refuse config using static next-table")
+	}
+	if !strings.Contains(err.Error(), "CONFIG_LWTUNNEL_NEXT_TABLE") {
+		t.Errorf("refusal %q does not mention CONFIG_LWTUNNEL_NEXT_TABLE", err)
+	}
+
+	diags := kernelcap.Evaluate(tree)
+	found := false
+	for i := range diags {
+		if diags[i].Code == codeDoctorStaticNextTableUnavailable {
+			found = true
+			if diags[i].Severity != diagnostic.SeverityError {
+				t.Errorf("diagnostic severity = %q, want error", diags[i].Severity)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("expected diagnostic %q when forced absent, got %+v", codeDoctorStaticNextTableUnavailable, diags)
+	}
+}

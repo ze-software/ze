@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/store"
 )
 
 // runAIGPSelection never enters BGP or Loc-RIB locks from an OnChange callback.
@@ -87,6 +88,21 @@ func (r *RIBManager) reselectAIGPRoutes() {
 	}
 	for _, routes := range r.ribInPool[bgpProtocolID] {
 		collect(routes)
+	}
+	if r.vrfLeaks != nil {
+		for pk := range r.vrfLeaks.byPrefix {
+			key := reselectKey{fam: pk.fam, pfx: pk.pfx}
+			if _, seen := elected[key]; seen {
+				continue
+			}
+			var nlriBuf [cidrKeyOctetsMax]byte
+			nlri := store.PrefixToNLRIInto(pk.pfx, nlriBuf[:])
+			if nlri == nil {
+				continue
+			}
+			elected[key] = struct{}{}
+			keys = append(keys, affectedPrefix{fam: pk.fam, nlriBytes: bytes.Clone(nlri)})
+		}
 	}
 	r.peerMu.RUnlock()
 	pass := r.beginAggregateReselection()

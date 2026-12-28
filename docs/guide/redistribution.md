@@ -561,7 +561,7 @@ token first.
 | `bgp`, `ibgp`, `ebgp` | the BGP engine | the Loc-RIB's best paths, all sessions or internal or external only. Each best path carries the class of the peer it was learned from, so `ebgp` moves only eBGP-learned paths and `ibgp` only iBGP-learned ones; a locally originated path has no peer class and moves through `bgp` alone |
 | `connected` | the connected plugin | prefixes of addresses reported by the active interface provider, except the unroutable ones below. A prefix of a [network instance](#rules-in-a-network-instance) is offered to the rules of that instance only |
 | `static` | the static plugin | the static routes of the default table, `blackhole` and `reject` included. A static route of a [network instance](#rules-in-a-network-instance) is offered to the rules of that instance only |
-| `kernel` | the kernel plugin | routes another program installed in the main table of the OS FIB; a route in any other table is not imported, nor is an IPv6 route limited to a source prefix (`from`). When a prefix has several such routes, the one with the lowest metric is announced, and the prefix is withdrawn when the last one goes. When Linux drops an IPv4 route because its link went down or lost its address, it does not say so, and ze reads the table to find out. The next best route takes over within about a second, and a prefix with no other route is withdrawn within about two. Where a read of the table takes long, add for the first the time of one IPv6 read and ten times that of an IPv4 read, and for the second twice as much. Linux reports the loss of an IPv6 route, and ze follows it at once, unless `net.ipv6.route.skip_notify_on_dev_down` is 1 or `net.ipv4.nexthop_compat_mode` is 0. Ze then reads the IPv6 table after a link or next-hop change, and with the first setting also after the removal of an IPv6 address: another route takes over within the same times, with the two families exchanged, but a prefix with no other route stays announced for as long as IPv6 routes are removed during every read. With the first setting, the routes of a link that has no IPv6 address stay announced when `disable_ipv6` of that link becomes 1, until another such change. All are withdrawn when the plugin stops <!-- source: internal/plugins/kernel/kernel.go -- importableProtocol, publishPreferred --> <!-- source: internal/plugins/kernel/follow.go -- reader, settleRead --> |
+| `kernel` | the kernel plugin | routes another program installed in the OS FIB of the default instance (main table `254`) or a configured [network instance](#rules-in-a-network-instance) (that instance's table `1000..1999`); a route in an unconfigured table is not imported, nor is an IPv6 route limited to a source prefix (`from`). When a prefix has several such routes in one table, the one with the lowest metric is announced, and the prefix is withdrawn when the last one goes. When Linux drops an IPv4 route because its link went down or lost its address, it does not say so, and ze reads the table to find out. The next best route takes over within about a second, and a prefix with no other route is withdrawn within about two. Where a read of the table takes long, add for the first the time of one IPv6 read and ten times that of an IPv4 read, and for the second twice as much. Linux reports the loss of an IPv6 route, and ze follows it at once, unless `net.ipv6.route.skip_notify_on_dev_down` is 1 or `net.ipv4.nexthop_compat_mode` is 0. Ze then reads the IPv6 table after a link or next-hop change, and with the first setting also after the removal of an IPv6 address: another route takes over within the same times, with the two families exchanged, but a prefix with no other route stays announced for as long as IPv6 routes are removed during every read. With the first setting, the routes of a link that has no IPv6 address stay announced when `disable_ipv6` of that link becomes 1, until another such change. All are withdrawn when the plugin stops or when the instance is removed on reload <!-- source: internal/plugins/kernel/kernel.go -- importableProtocol, publishPreferred, applyConfiguredTables --> <!-- source: internal/plugins/kernel/follow.go -- reader, settleReadFor --> |
 | `isis`, `ospf` | the IGP plugins | that protocol's SPF-selected routes. An IS-IS or OSPF route of a [network instance](#rules-in-a-network-instance) is offered to the rules of that instance only |
 | `as112`, `l2tp` | those plugins | the covering prefixes and the per-session routes they own |
 | `ipsec` | the IKE engine | every remote traffic selector of each established Child SA, one route per selector: a Child SA that negotiated an IPv4 pair and an IPv6 pair contributes both prefixes, and withdraws both when it goes. A Child SA rekey that changes the set withdraws only the prefixes it dropped and announces only the ones it added; a prefix kept across the rekey is not withdrawn and re-announced <!-- source: internal/component/ike/engine/redistribute.go -- emitRouteAdd, emitRouteRemove, rekeyTunnelRoutes --> |
@@ -686,8 +686,7 @@ network instance red redistribute destination bgp: bgp does not run in network i
 A `bgp`, `isis`, or `ospf` block at the top level does not help, because that protocol runs
 in the default instance.
 
-A source must have routes in an instance. Today `connected`, `static`, `isis`, and `ospf`
-do. Ze refuses every other source there, such as `kernel` or `as112`.
+A source must have routes in an instance. Today `connected`, `static`, `kernel`, `isis`, `ospf`, and `bgp` (`ibgp`, `ebgp`) do. Ze refuses every other source there, such as `as112`.
 
 <!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks, refuseSource, refuseDestination -->
 <!-- source: internal/component/config/redistribute/registry.go -- RouteSource.InstanceRoutes -->
@@ -695,6 +694,54 @@ do. Ze refuses every other source there, such as `kernel` or `as112`.
 <!-- source: internal/plugins/redistribute/consumers.go -- tableConsumerHub -->
 <!-- test: internal/component/config/loader_redistribute_instance_test.go TestRedistributeSourceWithoutInstanceRouteRefused -->
 <!-- test: internal/component/plugin/all/redistribute_parity_test.go TestInstanceRouteSourcesAreThoseThatStateThem -->
+
+### Cross-Instance Route Leaking
+
+Intra-instance `redistribute` moves routes between protocols in the same routing
+table. To leak routes across routing tables, configure an `import` block under
+`network` (importing into the `default` instance, table `254`) or under
+`network { instance <name> }` (importing into that instance's table):
+
+```ze
+network {
+    import {
+        from red {
+            ipv4;
+        }
+    }
+    instance red {
+        table 1001;
+        import {
+            from default {
+                ipv4 {
+                    filters [ ALLOW-V4 ];
+                    final deny;
+                }
+                ipv6;
+            }
+        }
+    }
+}
+```
+
+Each `from <instance>` entry names `default` or a declared network instance,
+refuses self-import (`default` from `default`, `red` from `red`), and must
+enable at least one of `ipv4` or `ipv6`. An empty family container (`ipv4;` or
+`ipv6;`) accepts all unicast routes of that family from the source instance;
+adding `filters [ ... ]` requires an explicit `final accept;` or `final deny;`.
+
+Accepted routes are installed into the target instance's Loc-RIB under the
+internal non-redistributable protocol `vrf-leak` with `NextHopTableID` set to
+the source instance's table (`254` for `default`, `1000..1999` for a named
+instance) and the source route's administrative distance preserved, so next hops
+resolve in the source table without colliding with native routes in the target
+table. Re-leaking an already-leaked route (`NextHopTableID != 0`) across a
+third instance is blocked to prevent transitive leaking loops.
+
+<!-- source: internal/component/config/redistribute/yang/ze-instance-import-conf.yang -- grouping instance-import -->
+<!-- source: internal/component/config/redistribute/instance_import.go -- ExtractInstanceImportRules, InstanceImportRule.Accept -->
+<!-- source: internal/plugins/redistribute/instance_import.go -- leakManager.applyBatch, leakManager.reconcile -->
+<!-- source: internal/core/redistevents/registry.go -- VRFLeakProtocolName, RegisterVRFLeakProtocol -->
 
 ### What the Rules Wire For You
 
@@ -758,7 +805,7 @@ and the error names what you typed:
 | `import isis` or `destination isis`, and no `isis { }` block | the same refusal: `redistribute: "destination isis" needs isis configured, and this config has no isis { } block` |
 | `import ospf` or `destination ospf`, and no `ospf { }` block | the same refusal: `redistribute: "destination ospf" needs ospf configured, and this config has no ospf { } block` |
 | `destination ospv3 { import connected }`, a name no protocol in this build declares | the load, `ze config validate` and a commit fail: `redistribute: "destination ospv3" names no protocol that receives redistributed routes`, then a line listing the declared destinations (read from the registry, so it is what this build carries) and the fix |
-| `import kernel` in the instance `red`, or any source with no route in an instance | the load, `ze config validate` and a commit fail: `network instance red redistribute destination bgp import kernel: the source kernel has no route in the table of a network instance`, with the command that deletes the rule |
+| `import as112` in the instance `red`, or any source with no route in an instance | the load, `ze config validate` and a commit fail: `network instance red redistribute destination bgp import as112: the source as112 has no route in the table of a network instance`, with the command that deletes the rule |
 | `destination bgp` in the instance `red`, which has no `bgp { }` block of its own | the same doors fail: `network instance red redistribute destination bgp: bgp does not run in network instance red`, with the command that deletes the destination |
 
 A refusal is deliberate. Ze used to warn once and carry on with redistribution

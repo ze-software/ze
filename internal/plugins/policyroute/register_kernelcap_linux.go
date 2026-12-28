@@ -8,6 +8,7 @@ package policyroute
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
@@ -44,11 +45,31 @@ func policyRuleInUse(ipv6 bool) func(*config.Tree) bool {
 				return false
 			}
 		}
+		var instanceTables map[string]uint32
+		if net := tree.GetContainer(networkinstance.ConfigRoot); net != nil {
+			if instances, err := networkinstance.ParseMap(map[string]any{networkinstance.ConfigRoot: net.ToPluginMap()}); err == nil {
+				instanceTables = make(map[string]uint32, len(instances.Named()))
+				for _, inst := range instances.Named() {
+					instanceTables[inst.Name] = inst.TableID
+				}
+			}
+		}
 		groups := policygroup.FromSection(policy.ToPluginMap())
 		for name, entry := range policy.GetList("route") {
 			route, err := parsePolicyRoute(name, entry.ToPluginMap())
 			if err != nil {
 				continue
+			}
+			for j := range route.Rules {
+				rule := &route.Rules[j]
+				if rule.Action.Type != ActionNetworkInstance {
+					continue
+				}
+				if rule.Action.NetworkInstance == networkinstance.DefaultName {
+					rule.Action.Table = networkinstance.DefaultTableID
+					continue
+				}
+				rule.Action.Table = instanceTables[rule.Action.NetworkInstance]
 			}
 			routes := []PolicyRoute{route}
 			if err := resolvePolicyGroups(routes, groups); err != nil {

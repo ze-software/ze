@@ -66,6 +66,7 @@ func sameReplayRoute(a, b RichRoute) bool {
 		a.Distance == b.Distance &&
 		a.Metric == b.Metric &&
 		a.TableID == b.TableID &&
+		a.NextHopTableID == b.NextHopTableID &&
 		a.PathMTU == b.PathMTU &&
 		a.SRv6SID == b.SRv6SID &&
 		slices.Equal(a.Labels, b.Labels) &&
@@ -78,5 +79,6 @@ func sameReplayPath(a, b sysribevents.ECMPPath) bool {
 		a.Interface == b.Interface &&
 		a.OnLink == b.OnLink &&
 		a.Weight == b.Weight &&
+		a.NextHopTableID == b.NextHopTableID &&
 		slices.Equal(a.Labels, b.Labels)
 }

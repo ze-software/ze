@@ -1,0 +1,730 @@
+From: Ze kernel maintainers
+Subject: [PATCH] lwtunnel: add LWTUNNEL_ENCAP_NEXT_TABLE for cross-table route redirection
+
+Add LWTUNNEL_ENCAP_NEXT_TABLE so a route in one routing table can redirect
+matching IPv4 or IPv6 packets to perform their next lookup directly in
+another kernel routing table (specified by LWT_NEXT_TABLE_ID).
+
+Both input and output paths drop the prior dst, look up the route directly
+in the target table without running fib rules again (ip_route_input_table /
+ip_route_output_table for IPv4; fib6_get_table + ip6_pol_route for IPv6),
+verify a valid dst with no error, and bound cross-table recursion with a
+per-CPU BH-guarded counter (NEXT_TABLE_MAX_DEPTH = 16) returning -ELOOP
+after freeing the skb cleanly.
+
+CONFIG_LWTUNNEL_NEXT_TABLE identifies this capability to the runtime
+kernel manifest.
+
+Based on Linux v7.4.
+
+--- a/include/uapi/linux/lwtunnel.h
++++ b/include/uapi/linux/lwtunnel.h
+@@ -15,6 +15,7 @@ enum lwtunnel_encap_types {
+ 	LWTUNNEL_ENCAP_RPL,
+ 	LWTUNNEL_ENCAP_IOAM6,
+ 	LWTUNNEL_ENCAP_XFRM,
++	LWTUNNEL_ENCAP_NEXT_TABLE,
+ 	__LWTUNNEL_ENCAP_MAX,
+ };
+ 
+@@ -119,4 +120,12 @@ enum {
+ 
+ #define LWT_XFRM_MAX (__LWT_XFRM_MAX - 1)
+ 
++enum {
++	LWT_NEXT_TABLE_UNSPEC,
++	LWT_NEXT_TABLE_ID,
++	__LWT_NEXT_TABLE_MAX,
++};
++
++#define LWT_NEXT_TABLE_MAX (__LWT_NEXT_TABLE_MAX - 1)
++
+ #endif /* _UAPI_LWTUNNEL_H_ */
+--- a/net/Kconfig
++++ b/net/Kconfig
+@@ -487,6 +487,13 @@ config LWTUNNEL_BPF
+ 	  Allows to run BPF programs as a nexthop action following a route
+ 	  lookup for incoming and outgoing packets.
+ 
++config LWTUNNEL_NEXT_TABLE
++	def_bool y
++	depends on LWTUNNEL && IP_MULTIPLE_TABLES && IPV6_MULTIPLE_TABLES
++	help
++	  Allows routes to redirect packet lookups directly into another
++	  IPv4/IPv6 routing table via LWTUNNEL_ENCAP_NEXT_TABLE.
++
+ config DST_CACHE
+ 	bool
+ 	default n
+--- a/net/core/Makefile
++++ b/net/core/Makefile
+@@ -36,6 +36,7 @@ obj-$(CONFIG_CGROUP_NET_PRIO) += netprio_cgroup.o
+ obj-$(CONFIG_CGROUP_NET_CLASSID) += netclassid_cgroup.o
+ obj-$(CONFIG_LWTUNNEL) += lwtunnel.o
+ obj-$(CONFIG_LWTUNNEL_BPF) += lwt_bpf.o
++obj-$(CONFIG_LWTUNNEL_NEXT_TABLE) += lwt_next_table.o
+ obj-$(CONFIG_DST_CACHE) += dst_cache.o
+ obj-$(CONFIG_HWBM) += hwbm.o
+ obj-$(CONFIG_GRO_CELLS) += gro_cells.o
+--- a/net/core/lwtunnel.c
++++ b/net/core/lwtunnel.c
+@@ -52,6 +52,8 @@ static const char *lwtunnel_encap_str(enum lwtunnel_encap_types encap_type)
+ 	case LWTUNNEL_ENCAP_XFRM:
+ 		/* module autoload not supported for encap type */
+ 		return NULL;
++	case LWTUNNEL_ENCAP_NEXT_TABLE:
++		return "NEXTTABLE";
+ 	case LWTUNNEL_ENCAP_IP6:
+ 	case LWTUNNEL_ENCAP_IP:
+ 	case LWTUNNEL_ENCAP_NONE:
+--- a/include/net/route.h
++++ b/include/net/route.h
+@@ -169,6 +169,8 @@ struct rtable *ip_route_output_key_hash(struct net *net, struct flowi4 *flp,
+ struct rtable *ip_route_output_key_hash_rcu(struct net *net, struct flowi4 *flp,
+ 					    struct fib_result *res,
+ 					    const struct sk_buff *skb);
++struct rtable *ip_route_output_table(struct net *net, struct flowi4 *fl4,
++				     u32 tb_id);
+ 
+ static inline struct rtable *__ip_route_output_key(struct net *net,
+ 						   struct flowi4 *flp)
+@@ -225,6 +227,9 @@ ip_mc_validate_source(struct sk_buff *skb, __be32 daddr, __be32 saddr,
+ enum skb_drop_reason
+ ip_route_input_noref(struct sk_buff *skb, __be32 daddr, __be32 saddr,
+ 		     dscp_t dscp, struct net_device *dev);
++enum skb_drop_reason
++ip_route_input_table(struct sk_buff *skb, __be32 daddr, __be32 saddr,
++		     dscp_t dscp, struct net_device *dev, u32 tb_id);
+ enum skb_drop_reason
+ ip_route_use_hint(struct sk_buff *skb, __be32 daddr, __be32 saddr,
+ 		  dscp_t dscp, struct net_device *dev,
+--- a/net/ipv4/route.c
++++ b/net/ipv4/route.c
+@@ -2606,6 +2606,145 @@ enum skb_drop_reason ip_route_input_noref(struct sk_buff *skb, __be32 daddr,
+ }
+ EXPORT_SYMBOL(ip_route_input_noref);
+ 
++enum skb_drop_reason ip_route_input_table(struct sk_buff *skb, __be32 daddr,
++					  __be32 saddr, dscp_t dscp,
++					  struct net_device *dev, u32 tb_id)
++{
++	enum skb_drop_reason reason = SKB_DROP_REASON_NOT_SPECIFIED;
++	struct flow_keys *flkeys = NULL, _flkeys;
++	struct net *net = dev_net(dev);
++	struct ip_tunnel_info *tun_info;
++	struct in_device *in_dev;
++	struct fib_result res = {};
++	struct fib_table *tb;
++	struct flowi4 fl4 = {};
++	struct rtable *rth;
++	u32 itag = 0;
++	int err;
++
++	if (!tb_id || !dev)
++		return reason;
++
++	rcu_read_lock();
++	in_dev = __in_dev_get_rcu(dev);
++	if (!in_dev)
++		goto out;
++
++	tun_info = skb_tunnel_info(skb);
++	if (tun_info && !(tun_info->mode & IP_TUNNEL_INFO_TX))
++		fl4.flowi4_tun_key.tun_id = tun_info->key.tun_id;
++
++	skb_dst_drop(skb);
++
++	if (ipv4_is_multicast(saddr) || ipv4_is_lbcast(saddr) ||
++	    ipv4_is_zeronet(saddr)) {
++		reason = SKB_DROP_REASON_IP_INVALID_SOURCE;
++		goto martian_source;
++	}
++	if (ipv4_is_lbcast(daddr) || ipv4_is_zeronet(daddr) ||
++	    ipv4_is_multicast(daddr)) {
++		reason = SKB_DROP_REASON_IP_INVALID_DEST;
++		goto out;
++	}
++	if (ipv4_is_loopback(daddr) && !IN_DEV_NET_ROUTE_LOCALNET(in_dev, net)) {
++		reason = SKB_DROP_REASON_IP_LOCALNET;
++		goto out;
++	}
++	if (ipv4_is_loopback(saddr) && !IN_DEV_NET_ROUTE_LOCALNET(in_dev, net)) {
++		reason = SKB_DROP_REASON_IP_LOCALNET;
++		goto martian_source;
++	}
++
++	tb = fib_get_table(net, tb_id);
++	if (!tb)
++		goto out;
++
++	fl4.flowi4_iif = dev->ifindex;
++	fl4.flowi4_mark = skb->mark;
++	fl4.flowi4_dscp = dscp;
++	fl4.flowi4_scope = RT_SCOPE_UNIVERSE;
++	fl4.daddr = daddr;
++	fl4.saddr = saddr;
++	fl4.flowi4_uid = sock_net_uid(net, NULL);
++
++	if (fib4_rules_early_flow_dissect(net, skb, &fl4, &_flkeys))
++		flkeys = &_flkeys;
++
++	err = fib_table_lookup(tb, &fl4, &res, FIB_LOOKUP_NOREF);
++	if (err)
++		goto out;
++
++	if (res.type == RTN_LOCAL) {
++		reason = fib_validate_source_reason(skb, saddr, daddr, dscp,
++						    0, dev, in_dev, &itag);
++		if (reason)
++			goto martian_source;
++
++		if (IN_DEV_ORCONF(in_dev, NOPOLICY))
++			IPCB(skb)->flags |= IPSKB_NOPOLICY;
++
++		if (res.fi && !itag) {
++			struct fib_nh_common *nhc = FIB_RES_NHC(res);
++
++			rth = rcu_dereference(nhc->nhc_rth_input);
++			if (rt_cache_valid(rth)) {
++				skb_dst_set_noref(skb, &rth->dst);
++				reason = SKB_NOT_DROPPED_YET;
++				goto out;
++			}
++		}
++
++		rth = rt_dst_alloc(ip_rt_get_dev(net, &res),
++				   RTCF_LOCAL, res.type, false);
++		if (!rth) {
++			reason = SKB_DROP_REASON_NOMEM;
++			goto out;
++		}
++		rth->dst.output = ip_rt_bug;
++#ifdef CONFIG_IP_ROUTE_CLASSID
++		rth->dst.tclassid = itag;
++#endif
++		rth->rt_is_input = 1;
++		RT_CACHE_STAT_INC(in_slow_tot);
++		if (res.fi && !itag) {
++			struct fib_nh_common *nhc = FIB_RES_NHC(res);
++
++			rth->dst.lwtstate = lwtstate_get(nhc->nhc_lwtstate);
++			if (lwtunnel_input_redirect(rth->dst.lwtstate)) {
++				WARN_ON(rth->dst.input == lwtunnel_input);
++				rth->dst.lwtstate->orig_input = rth->dst.input;
++				rth->dst.input = lwtunnel_input;
++			}
++			if (unlikely(!rt_cache_route(nhc, rth)))
++				rt_add_uncached_list(rth);
++		} else {
++			rt_add_uncached_list(rth);
++		}
++		skb_dst_set(skb, &rth->dst);
++		reason = SKB_NOT_DROPPED_YET;
++		goto out;
++	}
++
++	if (!IN_DEV_FORWARD(in_dev))
++		goto out;
++
++	if (res.type != RTN_UNICAST) {
++		reason = SKB_DROP_REASON_IP_INVALID_DEST;
++		goto out;
++	}
++
++	reason = ip_mkroute_input(skb, &res, in_dev, daddr, saddr, dscp,
++				  flkeys);
++out:
++	rcu_read_unlock();
++	return reason;
++
++martian_source:
++	ip_handle_martian_source(dev, in_dev, skb, daddr, saddr);
++	goto out;
++}
++EXPORT_SYMBOL_GPL(ip_route_input_table);
++
+ /* called with rcu_read_lock() */
+ static struct rtable *__mkroute_output(const struct fib_result *res,
+ 				       const struct flowi4 *fl4, int orig_oif,
+@@ -2926,6 +3040,97 @@ out:
+ 	return rth;
+ }
+ 
++struct rtable *ip_route_output_table(struct net *net, struct flowi4 *fl4,
++				     u32 tb_id)
++{
++	struct fib_result res = {
++		.type		= RTN_UNSPEC,
++		.fi		= NULL,
++		.table		= NULL,
++		.tclassid	= 0,
++	};
++	struct net_device *dev_out = NULL;
++	int orig_oif = fl4->flowi4_oif;
++	unsigned int flags = 0;
++	struct fib_table *tb;
++	struct rtable *rth;
++	int err;
++
++	if (!tb_id || !fl4->daddr)
++		return ERR_PTR(-EINVAL);
++
++	fl4->flowi4_iif = LOOPBACK_IFINDEX;
++
++	rcu_read_lock();
++
++	if (fl4->saddr) {
++		if (ipv4_is_multicast(fl4->saddr) ||
++		    ipv4_is_lbcast(fl4->saddr)) {
++			rth = ERR_PTR(-EINVAL);
++			goto out;
++		}
++		if (!(fl4->flowi4_flags & FLOWI_FLAG_ANYSRC) &&
++		    !__ip_dev_find(net, fl4->saddr, false)) {
++			rth = ERR_PTR(-ENETUNREACH);
++			goto out;
++		}
++	}
++
++	if (fl4->flowi4_oif) {
++		dev_out = dev_get_by_index_rcu(net, fl4->flowi4_oif);
++		if (!dev_out) {
++			rth = ERR_PTR(-ENODEV);
++			goto out;
++		}
++		if (!(dev_out->flags & IFF_UP) || !__in_dev_get_rcu(dev_out)) {
++			rth = ERR_PTR(-ENETUNREACH);
++			goto out;
++		}
++	}
++
++	tb = fib_get_table(net, tb_id);
++	if (!tb) {
++		rth = ERR_PTR(-ENETUNREACH);
++		goto out;
++	}
++
++	err = fib_table_lookup(tb, fl4, &res, FIB_LOOKUP_NOREF);
++	if (err) {
++		rth = ERR_PTR(err == -EAGAIN ? -ENETUNREACH : err);
++		goto out;
++	}
++
++	if (res.type == RTN_LOCAL) {
++		if (!fl4->saddr) {
++			if (res.fi && res.fi->fib_prefsrc)
++				fl4->saddr = res.fi->fib_prefsrc;
++			else
++				fl4->saddr = fl4->daddr;
++		}
++		dev_out = l3mdev_master_dev_rcu(FIB_RES_DEV(res)) ? :
++			net->loopback_dev;
++		orig_oif = FIB_RES_OIF(res);
++		fl4->flowi4_oif = dev_out->ifindex;
++		flags |= RTCF_LOCAL;
++		goto make_route;
++	}
++
++	if (res.type != RTN_UNICAST) {
++		rth = ERR_PTR(fib_props[res.type].error ? : -EINVAL);
++		goto out;
++	}
++
++	fib_select_path(net, &res, fl4, NULL);
++	dev_out = FIB_RES_DEV(res);
++
++make_route:
++	rth = __mkroute_output(&res, fl4, orig_oif, dev_out, flags);
++out:
++	rcu_read_unlock();
++	return rth;
++}
++EXPORT_SYMBOL_GPL(ip_route_output_table);
++
+ static struct dst_ops ipv4_dst_blackhole_ops = {
+ 	.family			= AF_INET,
+ 	.default_advmss		= ipv4_default_advmss,
+--- /dev/null
++++ b/net/core/lwt_next_table.c
+@@ -0,0 +1,381 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Lightweight tunnel encapsulation for direct next-table route redirection.
++ */
++
++#include <linux/bottom_half.h>
++#include <linux/errno.h>
++#include <linux/if_arp.h>
++#include <linux/in.h>
++#include <linux/ip.h>
++#include <linux/ipv6.h>
++#include <linux/kernel.h>
++#include <linux/lwtunnel.h>
++#include <linux/module.h>
++#include <linux/netdevice.h>
++#include <linux/percpu.h>
++#include <linux/rcupdate.h>
++#include <linux/skbuff.h>
++#include <linux/types.h>
++#include <net/dst.h>
++#include <net/flow.h>
++#include <net/inet_dscp.h>
++#include <net/ip.h>
++#include <net/ip6_fib.h>
++#include <net/ip6_route.h>
++#include <net/ipv6.h>
++#include <net/lwtunnel.h>
++#include <net/net_namespace.h>
++#include <net/netlink.h>
++#include <net/route.h>
++
++#define NEXT_TABLE_MAX_DEPTH 16
++
++static DEFINE_PER_CPU(int, lwt_next_table_depth);
++
++struct lwt_next_table {
++	u32 table_id;
++};
++
++static inline struct lwt_next_table *
++lwt_next_table_lwtunnel(struct lwtunnel_state *lwt)
++{
++	return (struct lwt_next_table *)lwt->data;
++}
++
++static const struct nla_policy lwt_next_table_policy[LWT_NEXT_TABLE_MAX + 1] = {
++	[LWT_NEXT_TABLE_ID] = { .type = NLA_U32 },
++};
++
++static int lwt_next_table_build_state(struct net *net, struct nlattr *encap,
++				      unsigned int family, const void *cfg,
++				      struct lwtunnel_state **ts,
++				      struct netlink_ext_ack *extack)
++{
++	struct nlattr *tb[LWT_NEXT_TABLE_MAX + 1];
++	struct lwtunnel_state *lws;
++	struct lwt_next_table *lnt;
++	u32 table_id;
++	int err;
++
++	if (family != AF_INET && family != AF_INET6) {
++		NL_SET_ERR_MSG(extack,
++			       "NEXT_TABLE encap supports only IPv4 and IPv6");
++		return -EAFNOSUPPORT;
++	}
++
++	err = nla_parse_nested_deprecated(tb, LWT_NEXT_TABLE_MAX, encap,
++					  lwt_next_table_policy, extack);
++	if (err < 0)
++		return err;
++
++	if (!tb[LWT_NEXT_TABLE_ID]) {
++		NL_SET_ERR_MSG(extack, "Missing LWT_NEXT_TABLE_ID attribute");
++		return -EINVAL;
++	}
++
++	table_id = nla_get_u32(tb[LWT_NEXT_TABLE_ID]);
++	if (!table_id) {
++		NL_SET_ERR_MSG(extack,
++			       "LWT_NEXT_TABLE_ID must be non-zero");
++		return -EINVAL;
++	}
++
++	lws = lwtunnel_state_alloc(sizeof(*lnt));
++	if (!lws)
++		return -ENOMEM;
++
++	lnt = lwt_next_table_lwtunnel(lws);
++	lnt->table_id = table_id;
++	lws->type = LWTUNNEL_ENCAP_NEXT_TABLE;
++	lws->flags = LWTUNNEL_STATE_INPUT_REDIRECT |
++		     LWTUNNEL_STATE_OUTPUT_REDIRECT;
++
++	*ts = lws;
++	return 0;
++}
++
++static int lwt_next_table_input(struct sk_buff *skb)
++{
++	struct dst_entry *old_dst = skb_dst(skb);
++	struct net_device *dev = skb->dev;
++	struct lwt_next_table *lnt;
++	struct net *net;
++	u32 table_id;
++	int err;
++
++	if (!old_dst || !old_dst->lwtstate || !dev) {
++		kfree_skb(skb);
++		return -EINVAL;
++	}
++
++	net = dev_net(dev);
++	lnt = lwt_next_table_lwtunnel(old_dst->lwtstate);
++	table_id = lnt->table_id;
++
++	local_bh_disable();
++	if (this_cpu_read(lwt_next_table_depth) >= NEXT_TABLE_MAX_DEPTH) {
++		local_bh_enable();
++		kfree_skb(skb);
++		return -ELOOP;
++	}
++
++	if (skb->protocol == htons(ETH_P_IP)) {
++		enum skb_drop_reason reason;
++		struct dst_entry *new_dst;
++		const struct iphdr *iph;
++
++		if (!pskb_may_pull(skb, sizeof(*iph))) {
++			local_bh_enable();
++			kfree_skb(skb);
++			return -EINVAL;
++		}
++		iph = ip_hdr(skb);
++		skb_dst_drop(skb);
++		reason = ip_route_input_table(skb, iph->daddr, iph->saddr,
++					      ip4h_dscp(iph), dev, table_id);
++		if (reason) {
++			local_bh_enable();
++			kfree_skb_reason(skb, reason);
++			return -ENETUNREACH;
++		}
++		new_dst = skb_dst(skb);
++		if (!new_dst || new_dst->error) {
++			local_bh_enable();
++			kfree_skb(skb);
++			return -ENETUNREACH;
++		}
++		this_cpu_inc(lwt_next_table_depth);
++		err = dst_input(skb);
++		this_cpu_dec(lwt_next_table_depth);
++		local_bh_enable();
++		return err;
++	}
++
++#if IS_ENABLED(CONFIG_IPV6)
++	if (skb->protocol == htons(ETH_P_IPV6)) {
++		const struct ipv6hdr *iph;
++		struct fib6_table *tb;
++		struct rt6_info *rt;
++		struct flowi6 fl6 = {};
++		int flags = RT6_LOOKUP_F_HAS_SADDR;
++
++		if (!pskb_may_pull(skb, sizeof(*iph))) {
++			local_bh_enable();
++			kfree_skb(skb);
++			return -EINVAL;
++		}
++		iph = ipv6_hdr(skb);
++		fl6.flowi6_iif = dev->ifindex;
++		fl6.daddr = iph->daddr;
++		fl6.saddr = iph->saddr;
++		fl6.flowlabel = ip6_flowinfo(iph);
++		fl6.flowi6_mark = skb->mark;
++		fl6.flowi6_proto = iph->nexthdr;
++		if (rt6_need_strict(&fl6.daddr) && dev->type != ARPHRD_PIMREG)
++			flags |= RT6_LOOKUP_F_IFACE;
++
++		skb_dst_drop(skb);
++		rcu_read_lock();
++		tb = fib6_get_table(net, table_id);
++		if (!tb) {
++			rcu_read_unlock();
++			local_bh_enable();
++			kfree_skb(skb);
++			return -ENETUNREACH;
++		}
++		rt = ip6_pol_route(net, tb, fl6.flowi6_iif, &fl6, skb, flags);
++		rcu_read_unlock();
++		if (!rt || rt == net->ipv6.ip6_null_entry || rt->dst.error) {
++			err = (rt && rt->dst.error) ? rt->dst.error : -ENETUNREACH;
++			if (err == -EOPNOTSUPP)
++				err = -ENETUNREACH;
++			if (rt)
++				ip6_rt_put(rt);
++			local_bh_enable();
++			kfree_skb(skb);
++			return err;
++		}
++		skb_dst_set(skb, &rt->dst);
++		this_cpu_inc(lwt_next_table_depth);
++		err = dst_input(skb);
++		this_cpu_dec(lwt_next_table_depth);
++		local_bh_enable();
++		return err;
++	}
++#endif
++
++	local_bh_enable();
++	kfree_skb(skb);
++	return -EAFNOSUPPORT;
++}
++
++static int lwt_next_table_output(struct net *net, struct sock *sk,
++				 struct sk_buff *skb)
++{
++	struct dst_entry *old_dst = skb_dst(skb);
++	struct lwt_next_table *lnt;
++	u32 table_id;
++	int err;
++
++	if (!old_dst || !old_dst->lwtstate) {
++		kfree_skb(skb);
++		return -EINVAL;
++	}
++
++	lnt = lwt_next_table_lwtunnel(old_dst->lwtstate);
++	table_id = lnt->table_id;
++
++	local_bh_disable();
++	if (this_cpu_read(lwt_next_table_depth) >= NEXT_TABLE_MAX_DEPTH) {
++		local_bh_enable();
++		kfree_skb(skb);
++		return -ELOOP;
++	}
++
++	if (skb->protocol == htons(ETH_P_IP)) {
++		const struct iphdr *iph;
++		struct rtable *rt;
++		struct flowi4 fl4 = {};
++
++		if (!pskb_may_pull(skb, sizeof(*iph))) {
++			local_bh_enable();
++			kfree_skb(skb);
++			return -EINVAL;
++		}
++		iph = ip_hdr(skb);
++		fl4.daddr = iph->daddr;
++		fl4.saddr = iph->saddr;
++		fl4.flowi4_dscp = ip4h_dscp(iph);
++		fl4.flowi4_mark = skb->mark;
++		fl4.flowi4_proto = iph->protocol;
++		fl4.flowi4_flags = FLOWI_FLAG_ANYSRC;
++
++		skb_dst_drop(skb);
++		rt = ip_route_output_table(net, &fl4, table_id);
++		if (IS_ERR(rt)) {
++			err = PTR_ERR(rt);
++			if (err == -EOPNOTSUPP)
++				err = -ENETUNREACH;
++			local_bh_enable();
++			kfree_skb(skb);
++			return err;
++		}
++		if (rt->dst.error) {
++			err = rt->dst.error > 0 ? -rt->dst.error : rt->dst.error;
++			if (err == -EOPNOTSUPP)
++				err = -ENETUNREACH;
++			ip_rt_put(rt);
++			local_bh_enable();
++			kfree_skb(skb);
++			return err;
++		}
++		skb_dst_set(skb, &rt->dst);
++		this_cpu_inc(lwt_next_table_depth);
++		err = dst_output(net, sk, skb);
++		this_cpu_dec(lwt_next_table_depth);
++		local_bh_enable();
++		return err;
++	}
++
++#if IS_ENABLED(CONFIG_IPV6)
++	if (skb->protocol == htons(ETH_P_IPV6)) {
++		const struct ipv6hdr *iph;
++		struct fib6_table *tb;
++		struct rt6_info *rt;
++		struct flowi6 fl6 = {};
++		int flags = 0;
++
++		if (!pskb_may_pull(skb, sizeof(*iph))) {
++			local_bh_enable();
++			kfree_skb(skb);
++			return -EINVAL;
++		}
++		iph = ipv6_hdr(skb);
++		fl6.flowi6_iif = LOOPBACK_IFINDEX;
++		fl6.daddr = iph->daddr;
++		fl6.saddr = iph->saddr;
++		fl6.flowlabel = ip6_flowinfo(iph);
++		fl6.flowi6_mark = skb->mark;
++		fl6.flowi6_proto = iph->nexthdr;
++		if (!ipv6_addr_any(&fl6.saddr))
++			flags |= RT6_LOOKUP_F_HAS_SADDR;
++		if (rt6_need_strict(&fl6.daddr))
++			flags |= RT6_LOOKUP_F_IFACE;
++
++		skb_dst_drop(skb);
++		rcu_read_lock();
++		tb = fib6_get_table(net, table_id);
++		if (!tb) {
++			rcu_read_unlock();
++			local_bh_enable();
++			kfree_skb(skb);
++			return -ENETUNREACH;
++		}
++		rt = ip6_pol_route(net, tb, fl6.flowi6_oif, &fl6, skb, flags);
++		rcu_read_unlock();
++		if (!rt || rt == net->ipv6.ip6_null_entry || rt->dst.error) {
++			err = (rt && rt->dst.error) ? rt->dst.error : -ENETUNREACH;
++			if (err == -EOPNOTSUPP)
++				err = -ENETUNREACH;
++			if (rt)
++				ip6_rt_put(rt);
++			local_bh_enable();
++			kfree_skb(skb);
++			return err;
++		}
++		skb_dst_set(skb, &rt->dst);
++		this_cpu_inc(lwt_next_table_depth);
++		err = dst_output(net, sk, skb);
++		this_cpu_dec(lwt_next_table_depth);
++		local_bh_enable();
++		return err;
++	}
++#endif
++
++	local_bh_enable();
++	kfree_skb(skb);
++	return -EAFNOSUPPORT;
++}
++
++static int lwt_next_table_fill_encap(struct sk_buff *skb,
++				     struct lwtunnel_state *lws)
++{
++	struct lwt_next_table *lnt = lwt_next_table_lwtunnel(lws);
++
++	if (nla_put_u32(skb, LWT_NEXT_TABLE_ID, lnt->table_id))
++		return -EMSGSIZE;
++
++	return 0;
++}
++
++static int lwt_next_table_get_encap_size(struct lwtunnel_state *lws)
++{
++	return nla_total_size(sizeof(u32));
++}
++
++static int lwt_next_table_cmp_encap(struct lwtunnel_state *a,
++				    struct lwtunnel_state *b)
++{
++	struct lwt_next_table *lnt_a = lwt_next_table_lwtunnel(a);
++	struct lwt_next_table *lnt_b = lwt_next_table_lwtunnel(b);
++
++	return lnt_a->table_id != lnt_b->table_id;
++}
++
++static const struct lwtunnel_encap_ops lwt_next_table_ops = {
++	.build_state    = lwt_next_table_build_state,
++	.output         = lwt_next_table_output,
++	.input          = lwt_next_table_input,
++	.fill_encap     = lwt_next_table_fill_encap,
++	.get_encap_size = lwt_next_table_get_encap_size,
++	.cmp_encap      = lwt_next_table_cmp_encap,
++	.owner          = THIS_MODULE,
++};
++
++static int __init lwt_next_table_init(void)
++{
++	return lwtunnel_encap_add_ops(&lwt_next_table_ops,
++				      LWTUNNEL_ENCAP_NEXT_TABLE);
++}
++subsys_initcall(lwt_next_table_init);

@@ -257,3 +257,19 @@ func TestRegisterProtocolRepeatedNameSameDisposition(t *testing.T) {
 		assert.False(t, disps[1].Disposition.IsDrained())
 	})
 }
+
+// VALIDATES: spec-vrf-6-redistribution Step 4.1 -- RegisterVRFLeakProtocol
+// registers "vrf-leak" idempotently with a valid NoDrain disposition without
+// registering a producer.
+func TestRegisterVRFLeakProtocol(t *testing.T) {
+	t.Cleanup(PreserveForTest())
+	ResetForTest()
+
+	first := RegisterVRFLeakProtocol()
+	second := RegisterVRFLeakProtocol()
+	assert.NotEqual(t, ProtocolUnspecified, first)
+	assert.Equal(t, first, second)
+	assert.Equal(t, VRFLeakProtocolName, ProtocolName(first))
+	assert.Empty(t, Producers(), "vrf-leak must not register as an EventBus producer")
+	require.NoError(t, CheckDrainDispositions())
+}

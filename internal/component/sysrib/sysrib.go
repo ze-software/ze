@@ -846,7 +846,7 @@ func (s *sysRIB) ecmpCollectResolvedWithLDP(table uint32, protocols map[string]*
 		if route.priority != winner.priority || route.metric != winner.metric {
 			continue
 		}
-		if !namesATarget(route.nextHop, route.nextHopInterface) {
+		if !namesATarget(route.nextHop, route.nextHopInterface, route.nextHopTable) {
 			continue
 		}
 		if !s.fibPermitted(route.protocol) {
@@ -861,7 +861,7 @@ func (s *sysRIB) ecmpCollectResolvedWithLDP(table uint32, protocols map[string]*
 	// Intra-protocol equal-cost siblings of the winner (Loc-RIB path-group
 	// expansion, isis-9), filtered to those whose next-hop resolves.
 	for i, nh := range winner.ecmpNextHops {
-		if !namesATarget(nh.Addr, nh.Interface) {
+		if !namesATarget(nh.Addr, nh.Interface, siblingNextHopTable(winner, i)) {
 			continue
 		}
 		if sameTarget(winner, i) {
@@ -925,6 +925,9 @@ func crossTableL3VPNTransport(path forwardingPath, routeTable, gwTable uint32) b
 func resolveMemberChecked(path forwardingPath, table uint32, r *nhResolvers, ldpLookup func(netip.Prefix, netip.Addr) (uint32, bool)) (forwardingPath, resolveStatus) {
 	if !path.NextHop.IsValid() {
 		if path.Interface != "" {
+			return path, resolveOK
+		}
+		if path.NextHopTableID != 0 {
 			return path, resolveOK
 		}
 		return path, resolveUnreachable

@@ -471,7 +471,7 @@ warning behind `doctor-fib-vpp-srv6-former-locator` are in
 <!-- source: internal/plugins/routingtable/register_doctor_codes.go -- routingRuleDeleteCheckDecl, codeRoutingRuleDeleteFailed -->
 <!-- source: internal/plugins/routingtable/rule_reconcile.go -- routingRuleReconciler.doctorDeleteFindings -->
 <!-- source: internal/plugins/kernel/register_doctor_codes.go -- routeImportCheckDecl -->
-<!-- source: internal/plugins/kernel/doctor.go -- routeObserver.findings, noteFollowFault, noteReadFault, reportLostEvents -->
+<!-- source: internal/plugins/kernel/doctor.go -- routeObserver.findings, noteFollowFaultFor, noteReadFaultFor, reportLostEventsFor -->
 <!-- test: internal/plugins/kernel/doctor_test.go -- TestKernelDoctorReportsATableItCannotFollow, TestKernelDoctorReportsTheFamilyItCannotRead, TestKernelDoctorRefusesWhenTheImporterDoesNotRun, TestKernelReportsLostEventsOncePerInterval -->
 
 Route events that Linux dropped are no finding of `kernel-route-import`, because the

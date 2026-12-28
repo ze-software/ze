@@ -1,0 +1,238 @@
+# Test: static next-table cycle validation, kernelcap check, cross-table forwarding, and bounce-drop.
+#
+# QUESTION: Does `ze config validate` refuse direct self-loops (`next-table red` inside
+# `red`) and exact-same-prefix cycles (`red` -> `blue` -> `red` for `10.9.0.0/24`) while
+# accepting overlapping two-way `next-table` routes (`red` `0.0.0.0/0 -> default` and
+# `default` `10.99.0.0/16 -> red`), does `kernelcap` refuse static `next-table` when
+# `CONFIG_LWTUNNEL_NEXT_TABLE` is absent, and on Ze's patched v7.4 runtime kernel do
+# reachable packets forward across `next-table` while unmatched bouncing packets drop
+# cleanly at `NEXT_TABLE_MAX_DEPTH` without panicking or hanging the router?
+# WHY NOT A UNIT TEST: Only a live Linux kernel with `0016-lwtunnel-next-table.patch`
+# exercises `ip_route_input_table` / `ip_route_output_table`, `lwt_next_table_xmit`,
+# per-CPU recursion guard `NEXT_TABLE_MAX_DEPTH=16` (`-ELOOP`), real packet forwarding
+# between VRF `red` (`table 1001`) and `default` (`main`), and `ze` startup survival.
+#
+# VALIDATES: spec-vrf-6-redistribution AC-2, AC-3.
+# PREVENTS:  forwarding loops accepted at commit, missing kernelcap gating on stock
+#            kernels, `fib-kernel` encoding wrong `LWTUNNEL_ENCAP_NEXT_TABLE` attributes,
+#            or unbounded kernel recursion / soft lockup on bouncing asymmetric routes.
+#
+# CONTROL:   Self-loop and exact-prefix cycle configs exit 1 with cycle diagnostics;
+#            forced `next-table-lwtunnel=absent` refuses static `next-table` naming
+#            `CONFIG_LWTUNNEL_NEXT_TABLE`; a valid packet from `red` (`eth0`) to `203.0.113.5`
+#            behind `default` (`eth1`) succeeds both before and after sending an
+#            unmatched bouncing packet to `10.99.0.1`.
+# MUTATION:  Remove `lwt_next_table_depth` guard in `0016-lwtunnel-next-table.patch` or
+#            remove `detectNextTableCycle` in `internal/plugins/static/validate.go`.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-next-table-bounce-drop.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+# AC-2: Direct self-loop refused.
+tmpfs=self-loop.conf:refused=config-validator-unavailable:terminator=EOF_SELF_LOOP
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 10.9.0.0/24 { next-table red; }
+		}
+	}
+}
+EOF_SELF_LOOP
+
+# AC-2: Exact-same-prefix two-instance cycle refused.
+tmpfs=exact-cycle.conf:refused=config-validator-unavailable:terminator=EOF_EXACT_CYCLE
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 10.9.0.0/24 { next-table blue; }
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 ];
+		static {
+			route 10.9.0.0/24 { next-table red; }
+		}
+	}
+}
+EOF_EXACT_CYCLE
+
+# Overlapping asymmetric two-way next-table: accepted by validation, forwards
+# 203.0.113.5 cleanly, and drops bouncing 10.99.0.1 at NEXT_TABLE_MAX_DEPTH.
+tmpfs=overlap.conf:terminator=EOF_OVERLAP
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 10.99.0.0/16 { next-table red; }
+		route 192.0.2.0/24 { next-table red; }
+		route 203.0.113.5/32 { next { hop 198.51.100.2 { } } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 0.0.0.0/0 { next-table default; }
+		}
+	}
+}
+EOF_OVERLAP
+
+tmpfs=overlap-vpp.conf:terminator=EOF_OVERLAP_VPP
+vpp {
+	enabled true;
+	external true;
+}
+interface {
+	backend vpp;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+static {
+	table default {
+		route 10.99.0.0/16 { next-table red; }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 0.0.0.0/0 { next-table default; }
+		}
+	}
+}
+EOF_OVERLAP_VPP
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# AC-2: offline validation refusals.
+cmd=foreground:seq=1:exec=ze config validate self-loop.conf:exit=1
+expect=stdout:contains=direct self-loop
+expect=stdout:contains=10.9.0.0/24
+
+cmd=foreground:seq=2:exec=ze config validate exact-cycle.conf:exit=1
+expect=stdout:contains=routing cycle
+expect=stdout:contains=10.9.0.0/24
+expect=stdout:contains=red
+expect=stdout:contains=blue
+
+# AC-3 kernelcap: simulated stock kernel without CONFIG_LWTUNNEL_NEXT_TABLE refuses static next-table.
+cmd=foreground:seq=3:exec=env ZE_TEST_KERNELCAP_FORCE=static-next-table=absent ze config validate overlap.conf:exit=1
+expect=stdout:contains=CONFIG_LWTUNNEL_NEXT_TABLE
+
+# AC-3 live kernel: overlapping asymmetric config is valid.
+cmd=foreground:seq=4:exec=ze config validate overlap.conf:exit=0
+expect=stdout:contains=configuration valid
+
+# Set up hosts:
+#   zered$PORT (behind eth0 in red, 192.0.2.2/24 -> gw 192.0.2.1)
+#   zedef$PORT (behind eth1 in default, 198.51.100.2/24, lo 203.0.113.5/32 -> gw 198.51.100.1)
+cmd=foreground:seq=5:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host0 netns zered$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zered$PORT link set dev lo up:exit=0
+cmd=foreground:seq=8:exec=ip -n zered$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=9:exec=ip -n zered$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=10:exec=ip -n zered$PORT route add default via 192.0.2.1:exit=0
+
+cmd=foreground:seq=11:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=12:exec=ip link set dev host1 netns zedef$PORT:exit=0
+cmd=foreground:seq=13:exec=ip -n zedef$PORT link set dev lo up:exit=0
+cmd=foreground:seq=14:exec=ip -n zedef$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=15:exec=ip -n zedef$PORT address add 198.51.100.2/24 dev host1:exit=0
+cmd=foreground:seq=16:exec=ip -n zedef$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=17:exec=ip -n zedef$PORT route add default via 198.51.100.1 src 203.0.113.5:exit=0
+
+cmd=foreground:seq=18:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0:exit=0
+
+cmd=foreground:seq=19:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=20:name=daemon:exec=ze start overlap.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Wait for both tables' next-table routes to reach the kernel and CLI.
+cmd=foreground:seq=21:exec=le test fixture daemon/await-answer-all "show network instance red rib static | json compact" "0.0.0.0/0" '"next-table":"default"':exit=0
+cmd=foreground:seq=22:exec=le test fixture daemon/await-answer-all "show rib static | limit table default | json compact" "10.99.0.0/16" '"next-table":"red"':exit=0
+cmd=foreground:seq=23:exec=ip -4 route show table 1001:exit=0
+expect=stdout:contains=proto 250
+cmd=foreground:seq=24:exec=ip -4 route show table main:exit=0
+expect=stdout:contains=10.99.0.0/16
+
+# Start UDP server in zedef$PORT.
+cmd=background:seq=25:name=defhost:ready=defhost: serving:exec=ip netns exec zedef$PORT le test fixture iface/packet-serve defhost 443
+
+# Reachable traffic across red -> next-table default -> host1 works before bounce test.
+cmd=foreground:seq=26:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer defhost:exit=0
+
+# Unmatched bouncing traffic (10.99.0.1: red 0/0 -> default -> 10.99.0.0/16 -> red ...)
+# drops cleanly at NEXT_TABLE_MAX_DEPTH with 100% packet loss, no hang, and no panic.
+cmd=foreground:seq=27:exec=ip netns exec zered$PORT ping -n -c 2 -W 1 10.99.0.1:exit=1
+expect=stdout:contains=100% packet loss
+
+# Router remains healthy with zero next-table dataplane drift and still forwards reachable cross-table traffic.
+cmd=foreground:seq=28:exec=ze cli -c "show doctor | json compact":exit=0
+reject=stdout:contains=doctor-dataplane-drift
+cmd=foreground:seq=29:exec=ip netns exec zered$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer defhost:exit=0
+
+cmd=stop:seq=30:name=defhost:signal=term
+cmd=stop:seq=31:name=daemon:signal=term
+cmd=foreground:seq=32:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=33:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=34:exec=ze config validate overlap-vpp.conf:exit=0
+expect=stdout:contains=configuration valid

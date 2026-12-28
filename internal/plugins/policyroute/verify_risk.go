@@ -178,7 +178,7 @@ func appendPolicyDiffWarnings(
 
 func isSteeringOrDropAction(a *PolicyAction) bool {
 	switch a.Type {
-	case ActionTable, ActionNextHop:
+	case ActionTable, ActionNextHop, ActionNetworkInstance:
 		return true
 	case ActionNone:
 	}
@@ -333,6 +333,10 @@ func prMessage(base string, act *PolicyAction) string {
 	case ActionNextHop:
 		if act.NextHop.IsValid() {
 			tb.Str(" (next-hop ").Addr(act.NextHop).Byte(')')
+		}
+	case ActionNetworkInstance:
+		if act.NetworkInstance != "" {
+			tb.Str(" (network-instance ").Str(act.NetworkInstance).Byte(')')
 		}
 	case ActionNone:
 		switch act.Disposition {

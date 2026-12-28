@@ -144,6 +144,8 @@ func toVPPRoute(r staticRoute) (staticvpp.Route, error) {
 		return out, nil
 	case actionLocal:
 		return staticvpp.Route{}, errors.New("static local routes are not supported on backend vpp; use backend kernel")
+	case actionNextTable:
+		return staticvpp.Route{}, fmt.Errorf("route %s: next-table is supported only in the default table and network instances", r.Prefix)
 	default:
 		panic("BUG: static: invalid route action")
 	}

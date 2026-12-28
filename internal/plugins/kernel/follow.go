@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/routewatch"
 )
 
@@ -50,6 +51,14 @@ var openTable = openMainTable
 
 func openMainTable() (mainTable, error) {
 	table, err := routewatch.OpenMainTable(importableProtocol)
+	if err != nil {
+		return nil, err // Not table, which would make a non-nil interface.
+	}
+	return table, nil
+}
+
+func openKernelTable(tableID uint32) (mainTable, error) {
+	table, err := routewatch.OpenTable(tableID, importableProtocol)
 	if err != nil {
 		return nil, err // Not table, which would make a non-nil interface.
 	}
@@ -107,59 +116,79 @@ func (r *currentRead) noteChange(prefix netip.Prefix) {
 	}
 }
 
-// startFollowing owes full reads, for a table that was just opened. What was held
-// before stays announced until they decide.
-func (o *routeObserver) startFollowing() {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.read = currentRead{}
-	o.dropping = false
-	o.oweFullReads()
-}
-
 // oweFullReads owes the reads that find every route of both families. The caller
-// MUST hold mu.
-func (o *routeObserver) oweFullReads() {
-	o.owed.v4.full = listsNeeded
-	o.owed.v6.full = listsNeeded
+// MUST hold routeObserver.mu.
+func (tf *tableFollower) oweFullReads() {
+	tf.owed.v4.full = listsNeeded
+	tf.owed.v6.full = listsNeeded
 }
 
 // oweCheck owes a round that finds which held routes of a family are gone. In IPv6
 // it is a full read even when none is held, because the read before it may have
-// passed over a route not held yet. The caller MUST hold mu.
-func (o *routeObserver) oweCheck(v6 bool) {
+// passed over a route not held yet. The caller MUST hold routeObserver.mu.
+func (tf *tableFollower) oweCheck(v6 bool) {
 	if v6 {
-		o.owed.v6.full = max(o.owed.v6.full, 1)
+		tf.owed.v6.full = max(tf.owed.v6.full, 1)
 		return
 	}
-	o.owed.v4.check = true
+	tf.owed.v4.check = true
+}
+
+// startFollowing owes full reads, for a table that was just opened. What was held
+// before stays announced until they decide.
+func (o *routeObserver) startFollowing() {
+	o.startFollowingFor(networkinstance.DefaultTableID)
+}
+
+func (o *routeObserver) startFollowingFor(tableID uint32) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	tf := o.tableFollowerLocked(tableID)
+	tf.read = currentRead{}
+	tf.dropping = false
+	tf.oweFullReads()
 }
 
 // noteLostEvents owes full reads, because any route may have changed.
 func (o *routeObserver) noteLostEvents() {
+	o.noteLostEventsFor(networkinstance.DefaultTableID)
+}
+
+func (o *routeObserver) noteLostEventsFor(tableID uint32) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.reportLostEvents()
-	o.read.lost = true
-	o.dropping = true
-	o.oweFullReads()
+	tf := o.tableFollowerLocked(tableID)
+	o.reportLostEventsFor(tableID)
+	tf.read.lost = true
+	tf.dropping = true
+	tf.oweFullReads()
 }
 
 // noteLinkChange owes a check of the routes held in IPv4, and in IPv6 when the
 // kernel may have dropped routes of it with no event.
 func (o *routeObserver) noteLinkChange(ipv6 bool) {
+	o.noteLinkChangeFor(networkinstance.DefaultTableID, ipv6)
+}
+
+func (o *routeObserver) noteLinkChangeFor(tableID uint32, ipv6 bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.owed.v4.check = true
+	tf := o.tableFollowerLocked(tableID)
+	tf.owed.v4.check = true
 	if ipv6 {
-		o.owed.v6.check = true
+		tf.owed.v6.check = true
 	}
 }
 
 func (o *routeObserver) readOwed(v6 bool) bool {
+	return o.readOwedFor(networkinstance.DefaultTableID, v6)
+}
+
+func (o *routeObserver) readOwedFor(tableID uint32, v6 bool) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	owed := o.owed.of(v6)
+	tf := o.tableFollowerLocked(tableID)
+	owed := tf.owed.of(v6)
 	return owed.check || owed.full > 0
 }
 
@@ -169,16 +198,24 @@ func (o *routeObserver) readOwed(v6 bool) bool {
 // multipath route can have several protocols, and a read of one protocol would
 // show the route in parts.
 func (o *routeObserver) takeRound(v6 bool) []tableRead {
+	return o.takeRoundFor(networkinstance.DefaultTableID, v6)
+}
+
+func (o *routeObserver) takeRoundFor(tableID uint32, v6 bool) []tableRead {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.roundFailed = false
-	owed := o.owed.of(v6)
+	tf := o.tableFollowerLocked(tableID)
+	tf.roundFailed = false
+	owed := tf.owed.of(v6)
 	owed.check = false
 	if owed.full > 0 {
 		return []tableRead{{v6: v6, protocol: routewatch.ProtocolAny}}
 	}
 	var round []tableRead
-	for _, held := range o.routes {
+	for key, held := range o.routes {
+		if key.table != tableID {
+			continue
+		}
 		for _, route := range held {
 			if route.v6 != v6 {
 				continue
@@ -194,7 +231,7 @@ func (o *routeObserver) takeRound(v6 bool) []tableRead {
 	}
 	if len(round) == 0 {
 		// The route a failed check was in doubt about is gone by an event.
-		*o.faults.of(v6) = nil
+		*tf.faults.of(v6) = nil
 	}
 	return round
 }
@@ -202,21 +239,34 @@ func (o *routeObserver) takeRound(v6 bool) []tableRead {
 // endRound ends a round of reads of a family. When all of them succeeded, what is
 // held is true to the kernel again.
 func (o *routeObserver) endRound(v6 bool) {
+	o.endRoundFor(networkinstance.DefaultTableID, v6)
+}
+
+func (o *routeObserver) endRoundFor(tableID uint32, v6 bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if !o.roundFailed {
-		*o.faults.of(v6) = nil
+	tf := o.tableFollowerLocked(tableID)
+	if !tf.roundFailed {
+		*tf.faults.of(v6) = nil
 	}
 }
 
 func (o *routeObserver) beginRead(read tableRead) {
+	o.beginReadFor(networkinstance.DefaultTableID, read)
+}
+
+func (o *routeObserver) beginReadFor(tableID uint32, read tableRead) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.read = currentRead{
-		tableRead: read, active: true, lost: o.dropping, changed: make(map[netip.Prefix]struct{}),
+	tf := o.tableFollowerLocked(tableID)
+	tf.read = currentRead{
+		tableRead: read, active: true, lost: tf.dropping, changed: make(map[netip.Prefix]struct{}),
 	}
-	o.dropping = false
-	for _, held := range o.routes {
+	tf.dropping = false
+	for key, held := range o.routes {
+		if key.table != tableID {
+			continue
+		}
 		for i := range held {
 			if read.covers(held[i]) {
 				held[i].seen = false
@@ -236,83 +286,99 @@ func (o *routeObserver) listRoute(ev routewatch.RouteEvent) {
 	if o.stopped {
 		return
 	}
-	if _, changed := o.read.changed[ev.Prefix]; changed {
-		// The kernel may have filled this message before the change.
-		o.read.again = true
+	if !o.isOwnedTableLocked(ev.TableID) {
+		return
 	}
-	o.routes[ev.Prefix] = o.routes[ev.Prefix].list(ev, o.read.protocol == routewatch.ProtocolAny)
+	tf := o.tableFollowerLocked(ev.TableID)
+	if _, changed := tf.read.changed[ev.Prefix]; changed {
+		// The kernel may have filled this message before the change.
+		tf.read.again = true
+	}
+	key := tablePrefix{table: ev.TableID, prefix: ev.Prefix}
+	o.routes[key] = o.routes[key].list(ev, tf.read.protocol == routewatch.ProtocolAny)
 }
 
 // endRead ends the read under way, drops the routes that two reads missed, and
 // announces what changed. A read that failed drops nothing and is owed again.
 func (o *routeObserver) endRead(mayMiss bool, err error) {
+	o.endReadFor(networkinstance.DefaultTableID, mayMiss, err)
+}
+
+func (o *routeObserver) endReadFor(tableID uint32, mayMiss bool, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	read := o.read
-	o.read = currentRead{}
+	tf := o.tableFollowerLocked(tableID)
+	read := tf.read
+	tf.read = currentRead{}
 	if o.stopped {
 		return
 	}
-	if err != nil {
-		if fault, first := o.noteReadFault(read.v6, err); first {
-			logger().Warn("kernel: cannot read the main table, so imported routes can be out of date; trying again",
-				"code", codeRoutesUnreadable, "ipv6", read.v6, "error", err, "fix", fault.fix)
-		}
-		o.roundFailed = true
-		o.oweCheck(read.v6)
-	} else {
-		o.settleRead(read, mayMiss)
+	if !o.isOwnedTableLocked(tableID) {
+		return
 	}
-	for prefix := range o.routes {
-		if prefix.Addr().Is6() == read.v6 {
-			o.publishPreferred(prefix)
+	if err != nil {
+		if fault, first := o.noteReadFaultFor(tableID, read.v6, err); first {
+			logger().Warn("kernel: cannot read routing table, so imported routes can be out of date; trying again",
+				"code", codeRoutesUnreadable, "table", tableID, "ipv6", read.v6, "error", err, "fix", fault.fix)
+		}
+		tf.roundFailed = true
+		tf.oweCheck(read.v6)
+	} else {
+		o.settleReadFor(tableID, tf, read, mayMiss)
+	}
+	for key := range o.routes {
+		if key.table == tableID && key.prefix.Addr().Is6() == read.v6 {
+			o.publishPreferred(key)
 		}
 	}
 }
 
-// settleRead applies a read that succeeded to the routes held and to the reads
-// owed. The caller MUST hold mu.
-func (o *routeObserver) settleRead(read currentRead, mayMiss bool) {
+// settleReadFor applies a read that succeeded to the routes held in tableID and
+// to the reads owed. The caller MUST hold mu.
+func (o *routeObserver) settleReadFor(tableID uint32, tf *tableFollower, read currentRead, mayMiss bool) {
 	again := read.again
 	// A removal that makes a read miss a route can be among the lost events.
 	sure := !mayMiss && !read.lost
-	for prefix, held := range o.routes {
+	for key, held := range o.routes {
+		if key.table != tableID {
+			continue
+		}
 		after, missedOne := held.settle(read.covers, sure)
-		o.routes[prefix] = after
+		o.routes[key] = after
 		again = again || missedOne
 	}
-	owed := o.owed.of(read.v6)
+	owed := tf.owed.of(read.v6)
 	if read.protocol == routewatch.ProtocolAny && !read.lost {
 		owed.full = max(owed.full-1, 0)
 	}
 	if again || mayMiss {
-		o.oweCheck(read.v6)
+		tf.oweCheck(read.v6)
 	}
 }
 
-// followMainTable keeps the held routes true to the kernel until ctx ends. It
-// opens the main table again for as long as it takes.
-func (o *routeObserver) followMainTable(ctx context.Context) {
+// followTable keeps the held routes of tableID true to the kernel until ctx ends.
+// It opens the table again for as long as it takes.
+func (o *routeObserver) followTable(ctx context.Context, tableID uint32, tf *tableFollower) {
 	delay := reopenMin
 	for {
 		began := time.Now()
-		err := o.followOnce(ctx)
+		err := o.followTableOnce(ctx, tableID, tf)
 		if ctx.Err() != nil {
 			return
 		}
 		if errors.Is(err, errors.ErrUnsupported) {
-			fault := o.noteFollowFault(err, true)
+			fault := o.noteFollowFaultFor(tableID, err, true)
 			logger().Warn("kernel: this system has no kernel routing table to follow, so no kernel routes are imported",
-				"code", codeRoutewatchDown, "error", err, "fix", fault.fix)
+				"code", codeRoutewatchDown, "table", tableID, "error", err, "fix", fault.fix)
 			<-ctx.Done()
 			return
 		}
 		if time.Since(began) > reopenMax {
 			delay = reopenMin
 		}
-		fault := o.noteFollowFault(err, false)
-		logger().Warn("kernel: cannot follow the main table, so imported routes can be out of date; trying again",
-			"code", codeRoutewatchDown, "error", err, "wait", delay, "fix", fault.fix)
+		fault := o.noteFollowFaultFor(tableID, err, false)
+		logger().Warn("kernel: cannot follow routing table, so imported routes can be out of date; trying again",
+			"code", codeRoutewatchDown, "table", tableID, "error", err, "wait", delay, "fix", fault.fix)
 		select {
 		case <-ctx.Done():
 			return
@@ -322,10 +388,10 @@ func (o *routeObserver) followMainTable(ctx context.Context) {
 	}
 }
 
-// followOnce opens the main table and follows it until ctx ends or the table
+// followTableOnce opens tableID and follows it until ctx ends or the table
 // fails, and returns that error.
-func (o *routeObserver) followOnce(ctx context.Context) error {
-	table, err := o.open()
+func (o *routeObserver) followTableOnce(ctx context.Context, tableID uint32, tf *tableFollower) error {
+	table, err := o.openForTable(tableID)
 	if err != nil {
 		return err
 	}
@@ -334,8 +400,8 @@ func (o *routeObserver) followOnce(ctx context.Context) error {
 	stop := context.AfterFunc(ctx, table.Close)
 	defer stop()
 
-	o.startFollowing()
-	r := reader{importer: o, table: table}
+	o.startFollowingFor(tableID)
+	r := reader{importer: o, tableID: tableID, follower: tf, table: table}
 	for {
 		wait, err := r.advance()
 		if err != nil {
@@ -343,7 +409,7 @@ func (o *routeObserver) followOnce(ctx context.Context) error {
 		}
 		err = table.Receive(wait, &r)
 		if errors.Is(err, routewatch.ErrEventsLost) {
-			o.noteLostEvents()
+			o.noteLostEventsFor(tableID)
 			continue
 		}
 		if errors.Is(err, routewatch.ErrNoMessage) {
@@ -367,6 +433,8 @@ func (o *routeObserver) followOnce(ctx context.Context) error {
 // their own, however many they are.
 type reader struct {
 	importer *routeObserver
+	tableID  uint32
+	follower *tableFollower
 	table    mainTable
 	// round is the reads still to ask for in the round under way, which is of
 	// family roundV6 and began at began.
@@ -388,7 +456,7 @@ func (r *reader) advance() (time.Duration, error) {
 	if r.reading {
 		left := time.Until(r.deadline)
 		if left <= 0 {
-			return 0, errors.New("the kernel did not finish a read of the main table in time")
+			return 0, errors.New("the kernel did not finish a read of the routing table in time")
 		}
 		return left, nil
 	}
@@ -403,7 +471,7 @@ func (r *reader) advance() (time.Duration, error) {
 	}
 	read := r.round[0]
 	r.round = r.round[1:]
-	r.importer.beginRead(read)
+	r.importer.beginReadFor(r.tableID, read)
 	r.deadline = time.Now().Add(readTimeout)
 	if err := r.table.ReadRoutes(read.v6, read.protocol); err != nil {
 		return 0, err
@@ -416,7 +484,7 @@ func (r *reader) advance() (time.Duration, error) {
 // round empty, wait is the time until one is due, 0 when none is owed.
 func (r *reader) startRound() (wait time.Duration, err error) {
 	for _, v6 := range []bool{false, true} {
-		if !r.importer.readOwed(v6) {
+		if !r.importer.readOwedFor(r.tableID, v6) {
 			continue
 		}
 		if left := time.Until(*r.next.of(v6)); left > 0 {
@@ -425,7 +493,7 @@ func (r *reader) startRound() (wait time.Duration, err error) {
 			}
 			continue
 		}
-		r.round = r.importer.takeRound(v6)
+		r.round = r.importer.takeRoundFor(r.tableID, v6)
 		if len(r.round) == 0 {
 			continue
 		}
@@ -440,15 +508,15 @@ func (r *reader) RouteChanged(ev routewatch.RouteEvent) { r.importer.handleRoute
 
 func (r *reader) RouteListed(ev routewatch.RouteEvent) { r.importer.listRoute(ev) }
 
-func (r *reader) LinkChanged(ipv6 bool) { r.importer.noteLinkChange(ipv6) }
+func (r *reader) LinkChanged(ipv6 bool) { r.importer.noteLinkChangeFor(r.tableID, ipv6) }
 
 func (r *reader) ReadEnded(mayMiss bool, err error) {
-	r.importer.endRead(mayMiss, err)
+	r.importer.endReadFor(r.tableID, mayMiss, err)
 	r.reading = false
 	if len(r.round) > 0 {
 		return
 	}
-	r.importer.endRound(r.roundV6)
+	r.importer.endRoundFor(r.tableID, r.roundV6)
 	now := time.Now()
 	*r.next.of(r.roundV6) = now.Add(max(readPause, restFactor*now.Sub(r.began)))
 }

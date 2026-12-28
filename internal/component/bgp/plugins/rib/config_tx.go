@@ -15,13 +15,16 @@ import (
 	"maps"
 	"net/netip"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/blackholecfg"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
+	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/policygroup"
@@ -59,8 +62,11 @@ type instanceRIBConfig struct {
 type ribPluginConfig struct {
 	distances        map[string]uint8
 	inspectionPolicy *policy.Registry
+	policyCfg        map[string]any
+	rawNetwork       map[string]any
 	defaultCfg       ribConfig
 	instances        map[string]instanceRIBConfig
+	imports          []configredist.InstanceImportRule
 }
 
 // unconfiguredRIB is what the rib runs before any config: one best path, no
@@ -162,11 +168,29 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 		if err != nil {
 			return ribPluginConfig{}, false, err
 		}
+		policyCfg, err := parsePolicySubtree(section.Data)
+		if err != nil {
+			return ribPluginConfig{}, false, err
+		}
 		next.inspectionPolicy = definitions
 		next.defaultCfg.inspectionPolicy = definitions
+		next.policyCfg = policyCfg
 		readPolicy = true
 	}
 	groups := policyLookupFromRegistry(next.inspectionPolicy)
+
+	readNetwork := false
+	for _, section := range sections {
+		if section.Root != ni.ConfigRoot {
+			continue
+		}
+		networkMap, err := parseNetworkSubtree(section.Data)
+		if err != nil {
+			return ribPluginConfig{}, false, err
+		}
+		next.rawNetwork = networkMap
+		readNetwork = true
+	}
 
 	readDefaultBGP := false
 	hasInstanceBGP := false
@@ -222,6 +246,18 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 		}
 	}
 
+	if readNetwork || readPolicy || hasInstanceBGP {
+		if next.rawNetwork == nil {
+			next.imports = nil
+		} else {
+			imports, err := parsePluginInstanceImports(next.rawNetwork, next.instances, next.policyCfg)
+			if err != nil {
+				return ribPluginConfig{}, false, err
+			}
+			next.imports = imports
+		}
+	}
+
 	if readDefaultBGP {
 		return next, true, nil
 	}
@@ -234,7 +270,148 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 	if readPolicy {
 		return next, true, nil
 	}
+	if readNetwork {
+		return next, true, nil
+	}
 	return ribPluginConfig{}, false, nil
+}
+
+func parsePolicySubtree(data string) (map[string]any, error) {
+	if data == "" {
+		return nil, nil
+	}
+	if data == "{}" {
+		return nil, nil
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(data), &raw); err != nil {
+		return nil, fmt.Errorf("bgp-rib: invalid policy config JSON: %w", err)
+	}
+	m, _ := raw[policy.RootName].(map[string]any)
+	return m, nil
+}
+
+func parseNetworkSubtree(data string) (map[string]any, error) {
+	if data == "" {
+		return nil, nil
+	}
+	if data == "{}" {
+		return nil, nil
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(data), &raw); err != nil {
+		return nil, fmt.Errorf("bgp-rib: invalid network config JSON: %w", err)
+	}
+	m, _ := raw[ni.ConfigRoot].(map[string]any)
+	return m, nil
+}
+
+func parsePluginInstanceImports(networkMap map[string]any, instances map[string]instanceRIBConfig, policyCfg map[string]any) ([]configredist.InstanceImportRule, error) {
+	instanceTables := make(map[string]uint32, len(instances)+1)
+	instanceTables[ni.DefaultName] = ni.DefaultTableID
+	for inst, instCfg := range instances {
+		if inst != "" && instCfg.tableID != 0 {
+			instanceTables[inst] = instCfg.tableID
+		}
+	}
+	for _, entry := range configvalue.ListEntries(networkMap[ni.InstanceListKey]) {
+		tableVal, ok := configvalue.Int(entry.Fields[ni.TableLeaf])
+		if !ok {
+			continue
+		}
+		if tableVal <= 0 {
+			continue
+		}
+		tableID := uint32(tableVal)
+		if ni.ValidateTableID(entry.Key, tableID) != nil {
+			continue
+		}
+		instanceTables[entry.Key] = tableID
+	}
+
+	var all []configredist.InstanceImportRule
+	if importMap, ok := networkMap["import"].(map[string]any); ok {
+		rules, err := configredist.ExtractInstanceImportRules(ni.DefaultName, ni.DefaultTableID, importMap, instanceTables)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, rules...)
+	}
+	for _, entry := range configvalue.ListEntries(networkMap[ni.InstanceListKey]) {
+		importMap, ok := entry.Fields["import"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if importMap == nil {
+			continue
+		}
+		targetInst := entry.Key
+		targetTable := instanceTables[targetInst]
+		if err := ni.ValidateTableID(targetInst, targetTable); err != nil {
+			return nil, err
+		}
+		rules, err := configredist.ExtractInstanceImportRules(targetInst, targetTable, importMap, instanceTables)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, rules...)
+	}
+
+	for i := range all {
+		r := &all[i]
+		pathPrefix := "network import from " + configtext.QuoteCommandWord(r.SourceInstance)
+		if r.TargetInstance != ni.DefaultName {
+			pathPrefix = "network instance " + configtext.QuoteCommandWord(r.TargetInstance) + " import from " + configtext.QuoteCommandWord(r.SourceInstance)
+		}
+		if err := compileInstanceImportFamilyChain(pathPrefix+" ipv4", &r.IPv4, policyCfg); err != nil {
+			return nil, err
+		}
+		if err := compileInstanceImportFamilyChain(pathPrefix+" ipv6", &r.IPv6, policyCfg); err != nil {
+			return nil, err
+		}
+	}
+
+	slices.SortFunc(all, func(a, b configredist.InstanceImportRule) int {
+		if a.TargetInstance != b.TargetInstance {
+			if a.TargetInstance < b.TargetInstance {
+				return -1
+			}
+			return 1
+		}
+		if a.SourceInstance < b.SourceInstance {
+			return -1
+		}
+		if a.SourceInstance > b.SourceInstance {
+			return 1
+		}
+		return 0
+	})
+	return all, nil
+}
+
+func compileInstanceImportFamilyChain(path string, fam *configredist.InstanceImportFamily, policyCfg map[string]any) error {
+	if !fam.Enabled {
+		return nil
+	}
+	// refuse-by-default: guards configredist.InstanceImportFamily.Chain -- empty family has no Final and admits every route of that family.
+	if fam.Final == "" {
+		return nil
+	}
+	var final policy.Final
+	switch fam.Final {
+	case "accept":
+		final = policy.FinalAccept
+	case "deny":
+		final = policy.FinalReject
+	default:
+		return fmt.Errorf("%s: invalid final %q; write final accept or final deny", path, fam.Final)
+	}
+	chain, err := policy.CompileRouteChain(instanceImportAttachment, fam.Filters, final, policyCfg)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	fam.Chain = chain
+	return nil
 }
 
 // parseInstanceRIBSections parses every `network/instance/*/bgp` section in

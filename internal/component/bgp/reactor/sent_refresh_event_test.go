@@ -16,8 +16,13 @@ import (
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/process"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -307,7 +312,7 @@ func TestSentRefreshIsNoUpdateNotification(t *testing.T) {
 				api.r.api = server
 				api.r.eventDispatcher = dispatcher
 				api.r.setMessageReceiver(dispatcher)
-				require.True(t, api.r.skipSentDelivery(dispatcher, msgtype.TypeROUTEREFRESH, false, "192.0.2.2", ""))
+				require.True(t, api.r.skipSentDelivery(dispatcher, msgtype.TypeROUTEREFRESH, false, "", "192.0.2.2", ""))
 			}
 			bus := &stubPlainEventBus{}
 			api.r.eventBus = bus
@@ -323,4 +328,55 @@ func TestSentRefreshIsNoUpdateNotification(t *testing.T) {
 			require.Equal(t, 1, bus.emitted)
 		})
 	}
+}
+
+// VALIDATES: skipSentDelivery checks PeerScopedProcsInInstance for the peer's
+// own network instance rather than defaulting to "".
+// PREVENTS: Sent UPDATEs for named-VRF peers being dropped before reaching
+// bgp-rib when the peer IP does not exist in the default instance.
+func TestSkipSentDeliveryNamedInstance(t *testing.T) {
+	srv := newHotpathTestServer(t)
+	setupDeliveryGraphTestServer(t, srv, "bgp-rib")
+	dispatcher := bgpserver.NewEventDispatcher(srv)
+	r := newTestReactor(t)
+	r.api = srv
+	r.eventDispatcher = dispatcher
+	r.setMessageReceiver(dispatcher)
+
+	redPeerPath := "/network/instance/red/" + bgpevents.Namespace + "/peer/red-peer"
+	peers := []busgraph.DeliveryPeer{{
+		Addr: "198.51.100.2",
+		Name: "red-peer",
+		Path: redPeerPath,
+		Bus: plugin.BusBlock{
+			Send: plugin.BusDirectionBlock{
+				TargetsPresent: true,
+				Targets:        []string{plugin.EndpointPath("bgp-rib")},
+			},
+		},
+	}}
+	endpoints := []busgraph.BusParticipantInput{{
+		Path:         plugin.EndpointPath("bgp-rib"),
+		EndpointName: "bgp-rib",
+		Receives: []rpc.MessageReceiveDecl{
+			{
+				Message: bgpevents.Namespace + ":" + bgpevents.EventUpdate,
+				Tags:    []rpc.MessageTagDecl{{Name: events.TagDirection, Values: []string{events.DirectionSent}}},
+			},
+		},
+	}}
+	require.NoError(t, srv.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, peers, endpoints))
+
+	ribProc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
+	nsID := events.LookupNamespaceID(bgpevents.Namespace)
+	etID := events.LookupEventTypeID(bgpevents.EventUpdate)
+	srv.Subscriptions().Add(ribProc, &pluginserver.Subscription{
+		Namespace: nsID,
+		EventType: etID,
+		Direction: events.DirSent,
+		Runtime:   true,
+	})
+
+	require.False(t, r.skipSentDelivery(dispatcher, msgtype.TypeUPDATE, false, "red", "198.51.100.2", "red-peer"))
+	require.True(t, r.skipSentDelivery(dispatcher, msgtype.TypeUPDATE, false, "", "198.51.100.2", "red-peer"))
 }

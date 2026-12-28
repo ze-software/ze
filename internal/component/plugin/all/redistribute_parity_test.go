@@ -71,9 +71,9 @@ func TestRunTimePluginsRegisterSourceAtInit(t *testing.T) {
 func TestInstanceRouteSourcesAreThoseThatStateThem(t *testing.T) {
 	// A source joins this list with the test that it offers the routes of an instance:
 	// TestBGPProducerEmitsInstanceTables, TestConnectedEmitsInstanceTables,
-	// TestStaticInstanceRouteUsesItsLocRIB, TestISISInstanceRedistributionIsolation,
-	// and TestOSPFInstanceRedistributionIsolation.
-	proved := []string{"bgp", "connected", "ebgp", "ibgp", "isis", "ospf", "static"}
+	// TestKernelImporterNamesInstanceTable, TestStaticInstanceRouteUsesItsLocRIB,
+	// TestISISInstanceRedistributionIsolation, and TestOSPFInstanceRedistributionIsolation.
+	proved := []string{"bgp", "connected", "ebgp", "ibgp", "isis", "kernel", "ospf", "static"}
 
 	names := configredist.SourceNames()
 	require.Contains(t, names, "as112", "a source with no route in an instance")

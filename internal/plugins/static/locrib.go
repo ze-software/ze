@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/nexthop"
@@ -161,6 +162,16 @@ func staticPath(r staticRoute) (locrib.Path, error) {
 		return path, nil
 	case actionLocal:
 		return locrib.Path{}, fmt.Errorf("route %s: local routes are supported only in named routing tables and never enter the Loc-RIB", r.Prefix)
+	case actionNextTable:
+		if err := ni.ValidateRouteTable(r.NextTableID); err != nil {
+			return locrib.Path{}, fmt.Errorf("route %s: next-table %q: %w", r.Prefix, r.NextTable, err)
+		}
+		if r.NextTableID == r.kernelTable() {
+			return locrib.Path{}, fmt.Errorf("route %s: next-table %q forms a self-loop in table %d", r.Prefix, r.NextTable, r.NextTableID)
+		}
+		path.RouteType = routetype.Unicast
+		path.NextHopTableID = r.NextTableID
+		return path, nil
 	case actionForward:
 		// Handled below.
 	default:

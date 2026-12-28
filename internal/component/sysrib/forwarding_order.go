@@ -150,8 +150,14 @@ func forwardingProvides(entry *outgoingChange) bool {
 	if entry.NextHop.IsValid() {
 		return false
 	}
+	if entry.Interface == "" && entry.NextHopTableID != 0 {
+		return false
+	}
 	for i := range entry.ECMPPaths {
 		if entry.ECMPPaths[i].NextHop.IsValid() {
+			return false
+		}
+		if entry.ECMPPaths[i].Interface == "" && entry.ECMPPaths[i].NextHopTableID != 0 {
 			return false
 		}
 	}

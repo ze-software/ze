@@ -7,11 +7,14 @@ package kernel
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
@@ -50,36 +53,46 @@ type importFault struct {
 	final bool
 }
 
-// noteFollowFault records that the main table is not followed. final says that the
+func tableSubject(tableID uint32) string {
+	if tableID == networkinstance.DefaultTableID {
+		return subjectEventsLost
+	}
+	var tb textbuf.Buffer
+	return tb.Str("routing table ").Uint32(tableID).String()
+}
+
+// noteFollowFaultFor records that tableID is not followed. final says that the
 // importer does not try again. It answers the fault, for the log.
-func (o *routeObserver) noteFollowFault(cause error, final bool) *importFault {
+func (o *routeObserver) noteFollowFaultFor(tableID uint32, cause error, final bool) *importFault {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	tf := o.tableFollowerLocked(tableID)
 	fault := &importFault{
 		code: codeRoutewatchDown, severity: diagnostic.SeverityError,
-		problem: "Ze cannot follow the main routing table of the kernel",
+		problem: "Ze cannot follow the " + tableSubject(tableID) + " of the kernel",
 		cause:   cause, fix: causeFix(cause), since: time.Now(), final: final,
 	}
 	if final {
 		fault.problem = "This system has no kernel routing table that Ze can follow"
 		fault.fix = fixNoKernelTable
 	}
-	for _, earlier := range []*importFault{o.faults.v4, o.faults.v6} {
+	for _, earlier := range []*importFault{tf.faults.v4, tf.faults.v6} {
 		if earlier != nil && earlier.since.Before(fault.since) {
 			fault.since = earlier.since
 		}
 	}
-	o.faults.v4, o.faults.v6 = fault, fault
+	tf.faults.v4, tf.faults.v6 = fault, fault
 	return fault
 }
 
-// noteReadFault records that a read of a family failed. first is false when the
-// one before it failed too. The caller MUST hold mu.
-func (o *routeObserver) noteReadFault(v6 bool, cause error) (fault *importFault, first bool) {
-	earlier := o.faults.of(v6)
+// noteReadFaultFor records that a read of a family in tableID failed. first is
+// false when the one before it failed too. The caller MUST hold mu.
+func (o *routeObserver) noteReadFaultFor(tableID uint32, v6 bool, cause error) (fault *importFault, first bool) {
+	tf := o.tableFollowerLocked(tableID)
+	earlier := tf.faults.of(v6)
 	fault = &importFault{
 		code: codeRoutesUnreadable, severity: diagnostic.SeverityWarning,
-		problem: "Ze cannot read the main routing table of the kernel",
+		problem: "Ze cannot read the " + tableSubject(tableID) + " of the kernel",
 		cause:   cause, fix: causeFix(cause), since: time.Now(),
 	}
 	first = true
@@ -101,19 +114,22 @@ func (o *routeObserver) findings() ([]rpc.DoctorCheckDiagnostic, error) {
 		return nil, opererr.New("the kernel route importer is not running",
 			"Ze imports no kernel routes until it runs, and cannot tell whether it could", fixImporterDown)
 	}
-	v4, v6 := o.faults.v4, o.faults.v6
-	if v4 == v6 {
-		if v4 == nil {
-			return nil, nil
-		}
-		return []rpc.DoctorCheckDiagnostic{v4.finding("IPv4 and IPv6")}, nil
-	}
 	var found []rpc.DoctorCheckDiagnostic
-	if v4 != nil {
-		found = append(found, v4.finding("IPv4"))
-	}
-	if v6 != nil {
-		found = append(found, v6.finding("IPv6"))
+	for _, tableID := range slices.Sorted(maps.Keys(o.tableFollowers)) {
+		tf := o.tableFollowers[tableID]
+		v4, v6 := tf.faults.v4, tf.faults.v6
+		if v4 == v6 {
+			if v4 != nil {
+				found = append(found, v4.finding("IPv4 and IPv6"))
+			}
+			continue
+		}
+		if v4 != nil {
+			found = append(found, v4.finding("IPv4"))
+		}
+		if v6 != nil {
+			found = append(found, v6.finding("IPv6"))
+		}
 	}
 	return found, nil
 }
@@ -161,27 +177,29 @@ func causeFix(cause error) string {
 	return fixUnknownCause
 }
 
-// reportLostEvents counts one loss of events, and reports it on the daemon's
-// report bus and in the log unless one was reported less than lossEventInterval
-// ago. The caller MUST hold mu.
-func (o *routeObserver) reportLostEvents() {
-	o.losses++
+// reportLostEventsFor counts one loss of events on tableID, and reports it on
+// the daemon's report bus and in the log unless one was reported less than
+// lossEventInterval ago. The caller MUST hold mu.
+func (o *routeObserver) reportLostEventsFor(tableID uint32) {
+	tf := o.tableFollowerLocked(tableID)
+	tf.losses++
 	now := time.Now()
-	if o.losses > 1 && now.Sub(o.lossReported) < lossEventInterval {
+	if tf.losses > 1 && now.Sub(tf.lossReported) < lossEventInterval {
 		return
 	}
-	o.lossReported = now
+	tf.lossReported = now
 
+	subject := tableSubject(tableID)
 	var message textbuf.Buffer
 	message.Str("The kernel dropped route events that Ze had not read yet, so the kernel routes Ze imports " +
-		"can be out of date until it has read the main routing table again, which it does by itself. " +
-		"Times this happened since the importer started: ").Uint(o.losses)
+		"can be out of date until it has read the ").Str(subject).Str(" again, which it does by itself. " +
+		"Times this happened since the importer started: ").Uint(tf.losses)
 	undelivered := func(err error) {
 		logger().Warn("kernel: the daemon did not take the report of lost route events, so show errors does not list it",
-			"code", codeRouteEventsLost, "error", err, "fix", fixUndelivered)
+			"code", codeRouteEventsLost, "table", tableID, "error", err, "fix", fixUndelivered)
 	}
-	err := o.issues.RaiseError(codeRouteEventsLost, subjectEventsLost,
+	err := o.issues.RaiseError(codeRouteEventsLost, subject,
 		report.FitMessage(message.String()), fixEventsLost, undelivered)
-	logger().Warn("kernel: route events were lost, so imported routes can be out of date; reading the main table again",
-		"code", codeRouteEventsLost, "losses", o.losses, "fix", fixEventsLost, issuequeue.Outcome(err))
+	logger().Warn("kernel: route events were lost, so imported routes can be out of date; reading the table again",
+		"code", codeRouteEventsLost, "table", tableID, "losses", tf.losses, "fix", fixEventsLost, issuequeue.Outcome(err))
 }

@@ -90,3 +90,28 @@ func TestReleaseBatchPoisonsEntries(t *testing.T) {
 		assert.Equal(t, ActionUnspecified, retained[0].Action, "release: Action cleared to zero")
 	}
 }
+
+// VALIDATES: spec-vrf-6-redistribution Step 4.1 -- ReleaseBatch resets
+// NextHopTableID (zeroes in release, poisons in debug) so a pooled entry never
+// leaks a prior next-hop table into an intra-table route.
+// PREVENTS: a recycled RouteChangeEntry carrying a stale NextHopTableID and
+// getting skipped as a transitive leak.
+func TestReleaseBatchResetsNextHopTableID(t *testing.T) {
+	b := AcquireBatch()
+	b.Entries = append(b.Entries, RouteChangeEntry{
+		Action:         ActionAdd,
+		Prefix:         netip.MustParsePrefix("198.51.100.0/24"),
+		Table:          1001,
+		NextHopTableID: 254,
+	})
+	backing := b.Entries[:cap(b.Entries)]
+
+	ReleaseBatch(b)
+
+	assert.NotEqual(t, uint32(254), backing[0].NextHopTableID, "ReleaseBatch must clear NextHopTableID")
+	if memguard.Enabled {
+		assert.Equal(t, uint32(0xDEADBEEF), backing[0].NextHopTableID)
+	} else {
+		assert.Zero(t, backing[0].NextHopTableID)
+	}
+}

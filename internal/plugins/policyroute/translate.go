@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/iprule"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -62,6 +63,18 @@ type autoRouteSpec struct {
 }
 
 func (a *allocator) translate(policies []PolicyRoute) (*translationResult, error) {
+	for i := range policies {
+		for j := range policies[i].Rules {
+			rule := &policies[i].Rules[j]
+			if rule.Action.Type != ActionNetworkInstance {
+				continue
+			}
+			if rule.Action.Table == 0 && rule.Action.NetworkInstance != networkinstance.DefaultName {
+				return nil, fmt.Errorf("policy route %q rule %q: network-instance %q table is unresolved",
+					policies[i].Name, rule.Name, rule.Action.NetworkInstance)
+			}
+		}
+	}
 	work, err := ensureResolvedPolicies(policies)
 	if err != nil {
 		return nil, err
@@ -164,11 +177,18 @@ func destinationOf(rule *PolicyRule, band ruleBand) (destination, bool) {
 	case ActionNone:
 		return destination{}, false
 	case ActionTable:
-		v4, v6 := ruleIPRuleFamilies(&rule.Match.Resolved)
+		v4, v6 := ruleIPRuleFamilies(rule.Action.Type, &rule.Match.Resolved)
 		return destination{Table: rule.Action.Table, IPv4: v4, IPv6: v6, Band: band}, true
 	case ActionNextHop:
 		v6 := rule.Action.NextHop.Is6()
 		return destination{NextHop: rule.Action.NextHop, Member: rule.Action.Member, IPv4: !v6, IPv6: v6, Band: band}, true
+	case ActionNetworkInstance:
+		table := rule.Action.Table
+		if table == 0 && rule.Action.NetworkInstance == networkinstance.DefaultName {
+			table = networkinstance.DefaultTableID
+		}
+		v4, v6 := ruleIPRuleFamilies(rule.Action.Type, &rule.Match.Resolved)
+		return destination{Table: table, IPv4: v4, IPv6: v6, Band: band}, true
 	default:
 		panic("BUG: policyroute: invalid action type")
 	}
@@ -350,10 +370,15 @@ func translatePolicy(policy *PolicyRoute, marks map[destination]uint32, guards *
 }
 
 // ruleIPRuleFamilies reports which address families need an ip rule for one
-// policy rule. Rules with no address predicate keep a single IPv4 rule; rules
-// with address predicates install rules for every surviving family.
-func ruleIPRuleFamilies(res *ResolvedPolicyMatch) (needV4, needV6 bool) {
+// policy rule. Rules with address predicates install rules for every surviving
+// family. When a rule omits address predicates, network-instance steering
+// installs both IPv4 and IPv6 ip rules so dual-stack traffic reaches the target
+// instance table, while table rules keep a single IPv4 rule.
+func ruleIPRuleFamilies(action PolicyActionType, res *ResolvedPolicyMatch) (needV4, needV6 bool) {
 	if !res.HasAddr {
+		if action == ActionNetworkInstance {
+			return true, true
+		}
 		return true, false
 	}
 	return res.SurviveV4, res.SurviveV6
@@ -481,8 +506,8 @@ func buildActions(rule *PolicyRule, band ruleBand, marks map[destination]uint32)
 
 	switch rule.Action.Type {
 	case ActionNone:
-	case ActionTable, ActionNextHop:
-		d, _ := destinationOf(rule, band) // both actions have a destination
+	case ActionTable, ActionNextHop, ActionNetworkInstance:
+		d, _ := destinationOf(rule, band) // all three actions have a destination
 		mark, ok := marks[d]
 		if !ok {
 			panic("BUG: policyroute: a rule whose destination has no mark")

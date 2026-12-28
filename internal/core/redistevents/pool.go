@@ -128,6 +128,7 @@ func poisonReleasedEntries(entries []RouteChangeEntry) {
 			Action:           actionPoison,
 			Metric:           mark,
 			Table:            mark,
+			NextHopTableID:   mark,
 			OriginAS:         mark,
 			SourceInstance:   mark,
 			DistanceOverride: 0xEE,

@@ -28,6 +28,12 @@ func routesEqual(a, b staticRoute) bool {
 	if a.LocalInterface != b.LocalInterface {
 		return false
 	}
+	if a.NextTable != b.NextTable {
+		return false
+	}
+	if a.NextTableID != b.NextTableID {
+		return false
+	}
 	if a.Metric != b.Metric {
 		return false
 	}

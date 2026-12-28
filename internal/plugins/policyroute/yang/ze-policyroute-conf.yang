@@ -14,7 +14,7 @@ module ze-policyroute-conf {
          packet marking and ip rule table selection.";
 
     revision 2026-12-27 {
-        description "Require explicit rule disposition (accept, drop, or continue) alongside optional routing targets (table, next-hop).";
+        description "Require explicit rule disposition (accept, drop, or continue) alongside optional routing targets (table, next-hop, network-instance).";
     }
 
     revision 2026-12-21 {
@@ -170,9 +170,9 @@ module ze-policyroute-conf {
                                  any routing target or TCP MSS adjustment; continue applies
                                  those actions and keeps evaluating later rules; drop discards
                                  matching packets without routing targets or TCP MSS
-                                 clamping. At most one routing target (table or next-hop)
-                                 may accompany accept or continue. Missing or conflicting
-                                 dispositions and targets are refused at commit.";
+                                 clamping. At most one routing target (table, next-hop, or
+                                 network-instance) may accompany accept or continue. Missing
+                                 or conflicting dispositions and targets are refused at commit.";
                     ze:help
                         "Action and explicit disposition for matching packets.";
 
@@ -232,6 +232,16 @@ module ze-policyroute-conf {
                         ze:help
                             "Redirect matching packets to this next-hop.";
 
+                    }
+
+                    leaf network-instance {
+                        type zt:network-instance-name;
+                        description "Steer matching packets into the named network instance's routing
+                                     table (default or a configured network instance). Combine with
+                                     accept or continue; mutually exclusive with table, next-hop,
+                                     and drop.";
+                        ze:help
+                            "Steer matching packets into a network instance's routing table.";
                     }
 
                     uses fw:tcp-mss-action;

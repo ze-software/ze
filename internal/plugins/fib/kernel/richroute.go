@@ -34,7 +34,10 @@ type RichRoute struct {
 	// change with no table. buildRichRoute writes no table for zero, which the
 	// kernel reads as the main table. No message brings a zero here.
 	TableID uint32
-	Labels  []uint32
+	// NextHopTableID names the table the route's next hop is looked up in
+	// (254 = default, 1000..1999 = named instance, 0 = inherit TableID).
+	NextHopTableID uint32
+	Labels         []uint32
 	// PathMTU is a labeled path's frame budget, before MPLS encapsulation.
 	// Linux's IP MTU calculation subtracts the LWT label headroom.
 	PathMTU   uint32

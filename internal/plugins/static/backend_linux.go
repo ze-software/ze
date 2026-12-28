@@ -237,6 +237,8 @@ func (b *netlinkStaticBackend) buildRoute(r staticRoute) (*netlink.Route, error)
 			return nil, err
 		}
 		return buildLocalNetlinkRoute(r, idx), nil
+	case actionNextTable:
+		return nil, fmt.Errorf("route %s: next-table is supported only in the default table and network instances", r.Prefix)
 	case actionForward:
 		// handled below
 	default:

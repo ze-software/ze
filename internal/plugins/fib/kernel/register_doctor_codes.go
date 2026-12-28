@@ -19,6 +19,8 @@ const (
 	codeDoctorSRv6ForwardFragUnknown       = "doctor-srv6-forward-frag-unknown"
 	codeDoctorSRv6ForwardTTLNotDecremented = "doctor-srv6-forward-ttl-not-decremented"
 	codeDoctorSRv6ForwardTTLUnknown        = "doctor-srv6-forward-ttl-unknown"
+	codeDoctorStaticNextTableUnavailable   = "doctor-static-next-table-unavailable"
+	codeDoctorStaticNextTableUnknown       = "doctor-static-next-table-unknown"
 	exampleDoctorJSON                      = "ze doctor '|' json"
 )
 
@@ -132,6 +134,20 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description:  "ze could not determine whether the kernel fragments oversized forwarded DF-clear IPv4 packets before SRv6 seg6 encapsulation (CONFIG_IPV6_SEG6_FORWARD_FRAG, deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch). The behavioral probe forwards packets through a seg6 encap route inside a throwaway network namespace using /dev/net/tun, which needs CAP_NET_ADMIN, CAP_SYS_ADMIN, and access to /dev/net/tun; an unprivileged `ze doctor` run or a container without /dev/net/tun cannot complete it. This is a WARNING and never refuses a start. Remedy: run `ze doctor` as root on a host with /dev/net/tun available.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-srv6-forward-frag-unknown"},
 		RelatedCodes: []string{codeDoctorSRv6ForwardFragUnavailable, codeDoctorSRv6ForwardTTLUnknown, codeDoctorSRv6EncapUnknown},
+	},
+	{
+		Code:         codeDoctorStaticNextTableUnavailable,
+		Title:        "Static next-table kernel redirection unavailable",
+		Description:  "The configuration uses static next-table routes on the kernel FIB, and the kernel refuses LWTUNNEL_ENCAP_NEXT_TABLE redirection routes (Linux limitation LL-NEXT-TABLE-LWTUNNEL, docs/architecture/linux-limitations.md): it is a stock or unpatched kernel without CONFIG_LWTUNNEL_NEXT_TABLE, which Ze's own runtime kernel adds with deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch. This is an ERROR: `ze` refuses to start, reload, and validate on it because static next-table lookups cannot cross routing tables without kernel support. Remedy: run Ze on Ze's own kernel (-ze), or a Linux kernel built with deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch, and confirm with `ze doctor`.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic " + codeDoctorStaticNextTableUnavailable},
+		RelatedCodes: []string{codeDoctorStaticNextTableUnknown},
+	},
+	{
+		Code:         codeDoctorStaticNextTableUnknown,
+		Title:        "Static next-table kernel redirection support unknown",
+		Description:  "ze could not determine whether the kernel supports static next-table lwtunnel redirection routes (CONFIG_LWTUNNEL_NEXT_TABLE, deploy/kernel/runtime/patches/0016-lwtunnel-next-table.patch). The behavioral probe tests a next-table route inside a throwaway network namespace, which needs CAP_NET_ADMIN and CAP_SYS_ADMIN; an unprivileged `ze doctor` run or a confined container cannot run it. This is a WARNING and never refuses a start. Remedy: run `ze doctor` as root with CAP_SYS_ADMIN and CAP_NET_ADMIN.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic " + codeDoctorStaticNextTableUnknown},
+		RelatedCodes: []string{codeDoctorStaticNextTableUnavailable},
 	},
 }
 

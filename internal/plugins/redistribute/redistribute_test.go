@@ -138,13 +138,13 @@ func (h *heldRoutes) reset() {
 
 func resetState(t *testing.T) {
 	t.Helper()
+	t.Cleanup(redistevents.PreserveForTest())
 	redistevents.ResetForTest()
 	configredist.SetGlobal(nil)
 	configredist.ResetConsumersForTest()
 	eventBusPtr.Store(nil)
 	consumerHeld.reset()
 	t.Cleanup(func() {
-		redistevents.ResetForTest()
 		configredist.SetGlobal(nil)
 		configredist.ResetConsumersForTest()
 		eventBusPtr.Store(nil)

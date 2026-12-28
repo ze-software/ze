@@ -50,3 +50,8 @@ func SRv6ForwardTTL() Result {
 func SRv6ForwardFrag() Result {
 	return Result{State: StateUnknown, Reason: errNotLinux}
 }
+
+// NextTable reports cannot-determine off Linux.
+func NextTable() Result {
+	return Result{State: StateUnknown, Reason: errNotLinux}
+}

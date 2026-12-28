@@ -3,6 +3,7 @@ module ze-static-conf {
     prefix static;
 
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     import ze-policy-conf { prefix policy; }
     import ze-routing-table-conf { prefix rt; }
     import ze-network-instance-conf { prefix network-instance; }
@@ -18,7 +19,7 @@ module ze-static-conf {
          network instance inside network { instance <name> { static { ... } } }.";
 
     revision 2026-12-27 {
-        description "Move next-hop BFD configuration out of ze-static-conf into BFD-owned ze-bfd-static-conf.";
+        description "Move next-hop BFD configuration out of ze-static-conf into BFD-owned ze-bfd-static-conf, and add next-table action case to grouping static-routes.";
     }
 
     revision 2026-12-24 {
@@ -117,8 +118,9 @@ module ze-static-conf {
                 mandatory true;
                 description "One case is required. Ze stops the load for a route that names no action,
                     and it names the prefix in the error. A route of the main table or of a network
-                    instance takes next, blackhole or reject, and reaches the redistribute bus. A
-                    named routing table also accepts local on the kernel data plane.";
+                    instance takes next, next-table, blackhole or reject, and reaches the redistribute
+                    bus. A named routing table refuses next-table and accepts local on the kernel
+                    data plane.";
                 ze:help "What to do with matching packets.";
 
                 case forward {
@@ -205,6 +207,20 @@ module ze-static-conf {
                                      stops at this hop with no reply. Use reject when the sender
                                      SHOULD learn the destination is unreachable.";
                         ze:help "Drop the packet and send no ICMP message to the sender.";
+                    }
+                }
+
+                case next-table {
+                    description "Redirect matching packets to perform their next lookup in another network
+                        instance's routing table. Accepted in the default instance and in named network
+                        instances, and refused in named routing tables.";
+                    ze:help "Continue route lookup in another network instance's routing table.";
+
+                    leaf next-table {
+                        type zt:network-instance-name;
+                        description "Target network instance name (default or a declared network instance) whose
+                            routing table resolves matching packets. Refused in named routing tables.";
+                        ze:help "Target network instance name for table redirection.";
                     }
                 }
 

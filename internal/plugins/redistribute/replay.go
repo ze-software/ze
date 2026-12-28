@@ -78,6 +78,10 @@ const (
 	// just registered. The returning batch is injected through that consumer,
 	// with the ordinary all-peers fan-out.
 	replayKindConsumer
+	// replayKindInstanceImport targets cross-instance EventBus leaking rules
+	// (network/import and network/instance/*/import), installing accepted routes
+	// into target table Loc-RIBs.
+	replayKindInstanceImport
 )
 
 // replayEntry records who a replay request targets and when the mapping
@@ -272,6 +276,26 @@ func (c *replayCoordinator) onConsumerRegistered(bus ze.EventBus, table uint32, 
 	return c.fire(bus, replayKindConsumer, table, consumer)
 }
 
+// onInstanceImportReplay fires a replay request when any cross-instance import
+// rule is configured, so producers re-emit their current routes into target
+// table Loc-RIBs on startup and after live config reloads.
+func (c *replayCoordinator) onInstanceImportReplay(bus ze.EventBus) (uint64, bool) {
+	if c == nil {
+		return 0, false
+	}
+	if bus == nil {
+		return 0, false
+	}
+	ev := configredist.Global()
+	if ev == nil {
+		return 0, false
+	}
+	if !ev.HasAnyInstanceImport() {
+		return 0, false
+	}
+	return c.fire(bus, replayKindInstanceImport, 0, "")
+}
+
 // fire allocates a replayID for one target, records the mapping, and broadcasts
 // the request. It is the one place a replayID is minted, so both triggers share
 // the eviction, the TTL and the hard cap.
@@ -434,6 +458,23 @@ func handleReplayBatch(ctx context.Context, b *redistevents.RouteChangeBatch) {
 		destination, peer = bgpDestination, target.name
 	case replayKindConsumer:
 		destination, peer = target.name, ""
+	case replayKindInstanceImport:
+		ev, _ := consumerHeld.evaluator()
+		if ev == nil {
+			logger().Warn("redistribute-orchestrator: no evaluator configured, dropping instance-import replay batch",
+				"code", instanceImportSinkCode, "source", name)
+			return
+		}
+		famVal := family.Family{AFI: family.AFI(b.AFI), SAFI: family.SAFI(b.SAFI)}
+		instanceLeaks.applyBatch(ev, b, true, func(entry *redistevents.RouteChangeEntry) bool {
+			if coord.removedSince(b.ReplayID, name, famVal, entry.Prefix, entry.SourceInstance, entry.Table) {
+				logger().Debug("redistribute-orchestrator: replay entry removed since the request, dropping",
+					"source", name, "family", famVal.String(), "prefix", entry.Prefix, "replay-id", b.ReplayID)
+				return true
+			}
+			return false
+		})
+		return
 	case replayKindUnspecified:
 		// An entry nobody filled in. Dropping is the only safe answer: an empty
 		// destination matches a destination-agnostic rule, so falling through

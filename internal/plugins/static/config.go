@@ -20,9 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var (
-	errRouteMissingPrefix = errors.New("route missing prefix")
-)
+var errRouteMissingPrefix = errors.New("route missing prefix")
 
 // maxNetlinkInt is the largest value this build can carry in one of the
 // netlink library int-typed route fields (netlink.Route.Table, .Priority).
@@ -60,6 +58,16 @@ func (s routeScope) admitsLocal() bool {
 		return false
 	}
 	return s.networkInstance == ""
+}
+
+// admitsNextTable reports whether the place accepts the action `next-table`, which
+// is valid in the default table and in network instances, and refused in named
+// routing tables.
+func (s routeScope) admitsNextTable() bool {
+	if s.table == 0 {
+		return true
+	}
+	return s.networkInstance != ""
 }
 
 // parseStaticConfig parses the top-level `static` config JSON (map format from
@@ -267,11 +275,27 @@ func parseRoute(prefixStr string, entry map[string]any, scope routeScope) (stati
 		r.LocalInterface = ifName
 		return r, nil
 	}
+	if rawNextTable, ok := entry["next-table"]; ok {
+		if !scope.admitsNextTable() {
+			return r, nextTableInRoutingTableError(prefixStr, scope)
+		}
+		target, valid := rawNextTable.(string)
+		if !valid {
+			return r, fmt.Errorf("route %s: next-table must be a network instance name, got %T", prefixStr, rawNextTable)
+		}
+		target = strings.TrimSpace(target)
+		if target == "" {
+			return r, fmt.Errorf("route %s: next-table requires a non-empty network instance name", prefixStr)
+		}
+		r.Action = actionNextTable
+		r.NextTable = target
+		return r, nil
+	}
 
 	nextMap, _ := entry["next"].(map[string]any)
 	if len(nextMap) == 0 {
 		if !scope.admitsLocal() {
-			return r, fmt.Errorf("route %s: must have next, blackhole, or reject", prefixStr)
+			return r, fmt.Errorf("route %s: must have next, next-table, blackhole, or reject", prefixStr)
 		}
 		return r, fmt.Errorf("route %s: must have next, blackhole, reject, or local", prefixStr)
 	}
@@ -502,6 +526,21 @@ func localOutsideRoutingTableError(prefixStr string, scope routeScope) error {
 	return opererr.New(
 		what.String(),
 		"local routes (RTN_LOCAL) are supported only inside named routing tables and are never installed in the main table or in a network instance",
+		fix.String(),
+	)
+}
+
+// nextTableInRoutingTableError refuses static next-table inside named routing
+// tables (/routing/table/*/static), where routes bypass the shared Loc-RIB.
+func nextTableInRoutingTableError(prefixStr string, scope routeScope) error {
+	var what textbuf.Buffer
+	what.Str("routing table ").Str(scope.tableName).Str(" static route ").Str(prefixStr).Str(": next-table is not allowed in a named routing table")
+	var fix textbuf.Buffer
+	fix.Str("delete routing table ").Str(scope.tableName).Str(" static route ").Str(prefixStr).
+		Str(" next-table, or move the route under static { table default { ... } } or network { instance <name> { static { ... } } }")
+	return opererr.New(
+		what.String(),
+		"static next-table routes redirect lookups between network instances through the shared Loc-RIB, and named routing tables are outside network instances",
 		fix.String(),
 	)
 }

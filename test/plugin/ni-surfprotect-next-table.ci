@@ -1,0 +1,124 @@
+# Test: static next-table default inside surfprotect (table 1001) with live return forwarding.
+#
+# QUESTION: When `network instance surfprotect` (`table 1001`) holds `eth0` and a static
+# route `0.0.0.0/0 { next-table default; }`, does Ze lower the route through Loc-RIB ->
+# sysrib -> fib-kernel (`proto 250`) into kernel table `1001`, report `"next-table":"default"`
+# in `show network instance surfprotect rib static`, and forward real UDP traffic entering
+# `surfprotect` to a destination behind `default` (`eth1`)?
+# WHY NOT A UNIT TEST: Unit tests stop before the Linux kernel compiles the
+# `LWTUNNEL_ENCAP_NEXT_TABLE` route into table `1001` and executes `lwt_next_table_input`
+# to redirect packet lookup from `table 1001` into `main` (`254`).
+#
+# VALIDATES: spec-vrf-6-redistribution AC-4.
+# PREVENTS:  `surfprotect` default-route table redirection silently failing to install,
+#            missing `NextHopTableID = 254` on the lowered `fib-kernel` netlink message, or
+#            breaking real packet forwarding across instances.
+#
+# CONTROL:   Without a route for `203.0.113.5` in `surfprotect`'s own table except the
+#            `0.0.0.0/0 next-table default` redirect, `host0` reaches `host1` (`203.0.113.5`).
+# MUTATION:  Clear `NextHopTableID` in `internal/plugins/static/locrib.go`: `fib-kernel`
+#            never installs the `lwt_next_table` route and `host0` gets unreachable/timeout.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-surfprotect-next-table.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=surfprotect.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+static {
+	table default {
+		route 192.0.2.0/24 { next-table surfprotect; }
+		route 203.0.113.5/32 { next { hop 198.51.100.2 { } } }
+	}
+}
+network {
+	instance surfprotect {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 0.0.0.0/0 { next-table default; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zesurf$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zesurf$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zesurf$PORT link set dev lo up:exit=0
+cmd=foreground:seq=4:exec=ip -n zesurf$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=5:exec=ip -n zesurf$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zesurf$PORT route add default via 192.0.2.1:exit=0
+
+cmd=foreground:seq=7:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=8:exec=ip link set dev host1 netns zedef$PORT:exit=0
+cmd=foreground:seq=9:exec=ip -n zedef$PORT link set dev lo up:exit=0
+cmd=foreground:seq=10:exec=ip -n zedef$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zedef$PORT address add 198.51.100.2/24 dev host1:exit=0
+cmd=foreground:seq=12:exec=ip -n zedef$PORT address add 203.0.113.5/32 dev lo:exit=0
+cmd=foreground:seq=13:exec=ip -n zedef$PORT route add default via 198.51.100.1 src 203.0.113.5:exit=0
+
+cmd=foreground:seq=14:exec=sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0 net.ipv4.conf.eth0.rp_filter=0 net.ipv4.conf.eth1.rp_filter=0:exit=0
+
+cmd=foreground:seq=15:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=16:name=daemon:exec=ze start surfprotect.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=17:exec=le test fixture daemon/await-answer-all "show network instance surfprotect rib static | json compact" "0.0.0.0/0" '"next-table":"default"':exit=0
+cmd=foreground:seq=18:exec=ip -4 route show table 1001:exit=0
+expect=stdout:contains=proto 250
+cmd=foreground:seq=19:exec=le test fixture runner/run-to-file stdout main-routes.out run ip -4 route show table main:exit=0
+expect=file:path=main-routes.out:contains=203.0.113.5
+expect=file:path=main-routes.out:contains=192.0.2.0/24
+
+cmd=background:seq=20:name=defhost:ready=defhost: serving:exec=ip netns exec zedef$PORT le test fixture iface/packet-serve defhost 443
+cmd=foreground:seq=21:exec=ip netns exec zesurf$PORT le test fixture iface/packet-send udp 203.0.113.5 443 answer defhost:exit=0
+
+cmd=stop:seq=22:name=defhost:signal=term
+cmd=stop:seq=23:name=daemon:signal=term
+cmd=foreground:seq=24:exec=ip netns delete zesurf$PORT:exit=0
+cmd=foreground:seq=25:exec=ip netns delete zedef$PORT:exit=0

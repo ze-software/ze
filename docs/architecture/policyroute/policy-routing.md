@@ -8,9 +8,9 @@ Config shape: `policy { route <name> { interface; rule { when; then; } } }`. The
 (prefixes, bare hosts, `@address-group` references, or `none`), scalar source
 and destination ports (or `@port-group` references), protocol, and TCP flags.
 The `then` block requires one explicit disposition (`accept`, `drop`, or
-`continue`) and accepts at most one routing target (`table N` or a next-hop IP,
-valid with `accept` or `continue` only). `tcp-mss N` may accompany `accept` or
-`continue` (with or without a routing target).
+`continue`) and accepts at most one routing target (`table N`, a next-hop IP, or
+`network-instance <name>`, valid with `accept` or `continue` only). `tcp-mss N`
+may accompany `accept` or `continue` (with or without a routing target).
 The firewall module supplies both the `transport-match` grouping (ports,
 protocol and TCP flags) and the `tcp-mss-action` grouping. The firewall
 uses them inside its `when-block` and `then-block` groupings. Policy routing
@@ -249,7 +249,17 @@ resolving to nobody or an empty complement, refusing any generated-name
 collision across distinct origins. For `table` actions, `ruleIPRuleFamilies`
 and `buildActions` install IPv4 and/or IPv6 `ip rule` entries for each
 surviving family (`AF_INET` and/or `AF_INET6`); rules with no address match
-keep a single IPv4 rule.
+keep a single IPv4 rule. For `network-instance` actions, `placePolicies`
+resolves `"default"` to `254` (`networkinstance.DefaultTableID`) and named
+instances to their configured table (`1000..1999`) even when no member
+interfaces are configured, refusing unknown names with `opererr`;
+`destinationOf` targets the instance's kernel table directly with no
+`2000..2999` auto-table allocation, and `ruleIPRuleFamilies` installs both IPv4
+and IPv6 `ip rule` entries when `when` omits address filters (and only the
+surviving families when address filters are present).
+<!-- source: internal/plugins/policyroute/placement.go -- placePolicies, resolveNetworkInstanceTable -->
+<!-- source: internal/plugins/policyroute/translate.go -- destinationOf, ruleIPRuleFamilies -->
+<!-- test: internal/plugins/policyroute/network_instance_test.go TestPolicyRouteNetworkInstance -->
 
 `verifyPolicySections` runs the same parse, group resolution, and translation
 as apply on a fresh allocator that touches neither plugin state nor the kernel,
@@ -287,7 +297,7 @@ A rule that both configurations have is never touched. A mark therefore leads to
 own table from the moment a packet can have it, and a packet that a rule steers
 before and after the change is steered throughout.
 
-This needs numbers that keep their meaning. A `destination` is a table or a next hop
+This needs numbers that keep their meaning. A `destination` is a table (`table` or `network-instance`) or a next hop
 (with its member, in a named instance), with the address families of its rules and the band of its priorities. Each has one
 mark, whatever number of policy rules send to it. A destination or a next hop that
 the running configuration has keeps its mark and its table. A new one gets the lowest
@@ -448,7 +458,11 @@ observed on Linux 7.4. Two things make the circle:
 Ze refuses a static route, in any table, that names a network instance as its interface. So
 two routes can still lead there: one that another program wrote, and a static route out of a
 VRF device that somebody made by hand and that no instance names. To join two instances, use
-an `interface cross-connect`, where the mark ends on arrival.
+an `interface cross-connect`, where the mark ends on arrival. The same Linux 7.4
+`vrf_process_v6_outbound` mark-retention behavior applies to IPv6 `bandMember` (`100..999`)
+rules using `then { network-instance <name>; }` when the target table routes out of a VRF
+device; default-instance policies (`bandDefault` `10000..19999`, after `l3mdev` `1000` and
+`local` `1001`) execute cleanly for both IPv4 and IPv6.
 <!-- source: internal/plugins/static/register_interface_use.go -- init -->
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, instanceDeviceRefusal -->
 <!-- test: internal/plugins/policyroute/circle_integration_linux_test.go TestPolicyPacketDoesNotCircleNetNS -->

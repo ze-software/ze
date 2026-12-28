@@ -11,11 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/routewatch"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	kernelevents "github.com/ze-software/ze/internal/plugins/kernel/events"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -126,7 +128,7 @@ func TestKernelRouteFilterDemotedRouter(t *testing.T) {
 	obs.handleRouteEvent(route)
 	obs.listRoute(route)
 	assert.Empty(t, bus.batches)
-	assert.Empty(t, obs.routes[route.Prefix])
+	assert.Empty(t, obs.routes[tablePrefix{table: route.TableID, prefix: route.Prefix}])
 
 	route.Metric = 1024
 	obs.handleRouteEvent(route)
@@ -279,6 +281,118 @@ func TestKernelShutdownWithdraw(t *testing.T) {
 	obs.mu.Lock()
 	assert.Empty(t, obs.announced)
 	obs.mu.Unlock()
+}
+
+// VALIDATES: spec-vrf-6-redistribution AC-5 -- kernel registers InstanceRoutes: true
+// and ConfigReads=[network], parses configured instance tables, tracks (TableID, Prefix)
+// independently across main (254) and instance (1001), ignores unowned tables (1050),
+// preserves explicit Table on add/replay/remove, and withdraws instance routes when
+// the instance is removed on live config reload.
+func TestKernelImporterNamesInstanceTable(t *testing.T) {
+	registerKernelSources()
+	src, ok := redistribute.LookupSource(pluginName)
+	require.True(t, ok)
+	assert.True(t, src.InstanceRoutes, "kernel source must declare InstanceRoutes: true")
+
+	reg := registry.Lookup(pluginName)
+	require.NotNil(t, reg)
+	assert.Contains(t, reg.ConfigReads, networkinstance.ConfigRoot)
+
+	tables, present, err := parseKernelTables([]sdk.ConfigSection{
+		{Root: pluginName, Data: `{"kernel":{}}`},
+		{Root: networkinstance.ConfigRoot, Data: `{"network":{"instance":{"red":{"table":"1001"}}}}`},
+	})
+	require.NoError(t, err)
+	require.True(t, present)
+	assert.Equal(t, []uint32{networkinstance.DefaultTableID, 1001}, tables)
+
+	bus, unsub := newCapturingBus()
+	defer unsub()
+	obs := newRouteObserver(bus)
+	require.NoError(t, obs.applyConfiguredTables(tables))
+
+	prefix := netip.MustParsePrefix("10.7.0.0/16")
+	mainNH := netip.MustParseAddr("192.0.2.1")
+	redNH := netip.MustParseAddr("198.51.100.1")
+
+	obs.handleRouteEvent(routewatch.RouteEvent{
+		Prefix:   prefix,
+		NextHop:  redNH,
+		Protocol: 16,
+		TableID:  1001,
+		Metric:   10,
+		Action:   routewatch.ActionAdd,
+	})
+	obs.handleRouteEvent(routewatch.RouteEvent{
+		Prefix:   prefix,
+		NextHop:  mainNH,
+		Protocol: 16,
+		TableID:  networkinstance.DefaultTableID,
+		Metric:   20,
+		Action:   routewatch.ActionAdd,
+	})
+	// Unowned table 1050 must be ignored.
+	obs.handleRouteEvent(routewatch.RouteEvent{
+		Prefix:   netip.MustParsePrefix("10.8.0.0/16"),
+		NextHop:  netip.MustParseAddr("203.0.113.1"),
+		Protocol: 16,
+		TableID:  1050,
+		Action:   routewatch.ActionAdd,
+	})
+
+	require.Len(t, bus.batches, 2)
+	assert.Equal(t, uint32(1001), bus.batches[0].Entries[0].Table)
+	assert.Equal(t, redNH, bus.batches[0].Entries[0].NextHop)
+	assert.Equal(t, networkinstance.DefaultTableID, bus.batches[1].Entries[0].Table)
+	assert.Equal(t, mainNH, bus.batches[1].Entries[0].NextHop)
+
+	// Replay emits both tables explicitly.
+	obs.reemitAll(42)
+	require.Len(t, bus.batches, 4)
+	replayedTables := map[uint32]netip.Addr{}
+	for _, b := range bus.batches[2:4] {
+		replayedTables[b.Entries[0].Table] = b.Entries[0].NextHop
+	}
+	assert.Equal(t, map[uint32]netip.Addr{
+		1001:                           redNH,
+		networkinstance.DefaultTableID: mainNH,
+	}, replayedTables)
+
+	// Removing from 1001 withdraws only 1001, leaving 254 intact.
+	obs.handleRouteEvent(routewatch.RouteEvent{
+		Prefix:   prefix,
+		NextHop:  redNH,
+		Protocol: 16,
+		TableID:  1001,
+		Metric:   10,
+		Action:   routewatch.ActionRemove,
+	})
+	require.Len(t, bus.batches, 5)
+	assert.Equal(t, redistevents.ActionRemove, bus.batches[4].Entries[0].Action)
+	assert.Equal(t, uint32(1001), bus.batches[4].Entries[0].Table)
+
+	// Re-add another prefix in 1001, then remove table 1001 via live config reload.
+	otherPrefix := netip.MustParsePrefix("10.9.0.0/16")
+	obs.handleRouteEvent(routewatch.RouteEvent{
+		Prefix:   otherPrefix,
+		NextHop:  redNH,
+		Protocol: 16,
+		TableID:  1001,
+		Action:   routewatch.ActionAdd,
+	})
+	require.Len(t, bus.batches, 6)
+	require.NoError(t, obs.applyConfiguredTables([]uint32{networkinstance.DefaultTableID}))
+	require.Len(t, bus.batches, 7)
+	assert.Equal(t, redistevents.ActionRemove, bus.batches[6].Entries[0].Action)
+	assert.Equal(t, uint32(1001), bus.batches[6].Entries[0].Table)
+	assert.Equal(t, otherPrefix, bus.batches[6].Entries[0].Prefix)
+
+	// Main-table route survives throughout until final stop.
+	obs.withdrawAll()
+	require.Len(t, bus.batches, 8)
+	assert.Equal(t, redistevents.ActionRemove, bus.batches[7].Entries[0].Action)
+	assert.Equal(t, networkinstance.DefaultTableID, bus.batches[7].Entries[0].Table)
+	assert.Equal(t, prefix, bus.batches[7].Entries[0].Prefix)
 }
 
 // Verify mockBus implements ze.EventBus.

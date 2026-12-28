@@ -15,6 +15,7 @@ const (
 	actionBlackhole actionType = 2
 	actionReject    actionType = 3
 	actionLocal     actionType = 4
+	actionNextTable actionType = 5
 )
 
 func (a actionType) String() string {
@@ -27,6 +28,8 @@ func (a actionType) String() string {
 		return "reject"
 	case actionLocal:
 		return "local"
+	case actionNextTable:
+		return "next-table"
 	default:
 		panic("BUG: static: invalid route action")
 	}
@@ -83,7 +86,12 @@ type staticRoute struct {
 	// LocalInterface is the target interface name when Action is actionLocal
 	// (installed as a kernel RTN_LOCAL route inside a named routing table).
 	LocalInterface string
-	NextHops       []nextHop
+	// NextTable is the target network instance name when Action is actionNextTable,
+	// and NextTableID is its resolved kernel table ID (254 for default,
+	// 1000..1999 for named instances).
+	NextTable   string
+	NextTableID uint32
+	NextHops    []nextHop
 }
 
 // ofMainTable reports whether the route belongs to the kernel main table, which

@@ -21,6 +21,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -72,6 +73,8 @@ type ribPlugin struct {
 	registeredInjector  bool
 	sdkEBSlot           *ze.EventBus
 	prevEBSlot          *ze.EventBus
+	importBySource      map[string][]configredist.InstanceImportRule
+	importByTarget      map[string][]configredist.InstanceImportRule
 }
 
 // newRIBPlugin creates an uninitialized multi-VRF bgp-rib runtime bound to the
@@ -222,6 +225,8 @@ func (rp *ribPlugin) createInstanceManager(instance string, tableID uint32) (*RI
 	norm := normalizeInstanceName(instance)
 	r := newRIBManagerForInstance(rp.plugin, norm, tableID)
 	r.issues = rp.issues
+	r.onLeakChange = rp.projectLeakChange
+	r.resolveSourceTableDistance = rp.resolveTableDistance
 
 	selected, err := newSelectedDispatch(rp.ctx, rp.selectRoutesFor(norm), r.signalSelectedReady, r.reportSelectedDestinations)
 	if err != nil {
@@ -332,6 +337,7 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 	rp.mu.Unlock()
 
 	for _, mgr := range removed {
+		rp.withdrawAllLeaksFrom(mgr.tableNumber())
 		mgr.teardownInstance()
 	}
 
@@ -381,6 +387,7 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 			return err
 		}
 	}
+	rp.reconcileImportRules(cfg.imports)
 	return nil
 }
 
