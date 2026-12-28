@@ -34,6 +34,7 @@ them.
 | 0110 (Ze) | Update the outer IPv4 header checksum with `outer->flags_and_fragment_offset` (not `outer->tos`) in `tunnel_encap_fixup_4o4_w_chksum` when copying the DF bit |
 | 0111 (Ze) | Skip IPv6 DAD NS transmission on non-Ethernet interfaces (`src/vnet/ip6-nd/ip6_dad.c`), preventing `adj_l2_midchain_node_fn` SIGSEGV on L3 tunnels |
 | 0112 (Ze) | Route WireGuard handshake/keepalive control packets via `peer->table_id` (`src/plugins/wireguard/wireguard_send.c`) when the underlay lives in a non-zero FIB table |
+| 0113 (Ze) | Redirect IPv4 punted packets (such as Router Alert IP-option frames) from LCP host TAPs to their paired physical interface (`src/plugins/linux-cp/lcp_interface.c`) |
 | `ze/0100` (Ze) | Add a lab-only regression of control binding validation (`test pppoe cp-binding`), leaving the binding producer unchanged |
 | `ze/0101` (Ze) | Validate control binding software indices and refuse deletion unless both mappings identify the exact pair |
 | `ze/0102` (Ze) | Exercise the three receive lanes and control dispatch through the native graph (`test pppoe receive-bounds`) |
@@ -195,6 +196,23 @@ With the patch, `ip46_enqueue_packet` resolves `fib_index` via
 buffer if that table does not exist, and sets
 `vnet_buffer(b0)->sw_if_index[VLIB_TX] = fib_index` before enqueueing.
 
+## What 0113 changes
+
+`lcp_itf_pair_add` (`src/plugins/linux-cp/lcp_interface.c`) attaches
+`linux-cp-xc-ip4` on the `ip4-unicast` feature arc of each LCP host TAP and
+registers `ip4_punt_redirect_add_paths` only for `phy -> host`
+(`lip->lip_phy_sw_if_index`). Any IPv4 packet carrying IP options (`ihl != 5`,
+such as RFC 2205 / RFC 3209 RSVP `PATH` and `PathTear` messages with the Router
+Alert option `0x94`) transmitted from Linux onto an LCP TAP is diverted by
+`ip4-input` to `ip4-options` -> `ip4-punt` before `ip4-unicast` and is dropped
+instead of reaching `phy`.
+
+With the patch, when `lip->lip_host_type == LCP_ITF_HOST_TAP`,
+`lcp_itf_pair_add` also registers `ip4_punt_redirect_add_paths` for
+`lip->lip_host_sw_if_index` redirecting to `lip->lip_phy_sw_if_index` with
+`FIB_ROUTE_PATH_DVR`, and `lcp_itf_pair_del` removes it with
+`ip4_punt_redirect_del (lip->lip_host_sw_if_index)`.
+
 ## Building and using it
 
 `Dockerfile` compiles the pinned v26.06 source with the root `*.patch` layer,
@@ -248,7 +266,7 @@ Every bundled binary component's licence and distribution clause (reviewed again
 
 | Component | Licence | Source archive | Distribution clause relied on |
 |-----------|---------|----------------|-------------------------------|
-| `vpp` (and Ze's patches `0098`–`0112`, `ze/0100`–`0105`, `vpp_plugins`, `vpp_crypto_engines`, `vpp_drivers`) | `Apache-2.0` | Not required | Apache-2.0 §4(a),(c): redistribute binary object form with a copy of the Licence (`licences/vpp-LICENSE`) and retain existing notices |
+| `vpp` (and Ze's patches `0098`–`0113`, `ze/0100`–`0105`, `vpp_plugins`, `vpp_crypto_engines`, `vpp_drivers`) | `Apache-2.0` | Not required | Apache-2.0 §4(a),(c): redistribute binary object form with a copy of the Licence (`licences/vpp-LICENSE`) and retain existing notices |
 | `dpdk` (`libdpdk.a` linked into `dpdk_plugin.so`) | `BSD-3-Clause` | Not required | BSD-3-Clause clauses 1–3: redistribute binaries reproducing copyright notice, conditions, and disclaimer (`licences/dpdk-LICENSE`) |
 | `libc6` (`libc.so.6`, `libm.so.6`, `ld-linux-x86-64.so.2`) | `LGPL-2.1-or-later` | `sources/glibc_*.orig.tar.xz` (+ `.debian.tar.xz`, `.dsc`) | LGPL-2.1 §4 / §6(a): binary redistribution accompanied by copyright notice (`licences/libc6-copyright`) and the complete corresponding machine-readable source code as release assets |
 | `libnl-3-200`, `libnl-route-3-200` (`libnl-3.so.200`, `libnl-route-3.so.200`) | `LGPL-2.1-only` | `sources/libnl3_*.orig.tar.gz` (+ `.debian.tar.xz`, `.dsc`) | LGPL-2.1 §4 / §6(a): binary shared-library redistribution with notice (`licences/libnl-3-200-copyright`, `licences/libnl-route-3-200-copyright`) and complete corresponding source archives |

@@ -1,0 +1,239 @@
+# Test: RSVP-TE bypass is refused on interface backend vpp across validate, doctor, start exclusion, and reload, while tunnel fast-reroute stays accepted.
+# Question: When a real ze daemon runs with `interface { backend vpp; }` and
+#           `rsvp-te { bypass ... }`, do `ze config validate`, `ze doctor config`,
+#           SIGHUP reload, and `ze start` + `show doctor | json` enforce
+#           `ze:backend "kernel"` on `/rsvp-te/bypass` while keeping
+#           `rsvp-te { tunnel ... fast-reroute { ... } }` active at startup and
+#           accepted on validate and reload?
+#           A unit test invokes `config.LoadConfig`, `config.LoadConfigForStart`,
+#           and `DoctorCheck` in an isolated registry; only the real `ze` binary
+#           exercises the compiled YANG schema, CLI validator, startup exclusion
+#           reporting to `show doctor | json`, and SIGHUP `Server.reloadConfig`
+#           with real `rsvp-te` and `vpp` plugins.
+# VALIDATES: spec-rsvpte-vpp-dataplane AC-1 and AC-2 -- `/rsvp-te/bypass` is
+#            refused at validate/doctor/reload with `kernel` and excluded alone
+#            at `ze start` under `doctor-dataplane-mismatch`, while `rsvp-te
+#            tunnel ... fast-reroute` remains accepted on `vpp` and `rsvp-te
+#            bypass` remains accepted on `kernel`.
+# PREVENTS: unroutable facility-backup bypass contexts slipping past daemon
+#           validate/reload on VPP, or start-time exclusion dropping healthy
+#           `rsvp-te` tunnels on VPP.
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=60s
+
+tmpfs=vpp-bypass.conf:refused=config-plugin-verify:terminator=EOF_VPP_BYPASS
+vpp {
+	enabled false;
+}
+interface {
+	backend vpp;
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	tunnel t1 {
+		destination 10.0.0.9;
+		tunnel-id 1;
+		explicit-route 1 {
+			address 10.0.0.5/32;
+		}
+		fast-reroute {
+			backup facility;
+			node-protection false;
+		}
+	}
+	bypass bp1 {
+		merge-point 10.0.0.5;
+		explicit-route 1 {
+			address 10.1.0.5/32;
+		}
+	}
+}
+EOF_VPP_BYPASS
+
+tmpfs=vpp-frr-ok.conf:terminator=EOF_VPP_FRR_OK
+vpp {
+	enabled false;
+}
+interface {
+	backend vpp;
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	tunnel t1 {
+		destination 10.0.0.9;
+		tunnel-id 1;
+		explicit-route 1 {
+			address 10.0.0.5/32;
+		}
+		fast-reroute {
+			backup facility;
+			node-protection true;
+		}
+	}
+}
+EOF_VPP_FRR_OK
+
+tmpfs=kernel-bypass-ok.conf:terminator=EOF_KERNEL_BYPASS_OK
+interface {
+	backend kernel;
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	bypass bp1 {
+		merge-point 10.0.0.5;
+		explicit-route 1 {
+			address 10.1.0.5/32;
+		}
+	}
+}
+EOF_KERNEL_BYPASS_OK
+
+stdin=ze-bgp:refused=config-plugin-verify:terminator=EOF_CONF
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+vpp {
+	enabled false;
+}
+interface {
+	backend vpp;
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	tunnel t1 {
+		destination 10.0.0.9;
+		tunnel-id 1;
+		explicit-route 1 {
+			address 10.0.0.5/32;
+		}
+		fast-reroute {
+			backup facility;
+			node-protection false;
+		}
+	}
+	bypass bp1 {
+		merge-point 10.0.0.5;
+		explicit-route 1 {
+			address 10.1.0.5/32;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=vpp-bypass-reload.conf:refused=config-plugin-verify:terminator=EOF_VPP_BYPASS_RELOAD
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+vpp {
+	enabled false;
+}
+interface {
+	backend vpp;
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	tunnel t1 {
+		destination 10.0.0.9;
+		tunnel-id 1;
+		explicit-route 1 {
+			address 10.0.0.5/32;
+		}
+		fast-reroute {
+			backup facility;
+			node-protection false;
+		}
+	}
+	bypass bp2 {
+		merge-point 10.0.0.6;
+		explicit-route 1 {
+			address 10.1.0.6/32;
+		}
+	}
+}
+EOF_VPP_BYPASS_RELOAD
+
+tmpfs=vpp-frr-reload-ok.conf:terminator=EOF_VPP_FRR_RELOAD_OK
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+system {
+	log {
+		level debug;
+	}
+}
+vpp {
+	enabled false;
+}
+interface {
+	backend vpp;
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	tunnel t1 {
+		destination 10.0.0.9;
+		tunnel-id 1;
+		explicit-route 1 {
+			address 10.0.0.5/32;
+		}
+		fast-reroute {
+			backup facility;
+			node-protection true;
+		}
+	}
+}
+EOF_VPP_FRR_RELOAD_OK
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+has show doctor | json => "doctor-dataplane-mismatch"
+has show doctor | json => /rsvp-te/bypass/bp1
+has show rsvp-te tunnel | json => "10.0.0.9"
+lacks show rsvp-te fast-reroute | json => "bypass"
+say RSVPTE-VPP-BYPASS: start excluded bypass and kept tunnel
+reload vpp-bypass-reload.conf
+has show system reload | status => "last-outcome":"failed"
+say RSVPTE-VPP-BYPASS: reload refused bypass on vpp
+reload vpp-frr-reload-ok.conf
+has show system reload | status => "last-outcome":"applied"
+say RSVPTE-VPP-BYPASS: valid reload with tunnel fast-reroute applied
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze config validate vpp-bypass.conf:exit=1
+expect=stdout:contains=/rsvp-te/bypass/bp1
+expect=stdout:contains=supported: kernel
+expect=stdout:contains=set interface backend kernel
+
+cmd=foreground:seq=2:exec=ze doctor config vpp-bypass.conf | json:exit=1
+expect=stdout:contains=doctor-dataplane-mismatch
+expect=stdout:contains=/rsvp-te/bypass/bp1
+
+cmd=foreground:seq=3:exec=ze config validate vpp-frr-ok.conf:exit=0
+
+cmd=foreground:seq=4:exec=ze config validate kernel-bypass-ok.conf:exit=0
+
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=45s
+expect=exit:code=0
+expect=stderr:contains=code=doctor-dataplane-mismatch
+expect=stderr:contains=/rsvp-te/bypass/bp1
+expect=stderr:contains=reload error:
+expect=stderr:contains=/rsvp-te/bypass/bp2
+expect=stderr:contains=RSVPTE-VPP-BYPASS: start excluded bypass and kept tunnel
+expect=stderr:contains=RSVPTE-VPP-BYPASS: reload refused bypass on vpp
+expect=stderr:contains=RSVPTE-VPP-BYPASS: valid reload with tunnel fast-reroute applied
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=panic

@@ -1,0 +1,55 @@
+From: Ze contributors
+Subject: [PATCH] linux-cp: redirect host TAP ip4-punt packets to phy
+
+Type: fix
+
+In VPP v26.06, lcp_itf_pair_add (src/plugins/linux-cp/lcp_interface.c)
+enables linux-cp-xc-ip4 on ip4-unicast of LCP host TAPs and calls
+ip4_punt_redirect_add_paths only on the paired physical interface
+(phy -> host), leaving the host TAP (host -> phy) without an ip4-punt
+redirect.
+
+When Linux transmits an IPv4 packet carrying IP options (ihl != 5), such as
+RFC 2205 / RFC 3209 RSVP PATH/PathTear messages carrying the Router Alert
+option (0x94), onto the LCP TAP interface, ip4-input diverts the packet to
+ip4-options -> ip4-punt before ip4-unicast, bypassing linux-cp-xc-ip4 so VPP
+counts punt drops on the TAP and never forwards the packet out phy.
+
+Add an ip4_punt_redirect_add_paths rule from lip->lip_host_sw_if_index to
+lip->lip_phy_sw_if_index (reusing rpaths with FIB_ROUTE_PATH_DVR) when
+lip->lip_host_type == LCP_ITF_HOST_TAP, and remove it in lcp_itf_pair_del
+via ip4_punt_redirect_del (lip->lip_host_sw_if_index).
+
+This change is released under the Apache License, Version 2.0, the licence
+of the VPP code it modifies (LICENSE in this directory).
+
+Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980b
+(tag v26.06).
+
+diff --git a/src/plugins/linux-cp/lcp_interface.c b/src/plugins/linux-cp/lcp_interface.c
+--- a/src/plugins/linux-cp/lcp_interface.c
++++ b/src/plugins/linux-cp/lcp_interface.c
+@@ -309,6 +309,13 @@ lcp_itf_pair_add (u32 host_sw_if_index, u32 phy_sw_if_index, u8 *host_name,
+   rpaths[0].frp_proto = DPO_PROTO_IP6;
+ 
+   ip6_punt_redirect_add_paths (lip->lip_phy_sw_if_index, rpaths);
++
++  if (lip->lip_host_type == LCP_ITF_HOST_TAP)
++    {
++      rpaths[0].frp_proto = DPO_PROTO_IP4;
++      rpaths[0].frp_sw_if_index = lip->lip_phy_sw_if_index;
++      ip4_punt_redirect_add_paths (lip->lip_host_sw_if_index, rpaths);
++    }
+ 
+   vec_free (rpaths);
+ 
+@@ -442,7 +449,9 @@ lcp_itf_pair_del (u32 phy_sw_if_index)
+   lcp_itf_unset_adjs (lip);
+ 
+   ip4_punt_redirect_del (lip->lip_phy_sw_if_index);
+   ip6_punt_redirect_del (lip->lip_phy_sw_if_index);
++  if (lip->lip_host_type == LCP_ITF_HOST_TAP)
++    ip4_punt_redirect_del (lip->lip_host_sw_if_index);
+ 
+   /* disable ARP feature node for broadcast interfaces */
+   if (lip->lip_host_type != LCP_ITF_HOST_TUN)
