@@ -160,30 +160,13 @@ func ownedRouteKey(prefix string, tableID uint32) (*netlink.Route, error) {
 // do not count it as a route they removed.
 func delOwnedRoute(h netlinkHandle, route *netlink.Route) (bool, error) {
 	err := h.RouteDel(route)
-	if isMissingTableOrDevice(err) {
+	if errors.Is(err, unix.ESRCH) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
 	return true, nil
-}
-
-func isPlatformMissingTableOrDevice(err error) bool {
-	if errors.Is(err, unix.ESRCH) {
-		return true
-	}
-	if errors.Is(err, unix.ENODEV) {
-		return true
-	}
-	if errors.Is(err, unix.ENXIO) {
-		return true
-	}
-	if _, linkMissing := errors.AsType[netlink.LinkNotFoundError](err); linkMissing {
-		return true
-	}
-	_, linkPtrMissing := errors.AsType[*netlink.LinkNotFoundError](err)
-	return linkPtrMissing
 }
 
 func (n *netlinkBackend) replaceRoute(prefix, nextHop string) error {
@@ -248,7 +231,7 @@ func (n *netlinkBackend) replaceOwnedRoute(route *netlink.Route) error {
 			continue
 		}
 		err := n.handle.RouteDel(&current[i])
-		if isMissingTableOrDevice(err) {
+		if errors.Is(err, unix.ESRCH) {
 			continue
 		}
 		if err != nil {
