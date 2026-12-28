@@ -757,7 +757,11 @@ Everything is read from the tree the script produces. The manifest of published
 pages is read only when a page may be owed or is named, and a manifest that
 cannot be read answers exit 3, never "no page owed". A declaration that does
 not parse is refused, because its pages are unknown.
+With `ZE_REPLAY=1`, `TestReplayNewsGate` (`internal/le/commit/newsreplay_test.go`)
+replays both the command/setting check and closure owed-page counts over landed
+history since 2026-11-25.
 <!-- source: internal/le/commit/newsowed.go -- newsOwedPages, newsReach.owed, newsCheckedPages, newsDeclinedNaming, newsOwedText -->
+<!-- source: internal/le/commit/newsreplay_test.go -- TestReplayNewsGate, reportClosureOwedPages -->
 <!-- source: internal/le/commit/newspages.go -- newsPageAnswers, newsClosurePagesProblem, newsFeatureProblem, newsPagesProblems -->
 
 A closure's report carries a `site=` line: how many operator-visible changes

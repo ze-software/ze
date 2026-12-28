@@ -452,8 +452,12 @@ from the union of `// Design:` headers and `<!-- source: -->` anchors.
 The check also judges the anchors of the website's own pages: every `.md` and
 `.html` file under `website/`, the comparison pages included, except
 `website/AI.md`, `website/changes/`, `website/blog/`, `website/talks/` and
-`website/assets/`. A stale path or an undeclared symbol there is a finding like
-any other. The report counts these pages and their links on a line of their own.
+`website/assets/`. Index, contributor, license, reference, and style pages that
+state no Ze behavior carry no `<!-- source: -->` link, and `drawnPage`
+templates under `website/pages/` (`internal/le/site/drawn.go`) follow their
+own template shell rather than Markdown/authored source stripping. A stale path
+or an undeclared symbol in an anchored page is a finding like any other. The
+report counts these pages and their links on a line of their own.
 
 They are a second population, and the first never holds them. A link on a
 website page does not put that page in the two indexes, does not count as

@@ -2009,13 +2009,15 @@ trailer. The reason names each YANG module and Go package whose settings or
 commands the spec's work changed, and one that leaves a name out is refused with
 the names. Carrying both a fragment and a reason is refused. A fragment also
 answers for each published page that describes the change and that the work left
-alone: `checked` names the ones somebody read and found still right. A fragment's presence is never read as
+alone: `checked` names the ones somebody read and found still right, and commit B
+prints `site=`, `pages=`, and `wiki=` summaries for the reviewer. A fragment's presence is never read as
 proof that a spec closed: closure is still the removed spec. The fragment
 format is `website/changes/fragments/README.md`, and the refusal is in
 `docs/contributing/committing.md`.
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentRefusal -->
 <!-- source: internal/le/commit/newssurface.go -- newsClosureReasonProblem -->
 <!-- source: internal/le/commit/newsowed.go -- newsOwedPages -->
+<!-- source: internal/le/commit/newsreport.go -- newsClosureReports -->
 
 Forcing the deletion of a spec that was never committed discards the uncommitted
 edits silently. Commit the spec first, always.

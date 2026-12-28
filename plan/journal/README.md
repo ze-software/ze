@@ -63,6 +63,7 @@ spec's fix is covered by the spec's own fragment at closure instead.
 fix changes a command or a setting (`docs/contributing/committing.md`). A fix
 that operators see in any other way owes the fragment too, and no check asks
 for that one.
+<!-- source: internal/le/commit/newssurface.go -- newsDirectFix, newsChangeNameProblem -->
 
 ## Owned rows
 

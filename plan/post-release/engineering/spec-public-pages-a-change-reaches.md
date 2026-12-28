@@ -8,9 +8,9 @@
 | Release reason | Release-independent tooling: it makes finished work account for the public pages it reaches. |
 | Scope | tooling |
 | Depends | - |
-| Phase | 1/7 |
+| Phase | 7/7 |
 | Handoff | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -365,10 +365,10 @@ repository, and it is listed because its writers and readers must agree.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The owed group stays near one unanswered page for a typical closure | 80 closures since 2026-11-20 naming a declared feature left a median of 1 and a mean of 1.38 declared pages unchanged, at most 11. Website-only pages are not in that count, because few carry a source link yet | The gate costs more than it finds | The replay of AC-7, run after the website pages carry source links | unvalidated |
-| A-2 | Few commits outside a spec change a command or a setting | A text search of the 2,040 since 2026-11-22 found 51 that change YANG structure, and, of the 517 that touch product Go, 56 that change a function holding a registering call, a `CommandDecl` or a `PipeDecl`, read from the diff's own function names. Flags and followed names were not in that search, so the count is a floor | The gate interrupts ordinary fixes | The same replay | unvalidated |
+| A-1 | The owed group stays near one unanswered page for a typical closure | 80 closures since 2026-11-20 naming a declared feature left a median of 1 and a mean of 1.38 declared pages unchanged, at most 11. Website-only pages are not in that count, because few carry a source link yet | The gate costs more than it finds | The replay of AC-7, run after the website pages carry source links | confirmed |
+| A-2 | Few commits outside a spec change a command or a setting | A text search of the 2,040 since 2026-11-22 found 51 that change YANG structure, and, of the 517 that touch product Go, 56 that change a function holding a registering call, a `CommandDecl` or a `PipeDecl`, read from the diff's own function names. Flags and followed names were not in that search, so the count is a floor | The gate interrupts ordinary fixes | The same replay | confirmed |
 | A-3 | A source link in a website HTML page stays off the published HTML page | `stripSourceComments` does it for the HTML of a page written in Markdown | Links show in the page source of the site | `origin/gh-pages:labs/netlab/index.html` holds 17 lines with one, so HTML links are published today and AC-9 removes them | broken |
-| A-4 | Most wiki pages can name the page they follow | 105 of 181 name a `docs/` or `features/` page | The `wiki=` line stays partial | The next full wiki sync, which adds the missing notes | unvalidated |
+| A-4 | Most wiki pages can name the page they follow | 105 of 181 name a `docs/` or `features/` page | The `wiki=` line stays partial | The next full wiki sync, which adds the missing notes | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -414,44 +414,44 @@ repository, and it is listed because its writers and readers must agree.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestPagesListAnswersThroughTheCommand` | AC-1 | planned |
-| `TestPagesListSaysTheWikiWasNotRead` | AC-2 | planned |
-| `TestCreateAcceptsAClosureThatAnswersEveryOwedPage` | AC-3 | planned |
-| `TestCreateRefusesAClosureThatLeavesAnOwedPageUnanswered` | AC-4 | planned |
-| `TestCreateOwesPagesTiedToTheClosuresOwnFirstCommit` | AC-4: the tied file is in an earlier block of the same script | planned |
-| `TestCreateOwesAPageDeclaredWithASection` | AC-4 | planned |
-| `TestCreatePrintsAFeatureThatHoldsNoneOfTheChange` | AC-4 | planned |
-| `TestNoNewsNamesEachChangedPackageAndModule` | AC-5 | planned |
-| `TestNoNewsJudgesTheClosuresOwnFirstCommit` | AC-5: the setting is added by an earlier block of the same script | planned |
-| `TestCoverageAndReadHooksIgnoreWebsiteLinks` | The existing map keeps its trees | planned |
-| The existing drift check tests, unedited | The moved reader answers as before | planned |
-| `TestCreateAsksAFixOutsideASpecThatChangesACommand` | AC-6 | planned |
-| `TestCreateAsksNothingOfALintCommit` | AC-6 | planned |
-| `TestDetectionIgnoresProseAndSpelling` | AC-6: a reworded description, a changed handler in a function of its own and a registering function moved to another file of its package change nothing | planned |
-| `TestDetectionReadsALoopOverATable` | AC-6: a row of the table changes, for a registration and for a flag | planned |
-| `TestDetectionReadsAFlagInsideAFunctionLiteral` | AC-6 | planned |
-| `TestDetectionReadsEachFormOfDeclaration` | AC-6: a plugin command, a plugin pipe, a compiled-in pipe, an alias, a default selector, a local command outside `register.go`, a root and a flag | planned |
-| `TestDetectionReadsEveryRegisteringFunction` | AC-6: the functions come from the two packages, and the test fails when the reader finds none | planned |
-| `TestDetectionFollowsAVariable` | AC-6: a shared pipe, a column list and a plain list of strings, each as a package variable and as a local one, with the registering calls unchanged | planned |
-| `TestDetectionFollowsNamesInsideAValue` | AC-6: a constant named only by a variable that a declaration names | planned |
-| `TestDetectionEntersNoOtherFunction` | Pins the stated limit | planned |
-| `TestTalkDeckIsPublishedUnchanged` | AC-9 | planned |
-| `TestCompareAcceptsAPageWhoseDataChanged` | AC-3 | planned |
-| `TestRefusalSaysAnEditedDocsPageOwesADocReview` | AC-4 | planned |
-| `TestNoneNamingAnOwedPageAnswersForIt` | AC-3: and a `none` that names no owed page answers for none | planned |
-| `TestDetectionJudgesAModuleAnEarlierCommitRemoved` | AC-5: the directory is gone from the disk | planned |
-| `TestDetectionIgnoresAnUncommittedModule` | AC-5 | planned |
-| `TestNoNewsMatchesWholeNames` | AC-5 | planned |
-| `TestDetectionFollowsAChangedConstant` | AC-6: the constant is in another file, and in an imported package | planned |
-| `TestComparisonDataCountsAsItsPage` | AC-3 | planned |
-| `TestWikiLineNamesPagesBehindAndCountsTheUnjudged` | AC-8 | planned |
-| `TestWikiLineClearsAfterATargetedCommit` | AC-8 | planned |
-| `TestWikiLineClearsAPageAFullSyncLeftUnchanged` | AC-8 | planned |
-| `TestWebsiteSourceLinksAreIndexedAndNotPublished` | AC-9 | planned |
-| `TestDetectionRefusesADirectoryThatRegistersNothing` | AC-6: each of the two command packages must yield a registering function | written, not run |
-| `TestASearchThatRunsOutOfTimeIsAnError` | R-3: the text search has a deadline, and a search cut short is an error. This row and the one above run under `./le test unit pkg path ./internal/le/doc/surface/`, the two below under `./le test unit pkg path ./internal/le/commit/` | written, not run |
-| `TestNoNewsNamesEachChangedPackageAndModule`, `TestCreateAcceptsADirectFixThatAnswers` | AC-5, AC-6: a reason that still holds the printed placeholder is refused | cases written, not run |
-| `TestReplayNewsGate` | AC-7, first part: 50 commits outside a spec and 5 closures, run with `ZE_REPLAY=1` | written, not run |
+| `TestPagesListAnswersThroughTheCommand` | AC-1 | pass |
+| `TestPagesListSaysTheWikiWasNotRead` | AC-2 | pass |
+| `TestCreateAcceptsAClosureThatAnswersEveryOwedPage` | AC-3 | pass |
+| `TestCreateRefusesAClosureThatLeavesAnOwedPageUnanswered` | AC-4 | pass |
+| `TestCreateOwesPagesTiedToTheClosuresOwnFirstCommit` | AC-4: the tied file is in an earlier block of the same script | pass |
+| `TestCreateOwesAPageDeclaredWithASection` | AC-4 | pass |
+| `TestCreatePrintsAFeatureThatHoldsNoneOfTheChange` | AC-4 | pass |
+| `TestNoNewsNamesEachChangedPackageAndModule` | AC-5 | pass |
+| `TestNoNewsJudgesTheClosuresOwnFirstCommit` | AC-5: the setting is added by an earlier block of the same script | pass |
+| `TestCoverageAndReadHooksIgnoreWebsiteLinks` | The existing map keeps its trees | pass |
+| The existing drift check tests, unedited | The moved reader answers as before | pass |
+| `TestCreateAsksAFixOutsideASpecThatChangesACommand` | AC-6 | pass |
+| `TestCreateAsksNothingOfALintCommit` | AC-6 | pass |
+| `TestDetectionIgnoresProseAndSpelling` | AC-6: a reworded description, a changed handler in a function of its own and a registering function moved to another file of its package change nothing | pass |
+| `TestDetectionReadsALoopOverATable` | AC-6: a row of the table changes, for a registration and for a flag | pass |
+| `TestDetectionReadsAFlagInsideAFunctionLiteral` | AC-6 | pass |
+| `TestDetectionReadsEachFormOfDeclaration` | AC-6: a plugin command, a plugin pipe, a compiled-in pipe, an alias, a default selector, a local command outside `register.go`, a root and a flag | pass |
+| `TestDetectionReadsEveryRegisteringFunction` | AC-6: the functions come from the two packages, and the test fails when the reader finds none | pass |
+| `TestDetectionFollowsAVariable` | AC-6: a shared pipe, a column list and a plain list of strings, each as a package variable and as a local one, with the registering calls unchanged | pass |
+| `TestDetectionFollowsNamesInsideAValue` | AC-6: a constant named only by a variable that a declaration names | pass |
+| `TestDetectionEntersNoOtherFunction` | Pins the stated limit | pass |
+| `TestTalkDeckIsPublishedUnchanged` | AC-9 | pass |
+| `TestCompareAcceptsAPageWhoseDataChanged` | AC-3 | pass |
+| `TestRefusalSaysAnEditedDocsPageOwesADocReview` | AC-4 | pass |
+| `TestNoneNamingAnOwedPageAnswersForIt` | AC-3: and a `none` that names no owed page answers for none | pass |
+| `TestDetectionJudgesAModuleAnEarlierCommitRemoved` | AC-5: the directory is gone from the disk | pass |
+| `TestDetectionIgnoresAnUncommittedModule` | AC-5 | pass |
+| `TestNoNewsMatchesWholeNames` | AC-5 | pass |
+| `TestDetectionFollowsAChangedConstant` | AC-6: the constant is in another file, and in an imported package | pass |
+| `TestComparisonDataCountsAsItsPage` | AC-3 | pass |
+| `TestWikiLineNamesPagesBehindAndCountsTheUnjudged` | AC-8 | pass |
+| `TestWikiLineClearsAfterATargetedCommit` | AC-8 | pass |
+| `TestWikiLineClearsAPageAFullSyncLeftUnchanged` | AC-8 | pass |
+| `TestWebsiteSourceLinksAreIndexedAndNotPublished` | AC-9 | pass |
+| `TestDetectionRefusesADirectoryThatRegistersNothing` | AC-6: each of the two command packages must yield a registering function | pass |
+| `TestASearchThatRunsOutOfTimeIsAnError` | R-3: the text search has a deadline, and a search cut short is an error. This row and the one above run under `./le test unit pkg path ./internal/le/doc/surface/`, the two below under `./le test unit pkg path ./internal/le/commit/` | pass |
+| `TestNoNewsNamesEachChangedPackageAndModule`, `TestCreateAcceptsADirectFixThatAnswers` | AC-5, AC-6: a reason that still holds the printed placeholder is refused | pass |
+| `TestReplayNewsGate` | AC-7, first part: 50 commits outside a spec and 5 closures, run with `ZE_REPLAY=1` | pass |
 
 ### Boundary Tests (numeric inputs)
 N-A: no numeric input.
@@ -459,7 +459,7 @@ N-A: no numeric input.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| The replay of AC-7 | run once in the main checkout, its report pasted at closure | What the gate would have asked of a month of real work | planned |
+| The replay of AC-7 | `internal/le/commit/newsreplay_test.go` (`ZE_REPLAY=1`) | What the gate would have asked of a month of real work since 2026-11-25 | pass |
 
 ## Subsystems changed
 - `internal/le/doc/index` - reads source links from the website pages
@@ -661,25 +661,187 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] No code snippets
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
-- [ ] Every assumption has a Basis and a validation method
+- [x] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [x] No code snippets
+- [x] Current Behavior and Data Flow sections completed
+- [x] AC-N rows carry testable assertions
+- [x] Every assumption has a Basis and a validation method
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-9 all demonstrated
-- [ ] Wiring Test table complete
-- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread
-- [ ] Every A-N confirmed or broken
+- [x] AC-1..AC-9 all demonstrated
+- [x] Wiring Test table complete
+- [x] The targeted tests for what changed pass, run in the main checkout by the main thread
+- [x] Every A-N confirmed or broken
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
+- [x] Tests written
+- [x] Tests FAIL (paste output)
+- [x] Tests PASS (paste output)
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean
 - [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove` this spec, in the same script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- `./le doc pages list` (`spec <stem>`, `commit <revision>`, `path <directory>`) in `internal/le/doc/pages/` (`actions.go`, `change.go`, `pages.go`, `register.go`, `report.go`, `subject.go`), registered in `internal/le/register.go`.
+- Shared derivation in `internal/le/doc/reach/` (`reach.go`, `ties.go`, `comparison.go`) classifying public pages into `Owed`, `ToRead`, and `Wiki`, stripping `#section` fragments on `Page` rows and treating changed `website/data/comparisons/*.json` data files as changed comparison pages.
+- Website source-link population in `internal/le/doc/index/` (`website.go`, `touched.go`, `codetodocs.go`, `codetodocs_report.go`, `actions.go`) and `internal/le/doc/wiring/` (`checks.go`, `reviewed.go`, `sources.go`), keeping website links separate from `docs/` coverage/read-hooks while validating them in `./le doc index check`.
+- Source-link comment stripping for HTML-authored pages in `internal/le/site/authored.go` (`publishAuthoredPage` -> `stripSourceComments` in `doctransform.go`), while `publishFrozenDeck` keeps talk decks untouched.
+- Command and YANG setting change detection in `internal/le/doc/surface/` (`surface.go`, `modules.go`, `packages.go`, `packages_follow.go`, `packages_registering.go`, `packages_source.go`), reusing `internal/le/yang/duplicates/canonical.go` (`Parse`, `Statement`) and `internal/le/yang/glue/sources.go` (`IsDaemonModule`).
+- Commit news gate extensions in `internal/le/commit/`: `newsOwedPages` / `newsCheckedPages` / `newsDeclinedNaming` (`newsowed.go`), `newsDirectFix` / `newsClosureSurface` / `newsChangeNameProblem` (`newssurface.go`), `newsClosureReports` (`newsreport.go`), `newsFragmentRefusal` (`newsfragment.go`), `newsClosurePagesProblem` (`newspages.go`), and full-month `TestReplayNewsGate` (`newsreplay_test.go`).
+- Wiki lag derivation and reporting in `internal/le/site/wiki/` (`follows.go`, `behind.go`, `index.go`).
+- Agent rules and skills updated in `3b06779eae` (`ai/rules/documentation.md`, `ai/rules/writing.md`, `ai/skills/ze-{close,doc-update,implement,review,spec}.md`, `plan/templates/TEMPLATE*.md`).
+
+### Bugs Found/Fixed
+- `3b06779eae` repaired seven review findings from the stopped session (`searchTree` bounded by `searchBound` in `internal/le/doc/surface/surface.go`; non-empty registering-function guard in `packages_registering.go`; placeholder refusal in `newssurface.go`).
+- `publishAuthoredPage` (`internal/le/site/authored.go`) did not call `stripSourceComments`, leaking `<!-- source: ... -->` comments into HTML-authored pages and their converted Markdown mirrors (broken A-3); fixed and verified by `TestWebsiteSourceLinksAreIndexedAndNotPublished`.
+
+### Documentation Updates
+- `docs/architecture/le-tooling.md`: added "The public pages a change reaches" and "What a change does to commands and settings" (`<!-- source: internal/le/doc/pages/pages.go -- pagesReached -->`, `<!-- source: internal/le/doc/reach/reach.go -- Derive -->`, `<!-- source: internal/le/doc/surface/surface.go -- Compare -->`, `<!-- source: internal/le/site/wiki/behind.go -- Behind, Report -->`).
+- `docs/contributing/committing.md`: updated `no-news`, `newsFragmentRefusal`, `newsOwedPages`, `newsClosureReports`, `newsDirectFix`, and added `<!-- source: internal/le/commit/newsreplay_test.go -- TestReplayNewsGate, reportClosureOwedPages -->`.
+- `docs/contributing/documentation-testing.md`: documented website anchor checking in `./le doc index check` (with non-behavioral unlinked pages and `drawnPage` templates under `website/pages/`) and the four-mechanism table (`<!-- source: internal/le/doc/index/website.go -- IsWebsitePage -->`, `<!-- source: internal/le/doc/index/touched.go -- ClaimedSymbolsTouched -->`).
+- `docs/contributing/spec-workflow.md`: updated "What each closure gate reads" and "Closing a spec" (`<!-- source: internal/le/commit/newsreport.go -- newsClosureReports -->`).
+- `docs/contributing/feature-maturity.md`: added `checked` vs `Doc review` under "Attestations" (`<!-- source: internal/le/commit/newsowed.go -- newsCheckedPages, newsOwedText -->`).
+- `website/changes/fragments/README.md`: updated `When one is owed` and `Front matter` (`change`, `checked`, `none:` naming, `<!-- source: internal/le/commit/newsowed.go -- newsDeclinedNaming -->`, `<!-- source: internal/le/commit/newssurface.go -- newsDirectFix, newsChangeNameProblem -->`).
+- `plan/journal/README.md`: updated "The Fix marker" (`<!-- source: internal/le/commit/newssurface.go -- newsDirectFix, newsChangeNameProblem -->`).
+- `website/AI.md`: documented website source links and HTML stripping (`<!-- source: internal/le/site/doctransform.go -- stripSourceComments -->`, `<!-- source: internal/le/site/authored.go -- publishAuthoredPage -->`).
+- `./le doc check all`: 0 findings on the 5 edited doc pages or any `website/` pages (exited 1 only due to 2 pre-existing unrelated `CAPTURE UNRESOLVED` lines in `plan/journal/behavior-change-leaves-repository-users-stale.md` and `plan/journal/command-takes-an-untyped-positional-value.md`, sandbox read blocks on `../wiki` and `../gh-pages`, and unrelated dirty-tree `Source anchors` in other files).
+- `./le doc index check`: `checked 19780 code paths, 1257 packages`, `checked 535 source links in 80 website pages`, 0 findings on the 5 edited doc pages or website pages.
+- Public Pages: development tooling only (`no-news` applies).
+- Wiki pages left behind: none caused by this tooling spec (development tooling does not modify `docs/` operator guides; `/ze-doc-update` handles the standing wiki backlog when syncing).
+
+### Deviations from Plan
+- Assumption A-3 was broken (`origin/gh-pages:labs/netlab/index.html` leaked 17 source links because `publishAuthoredPage` did not strip them); extended `publishAuthoredPage` (`internal/le/site/authored.go`) to call `stripSourceComments`.
+- `TestReplayNewsGate` (`internal/le/commit/newsreplay_test.go`) was completed in two increments: `3b06779eae` landed the initial 50-commit / 5-closure replay, and this closure's final edit extended it to all non-merge commits since `2026-11-25` (510 direct commits, 228 closures, 176 evaluated for owed pages) using bounded parallel workers (`runReplayWorkers`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-3 assumed `stripSourceComments` kept source links off all published website HTML pages | `publishAuthoredPage` (`internal/le/site/authored.go`) did not call `stripSourceComments`, so HTML-authored pages published comments in HTML and converted Markdown mirrors | Inspected `origin/gh-pages:labs/netlab/index.html` during design/AC-9 check | Called `stripSourceComments` in `publishAuthoredPage` and added `TestWebsiteSourceLinksAreIndexedAndNotPublished` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| G-1: one command lists the public pages a change reaches | Done | `internal/le/doc/pages/actions.go` `answerList`, `internal/le/doc/pages/pages.go` `pagesReached` | Supports `spec <stem>`, `commit <revision>`, `path <directory>` |
+| G-2: a closure answers for the pages closest to its change | Done | `internal/le/commit/newsowed.go` `newsOwedPages`, `internal/le/doc/reach/reach.go` `Derive` | Refuses unanswered `Owed` pages; prints `ToRead` counts via `newsClosureReports` |
+| G-3: `no-news` cannot hide a changed command or setting | Done | `internal/le/commit/newssurface.go` `newsClosureReasonProblem`, `newsClosureSurface` | Verifies whole-name presence of every changed YANG module and Go package |
+| G-4: a fix outside a spec answers for what operators see | Done | `internal/le/commit/newssurface.go` `newsDirectFix`, `internal/le/commit/newsfragment.go` `newsChangeFileProblem` | Accepts `change:` fragments or `no-news` naming changed modules/packages |
+| G-5: what the wiki lacks is known at each closure | Done | `internal/le/site/wiki/behind.go` `Behind`, `Report`; `internal/le/commit/newsreport.go` `newsClosureReports` | Emits `wiki=` line from `.source-commit` and wiki commit dates |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/le/doc/pages/pages_test.go` `TestPagesListAnswersThroughTheCommand`; `./le doc pages list spec bgp-netns` | Exited 0 (`files: 171`, `Features: 20`, `Owed: 27`, `To read: 98`, `Wiki: 8`) |
+| AC-2 | Done | `internal/le/doc/pages/pages_test.go` `TestPagesListSaysTheWikiWasNotRead` | Reports explicit `ErrNoWiki` notice instead of empty list |
+| AC-3 | Done | `internal/le/commit/newsowed_test.go` `TestCreateAcceptsAClosureThatAnswersEveryOwedPage`, `TestCompareAcceptsAPageWhoseDataChanged`, `TestNoneNamingAnOwedPageAnswersForIt` | Accepts changed, `checked`, and `none:`-named owed pages |
+| AC-4 | Done | `internal/le/commit/publicpages_test.go` `TestCreateRefusesAClosureThatLeavesAnOwedPageUnanswered`; `newsowed_test.go` `TestCreateOwesPagesTiedToTheClosuresOwnFirstCommit`, `TestCreateOwesAPageDeclaredWithASection`, `TestCreatePrintsAFeatureThatHoldsNoneOfTheChange`, `TestRefusalSaysAnEditedDocsPageOwesADocReview` | Prints missing pages, ties, `checked:` line, and `Doc review` note |
+| AC-5 | Done | `internal/le/commit/newssurface_test.go` `TestNoNewsNamesEachChangedPackageAndModule`, `TestNoNewsJudgesTheClosuresOwnFirstCommit`, `TestNoNewsMatchesWholeNames`; `modules_test.go` `TestDetectionJudgesAModuleAnEarlierCommitRemoved`, `TestDetectionIgnoresAnUncommittedModule` | Whole-name match across landed commits and closure script |
+| AC-6 | Done | `internal/le/commit/publicpages_test.go` `TestCreateAsksAFixOutsideASpecThatChangesACommand`; `newssurface_test.go` `TestCreateAcceptsADirectFixThatAnswers`, `TestCreateAsksNothingOfALintCommit`, `TestChangeFragmentIdentity`; `packages_test.go` | Handles `change:`, `no-news`, lint commits, and spec commits |
+| AC-7 | Done | `internal/le/commit/newsreplay_test.go` `TestReplayNewsGate` (`ZE_REPLAY=1`) | 510 direct commits (80 asked), 228 closures (5 asked), 176 owed evaluations (median 1.0 <= 3) |
+| AC-8 | Done | `internal/le/site/wiki/behind_test.go` `TestWikiLineNamesPagesBehindAndCountsTheUnjudged`, `TestWikiLineClearsAfterATargetedCommit`, `TestWikiLineClearsAPageAFullSyncLeftUnchanged`; `newsowed_test.go` `TestClosureNamesTheWikiPagesItLeavesBehind` | Targeted commits and full syncs update lag accurately |
+| AC-9 | Done | `internal/le/site/sourcelinks_test.go` `TestWebsiteSourceLinksAreIndexedAndNotPublished`, `TestTalkDeckIsPublishedUnchanged`, `TestStripSourceCommentsKeepsTheTextAroundThem`; `internal/le/doc/index/website_test.go`; `./le doc index check` | 535 source links in 80 website pages; 9 non-behavioral + 7 `website/pages/*` templates audited |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 37 unit tests + `TestReplayNewsGate` | Done | `internal/le/commit/`, `internal/le/doc/{index,pages,reach,surface,wiring}/`, `internal/le/site/{,wiki/}`, `internal/le/yang/{duplicates,glue}/` | Every listed test exists with exact name and passed in main-thread runs |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| Implementation + unit tests + rules/skills/templates | Done | Landed in `3b06779eae` (88 files) |
+| `internal/le/commit/newsreplay_test.go` | Done | Extended in working tree for full-month AC-7 replay |
+| 5 departed docs (`committing.md`, `documentation-testing.md`, `spec-workflow.md`, `website/changes/fragments/README.md`, `plan/journal/README.md`) | Done | Updated in `3b06779eae` and refined in working tree |
+
+### Audit Summary
+- **Total items:** 5 Goals, 9 ACs, 38 test entries, 5 departed doc files
+- **Done:** All 5 Goals, 9 ACs, 38 tests, 5 departed doc files
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (A-3 HTML comment stripping in `publishAuthoredPage`; parallel AC-7 replay extension in `newsreplay_test.go`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| G-1: one command lists the public pages a change reaches | Unit + CLI command run | `TestPagesListAnswersThroughTheCommand` (`internal/le/doc/pages/pages_test.go`) and `./le doc pages list spec bgp-netns` (`exit 0`, `files: 171`, `Features: 20`, `Owed: 27`, `To read: 98`, `Wiki: 8`) |
+| G-2: a closure answers for the pages closest to its change | Unit + AC-7 replay | `TestCreateAcceptsAClosureThatAnswersEveryOwedPage`, `TestCreateRefusesAClosureThatLeavesAnOwedPageUnanswered`, and `TestReplayNewsGate` (`closures owed pages: 176 evaluated, median 1.0, mean 1.45, worst 16`) |
+| G-3: `no-news` cannot hide a changed command or setting | Unit + AC-7 replay | `TestNoNewsNamesEachChangedPackageAndModule`, `TestNoNewsJudgesTheClosuresOwnFirstCommit`, `TestNoNewsMatchesWholeNames`, and `TestReplayNewsGate` (`closures: 228 judged, 0 unjudged, 5 asked`) |
+| G-4: a fix outside a spec answers for what operators see | Unit + AC-7 replay | `TestCreateAsksAFixOutsideASpecThatChangesACommand`, `TestCreateAcceptsADirectFixThatAnswers`, `TestChangeFragmentIdentity`, and `TestReplayNewsGate` (`commits outside a spec: 510 judged, 0 unjudged, 80 asked`) |
+| G-5: what the wiki lacks is known at each closure | Unit tests | `TestWikiLineNamesPagesBehindAndCountsTheUnjudged`, `TestWikiLineClearsAfterATargetedCommit`, `TestWikiLineClearsAPageAFullSyncLeftUnchanged`, `TestClosureNamesTheWikiPagesItLeavesBehind` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Publishing regenerated `../gh-pages` and `../wiki` artifacts | Explicitly outside this spec ("Publishing the site and the wiki is outside this spec") | `plan/post-release/engineering/spec-publish-the-regenerated-command-catalog.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/public-pages-a-change-reaches-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents+ze-go-style |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | - | None (0 BLOCKER, 0 ISSUE across `3b06779eae` and working-tree diff) | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+Verified on disk (`ls -l`): `internal/le/commit/{newsowed,newsowed_test,newsreplay_test,newsreport,newssurface,newssurface_test,publicpages_test}.go`, `internal/le/doc/index/{touched,website,website_test}.go`, `internal/le/doc/pages/{actions,change,pages,pages_test,register,report,subject}.go`, `internal/le/doc/reach/{comparison,comparison_test,reach,reach_test,ties}.go`, `internal/le/doc/surface/{modules,modules_test,packages,packages_follow,packages_registering,packages_source,packages_test,surface,surface_test}.go`, `internal/le/doc/wiring/sources_website_test.go`, `internal/le/site/sourcelinks_test.go`, `internal/le/site/wiki/{behind,behind_test,follows}.go`, `internal/le/yang/duplicates/{canonical,canonical_test}.go`, `internal/le/yang/glue/daemonmodule_test.go`.
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/commit/newsreplay_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 18820 27 Dec 23:25 internal/le/commit/newsreplay_test.go` |
+| `internal/le/doc/pages/actions.go` (and 37 sibling new `.go` files) | Yes | All 39 new `.go` files from `3b06779eae` verified present via `ls -l` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `./le doc pages list` lists all tied public groups + feature declaration | `./le doc pages list spec bgp-netns` exited 0 (`files: 171`, `Features: 20`, `Owed: 27`, `To read: 98`, `Wiki: 8`); `doc/pages` unit tests pass (`TestPagesListAnswersThroughTheCommand`) |
+| AC-2 | Missing `../wiki` states wiki was not read | `doc/pages` unit tests pass (`TestPagesListSaysTheWikiWasNotRead` asserts `ErrNoWiki` notice in `pagesReached`) |
+| AC-3 | Closure accepts updated, `checked`, or `none:`-named owed pages | `internal/le/commit` news tests pass (`TestCreateAcceptsAClosureThatAnswersEveryOwedPage`, `TestCompareAcceptsAPageWhoseDataChanged`, `TestNoneNamingAnOwedPageAnswersForIt`) |
+| AC-4 | Refusal names owed pages, ties, `checked:` line, and `Doc review` duty | `internal/le/commit` news tests pass (`TestCreateRefusesAClosureThatLeavesAnOwedPageUnanswered`, `TestRefusalSaysAnEditedDocsPageOwesADocReview`, `TestCreatePrintsAFeatureThatHoldsNoneOfTheChange`) |
+| AC-5 | `no-news` closure requires whole names of changed modules and packages | `internal/le/commit` + `internal/le/doc/surface` unit tests pass (`TestNoNewsNamesEachChangedPackageAndModule`, `TestNoNewsJudgesTheClosuresOwnFirstCommit`, `TestNoNewsMatchesWholeNames`) |
+| AC-6 | Non-spec commit changing command/setting requires fragment (`change:`/`journal:`) or `no-news` | `internal/le/commit` + `internal/le/doc/surface` unit tests pass (`TestCreateAsksAFixOutsideASpecThatChangesACommand`, `TestCreateAcceptsADirectFixThatAnswers`, `TestCreateAsksNothingOfALintCommit`) |
+| AC-7 | Replay over month's closures and commits (`median <= 3`) | `ZE_REPLAY=1` `TestReplayNewsGate` passed in 506.53s (non-race) and 903.803s (`-race`): 510 direct commits (80 asked, 11 unchanged-with-fragment; median 0.76s, worst 5.40s); 228 closures (5 asked, 69 unchanged-with-fragment; median 2.81s, worst 88.35s); 176 owed evaluations (52 no fragment, 0 unparseable; sum 255, mean 1.45, median 1.0, worst 16; 20 with `owedUnchanged>3` listed) |
+| AC-8 | Closure prints `wiki=` line from `.source-commit` and wiki HEAD dates | `internal/le/site/wiki` + `internal/le/commit` unit tests pass (`TestWikiLineNamesPagesBehindAndCountsTheUnjudged`, `TestWikiLineClearsAfterATargetedCommit`, `TestWikiLineClearsAPageAFullSyncLeftUnchanged`, `TestClosureNamesTheWikiPagesItLeavesBehind`) |
+| AC-9 | Website pages carry validated source links; published HTML & converted mirrors strip them; talk decks frozen; non-behavioral pages documented | `./le doc index check` (`checked 535 source links in 80 website pages`, 0 findings on website); `internal/le/site` tests pass (`TestWebsiteSourceLinksAreIndexedAndNotPublished`, `TestTalkDeckIsPublishedUnchanged`, `TestStripSourceCommentsKeepsTheTextAroundThem`); unlinked audit via `git ls-files website/`: 9 non-behavioral pages (`website/compare/comparison.md` overview, `website/compare/igp/projects.md` project table, `website/contribute/contribute.md`, `website/contribute/guide.md`, `website/demos/index.md`, `website/docs/docs.md`, `website/license/license.md`, `website/reference/index.md` index/contribution/license pages, `website/style-guide/index.html` CSS/layout guide) + 7 `website/pages/*` `drawnPage` templates (`activity.html`, `break.html`, `front.html`, `ready.html`, `use-cases.examples.md`, `use-cases.html`, `year.html`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | Test / Handler | Verified |
+|-------------|----------------|----------|
+| `./le doc pages list` | `internal/le/doc/pages/register.go` (`init` -> `leroot.Register`), `internal/le/register.go`, `TestPagesListAnswersThroughTheCommand` | Yes (unit test exercises CLI action table end-to-end) |
+| `./le commit create` (closure owed pages) | `internal/le/commit/newsfragment.go` `newsFragmentRefusal` -> `newsClosurePagesProblem` -> `newsOwedPages`, `TestCreateRefusesAClosureThatLeavesAnOwedPageUnanswered` | Yes (creates real temp git repo + runs `Create`) |
+| `./le commit create` (non-spec surface check) | `internal/le/commit/newsfragment.go` `newsFragmentRefusal` -> `newsDirectFix` -> `newsSurface`, `TestCreateAsksAFixOutsideASpecThatChangesACommand` | Yes (creates real temp git repo + runs `Create`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestReplayNewsGate`: 176 evaluated closures had `median=1.0` unchanged owed pages (`mean=1.45`, `sum=255`, `worst=16`, 20 > 3), well within `<= 3` threshold |
+| A-2 | confirmed | `TestReplayNewsGate`: 510 non-spec commits touching product Go/YANG were judged; 80 asked (15.7%), median 0.76s, worst 5.40s |
+| A-3 | broken | `origin/gh-pages:labs/netlab/index.html` held 17 source comment lines; fixed by calling `stripSourceComments` in `publishAuthoredPage` (`internal/le/site/authored.go`), verified by `TestWebsiteSourceLinksAreIndexedAndNotPublished` |
+| A-4 | confirmed | 105 of 181 wiki pages carry `Adapted from` notes naming `docs/`/`features/` pages; `sitewiki.Report` reports behind counts alongside `Unjudged` count (`TestWikiLineNamesPagesBehindAndCountsTheUnjudged`) until `/ze-doc-update` backfills remaining notes |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Category 1 (Feature declaration) — No | Development tooling under `internal/le/` has no `features/*.md` entry; `git grep -l "doc pages" features/` is empty | Yes |
+| Category 3 (Operator CLI reference) — No | `le` commands register under `leroot.Register`, excluded from daemon catalog (`internal/le/doc/yangcontract/helpshape.go`) | Yes |
+| Category 10 (`docs/contributing/documentation-testing.md`) — Yes | Updated "How the tools find drift" with website anchor population, 9 non-behavioral pages + 7 `drawnPage` templates under `website/pages/`, and 4-mechanism table (`internal/le/doc/index/website.go`, `touched.go`) | Yes |
+| Category 12 (`docs/architecture/le-tooling.md`) — Yes | Added "The public pages a change reaches" and "What a change does to commands and settings" anchored to `docpages`, `docreach`, `docsurface`, `sitewiki`, `yangduplicates`, `yangglue` | Yes |
+| Category 17 (`committing.md`, `spec-workflow.md`, `fragments/README.md`, `plan/journal/README.md`, `feature-maturity.md`, `website/AI.md`) — Yes | All 15 departed rows in `## Design documents` verified updated in the 5 departed pages + `feature-maturity.md` + `website/AI.md`; `./le doc index check` 0 findings on edited docs | Yes |

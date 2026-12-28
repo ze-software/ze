@@ -60,7 +60,7 @@ reason becomes a `No-news:` trailer; never write that line by hand.
 | `found-by` | no | For a fix: what surfaced the defect. One of `rfc-check`, `interop`, `test-judge`, `review`, `operator-report`, `upstream` |
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentClosureProblem, newsMetadataProblems, newsChangeFileProblem -->
 <!-- source: internal/le/commit/newspages.go -- newsPageAnswers, newsClosurePagesProblem -->
-<!-- source: internal/le/commit/newsowed.go -- newsOwedPages, newsCheckedPages -->
+<!-- source: internal/le/commit/newsowed.go -- newsOwedPages, newsCheckedPages, newsDeclinedNaming -->
 
 `feature`, `pages` and `compare` each accept `none: <reason>` when the change
 truly reaches no such page. A spec that adds a feature operators configure
