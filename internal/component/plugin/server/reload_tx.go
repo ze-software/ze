@@ -978,8 +978,21 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 		if err != nil {
 			return nil, err
 		}
+		var earlyRetireOps, lateRetireOps []transaction.ConfigOperation
+		for i := range retireOps {
+			// Retire redistribute consumers before BGP removes VRF peers in phaseStopBinder
+			// so downstream route withdrawals do not fire against disappearing VRF peers.
+			if retireOps[i].Owner == "redistribute-orchestrator" {
+				earlyRetireOps = append(earlyRetireOps, retireOps[i])
+			} else {
+				lateRetireOps = append(lateRetireOps, retireOps[i])
+			}
+		}
+		if len(earlyRetireOps) > 0 {
+			operations = append(earlyRetireOps, operations...)
+		}
 		operations = append(operations, activations...)
-		return append(operations, retireOps...), nil
+		return append(operations, lateRetireOps...), nil
 	}
 }
 

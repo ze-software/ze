@@ -264,3 +264,41 @@ func TestReplayTargetsPeerOfInstance(t *testing.T) {
 	assert.Equal(t, int64(1), rec.value("ze_bgp_redistribute_replay_total{"+reloadSource+",red}"))
 	assert.Equal(t, int64(1), rec.value("ze_bgp_redistribute_replay_total{"+reloadSource+","+networkinstance.DefaultName+"}"))
 }
+
+// TestRetireForTxDropsHeldAndUnregistersConsumerWithRollback proves Phase 2
+// pre-teardown section-retire drops held records and unregisters consumers for
+// the retiring VRF table while leaving default (254) intact, and rollbackRetired
+// restores the retired table's consumer if the transaction aborts.
+func TestRetireForTxDropsHeldAndUnregistersConsumerWithRollback(t *testing.T) {
+	resetState(t)
+	base := &recordingSingleConnUpdater{}
+	hub := newTableConsumerHub(base)
+	hub.ensureTable(mainTable, "")
+	hub.ensureTable(redTable, "red")
+	hub.start()
+	setTableHub(hub)
+	t.Cleanup(func() { setTableHub(nil) })
+
+	rules := &ruleState{hub: hub}
+	consumerHeld.set[heldKey{consumer: "bgp", source: "static", family: family.IPv4Unicast, prefix: netip.MustParsePrefix("198.51.101.0/24"), table: redTable}] = heldRoute{}
+	consumerHeld.set[heldKey{consumer: "bgp", source: "static", family: family.IPv4Unicast, prefix: netip.MustParsePrefix("203.0.113.0/24"), table: mainTable}] = heldRoute{}
+
+	payload, err := json.Marshal([]rpc.ConfigDiffSection{{
+		Root:            instanceRoot,
+		NetworkInstance: "red",
+		Table:           redTable,
+		Removed:         "{}",
+	}})
+	require.NoError(t, err)
+
+	require.NoError(t, rules.retireForTx("tx-1", payload))
+	_, hasRed := configredist.LookupConsumer(redTable, "bgp")
+	_, hasMain := configredist.LookupConsumer(mainTable, "bgp")
+	assert.False(t, hasRed, "retired VRF table consumer must be unregistered")
+	assert.True(t, hasMain, "default table consumer must remain registered")
+	assert.Len(t, consumerHeld.set, 1, "only default table held record should remain")
+
+	require.NoError(t, rules.rollbackRetired("tx-1"))
+	_, hasRedRestored := configredist.LookupConsumer(redTable, "bgp")
+	assert.True(t, hasRedRestored, "rollbackRetired must restore the VRF table consumer")
+}

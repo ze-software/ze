@@ -140,6 +140,24 @@ func (h *tableConsumerHub) syncTables(configuredTables map[uint32]string) {
 // pair is no longer present in activeTables. Default mainTable is always kept.
 // Callers MUST run withdrawRejectedHeld before retiring removed tables.
 func (h *tableConsumerHub) retireRemovedTables(activeTables map[uint32]string) {
+	h.retireWhere(func(table uint32, instance string) bool {
+		wantInst, ok := activeTables[table]
+		return !ok || canonicalInstanceName(wantInst) != instance
+	})
+}
+
+// retireTables unregisters factory consumers belonging to any non-default table
+// in tables before Zone 2 tears down those network instances.
+func (h *tableConsumerHub) retireTables(tables map[uint32]bool) {
+	if len(tables) == 0 {
+		return
+	}
+	h.retireWhere(func(table uint32, _ string) bool {
+		return tables[table]
+	})
+}
+
+func (h *tableConsumerHub) retireWhere(shouldRetire func(table uint32, instance string) bool) {
 	if h == nil {
 		return
 	}
@@ -149,8 +167,7 @@ func (h *tableConsumerHub) retireRemovedTables(activeTables map[uint32]string) {
 		if key.table == mainTable && key.instance == "" {
 			continue
 		}
-		wantInst, ok := activeTables[key.table]
-		if ok && canonicalInstanceName(wantInst) == key.instance {
+		if !shouldRetire(key.table, key.instance) {
 			continue
 		}
 		delete(h.built, key)
@@ -160,8 +177,7 @@ func (h *tableConsumerHub) retireRemovedTables(activeTables map[uint32]string) {
 		if table == mainTable && inst == "" {
 			continue
 		}
-		wantInst, ok := activeTables[table]
-		if ok && canonicalInstanceName(wantInst) == inst {
+		if !shouldRetire(table, inst) {
 			continue
 		}
 		delete(h.tables, table)

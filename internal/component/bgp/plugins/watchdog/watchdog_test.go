@@ -2,6 +2,8 @@ package watchdog
 
 import (
 	"testing"
+
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // VALIDATES: Text state event parsing extracts peer address and state
@@ -99,5 +101,34 @@ func TestParseStateEventReplayToken(t *testing.T) {
 				t.Fatalf("malformed event accepted for peer %q", peer)
 			}
 		})
+	}
+}
+
+// VALIDATES: Named-instance peer state events (structured and text) are ignored
+// by default-only bgp-watchdog, while default-instance events still dispatch.
+// PREVENTS: Named VRF peer sessions triggering `plugin session ready` refusals
+// (`doctor-bgp-session-ready-failed`) on default-only watchdog.
+func TestNonDefaultInstanceEventsIgnored(t *testing.T) {
+	if peer, _, _, _ := parseStateEvent("peer 198.51.100.2 remote as 65010 state up network-instance red initial-replay 46\n"); peer != "" {
+		t.Fatalf("named-instance text event accepted for peer %q, want ignored", peer)
+	}
+	if peer, _, _, _ := parseStateEvent("peer 198.51.100.2 remote as 65010 state up network-instance\n"); peer != "" {
+		t.Fatalf("truncated network-instance text event accepted for peer %q, want ignored", peer)
+	}
+	peer, st, _, tok := parseStateEvent("peer 192.0.2.2 remote as 65001 state up network-instance default initial-replay 11\n")
+	if peer != "192.0.2.2" || st != "up" || tok != 11 {
+		t.Fatalf("default text event parsed (%q, %q, %d), want (192.0.2.2, up, 11)", peer, st, tok)
+	}
+
+	var readyCalls []string
+	srv := newWatchdogServer(nil, func(p string, tok uint64) {
+		readyCalls = append(readyCalls, p)
+	})
+	dispatchStructuredStateEvents(srv, []any{
+		&rpc.StructuredEvent{PeerAddress: "198.51.100.2", NetworkInstance: "red", State: rpc.SessionStateUp, InitialReplay: 46},
+		&rpc.StructuredEvent{PeerAddress: "192.0.2.2", NetworkInstance: "", State: rpc.SessionStateUp, InitialReplay: 12},
+	})
+	if len(readyCalls) != 1 || readyCalls[0] != "192.0.2.2" {
+		t.Fatalf("readyCalls = %v, want only [192.0.2.2]", readyCalls)
 	}
 }

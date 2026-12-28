@@ -2562,6 +2562,7 @@ func (r *RIBManager) replayRedistribute(req *redistevents.ReplayRequest) {
 		bgpredist.EmitBestChange(eb, &bestChangeBatch{
 			Protocol:        protocolNameBGP,
 			NetworkInstance: r.networkInstance,
+			Table:           r.tableNumber(),
 			Family:          famName,
 			ReplayID:        req.ReplayID,
 			Changes:         changes,
@@ -2735,20 +2736,22 @@ var bestChangeEmitMu sync.RWMutex
 var redistEmitMu sync.RWMutex
 
 func (r *RIBManager) publishBestChanges(changes []bestChangeEntry, fam family.Family) {
-	publishBestChangesInInstance(r.issues, r.networkInstance, changes, fam)
+	publishBestChangesInInstance(r.issues, r.networkInstance, r.tableNumber(), changes, fam)
 }
 
 func publishBestChanges(changes []bestChangeEntry, fam family.Family) {
 	var issues *issuequeue.Queue
 	var instance string
+	var table uint32
 	if mgr := activeManager.Load(); mgr != nil {
 		issues = mgr.issues
 		instance = mgr.networkInstance
+		table = mgr.tableNumber()
 	}
-	publishBestChangesInInstance(issues, instance, changes, fam)
+	publishBestChangesInInstance(issues, instance, table, changes, fam)
 }
 
-func publishBestChangesInInstance(issues *issuequeue.Queue, instance string, changes []bestChangeEntry, fam family.Family) {
+func publishBestChangesInInstance(issues *issuequeue.Queue, instance string, table uint32, changes []bestChangeEntry, fam family.Family) {
 	eb := getEventBus()
 	if eb == nil {
 		return
@@ -2757,6 +2760,7 @@ func publishBestChangesInInstance(issues *issuequeue.Queue, instance string, cha
 	batch := &bestChangeBatch{
 		Protocol:        protocolNameBGP,
 		NetworkInstance: instance,
+		Table:           table,
 		Family:          fam,
 		Changes:         changes,
 	}

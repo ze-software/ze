@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -128,17 +129,7 @@ func runWatchdogPluginObserved(conn net.Conn, onStart func(*watchdogServer)) int
 
 	// Runtime: handle structured events (peer state changes via DirectBridge).
 	p.OnStructuredEvent(func(events []any) error {
-		for _, event := range events {
-			se, ok := event.(*rpc.StructuredEvent)
-			if !ok || se.PeerAddress == "" {
-				continue
-			}
-			if se.State == rpc.SessionStateUp {
-				srv.handlePeerUp(se.PeerAddress, se.Reason, se.InitialReplay)
-			} else if se.State != rpc.SessionStateUnspecified {
-				srv.handleStateDown(se.PeerAddress)
-			}
-		}
+		dispatchStructuredStateEvents(srv, events)
 		return nil
 	})
 
@@ -221,9 +212,38 @@ func parseParticipantExitEvent(raw string) (string, bool) {
 	return "", false
 }
 
+// isDefaultInstance reports whether an event belongs to the default network
+// instance. Watchdog is default-only, so named VRF events are ignored rather
+// than treated as default-instance peers.
+func isDefaultInstance(instance string) bool {
+	return instance == "" || instance == networkinstance.DefaultName
+}
+
+// dispatchStructuredStateEvents routes default-instance DirectBridge peer
+// state events to srv and drops named-instance events.
+func dispatchStructuredStateEvents(srv *watchdogServer, events []any) {
+	for _, event := range events {
+		se, ok := event.(*rpc.StructuredEvent)
+		if !ok {
+			continue
+		}
+		if se.PeerAddress == "" {
+			continue
+		}
+		if !isDefaultInstance(se.NetworkInstance) {
+			continue
+		}
+		if se.State == rpc.SessionStateUp {
+			srv.handlePeerUp(se.PeerAddress, se.Reason, se.InitialReplay)
+		} else if se.State != rpc.SessionStateUnspecified {
+			srv.handleStateDown(se.PeerAddress)
+		}
+	}
+}
+
 // parseStateEvent extracts peer address, state, reason and replay token from a text state event.
-// Format: "peer 10.0.0.1 remote as 65001 state up [reason attached] initial-replay 42\n".
-// An unrecognized event or malformed token returns an empty peer address.
+// Format: "peer 10.0.0.1 remote as 65001 state up [reason attached] [network-instance default] initial-replay 42\n".
+// An unrecognized event, non-default network-instance, or malformed token returns an empty peer address.
 func parseStateEvent(text string) (peerAddr, state, reason string, initialReplay uint64) {
 	fields := strings.Fields(strings.TrimRight(text, "\n"))
 	if len(fields) < 4 {
@@ -246,6 +266,14 @@ func parseStateEvent(text string) (peerAddr, state, reason string, initialReplay
 				return "", "", "", 0
 			}
 			reason = fields[i]
+		case "network-instance":
+			i++
+			if i == len(fields) {
+				return "", "", "", 0
+			}
+			if !isDefaultInstance(fields[i]) {
+				return "", "", "", 0
+			}
 		case "initial-replay":
 			i++
 			if i == len(fields) {

@@ -2,7 +2,9 @@ package redistribute
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 
@@ -202,9 +204,26 @@ func runPlugin(conn net.Conn) int {
 	p.OnConfigVerify(rules.verify)
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return rules.apply() })
 	p.OnConfigRollback(func(_ string) error { return rules.rollback() })
-	p.OnConfigCommitted(func(_ string) error {
-		rules.committed()
+	p.OnConfigCommitted(func(txID string) error {
+		rules.committedTx(txID)
 		return nil
+	})
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("%s: unexpected config operation %q", Name, input.Operation.Type)
+		}
+		if err := rules.retireForTx(input.TransactionID, input.Operation.Params.Config); err != nil {
+			return nil, err
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		return rules.rollbackRetired(input.TransactionID)
 	})
 
 	p.OnStarted(func(startedCtx context.Context) error {
@@ -280,6 +299,11 @@ func runPlugin(conn net.Conn) int {
 		WantsConfig: wantsConfig,
 		Sends:       redistributeSends(),
 		Receives:    redistributeReceives(),
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       instanceRoot,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
 	}); err != nil {
 		logger().Error(Name+" plugin failed", "error", err)
 		return 1

@@ -500,6 +500,31 @@ func removeReplacedRoute(ctx context.Context, key heldKey) {
 	}
 }
 
+// dropTables discards all held, retired, and in-flight route records belonging
+// to any routing table in tables before Phase 2 tears down that instance.
+func (h *heldRoutes) dropTables(tables map[uint32]bool) {
+	if len(tables) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for k := range h.set {
+		if tables[k.table] {
+			delete(h.set, k)
+		}
+	}
+	for k := range h.retired {
+		if tables[k.table] {
+			delete(h.retired, k)
+		}
+	}
+	for k := range h.inflight {
+		if tables[k.table] {
+			delete(h.inflight, k)
+		}
+	}
+}
+
 // withdrawClaim sends the episode of claim the withdraw of its route, through
 // the dispatch an accepted Remove takes, so it reaches the consumer and
 // ze_bgp_redistribute_withdrawals the same way, then settles the record with

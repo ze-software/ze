@@ -265,4 +265,80 @@ func TestReloadPreTeardownOrderingVerifyRefusalAndRollback(t *testing.T) {
 		assert.NoError(t, s.RunPendingPreTeardownUndo(scopeCtx))
 		assert.Equal(t, 1, undoCalls, "preTeardownUndo must remain idempotent")
 	})
+
+	t.Run("RedistributeRetirePrecedesDecomposedPeerRemovalAndStaticRetire", func(t *testing.T) {
+		// VALIDATES: redistribute-orchestrator's SectionRetireNode is placed ahead
+		// of decomposed peer-removal nodes and other SectionRetireNodes so
+		// kahnSort runs it first in phaseStopBinder.
+		// PREVENTS: Static/OSPF teardown firing redistribution withdrawals
+		// against VRF peers that BGP has already removed.
+		oldTree := map[string]any{
+			"network": map[string]any{
+				"instance": map[string]any{
+					"blue": map[string]any{"table": "1001"},
+				},
+			},
+			"bgp":    map[string]any{"asn": "65000"},
+			"static": map[string]any{"route": "10.0.0.0/8"},
+		}
+		newTree := map[string]any{}
+		order := &orderRecorder{}
+		reactor := &mockReloadReactor{tree: oldTree}
+		plugins := []pluginDef{
+			{
+				name:  "bgp",
+				roots: []string{"bgp"},
+				order: order,
+				configOps: []rpc.ConfigOperationDecl{{
+					Root:       "bgp",
+					Decompose:  true,
+					Operations: []rpc.ConfigOperationType{"remove-peer"},
+				}},
+			},
+			{
+				name:  "static",
+				roots: []string{"static"},
+				order: order,
+				configOps: []rpc.ConfigOperationDecl{{
+					Root:       "static",
+					Operations: []rpc.ConfigOperationType{transaction.OperationSectionRetire},
+				}},
+			},
+			{
+				name:  "redistribute-orchestrator",
+				roots: []string{"network/instance/*/redistribute"},
+				order: order,
+				configOps: []rpc.ConfigOperationDecl{{
+					Root:       "network/instance/*/redistribute",
+					Operations: []rpc.ConfigOperationType{transaction.OperationSectionRetire},
+				}},
+			},
+		}
+		s := newTestReloadServer(t, reactor, plugins)
+		plugins[0].responder.mu.Lock()
+		plugins[0].responder.opDecomposeResp = &rpc.ConfigOperationDecomposeOutput{
+			Status: rpc.StatusOK,
+			Operations: []transaction.ConfigOperation{{
+				ID:     "remove-peer-blue",
+				Owner:  "bgp",
+				Root:   "bgp",
+				Type:   "remove-peer",
+				Verb:   transaction.VerbDestroy,
+				Target: transaction.ResourceRef{Kind: transaction.ResourcePeer, Name: "198.51.100.2"},
+			}},
+		}
+		plugins[0].responder.mu.Unlock()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, s.ReloadConfig(ctx, newTree))
+
+		snap := order.snapshot()
+		require.Equal(t, []string{
+			"section-retire-redistribute-orchestrator",
+			"remove-peer-blue",
+			"section-retire-static",
+			"static",
+		}, snap)
+	})
 }

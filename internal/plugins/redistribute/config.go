@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -363,6 +364,7 @@ type ruleState struct {
 	previous         *configredist.Evaluator
 	prevTables       map[uint32]string // non-nil when apply replaced the running rules
 	prevBGPTables    map[uint32]bool
+	retiredTables    map[string]map[uint32]string // txID -> retired (table -> instance) saved for rollback
 }
 
 // configure installs the startup rules. A config this plugin cannot turn into
@@ -501,10 +503,73 @@ func reconcileConsumers(ctx context.Context, ev *configredist.Evaluator) {
 	replayConsumers(getEventBus(), getReplayCoordinator())
 }
 
+// retireForTx drops held records and unregisters consumers for non-default
+// tables being deleted or table-rebound in Phase 2 pre-teardown (txID), saving
+// their table-to-instance mapping in case the transaction rolls back.
+func (s *ruleState) retireForTx(txID string, raw []byte) error {
+	var sections []rpc.ConfigDiffSection
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &sections); err != nil {
+			return fmt.Errorf("redistribute: decode section-retire payload: %w", err)
+		}
+	}
+	tableSet := make(map[uint32]bool)
+	retired := make(map[uint32]string)
+	for _, sec := range sections {
+		if sec.Table == 0 {
+			continue
+		}
+		if sec.Table == mainTable {
+			continue
+		}
+		tableSet[sec.Table] = true
+		retired[sec.Table] = sec.NetworkInstance
+	}
+	if len(tableSet) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	if s.retiredTables == nil {
+		s.retiredTables = make(map[string]map[uint32]string)
+	}
+	s.retiredTables[txID] = retired
+	hub := s.hub
+	s.mu.Unlock()
+
+	consumerHeld.dropTables(tableSet)
+	hub.retireTables(tableSet)
+	return nil
+}
+
+// rollbackRetired restores per-table consumers retired by OperationSectionRetire
+// for txID when a transaction fails before committed.
+func (s *ruleState) rollbackRetired(txID string) error {
+	s.mu.Lock()
+	retired := s.retiredTables[txID]
+	delete(s.retiredTables, txID)
+	hub := s.hub
+	s.mu.Unlock()
+	if len(retired) == 0 {
+		return nil
+	}
+	if hub == nil {
+		return fmt.Errorf("redistribute: rollback retired instances for %s: no consumer hub", txID)
+	}
+	hub.syncTables(retired)
+	return nil
+}
+
 // committed drops the undo state once the transaction holds.
 func (s *ruleState) committed() {
+	s.committedTx("")
+}
+
+func (s *ruleState) committedTx(txID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if txID != "" {
+		delete(s.retiredTables, txID)
+	}
 	s.previous = nil
 	s.prevTables = nil
 	s.prevBGPTables = nil

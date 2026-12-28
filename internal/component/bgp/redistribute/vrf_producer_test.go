@@ -66,3 +66,42 @@ func TestBGPProducerEmitsInstanceTables(t *testing.T) {
 
 	assert.Equal(t, []uint32{networkinstance.DefaultTableID, 1001, 1002}, gotTables)
 }
+
+// TestBGPProducerUsesBatchTableWithoutRegistry proves EmitBestChange resolves a
+// VRF batch's table from BestChangeBatch.Table even if the global
+// networkinstance registry has not yet been updated during a live hot-add.
+func TestBGPProducerUsesBatchTableWithoutRegistry(t *testing.T) {
+	prev := networkinstance.GetRegistry()
+	t.Cleanup(func() { networkinstance.SetRegistry(prev) })
+	emptyReg, err := networkinstance.NewRegistry(nil)
+	require.NoError(t, err)
+	networkinstance.SetRegistry(emptyReg)
+
+	bus := newTestBus()
+	var gotTables []uint32
+	RouteChange.Subscribe(bus, func(batch *redistevents.RouteChangeBatch) {
+		for _, e := range batch.Entries {
+			gotTables = append(gotTables, e.Table)
+		}
+	})
+
+	change := ribevents.BestChangeEntry{
+		Action:       routeaction.Add,
+		Prefix:       netip.MustParsePrefix("10.20.0.0/16"),
+		NextHop:      netip.MustParseAddr("198.51.100.2"),
+		ProtocolType: routeaction.ProtocolEBGP,
+	}
+	EmitBestChange(bus, &ribevents.BestChangeBatch{
+		NetworkInstance: "red",
+		Table:           1001,
+		Family:          family.IPv4Unicast,
+		Changes:         []ribevents.BestChangeEntry{change},
+	})
+	EmitBestChange(bus, &ribevents.BestChangeBatch{
+		NetworkInstance: "ghost",
+		Family:          family.IPv4Unicast,
+		Changes:         []ribevents.BestChangeEntry{change},
+	})
+
+	assert.Equal(t, []uint32{1001}, gotTables)
+}

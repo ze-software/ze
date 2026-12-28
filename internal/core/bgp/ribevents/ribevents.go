@@ -269,6 +269,7 @@ const FrameEntriesMax = 4096
 type BestChangeBatch struct {
 	Protocol        string        `json:"protocol"`                   // always "bgp" for the BGP RIB plugin
 	NetworkInstance string        `json:"network-instance,omitempty"` // empty = default network instance
+	Table           uint32        `json:"table,omitempty"`            // routing table ID of the emitting RIBManager (0 falls back to registry lookup)
 	Family          family.Family `json:"family"`                     // typed family; JSON "ipv4/unicast" etc. via MarshalText
 	// ReplayID is the replay correlation token echoed from the replay request:
 	// 0 for an incremental change, replay.Broadcast for a broadcast full-table

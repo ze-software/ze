@@ -47,7 +47,11 @@ func EmitBestChange(bus ze.EventBus, in *ribevents.BestChangeBatch) {
 	if bus == nil || in == nil || len(in.Changes) == 0 {
 		return
 	}
-	table, ok := tableForBestChangeInstance(in.NetworkInstance)
+	table := in.Table
+	ok := table != 0
+	if !ok {
+		table, ok = tableForBestChangeInstance(in.NetworkInstance)
+	}
 	if !ok {
 		slog.Warn("bgp redistribute bridge: best-change names an unknown network instance, dropping batch",
 			"code", diagnostic.CodeDoctorInternalDefect,
