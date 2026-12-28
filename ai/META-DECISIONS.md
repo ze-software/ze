@@ -138,6 +138,10 @@ to.
   convert or re-validate every user in the repository in the same work; keep the
   config-migration *infrastructure* and the ExaBGP migration, and write
   per-format converters only after a stable release.
+- Because nothing is released, documentation can change. Judge a design, and a
+  change to a page, by whether the result is correct, usable by a user, and
+  gives users the features they need and expect. That a page says otherwise today
+  is not by itself a reason against a design: correct the page in the same work.
 - Because no user consumes `main`, a red check never holds a commit: commit
   coherent increments as they stand on their own and name known reds and
   remaining validation in the body (reds are owed at release). Commit and push
