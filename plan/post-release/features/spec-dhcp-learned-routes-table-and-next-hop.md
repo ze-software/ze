@@ -8,7 +8,7 @@
 | Subsystem | services |
 | Release reason | Adds capabilities absent from the supported release: a DHCP-learned default route ranked by distance and placed in a chosen table, and a static route whose next hop follows a DHCP lease. The shipped DHCP default route keeps every current obligation. |
 | RFC gaps | - |
-| Depends | plan/post-release/features/spec-vrf.md, spec-vrf-2-route-tables (closed) |
+| Depends | spec-vrf (closed), spec-vrf-2-route-tables (closed) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-21 |
@@ -20,7 +20,7 @@ Two operator needs, both common on CPE and dual-WAN boxes:
 1. **The learned default goes where the operator says.** Into a named routing
    table (policy routing, a management table, or a `network { instance }` table
    — note `network { instance }` replaced the deleted interface `leaf vrf` in
-   `spec-vrf.md`), at an administrative distance that ranks it against static
+   `spec-vrf`), at an administrative distance that ranks it against static
    and protocol routes, or not at all while the lease is still used for the
    address.
 2. **A static route whose next hop is "whatever router the DHCP lease on
@@ -28,7 +28,7 @@ Two operator needs, both common on CPE and dual-WAN boxes:
    goes away when the lease does. Today the operator must hard-code a gateway
    the ISP may change.
 
-**Shared ownership with `spec-vrf.md`:** IPv6 RA default-route table placement (`handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, and `handleLinkUpIPv6` in `internal/component/iface/register.go`) and PPPoE client IPv4 default-route table placement (`addNativeRoute`/`removeNativeRoute` in `internal/component/iface/pppoe_native_write.go`) are shared with `plan/post-release/features/spec-vrf.md` so this work is coordinated and not implemented twice.
+**Shared ownership with `spec-vrf` (closed):** IPv6 RA default-route table placement (`handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, and `handleLinkUpIPv6` in `internal/component/iface/register.go`) and PPPoE client IPv4 default-route table placement (`addNativeRoute`/`removeNativeRoute` in `internal/component/iface/pppoe_native_write.go`) are shared with `docs/architecture/iface/management.md` (`spec-vrf`, `spec-vrf-3-linux-instances`) so this work is coordinated and not implemented twice.
 
 ### VyOS reference
 
@@ -43,7 +43,7 @@ fixed the DHCP client hooks that write these routes into a VRF table.
 - [ ] `docs/guide/static-routes.md`, `docs/architecture/static-routes.md`
 - [ ] `docs/architecture/forked-route-install.md` - how a route producer reaches sysrib
 - [ ] `docs/architecture/core-design.md`, System RIB - distance ranking
-- [ ] `plan/post-release/features/spec-vrf.md` - VRF device and table isolation
+- [ ] `docs/architecture/iface/management.md` - VRF device and table isolation (`spec-vrf`, `spec-vrf-3-linux-instances`)
 
 ## Current Behavior
 
@@ -95,7 +95,7 @@ DHCP client lease events; config under the unit's `dhcp` container and under `st
 | AC-3 | DHCP with no default route | Address and resolvers installed, no default route anywhere |
 | AC-4 | Static route 198.51.100.0/24 with a DHCP-interface next hop on eth1 | Installed via the lease's router; follows a router change at renew; withdrawn on lease loss and on unit disable |
 | AC-5 | DHCP-interface names an interface with no DHCP client configured | Config verify refuses it, naming the interface and the leaf that enables DHCP |
-| AC-6 | DHCPv6, RA-learned, and PPPoE client defaults | Same distance, table, and suppression leaves apply; RA (`handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, `handleLinkUpIPv6`) and PPPoE (`pppoe_native_write.go`) table placement is shared with `spec-vrf.md` |
+| AC-6 | DHCPv6, RA-learned, and PPPoE client defaults | Same distance, table, and suppression leaves apply; RA (`handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, `handleLinkUpIPv6`) and PPPoE (`pppoe_native_write.go`) table placement is shared with `spec-vrf` (`spec-vrf-3-linux-instances`) |
 | AC-7 | The iface plugin runs forked | AC-1 to AC-4 hold |
 | AC-8 | Existing DHCP functional and integration tests | Re-validated against the new path in the same change (`ai/META-DECISIONS.md`, a behavior change converts its users) |
 

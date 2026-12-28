@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin \| config \| cli |
 | Priority | P3 |
 | Subsystem | forwarding |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -383,10 +383,10 @@ The following Phase 2/3 prerequisites and Linux deliverables are already closed 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | GoVPP `go.fd.io/govpp@v0.13.0/binapi/pipe/pipe.ba.go` matches VPP `v26.06` `pipe.api` message CRCs on live `ze-vpp-deployment:latest` | Inspected `/usr/share/vpp/api/core/pipe.api.json` (`pipe.api` v1.0.1, `0xc159134a`) inside `ze-vpp-deployment:latest` against `pipe.ba.go` (`docs/research/vpp-deployment-reference.md` Facts) | Fallback: run `binapi-generator` from VPP `v26.06` `pipe.api.json` into `internal/plugins/iface/vpp/binapi/pipe/` | CRCs already verified against `pipe.api.json`; runtime `pipe_create`/`pipe_delete` forwarding settled in Stage 4 deployment test `vpp-vrf-pipe` | validated |
-| A-2 | VPP `v26.06` refuses `sw_interface_set_table` while an interface holds IPv4/IPv6 addresses (`VNET_API_ERROR_ADDRESS_FOUND_FOR_INTERFACE`, `-114`) and succeeds once addresses are removed and re-added | Pinned VPP `v26.06` `src/vnet/interface_api.c` (`ip_table_bind`) + `docs/research/vpp-deployment-reference.md` Facts | Address removal/re-add could trigger unexpected LCP sync side effects during live rebind | API check verified in VPP source; live rebind + address preservation proven in Stage 4 deployment test `vpp-vrf-rebind` | unvalidated |
-| A-3 | VPP `v26.06` `linux_nl_plugin.so` keeps `"ze-fib-vpp"` (`0x10`) outranking `lcp-rt-dynamic` (`0x11`) and installs local multicast routes (`224.0.0.0/24`, `ff00::/8`) inside named non-default VPP tables `1000..1999` too | `docs/research/vpp-deployment-reference.md` Facts (`lcp_router_table_add_or_lock`, `lcp_router_ip4_mroutes_add_del`, `lcp_router_ip6_mroutes_add_del`) | Dynamic Linux routes could override `fib-vpp` or OSPF hellos drop in named instances | Live VPP `v26.06` proof in `vpp-vrf-enslave` checking per-table FIB priority, manual `lcp-rt` doctor detection, and multicast reception on mirrored LCP ports | unvalidated |
-| A-4 | Pinned VPP `v26.06` `pipe` rejects VLAN-tagged traffic while forwarding untagged L3 packets with TTL decrement across 2 instances | Pinned VPP `v26.06` `src/vnet/devices/pipe/pipe.c` (`pipe_create_sub_interface`: `"we do not support the tagged traffic"`) + `docs/research/vpp-deployment-reference.md` Facts | Tagged or untagged forwarding could behave differently under load | Option A refuses `vlan-id` on `cross-connect` at verify under `vpp`; live `vpp-vrf-pipe` verifies runtime `pipe_create`/`pipe_delete` forwarding and TTL decrement | unvalidated |
+| A-1 | GoVPP `go.fd.io/govpp@v0.13.0/binapi/pipe/pipe.ba.go` matches VPP `v26.06` `pipe.api` message CRCs on live `ze-vpp-deployment:latest` | Inspected `/usr/share/vpp/api/core/pipe.api.json` (`pipe.api` v1.0.1, `0xc159134a`) inside `ze-vpp-deployment:latest` against `pipe.ba.go` (`docs/research/vpp-deployment-reference.md` Facts) | Fallback: run `binapi-generator` from VPP `v26.06` `pipe.api.json` into `internal/plugins/iface/vpp/binapi/pipe/` | CRCs already verified against `pipe.api.json`; runtime `pipe_create`/`pipe_delete` forwarding settled in Stage 4 deployment test `vpp-vrf-pipe` | confirmed |
+| A-2 | VPP `v26.06` refuses `sw_interface_set_table` while an interface holds IPv4/IPv6 addresses (`VNET_API_ERROR_ADDRESS_FOUND_FOR_INTERFACE`, `-114`) and succeeds once addresses are removed and re-added | Pinned VPP `v26.06` `src/vnet/interface_api.c` (`ip_table_bind`) + `docs/research/vpp-deployment-reference.md` Facts | Address removal/re-add could trigger unexpected LCP sync side effects during live rebind | API check verified in VPP source; live rebind + address preservation proven in Stage 4 deployment test `vpp-vrf-rebind` | confirmed |
+| A-3 | VPP `v26.06` `linux_nl_plugin.so` keeps `"ze-fib-vpp"` (`0x10`) outranking `lcp-rt-dynamic` (`0x11`) and installs local multicast routes (`224.0.0.0/24`, `ff00::/8`) inside named non-default VPP tables `1000..1999` too | `docs/research/vpp-deployment-reference.md` Facts (`lcp_router_table_add_or_lock`, `lcp_router_ip4_mroutes_add_del`, `lcp_router_ip6_mroutes_add_del`) | Dynamic Linux routes could override `fib-vpp` or OSPF hellos drop in named instances | Live VPP `v26.06` proof in `vpp-vrf-enslave` checking per-table FIB priority, manual `lcp-rt` doctor detection, and multicast reception on mirrored LCP ports | confirmed |
+| A-4 | Pinned VPP `v26.06` `pipe` rejects VLAN-tagged traffic while forwarding untagged L3 packets with TTL decrement across 2 instances | Pinned VPP `v26.06` `src/vnet/devices/pipe/pipe.c` (`pipe_create_sub_interface`: `"we do not support the tagged traffic"`) + `docs/research/vpp-deployment-reference.md` Facts | Tagged or untagged forwarding could behave differently under load | Option A refuses `vlan-id` on `cross-connect` at verify under `vpp`; live `vpp-vrf-pipe` verifies runtime `pipe_create`/`pipe_delete` forwarding and TTL decrement | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -729,3 +729,182 @@ What remains is the VPP Phase 3 scope plus lifting VPP named-instance refusals:
 7. VPP `interface cross-connect` (`pipe_create`/`pipe_delete`) via vendored `go.fd.io/govpp/binapi/pipe` (separate dependency commit) with Option A verify refusals (`vlan-id`, 3+-instance bridging, BGP/LCP across `cross-connect`) — AC-13.
 
 Smallest redesign for `main`: rework `plan/post-release/features/spec-vrf.md` from `skeleton` to `design` scoped strictly to the remaining VPP Phase 3 items above, add `## Existing Mechanisms` and `## Design documents`, update `## Files to Modify` and `## TDD Test Plan` accordingly, run `./le spec design check` and independent `ze-design-judge`, then implement and prove live on VPP v26.06.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **GoVPP `pipe` binapi & VPP stub parity (`329680202a`, `faaf175d68`):** Vendored `go.fd.io/govpp/binapi/pipe` (`vendor/go.fd.io/govpp/binapi/pipe/pipe.ba.go` with CRC `0xc159134a`) and added `pipe_create`, `pipe_delete`, and `pipe_dump` stub handlers (`internal/test/cli/cmd_vpp_stub_interfaces.go`) plus VRF fixture assertions (`internal/test/fixture/vpp_fixture_vrf.go`).
+- **VPP named-instance admission & `show network instance` (`ded6b43289`):** Widened `networkInstanceDataPlane` (`internal/plugins/networkinstance/dataplane.go`) to `["kernel", "vpp"]`; updated `refuseListenerAddresses` / `refuseVPPListener` / `refuseNonLCPAddressListener` (`internal/plugins/networkinstance/listener_address.go`) to admit VPP named-instance listeners only when `vpp.lcp.enabled`, `vpp.lcp.netns == ""`, `fib kernel`, and an LCP-shadowed non-cross-connect interface with the listen IP all hold; updated `forwardShowNetworkInstance` / `showOnVPP` (`internal/plugins/networkinstance/cmd_show.go`) to serve live VPP table and interface membership while preserving `showWithoutPlugin`.
+- **VPP table lifecycle, rebind, teardown & FIB readbacks (`ded6b43289`, `a6e3972997`, `ed40dcd659`, `b26dae0bce`, `b782d9b857`):** Added `"fib"` and `"vpp"` to `ConfigReads` (`internal/component/iface/register.go`), implemented `TableInstanceBackend` (`internal/component/iface/instance_backend.go`), `placeTableInstances` (`internal/component/iface/instance_place.go`), `vppBackendImpl` table/rebind/teardown operations (`internal/plugins/iface/vpp/vrf.go`: `EnsureInstanceTable`, `DeleteInstanceTable`, `flushInstanceTableRoutes`, `SetInterfaceTable`, `vppTableCreator`), and replaced `refuseNamedInstance` with `resolveInstanceTables` (`internal/plugins/iface/vpp/fib_instance.go`, `fib.go`).
+- **Underlay separation, `fwmark` refusal, LCP VRF mirroring & `fib-vpp` sweep guard (`896ecf0f25`):** Set `OuterTableID` / `TableID` / `EncapVrfID` / `WireguardPeer.TableID` to `MainTableID()` (`internal/plugins/iface/vpp/tunnel.go`, `vxlan.go`, `wireguard.go`); restricted `fwmark` to `ze:backend "kernel"` (`internal/component/iface/yang/ze-iface-conf.yang`, `internal/plugins/iface/vpp/verify_wireguard.go`, `wireguard.go`); added conditional `reconcileMirroredVRFs` and `enslaveMirroredHostSide` (`internal/component/iface/host_side_apply.go`); added `hasIPTable` pre-sweep guard and `codeTableIDMissing` doctor diagnostic (`internal/plugins/fib/vpp/routesource.go`, `doctor_table.go`, `register_doctor.go`).
+- **VPP `pipe` cross-connects, Option A refusals & `BridgeSetSTP` skip (`faaf175d68`):** Added `PipeCreate`/`PipeDelete`/adoption (`internal/plugins/iface/vpp/pipe.go`, `kept.go`, `query.go`), widened `cross-connect` to `ze:backend "kernel vpp"`, added Option A verify refusals (`internal/component/iface/cross_connect_vpp.go`, `internal/component/bgp/config/vpp_cross_connect.go`), and scoped `BridgeSTPUnreported` skip to `cfg.Backend == vppBackendName` (`internal/component/iface/config_apply.go`).
+- **VPP `v26.06` patches & live functional/deployment proofs (`5d42acdf5f..76276a59c4`):** Added Apache-2.0 patches `0111-ip6-nd-skip-dad-on-non-ethernet-interfaces.patch` and `0112-wireguard-lookup-peer-table-id-on-control-packets.patch` (`third_party/vpp-patches-v26.06/`), live VPP `v26.06` scenario `vpp-vrf` (`internal/le/test/deployment/vppifacevrf.go`), `test/plugin/ni-vpp-refused.ci`, and promoted `test/vpp/vpp-vrf-enslave.ci`, `vpp-vrf-rebind.ci`, `vpp-vrf-wireguard.ci`, `vpp-vrf-pipe.ci`, and `vpp-vrf-listener.ci`.
+
+### Bugs Found/Fixed
+- **Owned journal row (`2026-12-22`, `plan/journal/discarded-error-becomes-destructive.md`):** `sweepForTable` (`internal/plugins/fib/vpp/routesource.go`) now checks `hasIPTable` before deleting non-zero-table stale routes, preserving `s.stale` and raising `doctor-fib-vpp-table-missing` (`internal/plugins/fib/vpp/doctor_table.go`) until VPP holds the table, verified by `TestFibVPPSweepChecksTableBeforeDelete` (`internal/plugins/fib/vpp/routesource_test.go`).
+- **VPP `v26.06` IPv6 DAD crash on non-Ethernet L3 tunnels (`c531bd3fe8`):** `0111-ip6-nd-skip-dad-on-non-ethernet-interfaces.patch` skips DAD NS on non-Ethernet interfaces in `ip6_dad.c`, preventing `adj_l2_midchain_node_fn` SIGSEGV when LCP syncs link-local IPv6 addresses onto GRE tunnels; proven in live `vpp-vrf` Phase 2b.
+- **VPP `v26.06` WireGuard handshake/keepalive underlay table lookup (`747721393e`):** `0112-wireguard-lookup-peer-table-id-on-control-packets.patch` passes `peer->table_id` into `ip46_enqueue_packet` (`wireguard_send.c`) so WireGuard handshakes resolve endpoints via `fib vpp table-id`; proven in live `vpp-vrf` Phase 2b.
+- **Live VPP rebind & teardown fixes (`a6e3972997`, `ed40dcd659`, `b26dae0bce`, `b782d9b857`):** Deferred WireGuard table binding until after device configuration (`TestVPPNewWireguardBindsTableAfterConfigure`, `TestVPPTableCreatorSkipsPrematureWireguardBind`); cleared stale overlapping addresses before detach and reverted on re-add failure (`TestVPPTableInstancePlacementClearsStaleOverlappingAddressesBeforeDetach`, `TestVPPSetInterfaceTableRevertsOnReaddError`); flushed `ze-fib-vpp` / `ze-wireguard` routes before deleting retired VPP tables (`TestVPPDeleteInstanceTableFlushesZeRoutesBeforeDelete`); bound default-instance interfaces to non-zero `MainTableID()` (`TestVPPTableInstancePlacementBindsDefaultInterfacesToNonZeroMainTableID`).
+
+### Documentation Updates
+- Updated during Phase D (`5d42acdf5f`) & `0111`/`0112` commits: `features/network-instance.md`, `features/interfaces.md`, `docs/guide/network-instances.md`, `docs/guide/vpp.md`, `docs/guide/configuration.md`, `docs/guide/dataplane-features.md`, `docs/features/interfaces.md`, `docs/architecture/iface/management.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/architecture/doctor-and-health-checks.md`, `third_party/vpp-patches-v26.06/README.md`.
+- Updated during closure (`/ze-close` step 4):
+  - `docs/guide/command-reference.md`: updated `show route` / `route lookup` VPP behavior (`ListKernelRoutes`, `RouteLookup`, `AddressIsLocal` mapping `default` to `fib vpp table-id` and named instances to `1000..1999`) and replaced stale `refuseNamedInstance` anchor with `<!-- source: internal/plugins/iface/vpp/fib_instance.go -- resolveInstanceTables -->`.
+  - `docs/architecture/cli/command-namespacing.md`: updated `network-instance` VPP support (`networkInstanceDataPlane` allows `kernel` and `vpp`) and `show network instance` VPP read path (`showOnVPP`, `TableInstanceBackend`).
+  - `features/network-instance.md`: added `test/vpp/vpp-vrf-enslave.ci`, `vpp-vrf-rebind.ci`, `vpp-vrf-wireguard.ci`, `vpp-vrf-pipe.ci`, and `vpp-vrf-listener.ci` to `Real-path tests` and updated `Doc review`.
+  - `website/guides/index.md`: updated the `Network instances (VRF)` line to include `VPP (experimental, post-release)`.
+  - `website/changes/fragments/vrf.md`: created operator change fragment referencing all modified pages and `checked:` pages (`docs/guide/policy-routing.md`, `website/compare/nos/interfaces.md`, `website/use-cases/fttp-cpe/index.md`, `website/use-cases/site-to-site-vpn/index.md`, `website/labs/vpp-dataplane/index.html`).
+  - Sibling spec citation repoints (`ze-close` step 6d): cleared `plan/post-release/features/spec-vrf.md` citations in `plan/post-release/features/spec-bsd-family-interface-backend.md`, `spec-dhcp-learned-routes-table-and-next-hop.md`, `spec-fib-p4-leaves-reach-a-noop-backend.md`, `spec-ospf-ext-13-l3vpn-dn-bit.md`, and `spec-vrf-vpp-advanced.md`.
+- `./le doc check all`: in the sandbox, `docs/guide/command-reference.md` anchor error resolved (`docs/` source-anchor check clean); `../wiki` and `../gh-pages` stats were EPERM-blocked inside the subagent sandbox, so `./le doc check all` and `./le doc pages list spec vrf` are listed under `Owed commands` for main-thread confirmation.
+- Wiki pages left behind until the next wiki sync: corresponding wiki pages mirroring `docs/guide/network-instances.md`, `docs/guide/vpp.md`, `docs/guide/configuration.md`, `docs/guide/dataplane-features.md`, `docs/guide/command-reference.md`, `docs/features/interfaces.md`, `features/network-instance.md`, and `features/interfaces.md` (exact `wiki=` line checked when main thread runs `./le commit create`).
+
+### Deviations from Plan
+- Unit test symbol names follow final test file layout (`TestVPPTableInstancePlacementLifecycleAndRebind`, `TestVPPTableLifecycleAndRebindOps`, `TestVPPPipeCrossConnectLifecycleAndTables`, `TestCrossConnectVPPTablePlacementAndTeardown`, `TestValidateBGPVPPCrossConnect`, `TestVPPRefusesNamedInstance`, `TestFibVPPSweepChecksTableBeforeDelete`, `TestFibVPPDoctorCallbackAnswers`, `TestShowNetworkInstanceVPPView`) rather than draft placeholder names in the TDD table.
+- Live VPP `v26.06` testing uncovered two upstream VPP bugs (non-Ethernet IPv6 DAD SIGSEGV and WireGuard control packet underlay `table_id` lookup) resolved via Apache-2.0 patches `0111` and `0112`, plus four runtime lifecycle fixes (`WireGuard` post-configure binding, stale address removal before detach with rollback revert, pre-delete Ze FIB flush, and non-zero `MainTableID()` default-instance binding).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | First WireGuard table-bind step tried binding during `CreatorIn` before `ConfigureWireguardDevice` | VPP `WireGuard` device creation happens inside `ConfigureWireguardDevice` rather than a separate empty-interface create step | Unit & live VPP fixture testing (`a6e3972997`) | Bound newly created WireGuard interfaces after `ConfigureWireguardDevice` (`config_apply.go` + `TestVPPNewWireguardBindsTableAfterConfigure` / `TestVPPTableCreatorSkipsPrematureWireguardBind`) |
+| approach | Initial `DeleteInstanceTable` assumed VPP destroyed populated tables cleanly on `ip_table_add_del(IsAdd: false)` | VPP retains or rejects populated `fib_table` state while `ze-fib-vpp` or `ze-wireguard` routes remain attached | Live VPP `v26.06` deployment testing (`b26dae0bce`) | Flushed Ze-owned FIB routes (`flushInstanceTableRoutes`) before `ip_table_add_del(IsAdd: false)` (`TestVPPDeleteInstanceTableFlushesZeRoutesBeforeDelete`) |
+| documentation | `docs/guide/command-reference.md` and `docs/architecture/cli/command-namespacing.md` retained pre-Phase-3 "VPP refuses named instance" wording and `refuseNamedInstance` source anchor; `features/network-instance.md` omitted promoted `test/vpp/vpp-vrf-*.ci` paths | Code had replaced `refuseNamedInstance` with `resolveInstanceTables` (`fib_instance.go`) and implemented `showOnVPP` + VPP `Real-path` tests | `./le doc check all` & closure doc review | Repaired all four doc/website files and added `website/changes/fragments/vrf.md` in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Enable VPP named instances, conditional listeners, `show network instance` | Done | `internal/plugins/networkinstance/dataplane.go` (`networkInstanceDataPlane`), `listener_address.go` (`refuseListenerAddresses`, `refuseVPPListener`), `cmd_show.go` (`forwardShowNetworkInstance`, `showOnVPP`), `internal/component/iface/instance_validate.go`, `instance_place.go` | Verified end-to-end by unit tests and `vpp-vrf-enslave` / `vpp-vrf-listener` |
+| 2. VPP IPv4+IPv6 table lifecycle, binding, live rebind, teardown, reconcile | Done | `internal/plugins/iface/vpp/vrf.go` (`EnsureInstanceTable`, `DeleteInstanceTable`, `flushInstanceTableRoutes`, `SetInterfaceTable`, `vppTableCreator`), `internal/component/iface/instance_place.go` (`placeTableInstances`) | Preserves table `0` and `MainTableID()`; rebinds without `-114`; deletes after route flush |
+| 3. VPP FIB readbacks (`ListKernelRoutes`, `RouteLookup`, `AddressIsLocal`) | Done | `internal/plugins/iface/vpp/fib.go`, `fib_instance.go` (`resolveInstanceTables`) | Maps `default`/`254` -> `MainTableID()` and named instances -> `1000..1999`; refuses missing tables |
+| 4. Tunnel & WireGuard underlay separation + `fwmark` refusal | Done | `internal/plugins/iface/vpp/tunnel.go`, `vxlan.go`, `wireguard.go`, `verify_wireguard.go`, `internal/component/iface/yang/ze-iface-conf.yang`, `third_party/vpp-patches-v26.06/0111-*`, `0112-*` | Uses `MainTableID()` on outer tables; `fwmark` gated to `kernel`; patches `0111`/`0112` fix live `v26.06` tunnels |
+| 5. Per-instance `fib-vpp` / `linux-nl` multicast proof & owned journal fix | Done | `internal/plugins/fib/vpp/routesource.go` (`hasIPTable`, `sweepForTable`), `doctor_table.go` (`tableIDDoctorFindings`), `internal/le/test/deployment/vppifacevrf.go` | Owns `2026-12-22` journal row (`fixed: 896ecf0f25`); live VPP `v26.06` proves `0x10` vs `0x11` + `lcp-rt` doctor + OSPF multicast |
+| 6. LCP host-side Linux VRF mirroring & TAP enslavement | Done | `internal/component/iface/host_side_apply.go` (`reconcileMirroredVRFs`, `enslaveMirroredHostSide`, `mirroredLCPActiveConfig`) | Reconciles `netlink.Vrf` & enslaves TAPs strictly under 4 LCP+`fib kernel` checks before address sync |
+| 7. VPP `BridgeSetSTP` skip & `stp true` verify refusal | Done | `internal/component/iface/config_apply.go`, `cross_connect_vpp.go` (`verifyBridgeSTPVPP`) | Preserves Linux `unprivilegedBackend` write; refuses explicit `stp true` under `vpp` |
+| 8. VPP `interface cross-connect` Option A via `pipe` | Done | `vendor/go.fd.io/govpp/binapi/pipe/pipe.ba.go`, `internal/plugins/iface/vpp/pipe.go` (`CreateVeth`), `internal/component/iface/cross_connect_vpp.go` (`verifyCrossConnectVPP`), `internal/component/bgp/config/vpp_cross_connect.go` (`validateBGPVPPCrossConnect`), `internal/test/cli/cmd_vpp_stub_interfaces.go` | Refuses `vlan-id`, bridges over XC, and BGP/listeners over XC; passes bidirectional L3 traffic with TTL decrement |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestVPPDataPlaneFeatureAdmitsVPP`, `TestVPPTableInstancePlacementLifecycleAndRebind`, `TestVPPTableLifecycleAndRebindOps`, `test/vpp/vpp-vrf-enslave.ci`, `vpp-vrf` (deployment Phase 1) | Tables created for IPv4+IPv6 before `sw_interface_set_table`; table `0` & `MainTableID()` never modified |
+| AC-2 | Done | `TestVPPTableInstancePlacementClearsStaleOverlappingAddressesBeforeDetach`, `TestVPPSetInterfaceTableRevertsOnReaddError`, `TestVPPDeleteInstanceTableFlushesZeRoutesBeforeDelete`, `test/vpp/vpp-vrf-rebind.ci`, `vpp-vrf` (deployment Phase 1b) | Live address-preserving rebind with zero `-114`; flush + detach before `ip_table_add_del` delete |
+| AC-3 | Done | `TestVPPFIBReadbacksMappedTables`, `TestVPPRefusesNamedInstance`, `test/vpp/vpp-vrf-enslave.ci` | `ListKernelRoutes`, `RouteLookup`, `AddressIsLocal` query mapped VPP tables |
+| AC-4 | Done | `TestVPPTunnelUnderlaySeparationAndFWMarkRefused`, `TestVerifyWireguardRefusesNonZeroFWMark`, `test/vpp/vpp-vrf-wireguard.ci`, `vpp-vrf` (deployment Phase 2b) | Overlay in `1001`, underlay in `MainTableID()`; `fwmark` refused under `vpp`; live `0111`+`0112` proved |
+| AC-5 | Done | `vpp-vrf` (`internal/le/test/deployment/vppifacevrf.go`, Phase 1 `0x10` vs `0x11`, `lcp-rt` doctor, OSPF multicast) | Real VPP `v26.06` + FRR verified on `Rex Claude` (`pass 1m24s`) |
+| AC-6 | Done | `TestFibVPPSweepChecksTableBeforeDelete` (`internal/plugins/fib/vpp/routesource_test.go`), `TestFibVPPDoctorCallbackAnswers` | Missing VPP table preserves tracked routes and raises `doctor-fib-vpp-table-missing` |
+| AC-7 | Done | `TestVPPListenerAdmissionConditions`, `TestVPPHostSideVRFMirrorAndEnslavement`, `test/vpp/vpp-vrf-listener.ci`, `test/plugin/ni-vpp-refused.ci`, `vpp-vrf` (deployment Phase 3) | Admitted iff `vpp.lcp.enabled`, `vpp.lcp.netns == ""`, `fib kernel`, and LCP-shadowed iface present |
+| AC-8 | Done | `TestBridgeSTPSkipVPPPreservesKernel` (`internal/component/iface/cross_connect_vpp_test.go`), `verifyBridgeSTPVPP` | Skips `BridgeSetSTP` on `BridgeSTPUnreported` on VPP only; refuses `stp true` |
+| AC-9 | Done | `TestVPPPipeCrossConnectLifecycleAndTables`, `TestCrossConnectVPPVerifyRefusals`, `TestValidateBGPVPPCrossConnect`, `test/vpp/vpp-vrf-pipe.ci`, `vpp-vrf` (deployment Phase 4) | Untagged `pipe` pairs forward with TTL decrement; Option A refusals active |
+| AC-10 | Done | `TestShowNetworkInstanceVPPView` (`internal/plugins/networkinstance/vpp_vrf_test.go`), `test/vpp/vpp-vrf-enslave.ci`, `vpp-vrf` | Live VPP rows `{name, table-id, state, interfaces}` served cleanly |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestNetworkInstanceDataPlaneDeclaration`, `TestVPPDataPlaneFeatureAdmitsVPP` | Done | `internal/plugins/networkinstance/dataplane_test.go`, `vpp_vrf_test.go` | Verifies `["kernel", "vpp"]` planes |
+| `TestVPPListenerAdmissionConditions`, `TestListenerVPPRefusesInstance` | Done | `internal/plugins/networkinstance/vpp_vrf_test.go`, `listener_address_test.go` | Covers all 4 LCP/`fib kernel` prerequisites + non-LCP refusal |
+| `TestShowNetworkInstanceVPPView` | Done | `internal/plugins/networkinstance/vpp_vrf_test.go` | Covers `default` (`254`), named instances, `active`/`failed`, unreachable VPP error |
+| `TestVPPTableInstancePlacementLifecycleAndRebind`, `TestVPPNewWireguardBindsTableAfterConfigure`, `TestVPPTableInstancePlacementClearsStaleOverlappingAddressesBeforeDetach`, `TestVPPTableInstancePlacementBindsDefaultInterfacesToNonZeroMainTableID` | Done | `internal/component/iface/instance_place_vpp_test.go` | Full lifecycle, WG post-configure ordering, stale overlap clear, non-zero main table |
+| `TestVPPTableLifecycleAndRebindOps`, `TestVPPSetInterfaceTableRevertsOnReaddError`, `TestVPPDeleteInstanceTableFlushesZeRoutesBeforeDelete`, `TestVPPPipeCrossConnectLifecycleAndTables`, `TestVPPPipeCreateRollbackCleansBothEnds`, `TestVPPTableCreatorSkipsPrematureWireguardBind` | Done | `internal/plugins/iface/vpp/vrf_test.go`, `pipe_test.go` | VPP table, rebind revert, flush before delete, `pipe` lifecycle & rollback |
+| `TestVPPFIBReadbacksMappedTables`, `TestVPPRefusesNamedInstance` | Done | `internal/plugins/iface/vpp/vrf_test.go`, `fib_instance_test.go` | Mapped readbacks and missing-table `opererr` |
+| `TestVPPTunnelUnderlaySeparationAndFWMarkRefused`, `TestVerifyWireguardRefusesNonZeroFWMark` | Done | `internal/plugins/iface/vpp/tunnel_vrf_test.go`, `verify_wireguard_test.go` | GRE/IPIP/VXLAN/WireGuard underlay separation + `fwmark` refusal |
+| `TestVPPHostSideVRFMirrorAndEnslavement` | Done | `internal/component/iface/host_side_apply_test.go` | Conditional `netlink.Vrf` mirroring + TAP enslavement before address sync |
+| `TestBridgeSTPSkipVPPPreservesKernel`, `TestCrossConnectVPPVerifyRefusals`, `TestCrossConnectVPPTablePlacementAndTeardown`, `TestValidateBGPVPPCrossConnect` | Done | `internal/component/iface/cross_connect_vpp_test.go`, `internal/component/bgp/config/vpp_cross_connect_test.go` | Bridge STP skip, Option A verify refusals (VLAN, bridge, BGP over XC) |
+| `TestFibVPPSweepChecksTableBeforeDelete`, `TestFibVPPDoctorCallbackAnswers` | Done | `internal/plugins/fib/vpp/routesource_test.go`, `register_doctor_test.go` | Missing-table non-destructive sweep + `ze doctor` reporting |
+| `vpp-vrf-enslave`, `vpp-vrf-rebind`, `vpp-vrf-wireguard`, `vpp-vrf-pipe`, `vpp-vrf-listener`, `ni-vpp-refused`, `vpp-vrf` (live `v26.06`) | Done | `test/vpp/vpp-vrf-*.ci`, `test/plugin/ni-vpp-refused.ci`, `internal/le/test/deployment/vppifacevrf.go` | 5/5 `vpp-vrf-*` functional tests + live VPP `v26.06` deployment scenario passed on `Rex Claude` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/networkinstance/{dataplane,listener_address,cmd_show}.go` | Done | Data plane, listener admission, `showOnVPP` |
+| `internal/component/iface/{register,instance_validate,instance_place,instance_backend,instance_config,host_side_apply,config_apply,cross_connect_vpp}.go` | Done | `ConfigReads`, `TableInstanceBackend`, `placeTableInstances`, LCP mirroring, STP skip, Option A refusals |
+| `internal/component/bgp/config/vpp_cross_connect.go` | Done | Refuses BGP sessions over VPP `cross-connect` ports |
+| `internal/component/iface/yang/ze-iface-conf.yang` | Done | Widened `cross-connect` (`kernel vpp`); restricted `fwmark` (`kernel`) |
+| `internal/plugins/iface/vpp/{vrf,pipe,fib,fib_instance,tunnel,vxlan,wireguard,verify_wireguard,kept,query}.go` | Done | VPP tables, pipes, FIB readbacks, underlay tables, `fwmark` refusal |
+| `internal/plugins/fib/vpp/{routesource,doctor_table,register_doctor}.go` | Done | Pre-sweep `hasIPTable` check and `doctor-fib-vpp-table-missing` |
+| `internal/test/cli/cmd_vpp_stub*.go`, `internal/test/fixture/vpp_fixture_vrf.go`, `vendor/go.fd.io/govpp/binapi/pipe/pipe*.ba.go` | Done | Vendored `pipe` binapi, stub handlers, VRF fixtures |
+| `third_party/vpp-patches-v26.06/{0111-*,0112-*,README.md}` | Done | Apache-2.0 patches discovered during live VPP `v26.06` proofs |
+
+### Audit Summary
+- **Total items:** 8 Task items, 10 ACs, 11 unit/functional test groups, 8 file groups
+- **Done:** All Task items, ACs, unit tests, `.ci` functional tests, live VPP `v26.06` proofs, docs, and sibling citations
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** Deviations logged above (test renames, post-configure WireGuard bind, pre-delete route flush, stale overlap clear, and VPP `v26.06` patches `0111`+`0112`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Named network instances, VPP IPv4+IPv6 tables, and `show network instance` on `backend vpp` | Functional & live VPP `v26.06` deployment proof | `vpp-vrf-enslave` (`test/vpp/vpp-vrf-enslave.ci`, `pass` 5.4s) + `ZE_VPP_IFACE_SCENARIO=vpp-vrf ./le test deployment vpp-iface` (`pass` 1m24s, Phase 1) |
+| Address-preserving live interface rebind across instances without `-114` and ordered teardown | Functional & live VPP `v26.06` deployment proof | `vpp-vrf-rebind` (`test/vpp/vpp-vrf-rebind.ci`, `pass` 9.5s) + `vpp-vrf` Phase 1b (`sw_interface_set_table` preserves addresses, deletes interfaces before empty VPP tables) |
+| Tunnel & WireGuard overlay/underlay separation (`MainTableID()`) + `fwmark` kernel-only gate | Functional & live VPP `v26.06` deployment proof | `vpp-vrf-wireguard` (`test/vpp/vpp-vrf-wireguard.ci`, `pass` 4.3s) + `vpp-vrf` Phase 2b (with `0111`+`0112` VPP patches) |
+| Conditional VPP named-instance listeners + LCP Linux `netlink.Vrf` mirroring & multicast routing | Unit, functional & live VPP `v26.06` proof | `vpp-vrf-listener` (`test/vpp/vpp-vrf-listener.ci`, `pass` 4.2s) + `vpp-vrf` Phase 1/Phase 3 (`0x10` vs `0x11`, OSPF multicast, mirrored `netlink.Vrf` enslavement) |
+| Untagged 2-instance `interface cross-connect` via VPP `pipe` + Option A refusals + `BridgeSetSTP` skip | Unit, functional & live VPP `v26.06` proof | `vpp-vrf-pipe` (`test/vpp/vpp-vrf-pipe.ci`, `pass` 14.7s) + `TestBridgeSTPSkipVPPPreservesKernel` + `vpp-vrf` Phase 4 (TTL decrement across piped instances) |
+| Non-destructive `fib-vpp` sweep guard & `doctor-fib-vpp-table-missing` diagnostic (`2026-12-22` journal row) | Unit test proof | `TestFibVPPSweepChecksTableBeforeDelete` (`internal/plugins/fib/vpp/routesource_test.go`, `go test ./internal/plugins/fib/vpp`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| VPP `interface bridge` (`list bridge` `ze:backend "kernel"`), VLAN-tagged `cross-connect` units, 3+-instance bridging over `cross-connect`, and BGP/LCP across `cross-connect` | Scoped out of Phase 3 under Option A (`2026-12-21` owner ruling) pending dedicated VPP `v26.06` spike | `plan/post-release/features/spec-vrf-vpp-advanced.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | ze-close inline independent review: logic+wiring, security+edge-cases, design-documents+ze-go-style+spec-completeness (`internal/le/test/deployment/vppifacevrf.go`, `internal/plugins/iface/vpp/`, `internal/component/iface/`, `internal/plugins/networkinstance/`, `internal/plugins/fib/vpp/`, `third_party/vpp-patches-v26.06/0111-*`, `0112-*`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `docs/guide/command-reference.md` claimed VPP refused named instances and pointed a source anchor at deleted `refuseNamedInstance` | `docs/guide/command-reference.md` | Updated VPP `show route`/`route lookup` behavior and repointed anchor to `resolveInstanceTables` (`fib_instance.go`) |
+| doc-2 | ISSUE | `docs/architecture/cli/command-namespacing.md` claimed `network-instance` refused VPP named instances and omitted `showOnVPP` | `docs/architecture/cli/command-namespacing.md` | Updated to describe `networkInstanceDataPlane` VPP admission and `showOnVPP` read path |
+| doc-3 | ISSUE | `features/network-instance.md` omitted promoted `test/vpp/vpp-vrf-*.ci` functional tests and `website/guides/index.md` still listed Linux-only VRF support | `features/network-instance.md`, `website/guides/index.md` | Added all five `test/vpp/vpp-vrf-*.ci` paths to `Real-path tests` and updated `website/guides/index.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| Core implementation & vendor files (`76` `.go`/`.ci`/`.yang` + VPP patches `0111`/`0112`) | Yes | Committed across `329680202a..76276a59c4` (`git log -E --grep="^Spec-work: vrf" --name-only HEAD`) |
+| Functional & deployment proofs (`test/vpp/vpp-vrf-{enslave,rebind,wireguard,pipe,listener}.ci`, `test/plugin/ni-vpp-refused.ci`, `internal/le/test/deployment/vppifacevrf.go`) | Yes | Promoted in `76276a59c4` and verified live via `./le test vpp -pattern vpp-vrf-` (`5/5 pass`) and `ZE_VPP_IFACE_SCENARIO=vpp-vrf ./le test deployment vpp-iface` (`pass 1m24s`) |
+| Closure doc, fragment, journal, and citer edits (`docs/guide/command-reference.md`, `docs/architecture/cli/command-namespacing.md`, `features/network-instance.md`, `website/guides/index.md`, `website/changes/fragments/vrf.md`, `plan/journal/discarded-error-becomes-destructive.md`, sibling specs) | Yes | Present and verified in working tree for Commit A |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3, AC-10 | VPP table lifecycle, rebind, teardown, FIB readbacks, and `show network instance` | `vpp-vrf-enslave` (`5.4s`), `vpp-vrf-rebind` (`9.5s`), `./le test unit pkg path ./internal/component/iface path ./internal/plugins/iface/vpp`, `vpp-vrf` Phase 1 & 1b |
+| AC-4, AC-5 | Tunnel/WireGuard underlay separation, `fwmark` refusal, `0x10` vs `0x11` precedence & OSPF multicast | `vpp-vrf-wireguard` (`4.3s`), `vpp-vrf` Phase 2b (`0111`+`0112`), `TestVPPTunnelUnderlaySeparationAndFWMarkRefused` |
+| AC-6 | Missing `fib vpp table-id` skips destructive sweep & reports `doctor-fib-vpp-table-missing` | `TestFibVPPSweepChecksTableBeforeDelete` (`internal/plugins/fib/vpp/routesource_test.go`), `sweepForTable` (`routesource.go`), `tableIDDoctorFindings` (`doctor_table.go`) |
+| AC-7 | Conditional VPP listeners + mirrored `netlink.Vrf` TAP enslavement | `vpp-vrf-listener` (`4.2s`), `ni-vpp-refused.ci`, `TestVPPListenerAdmissionConditions`, `TestVPPHostSideVRFMirrorAndEnslavement`, `vpp-vrf` Phase 3 |
+| AC-8, AC-9 | `BridgeSetSTP` skip on VPP, `pipe` cross-connects, and Option A refusals | `vpp-vrf-pipe` (`14.7s`), `TestBridgeSTPSkipVPPPreservesKernel`, `TestCrossConnectVPPVerifyRefusals`, `TestValidateBGPVPPCrossConnect`, `vpp-vrf` Phase 4 |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| VPP instance placement, `sw_interface_set_table`, `show network instance` & `ip_route_v2_dump` | `test/vpp/vpp-vrf-enslave.ci` | Read `.ci` content directly; exercises `network { instance }` VPP placement, SSH CLI readbacks, and `ip_route_v2_dump` end to end |
+| Live SIGHUP rebind (`-114` safe), WireGuard route move & ordered teardown | `test/vpp/vpp-vrf-rebind.ci` | Read `.ci` content directly; exercises SIGHUP transitions, restart adoption, and ordered teardown |
+| Underlay/overlay separation & WireGuard `fwmark` verify gate | `test/vpp/vpp-vrf-wireguard.ci` | Read `.ci` content directly; exercises `backend vpp` refusal vs `backend kernel` admission |
+| VPP `pipe` cross-connects & Option A verify refusals (`vlan-id`, `bridge`, BGP) | `test/vpp/vpp-vrf-pipe.ci` | Read `.ci` content directly; exercises config verify refusals and `pipe_create`/`pipe_dump`/`pipe_delete` |
+| Conditional VPP named-instance listener admission (`lcp`, `netns`, `fib kernel`, LCP shadow) | `test/vpp/vpp-vrf-listener.ci`, `test/plugin/ni-vpp-refused.ci` | Read `.ci` content directly; verifies validate, `ze start` exclusion, and `SIGHUP` refusal |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | GoVPP `pipe.ba.go` CRC `0xc159134a` matched live VPP `v26.06`; `vpp-vrf-pipe` (`14.7s`) & `vpp-vrf` Phase 4 passed |
+| A-2 | confirmed | Live `vpp-vrf-rebind` (`9.5s`) & `vpp-vrf` Phase 1b verified address strip/re-add avoids `-114` cleanly |
+| A-3 | confirmed | Live VPP `v26.06` `vpp-vrf` proved `"ze-fib-vpp"` (`0x10`) outranks `lcp-rt-dynamic` (`0x11`), `lcp-rt` triggers doctor, and OSPF multicast works on mirrored LCP ports |
+| A-4 | confirmed | Option A verify refusal (`verifyCrossConnectVPP`) blocks `vlan-id` on `cross-connect` under `vpp`, while `vpp-vrf` Phase 4 proves untagged `pipe` forwarding with TTL decrement |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/command-reference.md`, `docs/architecture/cli/command-namespacing.md`, `docs/guide/network-instances.md`, `docs/guide/vpp.md`, `docs/features/interfaces.md`, `docs/architecture/iface/management.md`, `docs/architecture/fib/fib-vpp-route-ownership.md` | Checked against `resolveInstanceTables` (`fib_instance.go`), `networkInstanceDataPlane` (`dataplane.go`), `showOnVPP` (`cmd_show.go`), `refuseListenerAddresses` (`listener_address.go`), `placeTableInstances` (`instance_place.go`), `reconcileMirroredVRFs` (`host_side_apply.go`), `sweepForTable` (`routesource.go`), and `verifyCrossConnectVPP` (`cross_connect_vpp.go`) | Yes |
+| `features/network-instance.md`, `features/interfaces.md`, `website/guides/index.md`, `website/changes/fragments/vrf.md` | Updated `Real-path` tests, `Doc review`, `website/guides/index.md`, and complete change fragment covering all updated and audited `checked:` pages | Yes |
+| `third_party/vpp-patches-v26.06/README.md` | Documents `0111` (IPv6 DAD skip) and `0112` (WireGuard peer `table_id` lookup) matching the Apache-2.0 patch files | Yes |

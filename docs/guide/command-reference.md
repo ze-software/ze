@@ -2663,16 +2663,19 @@ address it was asked about.
 
 Without an instance both commands answer for the default one. In a
 [network instance](network-instances.md) they read the table of that instance alone,
-and the pipes work as before. The list includes the unreachable default routes
-that Ze writes there, with metric 4278198272: they end a lookup that no other route
-answers. `route lookup` refuses an address with no route in the instance, and does
-not answer from the default one. The VPP backend refuses a named instance.
-`show neighbor` does not answer for one instance.
+and the pipes work as before. On the `kernel` backend, the list includes the unreachable
+default routes that Ze writes there, with metric 4278198272: they end a lookup that no
+other route answers. `route lookup` refuses an address with no route in the instance, and
+does not answer from the default one. On the `vpp` backend, `ListKernelRoutes`,
+`RouteLookup`, and `AddressIsLocal` map `default` (table 254) to `fib vpp table-id` (`0`
+by default) and named instances to their matching VPP FIB table (`1000..1999`), refusing
+with an operator error when VPP does not hold the requested table. `show neighbor` does
+not answer for one instance.
 
 <!-- source: internal/component/iface/cmd/route_instance.go -- routeInstance -->
 <!-- source: internal/plugins/iface/netlink/route_instance_linux.go -- listInstanceRoutes, routesTo, noRouteInInstance -->
 <!-- source: internal/core/iprule/iprule.go -- UnreachableDefaultMetric -->
-<!-- source: internal/plugins/iface/vpp/fib_instance.go -- refuseNamedInstance -->
+<!-- source: internal/plugins/iface/vpp/fib_instance.go -- resolveInstanceTables -->
 
 <!-- source: internal/component/iface/iface.go -- KernelRoute -->
 <!-- source: internal/component/iface/cmd/show_route.go -- init, handleShowRoute -->

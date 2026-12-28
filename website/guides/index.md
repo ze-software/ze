@@ -59,7 +59,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [MPLS and LDP](mpls/) <!-- feature-guide -->
 - [SRv6](bgp-peering/#exchange-srv6-routes) <!-- feature-guide -->
 - [Policy routing](policy-routing/) <!-- feature-guide -->
-- [Network instances (VRF)](network-instances/) gives interfaces a routing table of their own on Linux.
+- [Network instances (VRF)](network-instances/) gives interfaces a routing table of their own on Linux and VPP (experimental, post-release).
 - [RSVP-TE](rsvp-te/) sets up explicit paths through an MPLS network.
 
 ## Run BGP

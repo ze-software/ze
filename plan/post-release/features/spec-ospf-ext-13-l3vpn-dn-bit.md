@@ -98,7 +98,7 @@ cannot close this spec.
 
 | Item | Where |
 |------|-------|
-| VRF / network-instance abstraction (`network { instance }`, cross-instance leaking) | `plan/post-release/features/spec-vrf-0-umbrella.md` (Phases 1-3, 6); `plan/post-release/features/spec-vrf.md` owns Phase 3 devices/tables |
+| VRF / network-instance abstraction (`network { instance }`, cross-instance leaking) | `plan/post-release/features/spec-vrf-0-umbrella.md` (Phases 1-3, 6); `docs/architecture/iface/management.md` (`spec-vrf`, closed) owns Phase 3 devices/tables |
 | VPN route eligibility, Route Target import/export and the backbone attach point | Owned by `spec-vrf-0-umbrella.md` Phase 8b (`spec-vrf-8b-l3vpn-pe.md`). Reuse the existing VPN NLRI codec |
 | MPLS L3VPN data path / label distribution / sham-link MPLS encapsulation | Owned by `spec-vrf-0-umbrella.md` Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`). Full completion waits on Phases 8a/8b implementation |
 | BGP Extended Communities attribute encode/decode machinery | reuse BGP's existing Ext-Community attribute support; this spec defines the THREE OSPF-specific Ext-Community type codes and their value layout, not the attribute container |

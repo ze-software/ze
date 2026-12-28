@@ -80,7 +80,7 @@ gives today, which is real if narrow. Building the backend adds two external
 dependencies to a daemon that carries few, so the dependency decision is the
 first thing the design owes an answer on. If the P4 backend is genuinely wanted,
 the refusal is the placeholder and this spec stays open, which is the shape
-`plan/post-release/features/spec-vrf.md` records for `vrf`.
+`spec-vrf` recorded for `vrf`.
 
 **Owner decision, 2026-09-06: "We do not care about p4 at the moment."** Parked
 at `deferred`. The three leaves stay declared and unread until the P4 backend is

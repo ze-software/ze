@@ -231,19 +231,23 @@ refuses every other subcommand of that root.
 
 The `network-instance` plugin owns the `network` block and `show network
 instance`, which lists the interfaces of each instance. A named instance runs on
-Linux with the kernel data plane. The check of the block refuses a correct one on
-another system, as its last step, and the data-plane check refuses one on VPP.
+Linux with the `kernel` data plane, or on `vpp` (`ze_vpp`, post-release). The
+check of the block refuses a correct one on a non-Linux system, as its last
+step, and `networkInstanceDataPlane` allows `kernel` and `vpp`.
 <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree, systemRefusal -->
 <!-- source: internal/plugins/networkinstance/dataplane.go -- networkInstanceDataPlane -->
 
 The row of `default` comes from the config: every configured interface in no named
-instance. The row of a named instance comes from the kernel, which the plugin
-reads itself, because it can run in another process than the interface component.
-The row lists the members of the instance's device, each by its configured name,
-or by its device name when the config does not know it. A member that did not join
-is therefore in no row. The state is `active`, or `failed` when the kernel has no
-device that Ze made for the instance, or has it with another table. When the
-kernel does not answer, the command is refused.
+instance. On `backend kernel`, the row of a named instance comes from the kernel,
+which the plugin reads itself, because it can run in another process than the
+interface component. On `backend vpp`, `forwardShowNetworkInstance` queries the
+daemon's `iface` `TableInstanceBackend` via `showOnVPP` (`ip_table_dump` and
+`sw_interface_get_table`) when the `network-instance` plugin is registered. In
+both backends, the row lists the live interfaces bound to that instance; a
+member that did not join is therefore in no row. The state is `active`, or
+`failed` when the kernel has no device that Ze made for the instance (or has it
+with another table) or when VPP lacks either the IPv4 or IPv6 FIB table for the
+instance. When the kernel or VPP does not answer, the command is refused.
 
 A router with no `network` block does not run the plugin, and the command answers
 `default` from the running config. When the plugin does not run and the running

@@ -218,7 +218,7 @@ shaping (`plan/post-release/features/spec-bsd-traffic-shaping.md`), VRRP against
 |----------|--------|
 | What breaks if this is wrong? | On BSD hosts: wrong routes or addresses installed, or a foreign daemon's routes swept (R-1). Linux is not on the path except through the YANG default change (A-2) |
 | How is it reverted? | Single commit per phase; reverting restores the stub on the three GOOS values |
-| Who else touches this path? | Any session whose change compiles only on Linux (P0's `vet-platforms` rows catch it); `plan/post-release/features/spec-vrf.md` (P4 VRF overlaps its model); `plan/release/validation/spec-kernel-capability-gate.md` (Linux kernel capability doctor checks, which a BSD backend must not trip) |
+| Who else touches this path? | Any session whose change compiles only on Linux (P0's `vet-platforms` rows catch it); `docs/guide/network-instances.md` (`spec-vrf`, closed — P4 VRF overlaps its model); `plan/release/validation/spec-kernel-capability-gate.md` (Linux kernel capability doctor checks, which a BSD backend must not trip) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -363,7 +363,7 @@ Each scenario owes the revert-and-red walk of `ai/rules/interop-and-goal-validat
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `ze-iface-conf.yang` `backend` leaf default removed; P4 VRF table id leaves come from `plan/post-release/features/spec-vrf.md` |
+| YANG schema (new RPCs/config) | Yes | `ze-iface-conf.yang` `backend` leaf default removed; P4 VRF table id leaves come from `internal/plugins/networkinstance/yang/ze-network-instance-conf.yang` (`spec-vrf`) |
 | YANG validation constraints | Yes | P4 table id ranges (Boundary Tests) |
 | YANG custom validators | No | Backend name already validated by `LoadBackend` against the registry |
 | CLI commands/flags | No | No new command; existing `show interface`, `show ip route` answer on BSD |
@@ -428,7 +428,7 @@ Each scenario owes the revert-and-red walk of `ai/rules/interop-and-goal-validat
    - Verify: CI job green on a branch run
 7. **Phase P2** -- VLAN, bridge+STP, veth equivalents, tunnels, WireGuard, neighbors (AC-19 to AC-23)
 8. **Phase P3** -- OSPF, BFD, IS-IS transports; PF_KEY MD5 (AC-24 to AC-28), with interop scenarios
-9. **Phase P4** -- FIBs/rtables VRF, OpenBSD MPLS, sysctl writes (AC-29 to AC-31), coordinated with `plan/post-release/features/spec-vrf.md`
+9. **Phase P4** -- FIBs/rtables VRF, OpenBSD MPLS, sysctl writes (AC-29 to AC-31), coordinated with `docs/architecture/iface/management.md` (`spec-vrf`)
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
