@@ -1312,13 +1312,22 @@ func (e *Editor) liveOverlaps() ([]liveOverlap, error) {
 	others := slices.DeleteFunc(e.PendingChanges(""), func(change config.PendingChange) bool {
 		return change.SessionID == "" || change.SessionID == e.session.ID
 	})
-	return overlapsBetween(e.schema, myChanges, others)
+	var ops []config.StructuralOp
+	if e.store != nil {
+		// Without the file, as in pendingChanges, what is in memory counts alone.
+		if _, stored, err := e.readChangeFileContent(e.store, ChangePath(e.originalPath, e.session.User)); err == nil {
+			ops = filterStructuralOps(stored, e.session.ID)
+		}
+	}
+	return overlapsBetween(e.schema, myChanges, ops, others)
 }
 
 // overlapsBetween pairs each change of mine with every change of others that it
 // conflicts with, one session of others after the other. A deletion whose entry
-// mine set again meets nothing in that entry (setAgainAround).
-func overlapsBetween(schema *config.Schema, mine, others []config.PendingChange) ([]liveOverlap, error) {
+// mine set again meets nothing in that entry (setAgain). ops is the operations
+// among mine, in the order typed.
+func overlapsBetween(schema *config.Schema, mine []config.PendingChange, ops []config.StructuralOp, others []config.PendingChange) ([]liveOverlap, error) {
+	setAgain := setAgain{schema: schema, mine: mine, ops: ops, known: make(map[string]bool)}
 	sessions := make([]string, 0, len(others))
 	for i := range others {
 		sessions = append(sessions, others[i].SessionID)
@@ -1339,7 +1348,7 @@ func overlapsBetween(schema *config.Schema, mine, others []config.PendingChange)
 				if !conflict {
 					continue
 				}
-				again, err := setAgainAround(schema, mine, own, other)
+				again, err := setAgain.around(own, other)
 				if err != nil {
 					return nil, fmt.Errorf("compare pending owner %s: %w", session, err)
 				}

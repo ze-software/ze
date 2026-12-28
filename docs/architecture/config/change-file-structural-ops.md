@@ -99,13 +99,16 @@ the target. A deletion of an entry, a list or a container conflicts with every
 change inside it, whichever of the two sessions deletes. A session that deleted an
 entry and set it again publishes that entry, so its commit asks nothing about a
 colleague's other change in it, which stays pending for the colleague. In a deleted
-list this holds for each entry that was set again, and for no other. A deactivate and an
+list this holds for each entry that was set again, and for no other. Only what was
+typed after the last deletion counts: an operation from before it stays recorded, and
+does not bring the entry back. A deactivate and an
 activate of the same node by two sessions conflict, because the kinds differ even
 though neither carries a value. A
 toggle that finds its node already in the asked state applies as a no-op, because
 another session can have asked for the same state.
 <!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, applyToggleOp, pendingChangesConflict, belowDeletion -->
-<!-- source: internal/component/cli/editor_set_again.go -- setAgainAround -->
+<!-- source: internal/component/cli/editor_set_again.go -- setAgain, deletedAround -->
+<!-- test: internal/component/cli/editor_commit_questions_test.go TestQuestionAfterChangeThenDelete, TestQuestionAfterDeleteSetAgain -->
 
 An entry that `set` alone created has no creation record, and needs none
 while only its leaves are replayed. A rename or a copy is replayed before the
@@ -667,6 +670,15 @@ not read or parse, although no previous value is taken from it.
 <!-- source: internal/component/cli/editor_view.go -- showView -->
 <!-- test: internal/component/cli/editor_contested_typing_test.go TestContestedLeafCommittedBeforeTyping, TestContestedLeafTypedAgain -->
 
+A page that changes many entries at once gives its sets and deletions to
+`ApplyEdits`. The change file then holds the same lines as after one command for
+each, with the same marks. The edits share the staged change file of a session
+load: it is read once and written once, and when one edit is refused, none of
+them is recorded.
+<!-- source: internal/component/cli/editor_edits.go -- ApplyEdits, stageEdits -->
+<!-- source: internal/component/cli/editor_load.go -- loadStage -->
+<!-- test: internal/component/cli/editor_edits_test.go TestApplyEditsRecordsWhatSingleEditsRecord, TestApplyEditsReadsAndWritesOnce, TestApplyEditsLeavesNothingAfterError -->
+
 ## The record of a saved draft
 
 `ParseDraft` and `SerializeDraft` read and write a draft that opens with a record
@@ -956,7 +968,8 @@ committed configuration, read as the older texts are and before any migration.
   about a rename, a copy or a contested setting finds the same entry, the two are
   one question.
 - **A joined setting.** A `# ze-joined` line, while the session still has the setting
-  and what removes its entry.
+  and what removes its entry. The fix names a `discard` for each setting, because a
+  discard of the entry would take the deletion or the rename as well.
 
 An entry that the session itself deleted or renamed away, and set again, asks
 nothing. When a text is not in the history, or cannot be read, or an older build

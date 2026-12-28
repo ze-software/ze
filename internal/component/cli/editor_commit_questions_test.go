@@ -391,6 +391,57 @@ func TestQuestionWithUnfittingChangeNamesNoForce(t *testing.T) {
 	})
 }
 
+// TestQuestionAfterChangeThenDelete changes something in an entry and then deletes
+// the entry, in which a colleague has a pending change.
+//
+// VALIDATES: AC-34: the commit names the colleague and lists the change, whatever
+// was typed in the entry before the deletion.
+// PREVENTS: an older change taken for one that sets the entry again, so the entry
+// goes with the colleague's work in it and nobody is asked.
+func TestQuestionAfterChangeThenDelete(t *testing.T) {
+	target := savedReuseDummy("target")
+	for name, before := range map[string]func(t *testing.T, ed *Editor){
+		"the entry deactivated": func(t *testing.T, ed *Editor) {
+			t.Helper()
+			require.NoError(t, ed.DeactivatePath(target))
+		},
+		"another setting deactivated": func(t *testing.T, ed *Editor) {
+			t.Helper()
+			activationRun(t, ed, "deactivate interface dummy target description")
+		},
+		"a unit created": func(t *testing.T, ed *Editor) {
+			t.Helper()
+			require.NoError(t, ed.CreateEntry(changeBaseUnit("target", "made")))
+		},
+		"a setting typed": func(t *testing.T, ed *Editor) {
+			t.Helper()
+			draftRebuildSet(t, ed, "target", "description", "mine")
+		},
+		"deleted and set again": func(t *testing.T, ed *Editor) {
+			t.Helper()
+			require.NoError(t, ed.DeleteByPath(target))
+			require.NoError(t, ed.CreateEntry(target))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+				ed := savedReplayEditor(t)
+				other := creationReviewOther(t, ed)
+				draftRebuildSet(t, other, "target", "mtu", "1600")
+				before(t, ed)
+				draftMarkerSave(t, ed, saves)
+				require.NoError(t, ed.DeleteByPath(target))
+				text := questionRefused(t, ed, staged)
+				assert.Contains(t, text, "alice has pending changes in interface dummy target, which you delete\n")
+				assert.Contains(t, text, "    + interface dummy target mtu 1600\n")
+				conflicts, err := ed.detectConflicts()
+				require.NoError(t, err)
+				assert.NotEmpty(t, conflicts, "the status line after an edit says it as well")
+			})
+		})
+	}
+}
+
 // TestQuestionAfterDeleteSetAgain deletes the whole list, sets one entry of it
 // again, and commits beside a pending change of a colleague.
 //

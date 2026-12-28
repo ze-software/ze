@@ -146,7 +146,7 @@ func (e *Editor) commitQuestions(guard storage.WriteGuard, merge *commitMerge) (
 		return asked, nil
 	}
 
-	if err := e.askColleagues(guard, asked, &view, taken, e.changesFrom(entries, ops)); err != nil {
+	if err := e.askColleagues(guard, asked, &view, taken, e.changesFrom(entries, ops), ops); err != nil {
 		return nil, err
 	}
 	if merge == nil {
@@ -345,8 +345,9 @@ func allSessionEntries(schema *config.Schema, meta *config.MetaTree) []config.Se
 }
 
 // askColleagues asks about each pending change of a colleague that meets one of
-// mine. The pairs of one deletion, rename or copy are one question.
-func (e *Editor) askColleagues(guard storage.WriteGuard, asked *commitQuestions, view *pendingView, taken takenChanges, mine []config.PendingChange) error {
+// mine, which has ops in it. The pairs of one deletion, rename or copy are one
+// question.
+func (e *Editor) askColleagues(guard storage.WriteGuard, asked *commitQuestions, view *pendingView, taken takenChanges, mine []config.PendingChange, ops []config.StructuralOp) error {
 	unreadable, err := e.colleagueChanges(guard, asked, view, taken)
 	if err != nil {
 		return err
@@ -359,7 +360,7 @@ func (e *Editor) askColleagues(guard storage.WriteGuard, asked *commitQuestions,
 				Str(" cannot be read, so Ze cannot tell whether they conflict with yours").String(),
 		})
 	}
-	overlaps, err := overlapsBetween(e.schema, mine, asked.others)
+	overlaps, err := overlapsBetween(e.schema, mine, ops, asked.others)
 	if err != nil {
 		return fmt.Errorf("commit conflict check: %w", err)
 	}

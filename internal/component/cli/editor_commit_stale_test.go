@@ -384,6 +384,25 @@ func TestJoinedSettingAsks(t *testing.T) {
 			staleCommits(t, ed, staged)
 		})
 	})
+	t.Run("two settings", func(t *testing.T) {
+		questionBothWays(t, func(t *testing.T, staged bool) {
+			store, configPath := resumeTestStore(t)
+			remover := resumeAt(t, store, configPath, 1)
+			require.NoError(t, remover.DeleteByPath(target))
+			ed := resumeAt(t, store, configPath, 2)
+			draftRebuildSet(t, ed, "target", "mtu", "1500")
+			draftRebuildSet(t, ed, "target", "description", "typed")
+			require.NoError(t, ed.ResumeEarlierSession(remover.SessionID()))
+			assert.Contains(t, questionRefused(t, ed, staged),
+				"    fix: commit now force publishes interface dummy target with those settings only, or "+
+					"discard interface dummy target description and discard interface dummy target mtu drop them\n")
+
+			require.NoError(t, ed.DiscardSessionPath(append(savedReuseDummy("target"), "description")))
+			require.NoError(t, ed.DiscardSessionPath(append(savedReuseDummy("target"), "mtu")))
+			assert.Equal(t, draftMarkerWant{"sibling": draftRebuildSibling()},
+				draftRebuildLeaves(t, ed, creationReviewCommit(t, ed, staged)), "the deletion is still there")
+		})
+	})
 	t.Run("deleted and set again after the resume", func(t *testing.T) {
 		staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
 			ed := open(t, false)

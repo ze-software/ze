@@ -10,30 +10,75 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 )
 
-// setAgainAround reports whether the session of mine deleted the entry around
-// change and then set it again. The commit publishes that entry, so the change of
-// the colleague has a place and stays pending (AC-22). In a deleted list each
-// entry counts for itself: one that was not set again is gone.
-func setAgainAround(schema *config.Schema, mine []config.PendingChange, deletion, change config.PendingChange) (bool, error) {
+// setAgain judges which deletions of one session were followed by a new setting.
+type setAgain struct {
+	schema *config.Schema
+	mine   []config.PendingChange // Every pending change of the session.
+	ops    []config.StructuralOp  // Its operations, in the order typed.
+	known  map[string]bool        // The answers so far, by entry.
+}
+
+// around reports whether the session deleted the entry around change and then set
+// it again. The commit publishes that entry, so the change of the colleague has a
+// place and stays pending (AC-22). In a deleted list each entry counts for itself:
+// one that was not set again is gone.
+func (s *setAgain) around(deletion, change config.PendingChange) (bool, error) {
 	if isEntryMove(change.Kind) {
 		return false, nil
 	}
-	inside, err := belowDeletion(schema, deletion, change)
+	inside, err := belowDeletion(s.schema, deletion, change)
 	if err != nil {
 		return false, err
 	}
 	if !inside {
 		return false, nil
 	}
-	around, err := deletedAround(schema, deletion.Path, change.Path)
+	entry, err := deletedAround(s.schema, deletion.Path, change.Path)
 	if err != nil {
 		return false, err
 	}
-	for i := range mine {
-		if mine[i].Kind == config.PendingChangeDelete {
+	again, judged := s.known[entry]
+	if judged {
+		return again, nil
+	}
+	again, err = s.sets(entry)
+	if err != nil {
+		return false, err
+	}
+	s.known[entry] = again
+	return again, nil
+}
+
+// sets reports whether a change of the session after its last deletion of entry is
+// in entry. A deletion takes the settings along, but the operations typed before it
+// stay recorded: an entry that was deactivated and then deleted is gone.
+func (s *setAgain) sets(entry string) (bool, error) {
+	spent := make(map[string]bool)
+	for i := range s.ops {
+		change := s.ops[i].PendingChange(s.schema)
+		if !deletesNode(s.ops[i]) {
+			spent[pendingChangeKey(change)] = false
 			continue
 		}
-		within, err := config.EditPathHasPrefix(schema, mine[i].Path, around)
+		takes, err := config.EditPathHasPrefix(s.schema, entry, change.Path)
+		if err != nil {
+			return false, err
+		}
+		if !takes {
+			continue
+		}
+		for key := range spent {
+			spent[key] = true
+		}
+	}
+	for i := range s.mine {
+		if s.mine[i].Kind == config.PendingChangeDelete {
+			continue
+		}
+		if spent[pendingChangeKey(s.mine[i])] {
+			continue
+		}
+		within, err := config.EditPathHasPrefix(s.schema, s.mine[i].Path, entry)
 		if err != nil {
 			return false, err
 		}

@@ -27,6 +27,7 @@ type ownQuestion struct {
 	conflict Conflict
 	forced   string
 	discard  string
+	also     []string // More paths to discard, where one would drop too much.
 	dropped  string
 	noticed  bool // A save tells about it already (SaveNotice).
 }
@@ -40,6 +41,9 @@ func (c SessionCommands) ownFix(question *ownQuestion, force bool) string {
 	fix.Str(c.dropOne(question.discard))
 	if c.DiscardPath == "" {
 		return fix.Str(" drops every change of the session").String()
+	}
+	for _, path := range question.also {
+		fix.Str(" and ").Str(c.dropOne(path))
 	}
 	return fix.Byte(' ').Str(question.dropped).String()
 }

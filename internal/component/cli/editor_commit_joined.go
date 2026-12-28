@@ -129,7 +129,21 @@ func (c *ownChanges) askJoined() error {
 		var problem textbuf.Buffer
 		problem.Str("your ").Str(verb).Str(" removes ").Str(entry.String()).
 			Str(", and another session you resumed set something in it")
-		c.asked.own = append(c.asked.own, c.settingsQuestion(ConflictLive, entry, settings[i], problem.String()))
+		question := c.settingsQuestion(ConflictLive, entry, settings[i], problem.String())
+		if len(settings[i]) > 1 {
+			// A discard of the entry would take the deletion or the rename as well.
+			var paths []string
+			for _, setting := range settings[i] {
+				paths = append(paths, discardPathOf(setting))
+			}
+			slices.Sort(paths)
+			paths = slices.Compact(paths)
+			question.discard, question.also, question.dropped = paths[0], paths[1:], "drop them"
+			if len(paths) == 1 {
+				question.dropped = "drops them"
+			}
+		}
+		c.asked.own = append(c.asked.own, question)
 	}
 	return nil
 }
