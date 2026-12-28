@@ -94,9 +94,9 @@ func (source *deviceTestSource) DeviceSystem(_ context.Context, name string) (De
 		Time:     testNow.Add(2 * time.Second),
 		Hardware: []HardwareItem{{Kind: "processor", Description: "4 cores", Detail: "healthy"}},
 		Resources: Resources{
-			CPUPercent: 71, Load: 1.5,
-			MemoryUsedBytes: 4 << 30, MemoryTotalBytes: 8 << 30,
-			StorageUsedBytes: 10 << 30, StorageTotalBytes: 100 << 30,
+			CPUPercent: Given(71.0), Load: Given(1.5),
+			MemoryUsedBytes: Given(uint64(4 << 30)), MemoryTotalBytes: Given(uint64(8 << 30)),
+			StorageUsedBytes: Given(uint64(10 << 30)), StorageTotalBytes: Given(uint64(100 << 30)),
 		},
 	}, nil
 }

@@ -298,12 +298,12 @@ type Inventory struct {
 }
 
 // LatestSample is the last sample a device reported. A real sample carries only
-// some of its figures, so each host and traffic figure and the start time is a
-// Fact: the part gives those the sample carries, a measured 0 included, and
-// leaves the others alone, which then read as not reported.
+// some of its figures, so each figure, the counts and the start time included,
+// is a Fact: the part gives those the sample carries, a measured 0 included,
+// and leaves the others alone, which then read as not reported.
 type LatestSample struct {
-	// Reported reports whether a sample has arrived. While it is false, At and
-	// the counts mean nothing, and the part gives no figure.
+	// Reported reports whether a sample has arrived. While it is false, At
+	// means nothing, and the part gives no figure.
 	Reported bool
 	// At is when the hub received the sample, on the hub's clock.
 	At time.Time
@@ -322,14 +322,16 @@ type LatestSample struct {
 	TrafficInBps      Fact[uint64]
 	TrafficOutBps     Fact[uint64]
 
-	// The counts are plain numbers, so a count the sample does not carry
-	// cannot be told from 0.
-	PeersEstablished    int
-	PeersDown           int
-	PeersAdminDown      int
-	InterfacesUp        int
-	InterfacesDown      int
-	InterfacesAdminDown int
+	// A device that runs no BGP gives no peer count, and one that runs BGP with
+	// no peer gives counts of 0. PeersDown and InterfacesDown leave out what is
+	// administratively down only when the sample carries that count too: without
+	// it, they include it. A real sample counts physical interfaces only.
+	PeersEstablished    Fact[int]
+	PeersDown           Fact[int]
+	PeersAdminDown      Fact[int]
+	InterfacesUp        Fact[int]
+	InterfacesDown      Fact[int]
+	InterfacesAdminDown Fact[int]
 }
 
 // InventoryHealth is what one device reported about its identity, its health

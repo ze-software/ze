@@ -15,6 +15,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -209,8 +210,9 @@ func dashboardEstateCard(_ context.Context, request *PageRequest, scope *dashboa
 // estateFigures answers the figures of the Estate card and of the Group
 // card: devices, sites, BGP peers up (established) of those configured, and
 // open alarms. The caption is short so it holds on one line and the two by
-// two grid keeps its baselines. The peers live on each device's routing tab, so their figure
-// links nowhere. While the alarms are missing, their figure holds their state.
+// two grid keeps its baselines. The peers live on each device's routing tab, so
+// their figure links nowhere. While the alarms are missing, their figure holds
+// their state.
 func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
 	alarms, _ := scope.alarms.Value()
 	figures := Figures(scope.views, alarms, dashboardSiteKey)
@@ -220,13 +222,38 @@ func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
 	return []FigureView{
 		{Caption: titleDevices, Value: Own(strconv.Itoa(figures.Devices)), Href: scope.tab(dashTabDevices, "").String()},
 		{Caption: "Sites", Value: Own(strconv.Itoa(figures.Sites)), Href: labels.String()},
-		{
-			Caption: "Peers up",
-			Value:   Own(strconv.Itoa(figures.PeersEstablished)),
-			Unit:    "of " + strconv.Itoa(figures.PeersConfigured),
-		},
+		peersUpFigure(&figures),
 		{Caption: wordOpenAlarms, Value: open, Href: scope.alarmsHref()},
 	}
+}
+
+// peersUpFigure answers the BGP peers that are up, of those configured. Where the
+// last samples of some devices do not carry the counts, it says how many devices
+// it covers, and where one does not count its administratively-down peers apart,
+// it says that too. It is not reported when no last sample carries the counts.
+func peersUpFigure(figures *EstateFigures) FigureView {
+	view := FigureView{Caption: "Peers up"}
+	peers, given := figures.Peers.Value()
+	if !given {
+		view.Value = *figures.Peers.missing()
+		return view
+	}
+
+	info := make([]string, 0, 2)
+	if peers.Devices < figures.Devices {
+		info = append(info, textbuf.New().
+			Str("Covers ").Int(int64(peers.Devices)).
+			Str(" of ").Int(int64(figures.Devices)).Str(" devices.").Slice())
+	}
+	if peers.AdminDownMixed {
+		info = append(info, "Peers that are administratively down are counted too, and are not reported apart.")
+	}
+
+	view.Value = Own(strconv.Itoa(peers.Established))
+	view.Unit = "of " + strconv.Itoa(peers.Configured)
+	view.Info = strings.Join(info, " ")
+
+	return view
 }
 
 // dashTabLabels is the administration page listing the label values in use,

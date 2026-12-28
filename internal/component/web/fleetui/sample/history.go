@@ -327,11 +327,12 @@ func latestAt(row *deviceRow, snap *snapshot) fleetui.LatestSample {
 		StorageTotalBytes:   fleetui.Given(facts.storageBytes),
 		TrafficInBps:        fleetui.Given(uint64(trafficIn)),
 		TrafficOutBps:       fleetui.Given(uint64(trafficOut)),
-		PeersEstablished:    peers.established,
-		PeersDown:           peers.down,
-		InterfacesUp:        links.up,
-		InterfacesDown:      links.down,
-		InterfacesAdminDown: links.adminDown,
+		PeersEstablished:    fleetui.Given(peers.established),
+		PeersDown:           fleetui.Given(peers.down),
+		PeersAdminDown:      fleetui.Given(0),
+		InterfacesUp:        fleetui.Given(links.up),
+		InterfacesDown:      fleetui.Given(links.down),
+		InterfacesAdminDown: fleetui.Given(links.adminDown),
 	}
 }
 

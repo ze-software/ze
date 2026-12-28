@@ -130,7 +130,7 @@ func newJoinSource() *joinTestSource {
 		Hardware:       []HardwareItem{{Kind: "processor", Description: "4 cores"}},
 	}
 	sample := LatestSample{
-		Reported: true, At: testNow, StartedAt: Given(testNow.Add(-24 * time.Hour)), CPUPercent: Given(71.0), PeersEstablished: 3,
+		Reported: true, At: testNow, StartedAt: Given(testNow.Add(-24 * time.Hour)), CPUPercent: Given(71.0), PeersEstablished: Given(3),
 	}
 	grant := RelayGrant{Reported: true, RelayGranted: true, RelayProfile: testRelayProfile}
 	assignment := Assignment{Group: "edge", Template: "edge-standard"}
@@ -524,7 +524,7 @@ func TestRefusedOrCanceledPartRaisesNoEvent(t *testing.T) {
 // refused with its own error.
 // PREVENTS: a System tab whose hardware has two owners.
 func TestDeviceSystemJoinsHardwareFromInventoryPart(t *testing.T) {
-	answered := DeviceSystem{Time: testNow, Resources: Resources{CPUPercent: 12, MemoryTotalBytes: 8 << 30}}
+	answered := DeviceSystem{Time: testNow, Resources: Resources{CPUPercent: Given(12.0), MemoryTotalBytes: Given(uint64(8 << 30))}}
 	newSource := func() *joinTestSource {
 		source := newJoinSource()
 		source.system = answered

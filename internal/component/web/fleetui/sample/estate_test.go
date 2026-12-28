@@ -553,6 +553,12 @@ func TestSamplePartsAnswerDeviceFacts(t *testing.T) {
 			} {
 				requireGiven(t, figure, row.name)
 			}
+			for _, count := range []fleetui.Fact[int]{
+				latest.PeersEstablished, latest.PeersDown, latest.PeersAdminDown,
+				latest.InterfacesUp, latest.InterfacesDown, latest.InterfacesAdminDown,
+			} {
+				requireGiven(t, count, row.name)
+			}
 			if away, offline := offlineFor[row.name]; offline {
 				assert.True(t, latest.At.Before(testStart.Add(-away)), "%s reported last before it went away", row.name)
 			} else {
@@ -564,8 +570,8 @@ func TestSamplePartsAnswerDeviceFacts(t *testing.T) {
 			assert.Equal(t, latest, one, row.name)
 		}
 
-		assert.Zero(t, batch[deviceEdgeAms02].PeersEstablished, "its BGP process is stopped")
-		assert.Positive(t, batch[deviceEdgeAms02].PeersDown)
+		assert.Equal(t, fleetui.Given(0), batch[deviceEdgeAms02].PeersEstablished, "its BGP process is stopped")
+		assert.Positive(t, requireGiven(t, batch[deviceEdgeAms02].PeersDown, deviceEdgeAms02))
 
 		none, err := source.LatestSampleOf(ctx, unknown)
 		require.NoError(t, err)

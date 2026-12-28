@@ -102,14 +102,16 @@ type HardwareItem struct {
 	Detail string
 }
 
-// Resources is a device's resource use when it answered.
+// Resources is a device's resource use when it answered. The part gives the
+// figures the answer carries, a measured 0 included, and leaves the others
+// alone, which then read as not reported.
 type Resources struct {
-	CPUPercent        float64
-	Load              float64
-	MemoryUsedBytes   uint64
-	MemoryTotalBytes  uint64
-	StorageUsedBytes  uint64
-	StorageTotalBytes uint64
+	CPUPercent        Fact[float64]
+	Load              Fact[float64]
+	MemoryUsedBytes   Fact[uint64]
+	MemoryTotalBytes  Fact[uint64]
+	StorageUsedBytes  Fact[uint64]
+	StorageTotalBytes Fact[uint64]
 }
 
 // Interface is one interface of a device, with its live state and counters.

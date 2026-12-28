@@ -569,12 +569,12 @@ func systemAt(row *deviceRow, snap *snapshot) fleetui.DeviceSystem {
 		Time:     snap.now,
 		Hardware: hardwareOf(row),
 		Resources: fleetui.Resources{
-			CPUPercent:        carried(latest.CPUPercent),
-			Load:              carried(latest.Load),
-			MemoryUsedBytes:   carried(latest.MemoryUsedBytes),
-			MemoryTotalBytes:  carried(latest.MemoryTotalBytes),
-			StorageUsedBytes:  carried(latest.StorageUsedBytes),
-			StorageTotalBytes: carried(latest.StorageTotalBytes),
+			CPUPercent:        latest.CPUPercent,
+			Load:              latest.Load,
+			MemoryUsedBytes:   latest.MemoryUsedBytes,
+			MemoryTotalBytes:  latest.MemoryTotalBytes,
+			StorageUsedBytes:  latest.StorageUsedBytes,
+			StorageTotalBytes: latest.StorageTotalBytes,
 		},
 	}
 }

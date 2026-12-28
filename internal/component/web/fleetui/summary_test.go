@@ -154,11 +154,14 @@ func sign(order int) int {
 // estate.
 //
 // VALIDATES: the devices, the connected devices, the distinct sites, the
-// established peers over the configured ones and the open alarms.
-// PREVENTS: a device with no site counted as a site of its own.
+// established peers over the configured ones, with the five devices whose last
+// sample carries them, and the open alarms.
+// PREVENTS: a device with no site counted as a site of its own, and a device
+// with no sample counted among those the peers cover.
 func TestEstateFigures(t *testing.T) {
 	assert.Equal(t, EstateFigures{
-		Devices: 7, Connected: 6, Sites: 2, PeersEstablished: 10, PeersConfigured: 12, AlarmsOpen: 3,
+		Devices: 7, Connected: 6, Sites: 2, AlarmsOpen: 3,
+		Peers: Given(PeerFigures{Established: 10, Configured: 12, Devices: 5}),
 	}, Figures(testViews(), testAlarms(), "site"))
 }
 

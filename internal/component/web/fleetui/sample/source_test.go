@@ -171,7 +171,8 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 		}},
 		{"DeviceSystem", func() (bool, error) {
 			system, err := source.DeviceSystem(ctx, device)
-			return len(system.Hardware) > 0 && system.Resources.MemoryTotalBytes > 0, err
+			total, given := system.Resources.MemoryTotalBytes.Value()
+			return len(system.Hardware) > 0 && given && total > 0, err
 		}},
 		{"DeviceInterfaces", func() (bool, error) {
 			interfaces, err := source.DeviceInterfaces(ctx, device)
@@ -240,8 +241,8 @@ func TestSampleDeviceViewsAgreeWithTheFacts(t *testing.T) {
 				assert.NotEmpty(t, peers[at].LastError, "%s: %s", name, peers[at].Name)
 			}
 		}
-		assert.Equal(t, device.Latest.PeersEstablished, established, name)
-		assert.Equal(t, device.Latest.PeersDown, len(peers)-established, name)
+		assert.Equal(t, fleetui.Given(established), device.Latest.PeersEstablished, name)
+		assert.Equal(t, fleetui.Given(len(peers)-established), device.Latest.PeersDown, name)
 
 		interfaces, err := source.DeviceInterfaces(ctx, name)
 		require.NoError(t, err)
@@ -254,12 +255,12 @@ func TestSampleDeviceViewsAgreeWithTheFacts(t *testing.T) {
 				assert.True(t, documented(address.Addr()), "%s: %s", name, interfaces[at].Name)
 			}
 		}
-		assert.Equal(t, device.Latest.InterfacesUp, up, name)
+		assert.Equal(t, fleetui.Given(up), device.Latest.InterfacesUp, name)
 	}
 
 	down, err := source.Parts().Device(ctx, deviceEdgeAms02)
 	require.NoError(t, err)
-	assert.Zero(t, down.Latest.PeersEstablished, "the device whose BGP is down has no established peer")
+	assert.Equal(t, fleetui.Given(0), down.Latest.PeersEstablished, "the device whose BGP is down has no established peer")
 }
 
 // TestSampleDeviceViewsRefuse asks the devices that cannot answer a view.

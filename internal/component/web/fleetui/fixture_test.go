@@ -38,9 +38,9 @@ func testLabels(pairs ...string) []Label {
 	return labels
 }
 
-// testSample answers a sample that carries every host and traffic figure and a
-// daemon started a day ago: the given processor and memory use, and a measured
-// 0 for every other figure.
+// testSample answers a sample that carries every figure and a daemon started a
+// day ago: the given processor and memory use, and a measured 0 for every other
+// figure, the counts of peers and interfaces included.
 func testSample(cpu, memory float64) LatestSample {
 	return LatestSample{
 		Reported:          true,
@@ -56,6 +56,13 @@ func testSample(cpu, memory float64) LatestSample {
 		StorageTotalBytes: Given(uint64(0)),
 		TrafficInBps:      Given(uint64(0)),
 		TrafficOutBps:     Given(uint64(0)),
+
+		PeersEstablished:    Given(0),
+		PeersDown:           Given(0),
+		PeersAdminDown:      Given(0),
+		InterfacesUp:        Given(0),
+		InterfacesDown:      Given(0),
+		InterfacesAdminDown: Given(0),
 	}
 }
 
@@ -92,9 +99,9 @@ func testDevices() []Device {
 	first := testConnected(edgeLon01, "1.4.2", 71, 40, "site=lon", "role=edge")
 	first.Group = "edge"
 	first.Latest.StartedAt = Given(testNow.Add(-41 * 24 * time.Hour))
-	first.Latest.PeersEstablished = 10
-	first.Latest.PeersDown = 1
-	first.Latest.PeersAdminDown = 1
+	first.Latest.PeersEstablished = Given(10)
+	first.Latest.PeersDown = Given(1)
+	first.Latest.PeersAdminDown = Given(1)
 
 	second := testConnected(edgeLon02, "1.4.2", 12, 91, "site=lon", "role=edge")
 	second.Group = "edge"

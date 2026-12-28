@@ -318,12 +318,45 @@ type EstateFigures struct {
 	Connected int
 	// Sites counts the distinct values of the site label among the devices.
 	Sites int
-	// PeersEstablished and PeersConfigured count the BGP peers of the
-	// devices that have reported a sample.
-	PeersEstablished int
-	PeersConfigured  int
+	// Peers counts the BGP peers of the devices whose last sample carries them.
+	// It is not reported when no device's does.
+	Peers Fact[PeerFigures]
 	// AlarmsOpen counts the open alarms given.
 	AlarmsOpen int
+}
+
+// PeerFigures is the BGP peers of several devices, counted over those whose
+// last sample carries both the established and the down count.
+type PeerFigures struct {
+	Established int
+	Configured  int
+	// Devices counts the devices the two figures cover.
+	Devices int
+	// AdminDownMixed reports whether a covered device does not say which of its
+	// peers are administratively down. Its down count then includes them.
+	AdminDownMixed bool
+}
+
+// add counts the peers of one more device. A device that lacks the established
+// or the down count adds nothing: what it has configured is not known.
+func (peers *PeerFigures) add(latest *LatestSample) {
+	established, given := latest.PeersEstablished.Value()
+	if !given {
+		return
+	}
+	down, given := latest.PeersDown.Value()
+	if !given {
+		return
+	}
+
+	adminDown, adminDownGiven := latest.PeersAdminDown.Value()
+	if !adminDownGiven {
+		peers.AdminDownMixed = true
+	}
+
+	peers.Devices++
+	peers.Established += established
+	peers.Configured += established + down + adminDown
 }
 
 // Figures answers the figures of the Estate card over views and the open
@@ -332,6 +365,7 @@ type EstateFigures struct {
 func Figures(views []DeviceView, alarms []Alarm, siteKey string) EstateFigures {
 	figures := EstateFigures{Devices: len(views), AlarmsOpen: len(alarms)}
 
+	var peers PeerFigures
 	sites := make(map[string]struct{})
 	for index := range views {
 		view := &views[index]
@@ -343,13 +377,12 @@ func Figures(views []DeviceView, alarms []Alarm, siteKey string) EstateFigures {
 			sites[site] = struct{}{}
 		}
 
-		latest := &view.Device.Latest
-		if latest.Reported {
-			figures.PeersEstablished += latest.PeersEstablished
-			figures.PeersConfigured += latest.PeersEstablished + latest.PeersDown + latest.PeersAdminDown
-		}
+		peers.add(&view.Device.Latest)
 	}
 	figures.Sites = len(sites)
+	if peers.Devices > 0 {
+		figures.Peers = Given(peers)
+	}
 
 	return figures
 }
@@ -540,7 +573,7 @@ func latestFigure(latest *LatestSample, metric Metric) (Fact[float64], bool) {
 	case MetricTrafficOut:
 		return factOf(latest.TrafficOutBps, rateFigure), true
 	case MetricPeersEstablished:
-		return peersFigure(latest), true
+		return factOf(latest.PeersEstablished, countFigure), true
 	case MetricUnspecified, MetricDevicesConnected:
 		return Fact[float64]{}, false
 	}
@@ -553,14 +586,9 @@ func rateFigure(bps uint64) float64 {
 	return float64(bps)
 }
 
-// peersFigure answers the established peers of a last sample, which are given
-// once a sample has arrived.
-func peersFigure(latest *LatestSample) Fact[float64] {
-	if !latest.Reported {
-		return Fact[float64]{}
-	}
-
-	return Given(float64(latest.PeersEstablished))
+// countFigure answers a count as the number a ranking compares.
+func countFigure(count int) float64 {
+	return float64(count)
 }
 
 // sampleHolds reports whether metric is a figure of a last sample, whatever

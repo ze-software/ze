@@ -47,9 +47,9 @@ func (source *linksSource) Devices(ctx context.Context) ([]Device, error) {
 
 	for index := range devices {
 		if devices[index].Name == edgeLon01 {
-			devices[index].Latest.InterfacesUp = 2
-			devices[index].Latest.InterfacesDown = 1
-			devices[index].Latest.InterfacesAdminDown = 1
+			devices[index].Latest.InterfacesUp = Given(2)
+			devices[index].Latest.InterfacesDown = Given(1)
+			devices[index].Latest.InterfacesAdminDown = Given(1)
 		}
 	}
 
@@ -131,7 +131,7 @@ func TestDashboardPeerLinksCountTheirRows(t *testing.T) {
 	require.NoError(t, err)
 
 	latest := &scope.device.Device.Latest
-	counts := []int{latest.PeersEstablished, latest.PeersDown, latest.PeersAdminDown}
+	counts := []Fact[int]{latest.PeersEstablished, latest.PeersDown, latest.PeersAdminDown}
 	links := cardLinks(t, card, "/fleet/device/"+edgeLon01+"/"+dashTabRouting+"/")
 	require.Len(t, links, len(counts))
 
@@ -141,7 +141,7 @@ func TestDashboardPeerLinksCountTheirRows(t *testing.T) {
 	for index, link := range links {
 		filter, parseErr := peerFilters.Parse(testAddress(t, link).View.Filter, nil)
 		require.NoError(t, parseErr, link)
-		require.Len(t, filter.Apply(peers), counts[index], link)
+		require.Equal(t, Given(len(filter.Apply(peers))), counts[index], link)
 	}
 }
 
@@ -162,7 +162,7 @@ func TestDashboardInterfaceLinksCountTheirRows(t *testing.T) {
 	require.NoError(t, err)
 
 	latest := &scope.device.Device.Latest
-	counts := []int{latest.InterfacesUp, latest.InterfacesDown, latest.InterfacesAdminDown}
+	counts := []Fact[int]{latest.InterfacesUp, latest.InterfacesDown, latest.InterfacesAdminDown}
 	links := cardLinks(t, card, "/fleet/device/"+edgeLon01+"/"+dashTabInterfaces+"/")
 	require.Len(t, links, len(counts))
 
@@ -172,7 +172,7 @@ func TestDashboardInterfaceLinksCountTheirRows(t *testing.T) {
 	for index, link := range links {
 		filter, parseErr := interfaceFilters.Parse(testAddress(t, link).View.Filter, nil)
 		require.NoError(t, parseErr, link)
-		require.Len(t, filter.Apply(interfaces), counts[index], link)
+		require.Equal(t, Given(len(filter.Apply(interfaces))), counts[index], link)
 	}
 }
 

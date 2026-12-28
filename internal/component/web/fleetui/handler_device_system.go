@@ -18,6 +18,7 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -256,7 +257,8 @@ func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView
 }
 
 // resourcesSection shows the device's resource use now as usage bars, asked
-// through the relay. The section is fetched again every ten seconds.
+// through the relay. A figure the answer does not carry reads "Not reported".
+// The section is fetched again every ten seconds.
 func resourcesSection(ctx context.Context, request *PageRequest, view *DeviceView) templ.Component {
 	answer := request.deviceSystem(ctx, view.Device.Name)
 	if without := sectionWithout(request, titleResources, answer); without != nil {
@@ -264,36 +266,51 @@ func resourcesSection(ctx context.Context, request *PageRequest, view *DeviceVie
 	}
 
 	system, _ := answer.Value()
-	resources := system.Resources
-	cpu, cpuKnown := Percent(resources.CPUPercent, widthPercentMax)
-	memory, memoryKnown := Percent(float64(resources.MemoryUsedBytes), float64(resources.MemoryTotalBytes))
-	storage, storageKnown := Percent(float64(resources.StorageUsedBytes), float64(resources.StorageTotalBytes))
-	load := textbuf.New().Float(resources.Load, 2).String()
+	resources := &system.Resources
+	cpu := Number(resources.CPUPercent, func(value float64) int {
+		share, _ := Percent(value, widthPercentMax)
+		return share
+	})
+	load := resources.Load.Shown(func(value float64) string { return textbuf.New().Float(value, 2).String() })
 
 	return UsageGroup(UsageGroupView{
 		Card: CardView{Title: titleResources},
 		Columns: []UsageColumnView{
 			{
-				Title: devicesWordCPU, Subtitle: "Load " + load,
-				Bar:  UsageBarView{Name: devicesWordCPU, Percent: usagePercent(cpu, cpuKnown), Tall: true},
-				Foot: []FigureView{{Caption: "LOAD", Value: Own(load)}},
+				Title: devicesWordCPU, Subtitle: "Load " + strings.ToLower(load.Words()),
+				Bar:  UsageBarView{Name: devicesWordCPU, Percent: cpu, Tall: true},
+				Foot: []FigureView{{Caption: "LOAD", Value: load}},
 			},
-			usageColumn("Memory", memory, memoryKnown, resources.MemoryUsedBytes, resources.MemoryTotalBytes),
-			usageColumn("Storage", storage, storageKnown, resources.StorageUsedBytes, resources.StorageTotalBytes),
+			usageColumn("Memory", resources.MemoryUsedBytes, resources.MemoryTotalBytes),
+			usageColumn("Storage", resources.StorageUsedBytes, resources.StorageTotalBytes),
 		},
 	})
 }
 
-// usageColumn answers the column of one resource measured in bytes.
-func usageColumn(title string, percent int, known bool, used, total uint64) UsageColumnView {
+// usageColumn answers the column of one resource measured in bytes. The used
+// and the total size are each shown when the device reported them. The share and
+// the size available take both, so they are not reported while either is missing.
+func usageColumn(title string, used, total Fact[uint64]) UsageColumnView {
+	subtitle := wordNotReported
+	var share ShownNumber
+	var available Shown
+
+	usedBytes, usedGiven := used.Value()
+	totalBytes, totalGiven := total.Value()
+	if usedGiven && totalGiven {
+		subtitle = bytesText(usedBytes) + " of " + bytesText(totalBytes)
+		share = usagePercent(Percent(float64(usedBytes), float64(totalBytes)))
+		available = Own(bytesText(totalBytes - min(usedBytes, totalBytes)))
+	}
+
 	return UsageColumnView{
 		Title:    title,
-		Subtitle: bytesText(used) + " of " + bytesText(total),
-		Bar:      UsageBarView{Name: title, Percent: usagePercent(percent, known), Tall: true},
+		Subtitle: subtitle,
+		Bar:      UsageBarView{Name: title, Percent: share, Tall: true},
 		Foot: []FigureView{
-			{Caption: "USED", Value: Own(bytesText(used))},
-			{Caption: "AVAILABLE", Value: Own(bytesText(total - min(used, total)))},
-			{Caption: "TOTAL", Value: Own(bytesText(total))},
+			{Caption: "USED", Value: used.Shown(bytesText)},
+			{Caption: "AVAILABLE", Value: available},
+			{Caption: "TOTAL", Value: total.Shown(bytesText)},
 		},
 	}
 }

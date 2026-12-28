@@ -18,8 +18,9 @@ import (
 //
 //	busy-01        cpu 71, memory 40, 4 Mbit/s in, up 41 days
 //	idle-01        a measured 0 for every figure, just started
-//	first-tick-01  the first sample of a device: no CPU, no traffic, a memory
-//	               total without the used figure, and the figures it does carry
+//	first-tick-01  the first sample of a device that runs no BGP: no CPU, no
+//	               traffic, a memory total without the used figure, no count of
+//	               peers or interfaces, and the figures it does carry
 const (
 	sampledBusy  = "busy-01"
 	sampledIdle  = "idle-01"
@@ -34,6 +35,8 @@ const sampledUptimeCell = 6
 type sampledSource struct {
 	*dashboardTestSource
 	devices []Device
+	// resources is what each device answers of its resource use.
+	resources Resources
 }
 
 // newSampledSource answers a source over devices.
@@ -48,9 +51,10 @@ func (source *sampledSource) Devices(context.Context) ([]Device, error) {
 	return source.devices, nil
 }
 
-// DeviceSystem answers the clock the Identity section asks for.
-func (*sampledSource) DeviceSystem(context.Context, string) (DeviceSystem, error) {
-	return DeviceSystem{Time: testNow}, nil
+// DeviceSystem answers the clock the Identity section asks for, and the resource
+// use of the test.
+func (source *sampledSource) DeviceSystem(context.Context, string) (DeviceSystem, error) {
+	return DeviceSystem{Time: testNow, Resources: source.resources}, nil
 }
 
 // sampledFirstTick answers the device whose sample is its first.
@@ -189,12 +193,53 @@ func sampledBusiest(t *testing.T, metric Metric, devices ...Device) string {
 	return renderMarkup(t, dashboardBusiest(view))
 }
 
+// sampledCounts answers a connected device of the site lon whose last sample
+// carries the given peer counts, and a measured 0 for every other figure.
+func sampledCounts(name string, established, down, adminDown Fact[int]) Device {
+	device := testConnected(name, "1.4.2", 0, 0, "site=lon")
+	device.Latest.PeersEstablished = established
+	device.Latest.PeersDown = down
+	device.Latest.PeersAdminDown = adminDown
+
+	return device
+}
+
+// sampledPeersUp answers the markup of the "Peers up" figure of the dashboard at
+// target, over devices.
+func sampledPeersUp(t *testing.T, target string, devices ...Device) string {
+	t.Helper()
+
+	request := dashboardRequest(t, newSampledSource(devices...), target)
+	for _, figure := range estateFigures(request, dashboardScopeFor(t, request)) {
+		if figure.Caption == "Peers up" {
+			return renderMarkup(t, Figure(figure))
+		}
+	}
+	require.Fail(t, "the dashboard has no Peers up figure", target)
+
+	return ""
+}
+
+// sampledResources answers the markup of the Resources section of the System
+// tab of a device that answers resources.
+func sampledResources(t *testing.T, resources *Resources) string {
+	t.Helper()
+
+	source := newSampledSource(testConnected(sampledBusy, "1.4.2", 0, 0))
+	source.resources = *resources
+	request := dashboardRequest(t, source, "/fleet/device/"+sampledBusy+"/system/")
+	view, err := FindDevice(request.Snapshot.Views, sampledBusy)
+	require.NoError(t, err)
+
+	return renderMarkup(t, resourcesSection(t.Context(), request, view))
+}
+
 // TestFactZeroValueIsNotReported reads a sample whose figures nobody filled,
 // and one whose every figure is a measured 0.
 //
-// VALIDATES: AC-19 -- the zero value of each host and traffic figure and of the
-// start time is a gap that reads "Not reported"; a measured 0 is carried, and is
-// shown, ranked, filtered and sorted as 0.
+// VALIDATES: AC-19 -- the zero value of each figure, the counts and the start
+// time included, is a gap that reads "Not reported"; a measured 0 is carried, and
+// is shown, ranked, filtered and sorted as 0.
 // PREVENTS: a figure that never arrived shown as 0, and a real 0 hidden as if
 // it had not arrived.
 func TestFactZeroValueIsNotReported(t *testing.T) {
@@ -228,6 +273,20 @@ func TestFactZeroValueIsNotReported(t *testing.T) {
 	for name, read := range sizes {
 		assert.Equal(t, wordNotReported, read(&empty).Shown(writeSize).Words(), name)
 		assert.Equal(t, Given(uint64(0)), read(&measured), name)
+	}
+
+	writeCount := func(int) string { return "a number" }
+	counts := map[string]func(*LatestSample) Fact[int]{
+		"peers established":     func(sample *LatestSample) Fact[int] { return sample.PeersEstablished },
+		"peers down":            func(sample *LatestSample) Fact[int] { return sample.PeersDown },
+		"peers admin down":      func(sample *LatestSample) Fact[int] { return sample.PeersAdminDown },
+		"interfaces up":         func(sample *LatestSample) Fact[int] { return sample.InterfacesUp },
+		"interfaces down":       func(sample *LatestSample) Fact[int] { return sample.InterfacesDown },
+		"interfaces admin down": func(sample *LatestSample) Fact[int] { return sample.InterfacesAdminDown },
+	}
+	for name, read := range counts {
+		assert.Equal(t, wordNotReported, read(&empty).Shown(writeCount).Words(), name)
+		assert.Equal(t, Given(0), read(&measured), name)
 	}
 
 	devices := sampledDevices()
@@ -392,4 +451,261 @@ func TestMissingStartTimeNotReported(t *testing.T) {
 	assert.Equal(t, []string{sampledBusy}, sampledFiltered(t, views, "uptime:>1h"))
 	assert.Empty(t, sampledFiltered(t, views, "uptime:<1h"))
 	assert.Equal(t, sampledBusy, sampledSorted(t, views, "uptime")[3], "the known uptime comes after the unknown ones")
+}
+
+// sampledNoCount is the one line of a card whose sample carries none of its
+// counts.
+const sampledNoCount = `<p class="fleet-dashboard-note">Not reported</p>`
+
+// sampledArc opens one drawn arc of a donut.
+const sampledArc = `class="fleet-donut-arc `
+
+// TestNoBGPSampleNotReported shows a device that runs no BGP, whose last sample
+// carries no peer count, beside a device that runs BGP with no peer and one with
+// peers.
+//
+// VALIDATES: AC-19 -- without a count the Peers and Interfaces cards read "Not
+// reported" and draw no donut, the ranking by peers leaves the device out, and
+// "Peers up" leaves it out and says how many devices it covers, in a tooltip and
+// for a screen reader. Over devices with no count at all it reads "Not
+// reported". A measured 0 is shown, ranked and covered.
+// PREVENTS: a device with no BGP said to have 0 peers, and an estate figure that
+// passes for the whole estate.
+func TestNoBGPSampleNotReported(t *testing.T) {
+	missing := Fact[int]{}
+	noBGP := sampledFirstTick()
+	noBGP.Labels = testLabels("site=lon")
+	noPeer := sampledCounts(sampledIdle, Given(0), Given(0), Given(0))
+	peered := sampledCounts(sampledBusy, Given(3), Given(1), Given(1))
+
+	t.Run("a card with no count", func(t *testing.T) {
+		for _, name := range []string{cardPeers, cardInterfaces} {
+			card := sampledCard(t, sampledFirst, name, noBGP, noPeer)
+			assert.Contains(t, card, sampledNoCount, name)
+			assert.NotContains(t, card, "fleet-donut", name)
+			assert.NotContains(t, card, dashboardNoSample, "a sample did arrive")
+		}
+	})
+
+	t.Run("a card with a measured 0", func(t *testing.T) {
+		peers := sampledCard(t, sampledIdle, cardPeers, noBGP, noPeer)
+		assert.Contains(t, sampledText(peers), "Established 0 Not established 0 Administratively down 0 Total 0")
+		assert.Contains(t, peers, `total 0"`)
+		assert.NotContains(t, peers, "ot reported")
+
+		interfaces := sampledCard(t, sampledIdle, cardInterfaces, noBGP, noPeer)
+		assert.Contains(t, sampledText(interfaces), "Up 0 Down 0 Administratively down 0 Total 0")
+		assert.NotContains(t, interfaces, "ot reported")
+	})
+
+	t.Run("one count of two missing", func(t *testing.T) {
+		const halfName = "half-01"
+		half := sampledCounts(halfName, Given(3), missing, Given(1))
+		card := sampledCard(t, halfName, cardPeers, half)
+		assert.Contains(t, sampledText(card), "Established 3 Not established - Administratively down 1 Total -")
+		assert.Contains(t, card, `total Not reported"`, "the name of the ring says that the total is missing")
+		assert.Equal(t, 2, strings.Count(card, `title="Not reported"`), "the count and the total")
+		assert.Equal(t, 2, strings.Count(card, sampledArc), "a missing count draws no arc")
+		assert.Equal(t, "Peers up 3 of 5 Covers 1 of 2 devices.", sampledText(sampledPeersUp(t, pathEstate, peered, half)),
+			"how many peers the device has configured is not known")
+
+		half = sampledCounts(halfName, missing, Given(2), Given(0))
+		half.Latest.InterfacesUp = missing
+		half.Latest.InterfacesDown = Given(4)
+		assert.Contains(t, sampledText(sampledCard(t, halfName, cardPeers, half)),
+			"Established - Not established 2 Administratively down 0 Total -")
+		assert.Contains(t, sampledText(sampledCard(t, halfName, cardInterfaces, half)),
+			"Up - Down 4 Administratively down 0 Total -")
+		assert.Equal(t, "Peers up Not reported", sampledText(sampledPeersUp(t, pathEstate, half)))
+	})
+
+	t.Run("the ranking", func(t *testing.T) {
+		views := sampledViews(noBGP, noPeer, peered)
+		ranked, err := Busiest(views, MetricPeersEstablished, len(views))
+		require.NoError(t, err)
+		assert.Equal(t, []Ranked{{sampledBusy, 3}, {sampledIdle, 0}}, ranked)
+	})
+
+	for name, target := range map[string]string{"estate": pathEstate, "group": pathDashboardGroup} {
+		t.Run("Peers up of the "+name, func(t *testing.T) {
+			mixed := sampledPeersUp(t, target, noBGP, noPeer, peered)
+			assert.Equal(t, "Peers up 3 of 5 Covers 2 of 3 devices.", sampledText(mixed))
+			assert.Contains(t, mixed, `title="Covers 2 of 3 devices."`)
+			assert.Contains(t, mixed, `<span class="fleet-visually-hidden">Covers 2 of 3 devices.</span>`)
+
+			none := sampledPeersUp(t, target, noBGP)
+			assert.Equal(t, "Peers up Not reported", sampledText(none))
+			assert.NotContains(t, none, "fleet-info-mark")
+
+			assert.Equal(t, "Peers up 0 of 0", sampledText(sampledPeersUp(t, target, noPeer)), "a measured 0")
+
+			whole := sampledPeersUp(t, target, noPeer, peered)
+			assert.Equal(t, "Peers up 3 of 5", sampledText(whole))
+			assert.NotContains(t, whole, "fleet-info-mark", "every device is covered, so there is nothing to explain")
+		})
+	}
+
+	t.Run("a device with no sample", func(t *testing.T) {
+		const silentName = "silent-01"
+		silent := testConnected(silentName, "1.4.2", 0, 0)
+		silent.Latest = LatestSample{}
+		assert.Contains(t, sampledCard(t, silentName, cardPeers, silent), dashboardNoSample)
+		assert.Equal(t, "Peers up 3 of 5 Covers 1 of 2 devices.", sampledText(sampledPeersUp(t, pathEstate, peered, silent)))
+	})
+}
+
+// TestAdminDownNotReported shows a device whose last sample does not count what
+// is administratively down apart, so that its down counts include it.
+//
+// VALIDATES: AC-19 -- the administratively-down row of the Peers and of the
+// Interfaces card has no count, no link and no arc, and the total is still
+// known. The row of the down count says what it includes, and its link opens
+// exactly as many rows. "Peers up" says that these peers are not reported apart,
+// in a tooltip and for a screen reader.
+// PREVENTS: an administratively-down count that never arrived shown as 0, and a
+// down count that differs from the rows behind it.
+func TestAdminDownNotReported(t *testing.T) {
+	mixed := sampledCounts(edgeLon01, Given(10), Given(2), Fact[int]{})
+	mixed.Latest.InterfacesUp = Given(2)
+	mixed.Latest.InterfacesDown = Given(2)
+	mixed.Latest.InterfacesAdminDown = Fact[int]{}
+	request := dashboardRequest(t, newSampledSource(mixed), "/fleet/device/"+edgeLon01+"/dashboard/")
+	scope := dashboardScopeFor(t, request)
+	rows := newLinksSource()
+
+	t.Run("the Peers card", func(t *testing.T) {
+		const info = "Includes the peers that are administratively down, which this device does not report apart."
+		component, err := dashboardPeersCard(t.Context(), request, scope, CardView{Title: "Peers"})
+		require.NoError(t, err)
+		card := renderMarkup(t, component)
+		assert.Contains(t, sampledText(card), "Established 10 Not established 2 "+info+" Administratively down - Total 12")
+		assert.Contains(t, card, `title="`+info+`"`)
+		assert.Contains(t, card, `total 12"`)
+		assert.Equal(t, 1, strings.Count(card, `title="Not reported"`))
+		assert.Equal(t, 2, strings.Count(card, sampledArc))
+
+		peers, err := rows.DevicePeers(t.Context(), edgeLon01)
+		require.NoError(t, err)
+		links := cardLinks(t, component, "/fleet/device/"+edgeLon01+"/"+dashTabRouting+"/")
+		require.Len(t, links, 2, "the missing count has no link")
+		for index, want := range []int{10, 2} {
+			filter, parseErr := peerFilters.Parse(testAddress(t, links[index]).View.Filter, nil)
+			require.NoError(t, parseErr, links[index])
+			assert.Len(t, filter.Apply(peers), want, links[index])
+		}
+	})
+
+	t.Run("the Interfaces card", func(t *testing.T) {
+		const info = "Includes the interfaces that are administratively down, which this device does not report apart."
+		component, err := dashboardInterfacesCard(t.Context(), request, scope, CardView{Title: titleInterfaces})
+		require.NoError(t, err)
+		card := renderMarkup(t, component)
+		assert.Contains(t, sampledText(card), "Up 2 Down 2 "+info+" Administratively down - Total 4")
+		assert.Contains(t, card, `title="`+info+`"`)
+		assert.Equal(t, 1, strings.Count(card, `title="Not reported"`))
+		assert.Equal(t, 2, strings.Count(card, sampledArc))
+
+		interfaces, err := rows.DeviceInterfaces(t.Context(), edgeLon01)
+		require.NoError(t, err)
+		links := cardLinks(t, component, "/fleet/device/"+edgeLon01+"/"+dashTabInterfaces+"/")
+		require.Len(t, links, 2, "the missing count has no link")
+		for index, want := range [][]string{{"eth0", "eth1"}, {"eth2", "eth3"}} {
+			filter, parseErr := interfaceFilters.Parse(testAddress(t, links[index]).View.Filter, nil)
+			require.NoError(t, parseErr, links[index])
+			kept := filter.Apply(interfaces)
+			names := make([]string, 0, len(kept))
+			for at := range kept {
+				names = append(names, kept[at].Name)
+			}
+			assert.Equal(t, want, names, links[index])
+		}
+	})
+
+	t.Run("Peers up", func(t *testing.T) {
+		const note = "Peers that are administratively down are counted too, and are not reported apart."
+		apart := sampledCounts(sampledBusy, Given(3), Given(1), Given(1))
+
+		for _, target := range []string{pathEstate, pathDashboardGroup} {
+			figure := sampledPeersUp(t, target, mixed, apart)
+			assert.Equal(t, "Peers up 13 of 17 "+note, sampledText(figure), target)
+			assert.Contains(t, figure, `title="`+note+`"`, target)
+			assert.Contains(t, figure, `<span class="fleet-visually-hidden">`+note+`</span>`, target)
+
+			assert.NotContains(t, sampledPeersUp(t, target, apart), "fleet-info-mark", "a count of its own needs no note")
+		}
+
+		assert.Equal(t, "Peers up 10 of 12 Covers 1 of 2 devices. "+note,
+			sampledText(sampledPeersUp(t, pathEstate, mixed, sampledFirstTick())))
+	})
+}
+
+// TestResourcesNotReported shows the Resources section of devices that answered
+// some of its figures, none of them, and a measured 0 for each.
+//
+// VALIDATES: AC-19 -- each missing figure reads "Not reported" and draws no bar,
+// a used size without its total and a total without the used size are each shown
+// on their own, and a measured 0 is shown as 0.
+// PREVENTS: a device that measured no processor shown as idle, and a memory that
+// nobody read shown as 0 bytes.
+func TestResourcesNotReported(t *testing.T) {
+	names := []string{"CPU", "Memory", "Storage"}
+
+	t.Run("no CPU figure", func(t *testing.T) {
+		section := sampledResources(t, &Resources{
+			Load:            Given(1.5),
+			MemoryUsedBytes: Given(uint64(1 << 30)), MemoryTotalBytes: Given(uint64(4 << 30)),
+			StorageUsedBytes: Given(uint64(2 << 30)), StorageTotalBytes: Given(uint64(4 << 30)),
+		})
+		text := sampledText(section)
+		assert.Contains(t, section, `aria-label="CPU, not reported"`)
+		assert.NotContains(t, section, `aria-label="CPU 0%"`)
+		assert.Contains(t, text, "Load 1.50")
+		assert.Contains(t, section, `aria-label="Memory 25%"`)
+		assert.Contains(t, text, "USED 1.0 GiB AVAILABLE 3.0 GiB TOTAL 4.0 GiB")
+		assert.Contains(t, section, `aria-label="Storage 50%"`)
+		assert.Equal(t, 2, strings.Count(section, "fleet-usage-fill"), "the CPU draws no bar")
+	})
+
+	t.Run("no figure", func(t *testing.T) {
+		section := sampledResources(t, &Resources{})
+		text := sampledText(section)
+		for _, name := range names {
+			assert.Contains(t, section, `aria-label="`+name+`, not reported"`)
+		}
+		assert.NotContains(t, section, "fleet-usage-fill")
+		assert.Contains(t, text, "Load not reported")
+		assert.Contains(t, text, "LOAD Not reported")
+		assert.Equal(t, 2, strings.Count(text, "USED Not reported AVAILABLE Not reported TOTAL Not reported"),
+			"the memory and the storage")
+		assert.NotContains(t, text, "0%")
+		assert.NotContains(t, text, "0.0 B")
+	})
+
+	t.Run("one size of two", func(t *testing.T) {
+		section := sampledResources(t, &Resources{
+			CPUPercent: Given(5.0), Load: Given(0.5),
+			MemoryTotalBytes: Given(uint64(4 << 30)), StorageUsedBytes: Given(uint64(1 << 30)),
+		})
+		text := sampledText(section)
+		assert.Contains(t, text, "USED Not reported AVAILABLE Not reported TOTAL 4.0 GiB")
+		assert.Contains(t, text, "USED 1.0 GiB AVAILABLE Not reported TOTAL Not reported")
+		assert.Contains(t, section, `aria-label="Memory, not reported"`)
+		assert.Contains(t, section, `aria-label="Storage, not reported"`)
+		assert.Equal(t, 1, strings.Count(section, "fleet-usage-fill"), "the CPU alone draws a bar")
+	})
+
+	t.Run("a measured 0", func(t *testing.T) {
+		section := sampledResources(t, &Resources{
+			CPUPercent: Given(0.0), Load: Given(0.0),
+			MemoryUsedBytes: Given(uint64(0)), MemoryTotalBytes: Given(uint64(4 << 30)),
+			StorageUsedBytes: Given(uint64(0)), StorageTotalBytes: Given(uint64(4 << 30)),
+		})
+		text := sampledText(section)
+		for _, name := range names {
+			assert.Contains(t, section, `aria-label="`+name+` 0%"`)
+		}
+		assert.Contains(t, text, "LOAD 0.00")
+		assert.Equal(t, 2, strings.Count(text, "USED 0.0 B AVAILABLE 4.0 GiB TOTAL 4.0 GiB"))
+		assert.NotContains(t, section, "ot reported")
+	})
 }

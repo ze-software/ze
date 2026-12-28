@@ -27,13 +27,13 @@ const (
 	dashInterfaceUp     = "up"
 )
 
-// dashPeersNotEstablished answers the state filter of the peers that are
-// neither established nor administratively down: one negated term over both
-// words. The grammar carries both words, so a refusal is a bug of this package.
-func dashPeersNotEstablished() string {
-	filter, carried := setFilterTerm("", fieldState, true, []string{dashPeerEstablished, dashStateAdminDown})
+// dashStatesFilter answers the filter of the rows in one of states, or in none
+// of them when negated is true. The grammar carries every state word this file
+// names, so a refusal is a bug of this package.
+func dashStatesFilter(negated bool, states ...string) string {
+	filter, carried := setFilterTerm("", fieldState, negated, states)
 	if !carried {
-		panic("BUG: fleetui: the filter grammar cannot carry the negated peer states")
+		panic("BUG: fleetui: the filter grammar cannot carry the states of a dashboard card")
 	}
 
 	return filter
@@ -191,8 +191,57 @@ func changesText(count int) string {
 	return unitWords(int64(count), "change")
 }
 
+// sampleCounts is the counts one donut draws from a last sample: what is up,
+// what is down, and what is administratively down.
+type sampleCounts struct {
+	up        Fact[int]
+	down      Fact[int]
+	adminDown Fact[int]
+}
+
+// reported reports whether the sample carries any of the counts.
+func (counts *sampleCounts) reported() bool {
+	_, up := counts.up.Value()
+	_, down := counts.down.Value()
+	_, adminDown := counts.adminDown.Value()
+
+	return up || down || adminDown
+}
+
+// adminDownMixed reports whether the down count includes what is
+// administratively down, because the sample does not count that apart.
+func (counts *sampleCounts) adminDownMixed() bool {
+	_, down := counts.down.Value()
+	_, adminDown := counts.adminDown.Value()
+
+	return down && !adminDown
+}
+
+// total answers how many the three counts are together. It is not reported while
+// the up or the down count is missing. A missing administratively-down count
+// leaves it known, because the down count then includes those.
+func (counts *sampleCounts) total() ShownNumber {
+	up, given := counts.up.Value()
+	if !given {
+		return countShown(counts.up)
+	}
+	down, given := counts.down.Value()
+	if !given {
+		return countShown(counts.down)
+	}
+	adminDown, _ := counts.adminDown.Value()
+
+	return OwnNumber(up + down + adminDown)
+}
+
+// countShown answers one count of a donut, or the state of the missing one.
+func countShown(count Fact[int]) ShownNumber {
+	return Number(count, func(number int) int { return number })
+}
+
 // dashboardPeersCard is the Peers card: the device's BGP peers by state in
-// its last sample.
+// its last sample. A sample with no peer count says so: the device may run no
+// BGP, and the card never says that it has no peer.
 func dashboardPeersCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 	frame.TitleHref = scope.tab(dashTabRouting, "").String()
@@ -200,18 +249,27 @@ func dashboardPeersCard(_ context.Context, _ *PageRequest, scope *dashboardScope
 		return dashboardNote(DashboardNoteView{Card: frame, Text: dashboardNoSample}), nil
 	}
 
+	counts := sampleCounts{up: latest.PeersEstablished, down: latest.PeersDown, adminDown: latest.PeersAdminDown}
+	if !counts.reported() {
+		return dashboardNote(DashboardNoteView{Card: frame, Text: wordNotReported}), nil
+	}
+
 	routing := func(filter string) string {
 		return scope.tab(dashTabRouting, filter).String()
 	}
 
-	total := latest.PeersEstablished + latest.PeersDown + latest.PeersAdminDown
+	// A peer that is not established is in whatever state the device names, so
+	// the link asks for none of the words of the segments counted apart.
+	apart, info := []string{dashPeerEstablished, dashStateAdminDown}, ""
+	if counts.adminDownMixed() {
+		apart = []string{dashPeerEstablished}
+		info = "Includes the peers that are administratively down, which this device does not report apart."
+	}
 
-	return DonutCard(DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(total), Segments: []DonutSegmentView{
-		{Word: "Established", Href: routing(setFixedFilterTerm("", fieldState, dashPeerEstablished)), Count: OwnNumber(latest.PeersEstablished), Tone: ToneSuccess},
-		// A peer that is not established is in whatever state the device
-		// names, so the link asks for none of the other two segments' words.
-		{Word: "Not established", Href: routing(dashPeersNotEstablished()), Count: OwnNumber(latest.PeersDown), Tone: ToneError},
-		{Word: "Administratively down", Href: routing(setFixedFilterTerm("", fieldState, dashStateAdminDown)), Count: OwnNumber(latest.PeersAdminDown), Tone: ToneMuted},
+	return DonutCard(DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: counts.total(), Segments: []DonutSegmentView{
+		{Word: "Established", Href: routing(setFixedFilterTerm("", fieldState, dashPeerEstablished)), Count: countShown(counts.up), Tone: ToneSuccess},
+		{Word: "Not established", Href: routing(dashStatesFilter(true, apart...)), Info: info, Count: countShown(counts.down), Tone: ToneError},
+		{Word: "Administratively down", Href: routing(setFixedFilterTerm("", fieldState, dashStateAdminDown)), Count: countShown(counts.adminDown), Tone: ToneMuted},
 	}}}}), nil
 }
 
@@ -224,16 +282,25 @@ func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboard
 		return dashboardNote(DashboardNoteView{Card: frame, Text: dashboardNoSample}), nil
 	}
 
-	interfaces := func(state string) string {
-		return scope.tab(dashTabInterfaces, setFixedFilterTerm("", fieldState, state)).String()
+	counts := sampleCounts{up: latest.InterfacesUp, down: latest.InterfacesDown, adminDown: latest.InterfacesAdminDown}
+	if !counts.reported() {
+		return dashboardNote(DashboardNoteView{Card: frame, Text: wordNotReported}), nil
 	}
 
-	total := latest.InterfacesUp + latest.InterfacesDown + latest.InterfacesAdminDown
+	interfaces := func(states ...string) string {
+		return scope.tab(dashTabInterfaces, dashStatesFilter(false, states...)).String()
+	}
 
-	return DonutCard(DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(total), Segments: []DonutSegmentView{
-		{Word: "Up", Href: interfaces(dashInterfaceUp), Count: OwnNumber(latest.InterfacesUp), Tone: ToneSuccess},
-		{Word: enumWordDown, Href: interfaces(dashStateDown), Count: OwnNumber(latest.InterfacesDown), Tone: ToneError},
-		{Word: "Administratively down", Href: interfaces(dashStateAdminDown), Count: OwnNumber(latest.InterfacesAdminDown), Tone: ToneMuted},
+	down, info := []string{dashStateDown}, ""
+	if counts.adminDownMixed() {
+		down = []string{dashStateDown, dashStateAdminDown}
+		info = "Includes the interfaces that are administratively down, which this device does not report apart."
+	}
+
+	return DonutCard(DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: counts.total(), Segments: []DonutSegmentView{
+		{Word: "Up", Href: interfaces(dashInterfaceUp), Count: countShown(counts.up), Tone: ToneSuccess},
+		{Word: enumWordDown, Href: interfaces(down...), Info: info, Count: countShown(counts.down), Tone: ToneError},
+		{Word: "Administratively down", Href: interfaces(dashStateAdminDown), Count: countShown(counts.adminDown), Tone: ToneMuted},
 	}}}}), nil
 }
 

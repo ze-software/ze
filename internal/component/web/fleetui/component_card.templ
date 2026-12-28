@@ -97,12 +97,14 @@ templ Card(v CardView) {
 
 // FigureView is one large figure under its caption. Unit is written as a
 // small suffix on the baseline. Href links the figure to the rows it counts. A
-// missing figure shows its state in words, with no unit and no link.
+// missing figure shows its state in words, with no unit and no link. Info
+// explains the figure, in a tooltip and for a screen reader.
 type FigureView struct {
 	Caption string
 	Value   Shown
 	Unit    string
 	Href    string
+	Info    string
 	Tone    Tone
 }
 
@@ -129,7 +131,15 @@ templ Figure(v FigureView) {
 			} else {
 				{ value }
 			}
-			if figureUnit(v) != "" {
+			if v.Info != "" {
+				if figureUnit(v) != "" {
+					<span class="fleet-figure-unit">{ figureUnit(v) }</span>
+				}
+				<span class="fleet-info-mark" title={ v.Info } tabindex="0">
+					@Icon("info")
+					<span class="fleet-visually-hidden">{ v.Info }</span>
+				</span>
+			} else if figureUnit(v) != "" {
 				<span class="fleet-figure-unit">{ figureUnit(v) }</span>
 			}
 		</dd>
