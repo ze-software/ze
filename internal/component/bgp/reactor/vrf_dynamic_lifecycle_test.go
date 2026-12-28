@@ -235,7 +235,7 @@ func TestBGPLiveInstanceAddDrainRemove(t *testing.T) {
 
 	notesBlue := vrfLifecycleExtractNotifications(t, blueConn.written())
 	require.NotEmpty(t, notesBlue)
-	assert.Equal(t, message.NotifyCease, notesBlue[len(notesBlue)-1].code)
+	assert.Equal(t, uint8(message.NotifyCease), notesBlue[len(notesBlue)-1].code)
 	assert.Equal(t, message.NotifyCeaseAdminShutdown, notesBlue[len(notesBlue)-1].subcode,
 		"drained instance teardown must send Cease Administrative Shutdown (RFC 4486 subcode 2)")
 	assert.Empty(t, r.PeersInInstance("blue"))
@@ -258,7 +258,7 @@ func TestBGPLiveInstanceAddDrainRemove(t *testing.T) {
 	require.NoError(t, r.RemoveInstance("red"))
 	notesRed := vrfLifecycleExtractNotifications(t, redConn.written())
 	require.NotEmpty(t, notesRed)
-	assert.Equal(t, message.NotifyCease, notesRed[len(notesRed)-1].code)
+	assert.Equal(t, uint8(message.NotifyCease), notesRed[len(notesRed)-1].code)
 	assert.Equal(t, message.NotifyCeasePeerDeconfigured, notesRed[len(notesRed)-1].subcode,
 		"undrained instance teardown must send Cease Peer De-configured (RFC 4486 subcode 3)")
 
