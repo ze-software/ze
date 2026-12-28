@@ -272,6 +272,13 @@ rtt min/avg/max/mdev = 0.041/0.102/7.310/0.120 ms`)
 	if lost.sent != 5 || lost.received != 0 {
 		t.Fatalf("read %+v, want 5 packets and no answer", lost)
 	}
+	busybox, err := decodePing("2 packets transmitted, 2 packets received, 0% packet loss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if busybox.sent != 2 || busybox.received != 2 {
+		t.Fatalf("busybox read %+v, want 2 sent and 2 received", busybox)
+	}
 	for _, bad := range []string{"", "ping: connect: Network is unreachable", "0 packets transmitted, 0 received"} {
 		if _, err := decodePing(bad); err == nil {
 			t.Errorf("%q was read as a run of ping", bad)

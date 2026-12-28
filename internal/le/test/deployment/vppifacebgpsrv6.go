@@ -516,6 +516,8 @@ func decodePing(output string) (bgpAnswer, error) {
 		if !found {
 			continue
 		}
+		received = strings.TrimSuffix(received, " packets")
+		received = strings.TrimSuffix(received, " packet")
 		var err error
 		if answer.sent, err = strconv.ParseUint(sent, 10, 64); err != nil {
 			return bgpAnswer{}, fmt.Errorf("read the packets ping sent: %w", err)
