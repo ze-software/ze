@@ -134,6 +134,61 @@ server" is "a Linux server".
   before a withdrawal and 300 s after it of the design.
 - **Subscriber rate.** One setting for every backend, and none that names VPP.
 
+## How Ze chooses the way it starts VPP (2026-12-28)
+
+Asked by an agent, because `vpp external` goes away: how does Ze choose between
+the two ways to start VPP? The agent gave three options.
+
+1. Ze detects it.
+2. The operator must write it in the configuration.
+3. Ze detects it, and a setting can override the detection.
+
+Thomas selected option 1. He wrote no words of his own, so there is nothing to
+quote. The agent's text of the option he selected was:
+
+- `vpp { enabled true; }` stays enough, with no new setting.
+- Each kind of host has one method that works, so a setting could only repeat
+  it or be wrong.
+- `show vpp` reports which method is in use.
+- The cost: the configuration itself does not say how VPP starts.
+
+What follows from the selection:
+
+- The systemd unit starts VPP on a host that runs systemd. Ze starts VPP itself
+  on the appliance, in a container, and on a host without systemd.
+- This narrows no earlier decision. On each host Ze still has a way of its own
+  to start VPP.
+
+## What a new Ze does with the VPP of an older Ze (2026-12-28)
+
+Asked by an agent: the operator upgrades Ze on a server. The VPP that the
+previous Ze release started still runs and carries traffic, and its files differ
+from the ones the new Ze ships. What should the new Ze do with it? The decisions
+of 2026-12-24 did not say whether such a VPP is Ze's own.
+
+Thomas selected the option "Restart it once". He wrote no words of his own, so
+there is nothing to quote. The agent's text of the option he selected was:
+
+- An older Ze's VPP counts as Ze's own. Ze stops it and starts the new release's
+  VPP.
+- The cost is one outage of all VPP traffic at the upgrade, and PPPoE
+  subscribers redial.
+- Ze must first prove an earlier Ze release started it; that proof still has to
+  be designed.
+
+The option he turned down: report it in `ze doctor`, neither use nor stop it, and
+wait for an operator.
+
+What follows from the selection:
+
+- A VPP that Ze cannot prove to be from another Ze release stays a VPP that is
+  not Ze's own. Ze does not use it and does not stop it.
+- Ze never works with the older VPP before it stops it: the decision of
+  2026-12-24 on a VPP that is not Ze's version still holds.
+
+An agent's reading, not part of what he selected: the same rule holds after a
+downgrade, for a VPP that a newer Ze release started.
+
 ## An agent's reading, not Thomas's words
 
 - "As long as the log are the duplicating entries" was read as: the log does not
