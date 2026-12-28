@@ -154,7 +154,7 @@ func TestVPPBundleColdCacheRefusesBeforeBuild(t *testing.T) {
 }
 
 func TestVPPBundleProofConsoleParsingAndValidation(t *testing.T) {
-	line := "boot banner\n" + vppBundleProofPrefix + `{"passed":true,"machine_id_present":true,"linux_notice_present":true,"bundle_present":true,"no_auto_start":true,"run_dir_writable":true,"log_dir_writable":true,"process_comm":"vpp","loopback_created":true,"stopped_cleanly":true}` + "\n"
+	line := "boot banner\n" + vppBundleProofPrefix + `{"passed":true,"machine_id_present":true,"linux_notice_present":true,"bundle_present":true,"no_auto_start":true,"run_dir_writable":true,"log_dir_writable":true,"process_comm":"vpp_main","process_argv0":"vpp","loopback_created":true,"stopped_cleanly":true}` + "\n"
 	wire, err := readVPPBundleProbeFromReader(bytes.NewBufferString(line))
 	if err != nil {
 		t.Fatalf("readVPPBundleProbeFromReader: %v", err)
@@ -163,9 +163,16 @@ func TestVPPBundleProofConsoleParsingAndValidation(t *testing.T) {
 		t.Fatalf("validateVPPBundleProbe: %v", err)
 	}
 
-	wire.ProcessComm = "ld-linux-x86-64"
-	if err := validateVPPBundleProbe(wire); err == nil || !strings.Contains(err.Error(), "comm") {
+	badComm := wire
+	badComm.ProcessComm = "ld-linux-x86-64"
+	if err := validateVPPBundleProbe(badComm); err == nil || !strings.Contains(err.Error(), "comm") {
 		t.Fatalf("expected comm mismatch error, got %v", err)
+	}
+
+	badArgv0 := wire
+	badArgv0.ProcessArgv0 = "ld-linux-x86-64.so.2"
+	if err := validateVPPBundleProbe(badArgv0); err == nil || !strings.Contains(err.Error(), "argv[0]") {
+		t.Fatalf("expected argv[0] mismatch error, got %v", err)
 	}
 }
 
@@ -207,14 +214,15 @@ func TestVPPBundleReportTextIncludesRootAndBoots(t *testing.T) {
 			Verdict:     RunVerdictPass,
 			Console:     "/tmp/console.log",
 			Probe: &VPPBundleProbeReport{
-				ProcessComm:   "vpp",
+				ProcessComm:   "vpp_main",
+				ProcessArgv0:  "vpp",
 				VPPVersion:    "vpp v26.06-release",
 				LoadedPlugins: []string{"linux_cp_plugin.so"},
 			},
 		}},
 	}
 	txt := rep.Text()
-	for _, want := range []string{"120000000 / 524288000", "cpu=Nehalem", "comm=vpp"} {
+	for _, want := range []string{"120000000 / 524288000", "cpu=Nehalem", "argv0=vpp", "comm=vpp_main"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("Text() missing %q:\n%s", want, txt)
 		}

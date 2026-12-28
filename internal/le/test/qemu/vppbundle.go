@@ -35,23 +35,25 @@ import (
 )
 
 const (
-	vppBundleVerb         = "vpp-bundle"
-	vppBundleProbePkg     = "github.com/ze-software/ze/internal/le/test/qemu/vppbundleprobe"
-	vppBundleZePkg        = "github.com/ze-software/ze/cmd/ze"
-	vppBundleDest         = "/usr/lib/ze/vpp"
-	vppBundleArchiveExt   = ".tar.zst"
-	vppBundleProofPrefix  = "ZE_VPP_BUNDLE_PROOF="
-	vppBundleTargetBytes  = 2 << 30
-	vppBundleRootPartNum  = 2
-	vppBundleRootMaxBytes = 500 << 20
-	vppBundleBootWait     = 120 * time.Second
-	vppBundleBootPoll     = 200 * time.Millisecond
-	vppBundleMemoryMiB    = 1024
-	vppBundleSquashMagic  = "hsqs"
-	vppBundleSquashUsedAt = 40
-	vppBundleArchKey      = "arch"
-	vppBundleCommandStub  = "true"
-	vppBundleProcessComm  = "vpp"
+	vppBundleVerb             = "vpp-bundle"
+	vppBundleProbePkg         = "github.com/ze-software/ze/internal/le/test/qemu/vppbundleprobe"
+	vppBundleZePkg            = "github.com/ze-software/ze/cmd/ze"
+	vppBundleDest             = "/usr/lib/ze/vpp"
+	vppBundleArchiveExt       = ".tar.zst"
+	vppBundleProofPrefix      = "ZE_VPP_BUNDLE_PROOF="
+	vppBundleTargetBytes      = 2 << 30
+	vppBundleRootPartNum      = 2
+	vppBundleRootMaxBytes     = 500 << 20
+	vppBundleBootWait         = 120 * time.Second
+	vppBundleBootPoll         = 200 * time.Millisecond
+	vppBundleMemoryMiB        = 1024
+	vppBundleSquashMagic      = "hsqs"
+	vppBundleSquashUsedAt     = 40
+	vppBundleArchKey          = "arch"
+	vppBundleCommandStub      = "true"
+	vppBundleProcessComm      = "vpp_main"
+	vppBundleProcessCommShort = "vpp"
+	vppBundleProcessArgv0     = "vpp"
 )
 
 // cachedVPPBundleFn is the VPP bundle cache lookup called before building an
@@ -92,6 +94,7 @@ type VPPBundleProbeReport struct {
 	RunDirWritable     bool     `json:"run-dir-writable"`
 	LogDirWritable     bool     `json:"log-dir-writable"`
 	ProcessComm        string   `json:"process-comm,omitempty"`
+	ProcessArgv0       string   `json:"process-argv0,omitempty"`
 	VPPVersion         string   `json:"vpp-version,omitempty"`
 	LoadedPlugins      []string `json:"loaded-plugins,omitempty"`
 	LoopbackCreated    bool     `json:"loopback-created"`
@@ -136,7 +139,7 @@ func (r VPPBundleReport) Text() string {
 		}
 		tb.Byte('\n')
 		if b.Probe != nil {
-			tb.Str("    comm=").Str(b.Probe.ProcessComm).Str(" vpp=").Str(b.Probe.VPPVersion).Str(" plugins=").Int(int64(len(b.Probe.LoadedPlugins))).Byte('\n')
+			tb.Str("    argv0=").Str(b.Probe.ProcessArgv0).Str(" comm=").Str(b.Probe.ProcessComm).Str(" vpp=").Str(b.Probe.VPPVersion).Str(" plugins=").Int(int64(len(b.Probe.LoadedPlugins))).Byte('\n')
 		}
 		tb.Str("    console: ").Str(b.Console).Byte('\n')
 	}
@@ -154,6 +157,7 @@ type vppBundleProbeWire struct {
 	RunDirWritable     bool     `json:"run_dir_writable"`
 	LogDirWritable     bool     `json:"log_dir_writable"`
 	ProcessComm        string   `json:"process_comm,omitempty"`
+	ProcessArgv0       string   `json:"process_argv0,omitempty"`
 	VPPVersion         string   `json:"vpp_version,omitempty"`
 	LoadedPlugins      []string `json:"loaded_plugins,omitempty"`
 	LoopbackCreated    bool     `json:"loopback_created"`
@@ -718,8 +722,11 @@ func validateVPPBundleProbe(wire vppBundleProbeWire) error {
 	if !wire.LogDirWritable {
 		return errors.New("/var/log/ze-vpp not writable on appliance")
 	}
-	if wire.ProcessComm != vppBundleProcessComm {
+	if wire.ProcessComm != vppBundleProcessComm && wire.ProcessComm != vppBundleProcessCommShort {
 		return errors.New("unexpected VPP /proc/<pid>/comm=" + wire.ProcessComm)
+	}
+	if wire.ProcessArgv0 != vppBundleProcessArgv0 {
+		return errors.New("unexpected VPP /proc/<pid>/cmdline argv[0]=" + wire.ProcessArgv0)
 	}
 	if !wire.LoopbackCreated {
 		return errors.New("VPP did not create loopback interface loop0")

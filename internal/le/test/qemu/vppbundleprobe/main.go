@@ -51,6 +51,7 @@ type probeReport struct {
 	RunDirWritable     bool     `json:"run_dir_writable"`
 	LogDirWritable     bool     `json:"log_dir_writable"`
 	ProcessComm        string   `json:"process_comm,omitempty"`
+	ProcessArgv0       string   `json:"process_argv0,omitempty"`
 	VPPVersion         string   `json:"vpp_version,omitempty"`
 	LoadedPlugins      []string `json:"loaded_plugins,omitempty"`
 	LoopbackCreated    bool     `json:"loopback_created"`
@@ -357,15 +358,27 @@ func waitCLISock(done <-chan error) error {
 }
 
 func checkProcComm(pid int, rep *probeReport) error {
-	commPath := "/proc/" + strconv.Itoa(pid) + "/comm"
+	pidStr := strconv.Itoa(pid)
+	commPath := "/proc/" + pidStr + "/comm"
 	raw, err := os.ReadFile(commPath) //nolint:gosec // G304: fixed /proc/<pid>/comm read
 	if err != nil {
 		return errors.New("read " + commPath + ": " + err.Error())
 	}
 	comm := strings.TrimSpace(string(raw))
 	rep.ProcessComm = comm
-	if comm != "vpp" {
-		return errors.New("unexpected /proc/" + strconv.Itoa(pid) + "/comm=" + comm + ", want vpp")
+	if comm != "vpp_main" && comm != "vpp" {
+		return errors.New("unexpected " + commPath + "=" + comm + ", want vpp_main or vpp")
+	}
+
+	cmdlinePath := "/proc/" + pidStr + "/cmdline"
+	rawCmdline, err := os.ReadFile(cmdlinePath) //nolint:gosec // G304: fixed /proc/<pid>/cmdline read
+	if err != nil {
+		return errors.New("read " + cmdlinePath + ": " + err.Error())
+	}
+	argv0, _, _ := strings.Cut(string(rawCmdline), "\x00")
+	rep.ProcessArgv0 = argv0
+	if argv0 != "vpp" {
+		return errors.New("unexpected " + cmdlinePath + " argv[0]=" + argv0 + ", want vpp")
 	}
 	return nil
 }
