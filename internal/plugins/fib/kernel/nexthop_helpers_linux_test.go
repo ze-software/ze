@@ -22,7 +22,6 @@ type rawZeRoute struct {
 	priority     uint32
 	nhid         uint32
 	hasMultipath bool
-	hasGateway   bool
 	attrs        map[uint16][]byte
 }
 
@@ -139,7 +138,6 @@ func dumpRawZeRoutes(t *testing.T, prefix netip.Prefix, table uint32) []rawZeRou
 			priority:     priority,
 			nhid:         nhid,
 			hasMultipath: attrs[unix.RTA_MULTIPATH] != nil,
-			hasGateway:   attrs[unix.RTA_GATEWAY] != nil || attrs[unix.RTA_VIA] != nil,
 			attrs:        attrs,
 		})
 	}
@@ -151,7 +149,7 @@ func dumpKernelNexthops(t *testing.T) []dumpedKernelNexthop {
 	t.Helper()
 	dumped, err := nldump.Complete(func() ([]dumpedKernelNexthop, error) {
 		req := nl.NewNetlinkRequest(unix.RTM_GETNEXTHOP, unix.NLM_F_DUMP)
-		req.AddRawData(serializeNhmsg(unix.Nhmsg{}))
+		req.AddData(&nhMsgData{})
 		msgs, execErr := req.Execute(unix.NETLINK_ROUTE, unix.RTM_NEWNEXTHOP)
 		if execErr != nil {
 			return nil, execErr
@@ -278,8 +276,7 @@ func resolveKernelNexthopGroup(t *testing.T, nhid uint32) resolvedNexthopGroup {
 }
 
 // requireECMPNexthopGroup asserts that prefix in table at priority is installed
-// with RTA_NH_ID (no RTA_MULTIPATH, RTA_GATEWAY, or RTA_VIA) and returns the
-// resolved rtprotZE nexthop group.
+// with RTA_NH_ID and returns the resolved rtprotZE nexthop group.
 func requireECMPNexthopGroup(t *testing.T, prefix netip.Prefix, table, priority uint32) resolvedNexthopGroup {
 	t.Helper()
 	rawRoutes := dumpRawZeRoutes(t, prefix, table)
@@ -290,8 +287,5 @@ func requireECMPNexthopGroup(t *testing.T, prefix netip.Prefix, table, priority 
 		}
 	}
 	require.Len(t, matched, 1, "expected 1 rtprotZE route for %s in table %d at priority %d", prefix, table, priority)
-	route := matched[0]
-	require.False(t, route.hasMultipath, "ECMP route %s must not carry RTA_MULTIPATH", prefix)
-	require.False(t, route.hasGateway, "ECMP route %s must not carry inline RTA_GATEWAY/RTA_VIA", prefix)
-	return resolveKernelNexthopGroup(t, route.nhid)
+	return resolveKernelNexthopGroup(t, matched[0].nhid)
 }

@@ -309,6 +309,10 @@ func (h *fakeNHNetlinkHandle) RouteListFiltered(family int, filter *netlink.Rout
 	return out, nil
 }
 
+func (h *fakeNHNetlinkHandle) RouteList(_ netlink.Link, _ int) ([]netlink.Route, error) {
+	return nil, nil
+}
+
 func (h *fakeNHNetlinkHandle) RouteGetWithOptions(dst net.IP, opts *netlink.RouteGetOptions) ([]netlink.Route, error) {
 	if h.kernel.routeGetFn != nil {
 		return h.kernel.routeGetFn(dst, opts)

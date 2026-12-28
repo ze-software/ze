@@ -62,7 +62,6 @@ func TestKernelRecoveryRestoresPartialIPv6ECMP(t *testing.T) {
 				netlink.RT_FILTER_DST|netlink.RT_FILTER_PROTOCOL)
 			require.NoError(t, listErr)
 			require.Len(t, routes, 1, "expected 1 rtprotZE IPv6 route for %s", prefix)
-			require.Empty(t, routes[0].MultiPath, "IPv6 ECMP route must use RTA_NH_ID instead of RTA_MULTIPATH")
 			require.Equal(t, unix.RT_TABLE_MAIN, routes[0].Table)
 			require.Equal(t, 1024, routes[0].Priority)
 			nhGroup := requireECMPNexthopGroup(t, prefix, mainTableID, 1024)

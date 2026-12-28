@@ -154,7 +154,7 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		requireScopedGroup := func() {
 			t.Helper()
 			group := crossFamilyDecision(t, h, "198.51.100.9", prefix, 10)
-			require.Empty(t, group.MultiPath)
+			require.Len(t, group.MultiPath, 2)
 			nhGroup := requireECMPNexthopGroup(t, prefix, mainTableID, 10)
 			require.Len(t, nhGroup.members, 2)
 			members := make(map[int]resolvedNexthopMember, 2)
@@ -200,7 +200,7 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		routes.Insert(family.IPv4Unicast, prefix, path)
 		apply(prefix, routeaction.Update)
 		route = crossFamilyDecision(t, h, "198.51.100.9", prefix, 10)
-		require.Empty(t, route.MultiPath)
+		require.Len(t, route.MultiPath, 3)
 		nhGroup := requireECMPNexthopGroup(t, prefix, mainTableID, 10)
 		require.Len(t, nhGroup.members, 3)
 		var sameFamily int

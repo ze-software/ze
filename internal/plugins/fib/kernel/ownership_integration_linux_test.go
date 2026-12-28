@@ -272,7 +272,7 @@ func TestFIBRestartReplayRetainsOwnedRoute(t *testing.T) {
 				require.Equal(t, netlink.RouteProtocol(rtprotZE), routes[i].Protocol)
 				require.Equal(t, 25, routes[i].Priority)
 				require.Equal(t, unix.RT_TABLE_MAIN, routes[i].Table)
-				require.Empty(t, routes[i].MultiPath)
+				require.Len(t, routes[i].MultiPath, 2)
 				nhGroup := requireECMPNexthopGroup(t, entry.Prefix, mainTableID, entry.Metric)
 				require.Len(t, nhGroup.members, 2)
 				membersByGW := make(map[string]resolvedNexthopMember, len(nhGroup.members))

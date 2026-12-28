@@ -1279,6 +1279,18 @@ func (n *netlinkBackend) enrichListedRoutesWithNexthops(listed []installedRoute)
 // RTA_NH_ID routes using golang.org/x/sys/unix and github.com/vishvananda/netlink/nl.
 type rawNexthopNetlinkOps struct{}
 
+type nhMsgData struct {
+	unix.Nhmsg
+}
+
+func (m *nhMsgData) Len() int {
+	return unix.SizeofNhmsg
+}
+
+func (m *nhMsgData) Serialize() []byte {
+	return serializeNhmsg(m.Nhmsg)
+}
+
 func serializeNhmsg(msg unix.Nhmsg) []byte {
 	var body [unix.SizeofNhmsg]byte
 	body[0] = msg.Family
@@ -1299,7 +1311,7 @@ func (rawNexthopNetlinkOps) CreateMember(id uint32, spec nhMemberSpec) error {
 		hdr.Flags |= unix.RTNH_F_ONLINK
 	}
 	req := nl.NewNetlinkRequest(unix.RTM_NEWNEXTHOP, unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
-	req.AddRawData(serializeNhmsg(hdr))
+	req.AddData(&nhMsgData{Nhmsg: hdr})
 	req.AddData(nl.NewRtAttr(unix.NHA_ID, nl.Uint32Attr(id)))
 	req.AddData(nl.NewRtAttr(unix.NHA_OIF, nl.Uint32Attr(uint32(spec.key.ifindex)))) //nolint:gosec // kernel ifindex is positive
 	if spec.key.gateway.IsValid() {
@@ -1328,7 +1340,7 @@ func (rawNexthopNetlinkOps) CreateGroup(id uint32, members []nhGroupMember) erro
 		Protocol: uint8(rtprotZE),
 	}
 	req := nl.NewNetlinkRequest(unix.RTM_NEWNEXTHOP, unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
-	req.AddRawData(serializeNhmsg(hdr))
+	req.AddData(&nhMsgData{Nhmsg: hdr})
 	req.AddData(nl.NewRtAttr(unix.NHA_ID, nl.Uint32Attr(id)))
 
 	grpBuf := make([]byte, len(members)*unix.SizeofNexthopGrp)
@@ -1349,7 +1361,7 @@ func (rawNexthopNetlinkOps) CreateGroup(id uint32, members []nhGroupMember) erro
 
 func (rawNexthopNetlinkOps) DeleteNexthop(id uint32) error {
 	req := nl.NewNetlinkRequest(unix.RTM_DELNEXTHOP, unix.NLM_F_ACK)
-	req.AddRawData(serializeNhmsg(unix.Nhmsg{}))
+	req.AddData(&nhMsgData{})
 	req.AddData(nl.NewRtAttr(unix.NHA_ID, nl.Uint32Attr(id)))
 	_, err := req.Execute(unix.NETLINK_ROUTE, 0)
 	return err
@@ -1358,7 +1370,7 @@ func (rawNexthopNetlinkOps) DeleteNexthop(id uint32) error {
 func (rawNexthopNetlinkOps) DumpNexthops() ([]dumpedNexthop, error) {
 	return nldump.Complete(func() ([]dumpedNexthop, error) {
 		req := nl.NewNetlinkRequest(unix.RTM_GETNEXTHOP, unix.NLM_F_DUMP)
-		req.AddRawData(serializeNhmsg(unix.Nhmsg{}))
+		req.AddData(&nhMsgData{})
 		msgs, err := req.Execute(unix.NETLINK_ROUTE, unix.RTM_NEWNEXTHOP)
 		if err != nil {
 			return nil, err

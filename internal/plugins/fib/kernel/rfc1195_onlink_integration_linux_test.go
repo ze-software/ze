@@ -217,7 +217,7 @@ func requireOnLinkMultipath(t *testing.T, h *netlink.Handle, prefix netip.Prefix
 	require.Equal(t, unix.RTN_UNICAST, route.Type)
 	require.Equal(t, netlink.RouteProtocol(rtprotZE), route.Protocol)
 	require.Equal(t, 115, route.Priority)
-	require.Empty(t, route.MultiPath)
+	require.Len(t, route.MultiPath, 2)
 	nhGroup := requireECMPNexthopGroup(t, prefix, mainTableID, 115)
 	require.Len(t, nhGroup.members, 2)
 	members := make(map[netip.Addr]resolvedNexthopMember, len(nhGroup.members))

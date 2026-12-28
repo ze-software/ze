@@ -184,11 +184,20 @@ func readKernelParityTable() (map[string]parityEffectiveRoute, int, error) {
 	return routes, zeNHCount, nil
 }
 
+type parityNhMsgData struct{}
+
+func (*parityNhMsgData) Len() int {
+	return unix.SizeofNhmsg
+}
+
+func (*parityNhMsgData) Serialize() []byte {
+	return make([]byte, unix.SizeofNhmsg)
+}
+
 func dumpKernelParityNexthops() (map[uint32]parityKernelNH, int, error) {
 	dumped, err := nldump.Complete(func() ([]parityKernelNH, error) {
 		req := nl.NewNetlinkRequest(unix.RTM_GETNEXTHOP, unix.NLM_F_DUMP)
-		var emptyHdr [unix.SizeofNhmsg]byte
-		req.AddRawData(emptyHdr[:])
+		req.AddData(&parityNhMsgData{})
 		msgs, err := req.Execute(unix.NETLINK_ROUTE, unix.RTM_NEWNEXTHOP)
 		if err != nil {
 			return nil, err

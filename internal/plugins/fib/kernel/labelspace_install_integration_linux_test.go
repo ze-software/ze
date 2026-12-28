@@ -119,7 +119,7 @@ func TestFIBLabeledReplaceEnablesTheLabelSpace(t *testing.T) {
 		require.Equal(t, "1048575", readNetnsLabelSpace(t),
 			"a replace that brings the first label must leave the label space enabled")
 		route := labeledRoute(t, h, dst)
-		require.Empty(t, route.MultiPath, "ECMP route must use RTA_NH_ID instead of RTA_MULTIPATH: %+v", route)
+		require.Len(t, route.MultiPath, 2, "kernel compatibility dump must expose both ECMP members: %+v", route)
 		require.Equal(t, 100, route.Priority)
 		require.Equal(t, unix.RT_TABLE_MAIN, route.Table)
 		nhGroup := requireECMPNexthopGroup(t, netip.MustParsePrefix(dst), mainTableID, 100)

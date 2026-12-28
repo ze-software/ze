@@ -7,7 +7,6 @@
 package fibkernel
 
 import (
-	"encoding/binary"
 	"errors"
 	"net/netip"
 	"testing"
@@ -56,7 +55,7 @@ func createForeignNexthop(t *testing.T, id uint32, ifindex int, gw netip.Addr) {
 		Protocol: 4, // RTPROT_STATIC (foreign)
 	}
 	req := nl.NewNetlinkRequest(unix.RTM_NEWNEXTHOP, unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
-	req.AddRawData(serializeNhmsg(hdr))
+	req.AddData(&nhMsgData{Nhmsg: hdr})
 	req.AddData(nl.NewRtAttr(unix.NHA_ID, nl.Uint32Attr(id)))
 	req.AddData(nl.NewRtAttr(unix.NHA_OIF, nl.Uint32Attr(uint32(ifindex)))) //nolint:gosec // kernel ifindex is positive
 	ip4 := gw.As4()
@@ -75,51 +74,9 @@ func zeNexthopsFromDump(dumped []dumpedNexthop) []dumpedNexthop {
 	return out
 }
 
-func rawRouteHasMultipathAttr(t *testing.T, prefix netip.Prefix, table uint32) bool {
-	t.Helper()
-	family := uint8(unix.AF_INET)
-	if prefix.Addr().Is6() {
-		family = unix.AF_INET6
-	}
-	req := nl.NewNetlinkRequest(unix.RTM_GETROUTE, unix.NLM_F_DUMP)
-	req.AddData(&nl.RtMsg{Family: family, Table: unix.RT_TABLE_UNSPEC, Protocol: uint8(rtprotZE)})
-	msgs, err := req.Execute(unix.NETLINK_ROUTE, unix.RTM_NEWROUTE)
-	require.NoError(t, err)
-	for _, m := range msgs {
-		if len(m) < unix.SizeofRtMsg {
-			continue
-		}
-		hdr := nl.DeserializeRtMsg(m)
-		if hdr.Protocol != uint8(rtprotZE) || int(hdr.Dst_len) != prefix.Bits() {
-			continue
-		}
-		attrs, parseErr := nl.ParseRouteAttr(m[unix.SizeofRtMsg:])
-		require.NoError(t, parseErr)
-		var dst netip.Addr
-		tbl := uint32(hdr.Table)
-		hasMP := false
-		for _, attr := range attrs {
-			switch attr.Attr.Type & nlattrTypeMask {
-			case unix.RTA_DST:
-				dst, _ = netip.AddrFromSlice(attr.Value)
-			case unix.RTA_TABLE:
-				if len(attr.Value) >= 4 {
-					tbl = binary.NativeEndian.Uint32(attr.Value[:4])
-				}
-			case unix.RTA_MULTIPATH:
-				hasMP = true
-			}
-		}
-		if dst == prefix.Addr() && tbl == table {
-			return hasMP
-		}
-	}
-	return false
-}
-
 // VALIDATES: AC-4 -- Real Linux kernel nexthop object & MPATH group lifecycle:
 //   - RTM_NEWNEXTHOP members + NEXTHOP_GRP_TYPE_MPATH group created under rtprotZE
-//   - Route carries RTA_NH_ID + RTA_PRIORITY without RTA_MULTIPATH
+//   - Route carries RTA_NH_ID + RTA_PRIORITY pointing at the MPATH group
 //   - Gateway-only NHA_OIF resolution via RouteGetWithOptions
 //   - IPv4-via-IPv6 (AF_INET6 member) and per-member MPLS NHA_ENCAP
 //   - Group update replaces RTA_NH_ID cleanly without cascade route drop
@@ -193,11 +150,10 @@ func TestKernelNexhopGroupIntegration(t *testing.T) {
 			}
 			assert.True(t, seenV4 && seenV6Via && seenGroup)
 
-			// Verify route carries RTA_NH_ID at priority 20 and NO RTA_MULTIPATH.
+			// Verify route carries RTA_NH_ID at priority 20 (Linux compat dumps synthesize RTA_MULTIPATH alongside RTA_NH_ID).
 			nhIDs, err := ops.DumpRouteNexthopIDs()
 			require.NoError(t, err)
 			assert.Equal(t, firstGroupID, nhIDs[routeNHSlot{prefix: pfx.String(), table: mainTableID, priority: 20}])
-			assert.False(t, rawRouteHasMultipathAttr(t, pfx, mainTableID))
 
 			// Verify kernel FIB lookup succeeds and listZeRoutes counts both hops.
 			_, err = forwardingDecision(t, h, "10.200.0.10")

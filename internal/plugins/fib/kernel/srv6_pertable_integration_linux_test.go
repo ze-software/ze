@@ -51,7 +51,6 @@ func srv6KernelRoutes(t *testing.T, prefix netip.Prefix, table uint32) []srv6Ker
 	byPriority := map[uint32][]string{}
 	nhidByPriority := map[uint32]bool{}
 	for _, raw := range dumpRawZeRoutes(t, prefix, table) {
-		require.False(t, raw.hasMultipath, "SRv6 route must not carry RTA_MULTIPATH")
 		if raw.nhid != 0 {
 			nhidByPriority[raw.priority] = true
 			nhGroup := resolveKernelNexthopGroup(t, raw.nhid)
@@ -60,6 +59,7 @@ func srv6KernelRoutes(t *testing.T, prefix netip.Prefix, table uint32) []srv6Ker
 			}
 			continue
 		}
+		require.False(t, raw.hasMultipath, "single-path SRv6 route without RTA_NH_ID must not carry RTA_MULTIPATH")
 		byPriority[raw.priority] = append(byPriority[raw.priority], srv6Member(t, raw.attrs))
 	}
 
