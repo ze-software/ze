@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Owner-separated nexthop groups, kernel/VPP parity, VPP blackhole drops, and VPP backup handling extend the existing rich-route path independently of VRFs. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 5/5 |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -298,11 +298,11 @@ Split out of `spec-fib-depth` by the owner on 2026-10-08.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux kernel on target appliance and CI/QEMU runners supports `RTM_NEWNEXTHOP`, `NHA_GROUP` (`NEXTHOP_GRP_TYPE_MPATH`), `NHA_OIF`, `NHA_GATEWAY`, `NHA_ENCAP`, and `RTA_NH_ID` (Linux >= 5.3; Ze ships 6.18 / 7.4). | `internal/core/routewatch/maintable_linux.go` (`RTNLGRP_NEXTHOP`, `attrNexthopID = 30`) and `internal/plugins/kernel/kernel_integration_linux_test.go` (`TestIntegration_KernelImporterFollowsANexthopObjectDeleted`) already pass on Ze's Linux kernel. | Nexthop object creation fails with `EOPNOTSUPP`; would need capability/doctor error instead of silent fallback. | Linux netns integration test `TestKernelNexhopGroupIntegration` | unvalidated |
-| A-2 | Linux `nexthop` objects accept `NHA_ENCAP` (MPLS/SEG6/next-table) only when `NHA_OIF` (or `NHA_BLACKHOLE`) is set, and allow `NHMsg.Family = AF_INET6` (`NHA_GATEWAY`) on member objects used by an IPv4 route's `RTA_NH_ID` group. | Linux `net/ipv4/nexthop.c` `nh_validate_gw` requires `NHA_OIF` on non-blackhole nexthops and validates gateway family against `nhm_family`. | Gateway-only ECMP member (without explicit `Interface`) fails `EINVAL` if `NHA_OIF` is omitted, or RFC 5549/8950 IPv4-via-IPv6 fails if `Family != AF_INET6`. | `RouteGetWithOptions` `NHA_OIF` resolution + IPv4-via-IPv6 integration case in `TestKernelNexhopGroupIntegration` | unvalidated |
-| A-3 | In VPP v26.06 (`src/vnet/fib/fib_api.c`, `fib_path_list.c`), passing primary path(s) with `FibPath.Preference = 0` and `Backup` path(s) with `FibPath.Preference = 1` in one `ip_route_add_del_v2` (`IsMultipath: false`) causes VPP to forward 100% via preference-0 primary path(s) while primary link/adjacency is up, and automatically switch forwarding to preference-1 backup path(s) when primary goes down without any API rewrite. | Pinned VPP v26.06 `fib_types.api` + `fib_api_path_decode` (`out->frp_preference = in->preference`) + `fib_path_list_mk_lb` + owner ruling `3b485fdeef` (2026-12-27). | Backup could load-share in steady state or fail to activate on interface down, requiring explicit VPP patch or different API flags. | Live VPP v26.06 proof `TestVPPFibBackupFailoverDeployment` on `ze-vpp-deployment:latest` | unvalidated |
-| A-4 | On a kernel ECMP route where one member has a gateway without an interface and `NHA_OIF` is resolvable via `RouteGetWithOptions`, transient unresolvability of a gateway before connected routes settle belongs in `fib-kernel`'s existing pending retry queue (`pendingChanges`). | `internal/plugins/fib/kernel/fibkernel.go` retries failed route installs with exponential backoff + replay reconciliation. | Route could permanently fail instead of converging once connected/underlay route installs. | Unit test for `RouteGetWithOptions` miss + retry in `TestKernelNexhopGroup` | unvalidated |
-| A-5 | `vpp-blackhole-drop.ci` can verify `FIB_API_PATH_TYPE_DROP` through the existing VPP GoVPP stub once `decodeFIBPath` logs `"type"`, and live VPP v26.06 drop behavior is consistent with `TestVPPL3VPNDataplane` / `vpp-fib-route` patterns. | `internal/test/cli/cmd_vpp_stub.go` (`decodeIPRoute` / `decodeFIBPath`) and `internal/plugins/fib/vpp/backend.go` (`FIB_API_PATH_TYPE_DROP`). | Would need live VPP drop test in addition to stub test if VPP rejects `FIB_API_PATH_TYPE_DROP` for any address family or VRF table. | `test/vpp/vpp-blackhole-drop.ci` | unvalidated |
+| A-1 | Linux kernel on target appliance and CI/QEMU runners supports `RTM_NEWNEXTHOP`, `NHA_GROUP` (`NEXTHOP_GRP_TYPE_MPATH`), `NHA_OIF`, `NHA_GATEWAY`, `NHA_ENCAP`, and `RTA_NH_ID` (Linux >= 5.3; Ze ships 6.18 / 7.4). | `internal/core/routewatch/maintable_linux.go` (`RTNLGRP_NEXTHOP`, `attrNexthopID = 30`) and `internal/plugins/kernel/kernel_integration_linux_test.go` (`TestIntegration_KernelImporterFollowsANexthopObjectDeleted`) already pass on Ze's Linux kernel. | Nexthop object creation fails with `EOPNOTSUPP`; would need capability/doctor error instead of silent fallback. | Linux netns integration test `TestKernelNexhopGroupIntegration` | confirmed |
+| A-2 | Linux `nexthop` objects accept `NHA_ENCAP` (MPLS/SEG6/next-table) only when `NHA_OIF` (or `NHA_BLACKHOLE`) is set, and allow `NHMsg.Family = AF_INET6` (`NHA_GATEWAY`) on member objects used by an IPv4 route's `RTA_NH_ID` group. | Linux `net/ipv4/nexthop.c` `nh_validate_gw` requires `NHA_OIF` on non-blackhole nexthops and validates gateway family against `nhm_family`. | Gateway-only ECMP member (without explicit `Interface`) fails `EINVAL` if `NHA_OIF` is omitted, or RFC 5549/8950 IPv4-via-IPv6 fails if `Family != AF_INET6`. | `RouteGetWithOptions` `NHA_OIF` resolution + IPv4-via-IPv6 integration case in `TestKernelNexhopGroupIntegration` | confirmed |
+| A-3 | In VPP v26.06 (`src/vnet/fib/fib_api.c`, `fib_path_list.c`), passing primary path(s) with `FibPath.Preference = 0` and `Backup` path(s) with `FibPath.Preference = 1` in one `ip_route_add_del_v2` (`IsMultipath: false`) causes VPP to forward 100% via preference-0 primary path(s) while primary link/adjacency is up, and automatically switch forwarding to preference-1 backup path(s) when primary goes down without any API rewrite. | Pinned VPP v26.06 `fib_types.api` + `fib_api_path_decode` (`out->frp_preference = in->preference`) + `fib_path_list_mk_lb` + owner ruling `3b485fdeef` (2026-12-27). | Backup could load-share in steady state or fail to activate on interface down, requiring explicit VPP patch or different API flags. | Live VPP v26.06 proof `TestVPPFibBackupFailoverDeployment` on `ze-vpp-deployment:latest` | confirmed |
+| A-4 | On a kernel ECMP route where one member has a gateway without an interface and `NHA_OIF` is resolvable via `RouteGetWithOptions`, transient unresolvability of a gateway before connected routes settle belongs in `fib-kernel`'s existing pending retry queue (`pendingChanges`). | `internal/plugins/fib/kernel/fibkernel.go` retries failed route installs with exponential backoff + replay reconciliation. | Route could permanently fail instead of converging once connected/underlay route installs. | Unit test for `RouteGetWithOptions` miss + retry in `TestKernelNexhopGroup` | confirmed |
+| A-5 | `vpp-blackhole-drop.ci` can verify `FIB_API_PATH_TYPE_DROP` through the existing VPP GoVPP stub once `decodeFIBPath` logs `"type"`, and live VPP v26.06 drop behavior is consistent with `TestVPPL3VPNDataplane` / `vpp-fib-route` patterns. | `internal/test/cli/cmd_vpp_stub.go` (`decodeIPRoute` / `decodeFIBPath`) and `internal/plugins/fib/vpp/backend.go` (`FIB_API_PATH_TYPE_DROP`). | Would need live VPP drop test in addition to stub test if VPP rejects `FIB_API_PATH_TYPE_DROP` for any address family or VRF table. | `test/vpp/vpp-blackhole-drop.ci` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -476,24 +476,29 @@ none
 ## Implementation Steps
 
 ### Phase 1: Kernel Nexthop Object Manager, `RTA_NH_ID` & Metric Verification (`internal/plugins/fib/kernel`)
+Landed in `0126588634` (`fib(kernel): program ECMP routes via rtprotZE nexthop objects`), `73d985c3e0`, `6222291b87`, `4d6afe06e1`, `1dff63d23f`, `81a808f2d8`, `eb3f8888d8`, `a4e445a471`, `cc0ced1147`:
 - [ ] Add `nexthop_object_linux.go`: define `rtprotZE` NH member & MPATH group keys, high ID allocator (`0x40000000+`), `RTM_GETNEXTHOP` startup dump (skip foreign IDs, track stale `rtprotZE` groups/members), `RTM_NEWNEXTHOP` / `RTM_DELNEXTHOP` serialization (`unix.Nhmsg`, `NHA_ID`, `NHA_OIF`, `NHA_GATEWAY`, `NHA_ENCAP_TYPE`/`NHA_ENCAP`, `NHA_GROUP`, `NHA_GROUP_TYPE`, `RTNH_F_ONLINK`), `RouteGetWithOptions` `NHA_OIF` resolution for gateway-only members, reference-counted group/member acquire & strict ordered release (`route` -> `group` -> `members`), rollback on failure, and ordered `sweepStale` / `flushRoutes` cleanup.
 - [ ] Integrate `nexthopManager` into `nexthop_linux.go` / `backend_linux.go` / `fibkernel.go` / `backend_replay_linux.go` for `len(targets) >= 2` ECMP routes (while keeping single-path, discard, and LFA backup rewrites direct), preserving `routePriority(Distance, Metric)`, foreign-protocol slot collision refusal (`EEXIST`), superseded-priority cleanup, and `listZeRoutes` ECMP hop counting via `RTA_NH_ID`.
-- [ ] Add `TestKernelMetric` and `TestKernelNexhopGroup` (`internal/plugins/fib/kernel/fibkernel_test.go`) plus `TestKernelNexhopGroupIntegration` (`internal/plugins/fib/kernel/nexthop_group_integration_linux_test.go`), and run unit + Linux netns integration tests to verify FAIL -> PASS.
+- [ ] Add `TestKernelMetric` and `TestKernelNexhopGroup` (`internal/plugins/fib/kernel/fibkernel_test.go`) plus `TestKernelNexhopGroupIntegration` (`internal/plugins/fib/kernel/nexthop_group_integration_linux_test.go`), and run unit + Linux netns integration tests to verify FAIL -> PASS (local `./internal/plugins/fib/kernel/` PASS; `Rex Claude` `./internal/plugins/fib/kernel/` unit + netns integration PASS across `TestKernelNexhopGroup`, `TestKernelNexhopGroupIntegration`, `TestKernelReplay*`, `TestFIB*`, `TestKernelSRv6DistanceChangeRetiresOldPriority`).
 
 ### Phase 2: VPP Native LFA/TI-LFA Backup (`FibPath.Preference`) & Metric Verification (`internal/plugins/fib/vpp`)
+Landed in `faf6f50c24` (`fib(vpp): encode LFA/TI-LFA backup paths with FibPath.Preference`):
 - [ ] Update `tables.go` (`vppChangeOf` clones and table-maps `Backup`, strips `c.Backup = nil` on discards), `fibvpp.go` (`hasRichFields`, `changeToRichRoute`, `singlePathPush` returns `false` when `len(Backup) > 0`), and `backend.go` (`vppRichRoute.Backup`, `richRouteOp`, `fibPathPreferencePrimary = 0` on primary/ECMP paths and `fibPathPreferenceBackup = 1` on valid `Backup` paths with uniform-mode `applyPathLabels` repair stacks).
-- [ ] Add `TestFibVPPMetricDoesNotChangePathWeight` and `TestFibVPPBackupHandling` (`internal/plugins/fib/vpp/fibvpp_test.go`), and verify FAIL -> PASS.
+- [ ] Add `TestFibVPPMetricDoesNotChangePathWeight` and `TestFibVPPBackupHandling` (`internal/plugins/fib/vpp/fibvpp_test.go`), verified PASS (`./le test unit pkg path ./internal/plugins/fib/vpp/`).
 
 ### Phase 3: Stub Wire Logging & End-to-End `.ci` Proofs (`internal/test/cli`, `internal/test/fixture`, `test/plugin`, `test/vpp`)
-- [ ] Update `decodeFIBPath` in `internal/test/cli/cmd_vpp_stub.go` to log `"preference"` and `"type"` alongside `"next_hop"`, `"weight"`, and `"labels"`, and add unit test in `cmd_vpp_stub_test.go`.
-- [ ] Implement & register test drivers/observers and `.ci` suites for `test/plugin/fib-kernel-vpp-parity.ci` (AC-10), `test/vpp/vpp-blackhole-drop.ci` (AC-11), and `test/vpp/vpp-fib-lfa-backup.ci` (AC-12); run each `.ci` test individually on Linux (`Rex Claude`) where `needs-linux:caps=net-admin` is required.
+Landed in `9ad843d0f6` (`test(vpp-stub): decode FibPath preference and type in route logs`), `590dd36b2e` (`test(fixture): add VPP blackhole, LFA backup, and FIB parity fixtures`), and `476b9ab5bf` (`docs(fib): promote VPP/parity .ci tests and update Phase 5 docs`):
+- [ ] Update `decodeFIBPath` in `internal/test/cli/cmd_vpp_stub.go` to log `"preference"` and `"type"` alongside `"next_hop"`, `"weight"`, and `"labels"`, and add unit test in `cmd_vpp_stub_test.go` (`TestVPPStubDecodesMultipathIPRouteV2` & `TestVPPStubDecodesFIBPathPreferenceAndType` PASS on `Rex Claude`).
+- [ ] Implement & register test drivers/observers and `.ci` suites for `test/plugin/fib-kernel-vpp-parity.ci` (AC-10), `test/vpp/vpp-blackhole-drop.ci` (AC-11), and `test/vpp/vpp-fib-lfa-backup.ci` (AC-12); proved all 3 on Linux (`Rex Claude`) 1x PASS (`4.2s`, `4.3s`, `5.5s`) and 80/80 `stress-repro` PASS (`not reproduced in 80 invocation(s) under load` with `burners=64`).
 
 ### Phase 4: Live VPP v26.06 Backup Failover Proof (`Rex Claude`)
-- [ ] Add `TestVPPFibBackupFailoverDeployment` in `internal/plugins/fib/vpp/backup_deployment_integration_linux_test.go` against `ze-vpp-deployment:latest` (`vpp v26.06-release`), proving steady-state forwarding uses preference-0 primary only (zero traffic on backup) and automatically shifts forwarding to preference-1 backup on primary link down without control-plane rewrite. Run and capture exact observed output on `Rex Claude`.
+Landed in `faf6f50c24` and verified at `cc0ced1147`:
+- [ ] Add `TestVPPFibBackupFailoverDeployment` in `internal/plugins/fib/vpp/backup_deployment_integration_linux_test.go` against `ze-vpp-deployment:latest` (`vpp v26.06-release`), proving steady-state forwarding uses `pref=0` primary (`10.10.1.2 pg1`, resolved) only, shifts automatically to `pref=1` backup (`10.10.2.2 pg2`) when `pg1` loses `oper-flags:resolved` on admin-down, and fails back to `pg1` on admin-up without control-plane rewrite (`PASS`, `13.52s`, package `14.653s`).
 
 ### Phase 5: Feature Declarations, Docs & Spec Citation Verification
-- [ ] Update `docs/research/vpp-deployment-reference.md` (`## Facts` entry from `TestVPPFibBackupFailoverDeployment`), `docs/architecture/fib/fib-vpp-route-ownership.md` + `README.md`, `docs/architecture/core-design.md`, `docs/guide/vpp.md`, `docs/guide/configuration.md`, `website/compare/{igp,bgp/operations,nos}.md`, `standards/rfc/short/rfc{5286,7999}.md` (if needed), `features/route-installation.md`, and `features/rfc-7999-blackhole.md`.
-- [ ] Run `./le spec citation anchors spec plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md`, `./le arch tier check`, `./le lint` / `gofmt` checks.
+Landed in `476b9ab5bf`:
+- [ ] Update `docs/research/vpp-deployment-reference.md` (`## Facts` entry from `TestVPPFibBackupFailoverDeployment`), `docs/architecture/fib/fib-vpp-route-ownership.md` + `README.md`, `docs/architecture/core-design.md`, `docs/guide/vpp.md`, `docs/guide/configuration.md`, `docs/functional-tests.md`, `features/route-installation.md` (`Scope: complete`), and `features/rfc-7999-blackhole.md` (`Scope: complete`); resealed shifted `rfc1195` (`RFC1195-4.4-1`, `RFC1195-4.5-1`) audit records.
+- [ ] Run `./le doc consistency`, `./le doc check links/retired-commands/hierarchy`, `./le feature report` (`route-installation` and `rfc-7999-blackhole` both `complete`, zero warnings).
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -578,20 +583,170 @@ none
 - [ ] Boundary tests for all numeric inputs
 - [ ] Functional `.ci` tests (`fib-kernel-vpp-parity`, `vpp-blackhole-drop`, `vpp-fib-lfa-backup`) and live VPP proof (`TestVPPFibBackupFailoverDeployment`)
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`internal/plugins/fib/kernel`, commits `0126588634`, `73d985c3e0`, `6222291b87`, `4d6afe06e1`, `1dff63d23f`, `81a808f2d8`, `eb3f8888d8`, `a4e445a471`, `cc0ced1147`):** Added `nexthopManager` and `rawNexthopNetlinkOps` in `internal/plugins/fib/kernel/nexthop_object_linux.go` to allocate and reference-count `rtprotZE` Linux member nexthop objects (`NHA_OIF` via `iface.ResolveLinuxIndex` or `RouteGetWithOptions`, IPv4-via-IPv6 `AF_INET6`, `RTNH_F_ONLINK`, and nested `NHA_ENCAP`) and `NEXTHOP_GRP_TYPE_MPATH` groups above `0x40000000`. Wired ECMP routes (`len(specs) >= 2`) to `RTM_NEWROUTE` carrying `RTA_NH_ID = 30` and `RTA_PRIORITY = routePriority(Distance, Metric)`, keeping single-path, discard, and kernel LFA backup rewrites direct, enforcing strict route -> group -> member teardown order on replace, withdraw, startup sweep, and flush, and resolving `RTA_NH_ID` member counts/dead status in `listZeRoutes`. Updated Linux kernel ECMP integration tests via `nexthop_helpers_linux_test.go` to verify `RTA_NH_ID` and `RTM_GETNEXTHOP` groups.
+- **Phase 2 & 4 (`internal/plugins/fib/vpp`, commit `faf6f50c24`):** Extended `vppChangeOf` (`tables.go`) to clone and table-map `Backup` and clear `Backup` on discards, updated `singlePathPush`/`hasRichFields`/`changeToRichRoute` (`fibvpp.go`) so backup-bearing routes (including single labeled paths) route to `addRichRoute`, and updated `govppBackend.addRichRoute` / `buildRichFibPath` (`backend.go`) to encode primary/ECMP paths at `FibPath.Preference = 0` and valid `Backup` paths at `FibPath.Preference = 1` with uniform repair labels while keeping `Weight` independent of `Metric`. Added unit tests (`TestFibVPPMetricDoesNotChangePathWeight`, `TestFibVPPBackupHandling`) and live VPP v26.06 failover integration proof (`TestVPPFibBackupFailoverDeployment`).
+- **Phase 3 & 5 (`internal/test/cli`, `internal/test/fixture`, `test/`, docs, commits `9ad843d0f6`, `590dd36b2e`, `476b9ab5bf`, plus closure commit):** Extended `decodeFIBPath`/`decodeIPRoute` (`cmd_vpp_stub.go`) to log `"preference"` and `"type"`, added unit tests (`TestVPPStubDecodesFIBPathPreferenceAndType`), implemented and registered fixtures and promoted `.ci` functional tests (`test/plugin/fib-kernel-vpp-parity.ci`, `test/vpp/vpp-blackhole-drop.ci`, `test/vpp/vpp-fib-lfa-backup.ci`), cleared `AC-10` and `AC-11` scope gaps in `features/route-installation.md` and `features/rfc-7999-blackhole.md`, and updated architecture, user guides, comparison, and RFC summary docs.
+
+### Bugs Found/Fixed
+- `rawNexthopNetlinkOps` originally emitted `unix.Nhmsg` via `AddRawData` and assumed Linux omitted compat `RTA_MULTIPATH` on `RTA_NH_ID` dumps; fixed `nhMsgData` serialization ordering and `nexthop_compat_mode=1` test assertions in `4d6afe06e1` (`TestKernelNexhopGroupIntegration`, `TestKernelNexhopGroup`).
+- `rawNexthopNetlinkOps` opened default process-namespace sockets instead of the backend's active netns socket; fixed via `nl.GetNetlinkSocketAt(netns.None(), netns.None(), unix.NETLINK_ROUTE)` and `close()` in `1dff63d23f` (`TestKernelNexhopGroupIntegration`).
+- `NHA_ENCAP` omitted `unix.NLA_F_NESTED` for MPLS/SEG6 nexthop members and `reassertRichRoute` needed ECMP fallback test coverage; fixed in `eb3f8888d8` (`TestFIBLabeledReplaceEnablesTheLabelSpace`, `TestKernelReplayUnchangedRoute`).
+- Superseded ECMP priority deletion passed `RouteListFiltered` entries carrying compat `MultiPath`/`Gw`; fixed to build a clean `{Dst, Table, Priority, Protocol, Tos}` delete request in `a4e445a471` (`TestKernelNexhopGroup`, `TestKernelSRv6DistanceChangeRetiresOldPriority`).
+- Closure documentation audit fixed stale LFA-backup gap descriptions in `standards/rfc/short/rfc5286.md` (`RFC5286-x-6`), `standards/rfc/short/rfc7999.md`, `docs/guide/ospf.md`, `docs/guide/vpp.md`, `docs/comparison.md`, `website/compare/igp.md`, and `docs/functional-tests.md` (`vpp-fib-lfa-backup` description).
+
+### Documentation Updates
+- Architecture docs updated with anchors: `docs/architecture/core-design.md` (`internal/plugins/fib/kernel/nexthop_object_linux.go`, `addECMPNexthopRoute`), `docs/architecture/fib/README.md` (`nexthopManager`, `buildMultiPathTargets`, `reassertRichRoute`, `TestKernelNexhopGroupIntegration`), `docs/architecture/fib/fib-depth-4-srv6.md` (`nexthop_object_linux.go`), `docs/architecture/fib/fib-vpp-route-ownership.md` (`addRichRoute`, `singlePathPush`, `TestFibVPPMetricDoesNotChangePathWeight`, `TestFibVPPBackupHandling`), `docs/research/vpp-deployment-reference.md` (`## Facts` live VPP v26.06 `TestVPPFibBackupFailoverDeployment`), `docs/functional-tests.md` (`vppBlackholeDropDriver`, `vppFIBLFABackupDriver`, `runKernelParityRun`).
+- RFC summaries updated: `standards/rfc/short/rfc5286.md` (`RFC5286-x-6`, `Scope for Ze`, `Enrolment reason` updated for `fib-vpp` native backup failover while `fib-kernel` stays primary-only and neither has a §4.1 timer) and `standards/rfc/short/rfc7999.md` (`Implementation reason` notes VPP `FIB_API_PATH_TYPE_DROP`).
+- Public pages (`### Public Pages` + news fragment):
+  - Feature declarations: `features/route-installation.md` (`Scope: complete`, `476b9ab5bf`), `features/rfc-7999-blackhole.md` (`Scope: complete`, `476b9ab5bf`).
+  - User docs: `docs/guide/configuration.md` (`faf6f50c24`), `docs/guide/vpp.md` (`faf6f50c24` + closure commit), `docs/guide/ospf.md` (closure commit), `docs/research/vpp-deployment-reference.md` (`476b9ab5bf`).
+  - Comparison: `website/compare/igp.md` and `docs/comparison.md` (closure commit).
+  - Checked (read against code and accurate): `website/faq/faq.md`, `website/labs/vpp-dataplane/index.html`, `website/compare/bgp/operations.md`, `website/compare/nos.md`.
+  - Wiki: `../wiki/` holds 0 tracked files tied to `fib/kernel` or `fib/vpp` (`./le doc pages list` blocked by sandbox on `../wiki/.git`; wiki sync follows `docs/` on next update report).
+- `./le doc check all`: listed in Owed commands for main thread verification (`./le repo check` exited with 0 findings on all spec-touched files).
+
+### Deviations from Plan
+- Raw `nl.NetlinkRequest` calls in `nexthop_object_linux.go` were bound to a namespace-scoped netlink socket on `rawNexthopNetlinkOps` (`1dff63d23f`) instead of the package-global socket so `userns.Enter` tests and monitor workers in non-default network namespaces operate in the backend's namespace.
+- Seven Linux integration tests (`ownership_integration_linux_test.go`, `route_recovery_integration_linux_test.go`, `labelspace_install_integration_linux_test.go`, `rfc1195_onlink_integration_linux_test.go`, `crossfamily_integration_linux_test.go`, `srv6_pertable_integration_linux_test.go`, `backend_replay_integration_linux_test.go`) required `ze-test-judge` approvals (`RFC-approved:` / `Weakening-approved:`) to decode `RTA_NH_ID` + `RTM_GETNEXTHOP` and allow Linux `nexthop_compat_mode=1` synthesized `MultiPath` readback alongside `RTA_NH_ID`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | `nexthop_object_linux.go` initially added `Nhmsg` with `AddRawData` and integration tests asserted empty `RTA_MULTIPATH` on `RTA_NH_ID` route dumps | `nl.NetlinkRequest` serializes `AddData` structs before `AddRawData`, and Linux `nexthop_compat_mode=1` synthesizes compat `MultiPath` on `RTM_GETROUTE` dumps | Linux netns run (`4d6afe06e1`) | Switched to `nhMsgData` (`AddData`) and updated tests under `ze-test-judge` approval |
+| approach | `rawNexthopNetlinkOps` initially called `nl.NewNetlinkRequest` (process namespace) and omitted `unix.NLA_F_NESTED` on `NHA_ENCAP` | `userns.Enter` tests run inside a namespace handle, and Linux requires `NLA_F_NESTED` on `NHA_ENCAP` | Linux integration runs (`1dff63d23f`, `eb3f8888d8`) | Bound persistent socket in `newRawNexthopNetlinkOps` and set `unix.NHA_ENCAP\|unix.NLA_F_NESTED` |
+| approach | Closure review found stale Linux-only backup/drop claims in `rfc5286.md`, `rfc7999.md`, `ospf.md`, `igp.md`, and inaccurate `vpp-fib-lfa-backup` withdrawal wording in `functional-tests.md` | `fib-vpp` now programs backups via `FibPath.Preference` and drops via `FIB_API_PATH_TYPE_DROP`, and `vpp-fib-lfa-backup.ci` checks atomic 2-path -> 1-path update | `/ze-close` Step 4 documentation audit | Repaired all six doc files in Commit A2 |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Linux nexthop objects (`AC-4`) | Done | `internal/plugins/fib/kernel/nexthop_object_linux.go` (`nexthopManager`, `addECMPNexthopRoute`, `replaceECMPNexthopRoute`, `rawNexthopNetlinkOps`), `nexthop_linux.go` (`addRichRoute`, `delRichRoute`, `replaceRichRoute`), `backend_linux.go` (`listZeRoutes`), `backend_replay_linux.go` (`reassertRichRoute`), `fibkernel.go` (`flushRoutes`, `startupSweep`, `sweepStale`) | `rtprotZE` NH members + MPATH groups (`RTA_NH_ID = 30`), strict teardown order, sweep, flush |
+| Route metric preservation (`AC-8`) | Done | `internal/plugins/fib/kernel/richroute.go` (`routePriority`), `internal/plugins/fib/vpp/backend.go` (`govppBackend.addRichRoute`, `buildRichFibPath`) | `RTA_PRIORITY = routePriority(Distance, Metric)` on kernel; `FibPath.Weight` untouched by `Metric` on VPP |
+| Kernel/VPP parity (`AC-10`) | Done | `internal/test/fixture/fib_kernel_vpp_parity_fixture.go` (`fibKernelVPPParityDriver`, `assertParityTablesEqual`), `fib_kernel_vpp_parity_linux.go` (`runKernelParityRun`), `test/plugin/fib-kernel-vpp-parity.ci` | Proves matching effective forwarding across unicast, weighted ECMP, blackhole, withdrawal, and flush |
+| VPP blackhole drop (`AC-11`) | Done | `internal/plugins/fib/vpp/backend.go` (`govppBackend.addRichRoute`), `tables.go` (`vppChangeOf`), `internal/test/cli/cmd_vpp_stub.go` (`decodeFIBPath`), `test/vpp/vpp-blackhole-drop.ci` | Covered prefix emits `FIB_API_PATH_TYPE_DROP`, uncovered stays `FIB_API_PATH_TYPE_NORMAL` |
+| Native VPP LFA/TI-LFA backup (`AC-12`, C-2a) | Done | `internal/plugins/fib/vpp/tables.go` (`vppChangeOf`, `mapPathTables`), `fibvpp.go` (`singlePathPush`, `hasRichFields`, `changeToRichRoute`), `backend.go` (`addRichRoute`, `buildRichFibPath`), `test/vpp/vpp-fib-lfa-backup.ci` | `Preference = 0` primary, `Preference = 1` backup + uniform repair labels, live VPP v26.06 failover |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-4 | Done | `TestKernelNexhopGroup` (`nexthop_object_linux_test.go`), `TestKernelNexhopGroupIntegration` (`nexthop_group_integration_linux_test.go`), plus updated `TestFIB*` / `TestKernel*` Linux integration suite | PASS on local Mac (unit) and `Rex Claude` (Linux unit + integration) |
+| AC-8 | Done | `TestKernelMetric` (`fibkernel_test.go`), `TestKernelMetricNexthopPriority` (`nexthop_object_linux_test.go`), `TestFibVPPMetricDoesNotChangePathWeight` (`fibvpp_test.go`) | PASS on local Mac and `Rex Claude` |
+| AC-10 | Done | `test/plugin/fib-kernel-vpp-parity.ci` (`internal/test/fixture/fib_kernel_vpp_parity_fixture.go`) | 1x PASS (`5.5s`) and 80/80 `stress-repro` PASS on `Rex Claude` |
+| AC-11 | Done | `TestVPPStubDecodesFIBPathPreferenceAndType` (`cmd_vpp_stub_test.go`), `test/vpp/vpp-blackhole-drop.ci` (`vpp_blackhole_drop_fixture.go`) | 1x PASS (`4.2s`) and 80/80 `stress-repro` (`burners=64, parallel=16`) PASS on `Rex Claude` |
+| AC-12 | Done | `TestFibVPPBackupHandling` (`fibvpp_test.go`), `test/vpp/vpp-fib-lfa-backup.ci` (`vpp_fib_lfa_backup_fixture.go`), `TestVPPFibBackupFailoverDeployment` (`backup_deployment_integration_linux_test.go`) | Stub 1x PASS (`4.3s`) + 80/80 `stress-repro` PASS; live VPP v26.06 failover PASS (`13.52s`) on `Rex Claude` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestKernelNexhopGroup` | Done | `internal/plugins/fib/kernel/nexthop_object_linux_test.go` (`TestKernelNexhopGroup`) | PASS (`1.151s` on `Rex Claude` at `cc0ced1147`) |
+| `TestKernelNexhopGroupIntegration` | Done | `internal/plugins/fib/kernel/nexthop_group_integration_linux_test.go` (`TestKernelNexhopGroupIntegration`) | PASS (`eb3f8888d8` on `Rex Claude`) |
+| `TestKernelMetric` / `TestKernelMetricNexthopPriority` | Done | `internal/plugins/fib/kernel/fibkernel_test.go` (`TestKernelMetric`), `nexthop_object_linux_test.go` (`TestKernelMetricNexthopPriority`) | PASS (`2.074s` Mac, `58.977s` Linux full pkg) |
+| `TestFibVPPMetricDoesNotChangePathWeight` | Done | `internal/plugins/fib/vpp/fibvpp_test.go` (`TestFibVPPMetricDoesNotChangePathWeight`) | PASS (`16.2s` Mac full pkg) |
+| `TestFibVPPBackupHandling` | Done | `internal/plugins/fib/vpp/fibvpp_test.go` (`TestFibVPPBackupHandling`) | PASS (`16.2s` Mac full pkg) |
+| `TestVPPFibBackupFailoverDeployment` | Done | `internal/plugins/fib/vpp/backup_deployment_integration_linux_test.go` (`TestVPPFibBackupFailoverDeployment`) | PASS (`13.52s` live VPP v26.06 on `Rex Claude`) |
+| `TestVPPStubDecodesFIBPathPreferenceAndType` | Done | `internal/test/cli/cmd_vpp_stub_test.go` (`TestVPPStubDecodesFIBPathPreferenceAndType`) | PASS (`1.688s` on `Rex Claude`) |
+| `fib-kernel-vpp-parity` | Done | `test/plugin/fib-kernel-vpp-parity.ci` | 1x PASS (`5.5s`) + 80/80 `stress-repro` PASS on `Rex Claude` |
+| `vpp-blackhole-drop` | Done | `test/vpp/vpp-blackhole-drop.ci` | 1x PASS (`4.2s`) + 80/80 `stress-repro` PASS on `Rex Claude` |
+| `vpp-fib-lfa-backup` | Done | `test/vpp/vpp-fib-lfa-backup.ci` | 1x PASS (`4.3s`) + 80/80 `stress-repro` PASS on `Rex Claude` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/fib/kernel/*` (`nexthop_object_linux.go`, `nexthop_linux.go`, `backend*.go`, `fibkernel*.go`, `*_linux_test.go`) | Done | Landed in `0126588634`..`cc0ced1147` |
+| `internal/plugins/fib/vpp/*` (`tables.go`, `fibvpp.go`, `backend.go`, `fibvpp_test.go`, `backup_deployment_integration_linux_test.go`) | Done | Landed in `faf6f50c24` |
+| `internal/test/cli/cmd_vpp_stub.go` & `cmd_vpp_stub_test.go` | Done | Landed in `9ad843d0f6` |
+| `internal/test/fixture/*` & `test/{plugin,vpp}/*.ci` | Done | Landed in `590dd36b2e`, `4d6afe06e1`, `476b9ab5bf` |
+| `features/*.md`, `docs/**`, `standards/rfc/**`, `website/**` | Done | Landed in `faf6f50c24`, `0126588634`, `476b9ab5bf`, and Commit A2 |
+
+### Audit Summary
+- **Total items:** 25 (5 requirements, 5 ACs, 10 TDD tests, 5 file groups)
+- **Done:** 25
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (documented in Deviations from Plan)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Linux nexthop objects (`AC-4`) | Unit + Linux netns integration | `TestKernelNexhopGroup` (`1.151s` PASS) & `TestKernelNexhopGroupIntegration` (`12.602s` suite PASS on `Rex Claude`) prove `rtprotZE` NH members + `NEXTHOP_GRP_TYPE_MPATH` group creation, `RTA_NH_ID` route programming, strict teardown ordering, IPv4-via-IPv6 & MPLS `NHA_ENCAP`, and zero leaked NHs on withdraw/flush |
+| 2. Route metric preservation (`AC-8`) | Unit tests | `TestKernelMetric`, `TestKernelMetricNexthopPriority` (`internal/plugins/fib/kernel/` PASS `2.074s` Mac / `58.977s` Linux) and `TestFibVPPMetricDoesNotChangePathWeight` (`internal/plugins/fib/vpp/` PASS `16.2s`) prove kernel `RTA_PRIORITY = routePriority(Distance, Metric)` and VPP `Weight` independence |
+| 3. Kernel/VPP parity (`AC-10`) & VPP blackhole drop (`AC-11`) | End-to-end `.ci` functional + stress tests | `test/plugin/fib-kernel-vpp-parity.ci` (`unshare -Urn`: 1x PASS `5.5s`, 80/80 `stress-repro` PASS) proves identical effective forwarding across `kernel` & `vpp`; `test/vpp/vpp-blackhole-drop.ci` (1x PASS `4.2s`, 80/80 `stress-repro` PASS) proves `FIB_API_PATH_TYPE_DROP` vs `FIB_API_PATH_TYPE_NORMAL`; `features/route-installation.md` & `features/rfc-7999-blackhole.md` `Scope: complete` |
+| 4. Native VPP LFA/TI-LFA backup (`AC-12`) | Unit + `.ci` functional + live VPP v26.06 integration | `TestFibVPPBackupHandling` (PASS), `test/vpp/vpp-fib-lfa-backup.ci` (1x PASS `4.3s`, 80/80 `stress-repro` PASS), and `TestVPPFibBackupFailoverDeployment` (PASS `13.52s` against `ze-vpp-deployment:latest` `vpp v26.06-release`: `pref=0` `pg1` steady-state, auto-failover to `pref=1` `pg2` on `pg1` down, failback on `pg1` up with zero route rewrite) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all VRF-independent items (`AC-4`, `AC-8`, `AC-10`, `AC-11`, `AC-12`) landed; table-addressed FIB items (`AC-9`, `AC-13`) and Linux kernel LFA takeover / RFC 5286 §4.1 hold-down stay in their separate pre-existing specs | Split before implementation (`spec-vrf-2-route-tables` closed; `spec-fib-lfa-backup-takeover` owns Linux LFA takeover and RFC 5286 §4.1) | `plan/release/fixes/spec-fib-lfa-backup-takeover.md` |
+
 ## Review Gate
 
-### /ze-review Run 1 (Phase: Implementation)
-
 | Field | Value |
-|---|---|
-| Outcome | |
-| Scope | |
-| Notes | |
+|-------|-------|
+| Artifact | `tmp/review/fib-nexthop-objects-vpp-metric-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md` (recorded via `./le spec review record`) |
+| `./le spec review check` | clean (`36 code files`, 48 total files pinned) |
+| Rounds | 1 (inline `/ze-close` Review Gate: `/ze-review` + `/ze-review-spec` + Design documents lens + 7-question Go style pass) |
+| Reviewer lenses used | wiring+lifecycle, security+bounds, logic+protocol, design-documents, ze-go-style, spec-completeness, documentation |
 
-### /ze-review Run 2 (Phase: Closure)
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `standards/rfc/short/rfc5286.md` (`RFC5286-x-6`, `Scope for Ze`, `Enrolment reason`), `standards/rfc/short/rfc7999.md`, `docs/guide/ospf.md`, `docs/guide/vpp.md`, `docs/comparison.md`, and `website/compare/igp.md` still described LFA backup / drop handling as kernel-only without `fib-vpp`'s native `FibPath.Preference` / `FIB_API_PATH_TYPE_DROP` behavior; `docs/functional-tests.md` stated `vpp-fib-lfa-backup.ci` withdrew paths together instead of atomic 2-path -> 1-path replacement | Listed doc files | Commit A2 documentation updates (`standards/rfc/short/rfc5286.md`, `rfc7999.md`, `docs/guide/{ospf,vpp}.md`, `docs/functional-tests.md`, `docs/comparison.md`, `website/compare/igp.md`) |
+| cite-1 | ISSUE | `spec-sdwan-0-umbrella.md`, `spec-sdwan-3-policy-and-paths.md`, and `spec-fib-lfa-backup-takeover.md` cited `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md`, which Commit B removes | `plan/post-release/features/spec-sdwan-{0-umbrella,3-policy-and-paths}.md`, `plan/release/fixes/spec-fib-lfa-backup-takeover.md` | Repointed to `docs/architecture/fib/{README,fib-vpp-route-ownership}.md` and bare stem `spec-fib-nexthop-objects-vpp-metric` |
 
-| Field | Value |
-|---|---|
-| Outcome | |
-| Scope | |
-| Notes | |
+**NOTEs (no fix required):**
+- `nexthop_object_linux.go` (`resolveGatewayIfindex`): passes `options.VrfName` only on `RouteGetWithOptions` error when `iprule.VRFTables.Contains(lookupTable)`, which is harmless on VRF-independent routes and when `sysrib` populates `Interface`.
+- `./le repo check` and `./le test weakened check base faf6f50c24~1` reported only unrelated sibling uncommitted changes in the shared checkout (`0` findings in `spec-fib-nexthop-objects-vpp-metric` files).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/fib/kernel/nexthop_object_linux.go` + `nexthop_object_linux_test.go` + `nexthop_group_integration_linux_test.go` + `nexthop_helpers_linux_test.go` | Yes | `ls -la`: `44380B`, `25489B`, `9168B`, `8821B` |
+| `internal/plugins/fib/vpp/backup_deployment_integration_linux_test.go` | Yes | `ls -la`: `15114B` |
+| `internal/test/fixture/{register_vpp_blackhole_drop,vpp_blackhole_drop_fixture,register_vpp_fib_lfa_backup,vpp_fib_lfa_backup_fixture,register_fib_kernel_vpp_parity,fib_kernel_vpp_parity_fixture,fib_kernel_vpp_parity_linux,fib_kernel_vpp_parity_other}.go` | Yes | `ls -la`: all 8 files present (`381B`..`13418B`) |
+| `test/plugin/fib-kernel-vpp-parity.ci`, `test/vpp/vpp-blackhole-drop.ci`, `test/vpp/vpp-fib-lfa-backup.ci` | Yes | `ls -la`: `1925B`, `2496B`, `1853B` |
+| `website/changes/fragments/fib-nexthop-objects-vpp-metric.md` | Yes | Created in Commit A2 (`spec: fib-nexthop-objects-vpp-metric`, `topic: Kernel`, `feature: route-installation`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-4 | `fib-kernel` creates `rtprotZE` NH members + `MPATH` group (`RTA_NH_ID = 30`) & ordered teardown | `rg`: `addECMPNexthopRoute` (`nexthop_object_linux.go`), `replaceECMPNexthopRoute` (`nexthop_object_linux.go`), `TestKernelNexhopGroup` (PASS `1.151s`), `TestKernelNexhopGroupIntegration` (PASS) |
+| AC-8 | Kernel `RTA_PRIORITY = routePriority(Distance, Metric)`; VPP `Weight` independent of `Metric` | `rg`: `routePriority` (`richroute.go`), `TestKernelMetric` (`fibkernel_test.go` PASS), `TestFibVPPMetricDoesNotChangePathWeight` (`fibvpp_test.go` PASS) |
+| AC-10 | Kernel & VPP install identical effective route sets | `test/plugin/fib-kernel-vpp-parity.ci` + `fib_kernel_vpp_parity_linux.go` (`1x PASS 5.5s`, `80/80 stress-repro PASS` on `Rex Claude`) |
+| AC-11 | VPP programs honored BLACKHOLE as `FIB_API_PATH_TYPE_DROP`, survivor as `NORMAL` | `backend.go` (`addRichRoute`), `cmd_vpp_stub.go` (`decodeFIBPath`), `TestVPPStubDecodesFIBPathPreferenceAndType` (`1.688s` PASS), `test/vpp/vpp-blackhole-drop.ci` (`1x PASS 4.2s`, `80/80 stress-repro PASS`) |
+| AC-12 | VPP programs primary `Preference=0` + backup `Preference=1` (+ labels) and fails over live | `tables.go` (`vppChangeOf`), `fibvpp.go` (`singlePathPush`), `backend.go` (`addRichRoute`), `TestFibVPPBackupHandling` (PASS), `test/vpp/vpp-fib-lfa-backup.ci` (`1x PASS 4.3s`, `80/80` PASS), `TestVPPFibBackupFailoverDeployment` (`13.52s` PASS live VPP v26.06) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `bgp-rib` / `static` -> `sysrib` -> `fib-kernel` & `fib-vpp` | `test/plugin/fib-kernel-vpp-parity.ci` | Yes (inspected `fib_kernel_vpp_parity_fixture.go` & `fib_kernel_vpp_parity_linux.go`; 1x & 80/80 PASS on `Rex Claude`) |
+| `bgp` `blackhole` honor -> `sysrib` -> `fib-vpp` -> `vpp_stub` | `test/vpp/vpp-blackhole-drop.ci` | Yes (inspected `vpp_blackhole_drop_fixture.go`; 1x & 80/80 PASS on `Rex Claude`) |
+| `sysrib` (`Backup`) -> `fib-vpp` -> `vpp_stub` | `test/vpp/vpp-fib-lfa-backup.ci` | Yes (inspected `vpp_fib_lfa_backup_fixture.go`; 1x & 80/80 PASS on `Rex Claude`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestKernelNexhopGroupIntegration` (`nexthop_group_integration_linux_test.go`) passed against Linux netns on `Rex Claude` |
+| A-2 | confirmed | `TestKernelNexhopGroupIntegration` (`10.200.0.0/24` gateway-only + IPv4-via-IPv6 + MPLS `NHA_ENCAP`) passed on `Rex Claude` |
+| A-3 | confirmed | `TestVPPFibBackupFailoverDeployment` (`backup_deployment_integration_linux_test.go`) passed `13.52s` live on `ze-vpp-deployment:latest` (`vpp v26.06-release`) |
+| A-4 | confirmed | `TestKernelNexhopGroup` (`nexthop_object_linux_test.go`) unit-proved `RouteGetWithOptions` miss + pending retry convergence |
+| A-5 | confirmed | `test/vpp/vpp-blackhole-drop.ci` proved `FIB_API_PATH_TYPE_DROP` / `FIB_API_PATH_TYPE_NORMAL` via `decodeFIBPath` (`1x` & `80/80` PASS) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declarations (`features/route-installation.md`, `features/rfc-7999-blackhole.md`) | `Scope: complete`, anchors `nexthop_object_linux.go`, `backend.go`, `vpp-blackhole-drop.ci`, `fib-kernel-vpp-parity.ci`, `vpp-fib-lfa-backup.ci` verified against code | Yes |
+| Architecture (`docs/architecture/core-design.md`, `docs/architecture/fib/{README,fib-depth-4-srv6,fib-vpp-route-ownership}.md`, `docs/research/vpp-deployment-reference.md`) | Source anchors verified against `nexthop_object_linux.go`, `backend_replay_linux.go`, `backend.go`, `fibvpp.go`, `tables.go`, `backup_deployment_integration_linux_test.go` | Yes |
+| User guides (`docs/guide/{configuration,vpp,ospf}.md`, `docs/functional-tests.md`) | Verified `fast-reroute` & `vpp-3` & `vpp-fib-lfa-backup` claims match `backend.go`, `fibvpp.go`, `vpp_fib_lfa_backup_fixture.go` | Yes |
+| RFC summaries (`standards/rfc/short/{rfc5286,rfc7999}.md`) & Comparisons (`docs/comparison.md`, `website/compare/{igp,bgp/operations,nos}.md`) | Verified `RFC5286-x-6` distinguishes `fib-kernel` vs `fib-vpp`, `rfc7999.md` notes VPP `DROP`, and `website/compare/igp.md` + `docs/comparison.md` match | Yes |
+| Public website pages checked (`website/faq/faq.md`, `website/labs/vpp-dataplane/index.html`) | Read source & anchors (`fibkernel.go`, `backend.go`); both remain accurate | Yes |

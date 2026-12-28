@@ -37,7 +37,8 @@ R58 to R65 (enforcement half), R84 to R87, R114, and R115 of
   `when { sla <probe> <state>; }` on ordinary `policy route` rules, while
   `policy-routes` and `sdwan` share the `p.FirewallTablesReplace` migration.
 - **Linux nexthop objects:** Aligns with
-  `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` so each
+  `docs/architecture/fib/README.md` (`internal/plugins/fib/kernel/nexthop_object_linux.go`,
+  landed in `spec-fib-nexthop-objects-vpp-metric`) so each
   `(site, profile)` maps to one kernel nexthop ID (`RTM_NEWNEXTHOP`), avoiding
   O(prefixes × profiles) route-rewrite storms on failover.
 
@@ -126,7 +127,7 @@ Two MEF criteria remain outside the profile because Ze expresses them directly:
 - `internal/component/iface/device_owner.go` for registering the 5 owned `zedrop-*` dummy sinks
 - `docs/architecture/policyroute/policy-routing.md` for make-before-break
   installs, undos, and queued firewall reconciles
-- `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` for Linux
-  nexthop object netlink helpers
+- `docs/architecture/fib/README.md` (`internal/plugins/fib/kernel/nexthop_object_linux.go`,
+  landed in `spec-fib-nexthop-objects-vpp-metric`) for Linux nexthop object netlink helpers
 - `plan/post-release/features/spec-sla-3-policy-routing.md` for `p.FirewallTablesReplace`
   and `policy-routes` forked-process parity

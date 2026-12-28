@@ -4070,8 +4070,10 @@ Two additional FIB scenarios in `test/vpp/` verify VPP route path encoding again
 the stub: `test/vpp/vpp-blackhole-drop.ci` proves an authorized RFC 7999
 BLACKHOLE route emits `FIB_API_PATH_TYPE_DROP` while an unauthorized prefix
 stays `FIB_API_PATH_TYPE_NORMAL`, and `test/vpp/vpp-fib-lfa-backup.ci` proves
-that primary (`preference 0`) and backup (`preference 1`) paths are emitted
-together in `ip_route_add_del_v2` and withdrawn cleanly together. Under
+that primary (`preference 0`) and backup (`preference 1` with uniform repair
+labels) paths are emitted together in `ip_route_add_del_v2` and then updated
+atomically to a 1-path route (`preference 0`) with no intervening withdrawal
+when the backup is removed. Under
 `test/plugin/`, `test/plugin/fib-kernel-vpp-parity.ci` runs identical RIB
 scenarios across `interface backend kernel` (`rtprotZE` Linux nexthop objects)
 and `interface backend vpp` (`vpp stub`) and asserts effective route-set parity
