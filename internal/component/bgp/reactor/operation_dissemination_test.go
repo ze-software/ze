@@ -265,3 +265,70 @@ func TestOperationConfigFallbackResolvesRuntimeOwner(t *testing.T) {
 		require.ErrorContains(t, err, "incomplete destination grants")
 	})
 }
+
+// TestReconcileInstancePreservesAddPeerDisseminationOwner proves
+// reconcileInstanceWithJournal resolves DisseminationOwner identically to
+// AddPeer so an immediately following ReconcilePeers preserves the newly added
+// VRF peer instead of removing and re-adding it via Cease Peer De-configured.
+func TestReconcileInstancePreservesAddPeerDisseminationOwner(t *testing.T) {
+	f := newSelectedWriterFixture(t, false)
+	f.peer.settings.Name = "def-peer"
+	blueSpec, err := json.Marshal(operationInstancePlacement{Table: 1001, Interfaces: []string{"eth1"}})
+	require.NoError(t, err)
+	peerBody := json.RawMessage(`{
+		"connection": {"remote": {"ip": "198.51.100.2"}, "local": {"ip": "198.51.100.1"}},
+		"session": {"asn": {"local": "65100", "remote": "65010"}, "router-id": "198.51.100.1"}
+	}`)
+	addOp := &rpc.ConfigOperation{
+		ID:              "red:bgp-add-peer-customer-a",
+		Root:            "network-instances/network-instance/bgp",
+		Owner:           "bgp",
+		Type:            configop.AddPeer,
+		NetworkInstance: "red",
+		Target:          rpc.ResourceRef{Kind: rpc.ResourcePeer, Peer: "customer-a", NetworkInstance: "red"},
+		Params:          rpc.ConfigOperationParams{Peer: "customer-a", Config: peerBody, Spec: blueSpec},
+	}
+	jAdd := sdk.NewJournal()
+	_, err = f.api.r.ApplyConfigOperation(addOp, jAdd)
+	require.NoError(t, err)
+	jAdd.Discard()
+
+	peersAfterAdd := f.api.r.PeersInInstance("red")
+	require.Len(t, peersAfterAdd, 1)
+	addedPeer := peersAfterAdd[0]
+	require.True(t, addedPeer.settingsSnapshot().DisseminationOwner.IsSet())
+
+	reconcileTree, err := json.Marshal(map[string]any{
+		"router-id": "198.51.100.1",
+		"session":   map[string]any{"asn": map[string]any{"local": "65100"}},
+		"peer": map[string]any{
+			"customer-a": map[string]any{
+				"connection": map[string]any{
+					"remote": map[string]any{"ip": "198.51.100.2"},
+					"local":  map[string]any{"ip": "198.51.100.1"},
+				},
+				"session": map[string]any{
+					"asn": map[string]any{"local": "65100", "remote": "65010"},
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+	reconcileOp := &rpc.ConfigOperation{
+		ID:              "red:bgp-reconcile-peers",
+		Root:            "network-instances/network-instance/bgp",
+		Owner:           "bgp",
+		Type:            configop.ReconcilePeers,
+		NetworkInstance: "red",
+		Target:          rpc.ResourceRef{Kind: rpc.ResourcePeer, NetworkInstance: "red"},
+		Params:          rpc.ConfigOperationParams{Config: reconcileTree, Spec: blueSpec},
+	}
+	jRec := sdk.NewJournal()
+	_, err = f.api.r.ApplyConfigOperation(reconcileOp, jRec)
+	require.NoError(t, err)
+	jRec.Discard()
+
+	peersAfterReconcile := f.api.r.PeersInInstance("red")
+	require.Len(t, peersAfterReconcile, 1)
+	require.Same(t, addedPeer, peersAfterReconcile[0], "ReconcilePeers after AddPeer must keep the existing VRF peer instance")
+}

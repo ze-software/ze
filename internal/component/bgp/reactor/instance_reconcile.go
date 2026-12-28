@@ -143,6 +143,9 @@ func (r *Reactor) reconcileInstanceWithJournal(inst string, tableID uint32, vrfD
 			}
 		}
 	}
+	if err := r.resolveDisseminationSettings(loaded.peers, loaded.groups); err != nil {
+		return err
+	}
 
 	// Snapshot prior instance configuration, dynamic groups, and static peers
 	// so every mutation below has an exact rollback action.

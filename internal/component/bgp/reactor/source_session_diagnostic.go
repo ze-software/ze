@@ -50,6 +50,22 @@ func (store *sourceReceiptStore) sourceReceiptDiagnostics() []diagnostic.Diagnos
 		Fix:     sourceReceiptRestartFix}}
 }
 
+// shouldReportSourceReceiptFailure suppresses operator alarms when a peer
+// fails source-receipt capture only because it is already stopping or shut down
+// administratively (such as a concurrent RemoveInstance or RemovePeer reload).
+func shouldReportSourceReceiptFailure(p *Peer) bool {
+	if p == nil {
+		return false
+	}
+	if p.stopping.Load() {
+		return false
+	}
+	if p.adminDown.Load() {
+		return false
+	}
+	return true
+}
+
 // reportSourceReceiptAdmissionFailure records the source's exact refusal in
 // the existing bounded event bus. The caller MUST close before publishing UP.
 func reportSourceReceiptAdmissionFailure(peer *Peer, cause error) {

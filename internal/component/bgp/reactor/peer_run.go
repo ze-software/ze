@@ -494,7 +494,9 @@ func (p *Peer) runOnce() (runErr error) {
 				if err := session.captureSourceReceipt(p, &sourceReceipts); err != nil {
 					leave.refused.Store(true)
 					peerUp.finish()
-					reportSourceReceiptAdmissionFailure(p, err)
+					if shouldReportSourceReceiptFailure(p) {
+						reportSourceReceiptAdmissionFailure(p, err)
+					}
 					session.setCloseReason(err)
 					session.closeConn()
 					return

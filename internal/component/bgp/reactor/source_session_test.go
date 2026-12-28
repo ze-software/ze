@@ -183,3 +183,19 @@ func TestSourceSessionMissingFactsAndExhaustionRefuse(t *testing.T) {
 	var healthy sourceReceiptStore
 	require.Empty(t, healthy.sourceReceiptDiagnostics())
 }
+
+// TestSourceSessionReceiptSuppressesStopAlarm proves stopping or admin-down
+// peers do not raise doctor-bgp-source-receipt-admission when torn down mid-
+// establishment, while active peers still report admission failures.
+func TestSourceSessionReceiptSuppressesStopAlarm(t *testing.T) {
+	active := NewPeer(NewPeerSettings(netip.MustParseAddr("198.51.100.2"), 65100, 65010, 0))
+	require.True(t, shouldReportSourceReceiptFailure(active))
+
+	stopping := NewPeer(NewPeerSettings(netip.MustParseAddr("198.51.100.2"), 65100, 65010, 0))
+	stopping.stopping.Store(true)
+	require.False(t, shouldReportSourceReceiptFailure(stopping))
+
+	adminDown := NewPeer(NewPeerSettings(netip.MustParseAddr("198.51.100.2"), 65100, 65010, 0))
+	adminDown.adminDown.Store(true)
+	require.False(t, shouldReportSourceReceiptFailure(adminDown))
+}
