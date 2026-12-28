@@ -81,6 +81,9 @@ func TestVPPUnitGeneratedServicePolkitAndTmpfiles(t *testing.T) {
 func TestVPPUnitActionRegistered(t *testing.T) {
 	for _, action := range Actions().Actions {
 		if action.Verb == vppUnitVerb {
+			if action.Summary == "" || len(action.Summary) > 60 {
+				t.Fatalf("action %q Summary length = %d, want 1..60", vppUnitVerb, len(action.Summary))
+			}
 			return
 		}
 	}

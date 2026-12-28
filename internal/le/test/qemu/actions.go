@@ -267,7 +267,7 @@ var actions = leaction.New(area,
 	leaction.Action{
 		Verb:    vppUnitVerb,
 		Does:    doesRun,
-		Summary: "prove ze-vpp@.service, polkit template rules, hugepages, and /dev/vhost-net ACL on Ubuntu 24.04 and Debian 13",
+		Summary: "prove ze-vpp@.service systemd/polkit setup in QEMU guests",
 		Why: "boot Ubuntu 24.04 and Debian 13 systemd guests, install the cached VPP bundle and first-form ze-vpp@.service/polkit/tmpfiles.d setup, " +
 			"and prove polkit template control, capabilities, 2 MB hugepages, start record, /dev/shm coexistence, ReadWritePaths pre-step, and reboot survival of /dev/vhost-net ACL",
 		AdmitsItself: true,
