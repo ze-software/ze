@@ -2,6 +2,28 @@
   {
     "rid": "RFC9494-4.2-4",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel",
+    "unit-sha": "cc46820a7b3d2c54",
+    "claim-sha": "c144f01c4b6f5708",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_filter.go::lacksLLGRStale",
+    "producer-sha": "24122d2e2cc260a2",
+    "break": "line 262: \"level \u003e= llgrStaleLevel \u0026\u0026 !s.holdsLLGRStale\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.2-4",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel",
+    "unit-sha": "cc46820a7b3d2c54",
+    "claim-sha": "e2b36227b39ff1c0",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_filter.go::lacksLLGRStale",
+    "producer-sha": "24122d2e2cc260a2",
+    "break": "line 262: \"level \u003e= llgrStaleLevel \u0026\u0026 !s.holdsLLGRStale\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9494-4.2-4",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes",
     "unit-sha": "642156cc8943a279",
     "claim-sha": "c2452ef4e7c36c86",
@@ -42,6 +64,17 @@
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive",
     "producer-sha": "32b6ee2430228ea9",
     "break": "body of grStateManager.llgrFamilyActive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9494-4.2-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity",
+    "unit-sha": "32887e65857bd497",
+    "claim-sha": "00ba2524b6797965",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand",
+    "producer-sha": "3018df54ac240c87",
+    "break": "line 112: \"!r.attachCommunity(entry, commBytes)\" -\u003e \"false\""
   },
   {
     "rid": "RFC9494-4.2-4",

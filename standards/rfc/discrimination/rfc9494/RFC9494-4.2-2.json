@@ -2,6 +2,28 @@
   {
     "rid": "RFC9494-4.2-2",
     "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionDown_ZeroGR_ZeroLLST",
+    "unit-sha": "833bd2612c90da05",
+    "claim-sha": "91a75b6cd993d385",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
+    "producer-sha": "78b7a591de133034",
+    "break": "line 985: \"delete(state.staleFamilies, fam)\" -\u003e \"_ = fam\""
+  },
+  {
+    "rid": "RFC9494-4.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnTimerExpired_WithLLGR",
+    "unit-sha": "414e421d819e956a",
+    "claim-sha": "80eb4e3ad13da52a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
+    "producer-sha": "78b7a591de133034",
+    "break": "line 937: \"f.LLST \u003e 0\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.2-2",
+    "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494BothTimesZeroRetainsNothing",
     "unit-sha": "d3578c8f2fa94cbd",
     "claim-sha": "2848e5e62f818d8d",

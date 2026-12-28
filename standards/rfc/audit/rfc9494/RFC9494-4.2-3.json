@@ -4,13 +4,13 @@
     "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2e7d6b0de07310e5",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.retainedConnections": "e439627e454a58b3",
-    "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "d37c1d85c23fb0de",
+    "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "773650d92137ea6c",
     "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "8a3d58fa11dd22b8",
     "internal/component/bgp/plugins/rib/rib_source_commands.go::purgePhysicalSourceCommand": "8201b920393367fe",
     "internal/component/bgp/plugins/rib/rib_source_mutation.go::RIBManager.earlierRetainedLocked": "0bb5f5ec821c0bec",
     "internal/component/bgp/plugins/rib/rib_source_mutation.go::RIBManager.physicalSourceKnownLocked": "5fcf47f6ca1e4a1d"
   },
-  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.2 (\"If the timer for the Long-Lived Stale Time for a given AFI/SAFI expires before the session is re-established, the helper MUST delete all stale routes of that AFI/SAFI from the neighbor that it is retaining.\"). wireStateCallbacks delegates to newWiredStateManager, retainedConnections looks up stateForInstanceLocked(source.networkInstance), earlierConnections preserves source.networkInstance via source.source(connectionID), and dispatchRetained dispatches purge-stale in each retained source's network instance. No compliance defect introduced by 0dc0ccfc7c. All 6 tagged cases prove per-family deletion on expiry, production callback wiring, nanosecond-exact bounds (including already-expired-during-DOWN-dispatch), and deletion across consecutive retained connections.",
+  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. Expiry deletes the stale routes of that family from the real RIB, for every connection the cycle retains, and leaves the other family and routes not yet expired in place (positive and negative). TestLLSTTimerExpiry_SingleFamily observes the callback only and TestRFC9494LLSTExpiryDeletesTheFamilysStaleRoutes the dispatched command only; neither has a discrimination record.",
   "requirement_sha": "3f738c50ccd28c69",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_SingleFamily": "9f3429deeea442b3",

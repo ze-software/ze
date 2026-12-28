@@ -2,6 +2,28 @@
   {
     "rid": "RFC9494-4.2-3",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_SingleFamily",
+    "unit-sha": "e652116d30671e6b",
+    "claim-sha": "5db389bd439a22a2",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired",
+    "producer-sha": "8725370c42b53375",
+    "break": "line 1052: \"m.onLLGRFamilyExpired != nil\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.2-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC9494LLSTExpiryDeletesTheFamilysStaleRoutes",
+    "unit-sha": "1225d07d144c18e9",
+    "claim-sha": "6189ef7903a4df87",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr.go::newWiredStateManager",
+    "producer-sha": "4ebd8554c3cfa245",
+    "break": "line 474: \"source purge-stale\" -\u003e \"source mark-stale\""
+  },
+  {
+    "rid": "RFC9494-4.2-3",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes",
     "unit-sha": "4246e5ce08c04122",
     "claim-sha": "a7ec15290be2b9f6",

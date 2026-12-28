@@ -15,7 +15,7 @@
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillRemovesNoLLGRRoutes": "6bb211dfe5dd6bff",
     "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494NoLLGRSweepWithdrawsTheBestPath": "6db9a071c8149288",
     "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494SweepKeepsTheBestPathWithoutNoLLGR": "6db9a071c8149288",
-    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestDeleteWithCommunity": "fd75df980f377372",
+    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestDeleteWithCommunity": "8ab0e5ef9f42bb64",
     "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_StaleRouteWithoutNoLLGRRetained": "697c85fcb4c13cb2",
     "test/plugin/llgr-import-no-llgr.ci": "e58f9449af444b77",
     "test/plugin/llgr-import-no-llgr.ci#2": "e58f9449af444b77"

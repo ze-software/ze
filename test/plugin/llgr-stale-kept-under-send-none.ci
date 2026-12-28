@@ -1,0 +1,214 @@
+# Test: LLGR_STALE stays on a retained route toward a client that is sent no communities
+# The one question: a source is lost and enters its long-lived period, so Ze marks
+#   its route itself. Does the mark reach a client of bgp-rs whose session sets
+#   `community { send none; }`, while the communities of the operator do not?
+# A unit test cannot decide it: bgp-gr starts the period and attaches the mark,
+#   the reactor applies `send none` after the export chain, and the
+#   bgp-filter-community handler decides what the removal spares.
+#
+# RFC 9494 Section 4.2: "The helper router MUST perform the procedures listed in
+#   Section 4.3."
+# RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the
+#   route is further advertised."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-1, for a route
+#   that Ze retains as the helper.
+# PREVENTS: a client that is sent no communities taking a long-lived stale route
+#   for a fresh one.
+#
+# RFC requirement: RFC9494-4.2-6 positive -- once the source's long-lived period has begun, a client with LLGR and `send none` that connects gets the source's retained route with LLGR_STALE, and without the community the source sent.
+# RFC requirement: RFC9494-4.2-6 negative -- before the source is lost, a client with the same settings gets the same route with no community: `send none` takes off the one the source sent.
+#
+# NON-VACUITY: both routes leave their source with 65010:200, so the removal has
+#   something to remove. The value does not start with 65000, Ze's own AS here:
+#   bgp-rs reads 65000:200 as "announce to AS 200 only".
+#   A client writes its file only after every byte it asserts, and stages.script
+#   waits for it. The last line of this file catches a rejection.
+
+option=timeout:value=60s
+
+# Source (AS 65001, LLGR). 10.1.0.0/24: ORIGIN IGP, AS_PATH [65001], NEXT_HOP
+# 192.0.2.1, COMMUNITIES 65010:200.
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C0000201C00804FDF200C8180A0100
+# The live route, and 198.51.100.0/24, the script's signal to close.
+expect=bgp:conn=1:seq=2:announced=180A0200
+expect=bgp:conn=1:seq=2:announced=18C63364
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=3
+EOF_SOURCE
+
+# Live source (AS 65004, no LLGR). 10.2.0.0/24: NEXT_HOP 192.0.2.4, COMMUNITIES
+# 65010:200.
+stdin=live:terminator=EOF_LIVE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65004
+option=open:value=router-id:id=192.0.2.4
+option=repeats:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEC400304C0000204C00804FDF200C8180A0200
+expect=bgp:conn=1:seq=2:announced=180A0100
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=source-relayed
+# The route goes when the period begins. 198.51.100.0/24: the script read that.
+expect=bgp:conn=1:seq=3:withdrawn=180A0100
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=source-lost
+EOF_LIVE
+
+# early (AS 65002, LLGR, send none), connected while the source is up. Both routes
+# come without COMMUNITIES.
+stdin=early:terminator=EOF_EARLY
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+option=repeats:value=true
+reject=bgp:conn=1:pattern=FDF200C8
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000204180A0200
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=early-fresh
+expect=bgp:conn=1:seq=2:announced=180A0100:attribute=8,FFFF0006
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=early-stale
+EOF_EARLY
+
+# late (AS 65003, LLGR, send none), connected once the period has begun.
+stdin=late:terminator=EOF_LATE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65003
+option=open:value=router-id:id=192.0.2.3
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+option=repeats:value=true
+reject=bgp:conn=1:pattern=FDF200C8
+# NO_EXPORT belongs to a neighbor without LLGR alone.
+reject=bgp:conn=1:pattern=FFFFFF01
+# 10.1.0.0/24 with NEXT_HOP directly before the NLRI: a copy with no COMMUNITIES.
+reject=bgp:conn=1:pattern=400304C0000201180A0100
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=8,FFFF0006
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000204180A0200
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=late-stale
+EOF_LATE
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/early /bgp/peer/late ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer live {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65004; }
+			rs-client true
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer early {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true
+			community { send none; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer late {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65003; }
+			rs-client true
+			community { send none; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rib sends source and live the selected routes, and a route is selected only
+# when its next hop resolves.
+cover 192.0.2.1 192.0.2.4
+await-file source-relayed
+await-file early-fresh
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+has show rib | limit protocol bgp | limit prefix 10.1.0.0/24 | limit community 65535:6 | received => "stale-level":2
+# late dials behind this route.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file early-stale
+await-file late-stale
+# A copy still on its way must reach the clients before ze stops.
+has request quiesce => "quiesced"
+# The period must have lasted to the end, or late proved nothing.
+has show rib | limit protocol bgp | limit prefix 10.1.0.0/24 | limit community 65535:6 | received => "stale-level":2
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=live
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=early
+cmd=background:seq=4:exec=le test fixture runner/after-files source-lost run le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT -:stdin=late
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What a client prints when a reject=bgp above fires, up to the end of the run.
+reject=stdout:contains=ZE-PEER-REJECTED

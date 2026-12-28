@@ -5,13 +5,13 @@
     "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2e7d6b0de07310e5",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.recordEarlierRetained": "d7dcb67d3bcf441b",
-    "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "d37c1d85c23fb0de",
+    "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "773650d92137ea6c",
     "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "8a3d58fa11dd22b8",
     "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired": "c2441b59573d46c2",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "1d4e8b8b90b22df3"
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "22784506913c0d02"
   },
-  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.2 (\"After the session goes down, and before the session is re-established, the stale routes for an AFI/SAFI MUST be retained.\"). retainPeerFamilies, dispatchRetained, and recordEarlierRetained now scope state lookups and dispatches by source.networkInstance; wireStateCallbacks delegates to newWiredStateManager, where mgr.onLLGREnter checks the per-instance mgr.llgrFamilyActive instead of gp.state, and markLLGRStale/readvertiseLLGR route through source.networkInstance. No compliance defect introduced by 0dc0ccfc7c. All 10 tagged tests (including synctest plus real RIB across json and structured paths, omitted-GR families, and zero/nonzero timers) enforce retention between DOWN and re-establishment within the combined Restart Time plus LLST bound.",
+  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. The real-RIB tests (rfc9494_llgr_entry_test.go, rfc9494_omitted_gr_family_test.go) assert that the LLGR procedures run at the end of the Restart Time, zero included, and not before it: the delayed-down test bounds the instant to 1 ns on each side in a synctest bubble. TestLLSTTimerExpiry_LastFamily and TestOnTimerExpired_WithoutLLGR drive the state machine only, are thin, and carry no discrimination record; the verdict does not rest on them.",
   "requirement_sha": "8760148f130249ac",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_LastFamily": "9f3429deeea442b3",

@@ -1,6 +1,39 @@
 [
   {
     "rid": "RFC4724-4.2-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNoGRCapability",
+    "unit-sha": "414049ce43e10862",
+    "claim-sha": "c830a6cb5f67af06",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "f650409d81790042",
+    "break": "line 419: \"return plan\" -\u003e \"return sessionDownPlan{activated: true}\""
+  },
+  {
+    "rid": "RFC4724-4.2-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRouteRetention",
+    "unit-sha": "7c225bafacdeb505",
+    "claim-sha": "69e2a1b2f7188dbb",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "f650409d81790042",
+    "break": "line 477: \"staleFamilies[f.Family] = true\" -\u003e \"delete(staleFamilies, f.Family)\""
+  },
+  {
+    "rid": "RFC4724-4.2-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724RetentionCoversEveryAdvertisedFamily",
+    "unit-sha": "37bbb64a8ca29058",
+    "claim-sha": "95304b84a4107a57",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "f650409d81790042",
+    "break": "line 477: \"= true\" -\u003e \"= f.Family == family.IPv4Unicast\""
+  },
+  {
+    "rid": "RFC4724-4.2-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale",
     "unit-sha": "8d7a7f5f5481e03f",

@@ -1,16 +1,33 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED": "e475cbde55db8cc0"
+    "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue": "c63a9768b0d92f51",
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "0bb8112673fb8a07",
+    "internal/component/bgp/plugins/gr/gr_filter.go::evaluateLLGREgress": "c2e12bce958dad58",
+    "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED": "e475cbde55db8cc0",
+    "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.extractCandidateInto": "719ad42e0cba3222",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::attachPhysicalSourceCommunityCommand": "696d1111a4edd537"
   },
-  "note": "Independent producer-change maintenance rejudgment (2026-11-22): preserve WEAK with no upgrade. Inspected bestpath.go::compareBeforeMED against HEAD: only the RFC 7611 Section 3 post-LOCAL_PREF compareAcceptOwn(a, b) call was inserted after Step 1 (LOCAL_PREF); Step 0 (stale-level depreference at storage.DepreferenceThreshold) is byte-identical and executes first, so LLGR stale depreference is completely unaffected. Both tagged tests in internal/component/bgp/plugins/rib/rfc9494_test.go are unchanged and still prove only depreference (attach-community raises StaleLevel to DepreferenceThreshold, marked LOCAL_PREF 500 loses to fresh LOCAL_PREF 100 in ComparePair/SelectBest, and an unmarked fresh candidate competes normally); they still do not assert all Section 4.3 received/self-attachment triggers, advertisement restrictions, and LLGR_STALE preservation on further advertisement. No machine discrimination record exists for these two tags, and no full-row credit is claimed.",
+  "note": "Independent re-judgement 2026-12-28 (second round), by reading; no test was run. The depreference gap that kept this row weak is closed. RFC 9494 Section 4.2: \"The helper router MUST perform the procedures listed in Section 4.3.\" DEPREFERENCE: the source arm of TestAttachCommunityDepreferencesOnlyLLGRStale runs `request bgp rib source attach-community`, the command bgp-gr dispatches, then the RIB's own gather and SelectBestExplain. With ffff0006 the retained LOCAL_PREF 200 route goes to level 2 and loses to the fresh LOCAL_PREF 100 route at BestStepStale; with fde80064 or ffff0007 it stays at level 1 and wins at BestStepLocalPref. Dropping the StaleLevel assignment in extractCandidateInto now contradicts its assertions. WITHHOLDING: TestLLGREgressRecoversLevelOfRetainedSource opens the period with session events and reads a withdraw toward an external neighbor without LLGR, and accept before the period, during conventional GR and for a newer connection. KEEPING LLGR_STALE: llgr-stale-kept-under-send-none.ci reads it on the wire; its negative is the same route without COMMUNITIES before the loss. Limits: no single tag drives session events through to best-path selection; the older tags in rib/rfc9494_test.go use the operator command and hand-built candidates; internal neighbors without LLGR are proved under RFC9494-4.3-3 and the Section 4.6 rows, not here.",
   "requirement_sha": "f0d920fae4f620e9",
   "tests": {
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource": "df8b4898b4ccd5c2",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource#2": "df8b4898b4ccd5c2",
+    "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale": "59e40eb6c24cf1a9",
+    "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale#2": "59e40eb6c24cf1a9",
     "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_LLGRStaleRouteIsLeastPreferred": "697c85fcb4c13cb2",
-    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred": "697c85fcb4c13cb2"
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred": "697c85fcb4c13cb2",
+    "test/plugin/llgr-stale-kept-under-send-none.ci": "e3a8a901e7fb69fd",
+    "test/plugin/llgr-stale-kept-under-send-none.ci#2": "e3a8a901e7fb69fd"
   },
   "units": {
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource": "30e8e1cb534d1a0f",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource#2": "30e8e1cb534d1a0f",
+    "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale": "5b02610ba0ffaddd",
+    "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale#2": "5b02610ba0ffaddd",
     "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_LLGRStaleRouteIsLeastPreferred": "1cd10e5263c20439",
-    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred": "b361f2decc680d29"
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred": "b361f2decc680d29",
+    "test/plugin/llgr-stale-kept-under-send-none.ci": "e3a8a901e7fb69fd",
+    "test/plugin/llgr-stale-kept-under-send-none.ci#2": "e3a8a901e7fb69fd"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

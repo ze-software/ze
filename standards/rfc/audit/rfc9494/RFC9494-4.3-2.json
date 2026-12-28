@@ -1,0 +1,49 @@
+{
+  "code": {
+    "internal/component/bgp/plugins/filter_community/handler.go::genericCommunityHandler": "3ecd7135fe88d8b6",
+    "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue": "c63a9768b0d92f51",
+    "internal/component/bgp/plugins/filter_community/handler.go::keepPreservedValues": "65ccf9389e7f29bc",
+    "internal/component/bgp/plugins/gr/gr_filter.go::llgrSession.lacksLLGRStale": "b6414e9c6121311c",
+    "internal/component/bgp/plugins/rib/rib_replay_pending.go::RIBManager.attachPendingSourceCommunityLocked": "2583ff39962327e9",
+    "internal/component/bgp/reactor/filter_raw_preserve.go::Reactor.restorePreservedCommunities": "898ef636bc5b1489"
+  },
+  "note": "Independent re-judgement 2026-12-28 (second round), by reading; no test was run. RFC 9494 Section 4.3: \"The LLGR_STALE community MUST NOT be removed when the route is further advertised.\" Each kind of edit that can rewrite COMMUNITIES is asserted in both polarities: Suppress, Set and Remove, and the ingress strip (rfc9494_llgr_stale_preserve_test.go); a raw answer on import and on export, on exact bodies (rfc9494_raw_override_test.go); the copy export policy withdrew and later restores (rfc9494_pending_desired_llgr_test.go). An ordinary community in the same input is removed, so the exemption is not blanket. The raw-override export claims now say \"leaves the export chain\", which is what the body reads. The gr/ tags start from a body without the community and assert that llgr-egress adds it, which is nearer to 4.2-4, so this verdict does not rest on them. No tag of this row reads the wire: llgr-stale-community-preserved.ci and its forked twin assert the bytes and carry no tag, and llgr-stale-kept-under-send-none.ci is tagged RFC9494-4.2-6.",
+  "requirement_sha": "cd4e40257e716fa7",
+  "tests": {
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestCommunityHandler_PreservedFromRegistry": "7a73a6157a460dd4",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestCommunityHandler_PreservedFromRegistry#2": "7a73a6157a460dd4",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestIngressStripExemptsPreservedCommunity": "7a73a6157a460dd4",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestIngressStripExemptsPreservedCommunity#2": "7a73a6157a460dd4",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestRFC9494LLGRStaleNotRemovedOnEgress": "7a73a6157a460dd4",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestRFC9494LLGRStaleNotRemovedOnEgress#2": "7a73a6157a460dd4",
+    "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel": "8aa9f300783c3daa",
+    "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel#2": "8aa9f300783c3daa",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource": "df8b4898b4ccd5c2",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource#2": "df8b4898b4ccd5c2",
+    "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale": "bf3a16f6b69e5bf3",
+    "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale#2": "bf3a16f6b69e5bf3",
+    "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestEgressRawOverrideRestoresPreservedCommunity": "6d9eef477fdd01f7",
+    "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestEgressRawOverrideRestoresPreservedCommunity#2": "6d9eef477fdd01f7",
+    "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestIngressRawOverrideRestoresPreservedCommunity": "6d9eef477fdd01f7",
+    "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestIngressRawOverrideRestoresPreservedCommunity#2": "6d9eef477fdd01f7"
+  },
+  "units": {
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestCommunityHandler_PreservedFromRegistry": "50e2d08bf81a88c8",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestCommunityHandler_PreservedFromRegistry#2": "50e2d08bf81a88c8",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestIngressStripExemptsPreservedCommunity": "8c19e70a00bfb095",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestIngressStripExemptsPreservedCommunity#2": "8c19e70a00bfb095",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestRFC9494LLGRStaleNotRemovedOnEgress": "a3ff0417c05ad67c",
+    "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestRFC9494LLGRStaleNotRemovedOnEgress#2": "a3ff0417c05ad67c",
+    "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel": "55ce188a3a18790c",
+    "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel#2": "55ce188a3a18790c",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource": "30e8e1cb534d1a0f",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource#2": "30e8e1cb534d1a0f",
+    "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale": "0893a6b79abfb89f",
+    "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale#2": "0893a6b79abfb89f",
+    "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestEgressRawOverrideRestoresPreservedCommunity": "1de846f105797300",
+    "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestEgressRawOverrideRestoresPreservedCommunity#2": "1de846f105797300",
+    "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestIngressRawOverrideRestoresPreservedCommunity": "04ec6e0e71654eee",
+    "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestIngressRawOverrideRestoresPreservedCommunity#2": "04ec6e0e71654eee"
+  },
+  "verdict": "enforced"
+}

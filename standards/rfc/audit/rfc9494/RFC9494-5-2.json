@@ -1,10 +1,10 @@
 {
   "code": {
     "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValue": "a00d812ec34ddf0c",
-    "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissions": "085713335a7a60ab",
-    "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked": "44febc20518d56cc"
+    "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissions": "8294f6b1af36eaf2",
+    "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked": "047a69e23121b218"
   },
-  "note": "Independent re-audit against RFC 9494 Section 5 ('They MUST require affirmative configuration per AFI/SAFI in order to enable them') after parseLLGRCapValue was split to delegate to parseLLGRCapValueWithOmissions for Doctor omission tracking. Per-AFI/SAFI filtering, 24-bit LLST encoding, and helper exchange gating are unchanged. Both tagged tests in rfc9494_llgr_per_family_test.go (TestRFC9494_PerFamilyLLGRConfigPositive, TestRFC9494_PerFamilyLLGRConfigNegative) are unchanged in body and prove through LoadConfig -> ToPluginMap -> extractLLGRCapabilities that only affirmatively configured families enter code 71 (including 0 and 16777215 boundaries), short-lived-only and empty long-lived emit no code 71, and unconfigured families are purged rather than entering LLGR on session loss.",
+  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. Only the configured AFI/SAFI is declared and honored: exchangedLLGRLocked drops a family the peer advertised that Ze did not declare. The per-family tests go through the configuration loader in both polarities.",
   "requirement_sha": "4e1028432967a8d4",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigNegative": "c3694dd2699a3d21",

@@ -1,10 +1,10 @@
 {
   "code": {
     "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValue": "a00d812ec34ddf0c",
-    "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissions": "085713335a7a60ab",
-    "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked": "44febc20518d56cc"
+    "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissions": "8294f6b1af36eaf2",
+    "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked": "047a69e23121b218"
   },
-  "note": "Independent re-audit against RFC 9494 Section 5 ('Implementations MUST NOT enable these procedures by default') after parseLLGRCapValue was split to delegate to parseLLGRCapValueWithOmissions for Doctor omission tracking. The refactor only guards warning logs behind logWarnings and invokes an optional onOmission callback; absent graceful-restart or long-lived containers still return empty string and exchangedLLGRLocked is unchanged. All four tagged tests (TestRFC9494_LLGRNotEnabledByDefault, TestRFC9494_LLGREnabledByExplicitConfig, TestRFC9494HelperProceduresOffWithoutLocalConfig, TestRFC9494HelperProceduresOnPerConfiguredFamily) are unchanged in body and prove no default code-71 emission, no YANG stale-time default, and no helper LLGR activation without explicit local family configuration.",
+  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. Without long-lived configuration Ze sends no code 71 and honors no family the peer advertised, on both transports; with it, both happen.",
   "requirement_sha": "958b52a20a2fc2ed",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_helper_default_red_test.go::TestRFC9494HelperProceduresOffWithoutLocalConfig": "54a34dd849c346fd",

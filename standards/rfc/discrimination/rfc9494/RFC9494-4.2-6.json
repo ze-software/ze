@@ -2,6 +2,50 @@
   {
     "rid": "RFC9494-4.2-6",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource",
+    "unit-sha": "94a7c1ba561db42f",
+    "claim-sha": "2f198e9b0f96e9d5",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_filter.go::evaluateLLGREgress",
+    "producer-sha": "77e18d3dc46b3813",
+    "break": "line 210: \"session.fromLongLivedSource(inst)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.2-6",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource",
+    "unit-sha": "94a7c1ba561db42f",
+    "claim-sha": "9aa0d34c2ee6723d",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::longLivedStale",
+    "producer-sha": "f691053feb1a9577",
+    "break": "line 183: \"connectionID \u003c= m.longLived[owner][fam]\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9494-4.2-6",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale",
+    "unit-sha": "560a15c0926264c5",
+    "claim-sha": "e9cf85c0fa042f10",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_commands.go::attachPhysicalSourceCommunityCommand",
+    "producer-sha": "33709988c6846335",
+    "break": "line 412: \"leastPreferred\" -\u003e \"leastPreferred \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC9494-4.2-6",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale",
+    "unit-sha": "560a15c0926264c5",
+    "claim-sha": "c50406e77e722040",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_commands.go::attachPhysicalSourceCommunityCommand",
+    "producer-sha": "33709988c6846335",
+    "break": "line 412: \"leastPreferred\" -\u003e \"leastPreferred || true\""
+  },
+  {
+    "rid": "RFC9494-4.2-6",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_LLGRStaleRouteIsLeastPreferred",
     "unit-sha": "22119931dd030616",
     "claim-sha": "5cc4e8207c6b59bb",
@@ -16,9 +60,33 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred",
     "unit-sha": "30af0ba9165b1bd0",
     "claim-sha": "decb95cef6733a41",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED",
+    "producer-sha": "16e2747b53062127",
+    "break": "line 403: \"a.StaleLevel \u003e= storage.DepreferenceThreshold\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9494-4.2-6",
+    "polarity": "positive",
+    "unit": "test/plugin/llgr-stale-kept-under-send-none.ci",
+    "unit-sha": "ce263f6c15c2dda8",
+    "claim-sha": "953d9c6b63f96043",
     "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/bestpath.go::SelectBest",
-    "producer-sha": "a049a8f03195997a",
-    "break": "body of SelectBest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue",
+    "producer-sha": "845c809bbaaee2bf",
+    "break": "body of isPreservedValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "citation": "expect=bgp:conn=1:seq=1:announced=180A0100:attribute=8,FFFF0006"
+  },
+  {
+    "rid": "RFC9494-4.2-6",
+    "polarity": "negative",
+    "unit": "test/plugin/llgr-stale-kept-under-send-none.ci",
+    "unit-sha": "ce263f6c15c2dda8",
+    "claim-sha": "c6bb48c2c9d1b50f",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/peer_forward_facts.go::applyFactsSendCommunity",
+    "producer-sha": "bb181eb8ed9fd6fc",
+    "break": "body of applyFactsSendCommunity replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "citation": "expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100"
   }
 ]

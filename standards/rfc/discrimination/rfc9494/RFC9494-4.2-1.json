@@ -1,6 +1,28 @@
 [
   {
     "rid": "RFC9494-4.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_LastFamily",
+    "unit-sha": "66443aac3a7b32c2",
+    "claim-sha": "e02e143962d2874c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
+    "producer-sha": "8927630a421435a6",
+    "break": "line 902: \"m.allStaleFamiliesLocked(state)\" -\u003e \"nil\""
+  },
+  {
+    "rid": "RFC9494-4.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnTimerExpired_WithoutLLGR",
+    "unit-sha": "00f354c16fb5a455",
+    "claim-sha": "37fae874b3a5fc57",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
+    "producer-sha": "8927630a421435a6",
+    "break": "line 915: \"m.onTimerExpired != nil\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.2-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494BothTimesZeroRetainsNothing",
     "unit-sha": "d3578c8f2fa94cbd",

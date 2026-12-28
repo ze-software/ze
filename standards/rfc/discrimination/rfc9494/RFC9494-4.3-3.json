@@ -79,6 +79,28 @@
   {
     "rid": "RFC9494-4.3-3",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateWithdrawsIBGP",
+    "unit-sha": "31df34262132f920",
+    "claim-sha": "e076f17406a66929",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 223: \"mods.SetWithdraw()\" -\u003e \"_ = mods\""
+  },
+  {
+    "rid": "RFC9494-4.3-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_StateLoadedStillAdvertisesToLLGRPeer",
+    "unit-sha": "5a94726b0f2add17",
+    "claim-sha": "757ddb802e91e3f7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 226: \"s.hasLLGRInInstance(dest.NetworkInstance, dest.PeerOwner, dest.ConnectionID)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.3-3",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource",
     "unit-sha": "94a7c1ba561db42f",
     "claim-sha": "33a8b480bfc8efba",

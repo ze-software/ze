@@ -185,8 +185,8 @@ func TestIngressRawOverrideRestoresPreservedCommunity(t *testing.T) {
 // PREVENTS: a route sent on without the mark when no judges-final member stands
 // in the chain to put it back.
 //
-// RFC requirement: RFC9494-4.3-2 positive -- a raw export answer that dropped LLGR_STALE is sent with LLGR_STALE put back and every other edit of the answer kept.
-// RFC requirement: RFC9494-4.3-2 negative -- a raw export answer for a route without LLGR_STALE, or one that kept it, is sent byte for byte.
+// RFC requirement: RFC9494-4.3-2 positive -- a raw export answer that dropped LLGR_STALE leaves the export chain with LLGR_STALE put back and every other edit of the answer kept.
+// RFC requirement: RFC9494-4.3-2 negative -- a raw export answer for a route without LLGR_STALE, or one that kept it, leaves the export chain byte for byte.
 func TestEgressRawOverrideRestoresPreservedCommunity(t *testing.T) {
 	requireLLGRStaleRegistered(t)
 	for name, tc := range restoredCases(t) {

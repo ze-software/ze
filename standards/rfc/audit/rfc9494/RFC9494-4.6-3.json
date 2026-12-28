@@ -1,19 +1,21 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "d1b93fe004b6f484",
-    "internal/component/bgp/plugins/gr/gr_egress.go::egressFilterState.hasLLGRInInstance": "373035879baee69c"
+    "internal/component/bgp/plugins/gr/gr_advertise_stale.go::staleAdvertising.enabledFor": "d12016e7b21ceca9",
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "0bb8112673fb8a07",
+    "internal/component/bgp/plugins/gr/gr_egress.go::egressFilterState.hasLLGRInInstance": "373035879baee69c",
+    "internal/component/bgp/plugins/gr/gr_filter.go::llgrEgressVerdict": "adce07c24717e2c1"
   },
-  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.6 (\"The stale routes MUST have their LOCAL_PREF set to zero.\"). LLGREgressFilter only switched its capability lookup to hasLLGRInInstance (fail-closed per VRF, no default fallback); the internal non-LLGR branch still emits exact 4-byte LOCAL_PREF AttrModSet 0. No compliance defect introduced by 0dc0ccfc7c. TestLLGREgressFilter_IBGPPartial and TestLLGREgressFilter_NilStateDepreferencesIBGP (positives) assert exact 4-byte 0 set, and TestLLGREgressFilter_LLGRPeer (negative) asserts zero mods. Note: TestLLGREgressFilter_LLGRPeer uses an EBGP peer (PeerAS 65001, LocalAS 65000) rather than an IBGP peer, though mods.Len() == 0 still catches unconditional LOCAL_PREF=0 rewriting.",
+  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. With advertise-llgr-stale on, LOCAL_PREF exactly zero is asserted on the route sent to an internal neighbor without LLGR, on both transports. An LLGR neighbor gets no modification.",
   "requirement_sha": "310c89079f9c8e98",
   "tests": {
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "ae7137c4592b2dfc",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "ae7137c4592b2dfc",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateDepreferencesIBGP": "ae7137c4592b2dfc"
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "78f6101df01fbd05",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "6c42c39b9a1a9c69",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "6c42c39b9a1a9c69"
   },
   "units": {
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "d4b4c042358589f6",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "6850a313069b0e1e",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateDepreferencesIBGP": "43d1892d41d01d28"
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "054acb761afd5686",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "ee441a25cb77c084",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "6850a313069b0e1e"
   },
   "verdict": "enforced"
 }

@@ -31,6 +31,8 @@ import (
 //
 // RFC requirement: RFC9494-4.3-2 positive -- evaluateGRFilter answers a route at stale level 2 whose COMMUNITIES lacks LLGR_STALE with the set that adds 65535:6, toward a neighbor that sent the LLGR Capability and, before NO_EXPORT and LOCAL_PREF 0, toward an internal one that did not and has advertise-llgr-stale enable.
 // RFC requirement: RFC9494-4.3-2 negative -- evaluateGRFilter accepts the same route unchanged at stale level 1 and at no level toward both neighbors, and adds nothing at level 2 when the body already holds the community.
+// RFC requirement: RFC9494-4.2-4 positive -- on egress, evaluateGRFilter attaches 65535:6 to a route given stale level 2 whose COMMUNITIES lacks it, toward a neighbor that sent the LLGR Capability and toward an internal one that has advertise-llgr-stale enable.
+// RFC requirement: RFC9494-4.2-4 negative -- evaluateGRFilter attaches nothing to the same route toward the same neighbors at stale level 1 or at no level.
 func TestLLGREgressAttachesLLGRStaleFromLevel(t *testing.T) {
 	setEgressState(advertiseStaleTo(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}), "partial"))
 	t.Cleanup(func() { setEgressState(nil) })

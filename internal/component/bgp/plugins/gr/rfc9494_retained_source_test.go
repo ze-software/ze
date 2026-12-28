@@ -156,6 +156,8 @@ func admitLLGRNeighbor(gp *grPlugin, inst string) {
 // RFC requirement: RFC9494-4.3-2 negative -- evaluateGRFilter accepts the same route unchanged from a newer connection, for a family with stale time 0 or no record, in another instance, during the conventional GR period, after the owner's removal, with an absent source fact, and without the rebuilt mark.
 // RFC requirement: RFC9494-4.3-3 positive -- evaluateGRFilter answers each of those stale routes with a withdraw toward an external neighbor that sent no LLGR Capability.
 // RFC requirement: RFC9494-4.3-3 negative -- evaluateGRFilter accepts each of those fresh routes toward the same neighbor.
+// RFC requirement: RFC9494-4.2-6 positive -- once the session of a source ends and its LLGR period begins, evaluateGRFilter withholds the source's routes rebuilt from storage from an external neighbor that sent no LLGR Capability: the withholding procedure of Section 4.3.
+// RFC requirement: RFC9494-4.2-6 negative -- before that session ends, during its conventional GR period, and for a newer connection of the source, evaluateGRFilter accepts the same routes toward that neighbor.
 func TestLLGREgressRecoversLevelOfRetainedSource(t *testing.T) {
 	v4, v6 := family.IPv4Unicast, family.IPv6Unicast
 

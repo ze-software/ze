@@ -634,12 +634,11 @@ var testWireCommunityB = []byte{0xC0, 0x08, 0x04, 0xFF, 0xFF, 0x00, 0x07}
 // VALIDATES: attach-community adds a 4-byte community to stale routes and raises StaleLevel.
 // PREVENTS: Routes missing community marker after LLGR entry.
 //
-// RFC requirement: RFC9494-4.2-4 positive -- the helper attaches LLGR_STALE (0xFFFF0006) to the
-// stale routes it retains: on LLGR entry the GR plugin dispatches
-// "request bgp rib attach-community <peer> <family> ffff0006"
-// (internal/component/bgp/plugins/gr/gr.go:127), and attachCommunityCommand appends that community
-// to every non-fresh entry of the family
-// (internal/component/bgp/plugins/rib/rib_commands_community.go:96-107, :218-260).
+// This is the operator's form of the command. On LLGR entry bgp-gr dispatches the source form,
+// "request bgp rib source attach-community"; both append through attachCommunity.
+//
+// RFC requirement: RFC9494-4.2-4 positive -- "request bgp rib attach-community <peer> <family>
+// ffff0006" attaches LLGR_STALE (0xFFFF0006) to the peer's stale route of that family.
 func TestAttachCommunity(t *testing.T) {
 	t.Parallel()
 	r := setupGRTestRIB(t)

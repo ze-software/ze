@@ -1,26 +1,34 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "fb4fc74c3ace9c70",
-    "internal/component/bgp/plugins/gr/gr_egress.go::advertisedStaleLevel": "f48c33921f971a97",
-    "internal/component/bgp/plugins/rib/rib_replay.go::collectGroupedRibOutRoutesFiltered": "09bb8dfb36e173fc",
-    "internal/component/bgp/plugins/rib/ribout_entry.go::collectRibOutRoutes": "069694b6b628a035",
+    "internal/component/bgp/plugins/gr/gr_advertise_stale.go::staleAdvertising.enabledFor": "d12016e7b21ceca9",
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "0bb8112673fb8a07",
+    "internal/component/bgp/plugins/gr/gr_egress.go::advertisedStaleLevel": "104da661997a9208",
+    "internal/component/bgp/plugins/gr/gr_filter.go::evaluateLLGREgress": "c2e12bce958dad58",
+    "internal/component/bgp/plugins/gr/gr_filter.go::llgrEgressVerdict": "adce07c24717e2c1",
+    "internal/component/bgp/plugins/rib/rib_replay.go::collectGroupedRibOutRoutesFiltered": "2efa38f9efc09962",
+    "internal/component/bgp/plugins/rib/ribout_entry.go::collectRibOutRoutes": "ec64c84171e05ff3",
     "internal/component/bgp/plugins/rib/sent_owner.go::replayStaleLevel": "861840e5733f2e21",
     "internal/component/bgp/plugins/rib/storage/routeentry.go::AdvertisedStaleLevel": "e13ee1d346e05a13",
-    "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult": "6a40764504a0f68f",
+    "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult": "02c00b80af2b51f4",
     "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdate": "a1153de09505f448",
-    "internal/component/bgp/reactor/reactor_api_relay.go::resolveRelaySource": "3e5d2e3c728ee2d6",
+    "internal/component/bgp/reactor/reactor_api_relay.go::resolveRelaySource": "798708ece989eef8",
     "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom": "fa937fb23e43c13d",
-    "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage": "c204ed425305ad8b"
+    "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage": "4a96d714b6104c78"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Sections 4.3 and 4.6 (LLGR_STALE routes are withheld from neighbors that did not advertise LLGR, subject to Section 4.6). reactorForwardRSSectionResult now takes a reconnecting client's session from its dissemination snapshot before the failed check, so a handback names a real connection; Reactor.notifyOneMessage changed as noted for RFC9494-4.3-1. LLGREgressFilter, advertisedStaleLevel and the replay predicates are unchanged. All tagged tests are unchanged.",
+  "note": "Independent re-judgement 2026-12-28 (second round), by reading; no test was run. RFC 9494 Section 4.3: \"The route SHOULD NOT be advertised to any neighbor from which the Long-Lived Graceful Restart Capability has not been received. The exception is described in Section 4.6.\" The decision is proved on the real filter: TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR reads a withdraw for external and for internal neighbors with advertise-llgr-stale unset, disabled or no state loaded, on both transports; its negatives are a neighbor that sent LLGR and a route at stale level 1. TestLLGREgressRecoversLevelOfRetainedSource proves it for a source's own LLGR period on copies rebuilt from storage. The cached-forward and route-server tests prove that the level reaches a stand-in export filter and that its withdraw is written; the RIB replay and relay tests prove only that the level or its inputs are handed on. llgr-egress-state-unloaded.ci reads the withdrawal on the wire for an internal neighbor, the only wire carrier of this row. reactorForwardRSSectionResult was judged in its UNCOMMITTED working-tree version: it now bounds the source, the destinations and the pool keys to the source's network instance; the stale level and the withdraw conversion are not in that diff. reactor_notify.go also carried an uncommitted edit, outside the functions cited here. Not proved under this row: the wire for an external neighbor, and the route-server fan-out inside a named network instance.",
   "requirement_sha": "76231582d0f155d2",
   "tests": {
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "78f6101df01fbd05",
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR#2": "78f6101df01fbd05",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_GRStaleLevelOnePassesThrough": "c2e41bfa33ad3682",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_RebuiltRecoversReceivedStale": "c2e41bfa33ad3682",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_RebuiltRecoversReceivedStale#2": "c2e41bfa33ad3682",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_StateLoadedWithdrawsEBGPNonLLGR": "c2e41bfa33ad3682",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateWithdrawsEBGP": "ae7137c4592b2dfc",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_StateLoadedStillAdvertisesToLLGRPeer": "ae7137c4592b2dfc",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateWithdrawsEBGP": "6c42c39b9a1a9c69",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateWithdrawsIBGP": "6c42c39b9a1a9c69",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_StateLoadedStillAdvertisesToLLGRPeer": "6c42c39b9a1a9c69",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource": "df8b4898b4ccd5c2",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource#2": "df8b4898b4ccd5c2",
     "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestPeerUpReplayReportsSourceIngressLevel": "b8daa270d6ac33da",
     "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestPeerUpReplayReportsSourceIngressLevel#2": "b8daa270d6ac33da",
     "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestRIBReplayMetaReadsSourceIngressLevel": "b8daa270d6ac33da",
@@ -31,15 +39,20 @@
     "internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go::TestRFC9494RouteServerForwardWithholdsReceivedStale#2": "8cde7bff15a7128c",
     "internal/component/bgp/reactor/rfc9494_relay_rebuilt_test.go::TestBuildRelayUpdateMarksRebuilt": "c6bb6cb06dab2847",
     "internal/component/bgp/reactor/rfc9494_relay_rebuilt_test.go::TestBuildRelayUpdateMarksRebuilt#2": "c6bb6cb06dab2847",
-    "test/plugin/llgr-egress-state-unloaded.ci": "f2b50156ec00c955"
+    "test/plugin/llgr-egress-state-unloaded.ci": "67cbd974d6389700"
   },
   "units": {
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "054acb761afd5686",
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR#2": "054acb761afd5686",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_GRStaleLevelOnePassesThrough": "674104e63890c6e9",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_RebuiltRecoversReceivedStale": "3af6abfb0cfc525c",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_RebuiltRecoversReceivedStale#2": "3af6abfb0cfc525c",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_StateLoadedWithdrawsEBGPNonLLGR": "17a1149123fc4735",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateWithdrawsEBGP": "9ebc7c8a89f1aea7",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateWithdrawsIBGP": "d60d287b50163591",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_StateLoadedStillAdvertisesToLLGRPeer": "703972ce95fe4989",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource": "30e8e1cb534d1a0f",
+    "internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go::TestLLGREgressRecoversLevelOfRetainedSource#2": "30e8e1cb534d1a0f",
     "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestPeerUpReplayReportsSourceIngressLevel": "df35cdb2ca5cd7c7",
     "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestPeerUpReplayReportsSourceIngressLevel#2": "df35cdb2ca5cd7c7",
     "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestRIBReplayMetaReadsSourceIngressLevel": "9abdb9fb105c6594",
@@ -50,7 +63,7 @@
     "internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go::TestRFC9494RouteServerForwardWithholdsReceivedStale#2": "9eb645dbf47cbaae",
     "internal/component/bgp/reactor/rfc9494_relay_rebuilt_test.go::TestBuildRelayUpdateMarksRebuilt": "a8e0c5421a20b2f5",
     "internal/component/bgp/reactor/rfc9494_relay_rebuilt_test.go::TestBuildRelayUpdateMarksRebuilt#2": "a8e0c5421a20b2f5",
-    "test/plugin/llgr-egress-state-unloaded.ci": "f2b50156ec00c955"
+    "test/plugin/llgr-egress-state-unloaded.ci": "67cbd974d6389700"
   },
   "verdict": "enforced"
 }

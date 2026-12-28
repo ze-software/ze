@@ -1,19 +1,30 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "d1b93fe004b6f484",
-    "internal/component/bgp/plugins/gr/gr_egress.go::egressFilterState.hasLLGRInInstance": "373035879baee69c"
+    "internal/component/bgp/plugins/filter_community/attach.go::emitAttached": "4d99533b50f1ad81",
+    "internal/component/bgp/plugins/gr/gr_advertise_stale.go::staleAdvertising.enabledFor": "d12016e7b21ceca9",
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "0bb8112673fb8a07",
+    "internal/component/bgp/plugins/gr/gr_egress.go::egressFilterState.hasLLGRInInstance": "373035879baee69c",
+    "internal/component/bgp/plugins/gr/gr_filter.go::llgrEgressVerdict": "adce07c24717e2c1"
   },
-  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.6 (\"The NO_EXPORT community [RFC1997] MUST be attached to the stale routes.\"). LLGREgressFilter only switched its capability lookup to hasLLGRInInstance (fail-closed per VRF, no default fallback); the internal non-LLGR branch still emits exact 4-byte COMMUNITIES AttrModAdd 0xFFFFFF01. No compliance defect introduced by 0dc0ccfc7c. TestLLGREgressFilter_IBGPPartial and TestLLGREgressFilter_NilStateDepreferencesIBGP (positives) assert exact 4-byte 0xFFFFFF01 addition, and TestLLGREgressFilter_LLGRPeer (negative) asserts zero mods. Notes: TestLLGREgressFilter_LLGRPeer uses an EBGP peer (PeerAS 65001, LocalAS 65000) rather than an IBGP peer, though mods.Len() == 0 still catches unconditional NO_EXPORT attachment; short/rfc9494.md already discloses the pre-existing explicit-config defect where session community send excluding standard communities strips NO_EXPORT downstream in filter_community/handler.go::genericCommunityHandler (default config complies).",
+  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. With advertise-llgr-stale on, the exact value 0xFFFFFF01 is asserted on the route sent to an internal neighbor without LLGR, on both transports, and both forward rails keep it on the socket when send-community is none. An LLGR neighbor gets no modification.",
   "requirement_sha": "bc3c13cb72f95a87",
   "tests": {
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "ae7137c4592b2dfc",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "ae7137c4592b2dfc",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateDepreferencesIBGP": "ae7137c4592b2dfc"
+    "internal/component/bgp/plugins/filter_community/rfc9494_section46_attach_test.go::TestCommunityHandler_AddDroppedBySuppress": "4e95b9ceb08f0dc6",
+    "internal/component/bgp/plugins/filter_community/rfc9494_section46_attach_test.go::TestCommunityHandler_AttachSurvivesSuppress": "4e95b9ceb08f0dc6",
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "78f6101df01fbd05",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "6c42c39b9a1a9c69",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "6c42c39b9a1a9c69",
+    "internal/component/bgp/reactor/rfc9494_section46_suppress_test.go::TestForwardRailsPreserveSection46NoExportUnderSendCommunityNone": "ad24cf7416fca4e9",
+    "internal/component/bgp/reactor/rfc9494_section46_suppress_test.go::TestForwardRailsPreserveSection46NoExportUnderSendCommunityNone#2": "ad24cf7416fca4e9"
   },
   "units": {
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "d4b4c042358589f6",
+    "internal/component/bgp/plugins/filter_community/rfc9494_section46_attach_test.go::TestCommunityHandler_AddDroppedBySuppress": "532bdf16e6d82aca",
+    "internal/component/bgp/plugins/filter_community/rfc9494_section46_attach_test.go::TestCommunityHandler_AttachSurvivesSuppress": "1c733ca0e1f1afe2",
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "054acb761afd5686",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "ee441a25cb77c084",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "6850a313069b0e1e",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateDepreferencesIBGP": "43d1892d41d01d28"
+    "internal/component/bgp/reactor/rfc9494_section46_suppress_test.go::TestForwardRailsPreserveSection46NoExportUnderSendCommunityNone": "f2b753c0e44e6486",
+    "internal/component/bgp/reactor/rfc9494_section46_suppress_test.go::TestForwardRailsPreserveSection46NoExportUnderSendCommunityNone#2": "f2b753c0e44e6486"
   },
   "verdict": "enforced"
 }

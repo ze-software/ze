@@ -147,6 +147,8 @@ func requireAttachLevel(t *testing.T, r *RIBManager, prefix byte, level uint8, c
 //
 // RFC requirement: RFC9494-4.3-1 negative -- attaching fde80064 or ffff0007 through `request bgp rib attach-community` or `request bgp rib source attach-community` leaves a level 1 route and its sent copy at level 1, and SelectBestExplain over the gathered candidates is decided at BestStepLocalPref for that LOCAL_PREF 200 route over a fresh LOCAL_PREF 100 route.
 // RFC requirement: RFC9494-4.3-1 positive -- attaching ffff0006 through either command raises the same route and its sent copy to level 2, and SelectBestExplain is decided at BestStepStale for the fresh LOCAL_PREF 100 route.
+// RFC requirement: RFC9494-4.2-6 positive -- `request bgp rib source attach-community` with ffff0006, the command bgp-gr dispatches when a lost source enters its LLGR period, raises that source's level 1 route to level 2, and SelectBestExplain over the gathered candidates prefers the fresh LOCAL_PREF 100 route: the depreference procedure of Section 4.3.
+// RFC requirement: RFC9494-4.2-6 negative -- the same route in its conventional GR period, at level 1, to which the same command attaches fde80064 or ffff0007 instead, stays at level 1 and wins on its LOCAL_PREF 200.
 func TestAttachCommunityDepreferencesOnlyLLGRStale(t *testing.T) {
 	commands := []struct {
 		name   string

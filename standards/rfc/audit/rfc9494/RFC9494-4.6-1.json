@@ -1,17 +1,26 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "d1b93fe004b6f484",
-    "internal/component/bgp/plugins/gr/gr_egress.go::egressFilterState.hasLLGRInInstance": "373035879baee69c"
+    "internal/component/bgp/plugins/gr/gr_advertise_stale.go::refuseExternalAdvertiseStale": "b02f4ab36fb89779",
+    "internal/component/bgp/plugins/gr/gr_advertise_stale.go::staleAdvertising.enabledFor": "d12016e7b21ceca9",
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "0bb8112673fb8a07",
+    "internal/component/bgp/plugins/gr/gr_egress.go::egressFilterState.hasLLGRInInstance": "373035879baee69c",
+    "internal/component/bgp/plugins/gr/gr_filter.go::llgrEgressVerdict": "adce07c24717e2c1"
   },
-  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.6 (\"The neighbors MUST be internal (Internal BGP (IBGP) or Confederation) neighbors.\"). LLGREgressFilter now calls egressFilterState.hasLLGRInInstance(dest.NetworkInstance, dest.PeerOwner, dest.ConnectionID), which normalizes default/\"\" and looks up named VRFs inside *s.instances under s.mu without falling back to the default instance; TestGRIsolatesVRFs covers cross-VRF isolation. The dest.IsIBGP partial-deployment branch vs mods.SetWithdraw for non-LLGR external peers is unchanged. No compliance defect introduced by 0dc0ccfc7c. TestLLGREgressFilter_IBGPPartial (positive) and TestLLGREgressFilter_EBGPNonLLGR (negative) assert exact delivery+modification vs withdrawal. Note: Ze has no BGP confederation configuration surface (dest.IsIBGP covers IBGP and RFC 7705 AS migration, tested in gr_owner_egress_test.go); test doc comments still mention the superseded dest.PeerAS == dest.LocalAS check.",
+  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. This replaces the note that described delivery to internal neighbors by default. Delivery now needs advertise-llgr-stale and dest.IsIBGP: TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR turns the setting on for an external session and asserts a withdrawal, and TestAdvertiseLLGRStaleRefusedForExternalPeer asserts that the configuration is refused. TestLLGREgressFilter_EBGPNonLLGR no longer isolates the rule: its destination has no setting, so it is withdrawn whether or not IsIBGP is read, and its revert record cannot show that. Ze has no confederation configuration, so that half has no neighbor to apply to.",
   "requirement_sha": "e7ee81b6b57096e6",
   "tests": {
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_EBGPNonLLGR": "ae7137c4592b2dfc",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "ae7137c4592b2dfc"
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestAdvertiseLLGRStaleRefusedForExternalPeer": "78f6101df01fbd05",
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestAdvertiseLLGRStaleRefusedForExternalPeer#2": "78f6101df01fbd05",
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "78f6101df01fbd05",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_EBGPNonLLGR": "6c42c39b9a1a9c69",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "6c42c39b9a1a9c69"
   },
   "units": {
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestAdvertiseLLGRStaleRefusedForExternalPeer": "be22e922a7633995",
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestAdvertiseLLGRStaleRefusedForExternalPeer#2": "be22e922a7633995",
+    "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "054acb761afd5686",
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_EBGPNonLLGR": "5f0ec8b5926d0128",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "d4b4c042358589f6"
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "ee441a25cb77c084"
   },
   "verdict": "enforced"
 }
