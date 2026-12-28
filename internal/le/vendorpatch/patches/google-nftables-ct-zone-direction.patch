@@ -1,0 +1,74 @@
+Ze-Reviewed-Against: github.com/google/nftables v0.3.0
+
+Licensed under the Apache License, Version 2.0 (matching github.com/google/nftables).
+
+Upstream pull request: none opened yet.
+
+Two google/nftables gaps prevent directional conntrack zone rules
+(`ct original zone set <zone>`) from applying and reading back cleanly:
+
+1. Ct.marshalData (expr/ct.go) emits NFTA_CT_DIRECTION only for tuple keys
+   (CtKeySRC, CtKeyDST, CtKeyPROTOSRC, CtKeyPROTODST) and omits it for
+   CtKeyZONE. Linux nf_tables (net/netfilter/nft_ct.c) requires
+   NFTA_CT_DIRECTION encoded as NLA_U8 (1 byte: IP_CT_DIR_ORIGINAL = 0,
+   IP_CT_DIR_REPLY = 1) when setting or matching directional ct zone.
+2. Ct.unmarshal (expr/ct.go) omits NFTA_CT_SREG (so set rules read back with
+   Register = 0 and SourceRegister = false) and decodes NFTA_CT_DIRECTION with
+   ad.Uint32() only, failing on the 1-byte NLA_U8 attribute the kernel dumps.
+
+Encode 1-byte NFTA_CT_DIRECTION for CtKeyZONE in Ct.marshalData (preserving
+existing tuple-key marshaling), and decode NFTA_CT_SREG and 1-byte
+NFTA_CT_DIRECTION alongside 4-byte NFTA_CT_DIRECTION in Ct.unmarshal.
+
+Design: docs/contributing/patching-the-standard-library.md, "Patching a vendored
+module".
+
+diff --git a/vendor/github.com/google/nftables/expr/ct.go b/vendor/github.com/google/nftables/expr/ct.go
+--- a/vendor/github.com/google/nftables/expr/ct.go
++++ b/vendor/github.com/google/nftables/expr/ct.go
+@@ -16,6 +16,7 @@ package expr
+ 
+ import (
+ 	"encoding/binary"
++	"fmt"
+ 
+ 	"github.com/google/nftables/binaryutil"
+ 	"github.com/mdlayher/netlink"
+@@ -167,6 +168,19 @@ func (e *Ct) marshalData(fam byte) ([]byte, error) {
+ 			return nil, err
+ 		}
+ 		exprData = append(exprData, regData...)
++	case CtKeyZONE:
++		if e.Direction > 0xff {
++			return nil, fmt.Errorf("ct direction %d overflows uint8", e.Direction)
++		}
++		regData, err = netlink.MarshalAttributes(
++			[]netlink.Attribute{
++				{Type: unix.NFTA_CT_DIRECTION, Data: []byte{byte(e.Direction)}},
++			},
++		)
++		if err != nil {
++			return nil, err
++		}
++		exprData = append(exprData, regData...)
+ 	}
+ 
+ 	return exprData, nil
+@@ -184,8 +198,16 @@ func (e *Ct) unmarshal(fam byte, data []byte) error {
+ 			e.Key = CtKey(ad.Uint32())
+ 		case unix.NFTA_CT_DREG:
+ 			e.Register = ad.Uint32()
++			e.SourceRegister = false
++		case unix.NFTA_CT_SREG:
++			e.Register = ad.Uint32()
++			e.SourceRegister = true
+ 		case unix.NFTA_CT_DIRECTION:
+-			e.Direction = ad.Uint32()
++			if len(ad.Bytes()) == 1 {
++				e.Direction = uint32(ad.Uint8())
++			} else {
++				e.Direction = ad.Uint32()
++			}
+ 		}
+ 	}
+ 	return ad.Err()

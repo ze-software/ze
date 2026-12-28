@@ -16,6 +16,7 @@ package expr
 
 import (
 	"encoding/binary"
+	"fmt"
 
 	"github.com/google/nftables/binaryutil"
 	"github.com/mdlayher/netlink"
@@ -167,6 +168,19 @@ func (e *Ct) marshalData(fam byte) ([]byte, error) {
 			return nil, err
 		}
 		exprData = append(exprData, regData...)
+	case CtKeyZONE:
+		if e.Direction > 0xff {
+			return nil, fmt.Errorf("ct direction %d overflows uint8", e.Direction)
+		}
+		regData, err = netlink.MarshalAttributes(
+			[]netlink.Attribute{
+				{Type: unix.NFTA_CT_DIRECTION, Data: []byte{byte(e.Direction)}},
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+		exprData = append(exprData, regData...)
 	}
 
 	return exprData, nil
@@ -184,8 +198,16 @@ func (e *Ct) unmarshal(fam byte, data []byte) error {
 			e.Key = CtKey(ad.Uint32())
 		case unix.NFTA_CT_DREG:
 			e.Register = ad.Uint32()
+			e.SourceRegister = false
+		case unix.NFTA_CT_SREG:
+			e.Register = ad.Uint32()
+			e.SourceRegister = true
 		case unix.NFTA_CT_DIRECTION:
-			e.Direction = ad.Uint32()
+			if len(ad.Bytes()) == 1 {
+				e.Direction = uint32(ad.Uint8())
+			} else {
+				e.Direction = ad.Uint32()
+			}
 		}
 	}
 	return ad.Err()
