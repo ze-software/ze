@@ -128,7 +128,7 @@ func TestFormatPermGivesTheApplianceFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("permPartition: %v", err)
 	}
-	if err := formatPerm(image); err != nil {
+	if err := FormatPerm(image); err != nil {
 		t.Fatalf("formatPerm: %v", err)
 	}
 	sb := readPartitionSuperblock(t, image, span)
@@ -177,7 +177,7 @@ func TestFormatPermFormatsAnAlreadyFormattedPartition(t *testing.T) {
 	if err := permformat.VerifySuperblock(before); err == nil {
 		t.Fatal("plain ext4 fixture unexpectedly passed permformat.VerifySuperblock before formatPerm")
 	}
-	if err := formatPerm(image); err != nil {
+	if err := FormatPerm(image); err != nil {
 		t.Fatalf("formatPerm: %v", err)
 	}
 	after := readPartitionSuperblock(t, image, span)
@@ -227,7 +227,7 @@ func TestFormatPermRefusesAResultWithoutAProperty(t *testing.T) {
 	}
 
 	image := writeGPTImage(t, 2048+permPartitionSectors-1, linuxDataTypeGUID)
-	err := formatPerm(image)
+	err := FormatPerm(image)
 	if err == nil {
 		t.Fatal("formatPerm succeeded with a stub mkfs.ext4 that omits metadata_csum")
 	}
@@ -254,7 +254,7 @@ func TestFormatPermRefusesAHostWithoutE2fsck(t *testing.T) {
 	}
 
 	image := writeGPTImage(t, 2048+permPartitionSectors-1, linuxDataTypeGUID)
-	err := formatPerm(image)
+	err := FormatPerm(image)
 	if err == nil {
 		t.Fatal("formatPerm succeeded without e2fsck")
 	}
@@ -274,7 +274,7 @@ func TestFormatPermRoundsDownTrailingSectors(t *testing.T) {
 	requireHostE2fsTools(t)
 	// Add 6 trailing 512-byte sectors (3072 bytes), matching gok's backup GPT offset.
 	image := writeGPTImage(t, 2048+permPartitionSectors-1+6, linuxDataTypeGUID)
-	if err := formatPerm(image); err != nil {
+	if err := FormatPerm(image); err != nil {
 		t.Fatalf("formatPerm failed on trailing sectors: %v", err)
 	}
 	span, err := permPartition(image)

@@ -275,6 +275,16 @@ var actions = leaction.New(area,
 		AnswerArgs:   runVPPUnitHere,
 	},
 	leaction.Action{
+		Verb:    vppBundleVerb,
+		Does:    doesRun,
+		Summary: "boot Ze's appliance image with VPP bundle in QEMU",
+		Why: "prepare Ze's gokrazy appliance image with the cached VPP bundle placed at /usr/lib/ze/vpp, measure root squashfs size against 500 MiB, " +
+			"and boot twice in QEMU (host/max and portable baseline CPU) to prove /etc/machine-id, /LINUX-NOTICE, /usr/lib/ze/vpp, /run/ze-vpp, /var/log/ze-vpp, and bundled VPP execution",
+		AdmitsItself: true,
+		Parameters:   vppBundleParameters,
+		AnswerArgs:   runVPPBundleHere,
+	},
+	leaction.Action{
 		Verb:    "pppoe-accel",
 		Does:    doesRun,
 		Summary: "test the PPPoE client against accel-ppp in netns",

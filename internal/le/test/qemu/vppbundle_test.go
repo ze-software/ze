@@ -1,0 +1,193 @@
+// Design: docs/architecture/testing/qemu-integration.md -- unit checks for first-form QEMU vpp-bundle proof.
+package testqemu
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ze-software/ze/internal/appliance"
+	"github.com/ze-software/ze/internal/test/gptfixture"
+)
+
+func TestVPPBundlePatchConfigMergesWithoutClobbering(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	src := `{
+  "Hostname": "ze",
+  "Packages": ["github.com/ze-software/ze/cmd/ze-serial-shell", "github.com/ze-software/ze/cmd/ze"],
+  "PackageConfig": {
+    "github.com/ze-software/ze/cmd/ze": {
+      "CommandLineFlags": ["start"],
+      "ExtraFileContents": {"/LINUX-NOTICE": "notice"}
+    }
+  }
+}`
+	if err := os.WriteFile(cfgPath, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := patchVPPBundleConfig(cfgPath, "/cache/vpp-bundle/vpp-bundle"); err != nil {
+		t.Fatalf("patchVPPBundleConfig: %v", err)
+	}
+
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed struct {
+		Hostname      string   `json:"Hostname"`
+		Packages      []string `json:"Packages"`
+		PackageConfig map[string]struct {
+			CommandLineFlags  []string          `json:"CommandLineFlags"`
+			ExtraFileContents map[string]string `json:"ExtraFileContents"`
+			ExtraFilePaths    map[string]string `json:"ExtraFilePaths"`
+		} `json:"PackageConfig"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Hostname != "ze" {
+		t.Fatalf("Hostname = %q, want ze", parsed.Hostname)
+	}
+	if !slices.Contains(parsed.Packages, vppBundleProbePkg) {
+		t.Fatalf("Packages missing probe %q: %v", vppBundleProbePkg, parsed.Packages)
+	}
+	zeCfg := parsed.PackageConfig[vppBundleZePkg]
+	if zeCfg.ExtraFileContents["/LINUX-NOTICE"] != "notice" {
+		t.Fatalf("ExtraFileContents clobbered: %v", zeCfg.ExtraFileContents)
+	}
+	if got := zeCfg.ExtraFilePaths[vppBundleDest]; got != "/cache/vpp-bundle/vpp-bundle" {
+		t.Fatalf("ExtraFilePaths[%q] = %q, want /cache/vpp-bundle/vpp-bundle", vppBundleDest, got)
+	}
+
+	if err := patchVPPBundleConfig(cfgPath, "/other"); err == nil {
+		t.Fatal("expected refusal when destination is already set, got nil")
+	}
+}
+
+func TestVPPBundleMeasureRootSquashfsBytes(t *testing.T) {
+	img := filepath.Join(t.TempDir(), "disk.img")
+	file, err := os.Create(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+
+	const rootStartLBA = 2048
+	const partSectors = 2048
+	const rootLastLBA = rootStartLBA + partSectors - 1
+	layout := gptfixture.Layout{
+		EntryCount:  128,
+		FirstUsable: 34,
+		DiskSectors: rootLastLBA + 1 + 32 + 1,
+		Partitions: []gptfixture.Partition{
+			{Type: gptfixture.TypeEFISystem, First: 40, Last: 103},
+			{Type: gptfixture.TypeLinuxRootAMD64, First: rootStartLBA, Last: rootLastLBA},
+		},
+	}
+	if err := file.Truncate(int64(layout.DiskSectors * gptfixture.SectorBytes)); err != nil {
+		t.Fatal(err)
+	}
+	if err := layout.Write(file); err != nil {
+		t.Fatal(err)
+	}
+	sb := make([]byte, gptfixture.SectorBytes)
+	copy(sb, vppBundleSquashMagic)
+	const wantUsed uint64 = 12345678
+	binary.LittleEndian.PutUint64(sb[vppBundleSquashUsedAt:], wantUsed)
+	if _, err := file.WriteAt(sb, int64(rootStartLBA*gptfixture.SectorBytes)); err != nil {
+		t.Fatal(err)
+	}
+
+	used, partBytes, err := measureRootSquashfsBytes(img)
+	if err != nil {
+		t.Fatalf("measureRootSquashfsBytes: %v", err)
+	}
+	if used != wantUsed {
+		t.Fatalf("usedBytes = %d, want %d", used, wantUsed)
+	}
+	if partBytes != partSectors*gptfixture.SectorBytes {
+		t.Fatalf("partBytes = %d, want %d", partBytes, partSectors*gptfixture.SectorBytes)
+	}
+}
+
+func TestVPPBundleColdCacheRefusesBeforeBuild(t *testing.T) {
+	coldKernel := errors.New("cold kernel sentinel")
+	coldBundle := errors.New("cold bundle sentinel")
+
+	prevKernel := cachedRuntimeKernel
+	prevBundle := cachedVPPBundleFn
+	t.Cleanup(func() {
+		cachedRuntimeKernel = prevKernel
+		cachedVPPBundleFn = prevBundle
+	})
+
+	run := NewRun(t.TempDir(), RunOptions{})
+	run.ops.GOARCH = ArchAMD64
+	run.ops.Look = func(string) (string, error) { return "/usr/bin/qemu", nil }
+	prevE2FS := e2fsToolFn
+	e2fsToolFn = func(name string) string { return "/sbin/" + name }
+	t.Cleanup(func() { e2fsToolFn = prevE2FS })
+
+	cachedRuntimeKernel = func(string, string) (string, error) { return "", coldKernel }
+	cachedVPPBundleFn = func(string, string, string) (appliance.VPPBundleEntry, error) {
+		t.Fatal("cachedVPPBundleFn called when kernel cache was cold")
+		return appliance.VPPBundleEntry{}, nil
+	}
+	if err := run.vppBundleAdmits(ArchAMD64); !errors.Is(err, coldKernel) {
+		t.Fatalf("err = %v, want %v", err, coldKernel)
+	}
+
+	cachedRuntimeKernel = func(string, string) (string, error) { return "/stub/kernel", nil }
+	cachedVPPBundleFn = func(string, string, string) (appliance.VPPBundleEntry, error) {
+		return appliance.VPPBundleEntry{}, coldBundle
+	}
+	if err := run.vppBundleAdmits(ArchAMD64); !errors.Is(err, coldBundle) {
+		t.Fatalf("err = %v, want %v", err, coldBundle)
+	}
+}
+
+func TestVPPBundleProofConsoleParsingAndValidation(t *testing.T) {
+	line := "boot banner\n" + vppBundleProofPrefix + `{"passed":true,"machine_id_present":true,"linux_notice_present":true,"bundle_present":true,"no_auto_start":true,"run_dir_writable":true,"log_dir_writable":true,"process_comm":"vpp","loopback_created":true,"stopped_cleanly":true}` + "\n"
+	wire, err := readVPPBundleProbeFromReader(bytes.NewBufferString(line))
+	if err != nil {
+		t.Fatalf("readVPPBundleProbeFromReader: %v", err)
+	}
+	if err := validateVPPBundleProbe(wire); err != nil {
+		t.Fatalf("validateVPPBundleProbe: %v", err)
+	}
+
+	wire.ProcessComm = "ld-linux-x86-64"
+	if err := validateVPPBundleProbe(wire); err == nil || !strings.Contains(err.Error(), "comm") {
+		t.Fatalf("expected comm mismatch error, got %v", err)
+	}
+}
+
+func TestVPPBundleCPUProfiles(t *testing.T) {
+	amd := vppBundleCPUProfiles(ArchAMD64, acceleratorKVM)
+	if len(amd) != 2 || amd[0].cpuModel != "host" || amd[1].cpuModel != "Nehalem" {
+		t.Fatalf("unexpected amd64 profiles: %+v", amd)
+	}
+	arm := vppBundleCPUProfiles(ArchARM64, acceleratorTCG)
+	if len(arm) != 2 || arm[0].cpuModel != "max" || arm[1].cpuModel != "cortex-a53" {
+		t.Fatalf("unexpected arm64 profiles: %+v", arm)
+	}
+}
+
+func TestVPPBundleActionRegistered(t *testing.T) {
+	for _, action := range Actions().Actions {
+		if action.Verb == vppBundleVerb {
+			if action.Summary == "" || len(action.Summary) > 60 {
+				t.Fatalf("action %q Summary length = %d, want 1..60", vppBundleVerb, len(action.Summary))
+			}
+			return
+		}
+	}
+	t.Fatalf("action %q not registered in test qemu Actions()", vppBundleVerb)
+}

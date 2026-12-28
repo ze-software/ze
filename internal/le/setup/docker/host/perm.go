@@ -35,13 +35,13 @@ type partitionSpan struct {
 	size   int64
 }
 
-// formatPerm formats the image's /perm partition using the shared appliance
+// FormatPerm formats the image's /perm partition using the shared appliance
 // persistent-partition format (internal/appliance/permformat) on every build.
 // It runs mkfs.ext4, tune2fs, the Go superblock check, and the required e2fsck
 // structural check on a sparse temporary file (tune2fs has no offset option),
 // then copies only non-zero chunks into the image at the partition offset read
 // from its GPT so sparse holes remain unallocated.
-func formatPerm(image string) error {
+func FormatPerm(image string) error {
 	span, err := permPartition(image)
 	if err != nil {
 		return err

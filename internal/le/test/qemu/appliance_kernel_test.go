@@ -128,6 +128,12 @@ func TestEveryApplianceImageProofRefusesAColdKernelFirst(t *testing.T) {
 			_, err := newMPLSBoot(t.TempDir()).buildImage(host, t.TempDir(), "")
 			return err
 		}},
+		{"vpp-bundle", func(t *testing.T, _ string) error {
+			run := NewRun(t.TempDir(), RunOptions{})
+			run.ops.GOARCH = ArchAMD64
+			_, err := run.vppBundleInSlot(t.Context(), ArchAMD64)
+			return err
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

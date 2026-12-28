@@ -446,7 +446,7 @@ func systemBuilder(cacheDir string, fetcher Fetcher) *builder {
 		fetch:        fetcher.Fetch,
 		runContainer: runBuilderContainer,
 		gok:          runGok,
-		formatPerm:   formatPerm,
+		formatPerm:   FormatPerm,
 		progress:     os.Stderr,
 	}
 }
