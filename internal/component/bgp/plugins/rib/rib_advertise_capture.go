@@ -131,6 +131,8 @@ func (r *RIBManager) prepareAdvertise(fam family.Family, prefix netip.Prefix, na
 // matches uses the retained route's semantic and admission identity. Message
 // IDs can advance on an identical receipt. A changed source receipt, epoch or
 // stale treatment gets its own immutable snapshot even when bestPrev stays equal.
+// The treatment changes at storage.DepreferenceThreshold and above, so a
+// capture may hold level 0 for a route retained at level 1.
 func (route *advertiseRoute) matches(best *Candidate, stale uint8, labels []uint32) bool {
 	if route.route.Source != best.PeerIP {
 		return false
@@ -147,7 +149,11 @@ func (route *advertiseRoute) matches(best *Candidate, stale uint8, labels []uint
 	if route.route.SourceReceipt != best.entry.SourceReceipt {
 		return false
 	}
-	if route.staleLevel != stale {
+	// RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given
+	// feasible BGP route from its Adj-RIB-Out if it would produce an UPDATE
+	// message containing the same BGP route as was previously advertised."
+	// A mark below the threshold (RFC 4724 retention) changes nothing sent.
+	if route.staleLevel != stale && max(route.staleLevel, stale) >= storage.DepreferenceThreshold {
 		return false
 	}
 	if !sameAttributeSet(route.fingerprint, best.entry.AttrFingerprint) {

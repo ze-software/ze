@@ -2928,7 +2928,12 @@ An identical receipt or a losing candidate does not advance it. A change to the
 stored source-policy epoch or stale treatment does: those facts belong to the
 captured revision even when the monitoring best-path record stays equal. The
 mark-stale command re-runs the existing election after releasing the peer lock,
-so a GR or LLGR transition updates the selected value without another UPDATE.
+so an LLGR transition updates the selected value without another UPDATE from the
+source. A stale level changes the treatment only when the old or the new level
+is `storage.DepreferenceThreshold` or above. An ordinary graceful restart mark
+(level 1) changes nothing a neighbor receives, so it advances no revision: RFC
+4271 Section 9.2 says a speaker SHOULD NOT advertise again a route it already
+advertised unchanged.
 An old snapshot is never restamped or mutated.
 
 Label comparison uses owned label values rather than a released pool handle:

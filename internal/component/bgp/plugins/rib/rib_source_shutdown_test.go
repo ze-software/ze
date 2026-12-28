@@ -243,7 +243,7 @@ func TestRIBShutdownPreservesIndependentSharedPools(t *testing.T) {
 	require.Positive(t, ref.References(), "B still owns its separate original-source reference")
 	// A changed stale projection forces a new extraction from B's pooled
 	// storage; reading only the earlier owned snapshot would miss pool damage.
-	_, _, err = other.markStaleCommand([]string{peer.String(), "0"})
+	_, _, err = other.markStaleCommand([]string{peer.String(), "0", "2"})
 	require.NoError(t, err)
 	after, err := other.advertiseSnapshot()
 	require.NoError(t, err)
