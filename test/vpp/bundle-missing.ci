@@ -1,0 +1,15 @@
+# Test: ze starts with VPP enabled when no VPP bundle is available and reports doctor-vpp-bundle-missing
+#
+# Question: When VPP is enabled without an embedded bundle or installed bundle in
+# ZE_FOLDER, does `ze start` stay running for other services while logging and
+# reporting `doctor-vpp-bundle-missing` with an actionable fix in `ze doctor`?
+#
+# Why a unit test cannot decide it: A unit test exercises vppLifecycle.Start in
+# isolation, whereas the live daemon must actually remain alive across full plugin
+# startup and answer `ze doctor config` out-of-process.
+#
+# Validates: spec-vpp-embedded-runtime A-14, AC-4, AC-14
+
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-missing:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: missing bundle reported without stopping ze

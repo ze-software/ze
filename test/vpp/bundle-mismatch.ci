@@ -1,0 +1,14 @@
+# Test: ze refuses to start a bundle whose identity mismatches the compiled pin and names both in ze doctor
+#
+# Question: When ZE_FOLDER holds a bundle built for another VPP identity, does
+# ze leave VPP stopped without starting the stub and report both identities
+# under `doctor-vpp-bundle-mismatch`?
+#
+# Why a unit test cannot decide it: Proves end-to-end daemon startup, refusal
+# to spawn any VPP child process on disk, and real `ze doctor config` output.
+#
+# Validates: spec-vpp-embedded-runtime AC-5, AC-14
+
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-mismatch:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: mismatched bundle refused and both identities named

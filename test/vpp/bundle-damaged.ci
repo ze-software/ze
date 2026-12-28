@@ -1,0 +1,14 @@
+# Test: ze refuses a tampered bundle file, never starts VPP, and names the file in ze doctor
+#
+# Question: When an installed bundle without an embedded payload has an altered
+# plugin shared library on disk, does ze refuse to start VPP, keep the daemon
+# alive, and name the tampered path in `doctor-vpp-bundle-damaged`?
+#
+# Why a unit test cannot decide it: Proves real child-process refusal on disk
+# and end-to-end `ze doctor config` reporting across external processes.
+#
+# Validates: spec-vpp-embedded-runtime AC-6, AC-14
+
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-damaged:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: damaged bundle refused and altered plugin named

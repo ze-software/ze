@@ -1,0 +1,18 @@
+# Test: ze unpacks the embedded bundle on enable, repairs one corruption, and removes it on disable
+#
+# Question: With an embedded bundle fixture active, does ze leave runtime absent
+# while disabled, unpack it into ZE_FOLDER/vpp/runtime via `ze vpp runtime unpack`
+# and start the stub on enable, repair a tampered file once on restart, and remove
+# the runtime directory when a commit disables VPP?
+#
+# Why a unit test cannot decide it: Exercises real child unpack process spawning,
+# SIGHUP live config transitions across enable -> corrupt -> reload -> disable,
+# Linux SO_PEERPIDFD handshake with the unpacked stub, and runtime dir cleanup.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection.
+# Validates: spec-vpp-embedded-runtime AC-2, AC-6, AC-32, AC-34
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-unpack:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: embedded bundle unpacked on enable, repaired once, and removed on disable

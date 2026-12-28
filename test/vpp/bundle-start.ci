@@ -1,0 +1,18 @@
+# Test: ze resolves its VPP stub bundle from ZE_FOLDER, starts it, and connects
+#
+# Question: When VPP is enabled and managed and ZE_FOLDER holds a valid bundle
+# whose entry runs the VPP stub, does ze start the bundled program instead of
+# /usr/bin/vpp, complete the GoVPP handshake, and pass `ze doctor` cleanly?
+#
+# Why a unit test cannot decide it: Unit tests stub VPPManager or resolveVPPBundle
+# in-process, whereas this spawns the real ze binary, resolves programbundle from
+# disk via ZE_FOLDER, execs the bundled VPP stub, binds SO_PEERPIDFD, and
+# runs ze doctor across the external CLI process.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection.
+# Validates: spec-vpp-embedded-runtime AC-4, AC-5, AC-14
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-start:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: bundle started VPP stub and ze connected
