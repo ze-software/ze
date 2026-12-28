@@ -118,7 +118,7 @@ func TestStartCommandWritesStartRecord(t *testing.T) {
 
 func TestUnpackCommandExtractsEmbeddedBundle(t *testing.T) {
 	embedDir := t.TempDir()
-	manifestJSON, archive, _ := buildTestVPPBundlePayload(t, PinnedBundleIdentity(), false, 0)
+	manifestJSON, archive, _ := buildTestVPPBundlePayload(t, PinnedBundleIdentity(), false, 64)
 	if err := os.WriteFile(filepath.Join(embedDir, programbundle.ManifestFileName), manifestJSON, 0o644); err != nil {
 		t.Fatal(err)
 	}

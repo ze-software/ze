@@ -113,9 +113,18 @@ func buildTestVPPBundlePayload(t *testing.T, pin BundlePin, withLoader bool, ext
 func writeTestVPPBundleDir(t *testing.T, dir string, pin BundlePin, withLoader bool) []byte {
 	t.Helper()
 	manifestJSON, _, filesData := buildTestVPPBundlePayload(t, pin, withLoader, 0)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for rel, content := range filesData {
 		dst := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Dir(dst), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		mode := os.FileMode(0o644)

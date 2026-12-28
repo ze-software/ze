@@ -450,7 +450,7 @@ func vppBundleDoctorCheck() diagnostic.DoctorCheck {
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        805,
 		Component:    componentVPP,
-		Dependencies: []string{"config-tree", "filesystem"},
+		Dependencies: []string{doctorDepConfigTree, "filesystem"},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes: []string{
 			doctorVPPBundleMissingCode,

@@ -153,11 +153,6 @@ func runVPPEngine(conn net.Conn) int {
 	return rc
 }
 
-func runConfiguredVPP(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
-	reconnected bool, receipt chan<- error) error {
-	return runConfiguredVPPWithRepair(ctx, settings, requirements, reconnected, receipt, &bundleRepairState{})
-}
-
 func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
 	reconnected bool, receipt chan<- error, repair *bundleRepairState) error {
 	var command []string
