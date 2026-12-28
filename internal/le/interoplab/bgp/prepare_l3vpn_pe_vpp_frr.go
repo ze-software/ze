@@ -30,6 +30,8 @@ const (
 	l3vpnVPPStdoutLogFile   = "/var/log/vpp/stdout.log"
 	l3vpnVPPBin             = "/usr/bin/vpp"
 	l3vpnVPPCtlBin          = "vppctl"
+	l3vpnVPPMemlockFlag     = "--ulimit"
+	l3vpnVPPMemlockLimit    = "memlock=536870912:536870912"
 	vppCommandFIB           = "fib"
 	vppFamilyIP6            = "ip6"
 )
@@ -91,7 +93,8 @@ func prepareL3VPNPEVPPFRRPeers(peers []interoplab.PeerConfig, root, rendered str
 		interoplab.Mount{Source: stagedZe, Target: l3vpnVPPZeBinaryTarget, ReadOnly: true},
 		interoplab.Mount{Source: startupSource, Target: l3vpnVPPMountedStartup, ReadOnly: true},
 	)
-	zePeer.Arguments = append(stripEntrypointArguments(zePeer.Arguments), dockerEntrypointFlag, l3vpnVPPZeBinaryTarget)
+	zePeer.Arguments = append(stripEntrypointArguments(zePeer.Arguments),
+		l3vpnVPPMemlockFlag, l3vpnVPPMemlockLimit, dockerEntrypointFlag, l3vpnVPPZeBinaryTarget)
 	zePeer.Command = []string{niBGPZeStartVerb, l3vpnVPPZeRunConfig}
 	if zePeer.Prestart != "" {
 		if !strings.HasSuffix(zePeer.Prestart, "\n") {

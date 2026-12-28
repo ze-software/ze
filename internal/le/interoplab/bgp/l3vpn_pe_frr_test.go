@@ -184,6 +184,16 @@ func TestPrepareL3VPNPEVPPFRRPeers(t *testing.T) {
 	if !ze.WritableNetSysctl {
 		t.Error("ze.WritableNetSysctl = false, want true")
 	}
+	memlockAt := slices.Index(ze.Arguments, l3vpnVPPMemlockFlag)
+	if memlockAt < 0 {
+		t.Fatalf("ze.Arguments = %v, missing %s %s", ze.Arguments, l3vpnVPPMemlockFlag, l3vpnVPPMemlockLimit)
+	}
+	if memlockAt+1 >= len(ze.Arguments) {
+		t.Fatalf("ze.Arguments = %v, missing value after %s", ze.Arguments, l3vpnVPPMemlockFlag)
+	}
+	if ze.Arguments[memlockAt+1] != l3vpnVPPMemlockLimit {
+		t.Errorf("ze.Arguments memlock = %q, want %q", ze.Arguments[memlockAt+1], l3vpnVPPMemlockLimit)
+	}
 	wantZeBin := interoplab.StagedZePath(fakeRoot, LabBinaries())
 	if !slices.Contains(ze.Mounts, interoplab.Mount{Source: wantZeBin, Target: l3vpnVPPZeBinaryTarget, ReadOnly: true}) {
 		t.Errorf("ze.Mounts = %+v, missing staged ze mount %q", ze.Mounts, wantZeBin)
