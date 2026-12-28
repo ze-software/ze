@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"slices"
-	"strconv"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
@@ -319,27 +319,19 @@ func treeInstancePlacement(tree map[string]any, inst string) (operationInstanceP
 			continue
 		}
 		var out operationInstancePlacement
-		switch raw := entry.Fields["table"].(type) {
-		case float64:
-			if raw > 0 {
-				out.Table = uint32(raw)
-			}
+		switch raw := entry.Fields[networkinstance.TableLeaf].(type) {
 		case int:
-			if raw > 0 {
+			if raw > 0 && int64(raw) <= math.MaxUint32 {
 				out.Table = uint32(raw)
 			}
 		case uint32:
 			out.Table = raw
-		case string:
-			if n, err := strconv.ParseUint(raw, 10, 32); err == nil {
+		default:
+			if n, ok := configvalue.Int(raw); ok && n > 0 && n <= math.MaxUint32 {
 				out.Table = uint32(n)
 			}
 		}
-		for _, ifaceEntry := range configvalue.ListEntries(entry.Fields["interface"]) {
-			if ifaceEntry.Key != "" {
-				out.Interfaces = append(out.Interfaces, ifaceEntry.Key)
-			}
-		}
+		out.Interfaces = configvalue.LeafList(entry.Fields[networkinstance.InterfaceLeaf])
 		return out, out.Table != 0 || len(out.Interfaces) > 0
 	}
 	return operationInstancePlacement{}, false

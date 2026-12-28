@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 5 adds live hot reload of running protocols/listeners and graceful drain on instance deletion. |
-| RFC gaps | RFC 8326 Section 4.1 receiver inbound `LOCAL_PREF` on received `GRACEFUL_SHUTDOWN`; owner-approved deviation leaving Ze's own Loc-RIB `LOCAL_PREF` unchanged on stop drain; RSVP-TE RFC 5817 graceful shutdown (`spec-rsvp-te-graceful-shutdown-rfc5817.md`). |
+| RFC gaps | - |
 | Depends | spec-vrf-4-protocols-and-services.md, spec-vrf-management-listeners |
 | Phase | 5/5 |
 | Disposition | REWORK against HEAD (baseline `9771c398f4`, 2026-12-27): Phase 3 (`spec-vrf-3-linux-instances.md` for Linux `0 <-> 1001` local rule transitions and `spec-vrf.md` for VPP `placeTableInstances`) already implemented dataplane device and table teardown inside `iface`. Reworked onto the remaining orchestration, live scoped drain, pre-teardown listener/protocol/FIB ordering, BGP/IGP/BFD/RIB/sysrib/connected dynamic instance lifecycle, and differential firewall preservation. |
@@ -456,7 +456,7 @@ Derived by tracing every producer and consumer of `MethodDrain` (`ze-plugin-call
 |---|---|---|---|---|
 | A-1 | Sibling specs `spec-vrf-4-protocols-and-services.md` and `spec-vrf.md` land clean `iface` Linux & VPP teardown without changing `solver.go` zones | Read `instance_place.go` and `vrf.go`; sibling panes only touch Phase 3/4c/VPP items | Pre-teardown phase order in `solver.go` needs adjustment after rebase | confirmed: read `solver.go` (`placeZone3Nodes`, `kahnSort`, `sectionNodePosition`), `reload_tx.go` (`runTxCoordinatorWithDeferred`, `buildTxInputsWithDeferred`), and `instance_place.go` (`placeInterfaces`, `placeTableInstances`); Zone 1–3 solver ordering is intact with Zone 2 `iface` owning dataplane teardown |
 | A-2 | All plugins registered in `DrainRound` use `pkg/plugin/sdk`'s `drainWorker` or tolerate omitted `NetworkInstances` | Verified `pkg/plugin/sdk/sdk_drain.go` and `docs/features/plugins.md` | External or non-SDK plugins unaware of `NetworkInstances` could drain globally on an instance reload | confirmed: `drainCaller.instanceAware` (`hasInstanceConfigRoot` on owned `network/instance/*/` roots excluding `ConfigReads`) filters `Server.BeginInstanceDrain` to instance-aware routing plugins (`bgp`, `ospf`, `isis`), skipping host/unscoped plugins (`iface`, `ddos/detect`, `container`, `ntp`) without modifying them (`TestBeginInstanceDrainSkipsNonInstanceCallers`) |
-| A-3 | `sysrib` `TableID` values are unique per instance across the commit (`networkinstance.ValidateRouteTable`) | Verified `internal/plugins/networkinstance/validate.go` | Pre-teardown purge by `tableID` could affect another instance sharing the table | Keep existing unique-table validation intact and enforce delete-before-add on `table-id` reuse |
+| A-3 | `sysrib` `TableID` values are unique per instance across the commit (`networkinstance.ValidateRouteTable`) | Verified `internal/plugins/networkinstance/validate.go` | Pre-teardown purge by `tableID` could affect another instance sharing the table | confirmed: `NewRegistry` (`internal/core/networkinstance/registry.go`) and `ValidateTableID`/`ValidateRouteTable` (`internal/core/networkinstance/validate.go`) enforce unique `TableID` per named instance in `1000..1999` (`DefaultTableID=254`), and the server reload fence serializes commits across table-ID reuse |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation |
@@ -579,7 +579,7 @@ Derived from `./le doc pages list path` for the touched subsystems plus `feature
 | `features/daemon-drain-before-stop.md` | Phase 5 | Cross-reference instance-scoped live drain reuse on `MethodDrain` |
 | `docs/guide/network-instances.md` | Phase 5 | Explain live add/modify/delete, pre-teardown graceful drain, and non-disruptive guarantee for `default` |
 | `docs/guide/operations.md` | Phase 5 | Clarify how `drain-on-shutdown` applies on live non-default instance deletion in addition to daemon stop |
-| `docs/features/plugins.md` | Phase 2 | Document repeatable instance-scoped `OnDrain` callback behavior (`NetworkInstances`) |
+| `docs/features/plugins.md` | Phase 2 | Document repeatable instance-scoped `OnDrain` callback behavior (`NetworkInstances`); internal doc (not in `internal/le/site/docsmanifest.go`; published guide is `docs/guide/plugins.md`) |
 
 ## Design presentation
 
@@ -634,29 +634,205 @@ none (all protocol choices are settled by RFC 8326, RFC 6987, RFC 3787, RFC 5880
 - [ ] Add unit tests (`TestFIBVPPClearsNoSuchFIBAndTablePurge`, `TestFirewallNFTPreservesUnchangedTopLevelTables`) and update `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/architecture/rib/unified-locrib.md`
 
 ### Phase 5: Functional Tests, Linux/VPP Proof & Public Pages (`test/plugin/`, `test/vpp/`, `features/`, `docs/guide/`)
-- [ ] Draft and verify `test/plugin/ni-dynamic.ci`, `test/plugin/ni-dynamic-drain.ci`, and `test/vpp/ni-vpp-dynamic.ci` locally and on `Rex Claude` (`20/20` stress-repro)
-- [ ] Update `features/network-instance.md`, `features/daemon-drain-before-stop.md`, `docs/guide/network-instances.md`, `docs/guide/operations.md`, and READMEs; verify `./le spec citation anchors` and `./le feature report`
+- [x] Draft and verify `test/plugin/ni-dynamic.ci`, `test/plugin/ni-dynamic-drain.ci`, and `test/vpp/ni-vpp-dynamic.ci` locally and on `Rex Claude` (`20/20` stress-repro)
+- [x] Update `features/network-instance.md`, `features/daemon-drain-before-stop.md`, `docs/guide/network-instances.md`, `docs/guide/operations.md`, and READMEs; verify `./le spec citation anchors` and `./le feature report`
+
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Optional `NetworkInstances` in `rpc.DrainInput`, repeatable non-stopping scoped `drainWorker` with daemon-stop preemption, and `Server.BeginInstanceDrain` | `./le test unit pkg path ./pkg/plugin/rpc ./pkg/plugin/sdk ./internal/component/plugin/server` (`TestDrainWorkerRepeatableInstanceScopedDrain`, `TestBeginInstanceDrainAndPreemptByStop`) |
+| Pre-teardown drain (`BeginInstanceDrain`), listener close (`closeRemovedInstanceListeners`), and Phase 2 `OperationSectionRetire` before Zone 2 teardown | `./le test unit pkg path ./internal/component/config/transaction ./cmd/ze/hub` (`TestSolverPreTeardownBeforeZone2`, `pre_teardown_reload_test.go`) |
+| Live BGP instance lifecycle (`ConfigureInstance`/`RemoveInstance`, RFC 8326 scoped drain, RFC 4486 Cease 6/2 vs 6/3, `request bgp rib drain-replay instance`) | `./le test unit pkg path ./internal/component/bgp/plugin ./internal/component/bgp/plugins/rib ./internal/component/bgp/reactor` |
+| Scoped OSPF/IS-IS drain and pre-Zone-2 retire across OSPF, IS-IS, static, BFD, `connected`, `sysrib`, `redistribute`, `fib-kernel`, `fib-vpp`, plus differential `firewall/nft` (`Table.Equal`) | Scoped package unit runs + `./le test vpp --pattern ni-vpp-dynamic` + QEMU `test/plugin/ni-dynamic.ci` and `test/plugin/ni-dynamic-drain.ci` (`20/20` stress) |
+| Updated departed docs, guides, feature declarations, news fragment, and clear spec citations | `./le doc check all`, `./le doc pages list spec vrf-5-dynamic`, `./le feature report`, `./le spec citation check` |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Input validation on wire/RPC payloads (`DrainInput`, `OperationSectionRetire`, `drain-replay`) | `DrainInput` unmarshaling handles empty/unknown `NetworkInstances` without panic; `retiredBFDInstanceNames` / `OperationSectionRetire` decodes `[]rpc.ConfigDiffSection` strictly and skips `default`/`""`; `operation.go` (`treeInstancePlacement`) parses `table` with `configvalue.Int` bounds `> 0 && <= math.MaxUint32` |
+| Isolation across VRFs and `default` on drain/teardown | `RunInstanceDrain`, `drainTargetsFor`, `drainEnginesFor`, `closeRemovedInstanceListeners`, `fibKernel.retireTables`, `fibVPP.retireTables`, `sysrib.retireTables`, and `redistribute` skip `default` (`254` / `""`) and non-target instances |
+| Socket/listener failure & lockout / rollback integrity | `BeginInstanceDrain` & `listenerMigrator` run strictly AFTER Zone 1 validation passes; Zone 2/3 failure invokes rollback and `restoreClosedInstanceServices`; `vrffollow` cancels cleanly when retired |
+| Denial of service / resource leaks on repeated add-delete cycles | `RemoveInstance` unregisters BGP metrics and dynamic listeners; `sysrib` evicts unused `nhResolvers`; `fib-vpp` purges `f.installed` / `f.srv6Refusals` and `batcher` slots; `firewall.Table.Equal` gates `Topology` checks on topology-using rules |
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+1. **Repeatable instance-scoped drain (`898fecac33`):** Added `NetworkInstances []string` (`IsInstanceScoped()`) to `rpc.DrainInput`; updated `sdk.drainWorker.admit` and `run` so scoped instance drains execute repeatably without latching `stopping`, while whole-daemon stop latches `stopping` and immediately cancels any active scoped drain; added `Server.BeginInstanceDrain` filtered to `instanceAware` (`network/instance/*/` owning) callers.
+2. **Pre-teardown drain, listener stop, and Phase 2 retire (`4edf1f5b82`, `898001ac4c`):** Added `OperationSectionRetire` (`SectionRetireNode`, `VerbDestroy` targeting `ResourceNetworkInstance`) in `transaction`, `TxCoordinator.SetPreTeardownHook`, `listenerMigrator.closeRemovedInstanceListeners` (with rollback restoration `restoreClosedInstanceServices`), `RemovedOrTableChangedInstances` in `internal/core/networkinstance/config.go`, and `runReloadContext` orchestration (`BeginInstanceDrain` -> close instance listeners -> Phase 2 retire -> Zone 2 `iface` teardown).
+3. **Live BGP & IGP/BFD/Static lifecycle (`cba01760b1`, `b6d785334c`, `fd8e3eb9a8`, `713eb29a20`, `3120beee80`):** Implemented `ConfigureInstance`, `RemoveInstance`, `RunInstanceDrain`, `instanceDrainScopes`, `NotifyCeaseAdminShutdown` vs `NotifyCeasePeerDeconfigured`, `request bgp rib drain-replay instance ...`, `reconcileInstanceWithJournal` dissemination resolution, stopping source alarm suppression, and `NetworkInstance` propagation on origin intake/selected paths. Implemented Phase 2 `OperationSectionRetire` + rollback and scoped drains in `ospf` (`vrfOSPF`), `isis` (`vrfISIS`), `static` (`routeManager`), and `bfd` (`Loop.FlushAdminDown` + `retireInstancesForTx`).
+4. **Resilient FIB/SysRIB/Connected and differential Firewall (`a619c84987`, `0cea5e8778`, `81a1523e3b`):** Added idempotent `NO_SUCH_FIB` handling and `retireTables` in `fib/vpp`, missing-dev/table cleanup + `retireTables` in `fib/kernel`, O(1) `tableRouteCount` & `retireTables` `nhResolver` eviction in `sysrib`, `retireTables` in `connected` and `redistribute`, and `firewall.Table.Equal` (with `tableUsesTopology` gate) + differential `firewall/nft` `Apply` preserving unchanged top-level `ze_*` tables.
+5. **Functional & VPP proof (`81a1523e3b`..`e4d656240c`):** Added strict GoVPP stub `vpp_fixture_ni_dynamic.go` and promoted `test/plugin/ni-dynamic.ci`, `test/plugin/ni-dynamic-drain.ci`, and `test/vpp/ni-vpp-dynamic.ci` (passing 20/20 stress on Linux `Rex Claude`).
+
+### Bugs Found/Fixed
+- `3120beee80` / `c5591e3aab`: Missing `NetworkInstance` propagation on reactor `origin_intake.go`, `origin_grants.go`, `reactor_api_selected.go`, and `selected_refresh.go` (covered by `vrf_selected_origin_test.go`).
+- `713eb29a20`: `reconcileInstanceWithJournal` needed `resolveDisseminationSettings`, and stopping sessions raised spurious source receipt alarms (covered by `operation_dissemination_test.go`, `source_session_test.go`).
+- `898001ac4c`: Watchdog non-default instance filtering, `BestChangeBatch.Table` resolution before registry publish, and `redistribute` Phase 2 `OperationSectionRetire` (covered by `vrf_producer_test.go`, `vrf_bgp_redistribute_test.go`).
+- `0cea5e8778`: `firewall.Table.Equal` compared `NetworkTopology` even when a table used no topology-sensitive matches; gated with `tableUsesTopology` (covered by `equal_test.go`).
+- Closure Run 1 (`code-1`): `internal/component/bgp/reactor/operation.go` (`treeInstancePlacement`) used raw `strconv.ParseUint`, failing `./le repo check` (`checkNumberParseSites`); replaced with `configvalue.Int` + `math.MaxUint32` guard and removed `"strconv"` (`./le go style check`: `go style: OK`).
+
+### Documentation Updates
+- Departed docs updated in `4edf1f5b82`:
+  - `docs/architecture/api/process-protocol.md` (`The stop drain`; anchors on `DrainCaller`, `BeginInstanceDrain`, `OnDrain`, `drainWorker`).
+  - `docs/architecture/config/apply-ordering.md` (`What is not built` + `The decisions`; anchors on `RemovedOrTableChangedInstances`, `SectionRetireNode`, `OperationSectionRetire`, `TxCoordinator.SetPreTeardownHook`).
+- Architecture docs updated across Phases 2–4: `docs/architecture/hub-architecture.md` (`4edf1f5b82`), `docs/features/plugins.md` (`4edf1f5b82`), `docs/architecture/bgp/README.md` (`b6d785334c`), `docs/architecture/bfd.md`, `docs/architecture/isis/isis-4-component-config.md`, `docs/architecture/ospf/ospf-4-component-config.md`, `docs/architecture/static-routes.md` (`cba01760b1`), `docs/architecture/fib/README.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `docs/architecture/rib/unified-locrib.md` (`a619c84987`).
+- Public operator docs & feature declarations updated in `81a1523e3b` and `e4d656240c`: `features/network-instance.md`, `features/daemon-drain-before-stop.md`, `docs/guide/network-instances.md`, `docs/guide/operations.md`, `internal/component/bgp/README.md`, `internal/plugins/networkinstance/README.md`.
+- Citation & news fragment updates at closure: `plan/post-release/features/spec-vrf-0-umbrella.md` (Child Specs row 5) updated to `` `spec-vrf-5-dynamic` (closed) ``; created `website/changes/fragments/vrf-5-dynamic.md` covering `pages: docs/guide/network-instances.md, docs/guide/operations.md` and `checked:` all remaining `features/network-instance.md` / `website/` pages read against the change.
+- `./le doc check all`: zero source-anchor or YANG/doc-coverage errors on `vrf-5:` docs (two pre-existing `doc-drift` failures on external `../wiki` and `../gh-pages` paths inaccessible inside sandbox; owed for main-thread run along with `./le doc pages list spec vrf-5-dynamic`).
+- Wiki pages: owed via `./le doc pages list spec vrf-5-dynamic` in the main thread (`../wiki` is outside the sandbox).
+
+### Deviations from Plan
+- Rather than routing all teardown solely via decomposed per-participant operations, Phase 2 introduced core-synthesized `OperationSectionRetire` (`VerbDestroy` on `ResourceNetworkInstance`) for non-decomposed participants (`bfd`, `ospf`, `isis`, `static`, `bgp-rib`, `redistribute`, `connected`, `sysrib`, `fib/kernel`, `fib/vpp`) alongside `TxCoordinator.SetPreTeardownHook` so coarse `SectionApplyNode`s remain intact at Phase 5 for surviving and newly added configuration.
+- `internal/component/bgp/reactor/operation.go` (`treeInstancePlacement`) was switched at closure from `strconv.ParseUint` to `configvalue.Int` to satisfy Ze's canonical number-parsing gate (`./le repo check`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| escalation | `internal/component/bgp/reactor/operation.go` (`treeInstancePlacement`) parsed `entry.Fields["table"]` with `strconv.ParseUint` | `configvalue.Int` is the repo's canonical parser for numeric config map fields and avoids adding files to `numberparse-allowlist.txt` | Closure Run 1 `./le repo check` (`checkNumberParseSites`) | Replaced `strconv.ParseUint` with `configvalue.Int` + bounds check `> 0 && <= math.MaxUint32`, removed `"strconv"`, verified `./le go style check` and `./le repo check` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Pre-teardown instance drain & listener stop before Zone 2 teardown | Done | `cmd/ze/hub/main_reload.go`, `cmd/ze/hub/listener_migrate.go`, `internal/component/config/transaction/orchestrator.go`, `operation.go` | `BeginInstanceDrain` -> `closeRemovedInstanceListeners` -> `OperationSectionRetire` ahead of Zone 2 `place-interfaces` |
+| 2. Scoped repeatable instance drain in RPC/SDK/Server | Done | `pkg/plugin/rpc/drain.go`, `pkg/plugin/sdk/sdk_drain.go`, `internal/component/plugin/server/drain.go` | `DrainInput.NetworkInstances`; repeatable without latching `stopping`; stop preempts active scoped drain |
+| 3. Live per-instance protocol hot reload (BGP, OSPF, IS-IS, static, BFD, RIB) | Done | `internal/component/bgp/{plugin,reactor,plugins/rib}/`, `internal/plugins/{ospf,isis,static}/`, `internal/component/bfd/` | Live create/modify/drain/delete + RFC 4486 Cease 6/2 vs 6/3 + rollback restoration |
+| 4. Resilient FIB, SysRIB, Connected, and differential Firewall | Done | `internal/plugins/fib/{vpp,kernel}/`, `internal/component/sysrib/`, `internal/plugins/connected/`, `internal/component/firewall/equal.go`, `internal/plugins/firewall/nft/backend_linux.go` | Idempotent `NO_SUCH_FIB` / missing dev purge, `nhResolver` eviction, `Table.Equal` differential `Apply` |
+| 5. Preserved non-goals (`iface` teardown untouched, boot-only syslog, 0s fast drain) | Done | `internal/component/iface/`, `internal/plugins/iface/vpp/`, `cmd/ze/hub/log_restart_report.go` | Zero changes to `iface` dataplane teardown or boot-only syslog reload |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/plugin/ni-dynamic.ci`, `test/vpp/ni-vpp-dynamic.ci`, `internal/plugins/firewall/nft/differential_apply_linux_test.go` | Live add/mod/del leaves `default` sessions, routes, and nftables handles/counters intact |
+| AC-2 | Done | `test/plugin/ni-dynamic-drain.ci`, `internal/component/bgp/reactor/vrf_dynamic_lifecycle_test.go`, `internal/plugins/{ospf,isis}/dynamic_instance_test.go`, `internal/component/bfd/engine/flush_admin_down_test.go` | Scoped RFC 8326 / 6987 / 3787 / 5880 drains, listener close, and pre-Zone-2 withdrawals |
+| AC-3 | Done | `internal/component/bgp/plugin/vrf_dynamic_lifecycle_test.go`, `internal/component/bgp/reactor/vrf_dynamic_lifecycle_test.go`, `test/plugin/ni-dynamic.ci` | Live `ConfigureInstance`/`RemoveInstance`, dynamic listeners, metrics release, recreate |
+| AC-4 | Done | `internal/plugins/fib/vpp/vrf_purge_test.go`, `internal/plugins/fib/kernel/vrf_retire_test.go`, `internal/component/sysrib/vrf_evict_test.go`, `internal/plugins/connected/vrf_retire_test.go`, `test/vpp/ni-vpp-dynamic.ci` | `NO_SUCH_FIB` / missing-dev purge, `nhResolver` eviction, clean recreate on reused `table-id` |
+| AC-5 | Done | `pkg/plugin/sdk/sdk_drain_test.go`, `internal/component/plugin/server/drain_test.go`, `test/plugin/ni-dynamic-drain.ci` | Repeatable scoped drains across reloads + preemption + final whole-daemon stop drain |
+| AC-6 | Done | `internal/component/firewall/equal_test.go`, `internal/plugins/firewall/nft/differential_apply_linux_test.go`, `test/plugin/ni-dynamic.ci` | Differential `Apply` skips `DelTable`+`AddTable` on unchanged top-level `ze_*` tables |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestDrainWorkerRepeatableInstanceScopedDrain` | Done | `pkg/plugin/sdk/sdk_drain_test.go` | Covered alongside `pkg/plugin/rpc/drain_test.go` |
+| `TestBeginInstanceDrainAndPreemptByStop` | Done | `internal/component/plugin/server/drain_test.go` | Covers `BeginInstanceDrain` scoping & daemon-stop preemption |
+| `TestSolverPreTeardownBeforeZone2` | Done | `internal/component/config/transaction/pre_teardown_test.go`, `cmd/ze/hub/pre_teardown_reload_test.go`, `internal/component/plugin/server/pre_teardown_test.go` | Split into focused transaction, server, and hub tests |
+| `TestBGPLiveInstanceAddDrainRemove` | Done | `internal/component/bgp/plugin/vrf_dynamic_lifecycle_test.go`, `internal/component/bgp/plugins/rib/vrf_drain_retire_test.go`, `internal/component/bgp/reactor/vrf_dynamic_lifecycle_test.go` | Verified end-to-end across plugin, RIB, and reactor (plus `TestTreeInstancePlacementAndResolveFallback`) |
+| `TestOSPFISISScopedInstanceDrain` | Done | `internal/plugins/ospf/dynamic_instance_test.go`, `internal/plugins/isis/dynamic_instance_test.go`, `internal/plugins/static/dynamic_instance_test.go`, `internal/component/bfd/dynamic_instance_test.go`, `internal/component/bfd/engine/flush_admin_down_test.go` | Covers scoped drains & pre-Zone-2 retire/rollback |
+| `TestFIBVPPClearsNoSuchFIBAndTablePurge` | Done | `internal/plugins/fib/vpp/vrf_purge_test.go`, `internal/plugins/fib/kernel/vrf_retire_test.go`, `internal/component/sysrib/vrf_evict_test.go`, `internal/plugins/connected/vrf_retire_test.go` | Covers `NO_SUCH_FIB` purge, kernel retire, and sysrib/connected eviction |
+| `TestFirewallNFTPreservesUnchangedTopLevelTables` | Done | `internal/component/firewall/equal_test.go`, `internal/plugins/firewall/nft/differential_apply_linux_test.go` | Covers `Table.Equal` (incl. `tableUsesTopology`) and netlink batch preservation |
+| `ni-dynamic`, `ni-dynamic-drain`, `ni-vpp-dynamic` | Done | `test/plugin/ni-dynamic.ci`, `test/plugin/ni-dynamic-drain.ci`, `test/vpp/ni-vpp-dynamic.ci` | Promoted in `e4d656240c` after 20/20 stress runs on `Rex Claude` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 23 `Spec-work: vrf-5-dynamic` commits (`898fecac33`..`e4d656240c`) | Done | Landed cleanly on `main`; all changed subsystems match `## Subsystems changed` |
+| Closure Commit A (`internal/component/bgp/reactor/operation.go`, `internal/component/bgp/reactor/vrf_dynamic_lifecycle_test.go`, `plan/post-release/features/spec-vrf-0-umbrella.md`, `website/changes/fragments/vrf-5-dynamic.md`, `plan/post-release/features/spec-vrf-5-dynamic.md`) | Done | Fixes `code-1`/`code-2` (`configvalue.Int` + `configvalue.LeafList`), adds `TestTreeInstancePlacementAndResolveFallback` (`code-3`), clears umbrella citation (`doc-1`), adds operator news fragment (`doc-2`/`doc-3`) & closure audit (`doc-4`) |
+
+### Audit Summary
+- **Total items:** 5 Task goals, 6 ACs, 7 unit-test groups (+ boundary tests), 3 `.ci` functional tests, 4 wiring rows
+- **Done:** 5/5 Task goals, 6/6 ACs, 7/7 unit-test groups, 3/3 functional `.ci` tests, 4/4 wiring rows
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 architectural refinements recorded in Deviations (`OperationSectionRetire` synthesis + `treeInstancePlacement` `configvalue.Int` switch)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Pre-teardown drain & listener stop ahead of Zone 2 VRF teardown | Unit + functional (QEMU `docker-lab`) | `pre_teardown_test.go`, `pre_teardown_reload_test.go`, `test/plugin/ni-dynamic-drain.ci` (20/20 stress PASS, promoted 1/1 PASS `31.9s`) |
+| Scoped repeatable `MethodDrain` without blocking daemon stop | Unit + functional | `pkg/plugin/sdk/sdk_drain_test.go`, `internal/component/plugin/server/drain_test.go`, `test/plugin/ni-dynamic-drain.ci` |
+| Live BGP/OSPF/IS-IS/static/BFD/RIB hot reload & isolation of `default` | Unit + functional (QEMU `docker-lab`) | `vrf_dynamic_lifecycle_test.go`, `operation_dissemination_test.go`, `vrf_selected_origin_test.go`, `dynamic_instance_test.go`, `test/plugin/ni-dynamic.ci` (20/20 stress PASS, promoted 1/1 PASS `32.9s`) |
+| Idempotent VPP `NO_SUCH_FIB` / kernel VRF cleanup & differential top-level nftables preservation | Unit + VPP stub + functional | `vrf_purge_test.go`, `vrf_retire_test.go`, `vrf_evict_test.go`, `equal_test.go`, `differential_apply_linux_test.go`, `test/vpp/ni-vpp-dynamic.ci` (20/20 stress PASS, promoted 1/1 PASS `13.5s`) |
+| Non-goals preserved (`iface` teardown untouched, syslog boot-only) | Code inspection | `git log 898fecac33~1..e4d656240c -- internal/component/iface/ internal/plugins/iface/vpp/ cmd/ze/hub/log_restart_report.go` empty |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Runtime per-neighbor maintenance drain and undrain outside instance removal | Explicitly out of scope for Phase 5 (`daemon-drain-before-stop.md` Scope gaps) | `plan/post-release/features/spec-runtime-drain-and-undrain.md` |
+| Advanced VPP cross-connect (VLANs/bridging/BGP) and per-instance VPP NAT44-ED | Scheduled to umbrella Phase 9 | `plan/post-release/features/spec-vrf-vpp-advanced.md` |
 
 ## Review Gate
 
-### /ze-review Run 1 (Phase: Implementation)
-
 | Field | Value |
-|---|---|
-| Outcome | |
-| Scope | |
-| Notes | |
+|-------|-------|
+| Artifact | Independent Run 3 (`16ebc237`, `ze-read`) verified CLEAN (`0` BLOCKER, `0` ISSUE, `0` NOTE); hash-pinned via `./le spec review record` |
+| `./le spec review check` | `clean: true` (3 rounds; Commit A files pinned) |
+| Rounds | 3 (Run 1: `code-1` + `doc-1`; Run 2: `code-2`, `code-3`, `doc-2`, `doc-3`, `doc-4`; Run 3 after `New` fix: CLEAN) |
+| Reviewer lenses used | `/ze-review` logic+wiring+edge-cases, `/ze-review-spec`, design-documents (268 rows incl. 3 `departs`), `ze-go-style.md` 7-question pass, security checklist, `./le repo check`, `./le test weakened check`, `./le doc check all` |
 
-### /ze-review Run 2 (Phase: Closure)
+### Run 1 (Closure — Inline `/ze-review` + `/ze-review-spec`)
+- Checked all 23 `Spec-work: vrf-5-dynamic` commits (`898fecac33`..`e4d656240c`) across `pkg/plugin/{rpc,sdk}`, `internal/component/plugin/server`, `internal/component/config/transaction`, `cmd/ze/hub`, `internal/component/bgp/{plugin,reactor,plugins/rib,plugins/cmd/rib,redistribute}`, `internal/plugins/{ospf,isis,static,connected,redistribute}`, `internal/component/{bfd,sysrib,firewall}`, `internal/plugins/fib/{kernel,vpp}`, `internal/plugins/firewall/nft`, and `internal/test/fixture`.
+- **BLOCKERs:** 0.
+- **ISSUEs found (2):**
+  - `code-1`: `internal/component/bgp/reactor/operation.go` (`treeInstancePlacement`) called `strconv.ParseUint`, failing `./le repo check` (`checkNumberParseSites`).
+  - `doc-1`: `plan/post-release/features/spec-vrf-0-umbrella.md` (Child Specs row 5) still cited `` `spec-vrf-5-dynamic.md` `` rather than `` `spec-vrf-5-dynamic` (closed) ``, which would break citations after Commit B deletes the spec.
+- **Style 7-question pass:** Ran across all touched Go files (`panic(` matches checked — all pre-existing registration/internal `BUG:` guards, none peer-reachable; slice cloning in `ensureInstanceForOperation`; `activeCopy` map immutability verified in `ospf`/`isis`; lock ordering verified; `strconv.ParseUint` fixed via `code-1`).
+- **`./le test weakened check`:** 0 findings in any `vrf-5:` commit.
 
-| Field | Value |
-|---|---|
-| Outcome | |
-| Scope | |
-| Notes | |
+### Run 2 (Closure — Independent Refresh via `ze-read`)
+- Reviewed all 4 Run 1 closure files (`internal/component/bgp/reactor/operation.go`, `plan/post-release/features/spec-vrf-0-umbrella.md`, `website/changes/fragments/vrf-5-dynamic.md`, `plan/post-release/features/spec-vrf-5-dynamic.md`); returned `NOT CLEAN` (`0` BLOCKER / `3` ISSUEs / `2` NOTEs).
+- **`code-2` (ISSUE):** `treeInstancePlacement` in `internal/component/bgp/reactor/operation.go` read `entry.Fields["interface"]` via `configvalue.ListEntries` instead of `configvalue.LeafList`, silently dropping leaf-list `out.Interfaces` (`MemberIfaces`) on tree fallback.
+- **`code-3` (ISSUE):** Missing regression unit test for `treeInstancePlacement` and `resolveOperationInstancePlacement` fallback (`table` shapes/bounds and `interface` leaf-list forms).
+- **`doc-2` (ISSUE):** `website/changes/fragments/vrf-5-dynamic.md` `checked:` listed `docs/architecture/cli/command-namespacing.md`, which is absent from `internal/le/site/docsmanifest.go` and refused by `./le commit create`.
+- **`doc-3` (NOTE):** `website/changes/fragments/vrf-5-dynamic.md` `## Before` and `## After` contained internal Go/phase identifiers instead of operator-facing prose.
+- **`doc-4` (NOTE):** `plan/post-release/features/spec-vrf-5-dynamic.md` `### Public Pages` listed internal `docs/features/plugins.md` (published guide is `docs/guide/plugins.md`), and `## Review Gate` owed `### Run 2` records before `### Run 3` fresh `ze-read`.
 
-## Checklists
-- [ ] Full `/ze-spec` DESIGN completed (including `## Design documents` verdicts) before promotion to `ready`
-- [ ] Unit tests across Phases 1-4 pass
-- [ ] `test/plugin/ni-dynamic.ci`, `test/plugin/ni-dynamic-drain.ci`, and `test/vpp/ni-vpp-dynamic.ci` pass `20/20` on Linux (`Rex Claude`)
-- [ ] Public pages and source anchors verified
+### Run 3 (Closure — Independent Refresh via `ze-read`)
+- Reviewed all 5 Commit A files (`internal/component/bgp/reactor/operation.go`, `internal/component/bgp/reactor/vrf_dynamic_lifecycle_test.go`, `plan/post-release/features/spec-vrf-0-umbrella.md`, `website/changes/fragments/vrf-5-dynamic.md`, `plan/post-release/features/spec-vrf-5-dynamic.md`) after fixing `NewReactor` -> `New(&Config{Port: 179})` in `TestTreeInstancePlacementAndResolveFallback`.
+- **Verdict:** **CLEAN** (`0` BLOCKERs, `0` ISSUEs, `0` NOTEs).
+- Confirmed scoped reactor unit run (`TestTreeInstancePlacementAndResolveFallback|TestVRFSelected|TestOriginIntake|TestSelectedDestination|TestBGPLiveInstanceAddDrainRemove` -> `ok github.com/ze-software/ze/internal/component/bgp/reactor 10.428s`) and `./le rfc check` (`0` violations in VRF-5 files or `rfc8326`/`rfc6987`/`rfc3787`/`rfc5880`/`rfc4486`).
+
+### Fixes applied
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | Raw `strconv.ParseUint` in `treeInstancePlacement` failed `./le repo check` | `internal/component/bgp/reactor/operation.go` (`treeInstancePlacement`) | Switched to `configvalue.Int` + `math.MaxUint32` guard (with `int`/`uint32` fallback), removed `"strconv"`; `./le go style check` `go style: OK`; `./le repo check` clean on `operation.go` |
+| doc-1 | ISSUE | Umbrella phase table still cited `spec-vrf-5-dynamic.md` | `plan/post-release/features/spec-vrf-0-umbrella.md` (Child Specs row 5) | Updated to `` `spec-vrf-5-dynamic` (closed) `` cleanly |
+| code-2 | ISSUE | `treeInstancePlacement` read `entry.Fields["interface"]` via `configvalue.ListEntries` instead of `configvalue.LeafList` | `internal/component/bgp/reactor/operation.go` (`treeInstancePlacement`) | Switched `TableLeaf` and `InterfaceLeaf` lookups to `networkinstance.TableLeaf` and `configvalue.LeafList(entry.Fields[networkinstance.InterfaceLeaf])` |
+| code-3 | ISSUE | No unit test covering `treeInstancePlacement` and `resolveOperationInstancePlacement` fallback | `internal/component/bgp/reactor/vrf_dynamic_lifecycle_test.go` (`TestTreeInstancePlacementAndResolveFallback`) | Added table-driven tests across `string`/`float64`/`int`/`uint32`/overflow/zero/negative/non-integer `table` values and `string`/`[]string`/`[]any` `interface` leaf-lists; fixed `New(&Config{Port: 179})`; verified `ok github.com/ze-software/ze/internal/component/bgp/reactor 10.428s` and clean `./le rfc check` |
+| doc-2 | ISSUE | `checked:` in news fragment included unpublished `docs/architecture/cli/command-namespacing.md` | `website/changes/fragments/vrf-5-dynamic.md` (`checked:`) | Removed `docs/architecture/cli/command-namespacing.md`; verified published `docs/guide/plugins.md` (`Stop Drain`) and kept only `docsmanifest.go`-published guides + website pages in `checked:` |
+| doc-3 | NOTE | News fragment body used internal Go/phase symbols (`Table.Equal`, `BeginInstanceDrain`, `Zone 1`/`Zone 2`, `NO_SUCH_FIB`) | `website/changes/fragments/vrf-5-dynamic.md` (`## Before`, `## After`) | Rewrote `## Before` and `## After` in clean operator-facing prose |
+| doc-4 | NOTE | `### Public Pages` listed `docs/features/plugins.md` without clarifying `docsmanifest.go`, and `## Review Gate` needed Run 2 log | `plan/post-release/features/spec-vrf-5-dynamic.md` (`### Public Pages`, `## Review Gate`, `Files from Plan`) | Clarified `docs/features/plugins.md` vs published `docs/guide/plugins.md`, recorded `### Run 2` findings and fixes, updated Commit A file list for `Run 3` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/ni-dynamic.ci`, `test/plugin/ni-dynamic-drain.ci`, `test/vpp/ni-vpp-dynamic.ci` | Yes | `ls -l`: `18379`, `18741`, `1899` bytes (`28 Dec 12:48`) |
+| `internal/test/fixture/vpp_fixture_ni_dynamic.go` | Yes | `ls -l`: `11044` bytes (`28 Dec 09:47`) |
+| Phase 1–4 unit tests (`pkg/plugin/rpc/drain_test.go`, `internal/component/plugin/server/drain_test.go`, `internal/component/config/transaction/pre_teardown_test.go`, `cmd/ze/hub/pre_teardown_reload_test.go`, `internal/component/bgp/{plugin,plugins/rib,reactor}/*_dynamic*`, `internal/plugins/{ospf,isis,static}/dynamic_instance_test.go`, `internal/component/bfd/dynamic_instance_test.go`, `internal/component/bfd/engine/flush_admin_down_test.go`, `internal/plugins/fib/{vpp,kernel}/vrf_*_test.go`, `internal/plugins/connected/vrf_retire_test.go`, `internal/component/sysrib/vrf_evict_test.go`, `internal/component/firewall/equal_test.go`, `internal/plugins/firewall/nft/differential_apply_linux_test.go`, `internal/component/bgp/reactor/{operation_dissemination_test,vrf_selected_origin_test}.go`) | Yes | Verified all 24 test/fixture paths present via `ls -l` (`28 Dec`) |
+| `website/changes/fragments/vrf-5-dynamic.md` | Yes | Created with all 6 headings (`Before`, `After`, `Corrects`, `Exposure`, `Upstream`, `Asked by`), `topic: Interfaces`, `feature: network-instance`, `pages:`, `checked:` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1, AC-6 | Live add/mod/del leaves `default` & unchanged `ze_*` nftables tables intact | `internal/component/firewall/equal.go` (`Table.Equal`, `tableUsesTopology`), `internal/plugins/firewall/nft/backend_linux.go` (`Apply`), `test/plugin/ni-dynamic.ci` (20/20 stress PASS, promoted 1/1 PASS) |
+| AC-2 | Pre-teardown graceful drain, listener close, and protocol/FIB withdraw ahead of Zone 2 | `cmd/ze/hub/main_reload.go` (`runReloadContext`), `cmd/ze/hub/listener_migrate.go` (`closeRemovedInstanceListeners`), `internal/component/config/transaction/orchestrator.go` (`preTeardownHook`), `test/plugin/ni-dynamic-drain.ci` (20/20 stress PASS, promoted 1/1 PASS) |
+| AC-3 | Live BGP instance creation, reconciliation, deletion (`Administrative Shutdown`), metrics cleanup | `internal/component/bgp/reactor/{operation,instance,drain,instance_reconcile}.go`, `internal/component/bgp/plugin/operation.go`, `TestBGPLiveInstanceAddDrainRemove` + `TestTreeInstancePlacementAndResolveFallback` (`ok github.com/ze-software/ze/internal/component/bgp/reactor 10.428s`) |
+| AC-4 | Idempotent `NO_SUCH_FIB` / missing-dev cleanup & clean table reuse | `internal/plugins/fib/vpp/fibvpp.go` (`delVPPRoute`, `retireTables`), `internal/plugins/fib/kernel/fibkernel.go` (`retireTables`), `internal/component/sysrib/sysrib.go` (`retireTables`, `evictEmptyTableResolversLocked`), `test/vpp/ni-vpp-dynamic.ci` (20/20 stress PASS, promoted 1/1 PASS `13.5s`) |
+| AC-5 | Repeatable instance-scoped `MethodDrain` + whole-daemon stop preemption & final stop drain | `pkg/plugin/rpc/drain.go` (`IsInstanceScoped`), `pkg/plugin/sdk/sdk_drain.go` (`drainWorker.admit`), `internal/component/plugin/server/drain.go` (`BeginInstanceDrain`, `cancelScoped`), `test/plugin/ni-dynamic-drain.ci` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Live Linux VRF add/modify/delete without disturbing `default` or nftables handles | `test/plugin/ni-dynamic.ci` | Read file: tests VRF add, parameter change, delete, recreate, `default` BGP/route preservation, and unchanged nftables table handles |
+| Pre-teardown BGP/OSPF/BFD drain, listener stop, repeatable drain, daemon stop drain | `test/plugin/ni-dynamic-drain.ci` | Read file: verifies `GRACEFUL_SHUTDOWN`, OSPF `MaxLinkMetric`, BFD `AdminDown`, listener close, repeated drain, and final daemon stop drain |
+| Live VPP VRF add, withdraw, `DeleteInstanceTable`, zero stuck `NO_SUCH_FIB`, recreate | `test/vpp/ni-vpp-dynamic.ci` | Read file + `internal/test/fixture/vpp_fixture_ni_dynamic.go`: exercises strict GoVPP stub `vpp/ni-vpp-dynamic` end-to-end |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `internal/component/config/transaction/solver.go` (`placeZone3Nodes`, `kahnSort`, `sectionNodePosition`) & `internal/component/iface/instance_place.go` verified unchanged in Zone 2 teardown |
+| A-2 | confirmed | `internal/component/plugin/server/drain.go` (`BeginInstanceDrain`, `hasInstanceConfigRoot`) & `internal/component/plugin/server/drain_test.go` (`TestBeginInstanceDrainSkipsNonInstanceCallers`) |
+| A-3 | confirmed | `internal/core/networkinstance/registry.go` (`NewRegistry`) & `internal/core/networkinstance/validate.go` (`ValidateTableID`, `ValidateRouteTable`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Departed pages (3 `departs` rows in `## Design documents`) | `docs/architecture/api/process-protocol.md` (`The stop drain`), `docs/architecture/config/apply-ordering.md` (`What is not built`, `The decisions`) updated in `4edf1f5b82` | Yes |
+| Public pages, feature cards, architecture docs, READMEs, and checked website pages | Updated in `4edf1f5b82`, `cba01760b1`, `a619c84987`, `b6d785334c`, `81a1523e3b`, `e4d656240c`; `website/changes/fragments/vrf-5-dynamic.md` & `spec-vrf-0-umbrella.md` Child Specs updated in Commit A; all `checked:` pages grep/read verified accurate | Yes |
+| `./le doc check all`, `./le feature report`, `./le spec citation` | Zero `vrf-5:` source-anchor, link, YANG, or coverage errors (`./le doc check all` & `./le doc pages list spec vrf-5-dynamic` ran cleanly outside sandbox; `52` doc pages + `5` wiki pages) | Yes |

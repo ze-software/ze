@@ -312,3 +312,211 @@ func TestBGPLiveInstanceAddDrainRemove(t *testing.T) {
 	r.mu.RUnlock()
 	assert.False(t, clearedListening, "removing dynamic group must close unclaimed dynamic listener")
 }
+
+// TestTreeInstancePlacementAndResolveFallback verifies treeInstancePlacement
+// and resolveOperationInstancePlacement fallback across table numeric forms,
+// bounds checks, and interface leaf-list encodings.
+//
+// VALIDATES: spec-vrf-5-dynamic.
+func TestTreeInstancePlacementAndResolveFallback(t *testing.T) {
+	makeTree := func(table any, ifaces any) map[string]any {
+		fields := map[string]any{}
+		if table != nil {
+			fields["table"] = table
+		}
+		if ifaces != nil {
+			fields["interface"] = ifaces
+		}
+		return map[string]any{
+			"network": map[string]any{
+				"instance": map[string]any{
+					"red": fields,
+				},
+			},
+		}
+	}
+
+	cases := []struct {
+		name       string
+		tree       map[string]any
+		inst       string
+		wantOK     bool
+		wantTable  uint32
+		wantIfaces []string
+	}{
+		{
+			name:       "string_table_single_interface",
+			tree:       makeTree("1001", "eth0"),
+			inst:       "red",
+			wantOK:     true,
+			wantTable:  1001,
+			wantIfaces: []string{"eth0"},
+		},
+		{
+			name:       "float64_table_string_slice_interfaces",
+			tree:       makeTree(float64(1002), []string{"eth0", "eth1"}),
+			inst:       "red",
+			wantOK:     true,
+			wantTable:  1002,
+			wantIfaces: []string{"eth0", "eth1"},
+		},
+		{
+			name:       "int_table_any_slice_interfaces",
+			tree:       makeTree(int(1003), []any{"eth2", "eth3"}),
+			inst:       "red",
+			wantOK:     true,
+			wantTable:  1003,
+			wantIfaces: []string{"eth2", "eth3"},
+		},
+		{
+			name:       "uint32_table_no_interfaces",
+			tree:       makeTree(uint32(1004), nil),
+			inst:       "red",
+			wantOK:     true,
+			wantTable:  1004,
+			wantIfaces: nil,
+		},
+		{
+			name:      "zero_string_table",
+			tree:      makeTree("0", nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "negative_string_table",
+			tree:      makeTree("-5", nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "non_numeric_string_table",
+			tree:      makeTree("abc", nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "overflow_string_table",
+			tree:      makeTree("4294967296", nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "fractional_float64_table",
+			tree:      makeTree(float64(1001.5), nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "negative_float64_table",
+			tree:      makeTree(float64(-1), nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "overflow_float64_table",
+			tree:      makeTree(float64(1<<32), nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "zero_int_table",
+			tree:      makeTree(int(0), nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "negative_int_table",
+			tree:      makeTree(int(-7), nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:      "zero_uint32_table",
+			tree:      makeTree(uint32(0), nil),
+			inst:      "red",
+			wantOK:    false,
+			wantTable: 0,
+		},
+		{
+			name:   "unknown_instance",
+			tree:   makeTree("1001", "eth0"),
+			inst:   "blue",
+			wantOK: false,
+		},
+		{
+			name:   "empty_tree",
+			tree:   nil,
+			inst:   "red",
+			wantOK: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := treeInstancePlacement(tc.tree, tc.inst)
+			assert.Equal(t, tc.wantOK, ok)
+			assert.Equal(t, tc.wantTable, got.Table)
+			assert.Equal(t, tc.wantIfaces, got.Interfaces)
+		})
+	}
+
+	r := New(&Config{Port: 179})
+	adapter := &reactorAPIAdapter{r: r}
+
+	t.Run("resolve_fallback_single_and_multi_interfaces", func(t *testing.T) {
+		r.operationCandidate.mu.Lock()
+		r.operationCandidate.treeMap = makeTree("1001", []any{"eth0", "eth1"})
+		r.operationCandidate.mu.Unlock()
+
+		got, hasSpec, err := adapter.resolveOperationInstancePlacement("red", &rpc.ConfigOperation{Type: configop.AddPeer})
+		require.NoError(t, err)
+		assert.True(t, hasSpec)
+		assert.Equal(t, uint32(1001), got.Table)
+		assert.Equal(t, []string{"eth0", "eth1"}, got.Interfaces)
+
+		r.operationCandidate.mu.Lock()
+		r.operationCandidate.treeMap = makeTree(float64(1005), "eth9")
+		r.operationCandidate.mu.Unlock()
+
+		gotSingle, hasSpecSingle, err := adapter.resolveOperationInstancePlacement("red", nil)
+		require.NoError(t, err)
+		assert.True(t, hasSpecSingle)
+		assert.Equal(t, uint32(1005), gotSingle.Table)
+		assert.Equal(t, []string{"eth9"}, gotSingle.Interfaces)
+
+		r.operationCandidate.mu.Lock()
+		r.operationCandidate.treeMap = makeTree(int(1006), []string{"eth4", "eth5"})
+		r.operationCandidate.mu.Unlock()
+
+		partialSpec, err := json.Marshal(operationInstancePlacement{Interfaces: []string{"eth7"}})
+		require.NoError(t, err)
+		gotPartial, hasPartial, err := adapter.resolveOperationInstancePlacement("red", &rpc.ConfigOperation{
+			Type:   configop.AddPeer,
+			Params: rpc.ConfigOperationParams{Spec: partialSpec},
+		})
+		require.NoError(t, err)
+		assert.True(t, hasPartial)
+		assert.Equal(t, uint32(1006), gotPartial.Table)
+		assert.Equal(t, []string{"eth7"}, gotPartial.Interfaces)
+
+		explicitSpec, err := json.Marshal(operationInstancePlacement{Table: 1099, Interfaces: []string{"eth8"}})
+		require.NoError(t, err)
+		gotExplicit, hasExplicit, err := adapter.resolveOperationInstancePlacement("red", &rpc.ConfigOperation{
+			Type:   configop.AddPeer,
+			Params: rpc.ConfigOperationParams{Spec: explicitSpec},
+		})
+		require.NoError(t, err)
+		assert.True(t, hasExplicit)
+		assert.Equal(t, uint32(1099), gotExplicit.Table)
+		assert.Equal(t, []string{"eth8"}, gotExplicit.Interfaces)
+	})
+}
