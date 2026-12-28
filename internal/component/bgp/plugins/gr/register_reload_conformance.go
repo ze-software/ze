@@ -9,9 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,23 +32,39 @@ func init() {
 }
 
 func grConformanceTrees() (treeA, treeB map[string]any) {
+	const (
+		localIP   = "127.0.0.1"
+		asNum     = "65000"
+		capKey    = "capability"
+		grKey     = "graceful-restart"
+		shortKey  = "short-lived"
+		rtKey     = "restart-time"
+		peerNode  = "peer"
+		connNode  = "connection"
+		sessNode  = "session"
+		asnNode   = "asn"
+		localKey  = "local"
+		remoteKey = "remote"
+		ipKey     = "ip"
+	)
 	treeA = map[string]any{
 		configRootBGP: map[string]any{
-			"session": map[string]any{
-				"asn": map[string]any{"local": "65000"},
+			sessNode: map[string]any{
+				asnNode: map[string]any{localKey: asNum},
 			},
-			"peer": map[string]any{
+			peerNode: map[string]any{
 				"edge1": map[string]any{
-					"connection": map[string]any{
-						"local":  map[string]any{"ip": "127.0.0.1"},
-						"remote": map[string]any{"ip": "192.0.2.1"},
+					connNode: map[string]any{
+						localKey:  map[string]any{ipKey: localIP},
+						remoteKey: map[string]any{ipKey: "192.0.2.1"},
 					},
-					"session": map[string]any{
-						"asn":                  map[string]any{"remote": "65000"},
-						"advertise-llgr-stale": advertiseStaleEnable,
-					},
-					"graceful-restart": map[string]any{
-						"short-lived": map[string]any{"restart-time": "120"},
+					sessNode: map[string]any{
+						asnNode: map[string]any{remoteKey: asNum},
+						capKey: map[string]any{
+							grKey: map[string]any{
+								shortKey: map[string]any{rtKey: "120"},
+							},
+						},
 					},
 				},
 			},
@@ -56,21 +72,22 @@ func grConformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRootBGP: map[string]any{
-			"session": map[string]any{
-				"asn": map[string]any{"local": "65000"},
+			sessNode: map[string]any{
+				asnNode: map[string]any{localKey: asNum},
 			},
-			"peer": map[string]any{
+			peerNode: map[string]any{
 				"edge2": map[string]any{
-					"connection": map[string]any{
-						"local":  map[string]any{"ip": "127.0.0.1"},
-						"remote": map[string]any{"ip": "192.0.2.2"},
+					connNode: map[string]any{
+						localKey:  map[string]any{ipKey: localIP},
+						remoteKey: map[string]any{ipKey: "192.0.2.2"},
 					},
-					"session": map[string]any{
-						"asn":                  map[string]any{"remote": "65000"},
-						"advertise-llgr-stale": advertiseStaleEnable,
-					},
-					"graceful-restart": map[string]any{
-						"short-lived": map[string]any{"restart-time": "240"},
+					sessNode: map[string]any{
+						asnNode: map[string]any{remoteKey: asNum},
+						capKey: map[string]any{
+							grKey: map[string]any{
+								shortKey: map[string]any{rtKey: "240"},
+							},
+						},
 					},
 				},
 			},
@@ -80,16 +97,17 @@ func grConformanceTrees() (treeA, treeB map[string]any) {
 }
 
 type grConformanceHarness struct {
-	mu        sync.Mutex
-	started   bool
-	closed    bool
-	prevState *egressFilterState
-	mux       *rpc.MuxConn
-	bridge    *rpc.DirectBridge
-	engineEnd net.Conn
-	pluginEnd net.Conn
-	exited    chan int
-	txSeq     int
+	mu           sync.Mutex
+	started      bool
+	closed       bool
+	prevState    *egressFilterState
+	declaredCaps []rpc.CapabilityDecl
+	mux          *rpc.MuxConn
+	bridge       *rpc.DirectBridge
+	engineEnd    net.Conn
+	pluginEnd    net.Conn
+	exited       chan int
+	txSeq        int
 }
 
 func newGRConformanceHarness() (registry.ReloadConformanceHarness, error) {
@@ -102,50 +120,32 @@ func (h *grConformanceHarness) Apply(ctx context.Context, tree map[string]any) e
 	if h.closed {
 		return errors.New("bgp-gr conformance harness is closed")
 	}
-	if !h.started {
-		return h.startLocked(ctx, tree)
+	if h.started {
+		return h.reloadLocked(ctx, tree)
 	}
-	return h.reloadLocked(ctx, tree)
+	return h.startLocked(ctx, tree)
 }
 
 func (h *grConformanceHarness) Observe(_ context.Context) (any, error) {
-	state := egressState.Load()
-	if state == nil {
+	if egressState.Load() == nil {
 		return nil, errors.New("bgp-gr conformance harness: egress state is not installed")
 	}
-	if state.staleAdvertising == nil {
-		return nil, errors.New("bgp-gr conformance harness: advertise-llgr-stale state is not initialized")
+	h.mu.Lock()
+	caps := slices.Clone(h.declaredCaps)
+	h.mu.Unlock()
+	if len(caps) == 0 {
+		return nil, errors.New("bgp-gr conformance harness: no capabilities declared")
 	}
-	settings := state.staleAdvertising.settings.Load()
-	if settings == nil {
-		return nil, errors.New("bgp-gr conformance harness: advertise-llgr-stale settings are not published")
+	observed := make([]string, 0, len(caps))
+	for i := range caps {
+		c := &caps[i]
+		peers := slices.Clone(c.Peers)
+		slices.Sort(peers)
+		var tb textbuf.Buffer
+		tb.Str(c.NetworkInstance).Byte('|').Int(int64(c.Code)).Byte('|').Str(string(c.Encoding)).Byte('|').Str(c.Payload).Byte('|').Str(strings.Join(peers, ","))
+		observed = append(observed, tb.String())
 	}
-	var observed []string
-	for _, inst := range slices.Sorted(maps.Keys(*settings)) {
-		peers := (*settings)[inst]
-		keys := make([]string, 0, len(peers))
-		for k := range peers {
-			keys = append(keys, k.ID)
-		}
-		slices.Sort(keys)
-		for _, id := range keys {
-			var found bool
-			var val bool
-			for k, v := range peers {
-				if k.ID == id {
-					found = true
-					val = v
-					break
-				}
-			}
-			if !found {
-				continue
-			}
-			var tb textbuf.Buffer
-			tb.Str(inst).Byte('|').Str(id).Byte('=').Bool(val)
-			observed = append(observed, tb.String())
-		}
-	}
+	slices.Sort(observed)
 	return observed, nil
 }
 
@@ -242,7 +242,7 @@ func (h *grConformanceHarness) startLocked(ctx context.Context, tree map[string]
 	if _, err := mux.CallRPC(ctx, "ze-plugin-callback:configure", &rpc.ConfigureInput{Sections: sections}); err != nil {
 		return fmt.Errorf("bgp-gr conformance: configure: %w", err)
 	}
-	if err := h.expectAndAnswer(ctx, mux, "ze-plugin-engine:declare-capabilities", nil); err != nil {
+	if err := h.expectAndAnswerCaps(ctx, mux); err != nil {
 		return err
 	}
 	if _, err := mux.CallRPC(ctx, "ze-plugin-callback:share-registry", &rpc.ShareRegistryInput{Commands: []rpc.RegistryCommand{}}); err != nil {
@@ -299,7 +299,30 @@ func (h *grConformanceHarness) reloadLocked(ctx context.Context, tree map[string
 	if _, err := h.callBridge(ctx, "ze-plugin-callback:config-committed", map[string]string{"transaction-id": txID}); err != nil {
 		return fmt.Errorf("bgp-gr conformance: config-committed: %w", err)
 	}
+	if verifyOut.Capabilities != nil {
+		h.declaredCaps = slices.Clone(verifyOut.Capabilities.Capabilities)
+	}
 	return nil
+}
+
+func (h *grConformanceHarness) expectAndAnswerCaps(ctx context.Context, mux *rpc.MuxConn) error {
+	select {
+	case req, ok := <-mux.Requests():
+		if !ok {
+			return errors.New("bgp-gr conformance: closed before ze-plugin-engine:declare-capabilities")
+		}
+		if req.Method != "ze-plugin-engine:declare-capabilities" {
+			return fmt.Errorf("bgp-gr conformance: got %s, want ze-plugin-engine:declare-capabilities", req.Method)
+		}
+		var decl rpc.DeclareCapabilitiesInput
+		if err := json.Unmarshal(req.Params, &decl); err != nil {
+			return fmt.Errorf("bgp-gr conformance: decode declare-capabilities: %w", err)
+		}
+		h.declaredCaps = slices.Clone(decl.Capabilities)
+		return mux.SendOK(ctx, req.ID)
+	case <-ctx.Done():
+		return fmt.Errorf("bgp-gr conformance: waiting for ze-plugin-engine:declare-capabilities: %w", ctx.Err())
+	}
 }
 
 func (h *grConformanceHarness) callBridge(ctx context.Context, method string, params any) (json.RawMessage, error) {
