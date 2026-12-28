@@ -52,7 +52,9 @@ func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.Stored
 			return false, err
 		}
 		rr.withdrawalMu.Lock()
-		revision, afterMsgID := state.inventoryRevision, state.processedMsgID
+		rr.mu.RLock()
+		revision, afterMsgID := state.inventoryRevision, state.progressFloorLocked()
+		rr.mu.RUnlock()
 		member := rr.storedMemberLocked(route)
 		rr.withdrawalMu.Unlock()
 		if !route.Withdraw {
@@ -615,7 +617,7 @@ func (rr *routeReflector) collectRROfferCandidatesLocked(destOwner uint64, destC
 			retained:  retained,
 			inFlux:    inFlux,
 			invRev:    actor.inventoryRevision,
-			processed: actor.processedMsgID,
+			processed: actor.progressFloorLocked(),
 		})
 	}
 	slices.SortFunc(candidates, compareRROfferCandidate)

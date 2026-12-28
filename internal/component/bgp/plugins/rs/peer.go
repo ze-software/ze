@@ -146,6 +146,25 @@ type PeerState struct {
 	discards discardReports
 }
 
+// progressFloorLocked is the source UPDATE a store must have applied before it
+// judges a route of this source. A source whose session ended owes none: the
+// receive store tracks the progress of live sources alone and refuses a floor of
+// an ended one, and the route a graceful restart retained is judged by its own
+// message ID and by this plugin's exact membership. Zero asks for no floor.
+// Caller MUST hold withdrawalMu, then mu.
+func (p *PeerState) progressFloorLocked() uint64 {
+	if !p.Up {
+		return 0
+	}
+	if p.downPending {
+		return 0
+	}
+	if p.downApplied {
+		return 0
+	}
+	return p.processedMsgID
+}
+
 // updateTarget reports whether this established actor can be an UPDATE target.
 // The caller holds the route server's peer lock.
 func (p *PeerState) updateTarget() bool {

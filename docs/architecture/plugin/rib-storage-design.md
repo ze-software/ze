@@ -5030,6 +5030,14 @@ answers. This is neither eligible nor absent. A caller retries only its current
 query within its existing request context before adopting a cold stored route.
 Missing or mismatched original source identity is an error. A provider without
 an authoritative progress reader refuses a nonzero minimum.
+An ended source is no live source, so a query for its route names no minimum:
+`bgp-rr` and `bgp-rs` send zero once the session is down. The route a graceful
+restart retained is then judged by its own message ID and by the exact
+membership the caller holds.
+<!-- source: internal/component/bgp/plugins/rr/rr.go -- progressFloorLocked -->
+<!-- source: internal/component/bgp/plugins/rs/peer.go -- progressFloorLocked -->
+<!-- test: internal/component/bgp/plugins/rr/ended_source_floor_test.go TestEndedSourceOwesNoReceiveProgress -->
+<!-- test: internal/component/bgp/plugins/rs/ended_source_floor_test.go TestEndedSourceOwesNoReceiveProgress -->
 The mandatory selecting FlowSpec provider has the same whole-request contract:
 `FlowSpecQuery.AfterMsgID` and `FlowSpecAnswer.Pending`. It reads one scalar
 `processedMsgID` on the existing RIB `peerMeta` physical actor, after the whole

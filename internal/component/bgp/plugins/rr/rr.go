@@ -124,6 +124,22 @@ type peerState struct {
 	Capabilities         map[string]bool
 }
 
+// progressFloorLocked is the source UPDATE a store must have applied before it
+// judges a route of this source. A source whose session ended owes none: the
+// receive store tracks the progress of live sources alone and refuses a floor of
+// an ended one, and the route a graceful restart retained is judged by its own
+// message ID and by this plugin's exact membership. Zero asks for no floor.
+// Caller MUST hold withdrawalMu, then mu.
+func (state *peerState) progressFloorLocked() uint64 {
+	if !state.Up {
+		return 0
+	}
+	if state.DownSeen {
+		return 0
+	}
+	return state.processedMsgID
+}
+
 // ownerRouteKey indexes the active physical connection for one (address, owner,
 // route) triple so putWithdrawalLocked resolves prior connections in O(1).
 type ownerRouteKey struct {

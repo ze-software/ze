@@ -1178,7 +1178,7 @@ func (rs *routeServer) collectRSOfferCandidatesLocked(destOwner uint64, fam fami
 			retained:  retained,
 			inFlux:    inFlux,
 			invRev:    actor.inventoryRevision,
-			processed: actor.processedMsgID,
+			processed: actor.progressFloorLocked(),
 		})
 	}
 	slices.SortFunc(candidates, compareRSOfferCandidate)
