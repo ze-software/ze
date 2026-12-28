@@ -67,6 +67,18 @@ func HasPacketSetAddressGroupTarget(node *model.Node) bool {
 	return hasZeExtension(node, "packet-set-address-group-target")
 }
 
+// HasConfigTemplateExtension reports whether node carries ze:config-template,
+// meaning its value is configuration text with placeholders.
+func HasConfigTemplateExtension(node *model.Node) bool {
+	return hasZeExtension(node, "config-template")
+}
+
+// HasNoOverrideExtension reports whether node carries ze:no-override, meaning
+// no configuration override can replace the list or an entry of it.
+func HasNoOverrideExtension(node *model.Node) bool {
+	return hasZeExtension(node, "no-override")
+}
+
 // GetBackendExtension returns ze:backend names in extension order with
 // duplicates removed. It returns nil for an unrestricted node.
 func GetBackendExtension(node *model.Node) []string {

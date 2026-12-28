@@ -148,6 +148,11 @@ func (p *Parser) unclosedList(stop token, name string, items []string) error {
 	members := p.membersToClose(items)
 	var end, problem, why, fix textbuf.Buffer
 	end.Quoted(stop.value)
+	if p.placeholders != nil {
+		// A refusal of a template prints no value (shownValue).
+		members = nil
+		end.Reset().Str(stop.kind.String())
+	}
 	if stop.kind == tokenSemicolon {
 		end.Reset().Str("the end of the statement")
 	}

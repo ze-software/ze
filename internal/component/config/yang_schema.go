@@ -478,6 +478,16 @@ func (b *schemaBuilder) yangToNodeOfAnyOS(cursor yang.Cursor, path string) Node 
 		}
 	}
 
+	// Each mark is a field of one node type, so on any other node, or under a
+	// ze:syntax that builds another type, it would be dropped without a word:
+	// the text would not be checked, or the list would accept an override.
+	if yang.HasConfigTemplateExtension(entry) {
+		b.requirePlainNode(entry, model.NodeLeaf, syntax, path, "ze:config-template requires a leaf")
+	}
+	if yang.HasNoOverrideExtension(entry) {
+		b.requirePlainNode(entry, model.NodeList, syntax, path, "ze:no-override requires a list")
+	}
+
 	// ze:decorate names a display-time decorator, and Decorate is a field on
 	// LeafNode ALONE. Every leaf-list syntax below builds MultiLeafNode,
 	// BracketLeafListNode or ValueOrArrayNode, none of which has that field, and
@@ -529,6 +539,18 @@ func (b *schemaBuilder) yangToNodeOfAnyOS(cursor yang.Cursor, path string) Node 
 		return b.yangToContainer(cursor, path)
 	default:
 		return nil
+	}
+}
+
+// requirePlainNode records requirement as a build error when entry is not of
+// kind, or when it declares a ze:syntax.
+func (b *schemaBuilder) requirePlainNode(entry *model.Node, kind model.NodeKind, syntax, path, requirement string) {
+	if entry.Kind != kind {
+		b.recordSchemaBuildError(entry, fmt.Errorf("at %s: %s", path, requirement))
+		return
+	}
+	if syntax != "" {
+		b.recordSchemaBuildError(entry, fmt.Errorf("at %s: %s with no ze:syntax", path, requirement))
 	}
 }
 
@@ -776,6 +798,12 @@ func (b *schemaBuilder) yangToLeaf(cursor yang.Cursor, path string) *LeafNode {
 	node.Hidden = hasHiddenExtension(entry)
 	node.Ephemeral = hasEphemeralExtension(entry)
 	node.ReplaceWhole = hasReplaceWholeExtension(entry)
+	if yang.HasConfigTemplateExtension(entry) {
+		node.ConfigTemplate = true
+		if node.Type != TypeString {
+			b.recordSchemaBuildError(entry, fmt.Errorf("at %s: ze:config-template requires a string leaf", path))
+		}
+	}
 	node.Decorate = getDecorateExtension(entry)
 	node.ShortHelp = yang.GetHelpExtension(entry.Extensions) // the ze:help summary
 	node.Description = entry.Description                     // the long explanation
@@ -1116,6 +1144,7 @@ func (b *schemaBuilder) yangToList(cursor yang.Cursor, path string) *ListNode {
 	l.Listener = hasListenerExtension(entry)
 	l.Filter = hasFilterExtension(entry)
 	l.ReplaceWhole = hasReplaceWholeExtension(entry)
+	l.NoOverride = yang.HasNoOverrideExtension(entry)
 	l.ShortHelp = yang.GetHelpExtension(entry.Extensions) // the ze:help summary
 	l.Description = entry.Description                     // the long explanation
 	l.Backend = getBackendExtension(entry)

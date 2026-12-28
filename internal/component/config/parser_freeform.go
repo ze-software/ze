@@ -5,7 +5,7 @@
 package config
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -94,7 +94,7 @@ func (p *Parser) parseFreeform(tree *Tree, name string) error {
 	}
 
 	if err := tree.MergeContainer(name, child, nil); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return p.mergeRefusal(tok.line, name, err)
 	}
 	p.stmtTree = tree.GetContainer(name)
 	return nil
@@ -126,7 +126,7 @@ func (p *Parser) parseFlex(tree *Tree, name string, node *FlexNode) error {
 				return p.errorf(tok, "unexpected EOF in %s block", name)
 			}
 			if tok.kind != tokenWord {
-				return p.errorf(tok, "expected keyword in %s block, got %s", name, tok.kind)
+				return p.nameErrorf(tok, "expected keyword in %s block, got %s", name, tok.kind)
 			}
 
 			fieldName := tok.value
@@ -134,6 +134,9 @@ func (p *Parser) parseFlex(tree *Tree, name string, node *FlexNode) error {
 
 			fieldNode := node.Get(fieldName)
 			if fieldNode == nil {
+				if err := p.refuseTemplateUnknown(tok.line, name); err != nil {
+					return err
+				}
 				return unknownNodeLinef(tok.line, "unknown field in %s: %s%s", name, fieldName,
 					KeywordHint(p.path, fieldName, node))
 			}
@@ -153,7 +156,7 @@ func (p *Parser) parseFlex(tree *Tree, name string, node *FlexNode) error {
 			return nil
 		}
 		if err := tree.MergeContainer(name, child, node); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+			return p.mergeRefusal(tok.line, name, err)
 		}
 		p.stmtTree = tree.GetContainer(name)
 		return nil
@@ -249,7 +252,7 @@ func (p *Parser) parseFlexValue(tree *Tree, name string, node *FlexNode, tok tok
 				return p.errorf(tok, "unexpected EOF in %s block", name)
 			}
 			if tok.kind != tokenWord {
-				return p.errorf(tok, "expected keyword in %s block, got %s", name, tok.kind)
+				return p.nameErrorf(tok, "expected keyword in %s block, got %s", name, tok.kind)
 			}
 
 			fieldName := tok.value
@@ -257,6 +260,9 @@ func (p *Parser) parseFlexValue(tree *Tree, name string, node *FlexNode, tok tok
 
 			fieldNode := node.Get(fieldName)
 			if fieldNode == nil {
+				if err := p.refuseTemplateUnknown(tok.line, name); err != nil {
+					return err
+				}
 				return unknownNodeLinef(tok.line, "unknown field in %s: %s%s", AppendPath(name, key), fieldName,
 					KeywordHint(p.path, fieldName, node))
 			}
@@ -298,6 +304,9 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 
 	// Validate key type
 	if err := ValidateValue(node.KeyType, key); err != nil {
+		if p.placeholders != nil {
+			err = errors.New("the key is not one that the list accepts")
+		}
 		return p.errorf(tok, "invalid key for %s: %v", name, err)
 	}
 
@@ -319,7 +328,7 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 				return p.errorf(tok, "unexpected EOF in %s block", name)
 			}
 			if tok.kind != tokenWord {
-				return p.errorf(tok, "expected keyword in %s block, got %s", name, tok.kind)
+				return p.nameErrorf(tok, "expected keyword in %s block, got %s", name, tok.kind)
 			}
 
 			fieldName := tok.value
@@ -327,6 +336,9 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 
 			fieldNode := node.Get(fieldName)
 			if fieldNode == nil {
+				if err := p.refuseTemplateUnknown(tok.line, name); err != nil {
+					return err
+				}
 				return unknownNodeLinef(tok.line, "unknown field in %s: %s%s", name, fieldName,
 					KeywordHint(p.path, fieldName, node))
 			}
@@ -347,7 +359,7 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 				return p.errorf(tok, "expected ';' in inline %s", name)
 			}
 			if tok.kind != tokenWord {
-				return p.errorf(tok, "expected attribute name in inline %s, got %s", name, tok.kind)
+				return p.nameErrorf(tok, "expected attribute name in inline %s, got %s", name, tok.kind)
 			}
 
 			attrTok := tok
@@ -356,6 +368,9 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 
 			fieldNode := node.Get(attrName)
 			if fieldNode == nil {
+				if err := p.refuseTemplateUnknown(attrTok.line, name); err != nil {
+					return err
+				}
 				return unknownNodeLinef(attrTok.line, "unknown field in %s: %s%s", name, attrName,
 					KeywordHint(p.path, attrName, node))
 			}
@@ -408,13 +423,22 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 				panic("BUG: invalid config token kind")
 			}
 
+			// The line assigns its values without parseNode, so the template
+			// rules of a statement are asked here.
+			if err := p.refuseTemplateNode(attrName, fieldNode, attrTok.line); err != nil {
+				return err
+			}
+
 			// Validate attribute (skip for arrays since values are joined).
 			if leaf, ok := fieldNode.(*LeafNode); ok {
+				if err := p.refuseTemplateSecret(token{value: attrValue, written: tok.written, line: attrTok.line}, attrName, leaf); err != nil {
+					return err
+				}
 				// Only validate non-array simple values
 				if tok.kind != tokenLBracket {
-					refusal := ValidateLeafValue(leaf, []string{attrName}, attrValue)
+					refusal := p.checkLeaf(leaf, []string{attrName}, attrValue)
 					if p.refusesValue(refusal) {
-						return p.valueRefusal(tok, refusal, fileFix(attrName+" ", ";"), []string{key, attrName},
+						return p.valueRefusal(tok, refusal, fileFix(attrName+" ", ";"), []string{p.shownValue(key), attrName},
 							"invalid value for %s.%s: %v", name, attrName, refusal)
 					}
 					if refusal == nil {
@@ -448,7 +472,7 @@ func (p *Parser) addParsedInlineListEntry(
 			if incomingInactive || existing.IsInactive() || allowsDuplicateInlineListEntry(node, existing, entry) {
 				continue
 			}
-			return p.errorf(token{line: line}, "duplicate list key for %s: %s", name, key)
+			return p.errorf(token{line: line}, "duplicate list key for %s: %s", name, p.shownValue(key))
 		}
 	}
 	tree.AddListEntry(name, key, entry)
@@ -556,7 +580,11 @@ func (p *Parser) collectArray() ([]string, error) {
 					items = append(items, nested)
 					nested = ""
 				}
-				items = append(items, tok.value)
+				item, err := memberText(tok)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, item)
 			}
 			p.tok.next()
 		case tokenEOF:

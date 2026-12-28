@@ -307,6 +307,101 @@ both, in source order. `Clone`, `MergeContainer` and `RenameListEntry` carry the
 comments with the statement; removing a leaf removes its comments. Comments are
 not configuration: `ToMap`, the diff and the set printers ignore them.
 
+### Template Placeholders
+
+<!-- source: internal/component/config/tokenizer_placeholder.go -- placeholderOption, TemplateValues, readTemplateWord, readPlaceholder, atEscapedPlaceholder -->
+<!-- source: internal/component/config/parser_template.go -- refuseTemplateNode, refuseTemplateSecret, refuseRowPlaceholders, refuseRawPlaceholders, shownValue -->
+<!-- source: internal/component/config/template_text.go -- CheckTemplateSource, RenderTemplate, CheckTemplateSources, TemplateRefusal -->
+
+A template is a configuration text with placeholders, which Ze renders for one
+device at a time. Today the parser can check and render a template, and nothing
+in Ze calls it: no configuration leaf holds a template yet.
+
+| Placeholder | Stands for |
+|-------------|------------|
+| `{{.DeviceName}}` | The name of the device |
+| `{{.Group}}` | The group of the device |
+| `{{.Labels.<key>}}` | The value of the device label `<key>` |
+
+There is no other placeholder, no condition and no loop. A placeholder is a
+part of the word or the quoted string that holds it, so
+`edge-{{.Labels.site}}` is one token. It can stand in the value of a leaf, in a
+member of a leaf-list and in the key of a list entry. In a comment it stays as
+written.
+
+**A literal `{{`.** Inside quotes, `\{{` is the text `{{` and opens no
+placeholder. A healthcheck that needs braces is written this way in a template:
+
+```
+command "docker inspect -f '\{{.State.Running}}' web";
+```
+
+The device receives `{{.State.Running}}`. The text of a template is itself a
+quoted value in the hub's configuration, and a double-quoted string there turns
+`\\` into `\`. The hub's configuration therefore holds `\\{{`, and `\"` for each
+quote of the template. Outside quotes there is no such spelling.
+
+Only a tokenizer that holds a `placeholderOption` reads placeholders. Every
+parse of a configuration has none, and reads each brace outside quotes as a
+delimiter.
+
+**A value cannot add a statement.** The value of a placeholder goes into a
+token that is already delimited, and the printer quotes it when it needs quotes.
+The parser never reads a token that carries a placeholder as the name of a
+statement. A value also cannot bring the `inactive:` mark to a member of a
+leaf-list or to a list key. Ze protects the configuration and not the language
+inside a leaf: a label in a leaf that holds a shell command is shell text, so
+whoever may set that label can run commands on the device.
+
+**Check and render.** `CheckTemplateSource` parses the text with each
+placeholder left as text behind a NUL byte, and does not judge a value that
+holds one. A literal `{{` has no such mark, so its value is judged.
+`RenderTemplate` parses the text with the values of one device, judges every
+value, and prints the tree with `Serialize`. The same inputs give the same
+bytes. A source has 1 byte to 64 KiB, and a rendered configuration has at most
+1 MiB (`fleet.HeldConfigMax`). A schema stamp on the first line, which a
+template copied from a saved file brings, does not reach the device.
+
+The check alone refuses:
+
+- a text with no statement: an empty one, or one of blanks and comments
+- a text whose top-level statements are all deactivated. The device would receive
+  them and run nothing. An active block with nothing in it is accepted
+- a source over 64 KiB, or one that holds a NUL byte
+
+Both refuse:
+
+- a statement the schema does not hold, or text that is not a configuration
+- an unknown placeholder, or a placeholder in the name of a statement
+- a `ze:sensitive` leaf that is not in its `$9$` form, a `ze:bcrypt` leaf that
+  is not a hash, and a placeholder in either
+- a `ze:ephemeral` node, because the printer never writes it
+- a `ze:config-template` leaf, which is a template inside a template
+- a placeholder in a `flex`, `freeform` or `inline-list` node, or in a one-line
+  entry of a `ze:row-codec` list, because Ze keeps those words as one text. The
+  block form of a `ze:row-codec` entry takes placeholders
+- text the parser would leave out of the tree with a warning
+
+The render also refuses a label the device does not have
+(`TemplateRefusal.MissingLabel`), and its fix is the command that sets the label
+on the hub. It refuses a configuration over 1 MiB too.
+
+What a refusal names depends on what it is about:
+
+| Refused | Line | Setting, list or block |
+|---------|------|------------------------|
+| A value, a list key, a statement that no template can hold, or a placeholder among words Ze keeps as one text | yes | yes |
+| Text that is not a configuration, such as a missing `;` or a `}` too many | yes | the setting or the block the parser was reading, none at the top level |
+| A statement whose name the hub does not know | yes | the block that holds it. The word itself is left out: it can be the end of a secret written without quotes |
+| A placeholder in the name of a statement, an unknown placeholder, one with no closing `}}`, a missing label, a value that brings the `inactive:` mark to a list of values, a NUL byte | yes | no |
+| A quoted string with no closing quote | in its words only: `TemplateRefusal.Line` answers none | no |
+| The whole text: empty, all deactivated, too long, too long once rendered, or with words the parser would leave out | no | no |
+
+No refusal prints a value, a list key or an unknown word, because a template
+that is not accepted can hold a clear secret at any place. `TemplateRefusal`
+does not expose the parser's `LineError`: its line is a line of the template,
+not of the configuration file that holds the template.
+
 ---
 
-**Last Updated:** 2026-10-28
+**Last Updated:** 2026-12-28

@@ -526,6 +526,25 @@ module ze-extensions {
                      Contrast with ze:hidden (hidden from display, saved).";
     }
 
+    // Extension: config-template
+    // Marks a string leaf whose value is configuration text with
+    // placeholders, such as {{.DeviceName}}. Ze parses the text as a
+    // configuration when it checks the leaf, and refuses a secret in clear
+    // inside it. The schema build refuses it on any other node.
+    extension config-template {
+        description "Marks a string leaf whose value is configuration text
+                     with placeholders. Ze checks the text as a
+                     configuration.";
+    }
+
+    // Extension: no-override
+    // Marks a list that no configuration override can replace, as a whole or
+    // one entry at a time. The schema build refuses it on any other node.
+    extension no-override {
+        description "Marks a list that no configuration override can
+                     replace, as a whole or one entry at a time.";
+    }
+
     // Extension: related
     // Declares one operator tool related to the annotated config node.
     // Repeatable: multiple `ze:related` statements may appear on the same

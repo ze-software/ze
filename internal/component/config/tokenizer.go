@@ -67,6 +67,11 @@ type token struct {
 	col         int
 	comments    []comment
 	blankBefore bool
+	// written is the token's text with each template placeholder as the
+	// operator wrote it, and empty for a token that carries none. A token that
+	// carries one is a tokenString whatever its quoting, so the parser never
+	// reads it as a keyword (tokenizer_placeholder.go).
+	written string
 }
 
 // comment is one `#` comment, kept as trivia for the parser to attach to the
@@ -108,6 +113,16 @@ type tokenizer struct {
 	// still produced so a caller that only scans (probe, mask) keeps going;
 	// a caller that builds a config from the tokens MUST refuse when it is set.
 	unterminated error
+	// placeholders is the template option, nil for every reader of a
+	// configuration (tokenizer_placeholder.go). placeholderRefusal then holds
+	// the refusal of the first placeholder the template cannot hold, and a
+	// caller that builds a config from the tokens MUST refuse when it is set.
+	placeholders       *placeholderOption
+	placeholderRefusal error
+	// placeholdersUsed counts the tokens consumed with next that carry a
+	// placeholder, and placeholderLine is the line of the last of them.
+	placeholdersUsed int
+	placeholderLine  int
 }
 
 // newTokenizer creates a new tokenizer for the given input.
@@ -152,6 +167,10 @@ func (t *tokenizer) next() token {
 		tok = t.read()
 	}
 	t.taken = append(t.taken, tok.comments...)
+	if tok.written != "" {
+		t.placeholdersUsed++
+		t.placeholderLine = tok.line
+	}
 	return tok
 }
 
@@ -206,6 +225,9 @@ func (t *tokenizer) scanToken() token {
 
 	ch := t.input[t.pos]
 	startLine, startCol := t.line, t.col
+	if t.atPlaceholder() {
+		return t.readTemplateWord(startLine, startCol)
+	}
 
 	switch ch {
 	case '{':
@@ -231,6 +253,9 @@ func (t *tokenizer) scanToken() token {
 		return token{kind: tokenSemicolon, value: ";", line: startLine, col: startCol}
 	case '"', '\'':
 		return t.readString(ch, startLine, startCol)
+	}
+	if t.placeholders != nil {
+		return t.readTemplateWord(startLine, startCol)
 	}
 	return t.readWord(startLine, startCol)
 }
@@ -318,7 +343,12 @@ func (t *tokenizer) readComment() {
 func (t *tokenizer) readString(quote byte, startLine, startCol int) token {
 	t.advance() // skip opening quote
 
-	var value []byte
+	// written is value with each placeholder as the template holds it, and
+	// mirrored is how much of value it already covers. Both stay empty in a
+	// string that carries no placeholder.
+	var value, written []byte
+	mirrored := 0
+	carries := false
 	closed := false
 	for t.pos < len(t.input) {
 		ch := t.input[t.pos]
@@ -326,6 +356,24 @@ func (t *tokenizer) readString(quote byte, startLine, startCol int) token {
 			t.advance() // skip closing quote
 			closed = true
 			break
+		}
+		if t.atPlaceholder() {
+			// The value goes in after the escapes are decoded, so no byte of
+			// it can close the string.
+			text, asWritten := t.readPlaceholder()
+			written = append(written, value[mirrored:]...)
+			written = append(written, asWritten...)
+			value = append(value, text...)
+			mirrored = len(value)
+			carries = true
+			continue
+		}
+		if t.atEscapedPlaceholder() {
+			for range len(placeholderEscaped) {
+				t.advance()
+			}
+			value = append(value, placeholderOpen...)
+			continue
 		}
 		if ch == '\\' && t.pos+1 < len(t.input) {
 			t.advance()
@@ -362,7 +410,10 @@ func (t *tokenizer) readString(quote byte, startLine, startCol int) token {
 			Str(", so it would run to the end of the file\n  add the closing ").Byte(quote).
 			Str(" where the value ends").String())
 	}
-	return token{kind: tokenString, value: string(value), line: startLine, col: startCol}
+	if carries {
+		written = append(written, value[mirrored:]...)
+	}
+	return token{kind: tokenString, value: string(value), written: string(written), line: startLine, col: startCol}
 }
 
 // readWord reads an unquoted word.

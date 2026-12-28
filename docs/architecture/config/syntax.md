@@ -3151,6 +3151,8 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:ordered` | -- | list, flex container | Sequence list or flex container that preserves duplicate keys in operator-written order |
 | `ze:row-codec` | codec | list | Registered compact-row parser and formatter mapping words after the list key to named YANG children (for example `bgp-nlri`) |
 | `ze:route-attributes` | -- | inline-list | Node accepts standard BGP route attributes |
+| `ze:config-template` | -- | string leaf | Leaf holds the text of a configuration template, with [placeholders](tokenizer.md#template-placeholders). No shipped module uses it yet |
+| `ze:no-override` | -- | list | No configuration override can name the list. Nothing reads the mark yet, and no shipped module uses it |
 | `ze:os` | goos | any node | Restricts node to a specific OS (any GOOS value); excluded from schema on other platforms, where the parser refuses its name as a node of that OS, not as an unknown field |
 
 <!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- all ze: extensions -->

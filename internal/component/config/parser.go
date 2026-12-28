@@ -62,6 +62,10 @@ type Parser struct {
 	// keepRefusedValues is enabled only by KeepRefusedValues: a value its
 	// check refuses is stored as written (parser_record.go, refusesValue).
 	keepRefusedValues bool
+	// placeholders is the template option, handed to the tokenizer. Only
+	// parseTemplate sets it (template_text.go); it is nil for every parse of a
+	// configuration, and each brace of `{{` is then a delimiter.
+	placeholders *placeholderOption
 }
 
 // NewParser creates a new parser with the given schema.
@@ -83,6 +87,7 @@ func (p *Parser) SkipUnknownRoots() {
 // Parse parses the input string into a config tree.
 func (p *Parser) Parse(input string) (*Tree, error) {
 	p.tok = newTokenizer(input)
+	p.tok.placeholders = p.placeholders
 	p.warnings = nil
 	p.stmtTree = nil
 	p.statements = nil
@@ -99,6 +104,11 @@ func (p *Parser) Parse(input string) (*Tree, error) {
 func (p *Parser) refuseUnterminated(tree *Tree, err error) (*Tree, error) {
 	if p.tok.unterminated != nil {
 		return nil, p.tok.unterminated
+	}
+	// The same holds for a placeholder a template cannot hold: a later
+	// refusal describes the text the placeholder left in its token.
+	if p.tok.placeholderRefusal != nil {
+		return nil, p.tok.placeholderRefusal
 	}
 	return tree, err
 }
@@ -184,7 +194,7 @@ func (p *Parser) parseBody(unknown string, hint func(name string) string, lookup
 				"delete this '}'"))
 		}
 		if tok.kind != tokenWord {
-			return nil, p.errorf(tok, "expected keyword, got %s", tok.kind)
+			return nil, p.nameErrorf(tok, "expected keyword, got %s", tok.kind)
 		}
 
 		name := tok.value
@@ -199,7 +209,7 @@ func (p *Parser) parseBody(unknown string, hint func(name string) string, lookup
 			markInactive = true
 			tok = p.tok.peek()
 			if tok.kind != tokenWord {
-				return nil, p.errorf(tok, "expected name after inactive:, got %s", tok.kind)
+				return nil, p.nameErrorf(tok, "expected name after inactive:, got %s", tok.kind)
 			}
 			name = tok.value
 			p.tok.next()
@@ -213,6 +223,9 @@ func (p *Parser) parseBody(unknown string, hint func(name string) string, lookup
 				}
 				comments.drop()
 				continue
+			}
+			if err := p.refuseTemplateUnknown(tok.line, ""); err != nil {
+				return nil, err
 			}
 			if err := defaultOnlyInstanceKeyRefusal(p.schema, tok.line, "", p.fullPath, name); err != nil {
 				return nil, err
@@ -317,6 +330,9 @@ func unfinishedSkip(name string, line, depth, openLine int) error {
 // statement's comments belong to that line; it is empty for a whole-node one.
 func (p *Parser) parseNodeInactive(tree *Tree, name string, node Node, line int) (member string, err error) {
 	defer func() { err = p.collectValueRefusal(err, node) }()
+	if err := p.refuseTemplateNode(name, node, line); err != nil {
+		return "", err
+	}
 	// These two arms read the leaf outside parseNode, so they name it on the
 	// way back to the root themselves.
 	if vn, ok := node.(*ValueOrArrayNode); ok {
@@ -377,7 +393,7 @@ func (p *Parser) parseInactiveValueOrArray(tree *Tree, name string, node *ValueO
 			}
 		}
 		if err := tree.DeactivateMultiValue(name, member); err != nil {
-			return "", p.errorf(tok, "deactivate member %s %s: %v", name, member, err)
+			return "", p.errorf(tok, "deactivate member %s %s: %s", name, p.shownValue(member), p.deactivationReason(err))
 		}
 		return member, nil
 	}
@@ -399,10 +415,13 @@ func (p *Parser) parseInactiveBracketMember(tree *Tree, name string, node *Brack
 	if tok.kind != tokenWord && tok.kind != tokenString {
 		return "", p.errorf(tok, "expected '[' or a member after inactive: %s, got %s", name, tok.kind)
 	}
-	raw := tok.value
+	raw, err := memberText(tok)
+	if err != nil {
+		return "", err
+	}
 	p.tok.next()
 	if end := p.tok.peek(); end.kind != tokenSemicolon {
-		return "", p.errorf(end, "expected ';' after inactive: %s %s, got %s", name, raw, end.kind)
+		return "", p.errorf(end, "expected ';' after inactive: %s %s, got %s", name, p.shownValue(raw), end.kind)
 	}
 	p.tok.next()
 	member := NormalizeLeafListMember(node, raw)
@@ -411,7 +430,7 @@ func (p *Parser) parseInactiveBracketMember(tree *Tree, name string, node *Brack
 		return member, nil
 	}
 	if !present {
-		refusal := ValidateLeafValue(node.memberLeaf(), []string{name}, raw)
+		refusal := p.checkLeaf(node.memberLeaf(), []string{name}, raw)
 		if p.refusesValue(refusal) {
 			end := token{kind: tokenSemicolon, line: tok.line}
 			return "", p.valueRefusal(end, refusal, fileFix("inactive: "+name+" ", ";"), nil, "invalid value for %s: %v", name, refusal)
@@ -425,7 +444,7 @@ func (p *Parser) parseInactiveBracketMember(tree *Tree, name string, node *Brack
 		tree.AddMultiValueMember(name, member)
 	}
 	if err := tree.DeactivateMultiValue(name, member); err != nil {
-		return "", p.errorf(tok, "deactivate member %s %s: %v", name, member, err)
+		return "", p.errorf(tok, "deactivate member %s %s: %s", name, p.shownValue(member), p.deactivationReason(err))
 	}
 	return member, nil
 }
@@ -506,10 +525,15 @@ func applyInactive(tree *Tree, name string, node Node, p *Parser, line int) {
 // parseNode dispatches parsing based on schema node type.
 // Every known node type is handled explicitly; unknown types return an error.
 func (p *Parser) parseNode(tree *Tree, name string, node Node) error {
+	if err := p.refuseTemplateNode(name, node, p.tok.line); err != nil {
+		return err
+	}
 	start := len(p.refusals)
+	placeholders := p.tok.placeholdersUsed
 	p.path = append(p.path, name)
 	p.fullPath = append(p.fullPath, name)
 	err := p.parseNodeValue(tree, name, node)
+	err = p.refuseRawPlaceholders(node, name, placeholders, err)
 	p.fullPath = p.fullPath[:len(p.fullPath)-1]
 	p.path = p.path[:len(p.path)-1]
 	p.prefixRefusals(start, name)
@@ -563,7 +587,7 @@ func (p *Parser) parseLeaf(tree *Tree, name string, node *LeafNode) error {
 		if tok.kind == tokenWord || tok.kind == tokenString {
 			if tok.value != configTrue {
 				return p.errorf(tok, "%s is a flag and takes no value, got %q: the line would set the flag whatever the word says\n  write %q to set it, or delete the line to clear it",
-					name, tok.value, name+";")
+					name, p.shownValue(tok.value), name+";")
 			}
 			p.tok.next() // the round-trip presence value
 			tok = p.tok.peek()
@@ -589,6 +613,9 @@ func (p *Parser) parseLeaf(tree *Tree, name string, node *LeafNode) error {
 
 	value = tok.value
 	p.tok.next()
+	if err := p.refuseTemplateSecret(tok, name, node); err != nil {
+		return err
+	}
 
 	// Decode a $9$-encoded value on a sensitive leaf, keeping the text read
 	// beside it (decodeSecretLeaf, shared with the set parsers).
@@ -599,7 +626,7 @@ func (p *Parser) parseLeaf(tree *Tree, name string, node *LeafNode) error {
 	value = decoded
 
 	// Validate value type and YANG restrictions (works on decoded plaintext too).
-	refusal := ValidateLeafValue(node, []string{name}, value)
+	refusal := p.checkLeaf(node, []string{name}, value)
 	if p.refusesValue(refusal) {
 		return p.valueRefusal(tok, refusal, leafFix(node, name, value), nil, "invalid value for %s: %v", name, refusal)
 	}
@@ -671,6 +698,9 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 					return err
 				}
 				if err := tree.MergeContainer(name, child, node); err != nil {
+					if p.placeholders != nil {
+						return p.mergeRefusal(tok.line, name, err)
+					}
 					return p.errorf(tok, "%v", err)
 				}
 				p.stmtTree = tree.GetContainer(name)
@@ -706,7 +736,7 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 			return p.errorf(tok, "unexpected EOF in %s block", name)
 		}
 		if tok.kind != tokenWord {
-			return p.errorf(tok, "expected keyword in %s block, got %s", name, tok.kind)
+			return p.nameErrorf(tok, "expected keyword in %s block, got %s", name, tok.kind)
 		}
 
 		fieldName := tok.value
@@ -720,7 +750,7 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 			// The real field name is the next token.
 			tok = p.tok.peek()
 			if tok.kind != tokenWord {
-				return p.errorf(tok, "expected field name after inactive:, got %s", tok.kind)
+				return p.nameErrorf(tok, "expected field name after inactive:, got %s", tok.kind)
 			}
 			fieldName = tok.value
 			p.tok.next()
@@ -745,6 +775,9 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 				continue
 			}
 			if err := nodeOfAnotherOS(node, name, fieldName, tok.line); err != nil {
+				return err
+			}
+			if err := p.refuseTemplateUnknown(tok.line, name); err != nil {
 				return err
 			}
 			if err := defaultOnlyInstanceKeyRefusal(p.schema, tok.line, name, p.fullPath, fieldName); err != nil {
@@ -779,7 +812,7 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 	}
 
 	if err := tree.MergeContainer(name, child, node); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return p.mergeRefusal(tok.line, name, err)
 	}
 	p.stmtTree = tree.GetContainer(name)
 	return nil
@@ -844,7 +877,7 @@ func (p *Parser) parseUnknownField(tree *Tree, name string) error {
 
 	// Expect a value (word or string)
 	if tok.kind != tokenWord && tok.kind != tokenString {
-		return p.errorf(tok, "expected value for %s, got %s", name, tok.kind)
+		return p.errorf(tok, "expected value for %s, got %s", p.shownValue(name), tok.kind)
 	}
 	value := tok.value
 	p.tok.next()
@@ -852,7 +885,7 @@ func (p *Parser) parseUnknownField(tree *Tree, name string) error {
 	// Expect semicolon
 	tok = p.tok.peek()
 	if tok.kind != tokenSemicolon {
-		return p.errorf(tok, "expected ';' after %s value, got %s", name, tok.kind)
+		return p.errorf(tok, "expected ';' after %s value, got %s", p.shownValue(name), tok.kind)
 	}
 	p.tok.next()
 

@@ -159,15 +159,18 @@ type Node interface {
 type LeafNode struct {
 	Type         ValueType
 	Default      string
-	Sensitive    bool     // ze:sensitive — value is a password/key, masked in display ($9$ reversible)
-	Bcrypt       bool     // ze:bcrypt — one-way password hash (bcrypt written, SHA-crypt kept as given); parser skips $9$ decode, commit bcrypt-hashes plaintext sibling
-	Hidden       bool     // ze:hidden — kept out of completion, the web editor and the annotated views; the file form still prints it
-	Ephemeral    bool     // ze:ephemeral — present in schema, not persisted to config file
-	ReplaceWhole bool     // ze:replace-whole — replaces an inherited leaf value wholesale
-	Decorate     string   // ze:decorate — decorator name for display-time enrichment
-	ShortHelp    string   // One-line summary from the ze:help extension, for tooltips/help
-	Description  string   // Long explanation from the YANG description statement
-	Enums        []string // Valid enum values in YANG declaration order (nil for non-enum types)
+	Sensitive    bool // ze:sensitive — value is a password/key, masked in display ($9$ reversible)
+	Bcrypt       bool // ze:bcrypt — one-way password hash (bcrypt written, SHA-crypt kept as given); parser skips $9$ decode, commit bcrypt-hashes plaintext sibling
+	Hidden       bool // ze:hidden — kept out of completion, the web editor and the annotated views; the file form still prints it
+	Ephemeral    bool // ze:ephemeral — present in schema, not persisted to config file
+	ReplaceWhole bool // ze:replace-whole — replaces an inherited leaf value wholesale
+	// ConfigTemplate is ze:config-template — the value is configuration text
+	// with placeholders, checked by CheckTemplateSources (template_text.go).
+	ConfigTemplate bool
+	Decorate       string   // ze:decorate — decorator name for display-time enrichment
+	ShortHelp      string   // One-line summary from the ze:help extension, for tooltips/help
+	Description    string   // Long explanation from the YANG description statement
+	Enums          []string // Valid enum values in YANG declaration order (nil for non-enum types)
 	// EnumHelp holds the one-line ze:help of each enum value, by name; a
 	// value that declares none is absent (configyang.EnumValueSummaries).
 	EnumHelp map[string]string
@@ -267,6 +270,7 @@ type ListNode struct {
 	Description  string         // Long explanation from the YANG description statement
 	Backend      []string       // ze:backend -- supporting backends; nil = unrestricted (see backend_gate.go)
 	Related      []*RelatedTool // ze:related -- operator tools attached to this list (see related.go)
+	NoOverride   bool           // ze:no-override -- no configuration override replaces the list or an entry of it
 	children     map[string]Node
 	order        []string
 	cases        choiceMembers           // the children a YANG choice holds, for ApplyDefaults (see schema_defaults.go)
