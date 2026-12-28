@@ -38,7 +38,10 @@ func vppIsRouteAddDelOK(e plugin16VPPEntry, prefix string, tableID int, isAdd bo
 
 func vppDynamicConfig(socket string, sshPort int, withRed bool) string {
 	var body textbuf.Buffer
-	body.Str(`fib {
+	body.Str(`connected {
+}
+
+fib {
 	vpp {
 	}
 }
