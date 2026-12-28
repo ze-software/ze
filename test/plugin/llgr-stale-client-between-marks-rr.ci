@@ -1,0 +1,223 @@
+# Test: an internal bgp-rr client without LLGR that connects during the Restart
+#   Time of a lost source loses the route, or gets it marked, when LLGR begins
+# The one question: a client connects after the ordinary stale mark (level 1) and
+#   before the long-lived one (level 2), so it is given the route unmarked. When
+#   the period begins, is the route withdrawn from the client without
+#   advertise-llgr-stale, and sent again with LLGR_STALE, NO_EXPORT and
+#   LOCAL_PREF 0 to the one with it?
+# A unit test cannot decide it: the copy comes from the replay of bgp-rr, of a
+#   route whose source is down, and the change comes from bgp-rib and bgp-gr.
+#
+# RFC 9494 Section 4.3: "Note that this requirement implies that such routes
+#   should be withdrawn from any such neighbor."
+# RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be attached to the
+#   stale routes."
+# RFC 9494 Section 4.6: "The stale routes MUST have their LOCAL_PREF set to zero."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-19 (d), for
+#   the internal clients of bgp-rr without LLGR, bgp-gr internal.
+# PREVENTS: a client that connected just before the period keeping a route that
+#   nothing withdraws, or keeping its unmarked copy.
+#
+# DETERMINISM: the clients dial only after the script read level 1. After both
+#   wrote that they hold the route, the script reads level 1 again. If LLGR began
+#   first, that read never holds and the test fails, so it cannot pass having
+#   tested another case. The Restart Time is 12 s to leave room for a slow host.
+# NON-VACUITY: plain must hold 10.1.0.0/24 before it is withdrawn, and keeps
+#   10.2.0.0/24, of a source that is up.
+#
+# The runner reads no verdict from a peer started by runner/after-files. A client
+# writes its file only after every byte it asserts, and stages.script waits for it.
+
+option=timeout:value=60s
+
+# Source (AS 65000, LLGR). 10.1.0.0/24: ORIGIN IGP, empty AS_PATH, NEXT_HOP
+# 192.0.2.1, LOCAL_PREF 100.
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=12:family=ipv4/unicast
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C000020140050400000064180A0100
+# The live route, and 198.51.100.0/24, the script's signal to close.
+expect=bgp:conn=1:seq=2:announced=180A0200
+expect=bgp:conn=1:seq=2:announced=18C63364
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=3
+EOF_SOURCE
+
+# Live source (AS 65000, no LLGR). 10.2.0.0/24: NEXT_HOP 192.0.2.4, LOCAL_PREF 200.
+stdin=live:terminator=EOF_LIVE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.4
+option=repeats:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C0000204400504000000C8180A0200
+expect=bgp:conn=1:seq=2:announced=180A0100
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=source-relayed
+# 198.51.100.0/24: the script read level 1. The withdrawal comes with level 2.
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=source-lost
+expect=bgp:conn=1:seq=4:withdrawn=180A0100
+EOF_LIVE
+
+# plain (AS 65000, no LLGR, no setting).
+stdin=plain:terminator=EOF_PLAIN
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=repeats:value=true
+# No copy of the route comes with LLGR_STALE, and the live route is kept.
+reject=bgp:conn=1:pattern=FFFF0006
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0200
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=5,00000064
+expect=bgp:conn=1:seq=1:announced=180A0200:attribute=5,000000C8
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=plain-fresh
+expect=bgp:conn=1:seq=2:withdrawn=180A0100
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=plain-stale
+# 203.0.113.0/24, the fence: the rejections hold until it arrives.
+expect=bgp:conn=1:seq=3:announced=18CB0071
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=plain-done
+EOF_PLAIN
+
+# opted (AS 65000, no LLGR, advertise-llgr-stale enable).
+stdin=opted:terminator=EOF_OPTED
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.3
+option=repeats:value=true
+# Neither route is withdrawn: the marked copy replaces the unmarked one.
+reject=bgp:conn=1:scope=withdrawn:pattern=180A
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=5,00000064
+expect=bgp:conn=1:seq=1:announced=180A0200:attribute=5,000000C8
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=opted-fresh
+# LLGR_STALE, then NO_EXPORT, and LOCAL_PREF 0.
+expect=bgp:conn=1:seq=2:announced=180A0100:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=2:announced=180A0100:attribute=5,00000000
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=opted-stale
+expect=bgp:conn=1:seq=3:announced=18CB0071
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=opted-done
+EOF_OPTED
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/peer/plain /bgp/peer/opted ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer live {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer plain {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer opted {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			advertise-llgr-stale enable;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rib sends source and live the selected routes, and a route is selected only
+# when its next hop resolves.
+cover 192.0.2.1 192.0.2.4
+await-file source-relayed
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+has show rib | limit protocol bgp | limit prefix 10.1.0.0/24 | received => "stale-level":1
+# Both clients dial behind this route.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file plain-fresh
+await-file opted-fresh
+# Both clients hold the route, and the long-lived period has not begun.
+has show rib | limit protocol bgp | limit prefix 10.1.0.0/24 | received => "stale-level":1
+has show rib | limit protocol bgp | limit prefix 10.1.0.0/24 | limit community 65535:6 | received => "stale-level":2
+await-file plain-stale
+await-file opted-stale
+# A copy still on its way must reach the clients before the fence.
+has request quiesce => "quiesced"
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+route 127.0.0.3 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file plain-done
+await-file opted-done
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=live
+cmd=background:seq=3:exec=le test fixture runner/after-files source-lost run le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT -:stdin=plain
+cmd=background:seq=4:exec=le test fixture runner/after-files source-lost run le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT -:stdin=opted
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What a client prints when a reject=bgp above fires.
+reject=stdout:contains=ZE-PEER-REJECTED

@@ -219,3 +219,5 @@ expect=exit:code=0
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
 reject=stderr:pattern=ZE-OBSERVER-FAIL
+# A client prints this when a reject=bgp above fires, also after its last file.
+reject=stdout:contains=ZE-PEER-REJECTED

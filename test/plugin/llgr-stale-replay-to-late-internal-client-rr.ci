@@ -1,0 +1,284 @@
+# Test: an internal bgp-rr client without LLGR that connects while a source is in
+#   its long-lived period gets the source's route only where the operator asked
+# The one question: when a source is lost, its routes are long-lived stale, and
+#   two internal clients without LLGR connect, send ROUTE-REFRESH and connect
+#   again, does the one without advertise-llgr-stale never get the route, and
+#   the one with it get LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 each time?
+# A unit test cannot decide it: bgp-adj-rib-in stores the route as received,
+#   bgp-rr replays it under the lease it kept, bgp-rib answers the refresh, and
+#   bgp-gr alone knows the source entered its period and what the setting is.
+#
+# RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any neighbor from
+#   which the Long-Lived Graceful Restart Capability has not been received."
+# RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be attached to the
+#   stale routes."
+# RFC 9494 Section 4.6: "The stale routes MUST have their LOCAL_PREF set to zero."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-19 (a), (b)
+#   and (c), for the internal clients of bgp-rr without LLGR, bgp-gr internal.
+# PREVENTS: a replayed copy that leaves as a fresh route, or the setting read on
+#   the live path alone.
+#
+# NON-VACUITY: 10.2.0.0/24, of a source that is up, reaches both clients in the
+#   same replays and the same refresh answers. opted gets 10.1.0.0/24 in them, so
+#   Ze holds the route that plain never gets.
+#
+# The runner reads no verdict from a peer started by runner/after-files. A client
+# writes its file only after every byte it asserts, and stages.script waits for
+# it. A rejection that fires later is caught by the last line of this file.
+#
+# Stages:
+#   1. source announces 10.1.0.0/24 and closes TCP. Its Restart Time (3 s) ends
+#      and LLGR begins. live tells the clients to dial, by the file routes-held.
+#   2. plain and opted connect for the first time, send ROUTE-REFRESH, and close.
+#   3. Both connect again, and stay until ze stops.
+
+option=timeout:value=60s
+
+# Source (AS 65000, LLGR). 10.1.0.0/24: ORIGIN IGP, empty AS_PATH, NEXT_HOP
+# 192.0.2.1, LOCAL_PREF 100.
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
+option=open:value=llgr:stale-time=120:family=ipv4/unicast
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C000020140050400000064180A0100
+# The live route, and 198.51.100.0/24, the script's signal to close.
+expect=bgp:conn=1:seq=2:announced=180A0200
+expect=bgp:conn=1:seq=2:announced=18C63364
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=3
+EOF_SOURCE
+
+# Live source (AS 65000, no LLGR). 10.2.0.0/24: NEXT_HOP 192.0.2.4, LOCAL_PREF 200.
+# It also turns the script's signals into the files the clients wait for.
+stdin=live:terminator=EOF_LIVE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.4
+option=repeats:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C0000204400504000000C8180A0200
+expect=bgp:conn=1:seq=2:announced=180A0100
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=source-relayed
+# 198.51.100.0/24: the script saw the source in its long-lived period.
+expect=bgp:conn=1:seq=3:withdrawn=180A0100
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=routes-held
+# 203.0.113.0/24: the script saw both first sessions end.
+expect=bgp:conn=1:seq=4:announced=18CB0071
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=first-sessions-over
+EOF_LIVE
+
+# plain (AS 65000, no LLGR, no setting), first session. Any copy of 10.1.0.0/24
+# fails it. Capability 70 is dropped, so a refresh is answered with the routes
+# alone, no BoRR and no EoRR.
+stdin=plain-first:terminator=EOF_PLAIN_FIRST
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=open:value=drop-capability:code=70
+option=repeats:value=true
+reject=bgp:conn=1:scope=announced:pattern=180A0100
+expect=bgp:conn=1:seq=1:announced=180A0200:attribute=5,000000C8
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=plain-first
+# 2001:db8::ff00/128, the script's signal to ask for ipv4/unicast.
+expect=bgp:conn=1:seq=2:announced=8020010DB800000000000000000000FF00
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=3:announced=180A0200:attribute=5,000000C8
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=plain-refreshed
+# The last expectation: the peer closes the session once the signal is gone.
+expect=bgp:conn=1:seq=4:withdrawn=8020010DB800000000000000000000FF00
+EOF_PLAIN_FIRST
+
+# opted (AS 65000, no LLGR, advertise-llgr-stale enable), first session.
+stdin=opted-first:terminator=EOF_OPTED_FIRST
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.3
+option=open:value=drop-capability:code=70
+option=repeats:value=true
+# LOCAL_PREF 100, the source's alone, directly before ORIGINATOR_ID: a copy of
+# 10.1.0.0/24 with no COMMUNITIES.
+reject=bgp:conn=1:pattern=40050400000064800904
+# LLGR_STALE, then NO_EXPORT, and LOCAL_PREF 0.
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=5,00000000
+expect=bgp:conn=1:seq=1:announced=180A0200:attribute=5,000000C8
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=opted-first
+expect=bgp:conn=1:seq=2:announced=8020010DB800000000000000000000FF00
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=3:announced=180A0100:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=3:announced=180A0100:attribute=5,00000000
+expect=bgp:conn=1:seq=3:announced=180A0200:attribute=5,000000C8
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=opted-refreshed
+expect=bgp:conn=1:seq=4:withdrawn=8020010DB800000000000000000000FF00
+EOF_OPTED_FIRST
+
+# plain, second session. It lingers, so the rejection is checked until ze stops.
+stdin=plain-again:terminator=EOF_PLAIN_AGAIN
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=open:value=drop-capability:code=70
+reject=bgp:conn=1:scope=announced:pattern=180A0100
+expect=bgp:conn=1:seq=1:announced=180A0200:attribute=5,000000C8
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=plain-again
+EOF_PLAIN_AGAIN
+
+# opted, second session.
+stdin=opted-again:terminator=EOF_OPTED_AGAIN
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.3
+option=open:value=drop-capability:code=70
+option=repeats:value=true
+reject=bgp:conn=1:pattern=40050400000064800904
+# On a reconnect both the forwarder and bgp-rib can send each route, so a second
+# identical copy of either one can come. An unmarked copy is refused above.
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=1:announced=180A0100:attribute=5,00000000
+expect=bgp:conn=1:seq=1:announced=180A0200:attribute=5,000000C8
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=opted-again
+EOF_OPTED_AGAIN
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rr;
+		send { message bgp:update { to [ /bgp/peer/plain /bgp/peer/opted ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer live {
+		connection { remote { ip 127.0.0.5; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer plain {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } ipv6/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer opted {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			advertise-llgr-stale enable;
+			family { ipv4/unicast { prefix { maximum 10000; } } ipv6/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# bgp-rib sends source and live the selected routes, and a route is selected only
+# when its next hop resolves.
+cover 192.0.2.1 192.0.2.4
+await-file source-relayed
+route 127.0.0.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+has show rib | limit protocol bgp | limit prefix 10.1.0.0/24 | limit community 65535:6 | received => "stale-level":2
+# Both clients dial for the first time behind this route.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file plain-first
+await-file opted-first
+# bgp-rib answers a ROUTE-REFRESH from the routes it recorded as sent, and a
+# replay still under way must not pass for that answer.
+has show rib bgp | advertised => 10.1.0.0/24
+has show rib bgp | advertised => 10.2.0.0/24
+has request quiesce => "quiesced"
+# Each client sends ROUTE-REFRESH for ipv4/unicast behind this route.
+route 127.0.0.2 update text med 1 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+route 127.0.0.3 update text med 1 nhop 2001:db8::ff mp ipv6/unicast add 2001:db8::ff00/128
+await-file plain-refreshed
+await-file opted-refreshed
+# A copy still on its way must reach the client before it closes its session.
+has request quiesce => "quiesced"
+# Each client closes its first session behind this withdrawal.
+route 127.0.0.2 update text mp ipv6/unicast del 2001:db8::ff00/128
+route 127.0.0.3 update text mp ipv6/unicast del 2001:db8::ff00/128
+lacks show bgp peer 127.0.0.2 | json => "state":"established"
+lacks show bgp peer 127.0.0.3 | json => "state":"established"
+# Both clients dial again behind this route.
+route 127.0.0.5 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file plain-again
+await-file opted-again
+has request quiesce => "quiesced"
+# The period must have lasted to the end, or the last sessions proved nothing.
+has show rib | limit protocol bgp | limit prefix 10.1.0.0/24 | limit community 65535:6 | received => "stale-level":2
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=live
+cmd=background:seq=3:exec=le test fixture runner/after-files routes-held run le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT -:stdin=plain-first
+cmd=background:seq=4:exec=le test fixture runner/after-files routes-held run le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT -:stdin=opted-first
+cmd=background:seq=5:exec=le test fixture runner/after-files first-sessions-over run le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT -:stdin=plain-again
+cmd=background:seq=6:exec=le test fixture runner/after-files first-sessions-over run le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT -:stdin=opted-again
+cmd=foreground:seq=7:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+# What a client prints when a reject=bgp above fires, up to the end of the run.
+reject=stdout:contains=ZE-PEER-REJECTED
