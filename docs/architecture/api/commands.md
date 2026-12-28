@@ -7215,7 +7215,7 @@ over MuxConn after auth, separate from the plugin 5-stage protocol.
 | `health-report` | Client to hub | Compact JSON `HealthReport` (max 64 KiB, matching `/health` JSON shape) | `{}` |
 | `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, up to 16 registered finite readings) | `{}` |
 | `ping` | Either direction | `{}`, or `{"relay":{...}}` from a client | `{}` |
-| `relay-command` | Hub to client | `RelayCommandRequest`: identifier, kind, class, hub user, command line and time left | No side sends or serves it yet |
+| `relay-command` | Hub to client | `RelayCommandRequest`: identifier, kind, class, hub user, command line and time left | The records of the command, or the text of its failure or refusal, as an answer of several lines. A client serves the kind `run`. No hub sends it yet |
 | `relay-cancel` | Hub to client | `{"id":<N>}` | No side sends or serves it yet |
 | `relay-event` | Client to hub | `RelayEvent`: a piece of the output of a monitor, or its end | No side sends or serves it yet |
 
@@ -7226,6 +7226,7 @@ serve with `unknown method: <verb>`. The
 [fleet configuration page](../fleet-config.md#rpcs) gives every field.
 <!-- source: pkg/fleet/relay.go -- RelayAdvertisement, RelayCommandRequest, RelayCancelRequest, RelayEvent -->
 <!-- source: internal/component/managed/client.go -- refuseUnknownMethod -->
+<!-- source: internal/component/managed/relay.go -- startRelaySession -->
 
 <!-- source: pkg/fleet/envelope.go -- RPC payload types -->
 <!-- source: pkg/fleet/report.go -- InventoryReport, HealthReport, ReportBodyMax -->

@@ -10,7 +10,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	_ "github.com/ze-software/ze/internal/component/hub/yang"    // the environment root the plugin schema is read beside
+	_ "github.com/ze-software/ze/internal/component/hub/yang" // the environment root the plugin schema is read beside
+	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/yang" // the plugin hub block DeclaredEndpoint reads
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -105,6 +106,7 @@ func TestFleetStatusStoreOnly(t *testing.T) {
 			Client: runtimeNoDaemon, Connection: runtimeNoDaemon, Holding: runtimeNoDaemon,
 			HeldByHub: runtimeNoDaemon, RevertOffered: runtimeNoDaemon,
 			ChainHash: ChainHashNone, ChainState: ChainStateNoDaemon, LastResync: LastResyncNone,
+			RelayGrant: runtimeNoDaemon, RelayProfile: runtimeNoDaemon,
 		}, got)
 	})
 
@@ -120,6 +122,7 @@ func TestFleetStatusStoreOnly(t *testing.T) {
 			Client: runtimeNoDaemon, Connection: runtimeNoDaemon, Holding: runtimeNoDaemon,
 			HeldByHub: runtimeNoDaemon, RevertOffered: runtimeNoDaemon,
 			ChainHash: ChainHashNone, ChainState: ChainStateNoDaemon, LastResync: LastResyncNone,
+			RelayGrant: runtimeNoDaemon, RelayProfile: runtimeNoDaemon,
 		}, got)
 	})
 
@@ -869,6 +872,70 @@ func TestShowFleetStatusReportsChainFields(t *testing.T) {
 		assert.Equal(t, chainHash, status.ChainHash)
 		assert.Equal(t, ChainStateInSync, status.ChainState)
 		assert.Equal(t, LastResyncDiff, status.LastResync)
+	})
+}
+
+// TestFleetStatusReportsRelayGrant proves that a running daemon reports in
+// `show fleet | status` what its configuration lets the hub run: a daemon that
+// started unmanaged and has no target, then a managed one that holds each grant,
+// with and without a running client.
+//
+// VALIDATES: spec-fleet-9 AC-3 -- a device that grants nothing says so.
+// PREVENTS: a status that shows a grant the device does not apply, or an empty
+// field that reads as neither.
+//
+// MUTATION: leave the two words out of reportOf or of daemonClientReport.
+func TestFleetStatusReportsRelayGrant(t *testing.T) {
+	fleetStatusStore(t,
+		map[string]string{zefs.KeyInstanceManaged.Pattern: "true"},
+		map[string]string{fleetStatusConfigName: fleetStatusConfig})
+	daemonAsksNobody := func() (fleetStatus, error) { //nolint:unparam // it MUST have the daemonAsk shape, and it never answers a status
+		t.Error("the daemon route asked a daemon")
+		return fleetStatus{}, errNoDaemon
+	}
+	granting := func(profile string) RelayGrant {
+		return ResolveRelayGrant([]plugin.HubClientConfig{{Name: relayTestDevice, RelayProfile: profile}}, []string{"admin", "read-only"})
+	}
+
+	// First, because no target is installed yet.
+	t.Run("started unmanaged", func(t *testing.T) {
+		got := fleetStatusOn(t, command.AnswerRemote, daemonAsksNobody)
+		assert.Equal(t, clientNotStarted, got.Client)
+		assert.Equal(t, "not-granted", got.RelayGrant)
+		assert.Equal(t, "none", got.RelayProfile)
+	})
+
+	var state ClientState
+	installFleetTarget(t, &FleetTarget{
+		StartClient: func(func() error) (bool, error) { return false, nil },
+		StopClient:  stopsWith(),
+		ClientState: func() ClientState { return state },
+	})
+	for name, want := range map[string]struct {
+		running            bool
+		grant              RelayGrant
+		grantWord, profile string
+	}{
+		"granted":                   {true, granting("read-only"), "granted", "read-only"},
+		"granted, no client runs":   {false, granting("admin"), "granted", "admin"},
+		"no relay-profile":          {true, granting(""), "not-granted", "none"},
+		"an unknown profile":        {true, granting("nosuch"), "not-granted", "none"},
+		"no configuration read yet": {true, RelayGrantOf(nil), "not-granted", "none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state = ClientState{Running: want.running, RelayGrant: want.grant}
+			got := fleetStatusOn(t, command.AnswerRemote, daemonAsksNobody)
+			assert.True(t, got.DaemonAnswered)
+			assert.Equal(t, want.grantWord, got.RelayGrant)
+			assert.Equal(t, want.profile, got.RelayProfile)
+		})
+	}
+
+	t.Run("the local route decodes both fields", func(t *testing.T) {
+		status, err := decodeDaemonFleetStatus(`{"daemon-answered":true,"relay-grant":"granted","relay-profile":"read-only"}`)
+		require.NoError(t, err)
+		assert.Equal(t, "granted", status.RelayGrant)
+		assert.Equal(t, "read-only", status.RelayProfile)
 	})
 }
 

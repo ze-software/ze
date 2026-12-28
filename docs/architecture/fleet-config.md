@@ -565,7 +565,10 @@ does not end a connection in use.
 (`connected`, `not-connected`), `holding` (`holding`, `not-holding`), and the
 hash-chain fields `chain-hash` (40-hex SHA-1 digest or `none`), `chain-state`
 (`in-sync`, `mismatched`, `uninitialized`, or `no-daemon`), and `last-resync`
-(`none`, `diff`, or `full-replay`). The report never waits for a stop to finish.
+(`none`, `diff`, or `full-replay`). `relay-grant` (`granted` or `not-granted`) and
+`relay-profile` (the name, or `none`) say what the running configuration lets the
+hub run, also while no client runs. A daemon that started unmanaged reports
+`not-granted`. The report never waits for a stop to finish.
 
 `frozen` is true only when the store refuses an operator's change to the
 device's own configuration (see "The freeze"): the device is managed and its
@@ -575,7 +578,8 @@ so it reports `frozen` false even while `managed` is true.
 <!-- source: internal/component/managed/cmd_fleet.go -- disableOnDaemon, enableOnDaemon, requireDeclaredHub, changeFleetLocal, FleetTarget, daemonClientReport -->
 <!-- source: internal/component/managed/cmd_fleet.go -- readFleetStatus, frozenHandle -->
 <!-- source: internal/component/config/storage/freeze.go -- refuseFrozenConfigLocked, OwnConfigFrozen -->
-<!-- source: cmd/ze/hub/managed_owner.go -- managedClientOwner, startWith, stopWith, join, shutdown, state -->
+<!-- source: cmd/ze/hub/managed_owner.go -- managedClientOwner, startWith, stopWith, join, shutdown, state, reportedState -->
+<!-- test: internal/component/managed/cmd_fleet_test.go TestFleetStatusReportsRelayGrant -->
 <!-- source: cmd/ze/hub/main.go -- RunWithManagedClient, runYANGConfig -->
 <!-- source: cmd/ze/ze_core_start.go -- cmdStartManaged, extractManagedClientConfig -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient -->
@@ -1044,7 +1048,7 @@ After `#0 auth`, the hub knows the client's name. All RPCs are scoped to that na
 | `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, optional diagnostic `device-time`, up to 16 registered finite scalar readings) | `ok {}`; RPC error on invalid, oversized, disabled, stale-session, clock-regression, or rate-limited report |
 | `fleet-audit-receipts` | Client to hub | Compact JSON `AuditReceiptBatch` (`epoch`, up to 32 `AuditReceiptEntry` rows of at most 1 KiB each, optional `lost`/`gap-from`/`gap-to` overflow range) | `ok {"epoch":"<epoch>","committed":<seq>}` (`AuditReceiptAck`) after durable manifest commit, or an RPC error on invalid, out-of-order, or stale-session batch |
 | `ping` | Either direction | `{"chain-hash":"<40-hex>","relay":{...}}` (`PingRequest`, both optional; only a client sends `relay`) | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
-| `relay-command` | Hub to client | `{"id":<N>,"kind":"run\|monitor\|complete\|help","class":"read\|operate","actor":"<hub user>","command":"<line>","remaining-milliseconds":<N>}` (`RelayCommandRequest`) | No side sends or serves it yet |
+| `relay-command` | Hub to client | `{"id":<N>,"kind":"run\|monitor\|complete\|help","class":"read\|operate","actor":"<hub user>","command":"<line>","remaining-milliseconds":<N>}` (`RelayCommandRequest`) | The records of the command, or the text of its failure or refusal, as an answer of several lines. A client serves the kind `run`. No hub sends it yet |
 | `relay-cancel` | Hub to client | `{"id":<N>}` (`RelayCancelRequest`) | No side sends or serves it yet |
 | `relay-event` | Client to hub | `{"id":<N>,"ordinal":<N>,"text":"<output>"}`, or the last one `{"id":<N>,"ordinal":<N>,"end":"completed\|truncated\|failed\|canceled","detail":"<why>"}` (`RelayEvent`, `detail` optional) | No side sends or serves it yet |
 
@@ -2008,24 +2012,54 @@ is read for the hub address, name and secret only while no config is cached.
 
 ### What a device lets its hub run
 
-The device decides what its hub may run on it. No message carries a command yet:
-this section describes the part on the device that will judge one.
+The device decides what its hub may run on it. A device that started managed
+answers `relay-command` and judges each command as this section describes. No hub
+sends one yet.
 
 **The grant.** `ResolveRelayGrant` reads `relay-profile` from the first `client`
 block, the hub the device connects to. The name must be a profile the
 configuration may use, and not one Ze reserves. In every other case the grant is
 empty, and the device refuses the command before it binds a profile. The device
 binds the granted profile on its local authorizer, so a RADIUS or TACACS+ server
-is never asked. The profile is read again for each command, so one that the
-configuration no longer has allows nothing.
+is never asked. The device reads the grant and the profile again for each command,
+from the configuration it runs at that moment. A grant that a reload removed
+therefore admits no new command. A command that already runs goes on.
+<!-- source: cmd/ze/hub/managed_relay.go -- wireManagedRelay, liveRelayGrant, relayLocalAuthorizer -->
+<!-- test: cmd/ze/hub/managed_relay_test.go TestLiveRelayGrantFollowsTheConfiguration, TestWireManagedRelay -->
 
 **The advertisement.** The `relay` field of `config-fetch` and `ping` states the
 grant to the hub. The field informs the hub and authorizes nothing. It carries the
 name of the profile, so a name has at most 256 bytes and only characters that
-print. The configuration check refuses any other name. No part of Ze gives the
-client a grant to state yet (`ClientConfig.RelayGrant`). A client therefore sends
-no `relay`, its hub shows `not-known`, and the alarm `relay-not-granted` does not
-open. The first fetch of a device that has no configuration never states one.
+print. The configuration check refuses any other name. The hub client of a running
+daemon states the grant at each fetch and at each ping (`ClientConfig.RelayGrant`),
+so a change reaches the hub with the next ping. A declared device with no usable
+`relay-profile` states `none`, and the hub opens the alarm `relay-not-granted` for
+it. The first fetch of a device that has no configuration never states a grant.
+
+**Execution.** The reader of the connection checks each `relay-command` and gives
+it one of four slots. It never waits, so a slow command delays neither a
+`config-changed` nor a ping. A worker then judges the command, runs it on the
+dispatcher every surface of the device uses, and writes the answer:
+
+- The four slots belong to the daemon and not to a connection (`RelayPool`). A hub
+  that connects again gets no more. A daemon that starts no hub client has no
+  worker.
+- A command with no free slot is refused at once. So is a command whose `id` a
+  command that still runs has, and a message the device cannot read. The session
+  goes on.
+- A command gives its slot back when its answer was written and its handler
+  returned. The dispatcher can answer for a canceled command whose handler still
+  runs, so a handler that never returns keeps its slot.
+- The end of the session cancels its commands. The device does not wait for them.
+- Sixteen refusals can wait to be written. A hub that sends more while it reads no
+  answer loses its connection.
+- The device answers only the kind `run`. It refuses `monitor`, `complete` and
+  `help`, after it judged the grant.
+<!-- source: internal/component/managed/relay.go -- RelayDaemon, startRelaySession, relaySession -->
+<!-- source: internal/component/managed/relay_pool.go -- RelayPool, relaySlots -->
+<!-- source: cmd/ze/hub/managed_owner.go -- managedClientOwner -->
+<!-- test: internal/component/managed/relay_test.go TestRelayGrantAndHubScope, TestRelayAdmissionAndCancel -->
+<!-- test: cmd/ze/hub/managed_relay_test.go TestOwnerSharesRelaySlots -->
 <!-- source: pkg/fleet/relay.go -- RelayAdvertisement, ValidRelayProfileName, RelayProfileNameMax -->
 <!-- source: internal/component/managed/client.go -- ClientConfig, FetchConfig -->
 <!-- source: internal/component/managed/relay_profile.go -- judgeRelayProfile -->
@@ -2043,8 +2077,9 @@ open. The first fetch of a device that has no configuration never states one.
 | Name of the hub user | 128 bytes |
 | Duration of one operation | 5 minutes |
 
-Only the messages and their checks exist today. The bounds take effect with the
-code that sends and serves the messages.
+The device refuses a `relay-command` whose line, command or hub user is over its
+bound, and one with no time left. It does not apply the bounds of the output and of
+the duration yet, and nothing sends a `relay-event`.
 <!-- source: pkg/fleet/relay.go -- RelayOutputBytesMax, RelayFrameBytesMax, RelayCommandBytesMax, RelayEventTextMax, RelayEventDetailMax, RelayActorMax, RelayDurationMax -->
 <!-- test: pkg/fleet/relay_test.go TestRelayPayloadsOnTheWire, TestRelayAdvertisementValidate, TestRelayRequestValidate, TestRelayEventValidate, TestRelayBoundsFitOneFrame -->
 <!-- test: internal/component/managed/relay_test.go TestRelayAuditAndCapabilities -->

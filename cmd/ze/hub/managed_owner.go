@@ -1,6 +1,7 @@
 // Design: docs/architecture/fleet-config.md -- the owner of the daemon's hub client: leave and rejoin with no restart
 // Related: main.go -- runYANGConfig builds the owner on a managed start and joins it before it returns the store
 // Related: managed.go -- wireManagedCommit, which the owner applies to each client it starts
+// Related: managed_relay.go -- wireManagedRelay, what each client needs to run a command of the hub
 
 package hub
 
@@ -68,6 +69,11 @@ type managedClientOwner struct {
 	run func(context.Context, *managed.ClientConfig)
 
 	op sync.Mutex
+	// relayPool runs the commands the hub sends, for every client this owner
+	// starts. The first start makes it, so a daemon that starts no client has no
+	// worker, and a client started again gets no slot a command still holds.
+	// Written under op.
+	relayPool *managed.RelayPool
 
 	mu      sync.Mutex
 	running *managedClientRun
@@ -201,7 +207,15 @@ func newManagedClientOwner(build ManagedClientBuilder, wire func(*managed.Client
 // target is what the fleet commands reach this owner through
 // (managed.InstallFleetTarget).
 func (o *managedClientOwner) target() *managed.FleetTarget {
-	return &managed.FleetTarget{StartClient: o.startWith, StopClient: o.stopWith, ClientState: o.state}
+	return &managed.FleetTarget{StartClient: o.startWith, StopClient: o.stopWith, ClientState: o.reportedState}
+}
+
+// reportedState is state with what the running configuration lets the hub run,
+// which the daemon knows whether or not a client runs.
+func (o *managedClientOwner) reportedState() managed.ClientState {
+	state := o.state()
+	state.RelayGrant = liveRelayGrant()
+	return state
 }
 
 // startAtBoot starts the hub client the configuration at boot asks for. A
@@ -250,6 +264,10 @@ func (o *managedClientOwner) startWith(storeFlag func() error) (bool, error) {
 		return false, err
 	}
 	o.wire(client)
+	if o.relayPool == nil {
+		o.relayPool = managed.NewRelayPool()
+	}
+	client.RelayPool = o.relayPool
 	run := &managedClientRun{done: make(chan struct{})}
 	client.OnConnection = run.storeConnection
 	client.OnSessionFailure = run.storeSessionFailure
@@ -310,8 +328,10 @@ func (o *managedClientOwner) stopWith(storeFlag func() error) (managed.ClientSta
 }
 
 // shutdown is a stop for a daemon that is stopping: the client is ended and
-// joined, and every later start is refused. The daemon MUST call it before it
-// returns the store, and MUST withdraw the fleet target first.
+// joined, the workers of its relay slots end, and every later start is refused.
+// The daemon MUST call it before it returns the store, and MUST withdraw the
+// fleet target first. It does not wait for a command of the hub that still runs:
+// its context ended with the client.
 func (o *managedClientOwner) shutdown() {
 	o.op.Lock()
 	defer o.op.Unlock()
@@ -320,6 +340,9 @@ func (o *managedClientOwner) shutdown() {
 	o.ended = true
 	o.mu.Unlock()
 	o.join()
+	if o.relayPool != nil {
+		o.relayPool.Close()
+	}
 }
 
 // join takes the running client out of its slot under mu and marks it

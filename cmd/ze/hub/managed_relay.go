@@ -1,0 +1,64 @@
+// Design: docs/architecture/fleet-config.md -- what the daemon lends its hub client to run a command of the hub
+// Related: managed_owner.go -- managedClientOwner, which starts the client and owns its relay slots
+// Related: gnmi_infra.go -- liveAcceptedConfigTree, the configuration the grant is read from
+// Related: aaa_lifecycle.go -- liveLocalAuthorizer, the authorizer a relayed command runs under
+
+package hub
+
+import (
+	"sync/atomic"
+
+	"github.com/ze-software/ze/internal/component/aaa"
+	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/managed"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+)
+
+// wireManagedRelay lends client what it needs to run a command its hub sends:
+// the grant of the running configuration, the dispatcher every surface of the
+// daemon uses, and the authorizer of the device's own users.
+func wireManagedRelay(client *managed.ClientConfig, server *pluginserver.Server) {
+	client.RelayGrant = liveRelayGrant
+	client.Relay = managed.RelayDaemon{
+		Dispatcher:      server.Dispatcher,
+		Dispatch:        serverDispatcher(server, managedhub.RelaySurface),
+		LocalAuthorizer: relayLocalAuthorizer,
+	}
+}
+
+// resolvedRelayGrant is the grant of one accepted configuration.
+type resolvedRelayGrant struct {
+	tree  *zeconfig.Tree
+	grant managed.RelayGrant
+}
+
+// lastRelayGrant keeps the grant of the configuration that was asked last. Each
+// ping and each relayed command asks, and an accepted configuration never
+// changes, so a new one is a new tree.
+var lastRelayGrant atomic.Pointer[resolvedRelayGrant]
+
+// liveRelayGrant answers what the configuration the daemon runs now lets the hub
+// run. It reads that configuration on each call and is told of no change, so a
+// grant that a reload removed admits nothing after that reload. Safe for
+// concurrent use.
+func liveRelayGrant() managed.RelayGrant {
+	tree := liveAcceptedConfigTree()
+	if last := lastRelayGrant.Load(); last != nil && last.tree == tree {
+		return last.grant
+	}
+	grant := managed.RelayGrantOf(tree)
+	lastRelayGrant.Store(&resolvedRelayGrant{tree: tree, grant: grant})
+	return grant
+}
+
+// relayLocalAuthorizer answers the authorizer of the device's own users and
+// profiles, and nil until the daemon accepted them. A nil answer refuses every
+// relayed command: before that, a profile of the configuration is not known, so
+// a command would be judged by the built-in profiles alone.
+func relayLocalAuthorizer() aaa.Authorizer {
+	if acceptedLocalIdentity.Load() == nil {
+		return nil
+	}
+	return liveLocalAuthorizer{}
+}

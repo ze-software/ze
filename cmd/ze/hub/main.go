@@ -1824,6 +1824,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		if store != nil {
 			clientOwner = newManagedClientOwner(buildClient, func(client *managed.ClientConfig) {
 				wireManagedCommit(client, store, configPath, reloadAfterCommit, auditLog, daemonConfirmWindow.Load)
+				wireManagedRelay(client, apiServer)
 				client.SampleCollector = func(ctx context.Context, now time.Time) (fleet.SampleReport, error) {
 					return managedhub.CollectFleetSampleReport(ctx, apiServer, now)
 				}

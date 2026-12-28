@@ -5,6 +5,9 @@
 package managed
 
 import (
+	"github.com/ze-software/ze/internal/component/authz"
+	"github.com/ze-software/ze/internal/component/config"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -44,6 +47,34 @@ func ResolveRelayGrant(clients []plugin.HubClientConfig, profiles []string) Rela
 			configtext.QuoteCommandWord(declared.Name) + " has no " + leafRelayProfile
 	}
 	return RelayGrant{refused: opererr.New(problem, judged.Why(), fixOnHub(declared.Name, judged.Fix()))}
+}
+
+// RelayGrantOf reads the grant of a device from tree, the configuration it runs.
+// tree MUST hold no deactivated node, as every accepted configuration does. A
+// nil tree is a device that has not read its configuration yet, and a hub block
+// that cannot be read grants nothing.
+func RelayGrantOf(tree *config.Tree) RelayGrant {
+	if tree == nil {
+		return RelayGrant{}
+	}
+	hub, err := config.ExtractHubConfig(tree)
+	if err != nil {
+		return RelayGrant{refused: opererr.Wrap(err,
+			"this device does not let a hub run commands: the bus hub block of its configuration cannot be read",
+			"that block names the profile the commands of the hub run under",
+			"log in to the device, then run: ze config validate")}
+	}
+	return ResolveRelayGrant(hub.Clients, authz.ProfileNames(tree.ToPluginMap()))
+}
+
+// words are the relay-grant and the relay-profile of a grant, as `show fleet |
+// status` prints them on the device, in the words `show fleet devices` uses on
+// the hub.
+func (g RelayGrant) words() (grant, profile string) {
+	if name, granted := g.Profile(); granted {
+		return managedhub.ManagedRelayGranted.String(), name
+	}
+	return managedhub.ManagedRelayNotGranted.String(), relayProfileNone
 }
 
 // Profile answers the granted profile, and whether there is one.

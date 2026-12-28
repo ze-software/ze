@@ -131,13 +131,19 @@ func (c *RelayCommand) Caller() plugin.CallerIdentity {
 // around it. Every other error is err itself, so a refusal of the profile reads
 // as it does for a local user who holds that profile.
 func (c *RelayCommand) Refusal(err error) error {
-	if !isUnauthorized(err) {
-		return err
-	}
-	if refusal := c.refusalOf(relayJudgment(c.limit.last.Load())); refusal != nil {
+	if refusal := c.limitRefusal(err); refusal != nil {
 		return refusal
 	}
 	return err
+}
+
+// limitRefusal answers the refusal the class limit caused err with, or nil when
+// err has another cause.
+func (c *RelayCommand) limitRefusal(err error) *opererr.Error {
+	if !isUnauthorized(err) {
+		return nil
+	}
+	return c.refusalOf(relayJudgment(c.limit.last.Load()))
 }
 
 func isUnauthorized(err error) bool {

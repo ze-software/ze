@@ -2,6 +2,7 @@
 // Related: handler.go — processes config responses from hub
 // Related: reconnect.go — backoff for connection retries
 // Related: heartbeat.go — liveness detection
+// Related: relay.go -- the commands the hub sends on a session, apart from the notification loop
 // Related: client_wait.go -- a fetch the hub answers with no configuration
 // Related: first_wait.go -- a first start that waits, with the same heartbeat and fetch
 // Related: baseline.go — BaselineAccess and Diverged, which decide a hold
@@ -144,12 +145,19 @@ type ClientConfig struct {
 	OnHubAnswer      func(answer HubAnswer)
 	OnChainState     func(status ChainStatus)
 	// RelayGrant answers what this device lets its hub run, for the state each
-	// config-fetch and each ping carries (relayAdvertisement). A caller sets it
-	// only when the client also answers relay-command, because the hub sends
-	// commands to a device that states a grant. The heartbeat and the
-	// notification loop call it at the same time, so it MUST be safe for
-	// concurrent use. nil states nothing, as a device that cannot relay.
+	// config-fetch and each ping carries (relayAdvertisement), and for each
+	// command the hub sends (relaySession). It MUST answer the grant of the
+	// configuration the device runs at that moment, so that a grant the operator
+	// removed admits nothing more. The heartbeat, the notification loop and the
+	// workers of RelayPool call it at the same time, so it MUST be safe for
+	// concurrent use. nil states nothing and answers relay-command as an unknown
+	// verb, as a device that cannot relay.
 	RelayGrant func() RelayGrant
+	// Relay is what the daemon lends to run a command of the hub, and RelayPool
+	// the slots those commands share over every connection of the daemon. A
+	// client with RelayGrant and without one of the two refuses each command.
+	Relay     RelayDaemon
+	RelayPool *RelayPool
 	// SampleCollector collects device-local metric readings for periodic
 	// VerbSampleReport pushes when the hub advertises a positive sample
 	// interval. Nil leaves sampling idle.
@@ -629,6 +637,15 @@ func runConnection(ctx context.Context, cfg *ClientConfig, backoff *Backoff) err
 	rc := rpc.NewConn(conn, conn)
 	mc := rpc.NewMuxConn(rc)
 	defer mc.Close() //nolint:errcheck // cleanup
+
+	// Before the first fetch, which tells the hub that this device takes its
+	// commands. The defer runs after every other worker of the session ended,
+	// because it closes the connection.
+	stopRelay, err := startRelaySession(ctx, mc, cfg, conn.RemoteAddr().String())
+	if err != nil {
+		return fmt.Errorf("serve the commands of the hub: %w", err)
+	}
+	defer stopRelay()
 
 	logger().Info("connected to hub", "server", cfg.Server, "name", cfg.Name)
 

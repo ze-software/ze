@@ -252,7 +252,7 @@ examples: [Value refusals](../architecture/config/yang-config-design.md#value-re
 
 Validation includes the commit-time backend capability gate: a config whose
 active `backend` leaf does not implement a feature it uses (e.g. `backend vpp`
-with a `bridge`, `tunnel`, `wireguard`, `veth`, or `mirror` entry) is
+with a `veth`, `xfrm`, or `pppoe-client` interface entry) is
 rejected with one error per offending YANG path, matching the diagnostic
 the running daemon produces on reload. See
 [Backend Capability Errors](configuration.md#backend-capability-errors).
@@ -1805,6 +1805,8 @@ two you are reading.
 | `chain-hash` | The persisted or runtime 40-character lowercase hex SHA-1 configuration hash chain head (`meta/managed/chain-state`), or `none` when unanchored |
 | `chain-state` | Runtime hash-chain synchronization state: `in-sync` (client and hub chains agree), `mismatched` (chains disagree or resync failed), `uninitialized` (not yet anchored), or `no-daemon` when no daemon answered |
 | `last-resync` | Delivery method of the last configuration change applied in this daemon run: `none`, `diff`, or `full-replay` |
+| `relay-grant` | `granted` when the configuration the device runs lets its hub run commands on it, `not-granted` when it does not. A daemon that started unmanaged says `not-granted`. `no-daemon` when no daemon answered |
+| `relay-profile` | The authorization profile that limits those commands (`relay-profile` in the `client` block), or `none`. `no-daemon` when no daemon answered |
 
 The command refuses, and prints no status, when the store cannot be opened or
 one of the keys above cannot be read: `ze show data check` says why. It also
@@ -1830,7 +1832,7 @@ declaration assigns the label `site=lon`. A removed device has no labels.
 | `config-state`, `diverged` | A held configuration is `diverged`. Otherwise a device that has never fetched is `never-fetched`, a refused acknowledgement is `rejected`, and an applied acknowledgement for the hub's current hash is `in-sync`. The other devices are `pending` |
 | `labels`, `removed` | The labels on the current declaration and whether the hub retains history for a device whose declaration is gone |
 | `unreadable` | Whether the hub holds a history record of the device that it cannot read. The empty times and versions of such a row are then unknown, and do not mean that the device never connected. `ze show doctor` names the record |
-| `relay-grant`, `relay-profile` | What the device last stated that this hub may run on it, connected or not. `granted` comes with the name of the authorization profile, `not-granted` with `none`. Both read `not-known` for a device that stated nothing. No version of Ze states it yet, so both read `not-known` today |
+| `relay-grant`, `relay-profile` | What the device last stated that this hub may run on it, connected or not. `granted` comes with the name of the authorization profile, `not-granted` with `none`. Both read `not-known` for a device that stated nothing, such as one that has not connected yet or one that runs an older version of Ze |
 
 Run `ze cli -c "show fleet device | limit name edge-01"` to read the same fields
 for one device with its first connection, most recent acknowledgement,

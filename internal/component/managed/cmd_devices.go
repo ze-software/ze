@@ -54,13 +54,17 @@ type fleetDeviceRow struct {
 // never connected, and one that cannot run a command for its hub.
 const relayNotKnown = "not-known"
 
+// relayProfileNone is the relay-profile of a device that lets its hub run
+// nothing.
+const relayProfileNone = "none"
+
 // relayColumns answers the relay-grant and the relay-profile of a device.
 func relayColumns(state managedhub.ManagedRelayState) (grant, profile string) {
 	switch state.Grant {
 	case managedhub.ManagedRelayGranted:
 		return state.Grant.String(), state.Profile
 	case managedhub.ManagedRelayNotGranted:
-		return state.Grant.String(), "none"
+		return state.Grant.String(), relayProfileNone
 	case managedhub.ManagedRelayUnknown, managedhub.ManagedRelayUnsupported:
 	}
 	return relayNotKnown, relayNotKnown

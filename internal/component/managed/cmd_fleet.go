@@ -131,6 +131,9 @@ type ClientState struct {
 	// Chain is the running client's SHA-1 configuration hash chain status.
 	// Zero value means no chain status has been reported yet.
 	Chain ChainStatus
+	// RelayGrant is what the configuration the daemon runs lets the hub run on
+	// this device, whether or not a client runs. The zero value grants nothing.
+	RelayGrant RelayGrant
 }
 
 // RevertOffer is what one fetch answer said of a revert: whether the hub
@@ -266,6 +269,8 @@ type clientReport struct {
 	chainHash     string
 	chainState    string
 	lastResync    string
+	relayGrant    string
+	relayProfile  string
 }
 
 // noDaemonReport is the report of an answer no daemon gave.
@@ -273,17 +278,21 @@ var noDaemonReport = clientReport{
 	client: runtimeNoDaemon, connection: runtimeNoDaemon, holding: runtimeNoDaemon,
 	heldByHub: runtimeNoDaemon, revertOffered: runtimeNoDaemon,
 	chainHash: ChainHashNone, chainState: ChainStateNoDaemon, lastResync: LastResyncNone,
+	relayGrant: runtimeNoDaemon, relayProfile: runtimeNoDaemon,
 }
 
 // daemonClientReport is the report a daemon gives: its hub client's state, or,
 // with no target, that it started unmanaged and so started no client and read
-// no fetch answer.
+// no fetch answer. Such a daemon runs nothing for a hub, whatever its
+// configuration grants.
 func daemonClientReport(target *FleetTarget) clientReport {
 	if target == nil {
+		grant, profile := RelayGrant{}.words()
 		return clientReport{
 			client: clientNotStarted, connection: connectionDown, holding: holdNo,
 			heldByHub: hubAnswerNotFetched, revertOffered: hubAnswerNotFetched,
 			chainState: ChainStateUninitialized, lastResync: LastResyncNone,
+			relayGrant: grant, relayProfile: profile,
 		}
 	}
 	state := target.ClientState()
@@ -306,6 +315,7 @@ func reportOf(state *ClientState) clientReport {
 		heldByHub: heldByHubWord(state.HubAnswer), revertOffered: revertOfferedWord(state.HubAnswer.Revert),
 		chainHash: state.Chain.ChainHash, chainState: chainState, lastResync: lastResync,
 	}
+	report.relayGrant, report.relayProfile = state.RelayGrant.words()
 	if state.Running {
 		report.client = clientRunning
 	}
@@ -323,7 +333,7 @@ func reportOf(state *ClientState) clientReport {
 
 // fleetStatus is the `show fleet` answer, one document. The first
 // group is read from the store and the active configuration on every route.
-// The last six say what a running daemon knows.
+// The last eight say what a running daemon knows.
 type fleetStatus struct {
 	// Managed is meta/instance/managed: the device follows a hub.
 	Managed bool `json:"managed"`
@@ -371,6 +381,11 @@ type fleetStatus struct {
 	ChainHash  string `json:"chain-hash"`
 	ChainState string `json:"chain-state"`
 	LastResync string `json:"last-resync"`
+	// RelayGrant and RelayProfile are what the hub may run on this device:
+	// granted with the name of the profile, not-granted with none, or no-daemon
+	// twice, because only a running daemon runs a command for its hub.
+	RelayGrant   string `json:"relay-grant"`
+	RelayProfile string `json:"relay-profile"`
 }
 
 // errNotFleetStatus is a daemon answer that is not a daemon's fleet status.
@@ -494,6 +509,8 @@ func storeFleetStatus(daemonAnswered bool, report clientReport) command.LocalAns
 	status.Holding = report.holding
 	status.HeldByHub = report.heldByHub
 	status.RevertOffered = report.revertOffered
+	status.RelayGrant = report.relayGrant
+	status.RelayProfile = report.relayProfile
 	if daemonAnswered {
 		if report.chainHash != "" {
 			status.ChainHash = report.chainHash

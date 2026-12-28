@@ -92,6 +92,7 @@ func TestFleetStatusReportsStopping(t *testing.T) {
 		client: clientStopping, connection: connectionUp, holding: holdNo,
 		heldByHub: hubAnswerNotFetched, revertOffered: hubAnswerNotFetched,
 		chainState: ChainStateUninitialized, lastResync: LastResyncNone,
+		relayGrant: "not-granted", relayProfile: "none",
 	}, report)
 }
 

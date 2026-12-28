@@ -22,6 +22,6 @@ Owns the edge-side managed configuration and fleet client: outbound TLS connecti
 
 | Package | Responsibility |
 |---------|----------------|
-| `.` | Managed client connection, TLS, reconnect backoff, config fetch/cache, the wait of a device whose hub has no configuration for it, heartbeat, sample/report producers, alarm resync, audit receipts, divergence/fleet RPC handlers, the limit on what a hub may run on the device, the hub alarm of a device that lets its hub run nothing, and doctor checks |
+| `.` | Managed client connection, TLS, reconnect backoff, config fetch/cache, the wait of a device whose hub has no configuration for it, heartbeat, sample/report producers, alarm resync, audit receipts, divergence/fleet RPC handlers, the limit on what a hub may run on the device, the slots and the answers of the commands a hub sends, the hub alarm of a device that lets its hub run nothing, and doctor checks |
 | `hub` | Hub-side managed TLS listener, config service, device registry, held-config tracking, hash chain store, alarms, metric history, audit store, visibility scope, sample-source collector, and doctor health |
 | `yang` | Embeds and registers the managed/fleet command YANG schema module |

@@ -525,10 +525,15 @@ connection of a running client:
 | `chain-hash` | `<40-hex>`, `none` | The client's persisted or runtime SHA-1 configuration hash chain head (`meta/managed/chain-state`), or `none` before an anchor is recorded |
 | `chain-state` | `in-sync`, `mismatched`, `uninitialized`, `no-daemon` | Whether the client's hash chain agrees with its hub (`mismatched` when resync failed to converge) |
 | `last-resync` | `none`, `diff`, `full-replay` | How the client applied its most recent hub-driven configuration change in this daemon run |
+| `relay-grant` | `granted`, `not-granted` | Whether the configuration the client runs lets its hub run commands on it |
+| `relay-profile` | `<profile>`, `none` | The authorization profile that limits those commands |
 
-When the client is stopped, `client`, `connection`, `holding`, and `chain-state`
-say `no-daemon`, `last-resync` says `none`, and `chain-hash` still reports the
-persisted chain head from the store (or `none`).
+A client that was started outside the fleet says `not-granted` and `none`.
+
+When no daemon runs on the client, `client`, `connection`, `holding`,
+`chain-state`, `relay-grant` and `relay-profile` say `no-daemon`, `last-resync`
+says `none`, and `chain-hash` still reports the persisted chain head from the
+store (or `none`).
 
 Use the two commands to leave and to rejoin. Another write of
 `meta/instance/managed`, with `update data key` or `ze data write`, decides
@@ -858,8 +863,7 @@ hub cannot read its saved record of the device, so an empty time in that row
 does not mean that the device never connected. `relay-grant` and `relay-profile`
 say what the device last stated that this hub may run on it: `granted` with the
 name of the profile, `not-granted` with `none`, or `not-known` twice for a device
-that stated nothing. No version of Ze states it yet, so both read `not-known`
-today. Managed devices also push bounded hardware inventory
+that stated nothing. Managed devices also push bounded hardware inventory
 summaries (on connect and every 24 hours, excluding raw SMART data and
 block-device serials), per-component health reports (on connect and every 5
 minutes, matching `/health`), and a fixed set of 15 operational metric figures
@@ -1090,8 +1094,8 @@ alarm identifier, whereas `config-diverged`, `config-rejected`,
 `relay-not-granted` (**Device lets its hub run no command**, Informational) is for
 a declared device that can run commands for its hub and names no usable
 `relay-profile`. It clears when the device grants a profile, or states no relay at
-its next fetch. No version of Ze states its grant yet, so this alarm does not open
-today. `config-resync-failed`
+its next fetch. A device that runs this version opens it although no hub sends a
+command yet: you can leave the alarm open until your hub can. `config-resync-failed`
 (**Configuration resync failed**, Warning) opens when a non-holding device fails
 both diff-based resync and full configuration replay for a non-verify delivery,
 decode, hash, or commit cause (a YANG validation refusal opens
@@ -1274,7 +1278,7 @@ for a first start and for troubleshooting.
 | `secret` | The client's secret on the hub |
 | `ca <name>` | Optional. A `pki ca` entry that holds the hub's root. It replaces the root the client's store keeps |
 | `source-address <ip \| auto>` | Required. The local address the client connects from, or `auto` to let the operating system choose (`0.0.0.0` and `::` are refused). At `ze start`, a client block without a usable source stays in the configuration and is not contacted while the device runs its local configuration; the first start before any configuration exists uses the operating system's choice |
-| `relay-profile <profile>` | Optional. The authorization profile that limits the commands the hub may run on this client: a profile under `system authorization`, or the built-in `read-only` or `admin`. Without it the hub may run none. This version of Ze has no command that runs one yet, so the leaf only records the grant. It changes nothing for the users who log in to the client |
+| `relay-profile <profile>` | Optional. The authorization profile that limits the commands the hub may run on this client: a profile under `system authorization`, or the built-in `read-only` or `admin`. Without it the hub may run none. The client runs at most four of them at once. This version of Ze has no command on the hub that sends one yet. The leaf changes nothing for the users who log in to the client |
 
 Ze refuses a commit whose `relay-profile` names no profile. It also refuses a name
 of more than 256 bytes, or one with a character that does not print, because the
