@@ -4759,7 +4759,17 @@ writes a crash record that `ze show crashes` lists
 | `run` | the goroutine `startInternal` runs an in-process plugin on | The plugin, which ends as if its run function had returned |
 
 No boundary restarts a plugin: the engine releases it as it releases any
-plugin that exited, and a reload starts it again. A request that arrives over
+plugin that exited, and a reload starts it again.
+
+A command that a plugin dispatches has a closer boundary on both transports. The
+dispatcher contains a panic of a builtin command handler under
+`ze_task_panics_total{component="command",task="handler"}`, and the plugin gets
+the command's error answer
+([commands](commands.md#bounded-operator-handler-timeouts-and--limit-operation-id)).
+So neither `engine-op` nor the plugin's own goroutine sees that panic.
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- invokeHandlerUnbounded -->
+
+Any other request that arrives over
 `DirectBridge` runs synchronously on the calling plugin's goroutine, not under
 `engine-op`. A panic in it unwinds the calling goroutine, so the boundary of
 that goroutine's task contains it: the `run` boundary when the call came from

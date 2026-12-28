@@ -1,6 +1,7 @@
 // Design: docs/architecture/api/process-protocol.md — plugin process management
 // Design: docs/architecture/api/commands.md — the dispatcher takes the line with its pipe chain
 // Related: ensure.go -- ze:ensure-exists chain wrapping for compound commands
+// Related: plugin_call_watch.go -- callPlugin and callSubsystem, the calls that forward a command
 
 package dispatch
 
@@ -2589,7 +2590,8 @@ func (d *Dispatcher) RecordCommandAuditOutcome(ctx *CommandContext, action, inpu
 // reads it back (configtext.QuoteCommandWord), and a word the judgment turned
 // into a pipe stage (a view word, a default selector's value) is sent as that
 // operation, ahead of the command's declared pipe operations because it was
-// written before any chain.
+// written before any chain. An InvocationWatch on the caller's context is told
+// when the subsystem really answered (callSubsystem).
 func (d *Dispatcher) DispatchSubsystem(ctx *CommandContext, handler SubsystemTarget, input string) (*plugin.Response, error) {
 	path := handler.MatchCommand(input)
 	// The subsystem declared the command when Dispatch found it (FindHandler).
@@ -2613,7 +2615,10 @@ func (d *Dispatcher) DispatchSubsystem(ctx *CommandContext, handler SubsystemTar
 		line.Byte(' ').Str(configtext.QuoteCommandWord(token))
 	}
 	pipe := slices.Concat(validated.PipeOperations(), ctx.PipeOperations())
-	resp, handleErr := handler.Handle(ctx.Context(), line.String(), pluginPipe(pipe))
+	waitCtx := ctx.Context()
+	resp, handleErr := callSubsystem(waitCtx, path, opid.From(waitCtx), func(callCtx context.Context) (*plugin.Response, error) {
+		return handler.Handle(callCtx, line.String(), pluginPipe(pipe))
+	})
 	if shapeErr := checkOverrideAnswer(path, pipe, resp, handleErr); shapeErr != nil {
 		return plugin.OperatorErrorResponse(shapeErr), shapeErr
 	}
@@ -2786,7 +2791,9 @@ func commandInstance(cmdCtx *CommandContext, name string) string {
 
 // routeToProcessWithEvents runs route R9 for cmd: pipe is the declared list
 // the caller hands the plugin (the caller's line's, or the one a proxy names
-// through ForwardToPluginWithPipe).
+// through ForwardToPluginWithPipe). An InvocationWatch on the caller's context
+// is told when the plugin really answered, and when the bound the plugin
+// declared ended the caller's wait (callPlugin).
 func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *RegisteredCommand, args []string, pipe []command.PipeOperation, peerSelector string, applyEvents bool) (*plugin.Response, error) {
 	// Route R9, every plugin-process command: the tokens are judged against
 	// the leaves the model declares for the plugin's command, or for the
@@ -2834,10 +2841,12 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 	// answer is read after this returns. So cancel travels with the walk rather
 	// than being deferred here, and every path that does not hand the walk on
 	// releases it before it returns.
-	rpcCtx, cancel := context.WithTimeout(parentCtx, cmd.Timeout)
+	limit := &limitCause{InvocationLimit{Command: cmd.Name, Plugin: proc.Name(), Limit: cmd.Timeout}}
+	rpcCtx, cancel := context.WithTimeoutCause(parentCtx, cmd.Timeout, limit)
 
 	if applyEvents {
 		if err := d.drainCommandEvents(rpcCtx, cmd, proc, conn); err != nil {
+			invocationWatchOf(rpcCtx).noteExpiry(rpcCtx)
 			cancel()
 			return nil, undrainedCommandRefusal(cmdCtx, cmd, err)
 		}
@@ -2855,7 +2864,9 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 		Instance:      instance,
 		InstanceTable: instanceTable,
 	}
-	answer, err := conn.SendExecuteCommandAnswer(rpcCtx, input)
+	answer, end, err := callPlugin(rpcCtx, cmd.Name, opid.From(parentCtx), func(callCtx context.Context) (*rpc.Answer, error) {
+		return conn.SendExecuteCommandAnswer(callCtx, input)
+	})
 	// refuse-by-default: guards RouteToProcess -- the failure is an error Response, which callers would drop beside a non-nil error
 	if err != nil {
 		// Built before cancel: it reads rpcCtx to tell a call that ran out of
@@ -2865,11 +2876,11 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 		return failure, nil
 	}
 	if answer.Type != rpc.AnswerTypeDocument {
-		return streamedPluginResponse(cmd.Name, answer, sync.OnceFunc(cancel)), nil
+		return streamedPluginResponse(cmd.Name, answer, end, sync.OnceFunc(cancel)), nil
 	}
 
 	defer cancel()
-	return documentPluginResponse(cmd.Name, proc.Name(), answer)
+	return documentPluginResponse(cmd.Name, proc.Name(), answer, end)
 }
 
 // modelJudgedArgs judges args, the words typed after the plugin command
@@ -2932,18 +2943,19 @@ func (d *Dispatcher) drainCommandEvents(ctx context.Context, cmd *RegisteredComm
 // answer has not ended yet: what the walk turns out to be is stated by the
 // terminator, which arrives after the last row. A consumer reads it through the
 // walk (rpc.Verdict), exactly as it does for the engine's own answer to a
-// failing command (WriteAnswer, internal/component/plugin/dispatch.go).
-func streamedPluginResponse(command string, answer *rpc.Answer, release func()) *plugin.Response {
+// failing command (WriteAnswer, internal/component/plugin/dispatch.go). end is
+// how the answer ended (callPlugin).
+func streamedPluginResponse(command string, answer *rpc.Answer, end answerEnd, release func()) *plugin.Response {
 	response := &plugin.Response{Status: plugin.StatusDone}
 	response.Data = plugin.Records{
 		Key:    answer.Key,
 		Fields: answer.Fields,
-		Rows:   pluginAnswerRows(command, answer, release, response),
+		Rows:   pluginAnswerRows(command, answer, end, release, response),
 		// The terminator the walk ends on states them.
-		Scalars: answer.EnvelopeScalars,
+		Scalars: end.EnvelopeScalars,
 		// A rejected row does not stop a walk, so the verdict cannot say this:
 		// a broken-off answer reads partial, as one that rejected a row does.
-		Stopped: func() bool { return answer.Err() != nil || answer.Message() != "" },
+		Stopped: func() bool { return end.Err() != nil || end.Message() != "" },
 	}
 	return response
 }
@@ -2955,7 +2967,8 @@ func streamedPluginResponse(command string, answer *rpc.Answer, release func()) 
 // and never holds the collection: a command that walks a million rows costs the
 // rows the consumer keeps, which is what bounds `| first 10` over a plugin's
 // table. Nothing here starts a goroutine, for the answer or for a row
-// (ai/rules/goroutine-lifecycle.md).
+// (ai/rules/goroutine-lifecycle.md). A call that an InvocationWatch counts has
+// one of its own, started with the call and not here (watchedAnswer).
 //
 // release runs exactly once, when the range ends by exhaustion or by the
 // consumer stopping it, and it is where the call's deadline is given back. A
@@ -2972,7 +2985,7 @@ func streamedPluginResponse(command string, answer *rpc.Answer, release func()) 
 // sentence and the count: the cause is a Go error and goes to the daemon log,
 // because a fault payload reaches an operator (Security Review of
 // spec-record-answers-1-sdk-path).
-func pluginAnswerRows(command string, answer *rpc.Answer, release func(), response *plugin.Response) iter.Seq[rpc.RowRecord] {
+func pluginAnswerRows(command string, answer *rpc.Answer, end answerEnd, release func(), response *plugin.Response) iter.Seq[rpc.RowRecord] {
 	return func(yield func(rpc.RowRecord) bool) {
 		defer release()
 
@@ -2997,10 +3010,10 @@ func pluginAnswerRows(command string, answer *rpc.Answer, release func(), respon
 			}
 		}
 		// Read after the range, never before: the range is what fills it.
-		err := answer.Err()
+		err := end.Err()
 		var metadata *rpc.ExecuteCommandRecordAnswer
 		if err == nil {
-			metadata, err = answer.RecordAnswerMetadata()
+			metadata, err = end.RecordAnswerMetadata()
 		}
 		if err != nil {
 			reportTruncatedPluginAnswer(command, produced, err)

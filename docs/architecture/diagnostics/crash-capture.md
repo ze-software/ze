@@ -171,6 +171,22 @@ therefore defers one boundary at its entry, `taskguard.Task.Contain`. A panic
 below that boundary ends only the unit the input belongs to (the session, the
 neighbor, the request, the connection), and the process keeps running.
 
+A command handler call is such a unit too. The dispatcher runs each builtin
+command handler under the task `command`/`handler`, with an execution deadline
+or without one, so a defect in one command does not end the daemon for every
+other user of it.
+<!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- invokeHandlerBounded -->
+
+**A contained panic can leave a lock held.** A lock that the handler releases
+with `defer` is released as the panic unwinds. One that it releases by a plain
+call further down stays held, and so does a change that was half made. The
+boundary can detect neither. The `restart` field of the command task and the
+answer its caller reads both say that the command may have left a lock held,
+that `ze show system goroutines | limit mode blocked` shows what waits for a
+lock, and that a restart of `ze` clears it.
+<!-- source: internal/component/cmd/show/goroutines.go -- blockedStates -->
+
 <!-- source: internal/core/taskguard/guard.go -- Guard, Task.Contain, record -->
 <!-- source: internal/core/crashlog/recovered.go -- RecordRecoveredPanic, rotateRecoveredFiles -->
 

@@ -7,6 +7,7 @@ package server
 import (
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -55,9 +56,11 @@ func engineOpPanicMessage(method string, p *taskguard.Panic) string {
 // setPluginPanicMetrics publishes ze_task_panics_total{component="plugin"} for
 // every plugin connection task the engine runs: the connection readers, the
 // connect-back handler, the internal plugin runner and the per-request engine
-// op. The managed client task is published by NewManagedServer, which receives
-// its own registry.
+// op. It publishes the dispatcher's command handler task beside them, as
+// ze_task_panics_total{component="command"}. The managed client task is
+// published by NewManagedServer, which receives its own registry.
 func setPluginPanicMetrics(reg metrics.Registry) {
+	dispatch.SetPanicMetrics(reg)
 	rpc.SetPanicMetrics(reg)
 	pluginipc.SetPanicMetrics(reg)
 	process.SetPanicMetrics(reg)

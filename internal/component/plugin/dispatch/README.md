@@ -17,6 +17,7 @@ Owns Ze's command dispatcher (`Dispatcher`), command execution context (`Command
 | `docs/architecture/cli/command-completion.md` | Builtin and plugin argument completion wiring |
 | `docs/architecture/cli/command-verbs.md` | Canonical read/write verb roles and selector guards |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Bounded command handler execution and hung-handler tracking |
+| `docs/architecture/diagnostics/crash-capture.md` | "Recovered panics": what the command handler boundary contains and what it leaves behind |
 | `docs/architecture/core-design.md` | Section 19 component import boundaries |
 | `ai/rules/cli.md` | CLI command grammar, keyword-before-value, and refusal contracts |
 
@@ -27,7 +28,9 @@ Owns Ze's command dispatcher (`Dispatcher`), command execution context (`Command
 - `command_registry.go` — `CommandRegistry`, `RegisteredCommand`, `CommandDef`, `Completion`, `RegisterResult`
 - `command_answer.go` — Bounded plugin document answer reading and truncated-answer reporting
 - `command_events.go` — `ensure-exists` rollback failure reporting
-- `command_timeout.go` — `HungHandlerRecord`, `HungHandlerTracker`, and bounded handler invocation
+- `command_timeout.go` — `HungHandlerRecord`, `HungHandlerTracker`, and handler invocation, bounded or not
+- `invocation_watch.go`, `plugin_call_watch.go` — `InvocationWatch`, which tells a caller when a handler or a forwarded plugin command really ended, and the forwarded calls it counts
+- `panic_guard.go` — The panic boundary of a command handler call (`command`/`handler`) and `SetPanicMetrics`
 - `handler.go` — `StreamingHandler`, `OneShot`, `MonitorProvider`, `RPCRegistration`, `GetStreamingHandlerRendered`, `SetVersion`/`GetVersion`
 - `rpc_register.go` — `RegisterRPCs`, `OwnerPrefix`, `RegisterPluginCleanup`, `PeerSubcommandKeywords`
 - `interactive.go`, `interactive_bounded.go`, `interactive_plugin.go` — Interactive session registry, `SessionManager`, `InteractiveSession`, derived bounded runs, and plugin-hosted interactive sessions

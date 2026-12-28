@@ -15,16 +15,17 @@ import (
 // document and original completed outcome. A lost terminator cannot discard a
 // valid document which the reader already observed or expose its transport cause.
 // endpoint is the plugin that answered: an answer ze cannot read is refused
-// naming it (unreadableAnswerRefusal).
-func documentPluginResponse(command, endpoint string, answer *rpc.Answer) (*plugin.Response, error) {
+// naming it (unreadableAnswerRefusal). answer MUST be a document answer, and end
+// is how it ended (callPlugin).
+func documentPluginResponse(command, endpoint string, answer *rpc.Answer, end answerEnd) (*plugin.Response, error) {
 	document, collapseErr := rpc.CollapseAnswer(answer)
-	if transportErr := answer.Err(); transportErr != nil {
+	if transportErr := end.Err(); transportErr != nil {
 		return interruptedDocumentResponse(command, document, errors.Join(transportErr, collapseErr))
 	}
 	if collapseErr != nil {
 		return plugin.OperatorErrorResponse(unreadableAnswerRefusal(command, endpoint, collapseErr)), nil
 	}
-	metadata, err := answer.RecordAnswerMetadata()
+	metadata, err := end.RecordAnswerMetadata()
 	if err != nil {
 		return nil, unreadableAnswerRefusal(command, endpoint, err)
 	}

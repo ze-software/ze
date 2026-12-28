@@ -1,9 +1,9 @@
-// Design: docs/architecture/diagnostics/crash-capture.md -- panic containment at network-input task boundaries
+// Design: docs/architecture/diagnostics/crash-capture.md -- panic containment at task boundaries
 //
-// Package taskguard contains a panic at the entry of one task that handles
-// network input (a session read loop, a receive goroutine, a request handler),
-// so a Ze defect a peer happens to reach ends the unit that input belongs to and
-// not the process.
+// Package taskguard contains a panic at the entry of one task that works
+// on input from outside the process (a session read loop, a receive goroutine, a
+// request handler, an operator command), so a Ze defect that input happens to
+// reach ends the unit the input belongs to and not the process.
 //
 // A recovered panic is never silent. The guard writes one ERROR line carrying
 // code=doctor-internal-defect along with the component, the task, the unit,
@@ -41,7 +41,7 @@ import (
 // the series count stays bounded by the task names components declare.
 const MetricName = "ze_task_panics_total"
 
-const metricHelp = "Panics recovered at a network-input task boundary; each ended one unit (session, neighbor, request or connection) while the process kept running."
+const metricHelp = "Panics recovered at a task boundary; each ended one unit (session, neighbor, request, connection or command) while the process kept running."
 
 // showCrashesCommand is the command that lists and prints the crash records the
 // guard writes.

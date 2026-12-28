@@ -530,7 +530,12 @@ Idle workers can wait in `chan receive` or `select`. Look for a group
 that grows each time you repeat one operation and never returns to its
 baseline. Stop repeating that operation and [report](#get-help) its
 steps and the common stack frames.
-<!-- source: internal/component/cmd/show/goroutines.go -- handleShowSystemGoroutines, goroutinesFiltered -->
+
+A goroutine in the state `sync.Mutex.Lock`, `sync.RWMutex.Lock` or
+`sync.RWMutex.RLock` waits for a lock. Its stack names the work that waits, not
+the work that holds the lock. One that stays there each time you repeat the
+command waits for a lock that nothing releases.
+<!-- source: internal/component/cmd/show/goroutines.go -- handleShowSystemGoroutines, goroutinesFiltered, blockedStates -->
 
 **Full stack dump for analysis:**
 
@@ -1407,7 +1412,7 @@ show system bad-packets | limit protocol bgp
 
 ## Recovered Task Panics
 
-Network-input task boundaries use `taskguard` so a Ze defect ends only the affected session, peer, or request while the daemon keeps running. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises `doctor-internal-defect` on the report bus so `show errors`, `show doctor`, and `show system diagnostics` report it.
+Tasks that handle network input, and the handler of each command, use `taskguard` so a Ze defect ends only the affected session, peer, request, or command while the daemon keeps running. A command that failed this way answers `command failed inside Ze` and names its crash record. The failed command may have left a lock held: `ze show system goroutines | limit mode blocked` shows what waits for a lock, and a restart of `ze` clears it. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises `doctor-internal-defect` on the report bus so `show errors`, `show doctor`, and `show system diagnostics` report it.
 <!-- source: internal/core/taskguard/guard.go -- Task.Contain, Guard.record -->
 
 ## Support Archive

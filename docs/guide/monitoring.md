@@ -413,7 +413,7 @@ Ze collects host metrics once when the exporter starts and again every 30 second
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_task_panics_total` | counter | `component`, `task` | Panics recovered at a network-input task boundary. Each one ended one unit (a session, a neighbor, a request, a connection) while Ze kept running |
+| `ze_task_panics_total` | counter | `component`, `task` | Panics recovered at a task boundary. Each one ended one unit (a session, a neighbor, a request, a connection, a command) while Ze kept running |
 
 Any value above zero is a Ze defect. The ERROR log line of each panic names the
 unit and the stack, and `ze show crashes` lists its crash record with kind
@@ -473,6 +473,8 @@ at zero from the moment the component has a metrics registry.
 | `plugin` | `run` | One in-process plugin: it ends as if it had returned, and the engine releases it as it does any plugin that exited |
 <!-- source: internal/component/plugin/process/panic_guard.go -- runnerPanics -->
 | `plugin` | `engine-op` | One request a plugin sent the engine: it is answered with an error and is not applied; the plugin keeps its connection and its other requests are served |
+| `command` | `handler` | One command: its caller gets an error that names the crash record, and Ze and every other command keep running. Changes the command had begun can be partly made. The failed command may have left a lock held: `ze show system goroutines \| limit mode blocked` shows what waits for a lock, and a restart of `ze` clears it |
+<!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics -->
 | `plugin` | `managed-client` | One managed client's connection: it closes and the client's name is released; the client connects again on its own schedule, and every other client keeps its connection |
 <!-- source: internal/component/plugin/server/panic_guard.go -- engineOpPanics -->
 <!-- source: internal/component/managed/hub/panic_guard.go -- managedPanics -->

@@ -193,6 +193,15 @@ records a `HungHandlerRecord` in `Server`'s 16-slot leaf-locked ring, raises
 `flightrec.CaptureAuto("hung-command", cmdName)`. Cooperative caller
 cancellation returns cleanly without raising `doctor-command-handler-hung`.
 
+A handler that panics, on time or after it was recorded as hung, ends only its
+own command: `taskguard` contains the panic under
+`ze_task_panics_total{component="command",task="handler"}`, and the handler
+leaves the hung count once. A caller that must know when a cancelled or hung
+handler really ended attaches an `InvocationWatch`
+([commands](../api/commands.md#bounded-operator-handler-timeouts-and--limit-operation-id)).
+<!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics -->
+<!-- source: internal/component/plugin/dispatch/invocation_watch.go -- InvocationWatch -->
+
 `internal/core/watchdog` runs an always-on liveness goroutine started beside
 `flightrec.Start()` in `cmd/ze/hub/main.go` and joined on `Stop()`. Every `2s`,
 it checks scheduler wake-up drift (`5s` stall threshold) and probes registered

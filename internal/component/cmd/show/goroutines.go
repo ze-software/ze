@@ -121,13 +121,21 @@ func goroutinesFull() (*plugin.Response, error) {
 	}, nil
 }
 
+// blockedStates holds the wait states `| limit mode blocked` lists, as the Go
+// runtime prints them (waitReasonStrings, runtime/runtime2.go). A goroutine that
+// waits for a lock has a state of its own for each kind of lock, and not
+// semacquire.
 var blockedStates = map[string]bool{
-	"chan receive":   true,
-	"select":         true,
-	"semacquire":     true,
-	"IO wait":        true,
-	"chan send":      true,
-	"sync.Cond.Wait": true,
+	"chan receive":        true,
+	"select":              true,
+	"semacquire":          true,
+	"IO wait":             true,
+	"chan send":           true,
+	"sync.Cond.Wait":      true,
+	"sync.Mutex.Lock":     true,
+	"sync.RWMutex.Lock":   true,
+	"sync.RWMutex.RLock":  true,
+	"sync.WaitGroup.Wait": true,
 }
 
 type goroutineInfo struct {

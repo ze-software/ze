@@ -327,12 +327,81 @@ solely by their plugin lifecycle `RequestContext`.
 
 If a timed handler ignores context cancellation past its deadline and a `100ms`
 grace window, `Dispatcher` returns a structured operator error naming the
-command, elapsed bound, `operation-id`, and `ze show system goroutines | limit mode blocked`,
+command, `operation-id`, and `ze show system goroutines | limit mode blocked`,
 records a `HungHandlerRecord` in `Server`'s 16-slot leaf-locked ring, raises
 `doctor-command-handler-hung` on the report bus, and invokes
 `flightrec.CaptureAuto("hung-command", cmdName)`. Cooperative caller
 cancellation before the handler timeout returns the cancellation error without
 raising `doctor-command-handler-hung`.
+
+When a handler returns generated rows (`plugin.Records`), its context lives
+until the consumer has read them or stopped, or until the deadline. A proxy
+hands on a plugin's streamed rows, and the plugin can still be writing them when
+the proxy returns.
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- cancelAfterWalk -->
+<!-- test: internal/component/plugin/dispatch/invocation_watch_test.go TestProxiedStreamedAnswerIsWhole -->
+
+**A handler that panics ends its own command.** The handler call stands under a
+panic boundary, with an execution deadline or without one. The caller gets an
+operator error, and Ze keeps running:
+
+```
+command failed inside Ze: show example (operation-id: op-7)
+an internal Ze defect ended the command, and changes it had begun can be partly made. Ze keeps running. This command may have left a lock held: ze show system goroutines | limit mode blocked shows what waits for a lock, and a restart of ze clears it
+fix: ze show crashes | limit name <crash record>
+```
+
+The answer never holds the panic's own text. Ze cannot know whether the handler
+left a lock held, so the text says that it may have. A goroutine that waits for
+a lock is in the blocked view in the state `sync.Mutex.Lock`,
+`sync.RWMutex.Lock` or `sync.RWMutex.RLock`, with the stack that names its
+command. With no crash record, the fix is
+`ze show log recent | limit level err`. The panic is counted as
+`ze_task_panics_total{component="command",task="handler"}`. A handler that was
+already recorded as hung leaves the hung count when it panics, as it does when
+it returns. Rows that a handler generates while its answer is read are produced
+after the call returned, on the reader's goroutine, so the boundary does not
+cover them.
+<!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics, handlerPanicRefusal -->
+
+**A caller can learn when the work really ended.** The dispatcher answers 100 ms
+after a cancellation or an expired deadline, whether or not the handler
+returned. A caller that must know more puts an `InvocationWatch` on its context
+with `WithInvocationWatch`. The watch counts what starts under that context,
+nested dispatches included:
+
+| Work | Counted until |
+|------|---------------|
+| A builtin handler, with a deadline or without one | It returned, or its panic was contained |
+| A command forwarded to a plugin, a document or a streamed answer | The plugin answered it, or its connection ended |
+| A command forwarded to a forked subsystem | The subsystem answered it, or its connection ended |
+
+`Idle` answers a channel that is closed when nothing is running, and `Running`
+the count. The caller reads both after its own dispatch returned and it has
+finished with a streamed answer. `ExpiredLimit` names the first execution limit
+that expired: the command, its duration, and the plugin when the plugin declared
+the limit. It is the limit that really ended the work: when the deadline of a
+builtin proxy passes while a plugin's rows are read, it is the proxy's and not
+the plugin's. The caller's own deadline is not such a limit.
+
+The count of a forwarded command ends early in one case. The connection of an
+external plugin gives up on an answer when it cannot read a line of it, or when
+the caller stopped taking rows without leaving and the rows that wait for it
+fill the answer's queue (`rpc.ErrAnswerQueueFull`). The answer ends there with
+an error, and the watch can read idle while the plugin still writes the rest,
+which Ze discards.
+<!-- source: pkg/plugin/rpc/mux.go -- ErrAnswerQueueFull, MuxConn.routeAnswerLine -->
+
+A command refused before its handler starts is not counted.
+
+With a watch, a forwarded command is no longer called off when its caller
+leaves: one goroutine for each call waits for the plugin and discards what it
+still sends. A request that was still waiting for room in the plugin's queue is
+therefore sent and run after its caller left. With no watch, a forwarded command
+starts no goroutine, and the call ends with its caller.
+<!-- source: internal/component/plugin/dispatch/invocation_watch.go -- InvocationWatch, WithInvocationWatch, InvocationLimit -->
+<!-- source: internal/component/plugin/dispatch/plugin_call_watch.go -- callPlugin, watchedAnswer, callSubsystem -->
+<!-- test: internal/component/plugin/dispatch/invocation_watch_test.go TestInvocationWatch -->
 
 <!-- source: internal/core/opid/opid.go -- New, With, Ensure, From -->
 <!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch, Dispatcher.dispatchLine, HandlerTimeout -->

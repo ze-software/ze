@@ -1,8 +1,13 @@
 package show
 
 import (
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -102,6 +107,72 @@ func TestGoroutinesBufferGrowth(t *testing.T) {
 	total, ok := data["total"].(int)
 	if !ok || total < 1 {
 		t.Errorf("total = %v, expected at least 1 goroutine", data["total"])
+	}
+}
+
+// TestGoroutinesBlockedModeListsLockWaiters parks a goroutine on each kind of
+// lock wait and reads the blocked view.
+//
+// VALIDATES: `| limit mode blocked` lists a goroutine that waits for a lock,
+// with its stack, under the state the Go runtime in use prints for it.
+// PREVENTS: the view the refusal of a hung or a panicked command names leaving
+// out the very command that waits for the lock.
+func TestGoroutinesBlockedModeListsLockWaiters(t *testing.T) {
+	var (
+		mutex   sync.Mutex
+		written sync.RWMutex
+		read    sync.RWMutex
+		group   sync.WaitGroup
+	)
+	for _, tc := range []struct {
+		state         string
+		hold, release func()
+		wait          func()
+	}{
+		{"sync.Mutex.Lock", mutex.Lock, mutex.Unlock, func() {
+			mutex.Lock()
+			defer mutex.Unlock()
+		}},
+		{"sync.RWMutex.Lock", read.RLock, read.RUnlock, func() {
+			read.Lock()
+			defer read.Unlock()
+		}},
+		{"sync.RWMutex.RLock", written.Lock, written.Unlock, func() {
+			written.RLock()
+			defer written.RUnlock()
+		}},
+		{"sync.WaitGroup.Wait", func() { group.Add(1) }, group.Done, group.Wait},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			tc.hold()
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				tc.wait()
+			}()
+			t.Cleanup(func() {
+				tc.release()
+				<-ended
+			})
+
+			require.Eventually(t, func() bool {
+				resp, err := handleShowSystemGoroutines(nil, goroutineModeArgs(goroutineModeBlocked))
+				if err != nil {
+					return false
+				}
+				data, isMap := resp.Data.(plugin.Map)
+				if !isMap {
+					return false
+				}
+				blocked, isList := data["blocked"].([]goroutineInfo)
+				if !isList {
+					return false
+				}
+				return slices.ContainsFunc(blocked, func(g goroutineInfo) bool {
+					return g.State == tc.state && strings.Contains(g.Stack, "TestGoroutinesBlockedModeListsLockWaiters")
+				})
+			}, 10*time.Second, 10*time.Millisecond, "no goroutine in state %q in the blocked view", tc.state)
+		})
 	}
 }
 

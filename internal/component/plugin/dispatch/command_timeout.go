@@ -1,4 +1,6 @@
 // Design: docs/architecture/diagnostics/production-diagnostics.md -- bounded handler execution and hung-handler tracking
+// Related: invocation_watch.go -- InvocationWatch, told when a handler really ended
+// Related: panic_guard.go -- the panic boundary of each handler call
 
 package dispatch
 
@@ -13,7 +15,9 @@ import (
 	"github.com/ze-software/ze/internal/core/flightrec"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 const (
@@ -222,17 +226,26 @@ type handlerCallResult struct {
 	err  error
 }
 
+// invokeHandlerBounded runs the handler of one builtin command under its
+// execution deadline, and answers at that deadline whether or not the handler
+// returned. A handler that panics ends its own command with an error answer,
+// and the process keeps running. The InvocationWatch the caller's context
+// carries is told when the handler really ended, which can be after the answer.
+// A command refused before its handler starts is not counted.
 func (d *Dispatcher) invokeHandlerBounded(ctx *CommandContext, cmd *Command, validated command.ValidatedArgs) (*plugin.Response, error) {
-	timeout := d.ResolveHandlerTimeout(ctx, cmd, validated)
-	if timeout <= 0 {
-		return cmd.Handler(ctx, validated)
-	}
-
+	parentCtx := context.Background()
 	var opID, surface, actor string
 	if ctx != nil {
+		parentCtx = ctx.Context()
 		opID = ctx.OpID()
 		surface = ctx.Surface
 		actor = ctx.Username
+	}
+	watch := invocationWatchOf(parentCtx)
+
+	timeout := d.ResolveHandlerTimeout(ctx, cmd, validated)
+	if timeout <= 0 {
+		return invokeHandlerUnbounded(ctx, cmd, validated, opID, watch)
 	}
 
 	if d.hungHandlers.shouldRefuse(cmd.Name) {
@@ -244,11 +257,8 @@ func (d *Dispatcher) invokeHandlerBounded(ctx *CommandContext, cmd *Command, val
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 
-	parentCtx := context.Background()
-	if ctx != nil {
-		parentCtx = ctx.Context()
-	}
-	timedCtx, cancel := context.WithTimeout(parentCtx, timeout)
+	limit := &limitCause{InvocationLimit{Command: cmd.Name, Limit: timeout}}
+	timedCtx, cancel := context.WithTimeoutCause(parentCtx, timeout, limit)
 
 	var runCtx *CommandContext
 	if ctx != nil {
@@ -257,10 +267,16 @@ func (d *Dispatcher) invokeHandlerBounded(ctx *CommandContext, cmd *Command, val
 		runCtx = &copied
 	}
 
+	endWatch := watch.begin()
 	call := &boundedHandlerCall{
 		tracker: &d.hungHandlers,
 		cmdName: cmd.Name,
-		done:    make(chan handlerCallResult, 1),
+		opID:    opID,
+		ended: func() {
+			watch.noteExpiry(timedCtx)
+			endWatch()
+		},
+		done: make(chan handlerCallResult, 1),
 	}
 	startedAt := time.Now().UTC()
 
@@ -268,10 +284,13 @@ func (d *Dispatcher) invokeHandlerBounded(ctx *CommandContext, cmd *Command, val
 
 	select {
 	case res := <-call.done:
-		cancel()
+		cancelAfterWalk(res.resp, cancel)
 		return res.resp, res.err
 	case <-timedCtx.Done():
 	}
+	// Noted here too, because a handler that ignores the limit has not ended
+	// when its caller reads the answer.
+	watch.noteExpiry(timedCtx)
 
 	if parentCtx.Err() != nil {
 		graceTimer := time.NewTimer(handlerCancelGrace)
@@ -361,9 +380,59 @@ func hungLimitProblem(cmdName, opID string) string {
 	return tb.String()
 }
 
+// cancelAfterWalk releases the context of a handler that returned resp. A
+// generated answer is produced under that context while its consumer ranges it
+// (a proxy hands on a plugin's streamed rows this way), so the release waits for
+// the range to end. A consumer that never ranges leaves it to the deadline the
+// context carries. Any other answer is complete, and releases it at once.
+//
+// resp keeps its identity, because a streamed plugin answer completes the very
+// response it was handed in when its walk ends (streamedPluginResponse).
+func cancelAfterWalk(resp *plugin.Response, cancel context.CancelFunc) {
+	if resp == nil {
+		cancel()
+		return
+	}
+	records, generated := resp.Data.(plugin.Records)
+	if !generated {
+		cancel()
+		return
+	}
+	if records.Rows == nil {
+		cancel()
+		return
+	}
+	walk := records.Rows
+	records.Rows = func(yield func(rpc.RowRecord) bool) {
+		defer cancel()
+		walk(yield)
+	}
+	resp.Data = records
+}
+
+// invokeHandlerUnbounded runs a handler that has no execution deadline on the
+// caller's own goroutine: a command a plugin dispatched, whose caller's context
+// alone bounds it. It stands under the same panic boundary as a bounded call,
+// and the same watch counts it.
+func invokeHandlerUnbounded(ctx *CommandContext, cmd *Command, validated command.ValidatedArgs, opID string, watch *InvocationWatch) (resp *plugin.Response, err error) {
+	ended := watch.begin()
+	defer ended()
+	defer commandPanics().handler.Contain(
+		func() taskguard.Context { return commandUnit(cmd.Name, opID) },
+		func(p *taskguard.Panic) {
+			resp, err = plugin.OperatorErrorResponse(handlerPanicRefusal(cmd.Name, opID, p)), nil
+		},
+	)
+	return cmd.Handler(ctx, validated)
+}
+
+// boundedHandlerCall is one handler call on a goroutine of its own, which its
+// caller can leave behind at the deadline.
 type boundedHandlerCall struct {
 	tracker    *HungHandlerTracker
 	cmdName    string
+	opID       string
+	ended      func() // reports the handler's real end to the caller's watch
 	done       chan handlerCallResult
 	mu         sync.Mutex
 	doneReady  bool
@@ -371,7 +440,23 @@ type boundedHandlerCall struct {
 }
 
 func (c *boundedHandlerCall) run(handler Handler, runCtx *CommandContext, validated command.ValidatedArgs) {
+	result := handlerCallResult{err: errHandlerNoAnswer}
+	// The boundary runs first and replaces result. finish then runs once,
+	// whether the handler returned or panicked.
+	defer func() { c.finish(result) }()
+	defer commandPanics().handler.Contain(
+		func() taskguard.Context { return commandUnit(c.cmdName, c.opID) },
+		func(p *taskguard.Panic) {
+			result = handlerCallResult{resp: plugin.OperatorErrorResponse(handlerPanicRefusal(c.cmdName, c.opID, p))}
+		},
+	)
 	resp, err := handler(runCtx, validated)
+	result = handlerCallResult{resp: resp, err: err}
+}
+
+// finish releases what the call held, then hands its result to the caller, so
+// that a caller which has the answer finds the call no longer counted.
+func (c *boundedHandlerCall) finish(result handlerCallResult) {
 	c.mu.Lock()
 	wasHung := c.markedHung
 	c.doneReady = true
@@ -381,7 +466,8 @@ func (c *boundedHandlerCall) run(handler Handler, runCtx *CommandContext, valida
 			c.tracker.decActive(c.cmdName)
 		}
 	}
-	c.done <- handlerCallResult{resp: resp, err: err}
+	c.ended()
+	c.done <- result
 }
 
 func (c *boundedHandlerCall) markHung() (alreadyDone bool) {

@@ -9,9 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -108,4 +111,18 @@ func TestDispatchPluginRPCPanicContained(t *testing.T) {
 	if len(crashes) != 1 || crashes[0].Kind != crashlog.KindRecovered {
 		t.Errorf("crash records = %+v, want one %q record", crashes, crashlog.KindRecovered)
 	}
+}
+
+// TestCommandPanicCountIsPublished scrapes the daemon's metrics after the server
+// got its registry.
+//
+// VALIDATES: the count of panics in command handlers is on the page from the
+// start, before any command failed.
+// PREVENTS: a boundary in the dispatcher whose count no scrape ever shows.
+func TestCommandPanicCountIsPublished(t *testing.T) {
+	reg := metrics.NewPrometheusRegistry()
+	metricsTestServer(t, reg)
+
+	page := strings.Join(exposition(t, reg, "ze_task_panics_total"), "\n")
+	require.Contains(t, page, `ze_task_panics_total{component="command",task="handler"} `)
 }
