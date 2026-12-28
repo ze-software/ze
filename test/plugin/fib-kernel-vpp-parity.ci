@@ -1,0 +1,34 @@
+# Test: kernel FIB (`fib-kernel`) and VPP FIB (`fib-vpp`) program identical
+# effective forwarding tables for the same deterministic RIB scenario.
+#
+# Question: when identical single-path unicast, weighted 2-path ECMP, discard
+# blackhole, and route-withdrawal events are delivered through sysrib to
+# `fib-kernel` (Linux netlink + RTM_GETNEXTHOP) and `fib-vpp` (GoVPP stub), do
+# both backends produce the exact same normalized forwarding table
+# `{prefix -> {type, nextHops, weights}}` and leave zero stale state after
+# withdrawal? Unit tests check each writer alone; only sequential daemon runs
+# verify cross-backend parity end-to-end.
+#
+# Flow:
+# 1. Run A starts ze with `interface { backend kernel; }` + `fib { kernel {} }`,
+#    injects unicast (198.18.231.0/24), 2-path ECMP (198.18.232.0/24 weights 2/3),
+#    blackhole (198.18.233.0/24), and withdraw target (198.18.234.0/24), verifies
+#    initial install and withdrawal via Linux netlink RTM_GETROUTE + RTM_GETNEXTHOP,
+#    and normalizes the kernel effective forwarding table.
+# 2. Run B starts ze with `interface { backend vpp; }` + `vpp.external` +
+#    `fib { vpp {} }` + strict GoVPP stub, runs the identical sequence, and
+#    normalizes the VPP effective forwarding table from `ip_route_add_del_v2`.
+# 3. Fixture asserts exact equality between the Kernel and VPP tables.
+#
+# VALIDATES: spec-fib-nexthop-objects-vpp-metric AC-10
+# PREVENTS:  weight/nexthop/blackhole/withdraw divergence between fib-kernel
+#            nexthop-object programming and fib-vpp FibPath programming.
+
+option=needs-linux:caps=net-admin
+
+cmd=foreground:seq=1:exec=le test fixture plugin/fib-kernel-vpp-parity:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: kernel and VPP FIB effective forwarding tables match across unicast, ECMP, blackhole, and withdrawal
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL

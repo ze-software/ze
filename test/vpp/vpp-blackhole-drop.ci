@@ -1,0 +1,44 @@
+# Test: fib-vpp programs authorized RFC 7999 BLACKHOLE routes as VPP drop
+# paths while leaving unauthorized BLACKHOLE-tagged routes as normal forwarding
+# paths.
+#
+# Question: when one BGP peer sends two routes carrying community 65535:666
+# toward the same resolved next hop 10.0.0.1, where 198.51.100.10/32 lies inside
+# `blackhole { prefixes [ 198.51.100.0/24 ]; }` and 192.0.2.10/32 lies outside
+# it, does the full daemon pipeline (bgp-rib -> sysrib -> fib-vpp -> GoVPP)
+# emit FIB_API_PATH_TYPE_DROP for 198.51.100.10/32 and FIB_API_PATH_TYPE_NORMAL
+# for 192.0.2.10/32? Unit tests isolate bgp-rib and fib-vpp separately; only a
+# full daemon run proves BLACKHOLE route-type authorization survives sysrib
+# resolution and reaches VPP wire encoding.
+#
+# Flow:
+# 1. Start strict GoVPP stub, check-mode BGP peer, and ze with vpp.external,
+#    dummy vpp-bh0 (10.0.0.2/24), connected {}, fib vpp, and blackhole honor
+#    configured for community 65535:666 on 198.51.100.0/24.
+# 2. Peer sends 198.51.100.10/32 (65535:666, NH 10.0.0.1) and 192.0.2.10/32
+#    (65535:666, NH 10.0.0.1).
+# 3. Fixture polls the VPP stub JSONL log and asserts 198.51.100.10/32 carries
+#    paths[0].type == FIB_API_PATH_TYPE_DROP and 192.0.2.10/32 carries
+#    paths[0].type == FIB_API_PATH_TYPE_NORMAL.
+#
+# VALIDATES: spec-fib-nexthop-objects-vpp-metric AC-11
+# PREVENTS:  BLACKHOLE community dropping silently between bgp-rib and fib-vpp,
+#            or fib-vpp installing unauthorized BLACKHOLE routes as drops.
+
+tmpfs=peer-script:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=25s
+option=linger:value=true
+# 198.51.100.10/32, NEXT_HOP 10.0.0.1, COMMUNITY 65535:666 (inside 198.51.100.0/24)
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001B4001010040020602010000FDE94003040A000001C00804FFFF029A20C633640A
+# 192.0.2.10/32, NEXT_HOP 10.0.0.1, COMMUNITY 65535:666 (outside 198.51.100.0/24)
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001B4001010040020602010000FDE94003040A000001C00804FFFF029A20C000020A
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-blackhole-drop $PORT:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: fib-vpp programmed 198.51.100.10/32 as FIB_API_PATH_TYPE_DROP and 192.0.2.10/32 as FIB_API_PATH_TYPE_NORMAL
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL

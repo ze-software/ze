@@ -1,0 +1,32 @@
+# Test: fib-vpp programs OSPF LFA/TI-LFA backup paths natively with
+# FibPath.Preference (primary=0, backup=1 with uniform repair labels) and
+# atomically updates to a 1-path route when the backup is removed.
+#
+# Question: when a route carrying a primary path and a TI-LFA backup path
+# (next hop + repair label stack) is installed into sysrib under `fib { vpp {} }`,
+# does fib-vpp emit ip_route_add_del_v2 with is_add=true, n_paths=2, primary
+# preference=0, and backup preference=1 with repair labels, and when the backup
+# is removed does fib-vpp emit an atomic is_add=true update with n_paths=1 and
+# preference=0 without an intervening withdrawal? Unit tests check fib-vpp in
+# isolation; only the daemon run proves sysrib -> fib-vpp -> GoVPP wire encoding
+# end-to-end.
+#
+# Flow:
+# 1. Start strict GoVPP stub and ze with vpp.external, connected {}, dummy
+#    vpp-lfa0 (10.0.0.2/24), fib vpp, and the observer plugin.
+# 2. Observer installs 10.20.0.0/24 (primary 10.0.0.11, backup 10.0.0.12 with
+#    repair labels [16010, 24003]) via sysrib route-install and verifies the
+#    2-path ip_route_add_del_v2 entry in the stub JSONL log.
+# 3. Observer updates 10.20.0.0/24 without backup and verifies the atomic
+#    1-path update (n_paths=1, preference=0, no intervening is_add=false).
+#
+# VALIDATES: spec-fib-nexthop-objects-vpp-metric AC-12
+# PREVENTS:  BestChangeEntry.Backup dropped between sysrib and fib-vpp, or
+#            fib-vpp omitting FibPath.Preference / repair labels on VPP wire.
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-fib-lfa-backup:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: fib-vpp programmed primary preference=0 and backup preference=1 with repair labels, then updated atomically to 1-path
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL

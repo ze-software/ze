@@ -4066,6 +4066,20 @@ and `show interface | json` restore `lo1` to its derived MAC.
 <!-- source: internal/test/fixture/vpp_loopback_mac_fixture.go -- vppLoopbackMACDriver -->
 <!-- test: internal/test/cli/cmd_vpp_stub_test.go TestVPPStubSetMACAddress -->
 
+Two additional FIB scenarios in `test/vpp/` verify VPP route path encoding against
+the stub: `test/vpp/vpp-blackhole-drop.ci` proves an authorized RFC 7999
+BLACKHOLE route emits `FIB_API_PATH_TYPE_DROP` while an unauthorized prefix
+stays `FIB_API_PATH_TYPE_NORMAL`, and `test/vpp/vpp-fib-lfa-backup.ci` proves
+that primary (`preference 0`) and backup (`preference 1`) paths are emitted
+together in `ip_route_add_del_v2` and withdrawn cleanly together. Under
+`test/plugin/`, `test/plugin/fib-kernel-vpp-parity.ci` runs identical RIB
+scenarios across `interface backend kernel` (`rtprotZE` Linux nexthop objects)
+and `interface backend vpp` (`vpp stub`) and asserts effective route-set parity
+and clean flush-on-stop.
+<!-- source: internal/test/fixture/vpp_blackhole_drop_fixture.go -- vppBlackholeDropDriver, validateVPPBlackholeStates -->
+<!-- source: internal/test/fixture/vpp_fib_lfa_backup_fixture.go -- vppFIBLFABackupDriver, vppFIBLFABackupScenario -->
+<!-- source: internal/test/fixture/fib_kernel_vpp_parity_linux.go -- runKernelParityRun, readKernelParityTable -->
+
 Twelve `option=needs-linux` functional scenarios in `test/vpp/` (required by
 Linux `SO_PEERPIDFD` + `pidfs` validation on VPP API sockets in
 `internal/component/vpp/process_peer_other.go`) exercise the remaining stub

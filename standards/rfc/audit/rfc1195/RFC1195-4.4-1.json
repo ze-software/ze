@@ -2,8 +2,8 @@
   "note": "Independent re-judgment on 2026-11-25 against RFC 1195 Section 4.4 ('IP-capable IS-IS routers therefore must be able to forward IP packets over existing adjacencies to routers with which they share physical connectivity, even when the IP address of the adjacent interface of the neighboring router is on a different logical IP subnet.'). In TestFIBOnLinkAdjacencyAndUnsupportedPrefix, commit 1f82b2727d only renamed iface.LoadBackend(\"netlink\") to iface.LoadBackend(\"kernel\") (the same newNetlinkBackend in internal/plugins/iface/netlink) and reworded two comments; every setup step and kernel RouteGet assertion is unchanged. Positive: off-subnet gateway 192.0.2.2 on the 172.31.254.0/24 link is installed through Loc-RIB, sysrib JSON events, and the real FIB writer with RTNH_F_ONLINK (single and multipath), alongside unchanged TestRFC1195OffSubnetNeighborIsOnLinkNextHop. Negative: clearing only OnLink flips kernel forwarding to the covering route's gateway 172.31.254.2 with RTNH_F_ONLINK clear (and sibling promotion retains RTNH_F_ONLINK), alongside unchanged TestRFC1195OffSubnetNeighborNotResolvedBySubnet.",
   "requirement_sha": "6f71c136a942c21a",
   "tests": {
-    "internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go::TestFIBOnLinkAdjacencyAndUnsupportedPrefix": "167982815d7907cc",
-    "internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go::TestFIBOnLinkAdjacencyAndUnsupportedPrefix#2": "167982815d7907cc",
+    "internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go::TestFIBOnLinkAdjacencyAndUnsupportedPrefix": "8be0e63b33262ed5",
+    "internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go::TestFIBOnLinkAdjacencyAndUnsupportedPrefix#2": "8be0e63b33262ed5",
     "internal/plugins/isis/rfc1195_neighbor_addresses_test.go::TestRFC1195OffSubnetNeighborIsOnLinkNextHop": "9c0ed40540bf5ffb",
     "internal/plugins/isis/rfc1195_neighbor_addresses_test.go::TestRFC1195OffSubnetNeighborNotResolvedBySubnet": "9c0ed40540bf5ffb"
   },
