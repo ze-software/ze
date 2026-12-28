@@ -1,0 +1,17 @@
+{
+  "note": "positive proves real LDP runSession establishes DU session and emits LabelBindingAdd for IPv4 PE loopback FEC and sysrib (both placements) stacks [ldp, vpn] onto IPv6 VPN routes; negative proves LDP LabelWithdraw removes the LDP tunnel label back to [vpn] (IPv6 LDP remains separately tracked as {gap} on RFC4659-4-3)",
+  "requirement_sha": "1481c78190024d93",
+  "tests": {
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IPv6VPNUsesLDPEstablishedLSP": "ee63fc596ba0a45f",
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659LDPBindingWithdrawalRemovesLDPTunnelLabel": "ee63fc596ba0a45f",
+    "internal/plugins/ldp/rfc4659_ldp_lsp_test.go::TestRFC4659LDPProtocolEstablishesIPv4PEBindingForVPNv6": "9b794b953f52356a",
+    "internal/plugins/ldp/rfc4659_ldp_lsp_test.go::TestRFC4659LDPProtocolWithdrawsIPv4PEBindingForVPNv6": "9b794b953f52356a"
+  },
+  "units": {
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IPv6VPNUsesLDPEstablishedLSP": "a7a463dcc76038ce",
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659LDPBindingWithdrawalRemovesLDPTunnelLabel": "a4e8390231d4aaa0",
+    "internal/plugins/ldp/rfc4659_ldp_lsp_test.go::TestRFC4659LDPProtocolEstablishesIPv4PEBindingForVPNv6": "2476cb86eb9774bb",
+    "internal/plugins/ldp/rfc4659_ldp_lsp_test.go::TestRFC4659LDPProtocolWithdrawsIPv4PEBindingForVPNv6": "7c2794f0be128e64"
+  },
+  "verdict": "enforced"
+}

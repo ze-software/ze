@@ -1,0 +1,13 @@
+{
+  "note": "positive (TestRFC4364AllowCEFiltersUnauthorizedRouteTargets) isolates allow-ce with connected CE next-hop resolution and proves single unauthorized RTs, mixed authorized+unauthorized RTs, and a lower-MED/lower-IP unauthorized rival are excluded at VRF best-path candidacy (ceRouteTargetsAllowed via candidateAdmissionExclusion) across VRF Loc-RIB, same-PE VRF distribution, and default VPNv4 origination without shadowing a valid competing route; negative (TestRFC4364AllowCEAcceptsAuthorizedRouteTargets) proves the nearest boundary case carrying only authorized RTs installs in VRF Loc-RIB and originates into VPNv4 with both CE and VRF export RTs; both hold verified gomu mutant breaks in RFC4364-4.3.1-1.json",
+  "requirement_sha": "5564efc8d06a9bf2",
+  "tests": {
+    "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364AllowCEAcceptsAuthorizedRouteTargets": "7f3e434d52263712",
+    "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364AllowCEFiltersUnauthorizedRouteTargets": "7f3e434d52263712"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364AllowCEAcceptsAuthorizedRouteTargets": "95ccf4a30fb3360e",
+    "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364AllowCEFiltersUnauthorizedRouteTargets": "60543097c6b2e6d6"
+  },
+  "verdict": "enforced"
+}

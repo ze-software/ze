@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4659-4-2",
+    "polarity": "positive",
+    "unit": "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IPv4MappedNextHopUsesIPv4Tunneling",
+    "unit-sha": "025b4a4704402316",
+    "claim-sha": "8e396197a4189d09",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/nhresolver.go::ResolveWithTransport",
+    "producer-sha": "34c268caf4fc3e3d",
+    "break": "line 120: \"unmapNextHop(addr)\" -\u003e \"addr\""
+  },
+  {
+    "rid": "RFC4659-4-2",
+    "polarity": "negative",
+    "unit": "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659NativeIPv6NextHopKeepsIPv6Tunneling",
+    "unit-sha": "50bb8b5fec293f94",
+    "claim-sha": "604723e300036cdc",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/nhresolver.go::ResolveWithTransport",
+    "producer-sha": "34c268caf4fc3e3d",
+    "break": "line 122: \"familyForAddr(current)\" -\u003e \"family.IPv4Unicast\""
+  }
+]

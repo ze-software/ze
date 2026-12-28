@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4364-4.3.2-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ldp/rfc4364_du_mode_test.go::TestRFC4364NonATMInitProposesDownstreamUnsolicited",
+    "unit-sha": "02312d2758cd00b3",
+    "claim-sha": "d44fe093630d3354",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/session.go::SendInit",
+    "producer-sha": "955382c1d81df081",
+    "break": "line 338: \"ProtocolVersion:    ldpVersion,\" -\u003e \"ProtocolVersion:    ldpVersion, OnDemand: true,\""
+  },
+  {
+    "rid": "RFC4364-4.3.2-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/ldp/rfc4364_du_mode_test.go::TestRFC4364NonATMRejectsOnDemandShiftKeepsDownstreamUnsolicited",
+    "unit-sha": "c2653128f712c6fb",
+    "claim-sha": "fcae6aca8e5f2382",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/session.go::handleInit",
+    "producer-sha": "15c93b4f03ff0848",
+    "break": "line 997: \"switch s.state {\" -\u003e \"if msg.OnDemand { return false }; switch s.state {\""
+  }
+]

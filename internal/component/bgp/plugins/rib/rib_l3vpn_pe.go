@@ -17,7 +17,9 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -135,6 +137,8 @@ type l3vpnManagerState struct {
 	instance string
 	tableID  uint32
 
+	allowCE atomic.Pointer[[]attribute.ExtendedCommunity]
+
 	mu       sync.Mutex
 	imported *vpnImportStore
 }
@@ -149,9 +153,27 @@ func newL3VPNManagerState(mgr *RIBManager, ctrl *l3vpnPEController, instance str
 	}
 }
 
+func setManagerAllowCE(st *l3vpnManagerState, allowCE []attribute.ExtendedCommunity) {
+	if st == nil {
+		return
+	}
+	if len(allowCE) == 0 {
+		st.allowCE.Store(nil)
+		return
+	}
+	copied := slices.Clone(allowCE)
+	st.allowCE.Store(&copied)
+}
+
 func attachManagerToL3VPN(mgr *RIBManager, ctrl *l3vpnPEController, instance string, tableID uint32) *l3vpnManagerState {
 	if mgr == nil {
 		return nil
+	}
+	var allowCE []attribute.ExtendedCommunity
+	if ctrl != nil && instance != "" {
+		if vcfg, ok := ctrl.lookupVRFByName(instance); ok {
+			allowCE = vcfg.routeTargets.AllowCEWire
+		}
 	}
 	if existing, ok := l3vpnManagerRegistry.Load(mgr); ok {
 		if st, ok := existing.(*l3vpnManagerState); ok {
@@ -159,13 +181,16 @@ func attachManagerToL3VPN(mgr *RIBManager, ctrl *l3vpnPEController, instance str
 			st.ctrl = ctrl
 			st.instance = instance
 			st.tableID = tableID
+			setManagerAllowCE(st, allowCE)
 			st.mu.Unlock()
 			return st
 		}
 	}
 	st := newL3VPNManagerState(mgr, ctrl, instance, tableID)
+	setManagerAllowCE(st, allowCE)
 	actual, _ := l3vpnManagerRegistry.LoadOrStore(mgr, st)
 	if stored, ok := actual.(*l3vpnManagerState); ok {
+		setManagerAllowCE(stored, allowCE)
 		return stored
 	}
 	return st
@@ -434,6 +459,7 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 		addedOrChanged []l3vpnVRFConfig
 		removed        []l3vpnVRFConfig
 		needReplay     []l3vpnVRFConfig
+		allowCEChanged []string
 	)
 
 	ctrl.mu.Lock()
@@ -452,8 +478,13 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 			addedOrChanged = append(addedOrChanged, vcfg)
 			if !vcfg.hasBGP {
 				needReplay = append(needReplay, vcfg)
+			} else if len(vcfg.routeTargets.AllowCEWire) > 0 {
+				allowCEChanged = append(allowCEChanged, name)
 			}
 			continue
+		}
+		if vcfg.hasBGP && !slices.Equal(prev.routeTargets.AllowCEWire, vcfg.routeTargets.AllowCEWire) {
+			allowCEChanged = append(allowCEChanged, name)
 		}
 		if !prev.Equal(vcfg) {
 			addedOrChanged = append(addedOrChanged, vcfg)
@@ -467,6 +498,9 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 	for name := range oldVRFs {
 		if _, ok := newVRFs[name]; !ok {
 			removed = append(removed, oldVRFs[name])
+			if oldVRFs[name].hasBGP && len(oldVRFs[name].routeTargets.AllowCEWire) > 0 {
+				allowCEChanged = append(allowCEChanged, name)
+			}
 		}
 	}
 
@@ -479,10 +513,28 @@ func (ctrl *l3vpnPEController) reconcileConfig(cfg ribPluginConfig) {
 	ctrl.isRouteReflector = cfg.isRouteReflector
 	ctrl.mu.Unlock()
 
+	for name := range newVRFs {
+		vcfg := newVRFs[name]
+		if vcfg.hasBGP {
+			ctrl.syncManagerAllowCE(name, vcfg.routeTargets.AllowCEWire)
+		}
+	}
+	for i := range removed {
+		if removed[i].hasBGP {
+			ctrl.syncManagerAllowCE(removed[i].name, nil)
+		}
+	}
+
 	// Tear down removed VRFs outside locks: withdraw originated routes,
 	// clear imported/non-BGP entries, and release MPLS labels.
 	for i := range removed {
 		ctrl.teardownRemovedVRF(&removed[i])
+	}
+
+	for _, name := range allowCEChanged {
+		if mgr := ctrl.ribManagerForVRF(name); mgr != nil {
+			mgr.reselectAIGPRoutes()
+		}
 	}
 
 	// Defer MPLS label RPCs, non-BGP workers/replays, and route exports until
@@ -848,6 +900,56 @@ func (ctrl *l3vpnPEController) snapshotVRFs() ([]l3vpnVRFConfig, bool) {
 	isRR := ctrl.isRouteReflector
 	ctrl.mu.Unlock()
 	return out, isRR
+}
+
+func (ctrl *l3vpnPEController) syncManagerAllowCE(vrfName string, allowCE []attribute.ExtendedCommunity) {
+	mgr := ctrl.ribManagerForVRF(vrfName)
+	if mgr == nil {
+		return
+	}
+	st, ok := loadL3VPNManagerState(mgr)
+	if !ok {
+		st = attachManagerToL3VPN(mgr, ctrl, vrfName, mgr.tableNumber())
+	}
+	setManagerAllowCE(st, allowCE)
+}
+
+func (r *RIBManager) ceRouteTargetsAllowed(entry storage.RouteEntry) bool {
+	st, ok := loadL3VPNManagerState(r)
+	// refuse-by-default: guards candidateAdmissionExclusion -- non-L3VPN RIBManagers have no VRF allow-ce policy, so CE RT candidacy restriction does not apply
+	if !ok {
+		return true
+	}
+	if st.instance == "" {
+		return true
+	}
+	allowPtr := st.allowCE.Load()
+	if allowPtr == nil {
+		return true
+	}
+	if len(*allowPtr) == 0 {
+		return true
+	}
+	b := entry.GetBundle()
+	if !b.ExtCommunities.IsValid() {
+		return true
+	}
+	data, err := pool.ExtCommunities.Get(b.ExtCommunities)
+	// refuse-by-default: guards candidateAdmissionExclusion -- unreadable EXT_COMMUNITIES fails closed when allow-ce is configured
+	if err != nil {
+		return false
+	}
+	for off := 0; off+8 <= len(data); off += 8 {
+		var ec attribute.ExtendedCommunity
+		copy(ec[:], data[off:off+8])
+		if !attribute.IsRouteTarget(ec) {
+			continue
+		}
+		if !slices.Contains(*allowPtr, ec) {
+			return false
+		}
+	}
+	return true
 }
 
 func (ctrl *l3vpnPEController) ribManagerForVRF(vrfName string) *RIBManager {

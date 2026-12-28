@@ -22,7 +22,6 @@ import (
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
-	ribdistance "github.com/ze-software/ze/internal/core/rib/distance"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 )
@@ -738,9 +737,6 @@ func (ctrl *l3vpnPEController) resolveAdminDistanceLocked(protoName string, hasO
 		return ovr
 	}
 	if d, ok := ctrl.distances[protoName]; ok {
-		return d
-	}
-	if d, ok := ribdistance.Resolve(protoName); ok {
 		return d
 	}
 	return 255

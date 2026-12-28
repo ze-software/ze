@@ -1,0 +1,13 @@
+{
+  "note": "positive parses the originated VPNv4 wire attributes and asserts CE-supplied RT 65000:99 is stripped while VRF export RT 65000:20 is attached when allow-ce is absent; negative proves non-RT extended community (Site-of-Origin) survives stripping alongside export RT",
+  "requirement_sha": "328f8aab1420ec1e",
+  "tests": {
+    "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364DefaultPreservesNonRouteTargetExtCommunities": "7f3e434d52263712",
+    "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364DefaultStripsCERouteTargets": "7f3e434d52263712"
+  },
+  "units": {
+    "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364DefaultPreservesNonRouteTargetExtCommunities": "2e64c0f531d1cddf",
+    "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364DefaultStripsCERouteTargets": "b684e61a27e02c0e"
+  },
+  "verdict": "enforced"
+}

@@ -1,0 +1,17 @@
+{
+  "note": "positive proves real LDP runSession publishes LabelBindingAdd on wire LabelMapping and sysrib (both placements) stacks [ldp, vpn] for cross-table L3VPN routes; negative proves LDP LabelWithdraw publishes LabelBindingWithdraw and sysrib does not fabricate an LDP label from an unrelated FEC binding",
+  "requirement_sha": "85125d039755bb58",
+  "tests": {
+    "internal/component/sysrib/rfc4364_ldp_transport_test.go::TestRFC4364CrossTableL3VPNStacksLDPTransportLabel": "a1754c2b881e840e",
+    "internal/component/sysrib/rfc4364_ldp_transport_test.go::TestRFC4364CrossTableL3VPNWithoutLDPBindingKeepsVPNLabelOnly": "a1754c2b881e840e",
+    "internal/plugins/ldp/rfc4364_ldp_binding_test.go::TestRFC4364LDPProtocolPublishesFECBinding": "9c54255fd96de439",
+    "internal/plugins/ldp/rfc4364_ldp_binding_test.go::TestRFC4364LDPProtocolWithdrawsFECBinding": "9c54255fd96de439"
+  },
+  "units": {
+    "internal/component/sysrib/rfc4364_ldp_transport_test.go::TestRFC4364CrossTableL3VPNStacksLDPTransportLabel": "9aa7560e9dc5a4d2",
+    "internal/component/sysrib/rfc4364_ldp_transport_test.go::TestRFC4364CrossTableL3VPNWithoutLDPBindingKeepsVPNLabelOnly": "fc289c7fe2aeb394",
+    "internal/plugins/ldp/rfc4364_ldp_binding_test.go::TestRFC4364LDPProtocolPublishesFECBinding": "ae8cd1e8dd022710",
+    "internal/plugins/ldp/rfc4364_ldp_binding_test.go::TestRFC4364LDPProtocolWithdrawsFECBinding": "73f35bb2a570ac81"
+  },
+  "verdict": "enforced"
+}

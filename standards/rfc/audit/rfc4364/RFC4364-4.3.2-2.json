@@ -1,0 +1,13 @@
+{
+  "note": "positive proves real LDP runSession proposes Downstream Unsolicited (A=0), automatically transmits unsolicited LabelMapping on Operational, and accepts unsolicited peer LabelMapping without sending LabelRequest; negative proves peer A=1 (DoD) draws KeepAlive without Notification and keeps Downstream Unsolicited advertisement",
+  "requirement_sha": "c9af48e73af0363a",
+  "tests": {
+    "internal/plugins/ldp/rfc4364_du_mode_test.go::TestRFC4364NonATMInitProposesDownstreamUnsolicited": "5d16067d27e4da89",
+    "internal/plugins/ldp/rfc4364_du_mode_test.go::TestRFC4364NonATMRejectsOnDemandShiftKeepsDownstreamUnsolicited": "5d16067d27e4da89"
+  },
+  "units": {
+    "internal/plugins/ldp/rfc4364_du_mode_test.go::TestRFC4364NonATMInitProposesDownstreamUnsolicited": "b975748dbc8242e1",
+    "internal/plugins/ldp/rfc4364_du_mode_test.go::TestRFC4364NonATMRejectsOnDemandShiftKeepsDownstreamUnsolicited": "1d2bf7092549ce7b"
+  },
+  "verdict": "enforced"
+}

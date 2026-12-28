@@ -1,0 +1,46 @@
+[
+  {
+    "rid": "RFC4659-4-7",
+    "polarity": "positive",
+    "unit": "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IPv6VPNUsesLDPEstablishedLSP",
+    "unit-sha": "00e8adbdc09580e3",
+    "claim-sha": "b88d7d1c33000b11",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/nhresolver.go::hopTransportLabels",
+    "producer-sha": "7f9f4a328d0b4e0e",
+    "break": "line 168: \"ldpLookup == nil\" -\u003e \"ldpLookup != nil\""
+  },
+  {
+    "rid": "RFC4659-4-7",
+    "polarity": "negative",
+    "unit": "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659LDPBindingWithdrawalRemovesLDPTunnelLabel",
+    "unit-sha": "3bf959e672f1f40a",
+    "claim-sha": "bde63e6bf106b653",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/ldp_binding.go::sysRIB.applyLabelBindings",
+    "producer-sha": "8e2ab3075c36ba33",
+    "break": "line 243: \"len(workList) \u003e 0\" -\u003e \"len(workList) \u003c 0\""
+  },
+  {
+    "rid": "RFC4659-4-7",
+    "polarity": "positive",
+    "unit": "internal/plugins/ldp/rfc4659_ldp_lsp_test.go::TestRFC4659LDPProtocolEstablishesIPv4PEBindingForVPNv6",
+    "unit-sha": "e7c08275e5ed07c7",
+    "claim-sha": "41c1d0885131d8de",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/register.go::runSession",
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1208: \"applyRemoteBinding(fib, lm.FEC.Prefix, lm.Label, peerKey, nextHops, log)\" -\u003e \"applyRemoteBinding(fib, lm.FEC.Prefix, ImplicitNull, peerKey, nextHops, log)\""
+  },
+  {
+    "rid": "RFC4659-4-7",
+    "polarity": "negative",
+    "unit": "internal/plugins/ldp/rfc4659_ldp_lsp_test.go::TestRFC4659LDPProtocolWithdrawsIPv4PEBindingForVPNv6",
+    "unit-sha": "a0953b5bcaf66f48",
+    "claim-sha": "b6e9f567f3c33409",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/register.go::runSession",
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1225: \"withdrawRemoteBinding(fib, lib, lw.FEC.Prefix, peerKey, log)\" -\u003e \"lib.removeRemote(lw.FEC.Prefix, peerKey)\""
+  }
+]

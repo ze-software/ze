@@ -454,7 +454,7 @@ func (r *RIBManager) markHiddenFacts(owner uint64, peerRIB *storage.PeerRIB, ite
 		}
 		// 2-4. Store-level candidacy exclusions from the election's own function:
 		// import-policy-denied, srv6-sid-invalid, next-hop-self.
-		if reason, _ := candidateAdmissionExclusion(item.Family, peerRIB, item.InEntry, selfNextHops); reason != hiddenReasonNone {
+		if reason, _ := r.candidateAdmissionExclusion(item.Family, peerRIB, item.InEntry, selfNextHops); reason != hiddenReasonNone {
 			item.hidden = reason
 			continue
 		}

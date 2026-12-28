@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4364-4.3.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364AllowCEAcceptsAuthorizedRouteTargets",
+    "unit-sha": "a7181d2b258cb1cb",
+    "claim-sha": "0fd289e5501709fb",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_l3vpn_pe.go::ceRouteTargetsAllowed",
+    "producer-sha": "2fc97dfb24691cdc",
+    "break": "line 948: \"!slices.Contains(*allowPtr, ec)\" -\u003e \"slices.Contains(*allowPtr, ec)\""
+  },
+  {
+    "rid": "RFC4364-4.3.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364AllowCEFiltersUnauthorizedRouteTargets",
+    "unit-sha": "7ead698bebdd6d51",
+    "claim-sha": "56b5a263fae31f76",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_l3vpn_pe.go::ceRouteTargetsAllowed",
+    "producer-sha": "2fc97dfb24691cdc",
+    "break": "line 949: \"return false\" -\u003e \"continue\""
+  }
+]

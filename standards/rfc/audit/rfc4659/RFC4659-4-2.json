@@ -1,0 +1,13 @@
+{
+  "note": "positive proves ::ffff:a.b.c.d BGP next hop unmaps to IPv4 in ResolveWithTransport for table-254 IPv4 tunneling and transport label selection across both placements; negative proves non-mapped native IPv6 next hop stays IPv6 and resolves via IPv6 table 254",
+  "requirement_sha": "2c1a7f963ec6f3a8",
+  "tests": {
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IPv4MappedNextHopUsesIPv4Tunneling": "ee63fc596ba0a45f",
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659NativeIPv6NextHopKeepsIPv6Tunneling": "ee63fc596ba0a45f"
+  },
+  "units": {
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IPv4MappedNextHopUsesIPv4Tunneling": "878d105efd912a1d",
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659NativeIPv6NextHopKeepsIPv6Tunneling": "8bbd154fe8517bea"
+  },
+  "verdict": "enforced"
+}

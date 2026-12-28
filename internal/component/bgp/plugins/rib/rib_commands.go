@@ -1985,9 +1985,15 @@ func (r *RIBManager) candidateAdmitted(fam family.Family, peerRIB *storage.PeerR
 // hiddenReasonNone when admitted. Both the decision process
 // (candidateAdmittedWithSelf) and the show row annotator (markHiddenFacts)
 // call this one function so the row and the election cannot disagree (C-4).
-func candidateAdmissionExclusion(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) (hiddenReason, netip.Addr) {
+func (r *RIBManager) candidateAdmissionExclusion(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) (hiddenReason, netip.Addr) {
 	// RFC 8212 Section 3: an applied import denial excludes the path in place.
 	if peerRIB != nil && !peerRIB.SourcePolicyEligible(entry.SourcePolicyEpoch) {
+		return hiddenReasonImportPolicyDenied, netip.Addr{}
+	}
+	// RFC 4364 Section 4.3.1: when a VRF configures route-target allow-ce,
+	// CE BGP routes carrying an unauthorized Route Target are excluded from
+	// VRF best-path selection and Loc-RIB installation.
+	if peerRIB != nil && (fam == family.IPv4Unicast || fam == family.IPv6Unicast) && !r.ceRouteTargetsAllowed(entry) {
 		return hiddenReasonImportPolicyDenied, netip.Addr{}
 	}
 	// RFC 9252 Section 7: "The path having any such Prefix-SID attribute without
@@ -2024,7 +2030,7 @@ func candidateAdmissionExclusion(fam family.Family, peerRIB *storage.PeerRIB, en
 // the excluded self NEXT_HOP address when RFC 4271 Section 5.1.3 rejects the
 // path, logging the Section 6.3 warning on the election path.
 func (r *RIBManager) candidateAdmittedWithSelf(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) (bool, netip.Addr) {
-	reason, selfNH := candidateAdmissionExclusion(fam, peerRIB, entry, selfNextHops)
+	reason, selfNH := r.candidateAdmissionExclusion(fam, peerRIB, entry, selfNextHops)
 	if reason == hiddenReasonNone {
 		return true, netip.Addr{}
 	}

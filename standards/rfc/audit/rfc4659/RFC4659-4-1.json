@@ -1,0 +1,15 @@
+{
+  "note": "positive proves sysrib (both placements) resolves cross-table IPv6 VPN next hop via table 254 and installs [transport, vpn] over the backbone gateway, and fib-vpp lowers it to IpRouteAddDelV2 in the VRF table; negative proves unreachable egress PE next hop emits no VRF FIB entry, cascades on arrival, and withdraws on loss",
+  "requirement_sha": "f4d813a1d0bbeed3",
+  "tests": {
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IngressPEInstallsTunneledIPv6VPNRoute": "ee63fc596ba0a45f",
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659UnreachableEgressPENotInstalledInVRFFIB": "ee63fc596ba0a45f",
+    "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPInstallsTunneledIPv6VPNRoute": "ac1f8babe31a798c"
+  },
+  "units": {
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IngressPEInstallsTunneledIPv6VPNRoute": "5e30a9b22df5e495",
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659UnreachableEgressPENotInstalledInVRFFIB": "f5cc3cd13c3520d2",
+    "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPInstallsTunneledIPv6VPNRoute": "cd938f42899be0c9"
+  },
+  "verdict": "enforced"
+}

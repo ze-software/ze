@@ -1,0 +1,35 @@
+[
+  {
+    "rid": "RFC4659-4-1",
+    "polarity": "positive",
+    "unit": "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659IngressPEInstallsTunneledIPv6VPNRoute",
+    "unit-sha": "fb0d3ad2e0db0707",
+    "claim-sha": "353d6eb3ce434718",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/sysrib.go::crossTableL3VPNTransport",
+    "producer-sha": "48e434dd99e394ca",
+    "break": "line 1013: \"routeTable != gwTable\" -\u003e \"routeTable == gwTable\""
+  },
+  {
+    "rid": "RFC4659-4-1",
+    "polarity": "negative",
+    "unit": "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659UnreachableEgressPENotInstalledInVRFFIB",
+    "unit-sha": "cb6b8f5f3ca5f03d",
+    "claim-sha": "feda513f42324c1f",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/sysrib.go::resolvedFibEntry",
+    "producer-sha": "ce6ae6e5b3b00913",
+    "break": "line 771: \"crossTableL3VPNTransport(routePath(best, best.nextHop), key.table, gatewayTable(key.table, best.nextHopTable))\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC4659-4-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPInstallsTunneledIPv6VPNRoute",
+    "unit-sha": "7808593e2a449837",
+    "claim-sha": "b2c44f948aa1dcfa",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/vpp/backend.go::resolveNextHopTable",
+    "producer-sha": "8c1cb05b8d7c9536",
+    "break": "line 183: \"if nextHopTable == mainRouteTable {\" -\u003e \"if false {\""
+  }
+]

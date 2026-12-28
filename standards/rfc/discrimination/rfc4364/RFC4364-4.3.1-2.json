@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4364-4.3.1-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364DefaultPreservesNonRouteTargetExtCommunities",
+    "unit-sha": "2ca10eb947acfa20",
+    "claim-sha": "caa010035a4d7e1c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_l3vpn_export.go::sanitizeCEExtCommunities",
+    "producer-sha": "36e98ebb654ec770",
+    "break": "line 99: \"!attribute.IsRouteTarget(ec)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC4364-4.3.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go::TestRFC4364DefaultStripsCERouteTargets",
+    "unit-sha": "41a950ab7c208c26",
+    "claim-sha": "641d61bb942e0fdd",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_l3vpn_export.go::exportCustomerRoute",
+    "producer-sha": "e1a194c03bd9308e",
+    "break": "line 263: \"isCE)\" -\u003e \"false)\""
+  }
+]

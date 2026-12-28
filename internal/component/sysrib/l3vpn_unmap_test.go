@@ -164,7 +164,7 @@ func TestL3VPNIPv6OverIPv4MappedNextHopResolution(t *testing.T) {
 		})
 	})
 
-	t.Run("unresolved ::ffff:192.0.2.2 emits unmapped IPv4 and upgrades on cascade", func(t *testing.T) {
+	t.Run("unresolved ::ffff:192.0.2.2 stays withheld until table-254 cascade", func(t *testing.T) {
 		const vrfPrefix = "2001:db8:300::/48"
 		forEachPlacement(t, func(t *testing.T, f *tablesFixture) {
 			f.insert(t, l3vpnTable, vrfPrefix, locrib.Path{
@@ -173,11 +173,11 @@ func TestL3VPNIPv6OverIPv4MappedNextHopResolution(t *testing.T) {
 				NextHopTableID: mainTable,
 				Labels:         []uint32{vpnLabelCascade},
 			})
-			initial := f.await(t, l3vpnTable, vrfPrefix, labeled(vpnLabelCascade))
-			assert.True(t, initial.NextHop.Is4())
-			assert.Equal(t, unmappedNH, initial.NextHop)
-
 			f.insert(t, mainTable, v4LinkSubnet, locrib.Path{Source: ids.connected, Interface: "eth0"})
+			f.insert(t, mainTable, "198.51.100.254/32", locrib.Path{Source: ids.static, Interface: "eth0"})
+			f.await(t, mainTable, "198.51.100.254/32", overDevice("eth0"))
+			assert.Empty(t, f.published(l3vpnTable, vrfPrefix), "unresolved cross-table L3VPN route must not install before table 254 resolves")
+
 			f.insert(t, mainTable, v4LoopbackFEC, locrib.Path{
 				Source:  ids.ospf,
 				NextHop: v4LinkNH,
@@ -198,6 +198,7 @@ func TestL3VPNIPv6OverIPv4MappedNextHopResolution(t *testing.T) {
 			assert.True(t, upgraded.NextHop.Is4())
 			assert.Equal(t, v4LinkNH, upgraded.NextHop)
 			assert.Equal(t, "eth0", upgraded.Interface)
+			assert.Equal(t, mainTable, upgraded.NextHopTableID)
 		})
 	})
 }

@@ -1,0 +1,17 @@
+{
+  "note": "positive proves sysrib stacks [transport, vpn] without SRv6/IP encapsulation and fib-vpp emits FibPath Type NORMAL, Flags NONE, NLabels 2 directly; negative proves Implicit NULL (3) backbone LSP pushes only [vpn] without label 3 or IP encap and unlabeled IPv6 routes set NLabels == 0",
+  "requirement_sha": "a196bc5e84c49557",
+  "tests": {
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659ImplicitNULLBackboneLSPPushesVPNLabelOnly": "ee63fc596ba0a45f",
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659MPLSTunnelPushesLabelStackDirectlyWithoutIPHeader": "ee63fc596ba0a45f",
+    "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPMPLSPushesLabelsDirectlyWithoutIPHeader": "ac1f8babe31a798c",
+    "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPNonMPLSRoutePushesNoLabelStack": "ac1f8babe31a798c"
+  },
+  "units": {
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659ImplicitNULLBackboneLSPPushesVPNLabelOnly": "323bcc4a2461c56f",
+    "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659MPLSTunnelPushesLabelStackDirectlyWithoutIPHeader": "8c5d3391f5bb025a",
+    "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPMPLSPushesLabelsDirectlyWithoutIPHeader": "c4f5c1db352013a3",
+    "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPNonMPLSRoutePushesNoLabelStack": "710160afca31b244"
+  },
+  "verdict": "enforced"
+}

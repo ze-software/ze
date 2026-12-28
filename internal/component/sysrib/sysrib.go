@@ -459,9 +459,10 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 		// on that invariant, which TestInstalledIsASubsetOfBest asserts.
 		s.best[key] = winner
 		entry, verdict := s.fibEntry(key, winner)
-		// An unresolved Service SID or an otherwise valid origin-only route
-		// has no programmable output. Keep the selection and tracking so a
-		// later reachable SID or forwarding target can install it.
+		// An unresolved Service SID, an unresolved cross-table L3VPN PE next
+		// hop, or an otherwise valid origin-only route has no programmable
+		// output. Keep the selection and tracking so a later reachable SID,
+		// PE loopback, or forwarding target can install it.
 		if verdict == fibForbidden {
 			return nil
 		}
@@ -763,6 +764,11 @@ func (s *sysRIB) resolvedFibEntry(key prefixKey, best *protocolRoute) (outgoingC
 	paths := finishECMP(s.ecmpCollectResolvedWithLDP(key.table, protocols, best, r, s.ldpLabelForNextHop), programmedTarget)
 	if len(paths) == 0 {
 		if status == resolveStackOverflow {
+			return outgoingChange{}, fibForbidden
+		}
+		// Unresolved cross-table L3VPN PE next hops must not program unproved (potentially
+		// ::ffff:) next hops into the VRF FIB before table 254 resolves the egress PE loopback.
+		if crossTableL3VPNTransport(routePath(best, best.nextHop), key.table, gatewayTable(key.table, best.nextHopTable)) {
 			return outgoingChange{}, fibForbidden
 		}
 		// The resolver covers nothing for this prefix. The entry is the group

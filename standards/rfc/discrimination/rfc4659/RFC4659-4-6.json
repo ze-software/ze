@@ -1,0 +1,46 @@
+[
+  {
+    "rid": "RFC4659-4-6",
+    "polarity": "negative",
+    "unit": "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659ImplicitNULLBackboneLSPPushesVPNLabelOnly",
+    "unit-sha": "b6a2c5b4eb88a7c9",
+    "claim-sha": "81c347eed4cc3791",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/nhresolver.go::hopTransportLabels",
+    "producer-sha": "7f9f4a328d0b4e0e",
+    "break": "line 165: \"imposedLabels(path.Labels)\" -\u003e \"path.Labels\""
+  },
+  {
+    "rid": "RFC4659-4-6",
+    "polarity": "positive",
+    "unit": "internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go::TestRFC4659MPLSTunnelPushesLabelStackDirectlyWithoutIPHeader",
+    "unit-sha": "de58acc2ade9d839",
+    "claim-sha": "18267f7b5c6b7080",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/sysrib.go::resolveMemberChecked",
+    "producer-sha": "810f19526cfc7f3a",
+    "break": "line 1053: \"path.Labels = stacked\" -\u003e \"path.Labels = vpnLabels\""
+  },
+  {
+    "rid": "RFC4659-4-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPMPLSPushesLabelsDirectlyWithoutIPHeader",
+    "unit-sha": "39c904f8912e8f92",
+    "claim-sha": "22348a44514182d2",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/vpp/mpls.go::uniformLabels",
+    "producer-sha": "33091902d675f4fe",
+    "break": "line 99: \"path.NLabels = uint8(len(labels))\" -\u003e \"path.NLabels = 0\""
+  },
+  {
+    "rid": "RFC4659-4-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go::TestRFC4659FIBVPPNonMPLSRoutePushesNoLabelStack",
+    "unit-sha": "9831e898105ed626",
+    "claim-sha": "9fa3f819dfb00b6a",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/vpp/backend.go::applyPathLabels",
+    "producer-sha": "4aecb70703b9ed88",
+    "break": "line 205: \"if len(labels) == 0 {\" -\u003e \"if len(labels) \u003e 0 {\""
+  }
+]

@@ -1,0 +1,46 @@
+[
+  {
+    "rid": "RFC4364-4.3.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/sysrib/rfc4364_ldp_transport_test.go::TestRFC4364CrossTableL3VPNStacksLDPTransportLabel",
+    "unit-sha": "03600e91eb7eae26",
+    "claim-sha": "5ef64f0350c22ef2",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/sysrib.go::resolveMemberChecked",
+    "producer-sha": "810f19526cfc7f3a",
+    "break": "line 1036: \"ResolveWithTransport(path.NextHop, ldpLookup)\" -\u003e \"ResolveWithTransport(path.NextHop, nil)\""
+  },
+  {
+    "rid": "RFC4364-4.3.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/sysrib/rfc4364_ldp_transport_test.go::TestRFC4364CrossTableL3VPNWithoutLDPBindingKeepsVPNLabelOnly",
+    "unit-sha": "93fd4161894b44a3",
+    "claim-sha": "570d6e98bc5db177",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/nhresolver.go::hopTransportLabels",
+    "producer-sha": "7f9f4a328d0b4e0e",
+    "break": "line 189: \"return nil, false\" -\u003e \"return []uint32{999}, true\""
+  },
+  {
+    "rid": "RFC4364-4.3.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ldp/rfc4364_ldp_binding_test.go::TestRFC4364LDPProtocolPublishesFECBinding",
+    "unit-sha": "2ae72f25987c7cf5",
+    "claim-sha": "18ccd3e4b03bb374",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/register.go::runSession",
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1208: \"applyRemoteBinding(fib, lm.FEC.Prefix, lm.Label, peerKey, nextHops, log)\" -\u003e \"applyRemoteBinding(fib, lm.FEC.Prefix, ImplicitNull, peerKey, nextHops, log)\""
+  },
+  {
+    "rid": "RFC4364-4.3.2-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ldp/rfc4364_ldp_binding_test.go::TestRFC4364LDPProtocolWithdrawsFECBinding",
+    "unit-sha": "5ae96a60f3ec03b9",
+    "claim-sha": "818cf19859a42e4b",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/register.go::runSession",
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1225: \"withdrawRemoteBinding(fib, lib, lw.FEC.Prefix, peerKey, log)\" -\u003e \"lib.removeRemote(lw.FEC.Prefix, peerKey)\""
+  }
+]
