@@ -143,12 +143,7 @@ func (e *Editor) discardFromChangeFile(guard storage.WriteGuard, user string, ow
 	if err != nil {
 		return nil, err
 	}
-	before := ops
-	if slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
-		return op.Type == config.StructuralOpCreateEntry
-	}) {
-		before = slices.Clone(ops)
-	}
+	before := slices.Clone(ops) // removePendingChange reuses the array of ops.
 	for i := range owned {
 		ops, removed[i], err = e.removePendingChange(tree, meta, ops, owned[i].other)
 		if err != nil {
@@ -167,6 +162,10 @@ func (e *Editor) discardFromChangeFile(guard storage.WriteGuard, user string, ow
 	if err := e.pruneDiscardedCreations(guard, changePath, before, ops, meta); err != nil {
 		return nil, fmt.Errorf("forced commit: prune created entries: %w", err)
 	}
+	// The overridden operations can have been the last thing saved.
+	if err := e.removeIdleDraft(guard); err != nil {
+		return nil, fmt.Errorf("forced commit: %w", err)
+	}
 	if changeFileEmpty(meta, ops) {
 		if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("forced commit: remove %s: %w", changePath, err)
@@ -184,21 +183,19 @@ func (e *Editor) discardFromChangeFile(guard storage.WriteGuard, user string, ow
 // of the shared draft. The draft holds a whole tree, so a removed change puts
 // back the committed value at its path (the forced one), where a change file
 // would simply lose the leaf. It reports, per overlap, whether the change was
-// there. The caller MUST have written the forced commit to the config file.
+// there. A saved operation leaves the draft with its line in the change file
+// (discardFromChangeFile). The caller MUST have written the forced commit to
+// the config file.
 func (e *Editor) discardFromDraft(guard storage.WriteGuard, owned []liveOverlap) ([]bool, error) {
 	removed := make([]bool, len(owned))
-	draftPath := DraftPath(e.originalPath)
-	data, err := guard.ReadFile(draftPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return nil, fmt.Errorf("forced commit: %w", err)
+	}
+	if !saved.present {
 		return removed, nil
 	}
-	if err != nil {
-		return nil, fmt.Errorf("forced commit: read %s: %w", draftPath, err)
-	}
-	tree, meta, err := config.NewSetParser(e.schema).ParseWithMeta(string(data))
-	if err != nil {
-		return nil, fmt.Errorf("forced commit: draft %s does not parse: %w", draftPath, err)
-	}
+	tree, meta := saved.tree, saved.meta
 	paths := make([][]string, len(owned))
 	for i := range owned {
 		paths[i], err = config.ParseEditPath(owned[i].other.Path)
@@ -212,22 +209,21 @@ func (e *Editor) discardFromDraft(guard storage.WriteGuard, owned []liveOverlap)
 	}
 	committed, err := e.readCommittedTreeFrom(guard)
 	if err != nil {
-		return nil, fmt.Errorf("forced commit: restore %s: %w", draftPath, err)
+		return nil, fmt.Errorf("forced commit: restore %s: %w", DraftPath(e.originalPath), err)
 	}
 	for i := range owned {
 		if removed[i] {
 			e.restoreCommittedValue(tree, committed, owned[i].other, paths[i])
 		}
 	}
-	if len(meta.AllSessions()) == 0 {
-		if err := guard.Remove(draftPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("forced commit: remove %s: %w", draftPath, err)
+	if saved.idle() {
+		if err := e.removeSavedDraft(guard); err != nil {
+			return nil, fmt.Errorf("forced commit: %w", err)
 		}
 		return removed, nil
 	}
-	output := config.SerializeSetWithMeta(tree, meta, e.schema)
-	if err := guard.WriteFile(draftPath, []byte(output), 0o600); err != nil {
-		return nil, fmt.Errorf("forced commit: rewrite %s: %w", draftPath, err)
+	if err := e.writeSavedDraft(guard, saved); err != nil {
+		return nil, fmt.Errorf("forced commit: %w", err)
 	}
 	return removed, nil
 }

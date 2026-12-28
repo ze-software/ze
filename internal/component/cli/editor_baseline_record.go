@@ -73,14 +73,23 @@ func (e *Editor) takeBaseline(guard storage.WriteGuard, present bool) error {
 	if err != nil {
 		return err
 	}
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return err
+	}
+	savedPending := saved.holds(e.session.ID)
 	recorded := config.ChangeBaselineExisting
 	if !present {
-		pending, err := e.sessionPending(guard, meta, ops)
-		if err != nil {
-			return err
-		}
-		if pending {
+		if savedPending || changeFileHoldsSession(meta, ops, e.session.ID) {
 			recorded = config.ChangeBaselineNew
+		}
+	}
+	// The draft goes first: until the change file is written, the next resume
+	// still finds the line there.
+	if savedPending && saved.record.Baseline(e.session.ID) != recorded {
+		saved.record.SetBaseline(e.sessionOwner(), recorded)
+		if err := e.writeSavedDraft(guard, saved); err != nil {
+			return fmt.Errorf("record the configuration your saved changes were made over: %w", err)
 		}
 	}
 	if meta.Baseline(e.session.ID) != recorded {
@@ -100,11 +109,11 @@ func (e *Editor) sessionPending(guard storage.WriteGuard, meta *config.MetaTree,
 	if changeFileHoldsSession(meta, ops, e.session.ID) {
 		return true, nil
 	}
-	_, draft, err := e.readResumeDraft(guard)
+	saved, err := e.readSavedDraft(guard)
 	if err != nil {
 		return false, err
 	}
-	return draft.HasSession(e.session.ID), nil
+	return saved.holds(e.session.ID), nil
 }
 
 // changeFileHoldsSession reports whether a parsed change file holds a change
@@ -120,11 +129,11 @@ func changeFileHoldsSession(meta *config.MetaTree, ops []config.StructuralOp, se
 // once one session holds them all: the baseline they share, or the mix. A
 // session with nothing pending takes no part, and with nothing pending at all
 // the answer is ChangeBaselineExisting, which records no line.
-func joinedBaseline(sessions []string, draft, changes *config.MetaTree, ops []config.StructuralOp) config.ChangeBaseline {
+func joinedBaseline(sessions []string, saved savedDraft, changes *config.MetaTree, ops []config.StructuralOp) config.ChangeBaseline {
 	joined := config.ChangeBaselineExisting
 	found := false
 	for _, session := range sessions {
-		pending := draft.HasSession(session)
+		pending := saved.holds(session)
 		if !pending {
 			pending = changeFileHoldsSession(changes, ops, session)
 		}
@@ -150,17 +159,17 @@ func joinedBaseline(sessions []string, draft, changes *config.MetaTree, ops []co
 // two leaves saved changes under the current session: without the record the
 // next resume would read them as made over an existing configuration.
 //
-// sessions MUST include the current session. draft, tree, changes and ops MUST
+// sessions MUST include the current session. saved, tree, changes and ops MUST
 // be the draft and the change file at path as read under guard, with no owner
 // rewritten yet. The caller MUST then write the change file with the answer as
 // the current session's only line.
-func (e *Editor) recordJoinedBaseline(guard storage.WriteGuard, path string, sessions []string, draft *config.MetaTree, tree *config.Tree, changes *config.MetaTree, ops []config.StructuralOp) (config.ChangeBaseline, error) {
-	joined := joinedBaseline(sessions, draft, changes, ops)
+func (e *Editor) recordJoinedBaseline(guard storage.WriteGuard, path string, sessions []string, saved savedDraft, tree *config.Tree, changes *config.MetaTree, ops []config.StructuralOp) (config.ChangeBaseline, error) {
+	joined := joinedBaseline(sessions, saved, changes, ops)
 	if changes.Baseline(e.session.ID) == joined {
 		return joined, nil
 	}
 	savedElsewhere := slices.ContainsFunc(sessions, func(session string) bool {
-		return session != e.session.ID && draft.HasSession(session)
+		return session != e.session.ID && saved.holds(session)
 	})
 	if !savedElsewhere {
 		return joined, nil

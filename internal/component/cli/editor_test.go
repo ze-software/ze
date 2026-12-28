@@ -1453,9 +1453,16 @@ func TestSaveDraftAppliesRenameListEntry(t *testing.T) {
 
 	draftData, err := store.ReadFile(DraftPath(configPath))
 	require.NoError(t, err)
-	draftContent := string(draftData)
+	_, _, record, err := config.ParseDraft(string(draftData), config.NewSetParser(ed.schema))
+	require.NoError(t, err)
+	require.Len(t, record.Held, 1, "the record holds the rename and no other operation")
+	assert.Equal(t, config.StructuralOpRename, record.Held[0].Type)
+	assert.Equal(t, session.ID, record.Held[0].SessionKey())
+	assert.Equal(t, "bgp peer peer1", record.Held[0].SourcePath(ed.schema))
+	assert.Equal(t, "bgp peer peer2", record.Held[0].DestinationPath(ed.schema))
+	draftContent := savedDraftSettings(string(draftData))
 	assert.NotContains(t, draftContent, " rename ")
-	assert.NotContains(t, draftContent, "set bgp peer peer1")
+	assert.NotContains(t, draftContent, "bgp peer peer1")
 	assert.Contains(t, draftContent, "set bgp peer peer2 connection remote ip 1.1.1.1")
 	assert.Contains(t, draftContent, "set bgp peer peer2 session asn remote 65001")
 }
@@ -5616,7 +5623,7 @@ func TestCheckDraftChangedFilesystemMtimeDetection(t *testing.T) {
 
 	// Create an initial draft by writing directly (simulating another user's save).
 	draftPath := DraftPath(configPath)
-	err = store.WriteFile(draftPath, []byte("set bgp router-id 5.6.7.8\n"), 0o600)
+	err = store.WriteFile(draftPath, []byte("# ze-draft\nset bgp router-id 5.6.7.8\n"), 0o600)
 	require.NoError(t, err)
 
 	// Seed mtime (first poll).
@@ -5626,15 +5633,17 @@ func TestCheckDraftChangedFilesystemMtimeDetection(t *testing.T) {
 	// Write a newer draft and poll until filesystem mtime granularity has advanced enough
 	// for CheckDraftChanged to detect it.
 	require.Eventually(t, func() bool {
-		writeErr := store.WriteFile(draftPath, []byte("set bgp router-id 9.9.9.9\n"), 0o600)
+		writeErr := store.WriteFile(draftPath, []byte("# ze-draft\nset bgp router-id 9.9.9.9\n"), 0o600)
 		if writeErr != nil {
 			return false
 		}
 		// Poll: should detect the newer mtime.
 		// Direct store writes have no ModifiedBy session identity.
-		detected, _ := ed.checkDraftChanged()
-		return detected
+		// A draft that cannot be read is reported too, with another text.
+		detected, notification := ed.checkDraftChanged()
+		return detected && notification == "Draft updated by another session"
 	}, 2*time.Second, time.Millisecond, "newer draft mtime should be detected in tree storage")
+	assert.Contains(t, ed.WorkingContent(), "9.9.9.9", "the editor shows the newer draft")
 }
 
 // --- Per-user change file tests ---

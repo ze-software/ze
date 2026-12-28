@@ -46,6 +46,9 @@ func (e *Editor) PendingDiscardChanges(username, origin string) ([]contract.Pend
 }
 
 func pendingDiscardFailure(err error) error {
+	if errors.Is(err, errDraftUnreadable) {
+		return err // It says what to run, and a second fix would hide it.
+	}
 	return opererr.Wrap(err,
 		"Your pending configuration changes could not be read.",
 		"The changes remain in storage; repair the named file or storage error before discarding them",
@@ -65,15 +68,16 @@ func (e *Editor) readPendingDiscardChanges(guard storage.WriteGuard, username, o
 	if err != nil {
 		return nil, fmt.Errorf("parse config %s: %w", e.originalPath, err)
 	}
-	draftTree, draftMeta, err := e.readResumeDraft(guard)
+	saved, err := e.readSavedDraft(guard)
 	if err != nil {
 		return nil, err
 	}
+	draftTree, draftMeta := saved.tree, saved.meta
 	_, changeMeta, ops, err := e.readChangeFile(guard, ChangePath(e.originalPath, username))
 	if err != nil {
 		return nil, err
 	}
-	if !guard.Has(DraftPath(e.originalPath)) {
+	if !saved.present {
 		draftTree = committedTree
 	}
 	if _, err := e.prepareDraftReplay(guard, draftTree, draftMeta, ops, e.allSessionEntries(changeMeta)); err != nil {

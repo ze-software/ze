@@ -100,20 +100,15 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	}
 
 	// Read and parse draft (created by SaveDraft above).
-	draftPath := DraftPath(e.originalPath)
-	draftData, err := guard.ReadFile(draftPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return nil, fmt.Errorf("commit: %w", err)
+	}
+	if !saved.present {
 		// No draft means SaveDraft had nothing to save.
 		return &CommitResult{Applied: 0}, nil
 	}
-	if err != nil {
-		return nil, fmt.Errorf("read draft %s: %w", draftPath, err)
-	}
-	setParser := config.NewSetParser(e.schema)
-	draftTree, draftMeta, err := setParser.ParseWithMeta(string(draftData))
-	if err != nil {
-		return nil, fmt.Errorf("parse draft: %w", err)
-	}
+	draftTree, draftMeta := saved.tree, saved.meta
 
 	changePath := ChangePath(e.originalPath, e.session.User)
 	_, _, changeOps, err := e.readChangeFile(guard, changePath)
@@ -353,20 +348,15 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		}
 	}
 
-	draftPath := DraftPath(e.originalPath)
-	draftData, err := guard.ReadFile(draftPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return nil, "", fmt.Errorf("commit: %w", err)
+	}
+	if !saved.present {
 		// No draft means SaveDraft had nothing to save.
 		return &CommitResult{Applied: 0}, "", nil
 	}
-	if err != nil {
-		return nil, "", fmt.Errorf("read draft %s: %w", draftPath, err)
-	}
-	setParser := config.NewSetParser(e.schema)
-	draftTree, draftMeta, err := setParser.ParseWithMeta(string(draftData))
-	if err != nil {
-		return nil, "", fmt.Errorf("parse draft: %w", err)
-	}
+	draftTree, draftMeta := saved.tree, saved.meta
 
 	changePath := ChangePath(e.originalPath, e.session.User)
 	_, _, changeOps, err := e.readChangeFile(guard, changePath)
@@ -722,18 +712,14 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 func (e *Editor) reloadSessionView(guard storage.WriteGuard) error {
 	changePath := ChangePath(e.originalPath, e.session.User)
 
-	// Cannot use readDraftOrConfig here because its fallback clones e.tree,
-	// which still holds what was removed. Read the committed config directly.
-	draftPath := DraftPath(e.originalPath)
-	var baseTree *config.Tree
-	var baseMeta *config.MetaTree
-	var err error
-	if draftData, draftErr := guard.ReadFile(draftPath); draftErr == nil {
-		baseTree, baseMeta, err = config.NewSetParser(e.schema).ParseWithMeta(string(draftData))
-		if err != nil {
-			return fmt.Errorf("reload parse draft: %w", err)
-		}
-	} else {
+	// A draft that is there and does not read is an error: the committed config
+	// in its place would show the saved changes as gone.
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return fmt.Errorf("reload: %w", err)
+	}
+	baseTree, baseMeta := saved.tree, saved.meta
+	if !saved.present {
 		committedData, readErr := e.readCommitted(guard)
 		if readErr != nil {
 			return fmt.Errorf("reload read config: %w", readErr)

@@ -90,6 +90,8 @@ type Editor struct {
 	showColumns        map[string]bool                      // In-memory show column preferences (sticky per session)
 	diffGutter         bool                                 // Whether diff gutter (+/-) markers are shown (default true)
 	draftSaved         bool                                 // True when changes have been persisted to draft (reset on new edits)
+	draftProblem       error                                // Why the saved draft is not in the view (LoadDraft, checkDraftChanged)
+	draftClear         string                               // Command that clears an unreadable draft (SetDraftClearCommand)
 
 	// unknownLines holds the lines of originalContent that tree does not hold,
 	// because this build does not know them (parseEditingLines). A write from
@@ -210,8 +212,8 @@ func NewOfflineSessionEditor(store storage.Storage, configPath, user string) (*E
 	}
 	ed.SetSession(NewEditSession(user, "local"))
 	if ed.HasDraft() {
-		if !ed.LoadDraft() {
-			return nil, fmt.Errorf("load saved draft for %s", configPath)
+		if err := ed.loadDraftAtOpen(); err != nil {
+			return nil, fmt.Errorf("load saved draft for %s: %w", configPath, err)
 		}
 	}
 	ed.SetOfflinePromotion()

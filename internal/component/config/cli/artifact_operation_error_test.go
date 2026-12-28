@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/artifact"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestArtifactOperationFailureRetainsJoinedCleanup exercises the actual adapter
@@ -48,6 +49,38 @@ func TestArtifactOperationFailureRetainsJoinedCleanup(t *testing.T) {
 			data, ok := answer.Data.(plugin.Map)
 			require.True(t, ok)
 			assert.Equal(t, domain.Status, data["http-status"])
+		})
+	}
+}
+
+// TestArtifactOperationFailureKeepsTheFixOfTheCause covers a failure of the
+// editor or the store, which is not an artifact refusal.
+//
+// VALIDATES: a cause that says what to run is answered as it is, and a cause
+// that does not gets the general fix.
+// PREVENTS: a second fix, after the one that helps, that sends the operator to
+// another command.
+func TestArtifactOperationFailureKeepsTheFixOfTheCause(t *testing.T) {
+	native := opererr.New("the saved draft cannot be read", "it is damaged", "ze data rm file/active/router.conf.draft")
+	plain := errors.New("the store did not answer")
+	for _, test := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "operator error", err: native, want: native.Error()},
+		{name: "operator error joined alone", err: errors.Join(nil, errors.Join(native), nil), want: native.Error()},
+		{name: "cause without a fix", err: plain, want: opererr.Wrap(plain, "The artifact operation could not complete.",
+			"No live configuration was changed.", "Run ze show doctor, then retry the artifact operation").Error()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			answer := artifactOperationFailure(test.err)
+			require.NotNil(t, answer)
+			assert.Equal(t, plugin.StatusError, answer.Status)
+			assert.Equal(t, test.want, answer.Error)
+			data, ok := answer.Data.(plugin.Map)
+			require.True(t, ok)
+			assert.Equal(t, http.StatusInternalServerError, data["http-status"])
 		})
 	}
 }

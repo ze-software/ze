@@ -225,10 +225,11 @@ func (e *Editor) dropIdleSources(guard storage.WriteGuard, changeMeta *config.Me
 	}) {
 		return ops, nil
 	}
-	draft, draftMeta, err := e.readResumeDraft(guard)
+	shared, err := e.readSavedDraft(guard)
 	if err != nil {
 		return nil, err
 	}
+	draft, draftMeta := shared.tree, shared.meta
 	unsaved, err := e.assignedPaths(changeMeta, sessionID)
 	if err != nil {
 		return nil, err

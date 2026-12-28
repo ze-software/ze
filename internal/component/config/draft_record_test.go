@@ -3,6 +3,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -204,6 +205,30 @@ func TestSerializeDraftRefusesWhatCannotBeRead(t *testing.T) {
 			assert.Empty(t, content)
 		})
 	}
+}
+
+// VALIDATES: only the saved operations of the session that are no longer pending
+// go. One left of two equal ones keeps one, and those of others stay.
+// PREVENTS: a discard of one toggle that drops its twin from the draft too.
+func TestDraftRecordKeepHeld(t *testing.T) {
+	other := "# ze-held #marie @local %2026-12-27T11:00:00Z rename interface dummy c to d\n"
+	parser := NewSetParser(baseTestSchema())
+	_, _, record, err := ParseDraft(strings.Replace(draftTestFull(), "# ze-overridden", other+"# ze-overridden", 1), parser)
+	require.NoError(t, err)
+	all := slices.Clone(record.Held)
+	require.Len(t, all, 6)
+	require.Equal(t, all[3], all[4], "the same operation twice")
+
+	assert.False(t, record.KeepHeld(draftTestSession, all[:5]), "all are pending")
+	assert.Equal(t, all, record.Held)
+	assert.False(t, record.KeepHeld("alice@web%2026-12-27T10:00:00Z", nil), "she has a baseline and no operation")
+	assert.Equal(t, all, record.Held)
+
+	assert.True(t, record.KeepHeld(draftTestSession, []StructuralOp{all[4], all[0]}))
+	assert.Equal(t, []StructuralOp{all[0], all[3], all[5]}, record.Held, "in the order of the draft")
+
+	assert.True(t, record.KeepHeld(draftTestSession, nil))
+	assert.Equal(t, all[5:], record.Held)
 }
 
 // VALIDATES: a reader that does not know the record answers the same settings

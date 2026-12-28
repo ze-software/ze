@@ -2,13 +2,13 @@
 // Related: editor_commit.go -- materialized replay and committed-session merge.
 // Related: editor_baseline_record.go -- the baseline the reopened changes were made over.
 // Related: editor_draft.go -- durable pending intent and structural replay.
+// Related: editor_saved_draft.go -- the one reader and the one writer of the shared draft.
 
 package cli
 
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -47,6 +47,9 @@ func (e *Editor) ResumeSession() error {
 }
 
 func resumeSessionFailure(err error) error {
+	if errors.Is(err, errDraftUnreadable) {
+		return err // It says what to run, and a second fix would hide it.
+	}
 	return opererr.Wrap(err,
 		"Your preserved configuration changes could not be reopened.",
 		"The pending changes remain in storage; repair the named file or storage error before reopening the candidate",
@@ -64,7 +67,7 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 	if _, _, err := parseEditingConfig(string(committedData), e.schema); err != nil {
 		return nil, 0, fmt.Errorf("parse config %s: %w", e.originalPath, err)
 	}
-	draftTree, draftMeta, err := e.readResumeDraft(guard)
+	saved, err := e.readSavedDraft(guard)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -73,7 +76,7 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 	if err != nil {
 		return nil, 0, err
 	}
-	sessions := append(draftMeta.AllSessions(), changeMeta.AllSessions()...)
+	sessions := append(saved.sessions(), changeMeta.AllSessions()...)
 	sessions = append(sessions, changeMeta.BaselineSessions()...)
 	for i := range changeOps {
 		sessions = append(sessions, changeOps[i].SessionKey())
@@ -85,13 +88,13 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 	slices.Sort(sessions)
 	sessions = slices.Compact(sessions)
 	guard.SetModifier(e.session.ID)
-	joined, err := e.recordJoinedBaseline(guard, changePath, sessions, draftMeta, changeTree, changeMeta, changeOps)
+	joined, err := e.recordJoinedBaseline(guard, changePath, sessions, saved, changeTree, changeMeta, changeOps)
 	if err != nil {
 		return nil, 0, fmt.Errorf("resume write change file %s: %w", changePath, err)
 	}
 	// Rebinding the entries below removes the baseline lines of these sessions.
 	marked := slices.ContainsFunc(changeMeta.BaselineSessions(), func(session string) bool { return slices.Contains(sessions, session) })
-	draftEntries := e.resumeSessionMetadata(draftMeta, draftTree, sessions)
+	movedSaved := e.resumeSessionMetadata(saved.meta, saved.tree, sessions) > 0
 	changeEntries := e.resumeSessionMetadata(changeMeta, changeTree, sessions)
 	for i := range changeOps {
 		if !slices.Contains(sessions, changeOps[i].SessionKey()) {
@@ -103,10 +106,12 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 	}
 	myOps := filterStructuralOps(changeOps, e.session.ID)
 	changeMeta.SetBaseline(e.sessionOwner(), joined)
-	if draftEntries > 0 {
-		output := config.SerializeSetWithMeta(draftTree, draftMeta, e.schema)
-		if err := guard.WriteFile(DraftPath(e.originalPath), []byte(output), 0o600); err != nil {
-			return nil, 0, fmt.Errorf("resume write draft: %w", err)
+	if saved.giveRecordTo(e.sessionOwner(), sessions, joined) {
+		movedSaved = true
+	}
+	if movedSaved {
+		if err := e.writeSavedDraft(guard, saved); err != nil {
+			return nil, 0, fmt.Errorf("resume: %w", err)
 		}
 	}
 	if changeEntries+len(myOps) > 0 || marked {
@@ -120,7 +125,7 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 	// pending the file is taken as it is.
 	if e.baseline != baselineRequired {
 		e.baseline = baselineOf(present)
-		if draftEntries+changeEntries+len(myOps) > 0 {
+		if saved.holds(e.session.ID) || changeEntries+len(myOps) > 0 {
 			e.baseline = baselineRecorded(joined)
 		}
 	}
@@ -132,24 +137,6 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 	}
 	entries := e.meta.SessionEntriesOrdered(e.schema, e.session.ID, e.tree)
 	return e.tree, len(entries) + len(myOps), nil
-}
-
-func (e *Editor) readResumeDraft(guard storage.WriteGuard) (*config.Tree, *config.MetaTree, error) {
-	path := DraftPath(e.originalPath)
-	data, err := guard.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return config.NewTree(), config.NewMetaTree(), nil
-	}
-	if err != nil {
-		return nil, nil, fmt.Errorf("read draft %s: %w", path, err)
-	}
-	// A materialized draft uses ordinary set syntax, never change-file
-	// structural directives. Its normal parser must retain that refusal.
-	tree, meta, err := config.NewSetParser(e.schema).ParseWithMeta(string(data))
-	if err != nil {
-		return nil, nil, fmt.Errorf("parse draft %s: %w", path, err)
-	}
-	return tree, meta, nil
 }
 
 // resumeSessionMetadata changes custody without borrowing values from the

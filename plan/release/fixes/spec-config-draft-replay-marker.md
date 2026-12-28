@@ -899,7 +899,11 @@ into 35.
 | `TestDraftRebuildEqualLines` | AC-21, R-2 | |
 | `TestDraftMarkerDeleteThenSetOneCopy` | AC-22 | |
 | `TestDeltaSessionWritesNoFile` | AC-23 | |
-| `TestDraftRecordInvisibleToReaders` | AC-24, A-2 | |
+| `TestDraftRecordInvisibleToReaders`, `TestValidatePendingDraftWithRecord` | AC-24, A-2 | |
+| `TestDraftMarkerRenameBetweenSavesStaysTwo` | AC-12: a third name, and back to the first | |
+| `TestDraftMarkerCommitKeepsOperationsOfColleague` | AC-8 | |
+| `TestDraftRecordKeepHeld` | AC-11: equal lines are counted, those of others stay | |
+| `TestUnreadableDraftRefusedNotIgnored`, `TestArtifactSessionUnreadableDraftNamesItsCommand`, `TestEditBackupUnreadableDraftNamesItsCommand` | AC-20: every refusal, the notice at open, and the command run as printed | |
 | `TestDraftMarkerDroppedMemberOperation` | AC-25: the whole-list and the discard case | |
 | `TestDraftMarkerForcedCommitUndoesOperation` | AC-26 | |
 | `TestDraftRebuildTwoUsers` | A-6, AC-14, AC-27, AC-28: one case per AC and per action of the other account | |
@@ -1224,6 +1228,13 @@ out is enough.
    - The `new-config` and `mixed-config` lines (Census): every change-file writer keeps them, the draft's record holds the line of a session with saved changes, and the note has its form for "no configuration before"
    - Starts after the commit of `editor_absent.go`, `editor_baseline_record.go` and `change_file_new_config.go`, which this phase builds on
    - Verify: tests fail → implement → tests pass. Replay is unchanged so far
+   - Implementation notes, package 2c (one reader and one writer of the draft). The code is written, and its tests are for the main thread to run:
+     - `editor_saved_draft.go` holds `readSavedDraft`, `writeSavedDraft`, and what a writer does to the record: `setHeld` (save), `dropRecordOf` (commit, discard of everything), `KeepHeld` (discard of a path, forced commit), `giveRecordTo` (both resumes). A rename reads the draft through `readSavedDraftForEdit`, which records the rename even when the draft cannot be read
+     - The unreadable draft was planned for phase 5. Its refusal, and the notice of a session that opens without it, came forward: a strict reader needs an answer for a draft it refuses. `discard saved all`, `discard force saved all` and `TestDoctorUnreadableDraft` stay in phase 5. `TestUnreadableDraftRefusedNotIgnored` covers the refusals, and `TestDraftUnreadable` stays for the texts of the question
+     - The refusal prints `ze data rm file/active/<name>.draft`, which works while the daemon is stopped. An artifact and a backup print the command for their own store (`SetDraftClearCommand`)
+     - `artifactOperationFailure` printed `ze show doctor` after the fix of any error that was not an artifact refusal. It now prints an operator error as it is
+     - A discard that leaves nothing saved still leaves a draft with only its header, as it left an empty one before. The commit cleanup and the forced commit remove it. Phase 4 decides it for a discard, with AC-8
+     - A rename a to b, save, rename b to a: read through, not run, today's replay gives the committed content after any number of saves, and holds two operations. `TestDraftMarkerRenameBetweenSavesStaysTwo` checks it
 3. **Phase: Rebuild** -- save, view, resume and snapshot build the draft from the committed configuration; the one resume, in place of `ResumeSessionChanges` and `resumeSession`, with its notice of the values it replaced
    - Tests: Phase 1, `TestDraftRebuildTwoUsers`, `TestDraftRebuildEqualLines`, `TestDraftMarkerEqualsView`, `TestDraftMarkerEveryKindSavedRepeatedly`, `TestDraftMarkerResume`, `TestResumeUnfinished`, `TestResumeMergesSessions`, `TestContestedLeafLastSaved`, `TestDeleteKeepsColleagueEdit`, `BenchmarkDraftRebuild`, `TestDraftMarkerIsolatedEditor`, `TestDraftMarkerChangeFileWriteFails`, `TestDraftMarkerTwoSessions` for a save, `TestDraftMarkerRenameChainAcrossSave`, `TestDraftMarkerSetCreatedThenMoved`, `TestDraftMarkerSharedCreationRenamed` and `TestRenameKeepsColleagueLeaf` for a save, `TestDraftMarkerDeleteThenSetOneCopy`
    - Remove in this phase: `prepareDraftReplay` with `entryMove`, `materializedEntrySource`, `entryHasIndependentOwner`, `producesEntry` and `deletedLater`; `assignmentsUnderDelete`, `retainUnderDelete`, `otherOwnersUnderDelete` and the `keep` argument of `consumeChangeEntriesOf`; `applyStructuralOps`' tolerant branch with `renameAlreadyApplied` and `copyAlreadyApplied`

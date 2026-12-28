@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,8 +17,27 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
 )
+
+// draftStoreKey answers the store key of the saved draft of a stored
+// configuration.
+func draftStoreKey(name string) string {
+	return zefs.KeyFileActive.Key(filepath.Base(editor.DraftPath(name)))
+}
+
+// artifactDraftClear answers the command that removes the saved draft of name
+// from an artifact. The one an editor names by default acts on the store of the
+// daemon, which is another configuration.
+func artifactDraftClear(id, name string) string {
+	var line textbuf.Buffer
+	line.Str("ze request config artifact key delete artifact ")
+	command.WriteInvocationValue(&line, id)
+	line.Str(" key ")
+	command.WriteInvocationValue(&line, draftStoreKey(name))
+	return line.String()
+}
 
 // artifactSessionOperation reopens native account/local-origin records for
 // every explicit operation. Storage owns those records; no Editor survives a
@@ -49,6 +69,7 @@ func artifactSessionOperation(action string) artifactOperation {
 				return err
 			}
 			defer func() { err = errors.Join(err, ed.Close()) }()
+			ed.SetDraftClearCommand(artifactDraftClear(artifactValue(args, "artifact"), name))
 			ed.SetSession(editor.NewEditSession(user, "local"))
 			if err := ed.ResumeSession(); err != nil {
 				return err

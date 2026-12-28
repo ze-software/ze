@@ -5,9 +5,7 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"slices"
 
@@ -901,29 +899,42 @@ func addCreationAncestors(schema *config.Schema, paths map[string]bool, path str
 // pruneDiscardedCreations writes the pruned draft BEFORE the caller consumes
 // its change records. Failure leaves those records available for an exact retry.
 // The owner's replacement ops/meta are considered without publishing them yet.
+// The draft stops listing the operations that the discard takes away, of
+// whatever kind. A session that loses none keeps its list as it is.
 func (e *Editor) pruneDiscardedCreations(guard storage.WriteGuard, changePath string, before, after []config.StructuralOp, afterMeta *config.MetaTree) error {
-	if !slices.ContainsFunc(before, func(op config.StructuralOp) bool {
-		return op.Type == config.StructuralOpCreateEntry
-	}) {
+	if len(before) == 0 {
 		return nil
 	}
-	draftPath := DraftPath(e.originalPath)
-	data, err := guard.ReadFile(draftPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return err
+	}
+	if !saved.present {
 		return nil // Unsaved changes have no materialized draft to prune.
 	}
-	if err != nil {
-		return err
+	changed := false
+	if slices.ContainsFunc(before, func(op config.StructuralOp) bool {
+		return op.Type == config.StructuralOpCreateEntry
+	}) {
+		changed, err = e.pruneCreationMaterializations(guard, changePath, before, after, afterMeta, saved.tree, saved.meta)
+		if err != nil {
+			return err
+		}
 	}
-	tree, meta, err := config.NewSetParser(e.schema).ParseWithMeta(string(data))
-	if err != nil {
-		return err
+	for i := range before {
+		session := before[i].SessionKey()
+		left := filterStructuralOps(after, session)
+		if len(left) == len(filterStructuralOps(before, session)) {
+			continue
+		}
+		if saved.record.KeepHeld(session, left) {
+			changed = true
+		}
 	}
-	changed, err := e.pruneCreationMaterializations(guard, changePath, before, after, afterMeta, tree, meta)
-	if err != nil || !changed {
-		return err
+	if !changed {
+		return nil
 	}
-	return guard.WriteFile(draftPath, []byte(config.SerializeSetWithMeta(tree, meta, e.schema)), 0o600)
+	return e.writeSavedDraft(guard, saved)
 }
 
 // pruneCreationMaterializations is shared by save and discard. It removes only

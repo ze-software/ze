@@ -118,34 +118,36 @@ func artifactHandler(operation artifactOperation) plugindispatch.Handler {
 	}
 }
 
+// artifactOperationFailure answers a failure that says what to run as it is. A
+// second fix after its own would send the operator to a command that does not
+// help. Only a cause without a fix gets the general one.
 func artifactOperationFailure(err error) *plugin.Response {
-	if refusal := artifactSingleRefusal(err); refusal != nil {
-		if failure, native := refusal.Cause.(*opererr.Error); native { //nolint:errorlint // Only the direct native cause owns the complete refusal context.
-			response := plugin.OperatorErrorResponse(failure)
-			response.Data = plugin.Map{"http-status": refusal.Status}
-			return response
-		}
+	cause, status := artifactSingleCause(err), http.StatusInternalServerError
+	if refusal, refused := cause.(*artifact.Refusal); refused { //nolint:errorlint // Nested refusals may hide cleanup; only direct or singleton-joined refusals retain their category.
+		cause, status = refusal.Cause, refusal.Status
+	}
+	if failure, native := cause.(*opererr.Error); native { //nolint:errorlint // Only the direct native cause owns the complete refusal context.
+		response := plugin.OperatorErrorResponse(failure)
+		response.Data = plugin.Map{"http-status": status}
+		return response
 	}
 	response := plugin.OperatorErrorResponse(opererr.Wrap(err, "The artifact operation could not complete.", "No live configuration was changed.", "Run ze show doctor, then retry the artifact operation"))
 	response.Data = plugin.Map{"http-status": http.StatusInternalServerError}
 	return response
 }
 
-// artifactSingleRefusal removes only singleton join nodes. A separate cleanup
-// cause makes the whole operation fail; selecting its first refusal would lose
-// that evidence and mistake a server failure for the refusal's HTTP category.
-func artifactSingleRefusal(err error) *artifact.Refusal {
+// artifactSingleCause removes only singleton join nodes. A separate cleanup
+// cause makes the whole operation fail; selecting the first cause would lose
+// that evidence and mistake a server failure for a refusal's HTTP category.
+func artifactSingleCause(err error) error {
 	for {
-		if refusal, ok := err.(*artifact.Refusal); ok { //nolint:errorlint // Nested refusals may hide cleanup; only direct or singleton-joined refusals retain their category.
-			return refusal
-		}
 		joined, ok := err.(interface{ Unwrap() []error })
 		if !ok {
-			return nil
+			return err
 		}
 		causes := joined.Unwrap()
 		if len(causes) != 1 {
-			return nil
+			return err
 		}
 		err = causes[0]
 	}

@@ -210,8 +210,11 @@ A native artifact refusal retains its complete operator error and HTTP category
 through the command answer, including a singleton join created when cleanup
 succeeds. If the operation and an independent cleanup both fail, the answer
 keeps both causes and reports HTTP 500. Selecting the first refusal from that
-aggregate would hide the cleanup failure.
-<!-- source: internal/component/config/cli/artifact_rpc.go -- artifactOperationFailure, artifactSingleRefusal -->
+aggregate would hide the cleanup failure. An operator error that is not an
+artifact refusal, such as the one over an unreadable saved draft, is answered as
+it is too, with HTTP 500. Only a cause that has no fix of its own gets the
+general one, `ze show doctor`.
+<!-- source: internal/component/config/cli/artifact_rpc.go -- artifactOperationFailure, artifactSingleCause -->
 
 ### A parent command never swallows a registered child
 

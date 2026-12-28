@@ -356,9 +356,9 @@ containers and list entries that lead to each metadata entry, so the next
 write-through keeps a pending delete rather than dropping it.
 <!-- source: internal/component/config/change_file.go -- ParseChangeFile, materializeMetaPaths -->
 
-**Structural directives exist in change files only.** A normal draft and a committed
-config never contain one, so the materialized draft and commit formats are
-unchanged.
+**Structural directives exist in change files only.** The settings of a draft and a
+committed config never contain one. A draft names the saved operations in its
+record, as comment lines (see "The record of a saved draft").
 
 A user's change file can hold intent from several editing sessions. Saving one
 session moves only its leaf entries into the draft and retains its structural
@@ -469,7 +469,8 @@ interpretation.
 
 - one of them is saved. The caller passes the operations that the draft holds,
   and an operation is saved when its line is among them. Equal lines are counted,
-  so a repeat of a saved line is a new operation. Every caller passes none today;
+  so a repeat of a saved line is a new operation. An API session passes none.
+  When the draft cannot be read, a rename joins nothing;
 - an operation between them names `b` or `c`, something inside one of them, or
   something that holds one. In `rename a to b`, `delete c`, `rename b to c`, the
   joined rename would run before the deletion that frees `c`. A swap of two names
@@ -549,9 +550,35 @@ yet.
 ## The record of a saved draft
 
 `ParseDraft` and `SerializeDraft` read and write a draft that opens with a record
-of itself. The editor does not use them yet: it still writes a draft with
-no record. Each line of the record starts with `# `, so a reader that does not
+of itself. Each line of the record starts with `# `, so a reader that does not
 know it skips it as a comment.
+
+The editor reads the draft through `readSavedDraft` alone and writes it through
+`writeSavedDraft` alone, so the settings and the record are always one write:
+
+- A save makes the held operations of its session those of its change file.
+- A commit and a discard of everything take out the operations and the baseline
+  line of their session. A discard of a path, and a forced commit, take out the
+  operations that leave the change file.
+- A resume gives them to the new session.
+- A commit, and a forced commit that overrides a saved change, remove a draft in
+  which nobody has a setting or an operation left, and which holds no
+  `# ze-publishing` and no `# ze-overridden` line. A discard writes such a draft
+  and leaves it in place until the next commit.
+
+The editor does not write the last three kinds of line yet, and no commit reads
+the record.
+
+A draft that cannot be read is never taken for one with nothing saved. The
+session opens on the committed configuration and says so, and edits are recorded.
+A save, a commit, a resume and a discard are refused. The refusal names the draft
+and, when a line is broken, that line. It ends with the one command that removes
+the draft from the store of this editor: the daemon's, an artifact or a backup.
+<!-- source: internal/component/cli/editor_saved_draft.go -- readSavedDraft, writeSavedDraft, idle, setHeld, dropRecordOf, giveRecordTo, unreadableDraft, SetDraftClearCommand, DraftNotice -->
+<!-- source: internal/component/config/draft_record.go -- KeepHeld -->
+<!-- test: internal/component/cli/editor_saved_draft_test.go TestDraftMarkerEveryWriterKeepsRecord, TestDraftMarkerRenameBetweenSavesStaysTwo, TestDraftMarkerCommitKeepsOperationsOfColleague, TestUnreadableDraftRefusedNotIgnored, TestDraftRecordInvisibleToReaders, TestDeltaSessionWritesNoFile -->
+<!-- test: internal/component/config/artifact/session_unreadable_draft_test.go TestArtifactSessionUnreadableDraftNamesItsCommand -->
+<!-- test: internal/component/config/cli/saved_draft_record_test.go TestEditBackupUnreadableDraftNamesItsCommand, TestValidatePendingDraftWithRecord -->
 
 | Line | Says |
 |------|------|
@@ -584,7 +611,7 @@ The reader is strict, because a line it passed over would read as nothing saved:
 A refusal names the number of the line. The writer reads its own record back, and
 answers an error rather than a draft that could not be read.
 <!-- source: internal/component/config/draft_record.go -- DraftRecord, PublishingNote, OverriddenChange, JoinedSetting, ParseDraft, SerializeDraft, ErrDraftNoHeader -->
-<!-- test: internal/component/config/draft_record_test.go TestDraftRecordRoundTrip, TestPublishingNoteForms, TestSerializeDraftRefusesWhatCannotBeRead, TestDraftRecordInvisibleToReaders -->
+<!-- test: internal/component/config/draft_record_test.go TestDraftRecordRoundTrip, TestPublishingNoteForms, TestSerializeDraftRefusesWhatCannotBeRead, TestDraftRecordKeepHeld, TestDraftRecordInvisibleToReaders -->
 
 ## Why not decompose into leaf edits
 

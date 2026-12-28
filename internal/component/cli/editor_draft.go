@@ -4,6 +4,7 @@
 // Detail: editor_commit.go — commit, discard and discard session protocol
 // Related: editor_session.go — session identity for concurrent editing
 // Related: editor_change_base.go — what a recorded change was typed against
+// Related: editor_saved_draft.go — the one reader and the one writer of the shared draft
 
 package cli
 
@@ -19,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -347,7 +349,8 @@ func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKe
 		OldKey:     oldKey,
 		NewKey:     newKey,
 	}
-	if err := e.validateRenameLiveConflict(guard, proposedOp.PendingChange(e.schema)); err != nil {
+	saved, savedKnown := e.readSavedDraftForEdit(guard)
+	if err := e.validateRenameLiveConflict(guard, saved.meta, proposedOp.PendingChange(e.schema)); err != nil {
 		return err
 	}
 	changeOps, err = e.recordImplicitCreation(guard, changeMeta, changeOps, proposedOp)
@@ -375,7 +378,11 @@ func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKe
 	}
 
 	changeOps = append(changeOps, proposedOp)
-	changeOps = config.CoalesceRenameOps(changeOps, nil)
+	// A saved rename stays as it is. When nobody can tell which are saved, they
+	// all stay: two renames say what the joined one would.
+	if savedKnown {
+		changeOps = config.CoalesceRenameOps(changeOps, saved.record.Held)
+	}
 	if err := rebaseSessionMemberOps(e.schema, changeOps, proposedOp); err != nil {
 		return err
 	}
@@ -692,12 +699,11 @@ func (e *Editor) SaveDraft() error {
 		return nil // Nothing to save.
 	}
 
-	// Read base (draft if exists, else committed).
-	draftPath := DraftPath(e.originalPath)
-	baseTree, baseMeta, err := e.readDraftOrConfig(guard, draftPath)
+	saved, err := e.readDraftToSaveOnto(guard)
 	if err != nil {
 		return fmt.Errorf("save: %w", err)
 	}
+	baseTree, baseMeta := saved.tree, saved.meta
 
 	underDelete, err := e.assignmentsUnderDelete(myOps)
 	if err != nil {
@@ -777,9 +783,10 @@ func (e *Editor) SaveDraft() error {
 		return fmt.Errorf("save retain other sessions: %w", err)
 	}
 	guard.SetModifier(e.session.ID)
-	draftOutput := config.SerializeSetWithMeta(baseTree, baseMeta, e.schema)
-	if err := guard.WriteFile(draftPath, []byte(draftOutput), 0o600); err != nil {
-		return fmt.Errorf("save write draft: %w", err)
+	saved.setHeld(e.session.ID, filterStructuralOps(changeOps, e.session.ID))
+	saved.record.SetBaseline(e.sessionOwner(), changeMeta.Baseline(e.session.ID))
+	if err := e.writeSavedDraft(guard, saved); err != nil {
+		return fmt.Errorf("save: %w", err)
 	}
 
 	if err := e.writeChangeFileRemainder(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
@@ -1305,24 +1312,23 @@ func renameMetaAlreadyApplied(target *config.MetaTree, listName, oldKey, newKey 
 	return listMeta.GetListEntry(newKey) != nil
 }
 
-// LoadDraft reads the draft file and loads its content into the editor's in-memory tree.
-// Called on startup to restore previously saved work. Returns false if no draft exists.
+// LoadDraft reads the shared draft into the view. It answers false when there
+// is none, and when it cannot be read: the view then stays as it is, and
+// DraftNotice says why.
 func (e *Editor) LoadDraft() bool {
 	draftPath := DraftPath(e.originalPath)
-	data, err := e.store.ReadFile(draftPath)
+	saved, err := e.readSavedDraft(e.store)
+	e.draftProblem = err
 	if err != nil {
+		draftLogger.Warn("saved draft not loaded; the session shows the configuration without it",
+			"code", diagnostic.CodeDoctorStoreIntegrity, "path", draftPath, "error", err)
 		return false
 	}
-	parser := config.NewSetParser(e.schema)
-	tree, meta, err := parser.ParseWithMeta(string(data))
-	if err != nil {
-		tree, meta, err = parseConfigLenient(string(data), e.schema)
-		if err != nil {
-			return false
-		}
+	if !saved.present {
+		return false
 	}
-	e.tree = tree
-	e.meta = meta
+	e.tree = saved.tree
+	e.meta = saved.meta
 	e.treeValid = true
 	e.draftSaved = true
 
@@ -1440,7 +1446,10 @@ func pendingChangesConflict(schema *config.Schema, a, b config.PendingChange) (b
 	return false, nil
 }
 
-func (e *Editor) validateRenameLiveConflict(guard storage.WriteGuard, proposed config.PendingChange) error {
+// validateRenameLiveConflict refuses a rename that meets a pending change of
+// another session, saved in the draft or not. draftMeta MUST be the ownership
+// of the shared draft as read under guard.
+func (e *Editor) validateRenameLiveConflict(guard storage.WriteGuard, draftMeta *config.MetaTree, proposed config.PendingChange) error {
 	if e.session == nil {
 		return nil
 	}
@@ -1464,14 +1473,6 @@ func (e *Editor) validateRenameLiveConflict(guard storage.WriteGuard, proposed c
 		return fmt.Errorf("pending change conflict with %s at %s", other.SessionID, path)
 	}
 
-	draftData, err := guard.ReadFile(DraftPath(e.originalPath))
-	if err != nil {
-		return nil //nolint:nilerr // no draft file means no conflict to detect
-	}
-	_, draftMeta, parseErr := config.NewSetParser(e.schema).ParseWithMeta(string(draftData))
-	if parseErr != nil {
-		return nil //nolint:nilerr // unparseable draft means no conflict to detect
-	}
 	for _, sid := range draftMeta.AllSessions() {
 		if sid == e.session.ID {
 			continue
@@ -1555,34 +1556,26 @@ func pathOverlaps(schema *config.Schema, a, b string) (bool, error) {
 	return first.HasPrefix(second) || second.HasPrefix(first), nil
 }
 
-// readDraftOrConfig reads and parses the draft file, falling back to config.conf.
-// Returns the parsed tree and metadata. Uses guard for I/O (called within locked sections).
-// If the draft exists but cannot be parsed (corrupt, outdated schema), falls back to
-// the committed config so that save is never blocked by a bad draft.
-func (e *Editor) readDraftOrConfig(guard storage.WriteGuard, draftPath string) (*config.Tree, *config.MetaTree, error) {
-	data, err := guard.ReadFile(draftPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		// No draft: start from the committed tree, with empty metadata. The
-		// session's changes are replayed onto it, the same replay the commit
-		// runs. The view already holds those changes, and replaying them onto
-		// it applies each twice, which a delete followed by a re-add of the
-		// same member does not survive.
-		committed, err := e.readCommittedTree(guard)
-		if err != nil {
-			return nil, nil, fmt.Errorf("save: %w, so there is no base to save onto; fix the file, then save again", err)
-		}
-		return committed, config.NewMetaTree(), nil
-	}
+// readDraftToSaveOnto answers the shared draft, over the committed tree when
+// nothing was saved yet. A draft that cannot be read holds other sessions' saved
+// changes, so it is an error: replacing it would drop them.
+func (e *Editor) readDraftToSaveOnto(guard storage.WriteGuard) (savedDraft, error) {
+	saved, err := e.readSavedDraft(guard)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read draft %s: %w", draftPath, err)
+		return savedDraft{}, err
 	}
-	// A draft that does not parse holds other sessions' saved changes, so
-	// replacing it with this session's tree would drop them.
-	tree, meta, err := config.NewSetParser(e.schema).ParseWithMeta(string(data))
+	if saved.present {
+		return saved, nil
+	}
+	// The session's changes are replayed onto the committed tree, the same
+	// replay the commit runs. The view already holds those changes, and
+	// replaying them onto it applies each twice, which a delete followed by a
+	// re-add of the same member does not survive.
+	saved.tree, err = e.readCommittedTree(guard)
 	if err != nil {
-		return nil, nil, fmt.Errorf("draft %s does not parse: %w", draftPath, err)
+		return savedDraft{}, fmt.Errorf("%w, so there is no base to save onto; fix the file, then save again", err)
 	}
-	return tree, meta, nil
+	return saved, nil
 }
 
 // readCommittedTree reads and parses config.conf under lock.
@@ -1635,11 +1628,11 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock
 
-	draftPath := DraftPath(e.originalPath)
-	tree, meta, err := e.readResumeDraft(guard)
+	saved, err := e.readSavedDraft(guard)
 	if err != nil {
 		return err
 	}
+	tree, meta := saved.tree, saved.meta
 
 	// Find all entries for the old session and rewrite to current session.
 	oldEntries := meta.SessionEntries(e.schema, oldSessionID)
@@ -1650,10 +1643,10 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 	}
 	oldOps := filterStructuralOps(changeOps, oldSessionID)
 	unsavedEntries := changeMeta.SessionEntriesOrdered(e.schema, oldSessionID, changeTree)
-	if len(oldEntries) == 0 && len(oldOps) == 0 && len(unsavedEntries) == 0 {
+	if !saved.holds(oldSessionID) && len(oldOps) == 0 && len(unsavedEntries) == 0 {
 		return nil // Nothing to resume.
 	}
-	joined, err := e.recordJoinedBaseline(guard, changePath, []string{e.session.ID, oldSessionID}, meta, changeTree, changeMeta, changeOps)
+	joined, err := e.recordJoinedBaseline(guard, changePath, []string{e.session.ID, oldSessionID}, saved, changeTree, changeMeta, changeOps)
 	if err != nil {
 		return fmt.Errorf("write change file: %w", err)
 	}
@@ -1707,16 +1700,21 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 		changeOps[i].Time = e.session.StartTime
 		rewroteOps = true
 	}
-	changeOps = config.CoalesceRenameOps(changeOps, nil)
+	// The saved operations move first: one is found among the operations of the
+	// change file by its line, which names its owner.
+	movedSaved := saved.giveRecordTo(e.sessionOwner(), []string{oldSessionID}, joined)
+	if len(oldEntries) > 0 {
+		movedSaved = true
+	}
+	changeOps = config.CoalesceRenameOps(changeOps, saved.record.Held)
 	changeMeta.DropBaseline(oldSessionID)
 	changeMeta.SetBaseline(e.sessionOwner(), joined)
 
-	// Serialize and write updated draft. A session that saved nothing changed
-	// no saved ownership, so no draft is written for it, or created.
-	if len(oldEntries) > 0 {
-		output := config.SerializeSetWithMeta(tree, meta, e.schema)
-		if err := guard.WriteFile(draftPath, []byte(output), 0o600); err != nil {
-			return fmt.Errorf("write draft: %w", err)
+	// A session that saved nothing changed no saved ownership, so no draft is
+	// written for it, or created.
+	if movedSaved {
+		if err := e.writeSavedDraft(guard, saved); err != nil {
+			return fmt.Errorf("resume: %w", err)
 		}
 	}
 	changeOutput := config.SerializeChangeFile(changeTree, changeMeta, changeOps, e.schema)
@@ -1782,17 +1780,18 @@ func (e *Editor) checkDraftChanged() (changed bool, notification string) {
 		return false, ""
 	}
 
-	// Re-read and re-parse the draft to update in-memory state.
-	data, readErr := e.store.ReadFile(draftPath)
+	// Re-read and re-parse the draft to update in-memory state. One that cannot
+	// be read leaves the view as it is, and the operator is told once.
+	saved, readErr := e.readSavedDraft(e.store)
+	e.draftProblem = readErr
 	if readErr != nil {
-		return false, ""
+		return true, draftProblemStatus(readErr)
 	}
-	tree, draftMeta, parseErr := parseConfigWithFormat(string(data), e.schema)
-	if parseErr != nil {
-		return false, ""
+	if !saved.present {
+		return false, "" // Removed since the Stat above.
 	}
-	e.tree = tree
-	e.meta = draftMeta
+	e.tree = saved.tree
+	e.meta = saved.meta
 
 	var tb textbuf.Buffer
 	tb.Str("Draft updated by another session")

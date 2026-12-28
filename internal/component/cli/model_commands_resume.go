@@ -88,6 +88,9 @@ func (m *Model) cmdResumeSession(args []string) (commandResult, error) {
 // whose profile refuses `resume` is offered nothing, and a model with no
 // editing session has nothing to offer.
 //
+// A saved draft that the session could not read is said first, whatever the
+// profile allows: the configuration on screen then lacks what was saved.
+//
 // The owner MUST call it after SetConfigAuthorizer and SetStartMode and
 // before the program runs: the offer goes to the viewport of the mode the
 // session opens in.
@@ -95,6 +98,19 @@ func (m *Model) OfferResume() {
 	if !m.hasEditor() {
 		return
 	}
+	var b textbuf.Buffer
+	b.Str(m.editor.DraftNotice())
+	m.writeSessionOffer(&b)
+	text := b.String()
+	if text == "" {
+		return
+	}
+	m.setViewportText(text)
+}
+
+// writeSessionOffer writes the offer of each earlier session. It writes nothing
+// when there is none, or when the profile refuses `resume`.
+func (m *Model) writeSessionOffer(b *textbuf.Buffer) {
 	sessions := m.editor.ResumableSessions()
 	if len(sessions) == 0 {
 		return
@@ -102,17 +118,15 @@ func (m *Model) OfferResume() {
 	if err := m.authorizeConfigVerb(cmdResume); err != nil {
 		return
 	}
-	var b textbuf.Buffer
 	for _, sid := range sessions {
 		changes := m.editor.PendingChanges(sid)
 		b.Str("Your earlier session ").Str(sid).Str(" left ")
-		writePendingChangeCount(&b, len(changes))
+		writePendingChangeCount(b, len(changes))
 		b.Str(":\n")
-		m.writeResumableChanges(&b, changes)
+		m.writeResumableChanges(b, changes)
 		b.Str("  to take them over, run: ").Str(cmdResume).Byte(' ').Str(cmdSession).Byte(' ').Str(sid).Byte('\n')
 		b.Str("  to drop them, run: ").Str(cmdDiscard).Byte(' ').Str(cmdSession).Byte(' ').Str(sid).Byte('\n')
 	}
 	b.Str("To take over every earlier session at once, run: ").
 		Str(cmdResume).Byte(' ').Str(cmdSession).Byte(' ').Str(cmdAll).Byte('\n')
-	m.setViewportText(b.String())
 }

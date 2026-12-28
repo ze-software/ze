@@ -117,37 +117,28 @@ func (e *Editor) cleanupSessionFiles(guard storage.WriteGuard) error {
 }
 
 func (e *Editor) cleanupSessionDraft(guard storage.WriteGuard) error {
-	path := DraftPath(e.originalPath)
-	data, err := guard.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return err
+	}
+	if !saved.present {
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("read saved draft %s: %w", path, err)
+	owned := saved.meta.HasSession(e.session.ID)
+	saved.meta.RemoveSession(e.session.ID)
+	if saved.dropRecordOf(e.session.ID) {
+		owned = true
 	}
-	tree, meta, err := config.NewSetParser(e.schema).ParseWithMeta(string(data))
-	if err != nil {
-		return fmt.Errorf("parse saved draft %s: %w", path, err)
+	// A draft that nobody has anything in goes: it still shows the committed
+	// change, and a confirmed revert would reload it from there. Another
+	// session keeps the draft for its settings, and for its operations alone.
+	if saved.idle() {
+		return e.removeSavedDraft(guard)
 	}
-	owned := meta.HasSession(e.session.ID)
-	meta.RemoveSession(e.session.ID)
-	if len(meta.AllSessions()) == 0 {
-		if err := guard.Remove(path); err != nil {
-			return fmt.Errorf("remove saved draft %s: %w", path, err)
-		}
-		return nil
-	}
-	// A structural-only commit can leave a materialization with no leaf owner.
-	// Remove that empty-ownership draft above; otherwise a confirmed revert
-	// would reload the just-committed move. Other owners keep their draft.
 	if !owned {
 		return nil
 	}
-	content := config.SerializeSetWithMeta(tree, meta, e.schema)
-	if err := guard.WriteFile(path, []byte(content), 0o600); err != nil {
-		return fmt.Errorf("write saved draft %s: %w", path, err)
-	}
-	return nil
+	return e.writeSavedDraft(guard, saved)
 }
 
 func (e *Editor) cleanupSessionChanges(guard storage.WriteGuard) error {

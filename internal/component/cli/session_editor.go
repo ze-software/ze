@@ -58,8 +58,8 @@ func NewSessionEditor(spec SessionEditorSpec) (*Editor, error) {
 	ed.SetValidationContext(config.DaemonValidationContext(spec.Store != nil))
 	ed.SetSession(NewEditSessionAt(spec.User, spec.Origin, spec.Start))
 	if ed.HasDraft() {
-		if !ed.LoadDraft() {
-			return nil, errors.Join(fmt.Errorf("load saved draft for %s", spec.ConfigPath), ed.Close())
+		if err := ed.loadDraftAtOpen(); err != nil {
+			return nil, errors.Join(fmt.Errorf("load saved draft for %s: %w", spec.ConfigPath, err), ed.Close())
 		}
 	}
 	if spec.Reload != nil || spec.ReloadWithOrigin != nil {

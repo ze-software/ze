@@ -2,13 +2,12 @@
 // Related: editor_commit.go -- guarded discard before consuming change records.
 // Related: editor_discard_path.go -- complete committed leaf restoration.
 // Related: editor_saved_delete.go -- committed restoration of a deleted node.
+// Related: editor_saved_draft.go -- the one reader and the one writer of the shared draft.
 
 package cli
 
 import (
 	"errors"
-	"fmt"
-	"io/fs"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -25,20 +24,19 @@ import (
 // its node from the draft, so discarding the delete puts the committed node back.
 // A saved rename or copy of a committed entry left the new name in the draft, so
 // discarding it removes that name and puts the old one back.
+// Without a prefix the draft also stops listing the operations of the session.
+// Which of them a prefix takes is known once the change file is judged
+// (pruneDiscardedCreations).
 // All loops are bounded by the parsed draft's saved entries and by ops.
 func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, prefix string, ops []config.StructuralOp) (bool, error) {
-	path := DraftPath(e.originalPath)
-	data, err := guard.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	saved, err := e.readSavedDraft(guard)
+	if err != nil {
+		return false, discardSavedFailure(err)
+	}
+	if !saved.present {
 		return false, nil // Unsaved intent has no shared draft to clean up.
 	}
-	if err != nil {
-		return false, discardSavedFailure(err)
-	}
-	tree, meta, err := config.NewSetParser(e.schema).ParseWithMeta(string(data))
-	if err != nil {
-		return false, discardSavedFailure(err)
-	}
+	tree, meta := saved.tree, saved.meta
 	affected := make(map[string]config.EditTokens)
 	for _, session := range meta.AllSessions() {
 		if session != sessionID {
@@ -60,10 +58,16 @@ func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, pr
 			affected[parts.String()] = parts
 		}
 	}
+	changed := len(affected) != 0
+	if prefix == "" {
+		if saved.dropRecordOf(sessionID) {
+			changed = true
+		}
+	}
 	reshapes := slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
 		return op.SessionKey() == sessionID && (deletesNode(op) || movesEntry(op))
 	})
-	if len(affected) == 0 && !reshapes {
+	if !changed && !reshapes {
 		return false, nil
 	}
 	committedData, err := e.readCommitted(guard)
@@ -78,7 +82,7 @@ func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, pr
 	if err != nil {
 		return false, discardSavedFailure(err)
 	}
-	if len(affected) == 0 && len(restored) == 0 {
+	if !changed && len(restored) == 0 {
 		return false, nil
 	}
 	for _, parts := range affected {
@@ -106,16 +110,19 @@ func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, pr
 			}
 		}
 	}
-	content := config.SerializeSetWithMeta(tree, meta, e.schema)
-	if err := guard.WriteFile(path, []byte(content), 0o600); err != nil {
-		return false, discardSavedFailure(fmt.Errorf("write saved draft %s: %w", path, err))
+	if err := e.writeSavedDraft(guard, saved); err != nil {
+		return false, discardSavedFailure(err)
 	}
 	return true, nil
 }
 
 // discardSavedFailure retains the cause while giving every editing surface
-// the same storage check and retry instructions before intent is consumed.
-func discardSavedFailure(cause error) *opererr.Error {
+// the same storage check and retry instructions before intent is consumed. A
+// draft that cannot be read brings its own way out.
+func discardSavedFailure(cause error) error {
+	if errors.Is(cause, errDraftUnreadable) {
+		return cause
+	}
 	return opererr.Wrap(cause,
 		"Your saved configuration changes could not be discarded.",
 		"The running configuration is unchanged. Keep the pending files; repair the reported storage or configuration error, then retry Discard all in the browser or discard all in the editor",

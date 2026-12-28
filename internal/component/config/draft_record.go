@@ -89,6 +89,31 @@ func (r *DraftRecord) Baseline(sessionID string) ChangeBaseline { return r.basel
 // draft.
 func (r *DraftRecord) BaselineSessions() []string { return r.baselines.sessions() }
 
+// KeepHeld drops each saved operation of sessionID that is not among pending,
+// the operations the session still has, and reports whether it dropped one. Two
+// operations are the same when their lines are. Equal lines are counted, so a
+// session that has one left of two equal operations keeps one of them.
+func (r *DraftRecord) KeepHeld(sessionID string, pending []StructuralOp) bool {
+	left := make(map[string]int, len(pending))
+	for i := range pending {
+		left[formatStructuralLine(pending[i])]++
+	}
+	kept := make([]StructuralOp, 0, len(r.Held))
+	for i := range r.Held {
+		if r.Held[i].SessionKey() == sessionID {
+			line := formatStructuralLine(r.Held[i])
+			if left[line] == 0 {
+				continue
+			}
+			left[line]--
+		}
+		kept = append(kept, r.Held[i])
+	}
+	dropped := len(kept) != len(r.Held)
+	r.Held = kept
+	return dropped
+}
+
 // PublishingNote says that a commit of one session was about to replace one
 // stored text by another. Build it with NewPublishingNote or
 // NewFirstPublishingNote: the zero value is no note, and is not written.

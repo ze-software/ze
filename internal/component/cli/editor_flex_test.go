@@ -121,7 +121,7 @@ func TestEditorResumeContestedFlexDoesNotMultiply(t *testing.T) {
 	if err := store.WriteFile(path, []byte("set action base\n"), 0o600); err != nil {
 		t.Fatalf("write committed config: %v", err)
 	}
-	input := "#alice @ssh set action first\n#bob @ssh set action second\n"
+	input := "# ze-draft\n#alice @ssh set action first\n#bob @ssh set action second\n"
 	if err := store.WriteFile(DraftPath(path), []byte(input), 0o600); err != nil {
 		t.Fatalf("write contested draft: %v", err)
 	}

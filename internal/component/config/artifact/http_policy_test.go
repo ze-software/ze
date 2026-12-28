@@ -97,7 +97,7 @@ func newPolicyHTTP(t *testing.T, owner *artifact.Owner, readOnly bool) policyHTT
 		if err := seed.WriteKey("file/draft/router.conf", []byte("preserved original draft")); err != nil {
 			return err
 		}
-		if err := seed.WriteFile(editor.DraftPath("router.conf"), []byte("set bgp router-id 192.0.2.99\n"), 0o600); err != nil {
+		if err := seed.WriteFile(editor.DraftPath("router.conf"), []byte("# ze-draft\nset bgp router-id 192.0.2.99\n"), 0o600); err != nil {
 			return err
 		}
 		if err := seed.WriteFile(editor.ChangePath("router.conf", "alice"), []byte("set bgp router-id 198.51.100.80\n"), 0o600); err != nil {
