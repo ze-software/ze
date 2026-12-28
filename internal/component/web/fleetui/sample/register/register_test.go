@@ -3,6 +3,7 @@ package register
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/component/web/fleetui"
+	"github.com/ze-software/ze/internal/component/web/fleetui/sample"
 	"github.com/ze-software/ze/internal/core/env"
 )
 
@@ -110,13 +112,59 @@ const fleetPrefix = "/fleet/"
 // console, and the step and hold routes the sample's script mounts.
 const fleetRouteCount = 9
 
+// TestSampleRegistersEveryPart registers each part a second time, in a test
+// binary whose only registrations are those of this package. A part it left
+// out would take the second registration without a panic.
+//
+// VALIDATES: AC-15 -- the sample holds the slot of every member of
+// fleetui.Parts, so a part added there is registered here too.
+// PREVENTS: a page of the prototype that panics on a part the sample answers
+// and nobody registered.
+func TestSampleRegistersEveryPart(t *testing.T) {
+	source := sample.New(time.Now)
+	t.Cleanup(source.Close)
+	parts := source.Parts()
+
+	registrations := map[string]func(){
+		"EstatePart":          func() { fleetui.MustRegisterEstatePart(parts.EstatePart) },
+		"ViewsPart":           func() { fleetui.MustRegisterViewsPart(parts.ViewsPart) },
+		"LabelEditPart":       func() { fleetui.MustRegisterLabelEditPart(parts.LabelEditPart) },
+		"InventoryHealthPart": func() { fleetui.MustRegisterInventoryHealthPart(parts.InventoryHealthPart) },
+		"LatestSamplePart":    func() { fleetui.MustRegisterLatestSamplePart(parts.LatestSamplePart) },
+		"RelayGrantPart":      func() { fleetui.MustRegisterRelayGrantPart(parts.RelayGrantPart) },
+		"AssignmentPart":      func() { fleetui.MustRegisterAssignmentPart(parts.AssignmentPart) },
+		"HistoryPart":         func() { fleetui.MustRegisterHistoryPart(parts.HistoryPart) },
+		"ActivityPart":        func() { fleetui.MustRegisterActivityPart(parts.ActivityPart) },
+		"DeviceConfigPart":    func() { fleetui.MustRegisterDeviceConfigPart(parts.DeviceConfigPart) },
+		"ConfigHistoryPart":   func() { fleetui.MustRegisterConfigHistoryPart(parts.ConfigHistoryPart) },
+		"DivergencePart":      func() { fleetui.MustRegisterDivergencePart(parts.DivergencePart) },
+		"RolloutPart":         func() { fleetui.MustRegisterRolloutPart(parts.RolloutPart) },
+		"TemplatePart":        func() { fleetui.MustRegisterTemplatePart(parts.TemplatePart) },
+		"AccessPart":          func() { fleetui.MustRegisterAccessPart(parts.AccessPart) },
+		"SettingsPart":        func() { fleetui.MustRegisterSettingsPart(parts.SettingsPart) },
+		"DeviceViewPart":      func() { fleetui.MustRegisterDeviceViewPart(parts.DeviceViewPart) },
+		"EventPart":           func() { fleetui.MustRegisterEventPart(parts.EventPart) },
+	}
+
+	set := reflect.TypeFor[fleetui.Parts]()
+	require.Len(t, registrations, set.NumField(), "every part has one registration")
+
+	for field := range set.Fields() {
+		name := field.Name
+		again, ok := registrations[name]
+		require.True(t, ok, "%s has no registration", name)
+		assert.PanicsWithValue(t, `BUG: fleetui: the part "`+name+`" of the data source is registered twice`,
+			again, "the sample did not register as %s", name)
+	}
+}
+
 // TestRegisteredSampleMountsTheFleetRoutes mounts the registered fleet routes
 // the way the hub does when the web server starts without login: it skips a
 // route whose Enabled answers false, builds the others, and wraps each in the
 // insecure middleware. Then it asks for the estate dashboard.
 //
-// VALIDATES: linking this package registers the sample as the build's
-// source: every fleet route is enabled, the prototype-only ones included, and
+// VALIDATES: linking this package registers the sample as every part of the
+// build: every fleet route is enabled, the prototype-only ones included, and
 // the shell draws the sample estate.
 // PREVENTS: a review build whose registration never reaches the web route
 // registry, so its fleet address answers nothing.

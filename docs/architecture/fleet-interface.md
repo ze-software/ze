@@ -30,7 +30,8 @@ imports it.
 
 | File | Holds |
 |------|-------|
-| `source.go` | `Parts`, the set with one member per part interface, and the slot that holds the one source of a build |
+| `source.go` | `Parts`, the set with one member per part interface |
+| `source_parts.go` | The slot of each part in a build, and the registration that fills it |
 | `source_devices.go`, `source_history.go`, `source_activity.go`, `source_config.go`, `source_views.go` | The part interfaces, with their value types and bounds. `source_devices.go` holds the estate, the device facts, the views and the label edits |
 | `source_events.go` | The live event subscription: `Event`, `Feed`, `Subscription` |
 | `source_errors.go` | The failures a source reports, and `FailureOf`, which reads the state a page shows for one |
@@ -73,13 +74,15 @@ serves at `/assets/`.
 
 ## The data source seam
 
-The fleet pages never read an estate themselves. They ask one source, a
-`Parts` value, and a build links exactly one. The page markup does not change
-when the source does.
+The fleet pages never read an estate themselves. They ask a set of parts, a
+`Parts` value. Each back end of the hub registers its own part, one
+registration per part, so a build can link some of them only. The routes mount
+only when the estate part is registered. The page markup does not change with
+whoever answers a part.
 
 | Part | Contract |
 |------|----------|
-| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. Whoever builds a set fills every member and does not change it once it is registered or served. A nil member is a part the source lacks, and a question asked of it panics |
+| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. A set does not change once it is served. A nil member is a part nobody answers. No page checks for one, and a question asked of it panics, so whoever fills a set, by registration or for `NewRoutes`, fills every member |
 | An optional interface | Looked for on one member: `Stepper`, the script that can be stepped, on `EventPart`, and `SampleSource`, the sample marker, on `EstatePart` |
 | An account | No method takes one. Where an answer belongs to an account (the saved filters, the label edits, a console command), it is the account of the request's viewer. The request's context does not carry the viewer yet, and the sample source answers every account the same |
 | A method | Takes the request's context and answers a value and an error. Its comment names the pages that ask it and the `fleet` spec expected to answer it for real |
@@ -87,7 +90,8 @@ when the source does.
 | A device-fact part | Answers its facts twice: in a batch, keyed by the device's name, and for one device. Both answer the same facts. A device the part holds nothing for is absent from the batch, and the one-device method answers the zero value, without an error. No page asks these methods yet: `Devices` and `Device` fill the same facts, and the pages read them there |
 | An answer | The caller's own copy. Plain structs with exported fields, enums whose zero value is not a state, `time.Time` for every time |
 | An implementation | Safe for concurrent use. When it cannot answer it returns an operator error and never an empty answer, because the page shows the error text as it is |
-| `MustRegisterSource` | Called from `init()` in the source package's `register.go`. A nil source, a source with no estate part and a second registration panic at process start: each is a defect of the build's composition |
+| `MustRegister<Part>`, such as `MustRegisterEstatePart` | One function per part interface, called from `init()` in the `register.go` of the package that answers the part. A nil part and a second registration of the same part panic at process start with the name of the part: each is a defect of the build's composition |
+| The estate part | The one part the routes need. While it is not registered no fleet route mounts, whatever other part is, and `NewRoutes` panics on a set without it |
 
 The owner is the spec that builds the part over the hub's own commands.
 
@@ -112,11 +116,13 @@ The owner is the spec that builds the part over the hub's own commands.
 | `DeviceViewPart` | What only the device holds: system, interfaces, BGP peers and summary, other adjacencies, logs, and one console command | `fleet-ui-4` |
 | `EventPart` | A subscription to what changes in the estate | `fleet-ui-9` |
 
-Two sources are planned. The sample source, `internal/component/web/fleetui/sample`,
-answers from a fixed estate and exists so the interface can be judged before a
-real estate does. The real source will be built over the command dispatcher
-by the specs that make each page functional.
-<!-- source: internal/component/web/fleetui/source.go -- Parts, sourceSlot, MustRegisterSource -->
+The sample source, `internal/component/web/fleetui/sample`, answers every part
+from a fixed estate and exists so the interface can be judged before a real
+estate does. No other package registers a part. The specs of the Owner column
+build the real parts over the command dispatcher.
+<!-- source: internal/component/web/fleetui/source.go -- Parts -->
+<!-- source: internal/component/web/fleetui/source_parts.go -- partSlots, mustRegisterPart, MustRegisterEstatePart -->
+<!-- source: internal/component/web/fleetui/source_parts_test.go -- TestEstatePartRequiredToMount, TestSecondPartRegistrationPanics -->
 <!-- source: internal/component/web/fleetui/source_devices.go -- EstatePart, ViewsPart, LabelEditPart, InventoryHealthPart, LatestSamplePart, RelayGrantPart, AssignmentPart, Device, DevicesMax -->
 <!-- source: internal/component/web/fleetui/source_history.go -- HistoryPart, Series -->
 <!-- source: internal/component/web/fleetui/source_activity.go -- ActivityPart, Alarm, Task -->
@@ -133,8 +139,8 @@ every page can be opened and judged. `New(clock)` makes one and registers
 nothing, and its `Parts` method answers the set the pages take. A tool can serve
 it beside any other source: le records the pages from it
 (`./le site fleet-demo render`). The sub-package `sample/register` holds only
-the `init()` that makes the parts of `New(time.Now)` the build's source, and the
-hub's sample-tagged import names that sub-package.
+the `init()` that registers one `New(time.Now)` as every part, and the hub's
+sample-tagged import names that sub-package.
 
 | Part | Rule |
 |------|------|
@@ -145,7 +151,7 @@ hub's sample-tagged import names that sub-package.
 | Accounts and writes | Every account gets the same answers. A write of a saved filter and a label edit are refused with an operator error, because the sample stores nothing, so nothing is ever pending |
 | Timed script | The first subscription starts a script that applies one step every five seconds (`scriptPeriod`): a device goes offline and comes back, with its offline alarm; a memory alarm opens and clears; a task records its results, ends, and a new one starts. Each step publishes the event of what it changed |
 | Stepped script | `Stepper` (`Step`, `Hold`) takes the script from the timer for good: a step is applied only when asked, which the prototype-only routes and a browser test do |
-| Held start | `ze.web.fleet.sample.held=true` makes the registration hold the script before the source is registered, so before any page subscribes: the estate changes only when Step is pressed, and the first Step is the script's first step. The key is registered by `sample/register`, so only a build with the `ze_fleet_ui_sample` tag knows it. It is env-only, by the debug-instrumentation exception of `ai/rules/config.md`: a review build has no operator, and a YANG leaf would put the switch in every build's schema. A value that is no boolean leaves the script timed and is reported by `ze doctor` (`doctor-env-invalid-value`) |
+| Held start | `ze.web.fleet.sample.held=true` makes the registration hold the script before the parts are registered, so before any page subscribes: the estate changes only when Step is pressed, and the first Step is the script's first step. The key is registered by `sample/register`, so only a build with the `ze_fleet_ui_sample` tag knows it. It is env-only, by the debug-instrumentation exception of `ai/rules/config.md`: a review build has no operator, and a YANG leaf would put the switch in every build's schema. A value that is no boolean leaves the script timed and is reported by `ze doctor` (`doctor-env-invalid-value`) |
 
 The only state that changes is the script's, and every list it grows is cut
 to a bound, so the source stays the same size however long the build runs.
@@ -607,13 +613,13 @@ Each route is declared once, from `init()` in the register file of the family
 that owns it (`mustRegisterRoute`: its pattern, its wrap, and the builder of
 its handler over a source). The list is read two ways. The package registers
 every route with the web route registry, and the hub mounts them when the web
-server starts, over the build's registered source. `NewRoutes(source,
+server starts, over the build's registered parts. `NewRoutes(source,
 account)` mounts the same routes on one handler over the source it is given,
 with every request carrying that account name the way
 `web.InsecureMiddleware` gives `insecure` (`web.AccountMiddleware`), and with
 no login and no origin check: it is for a caller that serves the interface in
 process, le's recording of the pages and the tests. A handler takes its
-source from its builder and never from the slot, so two sources can be served
+source from its builder and never from the slots, so two sources can be served
 in one process.
 
 | Pattern | Serves |
@@ -628,9 +634,9 @@ in one process.
 | `POST /fleet/prototype/step`, `POST /fleet/prototype/hold` | The two prototype-only routes, under the mutation wrap |
 
 The `GET` routes use the authenticated wrap and carry the same enabling
-function, which answers true only when a data source is registered. That of
-the prototype-only routes answers true only when that source can be stepped. The hub calls each
-once, at web server start, after every `init()` has run, so registration order
+function, which answers true only when the estate part is registered. That of
+the prototype-only routes answers true only when the event part can be stepped
+as well. The hub calls each once, at web server start, after every `init()` has run, so registration order
 does not matter. A route whose enabling function answers false is not mounted,
 and its portal entry is not registered.
 
@@ -638,7 +644,7 @@ The portal entry, `Fleet`, rides the shell route and opens `/fleet/` directly,
 because the interface has its own shell and the server forbids framing a page.
 
 A default `ze` build does not link `internal/component/web/fleetui` at all. A
-build that sets `ze_fleet_ui` and no source (`./zem` today, or an opt-in `ze`
+build that sets `ze_fleet_ui` and links no estate part (`./zem` today, or an opt-in `ze`
 build with `ze_fleet_ui`) links the package and serves no fleet route and lists
 no fleet entry.
 <!-- source: internal/component/web/fleetui/register.go -- init, fleetRoute, mustRegisterRoute, NewRoutes, sourceRegistered, stepperRegistered, stepperOf -->

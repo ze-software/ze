@@ -1,7 +1,7 @@
 // Design: docs/architecture/fleet-interface.md -- ze_fleet_ui_sample review-build import
 //
 // Links the registration of the fleet interface's sample data source, which
-// makes the sample estate the build's source and so turns the fleet routes
+// registers the sample estate as every part and so turns the fleet routes
 // on. Neither ze_fleet_ui nor ze_fleet_ui_sample is a row of feature-gates.txt,
 // because every tag in that file is set by every shipped ze build: ze_fleet_ui
 // is off by default in ze (on in ./zem and ./zem-demo, and opt-in for any ze

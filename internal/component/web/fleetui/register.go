@@ -1,5 +1,5 @@
 // Design: docs/architecture/fleet-interface.md -- fleet route registration
-// Related: source.go -- the slot whose state decides whether the routes mount
+// Related: source_parts.go -- the slots whose state decides whether the routes mount
 // Related: handler_shell.go, handler_fragment.go, handler_events.go -- the handlers the routes build
 // Related: pages.go -- the fragment registry the shell's own fragments join
 // Related: handler_action.go -- the action registry the action route answers
@@ -8,17 +8,17 @@
 //
 // The fleet routes register here. Each is declared once, in declaredRoutes, and
 // read two ways: the daemon mounts them through the web route registry when
-// the web server starts, over the build's registered source, and NewRoutes
+// the web server starts, over the build's registered parts, and NewRoutes
 // mounts them on one handler over a source it is given, for a caller that
-// serves the interface in process. The registered routes mount only when a
-// data source is registered, so a build that links this package and no
-// source serves no fleet route and lists no fleet entry in the portal menu.
+// serves the interface in process. The registered routes mount only when the
+// estate part is registered, so a build that links this package and no estate
+// part serves no fleet route and lists no fleet entry in the portal menu.
 //
-// A handler takes its source from its builder, never from the slot, so two
-// sources can be served in one process. The slot only feeds the daemon's
-// registration, and keeps its source for the life of the process: Parts has
-// no Close, and nothing stops it. A source that runs a worker, as the
-// sample's clock does, runs it until the process ends.
+// A handler takes its source from its builder, never from the slots, so two
+// sources can be served in one process. The slots only feed the daemon's
+// registration, and keep their parts for the life of the process: Parts has
+// no Close, and nothing stops a part. One that runs a worker, as the sample's
+// clock does, runs it until the process ends.
 
 package fleetui
 
@@ -66,8 +66,8 @@ type fleetRoute struct {
 var declaredRoutes []fleetRoute
 
 // mustRegisterRoute adds route to the interface and registers it with the web
-// route registry, enabled while the build's slot holds a source, or a source
-// that can be stepped for a stepped route. It MUST be called from init().
+// route registry, enabled by sourceRegistered, or by stepperRegistered for a
+// stepped route. It MUST be called from init().
 func mustRegisterRoute(route fleetRoute) {
 	declaredRoutes = append(declaredRoutes, route)
 
@@ -166,20 +166,19 @@ func init() {
 }
 
 // sourceRegistered is the Enabled function of every fleet route but the two
-// prototype-only ones. The hub calls it once, when the web server starts, which is after
-// every init() has run, so the order in which packages register does not
-// matter.
+// prototype-only ones: the estate part is registered, whatever other part is.
+// The hub calls it once, when the web server starts, which is after every
+// init() has run, so the order in which packages register does not matter.
 func sourceRegistered() bool {
-	_, ok := buildSource.registered()
+	_, ok := buildParts.registered()
 	return ok
 }
 
 // stepperRegistered is the Enabled function of the two prototype-only routes:
-// a source is registered and its events follow a script that can be stepped,
-// which only the sample source's do. A build with the real source mounts
-// neither.
+// the estate part is registered, and the event part follows a script that can
+// be stepped, which only the sample's does.
 func stepperRegistered() bool {
-	source, ok := buildSource.registered()
+	source, ok := buildParts.registered()
 	if !ok {
 		return false
 	}
@@ -189,13 +188,13 @@ func stepperRegistered() bool {
 	return steps
 }
 
-// mountedSource answers the registered source for a route the hub is
-// building. The hub builds only a route whose Enabled answered true, so an
-// empty slot here is a defect.
+// mountedSource answers the registered parts for a route the hub is building.
+// The hub builds only a route whose Enabled answered true, so an empty estate
+// slot here is a defect.
 func mountedSource() *Parts {
-	source, ok := buildSource.registered()
+	source, ok := buildParts.registered()
 	if !ok {
-		panic("BUG: fleetui: a fleet route was built with no data source registered")
+		panic("BUG: fleetui: a fleet route was built with no estate part registered")
 	}
 
 	return source

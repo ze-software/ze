@@ -3,12 +3,13 @@
 // Related: ../script.go -- the script the held setting stops from running on its timer
 //
 // Linking this package is what turns the fleet routes on: they mount only when
-// a data source is registered. cmd/ze/hub/register_fleet_ui_sample.go is the
-// only importer, under the ze_fleet_ui_sample tag. The sample package itself
-// registers nothing, so a tool that records the pages can link it without
-// making it the build's source.
+// the estate part is registered. One sample estate registers as every part.
+// cmd/ze/hub/register_fleet_ui_sample.go is the only importer, under the
+// ze_fleet_ui_sample tag. The sample package itself registers nothing, so a
+// tool that records the pages can link it without registering a part.
 
-// Package register makes the sample estate the build's fleet data source.
+// Package register makes the sample estate every part of the build's fleet
+// data source.
 package register
 
 import (
@@ -35,7 +36,26 @@ var _ = env.MustRegister(env.EnvEntry{
 })
 
 func init() {
-	fleetui.MustRegisterSource(newSource(time.Now).Parts())
+	parts := newSource(time.Now).Parts()
+
+	fleetui.MustRegisterEstatePart(parts.EstatePart)
+	fleetui.MustRegisterViewsPart(parts.ViewsPart)
+	fleetui.MustRegisterLabelEditPart(parts.LabelEditPart)
+	fleetui.MustRegisterInventoryHealthPart(parts.InventoryHealthPart)
+	fleetui.MustRegisterLatestSamplePart(parts.LatestSamplePart)
+	fleetui.MustRegisterRelayGrantPart(parts.RelayGrantPart)
+	fleetui.MustRegisterAssignmentPart(parts.AssignmentPart)
+	fleetui.MustRegisterHistoryPart(parts.HistoryPart)
+	fleetui.MustRegisterActivityPart(parts.ActivityPart)
+	fleetui.MustRegisterDeviceConfigPart(parts.DeviceConfigPart)
+	fleetui.MustRegisterConfigHistoryPart(parts.ConfigHistoryPart)
+	fleetui.MustRegisterDivergencePart(parts.DivergencePart)
+	fleetui.MustRegisterRolloutPart(parts.RolloutPart)
+	fleetui.MustRegisterTemplatePart(parts.TemplatePart)
+	fleetui.MustRegisterAccessPart(parts.AccessPart)
+	fleetui.MustRegisterSettingsPart(parts.SettingsPart)
+	fleetui.MustRegisterDeviceViewPart(parts.DeviceViewPart)
+	fleetui.MustRegisterEventPart(parts.EventPart)
 }
 
 // newSource builds the sample source over clock, held from the start when the
@@ -48,7 +68,7 @@ func newSource(clock func() time.Time) sample.Source {
 }
 
 // holdWhenAsked holds script when ze.web.fleet.sample.held is true. It runs
-// before the source is registered, so before any page subscribes and starts
+// before the parts are registered, so before any page subscribes and starts
 // the timer: a browser test then sees exactly the events it stepped. A value
 // that is not a boolean leaves the script timed, and env records it for
 // ze doctor (doctor-env-invalid-value).

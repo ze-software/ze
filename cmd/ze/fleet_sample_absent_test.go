@@ -28,7 +28,7 @@ const (
 )
 
 // fleetSamplePackages are the two packages no shipped build may link: the
-// sample estate and the registration that makes it the build's source.
+// sample estate and the registration of it as every part.
 var fleetSamplePackages = []string{fleetSampleImport, fleetSampleRegister}
 
 // TestShippedZeLinksNoFleetSample lists the dependencies of every shipped

@@ -1,5 +1,6 @@
 // Design: docs/architecture/fleet-interface.md -- what the registries of the fleet package share
 // Related: tabs.go, filter.go, table.go, tree.go -- the registries
+// Related: source_parts.go -- the registrations of the parts of the data source
 //
 // Each registry of this package is filled from init() in a register file. A
 // registration it cannot accept is a defect of the build's composition, found

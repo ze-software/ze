@@ -7,12 +7,12 @@
 // Detail: views.go -- what a sample device answers through the relay
 // Detail: console.go -- the commands the sample console answers
 // Detail: script.go -- the scripted events and the state they change
-// Related: register/register.go -- the registration that makes this the build's data source
+// Related: register/register.go -- the registration of this source as every part of a build
 //
 // Package sample answers the fleet pages from a fixed estate, so the interface
 // can be opened and judged before any real estate exists. Importing it
 // registers nothing: New builds a source for a caller to serve, and the
-// register sub-package makes one the build's source. Only a build made with
+// register sub-package registers one as every part. Only a build made with
 // the ze_fleet_ui_sample tag links that sub-package, and no shipped build sets
 // that tag: sample data in a shipped build would be shown as real. le links
 // this package to record the pages, because le is development tooling.
@@ -99,7 +99,7 @@ type Source interface {
 
 // New builds the sample source over clock: time.Now for a build, a pinned
 // function for a recording or a test. It registers nothing, so two sources can
-// be served in one process; the register sub-package makes one the build's.
+// be served in one process; the register sub-package registers one.
 func New(clock func() time.Time) Source {
 	return newEstate(clock)
 }

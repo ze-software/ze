@@ -137,8 +137,8 @@ candidate editing. Labels and CLI commands continue to show the literal key.
 
 The fleet interface owns one more prefix, `/fleet/`. Its package registers
 its routes through the web route registry, and the server mounts them only in
-a build that links a fleet data source, so a standard build answers `/fleet/`
-as it answers any address no route owns.
+a build that links the estate part of the fleet data source, so a standard
+build answers `/fleet/` as it answers any address no route owns.
 
 | Pattern | Serves |
 |---------|--------|

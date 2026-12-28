@@ -17,7 +17,7 @@ import (
 // links this package and not its register sub-package.
 //
 // VALIDATES: importing the sample package and calling New leave the build's
-// source slot empty: every registered fleet route still answers that it is
+// estate slot empty: every registered fleet route still answers that it is
 // not enabled, which it reads from the slot.
 // PREVENTS: a tool that links the sample to record the pages, le, making a
 // wall-clock sample estate the source of its process.
