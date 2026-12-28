@@ -255,6 +255,10 @@ type isisRuntime struct {
 	follower     *vrffollow.Follower
 	stopFollower func()
 	lastLookErr  string
+
+	retiredMu   sync.Mutex
+	retiredTxID string
+	retired     map[string]vrfRuntimeConfig
 }
 
 // newISISRuntime constructs an empty multi-VRF IS-IS runtime container.
@@ -388,14 +392,159 @@ func unconfiguredDefaultInstanceError() error {
 // allEngines returns a snapshot of every live engine across all configured
 // network instances, ordered deterministically by instance name.
 func (rt *isisRuntime) allEngines() []*engine {
+	return rt.drainEnginesFor(nil)
+}
+
+// drainEnginesFor returns live engines filtered to instances when non-empty
+// (for repeatable instance-scoped reload drains), or all live engines when
+// empty (for whole-daemon shutdown/restart).
+func (rt *isisRuntime) drainEnginesFor(instances []string) []*engine {
+	var filter map[string]struct{}
+	if len(instances) > 0 {
+		filter = make(map[string]struct{}, len(instances))
+		for _, inst := range instances {
+			filter[inst] = struct{}{}
+		}
+	}
 	rt.mu.Lock()
 	names := slices.Sorted(maps.Keys(rt.instances))
 	out := make([]*engine, 0, len(names))
 	for _, name := range names {
+		if filter != nil {
+			if _, ok := filter[name]; !ok {
+				continue
+			}
+		}
 		out = append(out, rt.instances[name].eng)
 	}
 	rt.mu.Unlock()
 	return out
+}
+
+// retireInstancesForTx closes every named network instance in names ahead of
+// Zone 2 dataplane teardown, withdrawing vrffollow, unregistering
+// redistribution consumers, closing L2 sockets, withdrawing Loc-RIB/sink routes,
+// and deleting instance gauges while retaining the running config snapshot
+// under txID for rollbackRetired.
+func (rt *isisRuntime) retireInstancesForTx(txID string, names []string, cfgMu *sync.Mutex, active *runtimeConfig) {
+	if len(names) == 0 {
+		return
+	}
+	cfgMu.Lock()
+	activeCopy := *active
+	cfgMu.Unlock()
+
+	snap := make(map[string]vrfRuntimeConfig, len(names))
+	toClose := make([]*vrfISIS, 0, len(names))
+
+	rt.mu.Lock()
+	for _, name := range names {
+		if !isNamedInstanceName(name) {
+			continue
+		}
+		v, ok := rt.instances[name]
+		if !ok {
+			continue
+		}
+		delete(rt.instances, name)
+		toClose = append(toClose, v)
+		if instCfg, hasCfg := activeCopy.instances[name]; hasCfg {
+			snap[name] = instCfg
+		}
+	}
+	rt.mu.Unlock()
+
+	rt.retiredMu.Lock()
+	rt.retiredTxID = txID
+	rt.retired = snap
+	rt.retiredMu.Unlock()
+
+	for _, v := range toClose {
+		v.close()
+	}
+}
+
+// rollbackRetired restores any network instances retired during txID after
+// Zone 2 recreates their VRF devices and routing tables.
+func (rt *isisRuntime) rollbackRetired(txID string) error {
+	rt.retiredMu.Lock()
+	if len(rt.retired) == 0 {
+		rt.retiredMu.Unlock()
+		return nil
+	}
+	if txID != "" && rt.retiredTxID != "" && rt.retiredTxID != txID {
+		rt.retiredMu.Unlock()
+		return nil
+	}
+	snap := rt.retired
+	rt.retired = nil
+	rt.retiredTxID = ""
+	rt.retiredMu.Unlock()
+
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(snap)) {
+		instCfg := snap[name]
+		rt.mu.Lock()
+		existing := rt.instances[name]
+		started := rt.started
+		live := rt.activated
+		if existing != nil && existing.table != instCfg.table {
+			delete(rt.instances, name)
+			rt.mu.Unlock()
+			existing.close()
+			existing = nil
+		} else {
+			rt.mu.Unlock()
+		}
+
+		if existing != nil {
+			instCfg.export.installOn(existing.consumer())
+			if live {
+				if res := existing.eng.reconcile(instCfg.cfg); res.err != nil {
+					errs = append(errs, res.err)
+				}
+				existing.rejudge(context.Background())
+			} else {
+				existing.eng.setConfig(instCfg.cfg)
+			}
+			continue
+		}
+
+		created, err := rt.newVRF(name, instCfg.table)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if started {
+			created.startWiring(rt.plugin, instCfg.export, rt)
+		}
+		rt.mu.Lock()
+		rt.instances[name] = created
+		rt.mu.Unlock()
+
+		created.eng.setConfig(instCfg.cfg)
+		if live {
+			if instCfg.cfg.Present() {
+				if err := created.eng.openCircuits(); err != nil {
+					errs = append(errs, fmt.Errorf("isis (%s): opening circuits: %w", name, err))
+					continue
+				}
+			}
+			created.setActive(true)
+			created.rejudge(context.Background())
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// clearRetired drops any retained pre-teardown retire snapshot once txID commits.
+func (rt *isisRuntime) clearRetired(txID string) {
+	rt.retiredMu.Lock()
+	if txID == "" || rt.retiredTxID == txID {
+		rt.retired = nil
+		rt.retiredTxID = ""
+	}
+	rt.retiredMu.Unlock()
 }
 
 // desiredInstances expands cfg into the map of desired per-instance targets.

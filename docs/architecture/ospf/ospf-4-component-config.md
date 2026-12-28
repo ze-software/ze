@@ -247,6 +247,32 @@ lifecycle callbacks, transport enrollment and config validation.
   <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF, applyConfig, startAll, activateAll -->
   <!-- source: internal/plugins/ospf/config_transaction.go -- ospfTransactionConfig, parseOSPFTransactionSections -->
 
+## Dynamic network-instance lifecycle (drain, pre-teardown retire, rollback)
+
+OSPF registers `ConfigOperations` declaring `rpc.OperationSectionRetire` on its
+instance-bearing root (`network/instance/*/ospf`) with `Decompose: false`:
+
+- **Instance-scoped drain (`OnDrain`)**: when `input.NetworkInstances` is
+  non-empty (`input.IsInstanceScoped()`), `drainTargetsFor` selects only the
+  default/named OSPFv2 and OSPFv3 engines belonging to those instances and
+  floods RFC 6987 `MaxLinkMetric` / Q-8 external drain metrics across them
+  without affecting `default` or surviving VRFs and without stopping the plugin.
+  Empty `NetworkInstances` preserves whole-daemon drain.
+- **Pre-Zone-2 retire (`OnConfigOperationApply`)**: `retireInstancesForTx`
+  closes matching `vrfOSPF` instances (tearing down OSPFv2/OSPFv3 engines and
+  sockets, redistribution consumers, and `vrffollow` device watches while the
+  kernel VRF and table still exist) and retains an immutable rollback snapshot
+  keyed by transaction ID (overwritten on any later retire so aborts without
+  `OnConfigApply` never retain stale snapshots).
+- **Rollback and commit (`OnConfigOperationRollback` / `OnConfigCommitted`)**:
+  if the commit aborts after Zone 2 VRF restoration, `rollbackRetired` rebuilds
+  and activates the retired `vrfOSPF` instances against their restored tables;
+  `OnConfigCommitted` clears the snapshot once Zone 5 finishes.
+
+<!-- source: internal/plugins/ospf/register.go -- registerOSPF, retiredInstanceNames -->
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- drainTargetsFor, retireInstancesForTx, rollbackRetired, clearRetired -->
+<!-- test: internal/plugins/ospf/dynamic_instance_test.go TestOSPFScopedInstanceDrain, TestOSPFLiveInstanceRetireRollbackAndRecreate -->
+
 ## Constraints on callers
 
 - `ze config validate` needs a static allow-list entry for each new top-level

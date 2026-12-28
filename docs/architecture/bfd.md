@@ -159,10 +159,28 @@ report queue, under the same code:
 
 The raises only enter a queue, so they do not wait for the daemon while
 `runtimeStateGuard` is held.
+For dynamic network-instance removal or `table-id` rebinds, `bfd` declares
+`ConfigReads: []string{ni.ConfigRoot}` in its registry registration and
+`rpc.OperationSectionRetire` (`Decompose: false`) on `configRoot` in Stage 1.
+Ahead of Zone 2 VRF teardown, `OnConfigOperationApply` calls
+`retireInstancesForTx`, which synchronously transmits RFC 5880 Section 6.8.16
+`AdminDown` Control packets (`Loop.FlushAdminDown`), cancels the VRF loop's
+`vrffollow` device watch and stops the loop (`retireInstanceLoop`), drops
+matching handles from `r.pinned`, and clears waiting/failed-look reports when no
+bound client remains. `OnConfigOperationRollback` runs `rollbackRetired` to
+re-establish pinned sessions on the restored Zone 2 VRF when `OnConfigApply`
+did not run (or already self-undid), and `OnConfigCommitted` clears any
+retained retire snapshot.
+
 <!-- source: internal/component/bfd/problems.go -- settleWaitingLoops, waitsForDevice, reportWaitingLoop, reportFailedLook, clearFailedLook, raiseLoopEvent, raiseUnreadLinkEvent -->
-<!-- source: internal/component/bfd/reopen.go -- reportUnclosed -->
+<!-- source: internal/component/bfd/reopen.go -- reportUnclosed, retireInstanceLoop -->
+<!-- source: internal/component/bfd/engine/engine.go -- (*Loop).FlushAdminDown -->
+<!-- source: internal/component/bfd/bfd.go -- retireInstancesForTx, rollbackRetired, clearRetired -->
+<!-- source: internal/component/bfd/register.go -- ConfigReads -->
 <!-- test: internal/component/bfd/problems_test.go TestWaitingInstanceWarningEndsWithItsState, TestFailedLookIsReportedOnce, TestFailedLookWarningEndsWithItsInstance, TestLostDeviceGivesTheWaitingWarning, TestUnreadLinkEventIsRaised -->
 <!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestDeletedDeviceWarnsWithTheEvent, TestUnclosedSocketIsRaised -->
+<!-- test: internal/component/bfd/engine/flush_admin_down_test.go TestLoopFlushAdminDown -->
+<!-- test: internal/component/bfd/dynamic_instance_test.go TestBFDRegistryConfigReadsIncludesNetwork, TestBFDPreTeardownRetireFlushesAdminDownAndRollback, TestBFDSectionRetireStage1AndCallbacks -->
 
 A loop of the default instance is bound to no device in most configs, and the
 kernel refuses a second socket on the port while such a socket is open. The

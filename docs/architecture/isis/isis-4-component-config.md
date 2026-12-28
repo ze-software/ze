@@ -85,11 +85,24 @@ subscription, and withdraws its `vrffollow` hook. Rollback reinstalls the prior
 multi-instance config, circuits, and export chains. The SDK gate makes a
 duplicate rollback, or one after commit, a no-op.
 
+For dynamic network-instance removal or `table-id` rebinds, IS-IS also
+declares `rpc.OperationSectionRetire` (`Decompose: false`) on
+`network/instance/*/isis`. Before Zone 2 VRF teardown, `OnDrain` filters to
+`input.NetworkInstances` via `drainEnginesFor` when `input.IsInstanceScoped()`
+is true (flooding RFC 3787 LSP 0 Overload and Q-8 raised metrics only for target
+instances across repeatable commits), and `OnConfigOperationApply` calls
+`retireInstancesForTx` to close matching `vrfISIS` engines and withdraw their
+Loc-RIB paths while kernel VRFs still exist. `OnConfigOperationRollback`
+reconstructs and activates any retired `vrfISIS` instances via `rollbackRetired`
+if Zone 2 rolls back, and `OnConfigCommitted` discards the snapshot via
+`clearRetired`.
+
 <!-- source: internal/plugins/isis/config_tx.go -- runtimeConfig, vrfRuntimeConfig, parseRuntimeConfig -->
-<!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS, applyConfig, installLiveConfig -->
-<!-- source: internal/plugins/isis/register.go -- registerISIS, runISISPlugin, runISISPluginWithOptions -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS, applyConfig, installLiveConfig, drainEnginesFor, retireInstancesForTx, rollbackRetired, clearRetired -->
+<!-- source: internal/plugins/isis/register.go -- registerISIS, runISISPlugin, runISISPluginWithOptions, retiredInstanceNames -->
 <!-- source: pkg/plugin/sdk/config_tx.go -- ConfigTx -->
 <!-- source: pkg/plugin/sdk/config_tx_gate.go -- configTxGate -->
+<!-- test: internal/plugins/isis/dynamic_instance_test.go TestISISScopedInstanceDrain, TestISISLiveInstanceRetireRollbackAndRecreate -->
 
 A raw-circuit failure refuses the apply. The installer first restores the
 previous config and chain itself. A failed open removes its transport

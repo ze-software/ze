@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 
@@ -663,8 +664,13 @@ func runStaticPluginWithStores(ctx context.Context, conn net.Conn, resolveLocRIB
 		RoutingDistanceKey: pluginName,
 		VerifyBudget:       1,
 		ApplyBudget:        applyBudgetSeconds(),
-		Commands:           commandDecls(),
-		Sends:              staticSends(),
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       instanceRoot,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
+		Commands: commandDecls(),
+		Sends:    staticSends(),
 	})
 	if err != nil {
 		logger().Error("static plugin failed", "error", err)
@@ -781,6 +787,32 @@ func registerStaticCallbacksWithInit(p *sdk.Plugin, rm *routeManager, onFirstCon
 	tx := staticTx{pending: &pending, rm: rm, mu: &mu, current: &currentRoutes, currentPlane: &currentPlane}
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return tx.apply() })
 	p.OnConfigRollback(func(_ string) error { return tx.rollback() })
+	p.OnConfigCommitted(func(txID string) error {
+		rm.clearRetired(txID)
+		return nil
+	})
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("static: unexpected config operation %q", input.Operation.Type)
+		}
+		targets, err := retiredStaticInstanceTargets(input.Operation.Params.Config)
+		if err != nil {
+			return nil, fmt.Errorf("static: decode section-retire payload: %w", err)
+		}
+		if len(targets) > 0 {
+			rm.retireInstancesForTx(input.TransactionID, targets)
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		rm.rollbackRetired(input.TransactionID)
+		return nil
+	})
 
 	p.OnStarted(func(_ context.Context) error {
 		if svc := bfdapi.GetService(); svc != nil {
@@ -796,7 +828,33 @@ func registerStaticCallbacksWithInit(p *sdk.Plugin, rm *routeManager, onFirstCon
 
 // applyStaticSection applies the section this transaction's verify delivered
 // and returns the undo set the apply owns, which the rollback handler replays.
-//
+func retiredStaticInstanceTargets(raw json.RawMessage) ([]retiredInstanceTarget, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var sections []rpc.ConfigDiffSection
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		return nil, err
+	}
+	seen := make(map[retiredInstanceTarget]struct{}, len(sections))
+	targets := make([]retiredInstanceTarget, 0, len(sections))
+	for _, s := range sections {
+		if s.NetworkInstance == "" {
+			continue
+		}
+		if s.NetworkInstance == ni.DefaultName {
+			continue
+		}
+		target := retiredInstanceTarget{name: s.NetworkInstance, table: s.Table}
+		if _, dup := seen[target]; dup {
+			continue
+		}
+		seen[target] = struct{}{}
+		targets = append(targets, target)
+	}
+	return targets, nil
+}
+
 // No static section in this reload means another plugin's config changed and
 // static keeps what it programmed. The answer is then an empty undo set, never
 // the one kept from an earlier apply: the SDK runs the rollback handler after

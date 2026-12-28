@@ -19,6 +19,7 @@ package bfd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -32,14 +33,17 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bfd/engine"
+	"github.com/ze-software/ze/internal/component/bfd/packet"
 	"github.com/ze-software/ze/internal/component/bfd/transport"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -119,6 +123,12 @@ type runtimeState struct {
 	// failedLook is the look whose warning is raised (reportFailedLook), nil when the last
 	// look succeeded.
 	failedLook *failedLook
+
+	// retiredTxID and retired track named network instances retired during
+	// Phase 2 OperationSectionRetire so OnConfigOperationRollback can restore
+	// pinned sessions when OnConfigApply has not run or already self-undid.
+	retiredTxID string
+	retired     map[string]bool
 }
 
 // The plugin report queue is the engine's IssueReporter as it stands: the
@@ -1045,11 +1055,39 @@ func runBFDPlugin(conn net.Conn) int {
 
 	// Every participant applied: a disable this plugin accepted stops its
 	// loops now (runtimeState.committedConfig).
-	p.OnConfigCommitted(func(_ string) error {
+	p.OnConfigCommitted(func(txID string) error {
 		runtimeStateGuard.Lock()
 		defer runtimeStateGuard.Unlock()
+		state.clearRetired(txID)
 		state.committedConfig()
 		return nil
+	})
+
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("bfd: unexpected config operation %q", input.Operation.Type)
+		}
+		names, err := retiredBFDInstanceNames(input.Operation.Params.Config)
+		if err != nil {
+			return nil, fmt.Errorf("bfd: decode section-retire payload: %w", err)
+		}
+		if len(names) > 0 {
+			runtimeStateGuard.Lock()
+			state.retireInstancesForTx(input.TransactionID, names)
+			runtimeStateGuard.Unlock()
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		runtimeStateGuard.Lock()
+		defer runtimeStateGuard.Unlock()
+		return state.rollbackRetired(input.TransactionID)
 	})
 
 	// Another participant's apply failed after this one was accepted: the
@@ -1102,9 +1140,113 @@ func runBFDPlugin(conn net.Conn) int {
 		WantsConfig:  []string{configRoot},
 		VerifyBudget: 1,
 		ApplyBudget:  2,
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       configRoot,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
 	}); err != nil {
 		log.Error("bfd plugin failed", "error", err)
 		return 1
 	}
 	return 0
+}
+
+// retireInstancesForTx flushes AdminDown packets, withdraws vrffollow, stops
+// instance loops, and drops pinned session handles for every named network
+// instance in names ahead of Zone 2 VRF teardown. The caller MUST hold
+// runtimeStateGuard.
+func (r *runtimeState) retireInstancesForTx(txID string, names []string) {
+	retired := make(map[string]bool, len(names))
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if name == ni.DefaultName {
+			continue
+		}
+		if name == api.DefaultVRF {
+			continue
+		}
+		for _, mode := range []api.HopMode{api.SingleHop, api.MultiHop} {
+			lk := loopKey{vrf: name, mode: mode}
+			loop, ok := r.loops[lk]
+			if !ok {
+				continue
+			}
+			loop.FlushAdminDown(packet.DiagAdminDown)
+			r.retireInstanceLoop(loop, lk)
+			retired[name] = true
+		}
+		for key := range r.pinned {
+			if key.VRF == name {
+				delete(r.pinned, key)
+				retired[name] = true
+			}
+		}
+	}
+	r.retiredTxID = txID
+	r.retired = retired
+	r.settleWaitingLoops()
+	if !r.hasBoundClient() {
+		r.clearFailedLook()
+	}
+}
+
+// rollbackRetired restores pinned sessions for instances retired during txID
+// after Zone 2 recreates their VRF devices when OnConfigApply did not run (or
+// already self-undid). When OnConfigApply succeeded (r.undo != nil),
+// OnConfigRollback restores r.undo.previous directly. The caller MUST hold
+// runtimeStateGuard.
+func (r *runtimeState) rollbackRetired(txID string) error {
+	if len(r.retired) == 0 {
+		return nil
+	}
+	if txID != "" && r.retiredTxID != "" && r.retiredTxID != txID {
+		return nil
+	}
+	r.retired = nil
+	r.retiredTxID = ""
+	if r.undo == nil && r.cfg != nil && r.cfg.enabled {
+		return r.applyPinned(r.cfg)
+	}
+	return nil
+}
+
+// clearRetired drops any retained pre-teardown retire record once txID commits.
+// The caller MUST hold runtimeStateGuard.
+func (r *runtimeState) clearRetired(txID string) {
+	if txID == "" || r.retiredTxID == txID {
+		r.retired = nil
+		r.retiredTxID = ""
+	}
+}
+
+func retiredBFDInstanceNames(raw json.RawMessage) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var sections []rpc.ConfigDiffSection
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(sections))
+	names := make([]string, 0, len(sections))
+	for _, s := range sections {
+		if s.NetworkInstance == "" {
+			continue
+		}
+		if s.NetworkInstance == ni.DefaultName {
+			continue
+		}
+		if s.NetworkInstance == api.DefaultVRF {
+			continue
+		}
+		if _, dup := seen[s.NetworkInstance]; dup {
+			continue
+		}
+		seen[s.NetworkInstance] = struct{}{}
+		names = append(names, s.NetworkInstance)
+	}
+	return names, nil
 }

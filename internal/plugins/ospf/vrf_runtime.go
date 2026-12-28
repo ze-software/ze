@@ -363,6 +363,10 @@ type ospfRuntime struct {
 	followerStop    func()
 	followerStopped bool
 	lastLookErr     string
+
+	retiredMu   sync.Mutex
+	retiredTxID string
+	retired     map[string]ospfInstanceTxConfig
 }
 
 // newOSPFRuntimeWithOptions constructs an empty multi-VRF OSPF runtime
@@ -904,9 +908,29 @@ func (rt *ospfRuntime) onFollowUnread(err error) {
 // drainTargets collects the active drain engines and configured drain wait for
 // every active network instance, ordered deterministically by instance name.
 func (rt *ospfRuntime) drainTargets(cfg *ospfTransactionConfig) []vrfDrainTarget {
+	return rt.drainTargetsFor(cfg, nil)
+}
+
+// drainTargetsFor collects the active drain engines and configured drain wait
+// for active network instances. When instances is non-empty (instance-scoped
+// reload drain), only those named instances are collected so default and
+// surviving instances remain untouched.
+func (rt *ospfRuntime) drainTargetsFor(cfg *ospfTransactionConfig, instances []string) []vrfDrainTarget {
+	var filter map[string]struct{}
+	if len(instances) > 0 {
+		filter = make(map[string]struct{}, len(instances))
+		for _, inst := range instances {
+			filter[inst] = struct{}{}
+		}
+	}
 	list := rt.sortedInstances()
 	out := make([]vrfDrainTarget, 0, len(list))
 	for _, v := range list {
+		if filter != nil {
+			if _, ok := filter[v.name]; !ok {
+				continue
+			}
+		}
 		engines := collectDrainEngines(v.instances, v.v6set)
 		if len(engines) == 0 {
 			continue
@@ -920,6 +944,133 @@ func (rt *ospfRuntime) drainTargets(cfg *ospfTransactionConfig) []vrfDrainTarget
 		out = append(out, vrfDrainTarget{engines: engines, waitSec: waitSec})
 	}
 	return out
+}
+
+// retireInstancesForTx retires every named network instance in names ahead of
+// Zone 2 dataplane teardown, withdrawing routes, closing sockets, detaching
+// vrffollow, and deleting instance gauges while retaining the running config
+// snapshot under txID so rollbackRetired can restore them if Zone 2 or later
+// phases fail.
+func (rt *ospfRuntime) retireInstancesForTx(txID string, names []string, cfgMu *sync.Mutex, active *ospfTransactionConfig) {
+	if len(names) == 0 {
+		return
+	}
+	cfgMu.Lock()
+	activeCopy := *active
+	cfgMu.Unlock()
+
+	snap := make(map[string]ospfInstanceTxConfig, len(names))
+	toRetire := make([]*vrfOSPF, 0, len(names))
+
+	rt.mu.Lock()
+	for _, name := range names {
+		if !isNamedInstanceName(name) {
+			continue
+		}
+		v, ok := rt.instances[name]
+		if !ok {
+			continue
+		}
+		delete(rt.instances, name)
+		toRetire = append(toRetire, v)
+		if instCfg, hasCfg := activeCopy.instances[name]; hasCfg {
+			snap[name] = instCfg
+		}
+	}
+	rt.mu.Unlock()
+
+	rt.retiredMu.Lock()
+	rt.retiredTxID = txID
+	rt.retired = snap
+	rt.retiredMu.Unlock()
+
+	for _, v := range toRetire {
+		v.retire()
+	}
+}
+
+// rollbackRetired restores any network instances retired during txID after
+// Zone 2 recreates their VRF devices and routing tables. Idempotent if a
+// subsequent ConfigTx rollback or self-undo also reconciles the instance.
+func (rt *ospfRuntime) rollbackRetired(txID string) error {
+	rt.retiredMu.Lock()
+	if len(rt.retired) == 0 {
+		rt.retiredMu.Unlock()
+		return nil
+	}
+	if txID != "" && rt.retiredTxID != "" && rt.retiredTxID != txID {
+		rt.retiredMu.Unlock()
+		return nil
+	}
+	snap := rt.retired
+	rt.retired = nil
+	rt.retiredTxID = ""
+	rt.retiredMu.Unlock()
+
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(snap)) {
+		instCfg := snap[name]
+		rt.mu.Lock()
+		existing := rt.instances[name]
+		started := rt.started
+		live := rt.activated
+		if existing != nil && existing.table != instCfg.table {
+			delete(rt.instances, name)
+			rt.mu.Unlock()
+			existing.retire()
+			existing = nil
+		} else {
+			rt.mu.Unlock()
+		}
+
+		if existing != nil {
+			instCfg.export.installOn(existing.consumer())
+			if live {
+				existing.rejudge(context.Background())
+				if err := existing.applyEngines(instCfg.cfg); err != nil {
+					errs = append(errs, err)
+				}
+			} else {
+				existing.instances.setConfig(instCfg.cfg)
+				existing.v6set.configure(instCfg.cfg.v6Families(), instCfg.cfg.multiAF())
+			}
+			continue
+		}
+
+		created, err := rt.newVRF(name, instCfg.table)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if started {
+			created.startWiring(instCfg.export)
+		}
+		rt.mu.Lock()
+		rt.instances[name] = created
+		rt.mu.Unlock()
+
+		if live {
+			if err := rt.activateVRF(created, instCfg.cfg); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			created.rejudge(context.Background())
+		} else {
+			created.instances.setConfig(instCfg.cfg)
+			created.v6set.configure(instCfg.cfg.v6Families(), instCfg.cfg.multiAF())
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// clearRetired drops any retained pre-teardown retire snapshot once txID commits.
+func (rt *ospfRuntime) clearRetired(txID string) {
+	rt.retiredMu.Lock()
+	if txID == "" || rt.retiredTxID == txID {
+		rt.retired = nil
+		rt.retiredTxID = ""
+	}
+	rt.retiredMu.Unlock()
 }
 
 // sortedInstances returns a snapshot of all live vrfOSPF entries in sorted

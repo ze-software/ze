@@ -19,6 +19,7 @@ import (
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/report"
@@ -131,6 +132,10 @@ type routeManager struct {
 	links   linkSource
 	watches map[string]*linkWatch
 	linkWG  sync.WaitGroup
+
+	retiredMu   sync.Mutex
+	retiredTxID string
+	retired     []staticRoute
 }
 
 func newRouteManager(backend routeBackend) *routeManager {
@@ -829,6 +834,137 @@ func (rm *routeManager) shutdown() {
 	}
 	rm.mu.Unlock()
 	rm.linkWG.Wait()
+}
+
+type retiredInstanceTarget struct {
+	name  string
+	table uint32
+}
+
+func matchesRetiredInstance(r staticRoute, tables map[uint32]struct{}, names map[string]struct{}) bool {
+	if r.ofMainTable() {
+		return false
+	}
+	if !r.throughLocRIB() {
+		return false
+	}
+	if _, ok := tables[r.Table]; ok {
+		return true
+	}
+	if _, ok := names[r.NetworkInstance]; ok {
+		return true
+	}
+	return false
+}
+
+// retireInstancesForTx withdraws every Loc-RIB route, BFD session, link watch,
+// and opened instance table store belonging to targets ahead of Zone 2 VRF
+// teardown, retaining the retired routes under txID for rollbackRetired.
+func (rm *routeManager) retireInstancesForTx(txID string, targets []retiredInstanceTarget) {
+	tables := make(map[uint32]struct{}, len(targets))
+	names := make(map[string]struct{}, len(targets))
+	for _, t := range targets {
+		if t.table != 0 && t.table != ni.DefaultTableID {
+			tables[t.table] = struct{}{}
+		}
+		if t.name != "" && t.name != ni.DefaultName {
+			names[t.name] = struct{}{}
+		}
+	}
+	if len(tables) == 0 && len(names) == 0 {
+		return
+	}
+
+	rm.mu.Lock()
+	rm.beginPassLocked()
+	var snap []staticRoute
+	for key, rs := range rm.routes {
+		if !matchesRetiredInstance(rs.route, tables, names) {
+			continue
+		}
+		snap = append(snap, rs.route)
+		if err := rm.removeRouteLocked(rs); err != nil {
+			logger().Warn("static: pre-teardown route withdrawal failed",
+				"code", doctorCodeRouteSkipped, "prefix", rs.route.Prefix, "table", rs.route.Table, "error", err)
+		}
+		delete(rm.routes, key)
+	}
+	for key := range rm.skipped {
+		if matchesRetiredInstance(rm.skipped[key].route, tables, names) {
+			delete(rm.skipped, key)
+		}
+	}
+	for table := range rm.opened {
+		if _, ok := tables[table]; ok {
+			delete(rm.opened, table)
+		}
+	}
+	for i := range snap {
+		delete(rm.opened, snap[i].Table)
+	}
+	rm.endPassLocked()
+	rm.pruneLinksLocked()
+	rm.mu.Unlock()
+
+	slices.SortFunc(snap, func(a, b staticRoute) int {
+		if c := cmp.Compare(a.Table, b.Table); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Prefix.String(), b.Prefix.String())
+	})
+
+	rm.retiredMu.Lock()
+	rm.retiredTxID = txID
+	rm.retired = snap
+	rm.retiredMu.Unlock()
+}
+
+// rollbackRetired restores any network-instance static routes withdrawn during
+// txID after Zone 2 restores their VRF devices and routing tables.
+func (rm *routeManager) rollbackRetired(txID string) {
+	rm.retiredMu.Lock()
+	if len(rm.retired) == 0 {
+		rm.retiredMu.Unlock()
+		return
+	}
+	if txID != "" && rm.retiredTxID != "" && rm.retiredTxID != txID {
+		rm.retiredMu.Unlock()
+		return
+	}
+	snap := rm.retired
+	rm.retired = nil
+	rm.retiredTxID = ""
+	rm.retiredMu.Unlock()
+
+	rm.mu.Lock()
+	rm.beginPassLocked()
+	for i := range snap {
+		r := snap[i]
+		key := routeKey{table: r.Table, prefix: r.Prefix}
+		if rm.installedLocked(key, r) {
+			existing := rm.routes[key]
+			existing.route.TableName = r.TableName
+			existing.route.NetworkInstance = r.NetworkInstance
+			continue
+		}
+		if err := rm.applyRouteLocked(r); err != nil {
+			logger().Warn("static: restore retired route on rollback failed",
+				"code", doctorCodeRouteSkipped, "prefix", r.Prefix, "table", r.Table, "error", err)
+		}
+	}
+	rm.endPassLocked()
+	rm.pruneLinksLocked()
+	rm.mu.Unlock()
+}
+
+// clearRetired drops any retained pre-teardown retire snapshot once txID commits.
+func (rm *routeManager) clearRetired(txID string) {
+	rm.retiredMu.Lock()
+	if txID == "" || rm.retiredTxID == txID {
+		rm.retired = nil
+		rm.retiredTxID = ""
+	}
+	rm.retiredMu.Unlock()
 }
 
 func activeNextHops(rs *routeState) []nextHop {

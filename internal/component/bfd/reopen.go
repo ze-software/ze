@@ -193,6 +193,16 @@ func (r *runtimeState) openOnDevice(key loopKey, index int) error {
 // forgets it. The caller MUST hold runtimeStateGuard: no client can ask for a session of
 // it meanwhile.
 func (r *runtimeState) dropInstanceLoop(loop *engine.Loop, key loopKey) {
+	r.stopAndForgetLoop(loop, key, "bfd loop ended with its last session")
+}
+
+// retireInstanceLoop stops loop ahead of Zone 2 VRF teardown and withdraws its
+// vrffollow registration. The caller MUST hold runtimeStateGuard.
+func (r *runtimeState) retireInstanceLoop(loop *engine.Loop, key loopKey) {
+	r.stopAndForgetLoop(loop, key, "bfd loop retired before network-instance teardown")
+}
+
+func (r *runtimeState) stopAndForgetLoop(loop *engine.Loop, key loopKey, reason string) {
 	if err := loop.Stop(); err != nil {
 		r.reportUnclosed(key, err)
 	}
@@ -200,7 +210,7 @@ func (r *runtimeState) dropInstanceLoop(loop *engine.Loop, key loopKey) {
 	delete(r.loopDevices, key)
 	delete(r.loopIndexes, key)
 	r.followDevices()
-	logger().Info("bfd loop ended with its last session", keyNetworkInstance, key.vrf, "mode", key.mode.String())
+	logger().Info(reason, keyNetworkInstance, key.vrf, "mode", key.mode.String())
 }
 
 // boundLoopKeys answers, in a fixed order, the loops whose sockets are bound to a device:

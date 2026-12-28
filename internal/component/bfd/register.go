@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -148,6 +149,7 @@ func init() {
 		Features:                "yang",
 		RFCs:                    []string{"5880", "5881", "5882", "5883"},
 		ConfigRoots:             []string{configRoot},
+		ConfigReads:             []string{ni.ConfigRoot},
 		StartAfter:              []string{"interface"},
 		YANG:                    bfdyang.ZeBFDConf,
 		InProcessConfigVerifier: verifyBFDConfig,

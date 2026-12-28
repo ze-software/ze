@@ -749,6 +749,36 @@ func (l *Loop) Stop() error {
 	return stopErr
 }
 
+// FlushAdminDown transitions every live session on the loop to AdminDown
+// and synchronously transmits an AdminDown Control packet for each session
+// permitted to send, before the loop's sockets or VRF device disappear.
+//
+// RFC 5880 Section 6.8.16: AdminDown signaling on administrative teardown.
+func (l *Loop) FlushAdminDown(diag packet.Diag) {
+	now := l.clk.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	canSend := l.hasControlSocketLocked()
+	for _, entry := range l.entries {
+		wasAdminDown := entry.machine.State() == packet.StateAdminDown
+		entry.machine.AdminDown(diag)
+		if !canSend {
+			continue
+		}
+		next := entry.machine.NextTxDeadline()
+		if next.IsZero() {
+			continue
+		}
+		if wasAdminDown && (!entry.released || now.Before(next)) {
+			continue
+		}
+		l.sendLocked(entry, entry.machine.Build())
+		base := entry.machine.TransmitInterval()
+		reduction := l.applyJitter(base, entry.machine.DetectMult())
+		entry.machine.AdvanceTxWithJitter(now, reduction)
+	}
+}
+
 // EnsureSession is the public api.Service entry point. If a session the
 // request shares already exists (sharedEntryLocked), its refcount is bumped
 // and the handle names the key that session was created with, which can carry

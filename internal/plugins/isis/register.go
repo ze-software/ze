@@ -13,8 +13,11 @@ package isis
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -537,6 +540,38 @@ func runISISPluginWithOptions(ctx context.Context, p *sdk.Plugin, opts isisRunti
 		ensureInitialized()
 		return nil
 	})
+	p.OnConfigCommitted(func(txID string) error {
+		if r := currentRuntime(); r != nil {
+			r.clearRetired(txID)
+		}
+		return nil
+	})
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("isis: unexpected config operation %q", input.Operation.Type)
+		}
+		names, err := retiredInstanceNames(input.Operation.Params.Config)
+		if err != nil {
+			return nil, fmt.Errorf("isis: decode section-retire payload: %w", err)
+		}
+		if len(names) > 0 {
+			r := ensureInitialized()
+			r.retireInstancesForTx(input.TransactionID, names, &cfgMu, &activeCfg)
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		r := currentRuntime()
+		if r == nil {
+			return nil
+		}
+		return r.rollbackRetired(input.TransactionID)
+	})
 
 	p.SetEnvelope(true)
 	p.OnEvent(func(jsonStr string) error {
@@ -565,7 +600,7 @@ func runISISPluginWithOptions(ctx context.Context, p *sdk.Plugin, opts isisRunti
 		if r == nil {
 			return nil
 		}
-		return drainEngines(drainCtx, r.allEngines(), input)
+		return drainEngines(drainCtx, r.drainEnginesFor(input.NetworkInstances), input)
 	})
 
 	// OnStarted wires non-activating dependency, event, redistribution, and
@@ -612,10 +647,15 @@ func runISISPluginWithOptions(ctx context.Context, p *sdk.Plugin, opts isisRunti
 		VerifyBudget:       1,
 		ApplyBudget:        1,
 		DrainBudget:        isisDrainBudgetSeconds,
-		Commands:           commandDecls(),
-		Pipes:              pipeDecls(),
-		Sends:              isisSends(),
-		Receives:           isisReceives(),
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       instanceRoot,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
+		Commands: commandDecls(),
+		Pipes:    pipeDecls(),
+		Sends:    isisSends(),
+		Receives: isisReceives(),
 	})
 	if err != nil {
 		log.Error("isis engine failed", "error", err)
@@ -633,6 +673,29 @@ func isNamedInstance(instance sdk.CommandInstance) bool {
 		return false
 	}
 	return instance.Name != ni.DefaultName
+}
+
+func retiredInstanceNames(raw json.RawMessage) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var sections []rpc.ConfigDiffSection
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(sections))
+	names := make([]string, 0, len(sections))
+	for _, s := range sections {
+		if !isNamedInstanceName(s.NetworkInstance) {
+			continue
+		}
+		if _, dup := seen[s.NetworkInstance]; dup {
+			continue
+		}
+		seen[s.NetworkInstance] = struct{}{}
+		names = append(names, s.NetworkInstance)
+	}
+	return names, nil
 }
 
 // clearResult is the status payload a `clear isis <action>` returns: the action

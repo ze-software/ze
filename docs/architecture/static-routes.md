@@ -191,13 +191,25 @@ IPv6 next hop while `bfd { bind-v6 false }` is set), the next hop stays active
 without BFD and static raises `doctor-static-bfd-untracked` on the report bus,
 keyed by `(table, prefix, next-hop)` and cleared when the route is removed or the
 session succeeds.
+For dynamic network-instance removal or `table-id` rebinds, static declares
+`rpc.OperationSectionRetire` (`Decompose: false`) on
+`network/instance/*/static`. Ahead of Zone 2 VRF teardown,
+`OnConfigOperationApply` runs `retireInstancesForTx`, which withdraws every
+Loc-RIB route belonging to the target `(NetworkInstance, Table)` pair, releases
+any BFD sessions and link-watch entries those routes held, and drops
+`rm.opened[table]`. `OnConfigOperationRollback` restores the withdrawn routes
+and re-opens their table stores and BFD sessions via `rollbackRetired` if the
+transaction aborts; `OnConfigCommitted` discards the snapshot via
+`clearRetired`.
+
 <!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes, openStoreLocked, localInstanceStores, forkedInstanceStores -->
-<!-- source: internal/plugins/static/inject.go -- setupBFDLocked, reportBFDRefusalLocked, clearBFDRefusalLocked -->
-<!-- source: internal/plugins/static/register.go -- checkBFDProfiles, bfdNextHopPath -->
+<!-- source: internal/plugins/static/inject.go -- setupBFDLocked, reportBFDRefusalLocked, clearBFDRefusalLocked, retireInstancesForTx, rollbackRetired, clearRetired -->
+<!-- source: internal/plugins/static/register.go -- checkBFDProfiles, bfdNextHopPath, retiredStaticInstanceTargets -->
 <!-- source: internal/plugins/static/model.go -- ofMainTable, throughLocRIB, kernelTable -->
 <!-- source: internal/plugins/static/register_interface_use.go -- inEachInstance -->
 <!-- test: internal/plugins/static/instance_test.go TestStaticInstanceRouteUsesItsLocRIB, TestStaticInstanceInterfaceOutsideRefused -->
 <!-- test: internal/plugins/static/instance_bfd_test.go TestClientSessionFollowsInstance, TestInstanceRenameMovesBFDSession, TestInstanceProfileRefusalNamesInstance, TestRefusedBFDSessionIsReported -->
+<!-- test: internal/plugins/static/dynamic_instance_test.go TestStaticRouteManagerRetireAndRollback, TestStaticSectionRetireRollbackAndRecreate -->
 
 ### Cross-instance `next-table` routes
 

@@ -6,9 +6,11 @@ package ospf
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -687,6 +689,38 @@ func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 		}
 		return nil
 	})
+	p.OnConfigCommitted(func(txID string) error {
+		if got := currentOSPFRuntime(); got != nil {
+			got.clearRetired(txID)
+		}
+		return nil
+	})
+	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		if input.Operation.Type != rpc.OperationSectionRetire {
+			return nil, fmt.Errorf("ospf: unexpected config operation %q", input.Operation.Type)
+		}
+		names, err := retiredInstanceNames(input.Operation.Params.Config)
+		if err != nil {
+			return nil, fmt.Errorf("ospf: decode section-retire payload: %w", err)
+		}
+		if len(names) > 0 {
+			runtime := ensureInitialized()
+			runtime.retireInstancesForTx(input.TransactionID, names, &cfgMu, &active)
+		}
+		return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+	})
+	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
+		if !slices.ContainsFunc(input.Operations, func(op rpc.ConfigOperation) bool {
+			return op.Type == rpc.OperationSectionRetire
+		}) {
+			return nil
+		}
+		got := currentOSPFRuntime()
+		if got == nil {
+			return nil
+		}
+		return got.rollbackRetired(input.TransactionID)
+	})
 
 	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
 		got := currentOSPFRuntime()
@@ -753,7 +787,7 @@ func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 		cfgMu.Lock()
 		cfg := active
 		cfgMu.Unlock()
-		return drainVRFs(drainCtx, input, got.drainTargets(&cfg))
+		return drainVRFs(drainCtx, input, got.drainTargetsFor(&cfg, input.NetworkInstances))
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
@@ -762,9 +796,14 @@ func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 		VerifyBudget:       1,
 		ApplyBudget:        1,
 		DrainBudget:        ospfDrainBudgetSeconds,
-		Commands:           commandDecls(),
-		Pipes:              pipeDecls(),
-		Sends:              ospfSends(),
+		ConfigOperations: []rpc.ConfigOperationDecl{{
+			Root:       instanceRoot,
+			Decompose:  false,
+			Operations: []rpc.ConfigOperationType{rpc.OperationSectionRetire},
+		}},
+		Commands: commandDecls(),
+		Pipes:    pipeDecls(),
+		Sends:    ospfSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{{
 			Name: "ospf-state", Phase: rpc.DoctorPhasePostConfig,
 			Codes: []string{codeOSPFGracefulRestartNVS},
@@ -791,6 +830,29 @@ func isNamedInstanceName(name string) bool {
 // commands carry ni.DefaultName; both act on the default engine.
 func isNamedInstance(instance sdk.CommandInstance) bool {
 	return isNamedInstanceName(instance.Name)
+}
+
+func retiredInstanceNames(raw json.RawMessage) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var sections []rpc.ConfigDiffSection
+	if err := json.Unmarshal(raw, &sections); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(sections))
+	names := make([]string, 0, len(sections))
+	for _, s := range sections {
+		if !isNamedInstanceName(s.NetworkInstance) {
+			continue
+		}
+		if _, dup := seen[s.NetworkInstance]; dup {
+			continue
+		}
+		seen[s.NetworkInstance] = struct{}{}
+		names = append(names, s.NetworkInstance)
+	}
+	return names, nil
 }
 
 // Shared column-name constants used across OSPF command declarations.
