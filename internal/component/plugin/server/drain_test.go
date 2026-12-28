@@ -1,19 +1,26 @@
 // Tests for the stop drain fan-out (drain.go) and the Stage 1 drain
 // declaration check (startup.go validateDrainDecl).
 // VALIDATES: spec-daemon-drain-before-stop AC-2, AC-3, AC-4, AC-6 (abort),
-// AC-8 (live generations only), AC-13 (b), AC-35 (e), Data Flow step 4.2.
+// AC-8 (live generations only), AC-13 (b), AC-35 (e), Data Flow step 4.2, and
+// spec-vrf-5-dynamic AC-5 / R-1 (repeatable BeginInstanceDrain with zero
+// shutdown side effects and immediate preemption of an in-flight scoped call by
+// BeginDrain).
 // PREVENTS: a sequential fan-out, a late plugin blocking its caller or the
-// stop, a call dropped at the deadline, and a budget the daemon cannot honor.
+// stop, a call dropped at the deadline, a budget the daemon cannot honor, and
+// live instance drains latching daemon shutdown or blocking whole-daemon stop.
 
 package server
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -448,5 +455,197 @@ func TestDrainBudgetWithoutHandlerRefused(t *testing.T) {
 	}
 	if err := stage1.ValidateDrainDecl("p2", 0, false); err != nil {
 		t.Fatalf("no budget and no handler was refused: %v", err)
+	}
+}
+
+// TestBeginInstanceDrainAndPreemptByStop proves AC-5 and R-1: repeated
+// BeginInstanceDrain rounds pass scoped NetworkInstances without triggering
+// Server shutdown state (stopUnderWay, drainBegan, reload admission closure),
+// empty instance slices return empty rounds, and BeginDrain immediately
+// cancels an in-flight scoped call so drainCaller.run unblocks and dispatches
+// the whole-daemon stop drain.
+func TestBeginInstanceDrainAndPreemptByStop(t *testing.T) {
+	s := &Server{shutdownRequested: make(chan struct{})}
+
+	scopedEntered := make(chan []string, 4)
+	scopedCanceled := make(chan struct{}, 1)
+	stopCalled := make(chan rpc.DrainInput, 1)
+	stopCtxErr := make(chan error, 1)
+
+	caller, _ := startTestCaller(t, "bgp", 30*time.Second, func(ctx context.Context, input *rpc.DrainInput) error {
+		if input.IsInstanceScoped() {
+			scopedEntered <- slices.Clone(input.NetworkInstances)
+			if slices.Equal(input.NetworkInstances, []string{"vrf-c"}) {
+				<-ctx.Done()
+				scopedCanceled <- struct{}{}
+				return ctx.Err()
+			}
+			return nil
+		}
+		stopCtxErr <- ctx.Err()
+		stopCalled <- *input
+		return nil
+	})
+	caller.instanceAware = true
+	s.addDrainCaller(&process.Process{}, caller)
+
+	// Empty instance list yields an empty round without touching server state.
+	if empty := s.BeginInstanceDrain(context.Background(), nil); empty.Plugins() != 0 {
+		t.Fatalf("empty instances returned %d plugins, want 0", empty.Plugins())
+	}
+
+	// 1. Two sequential scoped instance drains succeed with zero shutdown side effects.
+	for _, vrf := range []string{"vrf-a", "vrf-b"} {
+		round := s.BeginInstanceDrain(context.Background(), []string{vrf})
+		if round.Plugins() != 1 {
+			t.Fatalf("scoped round for %s got %d plugins, want 1", vrf, round.Plugins())
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		res := round.Run(ctx, rpc.DrainInput{Kind: rpc.DrainKindStop, Deadline: deadline})
+		cancel()
+
+		if !slices.Equal(res.Answered, []string{"bgp"}) || res.Aborted || len(res.Failed) != 0 || len(res.Late) != 0 {
+			t.Fatalf("scoped round %s unexpected result: %+v", vrf, res)
+		}
+		got := <-scopedEntered
+		if !slices.Equal(got, []string{vrf}) {
+			t.Fatalf("call saw instances %v, want [%s]", got, vrf)
+		}
+		if s.stopUnderWay() {
+			t.Fatalf("BeginInstanceDrain(%s) triggered stopUnderWay", vrf)
+		}
+		if s.drainBegan.Load() {
+			t.Fatalf("BeginInstanceDrain(%s) set drainBegan", vrf)
+		}
+		if !s.reload.tryAcquire() {
+			t.Fatalf("BeginInstanceDrain(%s) closed reload admission: %v", vrf, s.reload.admissionError())
+		}
+		s.reload.release()
+	}
+
+	// 2. Start a held scoped drain (vrf-c), then preempt it with BeginDrain.
+	heldRound := s.BeginInstanceDrain(context.Background(), []string{"vrf-c"})
+	if heldRound.Plugins() != 1 {
+		t.Fatalf("held scoped round got %d plugins, want 1", heldRound.Plugins())
+	}
+	heldDeadline := time.Now().Add(20 * time.Second)
+	heldCtx, heldCancel := context.WithDeadline(context.Background(), heldDeadline)
+	defer heldCancel()
+	heldResCh := make(chan DrainResult, 1)
+	go func() {
+		heldResCh <- heldRound.Run(heldCtx, rpc.DrainInput{Kind: rpc.DrainKindStop, Deadline: heldDeadline})
+	}()
+
+	got := <-scopedEntered
+	if !slices.Equal(got, []string{"vrf-c"}) {
+		t.Fatalf("held call saw %v, want [vrf-c]", got)
+	}
+
+	stopStart := time.Now()
+	stopRound := s.BeginDrain()
+	if stopRound.Plugins() != 1 {
+		t.Fatalf("BeginDrain got %d plugins, want 1", stopRound.Plugins())
+	}
+	if !s.stopUnderWay() || !s.drainBegan.Load() || s.reload.tryAcquire() || !errors.Is(s.reload.admissionError(), transaction.ErrShutdown) {
+		t.Fatal("BeginDrain did not seal server shutdown state")
+	}
+
+	select {
+	case <-scopedCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("BeginDrain did not cancel in-flight scoped call context")
+	}
+
+	select {
+	case heldRes := <-heldResCh:
+		if !heldRes.Aborted {
+			t.Fatalf("preempted scoped round expected Aborted=true, got %+v", heldRes)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("preempted scoped round did not return promptly")
+	}
+
+	stopDeadline := time.Now().Add(5 * time.Second)
+	stopCtx, stopCancel := context.WithDeadline(context.Background(), stopDeadline)
+	defer stopCancel()
+	stopRes := stopRound.Run(stopCtx, stopInput(stopDeadline))
+	if elapsed := time.Since(stopStart); elapsed > 2*time.Second {
+		t.Fatalf("BeginDrain took %v after preempting scoped drain", elapsed)
+	}
+	if !slices.Equal(stopRes.Answered, []string{"bgp"}) || stopRes.Aborted || len(stopRes.Failed) != 0 || len(stopRes.Late) != 0 {
+		t.Fatalf("stop round unexpected result: %+v", stopRes)
+	}
+	if err := <-stopCtxErr; err != nil {
+		t.Fatalf("stop call context ended unexpectedly: %v", err)
+	}
+	if stopIn := <-stopCalled; stopIn.IsInstanceScoped() {
+		t.Fatalf("stop call carried NetworkInstances %v", stopIn.NetworkInstances)
+	}
+
+	// 3. BeginInstanceDrain after BeginDrain returns an empty round.
+	if after := s.BeginInstanceDrain(context.Background(), []string{"vrf-d"}); after.Plugins() != 0 {
+		t.Fatalf("BeginInstanceDrain after BeginDrain returned %d plugins, want 0", after.Plugins())
+	}
+}
+
+// TestBeginInstanceDrainSkipsNonInstanceCallers proves A-2: host-only and
+// unscoped external plugins without a `network/instance/*/` owned root are
+// skipped by BeginInstanceDrain while still drained by whole-daemon BeginDrain.
+func TestBeginInstanceDrainSkipsNonInstanceCallers(t *testing.T) {
+	if !hasInstanceConfigRoot([]string{"bgp", "network/instance/*/bgp"}, nil) {
+		t.Fatal("hasInstanceConfigRoot missed network/instance/*/bgp")
+	}
+	if hasInstanceConfigRoot([]string{"interface", "network/instance/*/read"}, []string{"network/instance/*/read"}) {
+		t.Fatal("hasInstanceConfigRoot matched read-only ConfigReads root")
+	}
+	if hasInstanceConfigRoot([]string{"ddos", "container", "environment"}, nil) {
+		t.Fatal("hasInstanceConfigRoot matched host-only roots")
+	}
+
+	s := &Server{shutdownRequested: make(chan struct{})}
+	var hostScopedCalls, hostStopCalls int
+	hostCaller, _ := startTestCaller(t, "ntp", 5*time.Second, func(_ context.Context, input *rpc.DrainInput) error {
+		if input.IsInstanceScoped() {
+			hostScopedCalls++
+			return nil
+		}
+		hostStopCalls++
+		return nil
+	})
+	// hostCaller.instanceAware intentionally remains false.
+	s.addDrainCaller(&process.Process{}, hostCaller)
+
+	bgpCaller, _ := startTestCaller(t, "bgp", 5*time.Second, func(_ context.Context, input *rpc.DrainInput) error {
+		return nil
+	})
+	bgpCaller.instanceAware = true
+	s.addDrainCaller(&process.Process{}, bgpCaller)
+
+	scoped := s.BeginInstanceDrain(context.Background(), []string{"vrf-a"})
+	if scoped.Plugins() != 1 {
+		t.Fatalf("BeginInstanceDrain got %d plugins, want 1 (instance-aware only)", scoped.Plugins())
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	res := scoped.Run(ctx, rpc.DrainInput{Kind: rpc.DrainKindStop, Deadline: deadline})
+	cancel()
+	if !slices.Equal(res.Answered, []string{"bgp"}) {
+		t.Fatalf("BeginInstanceDrain answered %v, want [bgp]", res.Answered)
+	}
+	if hostScopedCalls != 0 {
+		t.Fatalf("host-only plugin received %d scoped drain calls, want 0", hostScopedCalls)
+	}
+
+	stop := s.BeginDrain()
+	if stop.Plugins() != 2 {
+		t.Fatalf("BeginDrain got %d plugins, want 2", stop.Plugins())
+	}
+	stopDeadline := time.Now().Add(2 * time.Second)
+	stopCtx, stopCancel := context.WithDeadline(context.Background(), stopDeadline)
+	stopRes := stop.Run(stopCtx, stopInput(stopDeadline))
+	stopCancel()
+	if !slices.Equal(stopRes.Answered, []string{"bgp", "ntp"}) || hostStopCalls != 1 {
+		t.Fatalf("BeginDrain result %+v hostStopCalls=%d, want [bgp ntp] and 1", stopRes, hostStopCalls)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -49,13 +50,22 @@ type drainReply struct {
 // respawn's caller is never a second caller for one plugin. Safe for
 // concurrent use.
 type drainCaller struct {
-	plugin string
-	budget time.Duration
-	call   drainCallFunc
+	plugin        string
+	budget        time.Duration
+	instanceAware bool
+	call          drainCallFunc
 	// stop is the stop slot. A stop drain is sent once per daemon stop, so
 	// capacity 1 always holds it.
 	stop chan drainRequest
-	done chan struct{}
+	// scoped is the instance-drain slot, holding at most one pending scoped
+	// drain request at a time.
+	scoped chan drainRequest
+	done   chan struct{}
+	stopCh chan struct{}
+
+	mu           sync.Mutex
+	stopped      bool
+	scopedCancel context.CancelFunc
 }
 
 // drainDeadline is when the round stops waiting for this plugin's answer: its
@@ -75,21 +85,97 @@ func newDrainCaller(plugin string, budget time.Duration, call drainCallFunc) *dr
 		budget: budget,
 		call:   call,
 		stop:   make(chan drainRequest, 1),
+		scoped: make(chan drainRequest, 1),
 		done:   make(chan struct{}),
+		stopCh: make(chan struct{}),
 	}
 }
 
-// run serves drain requests until ctx ends. Each call runs under ctx, which
-// lives as long as the generation, never under the drain deadline. The call
-// also returns when the connection closes, which ends the generation.
+// errDrainPreemptedByStop reports that a scoped instance drain was preempted
+// because whole-daemon stop began.
+var errDrainPreemptedByStop = errors.New("instance drain preempted by daemon stop")
+
+// cancelScoped marks this caller stopped for future scoped drains, closes
+// stopCh, and immediately cancels any in-flight scoped call so drainCaller.run
+// unblocks and dispatches the whole-daemon stop drain.
+func (c *drainCaller) cancelScoped() {
+	c.mu.Lock()
+	if !c.stopped {
+		c.stopped = true
+		close(c.stopCh)
+	}
+	cancel := c.scopedCancel
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (c *drainCaller) isStopped() bool {
+	c.mu.Lock()
+	stopped := c.stopped
+	c.mu.Unlock()
+	return stopped
+}
+
+// run serves drain requests until ctx ends. Each whole-daemon stop call runs
+// under ctx, which lives as long as the generation, never under the drain
+// deadline. Scoped instance-drain calls run under a child context derived from
+// ctx so BeginDrain can cancel an in-flight scoped call immediately when a
+// whole-daemon stop begins. The call also returns when the connection closes,
+// which ends the generation.
 func (c *drainCaller) run(ctx context.Context) {
 	defer close(c.done)
 	for {
+		// Prioritize whole-daemon stop over any queued scoped drain.
 		select {
 		case request := <-c.stop:
+			c.drainQueuedScoped(errDrainPreemptedByStop)
 			err := c.call(ctx, &request.input)
 			request.reply <- drainReply{err: err, answered: time.Now()}
+			continue
+		default:
+		}
+
+		select {
+		case request := <-c.stop:
+			c.drainQueuedScoped(errDrainPreemptedByStop)
+			err := c.call(ctx, &request.input)
+			request.reply <- drainReply{err: err, answered: time.Now()}
+		case request := <-c.scoped:
+			c.runScopedCall(ctx, request)
 		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (c *drainCaller) runScopedCall(ctx context.Context, request drainRequest) {
+	c.mu.Lock()
+	if c.stopped {
+		c.mu.Unlock()
+		request.reply <- drainReply{err: errDrainPreemptedByStop, answered: time.Now()}
+		return
+	}
+	scopedCtx, cancel := context.WithCancel(ctx)
+	c.scopedCancel = cancel
+	c.mu.Unlock()
+
+	err := c.call(scopedCtx, &request.input)
+
+	c.mu.Lock()
+	c.scopedCancel = nil
+	c.mu.Unlock()
+	cancel()
+	request.reply <- drainReply{err: err, answered: time.Now()}
+}
+
+func (c *drainCaller) drainQueuedScoped(err error) {
+	for {
+		select {
+		case request := <-c.scoped:
+			request.reply <- drainReply{err: err, answered: time.Now()}
+		default:
 			return
 		}
 	}
@@ -101,7 +187,10 @@ func (c *drainCaller) run(ctx context.Context) {
 // budget gets no caller and a no-op stop.
 func (s *Server) startDrainCaller(proc *process.Process) func() {
 	reg := proc.Registration()
-	if reg == nil || reg.DrainBudget <= 0 {
+	if reg == nil {
+		return func() {}
+	}
+	if reg.DrainBudget <= 0 {
 		return func() {}
 	}
 	conn := proc.Conn()
@@ -110,6 +199,7 @@ func (s *Server) startDrainCaller(proc *process.Process) func() {
 	}
 
 	caller := newDrainCaller(proc.Name(), reg.DrainBudget, conn.SendDrain)
+	caller.instanceAware = hasInstanceConfigRoot(reg.WantsConfigRoots, reg.ConfigReads)
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.wg.Go(func() { caller.run(ctx) })
 	s.addDrainCaller(proc, caller)
@@ -129,18 +219,22 @@ func (s *Server) removeDrainCaller(proc *process.Process) {
 	s.drain.remove(proc)
 }
 
-// DrainRound is one stop drain over the plugins whose generation was live,
-// with a DrainBudget, when BeginDrain took its snapshot. The hub reads its
-// size and its largest budget to set the round's deadline, then runs it once;
-// Run waits for each plugin only until that plugin's own deadline
-// (drainCaller.drainDeadline).
+// DrainRound is one drain round over the plugins whose generation was live,
+// with a DrainBudget, when BeginDrain or BeginInstanceDrain took its snapshot.
+// The hub reads its size and its largest budget to set the round's deadline,
+// then runs it once; Run waits for each plugin only until that plugin's own
+// deadline (drainCaller.drainDeadline).
 type DrainRound struct {
-	callers []*drainCaller
+	callers    []*drainCaller
+	instances  []string
+	shutdownCh <-chan struct{}
+	parentCtx  context.Context
 }
 
 // BeginDrain snapshots the live drain callers, ordered by plugin name so the
 // logs read the same on every stop. A plugin whose process has exited is not
-// in the snapshot.
+// in the snapshot. Any in-flight scoped instance-drain call on a live caller
+// is canceled immediately so the whole-daemon stop drain proceeds at once.
 //
 // The hub calls BeginDrain once on the stop path, after the config fence
 // (awaitReloadWorker and fenceCommitReloads) and before running or skipping
@@ -159,7 +253,75 @@ func (s *Server) BeginDrain() *DrainRound {
 		pm.RefuseRespawns()
 	}
 
-	return &DrainRound{callers: s.drain.snapshot()}
+	callers := s.drain.snapshot()
+	for _, caller := range callers {
+		caller.cancelScoped()
+	}
+	return &DrainRound{callers: callers}
+}
+
+// BeginInstanceDrain snapshots live drain callers for a repeatable,
+// instance-scoped graceful drain while the daemon continues running. Unlike
+// BeginDrain, it does NOT trigger SignalShutdownRequested, drainBegan,
+// reload.closeAdmission, or ProcessManager.RefuseRespawns. Returns an empty
+// DrainRound when stop is already under way, ctx is canceled, or instances is
+// empty. Callers MUST invoke Run on a non-empty round with a bounded context
+// and deadline matching input.Deadline.
+func (s *Server) BeginInstanceDrain(ctx context.Context, instances []string) *DrainRound {
+	if s == nil {
+		return &DrainRound{}
+	}
+	if s.stopUnderWay() {
+		return &DrainRound{}
+	}
+	if s.drainBegan.Load() {
+		return &DrainRound{}
+	}
+	if len(instances) == 0 {
+		return &DrainRound{}
+	}
+	if ctx != nil {
+		if ctx.Err() != nil {
+			return &DrainRound{}
+		}
+	}
+	if s.ctx != nil {
+		if s.ctx.Err() != nil {
+			return &DrainRound{}
+		}
+	}
+	all := s.drain.snapshot()
+	callers := make([]*drainCaller, 0, len(all))
+	for _, caller := range all {
+		if caller.instanceAware {
+			callers = append(callers, caller)
+		}
+	}
+	return &DrainRound{
+		callers:    callers,
+		instances:  slices.Clone(instances),
+		shutdownCh: s.shutdownRequested,
+		parentCtx:  ctx,
+	}
+}
+
+const instanceConfigRootPrefix = "network/instance/*/"
+
+// hasInstanceConfigRoot reports whether roots declares an owned per-instance
+// configuration subtree (`network/instance/*/<block>`) excluding read-only
+// ConfigReads roots. Plugins without one (such as host-only or unscoped
+// external plugins) are excluded from BeginInstanceDrain so live VRF deletion
+// never triggers global teardown.
+func hasInstanceConfigRoot(roots, reads []string) bool {
+	for _, root := range roots {
+		if slices.Contains(reads, root) {
+			continue
+		}
+		if strings.HasPrefix(root, instanceConfigRootPrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // Plugins is the number of plugins the round drains.
@@ -181,7 +343,8 @@ type DrainResult struct {
 	Failed   []string // Answered with an error, or its caller ended first.
 	Late     []string // No answer by the plugin's own deadline.
 	// Aborted is true when ctx was canceled before the deadline (a signal
-	// during the drain), which ends the reading at once.
+	// during the drain) or daemon stop preempted an instance-scoped round,
+	// which ends the reading at once.
 	Aborted bool
 }
 
@@ -209,6 +372,7 @@ type pendingDrain struct {
 	caller   *drainCaller
 	reply    chan drainReply
 	deadline time.Time
+	scoped   bool
 }
 
 // outcome judges an answer by the moment its call returned, never by the
@@ -249,13 +413,44 @@ func (r *DrainRound) Run(ctx context.Context, input rpc.DrainInput) DrainResult 
 	var result DrainResult
 	pending := make([]pendingDrain, 0, len(r.callers))
 
+	if len(r.instances) > 0 {
+		if len(input.NetworkInstances) == 0 {
+			input.NetworkInstances = slices.Clone(r.instances)
+		}
+	}
+	scoped := len(r.instances) > 0
+	if !scoped {
+		scoped = input.IsInstanceScoped()
+	}
+
+	var parentDone <-chan struct{}
+	var shutdownCh <-chan struct{}
+	if scoped {
+		shutdownCh = r.shutdownCh
+		if r.parentCtx != nil {
+			parentDone = r.parentCtx.Done()
+		}
+	}
+
+	preempted := false
 	for _, caller := range r.callers {
 		request := drainRequest{input: input, reply: make(chan drainReply, 1)}
+		if scoped {
+			request.input.NetworkInstances = slices.Clone(input.NetworkInstances)
+		}
 		request.input.Deadline = caller.drainDeadline(start, input.Deadline)
+		if scoped {
+			var sendPreempted bool
+			pending, result, sendPreempted = sendScopedDrainRequest(ctx, shutdownCh, parentDone, caller, request, pending, result)
+			if sendPreempted {
+				preempted = true
+			}
+			continue
+		}
 		select {
 		case caller.stop <- request:
 			pending = append(pending, pendingDrain{caller: caller, reply: request.reply, deadline: request.input.Deadline})
-			logger().Info("drain started", "plugin", caller.plugin, "kind", input.Kind.String())
+			logDrainStarted(caller.plugin, request.input)
 		case <-caller.done:
 			result.Failed = append(result.Failed, caller.plugin)
 			logDrainFailed(caller.plugin, errDrainConnectionClosed)
@@ -269,13 +464,17 @@ func (r *DrainRound) Run(ctx context.Context, input rpc.DrainInput) DrainResult 
 	// neither which plugins answered in time nor when the round ends: when the
 	// last plugin has answered or reached its own deadline.
 	for _, p := range pending {
-		outcome, reply := awaitDrainAnswer(ctx, p)
+		outcome, reply := awaitDrainAnswer(ctx, p, shutdownCh, parentDone)
 		switch outcome {
 		case drainOutcomeAnswered:
 			result.Answered = append(result.Answered, p.caller.plugin)
 			logger().Info("drain finished", "plugin", p.caller.plugin, "elapsed", drainElapsed(start, reply.answered))
 		case drainOutcomeFailed:
 			result.Failed = append(result.Failed, p.caller.plugin)
+			if scoped && (errors.Is(reply.err, errDrainPreemptedByStop) || p.caller.isStopped()) {
+				preempted = true
+				continue
+			}
 			logDrainFailed(p.caller.plugin, reply.err)
 		case drainOutcomeLate:
 			result.Late = append(result.Late, p.caller.plugin)
@@ -288,7 +487,19 @@ func (r *DrainRound) Run(ctx context.Context, input rpc.DrainInput) DrainResult 
 	slices.Sort(result.Failed)
 	slices.Sort(result.Late)
 
-	if errors.Is(ctx.Err(), context.Canceled) {
+	if !preempted && scoped {
+		preempted = closedSignal(shutdownCh)
+	}
+	if preempted {
+		result.Aborted = true
+		logger().Info("instance drain preempted by daemon stop", "elapsed", drainElapsed(start, time.Now()))
+		return result
+	}
+	aborted := errors.Is(ctx.Err(), context.Canceled)
+	if !aborted && scoped {
+		aborted = parentCanceled(r.parentCtx)
+	}
+	if aborted {
 		result.Aborted = true
 		logger().Warn("drain aborted by signal", "elapsed", drainElapsed(start, time.Now()), "code", CodeDoctorPluginDrainIncomplete)
 		raiseServerEvent(CodeDoctorPluginDrainIncomplete, drainSubject, "drain aborted by signal")
@@ -302,14 +513,78 @@ func (r *DrainRound) Run(ctx context.Context, input rpc.DrainInput) DrainResult 
 	return result
 }
 
+func sendScopedDrainRequest(
+	ctx context.Context,
+	shutdownCh <-chan struct{},
+	parentDone <-chan struct{},
+	caller *drainCaller,
+	request drainRequest,
+	pending []pendingDrain,
+	result DrainResult,
+) ([]pendingDrain, DrainResult, bool) {
+	select {
+	case <-caller.stopCh:
+		result.Failed = append(result.Failed, caller.plugin)
+		return pending, result, true
+	case <-shutdownCh:
+		result.Failed = append(result.Failed, caller.plugin)
+		return pending, result, true
+	case caller.scoped <- request:
+		pending = append(pending, pendingDrain{caller: caller, reply: request.reply, deadline: request.input.Deadline, scoped: true})
+		logDrainStarted(caller.plugin, request.input)
+		return pending, result, false
+	case <-caller.done:
+		result.Failed = append(result.Failed, caller.plugin)
+		logDrainFailed(caller.plugin, errDrainConnectionClosed)
+		return pending, result, false
+	case <-ctx.Done():
+		result.Late = append(result.Late, caller.plugin)
+		return pending, result, false
+	case <-parentDone:
+		result.Late = append(result.Late, caller.plugin)
+		return pending, result, false
+	}
+}
+
+func closedSignal(ch <-chan struct{}) bool {
+	if ch == nil {
+		return false
+	}
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+func parentCanceled(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	return errors.Is(ctx.Err(), context.Canceled)
+}
+
+func logDrainStarted(plugin string, input rpc.DrainInput) {
+	if len(input.NetworkInstances) > 0 {
+		logger().Info("drain started", "plugin", plugin, "kind", input.Kind.String(), "instances", strings.Join(input.NetworkInstances, ","))
+		return
+	}
+	logger().Info("drain started", "plugin", plugin, "kind", input.Kind.String())
+}
+
 // awaitDrainAnswer waits for one plugin's answer until the plugin's deadline
 // passes or ctx ends. The deadline and the answer can be ready together, and
 // select picks among ready cases at random, so the reply channel is read once
 // more before the plugin is named late or failed: an answer that arrived by
 // the deadline counts.
-func awaitDrainAnswer(ctx context.Context, p pendingDrain) (drainOutcome, drainReply) {
+func awaitDrainAnswer(ctx context.Context, p pendingDrain, shutdownCh, parentDone <-chan struct{}) (drainOutcome, drainReply) {
 	timer := time.NewTimer(time.Until(p.deadline))
 	defer timer.Stop()
+	var stopCh <-chan struct{}
+	if p.scoped {
+		stopCh = p.caller.stopCh
+	}
 	select {
 	case reply := <-p.reply:
 		return p.outcome(reply)
@@ -317,6 +592,11 @@ func awaitDrainAnswer(ctx context.Context, p pendingDrain) (drainOutcome, drainR
 		// A request can land in the stop slot of a caller that has already
 		// returned; nobody will answer it.
 		return p.outcomeUnlessAnswered(drainOutcomeFailed, drainReply{err: errDrainConnectionClosed})
+	case <-stopCh:
+		return p.outcomeUnlessAnswered(drainOutcomeFailed, drainReply{err: errDrainPreemptedByStop})
+	case <-shutdownCh:
+		return p.outcomeUnlessAnswered(drainOutcomeFailed, drainReply{err: errDrainPreemptedByStop})
+	case <-parentDone:
 	case <-ctx.Done():
 	case <-timer.C:
 	}

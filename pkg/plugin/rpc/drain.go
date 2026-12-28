@@ -98,13 +98,21 @@ const (
 	DrainRestartReboot DrainRestartCause = "reboot"
 )
 
-// DrainInput is the input for MethodDrain. It carries only what the stop
-// drain reads: the kind, the restart cause on a restart, and the deadline
-// after which the engine stops waiting for the answer.
+// DrainInput is the input for MethodDrain. For a whole-daemon stop or restart,
+// NetworkInstances is omitted and the drain applies to the whole plugin. When
+// NetworkInstances is non-empty, the drain applies only to those named network
+// instances during a live config reload while the daemon continues running.
 type DrainInput struct {
-	Kind         DrainKind         `json:"kind"`
-	RestartCause DrainRestartCause `json:"restart-cause,omitempty"`
-	Deadline     time.Time         `json:"deadline"`
+	Kind             DrainKind         `json:"kind"`
+	RestartCause     DrainRestartCause `json:"restart-cause,omitempty"`
+	Deadline         time.Time         `json:"deadline"`
+	NetworkInstances []string          `json:"networkInstances,omitempty"`
+}
+
+// IsInstanceScoped reports whether this drain targets specific network
+// instances rather than whole-daemon shutdown or restart.
+func (d DrainInput) IsInstanceScoped() bool {
+	return len(d.NetworkInstances) > 0
 }
 
 // DrainOutput is the answer to MethodDrain. A plugin answers once its

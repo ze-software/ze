@@ -1,10 +1,14 @@
 // Tests for the SDK drain worker (sdk_drain.go).
 // VALIDATES: spec-daemon-drain-before-stop AC-28 (one worker per connection,
 // running -> stopping, a second stop-kind drain refused while the first runs
-// and after it answered), and that the handler runs off the caller (the
-// event loop) so the loop is never held by a drain wait.
-// PREVENTS: a second stop drain reaching the handler, and a drain wait
-// freezing the plugin's command answers.
+// and after it answered), spec-vrf-5-dynamic AC-5 / R-1 (repeatable
+// instance-scoped drains without setting stopping, and immediate preemption
+// of an active instance-scoped drain by a whole-daemon stop drain), and that
+// the handler runs off the caller (the event loop) so the loop is never held
+// by a drain wait.
+// PREVENTS: a second stop drain reaching the handler, a drain wait freezing
+// the plugin's command answers, and instance-scoped drains blocking future
+// instance drains or hanging daemon stop.
 
 package sdk
 
@@ -19,9 +23,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func drainParams(t *testing.T, kind rpc.DrainKind) json.RawMessage {
+func drainParams(t *testing.T, kind rpc.DrainKind, instances ...string) json.RawMessage {
 	t.Helper()
-	params, err := json.Marshal(rpc.DrainInput{Kind: kind, Deadline: time.Now().Add(time.Minute)})
+	params, err := json.Marshal(rpc.DrainInput{
+		Kind:             kind,
+		Deadline:         time.Now().Add(time.Minute),
+		NetworkInstances: instances,
+	})
 	if err != nil {
 		t.Fatalf("marshal drain input: %v", err)
 	}
@@ -234,5 +242,109 @@ func TestOnDrainRunsOffEventLoop(t *testing.T) {
 				t.Fatalf("the released drain answered %v", err)
 			}
 		})
+	}
+}
+
+// TestDrainWorkerRepeatableInstanceScopedDrain proves AC-5 and R-1:
+// multiple sequential instance-scoped drains run without latching stopping,
+// a whole-daemon stop drain immediately cancels an active scoped drain
+// handler context and runs once admitted, and any drain after stop is refused
+// with errDrainAlreadyStopping.
+func TestDrainWorkerRepeatableInstanceScopedDrain(t *testing.T) {
+	scopedStarted := make(chan rpc.DrainInput, 4)
+	scopedCanceled := make(chan struct{}, 1)
+	holdScoped := make(chan struct{})
+	stopStarted := make(chan rpc.DrainInput, 1)
+
+	worker := newDrainWorker("probe", func(ctx context.Context, input rpc.DrainInput) error {
+		if input.IsInstanceScoped() {
+			scopedStarted <- input
+			if len(input.NetworkInstances) == 1 && input.NetworkInstances[0] == "vrf-c" {
+				<-holdScoped
+				<-ctx.Done()
+				scopedCanceled <- struct{}{}
+				return ctx.Err()
+			}
+			return nil
+		}
+		stopStarted <- input
+		return nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go worker.run(ctx)
+
+	// 1. Two sequential instance-scoped drains do not latch stopping.
+	for _, vrf := range []string{"vrf-a", "vrf-b"} {
+		ans := make(chan error, 1)
+		if err := worker.admit(drainParams(t, rpc.DrainKindStop, vrf), func(err error) { ans <- err }); err != nil {
+			t.Fatalf("scoped drain %s refused: %v", vrf, err)
+		}
+		got := <-scopedStarted
+		if len(got.NetworkInstances) != 1 || got.NetworkInstances[0] != vrf {
+			t.Fatalf("handler got instances %v, want [%s]", got.NetworkInstances, vrf)
+		}
+		if err := <-ans; err != nil {
+			t.Fatalf("scoped drain %s answered %v", vrf, err)
+		}
+		if worker.stopping.Load() {
+			t.Fatalf("scoped drain %s latched worker.stopping=true", vrf)
+		}
+	}
+
+	// 2. Start a held scoped drain (vrf-c), then preempt it with daemon stop.
+	scopedAns := make(chan error, 1)
+	if err := worker.admit(drainParams(t, rpc.DrainKindStop, "vrf-c"), func(err error) { scopedAns <- err }); err != nil {
+		t.Fatalf("third scoped drain refused: %v", err)
+	}
+	<-scopedStarted
+	close(holdScoped)
+
+	stopAns := make(chan error, 1)
+	start := time.Now()
+	if err := worker.admit(drainParams(t, rpc.DrainKindStop), func(err error) { stopAns <- err }); err != nil {
+		t.Fatalf("whole-daemon stop drain while scoped running refused: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("stop admit blocked %v while scoped handler was held", elapsed)
+	}
+	if !worker.stopping.Load() {
+		t.Fatal("whole-daemon stop drain did not latch worker.stopping=true")
+	}
+
+	select {
+	case <-scopedCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("whole-daemon stop did not cancel active scoped drain context")
+	}
+	if err := <-scopedAns; !errors.Is(err, context.Canceled) {
+		t.Fatalf("preempted scoped drain answered %v, want context.Canceled", err)
+	}
+
+	select {
+	case got := <-stopStarted:
+		if got.IsInstanceScoped() {
+			t.Fatalf("stop drain unexpectedly carried NetworkInstances %v", got.NetworkInstances)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("whole-daemon stop drain never ran after preempting scoped drain")
+	}
+	if err := <-stopAns; err != nil {
+		t.Fatalf("whole-daemon stop drain answered %v", err)
+	}
+
+	// 3. Subsequent scoped or stop drains are refused once stopping is latched.
+	if err := worker.admit(drainParams(t, rpc.DrainKindStop, "vrf-d"), func(error) {}); !errors.Is(err, errDrainAlreadyStopping) {
+		t.Fatalf("scoped drain after stop gave %v, want errDrainAlreadyStopping", err)
+	}
+	if err := worker.admit(drainParams(t, rpc.DrainKindStop), func(error) {}); !errors.Is(err, errDrainAlreadyStopping) {
+		t.Fatalf("second stop drain gave %v, want errDrainAlreadyStopping", err)
+	}
+
+	cancel()
+	select {
+	case <-worker.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not return when context ended")
 	}
 }
