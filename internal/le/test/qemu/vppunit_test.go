@@ -70,11 +70,26 @@ func TestVPPUnitGeneratedServicePolkitAndTmpfiles(t *testing.T) {
 		"d /run/ze-vpp 0750 ze ze -",
 		"d /var/log/ze-vpp 0750 ze ze -",
 		"d /run/ze-vpp-cards 0700 root root -",
-		"a+ /dev/vhost-net - - - - u:ze:rw",
 	} {
 		if !strings.Contains(tmpfiles, want) {
 			t.Fatalf("tmpfiles.d missing %q:\n%s", want, tmpfiles)
 		}
+	}
+	if strings.Contains(tmpfiles, "/dev/vhost-net") {
+		t.Fatalf("tmpfiles.d must not configure /dev/vhost-net before udev:\n%s", tmpfiles)
+	}
+
+	vhostTmp := buildVPPVhstTmpfilesText()
+	if !strings.Contains(vhostTmp, "a+ /dev/vhost-net - - - - u:ze:rw") {
+		t.Fatalf("vhost tmpfiles fragment missing ACL line:\n%s", vhostTmp)
+	}
+
+	udevRule := buildVPPVhstUdevRule()
+	if !strings.Contains(udevRule, `KERNEL=="vhost-net"`) || !strings.Contains(udevRule, "systemd-tmpfiles --create") {
+		t.Fatalf("vhost udev rule missing expected trigger:\n%s", udevRule)
+	}
+	if strings.Contains(udevRule, "vfio") {
+		t.Fatalf("vhost udev rule must never mention vfio:\n%s", udevRule)
 	}
 }
 

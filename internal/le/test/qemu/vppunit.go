@@ -28,27 +28,28 @@ import (
 )
 
 const (
-	vppUnitVerb         = "vpp-unit"
-	vppUnitAdminUser    = "cloudadmin"
-	vppUnitZeUser       = "ze"
-	vppUnitRelease      = "26.50.31"
-	vppUnitUnitName     = "ze-vpp@" + vppUnitRelease + ".service"
-	vppUnitGuestAll     = "all"
-	vppUnitGuestUbuntu  = "ubuntu"
-	vppUnitGuestDebian  = "debian"
-	vppUnitGuestKey     = "guest"
-	vppUnitMemoryMiB    = "2048"
-	vppUnitCPUs         = "2"
-	vppUnitBundlePath   = "/usr/lib/ze/" + vppUnitRelease + "/vpp/runtime"
-	vppUnitRunDir       = "/run/ze-vpp"
-	vppUnitLogDir       = "/var/log/ze-vpp"
-	vppUnitCardsDir     = "/run/ze-vpp-cards"
-	vppUnitStartHelper  = "/usr/local/libexec/ze-vpp-start"
-	vppUnitCidataMeta   = "meta-data"
-	vppUnitCidataUser   = "user-data"
-	vppUnitCurlProgress = "--progress-bar"
-	vppUnitCurlFlags    = "-fSL"
-	vppUnitCurlBin      = "curl"
+	vppUnitVerb          = "vpp-unit"
+	vppUnitAdminUser     = "cloudadmin"
+	vppUnitZeUser        = "ze"
+	vppUnitRelease       = "26.50.31"
+	vppUnitUnitName      = "ze-vpp@" + vppUnitRelease + ".service"
+	vppUnitGuestAll      = "all"
+	vppUnitGuestUbuntu   = "ubuntu"
+	vppUnitGuestDebian   = "debian"
+	vppUnitGuestKey      = "guest"
+	vppUnitMemoryMiB     = "2048"
+	vppUnitCPUs          = "2"
+	vppUnitBundlePath    = "/usr/lib/ze/" + vppUnitRelease + "/vpp/runtime"
+	vppUnitRunDir        = "/run/ze-vpp"
+	vppUnitLogDir        = "/var/log/ze-vpp"
+	vppUnitCardsDir      = "/run/ze-vpp-cards"
+	vppUnitStartHelper   = "/usr/local/libexec/ze-vpp-start"
+	vppUnitVhostTmpfiles = "/usr/local/libexec/ze-vhost-net.tmpfiles"
+	vppUnitCidataMeta    = "meta-data"
+	vppUnitCidataUser    = "user-data"
+	vppUnitCurlProgress  = "--progress-bar"
+	vppUnitCurlFlags     = "-fSL"
+	vppUnitCurlBin       = "curl"
 )
 
 const (
@@ -582,10 +583,23 @@ stat -c '%U:%G:%a' /run/ze-vpp
 stat -c '%U:%G:%a' /var/log/ze-vpp
 stat -c '%U:%G:%a' /run/ze-vpp-cards
 stat -c '%U:%G:%a' /dev/vhost-net
-getfacl /dev/vhost-net 2>/dev/null || true
+sudo python3 - <<'PY'
+import os, struct
+try:
+    raw = os.getxattr("/dev/vhost-net", "system.posix_acl_access")
+    for off in range(4, len(raw), 8):
+        tag, perm, uid = struct.unpack_from("<HHI", raw, off)
+        print(f"acl:{tag}:{perm:o}:{uid}")
+except Exception as exc:
+    print("acl_read_err:", exc)
+PY
 sudo -u ze -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.O_RDWR); os.close(fd); print("ze_vhost_ok")'
-sudo -u vhostgrpprobe -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.O_RDWR); os.close(fd); print("grp_vhost_ok")'`,
-			judge: judgeAllSubstrings("ze:ze:750", "root:root:700", "ze_vhost_ok", "grp_vhost_ok"),
+sudo -u vhostgrpprobe -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.O_RDWR); os.close(fd); print("grp_vhost_ok")'
+sudo udevadm trigger --action=change /dev/vhost-net
+sudo udevadm settle
+sudo -u ze -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.O_RDWR); os.close(fd); print("ze_vhost_after_udev_ok")'
+sudo -u vhostgrpprobe -- python3 -c 'import os; fd=os.open("/dev/vhost-net", os.O_RDWR); os.close(fd); print("grp_vhost_after_udev_ok")'`,
+			judge: judgeAllSubstrings("ze:ze:750", "root:root:700", "ze_vhost_ok", "grp_vhost_ok", "ze_vhost_after_udev_ok", "grp_vhost_after_udev_ok"),
 		},
 	}
 	_, err = probe.ask(ctx, session, rebootChecks)
@@ -815,11 +829,14 @@ func vppUnitSetupScript(manifest *programbundle.Manifest, nonDPDKPlugins []strin
 	tb.Str("fi\n")
 	tb.Str("modprobe vhost_net\n")
 	tb.Str("printf 'vhost_net\\n' > /etc/modules-load.d/ze-vpp-test.conf\n")
-	tb.Str("mkdir -p /etc/udev/rules.d\n")
+	tb.Str("mkdir -p /usr/local/libexec /etc/tmpfiles.d /etc/polkit-1/rules.d /etc/udev/rules.d\n")
+	tb.Str("cat >").Str(vppUnitVhostTmpfiles).Str(" <<'VHOSTTMP'\n").Str(buildVPPVhstTmpfilesText()).Str("VHOSTTMP\n")
+	tb.Str("chmod 0644 ").Str(vppUnitVhostTmpfiles).Byte('\n')
 	tb.Str("printf 'KERNEL==\"vhost-net\", GROUP=\"kvm\", MODE=\"0660\"\\n' > /etc/udev/rules.d/60-ze-test-vhost-kvm.rules\n")
+	tb.Str("cat >/etc/udev/rules.d/99-ze-vhost-net.rules <<'VHOSTUDEV'\n").Str(buildVPPVhstUdevRule()).Str("VHOSTUDEV\n")
+	tb.Str("chmod 0644 /etc/udev/rules.d/60-ze-test-vhost-kvm.rules /etc/udev/rules.d/99-ze-vhost-net.rules\n")
 	tb.Str("udevadm control --reload && udevadm trigger --action=change /dev/vhost-net && udevadm settle\n")
 	tb.Str("id -u vhostgrpprobe >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin -g kvm vhostgrpprobe\n")
-	tb.Str("mkdir -p /usr/local/libexec /etc/tmpfiles.d /etc/polkit-1/rules.d\n")
 	tb.Str("chown root:root /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chmod 0755 /usr/lib/ze /usr/lib/ze/").Str(vppUnitRelease).Byte('\n')
 	tb.Str("chown -R ").Str(vppUnitZeUser).Byte(':').Str(vppUnitZeUser).Str(" /usr/lib/ze/").Str(vppUnitRelease).Str("/vpp\n")
@@ -892,8 +909,15 @@ func buildVPPTmpfilesText() string {
 	return `d /run/ze-vpp 0750 ze ze -
 d /var/log/ze-vpp 0750 ze ze -
 d /run/ze-vpp-cards 0700 root root -
-a+ /dev/vhost-net - - - - u:ze:rw
 `
+}
+
+func buildVPPVhstTmpfilesText() string {
+	return "a+ /dev/vhost-net - - - - u:ze:rw\n"
+}
+
+func buildVPPVhstUdevRule() string {
+	return `SUBSYSTEM=="misc", KERNEL=="vhost-net", ACTION=="add|change", RUN+="/usr/bin/systemd-tmpfiles --create ` + vppUnitVhostTmpfiles + `"` + "\n"
 }
 
 func buildPackageRWTestUnit() string {
