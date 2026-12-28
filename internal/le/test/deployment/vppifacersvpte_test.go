@@ -176,34 +176,43 @@ func TestRSVPTESwapTwoLabelMPLSStack(t *testing.T) {
 }
 
 // VALIDATES: vppMPLSFIBHasSwap requires both eos and neos entries for inLabel
-// with an out-labels [outLabel] swap path toward exact nextHop, and
-// mplsForwardingListsSwap matches only swap rows with exact outLabel and nextHop.
-// PREVENTS: half-installed swaps, pop entries, or wrong-label swaps passing.
+// with a resolved single-label labels:[[outLabel ...]] swap path toward exact
+// nextHop (rejecting dpo-drop and multi-label stacks), and mplsForwardingListsSwap
+// matches only swap rows with exact outLabel and nextHop.
+// PREVENTS: half-installed swaps, dpo-drop entries, pop entries, or wrong-label swaps passing.
 func TestRSVPTESwapVPPAndForwardingMatchers(t *testing.T) {
-	const vppSwapFixture = `MPLS-VRF:0, fib_index:0 locks:[interface:1, CLI:1, API:1, ]
-16:eos/21 fib:0 index:40 locks:2
+	const vppSwapFixture = `MPLS-VRF:0, fib_index:0 locks:[interface:4, CLI:1, API:1, ]
+16:eos/21 fib:0 index:30 locks:2
   API refs:1 src-flags:added,contributing,active,
-    path-list:[50] locks:2 flags:shared, uPRF-list:45 len:0 itfs:[]
-      path:[52] pl-index:50 ip4 weight=1 pref=0 recursive:  oper-flags:resolved,
-        via 10.91.2.2 in fib:0 via-fib:0 via-dpo:[dpo-load-balance:20]
-        mpls-flags: out-labels:[5000 ]
+    path-list:[45] locks:4 flags:shared, uPRF-list:35 len:1 itfs:[2, ]
+      path:[61] pl-index:45 ip4 weight=1 pref=0 attached-nexthop:  oper-flags:resolved,
+        10.91.2.2 host-veth-dn
+    Extensions:
+     path:61  labels:[[5000 uniform ttl:0 exp:0]]
  forwarding:   mpls-eos-chain
-  [@0]: dpo-load-balance: [proto:mpls index:42 buckets:1 uRPF:45 to:[0:0]]
-16:neos/21 fib:0 index:41 locks:2
+  [@0]: dpo-load-balance: [proto:mpls index:34 buckets:1 uRPF:35 to:[0:0]]
+    [0] [@0]: mpls-label[1]:[5000:64:0:eos]
+16:neos/21 fib:0 index:31 locks:2
   API refs:1 src-flags:added,contributing,active,
-    path-list:[51] locks:2 flags:shared, uPRF-list:46 len:0 itfs:[]
-      path:[53] pl-index:51 ip4 weight=1 pref=0 recursive:  oper-flags:resolved,
-        via 10.91.2.2 in fib:0 via-fib:0 via-dpo:[dpo-load-balance:21]
-        mpls-flags: out-labels:[5000 ]
+    path-list:[45] locks:4 flags:shared, uPRF-list:35 len:1 itfs:[2, ]
+      path:[61] pl-index:45 ip4 weight=1 pref=0 attached-nexthop:  oper-flags:resolved,
+        10.91.2.2 host-veth-dn
+    Extensions:
+     path:61  labels:[[5000 uniform ttl:0 exp:0]]
  forwarding:   mpls-neos-chain
-  [@0]: dpo-load-balance: [proto:mpls index:43 buckets:1 uRPF:46 to:[0:0]]
+  [@0]: dpo-load-balance: [proto:mpls index:35 buckets:1 uRPF:35 to:[0:0]]
+    [0] [@0]: mpls-label[1]:[5000:64:0:neos]
 `
 	if !vppMPLSFIBHasSwap(vppSwapFixture, 16, 5000, rsvptePeerDnIP) {
 		t.Fatal("vppMPLSFIBHasSwap missed valid eos+neos swap fixture")
 	}
-	spaceFormat := strings.ReplaceAll(vppSwapFixture, "out-labels:[5000 ]", "out-labels [5000]")
-	if !vppMPLSFIBHasSwap(spaceFormat, 16, 5000, rsvptePeerDnIP) {
-		t.Fatal("vppMPLSFIBHasSwap missed space-separated out-labels [5000]")
+	dropChain := strings.ReplaceAll(vppSwapFixture, "mpls-label[1]:[5000:64:0:eos]", "dpo-drop mpls")
+	if vppMPLSFIBHasSwap(dropChain, 16, 5000, rsvptePeerDnIP) {
+		t.Fatal("vppMPLSFIBHasSwap accepted dpo-drop mpls forwarding chain")
+	}
+	twoLabels := strings.ReplaceAll(vppSwapFixture, "labels:[[5000 uniform ttl:0 exp:0]]", "labels:[[5000 uniform ttl:0 exp:0][9000 uniform ttl:0 exp:0]]")
+	if vppMPLSFIBHasSwap(twoLabels, 16, 5000, rsvptePeerDnIP) {
+		t.Fatal("vppMPLSFIBHasSwap accepted two-label stack")
 	}
 
 	onlyEOS, _, found := strings.Cut(vppSwapFixture, "16:neos/21")

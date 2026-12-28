@@ -77,7 +77,7 @@ const (
 	rsvpServiceGeneral            uint8  = 1
 	rsvpServiceCtrlLoad           uint8  = 5
 	rsvpETHL3PIDIPv4              uint16 = 0x0800
-	rsvpOutLabelsPrefix                  = "out-labels"
+	rsvpLabelsPrefix                     = "labels:[["
 	rsvpteUnexpectedSessionPrefix        = "unexpected SESSION "
 	rsvpteSysctlCmd                      = "sysctl"
 	rsvpteStepUpstreamRESVLabel          = "upstream RESV label"

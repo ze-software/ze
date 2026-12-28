@@ -423,3 +423,86 @@ func TestFibVPPFlushRemovesLabelEntries(t *testing.T) {
 	assert.Empty(t, w.fib.labelOwners)
 	assert.Empty(t, w.fib.mplsInstalled)
 }
+
+// VALIDATES: resolveNextHopSwIfIndex promotes an MPLS swap/pop path with a
+// directly connected normal next-hop interface from recursive (~0) to
+// attached (SwIfIndex > 0, TableID 0), while keeping recursive SwIfIndex=~0 for
+// labeled LSP paths or non-normal paths.
+// PREVENTS: VPP v26.06 installing dpo-drop mpls on MPLS table 0 swaps whose
+// next-hop resolves over a plain IP neighbor/interface route.
+func TestFibVPPLabelSwapResolvesAttachedInterface(t *testing.T) {
+	nhAttached := netip.MustParseAddr("10.91.2.2")
+	nhLabeled := netip.MustParseAddr("10.91.3.2")
+	nhLocal := netip.MustParseAddr("10.91.4.2")
+
+	w := newLabelWriter(t, 0)
+	w.ch.routeLookups = map[netip.Addr]ip.IPRouteLookupV2Reply{
+		nhAttached: {
+			Route: ip.IPRouteV2{
+				Paths: []fib_types.FibPath{
+					{Type: fib_types.FIB_API_PATH_TYPE_NORMAL, SwIfIndex: 2, NLabels: 0},
+				},
+			},
+		},
+		nhLabeled: {
+			Route: ip.IPRouteV2{
+				Paths: []fib_types.FibPath{
+					{Type: fib_types.FIB_API_PATH_TYPE_NORMAL, SwIfIndex: 3, NLabels: 1},
+				},
+			},
+		},
+		nhLocal: {
+			Route: ip.IPRouteV2{
+				Paths: []fib_types.FibPath{
+					{Type: fib_types.FIB_API_PATH_TYPE_LOCAL, SwIfIndex: 4, NLabels: 0},
+				},
+			},
+		},
+	}
+
+	require.NoError(t, w.apply(mplsfib.Entry{
+		Action:    mplsfib.ActionAdd,
+		Op:        mplsfib.OpSwap,
+		InLabel:   1000,
+		OutLabels: []uint32{5000},
+		NextHop:   nhAttached,
+		Source:    1,
+	}))
+	reqs := w.routes()
+	require.Len(t, reqs, 2)
+	for _, req := range reqs {
+		require.Len(t, req.MrRoute.MrPaths, 1)
+		p := req.MrRoute.MrPaths[0]
+		assert.Equal(t, uint32(2), p.SwIfIndex)
+		assert.Equal(t, uint32(0), p.TableID)
+		assert.Equal(t, []uint32{5000}, pathLabels(p))
+	}
+
+	beforeLabeled := len(w.routes())
+	require.NoError(t, w.apply(mplsfib.Entry{
+		Action:    mplsfib.ActionAdd,
+		Op:        mplsfib.OpSwap,
+		InLabel:   1001,
+		OutLabels: []uint32{5001},
+		NextHop:   nhLabeled,
+		Source:    1,
+	}))
+	for _, req := range w.routes()[beforeLabeled:] {
+		require.Len(t, req.MrRoute.MrPaths, 1)
+		assert.Equal(t, noInterface, req.MrRoute.MrPaths[0].SwIfIndex)
+	}
+
+	beforeLocal := len(w.routes())
+	require.NoError(t, w.apply(mplsfib.Entry{
+		Action:    mplsfib.ActionAdd,
+		Op:        mplsfib.OpSwap,
+		InLabel:   1002,
+		OutLabels: []uint32{5002},
+		NextHop:   nhLocal,
+		Source:    1,
+	}))
+	for _, req := range w.routes()[beforeLocal:] {
+		require.Len(t, req.MrRoute.MrPaths, 1)
+		assert.Equal(t, noInterface, req.MrRoute.MrPaths[0].SwIfIndex)
+	}
+}

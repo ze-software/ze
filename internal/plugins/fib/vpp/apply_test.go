@@ -65,6 +65,8 @@ type testChannel struct {
 	// silent holds the prefixes whose IPRouteAddDelV2 gets no answer, as GoVPP
 	// reports it once the reply timeout passed.
 	silent map[netip.Prefix]bool
+	// routeLookups answers IPRouteLookupV2 by next-hop address when non-nil.
+	routeLookups map[netip.Addr]ip.IPRouteLookupV2Reply
 }
 
 // stillConnected is the connection state of a VPP that never goes away.
@@ -113,6 +115,16 @@ func (r *testRequestCtx) ReceiveReply(msg api.Message) error {
 				}
 				if refusal, refused := r.ch.delRetval[prefix]; refused && !req.IsAdd {
 					retval = refusal
+				}
+			}
+		}
+		reply.Retval = retval
+	case *ip.IPRouteLookupV2Reply:
+		if req, ok := r.req.(*ip.IPRouteLookupV2); ok && r.ch.routeLookups != nil {
+			if prefix, err := fromVPPPrefix(req.Prefix); err == nil {
+				if configured, found := r.ch.routeLookups[prefix.Addr()]; found {
+					*reply = configured
+					return api.RetvalToVPPApiError(reply.Retval)
 				}
 			}
 		}

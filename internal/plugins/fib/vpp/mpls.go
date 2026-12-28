@@ -12,6 +12,7 @@ import (
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/fib_types"
+	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/mpls"
 
 	"github.com/ze-software/ze/internal/core/mplsfib"
@@ -85,6 +86,7 @@ type labelRoute struct {
 	fec        netip.Prefix
 	ipTableID  uint32
 	hasIPTable bool
+	swIfIndex  uint32
 }
 
 // uniformLabels writes labels into path in order, each in uniform mode.
@@ -167,6 +169,13 @@ func (b *govppMPLSBackend) addLabelRoutes(r labelRoute) error {
 	if !r.hasIPTable {
 		r.ipTableID = b.tableID
 	}
+	if needsAttachedResolution(r) {
+		idx, err := b.resolveNextHopSwIfIndex(r.nextHop, r.ipTableID)
+		if err != nil {
+			return err
+		}
+		r.swIfIndex = idx
+	}
 	for _, eos := range [2]uint8{1, 0} {
 		route, err := labelRouteFor(r, eos)
 		if err != nil {
@@ -177,6 +186,71 @@ func (b *govppMPLSBackend) addLabelRoutes(r labelRoute) error {
 		}
 	}
 	return nil
+}
+
+func needsAttachedResolution(r labelRoute) bool {
+	if !r.nextHop.IsValid() {
+		return false
+	}
+	if r.swIfIndex == 0 {
+		return true
+	}
+	return r.swIfIndex == noInterface
+}
+
+func hasExplicitInterface(swIfIndex uint32) bool {
+	if swIfIndex == 0 {
+		return false
+	}
+	return swIfIndex != noInterface
+}
+
+// resolveNextHopSwIfIndex looks up nextHop in tableID and returns its VPP
+// attached output sw_if_index when the route resolves over a normal unlabeled
+// interface path. VPP leaves recursive MPLS label stacks unresolved
+// (dpo-drop mpls) over plain IP neighbor/interface routes when SwIfIndex is ~0,
+// because FIB_FORW_CHAIN_TYPE_MPLS_NON_EOS is empty unless the path names its
+// egress interface (FIB_PATH_TYPE_ATTACHED_NEXT_HOP). VPP API refusals (for
+// example, no route yet) fall back to noInterface; transport errors (timeouts or
+// a lost connection) return immediately so the caller stops the batch.
+func (b *govppMPLSBackend) resolveNextHopSwIfIndex(nextHop netip.Addr, tableID uint32) (uint32, error) {
+	req := &ip.IPRouteLookupV2{
+		TableID: tableID,
+		Exact:   0,
+		Prefix:  toVPPPrefix(netip.PrefixFrom(nextHop, nextHop.BitLen())),
+	}
+	reply := &ip.IPRouteLookupV2Reply{}
+	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		if _, refused := errors.AsType[api.VPPApiError](err); refused {
+			return noInterface, nil
+		}
+		return noInterface, err
+	}
+	if reply.Retval != 0 {
+		return noInterface, nil
+	}
+	for i := range reply.Route.Paths {
+		if idx, ok := attachedPathInterface(&reply.Route.Paths[i]); ok {
+			return idx, nil
+		}
+	}
+	return noInterface, nil
+}
+
+func attachedPathInterface(p *fib_types.FibPath) (uint32, bool) {
+	if p.Type != fib_types.FIB_API_PATH_TYPE_NORMAL {
+		return 0, false
+	}
+	if p.NLabels != 0 {
+		return 0, false
+	}
+	if p.SwIfIndex == noInterface {
+		return 0, false
+	}
+	if p.SwIfIndex == 0 {
+		return 0, false
+	}
+	return p.SwIfIndex, true
 }
 
 // delLabelRoutes removes both stack positions of inLabel, attempting the
@@ -262,9 +336,15 @@ func labelPath(r labelRoute, eos uint8) (fib_types.FibPath, fib_types.FibPathNhP
 	path := fib_types.FibPath{Weight: defaultWeight(), SwIfIndex: noInterface}
 	if r.nextHop.IsValid() {
 		path.Proto, path.Nh.Address = nextHopAddress(r.nextHop)
-		// The path names no interface, so VPP looks the next hop up in the
-		// table the path names, and 0 there is VPP table 0.
-		path.TableID = r.ipTableID
+		if hasExplicitInterface(r.swIfIndex) {
+			// Attached next-hop on a known interface: TableID stays 0 and VPP
+			// stacks MPLS imposition directly onto the VNET_LINK_MPLS adjacency.
+			path.SwIfIndex = r.swIfIndex
+		} else {
+			// Recursive fallback: no interface named, so VPP looks the next hop
+			// up in r.ipTableID (0 is VPP table 0).
+			path.TableID = r.ipTableID
+		}
 		uniformLabels(&path, swapOrPopStack(r.outLabels))
 		return path, path.Proto, nil
 	}

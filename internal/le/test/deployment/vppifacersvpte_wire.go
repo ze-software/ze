@@ -516,6 +516,9 @@ func blockHasSwapPath(block string, outLabel uint32, nextHop string) bool {
 	if deagPath(block, "mpls") {
 		return false
 	}
+	if strings.Contains(block, "dpo-drop") {
+		return false
+	}
 	if !strings.Contains(block, "path:[") {
 		return false
 	}
@@ -539,21 +542,23 @@ func blockHasNextHopToken(block, nextHop string) bool {
 func blockHasOutLabel(block string, outLabel uint32) bool {
 	want := textbuf.StringUint32(outLabel)
 	for line := range strings.SplitSeq(block, "\n") {
-		_, rest, found := strings.Cut(line, rsvpOutLabelsPrefix)
+		_, rest, found := strings.Cut(line, rsvpLabelsPrefix)
 		if !found {
 			continue
 		}
-		openIdx := strings.IndexByte(rest, '[')
-		if openIdx < 0 {
+		end := strings.Index(rest, "]]")
+		if end <= 0 {
 			continue
 		}
-		closeIdx := strings.IndexByte(rest, ']')
-		if closeIdx <= openIdx {
+		inside := rest[:end]
+		if strings.ContainsAny(inside, "[]") {
 			continue
 		}
-		inside := rest[openIdx+1 : closeIdx]
 		fields := strings.Fields(inside)
-		if len(fields) == 1 && fields[0] == want {
+		if len(fields) == 0 {
+			continue
+		}
+		if fields[0] == want {
 			return true
 		}
 	}
