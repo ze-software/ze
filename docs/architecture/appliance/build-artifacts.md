@@ -423,6 +423,28 @@ entry instead of reusing a stale one (`docker-host.md`, "Building the image").
 <!-- source: internal/le/setup/docker/host/build.go -- digestRoots, sourceDigest -->
 <!-- source: internal/le/setup/docker/host/pins.go -- LoadPins, ImageKey -->
 
+## The VPP runtime bundle cache
+
+`./le build vpp bundle` caches the self-contained VPP v26.06 + DPDK 26.03
+runtime archive under `~/.cache/ze/vpp-bundle/v26.06-<arch>-<key>/` (preserved
+by cleanup in `KernelCacheNamespaces`). Resolution follows the same two-tier
+policy as the runtime kernel: a cache hit reuses the published entry without
+starting Docker (`cached: true`), while a miss builds natively on a host of the
+target architecture (no emulation or remote download). Tests never invoke the
+builder and refuse cold caches first (`internal/le/test/qemu/vppbundle.go`).
+
+Measured `linux/amd64` figures (DPDK `DPDK_MACHINE=generic`,
+`-DVPP_BUILD_NATIVE_ONLY=OFF`, 16 configured plugins, verified on key
+`e1d1cc77bbff453af86b9add560e22970bde15e9bb66e1881b3d152514ceecfb`):
+
+| Artifact / Image Metric | Measured Size | Budget / Note |
+|-------------------------|---------------|---------------|
+| `vpp-bundle.tar.zst` (packed) | `17,730,609` B (`17.73` MB / `16.91` MiB) | Far below 500 MB self-update cap |
+| Bundle unpacked (`bin/`, `lib/`, `licences/`, `manifest.json`) | `87,361,397` B (`87.36` MB / `83.31` MiB) | 73 entries (`71` files + symlinks in manifest) |
+| Appliance root SquashFS (`./le test qemu vpp-bundle`) | `188,744,998` B (`180.0` MiB) | `524,288,000` B (500 MiB) root partition (36.0%) |
+
+<!-- source: internal/appliance/vppbundle.go -- PublishVPPBundle, ValidateVPPBundleDir -->
+
 ## Related
 
 - `kernel-profiles.md` for what goes into a kernel build

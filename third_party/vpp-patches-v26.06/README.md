@@ -257,9 +257,10 @@ VPP with `-DVPP_BUILD_NATIVE_ONLY=OFF` (so `dpdk_plugin.so` compiles patch
 transitive system libraries resolved via `ldd`, the GNU dynamic loader
 (`lib/ld-linux-x86-64.so.2 --argv0`, or the host-arch equivalent), the 16
 plugins, `vpp_crypto_engines/`, `vpp_drivers/`, licence texts under `licences/`,
-and `manifest.json`, packed deterministically into `vpp-bundle.tar.zst` (`17.72 MB`
-packed / `87.36 MB` unpacked on `linux/amd64` with `73` entries, no hard links
-and no empty files).
+and `manifest.json`, packed deterministically into `vpp-bundle.tar.zst` (`17.73 MB` /
+`17,730,609` B packed, `87,361,397` B unpacked on `linux/amd64`, without a
+leading `./` root tar entry so gokrazy's `extractArchive` merges cleanly, no
+hard links and no empty files).
 
 Every bundled binary component's licence and distribution clause (reviewed against
 `licences/` and Ubuntu 24.04 package copyright notices before shipping):
