@@ -127,6 +127,9 @@ func managerDeps(t *testing.T, root string, manager rootManager) []string {
 	if !slices.Contains(deps, fleetUIImport) {
 		t.Errorf("%s (%v) does not link %s, so the listing never reached the fleet interface", manager.name, tags, fleetUIImport)
 	}
+	if !slices.Contains(deps, fleetSchemaImport) {
+		t.Errorf("%s (%v) does not link %s, so it refuses the settings of the fleet interface", manager.name, tags, fleetSchemaImport)
+	}
 	return deps
 }
 

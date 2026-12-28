@@ -65,7 +65,8 @@ func openFleetPage(t *testing.T, authorizer aaa.Authorizer, account, target stri
 	t.Cleanup(server.Stop)
 
 	mux := http.NewServeMux()
-	deps := zeweb.RouteDeps{Dispatch: serverDispatcher(server, audit.Web), Authorizer: authorizer}
+	deps := zeweb.RouteDeps{Dispatch: serverDispatcher(server, audit.Web), Authorizer: authorizer,
+		AcceptedConfig: liveAcceptedConfigTree}
 	for _, route := range registeredFleetRoutes() {
 		if route.Enabled() {
 			mux.Handle(route.Pattern, route.Build(deps))

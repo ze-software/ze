@@ -31,6 +31,9 @@ type Viewer struct {
 	identity plugin.CallerIdentity
 	dispatch web.CommandDispatcher
 	editors  *web.EditorManager
+	// accepted reads the running configuration. The viewer holds the reader and
+	// not its answer, because the event stream outlives a commit.
+	accepted func() *config.Tree
 }
 
 // viewerKey is the context key of the viewer.
@@ -44,7 +47,9 @@ func newViewer(deps *web.RouteDeps, r *http.Request) (*Viewer, error) {
 		return nil, viewerAbsent()
 	}
 
-	return &Viewer{identity: identity, dispatch: deps.Dispatch, editors: deps.EditorManager}, nil
+	return &Viewer{
+		identity: identity, dispatch: deps.Dispatch, editors: deps.EditorManager, accepted: deps.AcceptedConfig,
+	}, nil
 }
 
 // ViewerOf answers the viewer of the request ctx belongs to. With none it
@@ -111,6 +116,19 @@ func commandDenied(line string, err error) error {
 // Identity's account and no other.
 func (viewer *Viewer) Editors() *web.EditorManager {
 	return viewer.editors
+}
+
+// AcceptedConfig answers the configuration Ze runs at this moment, or nil when
+// it runs none. It is whole, secrets included, and the viewer's profile does not
+// narrow it, so a part MUST answer only the settings it is for. A caller MUST
+// NOT change it.
+func (viewer *Viewer) AcceptedConfig() *config.Tree {
+	// refuse-by-default: guards AcceptedConfig -- nil means that Ze runs no configuration, and each part refuses on it
+	if viewer.accepted == nil {
+		return nil
+	}
+
+	return viewer.accepted()
 }
 
 // viewerAbsent is the refusal of a request that names no account.

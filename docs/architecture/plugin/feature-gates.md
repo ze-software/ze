@@ -518,10 +518,12 @@ interface, `internal/component/web/fleetui`, nests under the `ze_web` package
 and imports it to register its routes. It is off by default in `ze`, set by
 `./zem` and `./zem-demo`, and opt-in on `ze`, so `ze_fleet_ui` sits outside
 `feature-gates.txt` (beside `ze_fleet_ui_sample` and `zetest`). It registers
-web routes, not a plugin, a schema, an RPC or a command, so no generator
-discovers it. The hub links it from the hand-written
-`cmd/ze/hub/register_fleet_ui.go`, which holds the blank import only and
-carries the compound constraint by hand: `//go:build ze_web && ze_fleet_ui`.
+web routes and one YANG module (`fleetui/yang`), and no plugin, RPC or command.
+The composition root generator finds the module and leaves it to its tagged
+import ("The schema of an opt-in package" below). The hub links both packages
+from the hand-written `cmd/ze/hub/register_fleet_ui.go`, which holds the two
+blank imports only and carries the compound constraint by hand:
+`//go:build ze_web && ze_fleet_ui`.
 A second file, `cmd/ze/hub/register_fleet_ui_estate.go`, links the data source
 over the hub's own commands (`fleetui/estate`) while `ze_fleet_ui_sample` is not
 set, because a build has one estate part. A third file under the same
@@ -557,9 +559,10 @@ the gate, so the packages still compile, lint and test with the tree.
 `TestShippedZeLinksNoFleetSample` lists the dependencies of every shipped
 flavor and refuses `internal/component/web/fleetui`, its schema package
 `fleetui/yang` and both sample packages,
-`TestFleetUITagLinksFleetUIWithoutSample` proves opting into `ze_fleet_ui` links the fleet interface without the sample, and
+`TestFleetUITagLinksFleetUIWithoutSample` proves opting into `ze_fleet_ui` links
+the fleet interface and its schema package without the sample, and
 `TestFleetSampleTagLinksTheSample` proves `ze_fleet_ui` plus
-`ze_fleet_ui_sample` links both. Every such tag joins the `capability` flavor
+`ze_fleet_ui_sample` links all of them. Every such tag joins the `capability` flavor
 of the lint matrix (and `fleet-ui` for `ze_fleet_ui && !ze_fleet_ui_sample`),
 or the file that names it is linted by no pass.
 <!-- source: cmd/ze/hub/register_fleet_ui_sample.go -- the tagged blank import -->

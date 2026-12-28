@@ -1,6 +1,8 @@
 package fleetui
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -266,6 +268,61 @@ func TestResolveTreeView(t *testing.T) {
 
 	_, err = ResolveTreeView("", nil)
 	requireRefusal(t, err, ErrTreeViewUnknown)
+}
+
+// declaringSource is the test source with the tree views a hub declares.
+type declaringSource struct {
+	*testSource
+	declared []TreeView
+}
+
+// TreeViews answers the declared views.
+func (source *declaringSource) TreeViews(context.Context) ([]TreeView, error) {
+	return source.declared, nil
+}
+
+// TestDeclaredViewReplacesBuiltin declares a view under the name of a built-in
+// one, and one under a name of its own.
+//
+// VALIDATES: the declared view is the one its name finds, in the place of the
+// built-in one, on the tree menu and on the Tree views page. An address that
+// names no view opens the declared site-role.
+// PREVENTS: a menu that says one view above a tree grouped by another.
+// MUTATION: append the declared views to the built-in ones in treeViewsWith.
+func TestDeclaredViewReplacesBuiltin(t *testing.T) {
+	declared := []TreeView{
+		{Name: "version", Title: "Version, then site", Levels: []string{"version", "site"}},
+		{Name: "customer", Title: "Customer", Levels: []string{"customer"}},
+		{Name: TreeViewDefault, Title: "Site only", Levels: []string{"site"}},
+	}
+	parts := partsOf(&declaringSource{testSource: newTestSource(), declared: declared})
+
+	request, err := NewPageRequest(t.Context(), parts, testAddress(t, pathEstate+"?view=version"), testUser)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"version", "site"}, request.treeView.Levels)
+
+	pane, err := treePaneView(request, false)
+	require.NoError(t, err)
+	titles, selected := []string{}, []string{}
+	for _, option := range pane.Options {
+		titles = append(titles, option.Title)
+		if option.Selected {
+			selected = append(selected, option.Title)
+		}
+	}
+	assert.Equal(t, []string{"Site only", "Role", "Version, then site", devicesWordState, "Customer"}, titles)
+	assert.Equal(t, []string{"Version, then site"}, selected)
+
+	request, err = NewPageRequest(t.Context(), parts, testAddress(t, pathEstate), testUser)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"site"}, request.treeView.Levels)
+
+	content, err := adminTreeViewsContent(t.Context(), request)
+	require.NoError(t, err)
+	markup := renderMarkup(t, content)
+	assert.Contains(t, markup, "Version, then site")
+	assert.Equal(t, 3, strings.Count(markup, ">Declared<"))
+	assert.Equal(t, 2, strings.Count(markup, ">Built in<"))
 }
 
 // TestTreeDepthBoundary builds a tree of exactly the most levels and of one

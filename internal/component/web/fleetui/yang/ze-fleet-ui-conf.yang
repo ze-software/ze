@@ -1,0 +1,67 @@
+module ze-fleet-ui-conf {
+    namespace "urn:ze:fleet-ui:conf";
+    prefix fui;
+
+    import ze-plugin-conf { prefix plug; }
+    import ze-extensions { prefix ze; }
+
+    description "Settings of the fleet web interface of a hub. Only a build with the fleet
+                 interface holds this module, so any other build refuses these settings as
+                 unknown.";
+
+    revision 2026-12-28 {
+        description "Initial revision";
+    }
+
+    augment "/plug:bus/plug:hub" {
+        list tree-view {
+            key "name";
+            max-elements 32;
+            ordered-by user;
+            description "Each entry is one way to group the managed devices in the tree of the fleet
+                         pages. The pages list it in the menu above the tree, after the built-in
+                         views, in the order written here. An entry named site-role, role, version
+                         or state replaces the built-in view of that name. A commit shows on the
+                         next page that is opened.";
+            ze:help "Ways to group the devices in the tree of the fleet pages.";
+
+            leaf name {
+                type string {
+                    length "1..63";
+                    pattern '[a-z][a-z0-9-]*';
+                }
+                description "The name selects the view in the address of a page, as in ?view=customer.
+                             Start with a lowercase letter. Subsequent characters can be lowercase
+                             letters, digits or hyphens.";
+                ze:help "Name of the view, for example customer.";
+            }
+
+            leaf title {
+                type string {
+                    length "1..64";
+                    pattern '\S(.*\S)?';
+                }
+                mandatory true;
+                description "The menu above the tree shows this text. It is one line of 1 to 64
+                             characters, with no blank at either end.";
+                ze:help "Title of the view in the menu.";
+            }
+
+            leaf-list level {
+                type string {
+                    length "1..63";
+                    pattern '[a-z][a-z0-9-]*';
+                }
+                min-elements 1;
+                max-elements 8;
+                ordered-by user;
+                description "The tree has one level of nodes for each key, the first key at the top. A key
+                             names a label of the devices, such as site. The keys version, state and
+                             group read the device itself: the version it runs, its state, and its
+                             configuration group. A device without the label is under the node
+                             '(no <key>)', so a key that no device carries is accepted.";
+                ze:help "Label keys to group by, from the top of the tree down.";
+            }
+        }
+    }
+}

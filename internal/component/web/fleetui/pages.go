@@ -136,7 +136,7 @@ func NewPageRequest(ctx context.Context, source *Parts, address Address, usernam
 		return request, nil
 	}
 
-	fallback, fallbackErr := ResolveTreeView(TreeViewDefault, nil)
+	fallback, fallbackErr := ResolveTreeView(TreeViewDefault, declared)
 	if fallbackErr != nil {
 		panic("BUG: fleetui: the default tree view is not among the built-in views")
 	}

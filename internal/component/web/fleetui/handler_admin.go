@@ -12,6 +12,7 @@ package fleetui
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -286,7 +287,7 @@ func adminLabelsContent(_ context.Context, request *PageRequest) (templ.Componen
 }
 
 // adminTreeViewsContent builds the Tree views page: the built-in views and
-// the ones the hub declares, with their ordered levels. When the declared ones
+// the ones the hub declares (treeViewsWith), with their ordered levels. When the declared ones
 // are missing, their state stands under the built-in ones.
 func adminTreeViewsContent(_ context.Context, request *PageRequest) (templ.Component, error) {
 	rows := []RowView{}
@@ -314,12 +315,9 @@ func adminTreeViewsContent(_ context.Context, request *PageRequest) (templ.Compo
 			Menu: menu,
 		})
 	}
-	for _, view := range BuiltinTreeViews() {
-		add(view, false)
-	}
 	declaredViews, _ := request.Snapshot.TreeViews.Value()
-	for _, view := range declaredViews {
-		add(view, true)
+	for _, view := range treeViewsWith(declaredViews) {
+		add(view, slices.ContainsFunc(declaredViews, func(held TreeView) bool { return held.Name == view.Name }))
 	}
 
 	create := changeAction("add-view", "Add tree view", "a new tree view", "A named view with its ordered levels joins the hub's configuration.")

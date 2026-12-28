@@ -58,13 +58,31 @@ func BuiltinTreeViews() []TreeView {
 	}
 }
 
+// treeViewsWith answers the tree views of a hub that declares declared: the
+// built-in views, each replaced in its place by the declared view of its name,
+// then the other declared views in their order. Every place that lists or finds
+// a view reads this set, so one name never stands for two views.
+func treeViewsWith(declared []TreeView) []TreeView {
+	views := BuiltinTreeViews()
+	for _, view := range declared {
+		at := slices.IndexFunc(views, func(held TreeView) bool { return held.Name == view.Name })
+		if at < 0 {
+			views = append(views, view)
+			continue
+		}
+		views[at] = view
+	}
+
+	return views
+}
+
 // ResolveTreeView answers the tree view an address names, among the built-in
-// views and then the views the hub declares. ParseViewParams answers
+// views and the views the hub declares (treeViewsWith). ParseViewParams answers
 // TreeViewDefault for an address with no view parameter, so name is never
 // empty for a parsed address. A name neither set holds is refused with an
 // error wrapping ErrTreeViewUnknown that lists the views.
 func ResolveTreeView(name string, declared []TreeView) (TreeView, error) {
-	views := append(BuiltinTreeViews(), declared...)
+	views := treeViewsWith(declared)
 	names := make([]string, 0, len(views))
 	for _, view := range views {
 		if view.Name == name {

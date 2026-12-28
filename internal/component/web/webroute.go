@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
@@ -50,6 +51,11 @@ type RouteDeps struct {
 	// (NewFileEditorMount) registers it, in Build. The hub's own editor holds
 	// the same one. No route of today registers there.
 	OtherEditors *OtherEditors
+	// AcceptedConfig answers the configuration Ze runs, read again at each
+	// call. A nil function or a nil answer means that Ze runs none. The answer
+	// is whole: it holds secrets, and no account's profile narrows it, so a
+	// route MUST show only the settings it is for. A caller MUST NOT change it.
+	AcceptedConfig func() *config.Tree
 }
 
 // WebRoute is a self-registered HTTP route for an in-tree web feature. Feature

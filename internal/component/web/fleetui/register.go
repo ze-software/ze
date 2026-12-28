@@ -110,8 +110,8 @@ func mustRegisterRoute(route fleetRoute) {
 // authenticated or checked for its origin. It is for a caller that serves the
 // interface in process, a recording of the pages or a test; the daemon mounts
 // the same routes through the web route registry, under its own wraps. The
-// viewer of a request holds that account, with no dispatcher, no editor manager
-// and no authorizer. An empty account is refused on every route.
+// viewer of a request holds that account, with no dispatcher, no editor manager,
+// no authorizer and no accepted configuration. An empty account is refused on every route.
 // source MUST NOT be nil, and MUST hold an estate part.
 func NewRoutes(source *Parts, account string) http.Handler {
 	if source == nil {

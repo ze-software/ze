@@ -275,7 +275,7 @@ func treePaneView(request *PageRequest, selects bool) (TreePaneView, error) {
 	}
 
 	declared, _ := request.Snapshot.TreeViews.Value()
-	views := append(BuiltinTreeViews(), declared...)
+	views := treeViewsWith(declared)
 	options := make([]TreeViewOptionView, 0, len(views))
 	for _, view := range views {
 		target := request.Address

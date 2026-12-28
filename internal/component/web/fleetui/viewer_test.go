@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/web"
@@ -426,8 +427,9 @@ func TestEventStreamRefusedToTheViewer(t *testing.T) {
 // TestViewerHoldsWhatTheHubGives reads the viewer a route hands its handler,
 // with everything a hub gives and with nothing.
 //
-// VALIDATES: the viewer holds the request's caller and the hub's editor
-// manager. Without a dispatcher, as under NewRoutes, a command is refused with
+// VALIDATES: the viewer holds the request's caller, the hub's editor manager
+// and the reader of the running configuration, which it asks each time. Without
+// a dispatcher, as under NewRoutes, a command is refused with
 // an operator error.
 // PREVENTS: a part that crashes the request when the pages are served without
 // a hub.
@@ -453,8 +455,18 @@ func TestViewerHoldsWhatTheHubGives(t *testing.T) {
 		Username: viewerFirst, RemoteAddr: viewerAddr(viewerFirst), Authorizer: namedAuthorizer("hub"),
 	}, full.Identity())
 
+	// MUTATION: a viewer that keeps the answer of the reader, and not the
+	// reader, still answers the first tree after a commit.
+	before, after := config.NewTree(), config.NewTree()
+	running := before
+	reading := viewerUnder(web.RouteDeps{AcceptedConfig: func() *config.Tree { return running }})
+	assert.Same(t, before, reading.AcceptedConfig())
+	running = after
+	assert.Same(t, after, reading.AcceptedConfig())
+
 	bare := viewerUnder(web.RouteDeps{})
 	assert.Nil(t, bare.Editors())
+	assert.Nil(t, bare.AcceptedConfig(), "a viewer with no reader answers that Ze runs no configuration")
 	response, err := bare.Dispatch(t.Context(), viewerCommand)
 	assert.Nil(t, response)
 	var refusal *opererr.Error

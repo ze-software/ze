@@ -91,6 +91,10 @@ func TestFleetSampleTagLinksTheSample(t *testing.T) {
 	if !slices.Contains(deps, fleetUIImport) {
 		t.Errorf("a build with %s and %s does not link %s", fleetUITag, fleetSampleTag, fleetUIImport)
 	}
+	if !slices.Contains(deps, fleetSchemaImport) {
+		t.Errorf("a build with %s and %s does not link %s, so it refuses the settings of the fleet interface",
+			fleetUITag, fleetSampleTag, fleetSchemaImport)
+	}
 	for _, sample := range fleetSamplePackages {
 		if !slices.Contains(deps, sample) {
 			t.Errorf("a build with %s and %s does not link %s", fleetUITag, fleetSampleTag, sample)
@@ -112,6 +116,10 @@ func TestFleetUITagLinksFleetUIWithoutSample(t *testing.T) {
 	deps := personalityDeps(t, root, tags)
 	if !slices.Contains(deps, fleetUIImport) {
 		t.Errorf("a build with %s does not link %s", fleetUITag, fleetUIImport)
+	}
+	if !slices.Contains(deps, fleetSchemaImport) {
+		t.Errorf("a build with %s does not link %s, so it refuses the settings of the fleet interface",
+			fleetUITag, fleetSchemaImport)
 	}
 	for _, sample := range fleetSamplePackages {
 		if slices.Contains(deps, sample) {

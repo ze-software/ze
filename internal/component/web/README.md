@@ -28,7 +28,8 @@ Owns Ze's compile-out-able (`ze_web`) HTTPS web server and HTMX UI: TLS certific
 
 - `.` (`internal/component/web`) -- HTTPS/TLS server, auth/RBAC middleware, YANG config editor and backup workspace, browser CLI, SSE broker, decorators, templ components, workbench views, and doctor checks
 - `fleetui` -- Opt-in (`ze_fleet_ui`) fleet manager shell, page/fragment registries, estate tree, tables, alarms, rollouts, and device views
-- `fleetui/estate` -- Estate part of a real hub: reads the declared devices from `show fleet devices` as the signed-in account; linked by a `ze_fleet_ui` build without the sample
+- `fleetui/estate` -- Estate part and views part of a real hub: reads the declared devices from `show fleet devices` as the signed-in account, and the tree views from the accepted configuration; linked by a `ze_fleet_ui` build without the sample
+- `fleetui/yang` -- `ze-fleet-ui-conf.yang` schema registration (`bus hub tree-view`), linked only by a `ze_fleet_ui` build
 - `fleetui/sample` -- Deterministic in-memory sample fleet estate data source for UI review and demo builds (`zem-demo`)
 - `fleetui/sample/register` -- `ze_fleet_ui_sample`-gated registration wiring the sample estate as the active fleet data source
 - `serviceblock` -- Leaf registration of the `environment/web` startup service block for the composition root

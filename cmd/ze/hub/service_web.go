@@ -790,7 +790,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		zeweb.WrapMutation: mutationWrap,
 	}
 	routeDeps := zeweb.RouteDeps{Renderer: renderer, Dispatch: dispatch, Authorizer: authorizer,
-		EditorManager: editorMgr, Recorder: recorder, OtherEditors: otherEditors}
+		EditorManager: editorMgr, Recorder: recorder, OtherEditors: otherEditors, AcceptedConfig: liveAcceptedConfigTree}
 	for _, route := range zeweb.RegisteredWebRoutes() {
 		if route.Enabled != nil && !route.Enabled() {
 			continue

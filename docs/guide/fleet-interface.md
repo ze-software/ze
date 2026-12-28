@@ -27,6 +27,35 @@ YANG editor. `./zem` prints the address of its own pages when it starts:
 <!-- source: zem -- zem_tags, manager_start -->
 <!-- source: internal/component/web/fleetui/register.go -- init -->
 
+## Group the Devices Your Way
+
+The menu above the tree chooses how the devices are grouped. To add a choice of
+your own, declare a tree view in the hub's configuration and commit:
+
+```
+bus {
+    hub {
+        tree-view customer {
+            title "Customer, then site";
+            level [ customer site ];
+        }
+    }
+}
+```
+
+The next page you open lists **Customer, then site** in the menu. Each level is
+the key of a label, the first one at the top of the tree. A device without the
+label stands under a node such as `(no customer)`. Three keys read the device
+itself instead of a label: `version`, `state` and `group`. Grouping by `version` or
+`group` is not available yet, and the tree says so.
+
+A hub can have 32 views of 1 to 8 levels each. A view that you name `site-role`,
+`role`, `version` or `state` replaces the built-in view of that name. `site-role` is
+the one that a page uses when its address names no view. A `ze` without the fleet
+interface refuses `tree-view` as unknown.
+<!-- source: internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang -- tree-view -->
+<!-- source: internal/component/web/fleetui/tree.go -- BuiltinTreeViews, treeViewsWith -->
+
 ## When the Pages Are Not Served
 
 A hub that declares no device answers 404 at every fleet address, and the menu

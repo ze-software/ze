@@ -9,7 +9,7 @@ the sample estate to review the pages.
 
 The interface was built as a prototype first: the real routes, shell and
 markup, reading a sample estate. On a real hub it lists the devices the hub
-declares. Every page that needs another part of the data says that it is not
+declares, and groups them by the tree views its configuration holds. Every page that needs another part of the data says that it is not
 available on this hub yet, and no page changes a real estate yet.
 
 ## Design decisions
@@ -133,7 +133,8 @@ The owner is the spec that builds the part over the hub's own commands.
 The sample source, `internal/component/web/fleetui/sample`, answers every part
 from a fixed estate, so the interface can be judged with every part filled. The
 estate package, `internal/component/web/fleetui/estate`, answers the estate part
-of a real hub ("The estate of a hub"). No other package registers a part. The
+of a real hub ("The estate of a hub") and its views part ("The tree views of a
+hub"). No other package registers a part. The
 specs of the Owner column build the other real parts over the command
 dispatcher.
 <!-- source: internal/component/web/fleetui/source.go -- Parts -->
@@ -391,8 +392,9 @@ in the context of each request, and a part reads it with `ViewerOf(ctx)`.
 
 | Point | Rule |
 |-------|------|
-| What it holds | The caller of the request: account, remote address, and the authorizer of the session, or the hub's own when the session has none. Beside it, the web dispatcher bound to that caller, and the hub's editor manager |
+| What it holds | The caller of the request: account, remote address, and the authorizer of the session, or the hub's own when the session has none. Beside it, the web dispatcher bound to that caller, the hub's editor manager, and the reader of the accepted configuration |
 | `Dispatch(ctx, line)` | Runs one command as the viewer. It takes no identity, so a part cannot run a command as another account. A command the account's profile denies answers an operator error that names the command and wraps `ErrUnauthorized`. "When a part refuses the account" below says what the request then answers. Without a dispatcher, as under `NewRoutes`, it answers an operator error |
+| `AcceptedConfig()` | The configuration Ze runs, read again at each call, so an event stream that stays open sees a commit too. It answers nil when Ze runs none, and under `NewRoutes`. The tree is whole: it holds secrets, and the account's profile does not narrow it. So a part answers only the settings it is for, and never changes the tree. The hub fills the reader where it starts the web server (`RouteDeps.AcceptedConfig`) |
 | No viewer in the context | `ViewerOf` answers an operator error wrapping `ErrUnauthorized`, which the part returns in place of an answer |
 | A request with no account | Refused with 403 on every route, the assets included, before a handler runs. It gets no viewer |
 | The event stream | Keeps the viewer of the request that opened it until it ends, and reads the members of a group again as that viewer. It does not check the login or the rights again while it is open. It sends region names only, and each fragment the page then fetches is a request of its own, with its own login check and viewer |
@@ -456,6 +458,38 @@ not asked.
 <!-- source: internal/component/web/fleetui/estate/estate_test.go -- TestEstatePartMapsRowsToDevices, TestEstatePartDispatchErrorIsOperatorError, TestEstatePartLastSeenAfterHubCrash -->
 <!-- source: cmd/ze/hub/fleet_ui_estate_test.go -- TestFleetPagesListTheDevicesOfTheHub, TestFleetPagesFollowTheProfile, TestFleetPagesWithoutARegistry -->
 <!-- source: cmd/ze/hub/fleet_ui_bounds_test.go -- TestFleetDevicesMaxAgreesWithManagedClientsMax -->
+
+### The tree views of a hub
+
+The estate package also answers the views part. The tree views come from the
+hub's configuration:
+
+```
+bus {
+    hub {
+        tree-view customer {
+            title "Customer, then site";
+            level [ customer site ];
+        }
+    }
+}
+```
+
+| Point | Rule |
+|-------|------|
+| The module | `ze-fleet-ui-conf`, in `internal/component/web/fleetui/yang`, adds the list to `bus hub` by `augment`. Only a build with `ze_fleet_ui` links it ("The two build tags"), so any other Ze refuses `tree-view` as an unknown key |
+| The bounds | At most 32 views, each with 1 to 8 levels and a title. The module carries them, so a commit, a reload and `ze config validate` refuse the same text. They equal `TreeViewsMax` and `TreeLevelsMax`, which a test checks |
+| A level | A label key, or `version`, `state` or `group`, which read the device. A key no device carries is accepted |
+| When a commit shows | On the next request. The part reads the accepted configuration through the viewer, and no apply step holds a copy |
+| The order | The views stand in the menu as the configuration lists them, after the built-in ones. To move one is a change of the configuration |
+| The name of a built-in view | The declared view replaces the built-in one, in its place in the menu (`treeViewsWith`) |
+| A Ze that runs no configuration | The part answers an operator error, never an empty list |
+| The saved filters | Not kept yet. The four questions about them answer an operator error that wraps `ErrPartNotAvailable`, and each place of the saved filters shows its words. The views of the tree are not affected |
+<!-- source: internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang -- tree-view -->
+<!-- source: internal/component/web/fleetui/estate/views.go -- viewsPart, declaredTreeViews, savedFiltersNotKept -->
+<!-- source: internal/component/web/fleetui/estate/views_test.go -- TestTreeViewsOfTheConfiguration, TestTreeViewsWithoutConfiguration -->
+<!-- source: cmd/ze/hub/fleet_ui_bounds_test.go -- TestTreeViewSchemaOnlyInFleetBuild, TestTreeViewBounds -->
+<!-- source: cmd/ze/hub/fleet_ui_views_test.go -- TestTreeViewCommitReachesNextPage -->
 
 ### The sample source
 
@@ -1032,7 +1066,7 @@ ones.
 
 | Tag | In `feature-gates.txt` | Links | Set by |
 |-----|------------------------|-------|--------|
-| `ze_fleet_ui` | No | `internal/component/web/fleetui`, through `cmd/ze/hub/register_fleet_ui.go` (`//go:build ze_web && ze_fleet_ui`). Without the sample tag also `fleetui/estate`, through `cmd/ze/hub/register_fleet_ui_estate.go` (`//go:build ze_web && ze_fleet_ui && !ze_fleet_ui_sample`): a build has one estate part, and a second registration panics at start. Under the same constraint, `cmd/ze/hub/register_fleet_ui_declared.go` answers whether the hub declares a device | `./zem`, `./zem-demo`, or an opt-in `-tags` build of `ze` |
+| `ze_fleet_ui` | No | `internal/component/web/fleetui` and the YANG module of its settings, `fleetui/yang`, through `cmd/ze/hub/register_fleet_ui.go` (`//go:build ze_web && ze_fleet_ui`). Without the sample tag also `fleetui/estate`, through `cmd/ze/hub/register_fleet_ui_estate.go` (`//go:build ze_web && ze_fleet_ui && !ze_fleet_ui_sample`): a build has one estate part, and a second registration panics at start. Under the same constraint, `cmd/ze/hub/register_fleet_ui_declared.go` answers whether the hub declares a device | `./zem`, `./zem-demo`, or an opt-in `-tags` build of `ze` |
 | `ze_fleet_ui_sample` | No | `internal/component/web/fleetui/sample/register`, and through it the sample, by `cmd/ze/hub/register_fleet_ui_sample.go` (`//go:build ze_web && ze_fleet_ui && ze_fleet_ui_sample`) | A review build only, such as `./zem-demo` |
 
 Both tags stay outside `feature-gates.txt` because every manifest tag is set by
@@ -1047,9 +1081,11 @@ files", states why.
 The sample tag stays outside the manifest for a second reason: sample data in a
 shipped build would be shown as a real estate. `TestShippedZeLinksNoFleetSample`
 lists the dependencies of every shipped flavor and refuses
-`internal/component/web/fleetui` as well as both sample packages;
+`internal/component/web/fleetui`, its schema package and both sample packages;
 `TestFleetUITagLinksFleetUIWithoutSample` proves opting into `ze_fleet_ui` links
-the fleet interface without pulling in the sample estate. le links the fleet and
+the fleet interface and its schema package without pulling in the sample estate.
+`TestTreeViewRefusedWithoutFleetUI` proves that a build without the tag refuses
+`tree-view`. le links the fleet and
 sample packages directly under `ze_web`, never `sample/register`, to record the
 pages: le is development tooling, and no shipped `ze` links le.
 <!-- source: feature-gates.txt -- comment on ze_fleet_ui and ze_fleet_ui_sample -->
@@ -1057,6 +1093,7 @@ pages: le is development tooling, and no shipped `ze` links le.
 <!-- source: cmd/ze/hub/register_fleet_ui_estate.go -- the tagged blank import -->
 <!-- source: cmd/ze/hub/register_fleet_ui_sample.go -- the tagged blank import -->
 <!-- source: cmd/ze/fleet_sample_absent_test.go -- TestShippedZeLinksNoFleetSample, TestFleetUITagLinksFleetUIWithoutSample -->
+<!-- source: cmd/ze/hub/fleet_ui_absent_test.go -- TestTreeViewRefusedWithoutFleetUI -->
 <!-- source: internal/le/site/fleetdemo/render.go -- recordTour -->
 
 ## Building and starting the fleet manager: `./zem` and `./zem-demo`

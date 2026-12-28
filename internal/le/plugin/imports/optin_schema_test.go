@@ -263,7 +263,7 @@ func TestOptInSchemaLeftToItsTaggedImport(t *testing.T) {
 			t.Fatalf("read the module path: %v", err)
 		}
 		// Every opt-in schema package of the tree, by import path.
-		var expected []string
+		expected := []string{modulePath + "/internal/component/web/fleetui/yang"}
 		for _, surprise := range optInSurprises(t, root, modulePath, expected) {
 			t.Error(surprise)
 		}
