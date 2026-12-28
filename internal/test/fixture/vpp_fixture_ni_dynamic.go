@@ -32,8 +32,13 @@ func vppIsRouteAddDelOK(e plugin16VPPEntry, prefix string, tableID int, isAdd bo
 	if !vppIsRoutePrefixTable(e, prefix, tableID, isAdd) {
 		return false
 	}
-	rv, ok := vppNumberField(e, vppFieldRetval)
-	return ok && rv == 0
+	if refused, ok := vppBoolField(e, vppDynamicRefusedField); ok && refused {
+		return false
+	}
+	if rv, ok := vppNumberField(e, vppFieldRetval); ok && rv != 0 {
+		return false
+	}
+	return true
 }
 
 func vppDynamicConfig(socket string, sshPort int, withRed bool) string {
