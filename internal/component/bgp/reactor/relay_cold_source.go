@@ -71,7 +71,7 @@ func (a *reactorAPIAdapter) coldBoundRelaySourceInInstance(ctx context.Context, 
 	if floor == 0 {
 		return relaySource{}, errors.New("cold stored relay has no original received message position; preserve its received message identity")
 	}
-	key := ribevents.ValidationRoute{Peer: address, PeerOwner: route.SourceOwner, ConnectionID: route.SourceConnectionID, Family: fam}
+	key := ribevents.ValidationRoute{NetworkInstance: peer.networkInstance(), Peer: address, PeerOwner: route.SourceOwner, ConnectionID: route.SourceConnectionID, Family: fam}
 	clk := a.r.clock
 	if clk == nil {
 		clk = clock.RealClock{}

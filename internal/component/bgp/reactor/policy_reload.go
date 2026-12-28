@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- final-only export policy reconciliation.
 // Related: reactor_api_advertised.go -- serialized withdrawal of advertised keys.
 // Related: reactor_api_relay.go -- retained routes use the ordinary export writer.
+// Related: policy_reload_relay.go -- relays one page, ended sources included.
 package reactor
 
 import (
@@ -125,6 +126,10 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 // missing receive store logs a structured warning if adjOut holds source-owned
 // ordinary routes and continues to reconcile FlowSpec routes.
 //
+// The whole pass runs in this peer's network instance. A route whose source
+// session has ended is judged too while the replaying process retains its
+// source, and is left out otherwise (policyReloadWalk).
+//
 // RFC 4271 Section 9.1.3: "All routes in the Loc-RIB are processed into
 // Adj-RIBs-Out according to configured policy."
 func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, requireReceiveStore bool) error {
@@ -152,7 +157,8 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 			"fix", "bus { endpoint adj-rib-in { internal bgp-adj-rib-in; } }")
 		ordinary = false
 	}
-	owners := p.policyReplayOwners()
+	instance := p.networkInstance()
+	owners := p.policyReplayOwnersInInstance(instance)
 	if len(owners) == 0 {
 		return nil
 	}
@@ -184,7 +190,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 	var err error
 	for _, owner := range owners {
 		dispatch := func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-			request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx, Sender: owner}
+			request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx, Sender: owner, Instance: instance}
 			response, err := r.api.Dispatcher().ForwardToPlugin(request, command, args, "*")
 			if err != nil {
 				return "", nil, err
@@ -198,34 +204,33 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 			data, err := json.Marshal(response.Data)
 			return response.Status, data, err
 		}
-		relay := func(_ context.Context, _ string, routes []rpc.StoredRoute) error {
-			if p.currentSession() != session {
-				return errRecoveryDestinationClosed
-			}
+		walk := policyReloadWalk{peer: p, session: session, adapter: adapter, instance: instance,
+			destination: p.Settings().Address, sender: owner}
+		relay := func(ctx context.Context, _ string, routes []rpc.StoredRoute) error {
 			for i := range routes {
 				routes[i].InitialUpdate = true
 			}
 			if len(owners) == 1 {
-				return adapter.relayPolicyReload(p.Settings().Address, routes, owner)
+				return walk.relay(ctx, routes, nil)
+			}
+			ordinaryKey := func(route *rpc.StoredRoute) replayedRouteKey {
+				return replayedRouteKey{sourcePeer: route.SourcePeer, family: route.Family,
+					nlriHex: route.NLRIHex, pathID: route.PathID}
 			}
 			unique := make([]rpc.StoredRoute, 0, len(routes))
-			for _, rt := range routes {
-				k := replayedRouteKey{
-					sourcePeer: rt.SourcePeer,
-					family:     rt.Family,
-					nlriHex:    rt.NLRIHex,
-					pathID:     rt.PathID,
-				}
-				if _, dup := seenOrdinary[k]; dup {
+			for i := range routes {
+				if _, dup := seenOrdinary[ordinaryKey(&routes[i])]; dup {
 					continue
 				}
-				seenOrdinary[k] = struct{}{}
-				unique = append(unique, rt)
+				unique = append(unique, routes[i])
 			}
-			if len(unique) == 0 {
-				return nil
-			}
-			return adapter.relayPolicyReload(p.Settings().Address, unique, owner)
+			// Only a relayed route is seen: one this owner leaves out is still
+			// offered to the next, which may retain its source.
+			return walk.relay(ctx, unique, func(relayed []rpc.StoredRoute) {
+				for i := range relayed {
+					seenOrdinary[ordinaryKey(&relayed[i])] = struct{}{}
+				}
+			})
 		}
 		if ordinary {
 			_, err = ribevents.RelayReplay(ctx, dispatch, relay, p.addrString, 0, "")
@@ -236,6 +241,10 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 			// Relay through each actual owner's grant and the ordinary live gate,
 			// deduplicating overlapping keys across multiple forwarders (Q-9).
 			for _, key := range ribevents.FlowSpecRoutes() {
+				// The selecting RIB lists the rules of every network instance.
+				if canonicalInstance(key.NetworkInstance) != instance {
+					continue
+				}
 				if key.Peer == p.Settings().Address {
 					continue
 				}
@@ -264,14 +273,12 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 					SourcePolicyEpoch: path.SourcePolicyEpoch,
 					NLRIHex:           hex.EncodeToString([]byte(key.NLRI)), AttrHex: hex.EncodeToString(path.Attributes),
 					InitialUpdate: true}
-				err = ctx.Err()
-				if err == nil {
-					err = adapter.relayPolicyReload(p.Settings().Address, []rpc.StoredRoute{route}, owner)
-				}
+				err = walk.relay(ctx, []rpc.StoredRoute{route}, func([]rpc.StoredRoute) {
+					seenFlowSpec[fsKey] = struct{}{}
+				})
 				if err != nil {
 					break
 				}
-				seenFlowSpec[fsKey] = struct{}{}
 			}
 		}
 		if err != nil {
@@ -374,7 +381,16 @@ func (p *Peer) policyReplayOwner() plugin.Sender {
 // ClaimSessionScope. When more than one forwarder targets the same peer, all
 // eligible forwarders replay (with route deduplication) and a doctor warning is
 // raised so the operator sees the overlapping forwarders.
+//
+// It reads the graph of the default network instance. The policy reload asks
+// policyReplayOwnersInInstance for the peer's own.
 func (p *Peer) policyReplayOwners() []plugin.Sender {
+	return p.policyReplayOwnersInInstance("")
+}
+
+// policyReplayOwnersInInstance is policyReplayOwners over the bus grants this
+// peer holds in instance. A grant of another instance is never read.
+func (p *Peer) policyReplayOwnersInInstance(instance string) []plugin.Sender {
 	manager := p.reactor.api.ProcessManager()
 	if manager == nil {
 		return nil
@@ -391,8 +407,8 @@ func (p *Peer) policyReplayOwners() []plugin.Sender {
 	replayCommand := p.reactor.api.Dispatcher().Registry().Lookup(ribevents.ReplayRoutesCommand)
 	var selfReplay plugin.Sender
 	var claimants []string
-	for _, procName := range g.SendersForPeer(p.addrString, bgpevents.SendUpdate) {
-		if !g.ProcessReceivesState(p.addrString, procName) {
+	for _, procName := range g.SendersForPeerInInstance(instance, p.addrString, bgpevents.SendUpdate) {
+		if !g.ProcessReceivesStateInInstance(instance, p.addrString, procName) {
 			continue
 		}
 		process := manager.Get(procName)

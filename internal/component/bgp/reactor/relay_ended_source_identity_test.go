@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -36,7 +37,8 @@ import (
 // request (relay-stored-route bound to the destination session). A resend of
 // `clear bgp rib out-excluding-owner` for a row recorded as fresh carries no
 // stale level, so the engine plans it over the received input as a forward
-// (planForwardReplay), and without replay transactions as a refresh.
+// (planForwardReplay), and without replay transactions as a refresh. A reload
+// of the export policy relays the stored route again (relayPolicyReloadBound).
 //
 // VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress A-14.
 // PREVENTS: a long-lived stale route leaving as fresh because a rail names no
@@ -131,6 +133,12 @@ func TestRelayOfEndedSourceHandsItsIdentity(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, plan.denied)
 			requireAsked("owner-excluded resend of a fresh row")
+
+			pass, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			require.NoError(t, api.relayPolicyReloadBound(pass, tc.instance, destination.settings.Address,
+				[]rpc.StoredRoute{f.route}, f.sender, f.target.owner))
+			requireAsked("export policy reload")
 		})
 	}
 }

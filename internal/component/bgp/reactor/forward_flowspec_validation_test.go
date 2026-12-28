@@ -116,7 +116,7 @@ func TestFlowSpecForwardingRequiresAuthorizationAcrossRails(t *testing.T) {
 			if len(announced) != 0 || !bytes.Equal(withdrawn, raw) {
 				t.Fatalf("loss of authorization = add %x del %x", announced, withdrawn)
 			}
-			if !validationRetainsPath(key.Peer, key.PeerOwner, key.ConnectionID, fam, 0, raw) {
+			if !validationRetainsPath(key.NetworkInstance, key.Peer, key.PeerOwner, key.ConnectionID, fam, 0, raw) {
 				t.Fatal("infeasible retained route lost ADD-PATH ownership")
 			}
 			eligible = true
@@ -129,7 +129,7 @@ func TestFlowSpecForwardingRequiresAuthorizationAcrossRails(t *testing.T) {
 				t.Fatalf("obsolete generation exported over replacement: %x", stale)
 			}
 			present = false
-			if validationRetainsPath(key.Peer, key.PeerOwner, key.ConnectionID, fam, 0, raw) {
+			if validationRetainsPath(key.NetworkInstance, key.Peer, key.PeerOwner, key.ConnectionID, fam, 0, raw) {
 				t.Fatal("removed route retained ADD-PATH ownership")
 			}
 		})

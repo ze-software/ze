@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -66,4 +67,37 @@ func TestBoundColdRetainedOriginalDoesNotBorrowSuccessorPublication(t *testing.T
 	useful.NLRIHex = "18c61208"
 	require.NoError(t, f.target.api.RelayStoredRouteBound(work, f.target.peer.settings.Address, []rpc.StoredRoute{useful}, f.sender, f.target.owner), "new physical source has its own useful original receipt")
 	require.Len(t, updateBodies(t, f.target.conn.written()), 2)
+}
+
+// VALIDATES: a stored route from a source in a named network instance waits for
+// the receive gate of that instance.
+// PREVENTS: a gate that keeps the default instance's peers apart being asked
+// about a peer it does not hold, so the relay waits for the wrong store.
+func TestColdRelayAsksTheGateInTheSourceInstance(t *testing.T) {
+	for _, instance := range []string{"", renewStaleInstance} {
+		t.Run("instance "+instance, func(t *testing.T) {
+			f := newBoundRelayWireFixture(t, false)
+			if instance != "" {
+				moveToRenewInstance(t, f.target.api.r, f.source)
+			}
+			var asked []string
+			ask := func(route ribevents.ValidationRoute) bool {
+				asked = append(asked, route.NetworkInstance)
+				return true
+			}
+			ribevents.RegisterValidationLookup(func(ribevents.ValidationRoute, uint64) bool { return true }, ask,
+				func(route ribevents.ValidationRoute, _ uint64) (bool, error) { return ask(route), nil })
+			t.Cleanup(func() { ribevents.RegisterValidationLookup(nil, nil) })
+			work, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			request, err := newBoundForwardRequest(t.Context(), f.sender, f.target.owner)
+			require.NoError(t, err)
+			_, err = f.target.api.coldBoundRelaySourceInInstance(work, instance, f.source.settings.Address, &f.route, f.sender, request)
+			require.NoError(t, err)
+			require.NotEmpty(t, asked, "the relay consults the gate")
+			for _, got := range asked {
+				require.Equal(t, instance, got)
+			}
+		})
+	}
 }

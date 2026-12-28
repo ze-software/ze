@@ -150,6 +150,11 @@ func (w *adjOutWrite) holdsReceived(key adjOutKey, entry *adjRIBOutRoute, owner 
 	if !adjOutSameReceivedUpdate(entry.owner, owner) {
 		return false
 	}
+	if w.offersRetained(owner) {
+		// allow admitted this offer without an election (leavesRetained), so
+		// a contested bit left by an earlier candidate decides nothing here.
+		return w.sameReceivedBytes(key, entry, raw)
+	}
 	if adjOutContests(entry, owner, w.table.owed[key] != nil, w.table.tombstoned(key)) {
 		return false
 	}

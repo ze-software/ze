@@ -199,11 +199,12 @@ func (a *reactorAPIAdapter) RelayStoredRoute(destination netip.Addr, routes []rp
 	return a.relayStoredRoutes(context.Background(), destination, routes, sender, nil)
 }
 
-// relayPolicyReload offers stored routes to destination after an export policy
-// change. The final writer leaves off the wire each route the destination
-// already holds with the same attributes (fwdRelayPolicyReload).
-func (a *reactorAPIAdapter) relayPolicyReload(destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender) error {
-	return a.relayStoredRoutesAs(context.Background(), destination, routes, sender, nil, relayReplay{policyReload: true})
+// relayPolicyReload offers stored routes of live sources to destination, in
+// instance, after an export policy change. The final writer leaves off the wire
+// each route the destination already holds with the same attributes
+// (fwdRelayPolicyReload). relayPolicyReloadBound relays those of ended sources.
+func (a *reactorAPIAdapter) relayPolicyReload(instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender) error {
+	return a.relayStoredRoutesAsInInstance(context.Background(), instance, destination, routes, sender, nil, relayReplay{policyReload: true})
 }
 
 func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) error {
@@ -212,10 +213,6 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 
 func (a *reactorAPIAdapter) relayStoredRoutesInInstance(ctx context.Context, instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) error {
 	return a.relayStoredRoutesAsInInstance(ctx, instance, destination, routes, sender, bound, relayReplay{})
-}
-
-func (a *reactorAPIAdapter) relayStoredRoutesAs(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest, replay relayReplay) error {
-	return a.relayStoredRoutesAsInInstance(ctx, "", destination, routes, sender, bound, replay)
 }
 
 func (a *reactorAPIAdapter) relayStoredRoutesAsInInstance(ctx context.Context, instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest, replay relayReplay) error {
@@ -625,7 +622,8 @@ func (s *relayBuildScratch) buf(extended bool) []byte {
 
 // awaitRelayReadBuf blocks peer-up replay until the needed read-buffer pool can
 // lend a buffer, or until the caller context, reactor, bound plugin owner,
-// source peer, or every destination target stops. Mirrors Session.awaitReadBuffer
+// source peer, or every destination target stops. A source the bound process
+// retains has not stopped when its session ended. Mirrors Session.awaitReadBuffer
 // by subscribing to pool.freed() before probing Get so no concurrent Return can
 // be missed.
 func (a *reactorAPIAdapter) awaitRelayReadBuf(ctx context.Context, targets []*Peer, src *relaySource, bound *boundForwardRequest, extended bool) error {
@@ -671,7 +669,9 @@ func (a *reactorAPIAdapter) awaitRelayReadBuf(ctx context.Context, targets []*Pe
 			}
 		}
 		if src.info.peer != nil && !forwardSourceCurrent(src.info.peer, src.generation) {
-			return errRelayNoSource
+			if _, err := a.retainedColdRelaySource(src, bound); err != nil {
+				return errRelayNoSource
+			}
 		}
 		if !anyRelayTargetLive(targets) {
 			return ErrNotConnected

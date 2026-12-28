@@ -141,6 +141,7 @@ func forwardValidationWire(update *ReceivedUpdate) (*wireu.WireUpdate, *wireu.Wi
 	}
 	defer returnReadBuffer(scratch)
 	selection := validationSelection{
+		instance:     validationInstance(update),
 		peer:         update.SourcePeerIP,
 		peerOwner:    update.SourceOwner,
 		connectionID: sourceReceipts.originalConnectionID(update.SourceReceipt, update.SourceOwner),
@@ -208,7 +209,18 @@ func forwardValidationWire(update *ReceivedUpdate) (*wireu.WireUpdate, *wireu.Wi
 	return selected, denied, refused, err
 }
 
+// validationInstance names the network instance whose receive gate holds the
+// routes of update: that of the peer they were received from.
+func validationInstance(update *ReceivedUpdate) string {
+	// refuse-by-default: guards forwardValidationWire -- an update no peer sent is asked for in the default instance, whose gate refuses a route it never received
+	if update.receivedPeer == nil {
+		return ""
+	}
+	return update.receivedPeer.networkInstance()
+}
+
 type validationSelection struct {
+	instance     string
 	peer         netip.Addr
 	peerOwner    uint64
 	connectionID uint64
@@ -284,7 +296,7 @@ func (s *validationSelection) section(data []byte, fam family.Family, announce b
 			ip = netip.AddrFrom4([4]byte(addr[:4]))
 		}
 		off += n
-		key := ribevents.ValidationRoute{Peer: s.peer, PeerOwner: s.peerOwner, ConnectionID: s.connectionID, Family: fam, Prefix: netip.PrefixFrom(ip, bits).Masked(), PathID: pathID}
+		key := ribevents.ValidationRoute{NetworkInstance: s.instance, Peer: s.peer, PeerOwner: s.peerOwner, ConnectionID: s.connectionID, Family: fam, Prefix: netip.PrefixFrom(ip, bits).Masked(), PathID: pathID}
 		if batch.add(key, s.msgID, data[start:off]) {
 			s.changed = batch.flush() || s.changed
 		}
@@ -424,7 +436,7 @@ func (s *validationSelection) flowSpecSection(data []byte, fam family.Family, an
 			return true
 		}
 		raw := wire
-		key := ribevents.ValidationRoute{Peer: s.peer, PeerOwner: s.peerOwner, ConnectionID: s.connectionID, Family: fam}
+		key := ribevents.ValidationRoute{NetworkInstance: s.instance, Peer: s.peer, PeerOwner: s.peerOwner, ConnectionID: s.connectionID, Family: fam}
 		if addPath {
 			key.PathID = binary.BigEndian.Uint32(raw[:4])
 			raw = raw[4:]
@@ -664,14 +676,15 @@ func validationBuildWire(update *ReceivedUpdate, spans []relayAttrSpan, attrs, w
 
 // validationRetainsPath keeps the ADD-PATH identity of a pending or retained
 // route until that route leaves the receive store. A stale cache withdrawal must
-// not free the identity used by its replacement.
-func validationRetainsPath(peer netip.Addr, peerOwner, connectionID uint64, fam family.Family, pathID uint32, raw []byte) bool {
+// not free the identity used by its replacement. instance is the network instance
+// the route was received in.
+func validationRetainsPath(instance string, peer netip.Addr, peerOwner, connectionID uint64, fam family.Family, pathID uint32, raw []byte) bool {
 	if ribevents.IsFlowSpec(fam) {
 		key := ribevents.FlowSpecKey(raw)
 		if key == "" {
 			return false
 		}
-		return ribevents.RoutePresent(ribevents.ValidationRoute{Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, PathID: pathID, NLRI: key})
+		return ribevents.RoutePresent(ribevents.ValidationRoute{NetworkInstance: instance, Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, PathID: pathID, NLRI: key})
 	}
 	if !ribevents.ValidationEnabled() {
 		return false
@@ -700,6 +713,6 @@ func validationRetainsPath(peer netip.Addr, peerOwner, connectionID uint64, fam 
 		ip = netip.AddrFrom4([4]byte(addr[:4]))
 	}
 	return ribevents.RoutePresent(ribevents.ValidationRoute{
-		Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, Prefix: netip.PrefixFrom(ip, bits).Masked(), PathID: pathID,
+		NetworkInstance: instance, Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, Prefix: netip.PrefixFrom(ip, bits).Masked(), PathID: pathID,
 	})
 }

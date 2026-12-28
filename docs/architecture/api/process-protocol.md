@@ -5337,7 +5337,9 @@ classes:
 - Configured local routes (`reconcileConfiguredRoutes`).
 - Ordinary selected destinations (`OnPeerExportPolicy` to `bgp-rib`).
 - Non-selected RS/RR destinations (`request bgp adj-rib-in replay routes` plus
-  FlowSpec).
+  FlowSpec). A stored route whose source session has ended is judged too, while
+  the replaying process holds a retained source lease on that session. Without
+  the lease it is left out, and the pass goes on.
 - Non-selected, non-config-static `LocalOrigin` `bgp-rib` `ribOut` entries
   through hidden `request bgp rib reconcile-export-local <destination>
   <peer-owner> <session-id>` (`ribevents.ReconcileExportLocalCommand`).

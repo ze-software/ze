@@ -534,6 +534,12 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 				if item.replayRestore {
 					break
 				}
+				if w.offersRetained(owner) {
+					if w.leavesRetained(key, entry, owner) {
+						return false, nil
+					}
+					break
+				}
 				if w.oweAnnouncement(fam, key, entry, owner, raw) {
 					return false, nil
 				}
@@ -1094,6 +1100,40 @@ func (w *adjOutWrite) oweAnnouncement(fam family.Family, key adjOutKey, entry *a
 		w.owes[key] = w.stageAnnouncementOwe(fam, key, raw)
 	}
 	return true
+}
+
+// offersRetained reports whether this write is a policy reload's offer of a
+// route whose source session ended and which the replaying process retains
+// (relayPolicyReloadBound). A recovery election ranks routes of live sessions
+// only (unsendableSurvivor), so owing such an offer to it would lose the route.
+// leavesRetained decides instead.
+func (w *adjOutWrite) offersRetained(owner adjOutPath) bool {
+	if w.session.sentForward.relay != fwdRelayPolicyReload {
+		return false
+	}
+	return !forwardSourceCurrent(owner.source, owner.generation)
+}
+
+// leavesRetained reports whether a retained route a policy reload offers is
+// left unsent because the key has another holder: an owed record, whose election
+// answers it, another source's route, or a route of the same source's newer
+// session. With none of them no other candidate is on its way, or its own offer
+// meets this route and is elected (oweAnnouncement), so the route is written.
+// The tombstone of the route's own earlier withdrawal does not stop it.
+func (w *adjOutWrite) leavesRetained(key adjOutKey, entry *adjRIBOutRoute, owner adjOutPath) bool {
+	if key.addPath {
+		return false // Every path reaches an ADD-PATH destination.
+	}
+	if w.table.owed[key] != nil {
+		return true
+	}
+	if entry == nil {
+		return false
+	}
+	if !adjOutSameOwner(entry.owner, owner) {
+		return true
+	}
+	return adjOutOwnerSessionCurrent(entry.owner)
 }
 
 // adjOutContests reports whether owner's announcement is not the only

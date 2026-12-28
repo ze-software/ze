@@ -828,6 +828,7 @@ func (a *reactorAPIAdapter) evaluateStaleForwardWholeChain(
 		}
 		origin := fwdPathOrigin{
 			source:       fwdPathSource{sourceID: src.srcID, peerOwner: src.info.peer.sourceOwner},
+			instance:     src.info.peer.networkInstance(),
 			connectionID: batch.ReplaySource.ConnectionID,
 			messageID:    batch.ReplaySource.Message,
 		}

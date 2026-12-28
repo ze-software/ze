@@ -262,7 +262,7 @@ func (t *fwdPathIDTable) releasePath(origin fwdPathOrigin, key *fwdPathKey, peer
 	t.mu.Unlock()
 	// RoutePresent can be a remote provider. It MUST run outside the allocator
 	// lock. Its query names this mapping's captured original connection.
-	retained := validationRetainsPath(peer, mapping.origin.source.peerOwner, mapping.origin.connectionID, key.family, key.received, raw)
+	retained := validationRetainsPath(mapping.origin.instance, peer, mapping.origin.source.peerOwner, mapping.origin.connectionID, key.family, key.received, raw)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	perSource = t.byPath[origin.source]

@@ -24,6 +24,7 @@ type fwdPathSource struct {
 // The monotonic physical birth and ingress IDs already exist; no history is kept.
 type fwdPathOrigin struct {
 	source       fwdPathSource
+	instance     string // network instance of the source, whose receive store holds the route
 	connectionID uint64
 	messageID    uint64
 }
@@ -62,7 +63,7 @@ func newFwdPathOrigin(update *ReceivedUpdate) (fwdPathOrigin, error) {
 	if record.facts.source.srcID != update.WireUpdate.SourceID() {
 		return fwdPathOrigin{}, errors.New("path identifier origin: receipt belongs to another source")
 	}
-	return fwdPathOrigin{source: fwdPathSource{sourceID: record.facts.source.srcID, peerOwner: record.facts.peerOwner}, connectionID: record.facts.connectionID, messageID: messageID}, nil
+	return fwdPathOrigin{source: fwdPathSource{sourceID: record.facts.source.srcID, peerOwner: record.facts.peerOwner}, instance: record.facts.source.info.peer.networkInstance(), connectionID: record.facts.connectionID, messageID: messageID}, nil
 }
 
 // errFwdPathOriginIncomplete marks a Path Identifier rewrite that met an

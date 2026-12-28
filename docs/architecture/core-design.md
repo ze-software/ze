@@ -5158,6 +5158,15 @@ again and relayed in its new state, and a route the peer already holds is not
 sent twice. Any other refusal ends the pass as a failure, and so do the end of
 the destination's session and the deadline.
 
+A retained route is never left to an election, because an election ranks routes
+of live sessions only. The writer sends the route when no other route holds its
+prefix at the peer, its own earlier withdrawal included. It leaves the route out
+when another source, or a newer session of the same source, holds the prefix or
+when an election for it is already due. A live route offered later in the same
+pass meets the retained one, and the election replaces it.
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- offersRetained, leavesRetained -->
+<!-- test: internal/component/bgp/reactor/policy_reload_retained_election_test.go TestPolicyReloadRestoresRetainedRouteWithoutElection, TestPolicyReloadRetainedRouteYieldsToLiveSource -->
+
 When several processes replay to one peer, a route counts as replayed only after
 one of them relayed it. A route the first process leaves out is therefore
 offered to the next, which may retain its source.

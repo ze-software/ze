@@ -292,8 +292,11 @@ func (r *Reactor) reconcilePeerExportPolicyWithContext(ctx context.Context, p *P
 // established peer against its current export policy:
 //  1. Peer-configured local routes (static, default-originate, plugin routes).
 //  2. Ordinary selected destinations (reconcileSelectedExport), OR
-//  3. Non-selected / RS / RR destinations (bgp-adj-rib-in + FlowSpec replay).
+//  3. Non-selected / RS / RR destinations (bgp-adj-rib-in + FlowSpec replay),
+//     the retained routes of a source whose session has ended included.
 //  4. Non-selected, non-config-static LocalOrigin routes held in bgp-rib ribOut.
+//
+// Classes 3 and 4 are read and sent in the peer's own network instance.
 //
 // RFC 4271 Section 9.1.3: "All routes in the Loc-RIB are processed into
 // Adj-RIBs-Out according to configured policy."
@@ -370,7 +373,7 @@ func (r *Reactor) reconcilePeerExportPolicy(ctx context.Context, p *Peer, sessio
 
 // reconcileLocalRIBOutExport asks bgp-rib to replay non-selected,
 // non-config-static LocalOrigin ribOut entries for (p, session) through the
-// peer's updated export policy.
+// peer's updated export policy, in the peer's network instance.
 func (r *Reactor) reconcileLocalRIBOutExport(ctx context.Context, p *Peer, session *Session) error {
 	if r == nil {
 		return nil
@@ -395,7 +398,7 @@ func (r *Reactor) reconcileLocalRIBOutExport(ctx context.Context, p *Peer, sessi
 		textbuf.StringUint(p.sourceOwner),
 		textbuf.StringUint(session.initialReplay.Load()),
 	}
-	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx}
+	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx, Instance: p.networkInstance()}
 	response, err := r.api.Dispatcher().ForwardToPlugin(request, ribevents.ReconcileExportLocalCommand, args, "*")
 	if err != nil {
 		return err
