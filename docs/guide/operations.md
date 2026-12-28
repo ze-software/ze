@@ -160,7 +160,7 @@ commands expose decoded values, never the tree's framing bytes.
 | `ze data restore <file> full` | Offline, replace the whole tree with the artifact's keys, keeping the previous tree as `database.replaced-<stamp>` and the artifact unchanged. While a daemon owns the selected store, request verified recovery through that owner; replacement follows clean teardown. |
 | `request data backup path <absolute-file> [spare <n>] [force]` | Live backup of the daemon's store, written on the daemon's host |
 | `request data restore path <absolute-file> config [name <source-name>]` | Live config restore through the daemon: stages the artifact's config and saved IRR or firewall DNS filter inputs as the candidate, active only when the reload accepts it. Refused while a `commit confirmed` window is open. |
-| `request data restore path <absolute-file> config [name <source-name>] client <name>` | On a hub: restore the config it serves to managed client `<name>`; the hub pushes `config-changed` and does not reload |
+| `request data restore path <absolute-file> config [name <source-name>] client <name>` | The hub restores the named client's configuration and sends `config-changed` without reloading. If the configuration needs saved filter inputs, the hub refuses before staging because it can send only configuration text. See [Fleet configuration](fleet-config.md) for recovery on the client. |
 | `request data restore path <absolute-file> full` | Accept a verified complete copy for recovery after clean shutdown and successful store close; response delivery triggers the existing restart, and acceptance is distinct from completion |
 | `delete data key <key>` | Live removal of one runtime-state key (under `meta/` outside `meta/config/`) through the daemon's own store; a configuration key, a key whose granted plugin runs, and an absent key are refused |
 | `update data key <key> content <base64>` | Live write of one runtime-state key, created or replaced with the decoded bytes; `content` is at most 261,120 base64 characters (195,840 bytes, one SSH packet with the command); refused as `delete data key` refuses, and recorded with `<redacted>` for the content |
@@ -171,7 +171,7 @@ commands expose decoded values, never the tree's framing bytes.
 
 <!-- source: internal/component/config/storage/cli/main.go -- subcommandHandlers, removeKeysThroughDaemon, writeKeyThroughDaemon -->
 <!-- source: internal/component/config/storage/cli/cmd_restore.go -- cmdRestoreConfig, restoreConfig, ReadSelectedRestoreSource -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyDelete, handleDataRestore -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyDelete, handleDataRestore, restoreSelectedConfigFromSource -->
 <!-- source: internal/component/config/storage/cli/data_rpc_repair.go -- handleDataRepair -->
 <!-- source: internal/component/config/storage/cli/storage_data.go -- dataCheck -->
 <!-- source: internal/component/config/storage/cli/data_rpc_full_restore.go -- acceptFullRestore, fullRestoreLifecycleUnavailable -->

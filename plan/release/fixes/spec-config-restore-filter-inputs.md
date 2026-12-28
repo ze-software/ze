@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | blocked |
+| Status | in-progress |
 | Scope | config |
 | Subsystem | config-cli |
 | Priority | P1 |
@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | 4/4 |
 | Handoff | - |
-| Updated | 2026-12-01 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -66,7 +66,7 @@ checked the stored inputs. The wiring test below checks live enforcement.
   → Constraint: Selection must finish while the source is open. Use the candidate and its active pointer as the existing publication boundary.
 - [BGP graceful-restart permission](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission) describes the host-local restart record.
   → Constraint: A backup may contain an old marker key. The key grants no restart permission.
-- `docs/architecture/irr-owner.md` identifies who publishes and consumes enforced lists. `docs/architecture/firewall/firewall-domain-group.md`, “What earns a write”, explains why an authoritative empty answer and the original expiry matter.
+- `docs/architecture/irr-owner.md` identifies who publishes and consumes enforced lists. `docs/architecture/address-group-owner.md` covers DNS members and the firewall's use of saved group data.
   → Constraint: Use the active IRR pointer and validate the referenced object and any ASN binding. Retain DNS records per group, name and family, with their original timestamps.
 - `docs/architecture/config/transaction-protocol.md`, “Completion”, describes deferred reload acceptance. `docs/architecture/fleet-config.md`, “Protocol”, describes `config-fetch`.
   → Constraint: A live restore must participate when the config diff is empty. The managed protocol currently carries and identifies configuration text only.
@@ -79,11 +79,11 @@ checked the stored inputs. The wiring test below checks live enforcement.
 | Offline promotion and daemon candidate reload | `internal/component/config/storage/cli/cmd_restore.go`, `internal/component/config/storage/cli/data_rpc.go` | Carry the selected inputs through acceptance, preserving existing candidate, rollback and confirmed-commit protections. |
 | Private artifact publication | `internal/component/config/cli/artifact_restore.go` | The browser command shares the native restore path. Collect the complete selection while the private source is available. |
 | IRR dataset owner | `internal/plugins/irr/datasets.go`, `pkg/zefs/keys.go` | Follow the selected AS-SET's active pointer to its verified dataset, including the source's ASN-to-AS-SET binding when a filter uses a bare ASN. Consumers include BGP and the firewall. Rebuild destination subscriptions through their normal owners. |
-| Firewall domain groups | `internal/component/firewall/plugins/domain/cache.go` | Preserve the answer for each referenced group, name and family, with the timestamps its owner uses. Ordinary DNS refresh continues under the restored configuration. |
+| Firewall domain groups | `internal/plugins/addressgroup/dns_cache.go` | Preserve the answer for each referenced group, name and family, with the timestamps its owner uses. Ordinary DNS refresh continues under the restored configuration. |
 | Native reload preparation and acceptance | `internal/component/plugin/server/config_prepare.go` `RegisterConfigPreparation`, `internal/component/plugin/server/reload.go` `reloadConfig` | Preparation runs under transaction exclusion before the empty-diff return. Completion follows outer publication. Assess this seam for preparation and cleanup. |
 | Config operation journal and callbacks | `internal/component/config/transaction/orchestrator.go` `TxCoordinator.runOperationPath`, `internal/component/plugin/server/config_tx_bridge.go` `subscribeOperationApply` and `subscribeOperationRollback` | Use the existing transaction identity, operation acknowledgments and rollback journal. Enlist owners for changes to saved inputs even when the config maps match. |
 | Plugin state reads | `pkg/plugin/sdk/sdk_state.go` `StateGet`, `internal/component/plugin/server/dispatch_state.go` `opStateGet` | Keep the existing state-get transport and native key grants. Extend the dispatch with a candidate view restricted to the captured transaction and plugin connection. |
-| Managed fetch | `cmd/ze/hub/managed_server.go` `startManagedServer`, `internal/component/plugin/server/managed.go` `handleConfigFetchWithReason` | The hub reads the named client's config bytes and hashes them. Configuration delivery carries either the complete text or a text diff. |
+| Managed fetch | `cmd/ze/hub/managed_server.go` `startManagedServerWithSourceAccess`, `internal/component/managed/hub/managed.go` `handleConfigFetchWithReason` | The hub reads the named client's config bytes and hashes them. Configuration delivery carries either the complete text or a text diff. |
 | BGP input admission | `internal/component/bgp/reactor` `prepareImportInvalidation`, `Session.PauseAdmission` | Reuse the existing receive frontier, captured session checks and hold-timer reserve. Add restore-specific expiry behavior and cover new session incarnations. |
 | Firewall reconciliation | `internal/component/firewall/registry.go` `ApplyAll`, `internal/plugins/firewall/nft/backend_linux.go` `Apply` | Reuse the merged ruleset and the single nftables batch. Stage all changes to the merge and retain the previous contributions for compensation. |
 | Firewall table preparation | `internal/component/firewall/producer_verify.go` `ConfigTableBuilder`, `RegisterConfigTableBuilder` | Extend the registered builders to use the restore input view during preparation. Keep the merge and backend ownership in the firewall component. |
@@ -425,7 +425,7 @@ Review each actual writer under `ai/META-DECISIONS.md`, “Code and dependencies
 - `internal/component/bgp/plugins/filter_irr/` — prepare the selected IRR snapshot and invalidate superseded refresh results.
 - `internal/component/firewall/` — apply the candidate rules and owner sets as one verified merge.
 - `internal/component/firewall/plugins/irr/` — prepare its captured sets for the merged firewall apply.
-- `internal/component/firewall/plugins/domain/` — identify and validate saved answers for configured domain groups.
+- `internal/component/firewall/plugins/domain/` — the original DNS owner. Since `037280e58f`, `internal/plugins/addressgroup/` owns the answers for each configured name and address family.
 - `internal/plugins/firewall/nft/` — prepare and settle the merged atomic firewall transaction.
 - `test/plugin/` — exercise offline startup and live enforcement through operator restore commands.
 
@@ -463,6 +463,23 @@ Review each actual writer under `ai/META-DECISIONS.md`, “Code and dependencies
 | 15 | Inventory | N-A | Existing plugin, command and event registrations service the restore. |
 | 16 | Source anchors | Yes | Check the declarations and anchors for changed files in each phase, including the pages named in the design table. |
 | 17 | Examples | Yes | Exercise the standalone, daemon and named-client examples on the actual restore paths. |
+
+### Public Pages
+
+| Surface | Page | Restore claim checked | Phase |
+|---------|------|-----------------------|-------|
+| Feature declaration | `features/backup-and-restore.md` | Saved lists, DNS answers, rejection and both Linux enforcement cases. | `7266237fee`, `66f109b528`, closure |
+| User documentation | `docs/guide/command-reference.md` | Selected configuration recovery, refusal and remedy. | `7266237fee`, `66f109b528` |
+| User documentation | `docs/guide/configuration.md` | An IRR filter can use the group’s AS-SET when the peer omits it. | `7266237fee` |
+| User documentation | `docs/guide/firewall.md` | An authoritative empty group keeps its rule. The current address-group owner also loads saved answers on restart. | `7266237fee` |
+| User documentation | `docs/guide/config-editor.md` | Restoring from an edited artifact. | `66f109b528` |
+| User documentation | `docs/guide/fleet-config.md` | When to recover on a managed client. | `66f109b528` |
+| User documentation | `docs/guide/operations.md` | The named-client command refuses before staging when saved data is needed. | closure |
+| User documentation | `docs/guide/web-interface.md` | Editing the uploaded copy leaves the running device alone. | checked |
+| Website-only | `website/use-cases/appliance-lifecycle/index.md` | Backup and recovery examples do not promise a transfer of unrelated keys. | checked |
+| Website-only | `website/use-cases/fleet-management/index.md` | Managed updates deliver configuration text. | checked |
+| Comparison | none | Searching `docs/comparison.md`, `website/compare/bgp.md` and `website/compare/nos.md` for backup, restore, IRR and DNS found no comparison of records transferred on restore. | checked |
+| Wiki | `../wiki/editor-workflow.md`, `../wiki/command-reference.md`, `../wiki/operation.md`, `../wiki/backup-and-restore.md`, `../wiki/fleet.md` | The first two give shorter command descriptions. Operation links to backup and restore. The backup and fleet pages already cover saved inputs and refusal. | wiki sync |
 
 ## Design presentation
 
@@ -576,6 +593,13 @@ before staging while managed delivery carries only configuration text.
 
 ## Review Gate
 
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/config-restore-filter-inputs-01a2be35-dc2e-7e23-a840-6c156c2b4f21.md` |
+| `./le spec review check` | `review_gate: OK (122 code files, clean, hashes match)` covering 109 present files and 13 paths removed with the old DNS owner. |
+| Rounds | 2 in the resumed independent review |
+| Reviewer lenses used | Wiring, access grants and validation, concurrency, interruption recovery, design decisions, source anchors, test coverage and Go style. |
+
 The independent review led to the firewall writer admission, known-empty DNS
 lifecycle and rename recovery changes above. An independent Antigravity
 reviewer recorded `approve` for design digest `54232f1f6a37` after verifying
@@ -583,7 +607,70 @@ the derived decisions, the cited facts and the three departures. Thomas
 approved that digest from his terminal on 2026-12-01. The implementation
 reached phase 4 and entered independent closure review.
 
-### Independent closure review
+### Run 1
+
+The resumed review traced the committed restore changes to the current
+owners. It found one BLOCKER, restore-1 (AC-2 and AC-3). After the DNS owner
+moved, the firewall selected the aggregate group but
+`selectAddressGroupRestoreInputs` returned early for groups without countries.
+`adoptRestoredState` reopened destination records. An outage could then
+replace the recovered addresses with stale answers or lose their original
+expiry. The restore owner must validate and capture each required family.
+
+- [workaround] Reconstruct answers from the aggregate. That loses per-name
+  expiry and cannot distinguish a missing answer from a known empty one.
+- [source] Use the address-group owner's native DNS records at selection.
+  `TestOfflineRestoreDNSAnswers` reproduced the old A and missing AAAA.
+  `TestOfflineRestoreDNSRefusal` accepted all four invalid sources before
+  the fix. Both symptoms escaped the aggregate-only QEMU check.
+
+The review followed `viewRestoreSource` through the locked descriptor and
+`ReadSelectedRestoreSource` through the detached parser. No helper named
+in the backup runs. `RestoreInputCapture.Keep` checks native key grants,
+size and duplicate values. `readFilterRestoreView` checks transaction,
+process, connection and original grant. The installed version, target
+identity and ordered firewall receipt govern recovery. The backup cannot
+grant restart permission. An uncertain write retains the intent and the
+admission fence, and managed refusal precedes candidate publication.
+
+### Run 2
+
+Re-read the current selector and consumer together with the repair. The
+firewall checks the saved pointer's group, source and dataset. Storage runs
+`WhenSelected` callbacks after all selectors under the same lock. The owner
+retains the original answers through `captureDNSAnswers`, including expiry
+and failure state, and refuses missing or malformed answers before staging.
+A second reference to the pointer cannot trigger a second callback pass.
+Unused groups and obsolete names have no selection.
+
+`prepareRestoreAddressGroupInputs` checks the native records before writing
+them. The scoped view exposes the captured records under existing grants.
+After acceptance `adoptRestoredState` loads the published answers and
+rearms refresh. Private upload and managed-client tests now seed the same
+records and check their presence and absence respectively.
+
+The style pass covered the changed Go sources, including the new selection
+callback. No new peer-reachable panic or remaining style issue was found.
+The review also checked parser and storage boundaries, lifetime and grant
+checks, equal-text reload, writer admission, kernel recovery, registration,
+documentation and the three approved departures.
+
+Run 2 resolved restore-1 in `52b477feed`. The independent verdict is
+CLEAN with 0 BLOCKER and 0 ISSUE.
+
+### Findings fixed
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| restore-1 | BLOCKER | Restored groups could reopen stale DNS answers. | `internal/plugins/addressgroup/restore_inputs.go`, `selectAddressGroupRestoreInputs` | Capture each selected DNS name and family under the address-group owner's grant before closing the backup. |
+
+### Fixes applied
+
+The DNS repair and its regression cases address restore-1 at source.
+The operations guide and feature declaration now cover the refusal and
+enforcement tests. The audit records the original and current DNS owners.
+
+### Earlier implementation evidence
 
 Both promoted QEMU cases completed 80 of 80 runs. A replay passed both
 promoted cases and the three existing standalone, live and managed restore
@@ -620,6 +707,31 @@ restore exception in its binding decisions and accompanying description.
 The native design check passed after that document change.
 
 ## Implementation Summary
+
+### Current verification
+
+In the eleven-package native run, ten packages passed, including storage,
+the command and private artifact adapters, address groups, both IRR
+consumers, the IRR publisher, firewall, the plugin server and ZeFS.
+`TestOfflineRestoreDNSAnswers` passed for the outage and known-empty
+cases. `TestOfflineRestoreDNSRefusal` rejected missing, malformed,
+uninitialized and wrong-family records without changing the target.
+
+The hub package's `TestRollbackReloadRestoresInstalledListenerCertificate`
+also matched the broad test pattern and failed. It exercises ordinary
+listener certificate rollback without a restore selection. The failure
+was recorded on 2026-12-27 before the DNS change.
+
+The focused hub `FilterRestore` cases passed, as did the additional DNS
+and empty-set tests in address groups and firewall. The live Linux guest
+passed `data-restore-config-filter-inputs-live` on the original connection.
+The Linux guest also passed `data-restore-config-filter-inputs-offline`
+after the repair. Both the fresh and conflicting targets enforced the
+source policy with the authorities offline. Each guest ran its selected
+case with no skips. The feature check listed no refusal for
+`features/backup-and-restore.md`.
+The DNS repair in `52b477feed` compiled 72 packages and passed scoped lint
+for the four changed packages.
 
 ### What Was Implemented
 
@@ -667,6 +779,25 @@ domain tests passed in `job-unit-pkg-3fbfdc71.log`. The DNS test for a lost
 warning acknowledgment passed in `job-unit-pkg-7c9996d8.log`, and independent
 review found no remaining issue in that fix.
 
+The resumed documentation review traced each Public Pages row above to its
+producer. The closure changes the managed-client entry in the operations
+guide and renews the feature's documentation review. `./le doc check all`
+reported unrelated data-plane reference drift, a `show fleet device`
+catalog mismatch, a missing `listen_override.go` source anchor and two
+unresolved journal captures. The restore edits had no reported failure.
+The prechecks reported 25 unrelated findings in `./le repo check` and
+five editor test findings in `./le test weakened check base origin/main`.
+`./le rfc check` reported 314 violations elsewhere. The restore commits
+change no RFC stem or tagged protocol requirement.
+
+### Deviations from Plan
+
+The DNS owner moved from the firewall to policy address groups after the
+original implementation. The current owner must restore both the aggregate
+dataset and the records it needs at the next refresh. The managed fetch
+service also moved to `internal/component/managed/hub/`. Its text-only
+contract and the approved recovery boundary are unchanged.
+
 ## Mistake Log
 
 | Kind | What happened | What was true instead | How discovered | Action |
@@ -674,6 +805,70 @@ review found no remaining issue in that fix.
 | approach | The selected source used the inherited check and reopen sequence. | The canonical name could change before the selected bytes were read. | Independent tracing of `viewRestoreSource` and `CheckArtifact`. | Check and read the descriptor acquired under the shared lock. Both replacement orderings passed. |
 | approach | The forced backup writer staged the new image but moved the old name away first. | A failed final rename could leave the canonical backup absent. | `TestCreateBlobPopulatedKeepsBackupWhenPublicationFails` reproduced the missing name in `job-unit-pkg-c5d9171e.log`. | Archive the predecessor separately and rename directly over the canonical name. The failure and success tests passed. |
 | approach | The detached-restore exception was described without updating the plugin system's binding decision. | The previous decision still read as applying to every detached parser. | Independent comparison with the approved departure row. | Record the exception in the rule and decision rows. The native design check passed. |
+| approach | The owner migration kept aggregate group selection but lost per-name DNS selection. | A restored set can look correct until refresh reopens stale destination records. | Traced selection into `dnsStore.open` and reproduced the loss with independent stores. | Check the records after restore and refuse incomplete sources before publication. |
+| approach | The operations table promised a client push without qualifying the input requirement. | `restoreSelectedConfigFromSource` refuses a client restore that needs saved filter inputs. | Compared the named-client handler with the guide. | Added the refusal and client recovery link and listed both real enforcement cases in the feature declaration. |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Enforce the saved route filter offline | Done | `internal/component/resolve/irr/store/restore.go:70` | `Capture` follows the active dataset and bare-ASN binding. |
+| Restore the firewall's answers | Done | `internal/plugins/addressgroup/restore_inputs.go:150` | `captureDNSAnswers` retains both families for selected groups only. |
+| Keep identity and restart permission local | Done | `internal/component/config/storage/restore_inputs.go:198` | `Keep` admits native records scoped by owner grant. No route or session import occurs. |
+
+### Acceptance Criteria
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/test/fixture/storage_restore_filters.go:398` | `routes` tests both decisions on the wire. `restoreFilterIRRSets` reads the installed sets. |
+| AC-2 | Done | `internal/component/config/storage/cli/filter_restore_test.go:85` | Check both exact records, outage and known empty, against a conflicting destination. |
+| AC-3 | Done | `internal/component/config/storage/cli/filter_restore_test.go:123` | Each refusal names the reference and preserves the complete destination snapshot. |
+| AC-4 | Done | `internal/component/config/storage/cli/filter_restore_test.go:153` | The independent target keeps its unrelated values and excludes the legacy restart marker. |
+| AC-5 | Done | `cmd/ze/hub/filter_restore.go:298` | `cutover` holds imports through the firewall switch. Recovery follows the active version. |
+| AC-6 | Done | `internal/component/config/storage/cli/data_rpc.go:241` | The daemon accepts path and private selections, and checks client delivery before staging. |
+| AC-7 | Done | `internal/component/config/storage/cli/filter_restore_test.go:245` | Unambiguous legacy IRR, mirror-only configuration and ordinary refresh have independent controls. |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Selection and isolation | Done | `internal/component/config/storage/cli/filter_restore_test.go:197` | Missing binding, dangling pointer, wrong digest and target sentinels. |
+| Admission, recovery and retry | Done | `internal/component/config/storage/cli/filter_restore_test.go:287` | `TestOfflineRestoreResumesAfterInputPublicationFailure` covers retry. Also `TestRestoreConfigRefusesCandidate`, `TestRestoreConfigRefusedDuringConfirmWindow` and `TestRestoreConfigRejectedLeavesPointers`. |
+| Two-store enforcement | Done | `internal/test/fixture/storage_restore_filters.go:57` | Both promoted cases use real data and turn the authorities off. |
+| Negative answers | Done | `internal/plugins/addressgroup/live_restore_test.go:668` | `TestLiveRestorePreservesCompleteAuthoritativeNegativeDNS` and the new offline selection tests exercise distinct stages. |
+| Competing writer | Done | `internal/component/firewall/restore_test.go:39` | Writer held while the receipt is uncertain. Deferred reconciliation includes new registrations. |
+| Kernel refusal and lost acknowledgement | Done | `internal/plugins/firewall/nft/restore_kernel_linux_test.go:26` | Real kernel and ordered-submission controls distinguish a rejected batch from a lost reply. |
+| Adapters and marker | Done | `internal/component/config/artifact/import_restore_rpc_test.go:216`, `internal/component/config/storage/cli/data_rpc_test.go:557` | Private source release, client isolation and the separate legacy-marker assertion in the offline case. |
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/config/storage/restore.go:84` | Done | One checked descriptor through selection. |
+| `internal/component/config/storage/cli/cmd_restore.go:281` | Done | Detached parser. |
+| `internal/component/config/cli/artifact_restore.go:19` | Done | Private selection. |
+| `internal/component/config/transaction/filter_restore_snapshot.go:67` | Done | Private preparation. |
+| `internal/component/plugin/server/restore_state.go:73` | Done | Grant and participant checks. |
+| `cmd/ze/hub/filter_restore.go:143` | Done | Bind live owners and stage recovery. |
+| `pkg/zefs/lock.go:79` | Done | Atomic stopped-image publication. |
+| `internal/component/resolve/irr/store/restore.go:70` | Done | Shared codec. |
+| `internal/plugins/irr/restore_inputs.go:19` | Done | Destination generations. |
+| `internal/component/bgp/plugin/register.go:795` | Done | Enlist replacement owners. |
+| `internal/component/bgp/reactor/restore_admission.go:32` | Done | Hold affected imports. |
+| `internal/component/bgp/plugins/filter_irr/restore_inputs.go:19` | Done | Effective references. |
+| `internal/component/firewall/restore.go:208` | Done | Prepare the full merge. |
+| `internal/component/firewall/plugins/irr/restore_inputs.go:15` | Done | Enforced AS-SETs. |
+| `internal/plugins/addressgroup/restore_inputs.go:25` | Changed | `selectAddressGroupRestoreInputs` replaces the historical firewall domain owner. `internal/component/firewall/sourced_restore.go` selects the referenced pointer. |
+| `internal/plugins/firewall/nft/restore_linux.go:222` | Done | Ordered batch and receipt. |
+| `test/plugin/data-restore-config-filter-inputs-live.ci:1` and the offline case | Done | Read the kernel and exercise BGP import. |
+
+### Audit Summary
+
+The 34 rows cover three requirements, seven acceptance criteria, seven
+test groups and seventeen subsystem entries. Of these, 33 are done and
+one changed owner. No item is partial or skipped.
 
 ## Goal Validation
 
@@ -685,29 +880,85 @@ review found no remaining issue in that fix.
 | Restore only the selected configuration and its inputs. | Native restore command and Linux guest | `TestOfflineRestorePublishesSelectedFilterInputs` retained target data and confirmed source identity and legacy restart permission were absent on the target. The Linux guest retained the independently seeded target sentinel. |
 | Select the source's active saved records and let ordinary refresh resume. | Native component tests | `TestBGPIRRBackupSelectsSavedPointerBeforeConsumerNotice` selected the newer saved pointer while the source consumer still enforced its older copy. `TestDomainLiveRestoreResumesRefreshWhenAuthorityReturns` preserved both saved families during an outage, then replaced the stored answers and applied both new sets. Both passed in `job-unit-pkg-89a4350b.log`. `TestIRRLiveRestoreResumesRefreshWhenAuthorityReturns` drove the ordinary worker after accepted completion and saw the restored prefixes through an outage, followed by the new native generation and its exact publication notice. It passed in `job-unit-pkg-60bb2bb9.log`. |
 
-## Blocker
+## Work Not Done
 
-The BGP engine doctor spec names this restore spec twice in its approved
-**Design documents** table, in the two rows covering saved inputs and live
-config-only activation. It also links here in its full-store recovery notes.
-The original approved **Task** links back to the doctor spec, so either
-deletion would leave an active citation to a missing file. The unrelated
-missing login-identity spec citation is already reported by the
-repository-wide check.
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
 
-`DesignDigest` and `carryChanges` in `internal/le/spec/design` bind the Task
-and the table's verdict rationale. `specClosed` in
-`internal/le/commit/specmechanisms.go` accepts a closed citation only after
-`ClosedIn` can verify the deletion in history. Closure's first commit needs
-the live citations repaired before its second commit deletes the spec.
+## Pre-Commit Verification
 
-Thomas approved digest `6f0d311bc654` after independent review. The Task now
-links to the durable
-[BGP graceful-restart permission](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission)
-section. Commit `87fc1f8dfc` records that approval. Commit `aff2719551` also
-repointed both storage architecture decision sources to the original approval.
+### Files Exist (ls)
 
-The BGP doctor spec still waits on the approved route-server grant reference
-in the BGP plugins spec's AC-16. The durable citation belongs at the
-route-server attachment row under [BGP problems the supplied configuration alone shows](../../../docs/architecture/doctor-and-health-checks.md#bgp-problems-the-supplied-configuration-alone-shows).
-Once the BGP doctor spec closes, its references to this restore spec are gone.
+The listing groups the added files by directory, with the standalone, live
+and managed controls alongside the promoted cases. The five files originally
+added under the retired domain plugin were removed in `037280e58f`.
+Their replacement lives under `internal/plugins/addressgroup/`.
+
+| File directory | Exists | Evidence from `ls -1` |
+|----------------|--------|-----------------------|
+| `cmd/ze/hub/` | Yes | `filter_restore.go`, `filter_restore_test.go`, `register_restore_doctor.go`, `restore_doctor_test.go` |
+| `internal/component/bgp/plugins/filter_irr/` | Yes | `live_restore.go`, `live_restore_test.go`, `restore_config_test.go`, `restore_inputs.go` |
+| `internal/component/bgp/reactor/` | Yes | `restore_admission.go`, `restore_admission_test.go` |
+| `internal/component/config/storage/` | Yes | `blob_replace.go`, `restore_inputs.go`, `restore_live.go`, `restore_live_test.go`, `restore_manifest.go`, `restore_publication.go` |
+| `internal/component/config/storage/cli/` | Yes | `filter_restore_test.go` |
+| `internal/component/config/transaction/` | Yes | `filter_restore.go`, `filter_restore_owner.go`, `filter_restore_snapshot.go` |
+| `internal/component/firewall/plugins/irr/` | Yes | `live_restore.go`, `live_restore_test.go`, `restore_inputs.go` |
+| `internal/component/firewall/` | Yes | `restore.go`, `restore_test.go` |
+| `internal/component/plugin/server/` | Yes | `restore_reload.go`, `restore_reload_test.go`, `restore_state.go`, `restore_state_test.go`, `restore_state_write.go`, `restore_state_write_test.go` |
+| `internal/component/resolve/irr/store/` | Yes | `restore.go` |
+| `internal/plugins/firewall/nft/` | Yes | `restore_batch_linux_test.go`, `restore_kernel_linux_test.go`, `restore_linux.go` |
+| `internal/plugins/irr/` | Yes | `live_restore.go`, `live_restore_test.go`, `restore_inputs.go` |
+| `internal/test/fixture/` | Yes | `register_storage_restore_filters.go`, `storage_restore_filters.go` |
+| `pkg/zefs/` | Yes | `publication_restore_test.go`, `restore_view.go` |
+| `test/managed/` | Yes | `data-restore-client-live.ci` |
+| `test/plugin/` | Yes | `data-restore-config-filter-inputs-live.ci`, `data-restore-config-filter-inputs-offline.ci`, `data-restore-config-live.ci`, `data-restore-config.ci` |
+| `website/changes/fragments/` | Yes | `config-restore-filter-inputs.md` |
+
+### AC Verified (grep/test)
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Effective saved list | `selectIRRRestoreInputs` reaches `RestoreReader.Capture` for each effective reference. `TestBGPIRRLiveRestoreFollowsSavedBareASNBinding` exercises the saved binding. |
+| AC-2 | Preserve both families and original times | `captureDNSAnswers` iterates `group.DNSNames` and `dnsFamilies`, decodes each answer and calls `capture.Keep(key, raw)`. `TestInvertedStoredGroup` checks both empty sets even under inversion. |
+| AC-3 | Validate before staging | `viewRestoreSource` calls selection under the artifact lock. `TestOfflineRestoreDNSRefusal` compares the entire target snapshot after four bad sources. |
+| AC-4 | Destination isolation | `prepareRestoreNativeInputs` requires one writer per selected key and checks `PluginKeyWritable`. The guest checks `restoreFilterSentinel` after restore. |
+| AC-5 | Equal text and retries | `ReloadConfigWithFilterRestore` enlists owners, `settleCore` releases the writer before retiring the intent and `RecoverConfigFilterRestoreBeforeStart` resolves the installed version. `TestFilterRestoreRecoveryWaitsForTimedOutPublisher` and `TestLiveFilterRestoreOldStampInvokesOnlyItsKernelRecovery` distinguish uncertain from rejected publication. |
+| AC-6 | Four restore paths | `restoreConfig` and `artifactRestoreConfig` use the same selection as the daemon. `restoreSelectedConfigFromSource` checks for saved inputs before writing a client candidate. |
+| AC-7 | Complete backups and seeds | `TestRestoreConfigFromMirror` checks a seed. `TestLiveRestoreResumesRefreshWhenAuthorityReturns` observes both new families. `TestIRRLiveRestoreResumesRefreshWhenAuthorityReturns` checks the new generation and notice. |
+
+### Wiring Verified (end-to-end)
+
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze data restore … config` | `test/plugin/data-restore-config-filter-inputs-offline.ci` | The fixture's `offlineRestore` starts fresh and conflicting stores offline, checks wire decisions and reads back DNS and IRR sets. |
+| `request data restore … config` | `test/plugin/data-restore-config-filter-inputs-live.ci` | `liveRestore` keeps the original connection. `routes` and `restoreFilterCheckReceipt` test admission and installed policy after equal-text publication. |
+| Private token | Native `TestArtifactRestoreCarriesFilterInputs` | The test releases the private source, then reads the installed dataset and both answer records. |
+| Managed target | `test/managed/data-restore-client-live.ci` | The fixture waits for a real client to apply the text. `TestManagedRestoreRequiresFilterInputDelivery` separately verifies refusal and isolation for an input-bearing selection. |
+
+### Assumptions Resolved
+
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `RestoreReader.Capture` and `decodeSavedAnswer` read existing native records. The offline guest loads independent target stores. |
+| A-2 | confirmed | `startManagedServerWithSourceAccess` reads the client file. `handleConfigFetchWithReason` uses a text hash and sends a full file or a diff. |
+| A-3 | confirmed | `ReadKey` takes a per-access mutex. `selectRestorePublication` establishes an active stamp and `recoverRestoreIntent` settles native keys for that stamp. |
+| A-4 | confirmed | `TestBGPIRRBackupSelectsSavedPointerBeforeConsumerNotice` selects the saved generation while the consumer still has the old copy. |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature, guide, command examples and CLI | `ReadSelectedRestoreSource`, `artifactRestoreConfig`, `restoreSelectedConfigFromSource` and `stageLiveFilterRestore` match the Public Pages entries and command examples. | Yes, `7266237fee`, `66f109b528` and closure |
+| API and plugin protocol | `docs/architecture/api/commands.md` and `process-protocol.md` describe `ReloadConfigWithFilterRestore` and `readFilterRestoreView`. | Yes, `66f109b528` |
+| Storage and transaction | `restore_publication.go`, `restore_state.go` and `filter_restore.go` match the publication, scoped views and settlement in storage-backends, plugin-system and transaction-protocol. | Yes, `7266237fee`, `66f109b528` and the DNS repair |
+| IRR, DNS, firewall and fleet | `Capture`, `captureDNSAnswers`, `TableRestore.Prepare`, `stageNftRestoreBatchInPlace` and `handleConfigFetchWithReason` match the IRR owner, address-group owner, table ownership and fleet pages. | Yes, `7266237fee`, `66f109b528` and the DNS repair |
+| Departures and anchors | The storage, plugin-system and former domain pages recorded the departures. The address-group page now explains the replacement owner. `checkFilterRestoreOnDisk` and `checkFilterRestoreRuntime` report retained intent. | Yes, `7266237fee`, `30ec80fe6f`, `66f109b528` and the DNS repair |
+| Syntax, plugin guide, inventory, metrics, wire, RFC, route metadata and test infrastructure | `git log --name-only --grep='^Spec-work: config-restore-filter-inputs$'` shows no YANG, protocol schema, route format, standards or harness changes. Existing operator commands and process transports carry the new semantics. Registration adds private selection hooks and fixtures. | No new public syntax, counters, runtime dependency or protocol obligation |
+| Comparison | `rg -i 'restore|backup|irr|dns' docs/comparison.md website/compare/{bgp,nos}.md` found no claim about the records transferred with a selected configuration. | No comparison edit |
+
+## Resolved citation dependency
+
+Thomas approved digest `6f0d311bc654` in `80409d3ba5`. The Task points to
+the permanent [BGP graceful-restart permission](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission)
+section. The BGP engine doctor spec closed in `49c2b1bbc1` after its
+references moved to permanent documentation.

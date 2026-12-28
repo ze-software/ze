@@ -2,6 +2,9 @@
 spec: config-restore-filter-inputs
 topic: Storage
 feature: backup-and-restore
+pages: docs/guide/command-reference.md, docs/guide/config-editor.md, docs/guide/configuration.md, docs/guide/firewall.md, docs/guide/fleet-config.md, docs/guide/operations.md
+compare: none: The routing and NOS comparison pages do not compare the filter records included in a configuration restore.
+checked: docs/guide/web-interface.md, website/use-cases/appliance-lifecycle/index.md, website/use-cases/fleet-management/index.md
 found-by: review
 ---
 

@@ -11,9 +11,9 @@
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/storage/cli, internal/component/config/storage/backup.go, internal/plugins/init, internal/component/web/backup_workspace.go, internal/component/config/storage/artifact_workspace.go |
-| Real-path tests | test/plugin/data-backup.ci, test/plugin/data-backup-live.ci, test/plugin/data-backup-refused-live.ci, test/plugin/data-restore-config.ci, test/plugin/data-restore-config-live.ci, test/plugin/data-restore-full.ci, test/plugin/data-restore-full-refused-live.ci, test/plugin/data-restore-full-resume.ci, test/managed/data-restore-client-live.ci, test/plugin/data-rm-live.ci, test/plugin/data-rm-refused-live.ci, test/plugin/data-write-live.ci, test/plugin/data-import-existing.ci, test/plugin/data-import-live.ci, test/plugin/config-import-live.ci, test/plugin/data-repair-live.ci, test/plugin/data-check-live.ci, test/plugin/data-authz-read-only.ci, test/plugin/ddos-flowspec-removed-section-orphan-cleared.ci |
+| Real-path tests | test/plugin/data-backup.ci, test/plugin/data-backup-live.ci, test/plugin/data-backup-refused-live.ci, test/plugin/data-restore-config.ci, test/plugin/data-restore-config-live.ci, test/plugin/data-restore-config-filter-inputs-offline.ci, test/plugin/data-restore-config-filter-inputs-live.ci, test/plugin/data-restore-full.ci, test/plugin/data-restore-full-refused-live.ci, test/plugin/data-restore-full-resume.ci, test/managed/data-restore-client-live.ci, test/plugin/data-rm-live.ci, test/plugin/data-rm-refused-live.ci, test/plugin/data-write-live.ci, test/plugin/data-import-existing.ci, test/plugin/data-import-live.ci, test/plugin/config-import-live.ci, test/plugin/data-repair-live.ci, test/plugin/data-check-live.ci, test/plugin/data-authz-read-only.ci, test/plugin/ddos-flowspec-removed-section-orphan-cleared.ci |
 | Docs | docs/guide/command-reference.md, docs/guide/web-interface.md, docs/guide/config-editor.md |
-| Doc review | 2026-11-29: The command reference follows `cmdRestoreFullThrough` and `acceptFullRestore` from a busy store to the daemon’s staging receipt and later shutdown recovery. The web and editor guides match the explicit artifact workspace used by `PublishArtifactConfig`. |
+| Doc review | 2026-12-28: The command reference and editor guide follow `ReadSelectedRestoreSource` and `restoreSelectedConfigFromSource` through local restore and managed-client refusal. The web guide distinguishes editing an uploaded backup from applying a configuration to a running daemon. |
 | Defect review | 2026-11-28: the 2026-10-08 identity-default-hides-a-mapping row is fixed: init resolves the active name with resolve.DefaultConfig after storing the instance name. `spec-fixit-selector-narrows-through-a-pipe` moved `show data cat` to `show data cat \| limit key <key>`. |
 
 ## Description
@@ -24,15 +24,16 @@ A configuration restore includes the saved IRR prefix lists and firewall DNS
 answers referenced by the selected configuration. The destination can use those
 inputs while the authorities are unavailable. Ze refuses before the destination
 changes if a required record is missing or invalid.
+<!-- source: internal/component/config/storage/restore.go -- ReadRestoreSourceWithInputs -->
+<!-- source: internal/component/config/storage/restore_publication.go -- RestoreSelectedConfig -->
 
 On a running daemon, a backup path or a private artifact token supplies the same
 selection. Ze holds affected BGP route evaluations while the firewall switches
 its rules and sets. A config-only restore still uses the normal reload.
 Managed delivery carries only configuration text, so a hub refuses a restore
 for a named client that requires saved filter inputs.
-<!-- source: internal/component/config/storage/restore.go -- ReadRestoreSourceWithInputs -->
-<!-- source: internal/component/config/storage/restore_publication.go -- RestoreSelectedConfig -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreSelectedConfigFromSource -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- restoreSelectedConfigFromSource -->
+<!-- source: cmd/ze/hub/filter_restore.go -- cutover, settleCore -->
 <!-- source: internal/component/config/cli/artifact_restore.go -- artifactRestoreConfig -->
 
 The authenticated [offline backup workspace](../docs/guide/web-interface.md#offline-backup-workspace)
