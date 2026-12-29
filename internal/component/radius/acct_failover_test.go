@@ -188,6 +188,7 @@ func TestAccountingMonitorTracksSilentServerAndRecoversAfterCooldown(t *testing.
 		require.Equal(t, []string{second.addr, first.addr}, accountingOrder(client))
 
 		// Advance past cooldown: monitor returns server to eligible without any Access-Request.
+		require.True(t, clock.AwaitTimers(1, downTestWait), "cooldown timer is armed")
 		clock.Add(aaa.ServerCheckInterval + time.Millisecond)
 		require.Eventually(t, func() bool {
 			return len(accountingOrder(client)) == 2 && accountingOrder(client)[0] == first.addr
@@ -203,6 +204,7 @@ func TestAccountingMonitorTracksSilentServerAndRecoversAfterCooldown(t *testing.
 		require.Equal(t, uint8(CodeAccountingResp), resp.Code)
 		require.Equal(t, []string{second.addr, first.addr}, accountingOrder(client))
 
+		require.True(t, clock.AwaitTimers(1, downTestWait), "second cooldown timer is armed")
 		closed := make(chan error, 1)
 		go func() { closed <- client.Close() }()
 		select {
