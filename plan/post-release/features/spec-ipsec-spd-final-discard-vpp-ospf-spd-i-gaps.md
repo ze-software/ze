@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Subsystem | ipsec |
 | Release reason | `spec-ipsec-spd-final-discard-vpp-ospf` (`696a90b448`) closed `RFC4301-4.4.1-3` whole across Linux XFRM, VPP bound-WAN SPD, and OSPFv3 RFC 4552 manual-key SPDs and closed both VPP and OSPFv3 gaps in `RFC4301-5.2-1` and `RFC4301-5.2-9`. Both rows keep a `{gap}` for three windows. Only the start-up window is this spec's: under ruling 5c, a start goes on when the dataplane refuses the final entry. The two VPP windows are open in `spec-ipsec-vpp-final-entry-before-bind`. This work belongs after the first release, alongside IPsec's post-release conformance work. |
-| RFC gaps | RFC4301-5.2-1, RFC4301-5.2-9 |
+| RFC gaps | RFC4301-5-1, RFC4301-5.2-1, RFC4301-5.2-9 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
@@ -315,9 +315,9 @@ No wire format changes. The retry sends the XFRM requests the start already send
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Installing an accepted final entry again changes nothing | `xfrm_linux.go` `InstallPolicy` upserts; `ApplyForwardDefault` keeps its lease | A retry would disturb entries in force | `TestFinalEntryRetryInstallsAgainstTheKernel` | unvalidated |
-| A-2 | A Linux thread without the effective `CAP_NET_ADMIN` has its XFRM policy install refused with EPERM | The drop and the raise on one thread rest on the two Facts rows of `system-architecture.md`, and `dropResourceCapability` (`internal/core/projquota/quota_integration_linux_test.go`) already drops a capability that way. That the kernel checks the calling thread at each XFRM request is recalled, not read | The Linux proof needs another refusal | The same test settles it: it fails unless the start is refused with EPERM before the capability is raised again | unvalidated |
-| A-3 | The apply's kick always reaches the worker after the first apply | `applyConfigLocked` kicks last, and a full slot holds an equal trigger | The timer would not be armed | `TestFinalEntryRetriedAfterStart`, through the worker | unvalidated |
+| A-1 | Installing an accepted final entry again changes nothing | `xfrm_linux.go` `InstallPolicy` upserts; `ApplyForwardDefault` keeps its lease | A retry would disturb entries in force | `TestFinalEntryRetryInstallsAgainstTheKernel` | confirmed |
+| A-2 | A Linux thread without the effective `CAP_NET_ADMIN` has its XFRM policy install refused with EPERM | The drop and the raise on one thread rest on the two Facts rows of `system-architecture.md`, and `dropResourceCapability` (`internal/core/projquota/quota_integration_linux_test.go`) already drops a capability that way. That the kernel checks the calling thread at each XFRM request is recalled, not read | The Linux proof needs another refusal | The same test settles it: it fails unless the start is refused with EPERM before the capability is raised again | confirmed |
+| A-3 | The apply's kick always reaches the worker after the first apply | `applyConfigLocked` kicks last, and a full slot holds an equal trigger | The timer would not be armed | `TestFinalEntryRetriedAfterStart`, through the worker | confirmed |
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
@@ -653,3 +653,230 @@ The enforcing comments on `installUnmatchedEntries` and `placeXFRMInterfaceEntri
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+
+Commit `9a67a64046` holds the code, unit tests, pages, RFC rows and verdicts. Commit `9fc678f1a8` holds the functional test. The gap text of `RFC4301-5.2-1` and `RFC4301-5.2-9` first landed in `0744650221`, before the code it described.
+
+- The address worker owns one more timer (`finalEntryTimer`, `final_entry_retry.go`; `addressWorker.run`, `dynamic_wan.go`). It arms while `finalEntryRetryDue` finds a refusal on a backend with a node-wide SPD.
+- One pass (`retryRefusedFinalEntries`) holds `applyMu`. It tries the node-wide final entry, then the refused operator entries, then the final entries of the recorded XFRM interfaces.
+- The pass holds a DISCARD back while a running operator entry is missing with no record (`missingRunningEntry`, `unmatchedHeldRefusal`).
+- An interface refusal is recorded from an address event too, and leaves the record only by the record rules (`placeXFRMInterfaceFinalEntries`, `forgetUnboundXFRMInterfaces`).
+- One cause makes one line (`recordUnmatchedRefusal`, `recordInterfaceCatchAllRefusals`, `sameSPDRefusalCause`, `readBoundXFRMInterface`).
+- A kernel that answers "no XFRM" to an operator entry refuses it as any other answer does (`installEachSPDPolicy`, `reconcileSPDPolicies`). `spdPlatformUnavailable` is deleted.
+- A test-only backend, `recording-final-entry-refused-once`, refuses each inbound final entry once.
+
+### Bugs Found/Fixed
+
+| Defect | Test that covers it |
+|--------|---------------------|
+| An interface that could not be read lost its record, so its finding went while the entry was missing | `TestUnreadInterfaceKeepsItsFinalEntryFinding`, "unreadable" |
+| A commit refused later in its apply deleted the record of an interface it unbinds | The same test, "refused commit" |
+| "No XFRM" recorded an operator entry as installed, so a later DISCARD could cut the operator off | `TestStartWithoutXFRMRecordsEachOperatorEntry` |
+| An operator bypass refused once more after the DISCARD went in was not tried again (first version of this work) | `TestRefusedOperatorEntryRetriedUnderTheDiscard` |
+
+### Documentation Updates
+
+- Landed in `9a67a64046`, with their source anchors: `docs/guide/ipsec.md`, `docs/architecture/ike/ipsec-7-ikev2-engine.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/doctor-and-health-checks.md`.
+- Added at closure: the `Doc review` of `features/ikev2-engine.md`, and the news fragment.
+- `docs/guide/ipsec.md` is the one published page this work made wrong. `./le doc pages list spec ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` ties no website-only or comparison page to the change. Its other owed pages belong to the address group feature, whose behavior did not change.
+- Searched `docs/`, `website/`, `features/` and the wiki for `catch-all`, `unmatched discard`, `final entry` and `ipsec-spd-install`. `docs/guide/vpp.md` stays right: it states the install on VPP and names no retry.
+- Behind until the next wiki sync: `../wiki/ipsec.md`.
+
+### Deviations from Plan
+
+- None from the approved design. AC-14 and AC-15 were added while implementing, and the design was judged again with them (digest `e07ae22483dd`).
+- `adff5491e7` carries this spec's `Spec-work:` trailer and shortens one help text in `internal/le/commit/actions.go`. It lies outside `## Subsystems changed`. It was needed because `le` did not start.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | The first version tried a refused operator entry once, after the final entry went in | A bypass refused again under a DISCARD in force cuts the operator off until a restart | Independent code review | AC-14 |
+| assumption | "No XFRM" was read as "nothing to do" for an operator entry | The start then recorded as installed an entry the kernel did not hold | Check of the lockout case while implementing | AC-15 |
+| approach | The gap text landed before the code it cites | `0744650221` cited a retry that was not committed until `9a67a64046` | Reading HEAD | Code committed next |
+| approach | The body of `9a67a64046` says that `ipsec-start-holds-peer-without-local-address`, run alone, "times out the same way" on main | See "Functional runs" below | Main thread, before closure | Corrected here and in the body of commit A |
+| approach | The text named three paths with no final entry, and `RFC4301-5-1` read as met | There are five paths, and 5-1 is partial | Independent RFC audit | Rows and verdicts corrected in `9a67a64046` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Item 1, `unmatched bypass` is not a gap | Done | `standards/rfc/corrections/rfc4301.md`, "Correction 2026-12-29" | Landed in `60ad1a71e8` |
+| Item 2, keep 5c and retry on a timer | Done | `final_entry_retry.go`, `retryRefusedFinalEntries` | Linux XFRM only |
+| Items 3 and 4, the VPP windows | Moved | `spec-ipsec-vpp-final-entry-before-bind` | See "Work Not Done" |
+| Item 5, a refused commit | Moved | `spec-ipsec-refused-commit-restores-the-spd` | See "Work Not Done" |
+| Both rows and their verdicts say what the code does | Done | `standards/rfc/short/rfc4301.md`, `standards/rfc/audit/rfc4301/` | `RFC4301-5-1` joined them as partial |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestFinalEntryRetriedAfterStart`, `ipsec-start-final-entry-retried.ci`, `TestFinalEntryRetryInstallsAgainstTheKernel` | `retryNodeWideFinalEntry` |
+| AC-2 | Done | `TestFinalEntryRefusalLoggedOncePerCause` | `recordUnmatchedRefusal`, `recordInterfaceCatchAllRefusals` |
+| AC-3 | Done | `TestInterfaceFinalEntryRetriedAfterStart` | `retryInterfaceFinalEntries` |
+| AC-4 | Done | `TestFinalEntryRetryWaitsForTheApplyAndTheStop` | `applyMu`, `addressWorker.Stop` |
+| AC-5 | Done | `TestNoFinalEntryRetryWhenNothingIsRefused` | `finalEntryRetryDue` |
+| AC-6 | Done | `TestUnreadInterfaceKeepsItsFinalEntryFinding` | `placeXFRMInterfaceFinalEntries`, `forgetUnboundXFRMInterfaces` |
+| AC-7 | Done | `TestAddressEventRecordsARefusedInterfaceFinalEntry` | `followXFRMInterfaces` |
+| AC-8 | Done | `TestNoTimedRetryOnABoundInterfaceBackend` | `unmatchedBoundInterfaceRefusal`. A fake backend, not a real VPP |
+| AC-9 | Done | `TestCommitStillRefusedWhileTheRetryRuns` | `assertUnmatched`, reload phase |
+| AC-12 | Done | `TestOperatorEntriesFollowTheNodeWideEntry` | `retryRefusedFinalEntries` |
+| AC-13 | Done | `TestRetryHoldsTheDiscardWhileARunningEntryIsMissing` | `missingRunningEntry` |
+| AC-14 | Done | `TestRefusedOperatorEntryRetriedUnderTheDiscard` | `retryRefusedSPDPolicies` |
+| AC-15 | Done | `TestStartWithoutXFRMRecordsEachOperatorEntry`, `TestVPPOperatorSPDRefusalsFailApply` | `installEachSPDPolicy` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestFinalEntryRetriedAfterStart` | Done | `final_entry_retry_test.go` | |
+| `TestFinalEntryRetryInstallsAgainstTheKernel` | Done | `final_entry_retry_kernel_linux_test.go` | |
+| The node-wide tests: AC-2, AC-4, AC-5, AC-8, AC-9, AC-12, AC-13, R-3, and the refusal texts | Done | `final_entry_retry_node_test.go` | Names as planned |
+| The interface tests: AC-3, AC-6, AC-7 | Done | `final_entry_retry_interface_test.go` | Three more than planned: `TestInterfaceRetriedWhateverTheNodeWideEntryMeets`, `TestInterfaceRecoversAfterTheNodeWideEntry`, `TestRefusedCommitForgetsTheReadOfAnInterfaceItBinds` |
+| The operator tests: AC-14, AC-15 | Done | `final_entry_retry_operator_test.go` | Names as planned |
+| `TestVPPOperatorSPDRefusalsFailApply` | Changed | `policy_interface_test.go` | One control reversed, approved by an independent test judge (trailer in `9a67a64046`) |
+| `ipsec-start-final-entry-retried` | Done | `test/ipsec/ipsec-start-final-entry-retried.ci` | |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/engine` | Done | `final_entry_retry.go` is new |
+| `internal/component/ike/dataplane` | Done | One test-only backend, with its registration and tests. No VPP file |
+| `test/ipsec` | Done | One test |
+
+### Audit Summary
+- **Total items:** 13 acceptance criteria, 5 task items
+- **Done:** 13 acceptance criteria, task items 1 and 2
+- **Partial:** none
+- **Skipped:** none. Task items 3, 4 and 5 moved to their own specs before the implementation
+- **Changed:** one test control, above
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| The start-up window ends by itself on Linux once the cause is gone | functional | `ipsec-start-final-entry-retried.ci`: the real daemon and its real 10 second timer, over a test backend. PASS in its final place (test 57 of 67, 14.0 s), and 80 repeats with no failure as a draft |
+| The same against a real kernel | Linux integration | `TestFinalEntryRetryInstallsAgainstTheKernel`: EPERM to every part of the start's final entry, then the timed pass installs it and the kernel's own dump shows it. PASS, and FAIL with its producer broken |
+| Ruling 5c is kept: a start refuses nothing | unit | `TestFinalEntryRetriedAfterStart`, `TestStartWithoutXFRMRecordsEachOperatorEntry` |
+| The retry never cuts the operator off | unit | `TestRetryHoldsTheDiscardWhileARunningEntryIsMissing`, `TestRefusedOperatorEntryRetriedUnderTheDiscard`, `TestStartWithoutXFRMRecordsEachOperatorEntry` |
+| Both rows and verdicts say what the code does | independent audit | `RFC4301-5.2-1` and `RFC4301-5.2-9` unimplemented with `{gap}`, `RFC4301-5-1` partial, five paths named |
+
+No interop scenario is owed: nothing on the wire changes. The start-up window is shorter, not closed.
+
+### Functional runs
+
+All on the Linux server, by the main thread.
+
+| Run | Result |
+|-----|--------|
+| IPsec suite with this work, twice | 46 passed, 20 skipped, each time |
+| One more run on a loaded server, 67 tests | 46 passed, 20 skipped, `ipsec-start-holds-peer-without-local-address` failed after 64.2 s. Its editor step ran past 60 seconds of the run, and the runner reported "process group still has live members after 2s" |
+| That test inside the suite | Main without this work and an older main: 30.8 to 32.6 s, PASS. With this work: 17.2 and 54.2 s, PASS |
+| That test alone | Stops at the runner's 20 second limit on all three trees |
+
+The time of that test varies widely, and no run shows why. Its daemons use the `noop` dataplane, which accepts every install, so `finalEntryRetryDue` answers false and this work's timer does not run in it.
+
+**Unverified: the `needs-linux` IPsec functional tests.** 19 of them have not run with this work, because no development machine holds the guest image. They are among the skipped tests above. No claim here rests on them.
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| VPP binds the WAN interface before the final entry is in, a VPP restart, and the timer on VPP | The VPP dataplane has to change, and another session holds it | `plan/post-release/features/spec-ipsec-vpp-final-entry-before-bind.md` |
+| What a refused commit or a failed backend switch leaves in place, and a final entry on VPP that another entry deleted | An undo needs its own design | `plan/post-release/features/spec-ipsec-refused-commit-restores-the-spd.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Recorded with `./le spec review record` after this text; the closing report names the path |
+| `./le spec review check` | In the closing report |
+| Rounds | 1 |
+| Reviewer lenses used | logic and wiring; security, lockout and edge cases; test proof, RFC 4301 and pages |
+
+### Run 1
+
+Reviewer: the closing agent, which wrote none of the code. It read whole every changed engine file except `apply.go`, where it read the apply, retry and backend-switch functions and the diff. It also read the test backend, the five new engine test files, the `.ci` and the page changes. **0 BLOCKER, 0 ISSUE.**
+
+- Wiring: `runEngine` starts the worker, `applyConfigLocked` kicks it last, and `addressWorker.run` arms and serves the timer.
+- Fail-open: the node-wide record is cleared by a whole install, a backend switch, or the teardown of an empty VPP block. An interface leaves its record in `placeXFRMInterfaceFinalEntries` once its entry is in, in `forgetUnboundXFRMInterfaces`, on a backend switch, and on a backend that keeps no SPD for each `if_id`.
+- Lockout: `retryNodeWideFinalEntry` asks `missingRunningEntry` before each DISCARD, and compares forms, not names.
+- Locks: the worker takes `applyMu` in `wantsFinalEntryRetry` and in the pass, one after the other. `addressWorker.Stop` waits for it before the SPD is released.
+- Style pass run on the changed Go. No peer input reaches a new path, and no `panic` is added on one.
+
+NOTEs, none blocking:
+
+| # | Note |
+|---|------|
+| note-1 | The body of `9a67a64046` overstates the comparison of `ipsec-start-holds-peer-without-local-address`. "Functional runs" has the accurate version |
+| note-2 | `adff5491e7` lies outside the declared subsystems ("Deviations from Plan") |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | No BLOCKER and no ISSUE in Run 1 | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/ike/engine/final_entry_retry.go` | Yes | `ls`: 11K |
+| `internal/component/ike/engine/final_entry_retry_test.go` | Yes | `ls`: 6.2K |
+| `internal/component/ike/engine/final_entry_retry_node_test.go` | Yes | `ls`: 33K |
+| `internal/component/ike/engine/final_entry_retry_interface_test.go` | Yes | `ls`: 23K |
+| `internal/component/ike/engine/final_entry_retry_operator_test.go` | Yes | `ls`: 14K |
+| `internal/component/ike/engine/final_entry_retry_kernel_linux_test.go` | Yes | `ls`: 13K |
+| `internal/component/ike/dataplane/recording_final_entry_refused_once_zetest.go` | Yes | `ls`: 3.0K |
+| `internal/component/ike/dataplane/recording_final_entry_refused_once_zetest_test.go` | Yes | `ls`: 2.7K |
+| `test/ipsec/ipsec-start-final-entry-retried.ci` | Yes | `ls`: 4.4K |
+
+### AC Verified (grep/test)
+
+The main thread ran the engine package under the race detector: green on the final tree, except for comment-only edits in two test files after it. 37 break checks were red. 36 were red in one run. The break for AC-1 did not compile there, and was red in a later run once its text was corrected.
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Installed with no commit, event or restart | Break "AC-1": RED; the `.ci` PASS; the kernel test PASS |
+| AC-2 | One cause, one line | Breaks "AC-2", "AC-2 if cause", "AC-2 order", "AC-2 read", "AC-2 tunnels": RED |
+| AC-3 | The interface recovers, exemptions after its entry | Breaks "P3 step", "P3 step late", "P3 no full pass", "P3 full pass each time", "P3 always": RED |
+| AC-4 | No retry beside an apply or after a stop | Breaks "AC-4 lock", "AC-4 stop": RED |
+| AC-5 | No refusal, no timer | Break "AC-5": RED |
+| AC-6 | A failed read or a refused commit keeps the record | Breaks "AC-6 unread", "AC-6 adopted", "read failure": RED |
+| AC-7 | An address event records, reports and is retried | Breaks "AC-7 record", "AC-7 text", "AC-7 recovery": RED |
+| AC-8 | No timer on a backend that binds one interface | Breaks "AC-8 timer", "AC-8 text": RED |
+| AC-9 | A commit is still refused | Break "AC-9": RED |
+| AC-12 | Node-wide entry, then operator entries, whatever the interface does | Breaks "AC-12 order", "AC-12 line": RED |
+| AC-13 | The hold | Breaks "AC-13 hold", "AC-13 form", "AC-13 bypass": RED |
+| AC-14 | A refused operator entry is tried at each pass | Breaks "AC-14 not retried", "AC-14 one line", "AC-14 half", "AC-14 put back": RED |
+| AC-15 | "No XFRM" is a refusal | Breaks "AC-15 start", "AC-15 commit", "AC-15 stub": RED |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Daemon start with a refused final entry | `test/ipsec/ipsec-start-final-entry-retried.ci` | Read: it starts `ze`, waits for the listed inbound discard of both families, then reads `show doctor`, which still reports the entry the backend refuses for good. PASS |
+| Start-phase apply with a running worker | none: `TestFinalEntryRetriedAfterStart` | Read: it runs `startAddressWorker` and fires the timer by hand. PASS |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestFinalEntryRetryInstallsAgainstTheKernel` installs the accepted entry again, and the kernel's dump and forwarding default do not change |
+| A-2 | confirmed | The same test fails unless the kernel answers EPERM to all five parts of the start's final entry |
+| A-3 | confirmed | `TestFinalEntryRetriedAfterStart` sees the worker arm the timer after the first apply |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| User guide (row 6): the retry, the hold, the two install orders, the limit to the Linux kernel backend | `retryRefusedFinalEntries`, `missingRunningEntry`, `applyConfigLocked`, `finalEntryRetryDue` | Yes |
+| RFC rows (row 9) | `standards/rfc/short/rfc4301.md`, with the audit verdicts of the three rows | Yes, by the independent audit |
+| Architecture (row 12): timer states, record rules, "no XFRM", what VPP waits for | `finalEntryTimer.arm`, `placeXFRMInterfaceFinalEntries`, `installEachSPDPolicy`, `retryPolicyInterface` | Yes |
+| Source anchors (row 16) | `./le doc check all` | It names no anchor of this work. It fails on other work, `internal/component/config/listen_override.go` among it |
+| Rows answered No | `./le doc pages list spec ipsec-spd-final-discard-vpp-ospf-spd-i-gaps`, and the diff: no YANG module, command, metric, event or comparison page changed | Yes |
+
+## Core Insight
+
+A record of what is installed must hold only what the dataplane accepted. One answer read as "nothing to do" made that record false, and both the hold and the retry trust it.

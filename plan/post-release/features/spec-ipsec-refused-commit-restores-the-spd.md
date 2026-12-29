@@ -8,7 +8,7 @@
 | Subsystem | ipsec |
 | Release reason | IPsec ships Experimental in the first release, so what a refused `vpn ipsec` commit leaves behind is post-release work. |
 | RFC gaps | RFC4301-5-1, RFC4301-5.2-1, RFC4301-5.2-9 |
-| Depends | `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` (the 10 second retry and its refusal records) |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-29 |
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 A `vpn ipsec` commit that is refused leaves the dataplane and Ze's records as they were before it. A backend switch that fails does not leave the router with no final entry and no finding.
 
-This work was item 5 of `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps.md`, its AC-10, and two of its Known Limitations. The design judge refused that design on 2026-12-29 (digest `7c13a152f054`), and it moved here. All facts below were read in the code on 2026-12-29. None was run.
+This work was item 5 of `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` (closed, called "the source spec" below), its AC-10, and two of its Known Limitations. The source spec landed the 10 second retry on Linux XFRM and its refusal records in `9a67a64046`; `docs/architecture/ike/ipsec-7-ikev2-engine.md`, "The timer for a refused final SPD entry", describes them. The design judge refused that design on 2026-12-29 (digest `7c13a152f054`), and it moved here. All facts below were read in the code on 2026-12-29. None was run.
 
 ### The defect
 
@@ -53,7 +53,7 @@ So a commit refused at step 6 leaves the rejected operator entries acting on tra
 
 An interface refusal does not change the operator entries on a reload. Step 3 returns before step 5, and the second interface pass, after step 6, finds every entry already held. The earlier AC-10 named "an interface's final entry" as a second case. That case does not exist.
 
-Two defects of the interface refusal record stay in the source spec, because its retry depends on them.
+The source spec fixed two defects of the interface refusal record, because its retry depends on them.
 
 ### Findings that broke the earlier design
 
@@ -153,12 +153,12 @@ Outside this spec: a commit that IKE accepted and another component then refused
 - `docs/guide/ipsec.md`, "When the entry is not there": what a refused commit leaves.
 - `standards/rfc/short/rfc4301.md`: the annotations of `RFC4301-5-1`, `RFC4301-5.2-1` and `RFC4301-5.2-9` name five paths with no final entry. This spec closes two: the change of `vpn ipsec backend`, and the VPP entry that deletes the catch-all.
 
-Two sentences in the first two pages put the final entry before the operator entries. That is wrong for a reload today:
+Until `9a67a64046`, two sentences in the first two pages put the final entry before the operator entries, which was wrong for a reload:
 
 - `ipsec-8-ikev2-child-xfrm.md`, "SPD dispositions": a refused discard install "fails a reload before the operator's entries, the cookie threshold or any peer change".
 - `ipsec.md`, "When the entry is not there": "The catch-all is installed before the `policy` entries, the peers and the cookie threshold of the same configuration, so a refused apply leaves the previous entries and threshold in place."
 
-Phase 4 of the source spec corrects both to what the code does then. This spec changes them again when it changes the behavior.
+That commit corrected both to what the code does now. This spec changes them again when it changes the behavior.
 
 ### Subsystems
 

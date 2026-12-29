@@ -8,7 +8,7 @@
 | Subsystem | ipsec |
 | Release reason | IPsec ships Experimental in the first release, and the VPP data plane is post-release, so the two VPP windows in `RFC4301-5.2-1` and `RFC4301-5.2-9` are post-release work. |
 | RFC gaps | RFC4301-5-1, RFC4301-5.2-1, RFC4301-5.2-9 |
-| Depends | `spec-vpp-failure-lifecycle` (its phase 5 owns the IPsec replay after a VPP restart, uncommitted on 2026-12-29), `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` (the 10 second retry and its refusal record, on Linux only), `spec-ipsec-refused-commit-restores-the-spd` (a final entry on VPP stops deleting the entries that share its selector) |
+| Depends | `spec-vpp-failure-lifecycle` (its phase 5 owns the IPsec replay after a VPP restart, uncommitted on 2026-12-29), `spec-ipsec-refused-commit-restores-the-spd` (a final entry on VPP stops deleting the entries that share its selector) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-29 |
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 On VPP, Ze puts its SPD in force on the WAN interface before that SPD holds its final entry. Make the final entry go in first, on every path that binds, and report and retry a final entry that a VPP restart left out.
 
-This work was items 3 and 4 of `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps.md`, and phase 5 of its design. The design judge refused that phase on 2026-12-29, and it moved here. Item numbers below are the ones that spec uses.
+This work was items 3 and 4 of `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` (closed, called "the source spec" below), and phase 5 of its design. The source spec landed the 10 second retry and its refusal record, on Linux XFRM only, in `9a67a64046`; `docs/architecture/ike/ipsec-7-ikev2-engine.md`, "The timer for a refused final SPD entry", describes them. The design judge refused that phase on 2026-12-29, and it moved here. Item numbers below are the ones that spec uses.
 
 ### The two windows
 
