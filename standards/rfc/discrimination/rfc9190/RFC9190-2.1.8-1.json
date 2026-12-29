@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_cached_authorization_test.go::TestEAPTLS13AuthenticatorRefusesAnAnonymousPeerWithARevokedCertificate",
     "unit-sha": "620992e5072a9f3f",
     "claim-sha": "b6dd0c7d02829db6",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::checkChainRevocation",
-    "producer-sha": "0e4381c3b1543953",
-    "break": "body of checkChainRevocation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/revocation.go::checkChain",
+    "producer-sha": "e48239ac3ff75d1d",
+    "break": "line 214: \"revoked {\" -\u003e \"revoked \u0026\u0026 false {\""
   },
   {
     "rid": "RFC9190-2.1.8-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc9190_nai_test.go::TestEAPTLS13AuthenticatorAcceptsAnAnonymousNAI",
     "unit-sha": "57282d57c5ad154e",
     "claim-sha": "733b731345d7ab86",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap.go::handleIdentity",
     "producer-sha": "cd01bb53da5bfe90",
-    "break": "body of handleIdentity replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 611: \"s.identity = string(response.TypeData)\" -\u003e \"s.identity = string(response.TypeData); if len(response.TypeData) \u003e 0 \u0026\u0026 response.TypeData[0] == '@' { return s.failure(response) }\""
   }
 ]

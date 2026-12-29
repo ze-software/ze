@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_resumption_refusal_test.go::TestEAPTLS13PeerRefusesAResumptionItCannotRebuildAChainFor",
     "unit-sha": "362173f13d976e1b",
     "claim-sha": "1ddf92bb4c0064e8",
-    "route": "revert",
-    "producer": "internal/core/eap/peer_chain.go::rebuildResumedChains",
-    "producer-sha": "cdfc0917c1f27ecd",
-    "break": "body of rebuildResumedChains replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer_chain.go::verifyConnection",
+    "producer-sha": "8b892406c0cefbf7",
+    "break": "line 168: \"now := time.Now()\" -\u003e \"now := time.Now(); if cs.DidResume { return nil }\""
   },
   {
     "rid": "RFC9190-5.7-2",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc9190_resumption_refusal_test.go::TestEAPTLS13RefusesAResumptionAgainstAReplacedTrustAnchor",
     "unit-sha": "f7ecae19a036b98a",
     "claim-sha": "2fac8cd0524961aa",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::checkChainRevocation",
-    "producer-sha": "0e4381c3b1543953",
-    "break": "body of checkChainRevocation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/resumption.go::redeemTLS13Only",
+    "producer-sha": "aaaa32926f6e5735",
+    "break": "line 317: \"return a.cfg.DecryptTicket(identity, cs)\" -\u003e \"a.cfg.ClientAuth = tls.RequireAnyClientCert; return a.cfg.DecryptTicket(identity, cs)\""
   },
   {
     "rid": "RFC9190-5.7-2",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc9190_resumption_test.go::TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain",
     "unit-sha": "1da8618372822a15",
     "claim-sha": "494e50c32430eb99",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::checkChainRevocation",
-    "producer-sha": "0e4381c3b1543953",
-    "break": "body of checkChainRevocation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer_chain.go::verifyConnection",
+    "producer-sha": "8b892406c0cefbf7",
+    "break": "line 170: \"len(chains) == 0 \u0026\u0026 cs.DidResume {\" -\u003e \"len(chains) == 0 \u0026\u0026 cs.DidResume \u0026\u0026 false {\""
   },
   {
     "rid": "RFC9190-5.7-2",
@@ -38,9 +38,9 @@
     "unit": "internal/core/eap/rfc9190_resumption_test.go::TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain",
     "unit-sha": "c356f001cc267a1d",
     "claim-sha": "54f58fbb18e61d89",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::checkChainRevocation",
-    "producer-sha": "0e4381c3b1543953",
-    "break": "body of checkChainRevocation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer_chain.go::verifyConnection",
+    "producer-sha": "8b892406c0cefbf7",
+    "break": "line 177: \"cs.Version, now); err != nil {\" -\u003e \"cs.Version, now); err != nil \u0026\u0026 !cs.DidResume {\""
   }
 ]

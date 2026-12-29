@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc9190_nai_wiring_test.go::TestEAPTLSPeerConfigCarriesTheCertificateTheNAIIsDerivedFrom",
     "unit-sha": "f28f6633afe01142",
     "claim-sha": "f422bea690cfae66",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/fsm.go::buildPeerTLSConfig",
-    "producer-sha": "fab49c17b595c470",
-    "break": "body of buildPeerTLSConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/nai.go::naiSource",
+    "producer-sha": "1483351adcf3f00f",
+    "break": "line 109: \"realmNAI(name); ok {\" -\u003e \"realmNAI(name); ok \u0026\u0026 false {\""
   },
   {
     "rid": "RFC9190-2.1.7-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc9190_cert_nai_test.go::TestEAPTLS13PeerDerivesItsRealmFromTheCertificateNAI",
     "unit-sha": "bb01acdb017a22e1",
     "claim-sha": "7b18130b3486dfa6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/nai.go::certificateNAIs",
     "producer-sha": "871d1c8a5f40f128",
-    "break": "body of certificateNAIs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 151: \"EmailAddresses...\" -\u003e \"EmailAddresses[:0]...\""
   },
   {
     "rid": "RFC9190-2.1.7-1",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc9190_cert_nai_test.go::TestEAPTLSPeerDerivesTheRealmFromEveryNAIBearingCertificateField",
     "unit-sha": "4ad29de068e6d61a",
     "claim-sha": "49a4d2007d259c57",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/nai.go::certificateNAIs",
     "producer-sha": "871d1c8a5f40f128",
-    "break": "body of certificateNAIs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 151: \"EmailAddresses...\" -\u003e \"EmailAddresses[:0]...\""
   },
   {
     "rid": "RFC9190-2.1.7-1",
@@ -38,10 +38,10 @@
     "unit": "internal/core/eap/rfc9190_cert_nai_test.go::TestEAPTLSPeerKeepsTheAnonymousFallbackWhenNoCertificateNAIIsUsable",
     "unit-sha": "83bbf548de583677",
     "claim-sha": "1295d779c97d1d20",
-    "route": "revert",
-    "producer": "internal/core/eap/nai.go::naiSource",
-    "producer-sha": "1483351adcf3f00f",
-    "break": "body of naiSource replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/nai.go::certificateNAIs",
+    "producer-sha": "871d1c8a5f40f128",
+    "break": "line 151: \"names = append(names, leaf.EmailAddresses...)\" -\u003e \"names = append(names, leaf.EmailAddresses...); for _, name := range leaf.DNSNames { names = append(names, \\\"@\\\"+name) }\""
   },
   {
     "rid": "RFC9190-2.1.7-1",
@@ -49,9 +49,9 @@
     "unit": "internal/core/eap/rfc9190_cert_nai_test.go::TestEAPTLSPeerPrefersTheConfiguredRealmOverTheCertificate",
     "unit-sha": "5d69a22356f12f36",
     "claim-sha": "93d7bbb2dbde9db9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/nai.go::naiSource",
     "producer-sha": "1483351adcf3f00f",
-    "break": "body of naiSource replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"ok {\" -\u003e \"ok \u0026\u0026 len(certPEM) == 0 {\""
   }
 ]

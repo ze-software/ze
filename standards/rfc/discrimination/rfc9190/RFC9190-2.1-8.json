@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion",
     "unit-sha": "1f54650251cf3350",
     "claim-sha": "4d8f562cfbc98f4d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 872: \"serverData = append(serverData, indication...)\" -\u003e \"if serverData = append(serverData, indication...); len(serverData) == 0 \u0026\u0026 !m.successIndicated { m.successIndicated = true; _, _ = m.conn.Write(eapTLSSuccessIndication); serverData = m.transport.waitServerData() }\""
   },
   {
     "rid": "RFC9190-2.1-8",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion",
     "unit-sha": "f29857a61b2cb153",
     "claim-sha": "f293d8f497dec60d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 872: \"serverData = append(serverData, indication...)\" -\u003e \"serverData = append(serverData, indication...); if len(indication) \u003e 0 { serverData = append(serverData, 20, 3, 3, 0, 1, 1) }\""
   }
 ]

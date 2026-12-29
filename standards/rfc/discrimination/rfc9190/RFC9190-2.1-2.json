@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc9190_tls_layer_test.go::TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData",
     "unit-sha": "9bfaf8d605bcb19c",
     "claim-sha": "0d1a106b7cdf3f02",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 546: \"tls.VersionTLS13\" -\u003e \"tls.VersionTLS12\""
   }
 ]

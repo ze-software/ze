@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_version_cap_test.go::TestEAPTLSCapsBothRolesAtTLS13",
     "unit-sha": "9b8c6ac08769bad1",
     "claim-sha": "981b2e43d9031155",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 546: \"tls.VersionTLS13\" -\u003e \"tls.VersionTLS13 + 1\""
   },
   {
     "rid": "RFC9190-1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc9190_version_cap_test.go::TestEAPTLSVersionCapLeavesTLS12Reachable",
     "unit-sha": "e8f5a53b83a7eacf",
     "claim-sha": "22635e67be788e44",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::tlsClientConfig",
     "producer-sha": "1b211a4c01804785",
-    "break": "body of tlsClientConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1356: \"tls.VersionTLS12\" -\u003e \"tls.VersionTLS13\""
   }
 ]

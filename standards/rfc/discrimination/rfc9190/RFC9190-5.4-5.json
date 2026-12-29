@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc9190_postauth_test.go::TestPostAuthenticationCheckReadsAnHTTPSResponder",
     "unit-sha": "bf8e3ae9cbd65dba",
     "claim-sha": "d8c2935203243045",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/postauth_revocation.go::fetchCertificateStatus",
     "producer-sha": "cad1e0b27e5c9083",
-    "break": "body of fetchCertificateStatus replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 309: \"responder.Scheme != \\\"https\\\"\" -\u003e \"responder.Scheme != \\\"\\\"\""
   },
   {
     "rid": "RFC9190-5.4-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc9190_postauth_test.go::TestPostAuthenticationCheckRefusesAnInsecureResponderURL",
     "unit-sha": "f5ddad593698a471",
     "claim-sha": "bc833613306ed152",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/postauth_revocation.go::fetchCertificateStatus",
     "producer-sha": "cad1e0b27e5c9083",
-    "break": "body of fetchCertificateStatus replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 309: \"if responder.Scheme != \\\"https\\\" ||\" -\u003e \"if responder.Scheme == \\\"http\\\" { responder.Host = \\\"127.0.0.1:1\\\" }; if\""
   }
 ]

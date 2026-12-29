@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc9190_resumption_test.go::TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain",
     "unit-sha": "1da8618372822a15",
     "claim-sha": "479368149f8b542f",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::checkChainRevocation",
-    "producer-sha": "0e4381c3b1543953",
-    "break": "body of checkChainRevocation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer_chain.go::verifyConnection",
+    "producer-sha": "8b892406c0cefbf7",
+    "break": "line 170: \"len(chains) == 0 \u0026\u0026 cs.DidResume {\" -\u003e \"len(chains) == 0 \u0026\u0026 cs.DidResume \u0026\u0026 false {\""
   },
   {
     "rid": "RFC9190-5.7-6",
@@ -27,9 +27,9 @@
     "unit": "internal/core/eap/rfc9190_resumption_test.go::TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain",
     "unit-sha": "c356f001cc267a1d",
     "claim-sha": "aa41cc42ff835adf",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::checkChainRevocation",
-    "producer-sha": "0e4381c3b1543953",
-    "break": "body of checkChainRevocation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer_chain.go::verifyConnection",
+    "producer-sha": "8b892406c0cefbf7",
+    "break": "line 177: \"cs.Version, now); err != nil {\" -\u003e \"cs.Version, now); err != nil \u0026\u0026 !cs.DidResume {\""
   }
 ]

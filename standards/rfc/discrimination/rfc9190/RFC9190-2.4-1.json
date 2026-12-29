@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc9190_cipher_suites_test.go::TestEAPTLS13BothRolesMeetTheRFC8446MandatoryToImplementSet",
     "unit-sha": "62fae67b2ced8f54",
     "claim-sha": "56892465f01df53b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::tlsClientConfig",
     "producer-sha": "1b211a4c01804785",
-    "break": "body of tlsClientConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1367: \"RootCAs: rootCAs,\" -\u003e \"RootCAs: rootCAs, CurvePreferences: []tls.CurveID{tls.X25519},\""
   }
 ]

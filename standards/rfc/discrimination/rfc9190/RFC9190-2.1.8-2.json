@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_cert_nai_test.go::TestEAPTLSPeerDropsTheUsernameTheCertificateCarries",
     "unit-sha": "949801e99313dc78",
     "claim-sha": "9e38e3f31493130c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/nai.go::realmNAI",
     "producer-sha": "8aa24625a91c409d",
-    "break": "body of realmNAI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 80: \"anonymous\" -\u003e \"nai\""
   },
   {
     "rid": "RFC9190-2.1.8-2",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc9190_nai_test.go::TestEAPMSCHAPv2PeerSendsItsConfiguredIdentity",
     "unit-sha": "8666fb420e9d147d",
     "claim-sha": "5f32d2f667384471",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::handleRequest",
-    "producer-sha": "0a90e14d16adb589",
-    "break": "body of handleRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::NewPeerSession",
+    "producer-sha": "ba26cbf40a158b71",
+    "break": "line 284: \"identity: identity,\" -\u003e \"identity: anonymousNAI(identity),\""
   },
   {
     "rid": "RFC9190-2.1.8-2",
@@ -27,9 +27,9 @@
     "unit": "internal/core/eap/rfc9190_nai_test.go::TestEAPTLS13PeerSendsAnAnonymousNAIAndKeepsTheRealm",
     "unit-sha": "75bdb1ae9d8910e8",
     "claim-sha": "1eb591f473b5f3fb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/nai.go::anonymousNAI",
     "producer-sha": "861bfe2b4a5852b7",
-    "break": "body of anonymousNAI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 53: \"return nai\" -\u003e \"nai = identity; return nai\""
   }
 ]

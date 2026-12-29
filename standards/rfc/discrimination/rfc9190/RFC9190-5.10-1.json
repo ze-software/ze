@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_attack_mitigation_test.go::TestRFC9190MitigationCarriesNoServerName",
     "unit-sha": "e000fbe5111c0f03",
     "claim-sha": "e8549a60f8648016",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::startTLSClient",
-    "producer-sha": "12b766abcc807753",
-    "break": "body of startTLSClient replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::tlsClientConfig",
+    "producer-sha": "1b211a4c01804785",
+    "break": "line 1367: \"RootCAs: rootCAs,\" -\u003e \"RootCAs: rootCAs, ServerName: \\\"eap-tls-server\\\",\""
   },
   {
     "rid": "RFC9190-5.10-1",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc9190_attack_mitigation_test.go::TestRFC9190MitigationNegotiatesAnAEADSuite",
     "unit-sha": "7c1b14a4a455c95c",
     "claim-sha": "3afc2ded63080658",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 546: \"MaxVersion: tls.VersionTLS13,\" -\u003e \"MaxVersion: tls.VersionTLS13, CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA},\""
   },
   {
     "rid": "RFC9190-5.10-1",
@@ -49,10 +49,10 @@
     "unit": "internal/core/eap/rfc9190_attack_mitigation_test.go::TestRFC9190MitigationNegotiatesTLS12OrAbove",
     "unit-sha": "c0fe6ad000e7e662",
     "claim-sha": "3485fa0191290a43",
-    "route": "revert",
-    "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::tlsClientConfig",
+    "producer-sha": "1b211a4c01804785",
+    "break": "line 1356: \"tls.VersionTLS12\" -\u003e \"tls.VersionTLS10\""
   },
   {
     "rid": "RFC9190-5.10-1",
@@ -93,10 +93,10 @@
     "unit": "internal/core/eap/rfc9190_attack_mitigation_test.go::TestRFC9190MitigationOffersNoRC4Suite",
     "unit-sha": "1bf70b4b36f4bd8d",
     "claim-sha": "2b4215628a0dc666",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::startTLSClient",
-    "producer-sha": "12b766abcc807753",
-    "break": "body of startTLSClient replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::tlsClientConfig",
+    "producer-sha": "1b211a4c01804785",
+    "break": "line 1367: \"RootCAs: rootCAs,\" -\u003e \"RootCAs: rootCAs, CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_RC4_128_SHA},\""
   },
   {
     "rid": "RFC9190-5.10-1",
@@ -104,10 +104,10 @@
     "unit": "internal/core/eap/rfc9190_attack_mitigation_test.go::TestRFC9190MitigationOffersNoStaticRSAKeyExchange",
     "unit-sha": "28e6a3b4be56128c",
     "claim-sha": "f9e0e16c911c0e95",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::startTLSClient",
-    "producer-sha": "12b766abcc807753",
-    "break": "body of startTLSClient replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::tlsClientConfig",
+    "producer-sha": "1b211a4c01804785",
+    "break": "line 1367: \"RootCAs: rootCAs,\" -\u003e \"RootCAs: rootCAs, CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_RSA_WITH_AES_128_GCM_SHA256},\""
   },
   {
     "rid": "RFC9190-5.10-1",
@@ -148,10 +148,10 @@
     "unit": "internal/core/eap/rfc9190_attack_mitigation_test.go::TestRFC9190MitigationRefusesAMethodDowngrade",
     "unit-sha": "275296f8d2946984",
     "claim-sha": "fef458ab6f966517",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::naks",
     "producer-sha": "739a0037df1b7a64",
-    "break": "body of naks replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 617: \"if t == ps.method {\" -\u003e \"if t == TypeMD5Challenge { ps.method = t }; if t == ps.method {\""
   },
   {
     "rid": "RFC9190-5.10-1",
@@ -159,10 +159,10 @@
     "unit": "internal/core/eap/rfc9190_attack_mitigation_test.go::TestRFC9190MitigationRefusesTLS11",
     "unit-sha": "fc45d731808923b8",
     "claim-sha": "c0890af3d95cf1fa",
-    "route": "revert",
-    "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::tlsClientConfig",
+    "producer-sha": "1b211a4c01804785",
+    "break": "line 1356: \"tls.VersionTLS12\" -\u003e \"tls.VersionTLS10\""
   },
   {
     "rid": "RFC9190-5.10-1",

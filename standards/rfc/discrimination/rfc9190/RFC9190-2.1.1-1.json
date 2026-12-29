@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13AuthenticatorAuthenticatesWithItsCertificate",
     "unit-sha": "d748bd4bd7afb0fb",
     "claim-sha": "c95532b374a3bcb8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 534: \"{cert}\" -\u003e \"{cert}[:0]\""
   },
   {
     "rid": "RFC9190-2.1.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLSAuthenticatorWithoutACertificateIsRefused",
     "unit-sha": "2a11f8c41e77fcf0",
     "claim-sha": "2ebfe39e46ad5d37",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 452: \"return nil, fmt.Errorf(\\\"eap-tls: load server cert: %w\\\", err)\" -\u003e \"if len(config.ServerCertPEM) == 0 { return \u0026tlsMethod{state: tlsStateStart, tlsConfig: \u0026tls.Config{}}, nil }; return nil, fmt.Errorf(\\\"eap-tls: load server cert: %w\\\", err)\""
   }
 ]

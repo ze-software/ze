@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13CompletedExchangeCarriesNoAlert",
     "unit-sha": "bada471cecb0ac12",
     "claim-sha": "be73ca420e533baf",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 902: \"startSending(serverData)\" -\u003e \"startSending(append([]byte{21, 3, 3, 0, 2, 1, 90}, serverData...))\""
   },
   {
     "rid": "RFC9190-2.1.4-3",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13FatalErrorSendsATLSAlert",
     "unit-sha": "0260ebdb48a7bbf8",
     "claim-sha": "b56b3339ca914a7b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 804: \"== 0 {\" -\u003e \"== 0 || err != nil {\""
   }
 ]
