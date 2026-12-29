@@ -5,10 +5,11 @@
 #           `allow-from [ @noc 192.0.2.0/24 ]`, and `deny-from [ 192.0.2.66 ]`
 #           with no operator `firewall {}` block, does `show firewall ruleset`
 #           show table `wireguard_source_access` (`ze_wireguard_source_access` in
-#           nftables) with its deny, allow, and default-drop terms, do two
+#           nftables) with its deny, allow, and default-drop terms, do
 #           `show firewall trace` answers show an unlisted source dropped on
-#           UDP 51820 and accepted on UDP 51821, and does deleting both lists
-#           remove the table cleanly?
+#           UDP 51820 (the table typed after its keyword and typed bare) and
+#           accepted on UDP 51821, and does deleting both lists remove the
+#           table cleanly?
 # Why a unit test cannot decide it: proves the live firewall-wireguard plugin
 # lifecycle, kernel nftables programming, read-back through `show firewall ruleset`,
 # and live commit withdrawal end to end.
@@ -88,12 +89,16 @@ expect=stdout:pattern="verdict": ?"drop"
 cmd=foreground:seq=5:exec=ze cli -c "show firewall trace table wireguard_source_access protocol udp source-address 203.0.113.9 destination-port 51821 | json":exit=0
 expect=stdout:pattern="default-policy": ?true
 expect=stdout:pattern="verdict": ?"accept"
+# The table typed bare, as the published usage writes it, answers as seq=4 does.
+cmd=foreground:seq=6:exec=ze cli -c "show firewall trace wireguard_source_access protocol udp source-address 203.0.113.9 destination-port 51820 | json":exit=0
+expect=stdout:pattern="matched-term": ?"wg_wg0_default_drop"
+expect=stdout:pattern="verdict": ?"drop"
 
-cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT3 wg.conf withdraw.script:exit=0
+cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT3 wg.conf withdraw.script:exit=0
 expect=stderr:contains=OK: session editor script completed
 
-cmd=foreground:seq=7:exec=ze cli -c "show firewall ruleset | json":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show firewall ruleset | json":exit=0
 reject=stdout:contains=wireguard_source_access
 reject=stdout:contains=wg_wg0_default_drop
 
-cmd=stop:seq=8:name=daemon:signal=term
+cmd=stop:seq=9:name=daemon:signal=term

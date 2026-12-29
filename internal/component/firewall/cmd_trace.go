@@ -219,8 +219,16 @@ func parseTracePort(leaf, raw string) (uint16, *opererr.Error) {
 	return uint16(n), nil
 }
 
+// traceArg answers the value the operator typed for leaf, after its keyword
+// (`table edge`) or as the one bare word of the line (`edge protocol tcp`).
+// The binder names the leaf of a bare word only when the line holds exactly
+// one, so two bare words answer not-found for both.
+//
+// The token pairs are read for a value judged against no argument definitions,
+// which binds no leaf. Every dispatch route judges against the model, so there
+// Value has already answered each leaf typed after its keyword.
 func traceArg(validated command.ValidatedArgs, leaf string) (string, bool) {
-	if value, found := validated.Keyed(leaf); found {
+	if value, found := validated.Value(leaf); found {
 		return value, true
 	}
 	tokens := validated.Tokens()
