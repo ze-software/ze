@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/crypto/rfc8247_ike_algorithms_test.go::TestRFC8247IKERefusesDESMACAndMD5Integrity",
     "unit-sha": "46e4a71d83f723b8",
     "claim-sha": "6feea3f77b3153aa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::acceptIntegrity",
     "producer-sha": "3e44dca0a7dcc948",
-    "break": "body of acceptIntegrity replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 340: \"!specifiedIntegrity[remote.ID]\" -\u003e \"!specifiedIntegrity[remote.ID] || remote.ID == AUTH_HMAC_SHA2_256_128\""
   },
   {
     "rid": "RFC8247-2.3-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/crypto/rfc8247_ike_algorithms_test.go::TestRFC8247IKERefusesDESMACAndMD5Integrity",
     "unit-sha": "46e4a71d83f723b8",
     "claim-sha": "177b63fdb78ccc17",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::acceptIntegrity",
     "producer-sha": "3e44dca0a7dcc948",
-    "break": "body of acceptIntegrity replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 340: \"!specifiedIntegrity[remote.ID]\" -\u003e \"!specifiedIntegrity[remote.ID] \u0026\u0026 remote.ID != 1\""
   }
 ]

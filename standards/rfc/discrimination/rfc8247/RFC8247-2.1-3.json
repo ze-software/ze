@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/crypto/rfc8247_ike_algorithms_test.go::TestRFC8247IKERefusesENCRDESAndENCRNULL",
     "unit-sha": "b63cabd1fdab0350",
     "claim-sha": "198f8614772f0a24",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::acceptEncryption",
     "producer-sha": "62247f481f88d39a",
-    "break": "body of acceptEncryption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 275: \"!specifiedEncryption[remote.ID]\" -\u003e \"!specifiedEncryption[remote.ID] || remote.ID == ENCR_AES_CBC\""
   },
   {
     "rid": "RFC8247-2.1-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/crypto/rfc8247_ike_algorithms_test.go::TestRFC8247IKERefusesENCRDESAndENCRNULL",
     "unit-sha": "b63cabd1fdab0350",
     "claim-sha": "92b63d09db57a9c1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::acceptEncryption",
     "producer-sha": "62247f481f88d39a",
-    "break": "body of acceptEncryption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 275: \"!specifiedEncryption[remote.ID]\" -\u003e \"!specifiedEncryption[remote.ID] \u0026\u0026 remote.ID != 2\""
   }
 ]
