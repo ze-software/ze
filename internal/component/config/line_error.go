@@ -21,8 +21,38 @@ import (
 //
 // Build it with lineErrorf or newLineError; the zero value names the defect.
 type LineError struct {
-	line  int
+	line int
+	// col is the column of the refused token, counted in bytes from 1, and 0
+	// where the parser kept the line alone. Error and Message do not print it:
+	// the refusal of a template does (templateRefusalOf).
+	col   int
 	cause error
+}
+
+// textPlace is the place of a token in the text that was parsed. col is 0 when
+// only the line is known.
+type textPlace struct {
+	line int
+	col  int
+}
+
+// newPlacedError is newLineError for a refusal whose token is known.
+func newPlacedError(at textPlace, cause error) error {
+	return &LineError{line: at.line, col: at.col, cause: cause}
+}
+
+// refusedColumn answers the column that err names on line, the line SplitLine
+// answers for it, and 0 when err names none.
+func refusedColumn(err error, line int) int {
+	refusal, placed := errors.AsType[*LineError](err)
+	// refuse-by-default: guards templateRefusalOf -- it prints no column for 0
+	if !placed {
+		return 0
+	}
+	if refusal.line != line {
+		return 0
+	}
+	return refusal.col
 }
 
 // lineErrorf builds the refusal of line from a format, as fmt.Errorf does, so

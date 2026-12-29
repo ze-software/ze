@@ -483,6 +483,16 @@ func (b *schemaBuilder) yangToNodeOfAnyOS(cursor yang.Cursor, path string) Node 
 	// the text would not be checked, or the list would accept an override.
 	if yang.HasConfigTemplateExtension(entry) {
 		b.requirePlainNode(entry, model.NodeLeaf, syntax, path, "ze:config-template requires a leaf")
+		// `ze config dump` and `ze config diff` print the top-level bgp block
+		// resolved. Its paths then differ from the schema's, so the mask finds
+		// no template there and would print the secrets of one.
+		if root, _, below := strings.Cut(path, PathSep); below {
+			if root == bgpBlockRoot {
+				b.recordSchemaBuildError(entry, fmt.Errorf(
+					"at %s: ze:config-template is not supported below %s: the display of the resolved %s block cannot hide the secrets of a template",
+					path, bgpBlockRoot, bgpBlockRoot))
+			}
+		}
 	}
 	if yang.HasNoOverrideExtension(entry) {
 		b.requirePlainNode(entry, model.NodeList, syntax, path, "ze:no-override requires a list")

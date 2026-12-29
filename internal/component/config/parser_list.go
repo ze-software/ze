@@ -218,6 +218,9 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 	childIdx := 0
 	var lastParts []string
 	var wroteList bool
+	// endTok holds the first token of the last child's value until the statement
+	// ends, then the `;` with the column of that token. The members of a
+	// leaf-list hold no column, so it stays empty for one.
 	var endTok token
 
 	lastIsLeafList := lastIdx >= 0 && isInlineLeafListChild(node.Get(children[lastIdx]))
@@ -225,7 +228,7 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 	for {
 		tok := p.tok.peek()
 		if tok.kind == tokenSemicolon {
-			endTok = tok
+			endTok = tok.atValue(endTok)
 			p.tok.next()
 			break
 		}
@@ -252,6 +255,9 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 				wroteList = true
 				lastParts = append(lastParts, arrayVals...)
 			} else {
+				if len(lastParts) == 0 {
+					endTok = tok
+				}
 				var tb textbuf.Buffer
 				lastParts = append(lastParts, tb.Str("[ ").Join(arrayVals, " ").Str(" ]").String())
 			}
@@ -305,6 +311,9 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 			childIdx++
 		case lastIdx >= 0:
 			// Collect into last child
+			if len(lastParts) == 0 && !lastIsLeafList {
+				endTok = tok
+			}
 			lastParts = append(lastParts, text)
 		}
 		p.tok.next()
@@ -374,7 +383,7 @@ func isInlineLeafListChild(child Node) bool {
 // last child. A leaf-list child takes them as members through the same store the
 // block form uses; every other kind takes the space-joined string.
 func (p *Parser) setInlineLastChild(entry *Tree, name string, node *ListNode, childName string, parts []string, tok token) error {
-	if err := p.refuseTemplateNode(childName, node.Get(childName), tok.line); err != nil {
+	if err := p.refuseTemplateNodeAt(childName, node.Get(childName), tok.place()); err != nil {
 		return err
 	}
 	// The two stores leave the leaf's name to parseNode, which this path
@@ -392,7 +401,7 @@ func (p *Parser) setInlineLastChild(entry *Tree, name string, node *ListNode, ch
 	// is what `user { alice $9$...; }` reads back through.
 	leaf, _ := node.Get(childName).(*LeafNode)
 	joined := textbuf.Join(parts, " ")
-	if err := p.refuseTemplateSecret(token{value: joined, line: tok.line}, childName, leaf); err != nil {
+	if err := p.refuseTemplateSecret(token{value: joined, line: tok.line, col: tok.col}, childName, leaf); err != nil {
 		return err
 	}
 	value, err := decodeSecretLeaf(entry, childName, leaf, joined)
@@ -473,7 +482,7 @@ func (p *Parser) listKeyRefusal(tok token, name, key string, err error) error {
 // replaces, so the leaf stays single-valued and a repeated statement wins.
 func (p *Parser) parseMultiLeaf(tree *Tree, name string, node *MultiLeafNode) error {
 	var words []string
-	var endTok token
+	var firstTok, endTok token
 
 	for {
 		tok := p.tok.peek()
@@ -486,6 +495,9 @@ func (p *Parser) parseMultiLeaf(tree *Tree, name string, node *MultiLeafNode) er
 			return p.errorf(tok, "expected value or ';' for %s, got %s", name, tok.kind)
 		}
 
+		if len(words) == 0 {
+			firstTok = tok
+		}
 		words = append(words, tok.value)
 		p.tok.next()
 	}
@@ -497,7 +509,7 @@ func (p *Parser) parseMultiLeaf(tree *Tree, name string, node *MultiLeafNode) er
 	}
 	joined := textbuf.Join(words, " ")
 	if err := p.checkLeaf(node.memberLeaf(), []string{name}, joined); p.refusesValue(err) {
-		return p.valueRefusal(endTok, err, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, err)
+		return p.valueRefusal(endTok.atValue(firstTok), err, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, err)
 	}
 	tree.SetSlice(name, words)
 	return nil
@@ -538,7 +550,8 @@ func (p *Parser) parseBracketLeafList(tree *Tree, name string, node *BracketLeaf
 	}
 	p.tok.next()
 
-	return p.storeBracketLeafList(tree, name, node, items, tok)
+	// A refusal names the member, and the items hold no column.
+	return p.storeBracketLeafList(tree, name, node, items, tok.atValue(token{}))
 }
 
 // storeBracketLeafList validates collected bracket leaf-list items and stores
@@ -598,7 +611,8 @@ func (p *Parser) parseValueOrArray(tree *Tree, name string, node *ValueOrArrayNo
 // collectValueOrArrayItems reads the value part of a plain leaf-list
 // statement: "value;", "value value ...;" or "[ item item ... ];".
 // Returns the raw items, whether the bracket form was used, and the
-// terminating token (for error positions).
+// terminating token (for error positions), which has the line and no column:
+// the items hold none, so a refusal of one cannot name it.
 func (p *Parser) collectValueOrArrayItems(name string) (items []string, bracket bool, tok token, err error) {
 	tok = p.tok.peek()
 
@@ -651,7 +665,7 @@ func (p *Parser) collectValueOrArrayItems(name string) (items []string, bracket 
 			p.tok.next()
 		}
 	}
-	return items, bracket, tok, nil
+	return items, bracket, tok.atValue(token{}), nil
 }
 
 // storeValueOrArray validates collected leaf-list items against the schema

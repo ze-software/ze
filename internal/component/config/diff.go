@@ -23,6 +23,11 @@ type ConfigDiff struct {
 type DiffPair struct {
 	Old any `json:"old"`
 	New any `json:"new"`
+	// SecretChanged says that a secret inside a configuration template changed
+	// and that the two values, which are masked, do not show it. Only
+	// MaskTemplatePair sets it. A changed secret leaf does not need it: such a
+	// leaf holds nothing else, so its entry says the same.
+	SecretChanged bool `json:"secret-changed,omitempty"`
 }
 
 // DiffMaps computes a deep diff between two map[string]any.

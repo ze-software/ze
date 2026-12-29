@@ -188,7 +188,7 @@ func (p *Parser) parseBody(unknown string, hint func(name string) string, lookup
 		// opens '{'. Named as the operator wrote it, not by its token kind,
 		// in the words ExaBGP 6.0 uses for the same refusal.
 		if tok.kind == tokenRBrace {
-			return nil, newLineError(tok.line, opererr.New(
+			return nil, newPlacedError(tok.place(), opererr.New(
 				"this '}' closes no section",
 				"every '}' ends a block that a '{' before it opened, and no block is open at this point",
 				"delete this '}'"))
@@ -432,7 +432,7 @@ func (p *Parser) parseInactiveBracketMember(tree *Tree, name string, node *Brack
 	if !present {
 		refusal := p.checkLeaf(node.memberLeaf(), []string{name}, raw)
 		if p.refusesValue(refusal) {
-			end := token{kind: tokenSemicolon, line: tok.line}
+			end := token{kind: tokenSemicolon, line: tok.line, col: tok.col}
 			return "", p.valueRefusal(end, refusal, fileFix("inactive: "+name+" ", ";"), nil, "invalid value for %s: %v", name, refusal)
 		}
 		if refusal != nil {
@@ -606,7 +606,7 @@ func (p *Parser) parseLeaf(tree *Tree, name string, node *LeafNode) error {
 	if tok.kind != tokenWord && tok.kind != tokenString {
 		if len(node.Enums) > 0 {
 			missing := configyang.MissingEnumValue([]string{name}, name, enumValues(node.Enums, node.EnumHelp))
-			return p.valueRefusal(token{line: tok.line}, missing, fileFix(name+" ", ";"), nil, "")
+			return p.valueRefusal(token{line: tok.line, col: tok.col}, missing, fileFix(name+" ", ";"), nil, "")
 		}
 		return p.errorf(tok, "expected value for %s, got %s", name, tok.kind)
 	}
@@ -910,7 +910,7 @@ func (p *Parser) parsePresenceParenthesized(tree *Tree, name string) error {
 	return nil
 }
 
-// errorf creates the refusal of the line tok sits on (LineError).
+// errorf creates the refusal of the token tok (LineError).
 func (p *Parser) errorf(tok token, format string, args ...any) error {
-	return lineErrorf(tok.line, format, args...)
+	return newPlacedError(tok.place(), fmt.Errorf(format, args...))
 }

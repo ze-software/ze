@@ -78,7 +78,7 @@ func (p *Parser) valueRefusal(tok token, err error, fix func(correction string) 
 	return &syntaxRefusal{
 		path:           textbuf.Join(segments, "/"),
 		segments:       slices.Clone(segments),
-		cause:          newLineError(tok.line, refusal.WithFix(fix(refusal.CorrectionText()))),
+		cause:          newPlacedError(tok.place(), refusal.WithFix(fix(refusal.CorrectionText()))),
 		statementEnded: tok.kind == tokenSemicolon,
 	}
 }
@@ -100,7 +100,7 @@ func namedRefusal(err error) error {
 	if !ok {
 		return err
 	}
-	return newLineError(line.line, value.WithPath(refusal.segments))
+	return newPlacedError(textPlace{line: line.line, col: line.col}, value.WithPath(refusal.segments))
 }
 
 // containerValueFix renders the immediate schema children, not a feature-specific
@@ -176,7 +176,7 @@ func (p *Parser) unclosedList(stop token, name string, items []string) error {
 		fix.Str("<the other ").Int(int64(len(members) - listFixMembersMax)).Str(" members> ")
 	}
 	fix.Str("];")
-	return newLineError(stop.line, opererr.New(problem.String(), why.String(), fix.String()))
+	return newPlacedError(stop.place(), opererr.New(problem.String(), why.String(), fix.String()))
 }
 
 // membersToClose returns items and the values that follow them up to the `]` of

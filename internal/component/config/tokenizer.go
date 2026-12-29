@@ -78,6 +78,17 @@ type token struct {
 	start, end int
 }
 
+// atValue answers t, the token that ends a statement, with the column where the
+// refused value starts. The column is 0, not known, when no one word is at
+// fault (the zero value) or when the value starts on another line.
+func (t token) atValue(value token) token {
+	t.col = 0
+	if value.line == t.line {
+		t.col = value.col
+	}
+	return t
+}
+
 // comment is one `#` comment, kept as trivia for the parser to attach to the
 // statement it belongs to rather than discarded. text is every byte after the
 // `#` to the end of its line, the CR of a CRLF line ending excluded. sameLine
@@ -124,10 +135,17 @@ type tokenizer struct {
 	placeholders       *placeholderOption
 	placeholderRefusal error
 	// placeholdersUsed counts the tokens consumed with next that carry a
-	// placeholder, and placeholderLine is the line of the last of them.
+	// placeholder, and placeholderLine and placeholderCol are the place of the
+	// last of them.
 	placeholdersUsed int
 	placeholderLine  int
+	placeholderCol   int
+	// consumed is the place of the last token that next answered.
+	consumed textPlace
 }
+
+// place answers where the token starts.
+func (t *token) place() textPlace { return textPlace{line: t.line, col: t.col} }
 
 // newTokenizer creates a new tokenizer for the given input.
 func newTokenizer(input string) *tokenizer {
@@ -171,9 +189,10 @@ func (t *tokenizer) next() token {
 		tok = t.read()
 	}
 	t.taken = append(t.taken, tok.comments...)
+	t.consumed = tok.place()
 	if tok.written != "" {
 		t.placeholdersUsed++
-		t.placeholderLine = tok.line
+		t.placeholderLine, t.placeholderCol = tok.line, tok.col
 	}
 	return tok
 }

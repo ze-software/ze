@@ -12,7 +12,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
+	"github.com/ze-software/ze/internal/component/config/secret"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/yangtest"
 
 	// The bgp block parses only with the gated BGP schema, so the file carries
 	// the ze_bgp tag. plugin/all does not link bgp/config, whose init() fills
@@ -158,6 +160,48 @@ func TestWholeTreeDiffMasksDynamicGroupSecret(t *testing.T) {
 	rendered := fmt.Sprint(diff.Added, diff.Removed, diff.Changed)
 	assert.NotContains(t, rendered, diffMD5Old)
 	assert.NotContains(t, rendered, diffMD5New)
+}
+
+// TestDiffTemplateSource proves a comparison hides the secrets of a template.
+//
+// VALIDATES: AC-23: an added, a removed and a changed template show their text
+// with the secrets hidden on each side; a template where only a secret changed
+// is a changed entry that says so; a leaf with the same name that is no
+// template shows its value.
+// PREVENTS: a comparison that prints the $9$ text of a template, which anybody
+// can decode, and a changed key that reads as no change.
+// MUTATION: drop the maskDiffTemplates call from DiffConfigs, or call it on the
+// two maps before DiffMaps compares them.
+func TestDiffTemplateSource(t *testing.T) {
+	t.Cleanup(yangtest.UseTemplateModule(t))
+	encode := func(value string) string {
+		encoded, err := secret.Encode(value)
+		require.NoError(t, err)
+		return encoded
+	}
+	source := func(host, token string) string {
+		return "template-probe { target { host " + host + "; token " + token + "; } }"
+	}
+	template := func(name, host, token string) string {
+		return "\ttemplate " + name + " {\n\t\tsource " + config.QuoteIfNeeded(source(host, token)) + "\n\t}\n"
+	}
+	rule := func(address string) string { return "\trule nat {\n\t\tsource " + address + "\n\t}\n" }
+	before, after := encode("first-value"), encode("other-value")
+	masked := func(host string) string { return source(host, `"`+config.SecretDataPlaceholder+`"`) }
+
+	diff := wholeTreeDiff(t,
+		"template-probe {\n"+template("gone", "a", before)+template("key", "b", before)+template("word", "c", before)+
+			template("same", "d", before)+rule("192.0.2.1")+"}\n",
+		"template-probe {\n"+template("come", "e", after)+template("key", "b", after)+template("word", "f", before)+
+			template("same", "d", before)+rule("192.0.2.2")+"}\n")
+
+	assert.Equal(t, map[string]any{"template-probe/template/come/source": masked("e")}, diff.Added)
+	assert.Equal(t, map[string]any{"template-probe/template/gone/source": masked("a")}, diff.Removed)
+	assert.Equal(t, map[string]config.DiffPair{
+		"template-probe/template/key/source":  {Old: masked("b"), New: masked("b"), SecretChanged: true},
+		"template-probe/template/word/source": {Old: masked("c"), New: masked("f")},
+		"template-probe/rule/nat/source":      {Old: "192.0.2.1", New: "192.0.2.2"},
+	}, diff.Changed)
 }
 
 // TestWholeTreeDiffRefusesSharedPath proves a root named like a resolved bgp

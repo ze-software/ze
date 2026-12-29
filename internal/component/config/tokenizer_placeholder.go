@@ -201,7 +201,7 @@ func (t *tokenizer) readTemplateWord(startLine, startCol int) token {
 // placeholder answers its own text for both and records the refusal
 // (placeholderRefusal), which the parser answers in place of its result.
 func (t *tokenizer) readPlaceholder() (text, written string) {
-	line := t.line
+	at := textPlace{line: t.line, col: t.col}
 	name, closed := placeholderName(t.input[t.pos:])
 	written = placeholderOpen
 	if closed {
@@ -211,7 +211,7 @@ func (t *tokenizer) readPlaceholder() (text, written string) {
 		t.advance()
 	}
 	if !closed {
-		t.refusePlaceholder(line, opererr.New(
+		t.refusePlaceholder(at, opererr.New(
 			"this placeholder has no closing }}",
 			"a placeholder is {{, a name and }}, on one line and with no quote or brace between them",
 			placeholderFix("")))
@@ -219,7 +219,7 @@ func (t *tokenizer) readPlaceholder() (text, written string) {
 	}
 	text, err := t.placeholders.textOf(name)
 	if err != nil {
-		t.refusePlaceholder(line, err)
+		t.refusePlaceholder(at, err)
 		return written, written
 	}
 	return text, written
@@ -240,10 +240,10 @@ func placeholderName(input string) (name string, closed bool) {
 	return body[:end], true
 }
 
-// refusePlaceholder keeps the first refusal of a placeholder, with its line.
-func (t *tokenizer) refusePlaceholder(line int, cause error) {
+// refusePlaceholder keeps the first refusal of a placeholder, with its place.
+func (t *tokenizer) refusePlaceholder(at textPlace, cause error) {
 	if t.placeholderRefusal != nil {
 		return
 	}
-	t.placeholderRefusal = newLineError(line, cause)
+	t.placeholderRefusal = newPlacedError(at, cause)
 }

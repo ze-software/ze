@@ -729,15 +729,24 @@ func leafIsBcrypt(leaf *LeafNode) bool {
 // and the parser refuses it on a bcrypt leaf. A ze:sensitive value does have
 // one, and `ze config dump` writes it as $9$ so the dump reloads. That dump
 // calls this function first, so widening it here would replace an encoded
-// secret with the placeholder and break the round trip. Inside a template it
-// hides the same half, and a clear secret too (DisplayEncode).
+// secret with the placeholder and break the round trip.
+//
+// templates is the mode for the secrets inside a template (MaskTemplateSource).
+// An omitted templates argument defaults to DisplayEncode. The caller MUST
+// pass the mode of its display, and MUST NOT mask a template a second time: a
+// placeholder can break the length or the pattern of a leaf, and a template
+// that no longer parses is hidden whole.
 //
 // The persistence serializers must run against the original unmasked tree, so
 // the on-disk config keeps the real hash.
 //
 // Nil-safe: returns tree unchanged when tree or schema is nil.
-func MaskBcrypt(tree *Tree, schema *Schema) *Tree {
-	return maskClone(tree, schema, leafIsBcrypt, DisplayEncode)
+func MaskBcrypt(tree *Tree, schema *Schema, templates ...DisplayMode) *Tree {
+	mode := DisplayEncode
+	if len(templates) > 0 {
+		mode = templates[0]
+	}
+	return maskClone(tree, schema, leafIsBcrypt, mode)
 }
 
 // MaskSecretsInPlace is MaskSecrets over a tree the caller already owns, with no

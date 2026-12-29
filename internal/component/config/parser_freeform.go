@@ -425,13 +425,13 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 
 			// The line assigns its values without parseNode, so the template
 			// rules of a statement are asked here.
-			if err := p.refuseTemplateNode(attrName, fieldNode, attrTok.line); err != nil {
+			if err := p.refuseTemplateNodeAt(attrName, fieldNode, attrTok.place()); err != nil {
 				return err
 			}
 
 			// Validate attribute (skip for arrays since values are joined).
 			if leaf, ok := fieldNode.(*LeafNode); ok {
-				given := token{value: attrValue, written: tok.written, line: attrTok.line}
+				given := token{value: attrValue, written: tok.written, line: attrTok.line, col: attrTok.col}
 				if attrValue == tok.value {
 					given.start, given.end = tok.start, tok.end // one word, so it has a place
 				}

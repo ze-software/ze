@@ -50,8 +50,9 @@ func NewDiffSide(tree *config.Tree) (*DiffSide, error) {
 }
 
 // DiffConfigs compares two configurations over the whole tree, with every
-// secret masked on both sides. It is the one producer of `ze config diff`,
-// `show config diff` and `show config supplied diff`.
+// secret masked on both sides, those inside a template too. It is the one
+// producer of `ze config diff`, `show config diff`, `show config supplied diff`
+// and the changes of `show fleet divergence`.
 //
 // The bgp block is compared resolved, at the paths ResolveBGPTree gives it
 // (`router-id`, `peer/<name>/...`, with group and bgp-level values inherited
@@ -82,8 +83,38 @@ func DiffConfigs(schema *config.Schema, before, after *DiffSide) (*config.Config
 	addRootLeaves(diff, config.DiffMaps(rootsBefore, rootsAfter))
 
 	diffListOrders(before.parsed, after.parsed, schema, diff)
+	maskDiffTemplates(diff, schema, rootsBefore, rootsAfter)
 	maskDiffSecrets(diff, config.SecretKeys(schema))
 	return diff, nil
+}
+
+// maskDiffTemplates hides the secrets inside each template the diff carries. It
+// runs after the comparison, for the reason maskDiffSecrets gives, and a pair
+// whose masked texts do not show the change of a secret says so
+// (config.DiffPair.SecretChanged).
+//
+// It finds a template by its path in the roots, not by its name, because a leaf
+// that is no template can have the same name. addRootLeaves gave each leaf of
+// the roots an entry of its own, so no template is inside a subtree here.
+func maskDiffTemplates(diff *config.ConfigDiff, schema *config.Schema, sides ...map[string]any) {
+	// Both sides can hold a template, and a second mask could hide its whole text.
+	templates := make(map[string]bool)
+	for _, roots := range sides {
+		config.VisitTemplateSources(roots, schema, func(_ map[string]any, _, path string) {
+			templates[path] = true
+		})
+	}
+	for path := range templates {
+		if source, added := diff.Added[path]; added {
+			diff.Added[path] = config.MaskTemplateValue(source, schema)
+		}
+		if source, removed := diff.Removed[path]; removed {
+			diff.Removed[path] = config.MaskTemplateValue(source, schema)
+		}
+		if pair, changed := diff.Changed[path]; changed {
+			diff.Changed[path] = config.MaskTemplatePair(pair, schema)
+		}
+	}
 }
 
 // DiffChangeCount is the number of changes a diff reports: each added, removed
@@ -254,10 +285,9 @@ func maskDiffSecrets(diff *config.ConfigDiff, secretKeys map[string]bool) {
 		diff.Removed[key] = maskDiffValue(key, value, secretKeys)
 	}
 	for key, pair := range diff.Changed {
-		diff.Changed[key] = config.DiffPair{
-			Old: maskDiffValue(key, pair.Old, secretKeys),
-			New: maskDiffValue(key, pair.New, secretKeys),
-		}
+		pair.Old = maskDiffValue(key, pair.Old, secretKeys)
+		pair.New = maskDiffValue(key, pair.New, secretKeys)
+		diff.Changed[key] = pair
 	}
 }
 

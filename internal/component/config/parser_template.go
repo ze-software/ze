@@ -25,13 +25,13 @@ import (
 // token that carries a placeholder gets the refusal that says so.
 func (p *Parser) nameErrorf(tok token, format string, args ...any) error {
 	if tok.written != "" {
-		return placeholderNameRefusal(tok.line)
+		return placeholderNameRefusal(tok.place())
 	}
 	return p.errorf(tok, format, args...)
 }
 
-func placeholderNameRefusal(line int) error {
-	return newLineError(line, opererr.New(
+func placeholderNameRefusal(at textPlace) error {
+	return newPlacedError(at, opererr.New(
 		"a placeholder is where the name of a statement must be",
 		"a placeholder gives a value or the key of a list entry, and never the name of a statement",
 		"write the name of the statement, and put the placeholder in its value"))
@@ -42,6 +42,8 @@ func placeholderNameRefusal(line int) error {
 // nil for a configuration, whose own refusals name the word and the closest
 // valid one. A refusal of a template MUST NOT name it: when a clear secret
 // that holds a ';' is written with no quotes, its tail is read as that name.
+//
+// The caller MUST have consumed that name last (consumedOn).
 func (p *Parser) refuseTemplateUnknown(line int, section string) error {
 	if p.placeholders == nil {
 		return nil
@@ -50,10 +52,20 @@ func (p *Parser) refuseTemplateUnknown(line int, section string) error {
 	if section != "" {
 		where = "in " + section
 	}
-	return &LineError{line: line, cause: &unknownNodeError{cause: opererr.New(
+	at := p.consumedOn(line)
+	return &LineError{line: at.line, col: at.col, cause: &unknownNodeError{cause: opererr.New(
 		"the word that starts this statement is not a setting that this hub knows "+where,
 		"Ze checks a template with the settings of the hub itself. It does not print the word, because the end of a secret written without quotes can be read as the name of a statement",
 		"correct the name, or put quotes around a value before it that holds a space, a ';' or a brace. A device that needs a setting this hub does not know needs a direct configuration on the hub")}}
+}
+
+// consumedOn answers the place of the token consumed last when it is on line,
+// and line alone when it is not.
+func (p *Parser) consumedOn(line int) textPlace {
+	if p.tok.consumed.line != line {
+		return textPlace{line: line}
+	}
+	return p.tok.consumed
 }
 
 // deactivationReason answers why the tree did not deactivate a member. The
@@ -197,7 +209,7 @@ func memberText(tok token) (string, error) {
 	if strings.HasPrefix(tok.written, mark) {
 		return tok.value, nil
 	}
-	return "", newLineError(tok.line, opererr.New(
+	return "", newPlacedError(tok.place(), opererr.New(
 		"the value of a placeholder in a list of values starts with "+mark,
 		"Ze reads "+mark+" before a value of a list as the mark of a deactivated value",
 		"change the device label that the placeholder names"))
@@ -205,12 +217,19 @@ func memberText(tok token) (string, error) {
 
 // refuseTemplateNode refuses a statement that no template can hold: a node the
 // printer leaves out of a configuration, and a leaf that is itself a template.
+// The caller MUST have consumed name last (consumedOn). One that has read past
+// the name calls refuseTemplateNodeAt.
 func (p *Parser) refuseTemplateNode(name string, node Node, line int) error {
+	return p.refuseTemplateNodeAt(name, node, p.consumedOn(line))
+}
+
+// refuseTemplateNodeAt is refuseTemplateNode for a statement that starts at at.
+func (p *Parser) refuseTemplateNodeAt(name string, node Node, at textPlace) error {
 	if p.placeholders == nil {
 		return nil
 	}
 	if leaf, isLeaf := node.(*LeafNode); isLeaf && leaf.ConfigTemplate {
-		return newLineError(line, opererr.New(
+		return newPlacedError(at, opererr.New(
 			name+" holds a template, and a template cannot hold another one",
 			"the placeholders of the inner template would be read for this device and not for the devices it is written for",
 			"remove "+name+" from the template, and give the device that needs it a direct configuration on the hub"))
@@ -222,7 +241,7 @@ func (p *Parser) refuseTemplateNode(name string, node Node, line int) error {
 	if stored, isPlaintext := strings.CutPrefix(name, plaintextPrefix); isPlaintext {
 		fix = "write " + stored + " with the hash that `ze passwd` prints"
 	}
-	return newLineError(line, opererr.New(
+	return newPlacedError(at, opererr.New(
 		name+" cannot stand in a template",
 		"Ze reads it once and never writes it to a configuration, so the device would not receive it",
 		fix))
@@ -266,7 +285,7 @@ func (p *Parser) refuseTemplateSecret(tok token, name string, leaf *LeafNode) er
 		fix = "write the hash that `ze passwd` prints for the password"
 	}
 	if tok.written != "" {
-		return newLineError(tok.line, opererr.New(
+		return newPlacedError(tok.place(), opererr.New(
 			name+" is a secret, and it holds a placeholder",
 			"a secret is stored encoded or hashed, so Ze cannot put a value inside it",
 			fix))
@@ -275,19 +294,19 @@ func (p *Parser) refuseTemplateSecret(tok token, name string, leaf *LeafNode) er
 		if passhash.Check(tok.value) == nil {
 			return nil
 		}
-		return newLineError(tok.line, opererr.New(
+		return newPlacedError(tok.place(), opererr.New(
 			name+" does not hold a password hash",
 			"a clear password in a template would be sent as it is to each device that uses the template",
 			fix))
 	}
 	if !secret.IsEncoded(tok.value) {
-		return newLineError(tok.line, opererr.New(
+		return newPlacedError(tok.place(), opererr.New(
 			name+" holds a secret in clear",
 			"Ze encodes a clear secret in another way each time, so the device would get a new configuration at each read",
 			fix))
 	}
 	if _, err := secret.Decode(tok.value); err != nil {
-		return newLineError(tok.line, opererr.New(
+		return newPlacedError(tok.place(), opererr.New(
 			name+" holds a $9$ text that cannot be decoded",
 			"the text was cut or changed after it was encoded",
 			fix))
@@ -304,7 +323,7 @@ func (p *Parser) inlineSlotText(tok token, name string, node *ListNode, slot str
 		return tok.value, nil
 	}
 	child := node.Get(slot)
-	if err := p.refuseTemplateNode(slot, child, tok.line); err != nil {
+	if err := p.refuseTemplateNodeAt(slot, child, tok.place()); err != nil {
 		return "", err
 	}
 	if isInlineLeafListChild(child) {
@@ -316,7 +335,7 @@ func (p *Parser) inlineSlotText(tok token, name string, node *ListNode, slot str
 	if tok.written != "" {
 		// The child keeps the words of the line as one text, so a value
 		// could add a word to it.
-		return "", newLineError(tok.line, rowPlaceholderRefusal(name))
+		return "", newPlacedError(tok.place(), rowPlaceholderRefusal(name))
 	}
 	return tok.value, nil
 }
@@ -331,7 +350,7 @@ func (p *Parser) refuseInlineArray(tok token, mark int, name string, child Node)
 	if isInlineLeafListChild(child) {
 		return nil
 	}
-	return newLineError(tok.line, rowPlaceholderRefusal(name))
+	return newPlacedError(tok.place(), rowPlaceholderRefusal(name))
 }
 
 func rowPlaceholderRefusal(name string) error {
@@ -350,10 +369,10 @@ func (p *Parser) refuseRowPlaceholders(node *ListNode, name string, key token, m
 		return err
 	}
 	if key.written != "" {
-		return newLineError(key.line, rowPlaceholderRefusal(name))
+		return newPlacedError(key.place(), rowPlaceholderRefusal(name))
 	}
 	if p.tok.placeholdersUsed != mark {
-		return newLineError(p.tok.placeholderLine, rowPlaceholderRefusal(name))
+		return newPlacedError(textPlace{line: p.tok.placeholderLine, col: p.tok.placeholderCol}, rowPlaceholderRefusal(name))
 	}
 	if err == nil {
 		return nil
@@ -362,7 +381,7 @@ func (p *Parser) refuseRowPlaceholders(node *ListNode, name string, key token, m
 		return err
 	}
 	// The codec's own refusal quotes the words of the row (shownValue).
-	return newLineError(key.line, opererr.New(
+	return newPlacedError(key.place(), opererr.New(
 		"this one-line entry of "+name+" is not one that Ze accepts",
 		"Ze does not print the words of the line, because a template that is not accepted can hold a secret",
 		"write the entry as a block, whose refusal names the statement: "+name+" <key> { ... }"))
@@ -378,7 +397,7 @@ func (p *Parser) refuseRawPlaceholders(node Node, name string, mark int, err err
 	}
 	switch node.(type) {
 	case *FlexNode, *FreeformNode, *InlineListNode:
-		return newLineError(p.tok.placeholderLine, opererr.New(
+		return newPlacedError(textPlace{line: p.tok.placeholderLine, col: p.tok.placeholderCol}, opererr.New(
 			"a placeholder is inside "+name,
 			"Ze keeps the words of "+name+" as they are written, so it cannot keep the value of a placeholder apart",
 			"write "+name+" without a placeholder, or give the device a direct configuration on the hub"))

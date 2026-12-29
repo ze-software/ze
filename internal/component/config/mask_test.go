@@ -60,7 +60,7 @@ func TestMaskBcryptLeavesForDisplay(t *testing.T) {
 	schema := maskTestSchema()
 	tree := maskTreeWithUser(t, validBcryptHash)
 
-	masked := MaskBcrypt(tree, schema)
+	masked := MaskBcrypt(tree, schema, DisplayEncode)
 
 	// Masked clone: bcrypt leaf hidden.
 	mAlice := aliceOf(masked)
@@ -84,16 +84,16 @@ func TestMaskBcryptSkipsEmpty(t *testing.T) {
 	schema := maskTestSchema()
 	tree := maskTreeWithUser(t, "") // no password set
 
-	masked := MaskBcrypt(tree, schema)
+	masked := MaskBcrypt(tree, schema, DisplayEncode)
 	_, present := aliceOf(masked).Get("password")
 	assert.False(t, present, "empty/absent bcrypt leaf must stay absent, not become the placeholder")
 }
 
 // VALIDATES: nil-safety.
 func TestMaskBcryptNilInputs(t *testing.T) {
-	assert.Nil(t, MaskBcrypt(nil, nil))
+	assert.Nil(t, MaskBcrypt(nil, nil, DisplayEncode))
 	tree := NewTree()
-	assert.Same(t, tree, MaskBcrypt(tree, nil), "nil schema returns the tree unchanged")
+	assert.Same(t, tree, MaskBcrypt(tree, nil, DisplayEncode), "nil schema returns the tree unchanged")
 }
 
 // VALIDATES: MaskSecretsInPlace masks every secret leaf of a tree the caller
@@ -312,7 +312,7 @@ func TestMaskSecretsProjectsPendingBcryptInput(t *testing.T) {
 				_, stored := masked.StoredSecret("plaintext-pin")
 				assert.False(t, stored)
 			}
-			for _, source := range []*Tree{candidate, MaskBcrypt(candidate, schema)} {
+			for _, source := range []*Tree{candidate, MaskBcrypt(candidate, schema, DisplayEncode)} {
 				input, present := source.Get("plaintext-pin")
 				require.True(t, present)
 				assert.Equal(t, "typed-pin", input)
