@@ -34,4 +34,24 @@ The startup window is a real gap in a MUST, so both rows keep their `{gap}`. Rul
 | Reverse 5c | The IPsec block is refused: no tunnels, and clear traffic still passes, because no entry was installed | No |
 | Block by another mechanism | Traffic is dropped until the entry is in, the router's own SSH and BGP included | Yes |
 
-Done means Thomas has chosen, the choice is built and tested, and both rows and their audit verdicts say what the code then does. The code is in `internal/component/ike/engine`.
+**Decided 2026-12-29 (coordinator message, marked as authorized): keep 5c and retry on a timer.** The design:
+
+- The worker that already follows interface addresses under the apply lock (`addressWorker`, `dynamic_wan.go`) owns the retry, so no second goroutine reaches the SPD and a retry never runs beside an apply.
+- While the start's record says the node-wide final entry, or a bound XFRM interface's own, is refused, the worker tries again every 10 seconds. With nothing refused the timer is not armed.
+- A retry keeps the start's rules: each entry the dataplane accepts stays in, and a refusal stops nothing else.
+- When the last refused entry goes in, the discard is recorded in force, `ze doctor` stops reporting it, and one log line says so. The operator entries the start had refused are tried after it, never before.
+- A repeated refusal with the same cause is logged once. A changed cause is logged again.
+- The log line and the doctor finding say that Ze tries again by itself, beside the cause to remove. They stop naming a restart as the only way out.
+- A commit that changes `vpn ipsec` behaves as today: it refuses itself when the entry cannot go in.
+
+| AC | Input | Expected |
+|----|-------|----------|
+| AC-1 | Start with a dataplane that refuses the final entry, then accepts it | With no commit, event or restart, the entry is installed, the discard is in force and the doctor finding is gone |
+| AC-2 | The dataplane keeps refusing with one cause | One Error line, the finding stays, tunnels stay up |
+| AC-3 | A bound XFRM interface's final entry is refused at start, then accepted | Same as AC-1 for that interface, its exemptions placed after its final entry |
+| AC-4 | A commit or the engine's stop while a retry is due | No retry runs beside the apply or after the stop |
+| AC-5 | A start with every entry accepted | No retry runs |
+
+Both rows keep `{gap}` after this: the window is shorter, not closed.
+
+Done means the retry is built and tested, items 3 and 4 are closed, and both rows and their audit verdicts say what the code then does. The code is in `internal/component/ike/engine`.
