@@ -6,8 +6,8 @@
     "internal/component/ike/engine/rfc3748_eap_length_test.go::TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength#2": "01da78c989864de5",
     "internal/component/ike/engine/rfc3748_eap_length_test.go::TestRFC3748PeerDiscardsAnOverlongEAPLength": "01da78c989864de5",
     "internal/component/ike/engine/rfc3748_eap_length_test.go::TestRFC3748PeerDiscardsAnOverlongEAPLength#2": "01da78c989864de5",
-    "internal/core/eap/rfc3748_test.go::TestRFC3748PacketLengthDiscard": "f25ec4b4ce0bfb06",
-    "internal/core/eap/rfc3748_test.go::TestRFC3748PacketLengthDiscard#2": "f25ec4b4ce0bfb06"
+    "internal/core/eap/rfc3748_test.go::TestRFC3748PacketLengthDiscard": "3be23be9217e4dab",
+    "internal/core/eap/rfc3748_test.go::TestRFC3748PacketLengthDiscard#2": "3be23be9217e4dab"
   },
   "units": {
     "internal/component/ike/engine/rfc3748_eap_length_test.go::TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength": "ac2f731e78310cd6",

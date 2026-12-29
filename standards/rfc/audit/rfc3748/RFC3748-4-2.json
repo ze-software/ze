@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748LengthCountsTheWholePacket": "6b64bdb3fac17d10",
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748LengthCountsTheWholePacket#2": "6b64bdb3fac17d10",
-    "internal/core/eap/rfc3748_test.go::TestRFC3748MinimumPacketLength": "f25ec4b4ce0bfb06",
-    "internal/core/eap/rfc3748_test.go::TestRFC3748MinimumPacketLength#2": "f25ec4b4ce0bfb06"
+    "internal/core/eap/rfc3748_test.go::TestRFC3748MinimumPacketLength": "3be23be9217e4dab",
+    "internal/core/eap/rfc3748_test.go::TestRFC3748MinimumPacketLength#2": "3be23be9217e4dab"
   },
   "units": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748LengthCountsTheWholePacket": "c84bc537ec81c2dc",

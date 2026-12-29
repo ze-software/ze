@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748OneMethodThenTheResult": "6b64bdb3fac17d10",
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748OneMethodThenTheResult#2": "6b64bdb3fac17d10",
-    "internal/core/eap/rfc3748_test.go::TestRFC3748MethodCompletionSendsResult": "f25ec4b4ce0bfb06",
-    "internal/core/eap/rfc3748_test.go::TestRFC3748MethodCompletionSendsResult#2": "f25ec4b4ce0bfb06"
+    "internal/core/eap/rfc3748_test.go::TestRFC3748MethodCompletionSendsResult": "3be23be9217e4dab",
+    "internal/core/eap/rfc3748_test.go::TestRFC3748MethodCompletionSendsResult#2": "3be23be9217e4dab"
   },
   "units": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748OneMethodThenTheResult": "d61a083c6ef032f0",

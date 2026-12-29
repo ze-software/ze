@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PeerEndsAConversationItRefuses": "6b64bdb3fac17d10",
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PeerEndsAConversationItRefuses#2": "6b64bdb3fac17d10",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748PeerEndsAnUnsuccessfulConversation": "692c52dacb0745a9",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748PeerEndsAnUnsuccessfulConversation#2": "692c52dacb0745a9"
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748PeerEndsAnUnsuccessfulConversation": "d874760c6a376968",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748PeerEndsAnUnsuccessfulConversation#2": "d874760c6a376968"
   },
   "units": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PeerEndsAConversationItRefuses": "bb1d3b2d7c7bbaff",

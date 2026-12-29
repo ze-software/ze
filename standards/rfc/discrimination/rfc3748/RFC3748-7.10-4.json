@@ -23,24 +23,24 @@
   },
   {
     "rid": "RFC3748-7.10-4",
+    "polarity": "negative",
+    "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds",
+    "unit-sha": "dfbc868373be5675",
+    "claim-sha": "047c13fff6e6b260",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer_chain.go::verifyPeerCertificate",
+    "producer-sha": "db8385a46fd4ed5a",
+    "break": "line 135: \"chains, err := certs[0].Verify(opts)\" -\u003e \"chains, err := [][]*x509.Certificate{certs}, error(nil)\""
+  },
+  {
+    "rid": "RFC3748-7.10-4",
     "polarity": "positive",
     "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds",
-    "unit-sha": "f14dd5691c59d519",
+    "unit-sha": "dfbc868373be5675",
     "claim-sha": "3644069e744127fe",
     "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
     "producer-sha": "190bb0b43132d767",
     "break": "line 535: \"tls.RequireAndVerifyClientCert\" -\u003e \"tls.NoClientCert\""
-  },
-  {
-    "rid": "RFC3748-7.10-4",
-    "polarity": "negative",
-    "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds",
-    "unit-sha": "f14dd5691c59d519",
-    "claim-sha": "047c13fff6e6b260",
-    "route": "mutant",
-    "producer": "internal/core/eap/peer.go::startTLSClient",
-    "producer-sha": "0402f4e6b3db617d",
-    "break": "line 1318: \"ps.tlsClientConfig(rootCAs, check)\" -\u003e \"func() *tls.Config { c := ps.tlsClientConfig(rootCAs, check); c.VerifyPeerCertificate, c.VerifyConnection = nil, nil; return c }()\""
   }
 ]

@@ -32,7 +32,10 @@
 
 package eap
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 // driveMSCHAPv2 runs a full EAP-MSCHAPv2 conversation between the real
 // authenticator Session and the real peer PeerSession, returning the
@@ -278,7 +281,11 @@ func TestRFC3748PeerHasNoRetransmitTimer(t *testing.T) {
 	// request-driven transform: it emits a Response only when handed a Request via
 	// Process, exactly one per call, and never self-retransmits (it holds no timer).
 	// Lower-layer retransmission is IKEv2's, not the EAP peer's.
+	if path := timerField(reflect.TypeFor[PeerSession](), "PeerSession", 0); path != "" {
+		t.Fatalf("the EAP peer holds a timer at %s, so it can send without a Request", path)
+	}
 	peer := NewPeerSession(TypeMSCHAPv2, "user", "secret")
+	t.Cleanup(peer.Close)
 	auth, err := NewSession(TypeMSCHAPv2, MethodConfig{Password: "secret"})
 	if err != nil {
 		t.Fatal(err)
@@ -294,6 +301,15 @@ func TestRFC3748PeerHasNoRetransmitTimer(t *testing.T) {
 			t.Fatalf("peer round %d produced no Response for a Request", round)
 		}
 		responses++ // exactly one Response emitted for this one Request
+		if round == 0 {
+			early := peer.Process(&Packet{Code: CodeSuccess, Identifier: req.Identifier})
+			if early.Response != nil {
+				t.Fatalf("non-Request packet drew Response %+v without a Request", early.Response)
+			}
+			if !early.Discarded {
+				t.Fatalf("premature EAP-Success was not discarded: %+v", early)
+			}
+		}
 		next := auth.Process(pr.Response)
 		if next == nil {
 			t.Fatalf("auth round %d: nil", round)

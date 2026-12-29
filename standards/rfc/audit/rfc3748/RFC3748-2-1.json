@@ -3,7 +3,7 @@
   "requirement_sha": "eff52418bb3a7dea",
   "tests": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748NoNewRequestBeforeAValidResponse": "6b64bdb3fac17d10",
-    "internal/core/eap/rfc3748_test.go::TestRFC3748AuthenticatorLockStep": "f25ec4b4ce0bfb06"
+    "internal/core/eap/rfc3748_test.go::TestRFC3748AuthenticatorLockStep": "3be23be9217e4dab"
   },
   "units": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748NoNewRequestBeforeAValidResponse": "799e0e527a57d59c",

@@ -4,7 +4,7 @@
   "tests": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748SuccessAndFailureCarryNoData": "6b64bdb3fac17d10",
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748SuccessAndFailureCarryNoData#2": "6b64bdb3fac17d10",
-    "internal/core/eap/rfc3748_test.go::TestRFC3748SuccessFailureFormat": "f25ec4b4ce0bfb06"
+    "internal/core/eap/rfc3748_test.go::TestRFC3748SuccessFailureFormat": "3be23be9217e4dab"
   },
   "units": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748SuccessAndFailureCarryNoData": "f980dd0725d0f151",

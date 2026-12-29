@@ -31,6 +31,7 @@ package eap
 
 import (
 	"bytes"
+	"crypto/x509"
 	"errors"
 	"testing"
 	"time"
@@ -529,11 +530,16 @@ func TestRFC3748KeyDerivingMethodAuthenticatesBothEnds(t *testing.T) {
 		Resumption:        NewResumption(time.Now, true),
 		AllowedIdentities: []string{"eap-tls-client"},
 	}
-	bad := runEAPTLSHandshake(t, rogue, NewPeerSessionTLS("eap-tls-client", peerCfg))
+	roguePeerCfg := *peerCfg
+	roguePeerCfg.ServerIdentity = "rogue-server"
+	bad := runEAPTLSHandshake(t, rogue, NewPeerSessionTLS("eap-tls-client", &roguePeerCfg))
 	if bad.peerDone {
 		t.Fatal("the peer concluded against an authenticator it could not authenticate")
 	}
 	if bad.peerMSK != ([64]byte{}) {
 		t.Fatal("the peer derived an MSK against an authenticator it could not authenticate")
+	}
+	if _, unknown := errors.AsType[x509.UnknownAuthorityError](bad.peerErr); !unknown {
+		t.Fatalf("peer refused rogue server with %v, want unknown authority", bad.peerErr)
 	}
 }

@@ -25,11 +25,11 @@
     "rid": "RFC3748-4.1-1",
     "polarity": "positive",
     "unit": "internal/core/eap/rfc3748_test.go::TestRFC3748PeerHasNoRetransmitTimer",
-    "unit-sha": "2b2c70030dbcf6ab",
+    "unit-sha": "14f24c925b90b1df",
     "claim-sha": "7fc4c1f7dd1491fb",
     "route": "mutant",
-    "producer": "internal/core/eap/peer.go::handleRequest",
-    "producer-sha": "0a90e14d16adb589",
-    "break": "line 578: \"ps.commitMethod(req)\" -\u003e \"peerDiscard()\""
+    "producer": "internal/core/eap/peer.go::Process",
+    "producer-sha": "1d3fda7628c9da27",
+    "break": "line 402: \"peerDiscard()\" -\u003e \"ps.nakResponse(request)\""
   }
 ]

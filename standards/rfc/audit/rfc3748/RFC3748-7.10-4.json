@@ -1,17 +1,17 @@
 {
-  "note": "Re-judged 2026-11-27 independently against RFC 3748 Section 7.10 (rfc/full/rfc3748.txt): \"EAP Methods deriving keys MUST provide for mutual authentication between the EAP peer and the EAP Server.\" TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo and TestRFC3748KeyDerivingMethodAuthenticatesBothEnds added ServerIdentity=\"eap-tls-server\" and AllowedIdentities=[\"eap-tls-client\"] to satisfy RFC 5216 Section 5.3. Both roles of both key-deriving methods (EAP-TLS and EAP-MSCHAPv2) remain tested in both polarities: trusted exchanges verify peer and server certificates and derive matching MSKs; untrusted client cert, untrusted server cert, wrong NT-Response, and wrong Authenticator Response each fail without EAP-Success or MSK. Verdict stands: enforced.",
+  "note": "Re-judged against RFC 3748 Section 7.10 (\"EAP Methods deriving keys MUST provide for mutual authentication between the EAP peer and the EAP Server.\"). Both key-deriving methods in Ze (EAP-TLS Type 13 and EAP-MSCHAPv2 Type 26) are verified in both authentication directions and both polarities. EAP-TLS: TestRFC3748KeyDerivingMethodAuthenticatesBothEnds verifies mutual certificate exchange on a trusted handshake and peer rejection (x509.UnknownAuthorityError, !peerDone, zero peer MSK) against an untrusted server cert with matching ServerIdentity (\"rogue-server\") to isolate CA trust; TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo verifies server rejection (!serverEAPSuccess, zero server MSK) of an untrusted client cert. EAP-MSCHAPv2: TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo verifies mutual auth yields CodeSuccess + non-zero MSK, wrong NT-Response yields CodeFailure + zero server MSK, and forged MS-CHAPv2 Authenticator Response yields peer Err + zero peer MSK even on subsequent EAP-Success. All four covers carry verified mutant records.",
   "requirement_sha": "e7a2118e9331cea4",
   "tests": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo": "6b64bdb3fac17d10",
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo#2": "6b64bdb3fac17d10",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds": "692c52dacb0745a9",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds#2": "692c52dacb0745a9"
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds": "d874760c6a376968",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds#2": "d874760c6a376968"
   },
   "units": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo": "ed475d3ef4fa6637",
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo#2": "ed475d3ef4fa6637",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds": "068be19f6d5653bd",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds#2": "068be19f6d5653bd"
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds": "f7c871d72eb9106e",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds#2": "f7c871d72eb9106e"
   },
   "verdict": "enforced"
 }

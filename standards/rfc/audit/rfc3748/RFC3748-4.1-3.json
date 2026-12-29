@@ -3,8 +3,8 @@
   "requirement_sha": "5aa99365ea6145f5",
   "tests": {
     "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxResponderReplaysCachedResponseMidEAP": "a0945a36d820d466",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NewRequestChangesIdentifier": "692c52dacb0745a9",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NewRequestChangesIdentifier#2": "692c52dacb0745a9"
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NewRequestChangesIdentifier": "d874760c6a376968",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NewRequestChangesIdentifier#2": "d874760c6a376968"
   },
   "units": {
     "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxResponderReplaysCachedResponseMidEAP": "8ee29aaf0b5ed24d",

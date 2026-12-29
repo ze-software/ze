@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PaddingPastLengthIsNotData": "6b64bdb3fac17d10",
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PaddingPastLengthIsNotData#2": "6b64bdb3fac17d10",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748LengthBoundsTypeData": "692c52dacb0745a9",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748LengthBoundsTypeData#2": "692c52dacb0745a9"
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748LengthBoundsTypeData": "d874760c6a376968",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748LengthBoundsTypeData#2": "d874760c6a376968"
   },
   "units": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748PaddingPastLengthIsNotData": "e00c0c2b74158a14",

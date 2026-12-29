@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748TheServerValidatesThePeersMIC": "6b64bdb3fac17d10",
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748TheServerValidatesThePeersMIC#2": "6b64bdb3fac17d10",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748EAPTLSValidatesItsPerPacketMIC": "692c52dacb0745a9",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748EAPTLSValidatesItsPerPacketMIC#2": "692c52dacb0745a9"
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748EAPTLSValidatesItsPerPacketMIC": "d874760c6a376968",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748EAPTLSValidatesItsPerPacketMIC#2": "d874760c6a376968"
   },
   "units": {
     "internal/core/eap/rfc3748_clause_test.go::TestRFC3748TheServerValidatesThePeersMIC": "8f1fc100776d44af",
