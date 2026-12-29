@@ -49,10 +49,10 @@
     "unit": "internal/plugins/isis/spf/leak_test.go::TestISISLeakOriginationL1L2",
     "unit-sha": "677c9407203caac7",
     "claim-sha": "11fbfe737933867c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/leak.go::leakInto",
     "producer-sha": "b5a4da90d430ea3e",
-    "break": "body of leakInto replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 191: \"UpDown: setDownBit\" -\u003e \"UpDown: setDownBit || true\""
   },
   {
     "rid": "RFC2966-2-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/isis/spf/leak_test.go::TestISISLeakOriginationL1L2",
     "unit-sha": "677c9407203caac7",
     "claim-sha": "81ec0a888c5dc997",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/leak.go::leakInto",
     "producer-sha": "b5a4da90d430ea3e",
-    "break": "body of leakInto replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 191: \"UpDown: setDownBit\" -\u003e \"UpDown: setDownBit \u0026\u0026 false\""
   }
 ]
