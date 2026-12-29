@@ -209,10 +209,10 @@ No network wire protocol, BGP message, NETCONF/YANG schema, or shipped appliance
 
 ## Documentation Update Checklist
 
-- [ ] `third_party/vpp-patches-v26.06/README.md` - document `without-0108` / `without-0107` proof variants and live counterfactual observations once measured
-- [ ] `plan/journal/library-default-left-in-place.md` - retire 2026-12-22 `0107` row from `open:` to `fixed:` with live RED-vs-GREEN evidence
-- [ ] `plan/journal/discarded-error-becomes-destructive.md` - retire 2026-12-22 `0108` row from `open:` to `fixed:` with live RED-vs-GREEN evidence
-- [ ] `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` - record observed measurements for Items 2, 3, and 4 while keeping Item 1 explicitly open/blocked
+- [x] `third_party/vpp-patches-v26.06/README.md` - document `without-0108` / `without-0107` proof variants and live counterfactual observations once measured
+- [x] `plan/journal/library-default-left-in-place.md` - retire 2026-12-22 `0107` row from `open:` to `fixed:` with live RED-vs-GREEN evidence
+- [x] `plan/journal/discarded-error-becomes-destructive.md` - retire 2026-12-22 `0108` row from `open:` to `fixed:` with live RED-vs-GREEN evidence
+- [x] `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` - record observed measurements for Items 2, 3, and 4 while keeping Item 1 explicitly open/blocked
 
 ## Public Pages
 
@@ -259,6 +259,14 @@ None — every mechanism extends existing `VPP_PROOF_VARIANT`, `dockerLabVM`, an
 
 ### Review Gate
 Before finishing Phase 3 commit, run `/ze-check` / `/ze-review-spec` checks (`./le doc check all`, `./le go lint run`, and scoped unit tests) on all uncommitted changes and verify Item 1 stays deferred without altering `suites.go` or `evidence.go`.
+
+## Verification Results (2026-12-29)
+
+- **Item 1 (Release-evidence gate re-admission, former AC-23):** Still **open/blocked** per the 2026-11-28 owner ruling ("VPP is post-release") and `plan/release/validation/spec-release-evidence-gate.md`; `functional-extra` (`suites.go`) and `evidence.go` are unchanged, so this spec stays `in-progress`.
+- **Item 2 (Least-privilege Docker VPP proof on Rex Claude, checked at `cb07db77b2`):** `./le build vpp deployment` passed (`RC_BUILD_DEP=0`), while `./le test deployment vpp-iface` failed in sibling-owned `internal/le/test/deployment/vppiface.go` (`doctor-vpp-bundle-missing`, `/usr/bin/vpp` left unused -> `ip4-rx-urpf-strict not observed`) and `./le test deployment vpp` failed compiling sibling-owned `internal/component/ike/dataplane/vpp_real_integration_test.go` (`unknown field External in struct literal of type vpp.VPPSettings`). Remains blocked on those active sibling VPP/IKE slices (outside `win9-agy`'s claim).
+- **Item 3 (Explicit non-loopback DPDK + hugepages baseline on Mac `arm64`, commit `2bd4a8d472`):** `./le test qemu vpp-deferred proof dpdk-baseline` **passed** (`guest=Debian 13`, `accel=hvf:tcg`, `iface=GigabitEthernet2/0/0`, `pci=0000:02:00.0`, `bundle=v26.06-arm64-7e56316a172670f5`): `hugepages total=128 free=87`, `rx_pkts=200`, `tx_pkts=200`, `rx_bytes=288400`, `tx_bytes=288400`, `rx_err=0`, `tx_err=0`, `pps=24499.3`, `throughput_mbps=282.62`, `rtt_ms=0.044/0.057/0.158`.
+- **Item 4a (Patch `0107` counterfactual proof on Rex Claude `amd64`, commit `25408c1e75`):** `./le test qemu vpp-deferred proof patch-0107` **passed** (`unpatched (without-0107): passed=true -- without-0107 failed >1500 MTU setup without driver-max-MTU limiting or configure-error log`; `baseline (baseline): passed=true -- baseline logged driver maximum MTU limit (MTU limited to 1500)`). Retired the 2026-12-22 row in `plan/journal/library-default-left-in-place.md` to `fixed:`.
+- **Item 4b (Patch `0108` counterfactual proof on Rex Claude `amd64`, commits `25408c1e75`, `e6c755e8c8`):** `./le test qemu vpp-deferred proof patch-0108` **passed** (`unpatched (without-0108): passed=true -- without-0108 swept 56/2750 live sentinel addresses without logging kernel sync failure`; `baseline (baseline): passed=true -- baseline logged failed resync, retained all 2750 live sentinel addresses, and completed retry`). Retired the 2026-12-22 row in `plan/journal/discarded-error-becomes-destructive.md` to `fixed:`.
 
 ## Owned journal rows
 

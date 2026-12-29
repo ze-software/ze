@@ -98,8 +98,12 @@ MTU of the interface is a few octets above `max_mtu`.
 VPP then leaves the plugin out. Building this image proves that 0107 applies,
 and not that it compiles or works. That needs a VPP built with its DPDK.
 
-The failure and the fix were read in the source of VPP v26.06 and DPDK 26.03.
-Neither was run.
+The failure and fix were verified live via `./le test qemu vpp-deferred proof patch-0107`
+on `x86_64` QEMU (`virtio-net-pci` `host_mtu=1500` over `vfio-pci` and emulated
+IOMMU): the `without-0107` counterfactual bundle (`VPP_PROOF_VARIANT=without-0107`
+in `Dockerfile.bundle`) failed `>1500` MTU setup without driver-max-MTU limiting or
+a configure-error log (RED), while the `baseline` bundle limited MTU to `1500`
+and logged `MTU limited to 1500` (GREEN).
 
 ## What 0108 changes
 
@@ -120,8 +124,14 @@ could not be opened in the right namespace all count as a failure.
 | Log | The cause, the number of failures in a row, the time to the next attempt, and that VPP can hold entries the kernel deleted |
 | Marks | The marks on addresses and neighbors are cleared (`src/plugins/linux-cp/lcp_router.c`), because VPP does not use a marked address as a source |
 
-The message of the patch lists what it does not cover. The failure and the fix
-were read in the source and not run.
+The failure and fix were verified live via `./le test qemu vpp-deferred proof patch-0108`
+in Linux Docker `linux-nl` containers during multi-batch `RTM_GETADDR` resyncs
+interrupted by `NLM_F_DUMP_INTR`: the `without-0108` deployment image
+(`VPP_PROOF_VARIANT=without-0108` in `Dockerfile`) swept `56/2750` live sentinel
+addresses without logging a kernel sync failure (RED), while the `baseline` image
+logged `"Synchronization with the kernel failed"`, retained all `2750/2750` live
+sentinel addresses, and logged `"Synchronization complete after 1 failed attempts"`
+(GREEN).
 
 ## What 0109 changes
 
@@ -221,10 +231,11 @@ that `build/bin/test_crc32c_scalar` exits zero with exact output
 `VPP CRC32C scalar helpers: 29 cases passed`, then applies `ze/*.patch` and
 incrementally rebuilds. `ARG VPP_PLUGINS=""` restricts built plugins when set
 (for example `af_packet,linux_cp,policer,pppoe`); when empty, CMake builds
-every plugin the installed libraries allow. `ARG VPP_PROOF_VARIANT=baseline`
-selects `baseline` or `missing-frame-metadata` (which applies
-`proof/missing-frame-metadata.diff`, checks the `MUTATION-APPLIED` marker, and
-rebuilds), and writes `/usr/share/doc/vpp/proof-variant`.
+every plugin the installed libraries allow. `ARG VPP_PROOF_VARIANT=baseline` selects `baseline`, `missing-frame-metadata`
+(which applies `proof/missing-frame-metadata.diff`, checks the `MUTATION-APPLIED`
+marker, and rebuilds), or `without-0108` (which reverses `0108`, verifies its
+resync-failure log is absent, and rebuilds `ze-vpp-deployment:without-0108`), and
+writes `/usr/share/doc/vpp/proof-variant`.
 
 `Dockerfile.api` applies the same two baseline patch layers (`*.patch` then
 `ze/*.patch`, excluding `proof/`) to the pinned source without compiling C and
@@ -258,7 +269,9 @@ transitive system libraries resolved via `ldd`, the GNU dynamic loader
 (`lib/ld-linux-x86-64.so.2 --argv0`, or the host-arch equivalent), the 16
 plugins, `vpp_crypto_engines/`, `vpp_drivers/`, licence texts under `licences/`,
 and `manifest.json`, packed deterministically into `vpp-bundle.tar.zst` (`17.73 MB` /
-`17,730,609` B packed, `87,361,397` B unpacked on `linux/amd64`, without a
+`17,730,609` B packed, `87,361,397` B unpacked on `linux/amd64`; `without-0107`
+counterfactual builds via `ARG VPP_PROOF_VARIANT=without-0107` into a separate
+cache archive `vpp-bundle-without-0107.tar.zst`, without a
 leading `./` root tar entry so gokrazy's `extractArchive` merges cleanly, no
 hard links and no empty files).
 
