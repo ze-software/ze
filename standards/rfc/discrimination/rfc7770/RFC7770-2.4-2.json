@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_scope_test.go::TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns",
     "unit-sha": "168a6cf600cbd284",
     "claim-sha": "d51ab0a63ffe5cb3",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/ri.go::anyInterfaceHasTE",
-    "producer-sha": "709cb2dc0d25ec3a",
-    "break": "body of anyInterfaceHasTE replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ri.go::riScopeHasTE",
+    "producer-sha": "380a2d194dd1b043",
+    "break": "line 165: \"anyInterfaceHasTE(cfg)\" -\u003e \"false\""
   },
   {
     "rid": "RFC7770-2.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_scope_test.go::TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns",
     "unit-sha": "168a6cf600cbd284",
     "claim-sha": "ba5dd5aa7534ee95",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ri.go::riScopeHasTE",
     "producer-sha": "380a2d194dd1b043",
-    "break": "body of riScopeHasTE replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 165: \"anyInterfaceHasTE(cfg)\" -\u003e \"true\""
   },
   {
     "rid": "RFC7770-2.4-2",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_scope_test.go::TestRFC7770AreaRICapabilitiesFollowTheArea",
     "unit-sha": "be53386072a7643e",
     "claim-sha": "27e8231ff60582b5",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/ri.go::deriveRICapabilities",
-    "producer-sha": "6f65966c52fedaf2",
-    "break": "body of deriveRICapabilities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ri.go::riScopeHasTE",
+    "producer-sha": "380a2d194dd1b043",
+    "break": "line 160: \"areaHasTE(cfg, area)\" -\u003e \"anyInterfaceHasTE(cfg)\""
   },
   {
     "rid": "RFC7770-2.4-2",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_scope_test.go::TestRFC7770AreaRICapabilitiesFollowTheArea",
     "unit-sha": "be53386072a7643e",
     "claim-sha": "a93171d2ee2180bb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ri.go::areaHasTE",
     "producer-sha": "e885f0835a690baa",
-    "break": "body of areaHasTE replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 179: \"ic.AreaID == area\" -\u003e \"ic.AreaID == area \u0026\u0026 false\""
   },
   {
     "rid": "RFC7770-2.4-2",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_scope_test.go::TestRFC7770LinkRICapabilitiesFollowTheInterface",
     "unit-sha": "d2732f6ebd3c2c9a",
     "claim-sha": "e4c075253d9dd71c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ri.go::riScopeHasTE",
     "producer-sha": "380a2d194dd1b043",
-    "break": "body of riScopeHasTE replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 155: \"cfg.Interfaces[i].TE.active()\" -\u003e \"false\""
   },
   {
     "rid": "RFC7770-2.4-2",
@@ -60,10 +60,10 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_scope_test.go::TestRFC7770LinkRICapabilitiesFollowTheInterface",
     "unit-sha": "d2732f6ebd3c2c9a",
     "claim-sha": "444427b6b997e0b6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ri.go::riScopeHasTE",
     "producer-sha": "380a2d194dd1b043",
-    "break": "body of riScopeHasTE replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 155: \"cfg.Interfaces[i].TE.active()\" -\u003e \"anyInterfaceHasTE(cfg)\""
   },
   {
     "rid": "RFC7770-2.4-2",
@@ -71,10 +71,10 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_test.go::TestRICapabilityBitsFromState",
     "unit-sha": "09541bc192bf03a3",
     "claim-sha": "037f25df7aa6c63a",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/ri.go::anyInterfaceHasTE",
-    "producer-sha": "709cb2dc0d25ec3a",
-    "break": "body of anyInterfaceHasTE replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ri.go::riScopeHasTE",
+    "producer-sha": "380a2d194dd1b043",
+    "break": "line 165: \"anyInterfaceHasTE(cfg)\" -\u003e \"true\""
   },
   {
     "rid": "RFC7770-2.4-2",
@@ -82,10 +82,10 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_test.go::TestRICapabilityBitsFromState",
     "unit-sha": "09541bc192bf03a3",
     "claim-sha": "960a1d0a5f54e81c",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/ri.go::deriveRICapabilities",
-    "producer-sha": "713ca68f8df55612",
-    "break": "body of deriveRICapabilities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ri.go::infoField",
+    "producer-sha": "98bd5bb36f01b6a1",
+    "break": "line 106: \"if c.StubRouter {\" -\u003e \"if c.StubRouter \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7770-2.4-2",
@@ -93,9 +93,9 @@
     "unit": "internal/plugins/ospf/rfc7770_ri_test.go::TestRICapabilityTEBitFromConfig",
     "unit-sha": "d644fc8010d7d7b0",
     "claim-sha": "306ccd520b57b245",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/ri.go::anyInterfaceHasTE",
-    "producer-sha": "709cb2dc0d25ec3a",
-    "break": "body of anyInterfaceHasTE replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ri.go::riScopeHasTE",
+    "producer-sha": "380a2d194dd1b043",
+    "break": "line 165: \"anyInterfaceHasTE(cfg)\" -\u003e \"false\""
   }
 ]
