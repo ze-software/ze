@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11NSSADiscarded",
     "unit-sha": "32265eefc8cc55b5",
     "claim-sha": "80914b9608e1e9cb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::shouldDropByArea",
     "producer-sha": "d9729416155e899c",
-    "break": "body of shouldDropByArea replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 392: \" || areaType == types.AreaTypeNSSA\" -\u003e \"\""
   },
   {
     "rid": "RFC5250-3.1-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11NSSADiscarded",
     "unit-sha": "32265eefc8cc55b5",
     "claim-sha": "4cb171d284917611",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::eligibleInterface",
     "producer-sha": "3f1a533598485f78",
-    "break": "body of eligibleInterface replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 677: \"iface.NetworkType != types.NetworkVirtual\" -\u003e \"iface.NetworkType == types.NetworkVirtual\""
   },
   {
     "rid": "RFC5250-3.1-3",

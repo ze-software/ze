@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go::TestRFC5250AlignedOpaqueStoredAndFlooded",
     "unit-sha": "e29b4dcf25ee1163",
     "claim-sha": "3c3b544c7409e9fb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
-    "producer-sha": "6df8e607849558ea",
-    "break": "body of ReceiveUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "eb4f1eaee514753a",
+    "break": "line 188: \"len(lsa.Body)%4 != 0\" -\u003e \"len(lsa.Body)%4 == 0\""
   },
   {
     "rid": "RFC5250-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go::TestRFC5250DuplicateOpaqueNotReflooded",
     "unit-sha": "155336f4229e6d6f",
     "claim-sha": "06dce74f3c41acad",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
-    "producer-sha": "6df8e607849558ea",
-    "break": "body of ReceiveUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/lsdb.go::installLocked",
+    "producer-sha": "2fe5c1a19d61cebd",
+    "break": "line 535: \"fr == Older || fr == Equal\" -\u003e \"fr == Older\""
   },
   {
     "rid": "RFC5250-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go::TestRFC5250UnalignedOpaqueBodyDiscarded",
     "unit-sha": "c26f239e5e5bcece",
     "claim-sha": "e590bc350ecb7b43",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
-    "producer-sha": "6df8e607849558ea",
-    "break": "body of ReceiveUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "eb4f1eaee514753a",
+    "break": "line 188: \"len(lsa.Body)%4 != 0\" -\u003e \"len(lsa.Body)%4 != 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC5250-3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting",
     "unit-sha": "d05449b19ebfab72",
     "claim-sha": "de97004139e378bf",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/lsdb.go::Install",
-    "producer-sha": "3e3d7be78dcf80c2",
-    "break": "body of Install replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/lsdb.go::dbForLocked",
+    "producer-sha": "8c14507b756c511a",
+    "break": "line 421: \"return d.asOpaque\" -\u003e \"return d.areaForLocked(area)\""
   },
   {
     "rid": "RFC5250-3-1",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting",
     "unit-sha": "d05449b19ebfab72",
     "claim-sha": "d46cafcb91f36cc4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/lsdb.go::Install",
     "producer-sha": "3e3d7be78dcf80c2",
-    "break": "body of Install replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 461: \"lsa.Header.Type.LinkLocal()\" -\u003e \"lsa.Header.Type.LinkLocal() \u0026\u0026 false\""
   },
   {
     "rid": "RFC5250-3-1",
@@ -60,10 +60,10 @@
     "unit": "internal/plugins/ospf/types/rfc5250_lstype_test.go::TestLSTypeKnownValues",
     "unit-sha": "a24e599bbdd360df",
     "claim-sha": "3ebd85b61fc80b78",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/types/lstype.go::IsOpaque",
     "producer-sha": "a953ccb4ec6f824d",
-    "break": "body of IsOpaque replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 142: \"LSTypeOpaqueArea, LSTypeOpaqueAS\" -\u003e \"LSTypeOpaqueArea\""
   },
   {
     "rid": "RFC5250-3-1",
@@ -71,9 +71,9 @@
     "unit": "internal/plugins/ospf/types/rfc5250_lstype_test.go::TestLSTypeKnownValues",
     "unit-sha": "a24e599bbdd360df",
     "claim-sha": "46d6482d82cff9e7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/types/lstype.go::IsOpaque",
     "producer-sha": "a953ccb4ec6f824d",
-    "break": "body of IsOpaque replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 142: \"LSTypeOpaqueArea, LSTypeOpaqueAS\" -\u003e \"LSTypeOpaqueArea, LSTypeOpaqueAS, LSTypeNSSA\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_asbr_ebit_test.go::TestRFC5250Type11OriginatorAdvertisesASBR",
     "unit-sha": "9c9a3e6339f3e1cc",
     "claim-sha": "b930464c8494cdbd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::selfIsASBRLocked",
     "producer-sha": "9617423088a6f2e0",
-    "break": "body of selfIsASBRLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 677: \"!key.Type.NSSA()\" -\u003e \"!key.Type.NSSA() \u0026\u0026 !key.Type.IsOpaque()\""
   },
   {
     "rid": "RFC5250-5-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_asbr_ebit_test.go::TestRFC5250Type11OriginatorAdvertisesASBR",
     "unit-sha": "9c9a3e6339f3e1cc",
     "claim-sha": "338b6dcc07df8e3f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::selfIsASBRLocked",
     "producer-sha": "9617423088a6f2e0",
-    "break": "body of selfIsASBRLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 669: \"if key.AdvertisingRouter == router \u0026\u0026 e.self \u0026\u0026 !e.purged {\" -\u003e \"if key.AdvertisingRouter == router \u0026\u0026 e.self \u0026\u0026 e.purged {\""
   },
   {
     "rid": "RFC5250-5-3",

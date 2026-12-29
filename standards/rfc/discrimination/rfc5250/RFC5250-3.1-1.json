@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType9WrongInterfaceDiscarded",
     "unit-sha": "9df4b9edb258c168",
     "claim-sha": "19b6339fb68b8cc8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/link_scope.go::installLinkLocked",
-    "producer-sha": "1d282d186c78377c",
-    "break": "body of installLinkLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9fea6314c82d6d47",
+    "break": "line 67: \"store.entries[key] = entry\" -\u003e \"delete(store.entries, key)\""
   },
   {
     "rid": "RFC5250-3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType9WrongInterfaceDiscarded",
     "unit-sha": "9df4b9edb258c168",
     "claim-sha": "170daafcad802a2e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/link_scope.go::installLinkLocked",
-    "producer-sha": "1d282d186c78377c",
-    "break": "body of installLinkLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9fea6314c82d6d47",
+    "break": "line 67: \"store.entries[key] = entry\" -\u003e \"store.entries[key] = entry; for _, other := range d.topology() { d.linkForLocked(other.Name).entries[key] = entry }\""
   },
   {
     "rid": "RFC5250-3.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_type9_ack_test.go::TestRFC5250Type9AcknowledgedOnArrivalInterface",
     "unit-sha": "f8962feca3e0d565",
     "claim-sha": "df914840d2778d45",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::ackForReceive",
     "producer-sha": "60b26e5086dbacd1",
-    "break": "body of ackForReceive replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1002: \"!isBackup || fromDR\" -\u003e \"(!isBackup || fromDR) \u0026\u0026 !h.Type.LinkLocal()\""
   },
   {
     "rid": "RFC5250-3.1-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/lsdb/rfc5250_type9_ack_test.go::TestRFC5250Type9NotAcknowledgedOnOtherInterface",
     "unit-sha": "3c986406d9e447c7",
     "claim-sha": "00f03e0e0c58341f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::ackForReceive",
     "producer-sha": "60b26e5086dbacd1",
-    "break": "body of ackForReceive replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1003: \"d.queueDelayedAck(in.Interface, h)\" -\u003e \"for _, other := range d.topologySnapshot() { d.queueDelayedAck(other.Name, h) }\""
   }
 ]
