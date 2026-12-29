@@ -19,6 +19,6 @@
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
     "producer-sha": "8cd787137d3e2d50",
-    "break": "line 184: \"attributes, err := originateAttributes(snapshot.Domain.Protocol, 6, sid.Attributes, nil)\" -\u003e \"_, err := originateAttributes(snapshot.Domain.Protocol, 6, sid.Attributes, nil); attributes := []byte(nil)\""
+    "break": "line 184: \"attributes, err := originateAttributes(snapshot.Domain.Protocol, 6, sid.Attributes, nil)\" -\u003e \"attributes, err := originateAttributes(snapshot.Domain.Protocol, 6, func() []linkstateevents.TLV { var out []linkstateevents.TLV; for _, a := range sid.Attributes { if a.Type != 1250 { out = append(out, a) } }; return out }(), nil)\""
   }
 ]

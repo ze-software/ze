@@ -6,9 +6,9 @@
     "unit-sha": "c15de70ad7f17f5e",
     "claim-sha": "39cd5763f20014a5",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
-    "producer-sha": "8cd787137d3e2d50",
-    "break": "line 161: \"attributes, err := originateAttributes(snapshot.Domain.Protocol, uint16(nlri.NLRIType()), prefix.Attributes, prefix.Opaque)\" -\u003e \"_, err := originateAttributes(snapshot.Domain.Protocol, uint16(nlri.NLRIType()), prefix.Attributes, prefix.Opaque); attributes := []byte(nil)\""
+    "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::clearOriginatedReserved",
+    "producer-sha": "52e68cb09ad57c46",
+    "break": "line 371: \"clear(value[2:4])\" -\u003e \"value[2], value[3] = 0xAA, 0xBB\""
   },
   {
     "rid": "RFC9514-5.1-1",

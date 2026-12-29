@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go::TestRFC9514ISISEndpointBehaviorNativeFlagsNeverOriginated",
     "unit-sha": "1be232440dd469b1",
     "claim-sha": "b4e5ea272585f4e1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::endSID",
     "producer-sha": "3c60ce4e7fa740ad",
-    "break": "body of endSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 981: \"behavior[3] = algorithm\" -\u003e \"behavior[2], behavior[3] = native[0], algorithm\""
   },
   {
     "rid": "RFC9514-7.1-4",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go::TestRFC9514ISISEndpointBehaviorOriginatedFlagsZero",
     "unit-sha": "7f521b174178bb38",
     "claim-sha": "d91cc8c9b65eba78",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::endSID",
     "producer-sha": "3c60ce4e7fa740ad",
-    "break": "body of endSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 981: \"behavior[3] = algorithm\" -\u003e \"behavior[2], behavior[3] = 0xAA, algorithm\""
   }
 ]

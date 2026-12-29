@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go::TestRFC9514ISISEndXAllOnesNeverReachReserved",
     "unit-sha": "b97dc8a2986c0080",
     "claim-sha": "11af8556d7d78aa9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::adjacencySIDv6",
     "producer-sha": "11c46ede607be86d",
-    "break": "body of adjacencySIDv6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1020: \"value[2], value[3], value[4] = header[0]\u00260xe0, header[1], header[2]\" -\u003e \"value[2], value[3], value[4] = header[0]\u00260xe0, header[1], header[2]; value[5] = header[2]\""
   },
   {
     "rid": "RFC9514-4.1-2",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go::TestRFC9514ISISEndXOriginatedReservedZero",
     "unit-sha": "e41899607193d546",
     "claim-sha": "63c54ea55cf5c4a0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::adjacencySIDv6",
     "producer-sha": "11c46ede607be86d",
-    "break": "body of adjacencySIDv6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1020: \"value[2], value[3], value[4] = header[0]\u00260xe0, header[1], header[2]\" -\u003e \"value[2], value[3], value[4] = header[0]\u00260xe0, header[1], header[2]; value[5] = 0xAA\""
   }
 ]

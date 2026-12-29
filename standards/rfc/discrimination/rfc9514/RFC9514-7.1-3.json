@@ -5,9 +5,9 @@
     "unit": "internal/plugins/isis/rfc9514_bgpls_export_test.go::TestRFC9514ISISEndpointBehaviorAlgorithm",
     "unit-sha": "e91696647f267908",
     "claim-sha": "39b8ad594da16263",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::endSID",
     "producer-sha": "3c60ce4e7fa740ad",
-    "break": "body of endSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 981: \"behavior[3] = algorithm\" -\u003e \"behavior[3] = 0\""
   }
 ]

@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC9514-4.2-1",
-    "polarity": "positive",
-    "unit": "internal/plugins/isis/rfc9514_bgpls_export_test.go::TestRFC9514ISISEndXReservedZero",
-    "unit-sha": "00a2b5cce3fb4b22",
-    "claim-sha": "0e73f337b2a90d44",
-    "route": "revert",
-    "producer": "internal/plugins/isis/bgpls_export.go::adjacencySIDv6",
-    "producer-sha": "11c46ede607be86d",
-    "break": "body of adjacencySIDv6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC9514-4.2-1",
     "polarity": "negative",
     "unit": "internal/plugins/isis/rfc9514_bgpls_export_test.go::TestRFC9514ISISEndXReservedZero",
     "unit-sha": "00a2b5cce3fb4b22",
     "claim-sha": "2ec1a7d005eba34c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::adjacencySIDv6",
     "producer-sha": "11c46ede607be86d",
-    "break": "body of adjacencySIDv6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1020: \"value[2], value[3], value[4] = header[0]\u00260xe0, header[1], header[2]\" -\u003e \"value[2], value[3], value[4] = header[0]\u00260xe0, header[1], header[2]; value[5] = header[2]\""
+  },
+  {
+    "rid": "RFC9514-4.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/rfc9514_bgpls_export_test.go::TestRFC9514ISISEndXReservedZero",
+    "unit-sha": "00a2b5cce3fb4b22",
+    "claim-sha": "0e73f337b2a90d44",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/bgpls_export.go::adjacencySIDv6",
+    "producer-sha": "11c46ede607be86d",
+    "break": "line 1020: \"value[2], value[3], value[4] = header[0]\u00260xe0, header[1], header[2]\" -\u003e \"value[2], value[3], value[4] = header[0]\u00260xe0, header[1], header[2]; value[5] = 0xAA\""
   }
 ]
