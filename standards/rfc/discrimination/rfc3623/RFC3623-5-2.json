@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go::TestRFC3623RestartGraceLSAFloodedToAllSPFRouters",
     "unit-sha": "8ed37536a5700eef",
     "claim-sha": "22ad6912b07b89b2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/link_scope.go::floodLink",
-    "producer-sha": "ff8cf289819f15d5",
-    "break": "body of floodLink replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "aa16eb615cd3e914",
+    "break": "line 349: \"allSPFRoutersFor(iface)\" -\u003e \"floodDestination(*iface)\""
   },
   {
     "rid": "RFC3623-5-2",
