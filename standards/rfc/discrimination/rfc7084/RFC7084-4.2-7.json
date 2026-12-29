@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go::TestDHCPv6DefaultDUIDStable",
     "unit-sha": "99c7aeba7feb16ca",
     "claim-sha": "98ce749ae7c0a665",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_linux.go::identify",
     "producer-sha": "8ca661ba50678fbd",
-    "break": "body of identify replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 166: \"\u0026dhcpv6.DUIDLL{HWType: iana.HWTypeEthernet, LinkLayerAddr: mac}\" -\u003e \"\u0026dhcpv6.DUIDLLT{HWType: iana.HWTypeEthernet, Time: uint32(time.Now().UnixNano()), LinkLayerAddr: mac}\""
   }
 ]

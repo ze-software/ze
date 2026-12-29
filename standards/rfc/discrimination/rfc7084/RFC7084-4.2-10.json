@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc7084_ncp_independence_test.go::TestRFC7084WLL3IPCPIndependence",
     "unit-sha": "a4cea26f1989cc85",
     "claim-sha": "5e3d4cec73b69fb6",
-    "route": "revert",
-    "producer": "internal/component/l2tp/pppoeclient/ipcp_independent.go::syncNoNCPIdle",
-    "producer-sha": "85a332c18061733c",
-    "break": "body of syncNoNCPIdle replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/ipcp_independent.go::leaveOpenedIPCP",
+    "producer-sha": "422b92fb497a28ad",
+    "break": "line 320: \"return nil\" -\u003e \"if !s.anyNCPOpened() { return errNoNCPIdleExpired }; return nil\""
   },
   {
     "rid": "RFC7084-4.2-10",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc7084_ncp_independence_test.go::TestRFC7084WLL3IPCPIndependence",
     "unit-sha": "a4cea26f1989cc85",
     "claim-sha": "195686baff3ad080",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/ipcp_independent.go::leaveOpenedIPCP",
-    "producer-sha": "8231097fd01feecc",
-    "break": "body of leaveOpenedIPCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "422b92fb497a28ad",
+    "break": "line 320: \"return nil\" -\u003e \"return errNoNCPIdleExpired\""
   },
   {
     "rid": "RFC7084-4.2-10",

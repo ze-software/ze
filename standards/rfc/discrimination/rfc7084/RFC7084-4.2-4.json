@@ -5,9 +5,9 @@
     "unit": "internal/component/iface/rfc7084_ce_router_test.go::TestRFC7084DiscoveredRouterBecomesTheDefaultRoute",
     "unit-sha": "96c4dc76613a6041",
     "claim-sha": "baaabacfe54afd84",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/register.go::handleRouterDiscovered",
-    "producer-sha": "51eafa5b0194d4e7",
-    "break": "body of handleRouterDiscovered replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "c108ef7e2b0ab27b",
+    "break": "line 2180: \"if metric \u003c= 0 {\" -\u003e \"if metric \u003e= 0 {\""
   }
 ]

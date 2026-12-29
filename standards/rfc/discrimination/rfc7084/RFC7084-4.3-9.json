@@ -5,9 +5,9 @@
     "unit": "internal/component/iface/rfc7084_config_ra_test.go::TestRAConfigParse",
     "unit-sha": "c928869f646557e7",
     "claim-sha": "00c71ab8b8a3f00c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/config_ra.go::raParsePrefixEntry",
     "producer-sha": "06a65c53a43eb454",
-    "break": "body of raParsePrefixEntry replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 180: \"true\" -\u003e \"false\""
   }
 ]
