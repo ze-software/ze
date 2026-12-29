@@ -5,9 +5,9 @@
     "unit": "internal/plugins/isis/spf/rfc1195_route_test.go::TestRFC1195ReachabilityEntryIsALeafKeyedByPrefix",
     "unit-sha": "1e342bb9f36d1516",
     "claim-sha": "58894e379960339a",
-    "route": "revert",
-    "producer": "internal/plugins/isis/spf/spf.go::Compute",
-    "producer-sha": "819f17307b651ed5",
-    "break": "body of Compute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/spf/route.go::BuildRoutes",
+    "producer-sha": "7beede9dd623825b",
+    "break": "line 259: \"total \u003e= MaxPathMetric\" -\u003e \"a4 := p.Prefix.Addr().As4(); total \u003e= MaxPathMetric || g.Nodes[types.NewSourceID(types.SystemID{a4[0], a4[1], a4[2], a4[3], byte(p.Prefix.Bits())}, 0)] != nil\""
   }
 ]

@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/packet/auth_verify_test.go::TestISISAuthConstantTimeCompare",
     "unit-sha": "63e448d59af258cc",
     "claim-sha": "c107806c4f75c745",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/auth_verify.go::verifyKey",
     "producer-sha": "0c40faf47e16bca8",
-    "break": "body of verifyKey replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 136: \"hmac.Equal(digest, recvDigest)\" -\u003e \"len(digest) == len(recvDigest)\""
   },
   {
     "rid": "RFC1195-3.9-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/packet/auth_verify_test.go::TestISISAuthSignVerifyHMACMD5",
     "unit-sha": "10e0097ce51027a9",
     "claim-sha": "ba62cb6933ad2510",
-    "route": "revert",
-    "producer": "internal/plugins/isis/packet/auth_verify.go::VerifyPDU",
-    "producer-sha": "c97d50142ac6f421",
-    "break": "body of VerifyPDU replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/auth_verify.go::verifyKey",
+    "producer-sha": "0c40faf47e16bca8",
+    "break": "line 136: \"hmac.Equal(digest, recvDigest)\" -\u003e \"hmac.Equal(digest, recvDigest) \u0026\u0026 false\""
   }
 ]

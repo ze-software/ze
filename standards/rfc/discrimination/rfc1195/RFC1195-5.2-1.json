@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/lsdb/rfc1195_origination_test.go::TestISISOriginateOnAdjacencyUp",
     "unit-sha": "06a38897c3491f72",
     "claim-sha": "5b103ffbdd6ef950",
-    "route": "revert",
-    "producer": "internal/plugins/isis/lsdb/origination.go::Originate",
-    "producer-sha": "c3ebd1aa4af2c24f",
-    "break": "body of Originate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/lsdb/origination.go::fixedTLVs",
+    "producer-sha": "85168beb1f963a16",
+    "break": "line 748: \"len(nlpids) \u003e 0\" -\u003e \"len(nlpids) \u003e 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC1195-5.2-1",

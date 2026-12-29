@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/lsdb/rfc1195_origination_test.go::TestISISOriginateOnAdjacencyUp",
     "unit-sha": "06a38897c3491f72",
     "claim-sha": "b02dd743c5db0011",
-    "route": "revert",
-    "producer": "internal/plugins/isis/lsdb/origination.go::Originate",
-    "producer-sha": "c3ebd1aa4af2c24f",
-    "break": "body of Originate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/lsdb/origination.go::fragmentTLVs",
+    "producer-sha": "86b7d8f338dd12ee",
+    "break": "line 778: \"state.InterfaceAddrs\" -\u003e \"state.InterfaceAddrs[:0]\""
   },
   {
     "rid": "RFC1195-5.2-2",

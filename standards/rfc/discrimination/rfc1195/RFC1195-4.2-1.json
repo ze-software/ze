@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/packet/rfc1195_tlv_ipv4_test.go::TestRFC1195InterfaceAddrTLV63Addresses",
     "unit-sha": "2e38672c1255976b",
     "claim-sha": "8678d84a7f40bbba",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/tlv_ipv4.go::DecodeIPv4InterfaceAddrTLV",
     "producer-sha": "d53825749c50ffb3",
-    "break": "body of DecodeIPv4InterfaceAddrTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 34: \"off \u003c len(value)\" -\u003e \"off \u003c min(len(value), IPv4AddrLen)\""
   },
   {
     "rid": "RFC1195-4.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/packet/rfc1195_tlv_ipv4_test.go::TestRFC1195InterfaceAddrTLVTruncatedAddressRefused",
     "unit-sha": "d147c1cc8af341d1",
     "claim-sha": "0753e58483e8f11a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/tlv_ipv4.go::DecodeIPv4InterfaceAddrTLV",
     "producer-sha": "d53825749c50ffb3",
-    "break": "body of DecodeIPv4InterfaceAddrTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 29: \"len(value)%IPv4AddrLen != 0\" -\u003e \"value = value[:len(value)/IPv4AddrLen*IPv4AddrLen]; false\""
   },
   {
     "rid": "RFC1195-4.2-1",

@@ -16,9 +16,9 @@
     "unit": "internal/plugins/isis/spf/rfc1195_route_test.go::TestRFC1195RouteForEachReachabilityEntry",
     "unit-sha": "f821d83c846a2806",
     "claim-sha": "002df7fdbfb3837b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/route.go::BuildRoutes",
     "producer-sha": "7beede9dd623825b",
-    "break": "body of BuildRoutes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 252: \"uint64(p.Metric)\" -\u003e \"0\""
   }
 ]
