@@ -5,10 +5,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512",
     "unit-sha": "987ab8ab67c44a6b",
     "claim-sha": "ab0113704550421a",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
+    "producer-sha": "8c7233f56126e786",
+    "break": "line 406: \"tftp.DefaultBlockSize\" -\u003e \"tftp.DefaultBlockSize / 2\""
   },
   {
     "rid": "RFC1350-2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile",
     "unit-sha": "f776bcb7134d41af",
     "claim-sha": "8ebd3bdef8476afa",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
+    "producer-sha": "8c7233f56126e786",
+    "break": "line 406: \"tftp.DefaultBlockSize\" -\u003e \"tftp.DefaultBlockSize / 2\""
   }
 ]

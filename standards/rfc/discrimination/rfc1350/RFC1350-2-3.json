@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientServerError",
     "unit-sha": "d4661a898be9d308",
     "claim-sha": "1f8e2b5d807976ee",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::serverError",
-    "producer-sha": "43bee29c1c14f84e",
-    "break": "body of serverError replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::run",
+    "producer-sha": "b956a32ad23febb5",
+    "break": "line 255: \"return serverError(t.server, first)\" -\u003e \"t.sendACK(0); return serverError(t.server, first)\""
   },
   {
     "rid": "RFC1350-2-3",
@@ -16,10 +16,10 @@
     "unit": "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientWindowOneIsLockstep",
     "unit-sha": "36d4078d47474990",
     "claim-sha": "e37cb5fea16ccc6f",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.accept",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::accept",
     "producer-sha": "b33875412ad0fe8d",
-    "break": "body of tftpTransfer.accept replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 429: \"t.inWindow \u003c t.granted.Windowsize\" -\u003e \"t.inWindow \u003c= t.granted.Windowsize\""
   },
   {
     "rid": "RFC1350-2-3",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350DuplicateACKTriggersNoDATA",
     "unit-sha": "b288deedcb42499d",
     "claim-sha": "94a9aeab54490fb2",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 103: \"acked + 1\" -\u003e \"acked\""
   },
   {
     "rid": "RFC1350-2-3",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350DuplicateACKTriggersNoDATA",
     "unit-sha": "b288deedcb42499d",
     "claim-sha": "bf2c3265990bda82",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::awaitACK",
     "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 228: \"position == 0\" -\u003e \"position == 0 \u0026\u0026 false\""
   }
 ]

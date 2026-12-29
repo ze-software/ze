@@ -16,10 +16,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile",
     "unit-sha": "f776bcb7134d41af",
     "claim-sha": "28ac2bf14a650274",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 103: \"acked + 1\" -\u003e \"acked\""
   },
   {
     "rid": "RFC1350-2-2",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350LockstepWaitsForTheACK",
     "unit-sha": "3e6eab759135dd9e",
     "claim-sha": "12f8451ec82d8f25",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 103: \"acked + 1\" -\u003e \"acked\""
   },
   {
     "rid": "RFC1350-2-2",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350LockstepWaitsForTheACK",
     "unit-sha": "3e6eab759135dd9e",
     "claim-sha": "d7b7b46c6f96494f",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::sendWindow",
+    "producer-sha": "4f483cce42e9ea3e",
+    "break": "line 156: \"s.windowsize\" -\u003e \"s.windowsize+1\""
   }
 ]

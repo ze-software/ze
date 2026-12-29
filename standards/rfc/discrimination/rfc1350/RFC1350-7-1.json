@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientTimeouts",
     "unit-sha": "8f2b66e7c6196d57",
     "claim-sha": "ea5aacaacd274da8",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.firstReply",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::firstReply",
     "producer-sha": "fa64b3c01bf4b5be",
-    "break": "body of tftpTransfer.firstReply replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 264: \"attempt \u003c= tftpRetransmitMax\" -\u003e \"attempt \u003c= 0\""
   },
   {
     "rid": "RFC1350-7-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientTimeouts",
     "unit-sha": "8f2b66e7c6196d57",
     "claim-sha": "2e7f7e619a791f8d",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.firstReply",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::firstReply",
     "producer-sha": "fa64b3c01bf4b5be",
-    "break": "body of tftpTransfer.firstReply replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 287: \"return nil, fmt.Errorf(\\\"no answer from %s after %d read requests %v apart: check the server address, its port and that a TFTP server runs there\\\", t.server, tftpRetransmitMax+1, tftpTimeout)\" -\u003e \"t.peer = t.server; return []byte{0, 3, 0, 1}, nil\""
   },
   {
     "rid": "RFC1350-7-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPRetransmitOnTimeout",
     "unit-sha": "5940c9519e521e48",
     "claim-sha": "aa97b2a7c74feee7",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 74: \"timeouts++\" -\u003e \"timeouts++; first += int64(sent)\""
   },
   {
     "rid": "RFC1350-7-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350TimeoutEndsTheTransferOfAGonePeer",
     "unit-sha": "66494070c26c35bb",
     "claim-sha": "abf59b3dcd37b24b",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 80: \"timeouts \u003e maxRetransmit\" -\u003e \"timeouts \u003e maxRetransmit \u0026\u0026 false\""
   },
   {
     "rid": "RFC1350-7-1",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350TimeoutThenACKContinuesTheTransfer",
     "unit-sha": "04b921b00fd05861",
     "claim-sha": "25fa884738417753",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 103: \"first = acked + 1\" -\u003e \"if timeouts \u003e 0 { conn.Write(tftp.BuildError(tftp.CodeNotDefined, \\\"timeout\\\")); return }; first = acked + 1\""
   }
 ]

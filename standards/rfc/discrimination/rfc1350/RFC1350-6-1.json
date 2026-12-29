@@ -5,10 +5,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPRetransmitOnTimeout",
     "unit-sha": "5940c9519e521e48",
     "claim-sha": "06762cf6e783cb45",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 74: \"timeouts++\" -\u003e \"timeouts++; first += int64(sent)\""
   },
   {
     "rid": "RFC1350-6-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350LastDATARetransmittedUntilAcknowledged",
     "unit-sha": "2da01c071850b239",
     "claim-sha": "fbda429d56b73877",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 74: \"timeouts++\" -\u003e \"timeouts++; first += int64(sent)\""
   },
   {
     "rid": "RFC1350-6-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350LastDATARetransmittedUntilAcknowledged",
     "unit-sha": "2da01c071850b239",
     "claim-sha": "eb183c73aa88bacd",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.awaitACK",
-    "producer-sha": "eff93503c6136d55",
-    "break": "body of windowSender.awaitACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 96: \"if final \u0026\u0026 acked == first+int64(sent)-1 {\" -\u003e \"if final \u0026\u0026 acked == first+int64(sent)-1 { sender.sendWindow(first, log)\""
   }
 ]

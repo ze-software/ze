@@ -5,10 +5,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile",
     "unit-sha": "f776bcb7134d41af",
     "claim-sha": "b0f77f34a187b02c",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::sendWindow",
+    "producer-sha": "4f483cce42e9ea3e",
+    "break": "line 175: \"uint16(block)\" -\u003e \"uint16(block*2-1)\""
   },
   {
     "rid": "RFC1350-4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadRequest",
     "unit-sha": "7873f41d76adea66",
     "claim-sha": "78d20ed5f8911ebc",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::sendWindow",
+    "producer-sha": "4f483cce42e9ea3e",
+    "break": "line 175: \"uint16(block)\" -\u003e \"uint16(block-1)\""
   }
 ]

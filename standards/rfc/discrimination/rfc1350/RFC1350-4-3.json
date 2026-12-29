@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientKeepsItsTID",
     "unit-sha": "4949a93b2b5580bf",
     "claim-sha": "9b250c77236adfe3",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.sendACK",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::sendACK",
     "producer-sha": "a9fb3ff45216aae4",
-    "break": "body of tftpTransfer.sendACK replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 531: \"if _, err := t.conn.WriteToUDP(t.ack[:], t.peer); err != nil {\" -\u003e \"if c, e := net.DialUDP(\\\"udp4\\\", nil, t.peer); e != nil { return e } else if _, err := c.Write(t.ack[:]); err != nil {\""
   },
   {
     "rid": "RFC1350-4-3",
@@ -16,10 +16,10 @@
     "unit": "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientKeepsItsTID",
     "unit-sha": "4949a93b2b5580bf",
     "claim-sha": "9ffb2fea5b23fe9e",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.firstReply",
-    "producer-sha": "fa64b3c01bf4b5be",
-    "break": "body of tftpTransfer.firstReply replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::sendACK",
+    "producer-sha": "a9fb3ff45216aae4",
+    "break": "line 530: \"tftp.WriteACK(t.ack[:], block)\" -\u003e \"tftp.WriteACK(t.ack[:], block); t.conn.WriteToUDP(t.ack[:], t.server)\""
   },
   {
     "rid": "RFC1350-4-3",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/rfc1350_socket_integration_linux_test.go::TestListenTFTPLoopbackRoundTrip",
     "unit-sha": "4e7a34bbd2ae8a1d",
     "claim-sha": "2b69d08ef4563df9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8c7233f56126e786",
+    "break": "line 441: \"go runTransfer(\" -\u003e \"mainConn.WriteToUDP(append([]byte{0, 3, 0, 1}, make([]byte, 512)...), clientAddr); go runTransfer(\""
   },
   {
     "rid": "RFC1350-4-3",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350ServerChoosesOneTIDForTheTransfer",
     "unit-sha": "652500271435feed",
     "claim-sha": "1c3350f5ca4f0de0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8c7233f56126e786",
+    "break": "line 441: \"go runTransfer(\" -\u003e \"mainConn.WriteToUDP(append([]byte{0, 3, 0, 1}, make([]byte, 512)...), clientAddr); go runTransfer(\""
   }
 ]

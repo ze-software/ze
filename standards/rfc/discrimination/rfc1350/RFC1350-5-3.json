@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientDataLengthEndsTheTransfer",
     "unit-sha": "b2186a65eb029744",
     "claim-sha": "402871d40bbadff2",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.accept",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::accept",
     "producer-sha": "b33875412ad0fe8d",
-    "break": "body of tftpTransfer.accept replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 420: \"len(payload) \u003c t.granted.Blksize\" -\u003e \"len(payload) \u003c t.granted.Blksize \u0026\u0026 false\""
   },
   {
     "rid": "RFC1350-5-3",
@@ -16,10 +16,10 @@
     "unit": "internal/core/fetch/rfc1350_client_test.go::TestRFC1350ClientDataLengthEndsTheTransfer",
     "unit-sha": "b2186a65eb029744",
     "claim-sha": "496f019c722f7763",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.accept",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::accept",
     "producer-sha": "b33875412ad0fe8d",
-    "break": "body of tftpTransfer.accept replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 420: \"len(payload) \u003c t.granted.Blksize\" -\u003e \"len(payload) \u003c= t.granted.Blksize\""
   },
   {
     "rid": "RFC1350-5-3",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadEmptyFile",
     "unit-sha": "45b26633868d4781",
     "claim-sha": "19196407d739ba4f",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::readBlock",
+    "producer-sha": "8d7fd80bcee9da9e",
+    "break": "line 195: \"return n, nil\" -\u003e \"return max(n, 1), nil\""
   },
   {
     "rid": "RFC1350-5-3",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512",
     "unit-sha": "987ab8ab67c44a6b",
     "claim-sha": "12557a238d02e975",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::readBlock",
+    "producer-sha": "8d7fd80bcee9da9e",
+    "break": "line 195: \"return n, nil\" -\u003e \"return max(n, 1), nil\""
   },
   {
     "rid": "RFC1350-5-3",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/tftpserver/rfc1350_transfer_test.go::TestRFC1350DataFieldLengthEndsTheTransfer",
     "unit-sha": "669a50632a61a563",
     "claim-sha": "79b561bc225dfb6f",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::sendWindow",
+    "producer-sha": "4f483cce42e9ea3e",
+    "break": "line 182: \"n \u003c s.blksize\" -\u003e \"n == 0\""
   }
 ]
