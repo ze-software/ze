@@ -71,6 +71,13 @@ candidates and answers nil.
 <!-- source: internal/component/bgp/reactor/egress_inject_filter.go -- egressGate -->
 <!-- source: internal/component/bgp/redistribute/consumer.go -- formatAnnounce, InjectRoute -->
 
+**The BLACKHOLE agreement is the one of the command's own network instance.**
+RFC 7999 Section 3.1 requires the two networks to agree before the community is
+advertised. A command that runs in `red` reads it from the `bgp` block of `red`,
+because a peer of another instance can have the same address or name.
+<!-- source: internal/component/bgp/plugins/cmd/announce/blackhole_agreement.go -- agreedSelector, bgpConfigOf -->
+<!-- test: internal/component/bgp/plugins/cmd/announce/blackhole_agreement_instance_test.go TestBlackholeAgreementIsOfTheCommandInstance -->
+
 **The verb covers every BGP family, not FlowSpec only.** `AnnounceNLRIBatch` is
 family-agnostic, so a FlowSpec-only CLI verb would have been an artificial
 limit. `blackhole` is sugar for `unicast ... community blackhole`. It is not a

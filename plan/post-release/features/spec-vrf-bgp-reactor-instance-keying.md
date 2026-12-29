@@ -25,6 +25,8 @@ Fix the three remaining classes of multi-instance VRF BGP peer keying defects re
 
 A fourth class was found on 2026-12-29: events of IS-IS, OSPF, interfaces, and the reactor's End-of-RIB, congestion and resume state no instance in their payload, so the pin of an endpoint cannot select them (AC-4).
 
+A fifth was found on 2026-12-29 by reading, and no test has run it: with RPKI active, a commit that adds a network instance with a `bgp` block is refused, because `bgp-rpki` applies before `network-instance` publishes the new instance. Start with a reload test that shows it (AC-5).
+
 ## Subsystems changed
 
 - `internal/component/bgp/reactor`
@@ -39,6 +41,7 @@ A fourth class was found on 2026-12-29: events of IS-IS, OSPF, interfaces, and t
 | AC-2 | Non-default VRF peers present during plugin process replacement/start, source policy reload, restore admission, selected cleanup, doctor recovery owner checks, dynamic peer lifecycle, dissemination snapshot, and `clear bgp rib out` (`rib from disable`) | All loops in `internal/component/bgp/reactor/` iterate across every network instance (`forEachPeer` / per-instance maps) so VRF peers receive identical lifecycle, cleanup, and refresh operations as default peers | None |
 | AC-3 | Multi-instance BGP config with overlapping peer names/addresses under `default` and `red` | Implied pipe views include VRF peers, commit validates bus requirements for VRF `network { instance }` blocks, `internal/component/bgp/config/graph.go` separates peers by `(network-instance, name)`, and forward/overflow metrics carry `network_instance` | None |
 | AC-4 | An endpoint pinned to `default` and one pinned to `red`, with IS-IS, OSPF, an interface and a BGP peer in `red` that each emit an event | The payload states its instance (`events.InstancePayload`): the endpoint pinned to `red` receives the event and the one pinned to `default` does not. The gap row in `docs/architecture/api/process-protocol.md` is removed | An endpoint with no pin receives both, because it serves every instance |
+| AC-5 | RPKI is active with a cache server, and a reload adds `network { instance red { bgp { ... } } }`; the same commit is then rolled back by a late failure in another run | The commit is accepted and routes of `red` are validated. The rollback ends validation in `red` with no refused command. A command for an instance that no configuration names is still refused | None |
 
 ## Owned journal rows
 
@@ -48,3 +51,4 @@ A fourth class was found on 2026-12-29: events of IS-IS, OSPF, interfaces, and t
 | `view-reads-one-instance-of-several.md` | 2026-12-28 | BGP reactor loops over the default instance's peers alone |
 | `view-reads-one-instance-of-several.md` | 2026-12-28 | Views and checks of VRF peers: implied pipe, bus requirements at commit, config graph, forward and overflow metrics |
 | `view-reads-one-instance-of-several.md` | 2026-12-29 | Event payloads that state no instance: IS-IS, OSPF, interface, and the reactor's End-of-RIB, congestion and resume |
+| `announced-before-it-is-installed.md` | 2026-12-29 | Commit that adds a VRF while RPKI validates |

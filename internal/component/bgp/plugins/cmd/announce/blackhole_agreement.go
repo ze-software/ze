@@ -15,6 +15,7 @@ import (
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -51,7 +52,7 @@ func agreedSelector(ctx *plugindispatch.CommandContext, sel *selector.Selector, 
 		return nil, err
 	}
 	tree := reactor.GetConfigTree()
-	bgpCfg, _ := tree["bgp"].(map[string]any)
+	bgpCfg := bgpConfigOf(tree, effectiveInstance(ctx))
 	policyCfg, _ := tree[policy.RootName].(map[string]any)
 	if policyCfg == nil {
 		policyCfg = map[string]any{}
@@ -92,6 +93,21 @@ func agreedSelector(ctx *plugindispatch.CommandContext, sel *selector.Selector, 
 			verb, errNoAgreedPeer, strings.Join(refusedOrAll(refused), ", "))
 	}
 	return selector.Addrs(agreed), nil
+}
+
+// bgpConfigOf answers the bgp block of instance, "" for the default one. Two network
+// instances may each have a peer at one address, and an agreement is about one of them.
+//
+// refuse-by-default: guards agreedSelector -- an instance with no bgp block states no
+// agreement, so no peer of it is sent the community.
+func bgpConfigOf(tree map[string]any, instance string) map[string]any {
+	if instance != "" {
+		network, _ := tree[ni.ConfigRoot].(map[string]any)
+		instances, _ := network[ni.InstanceListKey].(map[string]any)
+		tree, _ = instances[instance].(map[string]any)
+	}
+	bgp, _ := tree["bgp"].(map[string]any)
+	return bgp
 }
 
 // peerLabel names a peer the way an operator configured it, falling back to the
