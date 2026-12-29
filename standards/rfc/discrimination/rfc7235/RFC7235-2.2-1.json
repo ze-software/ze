@@ -5,10 +5,10 @@
     "unit": "internal/component/mcp/rfc7235_realm_test.go::TestRFC7235MCPChallengeUsesQuotedStringRealm",
     "unit-sha": "46d00e4f23fe87e6",
     "claim-sha": "d781ff94cd474dbb",
-    "route": "revert",
-    "producer": "internal/component/mcp/auth.go::authError.WWWAuthenticate",
+    "route": "mutant",
+    "producer": "internal/component/mcp/auth.go::WWWAuthenticate",
     "producer-sha": "a05987f14ff4c582",
-    "break": "body of authError.WWWAuthenticate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 172: \"b = append(b, '=', '\\\"')\" -\u003e \"b = append(b, '='); if !strings.ContainsAny(v, \\\" \\\\\\\"\\\\\\\\\\\") { b = append(b, v...); return }; b = append(b, '\\\"')\""
   },
   {
     "rid": "RFC7235-2.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/telemetry/exporter/rfc7235_realm_test.go::TestRFC7235BasicChallengeUsesQuotedStringRealm",
     "unit-sha": "957a33dc1390b0ec",
     "claim-sha": "4117e60e178ad7e8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/telemetry/exporter/server.go::basicAuthChallenge",
     "producer-sha": "7a8618fd4962b919",
-    "break": "body of basicAuthChallenge replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 470: \"return `Basic realm=\\\"` + escaped + `\\\"`\" -\u003e \"if !strings.ContainsAny(escaped, ` \\\\`) { return \\\"Basic realm=\\\" + escaped }; return `Basic realm=\\\"` + escaped + `\\\"`\""
   }
 ]

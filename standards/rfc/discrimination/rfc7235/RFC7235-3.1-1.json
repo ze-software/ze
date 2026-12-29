@@ -5,10 +5,10 @@
     "unit": "internal/component/api/rest/rfc7235_auth_test.go::TestRESTUnauthorizedCarriesBearerChallenge",
     "unit-sha": "28667c8c5187b41d",
     "claim-sha": "64f49c55834fce23",
-    "route": "revert",
-    "producer": "internal/component/api/rest/auth.go::RESTServer.withAuth",
-    "producer-sha": "16b9e70408df9b3d",
-    "break": "body of RESTServer.withAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/api/rest/auth.go::withAuth",
+    "producer-sha": "6f225c96cab0a618",
+    "break": "line 56: \"w.Header().Set(\\\"WWW-Authenticate\\\", restBearerChallenge)\" -\u003e \"w.Header().Del(\\\"WWW-Authenticate\\\")\""
   },
   {
     "rid": "RFC7235-3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/lg/rfc7235_auth_test.go::TestLGUserBasicAuthAPIAndRFC8522",
     "unit-sha": "ff43f52e8fe9bfdc",
     "claim-sha": "9ef254eb2c6e7665",
-    "route": "revert",
-    "producer": "internal/component/lg/auth.go::LGServer.writeUnauthorized",
+    "route": "mutant",
+    "producer": "internal/component/lg/auth.go::writeUnauthorized",
     "producer-sha": "e94225b37ce63474",
-    "break": "body of LGServer.writeUnauthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 472: \"w.Header().Set(\\\"WWW-Authenticate\\\", challenge)\" -\u003e \"w.Header().Del(\\\"WWW-Authenticate\\\")\""
   },
   {
     "rid": "RFC7235-3.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/lg/rfc7235_auth_test.go::TestLGUserLoginFormCookieAndLogout",
     "unit-sha": "b65aedb00d93cbfb",
     "claim-sha": "b3fc3e45d3b63b4e",
-    "route": "revert",
-    "producer": "internal/component/lg/auth.go::LGServer.writeUnauthorized",
+    "route": "mutant",
+    "producer": "internal/component/lg/auth.go::writeUnauthorized",
     "producer-sha": "e94225b37ce63474",
-    "break": "body of LGServer.writeUnauthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 472: \"w.Header().Set(\\\"WWW-Authenticate\\\", challenge)\" -\u003e \"w.Header().Del(\\\"WWW-Authenticate\\\")\""
   },
   {
     "rid": "RFC7235-3.1-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/web/rfc7235_auth_test.go::TestWebRefusalsCarryAChallenge",
     "unit-sha": "3a3495026fba062c",
     "claim-sha": "1e49ed0509230a8a",
-    "route": "revert",
-    "producer": "internal/component/web/auth.go::AuthMiddlewareWithAudit",
-    "producer-sha": "dff51b7478778ebb",
-    "break": "body of AuthMiddlewareWithAudit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/web/auth.go::WriteHeader",
+    "producer-sha": "ea5aeb3ab0471093",
+    "break": "line 555: \"w.ResponseWriter.WriteHeader(status)\" -\u003e \"if status == http.StatusUnauthorized { w.Header().Del(\\\"WWW-Authenticate\\\") }; w.ResponseWriter.WriteHeader(status)\""
   }
 ]
