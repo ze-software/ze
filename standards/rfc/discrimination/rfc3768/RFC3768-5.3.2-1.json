@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeV2DiscardsUnknownType",
     "unit-sha": "56b1a244c11304ab",
     "claim-sha": "d13343327c6e5182",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
     "producer-sha": "76516cb47bf2201c",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 152: \"!=\" -\u003e \"==\""
   },
   {
     "rid": "RFC3768-5.3.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeV2DiscardsUnknownType",
     "unit-sha": "56b1a244c11304ab",
     "claim-sha": "c46d8a42078c346b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
     "producer-sha": "76516cb47bf2201c",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 152: \"msgType != TypeAdvertisement\" -\u003e \"false \u0026\u0026 msgType != TypeAdvertisement\""
   }
 ]

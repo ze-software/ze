@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeV2DiscardsTTLNot255",
     "unit-sha": "fa08cc8b9c33739d",
     "claim-sha": "d55d1f244514d029",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
     "producer-sha": "76516cb47bf2201c",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 176: \"meta.TTL != gtsmTTL\" -\u003e \"meta.TTL != gtsmTTL || version == VersionV2\""
   },
   {
     "rid": "RFC3768-5.2.3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeV2DiscardsTTLNot255",
     "unit-sha": "fa08cc8b9c33739d",
     "claim-sha": "72352c63c484c4ee",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
     "producer-sha": "76516cb47bf2201c",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 176: \"meta.TTL != gtsmTTL\" -\u003e \"meta.TTL != gtsmTTL \u0026\u0026 version != VersionV2\""
   }
 ]

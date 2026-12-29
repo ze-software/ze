@@ -5,9 +5,9 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV4OnWire",
     "unit-sha": "2c1808e9d4f25ccb",
     "claim-sha": "a4c88369a7ba9a6e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/transport.go::resolveParentPrimaryV4",
     "producer-sha": "93e7bfe0ac1b9d0c",
-    "break": "body of resolveParentPrimaryV4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 657: \"for _, a := range addrs {\" -\u003e \"for i := range addrs { a := addrs[len(addrs)-1-i];\""
   }
 ]

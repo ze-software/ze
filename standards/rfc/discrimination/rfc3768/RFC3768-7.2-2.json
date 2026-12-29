@@ -5,9 +5,9 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV4OnWire",
     "unit-sha": "2c1808e9d4f25ccb",
     "claim-sha": "64096a167c6b7807",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/backend_linux.go::openV4",
-    "producer-sha": "f69e23ac69cc1202",
-    "break": "body of openV4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6d76c2007195894d",
+    "break": "line 164: \"li.macvlanName\" -\u003e \"li.parentName\""
   }
 ]

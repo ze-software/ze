@@ -5,9 +5,9 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV4OnWire",
     "unit-sha": "2c1808e9d4f25ccb",
     "claim-sha": "0e015911449f4bf6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/transport.go::buildIPv4Header",
     "producer-sha": "e64c42f1d89bd574",
-    "break": "body of buildIPv4Header replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 642: \"packet.ProtoNumber\" -\u003e \"89\""
   }
 ]

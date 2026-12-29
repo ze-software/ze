@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/promote_install_test.go::TestPromotionInstallsIPv4AddressOnVirtualMACDevice",
     "unit-sha": "b4ab7ccbe6981367",
     "claim-sha": "32f52bb2970b0ae5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
-    "producer-sha": "7dcfb354bd5f883b",
-    "break": "body of doInstallVIPs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "de3bea5009278b5e",
+    "break": "line 651: \"if err := in.deps.installVIPs(in.dev,\" -\u003e \"dev := in.dev; if in.spec.Version == versionV2 { dev = in.spec.ParentDevice }; if err := in.deps.installVIPs(dev,\""
   },
   {
     "rid": "RFC3768-6.4.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/vmac_state_integration_linux_test.go::TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly",
     "unit-sha": "83bb5cba69d51a45",
     "claim-sha": "3e66af195c31d22b",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/register.go::vipCIDRs",
-    "producer-sha": "eeae85e66629ec86",
-    "break": "body of vipCIDRs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/dataplane_linux.go::vmacSysctls",
+    "producer-sha": "cdb86e7adeaf0df1",
+    "break": "line 82: \"\\\"1\\\"\" -\u003e \"\\\"8\\\"\""
   },
   {
     "rid": "RFC3768-6.4.3-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/vrrp/vmac_state_integration_linux_test.go::TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly",
     "unit-sha": "83bb5cba69d51a45",
     "claim-sha": "fa8decb5f6a1232b",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/register.go::vipCIDRs",
-    "producer-sha": "eeae85e66629ec86",
-    "break": "body of vipCIDRs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/netlink/manage_linux.go::RemoveAddress",
+    "producer-sha": "b185526ec639b056",
+    "break": "line 300: \"removeAddressGuarded(\u0026netlinkAddrRemover{link: link, addr: addr}, ifaceName, target)\" -\u003e \"func() error { _ = netlinkAddrRemover{link: link, addr: addr}; _ = target; return nil }()\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestOwnerAutoDetection",
     "unit-sha": "a47e6e04094a5a9b",
     "claim-sha": "b7bbc7778bc15990",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 212: \"ownerPriority\" -\u003e \"g.Priority\""
   },
   {
     "rid": "RFC3768-5.3.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestOwnerAutoDetection",
     "unit-sha": "a47e6e04094a5a9b",
     "claim-sha": "034c63e1a2748791",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 211: \"g.IsOwner\" -\u003e \"true || g.IsOwner\""
   },
   {
     "rid": "RFC3768-5.3.4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/vrrp/rfc3768_v2_group_test.go::TestV2OwnerRunsAtPriority255",
     "unit-sha": "ef091dddb24100af",
     "claim-sha": "fb5fd9b287835a67",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 212: \"ownerPriority\" -\u003e \"g.Priority\""
   },
   {
     "rid": "RFC3768-5.3.4-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/vrrp/rfc3768_v2_group_test.go::TestV2OwnerRunsAtPriority255",
     "unit-sha": "ef091dddb24100af",
     "claim-sha": "583b1dcd7158e5f1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 211: \"g.IsOwner\" -\u003e \"true || g.IsOwner\""
   }
 ]

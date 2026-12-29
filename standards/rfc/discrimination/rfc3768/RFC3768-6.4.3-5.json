@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/rfc3768_v2_group_test.go::TestV2MasterShutdown",
     "unit-sha": "a0efabf03a130b6a",
     "claim-sha": "00708f398a71a29a",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/instance.go::cancelTimers",
-    "producer-sha": "392abcff103e2e10",
-    "break": "body of cancelTimers replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/instance.go::execute",
+    "producer-sha": "730531e0948fb65d",
+    "break": "line 541: \"in.doSendAdvert(0,\" -\u003e \"in.doSendAdvert(in.spec.EffectivePriority(0),\""
   },
   {
     "rid": "RFC3768-6.4.3-5",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/rfc3768_v2_group_test.go::TestV2MasterShutdown",
     "unit-sha": "a0efabf03a130b6a",
     "claim-sha": "c2c03e2b121e7b31",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/instance.go::cancelTimers",
-    "producer-sha": "392abcff103e2e10",
-    "break": "body of cancelTimers replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::handleBackup",
+    "producer-sha": "a5b4f25413866b3b",
+    "break": "line 183: \"StopTimers{}, \" -\u003e \"StopTimers{}, SendAdvertZeroPriority{}, \""
   }
 ]

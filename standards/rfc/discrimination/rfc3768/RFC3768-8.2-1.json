@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/owner_answer_integration_linux_test.go::TestVRRPOwnerAnswersWithVirtualMACOnly",
     "unit-sha": "423b9913f99b3dfc",
     "claim-sha": "68b34bd3af35830c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/ownerfilter.go::ownerARPReplyTerm",
     "producer-sha": "8024f9611f90edfc",
-    "break": "body of ownerARPReplyTerm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 207: \"firewall.Drop{}\" -\u003e \"firewall.Accept{}\""
   },
   {
     "rid": "RFC3768-8.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/owner_answer_integration_linux_test.go::TestVRRPOwnerAnswersWithVirtualMACOnly",
     "unit-sha": "423b9913f99b3dfc",
     "claim-sha": "73e44a51fb26b135",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/ownerfilter.go::ownerFilterTables",
-    "producer-sha": "fb7f88e51d55c670",
-    "break": "body of ownerFilterTables replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/ownerfilter.go::clearOwnerFilter",
+    "producer-sha": "f28a6678e9c01615",
+    "break": "line 119: \"ownerFilterLedger.change(ownerFilterState, instanceOwner, filterWant[ownerFilterEntry]{}, reconcileOwnerFilterLocked)\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC3768-8.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/vrrp/ownerfilter_test.go::TestOwnerFilterWiredOnPromotionForEveryFamily",
     "unit-sha": "12b24d200af396af",
     "claim-sha": "bdd76b25d993bf27",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
-    "producer-sha": "7dcfb354bd5f883b",
-    "break": "body of doInstallVIPs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "de3bea5009278b5e",
+    "break": "line 640: \"in.spec.ownedVIPs(vips)\" -\u003e \"func() []netip.Addr { if in.spec.Version == versionV2 \u0026\u0026 !in.spec.IsOwner { return vips }; return in.spec.ownedVIPs(vips) }()\""
   },
   {
     "rid": "RFC3768-8.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/vrrp/ownerfilter_test.go::TestOwnerFilterWiredOnPromotionForEveryFamily",
     "unit-sha": "12b24d200af396af",
     "claim-sha": "68d3c387f3a56b7d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
-    "producer-sha": "7dcfb354bd5f883b",
-    "break": "body of doInstallVIPs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "de3bea5009278b5e",
+    "break": "line 640: \"in.spec.ownedVIPs(vips)\" -\u003e \"func() []netip.Addr { if in.spec.Version == versionV2 { return nil }; return in.spec.ownedVIPs(vips) }()\""
   },
   {
     "rid": "RFC3768-8.2-1",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/vrrp/vmac_state_integration_linux_test.go::TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly",
     "unit-sha": "83bb5cba69d51a45",
     "claim-sha": "efb7ed01cfb1efc6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/dataplane_linux.go::applyDataplaneSysctls",
     "producer-sha": "18af7d2e3bff87a5",
-    "break": "body of applyDataplaneSysctls replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 210: \"parentRefs[parent] == 0\" -\u003e \"false \u0026\u0026 parentRefs[parent] == 0\""
   },
   {
     "rid": "RFC3768-8.2-1",
@@ -60,9 +60,26 @@
     "unit": "internal/plugins/vrrp/vmac_state_integration_linux_test.go::TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly",
     "unit-sha": "83bb5cba69d51a45",
     "claim-sha": "06f7ebf21e0d08fa",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/dataplane_linux.go::applyDataplaneSysctls",
-    "producer-sha": "18af7d2e3bff87a5",
-    "break": "body of applyDataplaneSysctls replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "which the capture observes",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv4/arp.c::arp_process"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend registry interface for macvlan and VIP setup, never control ARP replies"
+      },
+      {
+        "producer": "internal/core/rtproto/rtproto.go",
+        "reason": "rtproto.go only supplies Static protocol constants for test routes, never ARP reply generation"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only supplies virtual router MAC and checksum helpers, never kernel ARP replies"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]
