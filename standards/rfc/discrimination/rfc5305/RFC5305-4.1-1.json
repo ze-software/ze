@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/redistribute/rfc5305_consumer_test.go::TestISISRedistConsumerConnected",
     "unit-sha": "c5f3e0c81412ba39",
     "claim-sha": "3e1910e397e85652",
-    "route": "revert",
-    "producer": "internal/plugins/isis/redistribute/consumer.go::InjectRoute",
-    "producer-sha": "9f2f9c03872ce311",
-    "break": "body of InjectRoute replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/redistribute/consumer.go::judgeRoute",
+    "producer-sha": "51cce1b5663d975c",
+    "break": "line 313: \"UpDown: false\" -\u003e \"UpDown: true\""
   },
   {
     "rid": "RFC5305-4.1-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/spf/leak_test.go::TestISISLeakOriginationL1L2",
     "unit-sha": "677c9407203caac7",
     "claim-sha": "aae5ef4bfcf20c83",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/leak.go::leakInto",
     "producer-sha": "b5a4da90d430ea3e",
-    "break": "body of leakInto replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 191: \"UpDown: setDownBit\" -\u003e \"UpDown: setDownBit \u0026\u0026 false\""
   },
   {
     "rid": "RFC5305-4.1-1",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/isis/spf/leak_test.go::TestISISLeakOriginationL1L2",
     "unit-sha": "677c9407203caac7",
     "claim-sha": "8f3516537285cd79",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/leak.go::leakInto",
     "producer-sha": "b5a4da90d430ea3e",
-    "break": "body of leakInto replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 155: \"p.UpDown \u0026\u0026 (!p.Narrow || src.Level != Level2)\" -\u003e \"p.UpDown \u0026\u0026 (!p.Narrow || src.Level != Level2) \u0026\u0026 src.Level == Level2\""
   }
 ]
