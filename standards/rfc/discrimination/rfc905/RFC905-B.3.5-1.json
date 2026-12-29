@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/packet/rfc905_annexb_steps_test.go::TestRFC905LSPPlacesXAtNAndYAtNPlus1",
     "unit-sha": "1a454ad36168673f",
     "claim-sha": "b99cb59189a98078",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/lsp.go::WriteTo",
     "producer-sha": "0a233b69c47bdb35",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 115: \"high, low := Checksum(\" -\u003e \"low, high := Checksum(\""
   },
   {
     "rid": "RFC905-B.3.5-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/isis/packet/rfc905_annexb_steps_test.go::TestRFC905LSPWithSwappedXYRefused",
     "unit-sha": "763b0551436a92df",
     "claim-sha": "bb7f08b85643a30f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/checksum.go::VerifyChecksum",
     "producer-sha": "aaa4df5f75302408",
-    "break": "body of VerifyChecksum replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 118: \"return c0 == 0 \u0026\u0026 c1 == 0\" -\u003e \"return c0 == 0 \u0026\u0026 c1 \u003e= 0\""
   }
 ]
