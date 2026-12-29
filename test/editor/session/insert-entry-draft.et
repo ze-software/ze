@@ -1,0 +1,66 @@
+# Test: a later session takes over a saved move of a firewall term, and commits it
+# QUESTION: does a move that an earlier session saved still order the list when a
+#           later login resumes it and commits? A unit test calls the editor; this
+#           one is the login that finds the work.
+# VALIDATES: spec-config-list-entry-insert user story 2, AC-7, AC-19: a save keeps the
+#            move in the shared draft, `resume session all` makes it the change of the
+#            later session, and its commit writes the new order
+# PREVENTS: a resumed session that shows a move and commits the old order
+# DEPENDS: starts on two days, so a line tells its session without a colon, which
+#          a key expectation cannot hold.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+firewall {
+  table wan {
+    family inet
+    chain input {
+      type filter
+      hook input
+      priority 0
+      policy accept
+      term a { then { jump done; } }
+      term b { then { jump done; } }
+      term c { then { jump done; } }
+    }
+    chain done {
+      term finish { then { accept; } }
+    }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+
+# This session saves and is lost.
+session=lost:user=thomas,origin=ssh,start=2026-01-01T00:00:00Z
+input=type:text=insert firewall table wan chain input term c before a
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:pattern=%2026-01-01T.*insert-entry firewall table wan chain input term c before a
+expect=key:path=file/active/test.conf.draft:pattern=(?s)chain input term c then.*chain input term a then.*chain input term b then
+
+# The next login, a day later.
+session=back:user=thomas,origin=ssh,start=2026-01-02T00:00:00Z
+input=type:text=resume session all
+input=enter
+expect=error:none
+expect=status:contains=Resumed 1 pending change
+expect=key:path=file/active/test.conf.draft:pattern=%2026-01-02T.*insert-entry firewall table wan chain input term c before a
+expect=key:path=file/active/test.conf.draft:not-contains=%2026-01-01T
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:pattern=(?s)chain input term c then.*chain input term a then.*chain input term b then
+expect=key:path=file/active/test.conf:not-contains=insert-entry
+expect=key:path=file/active/test.conf.draft:absent
+expect=key:path=file/active/test.conf.change.thomas:absent

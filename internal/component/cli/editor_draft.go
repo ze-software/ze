@@ -1445,7 +1445,19 @@ func pendingChangesConflict(schema *config.Schema, a, b config.PendingChange) (b
 			}
 			return true, nil // A member operation contests a whole-leaf edit.
 		}
+		if a.Kind == config.PendingChangeInsert && togglesNode(b.Kind) {
+			return false, nil // Its place and its state are apart.
+		}
+		if b.Kind == config.PendingChangeInsert && togglesNode(a.Kind) {
+			return false, nil
+		}
 		return a.Kind != b.Kind || a.Value != b.Value, nil
+	}
+	if a.Kind == config.PendingChangeInsert {
+		return insertMeetsEntryMove(schema, a, b)
+	}
+	if b.Kind == config.PendingChangeInsert {
+		return insertMeetsEntryMove(schema, b, a)
 	}
 	for _, aPath := range a.ConflictPaths() {
 		for _, bPath := range b.ConflictPaths() {
@@ -1459,6 +1471,37 @@ func pendingChangesConflict(schema *config.Schema, a, b config.PendingChange) (b
 		}
 	}
 	return false, nil
+}
+
+func togglesNode(kind config.PendingChangeKind) bool {
+	return kind == config.PendingChangeDeactivate || kind == config.PendingChangeActivate
+}
+
+// insertMeetsEntryMove reports whether insert, the move of a list entry, and move, a
+// rename or a copy, cannot both have their effect. A place is in no copy, so a copy
+// of the moved entry itself is the same wherever that stands. The order inside the
+// source is in the copy, so a move in there meets it. What is renamed or copied
+// inside the moved entry goes along with it.
+func insertMeetsEntryMove(schema *config.Schema, insert, move config.PendingChange) (bool, error) {
+	placed, err := config.ResolveEditPath(schema, insert.Path)
+	if err != nil {
+		return false, err
+	}
+	source, err := config.ResolveEditPath(schema, move.OldPath)
+	if err != nil {
+		return false, err
+	}
+	destination, err := config.ResolveEditPath(schema, move.NewPath)
+	if err != nil {
+		return false, err
+	}
+	if placed.HasPrefix(destination) {
+		return true, nil
+	}
+	if move.Kind == config.PendingChangeCopy && placed.Equal(source) {
+		return false, nil
+	}
+	return placed.HasPrefix(source), nil
 }
 
 // belowDeletion reports whether change is about something inside the node that

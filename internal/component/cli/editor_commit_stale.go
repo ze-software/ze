@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- a commit asks when the configuration moved under its changes.
 // Related: editor_commit_questions.go -- commitQuestions, which collects every question.
 // Related: editor_commit_pending.go -- askPending, an entry that only a colleague's pending change makes.
+// Related: editor_commit_moves.go -- askMoves, a moved entry that has another place now.
 // Related: editor_commit_joined.go -- askJoined, the changes of two sessions that a resume joined.
 // Related: editor_change_base.go -- the marks that say what a change was typed against.
 // Related: conflicts_text.go -- prints the questions.
@@ -64,10 +65,11 @@ type ownChanges struct {
 
 // askOwnChanges asks about each entry that the session deletes and that was
 // committed again or changed since, each entry that it sets something in and that
-// is not in the configuration any more, or not yet, and each entry that one of two
-// sessions joined by a resume removes and the other sets something in. It changes
-// stored. The caller MUST hold guard, and MUST have asked about the colleagues
-// first.
+// is not in the configuration any more, or not yet, each entry that it moves and
+// that has another place now, and each entry that one of two sessions joined by a
+// resume removes and the other sets something in. It changes stored. The caller
+// MUST hold guard, and MUST have asked about the colleagues and about the changes
+// that do not fit first.
 //
 // It compares with view.committed, which is read as the older texts are. The tree
 // that the commit changes can be migrated, and then differs from every older text.
@@ -81,6 +83,9 @@ func (e *Editor) askOwnChanges(guard storage.WriteGuard, asked *commitQuestions,
 		return err
 	}
 	if err := own.askMissingEntries(); err != nil {
+		return err
+	}
+	if err := own.askMoves(); err != nil {
 		return err
 	}
 	return own.askJoined()

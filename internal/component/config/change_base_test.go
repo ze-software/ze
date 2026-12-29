@@ -337,6 +337,36 @@ func TestRenameMergeLimits(t *testing.T) {
 	})
 }
 
+// TestInsertEntryBetweenRenames types a move between two renames of one entry.
+//
+// VALIDATES: spec-config-list-entry-insert R-3 and AC-10: a move that names an entry
+// of either rename keeps the two renames two, and a move of other entries does not.
+// PREVENTS: a joined rename that runs ahead of the move, which then names an entry
+// that is not there under that name.
+func TestInsertEntryBetweenRenames(t *testing.T) {
+	const (
+		aToB = "rename interface dummy a to b"
+		bToC = "rename interface dummy b to c"
+	)
+	for _, tt := range []struct {
+		name, move string
+		joined     bool
+	}{
+		{"of the entry", "insert-entry interface dummy b before z", false},
+		{"beside the entry", "insert-entry interface dummy z before b", false},
+		{"beside an entry of the new name", "insert-entry interface dummy z before c", false},
+		{"of other entries", "insert-entry interface dummy z before y", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			want := []string{aToB, tt.move, bToC}
+			if tt.joined {
+				want = []string{"rename interface dummy a to c", tt.move}
+			}
+			assert.Equal(t, want, mergeTestLines(CoalesceRenameOps(mergeTestOps(t, aToB, tt.move, bToC), nil)))
+		})
+	}
+}
+
 // FuzzPreviousValueRoundTrip checks that no previous value is read back as
 // another one, or as a base.
 func FuzzPreviousValueRoundTrip(f *testing.F) {

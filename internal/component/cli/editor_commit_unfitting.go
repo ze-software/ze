@@ -3,6 +3,7 @@
 // Related: editor_create_entry.go -- structuralOpConflicts, the renames and copies.
 // Related: editor_commit.go -- memberOpConflicts, the members of a leaf-list.
 // Related: editor_activation_baseline.go -- judges an activation whose target is not there.
+// Related: editor_commit_moves.go -- moveConflict, a move of a list entry that does not fit.
 // Related: editor_take_out.go -- takeOperations, what a discard takes along.
 
 package cli
@@ -24,17 +25,18 @@ const conflictPathRemoved = "path removed"
 
 // unfittingChanges answers a conflict for each change of merge that does not fit
 // the configuration it is applied to: a rename, a copy, a member operation, an
-// activation or a deactivation. The path of each is the one to discard.
+// activation, a deactivation or a move of a list entry. The path of each is the
+// one to discard. pending says who has an entry pending that a move lacks.
 //
 // One change that does not fit can hide the next one, so it looks again without
 // what those discards take. Every look but the last takes an operation out, which
 // bounds the loop. With an error it answers what it found before. It writes
 // nothing. The caller MUST hold guard.
-func (e *Editor) unfittingChanges(guard storage.WriteGuard, merge *commitMerge) ([]Conflict, error) {
+func (e *Editor) unfittingChanges(guard storage.WriteGuard, merge *commitMerge, pending pendingNames) ([]Conflict, error) {
 	left := *merge
 	var unfitting []Conflict
 	for {
-		found, err := e.unfittingNow(guard, &left)
+		found, err := e.unfittingNow(guard, &left, pending)
 		if err != nil {
 			return unfitting, err
 		}
@@ -71,7 +73,7 @@ func (e *Editor) unfittingChanges(guard storage.WriteGuard, merge *commitMerge) 
 
 // unfittingNow answers what one look finds. The dry run of the merge comes last,
 // because it stops at its first failure and would repeat what the others found.
-func (e *Editor) unfittingNow(guard storage.WriteGuard, merge *commitMerge) ([]Conflict, error) {
+func (e *Editor) unfittingNow(guard storage.WriteGuard, merge *commitMerge, pending pendingNames) ([]Conflict, error) {
 	found, err := structuralOpConflicts(merge.tree, e.schema, merge.ops)
 	if err != nil {
 		if conflict := e.unfitConflict(err); conflict != nil {
@@ -91,7 +93,14 @@ func (e *Editor) unfittingNow(guard storage.WriteGuard, merge *commitMerge) ([]C
 	if conflict := e.unfitConflict(err); conflict != nil {
 		return []Conflict{*conflict}, nil
 	}
-	if _, unfit := errors.AsType[*unfitOperation](err); unfit {
+	if unfit, found := errors.AsType[*unfitOperation](err); found {
+		if isMove(unfit.op) {
+			conflict, err := e.moveConflict(unfit, merge, pending)
+			if err != nil {
+				return nil, fmt.Errorf("commit conflict check: %w", err)
+			}
+			return []Conflict{conflict}, nil
+		}
 		return nil, err // No discard of a path takes it, as an unaddressable deletion.
 	}
 	return nil, nil //nolint:nilerr // It is about no operation, and the merge that follows reports it.
@@ -120,7 +129,8 @@ func (e *Editor) unfitConflict(err error) *Conflict {
 	if !found {
 		return nil
 	}
-	// The other kinds make or remove a node, which nothing committed prevents.
+	// The other kinds make or remove a node, which nothing committed prevents, but
+	// for a move of a list entry, which moveConflict judges.
 	//exhaustive:ignore
 	switch unfit.op.Type {
 	case config.StructuralOpRename:

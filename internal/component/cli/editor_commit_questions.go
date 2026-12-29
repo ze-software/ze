@@ -158,7 +158,7 @@ func (e *Editor) commitQuestions(guard storage.WriteGuard, merge *commitMerge) (
 		}
 		merge = &commitMerge{tree: tree, entries: entries, ops: withoutCommittedSources(e.schema, tree, ops)}
 	}
-	if err := e.askCommitted(guard, asked, merge); err != nil {
+	if err := e.askCommitted(guard, asked, &view, merge); err != nil {
 		return nil, err
 	}
 	if err := e.askOwnChanges(guard, asked, &view, stored, entries, ops); err != nil {
@@ -168,9 +168,20 @@ func (e *Editor) commitQuestions(guard storage.WriteGuard, merge *commitMerge) (
 }
 
 // askCommitted asks about each change of merge that the committed configuration
-// has moved under.
-func (e *Editor) askCommitted(guard storage.WriteGuard, asked *commitQuestions, merge *commitMerge) error {
-	asked.unfitting, asked.unfit = e.unfittingChanges(guard, merge)
+// has moved under. The caller MUST have asked about the colleagues first.
+func (e *Editor) askCommitted(guard storage.WriteGuard, asked *commitQuestions, view *pendingView, merge *commitMerge) error {
+	pending := func(entry []string) (string, error) {
+		sessions, _, err := (&ownChanges{editor: e, asked: asked, view: view}).colleaguesWith(entry)
+		if err != nil {
+			return "", err
+		}
+		users := make([]string, 0, len(sessions))
+		for _, session := range sessions {
+			users = append(users, sessionUser(session))
+		}
+		return e.names(users), nil
+	}
+	asked.unfitting, asked.unfit = e.unfittingChanges(guard, merge, pending)
 	contested, err := e.entryStaleConflicts(merge.tree, merge.ops, merge.entries)
 	if err != nil {
 		if asked.unfit != nil {
@@ -368,6 +379,7 @@ func (e *Editor) askColleagues(guard storage.WriteGuard, asked *commitQuestions,
 	if err != nil {
 		return fmt.Errorf("commit conflict check: %w", err)
 	}
+	overlaps = e.withoutSameMove(asked, overlaps, ops)
 	if len(overlaps) == 0 {
 		return nil
 	}
@@ -401,8 +413,66 @@ func (e *Editor) askColleagues(guard storage.WriteGuard, asked *commitQuestions,
 	return nil
 }
 
+// withoutSameMove leaves out the moves of each entry that both sessions put in the
+// same place in the end. Only the last move of an entry decides where it goes, so
+// an earlier one is in no result. While the last ones differ every pair stays: a
+// forced commit has to take each move of the colleague. ops is the operations of
+// this session.
+func (e *Editor) withoutSameMove(asked *commitQuestions, overlaps []liveOverlap, ops []config.StructuralOp) []liveOverlap {
+	asking := make([]liveOverlap, 0, len(overlaps))
+	for i := range overlaps {
+		if !e.sameMove(asked, &overlaps[i], ops) {
+			asking = append(asking, overlaps[i])
+		}
+	}
+	return asking
+}
+
+// sameMove reports whether overlap is of two moves of one entry, and the last move
+// of it is the same in both sessions.
+func (e *Editor) sameMove(asked *commitQuestions, overlap *liveOverlap, ops []config.StructuralOp) bool {
+	mine, other := &overlap.mine, &overlap.other
+	if mine.Kind != config.PendingChangeInsert {
+		return false
+	}
+	if other.Kind != config.PendingChangeInsert {
+		return false
+	}
+	at := slices.IndexFunc(asked.makers, func(maker changeMaker) bool { return maker.session == other.SessionID })
+	if at < 0 {
+		return false
+	}
+	place, found := e.lastPlace(ops, e.session.ID, mine.Path)
+	if !found {
+		return false
+	}
+	theirs, found := e.lastPlace(asked.makers[at].ops, other.SessionID, other.Path)
+	if !found {
+		return false
+	}
+	return place == theirs
+}
+
+// lastPlace answers where the last move of path by session in ops puts it, as
+// typed, and false when there is no move of it.
+func (e *Editor) lastPlace(ops []config.StructuralOp, session, path string) (string, bool) {
+	for i := range slices.Backward(ops) {
+		if !isMove(ops[i]) {
+			continue
+		}
+		if ops[i].SessionKey() != session {
+			continue
+		}
+		if ops[i].SourcePath(e.schema) == path {
+			return ops[i].PendingChange(e.schema).Value, true
+		}
+	}
+	return "", false
+}
+
 // withoutWaitingCopies leaves out each pair whose other side is a copy that waits
-// for this commit (copyWaits). ops is the operations of this session.
+// for this commit (copyWaits), and each one where a move waits for the rename or
+// the copy of the other side (moveWaits). ops is the operations of this session.
 func (e *Editor) withoutWaitingCopies(asked *commitQuestions, view *pendingView, overlaps []liveOverlap, ops []config.StructuralOp) ([]liveOverlap, error) {
 	mine := changeMaker{session: e.session.ID, metas: []*config.MetaTree{view.saved.meta}, ops: ops}
 	asking := make([]liveOverlap, 0, len(overlaps))
@@ -411,11 +481,70 @@ func (e *Editor) withoutWaitingCopies(asked *commitQuestions, view *pendingView,
 		if err != nil {
 			return nil, err
 		}
-		if !waits {
-			asking = append(asking, overlaps[i])
+		if waits {
+			continue
 		}
+		waits, err = e.moveWaits(asked, view.committed, &overlaps[i], &mine)
+		if err != nil {
+			return nil, err
+		}
+		if waits {
+			continue
+		}
+		asking = append(asking, overlaps[i])
 	}
 	return asking, nil
+}
+
+// moveWaits reports whether one side of overlap renames or copies an entry to a new
+// name, and the other side moves the entry of that name, or something in it, without
+// making it. The move cannot be committed before the entry is, so one order is
+// possible, and it loses neither. The commit of whoever makes the entry asks nothing
+// then, and the other one says that the entry is not in the configuration
+// (moveConflict).
+func (e *Editor) moveWaits(asked *commitQuestions, committed *config.Tree, overlap *liveOverlap, mine *changeMaker) (bool, error) {
+	maker, move := &overlap.mine, &overlap.other
+	if move.Kind != config.PendingChangeInsert {
+		maker, move = move, maker
+	}
+	if move.Kind != config.PendingChangeInsert {
+		return false, nil
+	}
+	if !isEntryMove(maker.Kind) {
+		return false, nil
+	}
+	made, err := canonicalTokens(e.schema, maker.NewPath)
+	if err != nil {
+		return false, err
+	}
+	moved, err := canonicalTokens(e.schema, move.Path)
+	if err != nil {
+		return false, err
+	}
+	inside, err := e.addressCovers(made, moved)
+	if err != nil {
+		return false, err
+	}
+	if !inside {
+		return false, nil // It moves the entry under its old name.
+	}
+	if walkPath(committed, e.schema, made) != nil {
+		return false, nil
+	}
+
+	mover := mine
+	if move.SessionID != mine.session {
+		at := slices.IndexFunc(asked.makers, func(other changeMaker) bool { return other.session == move.SessionID })
+		if at < 0 {
+			return false, nil
+		}
+		mover = &asked.makers[at]
+	}
+	makes, err := e.sessionMakes(made, committed, mover)
+	if err != nil {
+		return false, err
+	}
+	return !makes, nil
 }
 
 // copyWaits reports whether the colleague's side of overlap is a copy of an entry

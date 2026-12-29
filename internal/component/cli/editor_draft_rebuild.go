@@ -53,6 +53,9 @@ type draftBuilder struct {
 	editor *Editor
 	from   draftRebuild
 	tree   *config.Tree
+	// planned are the sessions whose operations the rebuild runs
+	// (plannedOperations). What another one deleted is not gone from tree.
+	planned map[string]bool
 	// filled says that the saved leaves are in tree.
 	filled bool
 	// leafOnly names each entry that a waiting copy or rename makes and that
@@ -82,7 +85,7 @@ type draftBuilder struct {
 // error means that a saved leaf has no place in the tree, which would lose it.
 func (e *Editor) rebuildDraft(from draftRebuild) (*config.Tree, error) {
 	b := &draftBuilder{
-		editor: e, from: from, tree: from.committed.Clone(),
+		editor: e, from: from, tree: from.committed.Clone(), planned: map[string]bool{},
 		leafOnly: map[string]bool{}, own: map[string]bool{}, others: map[string]bool{},
 	}
 	ops, listed, err := b.plannedOperations()
@@ -187,6 +190,7 @@ func (b *draftBuilder) plannedOperations() (planned, listed []config.StructuralO
 				"code", diagnostic.CodeDoctorStoreIntegrity, "session", session, "error", err)
 			continue
 		}
+		b.planned[session] = true
 		planned = append(planned, plan.ops...)
 		listed = append(listed, ops...)
 		for _, entry := range plan.positions {

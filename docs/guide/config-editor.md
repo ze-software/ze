@@ -548,6 +548,12 @@ A colleague's pending change conflicts with yours, saved or not, when:
 - both of you changed the same setting to different values
 - one of you deletes an entry, a list or a container, and the other changed something in it
 - one of you renames or copies an entry, and the other changed something at its old or new name
+- both of you moved the same list entry, and your last `insert` of it differs from theirs
+
+A moved list entry (`insert <entry> before <entry>`) does not conflict with a colleague
+who copies, activates or deactivates that entry. When you move an entry under the new
+name that a colleague's copy or rename gives it, your commit waits for theirs, and
+theirs asks nothing.
 
 If you delete an entry and then set it again, your commit publishes the entry as you
 set it. It asks nothing about a colleague's change to another setting in that entry,
@@ -572,7 +578,9 @@ name with your listed settings only, and the old name stays.
 When the pending changes of a colleague cannot be read, the commit is refused
 and names the colleague. `commit now force` then applies your changes and leaves
 that file as it is.
-<!-- source: internal/component/cli/editor_commit_questions.go -- commitQuestions, refusedQuestions, meetingQuestion -->
+<!-- source: internal/component/cli/editor_commit_questions.go -- commitQuestions, refusedQuestions, meetingQuestion, withoutSameMove, moveWaits -->
+<!-- source: internal/component/cli/editor_draft.go -- pendingChangesConflict, insertMeetsEntryMove -->
+<!-- test: internal/component/cli/editor_insert_entry_question_test.go TestInsertEntryKeepsColleagueChange, TestInsertEntryOfColleaguesNewName -->
 <!-- test: internal/component/cli/editor_commit_questions_test.go TestDeleteKeepsColleagueEditCommit, TestRenameKeepsColleagueLeafCommit, TestUnreadableColleagueCommit -->
 
 The commit also asks when the entry you worked on is not what you saw:
@@ -662,6 +670,8 @@ Every other conflict has a `fix:` line too, with the commands that end it:
 | LIVE | `commit now force applies your change and discards theirs, or discard <path> drops your changes there` |
 | a colleague's changes cannot be read | `commit now force applies your changes and discards none of theirs, or <user> runs discard all, which drops what cannot be read` |
 | STALE, on a change that no longer fits: a rename or a copy whose source is gone or whose new name is taken, or an activation in a removed entry | `discard <path> drops your changes there`. Force does not pass it |
+| an entry you moved, or the one you placed it beside, is not in the configuration | `discard <path> drops the insert and your other changes to <entry>`. Force does not pass it |
+| an entry you moved has another place now | `commit now force applies your insert, or discard <path> keeps the committed order and drops your other changes to <entry>` |
 | an entry you delete changed since | `commit now force deletes it anyway, or discard <path> keeps it` |
 | an entry you set something in is not in the configuration | `commit now force publishes <entry> with that only, or discard <path> drops it` |
 
@@ -994,9 +1004,46 @@ entry's path drops it. When you made entries of that list in the session with
 in their order. Inside an entry, `insert before <entry>` moves the entry you are
 in.
 
-A commit stops when the entry you moved, or the one you placed it beside, is no
-longer in the configuration. It does not ask yet when another commit moved the
-same entry: your place for it is the one written.
+A commit is refused when the entry you moved, or the one you placed it beside, is
+not in the configuration: another commit deleted or renamed it, or it is a
+colleague's change that is not committed yet. `commit now force` does not pass
+this, because the move has no place:
+
+```
+commit refused: insert bgp peer zulu before alpha cannot be applied: alpha is not in the configuration
+    fix: discard bgp peer zulu drops the insert and your other changes to zulu; then insert it beside another entry
+```
+
+You can delete the entry you named after `before` or `after`: the entry you moved keeps
+the place it has on your screen. When another commit deleted that entry too, the place
+is not known any more. The commit is refused in the same way, unless the order comes
+out as on your screen:
+
+```
+commit refused: insert bgp peer zulu before alpha cannot be applied: alpha is not in the configuration, and you deleted it after the insert, so its place is not known
+    fix: discard bgp peer zulu drops the insert and your other changes to zulu; then insert it beside another entry
+```
+
+A commit also asks when another commit gave the entry you moved another place since
+you typed the `insert`: another entry stands directly before it, or an entry went
+from one side of it to the other. A place that differs for the entry you named after
+`before` or `after` alone is not asked about, and neither is an entry that already
+stands where your `insert` puts it.
+
+```
+commit refused: insert bgp peer zulu before alpha: zulu stood after mike and now stands after oscar
+    fix: commit now force applies your insert, or discard bgp peer zulu keeps the committed order and drops your other changes to zulu
+```
+
+The discard of a moved entry also drops the copies you made of it. The `fix:` line then
+names them: `drops your other changes to zulu, and also z2, which you made from it`.
+
+A `save` succeeds in all these cases and prints the same text as a notice. The commit
+alone asks in three more cases: the configuration you typed the `insert` against is not
+stored any more, another commit created an entry of the name you made, and the entry
+was a colleague's pending change when you moved it and is committed now.
+<!-- source: internal/component/cli/editor_commit_moves.go -- moveConflict, askMoves, losesPlace, standsAsAsked, madeFrom, changedPlace -->
+<!-- test: internal/component/cli/editor_insert_entry_question_test.go -- TestInsertEntryStaleConflict, TestInsertEntryMovedByAnother, TestInsertEntryReferenceDeletedByBoth, TestInsertEntryStandsAsAsked, TestInsertEntryDiscardNamesCopies -->
 <!-- source: internal/component/cli/model_commands_insert.go -- Model.cmdInsertEntry -->
 <!-- source: internal/component/cli/model_commands_insert_path.go -- Model.insertPathRefusal -->
 <!-- source: internal/component/cli/editor_commands.go -- Editor.InsertListEntry -->

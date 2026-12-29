@@ -96,7 +96,16 @@ Each is one line and one pending change:
 | `activate-path <path>` | `activate` on a container or list entry | `activate <path>` |
 
 A copy and a rename conflict with any change whose path overlaps the source or
-the target. A deletion of an entry, a list or a container conflicts with every
+the target. The move of a list entry is the exception, because a place is in no copy:
+
+- A copy of the moved entry itself does not conflict with the move, and neither does a
+  rename or a copy inside it. A copy or a rename of what is around its list does.
+- A move under the new name that a colleague's copy or rename gives waits for that
+  colleague, so neither commit has a LIVE question about it.
+- Two sessions that moved one entry conflict only when their last moves of it differ.
+- An activation or a deactivation of the moved entry does not conflict with the move.
+
+A deletion of an entry, a list or a container conflicts with every
 change inside it, whichever of the two sessions deletes. A session that deleted an
 entry and set it again publishes that entry, so its commit asks nothing about a
 colleague's other change in it, which stays pending for the colleague. In a deleted
@@ -108,6 +117,9 @@ though neither carries a value. A
 toggle that finds its node already in the asked state applies as a no-op, because
 another session can have asked for the same state.
 <!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, applyToggleOp, pendingChangesConflict, belowDeletion -->
+<!-- source: internal/component/cli/editor_draft.go -- insertMeetsEntryMove -->
+<!-- source: internal/component/cli/editor_commit_questions.go -- withoutSameMove, moveWaits -->
+<!-- test: internal/component/cli/editor_insert_entry_question_test.go TestInsertEntryKeepsColleagueChange, TestInsertEntryOfColleaguesNewName, TestInsertEntryMeetsRenameOrCopy -->
 <!-- source: internal/component/cli/editor_set_again.go -- setAgain, deletedAround -->
 <!-- test: internal/component/cli/editor_commit_questions_test.go TestQuestionAfterChangeThenDelete, TestQuestionAfterDeleteSetAgain -->
 
@@ -441,15 +453,73 @@ waits with it. One that finds nothing even then is left out of the draft and the
 view, and stays pending. A save, the view, a resume, a discard and a commit all
 order a list this way.
 
+A move that waits runs after every deletion, but the screen ran it before the
+later ones. Two rules make the result the same when its session then deletes
+something that the move names. The moves of another session are left as they are.
+
+- **The moved entry is deleted.** Its move is over. It never stops the commit, and it
+  does not act on an entry that is set again under that name. When the list goes, or
+  something around it, all its waiting moves are dropped.
+- **The reference is deleted.** What was moved beside it stays where the screen showed
+  it. The order source keeps a stand-in at the place of the deleted entry, the waiting
+  moves run beside that, and the stand-in is taken out at the end. Its key is random,
+  because an entry can have any fixed one, and it is never printed or stored. The entry next to the reference
+  cannot take its part, because another waiting move can take that one elsewhere.
+
+A copy made in a list where a move waits gets a waiting move of its own, directly
+behind its source. The screen ran the earlier moves before the copy, so without it the
+source could go elsewhere and leave the copy behind. No line records this move. It
+follows a later rename of the source or the copy, and the two rules above hold for it.
+<!-- source: internal/component/cli/editor_insert_entry.go -- keepCopyBehind -->
+<!-- test: internal/component/cli/editor_insert_entry_test.go TestInsertEntryCopyWhileMoveWaits -->
+
+A move beside a deleted entry whose own move finds nothing does not fit: nobody can
+tell the place. That is so in a commit when the deleted entry was itself moved beside
+an entry that only a colleague has. A copy of that deleted entry stops the commit in
+the same way.
+
+In two cases a save can still show another order than the screen before it, because no
+tree holds the place of the deleted reference any more. Both need a colleague's saved
+entry in the list and a move that waits:
+
+- The session made the reference after the colleague saved. What was moved beside it
+  comes before the colleague's entry, not after it.
+- The reference is itself a colleague's saved entry, and no move placed it. What was
+  moved beside it comes before all entries of colleagues, not between two of them.
+
+An entry that the acting session deleted and made again takes its place among the
+entries of colleagues from the candidate. The draft before the save still has it where
+it stood before the deletion. An entry that was deleted, set again and then renamed is
+not recognized as one, so a save can move it to the other side of a colleague's
+pending entry.
+
+A commit does not read the draft for the order, so these differences last until the
+commit at most:
+
+- When the colleague's entries were committed first, the commit runs the operations on
+  a list that has them. What was moved beside the deleted reference then stands on the
+  side of them that the screen showed. A renamed entry that no move placed stands
+  behind them, as every new entry does.
+- When they were not, the list is published without them, and they go to its end when
+  the colleague commits. What was moved beside a deleted entry of the colleague that no
+  move placed then stands behind everything the session had in the list at the
+  deletion, also behind an entry that the screen showed after it.
+
+A view that leaves the other sessions out, as in the browser, also ignores what they
+deleted when it orders a list. The same holds for a session whose operations a rebuild
+leaves out.
+<!-- source: internal/component/cli/editor_insert_entry.go -- placeUnrecordedIn, deletedAddresses -->
+<!-- test: internal/component/cli/editor_insert_entry_test.go TestInsertEntryIsolatedViewWithoutColleague, TestInsertEntryStandInLeavesEveryKey -->
+
 The mark of an `insert-entry` line says what the operator saw of the moved entry:
 the digest when the committed text held it, `^pending:` when only a colleague's
 pending change made it, and nothing when the session made it. The place of the
 reference is not compared, so the line has no mark for it.
 
-A move that no longer fits stops the commit with the error of the replay. Until
-the questions about a move are built, a commit does not ask when another commit
-moved the same entry: the place of the last commit wins.
-<!-- source: internal/component/cli/editor_insert_entry.go -- writeThroughInsertEntry, newEntryOrder, copied, placeMoved, placeUnrecorded, moveBase -->
+A move that does not fit, and one whose entry has another place now than when it was
+typed, are questions of the commit (`### When the configuration moved under a change`).
+<!-- source: internal/component/cli/editor_insert_entry.go -- writeThroughInsertEntry, newEntryOrder, settleWaiting, standIn, copied, placeMoved, placeUnrecorded, runWaitingMoves, moveBase -->
+<!-- test: internal/component/cli/editor_insert_entry_test.go TestInsertEntryWaitingThenDelete, TestInsertEntryThenDeleteReference, TestInsertEntryOfColleaguesEntry -->
 <!-- source: internal/component/cli/editor_list_creations.go -- recordListCreations, producedEntries -->
 <!-- source: internal/component/cli/editor_create_entry.go -- positionCreatedEntries -->
 <!-- source: internal/component/config/tree.go -- RepositionListEntries -->
@@ -1033,6 +1103,7 @@ created nor removed meanwhile, and then asks about:
 | an entry, container or list that you delete was committed again or changed since (STALE) | names who committed it, where the text does, and lists the difference | deletes it |
 | an entry you set something in was removed from the configuration (STALE) | lists everything you set in it | publishes the entry with that only |
 | an entry you set something in is only a colleague's pending change (LIVE), or was one and is not committed (STALE) | names the colleague, and lists everything you set in it | publishes the entry with that only. The colleague's changes stay pending, except a setting that both of you set |
+| an entry you moved has another place than when you typed the move, or Ze cannot tell (STALE) | shows the insert as typed and both places | applies your insert |
 | a resume joined your deletion or rename of an entry with a setting of another session in it (LIVE) | lists the setting | publishes the entry with that only |
 
 A colleague's copy of an entry that only your session makes is not a question at your
@@ -1047,8 +1118,10 @@ your entry, knowing that it is yours, waits for your commit as the copy does.
 A LIVE question about another login of the same account says "another login of yours"
 in place of the account name.
 
-A change that no longer fits is a rename, a copy, an activation, a deactivation or a
-change to one member of a leaf-list. The commit is run on a copy of the configuration
+A change that no longer fits is a rename, a copy, an activation, a deactivation, a
+change to one member of a leaf-list or a move of a list entry. A move does not fit when
+the moved entry or its reference is not there, also when only a colleague's pending
+change makes it: the question then names the colleague. The commit is run on a copy of the configuration
 to find it, and again without what the first `discard` would drop, so one refusal
 names every such change. The fix is the `discard <path>` that drops it, or
 `discard all` where no path does. An activation in an entry that was removed, with a
@@ -1064,7 +1137,8 @@ against the committed configuration.
 
 A save asks nothing. `SaveNotice` tells what the next commit is refused over, at each
 save, also with nothing new to save. It has the changes that do not fit, the settings in
-a removed entry and those in a colleague's pending entry. It leaves the other rows to
+a removed entry, those in a colleague's pending entry and a moved entry that has another
+place now. It leaves the other rows to
 the commit. A session with an unfinished commit is told of that one instead. The
 terminal prints the notice, an artifact session has it in `warnings`, and the web editor
 shows it as the answer of `save`, in its terminal and with the button.
@@ -1080,7 +1154,7 @@ shows it as the answer of `save`, in its terminal and with the button.
 
 ### When the configuration moved under a change
 
-The last four rows compare the marks of the session's own changes with the
+The last five rows compare the marks of the session's own changes with the
 committed configuration, read as the older texts are and before any migration.
 
 - **A deletion.** With the digest of the committed text, nothing is asked. Otherwise
@@ -1098,12 +1172,30 @@ committed configuration, read as the older texts are and before any migration.
 - **A joined setting.** A `# ze-joined` line, while the session still has the setting
   and what removes its entry. The fix names a `discard` for each setting, because a
   discard of the entry would take the deletion or the rename as well.
+- **A move.** Each moved entry that still stands is one question. The mark of its first
+  move names the text, and the place there is compared with the place now: the entry
+  directly before it, and then which of the entries that both texts hold stand before
+  it. The reference of its last move is left out of the second comparison, so a
+  reference that alone has another place asks nothing. Without a mark, an entry that the
+  configuration holds is one that another commit made too. With `^pending:`, it is one
+  that a colleague committed since, and its place on the screen is not known. A save
+  tells of a changed place only. An entry that already stands directly on the asked side
+  of the reference asks nothing, unless the session moved, deleted or renamed the
+  reference before that. An entry that the session deleted, set again and moved is
+  compared as the committed one of that name. One that it renamed away is not: that one
+  keeps its committed place under the new name.
+- **A move whose reference is gone twice.** The session deleted the reference after the
+  move, and another commit deleted it too. Nothing then says where the moved entry goes,
+  so force does not pass the question. It is not asked when an operation of the session
+  gave the reference its place, or when the order comes out as it was on the screen.
 
 An entry that the session itself deleted or renamed away, and set again, asks
 nothing. When a text is not in the history, or cannot be read, or an older build
 wrote a deletion without a digest, the commit asks and says that it cannot tell.
 None of these questions adds a pair of changes for a forced commit to take.
 <!-- source: internal/component/cli/editor_commit_stale.go -- askOwnChanges, askDeletion, missingAround, asksAbout, tookAway -->
+<!-- source: internal/component/cli/editor_commit_moves.go -- askMoves, askMove, losesPlace, standsAsAsked, changedPlace, moveConflict, madeFrom -->
+<!-- test: internal/component/cli/editor_insert_entry_question_test.go TestInsertEntryStaleConflict, TestInsertEntryLiveConflict, TestInsertEntryMovedByAnother, TestInsertEntryReferenceDeletedByBoth, TestInsertEntryRemadeMovedByAnother, TestInsertEntryStandsAsAsked, TestInsertEntryDiscardNamesCopies, TestInsertEntryNoSelfConflict, TestInsertEntryDiscard, TestInsertEntryResume -->
 <!-- source: internal/component/cli/editor_commit_pending.go -- askPending, colleaguesWith, joinMoves, takeContested -->
 <!-- source: internal/component/cli/editor_commit_joined.go -- askJoined, dropMeantSettings, dropSpentSettings -->
 <!-- test: internal/component/cli/editor_commit_stale_test.go TestDeletionComparedWithHistory, TestSettingInRemovedEntry, TestJoinedSettingAsks -->

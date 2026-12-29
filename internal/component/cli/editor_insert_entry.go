@@ -3,10 +3,13 @@
 // Related: editor_draft.go -- applyStructuralOpsAroundEntries, the commit's replay.
 // Related: editor_draft_rebuild.go -- rebuildDraft, the replay of a draft and of the screen.
 // Related: editor_list_creations.go -- recordListCreations, the records of the entries `set` made.
+// Related: editor_commit_moves.go -- unfitMove and moveConflict, what a commit asks about a move that does not fit.
 
 package cli
 
 import (
+	"cmp"
+	"crypto/rand"
 	"fmt"
 	"slices"
 
@@ -201,8 +204,27 @@ type entryOrder struct {
 	lists, placed []string
 	// waiting are the moves that name an entry no operation made, and every later
 	// one in the same list, at the last address of the entries. A saved leaf of
-	// another session can still make the entry, so runWaitingMoves runs them.
-	waiting []config.StructuralOp
+	// another session can still make the entry, so runWaitingMoves runs them. A copy
+	// that was made in such a list meanwhile has one too (keepCopyBehind).
+	waiting []waitingMove
+}
+
+// waitingMove is a move that waits, with what its session deleted since. moved and
+// reference are the keys of the stand-ins for the two entries it names (standIn),
+// each empty while that entry was not deleted. op has the names that later renames
+// gave its entries. typed is the line of the session, which a question names: the
+// insert, or the copy whose entry stands behind its source (keepCopyBehind).
+type waitingMove struct {
+	op, typed        config.StructuralOp
+	moved, reference string
+}
+
+// placed is op with the stand-ins in place of the entries they stand for. Only a
+// tree knows a stand-in, so the answer MUST NOT go through an address.
+func (m *waitingMove) placed() config.StructuralOp {
+	op := m.op
+	op.OldKey, op.NewKey = cmp.Or(m.moved, op.OldKey), cmp.Or(m.reference, op.NewKey)
+	return op
 }
 
 // newEntryOrder runs the operations in ops that make, name, remove or move an
@@ -234,11 +256,90 @@ func newEntryOrder(schema *config.Schema, committed *config.Tree, ops []config.S
 		if !deletesNode(*op) {
 			continue // A toggle or a member operation changes no order.
 		}
+		if err := order.settleWaiting(op); err != nil {
+			return nil, err
+		}
 		if err := order.run(op); err != nil {
 			continue // It found nothing to remove.
 		}
 	}
 	return order, nil
+}
+
+// settleWaiting makes the waiting moves ready for op, a deletion that runs next.
+// The screen ran those of its session before it, so they do not wait for an entry
+// that it removes: the moves of a list that goes are dropped, and those that name
+// the entry itself get a stand-in for it. The moves of another session stay as they
+// are, because the entry they name can be one that somebody sets again.
+func (o *entryOrder) settleWaiting(op *config.StructuralOp) error {
+	removed, err := config.ResolveEditPath(o.schema, op.SourcePath(o.schema))
+	// refuse-by-default: guards newEntryOrder -- a deletion that names no node removes nothing, and refuseUnaddressable logs it
+	if err != nil {
+		return nil //nolint:nilerr // It names no node, so it removes nothing.
+	}
+	left, standIn := make([]waitingMove, 0, len(o.waiting)), ""
+	for i := range o.waiting {
+		move := &o.waiting[i]
+		if move.op.SessionKey() != op.SessionKey() {
+			left = append(left, *move)
+			continue
+		}
+		list, err := config.ResolveEditPath(o.schema, append(slices.Clone(move.op.ParentPath), move.op.ListName).String())
+		if err != nil {
+			return err
+		}
+		if list.HasPrefix(removed) {
+			continue
+		}
+		for _, named := range []struct {
+			key  string
+			gone *string
+		}{{move.op.OldKey, &move.moved}, {move.op.NewKey, &move.reference}} {
+			if *named.gone != "" {
+				continue // An earlier entry of that name was meant.
+			}
+			address, err := structuralEntryPath(o.schema, move.op, named.key)
+			if err != nil {
+				return err
+			}
+			entry, err := config.ResolveEditPath(o.schema, address)
+			if err != nil {
+				return err
+			}
+			if !entry.Equal(removed) {
+				continue
+			}
+			if standIn == "" {
+				standIn = o.standIn(op)
+			}
+			*named.gone = standIn
+		}
+		left = append(left, *move)
+	}
+	o.waiting = left
+	return nil
+}
+
+// standIn puts a stand-in where the entry that op deletes stands, and answers its
+// key. It only keeps a place: the lists that take their order from this tree lack
+// it. An entry that no operation made has no place here, so its stand-in goes last.
+// With nothing around the list there is no stand-in in the tree, and
+// runWaitingMoves puts it last.
+//
+// The key is random, because a configuration can hold every fixed one: a quoted key
+// keeps each of its bytes, NUL included, and a plain string leaf accepts them.
+// runWaitingMoves would then remove that entry with the stand-in. Nothing prints or
+// stores the key, so nobody can type it either.
+func (o *entryOrder) standIn(op *config.StructuralOp) string {
+	key := "\x00" + rand.Text()
+	parent := walkPath(o.tree, o.schema, op.ParentPath)
+	if parent == nil {
+		return key
+	}
+	if err := parent.RenameListEntry(op.ListName, op.OldKey, key); err != nil {
+		parent.AddListEntry(op.ListName, key, config.NewTree()) // The entry is not there.
+	}
+	return key
 }
 
 func (o *entryOrder) run(op *config.StructuralOp) error {
@@ -267,25 +368,65 @@ func (o *entryOrder) move(op config.StructuralOp) error {
 	if err != nil {
 		return err
 	}
-	for i := range o.waiting {
-		held, err := structuralEntryPath(o.schema, o.waiting[i], o.waiting[i].OldKey)
-		if err != nil {
-			return err
-		}
-		heldList, err := o.listOf(held)
-		if err != nil {
-			return err
-		}
-		if heldList == list {
-			o.waiting = append(o.waiting, op)
-			return nil
-		}
+	waits, err := o.listWaits(list)
+	if err != nil {
+		return err
+	}
+	if waits {
+		o.waiting = append(o.waiting, waitingMove{op: op, typed: op})
+		return nil
 	}
 	if err := o.run(&op); err != nil {
-		o.waiting = append(o.waiting, op)
+		o.waiting = append(o.waiting, waitingMove{op: op, typed: op})
 		return nil //nolint:nilerr // An entry it names is missing; runWaitingMoves judges the move.
 	}
 	o.placed = append(o.placed, entry)
+	return nil
+}
+
+// listWaits reports whether a move waits in list, an address as listOf gives it.
+func (o *entryOrder) listWaits(list string) (bool, error) {
+	for i := range o.waiting {
+		held, err := structuralEntryPath(o.schema, o.waiting[i].op, o.waiting[i].op.OldKey)
+		if err != nil {
+			return false, err
+		}
+		heldList, err := o.listOf(held)
+		if err != nil {
+			return false, err
+		}
+		if heldList == list {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// keepCopyBehind gives the entry that op, a copy, made a waiting move behind its
+// source when a move of their list waits. The screen ran those moves before the
+// copy, and here they run after it: one can take the source away from the copy, or
+// put another entry between the two. The move belongs to the session of the copy,
+// so what that session renames or deletes later changes it as it does a typed one.
+func (o *entryOrder) keepCopyBehind(op *config.StructuralOp) error {
+	made, err := structuralEntryPath(o.schema, *op, op.NewKey)
+	if err != nil {
+		return err
+	}
+	list, err := o.listOf(made)
+	if err != nil {
+		return err
+	}
+	waits, err := o.listWaits(list)
+	if err != nil {
+		return err
+	}
+	if !waits {
+		return nil
+	}
+	behind := *op
+	behind.Type, behind.Position = config.StructuralOpInsertEntry, config.InsertAfter
+	behind.OldKey, behind.NewKey = op.NewKey, op.OldKey
+	o.waiting = append(o.waiting, waitingMove{op: behind, typed: *op})
 	return nil
 }
 
@@ -323,7 +464,13 @@ func (o *entryOrder) renameOrCopy(op *config.StructuralOp) error {
 		}
 		o.placed = append(o.placed, destination)
 	}
-	return o.follow(op)
+	if err := o.follow(op); err != nil {
+		return err
+	}
+	if op.Type != config.StructuralOpCopyEntry {
+		return nil
+	}
+	return o.keepCopyBehind(op)
 }
 
 // follow takes the addresses noted so far through op, a rename or a copy: a
@@ -360,7 +507,7 @@ func (o *entryOrder) follow(op *config.StructuralOp) error {
 // copied notes for the copy what is noted for its source. The copy has the lists
 // of the source in the order they had then, so a list below it holds a move when
 // that of the source did. A waiting move of the entry source itself is about the
-// list around both, so it gets no second one.
+// list around both, so it gets no second one: keepCopyBehind places the copy.
 func (o *entryOrder) copied(source, destination config.EditTokens) error {
 	from, to := source.String(), destination.String()
 	for _, addresses := range []*[]string{&o.lists, &o.placed} {
@@ -376,8 +523,8 @@ func (o *entryOrder) copied(source, destination config.EditTokens) error {
 	}
 	waiting := slices.Clone(o.waiting)
 	for i := range waiting {
-		op := &waiting[i]
-		list := append(slices.Clone(op.ParentPath), op.ListName)
+		move := &waiting[i]
+		list := append(slices.Clone(move.op.ParentPath), move.op.ListName)
 		within, err := config.EditPathHasPrefix(o.schema, list.String(), from)
 		if err != nil {
 			return err
@@ -385,15 +532,18 @@ func (o *entryOrder) copied(source, destination config.EditTokens) error {
 		if !within {
 			continue
 		}
-		if err := o.rebaseWaiting(op, source, destination); err != nil {
+		if err := o.rebaseWaiting(move, source, destination); err != nil {
 			return err
 		}
-		o.waiting = append(o.waiting, *op)
+		o.waiting = append(o.waiting, *move)
 	}
 	return nil
 }
 
-func (o *entryOrder) rebaseWaiting(op *config.StructuralOp, source, destination config.EditTokens) error {
+// rebaseWaiting takes the names in move through a rename or a copy. A deleted entry
+// keeps its name, because the rename is of a later entry.
+func (o *entryOrder) rebaseWaiting(move *waitingMove, source, destination config.EditTokens) error {
+	op := &move.op
 	last := func(key string) (config.ListEntryTarget, error) {
 		entry, err := structuralEntryTokens(o.schema, *op, key)
 		if err != nil {
@@ -420,7 +570,13 @@ func (o *entryOrder) rebaseWaiting(op *config.StructuralOp, source, destination 
 	if err != nil {
 		return err
 	}
-	op.ParentPath, op.OldKey, op.NewKey = moved.ParentPath, moved.Address.Key, reference.Address.Key
+	op.ParentPath = moved.ParentPath
+	if move.moved == "" {
+		op.OldKey = moved.Address.Key
+	}
+	if move.reference == "" {
+		op.NewKey = reference.Address.Key
+	}
 	return nil
 }
 
@@ -514,16 +670,37 @@ func (b *draftBuilder) placeUnrecordedIn(order *entryOrder, parentPath []string,
 	}
 	entries := target.GetListOrdered(listName)
 	entryOf := config.StructuralOp{ParentPath: parentPath, ListName: listName}
+	deletedHere, deleted, err := b.deletedAddresses()
+	if err != nil {
+		return err
+	}
 	start := len(entries) // Where the entries begin that pending changes made.
 	var own, others []string
+	var again []string // Those that the acting session deleted and made again.
 	for start > 0 {
 		key := entries[start-1].Key
-		entry, err := structuralEntryPath(schema, entryOf, key)
+		tokens, err := structuralEntryTokens(schema, entryOf, key)
 		if err != nil {
 			return err
 		}
+		entry := tokens.String()
 		mine, theirs := b.own[entry], b.others[entry]
 		placed := known[key] != nil
+		remade, err := b.editor.underAny(tokens, deletedHere)
+		if err != nil {
+			return err
+		}
+		if placed && !mine {
+			// Still in the order after its deletion, so an operation made it again.
+			gone, err := b.editor.underAny(tokens, deleted)
+			if err != nil {
+				return err
+			}
+			mine, theirs = remade, theirs || gone
+		}
+		if remade && mine {
+			again = append(again, key)
+		}
 		if placed && !mine && !theirs {
 			break
 		}
@@ -555,6 +732,11 @@ func (b *draftBuilder) placeUnrecordedIn(order *entryOrder, parentPath []string,
 	take(b.from.saved.tree, own)
 	take(b.from.candidate, own)
 	take(b.from.saved.tree, others)
+	if b.candidateShowsAny(parentPath, listName, others) {
+		// The draft before the rebuild has these where they stood before their
+		// deletion, and the entries of others were placed by that.
+		take(b.from.candidate, again)
+	}
 
 	ordered, moved := config.NewTree(), make([]string, 0, len(entries)-start)
 	for _, entry := range entries[:start] {
@@ -568,22 +750,123 @@ func (b *draftBuilder) placeUnrecordedIn(order *entryOrder, parentPath []string,
 	return nil
 }
 
+// deletedAddresses answers the addresses that saved deletions removed, where they
+// are after the later renames of their session: those of the acting session in
+// here, and those of every session in all. A deletion of a session that the
+// rebuild leaves out removed nothing, so its entry keeps its committed place.
+func (b *draftBuilder) deletedAddresses() (here, all []config.EditPath, err error) {
+	deletions, err := recordedDeletions(b.editor.schema, b.from.saved.record.Held)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range deletions {
+		if !b.planned[deletions[i].op.SessionKey()] {
+			continue
+		}
+		all = append(all, deletions[i].current)
+		if deletions[i].op.SessionKey() == b.from.session {
+			here = append(here, deletions[i].current)
+		}
+	}
+	return here, all, nil
+}
+
+// candidateShowsAny reports whether the candidate holds one of keys in the list.
+// Without one it says nothing about the places beside them: an editor that opens
+// has the committed configuration there.
+func (b *draftBuilder) candidateShowsAny(parentPath []string, listName string, keys []string) bool {
+	if b.from.candidate == nil {
+		return false
+	}
+	parent := walkPath(b.from.candidate, b.editor.schema, parentPath)
+	if parent == nil {
+		return false
+	}
+	shown := parent.GetList(listName)
+	return slices.ContainsFunc(keys, func(key string) bool { return shown[key] != nil })
+}
+
 // runWaitingMoves runs the moves that waited for a leaf of another session, once
 // every entry of their list has its place in tree. unfit gets each that still
-// does not fit, and its error ends the run.
+// does not fit, and its error ends the run. An entry that its session deleted
+// after a move has a stand-in in tree meanwhile, so what was moved beside it stays
+// where the screen showed it.
 func (e *Editor) runWaitingMoves(tree *config.Tree, order *entryOrder, unfit func(op *config.StructuralOp, err error) error) error {
 	if order == nil {
 		return nil
 	}
+	stood := e.addStandIns(tree, order)
+	defer func() {
+		for in := range stood {
+			in.parent.RemoveListEntry(in.list, in.key)
+		}
+	}()
+	lost := map[standInAt]*unfitMove{} // Why a stand-in has no place.
 	for i := range order.waiting {
-		op := &order.waiting[i]
-		err := applyStructuralOps(tree, e.schema, []config.StructuralOp{*op})
-		if err == nil {
+		move := &order.waiting[i]
+		parent := walkPath(tree, e.schema, move.op.ParentPath)
+		moved := standInAt{parent: parent, list: move.op.ListName, key: move.moved}
+		reference := standInAt{parent: parent, list: move.op.ListName, key: move.reference}
+		var err error
+		if move.reference != "" && stood[reference] {
+			err = fmt.Errorf("%s has no place beside %s, which was deleted and whose own place is not known", move.op.OldKey, move.op.NewKey)
+		} else {
+			err = applyStructuralOps(tree, e.schema, []config.StructuralOp{move.placed()})
+		}
+		var why *unfitMove
+		if err != nil {
+			why = &unfitMove{cause: err, typed: move.typed, now: move.op, deleted: move.moved != "", lost: lost[reference]}
+		}
+		if move.moved != "" {
+			// The entry is gone, so its own move cannot fail to fit. Only a later move
+			// beside it needs the place.
+			if parent != nil {
+				stood[moved], lost[moved] = why != nil, why
+			}
 			continue
 		}
-		if err := unfit(op, err); err != nil {
+		if why == nil {
+			continue
+		}
+		if err := unfit(&move.op, why); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// standInAt names a stand-in in a tree (entryOrder.standIn). A copy of the entry
+// around its list holds another one under the same key.
+type standInAt struct {
+	parent    *config.Tree
+	list, key string
+}
+
+// addStandIns puts the stand-ins of the waiting moves in tree, each where order has
+// it, or last. The answer holds every one of them, with true for one whose place a
+// move did not find. The caller MUST take them all out of tree again.
+func (e *Editor) addStandIns(tree *config.Tree, order *entryOrder) map[standInAt]bool {
+	stood := map[standInAt]bool{}
+	for i := range order.waiting {
+		move := &order.waiting[i]
+		parent := walkPath(tree, e.schema, move.op.ParentPath)
+		if parent == nil {
+			continue // The move does not fit, and says so.
+		}
+		for _, key := range []string{move.moved, move.reference} {
+			if key == "" {
+				continue
+			}
+			in := standInAt{parent: parent, list: move.op.ListName, key: key}
+			if _, there := stood[in]; there {
+				continue
+			}
+			parent.AddListEntry(in.list, key, config.NewTree())
+			if places := walkPath(order.tree, e.schema, move.op.ParentPath); places != nil {
+				parent.RepositionListEntries(in.list, []string{key}, places)
+			}
+			stood[in] = false
+		}
+	}
+	return stood
 }

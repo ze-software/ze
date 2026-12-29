@@ -559,6 +559,8 @@ func creationChangesConflict(schema *config.Schema, created, other config.Pendin
 			if entry.HasPrefix(target) {
 				return true, nil
 			}
+		case other.Kind == config.PendingChangeInsert:
+			// It moves the entry and makes none. Its own commit asks whether the entry is there.
 		case entry.Equal(target) && (other.Kind != created.Kind || other.Value != created.Value || other.Member != ""):
 			return true, nil
 		}

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +67,117 @@ func insertSetPeer(t *testing.T, ed *Editor, name string) {
 func insertMovePeer(t *testing.T, ed *Editor, name, position, reference string) {
 	t.Helper()
 	require.NoError(t, ed.InsertListEntry([]string{"bgp"}, "peer", name, position, reference))
+}
+
+// insertFourPeersConfig has an entry on each side of the two that a move names.
+const insertFourPeersConfig = `bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+  peer zulu { connection { remote { ip 192.0.2.1; } } session { asn { remote 65001; } } }
+  peer alpha { connection { remote { ip 192.0.2.2; } } session { asn { remote 65002; } } }
+  peer lima { connection { remote { ip 192.0.2.4; } } session { asn { remote 65004; } } }
+  peer mike { connection { remote { ip 192.0.2.3; } } session { asn { remote 65003; } } }
+}
+`
+
+func insertDeletePeer(t *testing.T, ed *Editor, name string) {
+	t.Helper()
+	require.NoError(t, ed.DeleteByPath([]string{"bgp", "peer", name}))
+}
+
+// insertOpenBeside opens an editor of thomas on content, with peer x that alice
+// saved and did not commit on its screen.
+func insertOpenBeside(t *testing.T, content string) (ed, other *Editor) {
+	t.Helper()
+	ed = openInsertSession(t, content)
+	other = creationReviewOther(t, ed)
+	insertSetPeer(t, other, "x")
+	require.NoError(t, other.SaveDraft())
+	require.True(t, ed.LoadDraft())
+	return ed, other
+}
+
+// insertReopened answers the list at path as an editor shows it that opens now.
+func insertReopened(t *testing.T, ed *Editor, path ...string) []string {
+	t.Helper()
+	opened := creationReviewOther(t, ed)
+	require.True(t, opened.LoadDraft())
+	return insertOrder(opened.tree, opened.schema, path...)
+}
+
+// insertRequireSaved requires the order want of the list at path on the screen of
+// ed, and saves twice. After each save the draft, the screen and an editor that
+// opens then have to show it too, and the second save has to change nothing.
+func insertRequireSaved(t *testing.T, ed *Editor, want []string, path ...string) {
+	t.Helper()
+	require.Equal(t, want, insertOrder(ed.tree, ed.schema, path...), "the candidate")
+	var texts []string
+	for _, save := range []string{"the first save", "the second save"} {
+		require.NoError(t, ed.SaveDraft())
+		text, err := ed.store.ReadFile(DraftPath(ed.originalPath))
+		require.NoError(t, err)
+		texts = append(texts, string(text))
+		assert.Equal(t, want, insertOrder(draftMarkerSaved(t, ed), ed.schema, path...), "the draft after "+save)
+		assert.Equal(t, want, insertOrder(ed.tree, ed.schema, path...), "the view after "+save)
+		assert.Equal(t, want, insertReopened(t, ed, path...), "a view opened after "+save)
+	}
+	assert.Equal(t, texts[0], texts[1], "a second save changes nothing")
+}
+
+// insertRequireCommitted commits ed and requires the order want of the list at
+// path in the committed file.
+func insertRequireCommitted(t *testing.T, ed *Editor, want []string, path ...string) {
+	t.Helper()
+	savedDraftCommit(t, ed, false)
+	assert.Equal(t, want, insertOrder(committedLoadTree(t, ed, ed.originalPath), ed.schema, path...), "the committed file")
+}
+
+// insertRequireWaits requires that the commit of ed, over insertFourPeersConfig,
+// stops with the reason refused while peer x of other is not committed, and gives
+// the order want once it is.
+func insertRequireWaits(t *testing.T, ed, other *Editor, want []string, refused string) {
+	t.Helper()
+	assert.Contains(t, questionRefused(t, ed, false), refused, "the commit stops, because x is not committed")
+	assert.Equal(t, []string{"zulu", "alpha", "lima", "mike"},
+		insertOrder(committedLoadTree(t, ed, ed.originalPath), ed.schema, "bgp", "peer"), "nothing is published")
+	insertRequireCommitted(t, other, []string{"zulu", "alpha", "lima", "mike", "x"}, "bgp", "peer")
+	if !slices.ContainsFunc(insertRecorded(t, ed), func(op config.StructuralOp) bool { return op.OldKey == "x" }) {
+		insertRequireCommitted(t, ed, want, "bgp", "peer")
+		return
+	}
+	// AC-26: x was a pending peer when it was moved, and it is committed now.
+	assert.Contains(t, questionRefused(t, ed, false), "x was a pending change when you moved it")
+	assert.Equal(t, want, insertOrder(questionForced(t, ed, false), ed.schema, "bgp", "peer"), "the forced commit")
+}
+
+// insertRequireOnlyTimer requires that peer name holds the setting of
+// insertSetPeer and nothing of an earlier entry of that name.
+func insertRequireOnlyTimer(t *testing.T, ed *Editor, tree *config.Tree, name string) {
+	t.Helper()
+	timer := walkPath(tree, ed.schema, []string{"bgp", "peer", name, "timer"})
+	require.NotNil(t, timer, name)
+	value, set := timer.Get("receive-hold-time")
+	assert.True(t, set, name)
+	assert.Equal(t, "120", value, name)
+	entry := walkPath(tree, ed.schema, []string{"bgp", "peer", name})
+	assert.Nil(t, entry.GetContainer("connection"), name)
+	assert.Nil(t, entry.GetContainer("session"), name)
+}
+
+// insertImplied answers the entries that have a creation record nobody asked for.
+func insertImplied(t *testing.T, ed *Editor) []string {
+	t.Helper()
+	data, err := ed.store.ReadFile(ChangePath(ed.originalPath, ed.session.User))
+	require.NoError(t, err)
+	_, _, ops, err := config.ParseChangeFile(string(data), config.NewSetParser(ed.schema))
+	require.NoError(t, err)
+	var names []string
+	for i := range ops {
+		if ops[i].Implied {
+			names = append(names, ops[i].ListName)
+		}
+	}
+	return names
 }
 
 // insertRecorded answers the moves in the change file of ed.
@@ -151,21 +263,11 @@ func TestInsertEntryReplayMatchesCandidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ed := openInsertSession(t, insertPeersConfig)
 			tc.edit(t, ed)
-			require.Equal(t, tc.want, insertOrder(ed.tree, ed.schema, "bgp", "peer"), "the candidate")
-
-			require.NoError(t, ed.SaveDraft())
-			first, err := ed.store.ReadFile(DraftPath(ed.originalPath))
+			insertRequireSaved(t, ed, tc.want, "bgp", "peer")
+			saved, err := ed.store.ReadFile(DraftPath(ed.originalPath)) // The text of both saves.
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, insertOrder(draftMarkerSaved(t, ed), ed.schema, "bgp", "peer"), "the draft")
-			assert.Equal(t, tc.want, insertOrder(ed.tree, ed.schema, "bgp", "peer"), "the view after a save")
-			assert.Equal(t, tc.moves, strings.Count(string(first), " insert-entry "), "each move stands in the draft once")
-			require.NoError(t, ed.SaveDraft())
-			second, err := ed.store.ReadFile(DraftPath(ed.originalPath))
-			require.NoError(t, err)
-			assert.Equal(t, string(first), string(second), "a second save changes nothing")
-
-			savedDraftCommit(t, ed, false)
-			assert.Equal(t, tc.want, insertOrder(committedLoadTree(t, ed, ed.originalPath), ed.schema, "bgp", "peer"), "the committed file")
+			assert.Equal(t, tc.moves, strings.Count(string(saved), " insert-entry "), "each move stands in the draft once")
+			insertRequireCommitted(t, ed, tc.want, "bgp", "peer")
 		})
 	}
 }
@@ -506,27 +608,13 @@ func TestInsertEntryBatchFollowsChanges(t *testing.T) {
 	set := func(name string) contract.Edit {
 		return contract.Edit{Path: []string{"bgp", "peer", name, "timer"}, Leaf: "receive-hold-time", Value: "120"}
 	}
-	recorded := func(t *testing.T, ed *Editor) []string {
-		t.Helper()
-		data, err := ed.store.ReadFile(ChangePath(ed.originalPath, ed.session.User))
-		require.NoError(t, err)
-		_, _, ops, err := config.ParseChangeFile(string(data), config.NewSetParser(ed.schema))
-		require.NoError(t, err)
-		var names []string
-		for i := range ops {
-			if ops[i].Implied {
-				names = append(names, ops[i].ListName)
-			}
-		}
-		return names
-	}
 	t.Run("deleted and made again", func(t *testing.T) {
 		ed := openInsertSession(t, insertPeersConfig)
 		insertMovePeer(t, ed, "mike", config.InsertBefore, "zulu")
 		require.NoError(t, ed.ApplyEdits([]contract.Edit{
 			set("r"), set("q"), {Path: []string{"bgp", "peer", "alpha"}, Delete: true}, set("p"), set("alpha"), set("o"),
 		}))
-		assert.Equal(t, []string{"r", "q", "p", "alpha"}, recorded(t, ed), "every entry before the last one made")
+		assert.Equal(t, []string{"r", "q", "p", "alpha"}, insertImplied(t, ed), "every entry before the last one made")
 		want := []string{"mike", "zulu", "r", "q", "p", "alpha", "o"}
 		require.Equal(t, want, insertOrder(ed.tree, ed.schema, "bgp", "peer"))
 		require.NoError(t, ed.SaveDraft())
@@ -544,8 +632,485 @@ func TestInsertEntryBatchFollowsChanges(t *testing.T) {
 		require.NoError(t, ed.SaveDraft())
 		insertMovePeer(t, ed, "mike", config.InsertBefore, "zulu")
 		require.NoError(t, ed.ApplyEdits([]contract.Edit{set("r"), set("q"), set("x"), set("p")}))
-		assert.Equal(t, []string{"x", "r", "q"}, recorded(t, ed), "in the order of the screen")
+		assert.Equal(t, []string{"x", "r", "q"}, insertImplied(t, ed), "in the order of the screen")
 	})
+}
+
+// TestInsertEntryOfSetCreatedEntry moves a peer that `set` made, beside a peer that
+// a colleague saved, and sets one more after the move.
+//
+// VALIDATES: spec-config-list-entry-insert AC-7: the moved peer goes where asked,
+// the other new ones keep their order behind the committed ones, and only the
+// entries of the session get a creation record.
+// PREVENTS: R-4, new peers sorted by name once one of them is moved, and a
+// colleague's peer that the mover publishes empty.
+func TestInsertEntryOfSetCreatedEntry(t *testing.T) {
+	ed, _ := insertOpenBeside(t, insertPeersConfig)
+	insertSetPeer(t, ed, "xray")
+	insertSetPeer(t, ed, "yankee")
+	insertMovePeer(t, ed, "yankee", config.InsertBefore, "zulu")
+	insertSetPeer(t, ed, "whisky")
+	assert.Equal(t, []string{"xray", "yankee"}, insertImplied(t, ed))
+
+	insertRequireSaved(t, ed, []string{"yankee", "zulu", "alpha", "mike", "x", "xray", "whisky"}, "bgp", "peer")
+	insertRequireCommitted(t, ed, []string{"yankee", "zulu", "alpha", "mike", "xray", "whisky"}, "bgp", "peer")
+}
+
+// TestInsertEntryOfRecreatedEntry moves a peer that the session made again after a
+// deletion, and one that it made and renamed.
+//
+// VALIDATES: spec-config-list-entry-insert AC-22: every form shows the moved peer
+// first, with what was set after the deletion, or before the rename, and nothing else.
+// PREVENTS: a move that brings the deleted content back or loses the new one.
+func TestInsertEntryOfRecreatedEntry(t *testing.T) {
+	for _, tc := range []struct {
+		name, moved string
+		edit        func(t *testing.T, ed *Editor)
+		want        []string
+	}{
+		{"deleted and set again", "alpha", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertDeletePeer(t, ed, "alpha")
+			insertSetPeer(t, ed, "alpha")
+		}, []string{"alpha", "zulu", "mike"}},
+		{"set and renamed", "y", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertSetPeer(t, ed, "x")
+			require.NoError(t, ed.RenameListEntry([]string{"bgp"}, "peer", "x", []string{"y"}))
+		}, []string{"y", "zulu", "alpha", "mike"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ed := openInsertSession(t, insertPeersConfig)
+			tc.edit(t, ed)
+			insertMovePeer(t, ed, tc.moved, config.InsertBefore, "zulu")
+			insertRequireOnlyTimer(t, ed, ed.tree, tc.moved)
+			insertRequireSaved(t, ed, tc.want, "bgp", "peer")
+			insertRequireOnlyTimer(t, ed, draftMarkerSaved(t, ed), tc.moved)
+			insertRequireCommitted(t, ed, tc.want, "bgp", "peer")
+			insertRequireOnlyTimer(t, ed, committedLoadTree(t, ed, ed.originalPath), tc.moved)
+		})
+	}
+}
+
+// TestInsertEntryFollowsRename renames both peers of a move, before and after it.
+//
+// VALIDATES: spec-config-list-entry-insert AC-10: the moved peer stands before its
+// reference under their last names, also with a save after each step, and the
+// three renames and the move are four changes.
+// PREVENTS: R-3, two renames joined over the move that stands between them.
+func TestInsertEntryFollowsRename(t *testing.T) {
+	for name, saves := range map[string]bool{"saved after each step": true, "not saved": false} {
+		t.Run(name, func(t *testing.T) {
+			ed := openInsertSession(t, insertPeersConfig)
+			step := func(err error) {
+				t.Helper()
+				require.NoError(t, err)
+				if saves {
+					require.NoError(t, ed.SaveDraft())
+				}
+			}
+			bgp := []string{"bgp"}
+			step(ed.RenameListEntry(bgp, "peer", "mike", []string{"yankee"}))
+			step(ed.InsertListEntry(bgp, "peer", "yankee", config.InsertBefore, "zulu"))
+			step(ed.RenameListEntry(bgp, "peer", "yankee", []string{"xray"}))
+			step(ed.RenameListEntry(bgp, "peer", "zulu", []string{"bravo"}))
+			assert.Len(t, ed.PendingChanges(ed.session.ID), 4)
+
+			want := []string{"xray", "bravo", "alpha"}
+			insertRequireSaved(t, ed, want, "bgp", "peer")
+			insertRequireCommitted(t, ed, want, "bgp", "peer")
+		})
+	}
+}
+
+// TestInsertEntryOfCreatedEntry moves a term that the session created and renamed,
+// copies it, and commits after a colleague put another term first.
+//
+// VALIDATES: spec-config-list-entry-insert AC-16: the committed list has the order
+// of the session, with the colleague's term ahead of it.
+// PREVENTS: R-4, the moved term and its copy placed from two different orders.
+func TestInsertEntryOfCreatedEntry(t *testing.T) {
+	chain := []string{"firewall", "table", "wan", "chain", "input"}
+	terms := append(slices.Clone(chain), "term")
+	ed := openInsertSession(t, insertTermsConfig)
+	require.NoError(t, ed.CreateEntry(append(slices.Clone(terms), "z")))
+	require.NoError(t, ed.RenameListEntry(slices.Clone(chain), "term", "z", []string{"y"}))
+	require.NoError(t, ed.InsertListEntry(slices.Clone(chain), "term", "y", config.InsertBefore, "a"))
+	require.NoError(t, ed.CopyListEntry(slices.Clone(chain), "term", "y", []string{"x"}))
+	insertRequireSaved(t, ed, []string{"y", "x", "a", "b", "c"}, terms...)
+
+	other := creationReviewOther(t, ed)
+	require.NoError(t, other.CreateEntry(append(slices.Clone(terms), "t")))
+	require.NoError(t, other.InsertListEntry(slices.Clone(chain), "term", "t", config.InsertBefore, "a"))
+	insertRequireCommitted(t, other, []string{"t", "a", "b", "c"}, terms...)
+	insertRequireCommitted(t, ed, []string{"t", "y", "x", "a", "b", "c"}, terms...)
+}
+
+// TestInsertEntryThenDeleteReference moves a peer and then deletes the peer it was
+// moved beside, or the moved one.
+//
+// VALIDATES: spec-config-list-entry-insert AC-18: the moved peer keeps the place it
+// had beside the deleted one, a deleted peer leaves nothing of its move, and the
+// commit asks nothing.
+// PREVENTS: R-10, a commit refused over a deletion of the session itself.
+func TestInsertEntryThenDeleteReference(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(t *testing.T, ed *Editor)
+		want []string
+	}{
+		{"the reference of a committed peer", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertMovePeer(t, ed, "mike", config.InsertBefore, "alpha")
+			insertDeletePeer(t, ed, "alpha")
+		}, []string{"zulu", "mike", "lima"}},
+		{"the reference of a peer made here", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertSetPeer(t, ed, "yankee")
+			insertMovePeer(t, ed, "yankee", config.InsertBefore, "alpha")
+			insertDeletePeer(t, ed, "alpha")
+		}, []string{"zulu", "yankee", "lima", "mike"}},
+		{"the moved committed peer", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertMovePeer(t, ed, "mike", config.InsertBefore, "alpha")
+			insertDeletePeer(t, ed, "mike")
+		}, []string{"zulu", "alpha", "lima"}},
+		{"the moved peer made here", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertSetPeer(t, ed, "yankee")
+			insertMovePeer(t, ed, "yankee", config.InsertBefore, "alpha")
+			insertDeletePeer(t, ed, "yankee")
+		}, []string{"zulu", "alpha", "lima", "mike"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ed := openInsertSession(t, insertFourPeersConfig)
+			tc.edit(t, ed)
+			insertRequireSaved(t, ed, tc.want, "bgp", "peer")
+			insertRequireCommitted(t, ed, tc.want, "bgp", "peer")
+		})
+	}
+}
+
+// TestInsertEntryWaitingThenDelete deletes a peer that a move names while that move
+// waits, because peer x is only a colleague's saved change.
+//
+// VALIDATES: spec-config-list-entry-insert AC-18 and Transformation Path step 5 with
+// a waiting move: the screen, the draft and the commit agree. A move of a deleted
+// peer is over, a peer set again under its name is not moved, and a peer that was
+// moved beside a deleted one stays there, whatever other moves wait.
+// PREVENTS: a commit refused with "not found" over a peer the session deleted, and a
+// save that puts the peers in another order than the screen. For the colleague's
+// peer: a commit that drops the settings of the colleague without a question.
+func TestInsertEntryWaitingThenDelete(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(t *testing.T, ed *Editor)
+		// want has x in it, which only the commit of the colleague publishes.
+		want []string
+		// refused is the reason the commit gives while x is not committed, for a peer
+		// still there whose place depends on x. Empty when none does.
+		refused string
+	}{
+		{"the moved committed peer", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertMovePeer(t, ed, "mike", config.InsertBefore, "x")
+			insertDeletePeer(t, ed, "mike")
+		}, []string{"zulu", "alpha", "lima", "x"}, ""},
+		{"the moved peer made here", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertSetPeer(t, ed, "yankee")
+			insertMovePeer(t, ed, "yankee", config.InsertBefore, "x")
+			insertDeletePeer(t, ed, "yankee")
+		}, []string{"zulu", "alpha", "lima", "mike", "x"}, ""},
+		{"the moved committed peer, then set again", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertMovePeer(t, ed, "mike", config.InsertBefore, "x")
+			insertDeletePeer(t, ed, "mike")
+			insertSetPeer(t, ed, "mike")
+		}, []string{"zulu", "alpha", "lima", "x", "mike"}, ""},
+		{"the moved peer made here, then set again", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertSetPeer(t, ed, "yankee")
+			insertMovePeer(t, ed, "yankee", config.InsertBefore, "x")
+			insertDeletePeer(t, ed, "yankee")
+			insertSetPeer(t, ed, "yankee")
+		}, []string{"zulu", "alpha", "lima", "mike", "x", "yankee"}, ""},
+		{"the reference of a later move", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertMovePeer(t, ed, "x", config.InsertBefore, "zulu")
+			insertMovePeer(t, ed, "mike", config.InsertBefore, "alpha")
+			insertDeletePeer(t, ed, "alpha")
+		}, []string{"x", "zulu", "mike", "lima"}, "x is not in the configuration"},
+		{"the reference, after a move of the entry behind it", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertMovePeer(t, ed, "x", config.InsertBefore, "zulu")
+			insertMovePeer(t, ed, "lima", config.InsertBefore, "zulu")
+			insertMovePeer(t, ed, "mike", config.InsertBefore, "alpha")
+			insertDeletePeer(t, ed, "alpha")
+		}, []string{"x", "lima", "zulu", "mike"}, "x is not in the configuration"},
+		{"a moved peer that is itself a reference", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertMovePeer(t, ed, "mike", config.InsertBefore, "x")
+			insertMovePeer(t, ed, "zulu", config.InsertBefore, "mike")
+			insertDeletePeer(t, ed, "mike")
+		}, []string{"alpha", "lima", "zulu", "x"}, "insert bgp peer zulu before mike cannot be applied: you placed mike before x and then deleted it, and x is not in the configuration"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ed, other := insertOpenBeside(t, insertFourPeersConfig)
+			tc.edit(t, ed)
+			insertRequireSaved(t, ed, tc.want, "bgp", "peer")
+			if tc.refused == "" {
+				own := slices.DeleteFunc(slices.Clone(tc.want), func(name string) bool { return name == "x" })
+				insertRequireCommitted(t, ed, own, "bgp", "peer")
+				return
+			}
+			insertRequireWaits(t, ed, other, tc.want, tc.refused)
+		})
+	}
+
+	t.Run("the colleague's peer", func(t *testing.T) {
+		ed, _ := insertOpenBeside(t, insertFourPeersConfig)
+		insertMovePeer(t, ed, "x", config.InsertBefore, "zulu")
+		insertMovePeer(t, ed, "mike", config.InsertBefore, "x")
+		insertDeletePeer(t, ed, "x")
+		want := []string{"mike", "zulu", "alpha", "lima"}
+		require.Equal(t, want, insertOrder(ed.tree, ed.schema, "bgp", "peer"), "the candidate")
+		// What the colleague saved in x stays in the draft, so x is back after a save.
+		require.NoError(t, ed.SaveDraft())
+		insertRequireSaved(t, ed, append(slices.Clone(want), "x"), "bgp", "peer")
+
+		question := questionRefused(t, ed, false)
+		assert.Contains(t, question, "alice")
+		assert.Contains(t, question, "bgp peer x")
+		assert.Equal(t, want, insertOrder(questionForced(t, ed, false), ed.schema, "bgp", "peer"), "the forced commit")
+	})
+}
+
+// TestInsertEntryCopyWhileMoveWaits copies a peer in a list where a move waits,
+// because peer x is only a colleague's saved change, and then changes the source or
+// the copy.
+//
+// VALIDATES: spec-config-list-entry-insert Transformation Path step 5 with a waiting
+// move: a copy stands behind its source as the screen showed it, in the draft, in a
+// view opened later and in the commit.
+// PREVENTS: a copy that stays at the committed place of its source while the source
+// goes where it was moved.
+func TestInsertEntryCopyWhileMoveWaits(t *testing.T) {
+	bgp := []string{"bgp"}
+	copyPeer := func(t *testing.T, ed *Editor, from, to string) {
+		t.Helper()
+		require.NoError(t, ed.CopyListEntry(bgp, "peer", from, []string{to}))
+	}
+	renamePeer := func(t *testing.T, ed *Editor, from, to string) {
+		t.Helper()
+		require.NoError(t, ed.RenameListEntry(bgp, "peer", from, []string{to}))
+	}
+	moveAndCopy := func(t *testing.T, ed *Editor) {
+		t.Helper()
+		insertMovePeer(t, ed, "alpha", config.InsertBefore, "x")
+		copyPeer(t, ed, "alpha", "a2")
+	}
+	const waits = "x is not in the configuration"
+	for _, tc := range []struct {
+		name    string
+		edit    func(t *testing.T, ed *Editor)
+		want    []string
+		refused string
+	}{
+		{"copied", moveAndCopy, []string{"zulu", "lima", "mike", "alpha", "a2", "x"}, waits},
+		{"a copy copied", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			moveAndCopy(t, ed)
+			copyPeer(t, ed, "a2", "a3")
+		}, []string{"zulu", "lima", "mike", "alpha", "a2", "a3", "x"}, waits},
+		{"the source renamed", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			moveAndCopy(t, ed)
+			renamePeer(t, ed, "alpha", "bravo")
+		}, []string{"zulu", "lima", "mike", "bravo", "a2", "x"}, waits},
+		{"the copy renamed", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			moveAndCopy(t, ed)
+			renamePeer(t, ed, "a2", "bravo")
+		}, []string{"zulu", "lima", "mike", "alpha", "bravo", "x"}, waits},
+		{"the source deleted", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			moveAndCopy(t, ed)
+			insertDeletePeer(t, ed, "alpha")
+		}, []string{"zulu", "lima", "mike", "a2", "x"}, "a2 has no place: you copied it from alpha, you placed alpha before x and then deleted it, and x is not in the configuration"},
+		{"the copy deleted", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			moveAndCopy(t, ed)
+			insertDeletePeer(t, ed, "a2")
+		}, []string{"zulu", "lima", "mike", "alpha", "x"}, waits},
+		{"a source that only a move names", func(t *testing.T, ed *Editor) {
+			t.Helper()
+			insertMovePeer(t, ed, "x", config.InsertBefore, "zulu")
+			insertMovePeer(t, ed, "zulu", config.InsertAfter, "lima")
+			copyPeer(t, ed, "lima", "l2")
+		}, []string{"x", "alpha", "lima", "l2", "zulu", "mike"}, waits},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ed, other := insertOpenBeside(t, insertFourPeersConfig)
+			tc.edit(t, ed)
+			insertRequireSaved(t, ed, tc.want, "bgp", "peer")
+			insertRequireWaits(t, ed, other, tc.want, tc.refused)
+		})
+	}
+
+	t.Run("the colleague's peer", func(t *testing.T) {
+		ed, _ := insertOpenBeside(t, insertFourPeersConfig)
+		insertMovePeer(t, ed, "x", config.InsertBefore, "alpha")
+		copyPeer(t, ed, "x", "y")
+		insertRequireSaved(t, ed, []string{"zulu", "x", "y", "alpha", "lima", "mike"}, "bgp", "peer")
+	})
+}
+
+// TestInsertEntryIsolatedViewWithoutColleague opens the browser's view again after a
+// colleague saved the deletion of the last committed peer.
+//
+// VALIDATES: spec-config-list-entry-insert Transformation Path step 5 in an isolated
+// view: it shows neither the deletion nor another place for the peer, and the commit
+// writes the order of the view.
+// PREVENTS: a view that puts a new peer before a committed one because of a deletion
+// it does not show.
+func TestInsertEntryIsolatedViewWithoutColleague(t *testing.T) {
+	configPath := writeTestConfig(t, insertFourPeersConfig)
+	store := newTestTreeStore(t, configPath)
+	start := time.Now()
+	open := func(at time.Time) *Editor {
+		t.Helper()
+		web, err := NewIsolatedEditorWithStorage(store, configPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { web.Close() }) //nolint:errcheck,gosec // Best effort cleanup.
+		web.SetSession(NewEditSessionAt("thomas", "web", at))
+		require.NoError(t, web.ResumeSession())
+		return web
+	}
+	web := open(start)
+	insertMovePeer(t, web, "zulu", config.InsertAfter, "alpha")
+	insertSetPeer(t, web, "q")
+	require.NoError(t, web.SaveDraft())
+	want := []string{"alpha", "zulu", "lima", "mike", "q"}
+	require.Equal(t, want, insertOrder(web.tree, web.schema, "bgp", "peer"), "the view that typed the changes")
+
+	other := creationReviewOther(t, web)
+	insertDeletePeer(t, other, "mike")
+	require.NoError(t, other.SaveDraft())
+
+	again := open(start.Add(time.Minute))
+	assert.Equal(t, want, insertOrder(again.tree, again.schema, "bgp", "peer"), "the view opened again")
+	insertRequireCommitted(t, again, want, "bgp", "peer")
+}
+
+// TestInsertEntryStandInLeavesEveryKey deletes a moved entry in a list where another
+// entry has a NUL byte in its key.
+//
+// VALIDATES: a key that a file can hold is never that of a stand-in: the entry stays
+// in the draft, the view and the commit, with its setting.
+// PREVENTS: a committed entry that goes with the stand-in of a deleted one.
+func TestInsertEntryStandInLeavesEveryKey(t *testing.T) {
+	const nul = "\x000"
+	ed := openInsertSession(t, "interface {\n"+
+		"\tdummy a { mtu 1300; }\n"+
+		"\tdummy \""+nul+"\" { mtu 1400; }\n"+
+		"\tdummy b { mtu 1500; }\n"+
+		"\tdummy c { mtu 1600; }\n}\n")
+	list := []string{"interface", "dummy"}
+	require.Equal(t, []string{"a", nul, "b", "c"}, insertOrder(ed.tree, ed.schema, list...), "the file keeps the byte")
+	other := creationReviewOther(t, ed)
+	require.NoError(t, other.SetValue([]string{"interface", "dummy", "x"}, "mtu", "1700"))
+	require.NoError(t, other.SaveDraft())
+	require.True(t, ed.LoadDraft())
+
+	require.NoError(t, ed.InsertListEntry([]string{"interface"}, "dummy", "b", config.InsertBefore, "x"))
+	require.NoError(t, ed.DeleteByPath([]string{"interface", "dummy", "b"}))
+	insertRequireSaved(t, ed, []string{"a", nul, "c", "x"}, list...)
+	insertRequireCommitted(t, ed, []string{"a", nul, "c"}, list...)
+	kept := walkPath(committedLoadTree(t, ed, ed.originalPath), ed.schema, []string{"interface", "dummy", nul})
+	require.NotNil(t, kept)
+	mtu, _ := kept.Get("mtu")
+	assert.Equal(t, "1400", mtu)
+}
+
+// TestInsertEntryOfColleaguesEntry moves the peer a colleague saved, and another one
+// beside it, and has the colleague save again.
+//
+// VALIDATES: spec-config-list-entry-insert AC-26: both moves wait for
+// the settings of the colleague, in every save of either user, and the mark of the
+// first says that the peer was a pending one.
+// PREVENTS: a save of the colleague that puts the moved peer back at the end, and a
+// commit that publishes the place without a question.
+func TestInsertEntryOfColleaguesEntry(t *testing.T) {
+	ed, other := insertOpenBeside(t, insertPeersConfig)
+	insertMovePeer(t, ed, "x", config.InsertBefore, "alpha")
+	insertMovePeer(t, ed, "zulu", config.InsertAfter, "x")
+	want := []string{"x", "zulu", "alpha", "mike"}
+	insertRequireSaved(t, ed, want, "bgp", "peer")
+	moves := insertRecorded(t, ed)
+	require.Len(t, moves, 2)
+	list, pending := moves[0].Base.PendingList()
+	assert.True(t, pending)
+	assert.Equal(t, "bgp/peer", list)
+
+	insertSetPeer(t, other, "alpha")
+	require.NoError(t, other.SaveDraft())
+	assert.Equal(t, want, insertOrder(draftMarkerSaved(t, ed), ed.schema, "bgp", "peer"), "the draft after the colleague saved again")
+	insertRequireSaved(t, other, want, "bgp", "peer")
+
+	const fix = "    fix: commit again when x is committed, or discard bgp peer "
+	waits := staleHeading +
+		"commit refused: insert bgp peer x before alpha cannot be applied: x is not in the configuration. x is a pending change of alice\n" +
+		fix + "x drops the insert and your other changes to x\n" +
+		"commit refused: insert bgp peer zulu after x cannot be applied: x is not in the configuration. x is a pending change of alice\n" +
+		fix + "zulu drops the insert and your other changes to zulu; then insert it beside another entry\n"
+	assert.Equal(t, waits, questionRefused(t, ed, false))
+	assert.Equal(t, waits, unfittingForced(t, ed, false))
+
+	insertRequireCommitted(t, other, []string{"zulu", "alpha", "mike", "x"}, "bgp", "peer")
+	assert.Equal(t, staleHeading+"commit refused: insert bgp peer x before alpha: x was a pending change when you moved it. "+
+		"It is committed now and stands after mike. Ze cannot tell whether that is the place you saw\n"+
+		"    fix: commit now force applies your insert, or discard bgp peer x keeps the committed order and drops your other changes to x\n",
+		questionRefused(t, ed, false))
+	assert.Equal(t, want, insertOrder(questionForced(t, ed, false), ed.schema, "bgp", "peer"), "the forced commit")
+}
+
+// TestInsertEntryDeletedListDropsWaitingMoves deletes a list in which a move waits.
+//
+// VALIDATES: spec-config-list-entry-insert AC-18 for a deletion around the entries:
+// the move of the session is over, and the same move of a colleague still waits. The
+// commit asks about the setting of the colleague in the list and, forced, publishes
+// no peer.
+// PREVENTS: a commit refused over a move in a list that the session deleted.
+func TestInsertEntryDeletedListDropsWaitingMoves(t *testing.T) {
+	t.Run("committed", func(t *testing.T) {
+		ed, _ := insertOpenBeside(t, insertPeersConfig)
+		insertMovePeer(t, ed, "mike", config.InsertBefore, "x")
+		require.NoError(t, ed.DeleteList([]string{"bgp"}, "peer"))
+		require.Len(t, insertRecorded(t, ed), 1, "the move stays recorded")
+
+		assert.Contains(t, questionRefused(t, ed, false), "alice")
+		assert.Empty(t, insertOrder(questionForced(t, ed, false), ed.schema, "bgp", "peer"))
+	})
+
+	ed, _ := insertOpenBeside(t, insertPeersConfig)
+	insertMovePeer(t, ed, "mike", config.InsertBefore, "x")
+	mine := insertRecorded(t, ed)
+	require.Len(t, mine, 1)
+	theirs := mine[0]
+	theirs.User = "alice"
+	deletion := mine[0]
+	deletion.Type, deletion.OldKey, deletion.NewKey, deletion.Position = config.StructuralOpDeleteList, "", "", ""
+
+	committed := committedLoadTree(t, ed, ed.originalPath)
+	order, err := newEntryOrder(ed.schema, committed, []config.StructuralOp{mine[0], theirs})
+	require.NoError(t, err)
+	require.Len(t, order.waiting, 2, "both wait for x")
+
+	order, err = newEntryOrder(ed.schema, committed, []config.StructuralOp{mine[0], theirs, deletion})
+	require.NoError(t, err)
+	require.Len(t, order.waiting, 1)
+	assert.Equal(t, "alice", order.waiting[0].op.User)
 }
 
 // TestInsertEntryNoMoveKeepsPositions copies, creates and renames peers in a
