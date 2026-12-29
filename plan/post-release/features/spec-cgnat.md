@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | Unapproved proposal for a new capability. No first-release component depends on it. |
+| Release reason | Adopted by Thomas on 2026-12-29 as post-release work. No first-release component depends on it. |
 | RFC gaps | - |
 | Depends | spec-nat44-customer-napt |
 | Phase | - |
@@ -15,8 +15,9 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Status stays `skeleton`: Thomas has not adopted this proposal, and the choices in
-"Choices for Thomas" are open. This revision replaces the design of 10 June 2026,
+Thomas adopted this spec on 29 December 2026, as post-release work that waits for
+`spec-nat44-customer-napt` (C-1 and C-2). Status stays `skeleton` until C-3 to C-5
+are answered and design starts. This revision replaces the design of 10 June 2026,
 which put carrier-grade NAT on VPP's NAT44-ED module.
 
 **Clean room.** The author read the source of Teraplane, osvbng and VyOS. This
@@ -363,8 +364,8 @@ answers who held a port at a given time.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Adopt this proposal | (a) recommended: adopt as a post-release feature; (b) leave it as a proposal | |
-| C-2 | Ship before endpoint-independent mapping exists | (a) recommended: wait for the kernel patch of `spec-nat44-customer-napt`, because RFC 6888 REQ-1 is a MUST; (b) ship blocks first and state on every page that some games and calls will fail | |
+| C-1 | Adopt this proposal | (a) recommended: adopt as a post-release feature; (b) leave it as a proposal | (a), Thomas, 2026-12-29 |
+| C-2 | Ship before endpoint-independent mapping exists | (a) recommended: wait for the kernel patch of `spec-nat44-customer-napt`, because RFC 6888 REQ-1 is a MUST; (b) ship blocks first and state on every page that some games and calls will fail | (a), Thomas, 2026-12-29 |
 | C-3 | A limit on sessions for each customer | (a) recommended: include it, since the port limit alone does not bound memory; (b) later | |
 | C-4 | Port Control Protocol (RFC 6888 REQ-9, a MUST) | (a) recommended: a separate spec, and no claim of RFC 6888 until it lands; (b) in this spec | |
 | C-5 | How long the local block record is kept | (a) recommended: the operator sets it, with no default that deletes silently; (b) a fixed time | |
@@ -387,4 +388,4 @@ answers who held a port at a given time.
 |------|--------|
 | 2026-06-10 | First version, on VPP NAT44-ED |
 | 2026-11-08 | Commit checks added from VyOS task T9473 |
-| 2026-12-29 | Moved to the Linux kernel with port blocks, after reading how Teraplane, osvbng and VyOS do it and the text of RFC 6888, 7422, 7857 and 8158. The old version gave wrong meanings for RFC 6888 REQ-2, REQ-3, REQ-8, REQ-9 and REQ-13, and said that RFC 7857 removes the endpoint-independent mapping requirement |
+| 2026-12-29 | Adopted by Thomas. Moved to the Linux kernel with port blocks, after reading how Teraplane, osvbng and VyOS do it and the text of RFC 6888, 7422, 7857 and 8158. The old version gave wrong meanings for RFC 6888 REQ-2, REQ-3, REQ-8, REQ-9 and REQ-13, and said that RFC 7857 removes the endpoint-independent mapping requirement |
