@@ -573,6 +573,26 @@ atomically. Data it has not resolved yet takes the filter's `on-error`; once
 resolved, the plugin asks Ze to re-judge the routes, which at HEAD is
 `request peer <peer> refresh <family>` (RFC 2918).
 
+**Forked, `eval` runs beside the other callbacks too.** One worker of the SDK
+calls `eval`, one route at a time, in the order Ze asked. It does not wait for
+`OnEvent`, `OnStarted` or any other callback. So:
+
+- State that `eval` shares with another callback needs a lock or a snapshot on
+  both transports.
+- A question can be answered before the handler of an earlier event has
+  returned. Ze waits for some events: a configuration, the check of an OPEN, a
+  received OPEN, and the start and end of a session. Your handler has finished
+  such an event before any question that Ze sends after that wait.
+- A handler can wait for Ze to send a route that `eval` judges. `eval` MUST NOT
+  wait for a handler that waits for Ze.
+- Sixteen questions can wait behind the one that `eval` is judging. The SDK
+  drops the next one and logs a warning in the plugin's log. The connection
+  stays open, and the filter's `on-error` decides those routes after 5 seconds.
+- `Run` returns only after `eval` has returned. A panic in `eval` ends the
+  plugin.
+<!-- source: pkg/plugin/sdk/sdk_filter_worker.go -- filterWorker, startFilterWorker -->
+<!-- test: pkg/plugin/sdk/sdk_filter_worker_test.go -- TestFilterAnsweredWhileEventHandlerIsHeld, TestFilterWorkerKeepsQuestionOrder, TestFilterWorkerFullQueueKeepsConnection, TestFilterWorkerStopsBeforeRunReturns -->
+
 The SDK reuses one borrowed route wrapper within a batch, only after each
 evaluator call returns. Decoded input bytes and collected verdicts remain in
 separate storage; concurrent batch invocations do not share the wrapper.

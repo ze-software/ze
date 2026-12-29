@@ -1019,10 +1019,17 @@ func (p *Plugin) refuseUnansweredPeersWait(filters []rpc.FilterDecl) error {
 // returns, or a nil verdict, fails that route alone: the engine applies the
 // filter's on-error to it. eval MUST honor the fast-path contract on both
 // transports (docs/plugin-development/handlers.md, "Route filters").
+//
+// On both transports eval runs beside OnEvent, OnStarted and every other
+// callback, so the state it shares with them MUST be guarded by a lock or read
+// from a snapshot. Forked, one worker makes every call, one at a time
+// (filterWorker).
 func (p *Plugin) OnFilter(eval FilterEvaluator) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.onFilter = eval
+	// filterWorker answers filter-update ahead of the event loop once Run has
+	// started it. This entry is the same batch path without a connection.
 	p.callbacks[callbackFilterUpdate] = func(params json.RawMessage) (json.RawMessage, error) {
 		return answerFilterBatch(eval, params)
 	}

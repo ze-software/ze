@@ -7,8 +7,10 @@ import "errors"
 // IndependentRequestHandler admits a request without blocking or doing I/O.
 // The registered owner MUST use a bounded queue and join its worker at stop.
 // An admission error closes the connection: the sole reader cannot wait for a
-// refusal write, nor silently discard a validation request. This is transport
-// registration, not a plugin-name or feature dispatch table.
+// refusal write, nor silently discard a validation request. An owner whose
+// caller has its own time limit and its own answer for a lost request may drop
+// one and return nil (the SDK's runtime-inspect and filter workers do). This is
+// transport registration, not a plugin-name or feature dispatch table.
 type IndependentRequestHandler func(*Request) error
 
 // RegisterIndependentRequestHandler registers one method before runtime starts.

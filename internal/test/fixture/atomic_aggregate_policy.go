@@ -59,9 +59,9 @@ func atomicAggregatePolicyDriver(ctx context.Context, args []string) error {
 }
 
 // atomicAggregatePolicyForwarder owns cached forwarding on a different SDK
-// connection from the raw filters. The SDK serializes callbacks: a forward
-// issued inside the filter process's event handler would wait for an export
-// callback that the same blocked event loop cannot answer.
+// connection from the raw filters, so that the filters judge a forward that
+// another process issued. filterDuringEvent covers one process that forwards
+// from its event handler and answers the export filter of that forward.
 func atomicAggregatePolicyForwarder(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("atomic policy forwarder: unexpected arguments: %v", args)

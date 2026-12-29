@@ -1025,6 +1025,13 @@ position of its route.
   slot calls the evaluator synchronously under the
   fast-path contract, with no unused route context or timer. A closed slot
   fails the route; it never falls back to the queue.
+- **A question can come while the plugin handles an event.** A handler that
+  waits for Ze to send a route waits for the plugin's own answer about that
+  route. The Go SDK answers `filter-update` on a worker beside the handlers. A
+  plugin in another language that waits for Ze inside a handler MUST go on
+  reading its connection and answer `filter-update` meanwhile. Otherwise the
+  question reaches the 5 s timeout and the filter's `on-error` decides the
+  route.
 - **One verdict per route.** A reply with more or fewer verdicts than the
   request held routes is malformed: no verdict of it is applied, and each
   route of the batch takes its filter's `on-error`. The next batch is judged

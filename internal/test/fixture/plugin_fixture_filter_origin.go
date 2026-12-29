@@ -55,9 +55,9 @@ type filterOriginVerdict struct {
 	action sdk.FilterAction
 }
 
-// filterOriginState collects one verdict for each prefix. The handler runs on
-// the plugin's callback goroutine and the scenario reads it on its own, so the
-// mutex is load-bearing.
+// filterOriginState collects one verdict for each prefix. The filter runs on
+// the SDK's filter worker and the scenario reads it on its own goroutine, so
+// the mutex is load-bearing.
 type filterOriginState struct {
 	mu       sync.Mutex
 	verdicts map[string]filterOriginVerdict

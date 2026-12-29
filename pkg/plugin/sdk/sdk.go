@@ -2,6 +2,7 @@
 // Detail: sdk_callbacks.go — On*/Set* callback registration methods
 // Detail: sdk_engine.go — plugin-to-engine RPC methods
 // Detail: sdk_dispatch.go — event loop and callback dispatch
+// Detail: sdk_filter_worker.go -- the filter worker of a plugin in its own process
 // Detail: sdk_types.go — re-exported RPC type aliases
 // Detail: union.go — event stream correlation
 // Related: ../../../internal/component/plugin/ipc/tls.go — TLS transport and auth (SendAuth, PluginAcceptor)
@@ -765,6 +766,18 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 	}
 	defer func() {
 		if err := stopRuntimeInspect(); err != nil {
+			if runErr == nil {
+				runErr = err
+			}
+		}
+	}()
+	// Ze can ask the filter as soon as it knows the plugin is ready.
+	stopFilter, err := p.startFilterWorker(ctx)
+	if err != nil {
+		return startupFailure(5, "filter-update", err)
+	}
+	defer func() {
+		if err := stopFilter(); err != nil {
 			if runErr == nil {
 				runErr = err
 			}

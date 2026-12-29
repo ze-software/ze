@@ -348,6 +348,25 @@ connection, so neither needs the daemon's memory.
 <!-- source: test/plugin/llgr-import-no-llgr-forked.ci -- import NO_LLGR with bgp-gr forked -->
 <!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateGRFilter, grInsertions -->
 
+In a child process, `bgp-gr` judges routes beside its event handlers. It can
+therefore wait for Ze to send the long-lived stale routes while Ze asks it about
+each of them.
+<!-- source: pkg/plugin/sdk/sdk_filter_worker.go -- filterWorker -->
+
+When a peer configures `long-lived`, a filter of `bgp-gr` stands in the export
+list of every peer. If the `bgp-gr` process stops, Ze does not start it again by
+itself, and the filter then refuses every route Ze would send, to every
+neighbor. Start it again with `ze request plugin restart gr`, for the `gr`
+endpoint above. The new process has not seen the OPEN messages of the sessions
+that are up, so it treats those neighbors as having no LLGR until their sessions
+come back.
+
+Ze stops `bgp-gr` when it does not finish the start or the end of a session
+within `ze.plugin.delivery.timeout` (5 seconds by default). The same holds for
+`bgp-rib` in a child process, and one long command of `bgp-rib` can use up that
+time. Raise the setting, or keep both in the daemon, which is the default.
+<!-- source: internal/component/bgp/server/events.go -- endFailedStateRecipient -->
+
 The route server and reflector decide which families to retain from `bgp-gr`'s
 bus verdict for that DOWN, not an in-process query. After draining that source's
 forwarding worker, the route server withdraws only the other families. The

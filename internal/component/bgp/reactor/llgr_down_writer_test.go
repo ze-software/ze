@@ -111,6 +111,13 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 // registered.
 func llgrDownLiveRouter(t *testing.T, restart uint16, extra ...string) ([]*lowLivePeer, *pluginserver.Server) {
 	t.Helper()
+	return llgrDownLiveRouterWith(t, restart, func(*PeerSettings) {}, extra...)
+}
+
+// llgrDownLiveRouterWith is llgrDownLiveRouter with configure run on the
+// settings of each peer before the reactor takes them.
+func llgrDownLiveRouterWith(t *testing.T, restart uint16, configure func(*PeerSettings), extra ...string) ([]*lowLivePeer, *pluginserver.Server) {
+	t.Helper()
 	r := New(&Config{ListenAddr: "127.0.0.1:0"})
 	settings := []*PeerSettings{
 		lowLiveSettings("192.0.2.1", 65000, 65000),
@@ -143,6 +150,7 @@ func llgrDownLiveRouter(t *testing.T, restart uint16, extra ...string) ([]*lowLi
 			}
 			addTestPeerBusGrant(s, grant)
 		}
+		configure(s)
 		require.NoError(t, r.AddPeer(s))
 	}
 	// bgp-gr declares policy as a dependency (grDependencies), and the plugin

@@ -1,0 +1,106 @@
+# Test: a plugin in its own process answers its export filter while its event handler waits
+# The one question: a plugin forwards a route from its event handler and stays in that
+#   handler until Ze has asked its own export filter about the route. Does the route reach
+#   the neighbor?
+# A unit test cannot decide it: the event, the forward and the filter question cross the
+#   connection between the real daemon and the real process, and the answer is a route on
+#   the wire.
+#
+# Nothing but the question ends the handler (filterDuringEvent), so no timer decides this
+#   test. A plugin that answers filters from its event loop is never asked: Ze refuses the
+#   route after 5 seconds, and the destination waits for it in vain.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-32 (a), D26.
+# PREVENTS: a handler that waits for Ze to send a route waiting for its own filter.
+#
+# Routes: 198.51.100.0/24 (18C63364) tells the source to announce 10.1.0.0/24 (180A0100).
+
+option=timeout:value=40s
+
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=35s
+option=linger:value=true
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100
+EOF_SOURCE
+
+stdin=destination:terminator=EOF_DESTINATION
+option=tcp_connections:value=1
+option=timeout:value=35s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.3
+expect=bgp:conn=1:seq=1:announced=180A0100
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=destination-has-it
+EOF_DESTINATION
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint held-forwarder {
+		external {
+			run "le test fixture plugin/filter-question-during-event";
+		}
+		encoding json;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer source {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer destination {
+		connection { remote { ip 127.0.0.3; connect false; } local { ip 127.0.0.1; accept true; } }
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter { export { filters [ held-forwarder:held ]; final accept; } }
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+has show bgp peer 127.0.0.2 | json => "state":"established"
+has show bgp peer 127.0.0.3 | json => "state":"established"
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file destination-has-it
+has request quiesce => "quiesced"
+lacks show errors => doctor-bgp-filter-failing
+lacks show errors => doctor-bgp-plugin-events-undelivered
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT:stdin=destination
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=40s
+expect=exit:code=0
+expect=stderr:contains=OK: the export filter was asked while the event handler was held
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line

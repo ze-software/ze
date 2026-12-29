@@ -3449,6 +3449,20 @@ filter-update answer").
 <!-- source: internal/component/bgp/policychain/external.go -- judgeExternal -->
 <!-- source: internal/component/bgp/policyview/fields_json.go -- AppendFields, CheckFieldWriter -->
 
+The Go SDK of a plugin in its own process answers `filter-update` on a worker of
+its own, beside the event loop, so a handler can wait for Ze to send a route that
+the plugin's own filter judges. `sdk.Plugin.Run` starts the worker before `ready`
+and only when the plugin registered a filter. An internal plugin has none: Ze
+calls its filter through the DirectBridge. The connection's reader queues each
+exchange, and the worker answers one at a time, in the order they came. Sixteen
+can wait. The next one is dropped with a warning in the plugin's log, the
+connection stays open, and the engine's time limit applies the filter's
+`on-error`. At stop the worker admits nothing more, is canceled, and is joined
+before `Run` returns; an exchange it did not answer fails with the connection. A
+panic in the filter is logged with a crash record, closes the connection, and is
+the error `Run` returns.
+<!-- source: pkg/plugin/sdk/sdk_filter_worker.go -- filterWorker, startFilterWorker -->
+<!-- source: pkg/plugin/rpc/mux_independent.go -- RegisterIndependentRequestHandler -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnFilter, answerFilterBatch -->
 <!-- source: internal/component/plugin/server/server.go -- CallFilterUpdate -->
 <!-- source: internal/component/bgp/reactor/filter_chain.go -- filter-update caller -->

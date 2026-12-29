@@ -25,10 +25,16 @@ func llgrStaleCommunityPreserved(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15WaitEOR(ctx, p, "source"); err != nil {
 		return err
 	}
-	for _, name := range [...]string{"dest-none", "dest-remove", "dest-internal"} {
-		if err := llgrStalePreservedWait(ctx, p, name, llgrStalePreservedRoutes); err != nil {
-			return err
-		}
+	// One call for each destination, not a loop:
+	// TestPluginObserversWaitForTheScriptedPeer reads constant names only.
+	if err := llgrStalePreservedWait(ctx, p, "dest-none", llgrStalePreservedRoutes); err != nil {
+		return err
+	}
+	if err := llgrStalePreservedWait(ctx, p, "dest-remove", llgrStalePreservedRoutes); err != nil {
+		return err
+	}
+	if err := llgrStalePreservedWait(ctx, p, "dest-internal", llgrStalePreservedRoutes); err != nil {
+		return err
 	}
 	replay := plugin15Dispatch(ctx, p, "clear bgp rib out dest-internal family ipv4/unicast")
 	if !plugin15Done(replay) {

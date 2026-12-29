@@ -37,8 +37,8 @@ var filterSubjectFields = []filterSubjectField{
 }
 
 // filterSubjectState holds the fields object the daemon handed the filter.
-// The handler runs on the plugin's callback goroutine and the scenario reads
-// it on its own, so the mutex is load-bearing.
+// The filter runs on the SDK's filter worker and the scenario reads
+// it on its own goroutine, so the mutex is load-bearing.
 type filterSubjectState struct {
 	mu     sync.Mutex
 	fields []byte
