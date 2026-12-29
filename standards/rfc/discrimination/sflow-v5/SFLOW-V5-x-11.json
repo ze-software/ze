@@ -5,10 +5,10 @@
     "unit": "internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go::TestSFlowFlowSamplePoolTracksTotal",
     "unit-sha": "d780a15c2df58132",
     "claim-sha": "c904bfee5c9b7087",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/sflow/flow_adapter.go::EncodeFlowSample",
-    "producer-sha": "d9c4956a095b3986",
-    "break": "body of EncodeFlowSample replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "94d0b726c1185785",
+    "break": "line 121: \"state.pool +=\" -\u003e \"state.pool =\""
   },
   {
     "rid": "SFLOW-V5-x-11",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go::TestSFlowSamplePoolPerSource",
     "unit-sha": "41c400e6217c81e4",
     "claim-sha": "d343be46a19c29b8",
-    "route": "revert",
-    "producer": "internal/plugins/flowexport/sflow/flow_adapter.go::FlowEncoder.EncodeFlowSample",
-    "producer-sha": "d9c4956a095b3986",
-    "break": "body of FlowEncoder.EncodeFlowSample replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/sflow/flow_adapter.go::EncodeFlowSample",
+    "producer-sha": "94d0b726c1185785",
+    "break": "line 121: \"state.pool += sample.Rate\" -\u003e \"state.pool = state.seq * sample.Rate\""
   }
 ]

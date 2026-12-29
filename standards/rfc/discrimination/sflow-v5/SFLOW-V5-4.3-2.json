@@ -5,10 +5,10 @@
     "unit": "internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go::TestSFlowV5AgentAddressOnLoopbackWhenMultiHomed",
     "unit-sha": "dfa0e06ec17cf416",
     "claim-sha": "8aa68a9e462191d6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/sflow/agent_address.go::classifyAgentAddress",
     "producer-sha": "a648520ef84557a9",
-    "break": "body of classifyAgentAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 106: \"routed \u003e 1\" -\u003e \"routed \u003e 2\""
   },
   {
     "rid": "SFLOW-V5-4.3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go::TestSFlowV5AgentAddressOnLoopbackWhenMultiHomed",
     "unit-sha": "dfa0e06ec17cf416",
     "claim-sha": "e97b6180d440bf0f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/sflow/agent_address.go::classifyAgentAddress",
     "producer-sha": "a648520ef84557a9",
-    "break": "body of classifyAgentAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 103: \"isLoopbackInterface(\u0026ifs[owner])\" -\u003e \"isLoopbackInterface(\u0026ifs[owner]) \u0026\u0026 routed == 0\""
   },
   {
     "rid": "SFLOW-V5-4.3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go::TestSFlowV5AgentAddressSingleHomedNoAdvice",
     "unit-sha": "29e01580b0b11d05",
     "claim-sha": "bb90583834f1f5a0",
-    "route": "revert",
-    "producer": "internal/plugins/flowexport/sflow/agent_address.go::classifyAgentAddress",
-    "producer-sha": "a648520ef84557a9",
-    "break": "body of classifyAgentAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/sflow/agent_address.go::scanInterfaceAddresses",
+    "producer-sha": "36982dc159d8d7c4",
+    "break": "line 125: \"!addr.IsLinkLocalUnicast()\" -\u003e \"addr.IsValid()\""
   },
   {
     "rid": "SFLOW-V5-4.3-2",

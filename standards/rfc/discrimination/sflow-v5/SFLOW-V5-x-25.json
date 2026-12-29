@@ -5,10 +5,10 @@
     "unit": "internal/plugins/flowexport/sflow/sflow_v5_test.go::TestSFlowV5NoDatagramHeldForMoreSamples",
     "unit-sha": "bfa028e9318a63e9",
     "claim-sha": "ad6f6f88890337f3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/sflow/flow_adapter.go::EncodeFlowSample",
-    "producer-sha": "867f774adfa95509",
-    "break": "body of EncodeFlowSample replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "94d0b726c1185785",
+    "break": "line 146: \"return sender.Send(b[:off])\" -\u003e \"if state.seq%2 != 0 { return nil }; return sender.Send(b[:off])\""
   },
   {
     "rid": "SFLOW-V5-x-25",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/flowexport/sflow/sflow_v5_test.go::TestSFlowV5SampleSentWithoutWaitingForBuffer",
     "unit-sha": "f537b241b2235490",
     "claim-sha": "aa31f96c1c643ace",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/sflow/flow_adapter.go::EncodeFlowSample",
-    "producer-sha": "867f774adfa95509",
-    "break": "body of EncodeFlowSample replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "94d0b726c1185785",
+    "break": "line 146: \"return sender.Send(b[:off])\" -\u003e \"if state.seq%2 != 0 { return nil }; return sender.Send(b[:off])\""
   }
 ]
