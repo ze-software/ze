@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_resumption_refusal_test.go::TestEAPTLS13RefusesAResumptionWhoseCachedCertificateExpired",
     "unit-sha": "32a0e43b6e24e993",
     "claim-sha": "7c5066a25db6244d",
-    "route": "revert",
-    "producer": "internal/core/eap/resumption.go::TicketKeys",
-    "producer-sha": "c7e047f9231e686f",
-    "break": "body of TicketKeys replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/resumption.go::redeemTLS13Only",
+    "producer-sha": "aaaa32926f6e5735",
+    "break": "line 317: \"return a.cfg.DecryptTicket(identity, cs)\" -\u003e \"if now := a.cfg.Time; now != nil { a.cfg.Time = func() time.Time { return now().Add(-15 * time.Minute) } }; return a.cfg.DecryptTicket(identity, cs)\""
   },
   {
     "rid": "RFC9190-5.7-6",

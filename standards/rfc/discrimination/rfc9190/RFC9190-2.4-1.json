@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_cipher_suites_test.go::TestEAPTLS13AuthenticatorAbortsAClientHelloWithoutSignatureAlgorithms",
     "unit-sha": "460d1a7549ddb8c4",
     "claim-sha": "2532a7b9535bb845",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 649: \"if negotiatesTLS13(tlsCfg, hello) {\" -\u003e \"if len(hello.SignatureSchemes) == 0 { old := tls12WithoutTickets(tlsCfg); old.MaxVersion = tls.VersionTLS12; return old, nil }; if negotiatesTLS13(tlsCfg, hello) {\""
   },
   {
     "rid": "RFC9190-2.4-1",

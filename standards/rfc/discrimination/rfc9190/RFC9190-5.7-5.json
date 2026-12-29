@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_resumption_refusal_test.go::TestEAPTLS13RefusesATicketPastTheSection57Lifetime",
     "unit-sha": "8416c2268e64221e",
     "claim-sha": "c4fa6b3f805e7935",
-    "route": "revert",
-    "producer": "internal/core/eap/resumption.go::TicketKeys",
-    "producer-sha": "c7e047f9231e686f",
-    "break": "body of TicketKeys replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/resumption.go::redeemTLS13Only",
+    "producer-sha": "aaaa32926f6e5735",
+    "break": "line 317: \"return a.cfg.DecryptTicket(identity, cs)\" -\u003e \"s, err := a.cfg.DecryptTicket(identity, cs); if s != nil { if b, bErr := s.Bytes(); bErr == nil { copy(b[5:13], []byte{0, 0, 0, 1, 0, 0, 0, 0}); s, err = tls.ParseSessionState(b) } }; return s, err\""
   },
   {
     "rid": "RFC9190-5.7-5",

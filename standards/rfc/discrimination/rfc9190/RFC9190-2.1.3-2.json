@@ -27,9 +27,9 @@
     "unit": "internal/core/eap/rfc9190_resumption_test.go::TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems",
     "unit-sha": "144c79f5935885d9",
     "claim-sha": "078271c80f1e2382",
-    "route": "revert",
-    "producer": "internal/core/eap/resumption.go::TicketKeys",
-    "producer-sha": "c7e047f9231e686f",
-    "break": "body of TicketKeys replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/resumption.go::redeemTLS13Only",
+    "producer-sha": "aaaa32926f6e5735",
+    "break": "line 314: \"cs.Version == tls.VersionTLS12\" -\u003e \"cs.Version \u003e= tls.VersionTLS12\""
   }
 ]

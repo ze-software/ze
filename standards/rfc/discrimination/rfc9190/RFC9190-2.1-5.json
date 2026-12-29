@@ -5,9 +5,9 @@
     "unit": "internal/core/eap/rfc9190_tls_layer_test.go::TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest",
     "unit-sha": "1d6707873c2b5b68",
     "claim-sha": "e0bfe418c49ee982",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 650: \"return tlsCfg, nil\" -\u003e \"open := tlsCfg.Clone(); open.ClientAuth = tls.NoClientCert; open.VerifyConnection = nil; return open, nil\""
   }
 ]

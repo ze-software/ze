@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc9190_cipher_suites_test.go::TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality",
     "unit-sha": "084ef7c88945a4e9",
     "claim-sha": "c9e4a1c735c72568",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 649: \"if negotiatesTLS13(tlsCfg, hello) {\" -\u003e \"if len(hello.CipherSuites) == 1 { hello.CipherSuites[0] = tls.TLS_AES_128_GCM_SHA256 }; if negotiatesTLS13(tlsCfg, hello) {\""
   }
 ]

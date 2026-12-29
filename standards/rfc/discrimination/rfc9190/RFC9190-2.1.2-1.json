@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc9190_resumption_refusal_test.go::TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode",
     "unit-sha": "dddfa1f9840633eb",
     "claim-sha": "701854fc23ae435b",
-    "route": "revert",
-    "producer": "internal/core/eap/resumption.go::TicketKeys",
-    "producer-sha": "c7e047f9231e686f",
-    "break": "body of TicketKeys replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/eap_tls.go::indicateSuccess",
+    "producer-sha": "e55eb8085c523b86",
+    "break": "line 961: \"m.successIndicated = true\" -\u003e \"m.successIndicated = true; _ = m.conn.CloseWrite()\""
   },
   {
     "rid": "RFC9190-2.1.2-1",
