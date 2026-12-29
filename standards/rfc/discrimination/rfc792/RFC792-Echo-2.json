@@ -5,10 +5,10 @@
     "unit": "internal/core/probe/icmp_test.go::TestRFC792EchoRequestCode",
     "unit-sha": "ef7532a74806a6a9",
     "claim-sha": "801884d6ec76bb45",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/probe/icmp.go::BuildICMPEcho",
     "producer-sha": "aef7e871a591d9d2",
-    "break": "body of BuildICMPEcho replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 82: \"b[1] = 0\" -\u003e \"b[1] = 1\""
   },
   {
     "rid": "RFC792-Echo-2",
@@ -16,9 +16,26 @@
     "unit": "internal/plugins/vrrp/rfc792_gateway_icmp_integration_linux_test.go::TestGatewayICMPEchoReply",
     "unit-sha": "63d9ad51bdef1b22",
     "claim-sha": "3137d39e4d5cbebb",
-    "route": "revert",
-    "producer": "internal/plugins/iface/netlink/manage_linux.go::AddAddress",
-    "producer-sha": "8891a051c78a5dc7",
-    "break": "body of AddAddress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "the reply Linux forms carries Code 0",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv4/icmp.c::icmp_echo"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/plugins/iface/netlink/manage_linux.go::netlinkBackend.AddAddress",
+        "reason": "AddAddress installs the gateway address the request is sent to; broken, no Echo Reply arrives at all and the unit goes red for that, never because the reply carries another Code"
+      },
+      {
+        "producer": "internal/component/iface/backend.go::LoadBackend",
+        "reason": "LoadBackend only selects the registered netlink backend by name and installs no kernel state of its own, so nothing it does reaches the Echo Reply"
+      },
+      {
+        "producer": "internal/core/rtproto/rtproto.go",
+        "reason": "rtproto.go only supplies the Static protocol number stamped on a route, and nothing the kernel does to form an Echo Reply reads a route's protocol"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]

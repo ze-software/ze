@@ -5,10 +5,27 @@
     "unit": "internal/plugins/vrrp/rfc792_gateway_icmp_integration_linux_test.go::TestGatewayICMPEchoReply",
     "unit-sha": "63d9ad51bdef1b22",
     "claim-sha": "c10d881795750b8f",
-    "route": "revert",
-    "producer": "internal/plugins/iface/netlink/manage_linux.go::AddAddress",
-    "producer-sha": "8891a051c78a5dc7",
-    "break": "body of AddAddress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "the observed reply reverses addresses, changes Type 8 to 0, and carries a recomputed valid checksum",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv4/icmp.c::icmp_echo"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/plugins/iface/netlink/manage_linux.go::netlinkBackend.AddAddress",
+        "reason": "AddAddress installs the gateway address the request is sent to; broken, no Echo Reply arrives at all and the unit goes red for that, never because the reply keeps the addresses, the Type or the checksum of the request"
+      },
+      {
+        "producer": "internal/component/iface/backend.go::LoadBackend",
+        "reason": "LoadBackend only selects the registered netlink backend by name and installs no kernel state of its own, so nothing it does reaches the Echo Reply"
+      },
+      {
+        "producer": "internal/core/rtproto/rtproto.go",
+        "reason": "rtproto.go only supplies the Static protocol number stamped on a route, and nothing the kernel does to form an Echo Reply reads a route's protocol"
+      }
+    ],
+    "later-route": "patched-kernel"
   },
   {
     "rid": "RFC792-Echo-6",
@@ -16,9 +33,26 @@
     "unit": "internal/plugins/vrrp/rfc792_gateway_icmp_integration_linux_test.go::TestGatewayICMPEchoReplyToTheQueriedAddress",
     "unit-sha": "8f35505ab2c966b3",
     "claim-sha": "d10a659c6ac66562",
-    "route": "revert",
-    "producer": "internal/plugins/iface/netlink/manage_linux.go::AddAddress",
-    "producer-sha": "8891a051c78a5dc7",
-    "break": "body of AddAddress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "the reply's source is the request's destination and its destination the request's source",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv4/icmp.c::icmp_echo"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/plugins/iface/netlink/manage_linux.go::netlinkBackend.AddAddress",
+        "reason": "AddAddress installs the gateway address the request is sent to; broken, no Echo Reply arrives at all and the unit goes red for that, never because the reply to the secondary address leaves from the primary one"
+      },
+      {
+        "producer": "internal/component/iface/backend.go::LoadBackend",
+        "reason": "LoadBackend only selects the registered netlink backend by name and installs no kernel state of its own, so nothing it does reaches the Echo Reply"
+      },
+      {
+        "producer": "internal/core/rtproto/rtproto.go",
+        "reason": "rtproto.go only supplies the Static protocol number stamped on a route, and nothing the kernel does to form an Echo Reply reads a route's protocol"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]
