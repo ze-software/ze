@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_forward_prefix_sid_announce_rail_test.go::TestAnnounceRailKeepsPrefixSIDInsideTheSRDomain",
     "unit-sha": "5256009b68b434c4",
     "claim-sha": "643538bc48b0a49b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_prefix_sid.go::prefixSIDAllowedTo",
     "producer-sha": "99b68190ccd338f8",
-    "break": "body of prefixSIDAllowedTo replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 42: \"return isIBGP || propagate\" -\u003e \"return true\""
   },
   {
     "rid": "RFC8669-8-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_forward_prefix_sid_announce_rail_test.go::TestAnnounceRailKeepsPrefixSIDInsideTheSRDomain",
     "unit-sha": "5256009b68b434c4",
     "claim-sha": "887df5ef8ae86fb8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_prefix_sid.go::prefixSIDAllowedTo",
     "producer-sha": "99b68190ccd338f8",
-    "break": "body of prefixSIDAllowedTo replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 42: \"return isIBGP || propagate\" -\u003e \"return false\""
   },
   {
     "rid": "RFC8669-8-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_forward_prefix_sid_readvertise_rail_test.go::TestStaleReadvertiseKeepsPrefixSIDInsideTheSRDomain",
     "unit-sha": "a58dc1fcdd0f4526",
     "claim-sha": "447b34618fc9b3d9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_api_batch.go::sendStaleReadvertise",
-    "producer-sha": "29d82602b2340ee1",
-    "break": "body of sendStaleReadvertise replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "14236b7f6f4a0271",
+    "break": "line 3288: \"facts := announceFactsFor(peer, batch.Family, nextHop, isIBGP, nc)\" -\u003e \"facts := announceFactsFor(peer, batch.Family, nextHop, isIBGP, nc); facts.propagatePrefixSID = true\""
   },
   {
     "rid": "RFC8669-8-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_forward_prefix_sid_readvertise_rail_test.go::TestStaleReadvertiseKeepsPrefixSIDInsideTheSRDomain",
     "unit-sha": "a58dc1fcdd0f4526",
     "claim-sha": "77a3c065b42400ff",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_api_batch.go::sendStaleReadvertise",
-    "producer-sha": "29d82602b2340ee1",
-    "break": "body of sendStaleReadvertise replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "14236b7f6f4a0271",
+    "break": "line 3288: \"facts := announceFactsFor(peer, batch.Family, nextHop, isIBGP, nc)\" -\u003e \"facts := announceFactsFor(peer, batch.Family, nextHop, isIBGP, nc); facts.propagatePrefixSID = false; facts.isIBGP = false\""
   },
   {
     "rid": "RFC8669-8-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go::TestPrefixSIDEgressBoundary",
     "unit-sha": "fb0fb34cf8d35c64",
     "claim-sha": "ce24b3f27b3ec3b0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_prefix_sid.go::applyFactsPrefixSID",
     "producer-sha": "c3a3c1b9341db65c",
-    "break": "body of applyFactsPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"if prefixSIDAllowedTo(!f.isEBGP, f.propagatePrefixSID) {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC8669-8-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go::TestPrefixSIDEgressBoundary",
     "unit-sha": "fb0fb34cf8d35c64",
     "claim-sha": "3b4a1a4e39d3888c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_prefix_sid.go::applyFactsPrefixSID",
     "producer-sha": "c3a3c1b9341db65c",
-    "break": "body of applyFactsPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"if prefixSIDAllowedTo(!f.isEBGP, f.propagatePrefixSID) {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC8669-8-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go::TestPrefixSIDOriginationBoundary",
     "unit-sha": "6213f831004208c9",
     "claim-sha": "9b33b9332c6f01ef",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_static_routes.go::toStaticRouteLabeledUnicastParams",
     "producer-sha": "fca78d0a5f506052",
-    "break": "body of toStaticRouteLabeledUnicastParams replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 126: \"if !prefixSIDAllowed {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC8669-8-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go::TestPrefixSIDOriginationBoundary",
     "unit-sha": "6213f831004208c9",
     "claim-sha": "e41d579b43a92231",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_static_routes.go::toStaticRouteLabeledUnicastParams",
     "producer-sha": "fca78d0a5f506052",
-    "break": "body of toStaticRouteLabeledUnicastParams replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 126: \"if !prefixSIDAllowed {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC8669-8-1",

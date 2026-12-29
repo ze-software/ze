@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc8669_label_index_family_test.go::TestClearTransmittedLabelIndexOnlyOnLabeledUnicast",
     "unit-sha": "51dc6f5ef5f421dc",
     "claim-sha": "839a56708f7076a9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_prefix_sid.go::clearLabelIndexTLVs",
     "producer-sha": "539539cdde15ec30",
-    "break": "body of clearLabelIndexTLVs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 58: \"clear(value[3:6])\" -\u003e \"clear(value[4:6])\""
   },
   {
     "rid": "RFC8669-3.1-3",
