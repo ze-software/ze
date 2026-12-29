@@ -110,29 +110,38 @@ const (
 	devicesKeptSort   = "The table below keeps the last valid order."
 )
 
-// devicesColumn is one column of the table: its header, and the sort column
-// that orders it, which is empty for a column that cannot be sorted.
+// devicesColumn is one column of the table: its stable browser-preference
+// key, its header, whether hiding it is locked, and the sort column that orders
+// it (empty when sorting is disabled).
 type devicesColumn struct {
+	col     string
 	label   string
 	kind    ColumnKind
 	key     string
 	numeric bool
+	locked  bool
 }
+
+// devicesColumns column keys referenced by the table and client column picker.
+const (
+	devicesColumnDevice = "device"
+	devicesColumnConfig = "config"
+)
 
 // devicesColumns are the columns of the table after the selection, in the
 // order deviceCells fills them. The sort keys are the ones register_devices.go
 // registers.
 var devicesColumns = []devicesColumn{
-	{label: devicesWordDevice, kind: ColumnKindText, key: fieldName},
-	{label: devicesWordState, kind: ColumnKindState, key: fieldState},
-	{label: devicesWordLabels, kind: ColumnKindTag},
-	{label: devicesWordVersion, kind: ColumnKindText, key: fieldVersion},
-	{label: devicesWordConfig, kind: ColumnKindState, key: fieldConfig},
-	{label: devicesWordUptime, kind: ColumnKindTime, key: fieldUptime},
-	{label: devicesWordLastSeen, kind: ColumnKindTime, key: fieldLastSeen},
-	{label: devicesWordCPU, kind: ColumnKindNumber, key: fieldCPU, numeric: true},
-	{label: devicesWordMemory, kind: ColumnKindNumber, key: fieldMemory, numeric: true},
-	{label: devicesWordAlarms, kind: ColumnKindNumber, key: fieldAlarms, numeric: true},
+	{col: devicesColumnDevice, label: devicesWordDevice, kind: ColumnKindText, key: fieldName, locked: true},
+	{col: "state", label: devicesWordState, kind: ColumnKindState, key: fieldState, locked: true},
+	{col: "labels", label: devicesWordLabels, kind: ColumnKindTag},
+	{col: "version", label: devicesWordVersion, kind: ColumnKindText, key: fieldVersion},
+	{col: devicesColumnConfig, label: devicesWordConfig, kind: ColumnKindState, key: fieldConfig},
+	{col: "uptime", label: devicesWordUptime, kind: ColumnKindTime, key: fieldUptime},
+	{col: "last-seen", label: devicesWordLastSeen, kind: ColumnKindTime, key: fieldLastSeen},
+	{col: "cpu", label: devicesWordCPU, kind: ColumnKindNumber, key: fieldCPU, numeric: true},
+	{col: "memory", label: devicesWordMemory, kind: ColumnKindNumber, key: fieldMemory, numeric: true},
+	{col: "alarms", label: devicesWordAlarms, kind: ColumnKindNumber, key: fieldAlarms, numeric: true},
 }
 
 // devicesContent builds the Devices tab of the estate or of a group node.
@@ -259,6 +268,21 @@ func devicesRefusalText(err error, instead string) string {
 	return textbuf.New().Str(refusal.Problem()).Str(" Fix: ").Str(refusal.Fix()).Str(". ").Str(instead).Slice()
 }
 
+// defaultSavedFilter returns the default saved filter in saved, if any.
+func defaultSavedFilter(saved Fact[[]SavedFilter]) (SavedFilter, bool) {
+	filters, given := saved.Value()
+	if !given {
+		return SavedFilter{}, false
+	}
+	for index := range filters {
+		if filters[index].Default {
+			return filters[index], true
+		}
+	}
+
+	return SavedFilter{}, false
+}
+
 // devicesTabView fills the Devices tab of the request's object.
 func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, error) {
 	scope, err := devicesScope(request)
@@ -266,12 +290,23 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 		return DevicesTabView{}, err
 	}
 
-	table, err := queryDevicesTable(request.Snapshot, scope, request.Address.View)
+	saved := partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters)
+	defaultSaved, hasDefault := defaultSavedFilter(saved)
+	if hasDefault && request.Address.Kind == ObjectEstate {
+		request.hasDefaultFilter = true
+	}
+
+	effectiveView := request.Address.View
+	if request.hasDefaultFilter && !request.filterExplicit && effectiveView.Filter == "" {
+		effectiveView.Filter = defaultSaved.Filter
+	}
+
+	table, err := queryDevicesTable(request.Snapshot, scope, effectiveView)
 	if err != nil {
 		return DevicesTabView{}, err
 	}
 
-	base := devicesBaseView(request, &table)
+	base := devicesBaseView(effectiveView, &table)
 	if table.filterRefused || table.sortRefused {
 		resolved := request.Address
 		resolved.View = base
@@ -281,18 +316,18 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 
 	return DevicesTabView{Section: TableSectionView{
 		Title: devicesTitle,
-		Query: devicesQueryRow(ctx, request, scope, base, &table),
-		Bulk:  devicesBulk(request, &table),
+		Query: devicesQueryRow(request, saved, scope, base, effectiveView.Filter, &table),
+		Bulk:  devicesBulk(request, effectiveView.Filter, &table),
 		Pager: devicesPager(request, base, &table),
 		Table: devicesTableView(request, scope, base, &table),
 	}}, nil
 }
 
 // devicesBaseView answers the view every link of the table starts from: the
-// address's view, with the filter and the sort the rows answer, so a link
+// effective view, with the filter and the sort the rows answer, so a link
 // never carries a refused part along.
-func devicesBaseView(request *PageRequest, table *devicesTable) ViewParams {
-	view := request.Address.View
+func devicesBaseView(effective ViewParams, table *devicesTable) ViewParams {
+	view := effective
 	view.Filter = table.query.Filter
 	view.Sort = table.query.Sort
 	view.Page = table.answer.Page.Number
@@ -300,12 +335,22 @@ func devicesBaseView(request *PageRequest, table *devicesTable) ViewParams {
 	return view
 }
 
-// devicesLink answers the address of the request's tab under view.
+// devicesLink answers the address of the request's tab under view. When an
+// estate account has a default saved filter and view carries an empty filter,
+// ?q= is preserved explicitly so clearing does not immediately reapply it.
 func devicesLink(request *PageRequest, view ViewParams) string {
 	target := request.Address
 	target.View = view
+	href := target.String()
+	if view.Filter == "" && request.hasDefaultFilter {
+		if strings.Contains(href, "?") {
+			return href + "&" + paramFilter + "="
+		}
 
-	return target.String()
+		return href + "?" + paramFilter + "="
+	}
+
+	return href
 }
 
 // devicesFilterLink answers the address of the first page of the table under
@@ -360,7 +405,7 @@ func devicesCount(count int) string {
 // filter the count says that the devices are not filtered: "44 of 44" would read
 // as if each matched.
 func devicesQueryRow(
-	ctx context.Context, request *PageRequest, scope []DeviceView, base ViewParams, table *devicesTable,
+	request *PageRequest, saved Fact[[]SavedFilter], scope []DeviceView, base ViewParams, effectiveFilter string, table *devicesTable,
 ) *QueryRowView {
 	matches := textbuf.New().Int(int64(table.answer.Page.Total)).Str(" of ").
 		Int(int64(len(scope))).Byte(' ').Str(devicesSubject).Slice()
@@ -368,7 +413,7 @@ func devicesQueryRow(
 		matches = devicesCount(len(scope)) + ", unfiltered"
 	}
 
-	saved := devicesSavedMenu(ctx, request, base)
+	savedMenu := devicesSavedMenu(request, saved, base)
 	hiddenQuery := base.Query()
 	hiddenQuery.Del(paramFilter)
 	hiddenQuery.Del(paramPage)
@@ -377,10 +422,15 @@ func devicesQueryRow(
 		hiddenQuery.Set(paramPrevFilter, base.Filter)
 	}
 
+	queryText := request.Address.View.Filter
+	if queryText == "" {
+		queryText = effectiveFilter
+	}
+
 	return &QueryRowView{
 		ID:          devicesFilterID,
 		Action:      request.Address.Path(),
-		Text:        request.Address.View.Filter,
+		Text:        queryText,
 		Placeholder: devicesPlaceholder,
 		Matches:     matches,
 		Refusal:     table.refusal,
@@ -390,7 +440,7 @@ func devicesQueryRow(
 			devicesLabelMenu(request, scope, base),
 			devicesVersionMenu(request, scope, base),
 		},
-		Saved: &saved,
+		Saved: &savedMenu,
 		Save: &ActionView{
 			Label: "Save", Icon: glyphSave, Form: devicesFormID, Name: devicesFieldAction, Value: devicesActionFilterSave,
 		},
@@ -494,8 +544,7 @@ func devicesVersionMenu(request *PageRequest, scope []DeviceView, base ViewParam
 // devicesSavedMenu is the Saved filters menu: each item replaces the whole
 // filter with one the views part answers for the account. Without the part, or
 // when it fails, the menu holds that state in place of the items.
-func devicesSavedMenu(ctx context.Context, request *PageRequest, base ViewParams) MenuView {
-	saved := partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters)
+func devicesSavedMenu(request *PageRequest, saved Fact[[]SavedFilter], base ViewParams) MenuView {
 	filters, _ := saved.Value()
 
 	items := make([]ActionView, 0, len(filters))
@@ -509,15 +558,21 @@ func devicesSavedMenu(ctx context.Context, request *PageRequest, base ViewParams
 // devicesBulk fills the selection of the table: the form the checkboxes
 // belong to, the actions of a selection, and the filter, posted along so
 // that "every match" names the rows the table matched. The filter is the one the
-// address holds, a refused one included: the action then refuses it too, where an
-// empty filter would act on every device the table shows in its place. The levels
-// of the group nobody can tell go along too: the action then sees whether the
-// address still means the devices the table was drawn over.
-func devicesBulk(request *PageRequest, table *devicesTable) *BulkView {
+// address holds (or the applied default filter), a refused one included: the
+// action then refuses it too, where an empty filter would act on every device
+// the table shows in its place. The levels of the group nobody can tell go along
+// too: the action then sees whether the address still means the devices the
+// table was drawn over.
+func devicesBulk(request *PageRequest, effectiveFilter string, table *devicesTable) *BulkView {
+	bulkFilter := request.Address.View.Filter
+	if bulkFilter == "" {
+		bulkFilter = effectiveFilter
+	}
+
 	return &BulkView{
 		Form:    devicesFormID,
 		Action:  devicesActionAddress(request.Address),
-		Filter:  request.Address.View.Filter,
+		Filter:  bulkFilter,
 		Refused: table.filterRefused,
 		Untold:  untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
 		Noun:    devicesSubject,
@@ -534,6 +589,10 @@ func devicesBulk(request *PageRequest, table *devicesTable) *BulkView {
 // devicesPager fills the pagination row.
 func devicesPager(request *PageRequest, base ViewParams, table *devicesTable) *PagerView {
 	page := table.answer.Page
+	hidden := devicesHidden(base, paramSize, paramPage)
+	if base.Filter == "" && request.hasDefaultFilter {
+		hidden = append(hidden, HiddenFieldView{Name: paramFilter, Value: ""})
+	}
 
 	return &PagerView{
 		Noun:      devicesSubject,
@@ -542,7 +601,7 @@ func devicesPager(request *PageRequest, base ViewParams, table *devicesTable) *P
 		NextHref:  devicesPageLink(request, base, min(page.Number+1, page.Pages)),
 		LastHref:  devicesPageLink(request, base, page.Pages),
 		Action:    request.Address.Path(),
-		Hidden:    devicesHidden(base, paramSize, paramPage),
+		Hidden:    hidden,
 		Page:      page,
 	}
 }
@@ -565,12 +624,13 @@ func devicesTableView(request *PageRequest, scope []DeviceView, base ViewParams,
 	}
 
 	return TableView{
-		Name:     devicesTitle,
-		Form:     devicesFormID,
-		Headers:  devicesHeaders(request, scope, base),
-		Rows:     rows,
-		Empty:    devicesEmpty(request, base),
-		Controls: true,
+		Name:       devicesTitle,
+		Form:       devicesFormID,
+		ColumnsKey: devicesTab,
+		Headers:    devicesHeaders(request, scope, base),
+		Rows:       rows,
+		Empty:      devicesEmpty(request, base),
+		Controls:   true,
 	}
 }
 
@@ -602,7 +662,10 @@ func devicesHeaders(request *PageRequest, scope []DeviceView, base ViewParams) [
 
 	headers := make([]ColumnHeaderView, 0, len(devicesColumns))
 	for _, column := range devicesColumns {
-		header := ColumnHeaderView{Label: column.label, Kind: column.kind, Numeric: column.numeric}
+		header := ColumnHeaderView{
+			Label: column.label, Kind: column.kind, Numeric: column.numeric,
+			Column: column.col, Locked: column.locked,
+		}
 		if column.key == "" {
 			headers = append(headers, header)
 			continue

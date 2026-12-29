@@ -513,29 +513,6 @@ func TestEstatePartWithoutViewerRefuses(t *testing.T) {
 	require.ErrorIs(t, err, fleetui.ErrUnauthorized)
 }
 
-// TestSavedFiltersBeforeStoreNotAvailable asks the views part of a hub, which
-// keeps no saved filter yet, for the filters of an account, and to change them.
-//
-// VALIDATES: each question is an operator error that wraps ErrPartNotAvailable.
-// PREVENTS: "you saved none" from a hub that keeps none, and a filter that
-// looks saved and is lost.
-// MUTATION: any of the four answering no error.
-func TestSavedFiltersBeforeStoreNotAvailable(t *testing.T) {
-	part := viewsPart{}
-	filters, listed := part.SavedFilters(t.Context())
-	assert.Nil(t, filters)
-
-	for name, err := range map[string]error{
-		"list":    listed,
-		"save":    part.SaveFilter(t.Context(), "london", "site=lon"),
-		"remove":  part.RemoveFilter(t.Context(), "london"),
-		"default": part.SetDefaultFilter(t.Context(), "london"),
-	} {
-		require.ErrorIs(t, err, fleetui.ErrPartNotAvailable, name)
-		assert.Equal(t, "Saved filters are not available on this hub yet.", requireOperatorError(t, err).Problem(), name)
-	}
-}
-
 // servedFleet mounts the fleet routes this build registers over dispatch, as
 // the hub does: a route whose Enabled answers false is left out.
 func servedFleet(t *testing.T, dispatch web.CommandDispatcher) http.Handler {

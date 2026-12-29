@@ -44,6 +44,7 @@
   var KEY_PANEL_PINNED = 'ze-fleet-panel-pinned';
   var KEY_TREE_VIEW = 'ze-fleet-tree-view';
   var KEY_TREE_STATE = 'ze-fleet-tree:';
+  var KEY_COLUMNS = 'ze-fleet-columns:';
   var TREE_VIEW_DEFAULT = 'site-role';
 
   function read(storage, key) {
@@ -968,6 +969,7 @@
     if (title) document.title = title;
 
     applyTreeState();
+    applyAllColumns();
     followPanel();
     applyPanel();
 
@@ -1017,6 +1019,18 @@
     if (target.closest('.fleet-tree-link, .fleet-admin-link') && overlaying()) setCollapsed(true);
     if (!target.closest('.fleet-search')) closeSearch(false);
 
+    var resetCol = target.closest('[data-fleet-col-reset]');
+    if (resetCol) {
+      onColumnReset(resetCol);
+      return;
+    }
+
+    var moveCol = target.closest('[data-fleet-col-move]');
+    if (moveCol) {
+      onColumnMove(moveCol);
+      return;
+    }
+
     var control = target.closest('[data-fleet-action]');
     if (!control) return;
 
@@ -1048,6 +1062,181 @@
       default:
         break;
     }
+  }
+
+  // --- Chosen table columns -------------------------------------------------
+
+  function tableColumnDefaults(table) {
+    var order = [];
+    var locked = {};
+    each('thead th[data-fleet-col]', function (th) {
+      var col = th.getAttribute('data-fleet-col');
+      if (!col) return;
+      order.push(col);
+      if (th.getAttribute('data-fleet-col-locked') === 'true') locked[col] = true;
+    }, table);
+    return { order: order, locked: locked };
+  }
+
+  function sanitizeColumnsState(raw, defaults, locked) {
+    var order = [];
+    var seen = {};
+    if (raw && Array.isArray(raw.order)) {
+      raw.order.forEach(function (col) {
+        if (defaults.indexOf(col) >= 0 && !seen[col]) {
+          seen[col] = true;
+          order.push(col);
+        }
+      });
+    }
+    defaults.forEach(function (col) {
+      if (!seen[col]) {
+        seen[col] = true;
+        order.push(col);
+      }
+    });
+
+    var hidden = [];
+    var hiddenSeen = {};
+    if (raw && Array.isArray(raw.hidden)) {
+      raw.hidden.forEach(function (col) {
+        if (defaults.indexOf(col) >= 0 && !locked[col] && !hiddenSeen[col]) {
+          hiddenSeen[col] = true;
+          hidden.push(col);
+        }
+      });
+    }
+    return { order: order, hidden: hidden };
+  }
+
+  function loadColumnsState(key, defaults, locked) {
+    var rawText = local(KEY_COLUMNS + key);
+    if (!rawText) return { order: defaults.slice(), hidden: [] };
+    try {
+      return sanitizeColumnsState(JSON.parse(rawText), defaults, locked);
+    } catch (_) {
+      return { order: defaults.slice(), hidden: [] };
+    }
+  }
+
+  function saveColumnsState(key, state) {
+    setLocal(KEY_COLUMNS + key, JSON.stringify(state));
+  }
+
+  function reorderRowCells(row, order, hiddenSet) {
+    var anchor = row.querySelector('.fleet-table-controls');
+    order.forEach(function (col) {
+      var cell = null;
+      for (var node = row.firstElementChild; node; node = node.nextElementSibling) {
+        if (node.getAttribute('data-fleet-col') === col) {
+          cell = node;
+          break;
+        }
+      }
+      if (!cell) return;
+      cell.hidden = hiddenSet[col] === true;
+      row.insertBefore(cell, anchor || null);
+    });
+  }
+
+  function applyTableColumns(table) {
+    var key = table.getAttribute('data-fleet-columns');
+    if (!key) return;
+    var meta = tableColumnDefaults(table);
+    var state = loadColumnsState(key, meta.order, meta.locked);
+    var hiddenSet = {};
+    state.hidden.forEach(function (col) { hiddenSet[col] = true; });
+
+    each('thead tr, tbody tr:not(.fleet-table-empty)', function (row) {
+      reorderRowCells(row, state.order, hiddenSet);
+    }, table);
+
+    var visible = 0;
+    state.order.forEach(function (col) {
+      if (!hiddenSet[col]) visible++;
+    });
+    if (table.querySelector('thead .fleet-table-check')) visible++;
+    if (table.querySelector('thead .fleet-table-controls')) visible++;
+    each('tbody tr.fleet-table-empty > td', function (cell) {
+      cell.setAttribute('colspan', String(visible));
+    }, table);
+
+    each('[data-fleet-columns-menu="' + key + '"]', function (menu) {
+      syncColumnsMenu(menu, state, hiddenSet);
+    });
+  }
+
+  function syncColumnsMenu(menu, state, hiddenSet) {
+    var list = menu.querySelector('.fleet-columns-list');
+    if (!list) return;
+    var divider = list.querySelector('.fleet-menu-divider');
+    state.order.forEach(function (col, index) {
+      var item = list.querySelector('[data-fleet-col-item="' + col + '"]');
+      if (!item) return;
+      list.insertBefore(item, divider || null);
+      var box = item.querySelector('[data-fleet-col-toggle]');
+      if (box) box.checked = hiddenSet[col] !== true;
+      var up = item.querySelector('[data-fleet-col-move="up"]');
+      if (up) up.disabled = index === 0;
+      var down = item.querySelector('[data-fleet-col-move="down"]');
+      if (down) down.disabled = index === state.order.length - 1;
+    });
+  }
+
+  function applyAllColumns() {
+    each('table[data-fleet-columns]', applyTableColumns);
+  }
+
+  function tableOfColumnsNode(node) {
+    var menu = node.closest('[data-fleet-columns-menu]');
+    if (!menu) return null;
+    var key = menu.getAttribute('data-fleet-columns-menu');
+    return key ? document.querySelector('table[data-fleet-columns="' + key + '"]') : null;
+  }
+
+  function onColumnToggle(checkbox) {
+    var table = tableOfColumnsNode(checkbox);
+    if (!table) return;
+    var key = table.getAttribute('data-fleet-columns');
+    var col = checkbox.getAttribute('data-fleet-col-toggle');
+    var meta = tableColumnDefaults(table);
+    if (meta.locked[col]) return;
+
+    var state = loadColumnsState(key, meta.order, meta.locked);
+    var hidden = state.hidden.filter(function (entry) { return entry !== col; });
+    if (!checkbox.checked) hidden.push(col);
+    state.hidden = hidden;
+    saveColumnsState(key, state);
+    applyTableColumns(table);
+  }
+
+  function onColumnMove(button) {
+    var table = tableOfColumnsNode(button);
+    if (!table) return;
+    var key = table.getAttribute('data-fleet-columns');
+    var col = button.getAttribute('data-fleet-col-target');
+    var dir = button.getAttribute('data-fleet-col-move');
+    var meta = tableColumnDefaults(table);
+    var state = loadColumnsState(key, meta.order, meta.locked);
+
+    var index = state.order.indexOf(col);
+    var swap = dir === 'up' ? index - 1 : index + 1;
+    if (index < 0 || swap < 0 || swap >= state.order.length) return;
+    var moved = state.order[swap];
+    state.order[swap] = col;
+    state.order[index] = moved;
+
+    saveColumnsState(key, state);
+    applyTableColumns(table);
+  }
+
+  function onColumnReset(button) {
+    var key = button.getAttribute('data-fleet-col-reset');
+    var table = key ? document.querySelector('table[data-fleet-columns="' + key + '"]') : null;
+    if (!table) return;
+    var meta = tableColumnDefaults(table);
+    saveColumnsState(key, { order: meta.order.slice(), hidden: [] });
+    applyTableColumns(table);
   }
 
   function onKey(event) {
@@ -1083,6 +1272,10 @@
   }
 
   function onChange(event) {
+    if (event.target.matches && event.target.matches('[data-fleet-col-toggle]')) {
+      onColumnToggle(event.target);
+      return;
+    }
     if (event.target.getAttribute && event.target.getAttribute('data-fleet-action') === 'tree-view') {
       onTreeViewChange(event.target);
     }
@@ -1093,6 +1286,7 @@
     initSidebar();
     initSidebarHandle();
     applyTreeState();
+    applyAllColumns();
     applyPanel();
     scrollToSelected();
     openStream();

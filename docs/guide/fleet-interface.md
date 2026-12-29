@@ -103,11 +103,19 @@ Click any column header to sort ascending or descending. When a filter or sort i
 refused — because a term is malformed or needs data this hub does not have yet —
 the page keeps the previous valid rows and order while showing the error so you can
 edit the filter; opening a malformed URL directly has no earlier filter and shows
-every device unfiltered. Click the eye icon on any row to open its **Identity**,
-**Labels**, **Connection**, **Health**, **Now** and **Open alarms** details in the
-side panel; the open panel is in the URL and stays open when you reload.
-<!-- source: internal/component/web/fleetui/handler_devices.go -- queryDevicesTable, devicesPanel -->
-<!-- test: internal/component/web/fleetui/handler_devices_test.go TestFilterAnswersExactlyMatchingRows, TestRefusedFilterKeepsLastValidRows, TestRefusedFilterOnFreshURL, TestRefusedSortKeepsLastValidSort, TestSidePanelSectionsAndReload -->
+every device unfiltered. Use **Save** next to the query box to save the active filter
+for your account, choose a saved filter from **Filters**, or set a default filter
+and manage your filters under **Administration -> Saved filters**. Open **Columns**
+in the table toolbar to hide non-locked columns (**Device** and **State** stay shown),
+move columns earlier or later, or reset the layout for your browser. Click the eye
+icon on any row to open its **Identity**, **Labels**, **Connection**, **Health**,
+**Now** and **Open alarms** details in the side panel; the open panel is in the URL
+and stays open when you reload.
+<!-- source: internal/component/web/fleetui/handler_devices.go -- queryDevicesTable, devicesPanel, devicesHeaders -->
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesFilterSaveToast -->
+<!-- source: internal/component/web/fleetui/estate/views.go -- viewsPart.SavedFilters, viewsPart.SaveFilter -->
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestFilterAnswersExactlyMatchingRows, TestRefusedFilterKeepsLastValidRows, TestRefusedFilterOnFreshURL, TestRefusedSortKeepsLastValidSort, TestSidePanelSectionsAndReload, TestDevicesDefaultSavedFilterAppliesOnFreshEstateURL, TestDevicesSaveAndManageSavedFilter -->
+<!-- test: test/web/fleet-device-columns.wb -->
 
 ## Label the Devices
 

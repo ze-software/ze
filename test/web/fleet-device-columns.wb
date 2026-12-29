@@ -1,0 +1,59 @@
+# Test: choosing which columns of the devices table show, and in what order
+# VALIDATES: spec-fleet-ui-2 AC-18 -- the operator hides a column, reorders
+#            columns from keyboard/click controls without drag, keeps Device
+#            and State visible, and keeps the chosen columns across sort,
+#            filter, and page reload via localStorage ze-fleet-columns:devices.
+# PREVENTS: column toggles resetting on htmx swap or full reload, or locked
+#           columns (Device, State) offering a hide control.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=present
+option=timeout:value=90s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=44 of 44 devices
+expect=html:id=fleet-content:contains=data-fleet-columns="devices"
+expect=html:id=fleet-content:not-contains=data-fleet-col="version" hidden
+
+# Device and State are locked: they must have no hide checkbox.
+expect=html:id=fleet-columns-devices:not-contains=data-fleet-col-toggle="device"
+expect=html:id=fleet-columns-devices:not-contains=data-fleet-col-toggle="state"
+
+# Open the Columns menu, hide Version, and move Config twice so it precedes Labels.
+action=click:text=Columns
+expect=html:id=fleet-columns-devices:contains=data-fleet-col-toggle="version"
+action=click:id=fleet-col-toggle-version
+expect=html:id=fleet-content:contains=data-fleet-col="version" hidden
+
+action=click:id=fleet-col-up-config
+action=click:id=fleet-col-up-config
+expect=attribute:selector=li[data-fleet-col-item="config"] + li:name=data-fleet-col-item:value=labels
+expect=attribute:selector=th[data-fleet-col="config"] + th:name=data-fleet-col:value=labels
+
+# Close the Columns menu before clicking the CPU header so "CPU" inside the
+# open dropdown does not intercept the sort click.
+action=click:text=Columns
+
+# Sort by CPU, then filter, then reload: Version stays hidden and Config
+# stays directly before Labels in the rendered table header.
+action=click:text=link "CPU"
+expect=url:contains=sort=cpu
+expect=html:id=fleet-content:contains=data-fleet-col="version" hidden
+expect=attribute:selector=th[data-fleet-col="config"] + th:name=data-fleet-col:value=labels
+
+action=fill:id=fleet-devices-filter:value=site:lon
+action=press:id=fleet-devices-filter:key=Enter
+expect=url:contains=q=site%3Alon
+expect=html:id=fleet-content:contains=data-fleet-col="version" hidden
+expect=attribute:selector=th[data-fleet-col="config"] + th:name=data-fleet-col:value=labels
+
+action=open:path=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=data-fleet-col="version" hidden
+expect=attribute:selector=li[data-fleet-col-item="config"] + li:name=data-fleet-col-item:value=labels
+expect=attribute:selector=th[data-fleet-col="config"] + th:name=data-fleet-col:value=labels
+
+# Reset restores Version.
+action=click:text=Columns
+action=click:id=fleet-col-reset-devices
+expect=html:id=fleet-content:not-contains=data-fleet-col="version" hidden

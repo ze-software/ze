@@ -260,6 +260,9 @@ func (handler *fleetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.pages = handler.pages
+	if addressErr == nil {
+		request.filterExplicit = r.URL.Query().Has(paramFilter)
+	}
 
 	var outcome *pageOutcome
 	if addressErr == nil {

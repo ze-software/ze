@@ -350,3 +350,17 @@ var (
 	KeyWebInstanceCert = MustRegister(KeyEntry{Pattern: "meta/web/instance/{instance}/cert", Description: "HTTPS certificate for a named network instance (PEM)", Private: true})
 	KeyWebInstanceKey  = MustRegister(KeyEntry{Pattern: "meta/web/instance/{instance}/key", Description: "HTTPS private key for a named network instance (PEM)", Private: true})
 )
+
+// FleetSavedFiltersValueMax bounds one account's saved devices table filter
+// list (up to fleetui.SavedFiltersMax entries serialized as versioned JSON).
+const FleetSavedFiltersValueMax = 64 << 10
+
+// KeyFleetSavedFilters holds the fleet web interface saved filters of one
+// authenticated account (internal/component/web/fleetui/estate). Kept in its
+// own declaration so documentation drift checks isolate it from other keys.
+var KeyFleetSavedFilters = MustRegister(KeyEntry{
+	Pattern:     "meta/fleet/saved-filters/{account}",
+	Description: "Per-account saved devices table filters for the fleet web interface (JSON)",
+	Private:     true,
+	ValueMax:    FleetSavedFiltersValueMax,
+})

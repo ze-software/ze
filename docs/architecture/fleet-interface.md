@@ -551,10 +551,10 @@ bus {
 | The order | The views stand in the menu as the configuration lists them, after the built-in ones. To move one is a change of the configuration |
 | The name of a built-in view | The declared view replaces the built-in one, in its place in the menu (`treeViewsWith`) |
 | A Ze that runs no configuration | The part answers an operator error, never an empty list |
-| The saved filters | Not kept yet. The four questions about them answer an operator error that wraps `ErrPartNotAvailable`, and each place of the saved filters shows its words. The views of the tree are not affected |
+| The saved filters | Stored per authenticated account in `statestore` under `meta/fleet/saved-filters/{account}` (`KeyFleetSavedFilters`, versioned JSON, bounded by `SavedFiltersMax`). `ViewsPart` lists, saves, removes, and marks one filter as the default; that default applies on fresh estate Devices requests unless `?q=` is supplied explicitly. The views of the tree are not affected |
 <!-- source: internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang -- tree-view -->
-<!-- source: internal/component/web/fleetui/estate/views.go -- viewsPart, declaredTreeViews, savedFiltersNotKept -->
-<!-- source: internal/component/web/fleetui/estate/views_test.go -- TestTreeViewsOfTheConfiguration, TestTreeViewsWithoutConfiguration -->
+<!-- source: internal/component/web/fleetui/estate/views.go -- viewsPart, declaredTreeViews, ViewsPart.SavedFilters, ViewsPart.SaveFilter, ViewsPart.RemoveFilter, ViewsPart.SetDefaultFilter -->
+<!-- source: internal/component/web/fleetui/estate/views_test.go -- TestTreeViewsOfTheConfiguration, TestTreeViewsWithoutConfiguration, TestSavedFiltersRoundTripAndAccountIsolation, TestSavedFiltersMaxBound, TestSavedFiltersStoreErrorsAndCorruption -->
 <!-- source: cmd/ze/hub/fleet_ui_bounds_test.go -- TestTreeViewSchemaOnlyInFleetBuild, TestTreeViewBounds -->
 <!-- source: cmd/ze/hub/fleet_ui_views_test.go -- TestTreeViewCommitReachesNextPage -->
 
@@ -1025,16 +1025,19 @@ The action judges that filter first, for checked rows too, so "every match" neve
 means every device because the filter was refused. Every match posted with no
 filter field is refused too, and so is one over a group that means other devices
 than when the table was drawn ("A tree level whose part gave no answer"). The Saved filters menu lists what the views
-part answers for the account. The side panel shows the identity, labels,
+part answers for the account, and Save posts `action=filter-save` (storing under the optional `filter_name` or the truncated filter text). The estate Devices tab applies any default saved filter on fresh requests without `q`, while links clearing the filter keep `?q=` so clearing does not immediately reapply it. A Columns menu (`data-fleet-columns="devices"`) lets the operator hide non-locked columns (Device and State stay visible) and move any data column earlier or later with accessible controls, persisted in browser `localStorage` under `ze-fleet-columns:devices` across sorts, filters, swaps, and reloads. The side panel shows the identity, labels,
 connection, health, the last sample with its time and the open alarms of the opened
 row. The health and the last sample of an offline device stand under a note that says
 so ("A last sample that is not of now"). Its
 Connection card holds the profile the device grants to relayed commands.
-<!-- source: internal/component/web/fleetui/handler_devices.go -- devicesContent, queryDevicesTable, devicesSavedMenu, devicesPanel -->
-<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesActionAnswer -->
+<!-- source: internal/component/web/fleetui/handler_devices.go -- devicesContent, queryDevicesTable, devicesSavedMenu, devicesHeaders, devicesPanel -->
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesActionAnswer, devicesFilterSaveToast -->
+<!-- source: internal/component/web/fleetui/handler_config.go -- manageActionAnswer, manageSavedFilterAction -->
 <!-- source: internal/component/web/fleetui/handler_shell.go -- carryPreviousView -->
-<!-- test: internal/component/web/fleetui/handler_devices_test.go TestFilterAnswersExactlyMatchingRows, TestRefusedFilterKeepsLastValidRows, TestRefusedFilterOnFreshURL, TestAbsentPartFilterKeepsLastValidRows, TestRefusedSortKeepsLastValidSort, TestSidePanelSectionsAndReload -->
+<!-- source: internal/component/web/fleetui/assets/fleet.js -- applyAllColumns, onColumnToggle, onColumnMove, onColumnReset -->
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestFilterAnswersExactlyMatchingRows, TestRefusedFilterKeepsLastValidRows, TestRefusedFilterOnFreshURL, TestAbsentPartFilterKeepsLastValidRows, TestRefusedSortKeepsLastValidSort, TestSidePanelSectionsAndReload, TestDevicesDefaultSavedFilterAppliesOnFreshEstateURL, TestDevicesSaveAndManageSavedFilter -->
 <!-- test: internal/component/web/fleetui/handler_tree_test.go TestTreeGroupsByLevels, TestTreeCountsAndMissingLabel, TestTreeViewChangeKeepsSelection -->
+<!-- test: test/web/fleet-device-columns.wb -->
 
 ### Device tabs
 

@@ -11,8 +11,11 @@ package fleetui
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -42,6 +45,11 @@ const devicesActionName = "devices"
 // row. It posts the bulk form, which carries the filter, and needs no
 // selected row.
 const devicesActionFilterSave = "filter-save"
+
+const (
+	devicesFilterNameField = "filter_name"
+	devicesFilterNameMax   = 64
+)
 
 // devicesPrototypeWord is the message of every action the prototype answers.
 const devicesPrototypeWord = "The prototype changed nothing"
@@ -160,12 +168,12 @@ func devicesActionAddress(address Address) string {
 
 // devicesActionAnswer is the action of a devices table's selection. An
 // address that names a page with no devices table wraps ErrAddressUnknown.
-func devicesActionAnswer(_ context.Context, request *PageRequest, form url.Values) (ToastView, error) {
+func devicesActionAnswer(ctx context.Context, request *PageRequest, form url.Values) (ToastView, error) {
 	if err := devicesTableOf(request.Address); err != nil {
 		return ToastView{}, err
 	}
 
-	return devicesActionToast(request, form)
+	return devicesActionToast(ctx, request, form)
 }
 
 // devicesTableOf refuses an address that is not the Devices tab of the
@@ -191,10 +199,10 @@ func devicesTableOf(address Address) error {
 // prototype would have done, to how many devices, naming them. An action
 // carried out on its targets is SelectionDone, so the page unticks the rows;
 // a refusal and a selection with no target leave them as they are.
-func devicesActionToast(request *PageRequest, form url.Values) (ToastView, error) {
+func devicesActionToast(ctx context.Context, request *PageRequest, form url.Values) (ToastView, error) {
 	key := form.Get(devicesFieldAction)
 	if key == devicesActionFilterSave {
-		return devicesFilterSaveToast(request, form.Get(paramFilter))
+		return devicesFilterSaveToast(ctx, request, form)
 	}
 
 	action, err := devicesActionOf(key)
@@ -404,12 +412,13 @@ func devicesSelectionTooLarge(count int) error {
 // devicesFilterNotSaved is what the Save control answers for a filter it takes.
 const devicesFilterNotSaved = "The filter was not saved."
 
-// devicesFilterSaveToast answers the toast of the Save control. No source
-// stores a filter, so the toast says that nothing was stored. A filter
-// the devices table would refuse, one longer than FilterLengthMax characters
-// included, is refused as the table refuses it, since a saved filter is one
-// the table applies.
-func devicesFilterSaveToast(request *PageRequest, filter string) (ToastView, error) {
+// devicesFilterSaveToast answers the toast of the Save control. When ViewsPart
+// is wired and persists saved filters, it saves the validated filter for the
+// viewer's account; otherwise it keeps the not-stored informational toast. A
+// filter the devices table would refuse, one longer than FilterLengthMax
+// characters included, is refused as the table refuses it.
+func devicesFilterSaveToast(ctx context.Context, request *PageRequest, form url.Values) (ToastView, error) {
+	filter := strings.TrimSpace(form.Get(paramFilter))
 	if filter == "" {
 		return ToastView{Level: ToastWarning, Message: "There is no filter to save.", Detail: "Type a filter first, then save it."}, nil
 	}
@@ -422,10 +431,42 @@ func devicesFilterSaveToast(request *PageRequest, filter string) (ToastView, err
 		return ToastView{}, err
 	}
 
+	name := strings.TrimSpace(form.Get(devicesFilterNameField))
+	if name == "" {
+		name = truncateFilterRunes(filter, devicesFilterNameMax)
+	}
+
+	if request.Source.ViewsPart != nil {
+		err := request.Source.ViewsPart.SaveFilter(ctx, name, filter)
+		if err == nil {
+			detail := textbuf.New().Str("Saved ").Quoted(echoText(name)).Str(" for your account.").Slice()
+
+			return ToastView{Level: ToastSuccess, Message: "Filter saved.", Detail: detail}, nil
+		}
+		if !errors.Is(err, ErrPartNotAvailable) {
+			return ToastView{}, err
+		}
+	}
+
 	detail := textbuf.New().Str("Save filter ").Quoted(echoText(filter)).
 		Str(": this hub cannot store a filter yet, so nothing was stored.").Slice()
 
 	return ToastView{Level: ToastInformational, Message: devicesFilterNotSaved, Detail: detail}, nil
+}
+
+func truncateFilterRunes(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	count := 0
+	for index := range text {
+		if count == limit {
+			return text[:index]
+		}
+		count++
+	}
+
+	return text
 }
 
 // devicesUnknownTab is the refusal of an action posted for a page that has

@@ -168,6 +168,16 @@ func manageActionAnswer(ctx context.Context, request *PageRequest, form url.Valu
 		}
 	}
 
+	if isSavedFilterAction(key) {
+		toast, handled, err := manageSavedFilterAction(ctx, request, key, target, form)
+		if err != nil {
+			return ToastView{}, err
+		}
+		if handled {
+			return toast, nil
+		}
+	}
+
 	detail := textbuf.New().Str(word)
 	if target != "" {
 		detail.Str(" on ").Str(echoText(target))
@@ -175,6 +185,100 @@ func manageActionAnswer(ctx context.Context, request *PageRequest, form url.Valu
 	detail.Str(" was not done: in the functional interface it goes through the candidate, the diff and the commit.")
 
 	return ToastView{Level: ToastInformational, Message: prototypeNothing, Detail: detail.String()}, nil
+}
+
+func isSavedFilterAction(key string) bool {
+	return key == "default-filter" || key == "remove-filter" || key == "rename-filter"
+}
+
+// manageSavedFilterAction executes saved-filter mutations against ViewsPart on
+// live hubs (returning handled=false for SampleSource or ErrPartNotAvailable).
+func manageSavedFilterAction(
+	ctx context.Context, request *PageRequest, key, target string, form url.Values,
+) (ToastView, bool, error) {
+	if _, sample := request.Source.EstatePart.(SampleSource); sample {
+		return ToastView{}, false, nil
+	}
+	if request.Source.ViewsPart == nil {
+		return ToastView{}, false, nil
+	}
+
+	var err error
+	var message, detail string
+	switch key {
+	case "default-filter":
+		err = request.Source.ViewsPart.SetDefaultFilter(ctx, target)
+		message = "Default filter updated."
+		detail = textbuf.New().Quoted(echoText(target)).Str(" is now the default filter for the estate Devices tab.").Slice()
+	case "remove-filter":
+		err = request.Source.ViewsPart.RemoveFilter(ctx, target)
+		message = "Saved filter removed."
+		detail = textbuf.New().Str("Removed ").Quoted(echoText(target)).Str(" from your saved filters.").Slice()
+	case "rename-filter":
+		return manageRenameSavedFilter(ctx, request.Source.ViewsPart, target, strings.TrimSpace(form.Get("name")))
+	default:
+		return ToastView{}, true, opererr.New(
+			"Unknown saved filter action "+echoText(key)+".",
+			"Only rename, remove, and set-default saved filter actions are supported.",
+			"reload the page and choose an action from the row menu")
+	}
+	if errors.Is(err, ErrPartNotAvailable) {
+		return ToastView{}, false, nil
+	}
+	if err != nil {
+		return ToastView{}, true, err
+	}
+
+	return ToastView{Level: ToastSuccess, Message: message, Detail: detail}, true, nil
+}
+
+func manageRenameSavedFilter(ctx context.Context, views ViewsPart, target, newName string) (ToastView, bool, error) {
+	if newName == "" {
+		return ToastView{}, true, opererr.New(
+			"No new name was given for the saved filter.",
+			"Renaming a saved filter requires the new name.",
+			"provide a new name and try again")
+	}
+
+	filters, err := views.SavedFilters(ctx)
+	if errors.Is(err, ErrPartNotAvailable) {
+		return ToastView{}, false, nil
+	}
+	if err != nil {
+		return ToastView{}, true, err
+	}
+
+	var matched *SavedFilter
+	for index := range filters {
+		if filters[index].Name == target {
+			matched = &filters[index]
+			break
+		}
+	}
+	if matched == nil {
+		return ToastView{}, true, opererr.Wrap(ErrObjectUnknown,
+			"This account has no saved filter named "+echoText(target)+".",
+			"Nothing changed in the account's saved filters.",
+			"reload the page to see your current saved filters")
+	}
+
+	if err := views.SaveFilter(ctx, newName, matched.Filter); err != nil {
+		return ToastView{}, true, err
+	}
+	if matched.Default {
+		if err := views.SetDefaultFilter(ctx, newName); err != nil {
+			return ToastView{}, true, err
+		}
+	}
+	if newName != target {
+		if err := views.RemoveFilter(ctx, target); err != nil {
+			return ToastView{}, true, err
+		}
+	}
+
+	detail := textbuf.New().Str("Renamed ").Quoted(echoText(target)).Str(" to ").Quoted(echoText(newName)).Byte('.').Slice()
+
+	return ToastView{Level: ToastSuccess, Message: "Saved filter renamed.", Detail: detail}, true, nil
 }
 
 // divergenceResolvable refuses a resolution of the divergence of device unless

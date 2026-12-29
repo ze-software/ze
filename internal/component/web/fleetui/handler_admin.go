@@ -363,6 +363,9 @@ func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Compo
 		Title: "Saved filters are your own state.",
 		Text:  "In the functional interface a change to them applies at once, without the candidate. The prototype changes nothing.",
 	}
+	if _, sample := request.Source.EstatePart.(SampleSource); !sample && request.Source.ViewsPart != nil {
+		note.Text = "Changes to saved filters apply at once for your account, without the configuration candidate."
+	}
 
 	return adminTable(request, note, TableSectionView{
 		Title: wordFilters,

@@ -203,6 +203,21 @@ func (source *testSource) SavedFilters(ctx context.Context) ([]SavedFilter, erro
 	return saved, nil
 }
 
+func (*testSource) SaveFilter(context.Context, string, string) error {
+	return opererr.Wrap(ErrPartNotAvailable, "Saved filters are not available in testSource.",
+		"The test fixture does not persist saved filters.", "use a writable ViewsPart in tests")
+}
+
+func (*testSource) RemoveFilter(context.Context, string) error {
+	return opererr.Wrap(ErrPartNotAvailable, "Saved filters are not available in testSource.",
+		"The test fixture does not persist saved filters.", "use a writable ViewsPart in tests")
+}
+
+func (*testSource) SetDefaultFilter(context.Context, string) error {
+	return opererr.Wrap(ErrPartNotAvailable, "Saved filters are not available in testSource.",
+		"The test fixture does not persist saved filters.", "use a writable ViewsPart in tests")
+}
+
 func (source *testSource) Alarms(context.Context) ([]Alarm, error) {
 	return testAlarms(), nil
 }

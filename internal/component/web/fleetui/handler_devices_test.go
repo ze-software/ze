@@ -3,14 +3,18 @@
 package fleetui
 
 import (
+	"context"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestFilterAnswersExactlyMatchingRows exercises the filter grammar through
@@ -299,4 +303,142 @@ func TestSidePanelSectionsAndReload(t *testing.T) {
 	for _, section := range []string{"Identity", "Labels", "Connection", "Health", "Now", "Open alarms"} {
 		assert.Contains(t, reloadBody, `<section class="fleet-panel-card" aria-label="`+section+`"`)
 	}
+}
+
+type writableViewsSource struct {
+	*testSource
+	filters []SavedFilter
+	saveErr error
+}
+
+func newWritableViewsSource() *writableViewsSource {
+	return &writableViewsSource{testSource: newTestSource()}
+}
+
+func (source *writableViewsSource) SavedFilters(context.Context) ([]SavedFilter, error) {
+	return append([]SavedFilter{}, source.filters...), nil
+}
+
+func (source *writableViewsSource) SaveFilter(_ context.Context, name, filter string) error {
+	if source.saveErr != nil {
+		return source.saveErr
+	}
+	for index := range source.filters {
+		if source.filters[index].Name == name {
+			source.filters[index].Filter = filter
+			return nil
+		}
+	}
+	source.filters = append(source.filters, SavedFilter{Name: name, Filter: filter})
+
+	return nil
+}
+
+func (source *writableViewsSource) RemoveFilter(_ context.Context, name string) error {
+	for index := range source.filters {
+		if source.filters[index].Name == name {
+			source.filters = append(source.filters[:index], source.filters[index+1:]...)
+			return nil
+		}
+	}
+
+	return opererr.Wrap(ErrObjectUnknown, "unknown filter "+name, "not found", "reload")
+}
+
+func (source *writableViewsSource) SetDefaultFilter(_ context.Context, name string) error {
+	found := false
+	for index := range source.filters {
+		isDefault := source.filters[index].Name == name
+		source.filters[index].Default = isDefault
+		if isDefault {
+			found = true
+		}
+	}
+	if !found {
+		return opererr.Wrap(ErrObjectUnknown, "unknown filter "+name, "not found", "reload")
+	}
+
+	return nil
+}
+
+// TestDevicesDefaultSavedFilterAppliesOnFreshEstateURL checks that an
+// account's default saved filter applies automatically on a fresh estate
+// Devices request without overriding ?q=, explicit queries, or group pages.
+func TestDevicesDefaultSavedFilterAppliesOnFreshEstateURL(t *testing.T) {
+	source := newWritableViewsSource()
+	source.filters = []SavedFilter{{Name: "London", Filter: "site:lon", Default: true}}
+	handler := &fleetHandler{source: partsOf(source), pages: &registeredPages}
+
+	// Fresh estate Devices request applies the default filter.
+	fresh := getFleet(t, handler, devicesTestPath)
+	require.Equal(t, http.StatusOK, fresh.Code)
+	freshBody := fresh.Body.String()
+	assert.Equal(t, []string{coreLon01, edgeLon01, edgeLon02}, devicesRows(freshBody))
+	assert.Contains(t, freshBody, `value="site:lon"`)
+	assert.Contains(t, freshBody, "3 of 7 devices")
+	assert.Contains(t, freshBody, `data-fleet-columns="devices"`)
+	assert.Contains(t, freshBody, `data-fleet-col-item="version"`)
+
+	// Explicit empty ?q= clears the default and keeps links from snapping back.
+	cleared := getFleet(t, handler, devicesTestPath+"?q=")
+	require.Equal(t, http.StatusOK, cleared.Code)
+	clearedBody := cleared.Body.String()
+	assert.Len(t, devicesRows(clearedBody), 7)
+	assert.Contains(t, clearedBody, "7 of 7 devices")
+	assert.Contains(t, clearedBody, `?sort=`+fieldState+`&amp;q=`)
+
+	// Explicit non-empty query overrides the default filter.
+	override := getFleet(t, handler, devicesTestPath+"?q=role:core")
+	require.Equal(t, http.StatusOK, override.Code)
+	assert.Equal(t, []string{coreAms01, coreLon01}, devicesRows(override.Body.String()))
+
+	// Group Devices tab does not apply the estate default filter.
+	group := getFleet(t, handler, "/fleet/group/site=ams/devices/")
+	require.Equal(t, http.StatusOK, group.Code)
+	assert.Equal(t, []string{coreAms01, rsAms01}, devicesRows(group.Body.String()))
+
+	// A malformed default filter falls back to unfiltered with a clear refusal.
+	source.filters = []SavedFilter{{Name: "Broken", Filter: "nosuchfield:1", Default: true}}
+	broken := getFleet(t, handler, devicesTestPath)
+	require.Equal(t, http.StatusOK, broken.Code)
+	brokenBody := broken.Body.String()
+	assert.Len(t, devicesRows(brokenBody), 7)
+	assert.Contains(t, brokenBody, "7 devices, unfiltered")
+	assert.Contains(t, brokenBody, "nosuchfield")
+}
+
+// TestDevicesSaveAndManageSavedFilter exercises saving a filter from the
+// Devices table query bar and setting default / removing it via manage actions.
+func TestDevicesSaveAndManageSavedFilter(t *testing.T) {
+	source := newWritableViewsSource()
+	actions := newActionHandler(partsOf(source))
+
+	post := func(path string, form url.Values) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, fleetPath+path, strings.NewReader(form.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		recorder := httptest.NewRecorder()
+		actions.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	// Saving from the Devices table persists and returns a success toast.
+	saved := post("action/devices/estate/devices/", url.Values{
+		devicesFieldAction:     {devicesActionFilterSave},
+		paramFilter:            {"state:degraded"},
+		devicesFilterNameField: {"Degraded"},
+	})
+	require.Equal(t, http.StatusOK, saved.Code)
+	assert.Contains(t, saved.Body.String(), "Filter saved.")
+	assert.Equal(t, []SavedFilter{{Name: "Degraded", Filter: "state:degraded"}}, source.filters)
+
+	// Marking default and removing through the Saved filters manage actions.
+	def := post("action/manage/admin/filters/", url.Values{paramItem: {"default-filter:Degraded"}})
+	require.Equal(t, http.StatusOK, def.Code)
+	assert.Contains(t, def.Body.String(), "Default filter updated.")
+	assert.True(t, source.filters[0].Default)
+
+	rem := post("action/manage/admin/filters/", url.Values{paramItem: {"remove-filter:Degraded"}})
+	require.Equal(t, http.StatusOK, rem.Code)
+	assert.Contains(t, rem.Body.String(), "Saved filter removed.")
+	assert.Empty(t, source.filters)
 }

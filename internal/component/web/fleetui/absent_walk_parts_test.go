@@ -213,7 +213,11 @@ func walkFill(answer any) {
 			return
 		}
 		filled := slices.Clone(*held)
-		filled[0].Default = true
+		target := 0
+		if len(filled) > 1 {
+			target = 1
+		}
+		filled[target].Default = true
 		*held = filled
 	}
 }

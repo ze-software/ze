@@ -129,6 +129,12 @@ type PageRequest struct {
 	// replaceURL reports that an htmx answer should replace the browser
 	// address with resolvedAddress instead of pushing the refused one.
 	replaceURL bool
+	// filterExplicit records whether the incoming URL explicitly named the q
+	// query parameter (including ?q= to clear an account's default filter).
+	filterExplicit bool
+	// hasDefaultFilter records whether the viewer's account has a default
+	// saved filter for the estate Devices tab so links preserve ?q= when empty.
+	hasDefaultFilter bool
 	// system is the last answer of deviceSystem, nil until it is asked.
 	system *systemAnswer
 }

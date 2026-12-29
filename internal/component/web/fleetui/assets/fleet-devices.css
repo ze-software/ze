@@ -51,3 +51,40 @@
   width: 100%;
   min-width: 6rem;
 }
+
+/* Chosen columns menu inside the devices table bar. */
+.fleet-columns-menu {
+  margin-left: 0;
+}
+
+.fleet-columns-list {
+  min-width: 15rem;
+}
+
+.fleet-columns-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+}
+
+.fleet-columns-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.fleet-columns-label--locked {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.fleet-columns-move {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

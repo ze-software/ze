@@ -162,6 +162,8 @@ func (kind ColumnKind) Icon() string {
 // is then no link, and nil when the part answered.
 type ColumnHeaderView struct {
 	Label    string
+	Column   string
+	Locked   bool
 	Kind     ColumnKind
 	SortHref string
 	Missing  *Shown
@@ -377,13 +379,45 @@ type RowView struct {
 // rows come from, drawn under the rows there are and in place of Empty, and nil
 // when the part answered.
 type TableView struct {
-	Name     string
-	Form     string
-	Headers  []ColumnHeaderView
-	Rows     []RowView
-	Empty    *StateHeroView
-	Missing  *Shown
-	Controls bool
+	Name       string
+	Form       string
+	ColumnsKey string
+	Headers    []ColumnHeaderView
+	Rows       []RowView
+	Empty      *StateHeroView
+	Missing    *Shown
+	Controls   bool
+}
+
+// tableColumnKey answers the browser-preference key of cell column index when
+// the table carries chosen-column metadata, and "" otherwise.
+func tableColumnKey(v TableView, index int) string {
+	if v.ColumnsKey == "" {
+		return ""
+	}
+	if index < 0 {
+		return ""
+	}
+	if index >= len(v.Headers) {
+		return ""
+	}
+
+	return v.Headers[index].Column
+}
+
+// tableColumnLocked reports whether cell column index cannot be hidden.
+func tableColumnLocked(v TableView, index int) bool {
+	if v.ColumnsKey == "" {
+		return false
+	}
+	if index < 0 {
+		return false
+	}
+	if index >= len(v.Headers) {
+		return false
+	}
+
+	return v.Headers[index].Locked
 }
 
 // tableColumns answers how many columns the table draws, for the cell that

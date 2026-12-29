@@ -149,7 +149,17 @@ templ Pager(v PagerView) {
 // the current direction. A column whose part gave no answer sorts nothing, so its
 // header is no link, and the state of the part stands after the label.
 templ headerCell(v ColumnHeaderView) {
-	<th scope="col" class={ "fleet-table-head", templ.KV("fleet-table-head--numeric", v.Numeric) } aria-sort={ v.Sort.Aria() }>
+	<th
+		scope="col"
+		class={ "fleet-table-head", templ.KV("fleet-table-head--numeric", v.Numeric) }
+		aria-sort={ v.Sort.Aria() }
+		if v.Column != "" {
+			data-fleet-col={ v.Column }
+		}
+		if v.Locked {
+			data-fleet-col-locked="true"
+		}
+	>
 		if v.Missing != nil {
 			<span class="fleet-table-label">
 				if v.Kind != "" {
@@ -246,11 +256,28 @@ templ tableRow(table TableView, row RowView) {
 		}
 		for index, cell := range row.Cells {
 			if index == 0 {
-				<th scope="row" class={ cellClass(cell) }>
+				<th
+					scope="row"
+					class={ cellClass(cell) }
+					if col := tableColumnKey(table, index); col != "" {
+						data-fleet-col={ col }
+					}
+					if tableColumnLocked(table, index) {
+						data-fleet-col-locked="true"
+					}
+				>
 					@Cell(cell)
 				</th>
 			} else {
-				<td class={ cellClass(cell) }>
+				<td
+					class={ cellClass(cell) }
+					if col := tableColumnKey(table, index); col != "" {
+						data-fleet-col={ col }
+					}
+					if tableColumnLocked(table, index) {
+						data-fleet-col-locked="true"
+					}
+				>
 					@Cell(cell)
 				</td>
 			}
@@ -275,7 +302,14 @@ templ tableRow(table TableView, row RowView) {
 // columns stay visible. The state of a missing part stands in a row of its own.
 templ Table(v TableView) {
 	<div class="fleet-table-scroll">
-		<table class="fleet-table" aria-label={ v.Name } data-fleet-table={ v.Form }>
+		<table
+			class="fleet-table"
+			aria-label={ v.Name }
+			data-fleet-table={ v.Form }
+			if v.ColumnsKey != "" {
+				data-fleet-columns={ v.ColumnsKey }
+			}
+		>
 			<thead>
 				<tr>
 					if v.Form != "" {
@@ -350,6 +384,56 @@ templ TableSection(v TableSectionView) {
 			}
 			if v.Pager != nil {
 				@Pager(*v.Pager)
+			}
+			if v.Table.ColumnsKey != "" {
+				<div class="fleet-menu fleet-columns-menu" data-fleet-menu="true" data-fleet-columns-menu={ v.Table.ColumnsKey }>
+					<button type="button" class="fleet-button" data-fleet-menu-button="true" aria-haspopup="menu" aria-expanded="false">
+						@Icon("filter")
+						<span>Columns</span>
+					</button>
+					<ul class="fleet-menu-list fleet-columns-list" id={ "fleet-columns-" + v.Table.ColumnsKey } role="menu" hidden>
+						for _, header := range v.Table.Headers {
+							if header.Column != "" {
+								<li class="fleet-columns-item" data-fleet-col-item={ header.Column }>
+									if !header.Locked {
+										<label class="fleet-columns-label">
+											<input type="checkbox" checked id={ "fleet-col-toggle-" + header.Column } data-fleet-col-toggle={ header.Column }/>
+											<span>{ header.Label }</span>
+										</label>
+									} else {
+										<span class="fleet-columns-label fleet-columns-label--locked">{ header.Label }</span>
+									}
+									<span class="fleet-columns-move">
+										<button
+											type="button"
+											class="fleet-icon-button"
+											id={ "fleet-col-up-" + header.Column }
+											data-fleet-col-move="up"
+											data-fleet-col-target={ header.Column }
+											aria-label={ "Move " + header.Label + " earlier" }
+										>
+											@Icon("sort-asc")
+										</button>
+										<button
+											type="button"
+											class="fleet-icon-button"
+											id={ "fleet-col-down-" + header.Column }
+											data-fleet-col-move="down"
+											data-fleet-col-target={ header.Column }
+											aria-label={ "Move " + header.Label + " later" }
+										>
+											@Icon("sort-desc")
+										</button>
+									</span>
+								</li>
+							}
+						}
+						<li class="fleet-menu-divider" role="separator"></li>
+						<li>
+							<button type="button" class="fleet-menu-item" id={ "fleet-col-reset-" + v.Table.ColumnsKey } data-fleet-col-reset={ v.Table.ColumnsKey }>Reset columns</button>
+						</li>
+					</ul>
+				</div>
 			}
 		</div>
 		@Table(v.Table)
