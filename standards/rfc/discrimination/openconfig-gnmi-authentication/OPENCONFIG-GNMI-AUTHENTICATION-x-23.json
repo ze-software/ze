@@ -5,10 +5,10 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthSubscribeRequiresMetadata",
     "unit-sha": "ca3af2dc42cd82e3",
     "claim-sha": "3787442cedca5ff0",
-    "route": "revert",
-    "producer": "internal/component/gnmi/auth.go::Server.authStreamInterceptor",
+    "route": "mutant",
+    "producer": "internal/component/gnmi/auth.go::authStreamInterceptor",
     "producer-sha": "d3de528626eb328a",
-    "break": "body of Server.authStreamInterceptor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 145: \"return handler(srv, \u0026authenticatedStream{ServerStream: ss, ctx: authCtx})\" -\u003e \"_ = authCtx; return handler(srv, ss)\""
   },
   {
     "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-23",
@@ -16,9 +16,9 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthSubscribeRequiresMetadata",
     "unit-sha": "ca3af2dc42cd82e3",
     "claim-sha": "efd89a5480453717",
-    "route": "revert",
-    "producer": "internal/component/gnmi/auth.go::Server.authStreamInterceptor",
-    "producer-sha": "d3de528626eb328a",
-    "break": "body of Server.authStreamInterceptor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/gnmi/auth.go::checkUserAuth",
+    "producer-sha": "dfb2a256ed5cfabf",
+    "break": "line 179: \"if !ok {\" -\u003e \"if !ok { return withCallerContext(ctx, callerContext{}), nil\""
   }
 ]

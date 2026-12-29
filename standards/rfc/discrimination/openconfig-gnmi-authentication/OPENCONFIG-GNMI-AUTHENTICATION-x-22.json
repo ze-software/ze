@@ -5,10 +5,10 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream",
     "unit-sha": "3c05c58b1993ea1c",
     "claim-sha": "5e547a81aa1e293f",
-    "route": "revert",
-    "producer": "internal/component/gnmi/subscribe.go::Server.handleSubscribeStream",
+    "route": "mutant",
+    "producer": "internal/component/gnmi/subscribe.go::handleSubscribeStream",
     "producer-sha": "2fa16ed29f4e1d85",
-    "break": "body of Server.handleSubscribeStream replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 270: \"if !ok {\" -\u003e \"if ok {\""
   },
   {
     "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-22",
@@ -16,9 +16,9 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream",
     "unit-sha": "3c05c58b1993ea1c",
     "claim-sha": "e6c3f63ce98d52e0",
-    "route": "revert",
-    "producer": "internal/component/gnmi/auth.go::Server.streamCallerAllowed",
+    "route": "mutant",
+    "producer": "internal/component/gnmi/auth.go::streamCallerAllowed",
     "producer-sha": "203007b7af048ec4",
-    "break": "body of Server.streamCallerAllowed replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 413: \"return false\" -\u003e \"return true\""
   }
 ]

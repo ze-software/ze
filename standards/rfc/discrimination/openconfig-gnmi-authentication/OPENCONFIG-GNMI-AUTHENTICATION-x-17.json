@@ -5,10 +5,10 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthEncryptedConfigMetadata",
     "unit-sha": "9aae6d76b767230c",
     "claim-sha": "59636066774f9cfe",
-    "route": "revert",
-    "producer": "internal/component/gnmi/auth.go::Server.authUnaryInterceptor",
+    "route": "mutant",
+    "producer": "internal/component/gnmi/auth.go::authUnaryInterceptor",
     "producer-sha": "54f8b47c109343d1",
-    "break": "body of Server.authUnaryInterceptor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 135: \"return handler(authCtx, req)\" -\u003e \"_ = authCtx; return handler(ctx, req)\""
   },
   {
     "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-17",
@@ -16,9 +16,9 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthEncryptedConfigMetadata",
     "unit-sha": "9aae6d76b767230c",
     "claim-sha": "7588f470792ffc9f",
-    "route": "revert",
-    "producer": "internal/component/gnmi/auth.go::Server.checkUserAuth",
-    "producer-sha": "d8fd621bf6673a21",
-    "break": "body of Server.checkUserAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/gnmi/auth.go::checkUserAuth",
+    "producer-sha": "dfb2a256ed5cfabf",
+    "break": "line 179: \"if !ok {\" -\u003e \"if !ok { return withCallerContext(ctx, callerContext{}), nil\""
   }
 ]

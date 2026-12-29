@@ -5,10 +5,10 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthServerCertKeyInstallation",
     "unit-sha": "f10290fbe99558e2",
     "claim-sha": "d89834bd3329fadc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/gnmi/tls.go::loadTLSCredentials",
-    "producer-sha": "075faa3de4671232",
-    "break": "body of loadTLSCredentials replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "3d6fcdada130069a",
+    "break": "line 84: \"[]tls.Certificate{cert}\" -\u003e \"[]tls.Certificate{cert}[:0]\""
   },
   {
     "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthServerCertKeyInstallation",
     "unit-sha": "f10290fbe99558e2",
     "claim-sha": "e6efeb341aed4bdb",
-    "route": "revert",
-    "producer": "internal/component/gnmi/tls.go::loadTLSCredentials",
-    "producer-sha": "075faa3de4671232",
-    "break": "body of loadTLSCredentials replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/gnmi/server.go::Serve",
+    "producer-sha": "6665776790526bb0",
+    "break": "line 457: \"creds, err := loadTLSCredentials(s.config.CertFile, s.config.KeyFile)\" -\u003e \"creds, err := loadTLSCredentials(s.config.CertFile, s.config.KeyFile); err = nil\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthNoPerMessageTelemetryAuth",
     "unit-sha": "520cfadaa06e30bb",
     "claim-sha": "86856e7c3fc9ffe3",
-    "route": "revert",
-    "producer": "internal/component/gnmi/subscribe.go::Server.handleSubscribeStream",
+    "route": "mutant",
+    "producer": "internal/component/gnmi/subscribe.go::handleSubscribeStream",
     "producer-sha": "2fa16ed29f4e1d85",
-    "break": "body of Server.handleSubscribeStream replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 278: \"if sendErr := stream.Send(\u0026gpb.SubscribeResponse{\" -\u003e \"if _, authErr := s.checkAuth(ctx); authErr != nil { return authErr }; if sendErr := stream.Send(\u0026gpb.SubscribeResponse{\""
   }
 ]
