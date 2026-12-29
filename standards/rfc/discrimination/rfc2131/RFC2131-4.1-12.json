@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC2131-4.1-12",
-    "polarity": "negative",
-    "unit": "internal/plugins/dhcpserver/rfc2131_delivery_test.go::TestOfferReachesClientHardware",
-    "unit-sha": "6933c88890af9707",
-    "claim-sha": "c65da60e3a7bb25b",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/register.go::replyDestination",
-    "producer-sha": "a4c61a311434c770",
-    "break": "body of replyDestination replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC2131-4.1-12",
     "polarity": "positive",
     "unit": "internal/plugins/dhcpserver/rfc2131_delivery_test.go::TestOfferReachesClientHardware",
     "unit-sha": "6933c88890af9707",
     "claim-sha": "d0aec6f7bf812e67",
-    "route": "revert",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/register.go::toClientHardware",
+    "producer-sha": "a16f9c265a679b7a",
+    "break": "line 779: \"if flags\u00260x8000 != 0 {\" -\u003e \"if false \u0026\u0026 flags\u00260x8000 != 0 {\""
+  },
+  {
+    "rid": "RFC2131-4.1-12",
+    "polarity": "negative",
+    "unit": "internal/plugins/dhcpserver/rfc2131_delivery_test.go::TestOfferReachesClientHardware",
+    "unit-sha": "6933c88890af9707",
+    "claim-sha": "c65da60e3a7bb25b",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/register.go::replyDestination",
     "producer-sha": "a4c61a311434c770",
-    "break": "body of replyDestination replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 746: \"return dst\" -\u003e \"return broadcastReply()\""
   }
 ]

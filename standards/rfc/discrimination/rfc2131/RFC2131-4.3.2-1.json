@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_delivery_test.go::TestNakBroadcastWhenGiaddrZero",
     "unit-sha": "2efcc202f60e6a1b",
     "claim-sha": "3cbc733cea543185",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/register.go::responseAddr",
     "producer-sha": "46694f7ea008232d",
-    "break": "body of responseAddr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 803: \"if parseMsgType(resp) == msgNak {\" -\u003e \"if false \u0026\u0026 parseMsgType(resp) == msgNak {\""
   },
   {
     "rid": "RFC2131-4.3.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_delivery_test.go::TestNakBroadcastWhenGiaddrZero",
     "unit-sha": "2efcc202f60e6a1b",
     "claim-sha": "6a0e51bc968fd6bb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/register.go::responseAddr",
     "producer-sha": "46694f7ea008232d",
-    "break": "body of responseAddr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 811: \"if !ciaddr.IsUnspecified() {\" -\u003e \"if false \u0026\u0026 !ciaddr.IsUnspecified() {\""
   }
 ]

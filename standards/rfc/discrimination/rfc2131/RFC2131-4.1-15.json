@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_overload_test.go::TestOverloadAbsentFieldsIgnored",
     "unit-sha": "bd34abbee5b86bbc",
     "claim-sha": "3bd1824f6fc19aa4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/options.go::findOption",
     "producer-sha": "d39ca40e41373b40",
-    "break": "body of findOption replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 49: \"if overload == overloadFile || overload == overloadBoth {\" -\u003e \"if true || overload == overloadFile || overload == overloadBoth {\""
   },
   {
     "rid": "RFC2131-4.1-15",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_overload_test.go::TestOverloadFieldsCarryOptions",
     "unit-sha": "9a625921d9900af3",
     "claim-sha": "69080f2be2498f83",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/options.go::findOption",
     "producer-sha": "d39ca40e41373b40",
-    "break": "body of findOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 49: \"if overload == overloadFile || overload == overloadBoth {\" -\u003e \"if false \u0026\u0026 (overload == overloadFile || overload == overloadBoth) {\""
   },
   {
     "rid": "RFC2131-4.1-15",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_overload_test.go::TestOverloadInterpretationOrder",
     "unit-sha": "5e5329387a0567d9",
     "claim-sha": "f1ab283ec29eec6a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/options.go::findOption",
     "producer-sha": "d39ca40e41373b40",
-    "break": "body of findOption replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 49: \"if overload == overloadFile || overload == overloadBoth {\" -\u003e \"if overload == overloadFile {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_overload_test.go::TestOverloadFieldsCarryOptions",
     "unit-sha": "9a625921d9900af3",
     "claim-sha": "c4fd49c53638f376",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/options.go::findOption",
-    "producer-sha": "d39ca40e41373b40",
-    "break": "body of findOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/options.go::overloadValue",
+    "producer-sha": "e8f71b645c39e4e6",
+    "break": "line 74: \"return data[0]\" -\u003e \"return 0\""
   },
   {
     "rid": "RFC2131-4.1-7",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_overload_test.go::TestOverloadInterpretationOrder",
     "unit-sha": "5e5329387a0567d9",
     "claim-sha": "c09e67fb08bae47b",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/options.go::overloadValue",
-    "producer-sha": "e8f71b645c39e4e6",
-    "break": "body of overloadValue replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/options.go::findOption",
+    "producer-sha": "d39ca40e41373b40",
+    "break": "line 54: \"if overload == overloadSname {\" -\u003e \"if overload == overloadSname || overloadValue(pkt[fileStart:fileEnd]) == overloadBoth {\""
   },
   {
     "rid": "RFC2131-4.1-7",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_overload_test.go::TestOverloadInterpretationOrder",
     "unit-sha": "5e5329387a0567d9",
     "claim-sha": "ebc2f7bd9ed68529",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/options.go::findOption",
     "producer-sha": "d39ca40e41373b40",
-    "break": "body of findOption replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 42: \"if data, ok := findFieldOption(pkt[optionsStart:], code); ok {\" -\u003e \"if data, ok := findFieldOption(pkt[optionsStart:], code); false \u0026\u0026 ok {\""
   }
 ]

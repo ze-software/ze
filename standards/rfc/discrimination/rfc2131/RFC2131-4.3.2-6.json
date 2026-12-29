@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestRebindingChecksCiaddr",
     "unit-sha": "a58ca349b9e86d30",
     "claim-sha": "f88d3006c8322999",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/segment.go::segment.renewing",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/segment.go::renewing",
     "producer-sha": "65b5772e173b4185",
-    "break": "body of segment.renewing replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 312: \"return s.commit(owner, pkt, mac, addr)\" -\u003e \"_ = owner; return s.nak(h, pkt)\""
   },
   {
     "rid": "RFC2131-4.3.2-6",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestRebindingChecksCiaddr",
     "unit-sha": "a58ca349b9e86d30",
     "claim-sha": "431fd998820a8759",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/segment.go::segment.renewing",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/segment.go::renewing",
     "producer-sha": "65b5772e173b4185",
-    "break": "body of segment.renewing replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 315: \"return s.nak(h, pkt)\" -\u003e \"return s.commit(h, pkt, mac, ciaddr)\""
   }
 ]

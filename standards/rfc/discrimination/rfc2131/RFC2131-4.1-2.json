@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_identity_options_test.go::TestServerIdentifierIsSegmentAddress",
     "unit-sha": "a4fb18bebddc0b87",
     "claim-sha": "df5bb973e235ffec",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/segment.go::segment.serverID",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/segment.go::serverID",
     "producer-sha": "73d468ce72e63abe",
-    "break": "body of segment.serverID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 450: \"return self, nil\" -\u003e \"return s.device[0], nil\""
   },
   {
     "rid": "RFC2131-4.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_identity_options_test.go::TestServerIdentifierIsSegmentAddress",
     "unit-sha": "a4fb18bebddc0b87",
     "claim-sha": "be5752fe1af222f0",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/segment.go::segment.serverID",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/segment.go::serverID",
     "producer-sha": "73d468ce72e63abe",
-    "break": "body of segment.serverID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 457: \"return s.device[0], nil\" -\u003e \"return h.subnet.Prefix.Addr(), nil\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_msgtype_test.go::TestMessageTypeInEveryReply",
     "unit-sha": "70eea576bb17572d",
     "claim-sha": "d187c71d5e6817c0",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/handler.go::dhcpHandler.buildOfferedReply",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
     "producer-sha": "d1592f12dc4e5f3f",
-    "break": "body of dhcpHandler.buildOfferedReply replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 280: \"off = safeAppendOption(resp, off, limit, optMessageType, []byte{msgType})\" -\u003e \"off = safeAppendOption(resp, off, limit, optMessageType, []byte{0})\""
   }
 ]

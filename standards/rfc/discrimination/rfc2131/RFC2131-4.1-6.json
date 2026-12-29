@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_identity_options_test.go::TestRFC2131EveryReplyOptionContainedInItsField",
     "unit-sha": "ef3f83cf4be11c71",
     "claim-sha": "69479c0836b6a423",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/handler.go::safeAppendOption",
-    "producer-sha": "6465741358bf025e",
-    "break": "body of safeAppendOption replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 329: \"resp[off] = optEnd\" -\u003e \"resp[off] = optPad\""
   },
   {
     "rid": "RFC2131-4.1-6",
@@ -16,21 +16,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_identity_options_test.go::TestRFC2131EveryReplyOptionContainedInItsField",
     "unit-sha": "ef3f83cf4be11c71",
     "claim-sha": "b37e624353351764",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/handler.go::safeAppendOption",
     "producer-sha": "6465741358bf025e",
-    "break": "body of safeAppendOption replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC2131-4.1-6",
-    "polarity": "positive",
-    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestOptionsContainedWithinTheirField",
-    "unit-sha": "ad8d32f472d82d2c",
-    "claim-sha": "5974fe8a03d139b8",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/handler.go::safeAppendOption",
-    "producer-sha": "6465741358bf025e",
-    "break": "body of safeAppendOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 410: \"if len(data) \u003e 255 {\" -\u003e \"if false \u0026\u0026 len(data) \u003e 255 {\""
   },
   {
     "rid": "RFC2131-4.1-6",
@@ -38,9 +27,20 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestOptionsContainedWithinTheirField",
     "unit-sha": "ad8d32f472d82d2c",
     "claim-sha": "411e47c0d540e4ea",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/handler.go::parseOptionAddr",
-    "producer-sha": "9171636e93838148",
-    "break": "body of parseOptionAddr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/options.go::findFieldOption",
+    "producer-sha": "4170ef88df53e615",
+    "break": "line 97: \"return nil, false\" -\u003e \"return []byte{192, 168, 0, 1}, true\""
+  },
+  {
+    "rid": "RFC2131-4.1-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestOptionsContainedWithinTheirField",
+    "unit-sha": "ad8d32f472d82d2c",
+    "claim-sha": "5974fe8a03d139b8",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 329: \"resp[off] = optEnd\" -\u003e \"resp[off] = optPad\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestInitRebootNoRecordSilent",
     "unit-sha": "0f51918b3f4d13c4",
     "claim-sha": "603e942dc89e003f",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/segment.go::segment.initReboot",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/segment.go::initReboot",
     "producer-sha": "c567b6657545c120",
-    "break": "body of segment.initReboot replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 280: \"return nil\" -\u003e \"return s.commit(h, pkt, mac, requested)\""
   },
   {
     "rid": "RFC2131-4.3.2-3",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestInitRebootNoRecordSilent",
     "unit-sha": "0f51918b3f4d13c4",
     "claim-sha": "b341f5ea191648b9",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/segment.go::segment.initReboot",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/segment.go::initReboot",
     "producer-sha": "c567b6657545c120",
-    "break": "body of segment.initReboot replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 273: \"return s.commit(owner, pkt, mac, addr)\" -\u003e \"_ = owner; return nil\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestFlagsReservedBitsIgnored",
     "unit-sha": "ac55766ee26ef73d",
     "claim-sha": "0be16fb7539383bd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/register.go::responseAddr",
     "producer-sha": "46694f7ea008232d",
-    "break": "body of responseAddr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 818: \"if toClientHardware(req, resp) {\" -\u003e \"if false \u0026\u0026 toClientHardware(req, resp) {\""
   },
   {
     "rid": "RFC2131-2-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestFlagsReservedBitsIgnored",
     "unit-sha": "ac55766ee26ef73d",
     "claim-sha": "b7f90019da0d4af7",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/register.go::responseAddr",
-    "producer-sha": "46694f7ea008232d",
-    "break": "body of responseAddr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/register.go::toClientHardware",
+    "producer-sha": "a16f9c265a679b7a",
+    "break": "line 779: \"if flags\u00260x8000 != 0 {\" -\u003e \"if flags != 0 {\""
   },
   {
     "rid": "RFC2131-2-3",

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_identity_options_test.go::TestRFC2131ConfiguredParameterValuesReturned",
     "unit-sha": "9b0f8b5fce3c766c",
     "claim-sha": "b4c84f88c1137877",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/handler.go::dhcpHandler.buildOfferedReply",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
     "producer-sha": "d1592f12dc4e5f3f",
-    "break": "body of dhcpHandler.buildOfferedReply replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 290: \"off = safeAppendOption(resp, off, limit, optRouter, rip[:])\" -\u003e \"rip[0] ^= 1; off = safeAppendOption(resp, off, limit, optRouter, rip[:])\""
   },
   {
     "rid": "RFC2131-4.3.1-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_identity_options_test.go::TestRFC2131ConfiguredParameterValuesReturned",
     "unit-sha": "9b0f8b5fce3c766c",
     "claim-sha": "e9320268d530803a",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/handler.go::dhcpHandler.buildOfferedReply",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
     "producer-sha": "d1592f12dc4e5f3f",
-    "break": "body of dhcpHandler.buildOfferedReply replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 290: \"off = safeAppendOption(resp, off, limit, optRouter, rip[:])\" -\u003e \"if sug := parseOptionBytes(req, optRouter); len(sug) == 4 { off = safeAppendOption(resp, off, limit, optRouter, sug) } else { off = safeAppendOption(resp, off, limit, optRouter, rip[:]) }\""
   },
   {
     "rid": "RFC2131-4.3.1-2",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestUnconfiguredParametersOmitted",
     "unit-sha": "97f5afe378333447",
     "claim-sha": "b5b145060e9d2276",
-    "route": "revert",
-    "producer": "internal/plugins/dhcpserver/handler.go::dhcpHandler.buildOfferedReply",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
     "producer-sha": "d1592f12dc4e5f3f",
-    "break": "body of dhcpHandler.buildOfferedReply replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 290: \"off = safeAppendOption(resp, off, limit, optRouter, rip[:])\" -\u003e \"rip[0] ^= 1; off = safeAppendOption(resp, off, limit, optRouter, rip[:])\""
   }
 ]
