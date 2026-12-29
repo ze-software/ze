@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/mobike_test.go::TestMobikeAuthNegotiation",
     "unit-sha": "4c2e85512778a9aa",
     "claim-sha": "5e8e323ae5584704",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/mobike.go::mobikeAuthOffer",
     "producer-sha": "4fdfc248d9677a8f",
-    "break": "body of mobikeAuthOffer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 68: \"!sa.IsInitiator \u0026\u0026 !sa.mobike.enabled\" -\u003e \"!sa.IsInitiator\""
   },
   {
     "rid": "RFC4555-x-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/mobike_test.go::TestMobikeAuthNegotiation",
     "unit-sha": "4c2e85512778a9aa",
     "claim-sha": "d012fc8c0c4aa231",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/mobike.go::acceptMobikeOffer",
-    "producer-sha": "1018623ce0ed1c35",
-    "break": "body of acceptMobikeOffer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "d1a23fceca3d3de9",
+    "break": "line 96: \"notifyOf(inner, wire.NotifyMobikeSupported) == nil\" -\u003e \"notifyOf(inner, wire.NotifyMobikeSupported) == nil \u0026\u0026 false\""
   },
   {
     "rid": "RFC4555-x-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc4555_mobike_offer_test.go::TestRFC4555EAPOfferRidesTheIKEAuthMessageCarryingSA",
     "unit-sha": "3cb91312457e073d",
     "claim-sha": "129c0853729cdd25",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/mobike.go::mobikeAuthOffer",
-    "producer-sha": "4fdfc248d9677a8f",
-    "break": "body of mobikeAuthOffer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/auth.go::buildAuthRequest",
+    "producer-sha": "f0481bbba3814ad9",
+    "break": "line 206: \"innerPayloads = append(innerPayloads, mobikeAuthOffer(sa)...)\" -\u003e \"if !isEAP { innerPayloads = append(innerPayloads, mobikeAuthOffer(sa)...) }\""
   },
   {
     "rid": "RFC4555-x-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc4555_mobike_offer_test.go::TestRFC4555NoOwnOfferNoMOBIKE",
     "unit-sha": "e0a25c273074ca96",
     "claim-sha": "45e4f05b04da12b2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/mobike.go::acceptMobikeOffer",
-    "producer-sha": "1018623ce0ed1c35",
-    "break": "body of acceptMobikeOffer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "d1a23fceca3d3de9",
+    "break": "line 93: \"!sa.mobike.offered\" -\u003e \"false\""
   }
 ]
