@@ -5,82 +5,110 @@
 package job
 
 import (
-	"bufio"
-	"context"
+	"bytes"
 	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"math"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strconv"
-	"strings"
-	"time"
+	"syscall"
 )
 
-// Ask for numeric fields only. Process arguments can hold credentials and
-// a job with many children need not keep a copy of the entire process table.
+// The fields of /proc/<pid>/stat that follow the command name, counted from the
+// process state (proc_pid_stat(5) numbers the state 3).
+const (
+	statGroup    = 5 - 3
+	statResident = 24 - 3
+)
+
+// sampleMemory reads /proc itself. Starting ps for each sample needs a free core
+// within a time limit, so a busy host stopped jobs that used little memory.
 func sampleMemory(pgid int) (uint64, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,pgid=,rss=")
-	output, err := cmd.StdoutPipe()
+	total, err := readGroupMemory("/proc", pgid, os.Getpid())
 	if err != nil {
-		return 0, err
-	}
-	if err := cmd.Start(); err != nil {
-		return 0, err
-	}
-	total, err := readGroupMemory(output, pgid)
-	if err != nil {
-		cancel() // A refused row may have left ps blocked writing to its pipe.
-	}
-	if err := errors.Join(err, cmd.Wait()); err != nil {
-		return 0, fmt.Errorf("read process memory with ps: %w", err)
+		return 0, fmt.Errorf("read process memory from /proc: %w", err)
 	}
 	return total, nil
 }
 
-func readGroupMemory(output io.Reader, pgid int) (uint64, error) {
+// readGroupMemory sums the resident bytes of process group pgid, or of the process
+// self when pgid is zero. proc is the root of the process table.
+func readGroupMemory(proc string, pgid, self int) (uint64, error) {
+	directory, err := os.Open(proc)
+	if err != nil {
+		return 0, err
+	}
+	names, err := directory.Readdirnames(-1)
+	if err := errors.Join(err, directory.Close()); err != nil {
+		return 0, err
+	}
 	var total uint64
-	scan := bufio.NewScanner(output)
 	seen := false
-	for scan.Scan() {
-		fields := strings.Fields(scan.Text())
-		if len(fields) != 3 {
-			return 0, errors.New("expected pid, process group and RSS from ps")
+	for _, name := range names {
+		pid, err := strconv.Atoi(name)
+		if err != nil {
+			continue // Not a process: /proc also holds files such as meminfo.
 		}
-		pid, err := strconv.Atoi(fields[0])
+		stat, err := os.ReadFile(filepath.Join(proc, name, "stat"))
+		if isProcessGone(err) {
+			continue
+		}
 		if err != nil {
 			return 0, err
 		}
-		group, err := strconv.Atoi(fields[1])
+		group, resident, err := parseStat(stat)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("pid %d: %w", pid, err)
 		}
 		seen = true
 		if pgid == 0 {
-			if pid != os.Getpid() {
+			if pid != self {
 				continue
 			}
 		} else if group != pgid {
 			continue
 		}
-		kib, err := strconv.ParseUint(fields[2], 10, 64)
-		if err != nil {
-			return 0, err
+		if resident > math.MaxUint64-total {
+			return 0, errors.New("the process group's resident size overflows its byte counter")
 		}
-		if kib > (math.MaxUint64-total)/1024 {
-			return 0, errors.New("the process group's RSS overflows its byte counter")
-		}
-		total += kib * 1024
-	}
-	if err := scan.Err(); err != nil {
-		return 0, err
+		total += resident
 	}
 	if !seen {
-		return 0, errors.New("ps returned no processes")
+		return 0, errors.New("the process table is empty")
 	}
 	// The group can exit between the owner's liveness check and this scan.
 	return total, nil
+}
+
+// isProcessGone reports a process that exited after the directory was listed.
+func isProcessGone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
+}
+
+// parseStat answers the process group and the resident bytes of one stat line. The
+// command name can hold spaces and parentheses, so the fields start after the last one.
+func parseStat(stat []byte) (int, uint64, error) {
+	end := bytes.LastIndexByte(stat, ')')
+	if end < 0 {
+		return 0, 0, errors.New("no command name in its stat line")
+	}
+	fields := bytes.Fields(stat[end+1:])
+	if len(fields) <= statResident {
+		return 0, 0, errors.New("its stat line ends before the resident size")
+	}
+	group, err := strconv.Atoi(string(fields[statGroup]))
+	if err != nil {
+		return 0, 0, fmt.Errorf("process group: %w", err)
+	}
+	pages, err := strconv.ParseUint(string(fields[statResident]), 10, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("resident size: %w", err)
+	}
+	size := uint64(os.Getpagesize()) //nolint:gosec // A page size is positive.
+	if pages > math.MaxUint64/size {
+		return 0, 0, errors.New("its resident size overflows a byte counter")
+	}
+	return group, pages * size, nil
 }

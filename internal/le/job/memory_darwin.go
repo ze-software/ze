@@ -37,6 +37,11 @@ func sampleMemory(pgid int) (uint64, error) {
 		if errors.Is(err, syscall.ESRCH) {
 			continue // A short-lived compiler can exit between the two calls.
 		}
+		// The kernel hides a set-user-ID helper such as ps. It holds little
+		// memory, and the host reserve still counts it.
+		if errors.Is(err, syscall.EPERM) && procs[i].Eproc.Ucred.Uid != uint32(os.Geteuid()) { //nolint:gosec // A user id fits the kernel's uid_t.
+			continue
+		}
 		if err != nil {
 			return 0, fmt.Errorf("read footprint of pid %d: %w", pid, err)
 		}

@@ -66,8 +66,12 @@ The [job runner](../contributing/running-commands.md#what-happens-when-a-job-run
 owns the process group it samples. The same owner stops the group before
 reaping its leader, while the kernel still reserves its identity. A process
 listing provides measurements only. A waiter never signals a holder.
-On macOS the footprint includes compressed memory. On Linux the runner
-sums the resident sizes reported by `ps`.
+On macOS the footprint includes compressed memory. The kernel hides the
+footprint of a helper that runs as another user, such as `ps`, so the sum
+leaves it out. An unreadable process of our own still stops the job.
+On Linux the runner sums the resident sizes in `/proc/<pid>/stat`. It reads them
+itself and starts no `ps`: on a busy host a helper can miss its time limit, and
+the failed reading would stop a job that uses little memory.
 
 The mutation area registers a Docker runner with job admission. This keeps
 the dependency on the shared Docker client out of the admission package.
@@ -75,6 +79,7 @@ The host checks available memory. Inside the container, the kernel caps
 the entire job and a supervisor samples test workers, including orphans.
 <!-- source: internal/le/job/watch.go -- RegisterMutationRunner, streamMutation -->
 <!-- source: internal/le/job/memory.go -- checkHostReserve, checkGroup -->
+<!-- source: internal/le/job/memory_ps.go -- sampleMemory, readGroupMemory, parseStat -->
 <!-- source: internal/le/job/nonterminal.go -- streamOwned -->
 
 ## Outside dependencies
