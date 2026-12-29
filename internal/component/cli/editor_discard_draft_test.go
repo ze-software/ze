@@ -55,7 +55,7 @@ func clearDraftAsk(t *testing.T, ed *Editor) *contract.DiscardQuestion {
 	require.ErrorAs(t, err, &question)
 	assert.Equal(t, draft, noteStored(t, ed.store, DraftPath(ed.originalPath)))
 	assert.Equal(t, changes, noteStored(t, ed.store, ChangePath(ed.originalPath, "thomas")))
-	assert.Empty(t, ed.TakeClearedDraft(), "nothing was removed")
+	assert.Empty(t, ed.TakeDiscardAudit(), "nothing was removed")
 	return question
 }
 
@@ -121,8 +121,8 @@ func TestDraftUnreadable(t *testing.T) {
 			require.NoError(t, err)
 			assert.Empty(t, warning)
 			assert.Empty(t, noteStored(t, ed.store, path))
-			assert.Equal(t, "cleared the unreadable saved draft "+path+"; settings of: "+tt.users, ed.TakeClearedDraft())
-			assert.Empty(t, ed.TakeClearedDraft(), "once")
+			assert.Equal(t, "cleared the unreadable saved draft "+path+"; settings of: "+tt.users, ed.TakeDiscardAudit())
+			assert.Empty(t, ed.TakeDiscardAudit(), "once")
 			assert.Empty(t, ed.DraftNotice())
 			assert.Equal(t, []string{noteFirstRouter}, overriddenRouters(ed))
 			changed, _ := ed.checkDraftChanged()
@@ -176,7 +176,7 @@ func TestDraftUnreadableWithChangeFile(t *testing.T) {
 	assert.True(t, strings.HasPrefix(warning, "the saved draft was removed, but your own pending changes cannot be read\n"), warning)
 	assert.True(t, strings.HasSuffix(warning, "\nfix: discard all"), warning)
 	assert.NotContains(t, warning, "private-unparseable-secret")
-	assert.NotEmpty(t, ed.TakeClearedDraft())
+	assert.NotEmpty(t, ed.TakeDiscardAudit())
 	assert.Empty(t, noteStored(t, ed.store, path))
 	assert.Equal(t, changes, noteStored(t, ed.store, ChangePath(ed.originalPath, "thomas")))
 	assert.NotContains(t, ed.WorkingContent(), noteFirstRouter)
@@ -206,7 +206,7 @@ func TestDraftUnreadableRemovalFails(t *testing.T) {
 	require.ErrorIs(t, err, errResumeStopped)
 	assert.Contains(t, err.Error(), "the saved draft could not be removed\n")
 	assert.Equal(t, text, noteStored(t, ed.store, path))
-	assert.Empty(t, ed.TakeClearedDraft())
+	assert.Empty(t, ed.TakeDiscardAudit())
 
 	_, err = ed.DiscardPending(request)
 	require.NoError(t, err)
@@ -311,7 +311,7 @@ func TestDraftUnreadableReleaseFails(t *testing.T) {
 	require.ErrorIs(t, err, errNoteRelease)
 	assert.ErrorContains(t, err, "the saved draft could not be removed\n")
 	assert.Empty(t, warning)
-	assert.Empty(t, ed.TakeClearedDraft())
+	assert.Empty(t, ed.TakeDiscardAudit())
 }
 
 // TestDiscardForms types the forms of discard over a draft that cannot be read.

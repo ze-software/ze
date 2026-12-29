@@ -614,22 +614,74 @@ func (m *EditorManager) applyCommittedContent(content string) error {
 	return nil
 }
 
-// Discard reverts the user's working tree to the original state and removes
-// the session from the manager.
-func (m *EditorManager) Discard(username string) error {
+// discardAuditEditor is implemented by *cli.Editor. What a confirmed discard took
+// from others, or the unreadable draft that it removed, is in no diff of the
+// user, so only the editor that did it can say it for the audit row, once.
+type discardAuditEditor interface {
+	TakeDiscardAudit() string
+}
+
+// takenNotListed stands in the audit row of a confirmed discard when the editor
+// is no discardAuditEditor, so a row never reads as complete when it is not.
+const takenNotListed = "this browser editor could not list what the discard took from other users, if anything"
+
+// takenByDiscard answers what the discard of request, which just succeeded, took
+// beyond the user's own changes. The caller MUST hold us.mu.
+func (us *userSession) takenByDiscard(request contract.DiscardRequest) string {
+	if audited, records := us.editor.(discardAuditEditor); records {
+		return audited.TakeDiscardAudit()
+	}
+	if request.Force {
+		return takenNotListed
+	}
+	if request.Session != "" {
+		return takenNotListed
+	}
+	return "" // Any other discard takes nothing from others.
+}
+
+// DiscardOutcome is what a discard that happened leaves to say.
+type DiscardOutcome struct {
+	// Warning is empty, or what the discard could not finish. It MUST reach
+	// the user.
+	Warning string
+	// Taken is what the discard took beyond the user's own changes, for the
+	// audit row. For `discard saved all` it is the whole detail.
+	Taken string
+}
+
+// DiscardPending runs any form of discard for username. A discard that would
+// take the pending changes of others changes nothing and answers a
+// *contract.DiscardQuestion (find it with errors.AsType); the request with
+// Force set confirms it. The caller MUST record the audit row of a discard that
+// happened, and MUST NOT record one for a question or a refusal.
+func (m *EditorManager) DiscardPending(username string, request contract.DiscardRequest) (DiscardOutcome, error) {
+	if len(request.Path) > 0 {
+		return m.discardPendingPath(username, request)
+	}
 	us, err := m.GetOrCreate(username)
 	if err != nil {
-		return err
+		return DiscardOutcome{}, err
+	}
+	if request.Saved {
+		return us.discardSaved(request)
 	}
 
 	us.mu.Lock()
 	// Explicit discard removes durable session intent. Idle eviction uses the
 	// offline Discard separately so that an absent browser preserves its draft.
-	err = us.editor.DiscardSessionPath(nil)
+	warning, err := us.editor.DiscardPending(request)
+	taken := ""
+	if err == nil {
+		taken = us.takenByDiscard(request)
+	}
 	us.mu.Unlock()
 
+	if request.Session != "" {
+		return DiscardOutcome{Warning: warning, Taken: taken}, err
+	}
 	if err != nil {
-		return fmt.Errorf("discard for %s: %w", username, err)
+		return DiscardOutcome{}, discardFailure(username, err)
 	}
 
 	m.mu.Lock()
@@ -638,21 +690,70 @@ func (m *EditorManager) Discard(username string) error {
 	}
 	m.mu.Unlock()
 
-	return nil
+	return DiscardOutcome{Warning: warning, Taken: taken}, nil
 }
 
-// DiscardPath drops the user's pending changes at or under path and keeps the
-// rest, as `discard <path>` does in the SSH editor; it is the command a
-// commit conflict's fix line names. A path that holds none of the user's
-// pending changes is refused rather than read as success, because the
-// operator then believes a change went that is still pending.
+// discardSaved removes the saved draft that nobody can read, and takes the text
+// of its audit row under the same lock. An editor that cannot answer that text
+// is refused before it removes anything, because the row could not be written.
+func (us *userSession) discardSaved(request contract.DiscardRequest) (DiscardOutcome, error) {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if blocked, unavailable := us.editor.(recoveryBlockedEditor); unavailable {
+		return DiscardOutcome{}, blocked.reason
+	}
+	if _, records := us.editor.(discardAuditEditor); !records {
+		return DiscardOutcome{}, opererr.New("The saved draft was not removed.",
+			"This browser editor cannot record in the audit log what the removal drops",
+			"Run discard saved all in the SSH editor")
+	}
+	warning, err := us.editor.DiscardPending(request)
+	if err != nil {
+		return DiscardOutcome{}, err
+	}
+	return DiscardOutcome{Warning: warning, Taken: us.takenByDiscard(request)}, nil
+}
+
+// discardFailure names the user of a discard that failed. A question is no
+// failure, and its text starts with what would be lost.
+func discardFailure(username string, err error) error {
+	if question, asked := errors.AsType[*contract.DiscardQuestion](err); asked {
+		return question
+	}
+	return fmt.Errorf("discard for %s: %w", username, err)
+}
+
+// Discard reverts the user's working tree to the original state and removes
+// the session from the manager. It confirms nothing, so it can answer the
+// question of DiscardPending.
+func (m *EditorManager) Discard(username string) error {
+	_, err := m.DiscardPending(username, contract.DiscardRequest{})
+	return err
+}
+
+// DiscardPath is DiscardPending for path. It confirms nothing, so it can answer
+// the question. An empty path is refused, never read as every change.
 func (m *EditorManager) DiscardPath(username string, path []string) error {
+	_, err := m.discardPendingPath(username, contract.DiscardRequest{Path: path})
+	return err
+}
+
+// discardPendingPath drops the user's pending changes at or under the path of
+// request and keeps the rest, as `discard <path>` does in the SSH editor; it is
+// the command a commit conflict's fix line names. A path that holds none of the
+// user's pending changes is refused rather than read as success, because the
+// operator then believes a change went that is still pending.
+func (m *EditorManager) discardPendingPath(username string, request contract.DiscardRequest) (DiscardOutcome, error) {
+	if len(request.Path) == 0 {
+		return DiscardOutcome{}, discardPathNothingPending(request.Path)
+	}
 	m.mu.RLock()
 	us, ok := m.sessions[username]
 	m.mu.RUnlock()
 
 	if !ok {
-		return discardPathNothingPending(path)
+		return DiscardOutcome{}, discardPathNothingPending(request.Path)
 	}
 
 	us.mu.Lock()
@@ -660,16 +761,22 @@ func (m *EditorManager) DiscardPath(username string, path []string) error {
 
 	sid := us.editor.SessionID()
 	if sid == "" {
-		return discardPathNothingPending(path)
+		return DiscardOutcome{}, discardPathNothingPending(request.Path)
 	}
 	before := len(us.editor.PendingChanges(sid))
-	if err := us.editor.DiscardSessionPath(path); err != nil {
-		return fmt.Errorf("discard for %s: %w", username, err)
+	warning, err := us.editor.DiscardPending(request)
+	if err != nil {
+		return DiscardOutcome{}, discardFailure(username, err)
+	}
+	outcome := DiscardOutcome{Warning: warning, Taken: us.takenByDiscard(request)}
+	if warning != "" {
+		// Only a discard that wrote something can leave something unfinished.
+		return outcome, nil
 	}
 	if len(us.editor.PendingChanges(sid)) == before {
-		return discardPathNothingPending(path)
+		return DiscardOutcome{}, discardPathNothingPending(request.Path)
 	}
-	return nil
+	return outcome, nil
 }
 
 // discardPathNothingPending answers a `discard <path>` that named no pending
@@ -933,9 +1040,9 @@ func (m *EditorManager) ReadTree(username string, read func(tree *config.Tree)) 
 //
 // This is a DISPLAY path (the web CLI-bar `show` verb) and it is not edit-authz
 // gated, so no secret MUST reach it. It serializes the tree here rather than
-// through the editor's DisplayContentAtPath, which answers the raw working text
-// when the configuration parses nowhere. That text is a file the web must not
-// publish. A session with no tree to mask gets nothing, which is the fail-closed
+// through the editor's DisplayContentAtPath, which answers the working text when
+// the configuration parses nowhere. Its secrets are then hidden by keyword alone,
+// which is not enough for the web. A session with no tree to mask gets nothing, which is the fail-closed
 // answer.
 func (m *EditorManager) ContentAtPath(username string, path []string) string {
 	m.mu.RLock()
@@ -954,8 +1061,8 @@ func (m *EditorManager) ContentAtPath(username string, path []string) string {
 	if tree == nil || m.schema == nil {
 		// Fail closed. Without a tree and a schema nothing decides which leaf
 		// holds a secret, so this path answers nothing. Editor.DisplayContentAtPath
-		// was the old answer, and its last branch returns e.workingContent with
-		// no mask at all (internal/component/cli/editor_mask.go). newEditor
+		// was the old answer, and its last branch finds secrets by keyword alone
+		// (internal/component/cli/editor_mask.go). newEditor
 		// substitutes an empty tree when the config does not parse, so only
 		// another editor implementation reaches this today. The guard does not
 		// rest on that.
@@ -1036,19 +1143,6 @@ func (m *EditorManager) Rollback(username, backupPath string) error {
 	defer us.mu.Unlock()
 
 	return us.editor.Rollback(backupPath)
-}
-
-// DiscardOtherSession discards another editing session's pending changes.
-func (m *EditorManager) DiscardOtherSession(username, sessionID string) error {
-	us, err := m.GetOrCreate(username)
-	if err != nil {
-		return err
-	}
-
-	us.mu.Lock()
-	defer us.mu.Unlock()
-
-	return us.editor.DiscardOtherSession(sessionID)
 }
 
 // ActiveSessions returns a summary of active web editing sessions.

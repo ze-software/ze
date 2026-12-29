@@ -767,6 +767,37 @@ before mutation or audit recording.
 An exact owner with no stored intent may return an empty detail. When an active
 editor is cached, the snapshot takes its user lock after releasing the manager
 lock, so it also serializes with that user's edits.
+
+Every discard of the browser runs `EditorManager.DiscardPending`. A discard that
+would take the changes of others answers a `contract.DiscardQuestion`, changes
+nothing and writes no audit row. The request with `Force` set confirms it.
+
+| Surface | The question | The confirmation |
+|---------|--------------|------------------|
+| Discard button | `discardQuestion` in `#diff-modal`, status 200, with `HX-Retarget` and `HX-Reswap` | the same POST with `force=true`, from the checkbox |
+| Graphical actions `discard`, `discard-path`, `discard-session` | the same overlay, with the form of the action in hidden fields. The page address does not change | the same POST with `force=true`. The answer also closes the overlay out of band, because it sits outside `#content-area` |
+| Terminal and `POST /cli` | text, whose fix is the exact command for the operator's position (`cli.FrameFix`): `top discard force <path>` below the root | that command |
+| The button without htmx | status 409 with the text and the command | the same POST with `force=true` |
+
+`webDiscardRequest` reads the keywords (`all`, `saved`, `session`, `force`)
+before it puts the position in front of a path. A discard that happened can
+leave a warning. The button shows it in the overlay (`discardWarning`) and
+`POST /cli` shows it in its pane, because their usual redirect would lose it.
+
+`discard saved all` removes a draft that nobody can read, so no diff of it
+exists, and `discardDiff` is not called. The row holds what `TakeDiscardAudit`
+answers, taken under the user's lock. After any other confirmed discard the same
+method answers what others lost, masked, and the row adds it to the user's own
+diff (`WithDiscardAudit`). The method is not in `contract.Editor`. An editor
+without it is refused before the draft goes, and the row of its other confirmed
+discards says that what others lost could not be listed (`takenNotListed`).
+The row of `discard session <id>` holds the session and what it lost, from the same
+method.
+<!-- source: internal/component/web/editor.go -- DiscardPending, discardSaved, discardAuditEditor, takenByDiscard -->
+<!-- source: internal/component/web/cli_terminal.go -- executeTerminalDiscard, webDiscardRequest, terminalAuditDetail -->
+<!-- source: internal/component/web/handler_config_commit.go -- writeDiscardQuestion, writeDiscardWarning, writeDiscardOverlay -->
+<!-- source: internal/component/web/component_discard_question.templ -- discardQuestion, discardWarning, discardModalClosed -->
+<!-- test: internal/component/web/discard_question_test.go TestWebDiscardAsksInModal, TestWebDiscardPrintsWhatToType, TestWebDiscardClearsUnreadableDraft, TestWebDiscardShowsItsWarning, TestWebDiscardSaysWhatItCannotList, TestWebDiscardOtherSessionTyped -->
 <!-- source: internal/component/cli/editor_pending_snapshot.go -- PendingDiscardChanges, readPendingDiscardChanges -->
 <!-- source: internal/component/web/editor.go -- discardDiff -->
 <!-- source: internal/component/cli/editor_pending_diff.go -- RenderPendingChanges -->
@@ -1028,8 +1059,9 @@ envelope and offers the browser content picker when a load needs local input. Co
 commit and discard call `Editor.ExecuteConfigCommand`, which uses the existing
 CLI model's command producers. This includes `show` sources and pipes, ordered
 leaf-list insertion, list-aware navigation, display options, session visibility
-and rollback. Commit and discard keep the web manager's daemon publication and
-confirmed-commit coordination. Operational commands use the authenticated
+and rollback. Commit and every form of discard, `discard session <id>` included,
+run through the web manager, which owns daemon publication, confirmed-commit
+coordination and the audit row. Operational commands use the authenticated
 caller's daemon dispatcher; no SSH connection is opened.
 
 Display and session controls follow the CLI model's Enter behavior. `clear`

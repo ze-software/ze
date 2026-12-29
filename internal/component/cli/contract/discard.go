@@ -12,7 +12,8 @@ import (
 )
 
 // The keywords after `discard`. No root node of the configuration has one of
-// these names, so none of them hides a path.
+// these names, so none of them hides a path that is typed at the root. Below it,
+// a node with one of these names is discarded by its path from the root.
 const (
 	discardAll     = "all"
 	discardSession = "session"

@@ -288,6 +288,29 @@ publishes your changes; `session discard` removes your pending intent. The
 ordinary configuration page continues to open committed content.
 <!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionOperation -->
 
+`session discard` is refused, and changes nothing, when it would take somebody
+else's change with it. You copied or renamed an entry, and a colleague, or
+another login of yours, changed a setting in the new one. The command cannot ask
+you, and has no `force`. The refusal lists their changes, with secrets masked,
+and gives one complete `request config artifact key delete` command for each file
+in the artifact that holds them: the change file of that user, the saved draft,
+or both, the draft last. Run the commands in that order, and then the same
+discard again. They remove more than the listed changes, and nobody is told:
+
+| File | What goes with it |
+|------|-------------------|
+| `file/active/<config>.change.<user>` | Every change of that user that is not saved |
+| `file/active/<config>.draft` | Every setting that any user saved in the draft |
+| Both | Also the saved deletes, renames and copies of that user |
+
+Download the artifact first if somebody can still need those changes. A change
+file that cannot be read stops the discard too, because nobody can tell what is
+in it. When your own change file cannot be read, every other session command is
+refused and names `session discard`, which drops what is in it and what you saved
+in artifact sessions.
+<!-- source: internal/component/config/cli/artifact_session.go -- artifactDiscardRefusal, artifactChangeFileRefusal -->
+<!-- test: internal/component/config/cli/artifact_session_discard_test.go TestArtifactSessionDiscardRefused, TestArtifactSessionOwnChangeFileUnreadable -->
+
 `request config artifact restore full artifact <id>` requests a complete device
 store recovery. An accepted response confirms that independent recovery bytes
 are retained; the running configuration remains in place through the response.
@@ -486,8 +509,9 @@ Each authenticated user gets an independent editor session with its own working 
 4. **Edit:** Click an entry name to see its full config. Edit leaf values through inline fields.
 5. **Review:** The commit bar at the bottom shows pending change count. Click "Review & Commit" to see a diff.
 6. **Commit:** Apply changes. Conflicts with other users are detected and reported.
-7. **Discard:** Click "Discard" to abandon your browser's pending changes. Separate SSH edits under the same username remain pending.
-<!-- source: internal/component/web/editor.go -- Discard -->
+7. **Discard:** Click "Discard" to abandon your browser's pending changes. Separate SSH edits under the same username remain pending. If somebody else changed settings in an entry that your rename or copy made, Ze asks first: a window lists what they would lose, and nothing is discarded until you tick **Discard these changes too** and press **Discard**. **Discard changes here** and **Discard session** ask in the same way.
+<!-- source: internal/component/web/component_discard_question.templ -- discardQuestion -->
+<!-- source: internal/component/web/editor.go -- DiscardPending -->
 <!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath -->
 
 ### Collections and Configuration Actions
@@ -517,7 +541,8 @@ pending-change counts. Accounts with edit permission can drop the changes of
 another session with **Discard session**, which runs
 `discard session <session-id>`; use Discard for your own changes. Discarding a
 session drops only that session's pending changes, and the account's other
-sessions keep theirs. An id that no session holds, and your own session, are
+sessions keep theirs. When others changed settings in an entry that the session
+made with a rename or copy, Ze asks first, because those go too. An id that no session holds, and your own session, are
 refused with the fix. **Display preferences** changes the shared editor's
 columns and diagnostic presentation for your account. These inspection and
 preference controls are available to read-only accounts.
@@ -703,7 +728,9 @@ both values, a secret masked.
 
 If the saved draft cannot be read, the editor still opens. It shows the committed
 configuration with the changes you have not saved, and you can go on editing. The
-notification bar says so, with the command that clears the draft. It gives the
+notification bar says so, with the editor command that clears the draft,
+`discard saved all`. Type it in the **CLI** page; it asks before it removes anything. The
+[editor guide](config-editor.md) says what it drops. The bar gives the
 number of a damaged line and never its text, which can hold a password.
 **Save draft**, **Discard** and a commit are refused until then. Once the draft can
 be read again, your saved changes come back. Until the draft changes, the page does
@@ -771,6 +798,9 @@ provides configuration editing without an operational command service.
 | `top <command>` | Run one command at the root; the position stays where it was unless that command moves it |
 | `commit now`, `commit confirmed <seconds>`, `commit accept`, `commit abort`, `commit verify` | Apply, confirm, revert or validate through the shared commit machinery; `commit` alone lists the accepted subcommands |
 | `discard [all\|<path>]` | Drop all candidate changes or only changes under the supplied path |
+| `discard session <session-id>` | Drop the changes of one other editing session, as `show sessions` lists it. To discard at a setting named `session`, type `top discard` and its full path |
+| `discard saved all` | Remove a saved draft that cannot be read, with what every user saved in it |
+| `discard force ...` | Confirm a discard that Ze stopped because others would lose changes. The refusal prints the exact command, `top` included when you are below the root |
 | `run <command>` | Run an operational command while keeping the configuration position |
 | `exit`, `configure` | Leave configuration mode or enter it; operational `exit` returns to the graphical editor |
 | `quit` | Return to the graphical editor |

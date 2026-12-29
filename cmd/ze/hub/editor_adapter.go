@@ -114,7 +114,12 @@ func (a *editorAdapter) DiscardOtherSession(sessionID string) error {
 func (a *editorAdapter) DiscardPending(request contract.DiscardRequest) (string, error) {
 	return a.ed.DiscardPending(request)
 }
-func (a *editorAdapter) Diff() string { return a.ed.Diff() }
+
+// TakeDiscardAudit is not in contract.Editor. The web package asks for it by
+// itself: without it the browser refuses `discard saved all`, and an audit row
+// cannot list what a confirmed discard took from other users.
+func (a *editorAdapter) TakeDiscardAudit() string { return a.ed.TakeDiscardAudit() }
+func (a *editorAdapter) Diff() string             { return a.ed.Diff() }
 func (a *editorAdapter) PendingReview(path []string) (string, error) {
 	return a.ed.PendingReview(path)
 }

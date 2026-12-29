@@ -680,7 +680,7 @@ conflict when nobody else committed.
 <!-- source: internal/component/cli/editor_commit.go -- memberOpStaleConflict, memberOpFix, insertSummary, memberOpConflicts, structuralOpUnderDiscard, committedPathOf -->
 <!-- source: internal/component/cli/conflicts_text.go -- ConflictsText, conflictFix, discardPathOf, unreadableFix, refusedStale -->
 <!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionConflicts -->
-<!-- source: internal/component/web/cli_terminal.go -- runWebDiscard, terminalCommitOutput -->
+<!-- source: internal/component/web/cli_terminal.go -- executeTerminalDiscard, terminalCommitOutput -->
 <!-- source: internal/component/web/editor.go -- EditorManager.DiscardPath -->
 <!-- source: internal/component/web/handler_config_commit.go -- handleCommitPost -->
 <!-- source: internal/component/config/change_file.go -- PendingChange.Summary -->
@@ -917,7 +917,7 @@ settings are gone. The audit log records who removed the draft, and the users th
 If your own pending changes cannot be read either, the draft is removed all the
 same, and a warning names `discard all`, which drops them. `discard saved all` is
 refused while the draft can be read, and when there is none.
-<!-- source: internal/component/cli/editor_discard_draft.go -- discardSaved, askSavedDiscard, showClearedDraft, TakeClearedDraft -->
+<!-- source: internal/component/cli/editor_discard_draft.go -- discardSaved, askSavedDiscard, showClearedDraft, TakeDiscardAudit -->
 <!-- source: internal/component/config/draft_record.go -- DescribeUnreadDraft -->
 <!-- source: internal/component/cli/model_commands_commit.go -- discardSavedDraft -->
 <!-- test: internal/component/cli/editor_discard_draft_test.go TestDraftUnreadable, TestDraftUnreadableWithChangeFile, TestDiscardForms -->

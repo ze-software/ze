@@ -23,17 +23,11 @@ func (e *Editor) DisplayCommandAtPath(input string, path []string) string {
 // stale field reaches a masked tree, rather than falling back to its own text.
 // Before that retry, one unknown field was enough to publish the file.
 //
-// A config that does not parse AT ALL still falls back to its raw text, in
-// DisplayContentAtPath below. The schema resolves no leaf there, so there is
-// nothing marked to mask, and the operator needs the offending line to repair
-// the file. TestModelContextHighlighting (model_render_test.go) is that
-// requirement.
-//
-// THAT TEXT CAN PUBLISH A SECRET. Editor.WorkingContent (editor.go) serializes
-// the tree, commitContent (editor_commands.go) writes it to disk, and no
-// serializer re-encodes $9$. A committed config therefore holds every
-// ze:sensitive value in the clear. The fallback runs only when the strict parse
-// AND the lenient retry both fail, which is the narrowest door left open.
+// A config that does not parse AT ALL still shows its text, in
+// DisplayContentAtPath below, because the operator needs the offending line to
+// repair the file. TestModelContextHighlighting (model_render_test.go) is that
+// requirement. No tree says where its secrets are, and a committed config holds
+// them in the clear, so config.MaskUnreadText hides them by their keywords.
 func (e *Editor) displayTreeOf(raw string) *config.Tree {
 	if e.schema == nil {
 		return nil
@@ -170,11 +164,10 @@ func secretChangeLine(leafPath string) string {
 // The clone is private to this call, so the in-place mask is safe and the
 // working tree keeps the real value for validation and persistence.
 //
-// An unparsed tree answers nothing rather than the raw working text, which is
-// the rule displayTreeOf states above.
-// unparsed is what an invalid tree answers, and the two views differ. The
-// active view falls back to the working text, so a broken config stays
-// repairable. The inactive view has nothing to show.
+// unparsed is what an invalid tree answers, and the two views differ. The active
+// view falls back to the working text with what can be a secret hidden
+// (config.MaskUnreadText), so a broken config stays repairable. The inactive view
+// has nothing to show.
 func (e *Editor) prunedContentAtPath(path []string, prune func(*config.Tree, *config.Schema), unparsed string) string {
 	if !e.treeValid || e.tree == nil || e.schema == nil {
 		return unparsed
@@ -312,7 +305,7 @@ func (e *Editor) displayContentAtPath(path []string, form config.Form) string {
 	if masked := e.displayTree(); masked != nil {
 		return e.serializeView(masked, path, form)
 	}
-	return e.workingContent
+	return config.MaskUnreadText(e.workingContent, e.schema)
 }
 
 // DisplayOriginalContentAtPath mirrors OriginalContentAtPath but masks every
@@ -330,7 +323,7 @@ func (e *Editor) displayOriginalContentAtPath(path []string, form config.Form) s
 		return e.serializeView(masked, path, form)
 	}
 	if len(path) == 0 {
-		return e.originalContent
+		return config.MaskUnreadText(e.originalContent, e.schema)
 	}
 	return ""
 }

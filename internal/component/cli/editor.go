@@ -95,7 +95,7 @@ type Editor struct {
 	loginsUnshown      error                                // Why the last save could not show what other logins of the account typed
 	draftProblem       error                                // Why the saved draft is not in the view (LoadDraft, checkDraftChanged)
 	draftClear         string                               // Command that clears an unreadable draft (SetDraftClearCommand)
-	clearedDraft       string                               // Audit text of a saved draft that nobody could read and this session removed (TakeClearedDraft)
+	discardAudit       string                               // Audit text of what the last discard took beyond this session's own changes (TakeDiscardAudit)
 	commands           *SessionCommands                     // Commands that a message names, nil for those of the configuration editor (SetSessionCommands)
 
 	// unknownLines holds the lines of originalContent that tree does not hold,
@@ -731,7 +731,7 @@ func (e *Editor) ContentAtPath(path []string) string {
 
 // activeContentAtPath returns config text showing only active nodes (inactive pruned).
 func (e *Editor) activeContentAtPath(path []string) string {
-	return e.prunedContentAtPath(path, config.PruneInactive, e.workingContent)
+	return e.prunedContentAtPath(path, config.PruneInactive, config.MaskUnreadText(e.workingContent, e.schema))
 }
 
 // inactiveContentAtPath returns config text showing only inactive nodes.

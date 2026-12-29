@@ -266,14 +266,15 @@ types at the old name afterward stays there.
 An editor refuses to open a configuration that does not exist, except one
 constructor: `NewIsolatedCreatingEditor` opens an isolated editor with an empty
 baseline. No caller outside the package uses it yet. Opening and editing write
-only the change file and the draft, whose names come from the configuration's
-name alone. The first commit creates the file, its active version and its one
+only the change file, the draft and the notice log of the account, whose names come
+from the configuration's name alone. The first commit creates the file, its active version and its one
 history entry. Changes that leave nothing, such as a leaf set and then deleted,
 do not create an empty file: the commit is refused.
 
 Such an editor remembers its baseline: whether the configuration existed when
-the operator last took it as the one to commit over. The commit checks this
-first, before it saves the draft, and again under the lock it writes with. If
+the operator last took it as the one to commit over. A commit first finishes an
+earlier commit of the account that did not end. It then checks the baseline, before
+it saves the draft, and again under the lock it writes with. If
 the file was created or removed since, the commit is refused with
 `ErrConfigCreated` or `ErrConfigRemoved`, even with force, and the candidate is
 kept. A session with nothing pending is not refused: it takes the file as it is,
@@ -289,12 +290,15 @@ the file too, when that commit left the session nothing pending. A path discard
 or a notice that leaves a change keeps the baseline.
 
 The check compares only whether the configuration exists. A file that was removed
-and created again is not refused by it: only the stale check of each changed leaf
-sees the difference.
+and created again is not refused by it. The stale check of each changed leaf sees
+the difference, and so does the digest that a deletion, or a setting added in a
+committed entry, carries: the commit then asks.
 
 The baseline is kept with the pending changes, because an idle editor is closed
 and a daemon restarts while the changes stay in the store. The change file says
-it with at most one line for each session:
+it with at most one line for each session. The record of the draft holds a copy for
+each session that saved something, and it is read only when the change file has no
+line for that session:
 
 | Line of the session | Its pending changes were made over |
 |---------------------|------------------------------------|
@@ -883,7 +887,15 @@ this build does not know do not refuse a discard.
 A confirmed discard writes one `# ze-overridden done` line for each change it takes,
 in its first write. From then on the change is pending for nobody, and "What a forced
 commit took" below says how its owner finishes it after a stop.
-<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, entriesLost, discardLosses, lossOf, takeDiscarded -->
+
+No diff of the session shows what it took from others, so the discard keeps that
+text, masked, for the audit row. The caller takes it once with `TakeDiscardAudit`. A
+question, a refusal and a failure leave no text.
+
+An artifact has no `force`. `session discard` there answers the same losses, with the
+commands that remove the files that hold them.
+<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, entriesLost, discardLosses, lossOf, takeDiscarded, takenAudit, WithDiscardAudit -->
+<!-- source: internal/component/config/cli/artifact_session.go -- artifactDiscardRefusal, artifactFileClear -->
 <!-- source: internal/component/cli/contract/discard.go -- ParseDiscard, DiscardQuestion -->
 <!-- source: internal/component/cli/editor_take_out.go -- writeDiscard, settleDraft -->
 <!-- test: internal/component/cli/editor_discard_question_test.go TestDiscardAsksForColleague, TestDiscardAsksNothing, TestDiscardFinishedLater, TestDiscardAsksWhenSourceWasDeleted, TestDiscardOfUnsavedMoveAsksNothing, TestDiscardWaitsForColleaguesCommit -->

@@ -80,7 +80,7 @@ func graphicalInspectionWords(r *http.Request) ([]string, bool, error) {
 		return []string{verbShow, "|", verbCompare, target, "|", "format", format}, true, err
 	case configWordSessions:
 		return []string{verbShow, configWordSessions}, true, nil
-	case "discard-session":
+	case graphicalDiscardSession:
 		session := r.FormValue("session")
 		if session == "" {
 			return nil, true, graphicalActionRefusal("Choose an editing session before discarding its changes.")

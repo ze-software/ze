@@ -397,8 +397,15 @@ configurations: the `bgp` block as resolved values (a value a peer inherits
 from its group shows on the peer, at `peer/<name>/...`), every other root as
 written (`~ bus/hub/client/edge-01/address: 10.0.0.1 -> 10.0.0.2`), and the
 order of every `ordered-by user` list. A changed secret is listed with
-`/* SECRET-DATA */` on both sides.
-<!-- source: internal/component/config/infra/diff.go -- DiffConfigs -->
+`/* SECRET-DATA */` on both sides. The text of a configuration template is shown
+with each secret in it masked. When a secret in it changed and the two masked
+texts do not show it, the line ends with ` (secret changed)` and the JSON entry
+has `"secret-changed": true`.
+<!-- source: internal/component/config/infra/diff.go -- DiffConfigs, maskDiffTemplates -->
+
+`ze config dump` keeps a `$9$` secret inside a template and masks a password hash
+or a clear secret there. With `--strip-private` it masks all of them.
+<!-- source: internal/component/config/cli/cmd_dump.go -- resolveDumpBytes -->
 
 `show config diff` and `show config supplied diff` answer one document of three
 keyed sets, `added`, `removed` and `changed`, which `| json` and `| yaml` print
@@ -657,7 +664,7 @@ also takes `artifact <id> name <config>`.
 | `request config artifact session set`, `request config artifact session activate`, `request config artifact session deactivate`, `request config artifact session delete`, with `text <transfer>` | Apply one statement that starts with the same word |
 | `request config artifact session replace`, `request config artifact session merge`, with `text <transfer>` | Load a complete text in place of the candidate, or into it |
 | `request config artifact session save` | Save the pending changes into the shared draft |
-| `request config artifact session discard` | Drop the edits of your account only |
+| `request config artifact session discard` | Drop your pending edits. When a copy or a rename of yours made an entry that somebody else changed, the discard is refused and names the commands to run first ([what they remove](web-interface.md#offline-backup-workspace)) |
 | `request config artifact session commit [force]` | Validate and publish. A conflict or a validation warning is refused, and `force` accepts both |
 <!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionOperation -->
 
@@ -1807,6 +1814,7 @@ two you are reading.
 | `last-resync` | Delivery method of the last configuration change applied in this daemon run: `none`, `diff`, or `full-replay` |
 | `relay-grant` | `granted` when the configuration the device runs lets its hub run commands on it, `not-granted` when it does not. A daemon that started unmanaged says `not-granted`. `no-daemon` when no daemon answered |
 | `relay-profile` | The authorization profile that limits those commands (`relay-profile` in the `client` block), or `none`. `no-daemon` when no daemon answered |
+| `relay-held` | How many commands of the hub were ended and have not stopped, `0` to `4`. Each keeps one of the four places for commands of the hub until it stops. `no-daemon` when no daemon answered |
 
 The command refuses, and prints no status, when the store cannot be opened or
 one of the keys above cannot be read: `ze show data check` says why. It also
@@ -1901,7 +1909,7 @@ The answer carries every field of the list row, and:
 | `unchecked-plugins` | The external plugins whose sections the hub could not check when it took the copy |
 | `diff-available` | `true` when the hub compared the two configurations |
 | `change-count` | The number of changes, absent when the diff is not available |
-| `changes` | Each change from the hub's configuration to the client's: `path`, `change` (`added`, `removed` or `changed`), `old` and `new`. A value under a secret leaf is shown masked |
+| `changes` | Each change from the hub's configuration to the client's: `path`, `change` (`added`, `removed` or `changed`), `old` and `new`. A value under a secret leaf is shown masked, and so is each secret inside a template. `secret-changed` is `true` when a secret inside a template changed and the two masked texts do not show it |
 | `diff-unavailable` | Why the diff is not available, and the command that fixes it, when it is not |
 | `revert-void` | When `revert` is `void`: the hash of the configuration the decision was taken on, the one the hub serves now, and, last, the revert to run again |
 

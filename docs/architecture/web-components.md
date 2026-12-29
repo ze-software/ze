@@ -167,6 +167,7 @@ component_list_table.templ       -- listTable, pendingMarker
 component_commit_bar.templ       -- commitBar: change count, Review and Discard
 component_error_panel.templ      -- errorPanel: collapsible panel with the error list
 component_diff_modal.templ       -- diffModal (closed), diffModalOpen (with content)
+component_discard_question.templ -- discardQuestion: a discard that asks, discardWarning
 component_oob_response.templ     -- oobResponse, fullContent, mainSplit
 component_oob_save.templ         -- oobSaveOK: OOB commit bar after a save
 component_oob_error.templ        -- oobError, errorItem
@@ -396,7 +397,8 @@ from the CLI option catalog and stay with the user's editor.
 and **Discard changes here** drops only pending changes under the selected path.
 Both act on the candidate; committed configuration stays unchanged. A selected
 discard retains unrelated edits, and its audit records only the changes it
-dropped. When a discard removes a newly created entry, the response navigates to
+dropped. A discard that would take a change of somebody else opens the discard window
+with what they would lose, and goes on once its checkbox is ticked. When a discard removes a newly created entry, the response navigates to
 the surviving parent collection rather than leaving stale entry controls.
 Neither selected action operates at the configuration root. Whole-list deletion
 does not make the collection an activation target.

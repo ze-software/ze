@@ -134,7 +134,71 @@ func (e *Editor) askDiscard(guard storage.WriteGuard, files *resumeFiles, run di
 	if !run.request.Force {
 		return nil, e.discardQuestion(run, lost, losses)
 	}
+	e.discardAudit = e.takenAudit(losses)
 	return e.discardLines(losses)
+}
+
+// takenAudit says for the audit log whose changes a confirmed discard takes, and
+// lists them masked. It names every account, the one that acts included, because
+// a row is read by somebody else.
+func (e *Editor) takenAudit(losses []discardLoss) string {
+	var detail textbuf.Buffer
+	for i := range losses {
+		if detail.Len() != 0 {
+			detail.Byte('\n')
+		}
+		if changes := losses[i].changes(); len(changes) != 0 {
+			detail.Str("also discarded, of ").Str(losses[i].user).Str(":\n").Str(e.listLosses(changes))
+			if losses[i].unread != nil {
+				detail.Byte('\n')
+			}
+		}
+		if losses[i].unread != nil {
+			detail.Str(losses[i].file).Str(" could not be read, so what ").Str(losses[i].user).
+				Str(" had there is not listed")
+		}
+	}
+	return detail.String()
+}
+
+// listLosses writes each of changes once, masked, one on a line.
+func (e *Editor) listLosses(changes []fileChange) string {
+	pending := eachChangeOnce(e.pendingOf(changes))
+	config.SortPendingChanges(pending)
+	return strings.TrimSuffix(e.listChanges(pending), "\n")
+}
+
+// changesOfSession answers what session has pending in files, saved or not.
+func (e *Editor) changesOfSession(files *resumeFiles, session string) []fileChange {
+	user := sessionUser(session)
+	filed := e.changesOf(files.tree, files.meta, files.ops, user)
+	held := e.changesOf(files.saved.tree, files.saved.meta, files.saved.record.Held, user)
+	return slices.DeleteFunc(slices.Concat(filed, missingChanges(held, filed)), func(change fileChange) bool {
+		return change.owner() != session
+	})
+}
+
+// sessionAudit is the detail of the audit row of `discard session`. dropped lists
+// what the session lost. It is empty when a commit had already applied it all.
+func sessionAudit(session, dropped string) string {
+	var detail textbuf.Buffer
+	if dropped == "" {
+		return detail.Str("discarded session ").Str(session).Str(", which had no change left to drop").String()
+	}
+	return detail.Str("discarded the pending changes of session ").Str(session).Str(":\n").Str(dropped).String()
+}
+
+// WithDiscardAudit answers the detail of the audit row of a discard: own, which
+// the session that acts dropped, and then taken, the answer of TakeDiscardAudit.
+func WithDiscardAudit(own, taken string) string {
+	if own == "" {
+		return taken
+	}
+	if taken == "" {
+		return own
+	}
+	var detail textbuf.Buffer
+	return detail.Str(strings.TrimSuffix(own, "\n")).Byte('\n').Str(taken).String()
 }
 
 // lostNames answers the names that the discard takes away in view.
@@ -542,9 +606,7 @@ func (e *Editor) discardQuestion(run discardRun, lost goneNames, losses []discar
 			User: losses[i].user, InChangeFile: len(losses[i].filed) != 0, InDraft: len(losses[i].held) != 0,
 		}
 		if changes := losses[i].changes(); len(changes) != 0 {
-			pending := eachChangeOnce(e.pendingOf(changes))
-			config.SortPendingChanges(pending)
-			answer.Changes = e.listChanges(pending)
+			answer.Changes = e.listLosses(changes) + "\n"
 			known = append(known, losses[i])
 		}
 		if losses[i].unread != nil {

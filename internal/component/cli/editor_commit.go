@@ -582,18 +582,24 @@ func (e *Editor) cleanupCommittedSession() error {
 // happened all the same, and the next command of the owner finishes it.
 //
 // A request with Saved removes a saved draft that nobody can read (discardSaved).
-// It asks too, and what TakeClearedDraft then answers is for the audit log.
+// What TakeDiscardAudit then answers is for the audit log.
 func (e *Editor) DiscardPending(request contract.DiscardRequest) (warning string, err error) {
 	if e.session == nil {
 		return "", errNoSessionSet
 	}
-	if request.Saved {
-		return e.discardSaved(request)
+	e.discardAudit = ""
+	switch {
+	case request.Saved:
+		warning, err = e.discardSaved(request)
+	case request.Session != "":
+		warning, err = e.discardOther(request)
+	default:
+		warning, err = e.discardOwn(request)
 	}
-	if request.Session != "" {
-		return e.discardOther(request)
+	if err != nil {
+		e.discardAudit = "" // A row is only for a discard that is reported as done.
 	}
-	return e.discardOwn(request)
+	return warning, err
 }
 
 // DiscardSessionPath is DiscardPending for this session's changes at or under
@@ -1064,6 +1070,7 @@ func (e *Editor) discardOther(request contract.DiscardRequest) (warning string, 
 		if err := e.cleanupSessionFiles(guard, sessionID); err != nil {
 			return "", fmt.Errorf("discard session %s: %w", sessionID, err)
 		}
+		e.discardAudit = sessionAudit(sessionID, "")
 		return "", e.reloadSessionView(guard)
 	default:
 		panic("BUG: unknown state of a commit note")
@@ -1072,6 +1079,7 @@ func (e *Editor) discardOther(request contract.DiscardRequest) (warning string, 
 		return "", errDiscardUnknownSession(sessionID)
 	}
 	run := newDiscardRun(request, &files, sessionID)
+	dropped := e.listLosses(e.changesOfSession(&files, sessionID))
 	taken, err := e.takeOutSession(&files, sessionID)
 	if err != nil {
 		return "", fmt.Errorf("discard session %s: %w", sessionID, err)
@@ -1087,6 +1095,7 @@ func (e *Editor) discardOther(request contract.DiscardRequest) (warning string, 
 	if err != nil {
 		return "", fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
+	e.discardAudit = WithDiscardAudit(sessionAudit(sessionID, dropped), e.discardAudit)
 	return warning, e.reloadSessionView(guard)
 }
 

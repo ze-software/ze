@@ -65,7 +65,9 @@ process-wide producer. An unavailable schema still masks assignments closed.
 **Map-shaped data is masked by leaf NAME.** `SecretKeys` answers that set from
 the same predicate. The BGP resolver flattens group and peer inheritance, so a
 path in the resolved map addresses no schema node. The config dump and the
-config diff both read a name there.
+config diff both read a name there. The text of a template is the exception:
+`VisitTemplateSources` finds the leaf by its schema path, because an ordinary
+leaf can have the same name.
 
 **What a command echoes back is masked by PATH.** `DisplayValueAtPath` answers
 the text a command may print for the value the operator supplied, and
@@ -111,10 +113,21 @@ found.
 
 | Surface | `$9$` text | Hash, clear value |
 |---------|------------|-------------------|
-| `MaskSecrets`, `MaskSecretsInPlace`, `DisplayValueAtPath` | hidden | hidden |
-| `MaskBcrypt` (config dump), `EncodeSecrets`, `SecretValueAtPath` (gNMI) | kept | hidden |
+| `MaskSecrets` (the support bundle too), `MaskSecretsInPlace`, `DisplayValueAtPath` | hidden | hidden |
+| `MaskTemplateValue` (`show config running`), `MaskTemplatePair` (a config diff, `show fleet divergence`) | hidden | hidden |
+| `MaskBcrypt` with `DisplayEncode` (`ze config dump`), `EncodeSecrets`, `SecretValueAtPath` (gNMI) | kept | hidden |
+| `MaskBcrypt` with `DisplayStrip` (`ze config dump --strip-private`) | hidden | hidden |
 | A refusal, and the record of a command | the whole text is hidden | the whole text is hidden |
 | `Serialize`, `SerializeSet`, `SerializeSetWithMeta` | kept | kept: they write the stored text |
+
+**A configuration that does not parse is masked by its keywords.** The editor and
+`ze config show` print its text, because the operator needs the damaged line to
+repair it. No tree says where a value ends, and the damage can be in the value: a
+password that holds a semicolon. So `MaskUnreadText` hides everything after a
+keyword that can name a secret, up to the end of the line, and further when the
+value opens a quote that the line does not close. It can hide a setting that is no
+secret. A secret after a misspelled keyword is shown. The line numbers stay.
+<!-- source: internal/component/config/mask_unread_text.go -- MaskUnreadText -->
 
 `ChangedSecretPaths` reports a template when a secret in it changed and the
 display hides the change. `RejectMaskedEdit` is the commit guard: it asks
@@ -123,13 +136,24 @@ a template that holds a placeholder and names its line. The session commit, the
 commit of the working text, the delta commit that REST, gRPC and gNMI use, and
 the two validators ask it. A load asks `RejectMaskedSecretLeaves` only.
 
+A config diff compares the stored texts and masks them after that. When a
+secret changed and the two masked texts do not show it,
+`DiffPair.SecretChanged` says so.
+
+The dump and the diff show the top-level `bgp` block resolved, so its paths are
+not the paths of the schema and no template would be found there. The schema
+build refuses a `ze:config-template` leaf below that block. One below the `bgp`
+block of a network instance is accepted, because that block is shown as written.
+
 The report of an override (an environment variable or an option for a
 configuration path) asks `isSecretSchemaNode`, which reads `leafHidesLine` for
 the node and for every leaf below it. It hides the whole value, as the record of
 a command does (`docs/architecture/config/environment.md`, "Values that can hold
 a secret").
 <!-- source: internal/component/config/config_path_override.go -- isSecretSchemaNode -->
-<!-- source: internal/component/config/template_mask.go -- MaskTemplateSource, MaskTemplateSources, RejectMaskedTemplateSources, templateSecretChanged -->
+<!-- source: internal/component/config/template_mask.go -- MaskTemplateSource, MaskTemplateSources, VisitTemplateSources, MaskTemplateValue, MaskTemplatePair, RejectMaskedTemplateSources, templateSecretChanged -->
+<!-- source: internal/component/config/yang_schema.go -- yangToNodeOfAnyOS -->
+<!-- source: internal/component/config/diff.go -- DiffPair -->
 <!-- source: internal/component/config/mask.go -- RejectMaskedEdit, leafHidesLine, ChangedSecretPaths -->
 <!-- source: internal/component/config/secret_text.go -- EncodeSecrets, encodedForPrint, SecretValueAtPath -->
 <!-- source: internal/component/cli/editor_delta.go -- prepareDeltaCommit -->

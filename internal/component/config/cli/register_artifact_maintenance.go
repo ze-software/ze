@@ -38,4 +38,20 @@ func init() {
 		"request config artifact session activate", "request config artifact session deactivate", "request config artifact session delete",
 		"request config artifact session replace", "request config artifact session merge", "request config artifact session save",
 		"request config artifact session discard", "request config artifact session commit"}, command.ShapeDoc)
+	const (
+		discardTakes = "discarding all your changes takes away the entry <entry>, in which <user> changed settings, so nothing was discarded"
+		discardAgain = "This command cannot ask you. The refusal lists the changes that would be lost, and one command for each file " +
+			"that holds them. Run its commands in their order, and then the same discard again. Nobody is told what they remove."
+	)
+	command.RegisterFailures([]string{"request config artifact session discard"},
+		command.CommandFailure{
+			Message: discardTakes,
+			Why:     "The change is not saved, or the change file of that user cannot be read. " + discardAgain,
+			Fix:     "ze request config artifact key delete artifact <artifact> key file/active/<name>.change.<user>",
+		},
+		command.CommandFailure{
+			Message: discardTakes,
+			Why:     "The change is in the saved draft, which holds the saved settings of every user. " + discardAgain,
+			Fix:     "ze request config artifact key delete artifact <artifact> key file/active/<name>.draft",
+		})
 }

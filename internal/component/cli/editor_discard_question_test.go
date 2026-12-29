@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -211,7 +212,21 @@ func TestDiscardSessionAsks(t *testing.T) {
 	assert.Contains(t, question.Command, "discard force session ")
 	require.Len(t, question.Lost, 2)
 
-	discardConfirmed(t, bob, question)
+	recorder, err := audit.NewMemory(100)
+	require.NoError(t, err)
+	m, err := NewModel(bob, FilesystemAuthorityOperatorLocal)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	m.SetAuditRecorder(recorder, audit.SSH, overriddenOther, "192.0.2.10:2222")
+	_, err = m.dispatchCommand(question.Command)
+	require.NoError(t, err)
+	rows := recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard})
+	require.Len(t, rows, 1)
+	detail := rows[0].Detail
+	assert.Contains(t, detail, "discarded the pending changes of session "+session+":\n")
+	assert.Contains(t, detail, "to interface dummy moved")
+	assert.Contains(t, detail, "also discarded, of marie:\n+ interface dummy moved mtu 1500")
+	assert.Contains(t, detail, "also discarded, of "+overriddenOther+":\n")
 	assert.Len(t, c.notices(t, overriddenOwner), 1)
 	assert.Len(t, c.notices(t, overriddenOther), 1)
 	for _, ed := range []*Editor{c.thomas, c.marie, bob} {
@@ -310,6 +325,65 @@ func TestDiscardListsChangesMasked(t *testing.T) {
 		assert.NotContains(t, question.Error(), key)
 		assert.NotContains(t, question.Lost[0].Changes, key)
 	}
+	assert.Empty(t, c.thomas.TakeDiscardAudit(), "nothing was taken yet")
+
+	_, err := c.thomas.DiscardPending(question.Request.Forced())
+	require.NoError(t, err)
+	taken := c.thomas.TakeDiscardAudit()
+	assert.Equal(t, "also discarded, of marie:\n+ bgp peer peer2 connection md5 password "+config.SecretDataPlaceholder, taken)
+	assert.Empty(t, c.thomas.TakeDiscardAudit(), "once")
+}
+
+// TestDiscardLeavesColleaguesScreen confirms a discard while marie, who saved her
+// setting, has the configuration on her screen.
+//
+// VALIDATES: her next look at the draft tells her, and draws the configuration
+// without the setting that went.
+// PREVENTS: a screen that still shows a value nobody has pending.
+func TestDiscardLeavesColleaguesScreen(t *testing.T) {
+	c := discardStart(t, "rename")
+	c.marie = c.login(t, overriddenOwner, 2)
+	m, err := NewModel(c.marie, FilesystemAuthorityOperatorLocal)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	m.showConfigContent()
+	for _, command := range []string{"set interface dummy moved mtu 1500", "save"} {
+		result, err := m.dispatchCommand(command)
+		require.NoError(t, err)
+		next, _ := m.handleCommandResult(commandResultMsg{result: result})
+		shown, isModel := next.(Model)
+		require.True(t, isModel)
+		m = shown
+	}
+	m.showConfigContent() // The answer of the save stays on the screen until then.
+	require.Contains(t, m.ViewportContent(), "1500")
+
+	_, err = c.thomas.DiscardPending(discardMoved.Forced())
+	require.NoError(t, err)
+	next, _ := m.handleDraftPoll()
+	told, isModel := next.(Model)
+	require.True(t, isModel)
+	assert.Contains(t, told.StatusMessage(), "was discarded by thomas")
+	assert.NotContains(t, c.marie.WorkingContent(), "1500")
+	assert.NotContains(t, told.ViewportContent(), "1500")
+}
+
+// TestDiscardAuditIsOfTheLastDiscard discards twice, and asks for the audit text
+// only after the second one, as a caller does that records nothing for the first.
+//
+// VALIDATES: the text is of the last discard, which took nothing from others.
+// PREVENTS: an audit row that blames a discard for what an earlier one took.
+func TestDiscardAuditIsOfTheLastDiscard(t *testing.T) {
+	c := discardStart(t, "rename")
+	c.marie = c.login(t, overriddenOwner, 2)
+	draftRebuildSet(t, c.marie, "moved", "mtu", "1500")
+	_, err := c.thomas.DiscardPending(discardMoved.Forced())
+	require.NoError(t, err)
+
+	draftRebuildSet(t, c.thomas, "sibling", "mtu", "1350")
+	_, err = c.thomas.DiscardPending(contract.DiscardRequest{})
+	require.NoError(t, err)
+	assert.Empty(t, c.thomas.TakeDiscardAudit())
 }
 
 // TestDiscardFinishedLater fails one write of a confirmed discard, and then lets
@@ -390,7 +464,21 @@ func TestDiscardCommandAsks(t *testing.T) {
 	result, err := m.dispatchCommand(question.Command)
 	require.NoError(t, err)
 	assert.Equal(t, "Discarded: interface dummy moved", result.statusMessage)
-	assert.Len(t, recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard}), 1)
+	rows := recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard})
+	require.Len(t, rows, 1)
+	assert.Contains(t, rows[0].Detail, "also discarded, of marie:\n+ interface dummy moved mtu 1500",
+		"the row says what the discard took from her")
+
+	draftRebuildSet(t, c.thomas, "sibling", "mtu", "1350")
+	_, err = m.dispatchCommand("discard all")
+	require.NoError(t, err)
+	rows = recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard})
+	require.Len(t, rows, 2)
+	named := 0
+	for _, row := range rows {
+		named += strings.Count(row.Detail, "marie")
+	}
+	assert.Equal(t, 1, named, "the next row does not name her again")
 }
 
 // TestDiscardCommandWarns confirms a discard whose colleague cannot be told.

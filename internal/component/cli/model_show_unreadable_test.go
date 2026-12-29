@@ -325,6 +325,45 @@ func TestShowUnparsedStaysVisible(t *testing.T) {
 	}
 }
 
+// TestShowUnparsedHidesSecrets shows, by every route, a configuration that no
+// parse accepts and that holds a key.
+//
+// VALIDATES: the damaged line stays on the screen and the key does not.
+// PREVENTS: a broken configuration that puts every secret of the file on the
+// screen.
+func TestShowUnparsedHidesSecrets(t *testing.T) {
+	const broken = "bgp {\n\trouter-id 1.2.3.4\n\tnot-a-real-leaf 1\n\tpeer peer1 { connection { md5 { password " +
+		showStoredKey + "; } } }\n}\n"
+	masked := func(t *testing.T, text string) {
+		t.Helper()
+		assert.Contains(t, text, "not-a-real-leaf 1")
+		assert.Contains(t, text, config.SecretDataPlaceholder)
+		assert.NotContains(t, text, showStoredKey)
+	}
+
+	committed := showCommittedModel(t, broken)
+	shown, err := committed.cmdShowDisplayWithSource(fmtTree, "", srcConfirmed)
+	require.NoError(t, err)
+	masked(t, shown.configView.content)
+	compared, err := committed.cmdShowDisplay(fmtTree, srcConfirmed)
+	require.NoError(t, err)
+	masked(t, compared.configView.originalContent)
+
+	rollback, err := showRollbackModel(t, broken).cmdShowDisplay(fmtTree, "rollback 1")
+	require.NoError(t, err)
+	masked(t, rollback.configView.originalContent)
+
+	path := filepath.Join(t.TempDir(), "broken.conf")
+	require.NoError(t, os.WriteFile(path, []byte(broken), 0o600))
+	ed, err := NewLooseFileEditor(nil, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, ed.Close()) })
+	masked(t, ed.DisplayContentAtPath(nil))
+	masked(t, ed.DisplayOriginalContentAtPath(nil))
+	masked(t, ed.activeContentAtPath(nil))
+	assert.Contains(t, ed.WorkingContent(), showStoredKey, "what is written keeps the key")
+}
+
 // TestCompareWithUserOverRefusedValue compares with the changes of one user
 // taken out, while the candidate holds a value that no parser accepts.
 //

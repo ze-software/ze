@@ -710,7 +710,8 @@ func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
 	m.searchCache = "" // tree changed, invalidate cached set-view
 	// The row names what the discard dropped: a path discard keeps the
 	// changes outside its path, and those MUST NOT read as discarded.
-	m.recordConfigDiscard(audit.DroppedDiff(before, m.editor.Diff()))
+	dropped := audit.DroppedDiff(before, m.editor.Diff())
+	m.recordConfigDiscard(WithDiscardAudit(dropped, m.editor.TakeDiscardAudit()))
 
 	msg := "Session changes discarded"
 	if len(request.Path) > 0 {
@@ -728,7 +729,7 @@ func (m *Model) discardSavedDraft(request contract.DiscardRequest) (commandResul
 		return commandResult{}, err
 	}
 	m.searchCache = "" // tree changed, invalidate cached set-view
-	m.recordConfigDiscard(m.editor.TakeClearedDraft())
+	m.recordConfigDiscard(m.editor.TakeDiscardAudit())
 	return discardResult("Saved draft removed", warning), nil
 }
 

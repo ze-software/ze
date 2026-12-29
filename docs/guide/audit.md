@@ -32,7 +32,7 @@ when the handler refuses it. In every case, `detail` holds only the redacted
 command line (never the response body), with credential values, `content`
 payloads, and any private-key PEM blocks replaced by `<redacted>`.
 
-A discard record's `detail` lists only the changes that discard dropped. `discard <path>` keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line (two peers both changed to the same hold time, say) and `discard <path>` drops one of them, the SSH record can also name the line you kept. The web records are exact. A whole discard run with nothing pending still writes a record, with an empty `detail`, on every surface, so the trail shows every discard an operator ran. A rollback record's `detail` is the rollback itself (the command in the web terminal, `rollback <backup>` in the SSH editor), a download record's is the file name, and an upload record's is `uploaded configuration`.
+A discard record's `detail` lists only the changes that discard dropped. When a confirmed discard (`discard force`, or the checkbox in the web editor) also took changes of other users, the record then names each of them after `also discarded, of` and lists what they lost, with secrets masked. The record of `discard session <session-id>` names that session and lists what it lost. `discard <path>` keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line (two peers both changed to the same hold time, say) and `discard <path>` drops one of them, the SSH record can also name the line you kept. The web records are exact. A whole discard run with nothing pending still writes a record, with an empty `detail`, on every surface, so the trail shows every discard an operator ran. A rollback record's `detail` is the rollback itself (the command in the web terminal, `rollback <backup>` in the SSH editor), a download record's is the file name, and an upload record's is `uploaded configuration`.
 
 Before a whole web discard, Ze opens the user's saved changes to prepare its
 audit detail, including after idle eviction. If that open fails, discard stops
@@ -44,8 +44,9 @@ that user.
 <!-- source: internal/component/web/handler_config_commit.go -- Discard button and commit audit recording -->
 <!-- source: internal/component/web/handler_config_transfer.go -- config-download and config-upload audit recording -->
 <!-- source: internal/core/audit/dropped.go -- DroppedDiff -->
+<!-- source: internal/component/cli/editor_discard_question.go -- takenAudit, WithDiscardAudit -->
 <!-- source: internal/component/cli/model_commands_commit.go -- cmdDiscardSession, cmdRollback -->
-<!-- source: internal/component/web/cli_terminal.go -- terminalAuditContext, terminalAuditSucceeded, runWebDiscard -->
+<!-- source: internal/component/web/cli_terminal.go -- terminalAuditContext, terminalAuditSucceeded, executeTerminalDiscard -->
 <!-- source: internal/component/web/cli_commit_audit_paths_test.go -- TestBrowserCommandCommitAudit -->
 <!-- source: internal/component/web/cli.go -- HandleCLICommandWithAuthorizerAndAudit, dispatchCLICommand, discardAuditDetail -->
 <!-- source: internal/component/api/rest/server.go -- REST config and auth-fail audit recording -->

@@ -423,15 +423,12 @@ func dispatchCLICommand(w http.ResponseWriter, r *http.Request, cmd cliCommand, 
 		defer result.completion.TransportComplete()
 	}
 	if terminalAuditSucceeded(cmd, result) {
-		if cmd.Verb == verbDiscard {
-			var err *opererr.Error
-			detail, err = discardAuditDetail(mgr, username, detail)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
+		dropped, refusal := terminalAuditDetail(mgr, username, cmd, result, detail)
+		if refusal != nil {
+			http.Error(w, refusal.Error(), http.StatusInternalServerError)
+			return
 		}
-		recordWebAudit(recorder, r, username, action, detail)
+		recordWebAudit(recorder, r, username, action, dropped)
 	}
 	if terminalCommandFailed(result.output) {
 		writeCLINotification(w, renderer, result.output, "error")
@@ -459,8 +456,10 @@ func dispatchCLICommand(w http.ResponseWriter, r *http.Request, cmd cliCommand, 
 			htmxRedirect(w, r, buildConfigEditURL(result.path))
 			return
 		case verbDiscard:
-			// `discard session <id>` answers in the pane, as a display does.
-			if !discardsOtherSession(base) {
+			// `discard session <id>` answers in the pane, as a display does. So
+			// does a discard with a warning, which a redirect would lose.
+			ownOnly := result.discarded && !result.otherSession
+			if ownOnly && result.warning == "" {
 				htmxRedirect(w, r, configEditPath)
 				return
 			}

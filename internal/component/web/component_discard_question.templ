@@ -1,0 +1,57 @@
+// Design: docs/architecture/web-interface.md -- web interface component
+
+package web
+
+// discardQuestion is the review overlay with the question of a discard that
+// would take the changes of others. The checkbox is the confirmation: without
+// it the browser does not send the form. Action is empty for the Discard button,
+// and else names the graphical action to send again.
+templ discardQuestion(v discardQuestionData) {
+	<div id="diff-modal" class="diff-modal open">
+		<div class="diff-title">Confirm discard</div>
+		<pre class="diff-content">{ v.Text }</pre>
+		if v.Action == "" {
+			<form hx-post={ pageAddress(ctx, "/config/discard") } hx-swap="none">
+				@discardConfirm()
+			</form>
+		} else {
+			<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+				<input type="hidden" name="action" value={ v.Action }>
+				<input type="hidden" name="path" value={ v.Path }>
+				<input type="hidden" name="session" value={ v.Session }>
+				@discardConfirm()
+			</form>
+		}
+	</div>
+}
+
+// discardConfirm is the checkbox and the buttons of both forms.
+templ discardConfirm() {
+	<label>
+		<input type="checkbox" id="discard-confirm" name="force" value="true" required>
+		Discard these changes too
+	</label>
+	<div class="diff-actions">
+		<button class="commit-btn" id="discard-confirm-submit" type="submit">Discard</button>
+		<button class="commit-discard-btn" id="discard-confirm-cancel" type="button" hx-get={ pageAddress(ctx, "/config/diff-close") } hx-target="#diff-modal" hx-swap="outerHTML">Cancel</button>
+	</div>
+}
+
+// discardWarning is the review overlay after a discard that happened and could
+// not finish everything. The page behind it still shows the old candidate, so
+// its one way out opens a fresh page.
+templ discardWarning(v discardWarningData) {
+	<div id="diff-modal" class="diff-modal open">
+		<div class="diff-title">Changes discarded, with a warning</div>
+		<pre class="diff-content">{ v.Warning }</pre>
+		<div class="diff-actions">
+			<a class="commit-btn" id="discard-warning-continue" href={ pageAddress(ctx, v.Target) }>Continue</a>
+		</div>
+	</div>
+}
+
+// discardModalClosed closes the overlay from the answer of a graphical discard,
+// which swaps the content area and leaves the overlay outside it.
+templ discardModalClosed() {
+	<div id="diff-modal" class="diff-modal" hx-swap-oob="outerHTML"></div>
+}

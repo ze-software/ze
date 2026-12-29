@@ -154,8 +154,8 @@ func showConfigTo(out, errOut io.Writer, args []string) int {
 }
 
 // sourceEditorAnswer is the source display shared by local files and supplied
-// bytes. A whole source that cannot parse is returned verbatim for repair; a
-// parsed source is masked, and a missing subtree is never the whole source.
+// bytes. A whole source that cannot parse is returned as its text for repair, with
+// what can be a secret hidden (config.MaskUnreadText); a parsed source is masked, and a missing subtree is never the whole source.
 func sourceEditorAnswer(ed *editor.Editor, name string, path []string) command.LocalAnswer {
 	whole := ed.DisplayTreeAtPath(nil)
 	if whole == nil {

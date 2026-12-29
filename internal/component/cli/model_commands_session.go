@@ -187,9 +187,9 @@ func (m *Model) cmdShowSessions() (commandResult, error) {
 // `session`: it drops another session's pending changes and keeps every other
 // session's, the other sessions of its account included. It closes no
 // connection. The editor refuses this session's own id and an id no session
-// holds (Editor.DiscardOtherSession), so the web editor, which runs this same
-// command, gets the same refusals. Who may run it is the profile's `edit`
-// section under the discard permission (ConfigPermission).
+// holds (Editor.DiscardPending), so the web editor, which calls it too, gets the
+// same refusals. Who may run it is the profile's `edit` section under the discard
+// permission (ConfigPermission).
 func (m *Model) cmdDiscardOtherSession(args []string) (commandResult, error) {
 	request, err := contract.ParseDiscard(slices.Concat([]string{cmdSession}, args))
 	if err != nil {
@@ -204,6 +204,7 @@ func (m *Model) discardOtherSession(request contract.DiscardRequest) (commandRes
 		return commandResult{}, err
 	}
 	m.searchCache = "" // The entries that went show in this session too.
+	m.recordConfigDiscard(m.editor.TakeDiscardAudit())
 	var status textbuf.Buffer
 	status.Str("Discarded the pending changes of session ").Str(request.Session)
 	return discardResult(status.String(), warning), nil

@@ -43,7 +43,6 @@ func (e *Editor) discardSaved(request contract.DiscardRequest) (warning string, 
 		if !removed {
 			return // Nothing was to be written, and the answer says why.
 		}
-		e.clearedDraft = ""
 		warning, err = "", e.draftNotRemoved(released)
 	}()
 
@@ -67,7 +66,7 @@ func (e *Editor) discardSaved(request contract.DiscardRequest) (warning string, 
 		return "", e.draftNotRemoved(err)
 	}
 	removed = true
-	e.clearedDraft = clearedDraftAudit(DraftPath(e.originalPath), unread.users)
+	e.discardAudit = clearedDraftAudit(DraftPath(e.originalPath), unread.users)
 	return e.showClearedDraft(guard), nil
 }
 
@@ -170,12 +169,14 @@ func clearedDraftAudit(path string, users []string) string {
 	return detail.Join(users, ", ").String()
 }
 
-// TakeClearedDraft answers the audit detail of the saved draft that the last
-// confirmed `discard saved all` removed, once. It is empty when none was removed.
-// A caller of DiscardPending with a Saved request MUST record it when there is no
-// error: nothing else says what was removed.
-func (e *Editor) TakeClearedDraft() string {
-	detail := e.clearedDraft
-	e.clearedDraft = ""
+// TakeDiscardAudit answers, once, what the last DiscardPending took beyond the
+// changes of its own session: the unreadable draft that `discard saved all`
+// removed, what `discard session` dropped (sessionAudit), or the changes of others
+// that a confirmed discard took (takenAudit).
+// It is empty when there was nothing of that kind. The caller of DiscardPending
+// MUST put it in the audit row, because no diff of the session shows it.
+func (e *Editor) TakeDiscardAudit() string {
+	detail := e.discardAudit
+	e.discardAudit = ""
 	return detail
 }

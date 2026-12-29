@@ -12,7 +12,7 @@
 | Scope gaps | full YANG conformance for bits, identityref, instance-identifier, leafref, deviation, if-feature and submodules remains tracked in plan/post-release/features/spec-config-yang-*.md |
 | Level | experimental |
 | Components | internal/component/config |
-| Real-path tests | test/reload/commit-transactional.ci, test/reload/commit-verify-reject.ci, test/reload/config-reload-invalid-validator.ci, test/parse/config-startup-refuses-invalid-validator.ci, test/parse/config-secret-roundtrip.ci |
+| Real-path tests | test/reload/commit-transactional.ci, test/reload/commit-verify-reject.ci, test/reload/config-reload-invalid-validator.ci, test/parse/config-startup-refuses-invalid-validator.ci, test/parse/config-secret-roundtrip.ci, test/editor/session/draft-delete-changed-asks.et, test/editor/session/draft-delete-colleague-edit.et, test/editor/session/draft-discard-force.et, test/editor/session/draft-rename-colleague-edit.et, test/editor/session/draft-replay-delete-rename-save-twice.et, test/editor/session/draft-replay-discard-saved.et, test/editor/session/draft-replay-forced-commit.et, test/editor/session/draft-replay-rename-delete-set.et, test/editor/session/draft-replay-resume.et, test/editor/session/draft-replay-set-save-delete-rename.et, test/editor/session/draft-unreadable-cleared.et, test/web/discard-asks.wb |
 | Docs | docs/features/configuration.md |
 | Doc review | 2026-12-24: `TxCoordinator.VerifyOnly`, `OnConfigVerifyWithContext`, hub `SessionRoute` resolution, and owning-plugin `"risk"` warning gates now run across SSH, Web, REST, gRPC, and gNMI (`spec-commit-verify-risk-protocol`). Earlier: `validateYangType` checks bits, identityref, instance-identifier and leafref. |
 | Defect review | 2026-10-07: open: spec-config-leaf-consumption-gate.md, and the plan/post-release/features/spec-config-yang-*.md set |
@@ -20,6 +20,14 @@
 ## Description
 
 YANG-modeled config with prefix limits, update groups, session resilience, duplicate list-key rejection, side-effect-free in-process plugin verifiers for static/API/CLI validation, live non-mutating `commit verify` with `VerifyOrigin` / `SessionRoute` and plugin `"risk"` warning gates, and transactional commits using active/candidate/rollback pointers.
+
+Several operators can edit one configuration at the same time. Changes that they
+save go into a shared draft, which Ze builds again from the committed configuration
+at each save, so saving repeatedly is safe. A commit or a discard that would undo a
+colleague's change asks first, and lists the change. The colleague is told of what a
+confirmed one took.
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- rebuildDraft -->
+<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard -->
 
 In file mode, the editor's `insert` moves a list entry before or after another
 entry of its list. An editing session refuses the move, because it does not

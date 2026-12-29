@@ -50,11 +50,11 @@ expect=error:none
 expect=status:contains=commit blocked: 1 conflict(s)
 expect=viewport:contains=marie has pending changes in interface dummy target, which you delete
 expect=viewport:contains=+ interface dummy target mtu 1500
-expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1400
+expect=key:path=file/active/test.conf:contains=dummy target { description original; mtu 1400; }
 
 input=type:text=discard interface dummy target
 input=enter
 expect=error:none
 expect=key:path=file/active/test.conf.draft:contains=set interface dummy target description original
 expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1500
-expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1400
+expect=key:path=file/active/test.conf:contains=dummy target { description original; mtu 1400; }

@@ -5,10 +5,15 @@
 package web
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+
+	"github.com/a-h/templ"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/aaa/httpsession"
@@ -315,20 +320,126 @@ func HandleConfigDiscardWithAuthorizerAndAudit(mgr *EditorManager, authorizer aa
 			http.Error(w, refusal.Error(), http.StatusInternalServerError)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, opererr.New("The discard form cannot be read.", "Nothing was discarded, because the submitted form is malformed or too large.", "Reload this page and press Discard again").Error(), http.StatusBadRequest)
+			return
+		}
+		confirmed, err := submittedForce(r)
+		if err != nil {
+			http.Error(w, opererr.New("The confirmation of the discard is invalid.", "Nothing was discarded, because the form does not say whether you confirm it.", "Reload this page and press Discard again").Error(), http.StatusBadRequest)
+			return
+		}
 		detail, err := mgr.discardDiff(username)
 		if err != nil {
 			http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := mgr.Discard(username); err != nil {
+		outcome, err := mgr.DiscardPending(username, contract.DiscardRequest{Force: confirmed})
+		if question, asked := errors.AsType[*contract.DiscardQuestion](err); asked {
+			writeDiscardQuestion(w, r, question)
+			return
+		}
+		if err != nil {
 			http.Error(w, fmt.Sprintf("discard: %v", err), http.StatusInternalServerError)
 			return
 		}
-		recordWebAudit(recorder, r, username, audit.ActionConfigDiscard, detail)
+		recordWebAudit(recorder, r, username, audit.ActionConfigDiscard, cli.WithDiscardAudit(detail, outcome.Taken))
 
 		// Navigate back one level from where the user was.
 		target := parentFromCurrentURL(r)
+		if outcome.Warning != "" {
+			writeDiscardWarning(w, r, outcome.Warning, target)
+			return
+		}
 		htmxRedirect(w, r, target)
+	}
+}
+
+// webForceField is the form field that confirms what Ze stopped.
+const webForceField = "force"
+
+// submittedForce answers whether the form of r confirms its action. An absent
+// field confirms nothing. The caller MUST refuse the action on an error.
+func submittedForce(r *http.Request) (bool, error) {
+	selected := r.PostFormValue(webForceField)
+	if selected == "" {
+		return false, nil
+	}
+	return strconv.ParseBool(selected)
+}
+
+// discardQuestionFix is the fix of a question in the review overlay, whose form
+// confirms the discard, so no command has to be typed.
+const discardQuestionFix = "Tick the box below and press Discard, or press Cancel to keep everything"
+
+// discardQuestionData is the payload of the question a discard was stopped
+// with. Text comes from discardQuestionText. Action is empty for the Discard
+// button; else Action, Path and Session are the form of the graphical action.
+type discardQuestionData struct {
+	Text                  string
+	Action, Path, Session string
+}
+
+// discardWarningData is the payload of a discard that happened and could not
+// finish everything. Target is the page to open next, without the prefix of the
+// mount.
+type discardWarningData struct {
+	Warning, Target string
+}
+
+// discardQuestionText is the text of question for the review overlay.
+func discardQuestionText(question *contract.DiscardQuestion) string {
+	return question.Refusal(discardQuestionFix).Error()
+}
+
+// writeDiscardQuestion answers the Discard button with question in the review
+// overlay. Nothing was discarded, so the caller MUST NOT write an audit row. A
+// client without htmx gets the text, with the command to type.
+func writeDiscardQuestion(w http.ResponseWriter, r *http.Request, question *contract.DiscardQuestion) {
+	if r.Header.Get("HX-Request") != htmxRequestTrue {
+		refusal := question.Refusal("") // It names the command to type.
+		http.Error(w, refusal.Error(), http.StatusConflict)
+		return
+	}
+	writeDiscardOverlay(r.Context(), w, discardQuestion(discardQuestionData{Text: discardQuestionText(question)}))
+}
+
+// writeDiscardWarning answers the Discard button after a discard that happened
+// with a warning, which the usual redirect would lose.
+func writeDiscardWarning(w http.ResponseWriter, r *http.Request, warning, target string) {
+	if r.Header.Get("HX-Request") != htmxRequestTrue {
+		var tb textbuf.Buffer
+		writePlainText(w, tb.Str("changes discarded\nwarning: ").Str(warning).Byte('\n').String())
+		return
+	}
+	writeDiscardOverlay(r.Context(), w, discardWarning(discardWarningData{Warning: warning, Target: target}))
+}
+
+func writePlainText(w http.ResponseWriter, text string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if _, err := w.Write([]byte(text)); err != nil {
+		return
+	}
+}
+
+// writeDiscardOverlay puts overlay in the place of the review overlay, whatever
+// the target of the form that asked. The status is 200: a question is an answer,
+// and htmx shows a failure as a toast. ctx MUST hold the mount of the page.
+func writeDiscardOverlay(ctx context.Context, w http.ResponseWriter, overlay templ.Component) {
+	var page bytes.Buffer
+	if err := overlay.Render(ctx, &page); err != nil {
+		var why textbuf.Buffer
+		http.Error(w, opererr.New("The answer to your discard could not be displayed.",
+			why.Str("Ze failed to draw it: ").Err(err).String(),
+			"Reload this page to see what is still pending").Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("HX-Retarget", "#diff-modal")
+	w.Header().Set("HX-Reswap", "outerHTML")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if _, err := page.WriteTo(w); err != nil {
+		return
 	}
 }
 

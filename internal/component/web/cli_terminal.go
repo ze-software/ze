@@ -157,16 +157,12 @@ func HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr *EditorManager, schema 
 			defer result.completion.TransportComplete()
 		}
 		if terminalAuditSucceeded(cmd, result) {
-			if cmd.Verb == verbDiscard {
-				// The row names what the discard dropped, never a change it kept.
-				var err *opererr.Error
-				auditDetail, err = discardAuditDetail(mgr, username, auditDetail)
-				if err != nil {
-					http.Error(w, err.Error(), http.StatusInternalServerError)
-					return
-				}
+			detail, refusal := terminalAuditDetail(mgr, username, cmd, result, auditDetail)
+			if refusal != nil {
+				http.Error(w, refusal.Error(), http.StatusInternalServerError)
+				return
 			}
-			recordWebAudit(recorder, r, username, auditAction, auditDetail)
+			recordWebAudit(recorder, r, username, auditAction, detail)
 		}
 
 		feedback := ""
@@ -300,6 +296,18 @@ type terminalCommandResult struct {
 	// the audit row follows the editor's answer and never the output text: a
 	// refusal and a path discard each print their own line.
 	discarded bool
+	// otherSession says that the discard was of another session, which leaves
+	// this user's page as it was.
+	otherSession bool
+	// discardTaken is what a discard took beyond the user's own changes
+	// (DiscardOutcome.Taken).
+	discardTaken string
+	// warning is what a discard that happened could not finish. output ends
+	// with it, and a surface that redirects MUST show it first.
+	warning string
+	// question is set when a discard would take the changes of others, so it
+	// dropped nothing. output holds it for a surface that shows text.
+	question *contract.DiscardQuestion
 }
 
 // paneOutput answers what a pane with no message area of its own shows: the
@@ -398,28 +406,8 @@ func executeTerminalConfigMode(ctx context.Context, schema *config.Schema, viewT
 		return result
 	case verbDiscard:
 		// Discard runs here, not in executeTerminalNav, because its success is
-		// what the audit row needs and the navigator answers text only. Every
-		// token is a config path token; only a bare pipe is an operator.
-		if cmd.words.FirstPipe() >= 0 {
-			result.output = "error: " + errDiscardPipe.Error()
-			return result
-		}
-		discardArgs := cmd.Args
-		if len(discardArgs) > 0 {
-			if discardArgs[0] != discardAll {
-				discardArgs = slices.Concat(contextPath, discardArgs)
-			}
-		}
-		answer, err := runWebDiscard(mgr, username, discardArgs)
-		if err != nil {
-			var tb textbuf.Buffer
-			result.output = tb.Str("error: ").Err(err).String()
-			return result
-		}
-		result.output = answer
-		result.discarded = true
-		result.outputComplete = true
-		return result
+		// what the audit row needs and the navigator answers text only.
+		return executeTerminalDiscard(mgr, username, contextPath, cmd)
 	}
 
 	result.output = executeTerminalNav(schema, viewTree, mgr, username, contextPath, cmd)
@@ -591,16 +579,22 @@ func terminalAuditContext(mgr *EditorManager, username string, cmd cliCommand, r
 		detail, err := mgr.Diff(username)
 		return audit.ActionConfigCommit, detail, err
 	case verbDiscard:
-		// `discard session <id>` drops another session's changes and records
-		// no row, as the CLI's records none.
-		if discardsOtherSession(cmd) {
+		request, parsed := auditedDiscard(cmd.Args)
+		// refuse-by-default: guards terminalAuditSucceeded -- a line that does not parse discards nothing, and the command refuses it
+		if !parsed {
 			return "", "", nil
 		}
-		if len(cmd.Args) > 0 {
-			if cmd.Args[0] != discardAll {
-				detail, err := mgr.Diff(username)
-				return audit.ActionConfigDiscard, detail, err
-			}
+		// What goes in these two is in no diff of this user. The discard
+		// answers the text of its row (terminalAuditDetail).
+		if request.Saved {
+			return audit.ActionConfigDiscard, "", nil
+		}
+		if request.Session != "" {
+			return audit.ActionConfigDiscard, "", nil
+		}
+		if len(request.Path) > 0 {
+			detail, err := mgr.Diff(username)
+			return audit.ActionConfigDiscard, detail, err
 		}
 		detail, err := mgr.discardDiff(username)
 		return audit.ActionConfigDiscard, detail, err
@@ -625,6 +619,33 @@ func terminalAuditSucceeded(cmd cliCommand, result terminalCommandResult) bool {
 		return result.auditSuccess
 	}
 	return false
+}
+
+// auditedDiscard answers the discard that args ask for, and false when they do
+// not parse. The command itself refuses such a line and says why.
+func auditedDiscard(args []string) (contract.DiscardRequest, bool) {
+	request, err := webDiscardRequest(args, nil)
+	// refuse-by-default: guards terminalAuditContext -- false owes no row, and the command shows the operator this error
+	return request, err == nil
+}
+
+// terminalAuditDetail answers the detail of the row that terminalAuditSucceeded
+// says cmd owes. before is the detail terminalAuditContext read ahead of it. A
+// discard behind `top` is judged as the discard it runs, so its row never names
+// a change it kept. MUST be called after the command ran. A nil refusal means
+// the detail is complete.
+func terminalAuditDetail(mgr *EditorManager, username string, cmd cliCommand, result terminalCommandResult, before string) (string, *opererr.Error) {
+	if inner, underTop := commandBehindTop(cmd); underTop {
+		return terminalAuditDetail(mgr, username, inner, result, before)
+	}
+	if cmd.Verb != verbDiscard {
+		return before, nil
+	}
+	dropped, refusal := discardAuditDetail(mgr, username, before)
+	if refusal != nil {
+		return "", refusal
+	}
+	return cli.WithDiscardAudit(dropped, result.discardTaken), nil
 }
 
 // terminalFeedback returns the message-area feedback line for a command.
@@ -851,35 +872,79 @@ func runWebCommitFrom(mgr *EditorManager, username string, args, operator []stri
 var errDiscardPipe = errors.New("discard takes no pipe: it prints no output to filter; " +
 	"run `discard <path>` to drop the changes at a path, or `discard` to drop them all")
 
-// runWebDiscard runs one discard for the terminal and the CLI bar alike.
-// With no argument, or `all`, it reverts every pending change; with a path it
-// drops only the changes at or under that path, the command a commit
-// conflict's fix line prints. Its segments are config tokens, a member such
-// as 192.0.2.2/30 included, so they are not checked as URL segments: a path
-// naming no pending change is refused by EditorManager.DiscardPath, never
-// read as done. Callers refuse structural pipes before passing the path;
-// quoted pipes remain legitimate data inside a schema-addressed key.
-func runWebDiscard(mgr *EditorManager, username string, args []string) (string, error) {
+// webDiscardRequest answers the discard that args, the words after the verb, ask
+// for. `discard` alone drops every pending change of the user. A path is typed
+// relative to contextPath. The keywords are read first, so `all`, `saved`,
+// `session` and `force` mean the same below the root. The words of a path are
+// config tokens, a member such as 192.0.2.2/30 included, so they are not
+// checked as URL segments: EditorManager.DiscardPending refuses a path that
+// names no pending change.
+func webDiscardRequest(args, contextPath []string) (contract.DiscardRequest, error) {
 	if len(args) == 0 {
-		return discardEveryChange(mgr, username)
+		return contract.DiscardRequest{}, nil
 	}
-	if len(args) == 1 && args[0] == discardAll {
-		return discardEveryChange(mgr, username)
+	request, err := contract.ParseDiscard(args)
+	if err != nil {
+		return contract.DiscardRequest{}, err
 	}
-	if err := mgr.DiscardPath(username, args); err != nil {
-		return "", err
+	if len(request.Path) > 0 {
+		request.Path = slices.Concat(contextPath, request.Path)
 	}
-	var tb textbuf.Buffer
-	return tb.Str("discarded: ").Join(args, " ").String(), nil
+	return request, nil
 }
 
-// discardEveryChange reverts every pending change of username, the answer to
-// `discard` alone and to `discard all`.
-func discardEveryChange(mgr *EditorManager, username string) (string, error) {
-	if err := mgr.Discard(username); err != nil {
-		return "", err
+// executeTerminalDiscard runs one discard for the terminal, the CLI bar and the
+// graphical actions alike. A discard that would take the changes of others
+// answers the question, with the command that confirms it as the operator types
+// it at cmd.Operator. A bare pipe is refused; a quoted one is data inside a
+// schema-addressed key.
+func executeTerminalDiscard(mgr *EditorManager, username string, contextPath []string, cmd cliCommand) terminalCommandResult {
+	result := terminalCommandResult{path: contextPath, mode: terminalModeConfig}
+	if cmd.words.FirstPipe() >= 0 {
+		result.output = "error: " + errDiscardPipe.Error()
+		return result
 	}
-	return terminalOutputChangesDiscarded, nil
+	request, err := webDiscardRequest(cmd.Args, contextPath)
+	if err != nil {
+		result.output = "error: " + err.Error()
+		return result
+	}
+	outcome, err := mgr.DiscardPending(username, request)
+	if question, asked := errors.AsType[*contract.DiscardQuestion](err); asked {
+		confirm := cli.FixCommand{Verb: verbDiscard, Args: question.Request.Forced().Words()}
+		result.question = question
+		result.output = "error: " + question.Refusal(cli.FrameFix(confirm, cmd.Operator)).Error()
+		return result
+	}
+	if err != nil {
+		result.output = "error: " + err.Error()
+		return result
+	}
+	result.output = discardedText(request)
+	if outcome.Warning != "" {
+		result.warning = outcome.Warning
+		result.output += "\nwarning: " + outcome.Warning
+	}
+	result.discardTaken = outcome.Taken
+	result.discarded = true
+	result.otherSession = request.Session != ""
+	result.outputComplete = true
+	return result
+}
+
+// discardedText says what the discard of request dropped.
+func discardedText(request contract.DiscardRequest) string {
+	var tb textbuf.Buffer
+	if request.Session != "" {
+		return tb.Str("Discarded the pending changes of session ").Str(request.Session).String()
+	}
+	if request.Saved {
+		return "saved draft removed"
+	}
+	if len(request.Path) > 0 {
+		return tb.Str("discarded: ").Join(request.Path, " ").String()
+	}
+	return terminalOutputChangesDiscarded
 }
 
 // HandleCLIModeToggle returns a POST handler for /cli/mode that toggles

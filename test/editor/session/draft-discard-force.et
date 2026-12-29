@@ -60,5 +60,9 @@ expect=key:path=file/active/test.conf.draft:absent
 session=marie
 wait=ms:2500
 expect=status:contains=Your change at interface dummy moved mtu was discarded by thomas, who discarded the rename or copy that made its entry
+# The answer of the save stays on the screen until the next command.
+input=type:text=show
+input=enter
+expect=error:none
 expect=content:contains=1400
 expect=content:not-contains=1500

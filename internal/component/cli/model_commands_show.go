@@ -659,8 +659,8 @@ func (m *Model) parseSource(raw string) configSource {
 }
 
 // renderSource renders source at the context path with its secrets masked. A
-// source that does not parse has no paths, so its raw text is the answer at the
-// root and nothing is the answer below it.
+// source that does not parse has no paths, so its text is the answer at the root,
+// with what can be a secret hidden, and nothing is the answer below it.
 func (m *Model) renderSource(source configSource, format string, form config.Form) string {
 	if source.tree != nil {
 		return m.renderTreeAtPath(source.tree, m.contextPath, format, form)
@@ -668,7 +668,7 @@ func (m *Model) renderSource(source configSource, format string, form config.For
 	if len(m.contextPath) > 0 {
 		return ""
 	}
-	return source.raw
+	return config.MaskUnreadText(source.raw, m.editor.schema)
 }
 
 // sourceContent renders a show source as text, the way it was rendered before

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/cli/contract"
@@ -140,17 +139,24 @@ func HandleGraphicalAction(mgr *EditorManager, schema *config.Schema, renderer *
 			result = executeTerminalCommand(r.Context(), schema, mgr.snapshotTree(username), mgr, username, r.RemoteAddr, nil, terminalModeConfig, command, line, nil)
 		}
 		if terminalAuditSucceeded(command, result) {
-			if command.Verb == verbDiscard {
-				var err *opererr.Error
-				detail, err = discardAuditDetail(mgr, username, detail)
-				if err != nil {
-					http.Error(w, err.Error(), http.StatusInternalServerError)
-					return
-				}
+			dropped, refusal := terminalAuditDetail(mgr, username, command, result, detail)
+			if refusal != nil {
+				http.Error(w, refusal.Error(), http.StatusInternalServerError)
+				return
 			}
-			recordWebAudit(recorder, r, username, action, detail)
+			recordWebAudit(recorder, r, username, action, dropped)
 			if result.auditSuccess {
 				BroadcastConfigChange(broker, username, "graphical configuration action")
+			}
+		}
+		if result.question != nil {
+			if renderer != nil {
+				// The page stays as it is behind the question, so its address does too.
+				writeDiscardOverlay(renderer.context(), w, discardQuestion(discardQuestionData{
+					Text: discardQuestionText(result.question), Action: r.FormValue("action"),
+					Path: encodeConfigPath(path), Session: r.FormValue(configWordSession),
+				}))
+				return
 			}
 		}
 		// The actions pane has no message area, so a display's notice stays
@@ -160,7 +166,7 @@ func HandleGraphicalAction(mgr *EditorManager, schema *config.Schema, renderer *
 		if terminalCommandFailed(result.output) {
 			status = http.StatusBadRequest
 			responsePath = path
-		} else if r.FormValue("action") == "discard-path" {
+		} else if r.FormValue("action") == graphicalDiscardPath {
 			responsePath = graphicalSurvivingPath(schema, mgr.snapshotTree(username), responsePath)
 		}
 		if renderer == nil {
@@ -199,7 +205,30 @@ func HandleGraphicalAction(mgr *EditorManager, schema *config.Schema, renderer *
 		if _, err := w.Write([]byte(renderer.renderComponent("graphical action commit state", oobSaveOK(saveOK(r, authorizer, mgr.ChangeCount(username)))))); err != nil {
 			return
 		}
+		if confirmsDiscard(command) {
+			// The confirmation came from the review overlay, outside the area
+			// that this answer replaces.
+			if _, err := w.Write([]byte(renderer.renderComponent("discard overlay closed", discardModalClosed()))); err != nil {
+				return
+			}
+		}
 	}
+}
+
+// The discards of the graphical actions, beside verbDiscard, which drops every
+// change of the user.
+const (
+	graphicalDiscardPath    = "discard-path"
+	graphicalDiscardSession = "discard-session"
+)
+
+// confirmsDiscard reports whether command is a discard that the operator
+// confirmed.
+func confirmsDiscard(command cliCommand) bool {
+	if command.Verb != verbDiscard {
+		return false
+	}
+	return slices.Index(command.Args, contract.DiscardForce) == 0
 }
 
 func graphicalActionCommand(schema *config.Schema, r *http.Request) (path []string, command cliCommand, responsePath []string, err error) {
@@ -260,7 +289,7 @@ func graphicalActionCommand(schema *config.Schema, r *http.Request) (path []stri
 	case verbDiscard:
 		words = []string{verbDiscard, discardAll}
 		responsePath = nil
-	case "discard-path":
+	case graphicalDiscardPath:
 		if len(path) == 0 {
 			return nil, command, nil, graphicalActionRefusal("Select the configuration item whose pending changes you want to discard.")
 		}
@@ -277,14 +306,20 @@ func graphicalActionCommand(schema *config.Schema, r *http.Request) (path []stri
 	}
 	switch operation {
 	case "now", configWordConfirmed:
-		if selected := r.FormValue("force"); selected != "" {
-			force, err := strconv.ParseBool(selected)
-			if err != nil {
-				return nil, command, nil, graphicalActionRefusal("The override selection is invalid.")
-			}
-			if force {
-				words = append(words, contract.CommitForce)
-			}
+		force, err := submittedForce(r)
+		if err != nil {
+			return nil, command, nil, graphicalActionRefusal("The override selection is invalid.")
+		}
+		if force {
+			words = append(words, contract.CommitForce)
+		}
+	case verbDiscard, graphicalDiscardPath, graphicalDiscardSession:
+		force, err := submittedForce(r)
+		if err != nil {
+			return nil, command, nil, graphicalActionRefusal("The confirmation of the discard is invalid.")
+		}
+		if force {
+			words = slices.Insert(words, 1, contract.DiscardForce)
 		}
 	}
 	line := graphicalCommandLine(words)
