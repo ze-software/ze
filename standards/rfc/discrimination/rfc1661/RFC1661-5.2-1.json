@@ -9,5 +9,27 @@
     "producer": "internal/component/l2tp/ppp/ncp.go::evalIPCPRequest",
     "producer-sha": "0680747c5d85f0a1",
     "break": "line 850: \"opts.IPAddress != s.peerIPv4\" -\u003e \"opts.IPAddress != s.peerIPv4 \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC1661-5.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientAckRepeatsOptionsInReceivedOrder",
+    "unit-sha": "e04353a477e8b68d",
+    "claim-sha": "a35ed4d7db559210",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 549: \"err := sendLCPAck(w, buf, pkt)\" -\u003e \"err := error(nil)\""
+  },
+  {
+    "rid": "RFC1661-5.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientDoesNotAckUnacceptableRequest",
+    "unit-sha": "6a98d3c6de2ec6ea",
+    "claim-sha": "9a9ffae0cdce6a6c",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 497: \"_, naks, rejects := ppp.NegotiatePeerOptions(walk.Options, clientLCPPolicy(cfg, magic))\" -\u003e \"_, naks, rejects := ppp.NegotiatePeerOptions(walk.Options, clientLCPPolicy(cfg, magic)); naks, rejects = nil, nil\""
   }
 ]

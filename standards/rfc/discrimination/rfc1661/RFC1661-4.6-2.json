@@ -2,6 +2,17 @@
   {
     "rid": "RFC1661-4.6-2",
     "polarity": "positive",
+    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer",
+    "unit-sha": "95fee542af5f2b86",
+    "claim-sha": "bced08ff5a769305",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/config.go::extractParameters",
+    "producer-sha": "2a9578edc4bae120",
+    "break": "line 252: \"lcp, err := pppconfig.ParseLCP(\\\"l2tp\\\", l2tpRoot.ToMap()[\\\"lcp\\\"])\" -\u003e \"lcp, err := pppconfig.ParseLCP(\\\"l2tp\\\", l2tpRoot.ToMap()[\\\"lcp\\\"]); if err == nil { lcp, err = ppp.NewLCPConfig(lcp.RestartTimer(), 2, lcp.MaxConfigure(), lcp.MaxFailure()) }\""
+  },
+  {
+    "rid": "RFC1661-4.6-2",
+    "polarity": "positive",
     "unit": "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate",
     "unit-sha": "e6f82f1f553a8bc0",
     "claim-sha": "784fa63835c512fc",

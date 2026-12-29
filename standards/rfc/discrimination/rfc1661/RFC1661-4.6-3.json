@@ -13,6 +13,17 @@
   {
     "rid": "RFC1661-4.6-3",
     "polarity": "positive",
+    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer",
+    "unit-sha": "95fee542af5f2b86",
+    "claim-sha": "2f7633f7413a540c",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/subsystem_reload.go::extractFromProvider",
+    "producer-sha": "7451a07817abf9f3",
+    "break": "line 362: \"lcp, err := pppconfig.ParseLCP(\\\"l2tp\\\", l2tpRoot[\\\"lcp\\\"])\" -\u003e \"lcp, err := pppconfig.ParseLCP(\\\"l2tp\\\", l2tpRoot[\\\"lcp\\\"]); if err == nil { lcp, err = ppp.NewLCPConfig(lcp.RestartTimer(), lcp.MaxTerminate(), 10, lcp.MaxFailure()) }\""
+  },
+  {
+    "rid": "RFC1661-4.6-3",
+    "polarity": "positive",
     "unit": "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure",
     "unit-sha": "0fd8ca90c284c8dc",
     "claim-sha": "26d60eab66af8a9c",
@@ -64,5 +75,16 @@
     "producer": "internal/component/l2tp/pppconfig/lcp.go::ParseLCP",
     "producer-sha": "550ccb69a23c4b7a",
     "break": "line 72: \"defaults[i] = n\" -\u003e \"if i != 2 { defaults[i] = n }\""
+  },
+  {
+    "rid": "RFC1661-4.6-3",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoeclient/lcp_restart_timer_test.go::TestLCPConfiguredBudget",
+    "unit-sha": "d5e54a53e0b5ae80",
+    "claim-sha": "f72645a99072a657",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 291: \"localMRU := cfg.mtu\" -\u003e \"localMRU := cfg.mtu; cfg.lcpMaxConfigure = 10\""
   }
 ]

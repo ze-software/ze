@@ -9,5 +9,38 @@
     "producer": "internal/component/l2tp/ppp/ncp.go::sendNCPConfigureAck",
     "producer-sha": "5b4dd05524404669",
     "break": "line 1227: \"req.Data)\" -\u003e \"req.Data[:min(6, len(req.Data))])\""
+  },
+  {
+    "rid": "RFC1661-5.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoeclient/client_owner_test.go::TestClientInitialAttachmentFollowsIPCP",
+    "unit-sha": "3f82ae2582565cec",
+    "claim-sha": "ec782c763a8ae6f9",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::sendLCPAck",
+    "producer-sha": "24dd9d59402b1fac",
+    "break": "line 1463: \"off += ppp.WriteLCPPacket(buf, off, ppp.LCPConfigureAck, req.Identifier, req.Data)\" -\u003e \"off += ppp.WriteLCPPacket(buf, off, ppp.LCPConfigureAck, req.Identifier, req.Data); buf[off-1] ^= 1\""
+  },
+  {
+    "rid": "RFC1661-5.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoeclient/connected_changes_test.go::TestConnectedChangesNewestWins",
+    "unit-sha": "db908aaef7201c48",
+    "claim-sha": "19282c5cdae375c3",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/ipcp_independent.go::answerIPCPRequest",
+    "producer-sha": "959ade68db93cf75",
+    "break": "line 185: \"off += ppp.WriteLCPPacket(buf, off, ppp.LCPConfigureAck, pkt.Identifier, pkt.Data)\" -\u003e \"off += ppp.WriteLCPPacket(buf, off, ppp.LCPConfigureAck, pkt.Identifier, pkt.Data); buf[off-1] ^= 1\""
+  },
+  {
+    "rid": "RFC1661-5.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientAckRepeatsOptionsInReceivedOrder",
+    "unit-sha": "e04353a477e8b68d",
+    "claim-sha": "bce90b0bec8609dd",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::sendLCPAck",
+    "producer-sha": "24dd9d59402b1fac",
+    "break": "line 1462: \"off := ppp.WriteFrame(buf, 0, ppp.ProtoLCP, nil)\" -\u003e \"o := ppp.WalkLCPOptions(req.Data).Options; for i := range o { for j := range o[:i] { if o[j].Type \u003e o[i].Type { o[i], o[j] = o[j], o[i] } } }; d := make([]byte, len(req.Data)); ppp.WriteLCPOptions(d, 0, o); req.Data = d; off := ppp.WriteFrame(buf, 0, ppp.ProtoLCP, nil)\""
   }
 ]

@@ -15,6 +15,11 @@ import (
 
 // TestL2TPParseLCPContainer drives both startup and reload parsers from the
 // real configuration tree and checks every non-default LCP setting.
+//
+// RFC requirement: RFC1661-4.6-1 positive -- "l2tp lcp restart-timer 500" gives a 500 ms Restart timer in the L2TP server's parameters, both from the startup parser and from the reload parser.
+// RFC requirement: RFC1661-4.6-2 positive -- "l2tp lcp max-terminate 3" gives a Max-Terminate of three in the L2TP server's parameters, both from the startup parser and from the reload parser.
+// RFC requirement: RFC1661-4.6-3 positive -- "l2tp lcp max-configure 4" gives a Max-Configure of four in the L2TP server's parameters, both from the startup parser and from the reload parser.
+// RFC requirement: RFC1661-4.6-4 positive -- "l2tp lcp max-failure 6" gives a Max-Failure of six in the L2TP server's parameters, both from the startup parser and from the reload parser.
 func TestL2TPParseLCPContainer(t *testing.T) {
 	tree, err := zeconfig.ParseTreeForValidation("set l2tp lcp restart-timer 500\nset l2tp lcp max-terminate 3\nset l2tp lcp max-configure 4\nset l2tp lcp max-failure 6\n")
 	if err != nil {

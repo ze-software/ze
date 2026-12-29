@@ -92,6 +92,9 @@ func startConfiguredLCP(t *testing.T, w *timedLCPWriter, frames <-chan readFrame
 
 // TestLCPConfiguredBudget observes requests, their exact virtual-clock gaps
 // and the final timeout. The long budget also catches a fixed 60-second cap.
+//
+// RFC requirement: RFC1661-4.6-1 positive -- with a session Restart timer of 500 ms or 60 s, the PPPoE client's LCP negotiation sends its Configure-Requests exactly that far apart and ends one such interval after the last.
+// RFC requirement: RFC1661-4.6-3 positive -- with a session Max-Configure of three, the PPPoE client's LCP negotiation sends a silent peer exactly three Configure-Requests and ends after three Restart intervals.
 func TestLCPConfiguredBudget(t *testing.T) {
 	for _, interval := range []time.Duration{500 * time.Millisecond, 60 * time.Second} {
 		t.Run(interval.String(), func(t *testing.T) {

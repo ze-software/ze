@@ -57,6 +57,8 @@ func TestConnectedChangesEveryCompletion(t *testing.T) {
 // IPCP reopens with new addresses. The one-slot queue must then hold only the
 // newer full result (Seq 2), and IPv4 must stay DROP until that Seq is
 // acknowledged, then pass exactly once.
+//
+// RFC requirement: RFC1661-5.2-2 positive -- the PPPoE client's IPCP Configure-Ack repeats the one IP-Address option of the server's Configure-Request byte for byte.
 func TestConnectedChangesNewestWins(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newConnectedExchange()

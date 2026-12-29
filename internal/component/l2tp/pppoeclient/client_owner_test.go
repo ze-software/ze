@@ -107,6 +107,8 @@ func TestClientReadAttemptReleasesLifecycle(t *testing.T) {
 // by the full receive MRU. Each refusal retains its cause and suppresses later
 // native operations and result publication. This is logical ordering, not a
 // claim that a private fixture attached any real kernel unit.
+//
+// RFC requirement: RFC1661-5.2-2 positive -- during initial negotiation the PPPoE client's LCP Configure-Ack repeats the server's MRU and Magic-Number options byte for byte.
 func TestClientInitialAttachmentFollowsIPCP(t *testing.T) {
 	for _, refusal := range []string{"none", "connect", "mru"} {
 		t.Run(refusal, func(t *testing.T) {
