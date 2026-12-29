@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/sr/rfc8665_reserved_test.go::TestRFC8665NonReservedOctetIsRead",
     "unit-sha": "24e6c401a3016646",
     "claim-sha": "5dfb3d5d1538c82d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr/codec.go::DecodeRangeValue",
     "producer-sha": "3b381cb175a3a56f",
-    "break": "body of DecodeRangeValue replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 311: \"size := read24(v, 0)\" -\u003e \"size := read24(v, 0) | 0xff\""
   },
   {
     "rid": "RFC8665-3.2-14",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/sr/rfc8665_reserved_test.go::TestRFC8665ReservedFieldIgnoredOnReception",
     "unit-sha": "b2a695a46099939f",
     "claim-sha": "5e2a698beb47d2bd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr/codec.go::DecodeRangeValue",
     "producer-sha": "3b381cb175a3a56f",
-    "break": "body of DecodeRangeValue replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 311: \"size := read24(v, 0)\" -\u003e \"size := read24(v, 0) + uint32(v[3])\""
   }
 ]

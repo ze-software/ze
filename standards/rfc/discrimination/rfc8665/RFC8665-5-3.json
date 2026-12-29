@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665ExplicitNullReplacesPrefixSID",
     "unit-sha": "0c7ce7a135e6f2a1",
     "claim-sha": "3bd4f45fa18a08e7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr/install.go::OutgoingLabel",
     "producer-sha": "9fdec6d9d22d3541",
-    "break": "body of OutgoingLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 72: \"return explicitNull, true\" -\u003e \"return label, true\""
   },
   {
     "rid": "RFC8665-5-3",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665NoPHPKeepsPrefixSIDLabel",
     "unit-sha": "69bb57a5c71b0185",
     "claim-sha": "5e7de3c5c980b2c2",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr/install.go::OutgoingActionFor",
-    "producer-sha": "9ca706d9d63730b0",
-    "break": "body of OutgoingActionFor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/install.go::OutgoingLabel",
+    "producer-sha": "9fdec6d9d22d3541",
+    "break": "line 76: \"return label, true\" -\u003e \"return explicitNull, true\""
   }
 ]

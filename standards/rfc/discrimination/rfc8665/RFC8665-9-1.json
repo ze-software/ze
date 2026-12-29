@@ -104,10 +104,10 @@
     "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665TruncatedTLVsRejectedWithoutPanic",
     "unit-sha": "a9c7784e49d8ca3f",
     "claim-sha": "f8804bb5bbf91c74",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr/codec.go::DecodePrefixSIDValue",
     "producer-sha": "1a41db82af15bed4",
-    "break": "body of DecodePrefixSIDValue replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 402: \"return PrefixSID{}, ErrLength\" -\u003e \"return PrefixSID{}, nil\""
   },
   {
     "rid": "RFC8665-9-1",
@@ -115,10 +115,10 @@
     "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665WellFormedTLVsDecode",
     "unit-sha": "38eff75a31bd3d20",
     "claim-sha": "e429adb0005b370b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr/codec.go::DecodePrefixSIDValue",
     "producer-sha": "1a41db82af15bed4",
-    "break": "body of DecodePrefixSIDValue replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 401: \"len(v) != 4+width\" -\u003e \"len(v) != 3+width\""
   },
   {
     "rid": "RFC8665-9-1",
