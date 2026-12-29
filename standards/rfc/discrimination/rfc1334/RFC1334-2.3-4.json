@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1334_pap_message_test.go::TestPAPReplyMessageDoesNotAffectOutcome",
     "unit-sha": "adee938defa8b3c6",
     "claim-sha": "d72a7c200630affa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
-    "producer-sha": "ca84b03c7748187b",
-    "break": "body of runClientAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 878: \"logger.Info(\" -\u003e \"if len(pkt.Data) \u003e 1 { return errors.New(\\\"pppoe-client: PAP auth rejected\\\") }; logger.Info(\""
   },
   {
     "rid": "RFC1334-2.3-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1334_pap_message_test.go::TestPAPReplyMessageDoesNotAffectOutcome",
     "unit-sha": "adee938defa8b3c6",
     "claim-sha": "336aa9415b2f7025",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
-    "producer-sha": "ca84b03c7748187b",
-    "break": "body of runClientAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 881: \"return errors.New(\" -\u003e \"if len(pkt.Data) \u003e 1 { return nil }; return errors.New(\""
   }
 ]

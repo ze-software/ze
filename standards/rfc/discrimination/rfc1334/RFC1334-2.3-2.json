@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1334_pap_test.go::TestPAPRejectWritesNak",
     "unit-sha": "ee947d105c1a49b8",
     "claim-sha": "6cc35afb976b0a55",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/pap.go::WritePAPNak",
     "producer-sha": "6af4676dc236558a",
-    "break": "body of WritePAPNak replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 140: \"PAPAuthenticateNak\" -\u003e \"PAPAuthenticateAck\""
   },
   {
     "rid": "RFC1334-2.3-2",

@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/auth_phase_rfc1334_test.go::TestPAPReanswerDiscardsMalformedRequest",
     "unit-sha": "cf210aae7ad412d0",
     "claim-sha": "110478af98f8672d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/pap.go::reanswerPAP",
     "producer-sha": "cee20f0f665b211a",
-    "break": "body of reanswerPAP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 333: \"err != nil {\" -\u003e \"err != nil \u0026\u0026 len(payload) \u003c 2 {\""
   },
   {
     "rid": "RFC1334-2.2.1-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/ppp/auth_phase_rfc1334_test.go::TestPAPReanswersAfterAuthentication",
     "unit-sha": "9dc992cbec3a1c71",
     "claim-sha": "f7f4e0d9b0702528",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/pap.go::reanswerPAP",
-    "producer-sha": "cee20f0f665b211a",
-    "break": "body of reanswerPAP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::handleFrame",
+    "producer-sha": "ab6aeb1477a7507a",
+    "break": "line 1372: \"s.papReplyCode != 0\" -\u003e \"s.papReplyCode != 0 \u0026\u0026 false\""
   }
 ]

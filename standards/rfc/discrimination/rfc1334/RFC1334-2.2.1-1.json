@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1334_pap_request_test.go::TestClientOpensAuthPhaseWithPAPRequest",
     "unit-sha": "0aacd47dd8ae716b",
     "claim-sha": "10297f87371fc829",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
-    "producer-sha": "ca84b03c7748187b",
-    "break": "body of runClientAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 731: \"writeClientPAPRequest(w, buf, papRequest)\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC1334-2.2.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1334_pap_request_test.go::TestClientOpensAuthPhaseWithPAPRequest",
     "unit-sha": "0aacd47dd8ae716b",
     "claim-sha": "43a8c590ae547c68",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
-    "producer-sha": "ca84b03c7748187b",
-    "break": "body of runClientAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 723: \"lcp.authProto == ppp.ProtoPAP\" -\u003e \"lcp.authProto == ppp.ProtoPAP || lcp.authProto == ppp.ProtoCHAP\""
   }
 ]

@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/ppp/rfc1334_pap_test.go::TestPAPRequestEmitsEvent",
     "unit-sha": "54bf6d85de0fa893",
     "claim-sha": "a218b97697e5cacc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/pap.go::WritePAPAck",
     "producer-sha": "da01e0fe96e14dc6",
-    "break": "body of WritePAPAck replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 134: \"PAPAuthenticateAck\" -\u003e \"PAPAuthenticateNak\""
   }
 ]

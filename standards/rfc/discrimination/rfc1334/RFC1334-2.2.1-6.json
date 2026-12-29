@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/ppp/auth_phase_rfc1334_test.go::TestPAPRequestOutsideAuthPhaseIsSilentlyDiscarded",
     "unit-sha": "3be224fef7afd44b",
     "claim-sha": "e1b9f46125d25759",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/session_run.go::rejectUnsupportedProtocol",
-    "producer-sha": "0e912d3f18f3ad7a",
-    "break": "body of rejectUnsupportedProtocol replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::handleFrame",
+    "producer-sha": "ab6aeb1477a7507a",
+    "break": "line 1375: \"return false\" -\u003e \"return !s.sendProtocolReject(proto, payload)\""
   }
 ]
