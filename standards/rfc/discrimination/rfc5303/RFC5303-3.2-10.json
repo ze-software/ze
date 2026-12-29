@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go::TestRFC5303NewAdjacencyReceivingUpDoesNotComeUp",
     "unit-sha": "b4c6bbda2cc8af7c",
     "claim-sha": "8a61be99c855fac9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/adjacency/fsm.go::threeWayTableAction",
     "producer-sha": "a6818b6a91423daa",
-    "break": "body of threeWayTableAction replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 301: \"return threeWayUp\" -\u003e \"if adj.State == StateDown { return threeWayInitialize }; return threeWayUp\""
   },
   {
     "rid": "RFC5303-3.2-10",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go::TestRFC5303NewAdjacencyReceivingUpDoesNotComeUp",
     "unit-sha": "b4c6bbda2cc8af7c",
     "claim-sha": "d2204ba6d53cb2e6",
-    "route": "revert",
-    "producer": "internal/plugins/isis/adjacency/fsm.go::threeWayTableAction",
-    "producer-sha": "a6818b6a91423daa",
-    "break": "body of threeWayTableAction replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/adjacency/fsm.go::threeWayOnReceivedUp",
+    "producer-sha": "6abe28ac0b743c90",
+    "break": "line 315: \"return threeWayDown\" -\u003e \"return threeWayUp\""
   },
   {
     "rid": "RFC5303-3.2-10",

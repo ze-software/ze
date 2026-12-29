@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/adjacency/rfc5303_invalid_state_test.go::TestRFC5303InvalidStateLeavesAdjacencyUntouched",
     "unit-sha": "f0e707d053068cf4",
     "claim-sha": "8cec8b34027f65af",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/adjacency/fsm.go::ReceiveHello",
     "producer-sha": "7fed9bee9043160e",
-    "break": "body of ReceiveHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 143: \"in.HasThreeWay\" -\u003e \"in.HasThreeWay \u0026\u0026 false\""
   },
   {
     "rid": "RFC5303-3.2-7",
