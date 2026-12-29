@@ -38,6 +38,7 @@ var compactConcepts = map[string]string{
 	"nftables":        conceptSoftware,
 	"nokia sr os":     conceptSoftware,
 	"openbgpd":        conceptSoftware,
+	"osvbng":          conceptSoftware,
 	"prometheus":      conceptSoftware,
 	"rustbgpd":        conceptSoftware,
 	"rustybgp":        conceptSoftware,

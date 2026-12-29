@@ -402,6 +402,10 @@
       "pattern": "^freertr(?: evidence)?$"
     },
     {
+      "label": "osvbng",
+      "pattern": "^osvbng(?: evidence)?$"
+    },
+    {
       "label": "BIRD 3",
       "pattern": "^bird 3$"
     },

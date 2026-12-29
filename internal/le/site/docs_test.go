@@ -78,10 +78,10 @@ func TestDocsManifestNamesEachSourceOnce(t *testing.T) {
 	// 115 recovered rows, plus ai-development.md, the Docker deployment guide,
 	// the AI agent guide, the features-by-data-plane guide, the SSH-forwarded
 	// AI assistant guide, the network instances guide, the fleet interface guide,
-	// the four source comparisons (BIRD, freeRtr, FRR and VyOS) and the 11 guides
+	// the five source comparisons (BIRD, freeRtr, FRR, osvbng and VyOS) and the 11 guides
 	// TestEveryGuideIsPublished found left off the site.
-	if len(docsManifest) != 137 {
-		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md, guide/ssh-ai-assistant.md, guide/network-instances.md, guide/fleet-interface.md, four source comparisons and 11 more guides", len(docsManifest))
+	if len(docsManifest) != 138 {
+		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md, guide/ssh-ai-assistant.md, guide/network-instances.md, guide/fleet-interface.md, five source comparisons and 11 more guides", len(docsManifest))
 	}
 }
 
@@ -193,9 +193,9 @@ func TestEveryDocsProducerSourceExists(t *testing.T) {
 	// use cases, guides/dataplane-features/, guides/ssh-ai-assistant/,
 	// guides/network-instances/, guides/fleet-interface/ and 11
 	// more guides, plus compare/igp/, the 25 section pages of the
-	// comparisons and the 4 source comparisons under compare/source/.
-	if len(pages) != 198 {
-		t.Errorf("the docs producer publishes %d pages, want 198 (144 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, guides/fleet-interface/, compare/igp/, 25 comparison sections, 4 source comparisons and 11 more guides)", len(pages))
+	// comparisons and the 5 source comparisons under compare/source/.
+	if len(pages) != 199 {
+		t.Errorf("the docs producer publishes %d pages, want 199 (144 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, guides/fleet-interface/, compare/igp/, 25 comparison sections, 5 source comparisons and 11 more guides)", len(pages))
 	}
 	destinations := map[string]string{}
 	for _, page := range pages {

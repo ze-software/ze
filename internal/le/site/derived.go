@@ -175,7 +175,7 @@ func writeLLMSComparison(out *textbuf.Buffer) {
 	out.Str("- BGP comparison lens: Ze is compared with BIRD, FRR, OpenBGPD, GoBGP, bio-rd, ").
 		Str("ExaBGP, RustyBGP, rustbgpd, and freeRtr across AFI/SAFI, core protocol, policy, security, ").
 		Str("observability, APIs, operations, and best-path behavior.\n")
-	out.Str("- Network OS lens: Ze is compared with VyOS and freeRtr across routing, ").
+	out.Str("- Network OS lens: Ze is compared with VyOS, freeRtr and osvbng across routing, ").
 		Str("interfaces, firewall, NAT, VPN, AAA, services, management APIs, automation, packaging, ").
 		Str("observability, tests, and implementation model.\n")
 	out.Str("- Evidence policy: capability claims should cite upstream code, official feature ").

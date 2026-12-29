@@ -1,6 +1,6 @@
 # Open Source Network OS comparison
 
-A source-backed comparison of Ze, VyOS, and freeRtr as router operating systems rather than only BGP implementations.
+A source-backed comparison of Ze, VyOS, freeRtr and osvbng as router operating systems rather than only BGP implementations. osvbng is a broadband gateway for internet providers, so many general router features are outside its purpose.
 
 <!-- comparison:review --> The snapshots vary in age. A later release
 may add or change a feature. We reviewed sources and documentation without
@@ -14,10 +14,13 @@ running the routers for this comparison.
 | Ze | [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/) · 21 December 2026 | Configuration, protocol implementations and appliance tools |
 | VyOS | [vyos-1x db29bdc8](https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/) · 17 October 2026 and [vyos-build 92fd6f15](https://github.com/vyos/vyos-build/tree/92fd6f152629c8f0708c56c7de5529dbb8af80dd) | Commands, templates, services and image builds. Answers dated 2026-12-28 cite [vyos-1x ef64e150](https://github.com/vyos/vyos-1x/tree/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/) and [vyos-build a25e1fed](https://github.com/vyos/vyos-build/tree/a25e1fed462e9cefa78d578c390c883a8e6b6a30/) of that day |
 | freeRtr | [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) · 28 December 2026, for answers of that date, and [ceb9f05b](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/) · 25 March 2026 for the others | Router classes, configuration, image recipes and test cases |
+| osvbng | [v1.2.0, 4d972156](https://github.com/veesix-networks/osvbng/tree/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/) · 28 December 2026 | Manual, configuration models, control plane, user plane agent, packages and tests |
 
 **VyOS review.** Claude Opus 5.6, an AI model, reviewed the VyOS answers on 28 December 2026 against the VyOS commits of the same day. It checked every No, Partial and Unclear answer in the source and skimmed the others. It did not run VyOS. The answers it changed are dated 2026-12-28. The others keep their earlier review date and cite the October commits.
 
 **freeRtr review.** Claude Opus 5.6, an AI model, reviewed the freeRtr answers on 28 December 2026 against commit [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) of the same day. It checked every answer other than Yes in the source and skimmed the Yes answers. It did not run freeRtr. The answers it changed are dated 2026-12-28 and cite that commit. The others keep their earlier review date and cite commit ceb9f05b of 25 March 2026.
+
+**osvbng review.** Claude Opus 5.6, an AI model, reviewed the osvbng answers on 29 December 2026 against release [1.2.0](https://github.com/veesix-networks/osvbng/tree/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/) of 28 December 2026. It read the manual and the source and did not run osvbng. Most answers cite the manual. A No that says "we searched" rests on a search of the manual and the source. The evidence tables on the section pages cover Ze, VyOS and freeRtr only: for osvbng, each answer in the main tables carries its own source.
 
 For VyOS, a configuration entry shows what operators can request. The
 [BGP schema](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in) and
@@ -41,6 +44,7 @@ Ze is pre-release. A **Yes** for Ze means the feature is implemented. Unless the
 
 - **VyOS** is a configuration engine. It translates configuration into settings for Linux, FRR and other services, and does not implement the protocols itself. Its image builder packages the system as an appliance based on Debian and can run tests in a virtual machine.
 - **freeRtr** implements routing and services itself, in Java. It exposes a CLI and NETCONF, generates YANG from command help and can export forwarding tables to other data planes.
+- **osvbng** is a broadband gateway. Its own Go programs and VPP plugins run the subscriber sessions. FRR runs the routing protocols and VPP forwards the packets. One control plane can serve several user planes. Its configuration uses YANG, over gNMI, NETCONF and a command-line client.
 - **Ze** implements the protocols itself, in Go. It uses YANG for configuration and registered commands for the CLI, web and API clients. The Linux kernel is the forwarding target for the first release.
 <!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
 <!-- source: internal/component/plugin/dispatch/command_registry.go -- CommandRegistry.Register -->
