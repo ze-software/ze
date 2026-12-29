@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_version_test.go::TestRFC8210V1CacheResponseIsNotTerminated",
     "unit-sha": "26c637e1b2e8d7ba",
     "claim-sha": "683991496b537a51",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
     "producer-sha": "4afecba769172950",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 777: \"hdr.Version \u003c rtrVersionMin\" -\u003e \"hdr.Version \u003c= rtrVersionMin\""
   }
 ]

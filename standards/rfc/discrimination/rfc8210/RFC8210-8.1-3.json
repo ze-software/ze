@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_resync_test.go::TestRFC8210ResetQueryFallback",
     "unit-sha": "61e369f8e6b6a981",
     "claim-sha": "1c709dbf48b62ea9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::connectAndSync",
-    "producer-sha": "804f476bac7d1fc7",
-    "break": "body of connectAndSync replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "6752e2493b789462",
+    "break": "line 652: \"s.serial == 0\" -\u003e \"false\""
   },
   {
     "rid": "RFC8210-8.1-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_resync_test.go::TestRFC8210ResetQueryFallback",
     "unit-sha": "61e369f8e6b6a981",
     "claim-sha": "ac944218e8100b16",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::connectAndSync",
-    "producer-sha": "804f476bac7d1fc7",
-    "break": "body of connectAndSync replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "6752e2493b789462",
+    "break": "line 652: \"s.serial == 0\" -\u003e \"true\""
   },
   {
     "rid": "RFC8210-8.1-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData",
     "unit-sha": "111de48e37e23dd7",
     "claim-sha": "f7ac46ce4bfb21d4",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_expire.go::RTRSession.prepareQuery",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_expire.go::prepareQuery",
     "producer-sha": "0f3e518c16b838dd",
-    "break": "body of RTRSession.prepareQuery replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 147: \"s.dataLease != nil \u0026\u0026 !s.dataLease.current(s.dataGeneration)\" -\u003e \"false\""
   },
   {
     "rid": "RFC8210-8.1-3",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRResetQueryWithoutFastResyncData",
     "unit-sha": "111de48e37e23dd7",
     "claim-sha": "9539a5b788935407",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_expire.go::RTRSession.prepareQuery",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_expire.go::prepareQuery",
     "producer-sha": "0f3e518c16b838dd",
-    "break": "body of RTRSession.prepareQuery replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 147: \"s.dataLease != nil \u0026\u0026 !s.dataLease.current(s.dataGeneration)\" -\u003e \"s.dataLease != nil\""
   }
 ]

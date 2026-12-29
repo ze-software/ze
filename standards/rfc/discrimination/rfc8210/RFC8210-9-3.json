@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go::TestRTRTLSAuthenticatedCache",
     "unit-sha": "f052abf09ce4c5b9",
     "claim-sha": "40674b770bf1b7d4",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_tls.go::RTRSession.startTLS",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_tls.go::startTLS",
     "producer-sha": "ff2eb9f60025b130",
-    "break": "body of RTRSession.startTLS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 146: \"!requested\" -\u003e \"!requested || len(certificate.Certificate) \u003e 0\""
   },
   {
     "rid": "RFC8210-9-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go::TestRTRTLSNoPlaintextFallback",
     "unit-sha": "9ecb8b817b5eada8",
     "claim-sha": "ddd53a799b49e4ba",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_tls.go::RTRSession.startTLS",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_tls.go::startTLS",
     "producer-sha": "ff2eb9f60025b130",
-    "break": "body of RTRSession.startTLS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 142: \"nil, fmt.Errorf(\\\"rtr: TLS authentication: %w\\\", err)\" -\u003e \"conn, nil\""
   }
 ]

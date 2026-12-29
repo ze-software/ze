@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go::TestRTRUnprotectedTCPFromConfig",
     "unit-sha": "1595b81eec02637d",
     "claim-sha": "d64b6e2103766c06",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::connectAndSync",
-    "producer-sha": "74b21b61eb373348",
-    "break": "body of connectAndSync replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6752e2493b789462",
+    "break": "line 652: \"s.serial == 0\" -\u003e \"false\""
   }
 ]

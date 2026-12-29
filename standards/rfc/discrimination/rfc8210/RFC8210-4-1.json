@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheGroupCacheResetFromPreferredReloadsIt",
     "unit-sha": "932fe253c2631a57",
     "claim-sha": "9a1cd2a1c1aa3547",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::load",
-    "producer-sha": "f85fe410d73c6400",
-    "break": "body of load replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b6a5e487cdf80a44",
+    "break": "line 455: \"errors.Is(err, errRtrCacheResetReceivedWillDo)\" -\u003e \"false \u0026\u0026 errors.Is(err, errRtrCacheResetReceivedWillDo)\""
   },
   {
     "rid": "RFC8210-4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheGroupCacheResetFromPreferredReloadsIt",
     "unit-sha": "932fe253c2631a57",
     "claim-sha": "81ee7a33e5722a74",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::load",
-    "producer-sha": "f85fe410d73c6400",
-    "break": "body of load replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b6a5e487cdf80a44",
+    "break": "line 455: \"errors.Is(err, errRtrCacheResetReceivedWillDo)\" -\u003e \"false \u0026\u0026 errors.Is(err, errRtrCacheResetReceivedWillDo)\""
   },
   {
     "rid": "RFC8210-4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers",
     "unit-sha": "21b7f0bbe1d2753d",
     "claim-sha": "6c079f0a1a443b78",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rpki.go::startSessions",
-    "producer-sha": "910297e4bf18ee0d",
-    "break": "body of startSessions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6bb019ac35f992a6",
+    "break": "line 608: \"sortCachesByPreference(cfg.CacheServers)\" -\u003e \"sortCachesByPreference(cfg.CacheServers); if len(cfg.CacheServers) \u003e 1 { cfg.CacheServers[0], cfg.CacheServers[len(cfg.CacheServers)-1] = cfg.CacheServers[len(cfg.CacheServers)-1], cfg.CacheServers[0] }\""
   },
   {
     "rid": "RFC8210-4-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers",
     "unit-sha": "21b7f0bbe1d2753d",
     "claim-sha": "b7efe09b070c7c3f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rpki.go::startSessions",
-    "producer-sha": "910297e4bf18ee0d",
-    "break": "body of startSessions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6bb019ac35f992a6",
+    "break": "line 608: \"sortCachesByPreference(cfg.CacheServers)\" -\u003e \"sortCachesByPreference(cfg.CacheServers); if len(cfg.CacheServers) \u003e 1 { cfg.CacheServers[0], cfg.CacheServers[len(cfg.CacheServers)-1] = cfg.CacheServers[len(cfg.CacheServers)-1], cfg.CacheServers[0] }\""
   }
 ]

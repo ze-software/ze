@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheGroupCacheResetFromPreferredReloadsIt",
     "unit-sha": "932fe253c2631a57",
     "claim-sha": "902a40db28cf1d20",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::load",
-    "producer-sha": "f85fe410d73c6400",
-    "break": "body of load replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b6a5e487cdf80a44",
+    "break": "line 455: \"errors.Is(err, errRtrCacheResetReceivedWillDo)\" -\u003e \"false\""
   },
   {
     "rid": "RFC8210-8.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheGroupCacheResetFromPreferredReloadsIt",
     "unit-sha": "932fe253c2631a57",
     "claim-sha": "648b1977d515b8e1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::load",
-    "producer-sha": "f85fe410d73c6400",
-    "break": "body of load replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b6a5e487cdf80a44",
+    "break": "line 455: \"errors.Is(err, errRtrCacheResetReceivedWillDo)\" -\u003e \"false\""
   },
   {
     "rid": "RFC8210-8.3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRCacheResetReloadsTheWholeSet",
     "unit-sha": "ad4b13a4cca45a90",
     "claim-sha": "7c6fe3591df95d11",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
-    "producer-sha": "c113f1691b8f727a",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
+    "producer-sha": "4afecba769172950",
+    "break": "line 888: \"s.serial = 0\" -\u003e \"s.serial = 1\""
   },
   {
     "rid": "RFC8210-8.3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRCacheResetReloadsTheWholeSet",
     "unit-sha": "ad4b13a4cca45a90",
     "claim-sha": "2c1774c580e5aafe",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
-    "producer-sha": "c113f1691b8f727a",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
+    "producer-sha": "4afecba769172950",
+    "break": "line 888: \"s.serial = 0\" -\u003e \"s.serial = 1\""
   },
   {
     "rid": "RFC8210-8.3-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestCacheResetTriggersResetQuery",
     "unit-sha": "d7b8307e61b2734d",
     "claim-sha": "8b1c24e0817d9663",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
     "producer-sha": "4afecba769172950",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 888: \"s.serial = 0\" -\u003e \"s.serial = 1\""
   },
   {
     "rid": "RFC8210-8.3-1",
@@ -60,9 +60,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestCacheResetTriggersResetQuery",
     "unit-sha": "d7b8307e61b2734d",
     "claim-sha": "8265e04e2d5d1d3e",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
     "producer-sha": "4afecba769172950",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 891: \"return true, errRtrCacheResetReceivedWillDo\" -\u003e \"return false, nil\""
   }
 ]

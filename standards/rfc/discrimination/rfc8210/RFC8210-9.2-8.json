@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go::TestRTRTLSDNSAddressIsTheReference",
     "unit-sha": "1649a163f61bbccc",
     "claim-sha": "9c470f45661151b3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_tls.go::buildRTRTLSConfig",
-    "producer-sha": "5d8934442709ebe3",
-    "break": "body of buildRTRTLSConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "e8d42711bc39d913",
+    "break": "line 117: \"ServerName:   name,\" -\u003e \"ServerName:   name + \\\".invalid\\\",\""
   },
   {
     "rid": "RFC8210-9.2-8",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go::TestRTRTLSRejectsUnauthenticatedCaches",
     "unit-sha": "c464d7ccdb756408",
     "claim-sha": "d8ae2d64986d2738",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_tls.go::buildRTRTLSConfig",
-    "producer-sha": "5d8934442709ebe3",
-    "break": "body of buildRTRTLSConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "e8d42711bc39d913",
+    "break": "line 115: \"certpath.Enforce(\" -\u003e \"func(c *tls.Config) *tls.Config { _ = certpath.Enforce; c.InsecureSkipVerify = true; return c }(\""
   }
 ]

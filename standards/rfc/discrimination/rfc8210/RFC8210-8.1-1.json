@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_poll_test.go::TestRunPollsOnRefreshAfterSuccessRetryAfterFailure",
     "unit-sha": "d1c248902d37b046",
     "claim-sha": "9316ef6287a873a9",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.pollDelay",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::pollDelay",
     "producer-sha": "0c3ecba43bf2ed62",
-    "break": "body of RTRSession.pollDelay replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 556: \"s.refreshInterval\" -\u003e \"s.retryInterval\""
   }
 ]

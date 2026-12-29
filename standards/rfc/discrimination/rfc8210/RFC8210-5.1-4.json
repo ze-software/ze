@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC8210-5.1-4",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go::TestRTRTLSSerialResponseSessionIDMismatch",
-    "unit-sha": "5087791da0e56595",
-    "claim-sha": "35a4f3139c22d2b0",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_response_identity.go::RTRSession.revokeResponseData",
-    "producer-sha": "3b4c92858a183312",
-    "break": "body of RTRSession.revokeResponseData replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC8210-5.1-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go::TestRTRTLSSerialResponseSessionIDMismatch",
     "unit-sha": "5087791da0e56595",
     "claim-sha": "e7e673de71f9508e",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_response_identity.go::RTRSession.checkResponseIdentity",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_response_identity.go::checkResponseIdentity",
     "producer-sha": "db15ec2eb32837b4",
-    "break": "body of RTRSession.checkResponseIdentity replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 126: \"mismatch\" -\u003e \"false \u0026\u0026 mismatch\""
+  },
+  {
+    "rid": "RFC8210-5.1-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go::TestRTRTLSSerialResponseSessionIDMismatch",
+    "unit-sha": "5087791da0e56595",
+    "claim-sha": "35a4f3139c22d2b0",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_response_identity.go::revokeResponseData",
+    "producer-sha": "0b093241915bf64e",
+    "break": "line 212: \"lease.invalidate(generation)\" -\u003e \"func() func() { _, _ = lease, generation; return nil }()\""
   }
 ]

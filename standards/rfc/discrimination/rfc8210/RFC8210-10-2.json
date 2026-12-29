@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData",
     "unit-sha": "73562a116ff5ae3f",
     "claim-sha": "8c1a706f5673d368",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
     "producer-sha": "4afecba769172950",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 846: \"s.applyEndOfData(params, time.Now())\" -\u003e \"endOfDataApplied{}, error(nil)\""
   },
   {
     "rid": "RFC8210-10-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData",
     "unit-sha": "73562a116ff5ae3f",
     "claim-sha": "5f0ef08d35ca20f4",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
     "producer-sha": "4afecba769172950",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 805: \"s.pendingDels = append(s.pendingDels, vrp)\" -\u003e \"s.cache.ApplyDelta([]VRP{vrp}, nil); s.pendingDels = append(s.pendingDels, vrp)\""
   },
   {
     "rid": "RFC8210-10-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestRTRCacheSwitchKeepsSerialBasesSeparate",
     "unit-sha": "022693edff3e9289",
     "claim-sha": "2f2b4461e7c511dc",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
     "producer-sha": "4afecba769172950",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 846: \"s.applyEndOfData(params, time.Now())\" -\u003e \"endOfDataApplied{}, error(nil)\""
   },
   {
     "rid": "RFC8210-10-2",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go::TestRTRCacheSwitchKeepsSerialBasesSeparate",
     "unit-sha": "022693edff3e9289",
     "claim-sha": "2711b8ebff59710a",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handlePDU",
     "producer-sha": "4afecba769172950",
-    "break": "body of RTRSession.handlePDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 792: \"s.stagedRouterKeys = nil\" -\u003e \"s.stagedRouterKeys = nil; s.fullSync = false\""
   }
 ]

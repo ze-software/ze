@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go::TestRFC8210GenericErrorReportHasEmptyErroneousPDU",
     "unit-sha": "21bd666377beaa90",
     "claim-sha": "85735bbeac34d1de",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/panic_guard.go::RTRSession.reportInternalError",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/panic_guard.go::reportInternalError",
     "producer-sha": "bee7c747dbc34147",
-    "break": "body of RTRSession.reportInternalError replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 113: \"errInternalError, nil)\" -\u003e \"errInternalError, []byte{1, 2, 3, 4})\""
   },
   {
     "rid": "RFC8210-5.11-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go::TestRFC8210GenericErrorReportHasEmptyErroneousPDU",
     "unit-sha": "21bd666377beaa90",
     "claim-sha": "c9000ddf4d3a73e8",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handleResponseError",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handleResponseError",
     "producer-sha": "18d5f48fc3dbc0ac",
-    "break": "body of RTRSession.handleResponseError replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 755: \"code, pduBuf)\" -\u003e \"code, nil)\""
   }
 ]

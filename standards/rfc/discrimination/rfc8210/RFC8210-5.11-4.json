@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestASPAProviderListErrorOnWire",
     "unit-sha": "7716b25b6aaafd6f",
     "claim-sha": "43d84e75c2cd896c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_pdu.go::writeErrorReport",
     "producer-sha": "6b4cc2e59c972d06",
-    "break": "body of writeErrorReport replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 274: \"clear(buf[12+len(pdu) : length])\" -\u003e \"binary.BigEndian.PutUint32(buf[12+len(pdu):length], 1)\""
   }
 ]
