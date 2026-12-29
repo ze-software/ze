@@ -978,7 +978,8 @@ see its unsaved operations too, so for them all of them count.
 With a lost entry, the discard reads the change file of every account and lists what
 each other session has at or under it, saved or not. Another login of the same
 account is another session. When a colleague had saved a rename or a copy of the lost
-entry, the name it made is lost too. Then:
+entry, the name it made is lost too. One that the colleague had not saved is lost for
+the logins of that account alone, because nobody else sees it. Then:
 
 - Nobody has anything there: the discard goes on.
 - Somebody has, and the daemon is applying their commit: the discard is refused, also
@@ -1000,15 +1001,19 @@ commit took" below says how its owner finishes it after a stop.
 
 No diff of the session shows what it took from others, so the discard keeps that
 text, masked, for the audit row. The caller takes it once with `TakeDiscardAudit`. A
-question, a refusal and a failure leave no text.
+question, a refusal and a failure leave no text. In the web terminal and the CLI bar
+only the row of `discard <path>` reads what is left, so the others have their row
+also when the change file of the user cannot be read. When the view cannot be
+computed again after a discard of a path or of another session, the discard still
+counts: the answer is a warning and the row is written.
 
 An artifact has no `force`. `session discard` there answers the same losses, with the
 commands that remove the files that hold them.
-<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, entriesLost, discardLosses, lossOf, takeDiscarded, takenAudit, WithDiscardAudit -->
+<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, entriesLost, discardLosses, lossOf, takeDiscarded, takenAudit, WithDiscardAudit, showAfterDiscard -->
 <!-- source: internal/component/config/cli/artifact_session.go -- artifactDiscardRefusal, artifactFileClear -->
 <!-- source: internal/component/cli/contract/discard.go -- ParseDiscard, DiscardQuestion -->
 <!-- source: internal/component/cli/editor_take_out.go -- writeDiscard, settleDraft -->
-<!-- test: internal/component/cli/editor_discard_question_test.go TestDiscardAsksForColleague, TestDiscardAsksNothing, TestDiscardFinishedLater, TestDiscardAsksWhenSourceWasDeleted, TestDiscardOfUnsavedMoveAsksNothing, TestDiscardWaitsForColleaguesCommit -->
+<!-- test: internal/component/cli/editor_discard_question_test.go TestDiscardAsksForColleague, TestDiscardAsksNothing, TestDiscardFinishedLater, TestDiscardAsksWhenSourceWasDeleted, TestDiscardOfUnsavedMoveAsksNothing, TestDiscardAsksForUnsavedNameBeyond, TestDiscardSessionOverOwnUnreadableChanges, TestDiscardWaitsForColleaguesCommit -->
 <!-- source: internal/component/cli/editor_draft_rebuild.go -- refuseUnaddressable -->
 
 ### The order of the writes

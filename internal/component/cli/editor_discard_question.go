@@ -85,13 +85,16 @@ func (r *discardRun) views(files *resumeFiles) (own, others discardView) {
 // other account.
 type goneNames struct {
 	own, others []discardName
+	// typed is, by account, the names that renames and copies which it did not
+	// save made of a lost entry. Only the logins of that account see them.
+	typed map[string][]discardName
 }
 
 func (g goneNames) of(user, session string) []discardName {
 	if user == sessionUser(session) {
-		return g.own
+		return addNames(g.own, g.typed[user])
 	}
-	return g.others
+	return addNames(g.others, g.typed[user])
 }
 
 // askDiscard says what other sessions lose with the entries that run takes away.
@@ -366,58 +369,72 @@ func outermost(names []discardName) []discardName {
 }
 
 // discardLosses answers what each account has pending at the lost names. A
-// colleague can have renamed or copied a lost entry in the saved draft. Their
-// name goes with it, and what a third one set there, so all is the names with
+// colleague can have renamed or copied a lost entry. Their name goes with it: a
+// saved one for everybody, so also what a third one set there, and one that is
+// only in their change file for the logins of their account. all is the names with
 // those added.
 func (e *Editor) discardLosses(guard storage.WriteGuard, files *resumeFiles, session string, lost goneNames) (all goneNames, losses []discardLoss, err error) {
 	committed, err := e.committedAsIs(guard)
 	if err != nil {
 		return lost, nil, err
 	}
-	all = lost
+	all = goneNames{own: lost.own, others: lost.others, typed: map[string][]discardName{}}
 	for {
 		losses, err = e.lossesAt(guard, files, session, all)
 		if err != nil {
 			return all, nil, err
 		}
-		more, err := e.namesBeyond(committed, losses, all.own)
+		var held []fileChange
+		for i := range losses {
+			held = append(held, losses[i].held...)
+		}
+		saved, err := e.namesBeyond(committed, held, all.own)
 		if err != nil {
 			return all, nil, err
 		}
-		if len(more) == 0 {
+		all.own, all.others = addNames(all.own, saved), addNames(all.others, saved)
+		found := len(saved) != 0
+		for i := range losses {
+			user := losses[i].user
+			typed, err := e.namesBeyond(committed, losses[i].filed, all.of(user, session))
+			if err != nil {
+				return all, nil, err
+			}
+			if len(typed) != 0 {
+				all.typed[user], found = addNames(all.typed[user], typed), true
+			}
+		}
+		if !found {
 			return all, losses, nil
 		}
-		all = goneNames{own: addNames(all.own, more), others: addNames(all.others, more)}
 	}
 }
 
-// namesBeyond answers the names that the saved renames and copies in losses made
-// and that known does not cover.
-func (e *Editor) namesBeyond(committed *config.Tree, losses []discardLoss, known []discardName) ([]discardName, error) {
+// namesBeyond answers the names that the renames and copies in changes made and
+// that known does not cover.
+func (e *Editor) namesBeyond(committed *config.Tree, changes []fileChange, known []discardName) ([]discardName, error) {
 	var more []discardName
-	for i := range losses {
-		for _, change := range losses[i].held {
-			if change.op == nil {
-				continue
-			}
-			if !movesEntry(*change.op) {
-				continue
-			}
-			name := discardName{path: change.op.DestinationPath(e.schema)}
-			tokens, err := config.ParseEditPath(name.path)
-			if err != nil {
-				return nil, err
-			}
-			if walkPath(committed, e.schema, tokens) != nil {
-				continue
-			}
-			if name.address, err = config.ResolveEditPath(e.schema, name.path); err != nil {
-				return nil, err
-			}
-			covers := func(there discardName) bool { return name.address.HasPrefix(there.address) }
-			if !slices.ContainsFunc(slices.Concat(known, more), covers) {
-				more = append(more, name)
-			}
+	for _, change := range changes {
+		if change.op == nil {
+			continue
+		}
+		if !movesEntry(*change.op) {
+			continue
+		}
+		name := discardName{path: change.op.DestinationPath(e.schema)}
+		tokens, err := config.ParseEditPath(name.path)
+		if err != nil {
+			return nil, err
+		}
+		if walkPath(committed, e.schema, tokens) != nil {
+			continue
+		}
+		if name.address, err = config.ResolveEditPath(e.schema, name.path); err != nil {
+			return nil, err
+		}
+		covers := func(there discardName) bool { return name.address.HasPrefix(there.address) }
+		if !slices.ContainsFunc(slices.Concat(known, more), covers) {
+			more = append(more, name)
 		}
 	}
 	return more, nil
@@ -574,6 +591,30 @@ func (e *Editor) takeDiscarded(guard storage.WriteGuard, files *resumeFiles, lin
 	draftLogger.Warn("a confirmed discard could not finish; the next command of the owner does",
 		"code", diagnostic.CodeDoctorStoreIntegrity, "path", e.originalPath, "error", refusal)
 	return refusal.Error()
+}
+
+// showAfterDiscard shows what is pending now, after a discard was written, and
+// answers warning with what the user still has to do. The discard cannot fail any
+// more, so a screen that cannot be computed is a warning: as an error it would
+// deny the discard, and its audit row would be lost. The caller MUST hold guard.
+func (e *Editor) showAfterDiscard(guard storage.WriteGuard, warning string) string {
+	err := e.reloadSessionView(guard)
+	if err == nil {
+		return warning
+	}
+	why, fix := "it can still show what was discarded. Your other pending changes were kept", e.sessionCommands().Check
+	if errors.Is(err, errChangeFileUnparsable) {
+		why, fix = "your own pending changes cannot be read, so nothing can be edited, saved or committed until they are dropped",
+			e.sessionCommands().DiscardAll
+	}
+	refusal := opererr.Wrap(err, "the changes were discarded, but the screen could not be computed again", why, fix)
+	draftLogger.Warn("the view could not be rebuilt after a discard",
+		"code", diagnostic.CodeDoctorStoreIntegrity, "path", e.originalPath, "error", refusal)
+	if warning == "" {
+		return refusal.Error()
+	}
+	var both textbuf.Buffer
+	return both.Str(warning).Byte('\n').Str(refusal.Error()).String()
 }
 
 // discardNotFinished is what a confirmed discard reports when a change it took

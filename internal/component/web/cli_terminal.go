@@ -632,8 +632,10 @@ func auditedDiscard(args []string) (contract.DiscardRequest, bool) {
 // terminalAuditDetail answers the detail of the row that terminalAuditSucceeded
 // says cmd owes. before is the detail terminalAuditContext read ahead of it. A
 // discard behind `top` is judged as the discard it runs, so its row never names
-// a change it kept. MUST be called after the command ran. A nil refusal means
-// the detail is complete.
+// a change it kept. Only a path discard keeps changes, so only its row reads what
+// is left: the others can succeed while the change file of username cannot be
+// read. MUST be called after the command ran. A nil refusal means the detail is
+// complete.
 func terminalAuditDetail(mgr *EditorManager, username string, cmd cliCommand, result terminalCommandResult, before string) (string, *opererr.Error) {
 	if inner, underTop := commandBehindTop(cmd); underTop {
 		return terminalAuditDetail(mgr, username, inner, result, before)
@@ -641,9 +643,12 @@ func terminalAuditDetail(mgr *EditorManager, username string, cmd cliCommand, re
 	if cmd.Verb != verbDiscard {
 		return before, nil
 	}
-	dropped, refusal := discardAuditDetail(mgr, username, before)
-	if refusal != nil {
-		return "", refusal
+	dropped := before
+	if request, parsed := auditedDiscard(cmd.Args); parsed && len(request.Path) > 0 {
+		var refusal *opererr.Error
+		if dropped, refusal = discardAuditDetail(mgr, username, before); refusal != nil {
+			return "", refusal
+		}
 	}
 	return cli.WithDiscardAudit(dropped, result.discardTaken), nil
 }

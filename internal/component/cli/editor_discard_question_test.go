@@ -304,6 +304,61 @@ func TestDiscardAsksForNameBeyond(t *testing.T) {
 	}
 }
 
+// TestDiscardAsksForUnsavedNameBeyond discards a rename whose new name one login of
+// a colleague copied once more without a save, and another login of that colleague
+// set something at that last name. A third user works at that name too. A rename in
+// place of the copy is refused when it is typed (validateRenameLiveConflict).
+//
+// VALIDATES: AC-47: only the logins of marie see her unsaved name, so it goes for
+// both of them and for nobody else. The change of bob made an entry of his own.
+// PREVENTS: a setting of her other login left pending below an entry that is gone,
+// and a change of bob taken with a name that he never saw.
+func TestDiscardAsksForUnsavedNameBeyond(t *testing.T) {
+	c := discardStart(t, "rename")
+	c.marie = c.login(t, overriddenOwner, 2)
+	savedReuseMove(t, c.marie, "copy", "moved", "final")
+	other := c.login(t, overriddenOwner, 3)
+	draftRebuildSet(t, other, "final", "mtu", "1600")
+	bob := c.login(t, overriddenOther, 4)
+	draftRebuildSet(t, bob, "final", "description", "typed")
+
+	question := discardAsked(t, c, c.thomas, discardMoved)
+	assert.Equal(t, []string{"interface dummy moved", "interface dummy final"}, question.Entries)
+	require.Len(t, question.Lost, 1)
+	assert.Equal(t, overriddenOwner, question.Lost[0].User)
+	assert.Contains(t, question.Lost[0].Changes, "interface dummy final mtu 1600")
+
+	discardConfirmed(t, c.thomas, question)
+	for _, ed := range []*Editor{c.marie, other} {
+		ed.TakeDiscardNotice()
+		assert.Empty(t, ed.PendingChanges(ed.session.ID), ed.session.ID)
+	}
+	assert.Empty(t, c.notices(t, overriddenOther))
+	assert.Len(t, bob.PendingChanges(bob.session.ID), 1)
+}
+
+// TestDiscardSessionOverOwnUnreadableChanges discards the session of a colleague
+// while the change file of the user who types it cannot be read.
+//
+// VALIDATES: the changes of the colleague go, the answer is a success with a
+// warning that names `discard all`, and the text of the audit row is there.
+// PREVENTS: an error for a discard that happened, which leaves no audit row.
+func TestDiscardSessionOverOwnUnreadableChanges(t *testing.T) {
+	c := discardStart(t, "rename")
+	c.marie = c.login(t, overriddenOwner, 2)
+	draftRebuildSet(t, c.marie, "other", "mtu", "1500")
+	damaged := unreadSavedDamage(t, c.store, c.configPath, overriddenOwner)
+
+	warning, err := c.marie.DiscardPending(contract.DiscardRequest{Session: c.thomas.session.ID, Force: true})
+	require.NoError(t, err)
+	assert.Contains(t, warning, "the changes were discarded, but the screen could not be computed again")
+	assert.Contains(t, warning, "discard all")
+	assert.NotContains(t, warning, "private-unparseable-secret")
+	assert.Contains(t, c.marie.TakeDiscardAudit(), "discarded the pending changes of session "+c.thomas.session.ID)
+	assert.NotContains(t, noteStored(t, c.store, DraftPath(c.configPath)), "moved")
+	assert.Equal(t, damaged, noteStored(t, c.store, ChangePath(c.configPath, overriddenOwner)))
+}
+
 // TestDiscardListsChangesMasked discards the rename of a peer in which a
 // colleague set the key.
 //

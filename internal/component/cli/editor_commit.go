@@ -705,7 +705,7 @@ func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, er
 		// configuration as it is now.
 		return warning, e.acceptCommittedView(guard)
 	}
-	return warning, e.reloadSessionView(guard)
+	return e.showAfterDiscard(guard, warning), nil
 }
 
 // reloadSessionView rebuilds the editor's view from disk (showPending). Every
@@ -1071,7 +1071,7 @@ func (e *Editor) discardOther(request contract.DiscardRequest) (warning string, 
 			return "", fmt.Errorf("discard session %s: %w", sessionID, err)
 		}
 		e.discardAudit = sessionAudit(sessionID, "")
-		return "", e.reloadSessionView(guard)
+		return e.showAfterDiscard(guard, ""), nil
 	default:
 		panic("BUG: unknown state of a commit note")
 	}
@@ -1096,7 +1096,7 @@ func (e *Editor) discardOther(request contract.DiscardRequest) (warning string, 
 		return "", fmt.Errorf("discard session %s: %w", sessionID, err)
 	}
 	e.discardAudit = WithDiscardAudit(sessionAudit(sessionID, dropped), e.discardAudit)
-	return warning, e.reloadSessionView(guard)
+	return e.showAfterDiscard(guard, warning), nil
 }
 
 // plaintextPasswordLeafPrefix is the leaf-name prefix used by the Junos-style

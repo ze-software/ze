@@ -794,7 +794,7 @@ fix: discard force interface dummy moved
 ```
 
 Type the command on the last line to go on. Alice's change then goes too, and their
-sessions show "Your change at interface dummy moved mtu was discarded by thomas, who
+sessions show "Your change at interface dummy moved mtu was discarded by bob, who
 discarded the rename or copy that made its entry". `discard all` and `discard session
 <session-id>` ask in the same way, and `force` comes right after `discard` in each of
 them. Passwords are masked in the list. A discard that takes nothing from anybody asks

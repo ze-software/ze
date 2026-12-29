@@ -348,6 +348,72 @@ func TestWebDiscardClearsUnreadableDraft(t *testing.T) {
 	}
 }
 
+// TestWebDiscardWritesItsRowWithoutAReview discards from the terminal and the CLI
+// bar while the changes that are left cannot be reviewed. For the first two the
+// change file of the user was damaged after the page opened.
+//
+// VALIDATES: `discard saved all`, `discard session <id>` and `discard` answer
+// success and write their row, because none of them needs what is left.
+// PREVENTS: an error for a discard that happened, with no row that says who did it.
+func TestWebDiscardWritesItsRowWithoutAReview(t *testing.T) {
+	renderer, err := newHubRenderer()
+	require.NoError(t, err)
+	damage := func(t *testing.T, c *discardAskCase) {
+		t.Helper()
+		_, err := c.mgr.GetOrCreate("testuser")
+		require.NoError(t, err)
+		require.NoError(t, c.mgr.store.WriteFile(cli.ChangePath(c.mgr.configPath, "testuser"), []byte(unreadWebLine), 0o600))
+		_, err = c.mgr.Diff("testuser")
+		require.Error(t, err, "the review has to fail, or this proves nothing")
+	}
+	for _, tc := range []struct {
+		name  string
+		start func(t *testing.T) (c *discardAskCase, line string)
+		row   string
+	}{
+		{"saved", func(t *testing.T) (*discardAskCase, string) {
+			t.Helper()
+			mgr, _, _, _, _ := unreadWebEditor(t)
+			c := discardAskManager(t, mgr, mgr.schema)
+			damage(t, c)
+			return c, "discard force saved all"
+		}, "cleared the unreadable saved draft "},
+		{"session", func(t *testing.T) (*discardAskCase, string) {
+			t.Helper()
+			c := discardAskStart(t, false)
+			damage(t, c)
+			return c, "discard force session " + c.renamer
+		}, "discarded the pending changes of session "},
+		{"all", func(t *testing.T) (*discardAskCase, string) {
+			t.Helper()
+			mgr := newTestEditorManager(t)
+			require.NoError(t, mgr.SetValue("testuser", []string{"bgp"}, "router-id", "192.0.2.99"))
+			us, err := mgr.GetOrCreate("testuser")
+			require.NoError(t, err)
+			us.editor = &reviewFailureEditor{Editor: us.editor, err: errors.New("no review")}
+			return discardAskManager(t, mgr, mgr.schema), verbDiscard
+		}, "192.0.2.99"},
+	} {
+		for _, surface := range []string{"terminal", "bar"} {
+			t.Run(tc.name+"/"+surface, func(t *testing.T) {
+				c, line := tc.start(t)
+				target := "/cli"
+				var handler http.Handler = HandleCLICommandWithAuthorizerAndAudit(c.mgr, c.schema, renderer, nil, c.recorder)
+				if surface == "terminal" {
+					target = "/cli/terminal"
+					handler = HandleCLITerminalWithDispatchAuthorizerAndAudit(c.mgr, c.schema, nil, nil, nil, c.recorder)
+				}
+				response := c.post(t, handler, target, url.Values{webCommandField: {line}})
+				requireStatus(t, http.StatusOK, response)
+				rows := c.rows()
+				require.Len(t, rows, 1)
+				assert.Contains(t, rows[0].Detail, tc.row)
+				assert.NotContains(t, rows[0].Detail, unreadWebSecret)
+			})
+		}
+	}
+}
+
 // TestWebDiscardSavedNeedsAnAuditText asks an editor that cannot say what it
 // removed.
 //
