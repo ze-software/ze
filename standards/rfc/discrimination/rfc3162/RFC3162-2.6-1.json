@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc3162_nas_attributes_test.go::TestRFC3162FramedIPv6PoolIsIgnored",
     "unit-sha": "c70d585f3c155def",
     "claim-sha": "0be2ae1f3b8681f3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/extract.go::extractAuthMetadata",
-    "producer-sha": "e80a98fff7353c5e",
-    "break": "body of extractAuthMetadata replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "66c89ffd34d496ca",
+    "break": "line 82: \"resp.FindAttr(radius.AttrFramedPool)\" -\u003e \"append(resp.FindAttr(radius.AttrFramedPool), resp.FindAttr(100)...)\""
   }
 ]
