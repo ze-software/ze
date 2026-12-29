@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/rfc3623_v6_exit_self_lsas_test.go::TestRFC3623OSPFv3ExitFlushesAReceivedNetworkLSA",
     "unit-sha": "ce6f648b94395436",
     "claim-sha": "642d9ed7a6a04264",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::areaSelfKeys",
     "producer-sha": "bd165c2fda5a7ab9",
-    "break": "body of areaSelfKeys replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 763: \"restarting \u0026\u0026 !entry.self\" -\u003e \"restarting || !entry.self\""
   }
 ]
