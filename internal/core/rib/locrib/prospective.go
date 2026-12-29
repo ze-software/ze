@@ -24,6 +24,7 @@ func (r *RIB) PreviewSelected(fam family.Family, prefix netip.Prefix, offered Pa
 	if !offered.Valid() {
 		return Path{}, false
 	}
+	offered.Stale = false // Insert owns the mark and clears it.
 	offered = admit(ribpolicy.Current(), fam, prefix, offered)
 	offered.AdminDistance = resolvedDistance(offered)
 	var best Path

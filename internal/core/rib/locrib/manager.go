@@ -6,10 +6,13 @@
 // Related: shard.go -- familyShards owns the per-prefix shards under RIB
 // Related: change.go -- subscriberList replicated per shard
 // Related: table_set.go -- TableSet, which holds one RIB per route table
+// Related: stale.go -- InsertStale and the sweeps of stale paths
+// Related: refused_source.go -- the sources whose changes a RIB refuses
 
 package locrib
 
 import (
+	"maps"
 	"net/netip"
 	"slices"
 	"sync"
@@ -55,6 +58,10 @@ type RIB struct {
 
 	nextSub  atomic.Uint64
 	revision atomic.Uint64
+
+	// refused names the sources whose changes r no longer takes. Never nil, and
+	// shared by every store of a TableSet. Set before r is reachable.
+	refused *refusedSources
 }
 
 // NewRIB creates an empty Loc-RIB of the main table. Families are created
@@ -74,6 +81,7 @@ func newRIB(tableID uint32) *RIB {
 		tableID:    tableID,
 		tableLabel: label.String(),
 		families:   make(map[family.Family]*familyShards),
+		refused:    &refusedSources{},
 	}
 }
 
@@ -166,6 +174,14 @@ func (r *RIB) familyShardsFor(fam family.Family) *familyShards {
 	return fs
 }
 
+// familySnapshot returns the shards of every family r holds now, so a caller can
+// walk them without holding famMu. A family created later is not in the answer.
+func (r *RIB) familySnapshot() map[family.Family]*familyShards {
+	r.famMu.RLock()
+	defer r.famMu.RUnlock()
+	return maps.Clone(r.families)
+}
+
 // Insert upserts p into (fam, prefix). Returns (best, changed) where best
 // is the newly-selected best Path after the insert, and changed reports
 // whether the best differs from the pre-insert best. When the prefix is new
@@ -177,10 +193,15 @@ func (r *RIB) familyShardsFor(fam family.Family) *familyShards {
 // insert dispatches ChangeRemove and returns (zero, true). p carries the
 // producer's own values: the gate keeps them and applies set actions to a copy.
 //
+// The stored path is not stale, and takes the place of a stale one of the same
+// (Source, Instance); a route of the previous run enters through InsertStale.
+// When p's source is refused (TableSet.RefuseSource) the insert stores and
+// dispatches nothing and returns the current best with changed false.
+//
 // Insert dispatches Change events without a ForwardHandle. Producers that
 // have a wire buffer to share with subscribers call InsertForward instead.
 func (r *RIB) Insert(fam family.Family, prefix netip.Prefix, p Path) (Path, bool) {
-	return r.insert(fam, prefix, p, nil)
+	return r.insert(fam, prefix, p, nil, false)
 }
 
 // InsertForward is Insert with an attached ForwardHandle. The handle is
@@ -201,10 +222,11 @@ func (r *RIB) Insert(fam family.Family, prefix netip.Prefix, p Path) (Path, bool
 // `if c.Forward != nil { c.Forward.AddRef() }` guard will see the
 // interface as non-nil and panic on method dispatch. See ForwardHandle.
 func (r *RIB) InsertForward(fam family.Family, prefix netip.Prefix, p Path, forward ForwardHandle) (Path, bool) {
-	return r.insert(fam, prefix, p, forward)
+	return r.insert(fam, prefix, p, forward, false)
 }
 
-func (r *RIB) insert(fam family.Family, prefix netip.Prefix, p Path, forward ForwardHandle) (Path, bool) {
+// insert is the one way a path enters r. stale is the mark it is stored with.
+func (r *RIB) insert(fam family.Family, prefix netip.Prefix, p Path, forward ForwardHandle, stale bool) (Path, bool) {
 	if !p.Valid() || !prefix.IsValid() {
 		return Path{}, false
 	}
@@ -218,6 +240,7 @@ func (r *RIB) insert(fam family.Family, prefix netip.Prefix, p Path, forward For
 	if p.NextHopTableID == r.tableID {
 		p.NextHopTableID = 0
 	}
+	p.Stale = stale
 
 	// The import gate runs before the shard lock, so a chain's cost never
 	// lengthens the time a shard is held. With no chain configured the gate is
@@ -247,6 +270,9 @@ func (r *RIB) insert(fam family.Family, prefix netip.Prefix, p Path, forward For
 	var ecmp []NextHop
 	var prevMembers, members []ForwardingMember
 	var sameEffective bool
+	// A declined offer leaves the group as it is: its source is refused, or it
+	// is stale and would take the place of a path that is not.
+	declined := r.refused.has(stored.Source)
 
 	// Lookup then Insert, the two trie walks store.Modify makes, without its
 	// callback: Modify hands the callback a pointer to its local copy, which
@@ -259,12 +285,20 @@ func (r *RIB) insert(fam family.Family, prefix netip.Prefix, p Path, forward For
 			if g.Paths[i].key() != stored.key() {
 				continue
 			}
+			if stale && !g.Paths[i].Stale {
+				// The source already selected this path in this run.
+				declined = true
+			}
 			sameEffective = g.Paths[i].Equal(stored) && slices.Equal(g.Paths[i].ECMP, stored.ECMP)
 			break
 		}
 	} else {
 		g = PathGroup{Best: -1}
 		created = true
+	}
+	if declined {
+		sh.mu.Unlock()
+		return prevBest, false
 	}
 	compareMembers := hadBest && !sameEffective
 	if compareMembers {
@@ -470,7 +504,7 @@ type familyBatch struct {
 // Returns (best, changed) after the removal: best is the remaining best
 // Path (zero-value if none), changed reports whether the best differs from
 // before. When the last Path for a prefix is removed the prefix is deleted
-// from its shard.
+// from its shard. A refused source (TableSet.RefuseSource) removes nothing.
 func (r *RIB) Remove(fam family.Family, prefix netip.Prefix, source redistevents.ProtocolID, instance uint32) (Path, bool) {
 	if !prefix.IsValid() {
 		return Path{}, false
@@ -489,9 +523,13 @@ func (r *RIB) Remove(fam family.Family, prefix netip.Prefix, source redistevents
 	var didRemove bool
 	var entryEmpty bool
 	key := pathKey{source: source, instance: instance}
+	refused := r.refused.has(source)
 
 	sh.store.ModifyOrDelete(prefix, func(g *PathGroup) bool {
 		out.prevBest, out.hadBest = g.best()
+		if refused {
+			return true
+		}
 		// Capture selected members before removal only when another path can
 		// survive. Removing the sole path leaves no best, so members are unused.
 		if out.hadBest && len(g.Paths) > 1 {
@@ -546,7 +584,7 @@ func (r *RIB) Remove(fam family.Family, prefix netip.Prefix, source redistevents
 // Semantics match calling Remove serially for each key: best-path fallback,
 // ECMP updates, revision increments, and synchronous OnChange notifications
 // under the owning shard's write lock are identical, with keys for the same
-// prefix processed in their input order.
+// prefix processed in their input order. The keys of a refused source are skipped.
 func (r *RIB) RemoveBatch(keys []RemoveKey) int {
 	if len(keys) == 0 {
 		return 0
@@ -555,28 +593,32 @@ func (r *RIB) RemoveBatch(keys []RemoveKey) int {
 	totalRemoved := 0
 	for i := range batches {
 		fb := &batches[i]
-		famLabel := ""
 		for shardIdx := range fb.fs.shards {
 			start := fb.starts[shardIdx]
 			end := start + fb.counts[shardIdx]
 			if start == end {
 				continue
 			}
-			sh := &fb.fs.shards[shardIdx]
-			for off := start; off < end; off += removeBatchChunkSize {
-				chunk := fb.ordered[off:min(off+removeBatchChunkSize, end)]
-				chunkRemoved, chunkDeleted, depth := r.removeShardChunk(sh, fb.fam, chunk)
-				totalRemoved += chunkRemoved
-				if chunkRemoved > 0 && metricsEnabled() {
-					if famLabel == "" {
-						famLabel = fb.fam.String()
-					}
-					r.recordRemoveBatch(famLabel, shardIdx, chunkRemoved, depth, chunkDeleted > 0)
-				}
-			}
+			totalRemoved += r.removeShardKeys(fb.fam, &fb.fs.shards[shardIdx], shardIdx, fb.ordered[start:end], false)
 		}
 	}
 	return totalRemoved
+}
+
+// removeShardKeys removes keys, all owned by sh, in chunks of at most
+// removeBatchChunkSize prefixes, and returns how many paths it removed. With
+// staleOnly it leaves a path that is not stale.
+func (r *RIB) removeShardKeys(fam family.Family, sh *shard, shardIdx int, keys []RemoveKey, staleOnly bool) int {
+	total := 0
+	for off := 0; off < len(keys); off += removeBatchChunkSize {
+		chunk := keys[off:min(off+removeBatchChunkSize, len(keys))]
+		removed, deleted, depth := r.removeShardChunk(sh, fam, chunk, staleOnly)
+		total += removed
+		if removed > 0 && metricsEnabled() {
+			r.recordRemoveBatch(fam.String(), shardIdx, removed, depth, deleted > 0)
+		}
+	}
+	return total
 }
 
 // partitionRemoveKeys groups keys stably by (Family, shardIdx) into one
@@ -660,8 +702,8 @@ func (r *RIB) partitionRemoveKeys(keys []RemoveKey) []familyBatch {
 }
 
 // removeShardChunk removes one bounded chunk of keys from sh under a single
-// sh.mu write-lock hold.
-func (r *RIB) removeShardChunk(sh *shard, fam family.Family, keys []RemoveKey) (removed, deleted, depth int) {
+// sh.mu write-lock hold. With staleOnly it leaves a path that is not stale.
+func (r *RIB) removeShardChunk(sh *shard, fam family.Family, keys []RemoveKey, staleOnly bool) (removed, deleted, depth int) {
 	sh.mu.Lock()
 	var (
 		key        pathKey
@@ -670,6 +712,9 @@ func (r *RIB) removeShardChunk(sh *shard, fam family.Family, keys []RemoveKey) (
 		entryEmpty bool
 	)
 	mutate := func(g *PathGroup) bool {
+		if staleOnly && !g.holdsStale(key) {
+			return true
+		}
 		out.prevBest, out.hadBest = g.best()
 		if out.hadBest && len(g.Paths) > 1 {
 			out.prevMembers = forwardingMembers(g, &out.prevBest)
@@ -691,6 +736,9 @@ func (r *RIB) removeShardChunk(sh *shard, fam family.Family, keys []RemoveKey) (
 	}
 	for i := range keys {
 		k := keys[i]
+		if r.refused.has(k.Source) {
+			continue
+		}
 		key = pathKey{source: k.Source, instance: k.Instance}
 		out = removeOutcome{}
 		didRemove = false

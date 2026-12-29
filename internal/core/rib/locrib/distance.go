@@ -6,7 +6,6 @@
 package locrib
 
 import (
-	"maps"
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/core/family"
@@ -89,12 +88,7 @@ func DistanceProtocol(p Path) string {
 // Subscribers are called under the shard lock, as for an insert: a caller MUST
 // NOT hold a lock a subscriber takes.
 func (r *RIB) Reselect() {
-	r.famMu.RLock()
-	families := make(map[family.Family]*familyShards, len(r.families))
-	maps.Copy(families, r.families)
-	r.famMu.RUnlock()
-
-	for fam, fs := range families {
+	for fam, fs := range r.familySnapshot() {
 		for i := range fs.shards {
 			r.reselectShard(fam, &fs.shards[i])
 		}

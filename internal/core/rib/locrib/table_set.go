@@ -2,6 +2,8 @@
 // Related: manager.go -- RIB, the store of one route table
 // Related: default.go -- DefaultTables, the process-wide set
 // Related: policy.go -- PublishPolicy, which re-judges every table
+// Related: refused_source.go -- RefuseSource, which binds every table
+// Related: stale.go -- RemoveStale over every table
 
 package locrib
 
@@ -70,6 +72,8 @@ func (s *TableSet) Table(id uint32) (*RIB, error) {
 		return rib, nil
 	}
 	rib := newRIB(id)
+	// A source RefuseSource refused stays refused in a table created later.
+	rib.refused = s.main.refused
 	for _, sub := range s.subs {
 		sub.cancels = append(sub.cancels, rib.OnChange(sub.fn))
 	}

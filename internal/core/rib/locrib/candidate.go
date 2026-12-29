@@ -274,6 +274,17 @@ type Path struct {
 	// key().
 	HiddenBy ribpolicy.ChainRole
 
+	// Stale means the source held the path in the previous run of Ze and has not
+	// selected it again in this one: the forwarding plane still holds its route.
+	// The RIB OWNS it, so a producer's value here is discarded: InsertStale sets
+	// it, and every other insert clears it. Reselect keeps it. Selection and the
+	// forwarding members do not read it, so a stale path competes as any other.
+	//
+	// Compared by Equal, excluded from key(): a fresh path takes the place of the
+	// stale one, and consumers MUST see that even when nothing else moved,
+	// because the route they left alone in the kernel then needs its refresh.
+	Stale bool
+
 	// original keeps the producer's own values of the fields an import chain
 	// may set, so every evaluation starts from them rather than from an earlier
 	// evaluation's result (admit, policy.go). Written only by admit; EXCLUDED
@@ -290,8 +301,8 @@ func (p Path) Valid() bool {
 // Equal reports whether two Paths are identical for change detection: every
 // selection field, the outgoing interface and weight, the MPLS label stack,
 // the path MTU, the next-hop table, the forwarding action, the tag, level and
-// OSPF route type the import chains read, the hidden flag, and the mark of an
-// aggregate this router made. The producer's original values are not compared: consumers see only the values in effect. Required because Path
+// OSPF route type the import chains read, the hidden flag, the stale mark, and
+// the mark of an aggregate this router made. The producer's original values are not compared: consumers see only the values in effect. Required because Path
 // has a slice field (Labels) and cannot be compared with ==/!=. Without the
 // label comparison a relabel is missed: same next hop, new label. Without the
 // RouteType comparison a prefix turning into a discard with an unchanged
@@ -324,6 +335,7 @@ func (p Path) Equal(q Path) bool {
 		p.OSPFRouteType == q.OSPFRouteType &&
 		p.Hidden == q.Hidden &&
 		p.HiddenBy == q.HiddenBy &&
+		p.Stale == q.Stale &&
 		p.LocalAggregate == q.LocalAggregate &&
 		slices.Equal(p.Labels, q.Labels) &&
 		slices.Equal(p.BackupRepairLabels, q.BackupRepairLabels)

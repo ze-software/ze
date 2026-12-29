@@ -27,7 +27,8 @@ const (
 	ChangeAdd ChangeKind = 1
 
 	// ChangeUpdate fires when a prefix already had a valid best but the best
-	// identity changed (different source/instance/next-hop/metric) or the best
+	// identity changed (different source/instance/next-hop/metric, or a fresh
+	// path in the place of a stale one) or the best
 	// stayed stable while its forwarding sibling set, ownership or metadata changed.
 	// Best carries the selected path.
 	ChangeUpdate ChangeKind = 2
