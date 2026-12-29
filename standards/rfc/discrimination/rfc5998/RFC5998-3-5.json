@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/engine/ike_auth_algorithms_test.go::TestRFC5998IKEAuthCarriesNoEAPOnlyNotify",
     "unit-sha": "b6988a991d134a70",
     "claim-sha": "0ccc27ae90cf6b9d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::buildAuthRequest",
     "producer-sha": "f0481bbba3814ad9",
-    "break": "body of buildAuthRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 206: \"innerPayloads = append(innerPayloads, mobikeAuthOffer(sa)...)\" -\u003e \"innerPayloads = append(innerPayloads, mobikeAuthOffer(sa)...); innerPayloads = append(innerPayloads, wire.PayloadEntry{Payload: \u0026wire.PayloadNotify{NotifyMsgType: 16417}})\""
   }
 ]
