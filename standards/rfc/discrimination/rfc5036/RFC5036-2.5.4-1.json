@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_openrec_test.go::TestRFC5036OpenReceivedKeepAliveEstablishesSession",
     "unit-sha": "f3202801ae42e674",
     "claim-sha": "1f99e5635626b777",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::keepaliveReceived",
     "producer-sha": "cb7d6dab18856480",
-    "break": "body of keepaliveReceived replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 941: \"s.state = StateOperational\" -\u003e \"return false\""
   },
   {
     "rid": "RFC5036-2.5.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_openrec_test.go::TestRFC5036OpenReceivedOtherMessageRejected",
     "unit-sha": "a2b5dd9497393807",
     "claim-sha": "768ae9128695f6e8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::processMessages",
     "producer-sha": "cc3148aab090bf67",
-    "break": "body of processMessages replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 626: \"msgHdr.Type != expectedType\" -\u003e \"false \u0026\u0026 msgHdr.Type != expectedType\""
   }
 ]

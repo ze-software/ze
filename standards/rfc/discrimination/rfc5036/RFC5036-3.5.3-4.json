@@ -5,9 +5,9 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036InitOnDemandProposalKeepsDownstreamUnsolicited",
     "unit-sha": "a72f0d514a82db51",
     "claim-sha": "aed65b1ebafb8936",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::handleInit",
     "producer-sha": "15c93b4f03ff0848",
-    "break": "body of handleInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 958: \"s.peerLSRID = peerLSRID\" -\u003e \"if msg.OnDemand { _ = s.sendNotification(statusShutdown, msg.MessageID, MsgTypeInitialize); return false }; s.peerLSRID = peerLSRID\""
   }
 ]

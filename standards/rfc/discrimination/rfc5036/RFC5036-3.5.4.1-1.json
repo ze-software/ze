@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036KeepalivePacingFollowsNegotiatedTime",
     "unit-sha": "bebcbe9ed2b97433",
     "claim-sha": "2eab89342737230a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::handleInit",
     "producer-sha": "15c93b4f03ff0848",
-    "break": "body of handleInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 961: \"if negotiatedKA \u003e localKA {\" -\u003e \"if negotiatedKA \u003e localKA { negotiatedKA = localKA }; _ = negotiatedKA; return true; if false {\""
   },
   {
     "rid": "RFC5036-3.5.4.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036PeerHearsFromZeWithinKeepaliveTime",
     "unit-sha": "ab52d8c37db07203",
     "claim-sha": "dd312ec8cbf5f962",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::runSession",
-    "producer-sha": "77442f903a31de4e",
-    "break": "body of runSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1159: \"sess.currentKeepalive() / 3\" -\u003e \"5 * time.Minute\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036InitMaxPDULengthTakesTheSmallerProposal",
     "unit-sha": "8da380614c2d6c1c",
     "claim-sha": "83085fcdc240be70",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::handleInit",
     "producer-sha": "15c93b4f03ff0848",
-    "break": "body of handleInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1003: \"s.initAccepted = true\" -\u003e \"_ = s.sendNotification(statusShutdown, msg.MessageID, MsgTypeInitialize); return false\""
   }
 ]

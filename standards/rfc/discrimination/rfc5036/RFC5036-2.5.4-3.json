@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_keepalive_expiry_test.go::TestReadLoopKeepaliveExpirySendsFatalNotification",
     "unit-sha": "08a7943be22cd8d6",
     "claim-sha": "a95f59f74401fc27",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::keepaliveTimerExpired",
     "producer-sha": "d6884594db96973a",
-    "break": "body of keepaliveTimerExpired replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 863: \"s.sendNotification(statusKeepaliveTimerExpired, 0, 0)\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC5036-2.5.4-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ldp/rfc5036_keepalive_expiry_test.go::TestReadLoopKeepaliveTrafficRestartsTimer",
     "unit-sha": "c9c510a94fefee86",
     "claim-sha": "d151aeb694e649fd",
-    "route": "revert",
-    "producer": "internal/plugins/ldp/session.go::keepaliveTimerExpired",
-    "producer-sha": "d6884594db96973a",
-    "break": "body of keepaliveTimerExpired replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/session.go::ReadLoop",
+    "producer-sha": "b03422a234b9a72f",
+    "break": "line 543: \"if err := s.conn.SetReadDeadline(time.Now().Add(s.currentHoldTime())); err != nil {\" -\u003e \"if err := func() error { if s.maxPDU \u003e 0 { s.maxPDU = 0; return s.conn.SetReadDeadline(time.Now().Add(s.currentHoldTime())) }; return nil }(); err != nil {\""
   },
   {
     "rid": "RFC5036-2.5.4-3",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ldp/rfc5036_keepalive_expiry_test.go::TestRunSessionKeepaliveExpiryNotifiesThenCloses",
     "unit-sha": "08e34bbb87b8a60f",
     "claim-sha": "6b162a53148bb2f2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::keepaliveTimerExpired",
     "producer-sha": "d6884594db96973a",
-    "break": "body of keepaliveTimerExpired replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 863: \"s.sendNotification(statusKeepaliveTimerExpired, 0, 0)\" -\u003e \"error(nil)\""
   }
 ]

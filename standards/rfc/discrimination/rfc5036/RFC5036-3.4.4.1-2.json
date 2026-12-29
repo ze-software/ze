@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036HopCountAboveMaximumDrawsLoopDetected",
     "unit-sha": "60021b58ec5b719e",
     "claim-sha": "02d9f9934290bcad",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::sendNotification",
     "producer-sha": "df22317073ef971e",
-    "break": "body of sendNotification replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 916: \"if status\u0026statusFatalBit != 0 {\" -\u003e \"_ = pdu; return nil; if status\u0026statusFatalBit != 0 {\""
   },
   {
     "rid": "RFC5036-3.4.4.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036HopCountWithinMaximumIsApplied",
     "unit-sha": "df743154ef3bfd3b",
     "claim-sha": "704847a54d9ddd79",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::processMessages",
     "producer-sha": "cc3148aab090bf67",
-    "break": "body of processMessages replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 705: \"lm.HopCount \u003e s.hopCountMax\" -\u003e \"lm.HopCount \u003e= s.hopCountMax\""
   }
 ]

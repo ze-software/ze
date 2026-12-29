@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036EgressFECMappedWithoutWaiting",
     "unit-sha": "a798d9bd1587e868",
     "claim-sha": "b61b1c01e4691498",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::runSession",
-    "producer-sha": "77442f903a31de4e",
-    "break": "body of runSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1275: \"lib.localBindings()\" -\u003e \"[]localBinding(nil)\""
   },
   {
     "rid": "RFC5036-2.6.1.2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036NonEgressFECNotMappedBeforeDownstreamLabel",
     "unit-sha": "b39a3c5f7fdb4424",
     "claim-sha": "333ba8bf4e5a02c6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::runSession",
-    "producer-sha": "77442f903a31de4e",
-    "break": "body of runSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1275: \"locals := lib.localBindings()\" -\u003e \"for _, rb := range lib.allBindings() { _ = sess.SendLabelMapping(rb.FEC, rb.Label) }; locals := lib.localBindings()\""
   }
 ]

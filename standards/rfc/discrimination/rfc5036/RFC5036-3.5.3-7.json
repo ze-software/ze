@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036InitMaxPDULengthNeverRaisedAboveOwnProposal",
     "unit-sha": "99d176d8e37d78d3",
     "claim-sha": "7a83ad7e90a58fe4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::handleInit",
     "producer-sha": "15c93b4f03ff0848",
-    "break": "body of handleInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 988: \"peerMaxPDU \u003c s.maxPDU\" -\u003e \"peerMaxPDU \u003e s.maxPDU\""
   },
   {
     "rid": "RFC5036-3.5.3-7",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036InitMaxPDULengthTakesTheSmallerProposal",
     "unit-sha": "8da380614c2d6c1c",
     "claim-sha": "893fe9bb90be676b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::handleInit",
     "producer-sha": "15c93b4f03ff0848",
-    "break": "body of handleInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 985: \"peerMaxPDU \u003c= maxPDULengthDefaultThreshold\" -\u003e \"false \u0026\u0026 peerMaxPDU \u003c= maxPDULengthDefaultThreshold\""
   }
 ]

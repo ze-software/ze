@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_init_unknown_tlv_test.go::TestLDPInitUnknownTLVUClearNotifies",
     "unit-sha": "cc26981be87c7030",
     "claim-sha": "f0256a6de358c09f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/wire.go::DecodeInit",
     "producer-sha": "48c007e35bc0070e",
-    "break": "body of DecodeInit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 560: \"skipTLV(tlv)\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC5036-3.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036UnknownTLVWithUBitClearIsRefused",
     "unit-sha": "47cc399621aa9a73",
     "claim-sha": "c30ac696e7d516f5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::ignoreUnknownTLV",
     "producer-sha": "6e486c1cbef2bc32",
-    "break": "body of ignoreUnknownTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 827: \"s.sendNotification(statusUnknownTLV, msgHdr.MessageID, msgHdr.Type)\" -\u003e \"nil\""
   },
   {
     "rid": "RFC5036-3.3-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036UnknownTLVWithUBitSetIsSkipped",
     "unit-sha": "64f8c0d9a9d0014c",
     "claim-sha": "88c9c4cb17286f21",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/wire.go::skipTLV",
     "producer-sha": "d8388e975536c9a7",
-    "break": "body of skipTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 202: \"t.IgnoreIfUnknown\" -\u003e \"false\""
   }
 ]

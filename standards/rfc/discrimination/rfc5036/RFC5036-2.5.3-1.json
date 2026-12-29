@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036KeepalivePacingFollowsNegotiatedTime",
     "unit-sha": "bebcbe9ed2b97433",
     "claim-sha": "613893bbbccb25c0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::runSession",
-    "producer-sha": "77442f903a31de4e",
-    "break": "body of runSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1159: \"sess.currentKeepalive() / 3\" -\u003e \"20 * time.Second\""
   },
   {
     "rid": "RFC5036-2.5.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_test.go::TestRFC5036KeepalivesSentPeriodically",
     "unit-sha": "d0dfc0d78cd56486",
     "claim-sha": "31a2f3bb0849bc75",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::runSession",
-    "producer-sha": "77442f903a31de4e",
-    "break": "body of runSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1159: \"sess.currentKeepalive() / 3\" -\u003e \"5 * time.Minute\""
   }
 ]

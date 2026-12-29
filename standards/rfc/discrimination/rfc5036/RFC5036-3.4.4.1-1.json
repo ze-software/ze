@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036HopCountAboveMaximumDrawsLoopDetected",
     "unit-sha": "60021b58ec5b719e",
     "claim-sha": "45c365e3dada5f5d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::processMessages",
     "producer-sha": "cc3148aab090bf67",
-    "break": "body of processMessages replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 705: \"lm.HasHopCount \u0026\u0026 lm.HopCount \u003e s.hopCountMax\" -\u003e \"false\""
   },
   {
     "rid": "RFC5036-3.4.4.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036HopCountWithinMaximumIsApplied",
     "unit-sha": "df743154ef3bfd3b",
     "claim-sha": "def42c23cf29bb82",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/wire.go::decodeLabelMapping",
     "producer-sha": "bac60334c9f9319b",
-    "break": "body of decodeLabelMapping replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 697: \"m.HasHopCount = true\" -\u003e \"m.HopCount = 0; m.HasHopCount = false\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_establishment_test.go::TestRFC5036ActiveRoleAcceptableInitAnsweredWithKeepAlive",
     "unit-sha": "98ada1693251d844",
     "claim-sha": "3d0d812d9da6d394",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::runSession",
-    "producer-sha": "77442f903a31de4e",
-    "break": "body of runSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5f488b2e5b9da615",
+    "break": "line 1243: \"sess.SendKeepalive()\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC5036-2.5.3-5",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_establishment_test.go::TestRFC5036ActiveRoleNoKeepAliveWithoutAcceptableInit",
     "unit-sha": "0722194169742a86",
     "claim-sha": "9817014e20cb4207",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::rejectInit",
     "producer-sha": "dc24b2b0e4b4d0ef",
-    "break": "body of rejectInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 841: \"if err := s.sendNotification(status, initMsgID, MsgTypeInitialize); err != nil {\" -\u003e \"if err := func() error { _ = status; _ = initMsgID; return s.SendKeepalive() }(); err != nil {\""
   }
 ]

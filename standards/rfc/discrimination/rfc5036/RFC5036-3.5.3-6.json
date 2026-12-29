@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036InitReservedBitsIgnoredOnReceipt",
     "unit-sha": "70b4066fd1449926",
     "claim-sha": "52ac0ad90c6fc050",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/wire.go::DecodeInit",
     "producer-sha": "48c007e35bc0070e",
-    "break": "body of DecodeInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 571: \"tlv.Value[4]\u0026initFlagOnDemand != 0\" -\u003e \"tlv.Value[4] != 0\""
   },
   {
     "rid": "RFC5036-3.5.3-6",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036InitReservedBitsZeroOnTransmission",
     "unit-sha": "b2159bf80f10ceec",
     "claim-sha": "65faa3306665f2bd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/wire.go::EncodeInit",
     "producer-sha": "e5c13751227dd1f4",
-    "break": "body of EncodeInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 529: \"flags\" -\u003e \"flags | 0x01\""
   }
 ]

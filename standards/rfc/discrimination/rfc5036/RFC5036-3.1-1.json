@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036DistinctLSRIDFormsAdjacency",
     "unit-sha": "7c65b7a563f7692d",
     "claim-sha": "9fd31c3bf0e1f793",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::sendHello",
     "producer-sha": "e61bbe035d4627c2",
-    "break": "body of sendHello replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1104: \"LSRID:      lsrID,\" -\u003e \"LSRID:      [4]byte{1, 2, 3, 4},\""
   },
   {
     "rid": "RFC5036-3.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_procedures_test.go::TestRFC5036OwnLSRIDFormsNoAdjacency",
     "unit-sha": "97ab9dc93fbacbef",
     "claim-sha": "63300cb9957dc732",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::processDiscoveryPacket",
     "producer-sha": "8753b04a3c84e4ed",
-    "break": "body of processDiscoveryPacket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1044: \"pdu.LSRID == localLSRID\" -\u003e \"false\""
   }
 ]

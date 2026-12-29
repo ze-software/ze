@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036HelloTransportAddressNeverFollowsTheSocket",
     "unit-sha": "d9df177afaa01a26",
     "claim-sha": "1c83e90c1ad8824a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/wire.go::EncodeHello",
     "producer-sha": "1b187e229300f2d5",
-    "break": "body of EncodeHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 418: \"if h.TransportAddr.Is4() {\" -\u003e \"h.TransportAddr = netip.MustParseAddr(\\\"127.0.0.2\\\"); if h.TransportAddr.Is4() {\""
   },
   {
     "rid": "RFC5036-2.5.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5036_sessionparams_test.go::TestRFC5036HellosCarryOneTransportAddress",
     "unit-sha": "cf8c536e3aaf4443",
     "claim-sha": "7642656931c055f3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/register.go::sendHello",
     "producer-sha": "e61bbe035d4627c2",
-    "break": "body of sendHello replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1098: \"cfg.TransportAddr\" -\u003e \"netip.Addr{}\""
   }
 ]
