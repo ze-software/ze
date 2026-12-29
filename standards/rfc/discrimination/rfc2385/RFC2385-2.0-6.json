@@ -5,10 +5,10 @@
     "unit": "internal/core/network/rfc2385_md5_egress_integration_linux_test.go::TestRFC2385CapturedSegmentsHaveIndependentDigests",
     "unit-sha": "655b21832899bf4e",
     "claim-sha": "8127f8dd4e0cace2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/network/md5_linux.go::setTCPMD5Sig",
-    "producer-sha": "1259fa61f40ba41e",
-    "break": "body of setTCPMD5Sig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8fcd72f964bcf5f7",
+    "break": "line 24: \"Keylen: uint16(len(key)),\" -\u003e \"Keylen: uint16(min(len(key), 8)),\""
   },
   {
     "rid": "RFC2385-2.0-6",
@@ -16,9 +16,9 @@
     "unit": "internal/core/network/rfc2385_md5_egress_integration_linux_test.go::TestRFC2385MalformedWireSignaturesAreDropped",
     "unit-sha": "df227a6d956e2eac",
     "claim-sha": "9fb1e8633c042bfd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/network/md5_linux.go::setTCPMD5Sig",
-    "producer-sha": "1259fa61f40ba41e",
-    "break": "body of setTCPMD5Sig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8fcd72f964bcf5f7",
+    "break": "line 24: \"Keylen: uint16(len(key)),\" -\u003e \"Keylen: uint16(min(len(key), 8)),\""
   }
 ]

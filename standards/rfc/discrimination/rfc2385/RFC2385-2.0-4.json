@@ -5,9 +5,9 @@
     "unit": "internal/core/network/rfc2385_md5_egress_integration_linux_test.go::TestRFC2385UnsignedSYNACKDoesNotDisableSignatures",
     "unit-sha": "6fc8c9c38bfcdb9f",
     "claim-sha": "3866af5b5de6cfa5",
-    "route": "revert",
-    "producer": "internal/core/network/md5_linux.go::setTCPMD5Sig",
-    "producer-sha": "1259fa61f40ba41e",
-    "break": "body of setTCPMD5Sig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/network/network.go::dialTCPCandidates",
+    "producer-sha": "f066740fbfc8baa1",
+    "break": "line 355: \"conn, err := nd.DialContext(attemptCtx, candidateNetwork(protoTCP, unmapped), target)\" -\u003e \"conn, err := nd.DialContext(attemptCtx, candidateNetwork(protoTCP, unmapped), target); if err != nil \u0026\u0026 d.MD5Key != \\\"\\\" { conn, err = (\u0026RealDialer{LocalAddr: d.LocalAddr}).DialContext(context.WithoutCancel(ctx), protoTCP, target) }\""
   }
 ]
