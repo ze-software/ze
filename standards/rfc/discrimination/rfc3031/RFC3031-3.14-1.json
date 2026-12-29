@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc3031_label_test.go::TestLDPLabelExhaustionRefusesSecondBinding",
     "unit-sha": "4b94810482c8d396",
     "claim-sha": "a400a046340b241c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/lib.go::allocateLabelLocked",
     "producer-sha": "7b3749b76ce03026",
-    "break": "body of allocateLabelLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 116: \"return 0, ErrLabelSpaceExhausted\" -\u003e \"return l.nextLabel, nil\""
   },
   {
     "rid": "RFC3031-3.14-1",
