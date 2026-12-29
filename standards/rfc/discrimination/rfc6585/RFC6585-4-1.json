@@ -5,10 +5,10 @@
     "unit": "internal/component/lg/rfc6585_auth_test.go::TestLGRefusedLoginLimitAnswerIsNoStore",
     "unit-sha": "06d18d32e3ad8ca3",
     "claim-sha": "db1f0001a29e85dd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/authlimit/http.go::SetRefusalHeaders",
     "producer-sha": "cd82fc621e214026",
-    "break": "body of SetRefusalHeaders replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 22: \"\\\"no-store\\\"\" -\u003e \"\\\"no-cache\\\"\""
   },
   {
     "rid": "RFC6585-4-1",
