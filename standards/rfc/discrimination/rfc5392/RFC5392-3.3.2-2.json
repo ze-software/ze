@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc5392_v6_remote_asbr_origination_test.go::TestRFC5392OriginatedV6OnlyLinkCarriesIPv6RemoteASBRID",
     "unit-sha": "6ae9709a4932eb44",
     "claim-sha": "8cef3c9e8d4df78d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/te_originate.go::buildInterASTELink",
     "producer-sha": "9107a9796118522c",
-    "break": "body of buildInterASTELink replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 297: \"ia.HasRemoteASBRv6\" -\u003e \"false\""
   }
 ]

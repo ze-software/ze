@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy",
     "unit-sha": "30a660b5c67ee80a",
     "claim-sha": "ee7fad148e6bb5ae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/te_originate.go::buildInterASTELink",
     "producer-sha": "9107a9796118522c",
-    "break": "body of buildInterASTELink replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 293: \"ia.HasRemoteAS\" -\u003e \"false\""
   },
   {
     "rid": "RFC5392-3.3.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc5392_te_test.go::TestTEReceiveType6MissingRemoteASSkipped",
     "unit-sha": "45485e93a892fb38",
     "claim-sha": "3af760249e146527",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/te.go::validateReceivedTELink",
     "producer-sha": "77cedaf11610fad8",
-    "break": "body of validateReceivedTELink replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 145: \"l.HasLinkID || !l.HasRemoteAS\" -\u003e \"l.HasLinkID\""
   }
 ]
