@@ -140,7 +140,9 @@ func argName(arg string) string {
 
 // RFC requirement: RFC8907-6.1-2 positive — every argument the client builds names one of service, cmd or cmd-arg before its first separator.
 func TestRFC8907ArgumentNamesCarryNoSeparator(t *testing.T) {
-	for _, arg := range splitTacacsArgs("show bgp neighbor 192.0.2.1") {
+	args := splitTacacsArgs("show bgp neighbor 192.0.2.1")
+	require.Equal(t, []string{"service=shell", "cmd=show", "cmd-arg=bgp", "cmd-arg=neighbor", "cmd-arg=192.0.2.1"}, args)
+	for _, arg := range args {
 		name := argName(arg)
 		require.Contains(t, []string{"service", "cmd", "cmd-arg"}, name, "argument %q", arg)
 		require.NotContains(t, name, "=")

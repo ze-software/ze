@@ -2,7 +2,7 @@
   "note": "Rejudged 2026-12-24 after be76d27791 added source-address auto; in TestRFC8907SharedSecretConfigBuildAndDisplay (rfc8907_security_config_test.go) and SourceAddress: \"auto\" in newSessionClient (rfc8907_connection_test.go); no key-length handling or assertion changed. Read RFC 8907 Section 10.5.1 (clients MUST support shared keys at least 32 characters long). Positive TestRFC8907LongSharedKeysAuthenticate completes PASS exchanges with both 32-byte and 300-byte keys (exceeding Encrypt's 256-byte stack scratch); TestRFC8907SharedSecretConfigBuildAndDisplay drives a 32-character $9$-encoded key through Build into a real accounting START exchange decrypted by the server. Negative TestRFC8907SharedKeyIsNotTruncated verifies Encrypt output for a 32-character key differs from both plaintext and the first 31 characters.",
   "requirement_sha": "2a470d0bf3c37d00",
   "tests": {
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907SharedKeyIsNotTruncated": "226ab125232efc32",
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907SharedKeyIsNotTruncated": "9dec8efcadf7c370",
     "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907LongSharedKeysAuthenticate": "761a71912e79f409",
     "internal/component/tacacs/rfc8907_security_config_test.go::TestRFC8907SharedSecretConfigBuildAndDisplay": "d092818fd152c19d"
   },

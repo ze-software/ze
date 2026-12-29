@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907EveryRequestKindLeadsWithService": "d525d83601bef22b",
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907NoRequestKindOmitsService": "d525d83601bef22b",
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907ServiceArgumentAlwaysFirst": "226ab125232efc32",
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907ServiceArgumentPresentForEmptyCommand": "226ab125232efc32"
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907ServiceArgumentAlwaysFirst": "9dec8efcadf7c370",
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907ServiceArgumentPresentForEmptyCommand": "9dec8efcadf7c370"
   },
   "units": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907EveryRequestKindLeadsWithService": "278b68576476b606",

@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907NoRequestCarriesEnableService": "d525d83601bef22b",
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907PAPLoginOnWireCarriesLoginService": "d525d83601bef22b",
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907LoginStartCarriesLoginService": "226ab125232efc32",
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907LoginStartNeverCarriesEnableService": "226ab125232efc32"
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907LoginStartCarriesLoginService": "9dec8efcadf7c370",
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907LoginStartNeverCarriesEnableService": "9dec8efcadf7c370"
   },
   "units": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907NoRequestCarriesEnableService": "343bf3bc5a2d3e45",

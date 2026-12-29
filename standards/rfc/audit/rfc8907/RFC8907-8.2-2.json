@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907EveryShellRequestCarriesCmd": "d525d83601bef22b",
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907ShellRequestNeverLacksCmd": "d525d83601bef22b",
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907CmdArgumentFollowsShellService": "226ab125232efc32",
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907CmdArgumentPresentForEmptyCommand": "226ab125232efc32"
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907CmdArgumentFollowsShellService": "9dec8efcadf7c370",
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907CmdArgumentPresentForEmptyCommand": "9dec8efcadf7c370"
   },
   "units": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907EveryShellRequestCarriesCmd": "4cc7600757ee3290",

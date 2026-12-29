@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907AuthorUserLenCountsBytes": "d525d83601bef22b",
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907AuthorUserLenRefusesRuneCount": "d525d83601bef22b",
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907AuthorRequestRefusesUserItCannotMeasure": "226ab125232efc32",
-    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907AuthorRequestUserLenMatchesUser": "226ab125232efc32"
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907AuthorRequestRefusesUserItCannotMeasure": "9dec8efcadf7c370",
+    "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907AuthorRequestUserLenMatchesUser": "9dec8efcadf7c370"
   },
   "units": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907AuthorUserLenCountsBytes": "e04032703e56317a",

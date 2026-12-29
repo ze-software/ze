@@ -3,12 +3,12 @@
     "rid": "RFC8907-6.1-2",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907ArgumentNamesCarryNoSeparator",
-    "unit-sha": "6295b55828ea79a3",
+    "unit-sha": "e14a6e0350746b36",
     "claim-sha": "c713bd4366b186f7",
     "route": "mutant",
     "producer": "internal/component/tacacs/authorizer.go::splitTacacsTokens",
     "producer-sha": "bef583b61647e3ca",
-    "break": "line 39: \"\\\"cmd-arg=\\\"\" -\u003e \"\\\"cmd-word=\\\"\""
+    "break": "line 39: \"\\\"cmd-arg=\\\"\" -\u003e \"\\\"cmd=arg=\\\"\""
   },
   {
     "rid": "RFC8907-6.1-2",
