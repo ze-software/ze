@@ -560,33 +560,48 @@ RFC 5176 records.
 
 ### VPP subscriber shaping research — 2026-11-23
 
-Thomas said yes to a VPP shaping spec and asked how osvbng and VyOS do it.
-Read-only research by a strongest-tier agent; nothing is built.
+Rewritten 2026-12-29 for the clean room (Thomas: "we will do clean room
+obviously"). The first version described the inside of osvbng's plugin and
+proposed the same structure for Ze. This version keeps what an operator sees and
+what Ze must do. Whoever writes the shaper MUST NOT open the source of osvbng,
+VyOS or accel-ppp-ng, and MUST NOT read the first version of this section in the
+git history. They work from this section, Ze's source, VPP's own source and
+documents, and the RFCs named below.
 
-| Source | What it does |
-|--------|--------------|
-| osvbng's plugin (`~/Code/github.com/veesix-networks/osvbng-vpp`, `plugins/osvbng_qos_sched/`, about 4.8k lines of C) | Egress (download) only: `ip4-cake-enqueue` and `ip6-cake-enqueue` features on `ip4-output` and `ip6-output`, keyed by TX sw_if_index. One owner thread per scheduler, the others hand off (`vlib_buffer_enqueue_to_thread`, drop on congestion, counted). A polling input node `cake-dequeue` per owning worker sends at most one frame per pass and restarts buffers on the output arc. Per-scheduler byte limit (1.5 x 100 ms x rate, floor 64 KiB) with tail drop, a 128-entry ring per flow, COBALT drop and ECN. Disable under the worker barrier (features off, drain, free) and on interface delete, because sw_if_index is recycled; `tests/churn-rig.sh` reproduces a SIGSEGV from buffers queued to a deleted interface (the AC-15 class). API: enable and disable, dump, reset stats, aggregates; no in-place rate update. GPL-3.0-or-later, early development, LLM-authored, targets VPP 26.06 (Ze builds 25.10: unverified). Its figures are from containerlab with no pinning: enqueue 282 clocks per packet for FIFO and token bucket, 347 for full CAKE, 271 baseline; a 100 Mbit/s shaper measured 123 Mbit/s in phase 1 |
-| VyOS (`~/Code/github.com/vyos/vyos-1x`, db29bdc89) and accel-ppp-ng (7e4ec88) | VyOS does not shape in VPP. Subscriber rate under VPP is police-only in both directions: ng's `install_limiter` hook makes two RFC 2698 2R3C policers (cir 0.8 x rate, eir = rate, violate drop). VyOS's RADIUS shaper template hard-codes `down-limiter=tbf`, which under the VPP hook silently becomes a policer: Ze's exact-or-reject forbids that. ng's `vpppolicer_remove_limiter` still unbinds and deletes before it disables the input features, which AC-15 forbids: do not copy its order |
+Thomas said yes to a VPP shaping spec. Nothing is built.
 
-The smallest correct Ze shaper matches the kernel TBF that `translateQdisc`
-(`internal/plugins/traffic/netlink/translate_linux.go`) programs: rate; burst
-of rate/8 bytes (125 ms, floor 2048); limit of 1 s of bytes (floor 2048); one
-FIFO. In VPP: a feature on `ip4-output` and `ip6-output` keyed by TX
-sw_if_index, one FIFO of buffer indices with a byte limit and tail drop, a
-virtual-time token bucket with a burst cap, an owner thread with handoff, a
-polling input node per owning worker, and a barrier-protected disable plus an
-interface-delete hook. No flow hash, DRR, COBALT, tins or aggregates: a few
-hundred lines. Ze also needs an in-place rate update (AC-10, C-2), which
-osvbng lacks. Upload stays policed (the patch 0018 path).
+What others offer an operator:
+
+| Product | What the operator gets |
+|---------|------------------------|
+| osvbng | Download is shaped to the subscriber's rate and queued for each subscriber, with short queues under load. Upload is not shaped by that feature |
+| VyOS with accel-ppp-ng | Under VPP the rate is policed in both directions and nothing is queued. A shaping setting silently becomes a policer, which Ze's exact-or-reject rule forbids |
+
+What the first Ze shaper must do:
+
+| Property | Requirement | Where it comes from |
+|----------|-------------|---------------------|
+| Meaning | The same as the kernel `tbf` that `translateQdisc` programs (`internal/plugins/traffic/netlink/translate_linux.go`): the configured rate, a burst of 125 ms of traffic, a queue of one second of traffic, both at least 2048 bytes, one first-in first-out queue | Ze's kernel shaper, so that one configuration means one thing |
+| Direction | Download is shaped. Upload stays policed (the patch 0018 path) | OD-4 |
+| Over the rate | Packets wait. When the queue is full, new packets are dropped and counted | A shaper queues, a policer drops |
+| Order | Packets of one subscriber leave in the order they came, on any number of VPP workers | Reordering harms TCP |
+| Rate change | A CoA changes the rate in place. The queue and its packets stay | AC-10 and C-2 |
+| Session end | Queued packets are released before the interface goes. A later session that gets the same interface number inherits nothing, and VPP does not crash | AC-15 |
+| Idle cost | Thousands of idle subscribers cost close to nothing | To be measured |
+
+How VPP provides this is a design question for that spec: where the packets are
+held, which worker sends them, and how a queue is removed safely. The designer
+answers it from VPP's own scheduling, buffer and interface documents and source.
+The byte counts of the access line and the short queue come after the first
+version: RFC 8289 and RFC 8290 define the queue management.
 
 Mechanisms it extends: the rate policy seam (`subscriber/rate_policy.go`: the
 shaper becomes a second controller beside `policerRates`, download on the
 shaper, upload on the policer, owner command and CoA unchanged); the
 registered rate capability (police becomes police plus tbf; htb stays refused);
 the `qdisc-type` enum (`shaper/yang/ze-l2tp-shaper-conf.yang`), which bears on
-C-1; the VPP build (the `third_party/vpp-patches/` Dockerfile's plugin list,
-the plugin directory as a build-time diff); the bindings (`./le build vpp
-update`, a fourth package in `Dockerfile.api`); ownership tokens.
+C-1; the VPP build and its patches (`third_party/vpp-patches-v26.06/`); the
+bindings (`./le build vpp update`); ownership tokens.
 
 Tension to put to Thomas with the spec: the global traffic-vpp backend already
 accepts htb and tbf and programs them as policers
@@ -595,35 +610,25 @@ binds one policer to interface output"), while OD-4 and AC-9 refuse the same
 substitution for subscribers. A VPP shaper would make traffic-vpp's
 single-class tbf exact too.
 
-Licensing, facts only: Ze is AGPL-3.0; VPP and Ze's carried patches are
-Apache-2.0 (`third_party/vpp-patches/LICENSE`); osvbng's plugin is
-GPL-3.0-or-later. `ai/META-DECISIONS.md` keeps changes to carried third-party
-code under that code's licence and code Ze writes under Ze's. Route A, Ze
-writes its own plugin: as a diff in the VPP tree it is Apache-2.0 and can be
-offered upstream (OD-1); whether a wholly new plugin directory is a
-third-party patch (Apache-2.0) or Ze-written code (AGPL-3.0) is an owner call.
-Route B, carry osvbng's plugin: it stays GPL-3.0+, VPP plus the plugin as
-shipped is a GPLv3 combined work, bindings generated from its `.api` compile
-into the AGPL binary, `spec-vpp-embedded-runtime` ships VPP inside Ze's
-artifact, and it brings about 4k lines TBF does not need, no rate update, and
-a 26.06 target.
+Licence: Ze writes its own shaper and carries no osvbng code. One question is
+open for Thomas: whether a new plugin directory inside the VPP tree counts as a
+change to third-party code, under VPP's licence, or as code Ze wrote, under
+Ze's (`ai/META-DECISIONS.md`).
 
-Recommendation: a new post-release feature spec (a search of `plan/` for cake,
-hqos, osvbng and VPP shaping found none; `spec-traffic-ingress-shaping` is the
-kernel IFB path; OD-4 here already frames shaping as a later mechanism). Its
-first deliverable is a TBF-only egress shaper plugin in Ze's VPP build on the
-session interface, with enable, update in place, disable and dump messages; the
-rate capability accepts tbf for download, upload stays policed, htb stays
-refused; teardown under churn is proven in the real-VPP lab (the AC-15
-analogue, same VPP PID). CAKE, AQM and aggregates come later. AC-9's refusal
-stays and names that spec as what lifts it. Licence route: owner call, above.
+Recommendation: a new post-release feature spec (`spec-traffic-ingress-shaping`
+is the kernel IFB path; OD-4 here already frames shaping as a later mechanism).
+Its first deliverable is a download shaper on the session interface with the
+properties above, and operations to enable, update in place, disable and list.
+The rate capability accepts tbf for download, upload stays policed, htb stays
+refused. AC-9's refusal stays and names that spec as what lifts it.
 
-Proof only a known host gives: pacing accuracy, burst, enqueue cost, idle-poll
-cost at thousands of sessions, latency and jitter, handoff drops under RSS
-skew, DPDK against af_packet. Proof anywhere: rate bounded, queue rather than
-drop, in-place CoA, teardown. Not verified: that the output arcs run for
-pppoe_session TX in Ze's 25.10 (the policer design assumes it too); that
-osvbng's plugin compiles on 25.10; how osvbng applies a CoA to a scheduler.
+Proof only a known host gives: how evenly packets leave, burst, cost per packet,
+idle cost at thousands of sessions, latency and jitter, and drops when one
+worker gets most of the traffic. Proof anywhere: the rate is held, packets queue
+instead of dropping, a CoA keeps the queue, and sessions that come and go under
+load leave the same VPP process running. Not verified: that VPP runs its output
+features for traffic sent to a `pppoe_session` interface. The policer design
+assumes it too.
 
 Doors: `ai/doors/system.md`, `ai/doors/forwarding.md` (vpp, iface, traffic), `ai/doors/access-security.md` (l2tp, PPPoE, PPP).
 
