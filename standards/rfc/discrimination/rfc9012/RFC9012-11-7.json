@@ -8,7 +8,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/filter_ordered.go::runEgressPolicyChainASN4ForPeer",
     "producer-sha": "b2646883db6ccd84",
-    "break": "line 394: \"accept:                true,\" -\u003e \"accept:                false,\""
+    "break": "line 380: \"if res.modifiedPayload != nil {\" -\u003e \"if res.modifiedPayload == nil \u0026\u0026 r != nil { for _, p := range r.peers { if p != nil \u0026\u0026 p != owner \u0026\u0026 p.settings.ExportPolicy.Library() != nil { alt := r.runLibraryChain(p.settings.ExportPolicy.Library(), wireUpdate, wireUpdate.Payload(), session, intent, directionExport, modifySiteExportChain, destAddrStr, nil); if alt.modifiedPayload != nil { res = alt; break } } } }; if res.modifiedPayload != nil {\""
   },
   {
     "rid": "RFC9012-11-7",

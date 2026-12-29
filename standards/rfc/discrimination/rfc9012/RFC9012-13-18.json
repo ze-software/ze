@@ -28,8 +28,8 @@
     "unit-sha": "3ff984d7e19a03c4",
     "claim-sha": "ec478afe5ce47658",
     "route": "mutant",
-    "producer": "internal/core/bgp/attribute/tunnel_encap.go::ParseTunnelEncap",
-    "producer-sha": "83a97e8d9f578b91",
-    "break": "line 53: \"te.TLVs = append(te.TLVs, TunnelTLV{TunnelType: tunnelType, Value: value})\" -\u003e \"te.TLVs = append(te.TLVs, TunnelTLV{TunnelType: tunnelType}); _ = value\""
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::SubTLVs",
+    "producer-sha": "497ffac1c44aabcf",
+    "break": "line 134: \"result = append(result, SubTLV{Type: stype, Value: data[hdrLen : hdrLen+length]})\" -\u003e \"if !(t.TunnelType == 15 \u0026\u0026 stype == 1) { result = append(result, SubTLV{Type: stype, Value: data[hdrLen : hdrLen+length]}) }\""
   }
 ]

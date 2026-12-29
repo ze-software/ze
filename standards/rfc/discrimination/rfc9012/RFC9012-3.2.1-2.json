@@ -23,17 +23,6 @@
   },
   {
     "rid": "RFC9012-3.2.1-2",
-    "polarity": "negative",
-    "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012ReservedOctetsPropagateUnchanged",
-    "unit-sha": "3fd6b34fbee9a400",
-    "claim-sha": "9f0c10a580e02c2d",
-    "route": "mutant",
-    "producer": "internal/core/bgp/attribute/tunnel_encap.go::WriteTo",
-    "producer-sha": "0ae017dcddbdf116",
-    "break": "line 82: \"copy(buf[pos+tunnelTLVHeaderLen:], te.TLVs[i].Value)\" -\u003e \"_ = buf[pos+tunnelTLVHeaderLen]\""
-  },
-  {
-    "rid": "RFC9012-3.2.1-2",
     "polarity": "positive",
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012ReservedOctetsPropagateUnchanged",
     "unit-sha": "3fd6b34fbee9a400",
@@ -42,5 +31,16 @@
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::ParseTunnelEncap",
     "producer-sha": "83a97e8d9f578b91",
     "break": "line 52: \"copy(value, data[tunnelTLVHeaderLen:tunnelTLVHeaderLen+length])\" -\u003e \"copy(value, data[tunnelTLVHeaderLen:tunnelTLVHeaderLen+length]); if (tunnelType == 8 || tunnelType == 9) \u0026\u0026 len(value) \u003e= 3 \u0026\u0026 value[0] == 1 { value[2] \u0026= 0xC0 }\""
+  },
+  {
+    "rid": "RFC9012-3.2.1-2",
+    "polarity": "negative",
+    "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012ReservedOctetsPropagateUnchanged",
+    "unit-sha": "3fd6b34fbee9a400",
+    "claim-sha": "9f0c10a580e02c2d",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::WriteTo",
+    "producer-sha": "0ae017dcddbdf116",
+    "break": "line 82: \"copy(buf[pos+tunnelTLVHeaderLen:], te.TLVs[i].Value)\" -\u003e \"copy(buf[pos+tunnelTLVHeaderLen:], te.TLVs[i].Value); if (te.TLVs[i].TunnelType == 8 || te.TLVs[i].TunnelType == 9) \u0026\u0026 len(te.TLVs[i].Value) \u003e= 3 \u0026\u0026 te.TLVs[i].Value[0] == 1 { buf[pos+tunnelTLVHeaderLen+2] \u0026= 0xC0 }\""
   }
 ]
