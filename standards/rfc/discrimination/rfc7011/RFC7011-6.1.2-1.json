@@ -5,10 +5,10 @@
     "unit": "internal/plugins/flowexport/ipfix/rfc7011_export_test.go::TestRFC7011AddressOctetsNetworkByteOrder",
     "unit-sha": "a98c42037c9dc324",
     "claim-sha": "88e8804bfe328b9f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/ipfix/flow_data.go::writeFlowRecord",
     "producer-sha": "a72c5a60ab6f34ea",
-    "break": "body of writeFlowRecord replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 85: \"a4 := fr.SrcAddr.As4()\" -\u003e \"a4 := fr.SrcAddr.As4(); a4[0], a4[1], a4[2], a4[3] = a4[3], a4[2], a4[1], a4[0]\""
   },
   {
     "rid": "RFC7011-6.1.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/flowexport/ipfix/rfc7011_export_test.go::TestRFC7011IPv4NeverWidenedToSixteenOctets",
     "unit-sha": "2370cd25545f9080",
     "claim-sha": "2ba7895cdbfeb48a",
-    "route": "revert",
-    "producer": "internal/plugins/flowexport/ipfix/flow_data.go::writeFlowDataSet",
-    "producer-sha": "637c9950899fd79b",
-    "break": "body of writeFlowDataSet replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/ipfix/flow_data.go::WriteFlowDataSet",
+    "producer-sha": "ca4413d5ed8fa149",
+    "break": "line 33: \"FlowRecordSize(), writeFlowRecord)\" -\u003e \"FlowRecordSize6(), writeFlowRecord6)\""
   }
 ]

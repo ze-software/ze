@@ -5,10 +5,10 @@
     "unit": "internal/plugins/flowexport/rfc7011_datagram_test.go::TestRFC7011MaxDatagramSizeConfigured",
     "unit-sha": "eb71b0609d678ecc",
     "claim-sha": "bf4b01e6a3f80925",
-    "route": "revert",
-    "producer": "internal/plugins/flowexport/config.go::ParseConfig",
-    "producer-sha": "a367cd56c505a517",
-    "break": "body of ParseConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/config.go::parseCollectorMap",
+    "producer-sha": "1d76c614d09d1b8f",
+    "break": "line 293: \"c.MaxDatagramSize = v\" -\u003e \"c.MaxDatagramSize = max(v, MaxDatagramSize)\""
   },
   {
     "rid": "RFC7011-10.3.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/flowexport/rfc7011_datagram_test.go::TestRFC7011MaxDatagramSizeOutOfRangeRefused",
     "unit-sha": "9bba156faad5a576",
     "claim-sha": "9dd03d24403901bd",
-    "route": "revert",
-    "producer": "internal/plugins/flowexport/config.go::Config.Validate",
-    "producer-sha": "5681502e5edf38f7",
-    "break": "body of Config.Validate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/config.go::CollectorConfig.validate",
+    "producer-sha": "82bef2f8271716a3",
+    "break": "line 391: \"c.MaxDatagramSize \u003e MaxDatagramSize\" -\u003e \"c.MaxDatagramSize \u003e 65535\""
   }
 ]

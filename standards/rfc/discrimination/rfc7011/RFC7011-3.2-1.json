@@ -5,9 +5,9 @@
     "unit": "internal/plugins/flowexport/ipfix/rfc7011_template_test.go::TestIPFIXTemplateSet",
     "unit-sha": "f449c54c561834f9",
     "claim-sha": "61e632eea010f32d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/ipfix/template.go::BuildCounterTemplate",
     "producer-sha": "895e5a63e909370d",
-    "break": "body of BuildCounterTemplate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 70: \"f[0])\" -\u003e \"f[0]|0x8000)\""
   }
 ]
