@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc3209_engine_label_test.go::TestRFC3209TransitEvaluatesFirstEROSubobject",
     "unit-sha": "2d3358ecdec0d7ac",
     "claim-sha": "a9fe33d44b7910e5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/routing.go::resolveExplicitPath",
     "producer-sha": "0deccc8d4603d01c",
-    "break": "body of resolveExplicitPath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 68: \"return pathSelection{Route: route, ERO: rest}, nil\" -\u003e \"return pathSelection{Route: route, ERO: append([]eroHop{first}, rest...)}, nil\""
   },
   {
     "rid": "RFC3209-4.3.4.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/rsvpte/rfc3209_signaling_test.go::TestRFC3209TransitRefusesForeignFirstSubobject",
     "unit-sha": "129ec723abcac713",
     "claim-sha": "6ddb3ce819f9fb72",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/routing.go::resolveReceivedPath",
     "producer-sha": "bd44a978a474b718",
-    "break": "body of resolveReceivedPath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 25: \"if !e.isLocalPrefix(msg.ERO[0].Address) {\" -\u003e \"if false {\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/plugins/rsvpte/rfc3209_engine_label_test.go::TestRFC3209EgressResvCarriesLabel",
     "unit-sha": "589e87e1a913733c",
     "claim-sha": "1a2e2a15b42a26bd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathEgress",
     "producer-sha": "d98ace2e37fe087d",
-    "break": "body of handlePathEgress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 647: \"rsb := \u0026resvStateBlock{Session: msg.Session, FlowSpec: flow, Label: labelObject{Label: label},\" -\u003e \"rsb := \u0026resvStateBlock{Session: msg.Session, FlowSpec: flow, Label: labelObject{Label: 0},\""
   }
 ]
