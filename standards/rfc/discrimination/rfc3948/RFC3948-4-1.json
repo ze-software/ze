@@ -49,10 +49,10 @@
     "unit": "internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepalive",
     "unit-sha": "b657d9efe4596ad8",
     "claim-sha": "90cfc1c6f6571db8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/transport/keepalive.go::Run",
-    "producer-sha": "3c8916370e7007ab",
-    "break": "body of Run replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "e48698be9e719fb1",
+    "break": "line 52: \"k.interval\" -\u003e \"k.interval * 100\""
   },
   {
     "rid": "RFC3948-4-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/ike/transport/rfc3948_keepalive_window_test.go::TestRFC3948KeepaliveIdleWindowNeverExceedsM",
     "unit-sha": "add25e347fd23d69",
     "claim-sha": "b8c412eb5d67bbb2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/transport/keepalive.go::Run",
-    "producer-sha": "3c8916370e7007ab",
-    "break": "body of Run replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "e48698be9e719fb1",
+    "break": "line 52: \"k.interval\" -\u003e \"k.interval * 2\""
   },
   {
     "rid": "RFC3948-4-1",
@@ -71,9 +71,9 @@
     "unit": "internal/component/ike/transport/rfc3948_keepalive_window_test.go::TestRFC3948UnsetKeepaliveIntervalFallsBackToM",
     "unit-sha": "393cde8ae3ddbc3b",
     "claim-sha": "eaa3a672d51f9f48",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/transport/keepalive.go::NewKeepalive",
     "producer-sha": "85ff095665a1e18c",
-    "break": "body of NewKeepalive replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 35: \"interval \u003c= 0\" -\u003e \"interval \u003c= 0 \u0026\u0026 false\""
   }
 ]
