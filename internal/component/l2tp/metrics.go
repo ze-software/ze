@@ -26,12 +26,14 @@ type l2tpMetrics struct {
 	sessionsFinishing metrics.Gauge
 	tunnelsActive     metrics.Gauge
 
+	// These add up every session. None has a label that names a session or a
+	// customer: a router carries thousands of sessions, and whoever may scrape
+	// must not read who is connected. `show l2tp session` answers for one.
 	sessionState        metrics.GaugeVec
-	sessionUptimeSecs   metrics.GaugeVec
-	sessionRxBytesTotal metrics.CounterVec
-	sessionTxBytesTotal metrics.CounterVec
-	sessionRxPktsTotal  metrics.CounterVec
-	sessionTxPktsTotal  metrics.CounterVec
+	sessionRxBytesTotal metrics.Counter
+	sessionTxBytesTotal metrics.Counter
+	sessionRxPktsTotal  metrics.Counter
+	sessionTxPktsTotal  metrics.Counter
 
 	lcpEchoRTTSecs   metrics.HistogramVec
 	lcpEchoLossRatio metrics.GaugeVec
@@ -52,7 +54,9 @@ const labelUsername = "username"
 // LAC's proxy LCP AVPs; its values are ppp.ProxyLCPOutcome's String forms.
 const labelProxyLCP = "proxy_lcp"
 
-var sessionLabels = []string{"sid", "ifname", labelUsername, "ip", "caller_id"}
+// labelState is the Prometheus label carrying a session FSM state; its values
+// are L2TPSessionState's String forms.
+const labelState = "state"
 
 var echoRTTBuckets = []float64{
 	0.001, 0.002, 0.005,
@@ -134,12 +138,11 @@ func bindL2TPMetrics(reg metrics.Registry) *l2tpMetrics {
 		sessionsFinishing: reg.Gauge("ze_l2tp_sessions_finishing", "Number of L2TP sessions being torn down."),
 		tunnelsActive:     reg.Gauge("ze_l2tp_tunnels_active", "Number of active L2TP tunnels."),
 
-		sessionState:        reg.GaugeVec("ze_l2tp_session_state", "Session FSM state as integer (idle=0, wait-tunnel=1, wait-reply=2, wait-connect=3, wait-cs-answer=4, established=5).", sessionLabels),
-		sessionUptimeSecs:   reg.GaugeVec("ze_l2tp_session_uptime_seconds", "Seconds since session creation.", sessionLabels),
-		sessionRxBytesTotal: reg.CounterVec("ze_l2tp_session_rx_bytes_total", "Total bytes received on session pppN interface.", sessionLabels),
-		sessionTxBytesTotal: reg.CounterVec("ze_l2tp_session_tx_bytes_total", "Total bytes transmitted on session pppN interface.", sessionLabels),
-		sessionRxPktsTotal:  reg.CounterVec("ze_l2tp_session_rx_packets_total", "Total packets received on session pppN interface.", sessionLabels),
-		sessionTxPktsTotal:  reg.CounterVec("ze_l2tp_session_tx_packets_total", "Total packets transmitted on session pppN interface.", sessionLabels),
+		sessionState:        reg.GaugeVec("ze_l2tp_session_state", "Number of L2TP sessions in each FSM state (idle, wait-tunnel, wait-reply, wait-connect, wait-cs-answer, established).", []string{labelState}),
+		sessionRxBytesTotal: reg.Counter("ze_l2tp_session_rx_bytes_total", "Bytes received on the pppN interfaces of all L2TP sessions."),
+		sessionTxBytesTotal: reg.Counter("ze_l2tp_session_tx_bytes_total", "Bytes transmitted on the pppN interfaces of all L2TP sessions."),
+		sessionRxPktsTotal:  reg.Counter("ze_l2tp_session_rx_packets_total", "Packets received on the pppN interfaces of all L2TP sessions."),
+		sessionTxPktsTotal:  reg.Counter("ze_l2tp_session_tx_packets_total", "Packets transmitted on the pppN interfaces of all L2TP sessions."),
 
 		lcpEchoRTTSecs:   reg.HistogramVec("ze_l2tp_lcp_echo_rtt_seconds", "LCP echo round-trip time in seconds.", echoRTTBuckets, []string{labelUsername}),
 		lcpEchoLossRatio: reg.GaugeVec("ze_l2tp_lcp_echo_loss_ratio", "Current 100s bucket echo loss ratio per login.", []string{labelUsername}),
@@ -171,9 +174,9 @@ func countSessionLCPOpened(outcome ppp.ProxyLCPOutcome) {
 
 // -- Stats poller --
 
-// l2tpStatsPoller periodically reads pppN interface counters and updates
-// Prometheus metrics. Owns per-session series lifecycle: creates on first
-// poll, deletes when the session disappears from snapshots.
+// l2tpStatsPoller periodically reads the pppN interface counters and adds what
+// each one gained to the totals over all sessions. It forgets an interface when
+// its session is gone, and what that session carried stays in the totals.
 type l2tpStatsPoller struct {
 	reactors  []*l2tpReactor
 	readStats func(string) (*iface.InterfaceStats, error)
@@ -181,8 +184,7 @@ type l2tpStatsPoller struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 
-	prev     map[string]ifaceSnapshot
-	prevKeys map[string][5]string // pppN -> label set, for deletion on disappearance
+	prev map[string]ifaceSnapshot // pppN -> its counters at the last poll
 }
 
 type ifaceSnapshot struct {
@@ -200,7 +202,6 @@ func newL2TPStatsPoller(reactors []*l2tpReactor, interval time.Duration) *l2tpSt
 		readStats: getStatsFn,
 		interval:  interval,
 		prev:      make(map[string]ifaceSnapshot),
-		prevKeys:  make(map[string][5]string),
 	}
 }
 
@@ -240,9 +241,9 @@ func (p *l2tpStatsPoller) poll() {
 	}
 
 	seen := make(map[string]struct{})
-	now := time.Now()
 
 	var tunnelCount, sessionEstablished, sessionNegotiating, sessionFinishing int
+	var byState [L2TPSessionEstablished + 1]int
 
 	for _, reactor := range p.reactors {
 		snap := reactor.Snapshot()
@@ -251,6 +252,7 @@ func (p *l2tpStatsPoller) poll() {
 			t := &snap.Tunnels[ti]
 			for si := range t.Sessions {
 				s := &t.Sessions[si]
+				byState[s.StateNum]++
 				// Only established and finishing sessions override the negotiating metric.
 				//exhaustive:ignore
 				switch L2TPSessionState(s.StateNum) {
@@ -266,18 +268,7 @@ func (p *l2tpStatsPoller) poll() {
 					continue
 				}
 
-				sid := formatSID(s.LocalSID)
-				ip := ""
-				if s.AssignedAddr.IsValid() {
-					ip = s.AssignedAddr.String()
-				}
-				labels := [5]string{sid, s.PppInterface, s.Username, ip, ""}
-
-				m.sessionState.With(labels[0], labels[1], labels[2], labels[3], labels[4]).Set(float64(s.StateNum))
-				m.sessionUptimeSecs.With(labels[0], labels[1], labels[2], labels[3], labels[4]).Set(now.Sub(s.CreatedAt).Seconds())
-
 				seen[s.PppInterface] = struct{}{}
-				p.prevKeys[s.PppInterface] = labels
 
 				stats, err := p.readStats(s.PppInterface)
 				if err != nil {
@@ -285,10 +276,10 @@ func (p *l2tpStatsPoller) poll() {
 				}
 
 				prev := p.prev[s.PppInterface]
-				addCounterDelta(m.sessionRxBytesTotal, labels, prev.rxBytes, stats.RxBytes)
-				addCounterDelta(m.sessionTxBytesTotal, labels, prev.txBytes, stats.TxBytes)
-				addCounterDelta(m.sessionRxPktsTotal, labels, prev.rxPackets, stats.RxPackets)
-				addCounterDelta(m.sessionTxPktsTotal, labels, prev.txPackets, stats.TxPackets)
+				addCounterDelta(m.sessionRxBytesTotal, prev.rxBytes, stats.RxBytes)
+				addCounterDelta(m.sessionTxBytesTotal, prev.txBytes, stats.TxBytes)
+				addCounterDelta(m.sessionRxPktsTotal, prev.rxPackets, stats.RxPackets)
+				addCounterDelta(m.sessionTxPktsTotal, prev.txPackets, stats.TxPackets)
 
 				p.prev[s.PppInterface] = ifaceSnapshot{
 					rxBytes:   stats.RxBytes,
@@ -305,25 +296,20 @@ func (p *l2tpStatsPoller) poll() {
 	m.sessionsStarting.Set(float64(sessionNegotiating))
 	m.sessionsFinishing.Set(float64(sessionFinishing))
 
-	for name, labels := range p.prevKeys {
+	for state, count := range byState {
+		m.sessionState.With(L2TPSessionState(state).String()).Set(float64(count)) //nolint:gosec // an index of byState
+	}
+
+	for name := range p.prev {
 		if _, ok := seen[name]; !ok {
-			deleteSessionSeries(m, labels)
 			delete(p.prev, name)
-			delete(p.prevKeys, name)
 		}
 	}
 }
 
-func deleteSessionSeries(m *l2tpMetrics, labels [5]string) {
-	m.sessionState.Delete(labels[0], labels[1], labels[2], labels[3], labels[4])
-	m.sessionUptimeSecs.Delete(labels[0], labels[1], labels[2], labels[3], labels[4])
-	m.sessionRxBytesTotal.Delete(labels[0], labels[1], labels[2], labels[3], labels[4])
-	m.sessionTxBytesTotal.Delete(labels[0], labels[1], labels[2], labels[3], labels[4])
-	m.sessionRxPktsTotal.Delete(labels[0], labels[1], labels[2], labels[3], labels[4])
-	m.sessionTxPktsTotal.Delete(labels[0], labels[1], labels[2], labels[3], labels[4])
-}
-
-func addCounterDelta(cv metrics.CounterVec, labels [5]string, prev, curr uint64) {
+// addCounterDelta adds what an interface counter gained since prev. A lower
+// reading is a new interface under the same name, which counts from zero.
+func addCounterDelta(total metrics.Counter, prev, curr uint64) {
 	var delta uint64
 	if curr >= prev {
 		delta = curr - prev
@@ -331,27 +317,8 @@ func addCounterDelta(cv metrics.CounterVec, labels [5]string, prev, curr uint64)
 		delta = curr
 	}
 	if delta > 0 {
-		cv.With(labels[0], labels[1], labels[2], labels[3], labels[4]).Add(float64(delta))
+		total.Add(float64(delta))
 	}
-}
-
-func formatSID(sid uint16) string {
-	buf := make([]byte, 0, 5)
-	return string(appendUint16(buf, sid))
-}
-
-func appendUint16(buf []byte, v uint16) []byte {
-	if v == 0 {
-		return append(buf, '0')
-	}
-	var digits [5]byte
-	pos := len(digits)
-	for v > 0 {
-		pos--
-		digits[pos] = byte('0' + v%10)
-		v /= 10
-	}
-	return append(buf, digits[pos:]...)
 }
 
 func parsePollInterval() time.Duration {

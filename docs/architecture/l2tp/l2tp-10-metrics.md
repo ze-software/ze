@@ -1,10 +1,9 @@
 # L2TP and RADIUS Prometheus metrics
 
 Session metrics for L2TP and server metrics for RADIUS. A 30-second poller reads
-the kernel counters. Per-session series carry the full label set and are removed
-asynchronously after teardown.
+the kernel counters and adds them up over all sessions.
 
-<!-- source: internal/component/l2tp/metrics.go -- bindL2TPMetrics, registerLateL2TPMetrics, l2tpStatsPoller, deleteSessionSeries -->
+<!-- source: internal/component/l2tp/metrics.go -- bindL2TPMetrics, registerLateL2TPMetrics, l2tpStatsPoller, addCounterDelta -->
 <!-- source: internal/component/l2tp/subsystem.go -- Subsystem.Start, Subsystem.onLateMetricsRegistry, Subsystem.startStatsPollerLocked -->
 <!-- source: internal/component/l2tp/observer_metrics.go -- retainCQMSeries, observeCQMBucket -->
 <!-- source: internal/component/l2tp/plugins/authradius/metrics.go -- RADIUS server metrics -->
@@ -14,15 +13,21 @@ asynchronously after teardown.
 **Names follow the `ze_<component>_*` convention.** The metric families are
 `ze_l2tp_*` and `ze_radius_*`. The legacy `nas_*` naming was dropped.
 
-**Per-session labels are `sid`, `ifname`, `username`, `ip` and `caller_id`.**
-The calling station id is always empty, because the session struct does not
-track it. The label is present so that adding the field later does not change
-the series shape.
+**A session metric names no session and no subscriber.** The byte and packet
+counters are totals over all sessions, and `ze_l2tp_session_state` counts the
+sessions in each of the six FSM states. A router carries thousands of sessions,
+so a label for the session, its interface, its login or its address would give
+the scraper a set of series for each one, and would tell everyone who may scrape
+who is connected. `show l2tp session` answers for one session, to an operator
+who logged in.
+<!-- test: internal/component/l2tp/metrics_sessions_test.go TestSessionMetricsNameNoCustomerAndStayBounded -->
 
-**Series cleanup is asynchronous.** A per-session series is deleted at the next
-poll tick, up to 30 seconds after the interface disappears from the snapshot,
-rather than synchronously on session down. The observer does not hold the label
-set that immediate deletion would need.
+**A total keeps the traffic of a session that ended.** The poller remembers the
+last reading of each interface, adds what it gained, and forgets the interface
+when its session is gone. A new session on the same interface name counts from
+its first byte. What a session carried between the last poll and its end is not
+counted.
+<!-- test: internal/component/l2tp/metrics_sessions_test.go TestSessionTrafficAddsUpAcrossSessions -->
 
 **The bucket observation feeds the histogram.** When the observer finalizes a
 100-second bucket with echoes, its average round-trip time is one histogram

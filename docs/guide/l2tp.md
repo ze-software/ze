@@ -2077,16 +2077,24 @@ L2TP exposes metrics under the `ze_l2tp_*` and `ze_radius_*` namespaces.
 | `ze_l2tp_sessions_finishing` | gauge | Sessions being torn down |
 | `ze_l2tp_tunnels_active` | gauge | Active tunnels |
 
-### Per-session counters (labels: username, session_id, interface)
+### Session totals
 
-| Metric | Type | Description |
-|--------|------|-------------|
-| `ze_l2tp_session_state` | gauge | FSM state as integer |
-| `ze_l2tp_session_uptime_seconds` | gauge | Seconds since session creation |
-| `ze_l2tp_session_rx_bytes_total` | counter | RX bytes on pppN interface |
-| `ze_l2tp_session_tx_bytes_total` | counter | TX bytes on pppN interface |
-| `ze_l2tp_session_rx_packets_total` | counter | RX packets on pppN interface |
-| `ze_l2tp_session_tx_packets_total` | counter | TX packets on pppN interface |
+These metrics add up all sessions, so their number does not grow with your
+subscribers, and none of them names a session or a subscriber. For the state,
+uptime, interface, login and address of one session, use `show l2tp session`.
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_l2tp_session_state` | gauge | `state` | Sessions in each state: `idle`, `wait-tunnel`, `wait-reply`, `wait-connect`, `wait-cs-answer` or `established` |
+| `ze_l2tp_session_rx_bytes_total` | counter | none | Bytes received on the pppN interfaces of all sessions |
+| `ze_l2tp_session_tx_bytes_total` | counter | none | Bytes sent on the pppN interfaces of all sessions |
+| `ze_l2tp_session_rx_packets_total` | counter | none | Packets received on the pppN interfaces of all sessions |
+| `ze_l2tp_session_tx_packets_total` | counter | none | Packets sent on the pppN interfaces of all sessions |
+
+Ze reads the interfaces every 30 seconds. The traffic of a session that ended
+stays in the totals, except for what it carried after the last reading.
+<!-- source: internal/component/l2tp/metrics.go -- bindL2TPMetrics, l2tpStatsPoller.poll -->
+<!-- test: internal/component/l2tp/metrics_sessions_test.go TestSessionMetricsNameNoCustomerAndStayBounded, TestSessionTrafficAddsUpAcrossSessions, TestSessionStateCountsSessions -->
 
 ### CQM metrics (labels: username)
 
