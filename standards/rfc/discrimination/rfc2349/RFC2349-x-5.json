@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc2349_client_test.go::TestRFC2349ClientAbortsTooLargeFile",
     "unit-sha": "1478243511cc5c61",
     "claim-sha": "b30d4226b07c091b",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.settle",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::settle",
     "producer-sha": "dde1ca80579882cd",
-    "break": "body of tftpTransfer.settle replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 317: \"granted.Tsize \u003e fileSizeMax\" -\u003e \"granted.Tsize \u003e fileSizeMax \u0026\u0026 false\""
   },
   {
     "rid": "RFC2349-x-5",
@@ -16,9 +16,9 @@
     "unit": "internal/core/fetch/rfc2349_client_test.go::TestRFC2349ClientAbortsTooLargeFile",
     "unit-sha": "1478243511cc5c61",
     "claim-sha": "0e47017f8ae9a9f3",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.settle",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::settle",
     "producer-sha": "dde1ca80579882cd",
-    "break": "body of tftpTransfer.settle replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 317: \"granted.Tsize \u003e fileSizeMax\" -\u003e \"granted.Tsize \u003e= fileSizeMax\""
   }
 ]

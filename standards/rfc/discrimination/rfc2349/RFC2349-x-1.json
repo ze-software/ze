@@ -5,10 +5,10 @@
     "unit": "internal/plugins/tftpserver/rfc2349_timeout_test.go::TestRFC2349ServerAcknowledgesTimeout",
     "unit-sha": "65f9ec38db4a2d65",
     "claim-sha": "fbf32ba5c234c2df",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
     "producer-sha": "43374ffc3b553094",
-    "break": "body of sendOACKAndWait replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 548: \"t.opts.timeout)\" -\u003e \"t.opts.timeout+1)\""
   },
   {
     "rid": "RFC2349-x-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/tftpserver/rfc2349_timeout_test.go::TestRFC2349ServerAcknowledgesTimeout",
     "unit-sha": "65f9ec38db4a2d65",
     "claim-sha": "19d51ab3c05afbfe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8c7233f56126e786",
+    "break": "line 418: \"time.Second\" -\u003e \"time.Second / 2\""
   }
 ]
