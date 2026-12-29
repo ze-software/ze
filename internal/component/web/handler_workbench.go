@@ -133,6 +133,7 @@ func HandleWorkbench(renderer *Renderer, schema *config.Schema, tree *config.Tre
 			data.Breadcrumbs = buildBreadcrumbs(path)
 			data.Username = username
 			data.Insecure = insecure
+			data.HasSession = RequestHasSession(r)
 			data.Services = PortalServices()
 			data.ActiveUI = uiModeTokenWorkbench
 			data.ReadOnly = readOnly
@@ -141,7 +142,7 @@ func HandleWorkbench(renderer *Renderer, schema *config.Schema, tree *config.Tre
 			wb := newWorkbenchData(LayoutData{
 				Title:          func() string { var tb textbuf.Buffer; return tb.Str("Ze: /").Join(path, "/").String() }(),
 				Content:        pageContent,
-				HasSession:     true,
+				HasSession:     data.HasSession,
 				CLIPrompt:      data.CLIPrompt,
 				CLIContextPath: data.CLIContextPath,
 				CLIPathBar:     pathBar,
@@ -181,6 +182,7 @@ func HandleWorkbench(renderer *Renderer, schema *config.Schema, tree *config.Tre
 		renderer.ResolveDecorations(data.Fields)
 		data.Username = username
 		data.Insecure = insecure
+		data.HasSession = RequestHasSession(r)
 		data.Services = PortalServices()
 		data.Monitor = strings.HasPrefix(r.URL.Path, "/monitor/")
 		data.ActiveUI = uiModeTokenWorkbench
@@ -219,7 +221,7 @@ func HandleWorkbench(renderer *Renderer, schema *config.Schema, tree *config.Tre
 		wb := newWorkbenchData(LayoutData{
 			Title:          tb2.Str("Ze: /").Str(data.CurrentPath).String(),
 			Content:        content,
-			HasSession:     true,
+			HasSession:     data.HasSession,
 			CLIPrompt:      data.CLIPrompt,
 			CLIContextPath: data.CLIContextPath,
 			CLIPathBar:     pathBar,

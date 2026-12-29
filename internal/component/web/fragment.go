@@ -252,6 +252,7 @@ func HandleFragment(renderer *Renderer, schema *config.Schema, tree *config.Tree
 			data.Actions.Supplied = buildGraphicalSuppliedPanel(suppliedTree)
 		}
 		renderer.ResolveDecorations(data.Fields)
+		data.HasSession = RequestHasSession(r)
 		data.Username = username
 		data.Insecure = insecure
 		data.Services = PortalServices()
@@ -278,7 +279,7 @@ func HandleFragment(renderer *Renderer, schema *config.Schema, tree *config.Tree
 		layoutData := LayoutData{
 			Title:          tb.Str("Ze: /").Str(data.CurrentPath).String(),
 			Content:        content,
-			HasSession:     true,
+			HasSession:     data.HasSession,
 			CLIPrompt:      data.CLIPrompt,
 			CLIContextPath: data.CLIContextPath,
 			CLIPathBar:     pathBar,
@@ -331,7 +332,6 @@ func buildFragmentData(schema *config.Schema, tree *config.Tree, path []string) 
 		Path:            path,
 		CurrentPath:     currentPath,
 		Breadcrumbs:     buildBreadcrumbs(path),
-		HasSession:      true, // Fragment handler is always behind auth middleware.
 		CLIPrompt:       formatCLIPrompt(cliPath),
 		CLIContextPath:  cliContextPath,
 		CLIPathSegments: buildPathBarSegments(cliPath),

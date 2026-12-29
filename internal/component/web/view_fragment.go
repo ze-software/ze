@@ -20,6 +20,7 @@ import (
 // here rather than the chrome being written three times.
 type chromeData struct {
 	Breadcrumbs []BreadcrumbSegment
+	HasSession  bool
 	Username    string
 	Insecure    bool
 	ActiveUI    string
@@ -30,6 +31,7 @@ type chromeData struct {
 func (d LayoutData) chrome() chromeData {
 	return chromeData{
 		Breadcrumbs: d.Breadcrumbs,
+		HasSession:  d.HasSession,
 		Username:    d.Username,
 		Insecure:    d.Insecure,
 		ActiveUI:    d.ActiveUI,
@@ -41,6 +43,7 @@ func (d LayoutData) chrome() chromeData {
 func (d *FragmentData) chrome() chromeData {
 	return chromeData{
 		Breadcrumbs: d.Breadcrumbs,
+		HasSession:  d.HasSession,
 		Username:    d.Username,
 		Insecure:    d.Insecure,
 		ActiveUI:    d.ActiveUI,

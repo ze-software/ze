@@ -269,6 +269,7 @@ func writeGraphicalImportResult(w http.ResponseWriter, r *http.Request, mgr *Edi
 	}
 	data := buildFragmentData(schema, tree, path)
 	data.Username = username
+	data.HasSession = RequestHasSession(r)
 	data.ReadOnly = !canEdit(r, authorizer)
 	data.Actions = mgr.graphicalActions(schema, tree, path, username)
 	data.Actions.Supplied = buildGraphicalSuppliedPanel(suppliedTree)

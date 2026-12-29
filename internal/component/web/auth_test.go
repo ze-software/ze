@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/loginservice"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/env"
@@ -859,4 +860,156 @@ func TestWebLoginPageNeedsNoSessionAndChecksReturnTo(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestSignOutEndsSession verifies POST /logout invalidates the caller's session
+// in SessionStore, clears the session cookie, and redirects to /login (with
+// HX-Redirect for HTMX), while rejecting non-POST and ignoring Basic Auth.
+func TestSignOutEndsSession(t *testing.T) {
+	users := testUsers(t)
+	store := NewSessionStore(func() ([]authz.UserConfig, error) { return users, nil })
+	auth := &authz.LocalAuthenticator{Users: users}
+
+	renderer, err := newHubRenderer()
+	require.NoError(t, err)
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	authWrap := func(h http.Handler) http.Handler {
+		return AuthMiddlewareWithAudit(store, auth, h, nil)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login", LoginHandlerWithAudit(store, auth, nil))
+	mux.Handle("POST /logout", authWrap(RequireSameOrigin(LogoutHandler(store))))
+	mux.Handle("/", authWrap(HandleFragment(renderer, schema, config.NewTree(), nil, false, nil)))
+
+	form := url.Values{"username": {"alice"}, "password": {"testpass"}, "return_to": {"/show/"}}
+	loginReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRec := httptest.NewRecorder()
+	mux.ServeHTTP(loginRec, loginReq)
+	require.Equal(t, http.StatusSeeOther, loginRec.Code)
+
+	cookies := loginRec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	sessionCookie := cookies[0]
+
+	// Authenticated request with session cookie succeeds and draws Sign out.
+	getReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/", http.NoBody)
+	getReq.AddCookie(sessionCookie)
+	getRec := httptest.NewRecorder()
+	mux.ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+	assert.Contains(t, getRec.Body.String(), `action="/logout"`)
+	assert.Contains(t, getRec.Body.String(), `Sign out`)
+
+	// Non-POST on LogoutHandler directly returns 405 Method Not Allowed.
+	getLogoutReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/logout", http.NoBody)
+	getLogoutRec := httptest.NewRecorder()
+	LogoutHandler(store).ServeHTTP(getLogoutRec, getLogoutReq)
+	assert.Equal(t, http.StatusMethodNotAllowed, getLogoutRec.Code)
+
+	// Basic Auth POST /logout ends nothing and clears no cookie.
+	basicReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/logout", http.NoBody)
+	basicReq.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("alice:testpass")))
+	basicReq.Header.Set("Origin", "https://example.com")
+	basicReq.Host = "example.com"
+	basicRec := httptest.NewRecorder()
+	mux.ServeHTTP(basicRec, basicReq)
+	require.Equal(t, http.StatusSeeOther, basicRec.Code)
+	assert.Equal(t, "/login", basicRec.Header().Get("Location"))
+	assert.Empty(t, basicRec.Result().Cookies())
+	assert.NotNil(t, store.validateToken(sessionCookie.Value), "Basic Auth logout must not invalidate cookie sessions")
+
+	// Session-cookie POST /logout ends the session and clears the cookie.
+	logoutReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/logout", http.NoBody)
+	logoutReq.AddCookie(sessionCookie)
+	logoutReq.Header.Set("Origin", "https://example.com")
+	logoutReq.Host = "example.com"
+	logoutRec := httptest.NewRecorder()
+	mux.ServeHTTP(logoutRec, logoutReq)
+	require.Equal(t, http.StatusSeeOther, logoutRec.Code)
+	assert.Equal(t, "/login", logoutRec.Header().Get("Location"))
+	cleared := logoutRec.Result().Cookies()
+	require.Len(t, cleared, 1)
+	assert.Equal(t, sessionCookie.Name, cleared[0].Name)
+	assert.Less(t, cleared[0].MaxAge, 0)
+	assert.Nil(t, store.validateToken(sessionCookie.Value), "session must be invalidated after POST /logout")
+
+	// Old cookie no longer opens a page.
+	afterReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/", http.NoBody)
+	afterReq.AddCookie(sessionCookie)
+	afterRec := httptest.NewRecorder()
+	mux.ServeHTTP(afterRec, afterReq)
+	assert.Equal(t, http.StatusSeeOther, afterRec.Code)
+	assert.Contains(t, afterRec.Header().Get("Location"), "/login")
+
+	// HTMX POST /logout returns 200 with HX-Redirect: /login.
+	session2, err := store.createSession("alice", authz.AuthResult{})
+	require.NoError(t, err)
+	htmxReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/logout", http.NoBody)
+	htmxReq.AddCookie(&http.Cookie{Name: store.cookieName(), Value: session2.Token})
+	htmxReq.Header.Set("Origin", "https://example.com")
+	htmxReq.Host = "example.com"
+	htmxReq.Header.Set("HX-Request", htmxRequestTrue)
+	htmxRec := httptest.NewRecorder()
+	mux.ServeHTTP(htmxRec, htmxReq)
+	require.Equal(t, http.StatusOK, htmxRec.Code)
+	assert.Equal(t, "/login", htmxRec.Header().Get("HX-Redirect"))
+	assert.Nil(t, store.validateToken(session2.Token))
+}
+
+// TestSignOutHiddenWhenInsecure verifies the Sign out entry is absent across
+// shells under --insecure-web and under Basic Auth, and shown only for a valid
+// cookie session.
+func TestSignOutHiddenWhenInsecure(t *testing.T) {
+	renderer, err := newHubRenderer()
+	require.NoError(t, err)
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	registerProbeService(t, PortalService{Key: "signout-probe", Title: "Probe", Path: "/probe/"})
+
+	insecureShells := []struct {
+		name    string
+		handler http.Handler
+		path    string
+	}{
+		{"YANG editor", InsecureMiddleware(HandleFragment(renderer, schema, config.NewTree(), nil, true, nil)), "/show/"},
+		{"Workbench", InsecureMiddleware(HandleWorkbench(renderer, schema, config.NewTree(), nil, true)), "/show/"},
+		{"Admin", InsecureMiddleware(HandleAdminView(renderer, StaticCommandTree(testCommandTree()))), "/admin/peer/"},
+		{"CLI", InsecureMiddleware(HandleCLIPageHTTP(renderer, true, nil)), "/cli"},
+		{"Portal", InsecureMiddleware(HandlePortal(renderer, UIModeFinder)), "/portal/signout-probe"},
+	}
+	for _, sh := range insecureShells {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, sh.path, http.NoBody)
+		rec := httptest.NewRecorder()
+		sh.handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, sh.name)
+		assert.NotContains(t, rec.Body.String(), `action="/logout"`, sh.name)
+		assert.NotContains(t, rec.Body.String(), `Sign out`, sh.name)
+	}
+
+	store := NewSessionStore(nil)
+	users := testUsers(t)
+	auth := &authz.LocalAuthenticator{Users: users}
+	protected := authMiddleware(store, auth, HandleFragment(renderer, schema, config.NewTree(), nil, false, nil))
+
+	basicReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/", http.NoBody)
+	basicReq.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("alice:testpass")))
+	basicRec := httptest.NewRecorder()
+	protected.ServeHTTP(basicRec, basicReq)
+	require.Equal(t, http.StatusOK, basicRec.Code)
+	assert.NotContains(t, basicRec.Body.String(), `action="/logout"`)
+	assert.NotContains(t, basicRec.Body.String(), `Sign out`)
+
+	session, err := store.createSession("alice", authz.AuthResult{})
+	require.NoError(t, err)
+	cookieReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/show/", http.NoBody)
+	cookieReq.AddCookie(&http.Cookie{Name: store.cookieName(), Value: session.Token})
+	cookieRec := httptest.NewRecorder()
+	protected.ServeHTTP(cookieRec, cookieReq)
+	require.Equal(t, http.StatusOK, cookieRec.Code)
+	assert.Contains(t, cookieRec.Body.String(), `action="/logout"`)
+	assert.Contains(t, cookieRec.Body.String(), `Sign out`)
 }

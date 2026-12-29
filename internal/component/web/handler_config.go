@@ -225,7 +225,7 @@ func handleConfigViewForTest(renderer *Renderer, schema *config.Schema, tree *co
 			Title:       func() string { var tb textbuf.Buffer; return tb.Str("Ze: /").Join(path, "/").String() }(),
 			Content:     contentHTML,
 			Breadcrumbs: viewData.Breadcrumbs,
-			HasSession:  true,
+			HasSession:  RequestHasSession(r),
 			CLIPrompt:   func() string { var tb textbuf.Buffer; return tb.Byte('/').Join(path, "/").Byte('>').String() }(),
 			ActiveUI:    uiModeTokenFinder,
 		}

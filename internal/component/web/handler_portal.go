@@ -34,6 +34,10 @@ type PortalService struct {
 	// Direct opens the registered path without surrounding it with live
 	// editor chrome. Embedded external services retain their default frame.
 	Direct bool
+	// Mode, when true, lists the service in every shell's topbar mode switch
+	// beside Workbench, YANG editor, and CLI while it is available. Choosing
+	// it navigates directly to NavigationURL without changing ze-ui-mode.
+	Mode bool
 	// Available, when non-nil, answers whether the service can be opened now.
 	// PortalServices asks it each time a page or a fragment is drawn and keeps
 	// no answer, so a service can leave the menus and come back without a
@@ -144,7 +148,7 @@ func HandlePortal(renderer *Renderer, defaultMode UIMode) http.HandlerFunc {
 		layoutData := LayoutData{
 			Title:       "Ze: " + svc.Title,
 			Content:     content,
-			HasSession:  true,
+			HasSession:  RequestHasSession(r),
 			Breadcrumbs: breadcrumbs,
 			Username:    username,
 			ActiveUI:    mode.String(),

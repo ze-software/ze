@@ -182,7 +182,7 @@ func init() {
 		build:   func(source *Parts) http.Handler { return newFleetHandler(source) },
 		// Direct, because the fleet interface has its own shell and the web
 		// server forbids framing a page.
-		portal: &web.PortalService{Key: "fleet", Title: "Fleet", Path: fleetPath, Direct: true, Available: servedNow},
+		portal: &web.PortalService{Key: "fleet", Title: "Fleet", Path: fleetPath, Direct: true, Mode: true, Available: servedNow},
 	})
 }
 

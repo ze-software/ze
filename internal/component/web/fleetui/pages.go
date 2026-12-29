@@ -21,6 +21,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -141,6 +142,9 @@ type PageRequest struct {
 	// hasDefaultFilter records whether the viewer's account has a default
 	// saved filter for the estate Devices tab so links preserve ?q= when empty.
 	hasDefaultFilter bool
+	// hasSession reports whether the request authenticated with a browser cookie
+	// session (never Basic Auth or --insecure-web).
+	hasSession bool
 	// system is the last answer of deviceSystem, nil until it is asked.
 	system *systemAnswer
 }
@@ -158,7 +162,8 @@ func NewPageRequest(ctx context.Context, source *Parts, address Address, usernam
 	}
 
 	request := &PageRequest{
-		Address: address, Source: source, Username: username, Snapshot: snapshot, pages: &registeredPages,
+		Address: address, Source: source, Username: username, Snapshot: snapshot,
+		hasSession: web.ContextHasSession(ctx), pages: &registeredPages,
 	}
 	if viewer, err := ViewerOf(ctx); err == nil {
 		request.viewer = viewer

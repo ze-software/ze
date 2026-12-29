@@ -97,8 +97,9 @@ type HeaderView struct {
 	// sample tag. It is nil over a source whose event part is no Stepper: its
 	// step and hold routes are not mounted, so the header draws no control
 	// that would post to nothing.
-	Script   *HeaderScriptView
-	Username string
+	Script     *HeaderScriptView
+	Username   string
+	HasSession bool
 	// SearchURL is the fragment the search field asks as the operator
 	// types, without its item parameter.
 	SearchURL string
@@ -379,6 +380,7 @@ func headerView(request *PageRequest) HeaderView {
 		Sample:     sample,
 		Script:     headerScriptView(request.Source),
 		Username:   request.Username,
+		HasSession: request.hasSession,
 		SearchURL:  FragmentLink(fragmentSearch, estateAddress(request), ""),
 		Tasks:      headerTasksView(request),
 	}

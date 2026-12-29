@@ -49,10 +49,16 @@ You need two things:
   does not have to be connected.
 
 Start the web interface with the daemon, for example `ze start --web 3443`. Then
-open `/fleet/` on that address, or choose **Fleet** in the **Services** menu of the
-YANG editor. `./zem` prints the address of its own pages when it starts:
-`https://127.0.0.1:7443/fleet/`.
+open `/fleet/` on that address, or choose **Fleet** in the mode switch or
+**Services** menu of the YANG editor, Workbench, or CLI. `./zem` prints the
+address of its own pages when it starts: `https://127.0.0.1:7443/fleet/`. Use
+**Sign out** in the account menu (available when signed in via cookie session)
+to end your session and return to `/login`.
 <!-- source: zem -- zem_tags, manager_start -->
+<!-- source: internal/component/web/fleetui/register.go -- init -->
+<!-- source: internal/component/web/fleetui/shell.templ -- shellHeader -->
+<!-- test: test/web/fleet-absent-on-device.wb -->
+<!-- test: test/web/fleet-sign-out.wb -->
 <!-- source: internal/component/web/fleetui/register.go -- init -->
 
 ## Group the Devices Your Way

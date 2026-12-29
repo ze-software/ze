@@ -150,6 +150,7 @@ func HandleAdminView(renderer *Renderer, trees AdminCommandTree) http.HandlerFun
 		}
 
 		fragData := buildAdminFragmentData(path, tree)
+		fragData.HasSession = RequestHasSession(r)
 
 		// HTMX partial: return finder + detail via oob_response.
 		if r.Header.Get("HX-Request") == htmxRequestTrue {
@@ -167,7 +168,7 @@ func HandleAdminView(renderer *Renderer, trees AdminCommandTree) http.HandlerFun
 		layoutData := LayoutData{
 			Title:       tb.Str("Admin: /").Join(path, "/").String(),
 			Content:     content,
-			HasSession:  true,
+			HasSession:  fragData.HasSession,
 			Breadcrumbs: fragData.Breadcrumbs,
 			ActiveUI:    uiModeTokenFinder,
 		}
@@ -328,7 +329,6 @@ func buildAdminFragmentData(path []string, tree *command.Node) *FragmentData {
 		Path:            path,
 		CurrentPath:     currentPath,
 		Breadcrumbs:     buildAdminBreadcrumbs(path),
-		HasSession:      true,
 		Columns:         buildAdminFinderColumns(path, tree),
 		CLIPrompt:       formatCLIPrompt(nil),
 		CLIContextPath:  "",

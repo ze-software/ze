@@ -1,0 +1,17 @@
+# Test: a real Ze daemon with no managed client hides Fleet from mode switch and returns 404 on /fleet/
+# VALIDATES: spec-fleet-ui-2 AC-20 ("A hub that declares no device") on a real build
+# PREVENTS: showing Fleet in the mode switch or portal menu when no managed
+#           device is declared, or serving /fleet/ without a clear message
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=daemon
+option=timeout:value=60s
+option=viewport:width=1600:height=1000
+
+action=open:path=/show/
+expect=html:id=breadcrumb:contains=CLI
+expect=html:id=breadcrumb:not-contains=href="/fleet/"
+
+action=open:path=/fleet/
+expect=element:text=This hub declares no managed device, so it serves no fleet page.

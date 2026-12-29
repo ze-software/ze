@@ -93,7 +93,7 @@ func handleConfigRecoveryGet(w http.ResponseWriter, r *http.Request, mgr *Editor
 		return
 	}
 	if err := renderer.RenderLayout(w, LayoutData{
-		Title: "Recover pending changes", Username: username, HasSession: true,
+		Title: "Recover pending changes", Username: username, HasSession: RequestHasSession(r),
 		Content: content, ReadOnly: true, ActiveUI: uiModeTokenFinder,
 	}); err != nil {
 		writeConfigRecoveryDisplayFailure(w, r, err)
@@ -333,7 +333,7 @@ func writeConfigRecoveryError(w http.ResponseWriter, r *http.Request, renderer *
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusInternalServerError)
 	if err := renderer.RenderLayout(w, LayoutData{
-		Title: "Pending changes need recovery", Username: GetUsernameFromRequest(r), HasSession: true,
+		Title: "Pending changes need recovery", Username: GetUsernameFromRequest(r), HasSession: RequestHasSession(r),
 		Content: content, ReadOnly: true, ActiveUI: uiModeTokenFinder,
 	}); err != nil {
 		writeConfigRecoveryDisplayFailure(w, r, err)

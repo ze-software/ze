@@ -180,6 +180,7 @@ func HandleGraphicalAction(mgr *EditorManager, schema *config.Schema, renderer *
 		tree := mgr.snapshotTree(username)
 		data := buildFragmentData(schema, tree, responsePath)
 		data.Username = username
+		data.HasSession = RequestHasSession(r)
 		data.ReadOnly = !canEdit(r, authorizer)
 		data.Actions = mgr.graphicalActions(schema, tree, responsePath, username)
 		data.Actions.Supplied = buildGraphicalSuppliedPanel(suppliedTree)

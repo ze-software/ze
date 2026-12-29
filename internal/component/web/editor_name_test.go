@@ -529,6 +529,10 @@ func TestEveryEditorPageNamesItsEditor(t *testing.T) {
 					require.NoError(t, err)
 					below, isBelow := strings.CutPrefix(address.EscapedPath(), c.prefix)
 					require.True(t, isBelow, "%s leaves the mount", action)
+					// POST /logout belongs to the hub session, not an editor mount.
+					if c.prefix == "" && below == webLogoutPath {
+						continue
+					}
 					posts = append(posts, below)
 					if c.others {
 						assert.Equal(t, url.Values{editorNameKey: {c.prefix + "/"}}, address.Query(), action)
@@ -575,6 +579,10 @@ func TestEveryPlainFormTakesItsAddressFromFormAddress(t *testing.T) {
 		require.NoError(t, err)
 		for _, tag := range formTag.FindAllString(string(source), -1) {
 			if !strings.Contains(strings.ToLower(tag), `method="post"`) {
+				continue
+			}
+			// POST /logout belongs to the hub session, not an editor mount.
+			if strings.Contains(tag, `action="`+webLogoutPath+`"`) {
 				continue
 			}
 			assert.Contains(t, tag, "action={ formAddress(ctx, ", file)

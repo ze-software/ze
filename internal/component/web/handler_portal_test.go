@@ -41,12 +41,17 @@ func TestUnavailablePortalServiceLeftOut(t *testing.T) {
 		Key: "sometimes-probe", Title: "Sometimes", Path: "/sometimes-probe/",
 		Available: func() bool { return available },
 	})
+	registerProbeService(t, PortalService{
+		Key: "sometimes-mode", Title: "Mode Probe", Path: "/sometimes-mode/", Direct: true, Mode: true,
+		Available: func() bool { return available },
+	})
 	registerProbeService(t, PortalService{Key: "always-probe", Title: "Always", Path: "/always-probe/"})
 
 	const (
-		menu      = `data-action="toggle-portal"`
-		sometimes = `href="/portal/sometimes-probe"`
-		always    = `href="/portal/always-probe"`
+		menu          = `data-action="toggle-portal"`
+		sometimes     = `href="/portal/sometimes-probe"`
+		sometimesMode = `href="/sometimes-mode/"`
+		always        = `href="/portal/always-probe"`
 	)
 
 	renderer, err := newHubRenderer()
@@ -85,11 +90,51 @@ func TestUnavailablePortalServiceLeftOut(t *testing.T) {
 				assert.Contains(t, body, always)
 				if answer {
 					assert.Contains(t, body, sometimes)
+					assert.Contains(t, body, sometimesMode)
 				} else {
 					assert.NotContains(t, body, sometimes)
+					assert.NotContains(t, body, sometimesMode)
 				}
 			}
 		})
+	}
+}
+
+// TestModeSwitchListsRegisteredMode verifies that a PortalService marked with
+// Mode=true appears in every hub shell's topbar mode switch only while
+// registered, without carrying data-action="switch-ui".
+func TestModeSwitchListsRegisteredMode(t *testing.T) {
+	renderer, err := newHubRenderer()
+	require.NoError(t, err)
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	cliHandler := InsecureMiddleware(HandleCLIPageHTTP(renderer, true, nil))
+	shells := []struct {
+		name    string
+		handler http.Handler
+		path    string
+	}{
+		{"YANG editor", HandleFragment(renderer, schema, config.NewTree(), nil, true, nil), "/show/"},
+		{"Workbench", HandleWorkbench(renderer, schema, config.NewTree(), nil, true), "/show/"},
+		{"Admin", HandleAdminView(renderer, StaticCommandTree(testCommandTree())), "/admin/peer/"},
+		{"CLI", cliHandler, "/cli"},
+	}
+
+	const wantLink = `<a class="view-toggle" href="/mode-target/" title="Open Mode Target">Mode Target</a>`
+	for _, sh := range shells {
+		rec := newGET(sh.path).serve(t, sh.handler)
+		requireStatus(t, http.StatusOK, rec)
+		assert.NotContains(t, rec.Body.String(), wantLink, sh.name)
+	}
+
+	registerProbeService(t, PortalService{
+		Key: "mode-probe", Title: "Mode Target", Path: "/mode-target/", Direct: true, Mode: true,
+	})
+	for _, sh := range shells {
+		rec := newGET(sh.path).serve(t, sh.handler)
+		requireStatus(t, http.StatusOK, rec)
+		assert.Contains(t, rec.Body.String(), wantLink, sh.name)
 	}
 }
 

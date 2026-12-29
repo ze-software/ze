@@ -1,0 +1,27 @@
+# Test: open Fleet from the mode switch, sign out from the account menu, and verify session ends
+# VALIDATES: spec-fleet-ui-2 WP 9a (mode switch) and WP 9b (Sign out) on a real hub build
+# PREVENTS: Sign out failing to invalidate the session cookie or Fleet mode switch failing to open /fleet/
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=auth:user=admin:password=ze-fleet-signout:role=admin
+option=timeout:value=60s
+option=viewport:width=1600:height=1000
+
+action=login:user=admin:password=ze-fleet-signout
+action=open:path=/show/
+expect=html:id=breadcrumb:contains=Fleet
+
+action=click:text=Fleet
+expect=url:contains=/fleet/
+expect=html:id=fleet-content:contains=Devices
+
+action=click:text=Account menu
+action=click:text=button "Sign out"
+expect=url:contains=/login
+expect=element:id=username
+
+action=open:path=/fleet/
+expect=url:contains=/login
+expect=element:id=username

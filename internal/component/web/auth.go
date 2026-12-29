@@ -36,6 +36,10 @@ var ctxKeyUsername = &contextKey{"username"}
 // authz profile names. Set by the authentication middleware, read by getProfilesFromRequest.
 var ctxKeyProfiles = &contextKey{"profiles"}
 
+// ctxKeySession holds the authenticated browser *webSession set only when a
+// request authenticated with a session cookie (never Basic Auth or --insecure-web).
+var ctxKeySession = &contextKey{"session"}
+
 // withUsername returns a derived context carrying the authenticated username.
 func withUsername(ctx context.Context, username string) context.Context {
 	return context.WithValue(ctx, ctxKeyUsername, username)
@@ -45,6 +49,44 @@ func withUsername(ctx context.Context, username string) context.Context {
 // authz profile names.
 func withProfiles(ctx context.Context, profiles []string) context.Context {
 	return context.WithValue(ctx, ctxKeyProfiles, profiles)
+}
+
+func withSession(ctx context.Context, session *webSession) context.Context {
+	return context.WithValue(ctx, ctxKeySession, session)
+}
+
+// ContextHasSession reports whether ctx belongs to an authenticated cookie session.
+func ContextHasSession(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	session, ok := ctx.Value(ctxKeySession).(*webSession)
+
+	return ok && session != nil
+}
+
+// RequestHasSession reports whether r carries an authenticated browser cookie session.
+func RequestHasSession(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+
+	return ContextHasSession(r.Context())
+}
+
+func sessionFromRequest(r *http.Request) (*webSession, bool) {
+	if r == nil {
+		return nil, false
+	}
+	session, ok := r.Context().Value(ctxKeySession).(*webSession)
+	if !ok {
+		return nil, false
+	}
+	if session == nil {
+		return nil, false
+	}
+
+	return session, true
 }
 
 // GetUsernameFromRequest extracts the authenticated username from the request
@@ -104,6 +146,9 @@ const (
 
 	// webLoginPath is the route serving GET/POST browser sign-in.
 	webLoginPath = "/login"
+
+	// webLogoutPath is the route serving POST browser sign-out.
+	webLogoutPath = "/logout"
 
 	// webLoginFailedNoticeKey is the i18n key rendered on GET /login?failed=1.
 	webLoginFailedNoticeKey = "login.failed"
@@ -238,6 +283,7 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 			if session := store.validateToken(cookie.Value); session != nil {
 				addSecurityHeaders(w)
 				ctx := withProfiles(withUsername(r.Context(), session.Username), session.Profiles)
+				ctx = withSession(ctx, session)
 				ctx = plugin.WithCallerAuthorizer(ctx, session.Authorizer)
 				next.ServeHTTP(w, r.WithContext(ctx))
 
@@ -455,6 +501,42 @@ func LoginHandlerWithAudit(store *SessionStore, authenticator authz.Authenticato
 		}
 
 		http.Redirect(w, r, target, http.StatusSeeOther)
+	}
+}
+
+// LogoutHandler handles POST /logout: for an authenticated session-cookie request,
+// it invalidates that session in store and clears the session cookie before
+// redirecting to /login. Basic Auth and insecure requests end nothing.
+func LogoutHandler(store *SessionStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+
+			return
+		}
+
+		addSecurityHeaders(w)
+		if session, ok := sessionFromRequest(r); ok && store != nil {
+			store.invalidateSession(session)
+			http.SetCookie(w, &http.Cookie{
+				Name:     store.cookieName(),
+				Value:    "",
+				Path:     "/",
+				MaxAge:   -1,
+				Secure:   true,
+				HttpOnly: true,
+				SameSite: http.SameSiteStrictMode,
+			})
+		}
+
+		if r.Header.Get("HX-Request") == htmxRequestTrue {
+			w.Header().Set("HX-Redirect", webLoginPath)
+			w.WriteHeader(http.StatusOK)
+
+			return
+		}
+
+		http.Redirect(w, r, webLoginPath, http.StatusSeeOther)
 	}
 }
 

@@ -245,6 +245,11 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   border-color: var(--accent);
 }
 
+.logout-form {
+  display: inline-flex;
+  margin: 0;
+}
+
 .session-indicator {
   color: var(--success);
   font-size: 0.85rem;

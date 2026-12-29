@@ -716,6 +716,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 
 	srv.HandleFunc("GET /login", zeweb.LoginPageHandler(renderer))
 	srv.HandleFunc("POST /login", loginHandler)
+	srv.Handle("POST /logout", mutationWrap(zeweb.LogoutHandler(sessionStore)))
 	srv.Handle("/assets/", assetHandler)
 	// Serve /favicon.ico from assets so the browser's automatic request does not
 	// fall through to the catch-all and trigger an error-redirect (F14).

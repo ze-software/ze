@@ -151,6 +151,16 @@ templ shellHeader(view HeaderView) {
 						<span class="fleet-action-label">Other web modes</span>
 					</a>
 				</li>
+				if view.HasSession {
+					<li>
+						<form class="fleet-menu-form" method="post" action="/logout">
+							<button type="submit" class="fleet-menu-item">
+								@Icon("external")
+								<span class="fleet-action-label">Sign out</span>
+							</button>
+						</form>
+					</li>
+				}
 			</ul>
 		</div>
 	</header>

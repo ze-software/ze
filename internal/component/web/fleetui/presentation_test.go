@@ -6,9 +6,12 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +19,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/web"
 )
 
 // renderMarkup answers the markup a component draws.
@@ -295,4 +302,45 @@ func TestShortTagIsDrawnWhole(t *testing.T) {
 	assert.Equal(t,
 		`<span class="fleet-chip"><span class="fleet-chip-text" title="site=london-dc-001">site=london-dc-001</span> </span>`,
 		markup)
+}
+
+// TestFleetHeaderSignOutOnlyWithSession verifies the Fleet account menu
+// includes Sign out only when the request holds an authenticated cookie
+// session, omitting it under InsecureMiddleware or Basic Auth.
+func TestFleetHeaderSignOutOnlyWithSession(t *testing.T) {
+	parts := partsOf(newTestSource())
+	deps := web.RouteDeps{}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte("testpass"), bcrypt.MinCost)
+	require.NoError(t, err)
+	users := []authz.UserConfig{{Name: "alice", Hash: string(hash)}}
+	store := web.NewSessionStore(func() ([]authz.UserConfig, error) { return users, nil })
+	auth := &authz.LocalAuthenticator{Users: users}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /login", web.LoginHandlerWithAudit(store, auth, nil))
+	mux.Handle("/fleet/", web.AuthMiddlewareWithAudit(store, auth, withViewer(deps, newFleetHandler(parts)), nil))
+
+	insecureReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/fleet/estate/devices/", http.NoBody)
+	insecureRec := httptest.NewRecorder()
+	web.InsecureMiddleware(withViewer(deps, newFleetHandler(parts))).ServeHTTP(insecureRec, insecureReq)
+	require.Equal(t, http.StatusOK, insecureRec.Code)
+	assert.NotContains(t, insecureRec.Body.String(), `action="/logout"`)
+	assert.NotContains(t, insecureRec.Body.String(), `Sign out`)
+
+	form := url.Values{"username": {"alice"}, "password": {"testpass"}, "return_to": {"/fleet/estate/devices/"}}
+	loginReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRec := httptest.NewRecorder()
+	mux.ServeHTTP(loginRec, loginReq)
+	require.Equal(t, http.StatusSeeOther, loginRec.Code)
+	require.Len(t, loginRec.Result().Cookies(), 1)
+
+	authedReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/fleet/estate/devices/", http.NoBody)
+	authedReq.AddCookie(loginRec.Result().Cookies()[0])
+	authedRec := httptest.NewRecorder()
+	mux.ServeHTTP(authedRec, authedReq)
+	require.Equal(t, http.StatusOK, authedRec.Code)
+	assert.Contains(t, authedRec.Body.String(), `action="/logout"`)
+	assert.Contains(t, authedRec.Body.String(), `Sign out`)
 }

@@ -46,6 +46,18 @@ templ topbarActions(v chromeData) {
 		if drawsHubPage(ctx) && v.ActiveUI != uiModeTokenCLI {
 			<a class="view-toggle" href={ pageAddress(ctx, "/cli") } title="Open CLI terminal">CLI</a>
 		}
+		if drawsHubPage(ctx) {
+			for _, s := range v.Services {
+				if s.Mode {
+					<a class="view-toggle" href={ s.NavigationURL() } title={ "Open " + s.Title }>{ s.Title }</a>
+				}
+			}
+		}
+		if drawsHubPage(ctx) && v.HasSession && !v.Insecure {
+			<form class="logout-form" method="post" action="/logout">
+				<button type="submit" class="view-toggle" title="Sign out">Sign out</button>
+			</form>
+		}
 		<button class="theme-toggle" id="theme-toggle" title="Toggle light/dark mode" data-action="toggle-theme">&#9681;</button>
 		if drawsHubPage(ctx) && len(v.Services) > 0 {
 			<div class="portal-menu">

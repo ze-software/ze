@@ -171,6 +171,7 @@ var webHandlerGoldenCases = []webHandlerCase{
 		Rewrites: []golden.Rewrite{webSessionCookieRewrite}},
 	{Name: "post-login-refused", Method: http.MethodPost, Target: "/login",
 		Form: "username=" + webGoldenUser + "&password=wrong"},
+	{Name: "post-logout", Method: http.MethodPost, Target: "/logout"},
 	{Name: "get-show-anonymous", Method: http.MethodGet, Target: "/show/", Anonymous: true},
 	{Name: "get-fragment-anonymous-htmx", Method: http.MethodGet, Target: "/fragment/detail?path=bgp",
 		Anonymous: true, HTMX: true},
@@ -715,6 +716,7 @@ func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *we
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /login", LoginPageHandler(renderer))
 	mux.HandleFunc("POST /login", LoginHandlerWithAudit(sessionStore, authenticator, nil))
+	mux.Handle("POST /logout", mutationWrap(LogoutHandler(sessionStore)))
 	mux.Handle("/assets/", http.StripPrefix("/assets/", renderer.AssetHandler()))
 	mux.Handle("GET /favicon.ico", renderer.FaviconHandler())
 	mux.Handle("/events", authWrap(broker))

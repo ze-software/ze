@@ -430,10 +430,11 @@ Unauthenticated and refused requests follow RFC 7235 and browser-prompt rules (C
 - **HTMX partial request (`HX-Request: true`) with no credential or valid cookie**: HTTP `200 OK` with `HX-Redirect: /login?return_to=<sanitized>`, where `return_to` comes from the path and query of `HX-Current-URL` (never the fragment URL itself), falling back to `/`.
 - **`GET /login` (mounted outside `authWrap`)**: HTTP `200 OK` with the sign-in form, hidden sanitized `return_to` (absolute URLs, `//host`, a backslash, malformed percent-escape, or an ASCII control byte anywhere in the value, empty values, and `/login` normalize to `/`; a browser reads `\` as `/` and drops tab, CR and LF, so `/\host`, `/<tab>/host` and `/./\host`, which `http.Redirect` cleans to `/\host`, would each reach another site), no `Location` or `Set-Cookie`, and one fixed notice when `failed=1`. Answers the same with or without a valid cookie.
 - **Refused `POST /login`**: HTTP `303 See Other` to `/login?return_to=<sanitized>&failed=1` (or `200 OK` with `HX-Redirect` for HTMX), no `ze-session` cookie, and the same `auth-fail` audit record.
+- **`POST /logout` (under `mutationWrap`)**: ends the request's `ze-session` cookie session in `SessionStore`, clears the `ze-session` cookie (`MaxAge=-1`), and redirects to `/login` (303 See Other, or `HX-Redirect` for HTMX). Requests using Basic Auth or `--insecure-web` carry no cookie session, end nothing, and do not draw the **Sign out** control.
 - **Refused-login limit**: 10 refused logins per minute for each client, form and Basic Auth together, logins still being checked included (`internal/core/authlimit`; loopback clients are never limited). Past it, HTTP `429` with `Retry-After` and `Cache-Control: no-store`, and no credential is checked: the sign-in page with a notice on `POST /login`, an operator error on Basic Auth. Valid cookies and requests with no credential are not affected. A login that only logins still being checked hold up waits up to 2 seconds for a place. Limit refusals are logged under `doctor-login-limited`, one line a minute for each client, and write no audit record.
 - **Per-handler `401` safety net**: `serverHandler` wraps the mux in `challenge401` so any handler that writes a bare `401` still emits `WWW-Authenticate: Basic realm="ze web"`.
 
-<!-- source: internal/component/web/auth.go -- authMiddleware, LoginPageHandler, loginHandler, writeLoginLimited, challenge401 -->
+<!-- source: internal/component/web/auth.go -- authMiddleware, LoginPageHandler, loginHandler, LogoutHandler, RequestHasSession, ContextHasSession, writeLoginLimited, challenge401 -->
 <!-- source: internal/component/aaa/httpsession/store.go -- ParseBasicAuth, Store.Validate -->
 <!-- source: internal/component/aaa/httpsession/return_to.go -- SanitizeReturnTo, PathFromCurrentURL -->
 
@@ -1654,12 +1655,12 @@ While a service is not available:
 - The service's own address is not refused by this. The handler of that route
   must refuse the request itself.
 
-`Fleet` is such a service: it is listed only while the hub declares a managed
-device, and its routes ask the same question (`fleet-interface.md`, "Routes").
+`Fleet` is such a service (`Mode: true`): it is listed in both the Services menu and every hub shell's topbar mode switch only while the hub declares a managed device, and its routes ask the same question (`fleet-interface.md`, "Routes").
 
-<!-- source: internal/component/web/handler_portal.go -- PortalService.Available, PortalServices, portalTarget, HandlePortal -->
-<!-- source: internal/component/web/webroute.go -- WebRoute.Enabled -->
-<!-- test: internal/component/web/handler_portal_test.go TestUnavailablePortalServiceLeftOut, TestUnavailablePortalServiceNotOpened, TestPortalServiceAskedWithoutTheLock -->
+<!-- source: internal/component/web/handler_portal.go -- PortalService.Available, PortalService.Mode, PortalServices, portalTarget, HandlePortal -->
+<!-- source: internal/component/web/component_breadcrumb.templ -- topbarActions -->
+<!-- test: internal/component/web/handler_portal_test.go TestUnavailablePortalServiceLeftOut, TestUnavailablePortalServiceNotOpened, TestModeSwitchListsRegisteredMode, TestPortalServiceAskedWithoutTheLock -->
+<!-- test: internal/component/web/auth_test.go TestSignOutEndsSession, TestSignOutHiddenWhenInsecure -->
 
 ### Experimental Workbench layout
 

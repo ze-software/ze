@@ -269,7 +269,7 @@ func HandleCLIPageHTTP(renderer *Renderer, insecure bool, mgr *EditorManager) ht
 		layoutData := LayoutData{
 			Title:      "Ze: CLI",
 			Content:    content,
-			HasSession: true,
+			HasSession: RequestHasSession(r),
 			CLIPrompt:  formatCLIPrompt(nil),
 			Username:   username,
 			Insecure:   insecure,

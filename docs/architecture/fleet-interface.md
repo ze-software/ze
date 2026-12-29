@@ -88,6 +88,17 @@ serves at `/assets/`.
 <!-- source: internal/component/web/fleetui/handler_shell.go -- assetsFS, fleetHandler, newAssetHandler -->
 <!-- source: internal/component/web/fleetui/shell.templ -- Shell, the head block -->
 
+The `shellPattern` portal registration sets `Mode: true`, listing **Fleet** in
+every hub shell's topbar mode switch without altering the `ze-ui-mode` cookie,
+and omitting it when `servedNow` returns false. The fleet header account menu
+renders **Sign out** (`POST /logout`) only when `PageRequest.hasSession`
+(`web.ContextHasSession(ctx)`) is true.
+<!-- source: internal/component/web/fleetui/register.go -- init, portal -->
+<!-- source: internal/component/web/fleetui/pages.go -- NewPageRequest, hasSession -->
+<!-- source: internal/component/web/fleetui/shell_view.go -- HeaderView, headerView -->
+<!-- source: internal/component/web/fleetui/shell.templ -- shellHeader -->
+<!-- test: internal/component/web/fleetui/presentation_test.go TestFleetHeaderSignOutOnlyWithSession -->
+
 ## The data source seam
 
 The fleet pages never read an estate themselves. They ask a set of parts, a
