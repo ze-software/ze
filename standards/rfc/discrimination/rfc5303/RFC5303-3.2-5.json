@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_sent_iih_test.go::TestRFC5303SentIIHEchoesKnownNeighbor",
     "unit-sha": "53bc757ec7836617",
     "claim-sha": "f52b30f3f73b96a8",
-    "route": "revert",
-    "producer": "internal/plugins/isis/circuit/runtime.go::p2pThreeWayState",
-    "producer-sha": "b7d5e42798cfdc81",
-    "break": "body of p2pThreeWayState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/hello.go::threeWayTLV",
+    "producer-sha": "1eb413da7913a2b2",
+    "break": "line 176: \"neighbor.systemID[:]\" -\u003e \"c.systemID[:]\""
   },
   {
     "rid": "RFC5303-3.2-5",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_sent_iih_test.go::TestRFC5303SentIIHEchoesKnownNeighbor",
     "unit-sha": "53bc757ec7836617",
     "claim-sha": "ff589834e97f724f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::threeWayTLV",
     "producer-sha": "1eb413da7913a2b2",
-    "break": "body of threeWayTLV replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 170: \"if haveNeighbor {\" -\u003e \"if haveNeighbor || true {\""
   },
   {
     "rid": "RFC5303-3.2-5",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISThreeWayReportsNeighborSystemID",
     "unit-sha": "c6e3cacdc20a5846",
     "claim-sha": "e19c52fedab59800",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::threeWayTLV",
     "producer-sha": "1eb413da7913a2b2",
-    "break": "body of threeWayTLV replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 170: \"if haveNeighbor {\" -\u003e \"if haveNeighbor || true {\""
   },
   {
     "rid": "RFC5303-3.2-5",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISThreeWayReportsNeighborSystemID",
     "unit-sha": "c6e3cacdc20a5846",
     "claim-sha": "b8863c9bc441ff95",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::threeWayTLV",
     "producer-sha": "1eb413da7913a2b2",
-    "break": "body of threeWayTLV replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 176: \"neighbor.systemID[:]\" -\u003e \"c.systemID[:]\""
   }
 ]

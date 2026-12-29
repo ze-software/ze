@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISThreeWayNewAdjacencyStateDown",
     "unit-sha": "6b28966ca12edd49",
     "claim-sha": "b95df8501e932020",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::p2pThreeWayState",
     "producer-sha": "b7d5e42798cfdc81",
-    "break": "body of p2pThreeWayState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 467: \"packet.AdjThreeWayUp\" -\u003e \"packet.AdjThreeWayDown\""
   },
   {
     "rid": "RFC5303-3.2-10",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISThreeWayNewAdjacencyStateDown",
     "unit-sha": "6b28966ca12edd49",
     "claim-sha": "aace071a6d57ab17",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::p2pThreeWayState",
     "producer-sha": "b7d5e42798cfdc81",
-    "break": "body of p2pThreeWayState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 452: \"if a.State == adjacency.StateDown {\" -\u003e \"if a.State == adjacency.StateDown { state = packet.AdjThreeWayUp\""
   }
 ]

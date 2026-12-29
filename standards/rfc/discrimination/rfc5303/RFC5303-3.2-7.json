@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_invalid_state_test.go::TestRFC5303InvalidStateBeforeValidDuplicate",
     "unit-sha": "0ea14a355cf7d6a3",
     "claim-sha": "25b54f69e5c138a3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::handleP2PHello",
     "producer-sha": "42354fbbd946a760",
-    "break": "body of handleP2PHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 103: \"return adjacency.Transition{Rejected: true, RejectReason: \\\"invalid-three-way-state\\\"}\" -\u003e \"continue\""
   },
   {
     "rid": "RFC5303-3.2-7",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_invalid_state_test.go::TestRFC5303InvalidStateWireDiscard",
     "unit-sha": "a26c247570868f06",
     "claim-sha": "6b741d1197007d6f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::handleP2PHello",
     "producer-sha": "42354fbbd946a760",
-    "break": "body of handleP2PHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 103: \"return adjacency.Transition{Rejected: true, RejectReason: \\\"invalid-three-way-state\\\"}\" -\u003e \"continue\""
   },
   {
     "rid": "RFC5303-3.2-7",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_invalid_state_test.go::TestRFC5303InvalidStateWireDiscard",
     "unit-sha": "a26c247570868f06",
     "claim-sha": "6fb7b677f8338259",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::handleP2PHello",
     "producer-sha": "42354fbbd946a760",
-    "break": "body of handleP2PHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 99: \"packet.AdjThreeWayDown, packet.AdjThreeWayInitializing, packet.AdjThreeWayUp\" -\u003e \"packet.AdjThreeWayDown, packet.AdjThreeWayUp\""
   }
 ]

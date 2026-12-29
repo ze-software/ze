@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_sent_iih_test.go::TestRFC5303SentIIHReportsCurrentThreeWayState",
     "unit-sha": "236ce68af0ab10c7",
     "claim-sha": "a84d7bdcf9f5e542",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::p2pThreeWayState",
     "producer-sha": "b7d5e42798cfdc81",
-    "break": "body of p2pThreeWayState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 467: \"packet.AdjThreeWayUp\" -\u003e \"packet.AdjThreeWayInitializing\""
   },
   {
     "rid": "RFC5303-3.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_sent_iih_test.go::TestRFC5303SentIIHReportsCurrentThreeWayState",
     "unit-sha": "236ce68af0ab10c7",
     "claim-sha": "aa70a6e481828210",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::p2pThreeWayState",
     "producer-sha": "b7d5e42798cfdc81",
-    "break": "body of p2pThreeWayState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 469: \"packet.AdjThreeWayInitializing\" -\u003e \"packet.AdjThreeWayUp\""
   },
   {
     "rid": "RFC5303-3.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISThreeWayReportsCurrentState",
     "unit-sha": "20364876eb6382be",
     "claim-sha": "ff17b977f97aeb9a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::p2pThreeWayState",
     "producer-sha": "b7d5e42798cfdc81",
-    "break": "body of p2pThreeWayState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 469: \"packet.AdjThreeWayInitializing\" -\u003e \"packet.AdjThreeWayUp\""
   },
   {
     "rid": "RFC5303-3.2-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISThreeWayReportsCurrentState",
     "unit-sha": "20364876eb6382be",
     "claim-sha": "07f5c514167c430d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::p2pThreeWayState",
     "producer-sha": "b7d5e42798cfdc81",
-    "break": "body of p2pThreeWayState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 467: \"packet.AdjThreeWayUp\" -\u003e \"packet.AdjThreeWayInitializing\""
   }
 ]
