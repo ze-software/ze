@@ -3,13 +3,12 @@ package testunit
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/ze-software/ze/internal/le/gaterun"
 )
 
 // TestAllRaceChildOverridesLauncherCGO executes a helper child with the exact
@@ -27,9 +26,9 @@ func TestAllRaceChildOverridesLauncherCGO(t *testing.T) {
 	chain := fixtureToolchain()
 	chain.Root = t.TempDir()
 	raceChildren := 0
-	run := func(name string, argv []string, root string, environment []string) (gaterun.ActionReport, int) {
+	run := func(name string, argv []string, root string, environment []string, tally io.Writer) int {
 		if !slices.Contains(argv, "-race") {
-			return gaterun.ActionReport{Action: name, Command: argv}, 0
+			return 0
 		}
 		raceChildren++
 		child := exec.CommandContext(context.Background(), binary,
@@ -39,7 +38,8 @@ func TestAllRaceChildOverridesLauncherCGO(t *testing.T) {
 		if output, err := child.CombinedOutput(); err != nil {
 			t.Fatalf("native race child's environment failed: %v\n%s", err, output)
 		}
-		return gaterun.ActionReport{Action: name, Command: argv}, 0
+		_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.01s\n") //nolint:errcheck // test writer
+		return 0
 	}
 	if _, code := allRunner(chain, run)(); code != 0 {
 		t.Fatalf("all returned %d", code)

@@ -426,6 +426,7 @@ jobs:
           STAGE_LIST: ${{ runner.temp }}/verify-stages.txt
           SHARD_LIST: ${{ runner.temp }}/verify-shard-stages.txt
           STAGE_TABLE: ${{ runner.temp }}/verify-shard-table.txt
+          SCOPE_DIR: ${{ runner.temp }}/verify-scope
           STAGE_MINUTES: "150"
           MEMINFO: /proc/meminfo
           MEM_LOWEST: ${{ runner.temp }}/verify-memory-lowest
@@ -456,6 +457,12 @@ jobs:
           ZE_LINT_MEMLIMIT="$(( $(awk '$1 == "MemTotal:" {print $2}' "$MEMINFO") * 3 / 4 / 1048576 ))GiB"
           export ZE_LINT_JOBS ZE_VET_JOBS ZE_LINT_MEMLIMIT
           echo "golangci-lint runs with -j $ZE_LINT_JOBS and a $ZE_LINT_MEMLIMIT soft heap ceiling"
+          mkdir -p "$SCOPE_DIR"
+          ./le verify scope dir "$SCOPE_DIR" || exit $?
+          test -s "$SCOPE_DIR/scope-packages.txt" || exit 1
+          test -s "$SCOPE_DIR/scope-tags.txt" || exit 1
+          export ZE_VERIFY_SCOPE_PACKAGES="$SCOPE_DIR/scope-packages.txt"
+          export ZE_VERIFY_SCOPE_TAGS="$SCOPE_DIR/scope-tags.txt"
           ./le verify list full | tee "$STAGE_LIST" || exit $?
           test -s "$STAGE_LIST" || exit 1
           # The heavy stages open the list. The shard's share runs in reverse,

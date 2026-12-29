@@ -5097,6 +5097,19 @@ On failure:
 fail  40/42  95.2%  3.2s  failed 2 [4, 9]  timeout 1 [12]
 ```
 
+When zero tests executed (empty selection or every selected test skipped):
+```
+examined nothing: 5 selected, 5 skipped  (needs-linux=5)
+```
+
+An examined-nothing run exits `3` on `.ci` runners (`-h`/`help`/`--list` stay
+`0`). Gating functional suites report `<n> executed, <m> skipped` and fail when
+zero tests executed unless their `Suite` row declares native non-`.ci`
+reporting or the host skip condition (`contributing/testing.md`, "A gate reports
+the population it judged").
+<!-- source: internal/test/runner/display.go -- Summary, ExaminedNothing -->
+<!-- source: internal/le/test/functional/run.go -- judgeSuiteOutcome -->
+
 | Field | Format | Meaning |
 |-------|--------|---------|
 | Verdict | `pass` or `fail` | Green if all passed, red otherwise |

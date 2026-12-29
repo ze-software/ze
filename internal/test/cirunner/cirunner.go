@@ -9,9 +9,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -84,9 +86,42 @@ func AsksForHelp(args []string) bool {
 	return IsHelpArg(args[len(args)-1])
 }
 
+// selectorDescription formats the active selection flags/args as plain data.
+func selectorDescription(sel runner.Selection) string {
+	var parts []string
+	if sel.All {
+		parts = append(parts, "-a")
+	}
+	if sel.Pattern != "" {
+		parts = append(parts, "--pattern "+sel.Pattern)
+	}
+	if sel.Start != "" {
+		parts = append(parts, "--start "+sel.Start)
+	}
+	parts = append(parts, sel.Args...)
+	if len(parts) == 0 {
+		return "(no selector)"
+	}
+	return strings.Join(parts, " ")
+}
+
+// WriteExaminedNothing writes the empty-selection header (and any selector hint)
+// as plain text to w before usage is printed.
+func WriteExaminedNothing(w io.Writer, suite string, sel runner.Selection, detail error) {
+	var b textbuf.Buffer
+	b.Str("examined nothing: ").Str(selectorDescription(sel)).Str(" matched no test of ").Str(suite).Byte('\n')
+	if detail != nil {
+		b.Str(detail.Error()).Byte('\n')
+	}
+	_, _ = w.Write(b.Bytes()) //nolint:errcheck // best-effort diagnostic
+}
+
 // RunCISubcommand runs one .ci suite and returns its CLI exit code.
 func RunCISubcommand(cfg CIRunnerConfig, args []string) int {
 	if err := RunCISubcommandInner(cfg, args); err != nil {
+		if errors.Is(err, runner.ErrExaminedNothing) {
+			return runner.ExitExaminedNothing
+		}
 		var b textbuf.Buffer
 		b.Str("Error: ").Str(err.Error()).Byte('\n')
 		_ = b.StdErr()
@@ -168,11 +203,17 @@ func RunCISubcommandInner(cfg CIRunnerConfig, args []string) error {
 
 	selected, err := tests.Select(sel)
 	if err != nil {
+		if runner.IsNoPatternMatch(err) {
+			WriteExaminedNothing(os.Stderr, cfg.Name, sel, err)
+			fs.Usage()
+			return runner.ErrExaminedNothing
+		}
 		return err
 	}
 	if selected == 0 {
+		WriteExaminedNothing(os.Stderr, cfg.Name, sel, nil)
 		fs.Usage()
-		return nil
+		return runner.ErrExaminedNothing
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -198,13 +239,18 @@ func RunCISubcommandInner(cfg CIRunnerConfig, args []string) error {
 		SaveDir:  *saveDir,
 	}
 
-	success := r.Run(ctx, opts)
-
-	if !success {
+	switch r.RunVerdict(ctx, opts) {
+	case runner.VerdictPass:
+		return nil
+	case runner.VerdictFail:
 		return ErrTestsFailed
+	case runner.VerdictExaminedNothing:
+		return runner.ErrExaminedNothing
+	case runner.VerdictUnspecified:
+		return ErrTestsFailed
+	default:
+		panic("BUG: unknown RunVerdict")
 	}
-
-	return nil
 }
 
 // ConfigureOutput sets the runner's suite label and prints its header.

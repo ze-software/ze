@@ -480,6 +480,7 @@ type LeftOut struct {
 // log says, and the packages left out. It is answered and rendered by pointer,
 // because it carries the whole job report and is too large to copy per call.
 type PkgReport struct {
+	Action   string               `json:"action,omitempty"`
 	Outcome  pkgOutcome           `json:"outcome"`
 	Job      job.Report           `json:"job"`
 	Vet      bool                 `json:"vet,omitempty"`
@@ -527,8 +528,16 @@ func (r *PkgReport) read(root string, code int) {
 		}
 		return
 	}
-	r.Packages, r.Failures = counts, failures
+	r.applyCounts(counts, code)
+	r.Failures = failures
+}
+
+// applyCounts sets Outcome and enforces non-zero failure when go test exits 0
+// with zero passed packages (shared by `pkg` and every component group).
+func (r *PkgReport) applyCounts(counts runlog.PackageCounts, code int) {
+	r.Packages = counts
 	r.Outcome = outcomeRan
+	r.Code = code
 	if r.Vet {
 		return
 	}
@@ -573,7 +582,11 @@ func (r *PkgReport) Text() string {
 	for _, line := range r.Failures {
 		text.Str(line).Byte('\n')
 	}
-	text.Str("test unit pkg: exit ").Int(int64(r.Code)).Str(", ")
+	subject := pkgVerb
+	if r.Action != "" {
+		subject = r.Action
+	}
+	text.Str("test unit ").Str(subject).Str(": exit ").Int(int64(r.Code)).Str(", ")
 	r.summary(&text)
 	r.Job.WriteTiming(&text)
 	r.testTime(&text)

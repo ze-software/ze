@@ -2,8 +2,11 @@ package testqemu
 
 import (
 	"io"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/test/runner"
 )
 
 // VALIDATES: a phase's verdict carries how many tests it executed, and a
@@ -53,10 +56,11 @@ func TestTheCountIsReadFromTheRunnersSummaryLine(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var tally suiteTally
+			var tally runner.SuiteTally
 			if _, err := io.WriteString(&tally, c.out); err != nil {
 				t.Fatalf("write: %v", err)
 			}
+			_ = tally.Close() //nolint:errcheck // bounded in-memory line flush
 			if tally.Seen != c.seen {
 				t.Fatalf("Seen is %v, want %v, for output %q", tally.Seen, c.seen, c.out)
 			}
@@ -70,7 +74,7 @@ func TestTheCountIsReadFromTheRunnersSummaryLine(t *testing.T) {
 // A line arrives in whatever pieces the pipe delivers, so the count must not
 // depend on where a write ends.
 func TestTheCountSurvivesALineSplitAcrossWrites(t *testing.T) {
-	var tally suiteTally
+	var tally runner.SuiteTally
 	for _, piece := range []string{"pas", "s  12", "/12  100", ".0%  1s\n"} {
 		if _, err := io.WriteString(&tally, piece); err != nil {
 			t.Fatalf("write: %v", err)
@@ -83,12 +87,12 @@ func TestTheCountSurvivesALineSplitAcrossWrites(t *testing.T) {
 
 // One test printing a megabyte on one line must not grow the tally with it.
 func TestALineWithoutAnEndIsBounded(t *testing.T) {
-	var tally suiteTally
-	if _, err := io.WriteString(&tally, strings.Repeat("x", tallyLineMax*4)); err != nil {
+	var tally runner.SuiteTally
+	if _, err := io.WriteString(&tally, strings.Repeat("x", runner.TallyLineMax*4)); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if len(tally.line) > tallyLineMax {
-		t.Errorf("the tally holds %d bytes of one line, want at most %d", len(tally.line), tallyLineMax)
+	if tally.BufferedLen() > runner.TallyLineMax {
+		t.Errorf("the tally holds %d bytes of one line, want at most %d", tally.BufferedLen(), runner.TallyLineMax)
 	}
 
 	// The bound must not cost the next line. A suite prints its summary after
@@ -160,5 +164,41 @@ func TestTheReportCarriesWhatEachSuiteExecuted(t *testing.T) {
 	}
 	if !strings.Contains(report.Text(), "executed across the functional suites") {
 		t.Errorf("the summary does not say how many tests ran:\n%s", report.Text())
+	}
+}
+
+// TestASuiteWhoseEveryTestSkippedIsNotAPass proves AC-5: an all-skipped suite
+// (pass 0/0 skip N or examined nothing exit 3) fails when unfiltered, and passes
+// rendered as examined nothing when LinuxOnly/Test narrowing asked for it.
+func TestASuiteWhoseEveryTestSkippedIsNotAPass(t *testing.T) {
+	for _, linuxOnly := range []bool{false, true} {
+		run := vmFixture(t)
+		run.LinuxOnly = linuxOnly
+		run.Run = func(argv, _ []string, tally io.Writer) int {
+			if tally == nil {
+				return 0
+			}
+			if slices.Contains(argv, "go") && slices.Contains(argv, goTestVerb) {
+				for _, w := range argv {
+					if strings.HasPrefix(w, "./") {
+						_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze"+strings.TrimPrefix(strings.TrimSuffix(w, "/..."), ".")+"\t0.010s\n") //nolint:errcheck // test writer
+					}
+				}
+				return 0
+			}
+			_, _ = io.WriteString(tally, "examined nothing: 12 selected, 12 skipped\n") //nolint:errcheck // test writer
+			return runner.ExitExaminedNothing
+		}
+		report, code := run.Execute()
+		if linuxOnly {
+			if code != 0 {
+				t.Fatalf("LinuxOnly all-skipped exited %d: %v", code, report.Failed)
+			}
+			if !strings.Contains(report.Text(), "examined nothing") {
+				t.Errorf("LinuxOnly report missing examined nothing:\n%s", report.Text())
+			}
+		} else if code == 0 || len(report.Failed) == 0 {
+			t.Fatalf("unfiltered all-skipped passed (code=%d failed=%v)", code, report.Failed)
+		}
 	}
 }

@@ -193,11 +193,11 @@ func TestRunnerNamesAStaleBuild(t *testing.T) {
 		}
 		r.display.SetOutput(&output)
 		r.display.SetLabel("plugin")
-		if !r.Run(t.Context(), &RunOptions{SkipTimings: true}) {
-			t.Fatal("an empty selection failed")
+		if got := r.RunVerdict(t.Context(), &RunOptions{SkipTimings: true}); got != VerdictExaminedNothing {
+			t.Fatalf("empty selection verdict = %v, want %v", got, VerdictExaminedNothing)
 		}
 		if got := strings.Count(output.String(), "stale le:"); got != 1 {
-			t.Fatalf("notice printed %d times on a passing run, want 1:\n%s", got, output.String())
+			t.Fatalf("notice printed %d times on a non-failing run, want 1:\n%s", got, output.String())
 		}
 	})
 

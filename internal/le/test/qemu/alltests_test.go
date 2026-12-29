@@ -39,7 +39,15 @@ func (r *recorder) run(argv, environ []string, tally io.Writer) int {
 	r.calls = append(r.calls, argv)
 	r.envs = append(r.envs, environ)
 	if tally != nil {
-		fmt.Fprintf(tally, "pass  7/7  100.0%%  1.0s\n") //nolint:errcheck // in-memory writer
+		if slices.Contains(argv, "go") && slices.Contains(argv, goTestVerb) {
+			for _, word := range argv {
+				if strings.HasPrefix(word, "./") {
+					fmt.Fprintf(tally, "ok  \tgithub.com/ze-software/ze%s\t0.010s\n", strings.TrimPrefix(strings.TrimSuffix(word, "/..."), ".")) //nolint:errcheck // in-memory writer
+				}
+			}
+		} else {
+			fmt.Fprintf(tally, "pass  7/7  100.0%%  1.0s\n") //nolint:errcheck // in-memory writer
+		}
 	}
 	return r.code[strings.Join(argv, " ")]
 }
@@ -520,5 +528,46 @@ func TestTheReportNamesEveryFailedPhase(t *testing.T) {
 	}
 	if strings.Contains((AllTestsReport{}).Text(), "functional/parse") {
 		t.Error("an empty report names a phase")
+	}
+}
+
+// TestGoTestPhasesCarryTheirPackageCount proves AC-5: unitPhase, installerPhase,
+// and integrationPhases all set Counted=true from runlog.PackageCounter and
+// fail when exit 0 produces zero passed packages.
+func TestGoTestPhasesCarryTheirPackageCount(t *testing.T) {
+	run := vmFixture(t)
+	rec := &recorder{}
+	run.Run = rec.run
+	report, code := run.Execute()
+	if code != 0 {
+		t.Fatalf("Execute exited %d: %v", code, report.Failed)
+	}
+	checked := 0
+	for _, phase := range report.Phases {
+		if phase.Name == unitPhaseName || phase.Name == installerPhaseName || strings.HasPrefix(phase.Name, "integration tests") {
+			checked++
+			if !phase.Counted || phase.Tests == 0 {
+				t.Errorf("phase %q Counted=%v Tests=%d, want true and >0", phase.Name, phase.Counted, phase.Tests)
+			}
+		}
+	}
+	if checked < 2 {
+		t.Fatalf("checked only %d go test phases", checked)
+	}
+
+	// Exit 0 with no passed package must fail go test phases.
+	empty := vmFixture(t)
+	empty.Run = func(argv, _ []string, tally io.Writer) int {
+		if tally != nil && (!slices.Contains(argv, "go") || !slices.Contains(argv, goTestVerb)) {
+			fmt.Fprintf(tally, "pass  7/7  100.0%%  1.0s\n") //nolint:errcheck // in-memory writer
+		}
+		return 0
+	}
+	failReport, failCode := empty.Execute()
+	if failCode == 0 {
+		t.Fatal("go test phases with 0 passed packages and exit 0 passed")
+	}
+	if !slices.Contains(failReport.Failed, installerPhaseName) {
+		t.Errorf("installer phase missing from Failed: %v", failReport.Failed)
 	}
 }

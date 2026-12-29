@@ -178,6 +178,7 @@ type Runner struct {
 	staleSource staleSource
 	stale       *staleCheck
 	invocation  []string
+	verdict     RunVerdict
 }
 
 // NewRunner creates a test runner.
@@ -559,20 +560,31 @@ func (r *Runner) verifyPrebuilt() error {
 	return nil
 }
 
+// Verdict returns the three-way outcome of the most recent Run / RunVerdict call.
+func (r *Runner) Verdict() RunVerdict {
+	return r.verdict
+}
+
 // Run executes selected tests by delegating to ParallelRunner[*Record].
-// Runner keeps .ci-specific concerns (Build, process orchestration via runTest,
-// PrintAllFailures). Scheduling is the single ParallelRunner engine.
+// It returns true only when at least one test executed and none failed or timed out.
+func (r *Runner) Run(ctx context.Context, opts *RunOptions) bool {
+	return r.RunVerdict(ctx, opts) == VerdictPass
+}
+
+// RunVerdict executes selected tests and returns the three-way RunVerdict
+// (VerdictPass, VerdictFail, or VerdictExaminedNothing).
 //
 // A stale-build notice Build found prints before the first test and again
 // after a failing summary, where the reader of a red looks. It changes no
 // verdict.
-func (r *Runner) Run(ctx context.Context, opts *RunOptions) bool {
+func (r *Runner) RunVerdict(ctx context.Context, opts *RunOptions) RunVerdict {
 	r.printStaleNotice()
-	success := r.runSelected(ctx, opts)
-	if !success {
+	verdict := r.runSelectedVerdict(ctx, opts)
+	r.verdict = verdict
+	if verdict == VerdictFail {
 		r.printStaleNotice()
 	}
-	return success
+	return verdict
 }
 
 // printStaleNotice prints the notice Build found, and nothing when it found
@@ -585,9 +597,16 @@ func (r *Runner) printStaleNotice() {
 	r.display.println(staleNotice(r.stale, r.colors, r.display.label, r.invocation))
 }
 
-// runSelected runs the selected tests once; Run and every RunWithCount
-// iteration call it.
+// runSelected runs the selected tests once and returns whether they passed.
 func (r *Runner) runSelected(ctx context.Context, opts *RunOptions) bool {
+	verdict := r.runSelectedVerdict(ctx, opts)
+	r.verdict = verdict
+	return verdict == VerdictPass
+}
+
+// runSelectedVerdict runs the selected tests once; RunVerdict and every
+// RunWithCount iteration call it.
+func (r *Runner) runSelectedVerdict(ctx context.Context, opts *RunOptions) RunVerdict {
 	// Set on the RUNNER, so every child inherits it -- childEnv covers only the
 	// sites that build an explicit env, and a site that leaves Cmd.Env nil hands
 	// the child this process's environment instead. Measured before this line
@@ -602,8 +621,8 @@ func (r *Runner) runSelected(ctx context.Context, opts *RunOptions) bool {
 
 	selected := r.tests.Selected()
 	if len(selected) == 0 {
-		logger().Info("no tests selected")
-		return true
+		r.display.ExaminedNothing(0, 0, nil)
+		return VerdictExaminedNothing
 	}
 
 	parallel := opts.Parallel
@@ -694,7 +713,8 @@ func (r *Runner) runSelected(ctx context.Context, opts *RunOptions) bool {
 		r.report.printStepTraces(tests)
 	})
 
-	return pr.Run(ctx)
+	_ = pr.Run(ctx)
+	return pr.Verdict()
 }
 
 // RunWithCount runs each test count times for stress testing.

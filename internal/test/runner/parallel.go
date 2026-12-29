@@ -566,3 +566,19 @@ func (r *parallelRunner[T]) Run(ctx context.Context) bool {
 	_, failed, timedOut, _ := r.display.tests.Summary()
 	return failed == 0 && timedOut == 0
 }
+
+// Verdict returns the three-way verdict (pass, fail, or examined nothing) from
+// the completed parallel run.
+func (r *parallelRunner[T]) Verdict() RunVerdict {
+	passed, failed, timedOut, _ := r.display.tests.Summary()
+	if failed > 0 {
+		return VerdictFail
+	}
+	if timedOut > 0 {
+		return VerdictFail
+	}
+	if passed == 0 {
+		return VerdictExaminedNothing
+	}
+	return VerdictPass
+}

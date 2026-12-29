@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
@@ -103,6 +104,15 @@ var actions = leaction.New(area,
 		Why:        "list the native stages of the full population (the default) or the fast one",
 		Parameters: []leaction.Parameter{{Keyword: keywordFull, Kind: leaction.KindSwitch, Help: "list the stages of the full population (the default)"}, {Keyword: keywordFast, Kind: leaction.KindSwitch, Help: "list the stages of the fast population"}},
 		AnswerArgs: listHere,
+	},
+	leaction.Action{
+		Verb:       "scope",
+		Does:       "create",
+		Summary:    "create the full verification scope files in a directory",
+		Why:        "resolve the full-population package and feature-tag scope and write scope-packages.txt and scope-tags.txt into the given directory for CI shard execution",
+		Writes:     false,
+		Parameters: []leaction.Parameter{{Keyword: "dir", Kind: leaction.KindPath, Help: "directory receiving the scope files", Value: "path", Requirement: leaction.Required}},
+		AnswerArgs: scopeHere,
 	},
 )
 
@@ -278,6 +288,39 @@ func notAPieceNumber(keyword, value string) error {
 
 func signalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+func scopeHere(args leaction.Arguments) (any, int) {
+	const scopeCommand = "./le " + area + " scope dir <path>"
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err, "verify scope cannot find the Ze checkout",
+			"The command resolves packages and feature tags across the checkout. Change to a directory inside it before you run it.",
+			scopeCommand))
+		return nil, 1
+	}
+	dir := strings.TrimSpace(args.One("dir"))
+	files, err := verifyengine.PublishScope(root, dir, verifyengine.Mode)
+	if err != nil {
+		leaction.ReportError(scopeRefusal(err, dir))
+		return nil, 1
+	}
+	return files, 0
+}
+
+func scopeRefusal(err error, dir string) *opererr.Error {
+	if refusal, built := errors.AsType[*opererr.Error](err); built {
+		return refusal
+	}
+	problem := "verify scope could not publish the scope files"
+	fix := "./le " + area + " scope dir <path>"
+	if dir != "" {
+		problem = "verify scope could not publish the scope files into " + strconv.Quote(dir)
+		fix = "./le " + area + " scope dir " + dir
+	}
+	return opererr.Wrap(err, problem,
+		"The verification shard cannot read its package and feature-tag lists until both scope files are written. Correct the cause and run the command again.",
+		fix)
 }
 
 // Text renders the lifecycle diagnostics in the order the run produced them,

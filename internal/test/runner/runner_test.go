@@ -1,9 +1,12 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -512,4 +515,65 @@ func sendUDPMessage(t *testing.T, port int, msg string) {
 	defer func() { _ = conn.Close() }()
 	_, err = conn.Write([]byte(msg))
 	require.NoError(t, err)
+}
+
+// TestAnAllSkippedRunExaminesNothing proves AC-2: a run whose every selected
+// test skipped answers VerdictExaminedNothing (exit 3) and prints
+// "examined nothing: <n> selected, <n> skipped" with each skip reason.
+func TestAnAllSkippedRunExaminesNothing(t *testing.T) {
+	ResetNickCounter()
+	dir := t.TempDir()
+	tests := NewEncodingTests(dir)
+	rec := tests.Add("host-only")
+	rec.Activate()
+	rec.SkipReason = "needs-linux: test needs Linux"
+
+	r, err := NewRunner(tests, dir)
+	require.NoError(t, err)
+	t.Cleanup(r.Cleanup)
+
+	var out bytes.Buffer
+	r.Display().SetOutput(&out)
+
+	verdict := r.RunVerdict(t.Context(), &RunOptions{Quiet: true, Timeout: time.Second})
+	require.Equal(t, VerdictExaminedNothing, verdict)
+	require.Equal(t, 3, verdict.ExitCode())
+	require.Contains(t, out.String(), "examined nothing: 1 selected, 1 skipped")
+	require.Contains(t, out.String(), "needs-linux: test needs Linux")
+	require.NotContains(t, out.String(), "pass  0/0")
+}
+
+// TestOneExecutedTestKeepsTheRunsVerdict proves AC-2's survivor: a run with
+// skipped tests plus at least one executed test keeps its pass/fail verdict and
+// summary line.
+func TestOneExecutedTestKeepsTheRunsVerdict(t *testing.T) {
+	ResetNickCounter()
+	dir := t.TempDir()
+	suiteDir := filepath.Join(dir, "test", "probe")
+	require.NoError(t, os.MkdirAll(suiteDir, 0o700))
+
+	tests := NewEncodingTests(dir)
+	skipped := tests.Add("skipped-case")
+	skipped.Activate()
+	skipped.SkipReason = "needs-linux: skip reason"
+
+	executed := tests.Add("executed-case")
+	executed.Activate()
+	executed.Conf = map[string]any{}
+	executed.Extra = map[string]string{"timeout": "5s"}
+	executed.RunCommands = []RunCommand{{Mode: modeForeground, Seq: 1, Exec: "/bin/pwd"}}
+
+	r, err := NewRunner(tests, dir)
+	require.NoError(t, err)
+	t.Cleanup(r.Cleanup)
+
+	var out bytes.Buffer
+	r.Display().SetOutput(&out)
+
+	verdict := r.RunVerdict(t.Context(), &RunOptions{Quiet: true, Timeout: time.Second})
+	require.Equal(t, VerdictPass, verdict)
+	require.Equal(t, 0, verdict.ExitCode())
+	require.Contains(t, out.String(), "pass  1/1")
+	require.Contains(t, out.String(), "skip 1 ["+skipped.Nick+"]")
+	require.NotContains(t, out.String(), "examined nothing")
 }

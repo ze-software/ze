@@ -209,6 +209,7 @@ type decodingRunner struct {
 	baseDir string
 	zePath  string
 	colors  *Colors
+	verdict RunVerdict
 }
 
 // NewDecodingRunner creates a decoding test runner.
@@ -221,12 +222,23 @@ func NewDecodingRunner(tests *DecodingTests, baseDir, zePath string) *decodingRu
 	}
 }
 
+// Verdict returns the three-way verdict from the last Run / RunVerdict call.
+func (r *decodingRunner) Verdict() RunVerdict {
+	return r.verdict
+}
+
 // Run executes selected tests in parallel with real-time progress display.
 func (r *decodingRunner) Run(ctx context.Context, verbose, quiet bool) bool {
+	return r.RunVerdict(ctx, verbose, quiet) == VerdictPass
+}
+
+// RunVerdict executes selected tests and returns the three-way RunVerdict.
+func (r *decodingRunner) RunVerdict(ctx context.Context, verbose, quiet bool) RunVerdict {
 	selected := r.tests.Selected()
 	if len(selected) == 0 {
-		fmt.Fprintln(os.Stdout, "No tests selected") //nolint:errcheck // user output
-		return true
+		fmt.Fprintln(os.Stdout, "examined nothing: 0 selected, 0 skipped") //nolint:errcheck // user output
+		r.verdict = VerdictExaminedNothing
+		return VerdictExaminedNothing
 	}
 
 	// Create parallel runner with generic type for direct test access
@@ -256,7 +268,9 @@ func (r *decodingRunner) Run(ctx context.Context, verbose, quiet bool) bool {
 		}
 	})
 
-	return runner.Run(ctx)
+	_ = runner.Run(ctx)
+	r.verdict = runner.Verdict()
+	return r.verdict
 }
 
 // runTest executes a single decoding test.

@@ -441,8 +441,8 @@ func TestVerifyWorkflowIsTheFastMergeGate(t *testing.T) {
 		t.Error("verify.yml must not be scheduled")
 	}
 	actions := nativeActions(t, "verify.yml")
-	if !slices.Equal(actions, []string{"verify/list"}) {
-		t.Fatalf("verify.yml native actions = %v, want only verify/list", actions)
+	if !slices.Equal(actions, []string{"verify/scope", "verify/list"}) {
+		t.Fatalf("verify.yml native actions = %v, want [verify/scope verify/list]", actions)
 	}
 	source := workflowSource(t, "verify.yml")
 	if !strings.Contains(source, "./le verify list full") {
@@ -450,6 +450,26 @@ func TestVerifyWorkflowIsTheFastMergeGate(t *testing.T) {
 	}
 	if !strings.Contains(source, "fail-fast: false") {
 		t.Error("a red shard must not cancel its siblings")
+	}
+}
+
+// TestCIStagesRunUnderTheFullPopulationScope validates AC-6: the stage loop of
+// verify.yml publishes the full population's change scope and exports
+// ZE_VERIFY_SCOPE_PACKAGES and ZE_VERIFY_SCOPE_TAGS before running any stage.
+func TestCIStagesRunUnderTheFullPopulationScope(t *testing.T) {
+	body := workflowSource(t, "verify.yml")
+	scopePos := strings.Index(body, "./le verify scope dir")
+	if scopePos < 0 {
+		t.Fatal("verify.yml does not publish the full population scope via `./le verify scope dir`")
+	}
+	listPos := strings.Index(body, "./le verify list full")
+	if listPos < 0 || scopePos > listPos {
+		t.Fatal("verify.yml must publish the full population scope before listing stages")
+	}
+	for _, key := range []string{"ZE_VERIFY_SCOPE_PACKAGES", "ZE_VERIFY_SCOPE_TAGS"} {
+		if !strings.Contains(body, "export "+key+"=") {
+			t.Errorf("verify.yml does not export %s for the stage loop", key)
+		}
 	}
 }
 

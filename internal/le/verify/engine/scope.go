@@ -77,6 +77,32 @@ func publishChangeScope(root, logDir, mode string) func() {
 	}
 }
 
+// ScopeFiles names the published package and feature-tag scope files written
+// for a verification run.
+type ScopeFiles struct {
+	PackagesPath string `json:"packages-path"`
+	TagsPath     string `json:"tags-path"`
+}
+
+// Text renders the two written scope file paths on separate lines.
+func (s ScopeFiles) Text() string {
+	var body textbuf.Buffer
+	return body.Str(s.PackagesPath).Byte('\n').Str(s.TagsPath).Byte('\n').String()
+}
+
+// PublishScope resolves mode's scope for root, writes scope-packages.txt and
+// scope-tags.txt inside dir, and returns their paths.
+func PublishScope(root, dir, mode string) (ScopeFiles, error) {
+	answer, err := selectChangeSet(root, dir, mode)
+	if err != nil {
+		return ScopeFiles{}, err
+	}
+	return ScopeFiles{
+		PackagesPath: answer.packagesPath,
+		TagsPath:     answer.tagsPath,
+	}, nil
+}
+
 // selectChangeSet answers the scope of mode's population once and writes the
 // two answers it gives.
 //

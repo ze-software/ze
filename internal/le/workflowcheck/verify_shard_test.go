@@ -125,6 +125,7 @@ func runStageLoop(t *testing.T, availableMiB int, minutes string) shardRun {
 	dir, bin := t.TempDir(), t.TempDir()
 	writeProgram(t, filepath.Join(dir, "le"), `case "$*" in
 "verify list full") printf 'big lint/run\nother/check\nslow/one\nother/last\n' ;;
+"verify scope dir "*) mkdir -p "$4"; printf 'root %s\n./...\n' "$PWD" > "$4/scope-packages.txt"; printf 'core\n' > "$4/scope-tags.txt" ;;
 "slow one") echo "ran slow one"; exit 7 ;;
 *) sleep 3; echo "ran $*" ;;
 esac
@@ -141,7 +142,8 @@ esac
 	output, code := runStep(t, stageLoopStep, dir, bin,
 		"SHARD_INDEX=1", "SHARD_TOTAL=2", "STAGE_MINUTES="+minutes,
 		"STAGE_LIST="+filepath.Join(dir, "stages"), "SHARD_LIST="+filepath.Join(dir, "share"),
-		"STAGE_TABLE="+table, "GITHUB_STEP_SUMMARY="+summary,
+		"STAGE_TABLE="+table, "SCOPE_DIR="+filepath.Join(dir, "verify-scope"),
+		"GITHUB_STEP_SUMMARY="+summary,
 		"MEMINFO="+meminfo, "MEM_LOWEST="+filepath.Join(dir, "lowest"),
 		"MEM_FLOOR_MIB=2048", "MEM_SAMPLE_SECONDS=1")
 	return shardRun{output: output, code: code, table: readFile(t, table), summary: readFile(t, summary)}

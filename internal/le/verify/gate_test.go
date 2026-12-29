@@ -135,6 +135,10 @@ func TestEveryWholeTreeVerbIsGated(t *testing.T) {
 		}
 		if !row.WholeTree {
 			line, known := readOnlyVerbs[row.Verb]
+			if !known && row.Verb == "scope" {
+				line = []string{"scope", "dir", t.TempDir()}
+				known = true
+			}
 			if !known {
 				t.Errorf("verify %s neither declares WholeTree nor is a proven read-only verb: "+
 					"declare leaction.Action.WholeTree if it starts a verification", row.Verb)

@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/le/gaterun"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	"github.com/ze-software/ze/internal/le/go/toolchain/toolchaintest"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
@@ -249,9 +248,10 @@ func covered(patterns []string, directory string) bool {
 func TestAllRefusesToRunBesideAGroup(t *testing.T) {
 	tc := fixtureToolchain()
 	var issued []string
-	run := func(verb string, argv []string, _ string, _ []string) (gaterun.ActionReport, int) {
+	run := func(verb string, _ []string, _ string, _ []string, tally io.Writer) int {
 		issued = append(issued, verb)
-		return gaterun.ActionReport{Action: verb, Command: argv}, 0
+		_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.01s\n") //nolint:errcheck // test writer
+		return 0
 	}
 	root := func() (string, error) { return tc.Root, nil }
 	load := func(string) (gotoolchain.Toolchain, error) { return tc, nil }
@@ -293,13 +293,13 @@ func TestAllRunsTheCheckoutThenTheTagGuardedGroups(t *testing.T) {
 		argv []string
 	}
 	issued := make([]command, 0, 2)
-	run := func(verb string, argv []string, _ string, _ []string) (gaterun.ActionReport, int) {
+	run := func(verb string, argv []string, _ string, _ []string, tally io.Writer) int {
 		issued = append(issued, command{verb: verb, argv: slices.Clone(argv)})
-		code := 0
 		if verb == "installer" {
-			code = 5
+			return 5
 		}
-		return gaterun.ActionReport{Action: verb, Command: argv, Code: code}, code
+		_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.01s\n") //nolint:errcheck // test writer
+		return 0
 	}
 
 	result, code := answer(
@@ -378,9 +378,9 @@ func TestBareCommandListsAndRunsNothing(t *testing.T) {
 		t.Error("the bare command resolved the toolchain")
 		return fixtureToolchain(), nil
 	}
-	run := func(string, []string, string, []string) (gaterun.ActionReport, int) {
+	run := func(string, []string, string, []string, io.Writer) int {
 		t.Error("the bare command started a process")
-		return gaterun.ActionReport{}, 0
+		return 0
 	}
 
 	result, code := answer(nil, resolveRoot, loadToolchain, run)
@@ -418,14 +418,15 @@ func TestBareCommandListsAndRunsNothing(t *testing.T) {
 // PREVENTS: applying the `all` expansion or deduplication to named actions.
 func TestNamedSweepPreservesSelectionOrder(t *testing.T) {
 	tc := fixtureToolchain()
-	rows := table(tc, func(name string, argv []string, _ string, _ []string) (gaterun.ActionReport, int) {
-		return gaterun.ActionReport{Action: name, Command: argv}, 0
+	rows := table(tc, func(string, []string, string, []string, io.Writer) int {
+		return 0
 	}).Actions().Actions
 	selected := []string{rows[2].Verb, rows[0].Verb, rows[2].Verb}
 	called := make([]string, 0, len(selected))
-	command := table(tc, func(name string, argv []string, _ string, _ []string) (gaterun.ActionReport, int) {
+	command := table(tc, func(name string, argv []string, _ string, _ []string, tally io.Writer) int {
 		called = append(called, name)
-		return gaterun.ActionReport{Action: name, Command: argv}, 0
+		_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.01s\n") //nolint:errcheck // test writer
+		return 0
 	})
 
 	if _, code := command.Sweep(selected, leaction.RunEveryAction); code != 0 {
@@ -471,7 +472,7 @@ func TestEachActionPinsArgvAndEnvironment(t *testing.T) {
 				}
 			}
 			var gotArgv, gotEnvironment []string
-			run := func(name string, argv []string, root string, environment []string) (gaterun.ActionReport, int) {
+			run := func(name string, argv []string, root string, environment []string, tally io.Writer) int {
 				if name != group.Verb {
 					t.Errorf("runner received action %q, want %q", name, group.Verb)
 				}
@@ -480,14 +481,15 @@ func TestEachActionPinsArgvAndEnvironment(t *testing.T) {
 				}
 				gotArgv = slices.Clone(argv)
 				gotEnvironment = slices.Clone(environment)
-				return gaterun.ActionReport{Action: name, Command: argv, Code: 0}, 0
+				_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.01s\n") //nolint:errcheck // test writer
+				return 0
 			}
 
 			answer, code := table(tc, run).Answer([]string{group.Verb})
 			if code != 0 {
 				t.Fatalf("action answered %d, want 0", code)
 			}
-			report, ok := answer.(gaterun.ActionReport)
+			report, ok := answer.(*PkgReport)
 			if !ok || report.Action != group.Verb || report.Code != 0 {
 				t.Fatalf("action report differs: %#v", answer)
 			}
@@ -527,10 +529,13 @@ func TestSweepRunsEveryGroupAndReturnsTheFirstFailure(t *testing.T) {
 		"cli":     9,
 	}
 	called := make([]string, 0, len(codes))
-	run := func(name string, argv []string, _ string, _ []string) (gaterun.ActionReport, int) {
+	run := func(name string, argv []string, _ string, _ []string, tally io.Writer) int {
 		called = append(called, name)
 		code := codes[name]
-		return gaterun.ActionReport{Action: name, Command: argv, Code: code}, code
+		if code == 0 {
+			_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.01s\n") //nolint:errcheck // test writer
+		}
+		return code
 	}
 
 	result, code := answer(
@@ -558,8 +563,8 @@ func TestSweepRunsEveryGroupAndReturnsTheFirstFailure(t *testing.T) {
 		t.Fatalf("sweep reports %d runs, want %d", len(report.Ran), len(wantOrder))
 	}
 	for _, row := range report.Ran {
-		actionReport, ok := row.Answer.(gaterun.ActionReport)
-		if !ok || row.Code != codes[row.Verb] || actionReport.Code != row.Code {
+		pkgReport, ok := row.Answer.(*PkgReport)
+		if !ok || row.Code != codes[row.Verb] || pkgReport.Code != row.Code {
 			t.Errorf("structured report lost status for %s: %#v", row.Verb, row)
 		}
 	}
@@ -578,9 +583,9 @@ func groupVerbs() []string {
 // toolchain manifest cannot turn into a reduced test surface.
 func TestAnswerFailsClosedBeforeStartingGo(t *testing.T) {
 	runnerCalled := false
-	run := func(string, []string, string, []string) (gaterun.ActionReport, int) {
+	run := func(string, []string, string, []string, io.Writer) int {
 		runnerCalled = true
-		return gaterun.ActionReport{}, 0
+		return 0
 	}
 
 	result, code := answer(
@@ -639,12 +644,12 @@ func TestRunnerStreamsTheGroupOutputAndPreservesStatus(t *testing.T) {
 	var answer any
 	var code int
 	stdout, stderr := captureOutput(t, func() {
-		answer, code = table(tc, gaterun.Run).Answer([]string{group.Verb})
+		answer, code = table(tc, runGroupStream).Answer([]string{group.Verb})
 	})
 	if code != 23 {
 		t.Fatalf("runner answered %d, want 23", code)
 	}
-	report, ok := answer.(gaterun.ActionReport)
+	report, ok := answer.(*PkgReport)
 	if !ok || report.Code != 23 || report.Action != group.Verb {
 		t.Fatalf("runner report differs: %#v", answer)
 	}
@@ -654,6 +659,70 @@ func TestRunnerStreamsTheGroupOutputAndPreservesStatus(t *testing.T) {
 	wantStderr := "==> " + group.Verb + "\nunit fixture stderr: " + group.Pattern + "\n"
 	if stderr != wantStderr {
 		t.Errorf("stderr differs:\n got: %q\nwant: %q", stderr, wantStderr)
+	}
+}
+
+// TestAUnitGroupThatRanNoTestIsNotAPass proves AC-4: a unit group whose go test
+// exits 0 with zero passed packages answers outcomeNoTestRan and exit 1.
+func TestAUnitGroupThatRanNoTestIsNotAPass(t *testing.T) {
+	tc := fixtureToolchain()
+	run := func(_ string, _ []string, _ string, _ []string, tally io.Writer) int {
+		_, _ = io.WriteString(tally, "?   \tgithub.com/ze-software/ze/internal/core/empty\t[no test files]\n") //nolint:errcheck // test writer
+		return 0
+	}
+	result, code := table(tc, run).Answer([]string{"core"})
+	if code != 1 {
+		t.Fatalf("zero-passed unit group answered exit %d, want 1", code)
+	}
+	report, ok := result.(*PkgReport)
+	if !ok {
+		t.Fatalf("answered %T, want *PkgReport", result)
+	}
+	if report.Outcome != outcomeNoTestRan {
+		t.Fatalf("Outcome = %v, want outcomeNoTestRan", report.Outcome)
+	}
+	if !strings.Contains(report.Text(), "no test ran") {
+		t.Fatalf("Text() missing no test ran:\n%s", report.Text())
+	}
+}
+
+// TestACrossTargetedGroupAnswersVet proves AC-4's survivor: a cross-targeted
+// group (GOOS != host GOOS, e.g. installer on darwin or non-matching host) runs
+// go vet and stays green under the vet outcome with zero package test lines.
+func TestACrossTargetedGroupAnswersVet(t *testing.T) {
+	otherOS := "linux"
+	if runtime.GOOS == "linux" {
+		otherOS = "darwin"
+	}
+	tc := fixtureToolchain()
+	cross := Group{
+		Verb:    "installer",
+		Pattern: "./internal/install/...",
+		GOOS:    otherOS,
+		Tags:    []string{"ze_installer"},
+		Summary: "check installer group",
+		Why:     "cross-targeted installer vet test",
+	}
+	run := func(_ string, argv []string, _ string, _ []string, _ io.Writer) int {
+		if len(argv) < 2 || argv[1] != "vet" {
+			t.Errorf("cross-targeted group ran %v, want go vet", argv)
+		}
+		return 0
+	}
+	area := leaction.New(Area, actionsFor(tc, []Group{cross}, run)...)
+	result, code := area.Answer([]string{"installer"})
+	if code != 0 {
+		t.Fatalf("cross-targeted vet group answered %d, want 0", code)
+	}
+	report, ok := result.(*PkgReport)
+	if !ok {
+		t.Fatalf("answered %T, want *PkgReport", result)
+	}
+	if !report.Vet || report.Outcome != outcomeRan {
+		t.Fatalf("report Vet=%v Outcome=%v, want true/ran", report.Vet, report.Outcome)
+	}
+	if !strings.Contains(report.Text(), "vet") {
+		t.Fatalf("Text() missing vet:\n%s", report.Text())
 	}
 }
 

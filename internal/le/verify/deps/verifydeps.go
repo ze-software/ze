@@ -137,10 +137,12 @@ type Report struct {
 	// that raced every changed group from one that ran nothing and answered 0,
 	// and the children of a skipped stage are its discovery queries rather
 	// than a test run (plan/journal/gate-excludes-part-of-its-population.md).
-	Skipped bool   `json:"skipped,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-	Code    int    `json:"code"`
-	Error   string `json:"error,omitempty"`
+	Skipped          bool   `json:"skipped,omitempty"`
+	Reason           string `json:"reason,omitempty"`
+	PopulationSource string `json:"population-source,omitempty"`
+	PackagesRaced    int    `json:"packages-raced,omitempty"`
+	Code             int    `json:"code"`
+	Error            string `json:"error,omitempty"`
 }
 
 // Text renders what this stage judged. A stage answer is a REPORT rather than a
@@ -156,6 +158,9 @@ func (r Report) Text() string {
 		text.Str("executed no test, ").Str(r.Reason)
 	default:
 		text.Int(int64(len(r.Children))).Str(" command(s) executed")
+		if r.PopulationSource != "" {
+			text.Str(" (").Str(r.PopulationSource).Str(", ").Int(int64(r.PackagesRaced)).Str(" package(s))")
+		}
 	}
 	text.Str(", exit ").Int(int64(r.Code)).Byte('\n')
 	if r.Code == 0 || len(r.FailedPackages) == 0 {
@@ -321,6 +326,10 @@ func runUnitRaceChanged(ctx context.Context, plan Plan, report Report, execute c
 	if !ok {
 		return report, report.Code
 	}
+	if plan.Changed != nil {
+		report.PopulationSource = plan.Changed.Source
+	}
+	report.PackagesRaced = len(plan.Packages)
 
 	for _, command := range plan.Commands {
 		if command.Name == planName(actionUnitRaceChanged, "core") {
@@ -330,6 +339,9 @@ func runUnitRaceChanged(ctx context.Context, plan Plan, report Report, execute c
 			text.Str("Unit tests: changed groups (race-instrumented)")
 			if plan.Part.Cut() {
 				text.Str(", part ").Int(int64(plan.Part.Index)).Str(" of ").Int(int64(plan.Part.Of))
+			}
+			if report.PopulationSource != "" {
+				text.Str(" [").Str(report.PopulationSource).Str(", ").Int(int64(report.PackagesRaced)).Str(" pkg(s)]")
 			}
 			gaterun.Note(text.Str(": ").Join(plan.Packages, " ").Slice())
 		}
@@ -343,7 +355,7 @@ func runUnitRaceChanged(ctx context.Context, plan Plan, report Report, execute c
 }
 
 // skipUnitRaceChanged answers a selection with no complete population to race.
-// An empty Go change set since a proven baseline is a legitimate skip. Any
+// An empty Go change set since the anchor commit is a legitimate skip. Any
 // unresolved directory is a refusal, including beside resolved groups: running
 // only those groups would still certify a change this stage never tested.
 func skipUnitRaceChanged(plan Plan, report Report) (Report, int) {
@@ -356,8 +368,21 @@ func skipUnitRaceChanged(plan Plan, report Report) (Report, int) {
 		return report, report.Code
 	}
 	report.Skipped = true
-	report.Reason = "no .go file of Ze's own changed since the green baseline, so no group carries a test to race"
-	gaterun.Note("No .go file of Ze's own changed since the green baseline -- skipping changed-group pass")
+	var text textbuf.Buffer
+	switch {
+	case plan.Changed != nil && plan.Changed.Anchor != "":
+		report.PopulationSource = plan.Changed.Source
+		report.Reason = text.Str("no .go file of Ze's own changed since ").Str(plan.Changed.Anchor).
+			Str(", so no group carries a test to race").String()
+	case plan.Changed != nil && plan.Changed.Source != "":
+		report.PopulationSource = plan.Changed.Source
+		report.Reason = text.Str("no .go file of Ze's own changed in ").Str(plan.Changed.Source).
+			Str(", so no group carries a test to race").String()
+	default:
+		report.Reason = "no .go file of Ze's own changed, so no group carries a test to race"
+	}
+	var note textbuf.Buffer
+	gaterun.Note(note.Str(report.Reason).Slice())
 	return report, 0
 }
 

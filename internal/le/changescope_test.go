@@ -26,7 +26,7 @@ const changeScopePath = "github.com/ze-software/ze/internal/le/repo/changed"
 // verifyDepsReaders is what every verify deps stage reaches: the one reader in
 // its package, which only the unit-changed verb calls (planCommands' switch on
 // the verb sends VerbUnitChanged, and nothing else, to planUnitChanged).
-var verifyDepsReaders = []string{"verify/deps:planUnitChanged"}
+var verifyDepsReaders = []string{"verify/deps:changedSelection", "verify/deps:planUnitChanged"}
 
 // reviewedReach names, for a stage declared Whole whose package reads the
 // change scope, every reader in that package, each reviewed as one the stage
@@ -43,13 +43,12 @@ var verifyDepsReaders = []string{"verify/deps:planUnitChanged"}
 var reviewedReach = map[string][]string{
 	// changedScope returns its arguments untouched unless the invocation names
 	// the changed keyword, and `go lint run` does not.
-	"go lint/run":                   {"go/lint:changedScope"},
-	"verify deps/evidence-vet":      verifyDepsReaders,
-	"verify deps/vulnerability":     verifyDepsReaders,
-	"verify deps/unit-cached":       verifyDepsReaders,
-	"verify deps/unit-race-changed": verifyDepsReaders,
-	"verify deps/alloc":             verifyDepsReaders,
-	"test functional/exabgp":        {"test/functional:selectSuites"},
+	"go lint/run":               {"go/lint:changedScope"},
+	"verify deps/evidence-vet":  verifyDepsReaders,
+	"verify deps/vulnerability": verifyDepsReaders,
+	"verify deps/unit-cached":   verifyDepsReaders,
+	"verify deps/alloc":         verifyDepsReaders,
+	"test functional/exabgp":    {"test/functional:selectSuites"},
 }
 
 // TestAWholeStageReachesNoChangeScopeReader refuses a Whole claim the scan
@@ -109,6 +108,7 @@ func TestAWholeClaimOnAScopeReaderIsRefused(t *testing.T) {
 		{claim(verifyengine.FunctionalCommand, "gating"), true},
 		{claim("go lint", "run", "changed"), true},
 		{claim("go staticcheck", "check", "part", "1", "of", "2"), true},
+		{claim("verify deps", "unit-race-changed", "part", "1", "of", "3"), true},
 		{claim("go lint", "run"), false},
 	} {
 		refusals := wholeClaimRefusals([]verifyengine.Stage{check.stage}, scan.reach, reviewedReach)
@@ -238,6 +238,10 @@ func readsInFile(file *ast.File) []string {
 			holder = function.Name.Name
 		}
 		ast.Inspect(declaration, func(node ast.Node) bool {
+			if sel, isSel := node.(*ast.SelectorExpr); isSel && isScopeName(sel, local, "Selector") {
+				reads = append(reads, holder)
+				return true
+			}
 			call, isCall := node.(*ast.CallExpr)
 			if !isCall {
 				return true

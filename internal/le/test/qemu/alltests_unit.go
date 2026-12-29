@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/runlog"
 	"github.com/ze-software/ze/internal/le/test/buildtag"
 )
 
@@ -146,7 +147,7 @@ func (a *allTestsRun) unitPhase(environ []string) (PhaseResult, error) {
 			Reason: "every Linux-only unit test of the workspace runs in another phase"}, nil
 	}
 	a.note(banner(unitPhaseName))
-	phase := PhaseResult{Name: unitPhaseName}
+	phase := PhaseResult{Name: unitPhaseName, Counted: true}
 	for batch := range slices.Chunk(packages, unitBatchSize) {
 		argv := make([]string, 0, len(batch)+8)
 		argv = append(argv, "env", "CGO_ENABLED=0", "go", goTestVerb,
@@ -154,65 +155,39 @@ func (a *allTestsRun) unitPhase(environ []string) (PhaseResult, error) {
 			tagsFlag, tags)
 		argv = append(argv, batch...)
 
-		var verdicts packageVerdicts
-		code := a.childTee(argv, environ, &verdicts)
+		var counter runlog.PackageCounter
+		code := a.childTee(argv, environ, &counter)
+		_ = counter.Close() //nolint:errcheck // bounded in-memory line flush after child exited
+		counts := counter.Counts()
+		phase.Tests += counts.Passed
 		result := PhaseBatch{Command: argv, Code: code}
 		if code != 0 {
-			result.FailedPackages = verdicts.failed(batch)
+			result.FailedPackages = failedBatchPackages(batch, counter.NotFailedPackages())
 		}
 		if phase.Code == 0 {
 			phase.Code = code
 		}
 		phase.Batches = append(phase.Batches, result)
 	}
+	if phase.Code == 0 && phase.Tests == 0 {
+		phase.Code = 1
+		phase.Reason = "unit go test exited 0 with no passed package"
+	}
 	return phase, nil
 }
 
-// packageVerdicts reads which packages passed out of a copy of the stdout of
-// one `go test` over package patterns. The zero value is ready to use, as the
-// tally of childTee. It is NOT safe for concurrent use.
-type packageVerdicts struct {
-	boundedLines
-	// passed holds the import path of each package that answered `ok`, or that
-	// holds no test file.
-	passed []string
-}
-
-// Write assembles lines and reads the verdict out of each completed one.
-func (v *packageVerdicts) Write(p []byte) (int, error) {
-	v.feed(p, v.read)
-	return len(p), nil
-}
-
-// read takes the package from a line `go test` prints for one that did not
-// fail: `ok  <tab><import path><tab>...` or `?   <tab><import path><tab>...`.
-func (v *packageVerdicts) read(line string) {
-	verdict, rest, tabbed := strings.Cut(line, "\t")
-	if !tabbed {
-		return
-	}
-	word := strings.TrimSpace(verdict)
-	if word != "ok" && word != "?" {
-		return
-	}
-	pkg, _, _ := strings.Cut(rest, "\t")
-	v.passed = append(v.passed, pkg)
-}
-
-// failed answers, of a batch whose `go test` answered non-zero, the packages
-// that did not pass. A package with no verdict line is one of them: a go
-// command that was killed or that refused its arguments never reached it. When
-// every package passed, the go command itself failed and no line says over
-// which package, so the answer is the whole batch.
-//
-// The caller MUST NOT ask it about a green batch.
-func (v *packageVerdicts) failed(batch []string) []string {
+// failedBatchPackages answers, of a batch whose `go test` answered non-zero,
+// the packages that did not pass. A package with no verdict line is one of
+// them: a go command that was killed or that refused its arguments never
+// reached it. When every package passed, the go command itself failed and no
+// line says over which package, so the answer is the whole batch.
+func failedBatchPackages(batch, notFailed []string) []string {
 	var failed []string
 	for _, pattern := range batch {
 		// A pattern is ./<directory>, and an import path is the module path
 		// followed by /<directory>.
 		directory := strings.TrimPrefix(pattern, ".")
-		if !slices.ContainsFunc(v.passed, func(pkg string) bool { return strings.HasSuffix(pkg, directory) }) {
+		if !slices.ContainsFunc(notFailed, func(pkg string) bool { return strings.HasSuffix(pkg, directory) }) {
 			failed = append(failed, pattern)
 		}
 	}

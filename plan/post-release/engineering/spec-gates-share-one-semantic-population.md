@@ -52,7 +52,7 @@ is deleted once both read the shared answer.
 ### Architecture Docs
 - [ ] `docs/features/ai-first.md`, `docs/architecture/testing/test-health.md`, `docs/contributing/testing.md`, `docs/contributing/rfc-implementation-guide.md`, `docs/architecture/core-design.md` (the pages the modified files declare)
   → Constraint: each page that describes a gate's population is corrected in the commit that moves that gate
-- [ ] `plan/release/validation/spec-a-gate-reports-the-population-it-judged.md` (design)
+- [ ] `docs/contributing/testing.md`, "A gate reports the population it judged" (verdict shape from `spec-a-gate-reports-the-population-it-judged`)
   → Decision: that spec makes a gate REPORT the population it judged and refuse an empty one; this spec makes the population CORRECT. It depends on nothing here and this spec reuses its report shape
 - [ ] `ai/rules/principles.md`, "central enumeration"
   → Constraint: a population is derived from the registry that holds the fact
@@ -62,7 +62,7 @@ is deleted once both read the shared answer.
 ### Existing specs this one extends (no duplication)
 | Spec | Relation |
 |------|----------|
-| `plan/release/validation/spec-a-gate-reports-the-population-it-judged.md` | reporting the judged population; this spec supplies the population |
+| `docs/contributing/testing.md` (`spec-a-gate-reports-the-population-it-judged`) | reporting the judged population; this spec supplies the population |
 | `plan/post-release/engineering/spec-fixit-netns-test-dut-tags.md` (ready) | the netns DUT tag set; consumes the P2 tag matrix, keeps its own two defects |
 | `plan/post-release/engineering/spec-standard-families-register-outside-the-bgp-tag.md` (skeleton) | why many registries are empty without `ze_bgp`; the build-tag rows here need P2 whether or not that spec moves the families |
 | `plan/post-release/engineering/spec-prose-cites-symbols-not-facts.md` (design) | consumes the P1 unit identity and body fingerprint |

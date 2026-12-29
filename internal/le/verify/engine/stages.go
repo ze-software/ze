@@ -273,17 +273,17 @@ func cachedStages() []Stage {
 }
 
 // raceStages returns one stage per piece of the race pass. Each piece lists
-// the changed population itself and runs its share, so a package added to the
-// tree needs nothing here. A piece selects its groups from the anchor through
-// the refs, not from the published scope, so it judges the same packages in
-// every population and is declared Whole.
+// its population through repochanged.Selector (the published whole tree in
+// full mode and CI, or the change set since the anchor in changed/fast mode)
+// and runs its hash-dealt share. Because its population varies with the mode's
+// scope, each race piece is judged in part (never Whole).
 func raceStages() []Stage {
 	stages := make([]Stage, 0, raceParts)
 	for part := 1; part <= raceParts; part++ {
 		stages = append(stages, stage("verify deps", "unit-race-changed",
 			"part", strconv.Itoa(part), "of", strconv.Itoa(raceParts)))
 	}
-	return whole(classed(ClassTests, stages...)...)
+	return classed(ClassTests, stages...)
 }
 
 // HeavyStages returns the stages that each take a large part of an hour or more

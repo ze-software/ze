@@ -240,3 +240,89 @@ func TestUnitChangedTestsAndVetsThePublishedScope(t *testing.T) {
 		t.Errorf("an empty scope executed %v, want nothing", executed)
 	}
 }
+
+func TestRacePieceNamesItsPopulationSource(t *testing.T) {
+	t.Run("published whole tree", func(t *testing.T) {
+		root := t.TempDir()
+		anchoredCheckout(t, root)
+		publishScope(t, root, "./...")
+		deps := fakeDependencies(root)
+		deps.execute = func(_ context.Context, plan CommandPlan, _ io.Writer) (string, ChildReport) {
+			return "", childFrom(plan, 0)
+		}
+		report, code := run(context.Background(), root, VerbUnitRaceChanged, verifyengine.Uncut(), deps)
+		if code != 0 {
+			t.Fatalf("unit-race-changed exited %d: %#v", code, report)
+		}
+		if report.PopulationSource != "published whole tree" {
+			t.Errorf("PopulationSource = %q, want %q", report.PopulationSource, "published whole tree")
+		}
+		if report.PackagesRaced != 1 {
+			t.Errorf("PackagesRaced = %d, want 1", report.PackagesRaced)
+		}
+		if !strings.Contains(report.Text(), "published whole tree") || !strings.Contains(report.Text(), "1 package(s)") {
+			t.Errorf("Text() = %q, want source and package count", report.Text())
+		}
+	})
+
+	t.Run("change set since anchor", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv(repochanged.ScopeFileKey, "")
+		env.ResetCache()
+		deps := fakeDependencies(root)
+		const anchor = "deadbeef1234567890"
+		deps.execute = func(_ context.Context, plan CommandPlan, _ io.Writer) (string, ChildReport) {
+			cmd := strings.Join(plan.Command, " ")
+			switch {
+			case strings.Contains(cmd, "rev-parse --verify"):
+				return anchor + "\n", childFrom(plan, 0)
+			case strings.Contains(cmd, "merge-base"):
+				return anchor + "\n", childFrom(plan, 0)
+			case strings.Contains(cmd, "git diff --name-only -- *.go"):
+				return "internal/component/bgp/peer.go\n", childFrom(plan, 0)
+			default:
+				return "", childFrom(plan, 0)
+			}
+		}
+		report, code := run(context.Background(), root, VerbUnitRaceChanged, verifyengine.Uncut(), deps)
+		if code != 0 {
+			t.Fatalf("unit-race-changed exited %d: %#v", code, report)
+		}
+		wantSource := "change set since " + anchor
+		if report.PopulationSource != wantSource {
+			t.Errorf("PopulationSource = %q, want %q", report.PopulationSource, wantSource)
+		}
+		if report.PackagesRaced != 1 {
+			t.Errorf("PackagesRaced = %d, want 1", report.PackagesRaced)
+		}
+	})
+
+	t.Run("empty change set names anchor on skip", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv(repochanged.ScopeFileKey, "")
+		env.ResetCache()
+		deps := fakeDependencies(root)
+		const anchor = "cafebabe9876543210"
+		deps.execute = func(_ context.Context, plan CommandPlan, _ io.Writer) (string, ChildReport) {
+			cmd := strings.Join(plan.Command, " ")
+			switch {
+			case strings.Contains(cmd, "rev-parse --verify"):
+				return anchor + "\n", childFrom(plan, 0)
+			case strings.Contains(cmd, "merge-base"):
+				return anchor + "\n", childFrom(plan, 0)
+			default:
+				return "", childFrom(plan, 0)
+			}
+		}
+		report, code := run(context.Background(), root, VerbUnitRaceChanged, verifyengine.Uncut(), deps)
+		if code != 0 || !report.Skipped {
+			t.Fatalf("empty change set answered code=%d skipped=%v report=%+v", code, report.Skipped, report)
+		}
+		if !strings.Contains(report.Reason, anchor) {
+			t.Errorf("skip Reason = %q, want anchor %q", report.Reason, anchor)
+		}
+		if strings.Contains(report.Reason, "green baseline") {
+			t.Errorf("skip Reason = %q still cites stale green baseline", report.Reason)
+		}
+	})
+}

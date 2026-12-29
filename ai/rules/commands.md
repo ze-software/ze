@@ -8,7 +8,7 @@
 - **Run tests, builds, lint, and verification through their registered `./le` actions** (`docs/contributing/running-commands.md`). Bare `go test` omits Ze's build tags and bare `golangci-lint` inherits host defaults, producing phantom reds.
 - **Polling loops MUST NOT be written**: background commands notify on exit. Where a poll is genuinely the only signal, wrap it in `timeout <seconds>`, wait at least 30 seconds between wakes, and stop as soon as its condition clears so it does not compete with tests for CPU.
 
-**Read the test log for the test's own name—never trust exit code 0 alone.** A mistyped suite, verb, or selector prints usage and exits 0. Rebuild `le test` (not just `ze`) whenever a functional fixture changed, because fixture lookup runs in the runner's own binary.
+**Read the test log for the test's own name—never trust exit code 0 alone.** An empty or all-skipped test selection answers `examined nothing` and exits 3 (`-h`/`help`/`--list` stay 0), and mistyped non-runner commands exit 2. Rebuild `le test` (not just `ze`) whenever a functional fixture changed, because fixture lookup runs in the runner's own binary.
 
 - **`go test`, lint, and `le test` runners MUST NOT start raw from Bash** (heavy `./le` actions take their own slot; raw commands use `./le job run label <label> [quiet] command <argv...>`). Use `quiet` instead of manual redirects and greps so full logs stay intact in session scratch. One-off bypasses require `ZE_ADMIT_RAW="<reason>"` (main thread only).
 

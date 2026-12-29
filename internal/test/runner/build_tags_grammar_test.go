@@ -98,8 +98,8 @@ func TestBuildTagHostSkipPrecedesUnknownArtifact(t *testing.T) {
 	test.SetActive(true)
 	before := test.SkipReason
 	runner := NewParsingRunner(tests, tests.baseDir, filepath.Join(tests.baseDir, "missing-selected-dut"))
-	if !runner.Run(t.Context(), false, true) {
-		t.Fatalf("host-skip became metadata failure: %v", test.Error)
+	if verdict := runner.RunVerdict(t.Context(), false, true); verdict != VerdictExaminedNothing {
+		t.Fatalf("host-skip verdict = %v, want %v (err=%v)", verdict, VerdictExaminedNothing, test.Error)
 	}
 	if test.SkipReason != before {
 		t.Fatalf("host-skip cause changed from %q to %q", before, test.SkipReason)

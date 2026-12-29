@@ -63,6 +63,12 @@ type Suite struct {
 	// Warm compiles packages that this suite's .ci commands build inside
 	// their own deadlines before the suite starts.
 	Warm bool
+	// NativeReport says this suite produces its own structured verdict rather
+	// than runner.Display.Summary (for example `le test smoke run`).
+	NativeReport bool
+	// AllowAllSkipped names the host condition under which skipping every test
+	// in this suite is legitimate (for example unprivileged or non-Linux hosts).
+	AllowAllSkipped string
 	// Binaries declares which optional secondary binaries (or needNoDaemon)
 	// this suite's tests execute.
 	Binaries BinaryNeed
@@ -241,7 +247,11 @@ var Suites = []Suite{
 	},
 	{Name: suiteL2tp, Args: []string{"l2tp", allTests}, Summary: "run the L2TP suite", Why: "L2TP"},
 	{Name: suiteFirewall, Args: []string{"firewall", allTests}, Summary: "run the firewall suite", Why: "firewall"},
-	{Name: suitePolicy, Args: []string{"policy", allTests}, Summary: "run the policy-routing suite", Why: "policy routing"},
+	{
+		Name: suitePolicy, Args: []string{"policy", allTests},
+		AllowAllSkipped: "policy-routing fixtures require Linux/root (option=needs-linux)",
+		Summary:         "run the policy-routing suite", Why: "policy routing",
+	},
 	{
 		Name: suiteIpsec, Args: []string{"ipsec", allTests},
 		Summary: "run the IPsec and IKEv2 suite",
@@ -250,7 +260,11 @@ var Suites = []Suite{
 			" still earned every tag in test/ipsec/ a merge-gate tier",
 	},
 	{Name: suiteLdp, Args: []string{"ldp", allTests}, Summary: "run the LDP suite", Why: "LDP"},
-	{Name: suiteRsvpte, Args: []string{"rsvpte", allTests}, Summary: "run the RSVP-TE suite", Why: "RSVP-TE"},
+	{
+		Name: suiteRsvpte, Args: []string{"rsvpte", allTests},
+		AllowAllSkipped: "RSVP-TE fixtures require Linux/root (option=needs-linux)",
+		Summary:         "run the RSVP-TE suite", Why: "RSVP-TE",
+	},
 	{Name: suiteIsis, Args: []string{"isis", allTests}, Summary: "run the IS-IS config and doctor suite", Why: "IS-IS config and doctor"},
 	{Name: suiteOspf, Args: []string{"ospf", allTests}, Warm: true, Summary: "run the OSPF config and doctor suite", Why: "OSPF config and doctor"},
 	{Name: suiteOspfv3, Args: []string{"ospfv3", allTests}, Warm: true, Summary: "run the OSPFv3 config and doctor suite", Why: "OSPFv3 config and doctor"},
@@ -296,7 +310,7 @@ var Suites = []Suite{
 			" on every host, so the suite gates rather than supplying release evidence only",
 	},
 	{
-		Name: suiteSmoke, Args: []string{"smoke", "run"},
+		Name: suiteSmoke, Args: []string{"smoke", "run"}, NativeReport: true,
 		Summary: "run the plugin smoke suite",
 		Why: "plugin smoke runs (le test smoke run); selects plugins reached by the change" +
 			" set via dependency closure and fails on crashes, races, startup refusals," +

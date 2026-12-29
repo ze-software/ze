@@ -155,6 +155,27 @@ func (ts *Tests) skippedNicks() []string {
 	return result
 }
 
+// skippedReasons returns `<nick>: <reason>` entries for skipped tests so an
+// examined-nothing summary names why each selected test skipped.
+func (ts *Tests) skippedReasons() []string {
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
+
+	var reasons []string
+	for _, nick := range ts.ordered {
+		r := ts.byNick[nick]
+		if r.State != StateSkip {
+			continue
+		}
+		if r.SkipReason != "" {
+			reasons = append(reasons, nick+": "+r.SkipReason)
+			continue
+		}
+		reasons = append(reasons, nick)
+	}
+	return reasons
+}
+
 // timedOutNicks returns nicks of timed out tests.
 func (ts *Tests) timedOutNicks() []string {
 	ts.mu.RLock()

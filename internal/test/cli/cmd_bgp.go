@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/cirunner"
 	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/layout"
 	"github.com/ze-software/ze/internal/test/peer"
@@ -55,6 +56,9 @@ func BgpRunnerDir(dir string) bool { return layout.BgpRunnerDir(dir) }
 // internal/le/test/bgp. It answers the process exit code.
 func CmdBgp(args []string) int {
 	if err := zeTestBgpMain(args); err != nil {
+		if errors.Is(err, runner.ErrExaminedNothing) {
+			return runner.ExitExaminedNothing
+		}
 		if reported, ok := errors.AsType[*commandflag.ReportedError](err); ok {
 			return reported.ExitCode()
 		}
@@ -108,6 +112,7 @@ type zeTestSuite interface {
 	Select(runner.Selection) (int, error)
 	listedNicks(runner.Selection) ([]string, error)
 	Run(ctx context.Context, zePath string, verbose, quiet bool) bool
+	RunVerdict(ctx context.Context, zePath string, verbose, quiet bool) runner.RunVerdict
 }
 
 type zeTestDecodeTestSuite struct {
@@ -141,6 +146,11 @@ func (d *zeTestDecodeTestSuite) Run(ctx context.Context, zePath string, verbose,
 	return r.Run(ctx, verbose, quiet)
 }
 
+func (d *zeTestDecodeTestSuite) RunVerdict(ctx context.Context, zePath string, verbose, quiet bool) runner.RunVerdict {
+	r := runner.NewDecodingRunner(d.DecodingTests, d.baseDir, zePath)
+	return r.RunVerdict(ctx, verbose, quiet)
+}
+
 type zeTestParseTestSuite struct {
 	*runner.ParsingTests
 	baseDir string
@@ -170,6 +180,11 @@ func (p *zeTestParseTestSuite) listedNicks(sel runner.Selection) ([]string, erro
 func (p *zeTestParseTestSuite) Run(ctx context.Context, zePath string, verbose, quiet bool) bool {
 	r := runner.NewParsingRunner(p.ParsingTests, p.baseDir, zePath)
 	return r.Run(ctx, verbose, quiet)
+}
+
+func (p *zeTestParseTestSuite) RunVerdict(ctx context.Context, zePath string, verbose, quiet bool) runner.RunVerdict {
+	r := runner.NewParsingRunner(p.ParsingTests, p.baseDir, zePath)
+	return r.RunVerdict(ctx, verbose, quiet)
 }
 
 func zeTestRunSimpleTests(ctx context.Context, cli *zeTestRunCLIFlags, baseDir string, newSuite func(string) zeTestSuite) error {
@@ -207,11 +222,17 @@ func zeTestRunSimpleTests(ctx context.Context, cli *zeTestRunCLIFlags, baseDir s
 
 	selected, err := tests.Select(cli.selection())
 	if err != nil {
+		if runner.IsNoPatternMatch(err) {
+			cirunner.WriteExaminedNothing(os.Stderr, cli.command, cli.selection(), err)
+			zeTestPrintRunUsage()
+			return runner.ErrExaminedNothing
+		}
 		return err
 	}
 	if selected == 0 {
+		cirunner.WriteExaminedNothing(os.Stderr, cli.command, cli.selection(), nil)
 		zeTestPrintRunUsage()
-		return nil
+		return runner.ErrExaminedNothing
 	}
 
 	if !cli.quiet {
@@ -223,13 +244,18 @@ func zeTestRunSimpleTests(ctx context.Context, cli *zeTestRunCLIFlags, baseDir s
 		return err
 	}
 
-	success := tests.Run(ctx, zePath, cli.verbose, cli.quiet)
-
-	if !success {
+	switch tests.RunVerdict(ctx, zePath, cli.verbose, cli.quiet) {
+	case runner.VerdictPass:
+		return nil
+	case runner.VerdictFail:
 		return ErrTestsFailed
+	case runner.VerdictExaminedNothing:
+		return runner.ErrExaminedNothing
+	case runner.VerdictUnspecified:
+		return ErrTestsFailed
+	default:
+		panic("BUG: unknown RunVerdict")
 	}
-
-	return nil
 }
 
 func zeTestRunEncodingOrAPI(ctx context.Context, cli *zeTestRunCLIFlags, baseDir string) error {
@@ -278,11 +304,17 @@ func zeTestRunEncodingOrAPI(ctx context.Context, cli *zeTestRunCLIFlags, baseDir
 
 	selected, err := tests.Select(cli.selection())
 	if err != nil {
+		if runner.IsNoPatternMatch(err) {
+			cirunner.WriteExaminedNothing(os.Stderr, cli.command, cli.selection(), err)
+			zeTestPrintRunUsage()
+			return runner.ErrExaminedNothing
+		}
 		return err
 	}
 	if selected == 0 {
+		cirunner.WriteExaminedNothing(os.Stderr, cli.command, cli.selection(), nil)
 		zeTestPrintRunUsage()
-		return nil
+		return runner.ErrExaminedNothing
 	}
 
 	r, err := runner.NewRunner(tests, baseDir)
@@ -325,20 +357,29 @@ func zeTestRunEncodingOrAPI(ctx context.Context, cli *zeTestRunCLIFlags, baseDir
 		SaveDir:  cli.saveDir,
 	}
 
-	var success bool
 	if cli.count > 1 {
 		result := r.RunWithCount(ctx, opts, cli.count)
-		success = result.AllPassed
 		r.Display().StressSummary(result, cli.count)
-	} else {
-		success = r.Run(ctx, opts)
+		if !result.AllPassed {
+			if r.Verdict() == runner.VerdictExaminedNothing {
+				return runner.ErrExaminedNothing
+			}
+			return ErrTestsFailed
+		}
+		return nil
 	}
-
-	if !success {
+	switch r.RunVerdict(ctx, opts) {
+	case runner.VerdictPass:
+		return nil
+	case runner.VerdictFail:
 		return ErrTestsFailed
+	case runner.VerdictExaminedNothing:
+		return runner.ErrExaminedNothing
+	case runner.VerdictUnspecified:
+		return ErrTestsFailed
+	default:
+		panic("BUG: unknown RunVerdict")
 	}
-
-	return nil
 }
 
 // recordOpenAS reads a record's `asn` value into the AS ze-peer opens with.

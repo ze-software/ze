@@ -46,9 +46,10 @@ type PhaseResult struct {
 	// The pair exists because an exit code cannot tell a suite that ran two
 	// thousand tests from one that ran none and answered 0
 	// (plan/journal/gate-excludes-part-of-its-population.md).
-	Tests   int                     `json:"tests"`
-	Counted bool                    `json:"counted,omitempty"`
-	Stress  *teststressrepro.Report `json:"stress,omitempty"`
+	Tests           int                     `json:"tests"`
+	Counted         bool                    `json:"counted,omitempty"`
+	ExaminedNothing bool                    `json:"examined-nothing,omitempty"`
+	Stress          *teststressrepro.Report `json:"stress,omitempty"`
 }
 
 // PhaseBatch is one child of a phase that runs its population in batches.
@@ -56,7 +57,7 @@ type PhaseBatch struct {
 	Command []string `json:"command"`
 	Code    int      `json:"code"`
 	// FailedPackages names, as go test patterns, every package of a red batch
-	// that did not pass (packageVerdicts.failed). It is empty for a green one.
+	// that did not pass (failedBatchPackages). It is empty for a green one.
 	FailedPackages []string `json:"failed-packages,omitempty"`
 }
 
@@ -164,6 +165,11 @@ func (r AllTestsReport) Text() string {
 	tb.Str("phases: ").Int(int64(ran)).Str(" ran, ").Int(int64(skipped)).Str(" skipped, ").
 		Int(int64(len(r.Planned))).Str(" planned\n")
 	tb.Str("tests: ").Int(int64(r.tests())).Str(" executed across the functional suites\n")
+	for _, phase := range r.Phases {
+		if phase.ExaminedNothing && phase.Code == 0 {
+			tb.Str("examined nothing: ").Str(phase.Name).Str(" (").Str(phase.Reason).Str(")\n")
+		}
+	}
 
 	unreached := r.Unreached()
 	if len(unreached) > 0 {

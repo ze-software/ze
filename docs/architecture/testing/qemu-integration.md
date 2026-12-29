@@ -183,7 +183,7 @@ is. The summary prints `FAILED PACKAGES in <phase>:` with each package of a red
 batch that did not answer `ok`, so a package the go command never reached is
 named too. The report's JSON holds each batch's command, code and failed
 packages under `batches`.
-<!-- source: internal/le/test/qemu/alltests_unit.go -- unitBatchSize, allTestsRun.unitPhase, packageVerdicts.failed -->
+<!-- source: internal/le/test/qemu/alltests_unit.go -- unitBatchSize, allTestsRun.unitPhase, failedBatchPackages -->
 <!-- source: internal/le/test/qemu/alltests_report.go -- PhaseBatch, AllTestsReport.Text -->
 <!-- test: internal/le/test/qemu/alltests_unit_test.go -- TestTheUnitPhaseRunsEachPackageOnceInBatches, TestARedUnitBatchStopsNothingAndNamesItsPackages, TestARedUnitBatchWithNoFailedPackageNamesTheBatch -->
 <!-- source: internal/le/test/qemu/alltests_unit.go -- guestUnitPackages, hostTestPackages -->
@@ -815,11 +815,15 @@ so a run that stops can be told from a run that answered. `Unreached` is the
 planned phases with no result, the summary names them, and a report carrying
 one never prints `ALL PHASES PASSED`.
 
-Each functional suite also carries how many tests it EXECUTED, read from the
-runner's own summary line (`suiteTally`, `alltests_tally.go`). A suite that
-prints no such line executed nothing and is a failure whatever it exited with:
-the `.ci` runner answers 0 for an empty selection, so a suite whose directory
-moved would otherwise report success.
+Each functional suite also carries how many tests it EXECUTED and SKIPPED, read
+from the runner's own summary line (`runner.SuiteTally`, moved from
+`alltests_tally.go`). A suite that answers exit `3`, prints no summary line, or
+executed zero tests fails whatever else it exited with, unless the run's
+selection (`only needs-linux` or `test <path>`) declares that suite may hold no
+selected test. Similarly, the `go test` phases (`unitPhase`, installer, and
+`integrationPhases`) count package verdicts through shared
+`runlog.PackageCounter` and fail an exit `0` phase whose passed-package count is
+zero (`../../contributing/testing.md`, "A gate reports the population it judged").
 
 A process whose transport is cut reports nothing at all, which is why the
 population is printed at the START of the run as well.
@@ -1705,13 +1709,13 @@ across the reboot. Missing QEMU self-skips with exit 0 (`APPLIANCE-STORAGE-QEMU:
 
 After update and recovery, the proof queries the authenticated daemon with
 `show health | json`. It requires the live plugin and interface probes and
-rejects missing, malformed or inconsistent reports. Unexpected degraded or down
-components fail the proof. Only the exact inactive L2TP and IPsec outcomes are
-permitted when the parsed seed omits their configuration. This checks the
-seed's configured services; it does not prove unconfigured routing or VPN
-traffic. Valid unhealthy reports are retried within `ZE_INSTALL_BOOT_TIMEOUT`;
+rejects missing, malformed or inconsistent reports. Any degraded or down
+component fails the proof. The seed configures no L2TP and no IPsec, so the
+report has no row for them, and a row that says one of them does not run fails
+the proof too. This checks the seed's configured services; it does not prove
+unconfigured routing or VPN traffic. Valid unhealthy reports are retried within `ZE_INSTALL_BOOT_TIMEOUT`;
 command and malformed-data failures stop immediately.
-<!-- source: internal/le/test/qemu/install_ota.go -- otaGuest.assertHealth, validateOTAHealth, otaInactiveHealth -->
+<!-- source: internal/le/test/qemu/install_ota.go -- otaGuest.assertHealth, validateOTAHealth -->
 
 Status requests have a ten-second ceiling. Configuration publication has a
 two-minute ceiling to allow synchronous reload, and recovery reboot has a

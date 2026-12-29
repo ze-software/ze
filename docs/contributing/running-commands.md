@@ -222,7 +222,7 @@ table from its one declaration.
 | 0 | the action did what it names, or a help question was answered |
 | 1 | the action ran and found a problem (a gate's violations, a review that is not clean), or the operation it ran failed |
 | 2 | usage error: an unknown command or action, a word a namespace does not hold, a stray or dash-leading word, a missing or malformed value, a refused rendering flag |
-| 3 | could not run: the checkout, a file or a program the action needs is absent or unreadable, or a `\| save` could not write its file |
+| 3 | could not run (or a `.ci` test selection examined nothing): the checkout, a file or a program the action needs is absent or unreadable, a `\| save` could not write its file, or a `.ci` runner executed zero tests |
 
 The table's parser makes every usage refusal before the action runs: a value
 its kind does not accept (`max-areas many`) and a required value left out on
@@ -589,7 +589,7 @@ swept those six verbs and nothing else: a session that ran it read green over
 every other component and over all of `internal/le`, `internal/appliance`,
 `internal/test`, `pkg` and `cmd`.
 
-`./le test unit` typed alone lists the verbs and starts no run.
+`./le test unit` typed alone lists the verbs and starts no run. Each group report parses package results through shared `runlog.PackageResults` (`PkgReport`) and fails exit `0` with zero passed packages as `no test ran` (`testing.md`, "A gate reports the population it judged").
 
 ## A functional suite is not the runner binary
 

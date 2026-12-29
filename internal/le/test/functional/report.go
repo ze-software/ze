@@ -125,10 +125,14 @@ func (g GatingReport) Text() string {
 // of `le test functional encode | json` gets the same facts about the same
 // suite.
 type SuiteRun struct {
-	Suite   string `json:"suite"`
-	Budget  string `json:"budget"`
-	Seconds int    `json:"seconds"`
-	Code    int    `json:"code"`
+	Suite           string `json:"suite"`
+	Budget          string `json:"budget"`
+	Seconds         int    `json:"seconds"`
+	Code            int    `json:"code"`
+	Executed        int    `json:"executed"`
+	Skipped         int    `json:"skipped"`
+	ExaminedNothing bool   `json:"examined-nothing,omitempty"`
+	DeclaredReason  string `json:"declared-reason,omitempty"`
 	// Expired says `timeout` killed it at its cap rather than the suite
 	// answering for itself.
 	Expired bool `json:"expired"`

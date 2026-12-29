@@ -91,11 +91,11 @@ func TestAFullIdentityStageTakesAPartialRunsVerdict(t *testing.T) {
 	}{
 		{FastMode, "go lint/run", false},
 		{FastMode, "go patch-stamps/check", false},
-		{FastMode, race, false},
+		{FastMode, race, true},
 		{FastMode, staticcheck, true},
 		{FastMode, FunctionalCommand + "/gating", true},
 		{FastMode, "arch enumeration/check", true},
-		{ChangedMode, race, false},
+		{ChangedMode, race, true},
 		{ChangedMode, "verify deps/unit-changed", false},
 		{ChangedMode, staticcheck, true},
 		{ChangedMode, FunctionalCommand + "/gating", true},

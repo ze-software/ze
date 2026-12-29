@@ -166,8 +166,12 @@ func TestBuildTagBothRunnersUseSelectedDUT(t *testing.T) {
 					parsed.SetActive(true)
 					runner := NewParsingRunner(tests, tests.baseDir, binary)
 					runner.readDUTBuildInfo = read
-					if !runner.Run(t.Context(), false, true) {
-						t.Fatalf("parse Run: %v", parsed.Error)
+					wantVerdict := VerdictPass
+					if question.wantSkip {
+						wantVerdict = VerdictExaminedNothing
+					}
+					if verdict := runner.RunVerdict(t.Context(), false, true); verdict != wantVerdict {
+						t.Fatalf("parse RunVerdict = %v, want %v (err=%v)", verdict, wantVerdict, parsed.Error)
 					}
 					skip = parsed.SkipReason
 					if !question.wantSkip {
@@ -192,8 +196,12 @@ func TestBuildTagBothRunnersUseSelectedDUT(t *testing.T) {
 					t.Cleanup(runner.Cleanup)
 					runner.zePath = binary
 					runner.readDUTBuildInfo = read
-					if !runner.Run(t.Context(), &RunOptions{Quiet: true, SkipTimings: true, Timeout: time.Second}) {
-						t.Fatalf("generic Run: %v", record.Error)
+					wantVerdict := VerdictPass
+					if question.wantSkip {
+						wantVerdict = VerdictExaminedNothing
+					}
+					if verdict := runner.RunVerdict(t.Context(), &RunOptions{Quiet: true, SkipTimings: true, Timeout: time.Second}); verdict != wantVerdict {
+						t.Fatalf("generic RunVerdict = %v, want %v (err=%v)", verdict, wantVerdict, record.Error)
 					}
 					skip = record.SkipReason
 					if !question.wantSkip {
@@ -252,8 +260,8 @@ func TestBuildTagChangedDUTRechecksPreviousMismatch(t *testing.T) {
 				parsed.SetActive(true)
 				runner := NewParsingRunner(tests, tests.baseDir, first)
 				runner.readDUTBuildInfo = read
-				if !runner.Run(t.Context(), false, true) {
-					t.Fatal(parsed.Error)
+				if verdict := runner.RunVerdict(t.Context(), false, true); verdict != VerdictExaminedNothing {
+					t.Fatalf("first artifact parse RunVerdict = %v, want %v (err=%v)", verdict, VerdictExaminedNothing, parsed.Error)
 				}
 				if parsed.SkipReason == "" {
 					t.Fatal("first artifact did not establish the mismatch control")
@@ -286,8 +294,8 @@ func TestBuildTagChangedDUTRechecksPreviousMismatch(t *testing.T) {
 				runner.readDUTBuildInfo = read
 				opts := &RunOptions{Quiet: true, SkipTimings: true, Timeout: time.Second}
 				runner.zePath = first
-				if !runner.Run(t.Context(), opts) {
-					t.Fatal(record.Error)
+				if verdict := runner.RunVerdict(t.Context(), opts); verdict != VerdictExaminedNothing {
+					t.Fatalf("first artifact generic RunVerdict = %v, want %v (err=%v)", verdict, VerdictExaminedNothing, record.Error)
 				}
 				if record.State != StateSkip {
 					t.Fatal("first artifact did not establish the mismatch control")

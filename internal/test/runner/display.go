@@ -377,6 +377,19 @@ func (d *Display) print(s string) {
 // summaryWidth is the total character width of the summary line.
 const summaryWidth = 79
 
+// ExaminedNothing prints the third verdict line when zero tests were
+// executed (either an empty selection or every selected test skipped).
+func (d *Display) ExaminedNothing(selected, skipped int, reasons []string) {
+	var b textbuf.Buffer
+	b.Str("examined nothing: ").Int(int64(selected)).Str(" selected, ").Int(int64(skipped)).Str(" skipped")
+	d.println(b.String())
+	for _, reason := range reasons {
+		var line textbuf.Buffer
+		line.Str("  skip: ").Str(reason)
+		d.println(line.String())
+	}
+}
+
 // Summary prints a single-line test summary that is easy to scan for humans and parse for tools.
 //
 // Format:
@@ -387,6 +400,10 @@ func (d *Display) Summary() {
 	passed, failed, timedOut, skipped := d.tests.Summary()
 	total := passed + failed + timedOut
 	if total == 0 && skipped == 0 {
+		return
+	}
+	if total == 0 {
+		d.ExaminedNothing(skipped, skipped, d.tests.skippedReasons())
 		return
 	}
 

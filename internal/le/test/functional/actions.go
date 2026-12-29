@@ -26,6 +26,7 @@ import (
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	"github.com/ze-software/ze/internal/le/setup"
+	"github.com/ze-software/ze/internal/test/runner"
 )
 
 // listVerb prints the suite table instead of running anything. It is a keyword
@@ -282,7 +283,7 @@ func (s *session) suiteRunner(suite Suite) func() (any, int) {
 			return nil, 1
 		}
 		cover, reduce := suiteCoverage(tc, suite, covers)
-		code, seconds := Execute(ctx, tc, suite, set, cover)
+		code, seconds, tally := Execute(ctx, tc, suite, set, cover)
 		if ctx.Err() != nil {
 			if cover != "" {
 				removeTree(cover)
@@ -291,13 +292,25 @@ func (s *session) suiteRunner(suite Suite) func() (any, int) {
 			return interrupted(tb.Str("during suite ").Str(suite.Name).String(), 0)
 		}
 		reduce()
+		outcome := judgeSuiteOutcome(suite, code, tally)
+		reportCode := code
+		if outcome.Failed && reportCode == 0 {
+			reportCode = runner.ExitExaminedNothing
+		}
+		if !outcome.Failed && outcome.DeclaredReason != "" {
+			reportCode = 0
+		}
 		return SuiteRun{
-			Suite:   suite.Name,
-			Budget:  suite.Budget(),
-			Seconds: seconds,
-			Code:    code,
-			Expired: code == killedByBudget,
-		}, code
+			Suite:           suite.Name,
+			Budget:          suite.Budget(),
+			Seconds:         seconds,
+			Code:            reportCode,
+			Executed:        outcome.Executed,
+			Skipped:         outcome.Skipped,
+			ExaminedNothing: outcome.ExaminedNothing,
+			DeclaredReason:  outcome.DeclaredReason,
+			Expired:         code == killedByBudget,
+		}, reportCode
 	})
 }
 

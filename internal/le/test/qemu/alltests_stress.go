@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	teststressrepro "github.com/ze-software/ze/internal/le/test/stressrepro"
+	"github.com/ze-software/ze/internal/test/runner"
 )
 
 const (
@@ -142,14 +143,15 @@ func selectedStressVerdict(s *selectedStress, report teststressrepro.Report, cod
 }
 
 func selectedStressCount(output string) (int, error) {
-	var tally suiteTally
+	var tally runner.SuiteTally
 	if _, err := tally.Write([]byte(output)); err != nil {
 		return 0, err
 	}
+	_ = tally.Close() //nolint:errcheck // bounded in-memory line flush after output write
 	if tally.Summaries != 1 {
 		return 0, selectedStressError("stress child did not print exactly one test summary")
 	}
-	if tally.Verdict != tallyPass {
+	if tally.Verdict != runner.TallyPass {
 		return 0, selectedStressError("stress child printed a failing test summary")
 	}
 	if tally.Tests != 1 {

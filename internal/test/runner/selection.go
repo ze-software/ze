@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -109,9 +110,22 @@ func patternMatches(nick, name, pattern string) bool {
 // mistyped pattern would read as a green run. The refusal names the matching
 // rule, because a regex alternation or a glob typed as the pattern matches no
 // test name and reads as a missing test.
+// noPatternMatchError preserves opererr.Error's message and wrapping while
+// letting CLI callers recognize an unmatched --pattern cleanly via errors.As.
+type noPatternMatchError struct{ err error }
+
+func (e noPatternMatchError) Error() string { return e.err.Error() }
+func (e noPatternMatchError) Unwrap() error { return e.err }
+
+// IsNoPatternMatch reports whether err came from an unmatched --pattern selector.
+func IsNoPatternMatch(err error) bool {
+	var target noPatternMatchError
+	return errors.As(err, &target)
+}
+
 func errNoPatternMatch(pattern string) error {
 	problem := textbuf.New().Str("no tests matching pattern ").Quoted(pattern).Slice()
-	return opererr.New(problem, patternRule, patternForms)
+	return noPatternMatchError{err: opererr.New(problem, patternRule, patternForms)}
 }
 
 // patternRule is the why line of errNoPatternMatch: the rule patternMatches

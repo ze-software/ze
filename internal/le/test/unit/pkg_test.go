@@ -11,6 +11,7 @@
 package testunit
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,7 +21,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/le/gaterun"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	"github.com/ze-software/ze/internal/le/go/toolchain/toolchaintest"
 	"github.com/ze-software/ze/internal/le/job"
@@ -109,11 +109,11 @@ func pkgReportOf(t *testing.T, result any) *PkgReport {
 
 // noGroupRunner fails the test when a `pkg` line reaches the groups' runner,
 // which streams unadmitted.
-func noGroupRunner(t *testing.T) actionRunner {
+func noGroupRunner(t *testing.T) streamRunner {
 	t.Helper()
-	return func(verb string, _ []string, _ string, _ []string) (gaterun.ActionReport, int) {
+	return func(verb string, _ []string, _ string, _ []string, _ io.Writer) int {
 		t.Errorf("a pkg line reached the unadmitted group runner as %q", verb)
-		return gaterun.ActionReport{}, 0
+		return 0
 	}
 }
 
@@ -293,9 +293,10 @@ func TestUnitGroupsStillSweepBesideThePkgAction(t *testing.T) {
 	calls := recordQuietRuns(t, 0)
 	tc := fixtureToolchain()
 	ran := make([]string, 0, 1)
-	run := func(verb string, argv []string, _ string, _ []string) (gaterun.ActionReport, int) {
+	run := func(verb string, _ []string, _ string, _ []string, tally io.Writer) int {
 		ran = append(ran, verb)
-		return gaterun.ActionReport{Action: verb, Command: argv}, 0
+		_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.01s\n") //nolint:errcheck // test writer
+		return 0
 	}
 	root := func() (string, error) { return tc.Root, nil }
 	load := func(string) (gotoolchain.Toolchain, error) { return tc, nil }

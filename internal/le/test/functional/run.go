@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -73,7 +74,8 @@ const suiteStopGrace = 3 * time.Second
 // stopped it, the shell's number for an interrupt and the verify engine's too.
 const interruptedCode = 130
 
-// Execute runs one suite and answers its exit status and how long it took.
+// Execute runs one suite, tees its stdout into runner.SuiteTally, and answers
+// its exit status, elapsed seconds, and parsed summary counts.
 //
 // The suite's `timeout` heads an owned process group (runner.StartServerProcess),
 // and the runner it starts is in that group. A canceled ctx sends SIGTERM to the
@@ -84,23 +86,23 @@ const interruptedCode = 130
 // joins the sole reaper, which waits for the group to empty before returning.
 // The caller MUST read ctx after the call: a canceled run's code is the stop's,
 // never a verdict of the suite.
-func Execute(ctx context.Context, tc gotoolchain.Toolchain, suite Suite, set BinarySet, cover string) (code, seconds int) {
+func Execute(ctx context.Context, tc gotoolchain.Toolchain, suite Suite, set BinarySet, cover string) (code, seconds int, tally runner.SuiteTally) {
 	if ctx.Err() != nil {
-		return gaterun.CannotStart, 0
+		return gaterun.CannotStart, 0, tally
 	}
 	argv := commandLine(suite, set)
 	//nolint:gosec // argv comes from the suite table and isolated BinarySet built by le
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), argv[0], argv[1:]...)
 	cmd.Dir = tc.Root
 	cmd.Env = coverEnvironment(set.Environment(tc), cover)
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = io.MultiWriter(os.Stdout, &tally)
 	cmd.Stderr = os.Stderr
 	started := time.Now()
 	owner, err := runner.StartServerProcess(cmd)
 	if err != nil {
 		var tb textbuf.Buffer
 		gaterun.Note(tb.Str("  cannot run ").Str(argv[0]).Str(": ").Err(err).String())
-		return gaterun.CannotStart, int(time.Since(started).Seconds())
+		return gaterun.CannotStart, int(time.Since(started).Seconds()), tally
 	}
 	defer func() {
 		_ = owner.Close() //nolint:errcheck // StopGroup already ran on cancel; Wait below reports the exit and any lifecycle error
@@ -117,11 +119,12 @@ func Execute(ctx context.Context, tc gotoolchain.Toolchain, suite Suite, set Bin
 	}
 
 	waitErr := owner.Wait()
+	_ = tally.Close() //nolint:errcheck // bounded in-memory line flush after Wait drained stdout copy
 	if isSuiteCleanupError(waitErr) {
 		var tb textbuf.Buffer
 		gaterun.Note(tb.Str("      suite ").Str(suite.Name).Str(" cleanup failed: ").Err(waitErr).String())
 	}
-	return gaterun.ExitCode(waitErr), int(time.Since(started).Seconds())
+	return gaterun.ExitCode(waitErr), int(time.Since(started).Seconds()), tally
 }
 
 // isSuiteCleanupError distinguishes process-group lifecycle or signaling
@@ -261,30 +264,103 @@ func (r *Run) Announce(suite Suite) {
 		Str("] suite ").Str(suite.Name).String())
 }
 
-// Record judges one finished suite: its runtime, its budget, and its verdict.
+// suiteOutcome summarizes the judged population and failure state of one suite run.
+type suiteOutcome struct {
+	Failed          bool
+	ExaminedNothing bool
+	DeclaredReason  string
+	Executed        int
+	Skipped         int
+	NativeReport    bool
+}
+
+func examinedNothingOutcome(suite Suite, tally runner.SuiteTally) suiteOutcome {
+	out := suiteOutcome{
+		ExaminedNothing: true,
+		Skipped:         tally.SkippedCount,
+		DeclaredReason:  suite.AllowAllSkipped,
+	}
+	if suite.AllowAllSkipped == "" {
+		out.Failed = true
+	}
+	return out
+}
+
+func judgeSuiteOutcome(suite Suite, status int, tally runner.SuiteTally) suiteOutcome {
+	if status == killedByBudget {
+		return suiteOutcome{Failed: true, Executed: tally.Tests, Skipped: tally.SkippedCount}
+	}
+	if suite.NativeReport {
+		return suiteOutcome{Failed: status != 0, NativeReport: true}
+	}
+	if status != 0 && status != runner.ExitExaminedNothing {
+		return suiteOutcome{Failed: true, Executed: tally.Tests, Skipped: tally.SkippedCount}
+	}
+	if status == runner.ExitExaminedNothing {
+		return examinedNothingOutcome(suite, tally)
+	}
+	if !tally.Seen {
+		return examinedNothingOutcome(suite, tally)
+	}
+	if tally.Tests == 0 {
+		return examinedNothingOutcome(suite, tally)
+	}
+	return suiteOutcome{
+		Executed: tally.Tests,
+		Skipped:  tally.SkippedCount,
+	}
+}
+
+func (o suiteOutcome) noteSuffix() string {
+	var tb textbuf.Buffer
+	if o.NativeReport {
+		return ", native report"
+	}
+	if o.ExaminedNothing {
+		tb.Str(", ").Int(int64(o.Executed)).Str(" executed, ").Int(int64(o.Skipped)).Str(" skipped")
+		if o.DeclaredReason != "" {
+			tb.Str(", examined nothing (declared: ").Str(o.DeclaredReason).Byte(')')
+			return tb.String()
+		}
+		tb.Str(", examined nothing")
+		return tb.String()
+	}
+	tb.Str(", ").Int(int64(o.Executed)).Str(" executed, ").Int(int64(o.Skipped)).Str(" skipped")
+	return tb.String()
+}
+
+// Record judges one finished suite without a runner summary tally (used when a
+// caller evaluates exit code and runtime directly).
+func (r *Run) Record(suite Suite, seconds, status int) {
+	r.recordTally(suite, seconds, status, runner.SuiteTally{Seen: true, Tests: 1, Passed: 1})
+}
+
+// recordTally judges one finished suite from its exit status and parsed runner summary.
 //
 // A kill is reported only as a kill.
 // Every killed suite consumes 100% of its budget, so a separate warning would hide the kill line.
-func (r *Run) Record(suite Suite, seconds, status int) {
+func (r *Run) recordTally(suite Suite, seconds, status int, tally runner.SuiteTally) {
 	budget := suite.Budget()
 	allowed := DurationSeconds(budget)
 	percent := 0
+	outcome := judgeSuiteOutcome(suite, status, tally)
+	suffix := outcome.noteSuffix()
 
 	var tb textbuf.Buffer
 	if allowed > 0 {
 		percent = seconds * 100 / allowed
 		gaterun.Note(tb.Str("      suite ").Str(suite.Name).Str(" took ").Int(int64(seconds)).
-			Str("s of its ").Str(budget).Str(" budget (").Int(int64(percent)).Str("%)").String())
+			Str("s of its ").Str(budget).Str(" budget (").Int(int64(percent)).Str("%)").Str(suffix).String())
 		tb.Reset()
 		r.report.Runtimes = append(r.report.Runtimes, tb.Str("  ").Str(suite.Name).Byte(' ').
-			Int(int64(seconds)).Str("s of ").Str(budget).Str(" (").Int(int64(percent)).Str("%)").String())
+			Int(int64(seconds)).Str("s of ").Str(budget).Str(" (").Int(int64(percent)).Str("%)").Str(suffix).String())
 	} else {
 		gaterun.Note(tb.Str("      suite ").Str(suite.Name).Str(" took ").Int(int64(seconds)).
 			Str("s (budget ").Str(budget).
-			Str(" is not a duration this report can measure against)").String())
+			Str(" is not a duration this report can measure against)").Str(suffix).String())
 		tb.Reset()
 		r.report.Runtimes = append(r.report.Runtimes, tb.Str("  ").Str(suite.Name).Byte(' ').
-			Int(int64(seconds)).Str("s of ").Str(budget).Str(" (unmeasurable budget)").String())
+			Int(int64(seconds)).Str("s of ").Str(budget).Str(" (unmeasurable budget)").Str(suffix).String())
 	}
 
 	switch {
@@ -309,7 +385,7 @@ func (r *Run) Record(suite Suite, seconds, status int) {
 		r.report.WarnedNames = append(r.report.WarnedNames, suite.Name)
 	}
 
-	if status != 0 {
+	if outcome.Failed {
 		r.report.FailedNames = append(r.report.FailedNames, suite.Name)
 	}
 }
@@ -467,7 +543,7 @@ func runPrepared(ctx context.Context, tc gotoolchain.Toolchain, suites []Suite, 
 		}
 		run.Announce(suite)
 		cover, reduce := suiteCoverage(tc, suite, covers)
-		code, seconds := Execute(ctx, tc, suite, set, cover)
+		code, seconds, tally := Execute(ctx, tc, suite, set, cover)
 		if ctx.Err() != nil {
 			if cover != "" {
 				removeTree(cover)
@@ -475,7 +551,7 @@ func runPrepared(ctx context.Context, tc gotoolchain.Toolchain, suites []Suite, 
 			var tb textbuf.Buffer
 			return interrupted(tb.Str("during suite ").Str(suite.Name).String(), len(suites)-index-1)
 		}
-		run.Record(suite, seconds, code)
+		run.recordTally(suite, seconds, code, tally)
 		recording.record(suite.Name, reduce())
 	}
 	publishSuiteMap(tc.Root, covers, recording)

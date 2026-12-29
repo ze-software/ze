@@ -1,0 +1,33 @@
+# Validates AC-1 end-to-end through the compiled `le` binary and both `.ci` CLI
+# dispatchers (`cmd_bgp` and `cirunner`): an unmatched `--pattern` prints
+# `examined nothing:` with usage and exits 3 rather than exiting 0. Unit tests
+# call the handlers in-process; this test proves the real binary wiring.
+#
+# @feature: core
+
+option=timeout:value=60s
+
+tmpfs=go.mod:terminator=EOF_GOMOD
+module github.com/ze-software/ze
+EOF_GOMOD
+
+tmpfs=feature-gates.txt:terminator=EOF_GATES
+ze_bgp on
+EOF_GATES
+
+tmpfs=test/plugin/sample.ci:terminator=EOF_PLUGIN
+cmd=foreground:seq=1:exec=/bin/pwd:exit=0
+EOF_PLUGIN
+
+tmpfs=test/runner/sample.ci:terminator=EOF_RUNNER
+cmd=foreground:seq=1:exec=/bin/pwd:exit=0
+EOF_RUNNER
+
+cmd=foreground:seq=1:exec=le test bgp plugin --pattern zz-no-such-test-pattern-for-ci:exit=3
+expect=stderr:contains=examined nothing:
+expect=stderr:contains=matched no test of plugin
+
+cmd=foreground:seq=2:exec=le test runner --pattern zz-no-such-test-pattern-for-ci:exit=3
+expect=stderr:contains=examined nothing:
+expect=stderr:contains=matched no test of runner
+expect=exit:code=3

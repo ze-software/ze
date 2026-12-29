@@ -183,3 +183,18 @@ func TestAFailingStageWithNoDeclaredGroupsGetsOneThatNamesNoFile(t *testing.T) {
 		t.Errorf("the generic group names a file it cannot know:\n%s", index)
 	}
 }
+
+func TestAPartialRaceGreenDoesNotReplaceAFullRaceRed(t *testing.T) {
+	race := raceStages()[0].Identity.Name
+	for _, partialMode := range []string{FastMode, ChangedMode} {
+		t.Run(partialMode, func(t *testing.T) {
+			root := t.TempDir()
+			writeOneStage(t, root, race, "aaa", Mode, 1)
+			writeOneStage(t, root, race, "bbb", partialMode, 0)
+			entry := carriedEntry(t, readCarried(t, root), race)
+			if entry.ExitCode == 0 || !entry.OutsideRun || entry.CarriedFrom == nil {
+				t.Fatalf("%s green over full red gave %#v, want full red carried forward", partialMode, entry)
+			}
+		})
+	}
+}

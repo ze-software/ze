@@ -967,6 +967,33 @@ A count floor -- refuse below N members -- is NOT this. It catches only the empt
 case, and comparing sizes where the question is about sets is the same defect one
 level up. `plan/journal/gate-excludes-part-of-its-population.md` records both.
 
+### A gate reports the population it judged
+
+Every test gate states the population it claimed, how many cases it actually
+executed, and any cases it skipped (`executed` / `skipped` / package verdicts).
+A run whose selection matched nothing or whose every selected case skipped
+answers a distinct third verdict — **`examined nothing`** (exit `3` on `.ci`
+runners) — rather than returning pass (`0`) or masquerading as a product defect
+(`1`). Likewise, a `go test` runner or phase that exits `0` without running at
+least one package answers `no test ran` and fails.
+
+Any legitimate zero-execution exception MUST be declared on the runner's own
+registration row with its reason (for example, a suite row's `NativeReport` or
+`AllowAllSkipped` host condition, a cross-targeted unit group running `go vet`,
+or a QEMU `only needs-linux` / `test <path>` filter), never in a separate
+allow-list.
+
+<!-- source: internal/test/runner/verdict.go -- ExitExaminedNothing, ErrExaminedNothing, RunVerdict -->
+<!-- source: internal/test/runner/display.go -- Summary -->
+<!-- source: internal/test/runner/suite_tally.go -- SuiteTally -->
+<!-- source: internal/test/cirunner/cirunner.go -- RunCISubcommandInner, WriteExaminedNothing -->
+<!-- source: internal/le/test/functional/run.go -- Execute, runPrepared -->
+<!-- source: internal/le/runlog/runlog.go -- PackageCounter, PackageResults -->
+<!-- source: internal/le/test/unit/pkg.go -- PkgReport -->
+<!-- source: internal/le/test/qemu/alltests.go -- allTestsRun.suite -->
+<!-- source: internal/le/verify/engine/scope.go -- PublishScope, publishChangeScope -->
+<!-- source: internal/le/verify/deps/verifydeps.go -- Report, runUnitRaceChanged, skipUnitRaceChanged -->
+
 ### The exemptions are a population too
 
 <!-- source: internal/le/population/population.go -- Exemptions -->

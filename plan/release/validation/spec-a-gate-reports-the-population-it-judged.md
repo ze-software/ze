@@ -463,7 +463,7 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestASelectionThatMatchesNothingExaminesNothing` | `internal/test/cirunner/cirunner_test.go` | AC-1 for `RunCISubcommand` / `RunCISubcommandInner` and `internal/test/cli/cmd_bgp_test.go` (`zeTestRunSimpleTests`, `zeTestRunEncodingOrAPI`) | |
+| `TestASelectionThatMatchesNothingExaminesNothing` | `internal/test/cirunner/cirunner_test.go` | AC-1 for `RunCISubcommand` / `RunCISubcommandInner` and `internal/test/cli/ci_runner_test.go` (`TestCmdBgpEmptySelectionExitsThreeAcrossBothDrivers` covering `zeTestRunSimpleTests`, `zeTestRunEncodingOrAPI`) | |
 | `TestHelpFormsStillExitZero` | `internal/test/cirunner/cirunner_test.go` | AC-1 survivor | |
 | `TestAnAllSkippedRunExaminesNothing` | `internal/test/runner/runner_test.go` | AC-2: exit 3 and the line | |
 | `TestOneExecutedTestKeepsTheRunsVerdict` | `internal/test/runner/runner_test.go` | AC-2 survivor | |
@@ -721,3 +721,188 @@ Not applicable. This spec implements no protocol behavior.
   3. **AC-5 (`ee0f3676e7`):** `unitPhase` moved to `internal/le/test/qemu/alltests_unit.go` (`PhaseBatch`, `packageVerdicts` using `boundedLines`), `integrationPhases` produces one `PhaseResult` per timeout cap, and `alltests_stress.go` (`selectedStressCount`) also consumes `suiteTally`. Unit and QEMU go test phases should share one line-level parser via `internal/le/runlog/runlog.go`.
   4. **AC-6/7/8 (`914012a374`, `5961f4c6d9`):** CI moved to 13 shards (`HeavyStages`, `STAGE_MINUTES=150`, `GO_TEST_TIMEOUT=40m`), `stages.go` (`raceParts`) now cites whole-tree `verify` durations (`97m`, `33m`, `67m+`), `skipEmptyRacePiece` became `skipEmptyPiece`, and `internal/le/verify/engine/carry_partial_test.go` (`TestAFullIdentityStageTakesAPartialRunsVerdict`) pins `JudgesInPart` as false for `raceStages()[0]`.
 - **Rework scope:** Updated `## Task`, `## Current Behavior`, `## Existing Mechanisms`, `## Data Flow`, `## Acceptance Criteria`, `## TDD Test Plan`, `## Subsystems changed`, `## Design documents`, `## Public Pages`, `## Design presentation`, `## Implementation Steps`, and `Critical Review Checklist` to match `HEAD` (`68df0d77ee`).
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Runner & CLI `.ci` verdict (`AC-1`, `AC-2`):** Added `internal/test/runner/verdict.go` (`ExitExaminedNothing = 3`, `RunVerdict`), updated `internal/test/runner/runner.go` (`Runner.Run`), `display.go` (`Summary`), `parallel.go` (`Verdict`), `parsing.go`, `decoding.go`, `record_collection.go`, and `selection.go` so zero-executed / all-skipped runs report `examined nothing` and exit 3 while runs with at least one executed test preserve pass/fail verdict and list skips. Updated `internal/test/cirunner/cirunner.go` (`RunCISubcommandInner`, `WriteExaminedNothing`, `selectorDescription`) and `internal/test/cli/cmd_bgp.go` (`zeTestRunSimpleTests`, `zeTestRunEncodingOrAPI`) so empty selections print `examined nothing: <selector> matched no test of <suite>` plus usage and exit 3 while `-h`, `help`, and list forms remain exit 0. Added `test/runner/runner-empty-selection-examines-nothing.ci`.
+- **Relocated `suiteTally` & functional gating verdicts (`AC-2`, `AC-3`):** Relocated `suiteTally` (`BoundedLines`, `SuiteTally`) from `internal/le/test/qemu/alltests_tally.go` (removed via Commit A `remove`) to `internal/test/runner/suite_tally.go` and wired `internal/le/test/functional/suites.go`, `internal/le/test/functional/run.go` (`judgeSuiteOutcome`, `examinedNothingOutcome`, `recordTally`), `internal/le/test/functional/actions.go`, and `internal/le/test/functional/report.go` so each suite row declares native reporting (`NativeReport` on `suiteSmoke`) or host-skip condition (`AllowAllSkipped` on `policy` and `rsvpte` where 100% of tests carry `needs-linux`), and undeclared zero-executed runs enter `FailedNames` and exit non-zero.
+- **Shared `go test` package parser for unit & QEMU (`AC-4`, `AC-5`):** Consolidated line-level parsing in `internal/le/runlog/runlog.go` (`PackageResults`, `packageImportPath`) and updated `internal/le/test/unit/actions.go`, `pkg.go`, and `internal/le/test/qemu/alltests.go`, `alltests_unit.go`, `alltests_stress.go`, `alltests_report.go` so unit groups and QEMU `unitPhase`/`installer`/`integrationPhases` report counted packages, turn zero-passed `go test` exit-0 runs into `no test ran` / failure, preserve `go vet` behavior for cross-targeted unit groups, and fail all-skipped QEMU suites unless declared empty by selection (`only needs-linux`, `test <path>`).
+- **CI full-population scope & `raceStages` partial-identity framing (`AC-6`, `AC-7`, `AC-8`):** Updated `.github/workflows/verify.yml`, `internal/le/verify/actions.go`, `internal/le/verify/engine/scope.go`, `internal/le/verify/engine/stages.go`, `internal/le/verify/deps/verifydeps.go`, `internal/le/repo/changed/changed.go`, `internal/le/workflowcheck/`, `internal/le/verify/gate_test.go`, `internal/le/verify/lifecycle_test.go`, `internal/le/verify/deps/racecoverage_test.go`, `internal/le/verify/engine/artifacts_test.go`, `internal/le/verify/engine/carry_partial_test.go`, and `internal/le/changescope_test.go` so CI publishes the full-population scope before its stage loop, race pieces name their population source and package count (or anchor skip reason), `raceStages` drops `Whole`, and `TestAWholeStageReachesNoChangeScopeReader` blocks `Whole` claims on change-scope readers.
+- **Rule & documentation consolidation (`AC-9`):** Consolidated the verdict rule in `docs/contributing/testing.md` and updated `ai/rules/commands.md`, `ai/rules/points/commands/directives/a-run-that-selected-nothing-exits-zero-so-read-what-ran.md`, `docs/contributing/running-commands.md`, `docs/functional-tests.md`, `docs/architecture/testing/ci-format.md`, `docs/architecture/testing/qemu-integration.md`, and `docs/architecture/testing/verify-freshness-scope.md`.
+
+### Bugs Found/Fixed
+- `internal/test/runner/suite_tally.go`, `readExaminedNothing`: added reset of `t.Skipped` and `t.SkippedCount` before parsing an examined-nothing summary line so prior lines cannot leave stale skip counts; covered by `internal/test/runner/runner_test.go` and `internal/le/test/qemu/alltests_tally_test.go` (rerun owed after Run 1 fix).
+- `internal/le/test/qemu/alltests_test.go`, `TestGoTestPhasesCarryTheirPackageCount` (review lint pass `task-14723`): fixed `QF1001` staticcheck finding and re-verified `TestGoTestPhasesCarryTheirPackageCount` green (`1.607s`).
+- `internal/test/cirunner/cirunner.go` (`selectorDescription`) and `internal/le/test/functional/run.go` (`recordTally`): unexported test-internal helpers that `./le repo check` flagged as unwired exports, plus Run 1 `ze-go-style` splits and exhaustive `RunVerdict` switches across 8 Go files (`cirunner.go`, `cmd_bgp.go`, `parallel.go`, `suite_tally.go`, `runlog.go`, `run.go`, `alltests.go`, `alltests_report.go`).
+
+### Documentation Updates
+- `docs/contributing/testing.md` — authoritative statement of population-named verdicts, `examined nothing` (exit 3), and per-row empty-population declarations, with source anchors to `internal/test/runner/verdict.go`, `internal/le/test/functional/suites.go`, `internal/le/test/unit/pkg.go`, and `internal/le/verify/deps/verifydeps.go`.
+- `docs/architecture/testing/ci-format.md` — updated `.ci` exit code 3 / examined-nothing output with `<!-- source: internal/test/runner/verdict.go -- ExitExaminedNothing, RunVerdict -->` and `<!-- source: internal/test/cirunner/cirunner.go -- RunCISubcommandInner, WriteExaminedNothing -->`.
+- `docs/functional-tests.md` — updated examined-nothing exit 3 behavior with `<!-- source: internal/test/runner/display.go -- Summary, ExaminedNothing -->` and `<!-- source: internal/le/test/functional/run.go -- judgeSuiteOutcome -->`.
+- `docs/contributing/running-commands.md`, `docs/architecture/testing/qemu-integration.md` (updated anchor `failedBatchPackages`), `docs/architecture/testing/verify-freshness-scope.md`, `ai/rules/commands.md`, and `ai/rules/points/commands/directives/a-run-that-selected-nothing-exits-zero-so-read-what-ran.md`.
+- `./le doc check all` ran after Run 1 doc edits: 0 errors in any changed file.
+- `./le --name win9 doc check links`: 0 dead links or baseline warnings on changed docs.
+- Public pages: none (build-host tooling and CI scripts only; operators of the shipped `ze` binary see no change).
+- `./le --name win9 doc pages list spec a-gate-reports-the-population-it-judged`: `Features that hold the change: 0 / Owed: 0 / To read: 0 / Wiki: 0` (main thread, `520dbab5d0`).
+
+### Deviations from Plan
+- No new functional `.ci` test file was added outside `test/runner/runner-empty-selection-examines-nothing.ci`; sibling spec `plan/post-release/engineering/spec-gates-share-one-semantic-population.md` was repointed from this spec path to `docs/contributing/testing.md` (`spec-a-gate-reports-the-population-it-judged`) so `git grep` shows zero path citations remaining before Commit B removes this spec.
+- Run 1 inline review edited Go source files (`cirunner.go`, `cmd_bgp.go`, `parallel.go`, `suite_tally.go`, `runlog.go`, `run.go`, `run_test.go`, `alltests.go`, `alltests_report.go`), so main-thread owed test/lint reruns, an independent `ze-read` Run 2+ pass, and `./le spec review record` are required before Commit A/B.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Initially exported `RecordTally` (`internal/le/test/functional/run.go`) and `SelectorDescription` (`internal/test/cirunner/cirunner.go`) only called by `_test.go` in the same package | `./le repo check` flags unreferenced exported symbols outside `_test.go` | Run 1 `./le repo check` | Renamed to unexported `recordTally` and `selectorDescription`; re-verified `./le repo check` clean |
+| approach | Left two `RunVerdict` switches without `default` panic guards and merged `\|\|` guards in `suite_tally.go`, `parallel.go`, `run.go`, `alltests.go` | `ze-go-style` AST check flags `switch-unmatched-nil-error` and combined error/skip `\|\|` guards | Run 1 `./le go style check` across all 48 changed Go files | Added exhaustive `default: panic(...)` branches and split guards; re-verified all 48 Go files pass `./le go style check` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `.ci` runner & `le test bgp` report `examined nothing` (exit 3) on empty/all-skipped selection | Done | `internal/test/runner/runner.go`, `internal/test/runner/verdict.go`, `internal/test/cirunner/cirunner.go`, `internal/test/cli/cmd_bgp.go` | Keeps `-h`/`help`/list forms at exit 0 |
+| `./le test functional` & gating run read executed/skipped counts and per-row empty declarations | Done | `internal/le/test/functional/suites.go`, `internal/le/test/functional/run.go`, `internal/le/test/functional/report.go` | `NativeReport` on `suiteSmoke`; `AllowAllSkipped` on `policy` and `rsvpte` |
+| `./le test unit <group>` & `all` report package counts via shared parser, fail exit-0 zero-pass | Done | `internal/le/runlog/runlog.go`, `internal/le/test/unit/actions.go`, `internal/le/test/unit/pkg.go` | Cross-targeted `vet` groups preserved |
+| QEMU run fails all-skipped suites (unless selected empty) & shares `runlog.PackageResults` for go test phases | Done | `internal/test/runner/suite_tally.go`, `internal/le/test/qemu/alltests.go`, `internal/le/test/qemu/alltests_unit.go`, `internal/le/test/qemu/alltests_stress.go`, `internal/le/test/qemu/alltests_report.go` | Old `internal/le/test/qemu/alltests_tally.go` staged for `remove` in Commit A |
+| CI publishes full-population scope before stages; race pieces name population; `raceStages` drops `Whole` | Done | `.github/workflows/verify.yml`, `internal/le/verify/actions.go`, `internal/le/verify/engine/scope.go`, `internal/le/verify/engine/stages.go`, `internal/le/verify/deps/verifydeps.go`, `internal/le/repo/changed/changed.go` | Verified by `workflowcheck_test.go`, `racecoverage_test.go`, `carry_partial_test.go`, `changescope_test.go` |
+| Authoritative verdict rule & source-anchored docs updated | Done | `docs/contributing/testing.md`, `docs/architecture/testing/ci-format.md`, `docs/architecture/testing/qemu-integration.md`, `docs/architecture/testing/verify-freshness-scope.md`, `docs/contributing/running-commands.md`, `docs/functional-tests.md`, `ai/rules/commands.md` | `./le doc check all` clean on changed docs |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestASelectionThatMatchesNothingExaminesNothing` (`internal/test/cirunner/cirunner_test.go`, `internal/test/cli/ci_runner_test.go`), `TestHelpFormsStillExitZero`, `test/runner/runner-empty-selection-examines-nothing.ci` | Main-thread rerun owed after Run 1 style edits to `cirunner.go` & `cmd_bgp.go` |
+| AC-2 | Done | `TestAnAllSkippedRunExaminesNothing`, `TestOneExecutedTestKeepsTheRunsVerdict` (`internal/test/runner/runner_test.go`) | Main-thread rerun owed after Run 1 fix in `suite_tally.go` & `parallel.go` |
+| AC-3 | Done | `TestASuiteThatExecutedNoTestFailsTheGatingRun`, `TestADeclaredAllSkippedSuiteStaysGreen` (`internal/le/test/functional/run_test.go`) | Main-thread rerun owed after Run 1 `recordTally` / `judgeSuiteOutcome` edits |
+| AC-4 | Done | `TestAUnitGroupThatRanNoTestIsNotAPass`, `TestACrossTargetedGroupAnswersVet` (`internal/le/test/unit/testunit_test.go`, `pkg_test.go`) | Main-thread rerun owed for `internal/le/runlog/` |
+| AC-5 | Done | `TestASuiteWhoseEveryTestSkippedIsNotAPass` (`internal/le/test/qemu/alltests_tally_test.go`), `TestGoTestPhasesCarryTheirPackageCount` (`internal/le/test/qemu/alltests_test.go`) | `TestGoTestPhasesCarryTheirPackageCount` passed before Run 1; `alltests` + `runlog` rerun owed after Run 1 edits |
+| AC-6 | Done | `TestCIStagesRunUnderTheFullPopulationScope` (`internal/le/workflowcheck/workflowcheck_test.go`), `TestRaceChangedExecutesTheWholeTreeAFullRunPublished` (`internal/le/verify/deps/racecoverage_test.go`) | Green in `task-14653` and `task-14661` |
+| AC-7 | Done | `TestRacePieceNamesItsPopulationSource` (`internal/le/verify/deps/racecoverage_test.go`) | Green in `task-14661` |
+| AC-8 | Done | `TestAPartialRaceGreenDoesNotReplaceAFullRaceRed` (`internal/le/verify/engine/artifacts_test.go`), `TestAFullIdentityStageTakesAPartialRunsVerdict` (`internal/le/verify/engine/carry_partial_test.go`), `TestAWholeStageReachesNoChangeScopeReader` (`internal/le/changescope_test.go`) | Green in `task-14638` and `task-14657` |
+| AC-9 | Done | `docs/contributing/testing.md`, updated doc source anchors verified by `./le doc check all` (`task-189`) and `./le --name win9 doc check links` (`task-14714`) | Zero dead links or anchor errors |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestASelectionThatMatchesNothingExaminesNothing` | Done | `internal/test/cirunner/cirunner_test.go`, `internal/test/cli/ci_runner_test.go` | Verified post-Run-1 (`exit 0`, `internal/test/cirunner` + `internal/test/cli` `TestCmdBgp*`) |
+| `TestHelpFormsStillExitZero` | Done | `internal/test/cirunner/cirunner_test.go` | Rerun owed after Run 1 `cirunner.go` edit |
+| `TestAnAllSkippedRunExaminesNothing` | Done | `internal/test/runner/runner_test.go` | Passed `task-14661`; rerun owed after Run 1 `parallel.go`/`suite_tally.go` edit |
+| `TestOneExecutedTestKeepsTheRunsVerdict` | Done | `internal/test/runner/runner_test.go` | Passed `task-14661`; rerun owed |
+| `TestASuiteThatExecutedNoTestFailsTheGatingRun` | Done | `internal/le/test/functional/run_test.go` | Rerun owed after Run 1 `run.go` edit |
+| `TestADeclaredAllSkippedSuiteStaysGreen` | Done | `internal/le/test/functional/run_test.go` | Rerun owed after Run 1 `run.go` edit |
+| `TestAUnitGroupThatRanNoTestIsNotAPass` | Done | `internal/le/test/unit/testunit_test.go` | Passed `task-14653` |
+| `TestACrossTargetedGroupAnswersVet` | Done | `internal/le/test/unit/testunit_test.go` | Passed `task-14653` |
+| `TestASuiteWhoseEveryTestSkippedIsNotAPass` | Done | `internal/le/test/qemu/alltests_tally_test.go` | Passed `task-14661`; rerun owed after Run 1 `suite_tally.go` edit |
+| `TestGoTestPhasesCarryTheirPackageCount` | Done | `internal/le/test/qemu/alltests_test.go` | Passed `task-14661` and post-lint fix (`1.607s`); rerun owed after Run 1 `alltests_report.go` edit |
+| `TestCIStagesRunUnderTheFullPopulationScope` | Done | `internal/le/workflowcheck/workflowcheck_test.go` | Passed `task-14653` |
+| `TestRaceChangedExecutesTheWholeTreeAFullRunPublished` | Done | `internal/le/verify/deps/racecoverage_test.go` | Passed `task-14653` and `task-14661` |
+| `TestRacePieceNamesItsPopulationSource` | Done | `internal/le/verify/deps/racecoverage_test.go` | Passed `task-14653` and `task-14661` |
+| `TestAPartialRaceGreenDoesNotReplaceAFullRaceRed` | Done | `internal/le/verify/engine/artifacts_test.go` | Passed `task-14638` |
+| `TestAWholeStageReachesNoChangeScopeReader` | Done | `internal/le/changescope_test.go` | Passed `task-14657` |
+| `runner-empty-selection-examines-nothing` | Done | `test/runner/runner-empty-selection-examines-nothing.ci` | Passed draft (`task-14696`), 80-iter stress-repro (`task-14700`), and `runner -a` (`task-14708`); rerun owed after Run 1 `cirunner`/`runner` edits |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| 55 modified tracked files (`internal/test/**`, `internal/le/**`, `.github/workflows/verify.yml`, `docs/**`, `ai/rules/commands.md`, directive point) | Done | All edited; 48 Go files pass `./le go style check` |
+| `internal/test/runner/verdict.go` | Done | Added |
+| `internal/test/runner/suite_tally.go` | Done | Relocated from `internal/le/test/qemu/alltests_tally.go` |
+| `test/runner/runner-empty-selection-examines-nothing.ci` | Done | Added functional test |
+| `internal/le/test/qemu/alltests_tally.go` | Done | Kept on disk for `remove` in Commit A |
+| `plan/post-release/engineering/spec-gates-share-one-semantic-population.md` | Done | Sibling citer repointed to `docs/contributing/testing.md` (`spec-a-gate-reports-the-population-it-judged`) |
+
+### Audit Summary
+- **Total items:** 36 (6 task rows + 9 ACs + 16 TDD/functional tests + 5 file groups)
+- **Done:** 36 (6 Go packages edited in Run 1 await main-thread rerun + Run 2+ `ze-read` review before Commit A)
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (sibling citer repointed in Commit A; Run 1 Go fixes trigger owed Run 2+ pass)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Empty or all-skipped `.ci` run reports `examined nothing` and exits 3 | Functional test + unit tests | `./le --name win9 test runner --draft -a` -> `1/1 PASS 1 runner-empty-selection-examines-nothing (106ms)` (`task-14696`); `stress-repro` 80 iterations 0 failures (`task-14700`); `TestAnAllSkippedRunExaminesNothing` & `TestOneExecutedTestKeepsTheRunsVerdict` (`task-14661`; rerun owed post Run 1 edits) |
+| Gating functional run rejects undeclared zero-executed suites and respects per-row declarations | Unit tests over real `Suites` table | `TestASuiteThatExecutedNoTestFailsTheGatingRun`, `TestADeclaredAllSkippedSuiteStaysGreen` (`internal/le/test/functional/run_test.go`; rerun owed post Run 1 edits) |
+| Unit groups and QEMU go test phases share one package counter and reject empty exit-0 runs | Unit tests across `runlog`, `unit`, `qemu` | `task-14653` (`internal/le/test/unit` ok), `task-14661` (`TestGoTestPhasesCarryTheirPackageCount`, `TestASuiteWhoseEveryTestSkippedIsNotAPass` ok); rerun owed post Run 1 `runlog`/`alltests_report` edits |
+| CI publishes full-population scope so race shards judge `./...` without `Whole` claim leakage | Engine, workflow & scope-boundary tests | `task-14638` (`internal/le/verify/engine`, `internal/le/verify` ok), `task-14653` (`workflowcheck`, `verify/deps` ok), `task-14657` (`TestAWholeStageReachesNoChangeScopeReader` ok) |
+| Authoritative verdict rule documented once with verified anchors | Doc & link checks | `./le doc check all` (`task-189`) 0 errors on changed docs; `./le --name win9 doc check links` (`task-14714`) 0 dead links |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Non-runner gates (`./le test weakened check`, `./le rfc check`, commit hooks, `./le doc check all`) reporting semantic populations | Explicitly out of scope for this spec (`Known Limitations`) and already scoped in the follow-up engineering spec | `plan/post-release/engineering/spec-gates-share-one-semantic-population.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Recorded via `./le spec review record` (`rounds 3`, `verdict CLEAN`, hash-pinned across all 60 Commit A entries; verified by `./le spec review check`) |
+| `./le spec review check` | `CLEAN` |
+| Rounds | 3 (Run 1 `ze-work` inline + fixes; Run 2 independent `research` review clean; Run 3 independent `research` review of `opererr.Wrap` commit-gate fix in `internal/le/verify/actions.go` clean) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, ci-verify-scope, docs+style |
+
+### Run 2 (independent, `research`)
+- Verified `doc-1`, `code-1`..`code-4`, `TallyLineMax`/`BufferedLen` in `suite_tally.go` and `TestALineWithoutAnEndIsBounded` in `alltests_tally_test.go`: code & docs **CLEAN**.
+- Found 1 minor spec-table refresh (`r2-1`: `suite_tally.go` `ls -l` size/mtime + `internal/test/cli/ci_runner_test.go` path reference), resolved below before `./le spec review record`.
+
+### Run 3 (independent, `research`)
+- Verified commit-gate `opererr.Wrap` fix in `internal/le/verify/actions.go` (`scopeHere`, `scopeRefusal`): **CLEAN** (2 non-blocking NOTEs).
+- Main-thread verification after edit: `./le --name win9 test unit pkg path ./internal/le/verify/` (`task-14865`: exit 0, 1 package ok), `./le --name win9 go lint run scope ./internal/le/verify` (`task-14879`: 0 issues), `./le go style check` clean.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | Stale `packageVerdicts.failed` anchor in `qemu-integration.md` and `alltests_report.go`, plus missing source anchors after new examined-nothing sections in `ci-format.md` and `docs/functional-tests.md` | `docs/architecture/testing/qemu-integration.md`, `internal/le/test/qemu/alltests_report.go`, `docs/architecture/testing/ci-format.md`, `docs/functional-tests.md` | Updated anchor to `failedBatchPackages` and added verified `<!-- source: ... -->` anchors; verified by `./le doc check all` |
+| code-1 | ISSUE | New helpers `RecordTally` and `SelectorDescription` exported while only called from same-package tests | `internal/le/test/functional/run.go`, `internal/le/test/functional/run_test.go`, `internal/test/cirunner/cirunner.go` | Unexported to `recordTally` and `selectorDescription`; verified clean by `./le repo check` |
+| code-2 | ISSUE | `readExaminedNothing` did not clear `t.Skipped` / `t.SkippedCount` before parsing | `internal/test/runner/suite_tally.go` | Reset both fields at entry to `readExaminedNothing` |
+| code-3 | ISSUE | Two `RunVerdict` switches lacked `default` panic guards (`switch-unmatched-nil-error`) | `internal/test/cirunner/cirunner.go`, `internal/test/cli/cmd_bgp.go` | Added `default: panic("BUG: unknown RunVerdict")` in all three `RunVerdict` switches |
+| code-4 | ISSUE | Combined `\|\|` error/skip guards and `miss-answered-as-value` in `packageImportPath` flagged by `./le go style check` | `internal/le/test/functional/run.go`, `internal/le/test/qemu/alltests.go`, `internal/le/runlog/runlog.go`, `internal/test/runner/parallel.go`, `internal/test/runner/suite_tally.go` | Split `\|\|` guards, extracted `examinedNothingOutcome`, and switched `packageImportPath` to `(string, bool)`; all 48 changed Go files pass `./le go style check` |
+| r2-1 | ISSUE | `Files Exist (ls)` for `suite_tally.go` needed updated size/mtime (`5333`) after restoring `TallyLineMax`/`BufferedLen`, and TDD tables referenced `cmd_bgp_test.go` instead of `ci_runner_test.go` | `plan/release/validation/spec-a-gate-reports-the-population-it-judged.md` | Refreshed `ls -l` row (`5333 29 Dec 22:05`) and corrected location to `internal/test/cli/ci_runner_test.go` |
+| gate-1 | ISSUE | `./le arch error-inventory check` flagged two `leaction.ReportError(err)` calls in `scopeHere` missing structured operator fix text | `internal/le/verify/actions.go` | Wrapped both paths with `opererr.Wrap` and `scopeRefusal` (`errors.AsType[*opererr.Error]` passthrough); verified by `task-14865`, `task-14879`, and Run 3 reviewer |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/test/runner/verdict.go` | yes | `-rw-r--r--@ 1 thomas staff 1648 29 Dec 20:15 internal/test/runner/verdict.go` |
+| `internal/test/runner/suite_tally.go` | yes | `-rw-r--r--@ 1 thomas staff 5333 29 Dec 22:05 internal/test/runner/suite_tally.go` |
+| `test/runner/runner-empty-selection-examines-nothing.ci` | yes | `-rw-r--r--@ 1 thomas staff 1086 29 Dec 21:37 test/runner/runner-empty-selection-examines-nothing.ci` |
+| `internal/le/test/qemu/alltests_tally.go` | yes (until Commit A `remove`) | `-rw-r--r--@ 1 thomas staff 5217 22 Dec 01:42 internal/le/test/qemu/alltests_tally.go` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Empty `.ci` selector prints `examined nothing` + usage and exits 3; `-h`/help exit 0 | `./le --name win9 test runner --pattern runner-empty-selection-examines-nothing` (`task-14771`: `1/1 PASS 105ms`), `internal/test/cirunner/` (`exit 0`), `internal/test/cli/` (`TestCmdBgp*` `task-14767` `exit 0`) |
+| AC-2 | All-skipped `.ci` run exits 3 (`examined nothing: <n> selected, <n> skipped`); >= 1 executed preserves verdict | `internal/test/runner/` (`task-14767` `TestAnAllSkippedRunExaminesNothing|TestOneExecutedTestKeepsTheRunsVerdict|TestRunnerNamesAStaleBuild` `exit 0`, `task-14791` `TestALineWithoutAnEndIsBounded|TestAnAllSkippedRunExaminesNothing` `exit 0`) |
+| AC-3 | Gating run fails undeclared examined-nothing suites and keeps declared native/host-skip suites green | `Suites` declarations on `suiteSmoke`, `policy`, `rsvpte` + `TestASuiteThatExecutedNoTest|TestADeclaredAllSkippedSuite` (`task-14767` `exit 0`) |
+| AC-4 | Unit groups report package counts via `runlog.PackageResults` and fail zero-pass exit-0 runs | `internal/le/runlog/` & `internal/test/cirunner/` (`exit 0`, `job-unit-pkg-ecc4ff05.log`), `internal/le/test/unit/` ok (`task-14653`), `task-14775` lint clean on modified files |
+| AC-5 | QEMU fails undeclared all-skipped suites and counts `unitPhase`/installer/`integrationPhases` packages | `internal/le/test/qemu/` focused tests (`task-14767` `exit 0`, `task-14791` `TestALineWithoutAnEndIsBounded` `exit 0`); `task-14796` `test weakened check` cleared `alltests_tally_test.go` |
+| AC-6 | CI workflow publishes full-population scope before stage loop | `TestCIStagesRunUnderTheFullPopulationScope` (`task-14653`) & `TestRaceChangedExecutesTheWholeTreeAFullRunPublished` (`task-14661`) passed |
+| AC-7 | Race pieces name population source and package count (or anchor commit skip reason) | `TestRacePieceNamesItsPopulationSource` passed `task-14661` |
+| AC-8 | `raceStages` drops `Whole`; `Whole` stages reach no change-scope reader | `TestAPartialRaceGreenDoesNotReplaceAFullRaceRed` (`task-14638`), `TestAFullIdentityStageTakesAPartialRunsVerdict` (`task-14638`), `TestAWholeStageReachesNoChangeScopeReader` (`task-14657`) passed |
+| AC-9 | Authoritative verdict rule in `docs/contributing/testing.md` with verified source anchors | `./le doc check all` (`task-189`) 0 errors on changed docs; `./le --name win9 doc check links` (`task-14714`) clean |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le test plugin --pattern <text matching nothing>` through `RunCISubcommandInner` and `cmd_bgp` run paths | `test/runner/runner-empty-selection-examines-nothing.ci` | File exists and passed post-Run-1 in `./le --name win9 test runner --pattern runner-empty-selection-examines-nothing` (`task-14771`: `105ms 1/1 PASS 15`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Verified in `.github/workflows/verify.yml` and `internal/le/verify/engine/scope.go`: before AC-6 the shard loop anchored at `before`/PR base and never invoked scope publication (`ZE_VERIFY_SCOPE_PACKAGES` unset), validated by `TestCIStagesRunUnderTheFullPopulationScope` (`task-14653`) |
+| A-2 | confirmed | Re-verified callers in `internal/test/cli`, `internal/test/cirunner`, `internal/le/test/functional`, `TestHelpFormsStillExitZero`, and `./le --name win9 test runner -a` (`task-14708`: 23/26 passed, 3 failures only on missing host Mac loopback aliases) |
+| A-3 | confirmed | Verified real `Suites` rows (`policy` 10/10 `needs-linux`, `rsvpte` 5/5 `needs-linux`, `suiteSmoke` `NativeReport`) and `TestADeclaredAllSkippedSuiteStaysGreen` |
+| A-4 | confirmed | Verified against `.github/workflows/verify.yml` (`STAGE_MINUTES=150`, `GO_TEST_TIMEOUT=40m`, 13 shards) and `internal/le/verify/engine/stages.go` (`raceParts`: documented whole-tree piece durations `97m`, `33m`, `67m+`, all within 150m; live shard durations observed on post-push CI run per `R-3`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/contributing/testing.md`, `docs/architecture/testing/ci-format.md`, `docs/functional-tests.md`, `docs/architecture/testing/qemu-integration.md`, `docs/architecture/testing/verify-freshness-scope.md`, `docs/contributing/running-commands.md`, `ai/rules/commands.md` | `./le doc check all` (`task-189`) 0 errors across changed docs; `./le --name win9 doc check links` (`task-14714`) 0 dead links; `./le spec citation anchors spec plan/release/validation/spec-a-gate-reports-the-population-it-judged.md` exit 0 | yes |
+| Sibling spec citations after Commit B removal | `git grep -n 'a-gate-reports-the-population-it-judged'` shows zero live path citations remaining (`spec-gates-share-one-semantic-population.md` repointed to `docs/contributing/testing.md` bare stem) | yes |

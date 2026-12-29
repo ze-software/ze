@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
+	"github.com/ze-software/ze/internal/test/runner"
 )
 
 func TestSuiteCoverageIsSilentUntilZeCoverIsSet(t *testing.T) {
@@ -142,5 +143,74 @@ func TestEverySuiteRecordsACoverageProfile(t *testing.T) {
 		if strings.HasPrefix(entry, "GOCOVERDIR=") {
 			t.Errorf("a run with coverage off exports %q", entry)
 		}
+	}
+}
+
+// TestASuiteThatExecutedNoTestFailsTheGatingRun proves AC-3: a gating suite
+// that exits 3 or exits 0 with zero executed tests (either absent summary or
+// all-skipped) lands in FailedNames and reports "examined nothing".
+func TestASuiteThatExecutedNoTestFailsTheGatingRun(t *testing.T) {
+	env.ResetCache()
+	encode, ok := SuiteNamed(suiteEncode)
+	if !ok {
+		t.Fatal("missing encode suite")
+	}
+
+	for _, tc := range []struct {
+		name   string
+		status int
+		tally  runner.SuiteTally
+	}{
+		{name: "exit_3_empty", status: runner.ExitExaminedNothing},
+		{name: "exit_0_all_skipped", status: 0, tally: runner.SuiteTally{Seen: true, Tests: 0, Skipped: true, SkippedCount: 4}},
+		{name: "exit_0_no_summary", status: 0, tally: runner.SuiteTally{Seen: false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := NewRun(1)
+			run.recordTally(encode, 5, tc.status, tc.tally)
+			report := run.Report()
+			if len(report.FailedNames) != 1 || report.FailedNames[0] != suiteEncode {
+				t.Fatalf("FailedNames = %v, want [%s]", report.FailedNames, suiteEncode)
+			}
+			if len(report.Runtimes) != 1 || !strings.Contains(report.Runtimes[0], "examined nothing") {
+				t.Fatalf("Runtimes = %v, want examined nothing line", report.Runtimes)
+			}
+		})
+	}
+}
+
+// TestADeclaredAllSkippedSuiteStaysGreen proves AC-3's declaration contract
+// over the real Suites table: a suite declaring NativeReport (smoke) or
+// AllowAllSkipped (policy, rsvpte) stays green and states why, while any
+// undeclared suite fails.
+func TestADeclaredAllSkippedSuiteStaysGreen(t *testing.T) {
+	env.ResetCache()
+	policy, ok := SuiteNamed(suitePolicy)
+	if !ok {
+		t.Fatal("missing policy suite")
+	}
+	if policy.AllowAllSkipped == "" {
+		t.Fatal("policy row does not declare AllowAllSkipped")
+	}
+	smoke, ok := SuiteNamed(suiteSmoke)
+	if !ok {
+		t.Fatal("missing smoke suite")
+	}
+	if !smoke.NativeReport {
+		t.Fatal("smoke row does not declare NativeReport")
+	}
+
+	run := NewRun(2)
+	run.recordTally(policy, 4, runner.ExitExaminedNothing, runner.SuiteTally{Seen: true, ExaminedNothing: true, Skipped: true, SkippedCount: 10})
+	run.recordTally(smoke, 6, 0, runner.SuiteTally{Seen: false})
+	report := run.Report()
+	if len(report.FailedNames) != 0 {
+		t.Fatalf("FailedNames = %v, want empty for declared suites", report.FailedNames)
+	}
+	if len(report.Runtimes) != 2 || !strings.Contains(report.Runtimes[0], "examined nothing (declared: "+policy.AllowAllSkipped+")") {
+		t.Fatalf("policy runtime line = %v, want declared examined-nothing reason", report.Runtimes)
+	}
+	if !strings.Contains(report.Runtimes[1], "native report") {
+		t.Fatalf("smoke runtime line = %v, want native report note", report.Runtimes[1])
 	}
 }

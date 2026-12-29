@@ -49,6 +49,7 @@ import (
 	"github.com/ze-software/ze/internal/le/job"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	"github.com/ze-software/ze/internal/le/population"
+	"github.com/ze-software/ze/internal/le/runlog"
 	testfunctional "github.com/ze-software/ze/internal/le/test/functional"
 	testintegrationspec "github.com/ze-software/ze/internal/le/test/integration/spec"
 	teststressrepro "github.com/ze-software/ze/internal/le/test/stressrepro"
@@ -1136,7 +1137,7 @@ func (a *allTestsRun) suite(suite vmSuite, environ []string) PhaseResult {
 	argv := a.suiteCommand(suite)
 	a.note(banner(name))
 
-	var tally suiteTally
+	var tally runner.SuiteTally
 	result := PhaseResult{
 		Name:      name,
 		Command:   argv,
@@ -1144,13 +1145,32 @@ func (a *allTestsRun) suite(suite vmSuite, environ []string) PhaseResult {
 		Counted:   true,
 		Code:      a.suiteCode(suite, argv, a.suiteEnvironment(suite, environ), &tally),
 	}
+	_ = tally.Close() //nolint:errcheck // bounded in-memory line flush after child exited
 	result.Tests = tally.Tests
-	if tally.Seen {
+	if result.Code != 0 && result.Code != runner.ExitExaminedNothing {
 		return result
 	}
-
-	result.Counted = false
-	result.Reason = "the suite printed no `pass N/M` summary line, so it executed no test"
+	if tally.Seen && tally.Tests > 0 {
+		return result
+	}
+	result.ExaminedNothing = true
+	if !tally.Seen && result.Code == 0 {
+		result.Counted = false
+		result.Reason = "the suite printed no `pass N/M` summary line, so it executed no test"
+		result.Code = 1
+		return result
+	}
+	if a.LinuxOnly {
+		result.Code = 0
+		result.Reason = "examined nothing (selection matched zero tests)"
+		return result
+	}
+	if a.Test != "" {
+		result.Code = 0
+		result.Reason = "examined nothing (selection matched zero tests)"
+		return result
+	}
+	result.Reason = "the suite executed zero tests"
 	if result.Code == 0 {
 		result.Code = 1
 	}
@@ -1203,7 +1223,22 @@ func (a *allTestsRun) installerPhase(environ []string) PhaseResult {
 		installerPattern,
 	}
 	a.note(banner(installerPhaseName))
-	return PhaseResult{Name: installerPhaseName, Command: argv, Code: a.child(argv, environ)}
+	var counter runlog.PackageCounter
+	code := a.childTee(argv, environ, &counter)
+	_ = counter.Close() //nolint:errcheck // bounded in-memory line flush after child exited
+	counts := counter.Counts()
+	phase := PhaseResult{
+		Name:    installerPhaseName,
+		Command: argv,
+		Code:    code,
+		Tests:   counts.Passed,
+		Counted: true,
+	}
+	if code == 0 && counts.Passed == 0 {
+		phase.Code = 1
+		phase.Reason = "installer go test exited 0 with no passed package"
+	}
+	return phase
 }
 
 // integrationPhases runs the linux-only, integration-tagged tests: one phase
@@ -1225,7 +1260,22 @@ func (a *allTestsRun) integrationPhases(environ []string) ([]PhaseResult, error)
 			continue
 		}
 		a.note(banner(name))
-		phases = append(phases, PhaseResult{Name: name, Command: run.Argv, Code: a.child(run.Argv, environ)})
+		var counter runlog.PackageCounter
+		code := a.childTee(run.Argv, environ, &counter)
+		_ = counter.Close() //nolint:errcheck // bounded in-memory line flush after child exited
+		counts := counter.Counts()
+		phase := PhaseResult{
+			Name:    name,
+			Command: run.Argv,
+			Code:    code,
+			Tests:   counts.Passed,
+			Counted: true,
+		}
+		if code == 0 && counts.Passed == 0 {
+			phase.Code = 1
+			phase.Reason = "integration go test exited 0 with no passed package"
+		}
+		phases = append(phases, phase)
 	}
 	return phases, nil
 }

@@ -150,3 +150,37 @@ func TestFailedTestsOfAPassingLogIsEmpty(t *testing.T) {
 		t.Errorf("a passing log answered %v", names)
 	}
 }
+
+func TestPackageCounterMatchesPackageResultsAcrossChunkBoundaries(t *testing.T) {
+	log := "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.012s\n" +
+		"ok  \tgithub.com/ze-software/ze/internal/core/empty\t0.001s [no tests to run]\n" +
+		"?   \tgithub.com/ze-software/ze/internal/core/notest\t[no test files]\n" +
+		"ok  \tgithub.com/ze-software/ze/internal/core/cached\t(cached)\n" +
+		"FAIL\tgithub.com/ze-software/ze/internal/core/eap\t0.310s\n"
+
+	want, err := PackageResults(strings.NewReader(log))
+	if err != nil {
+		t.Fatalf("PackageResults: %v", err)
+	}
+	var counter PackageCounter
+	for i := 0; i < len(log); i += 7 {
+		end := min(i+7, len(log))
+		if _, err := counter.Write([]byte(log[i:end])); err != nil {
+			t.Fatalf("counter.Write: %v", err)
+		}
+	}
+	if err := counter.Close(); err != nil {
+		t.Fatalf("counter.Close: %v", err)
+	}
+	got := counter.Counts()
+	if got != want {
+		t.Fatalf("counter.Counts() = %+v, want %+v", got, want)
+	}
+	if got.Passed != 2 || got.NoTest != 2 || got.Failed != 1 || got.Cached != 1 {
+		t.Fatalf("unexpected counts breakdown: %+v", got)
+	}
+	notFailed := counter.NotFailedPackages()
+	if len(notFailed) != 4 {
+		t.Fatalf("NotFailedPackages() = %v, want 4 packages", notFailed)
+	}
+}

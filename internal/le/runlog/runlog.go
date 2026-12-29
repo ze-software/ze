@@ -19,9 +19,12 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/test/runner"
 )
 
 // failureLine matches the line openings that a reader of a failed run needs
@@ -214,29 +217,85 @@ var packageTime = regexp.MustCompile(`^(?:ok|FAIL)\s+\S+\t(?:(\(cached\))|(\d+\.
 // A zero count is an answer about the log, not about the run: a run that died
 // before any package reported, or a `go vet` log, holds no result line.
 func PackageResults(reader io.Reader) (PackageCounts, error) {
-	var counts PackageCounts
-	var tested time.Duration
+	var counter PackageCounter
 	err := forEachLine(reader, func(_ int, text string) bool {
-		timePackage(&counts, &tested, text)
-		if passedPackage.MatchString(text) {
-			if strings.Contains(text, noTestsToRun) {
-				counts.NoTest++
-				return true
-			}
-			counts.Passed++
-			return true
-		}
-		if noTestFiles.MatchString(text) {
-			counts.NoTest++
-			return true
-		}
-		if failedPackage.MatchString(text) {
-			counts.Failed++
-		}
+		counter.read(text)
 		return true
 	})
-	counts.TestSeconds = tested.Seconds()
-	return counts, err
+	return counter.Counts(), err
+}
+
+// PackageCounter is a streaming io.Writer that counts `go test` package result
+// lines and collects non-failing package import paths (`ok` and `?`) through the
+// same line parser PackageResults uses. It is NOT safe for concurrent use.
+type PackageCounter struct {
+	lines     runner.BoundedLines
+	counts    PackageCounts
+	tested    time.Duration
+	notFailed []string
+}
+
+// Write assembles complete bounded lines from p and counts each package result line.
+func (c *PackageCounter) Write(p []byte) (int, error) {
+	c.lines.Feed(p, c.read)
+	return len(p), nil
+}
+
+// Close flushes any incomplete trailing line without forcing an artificial newline.
+func (c *PackageCounter) Close() error {
+	c.lines.Flush(c.read)
+	return nil
+}
+
+// Counts answers the accumulated package counts and summed package test seconds.
+func (c *PackageCounter) Counts() PackageCounts {
+	counts := c.counts
+	counts.TestSeconds = c.tested.Seconds()
+	return counts
+}
+
+// NotFailedPackages returns the import paths of packages whose result line was
+// `ok` or `?` (no test files), in the order they finished.
+func (c *PackageCounter) NotFailedPackages() []string {
+	return slices.Clone(c.notFailed)
+}
+
+func (c *PackageCounter) read(text string) {
+	timePackage(&c.counts, &c.tested, text)
+	if passedPackage.MatchString(text) {
+		if pkg, ok := packageImportPath(text); ok {
+			c.notFailed = append(c.notFailed, pkg)
+		}
+		if strings.Contains(text, noTestsToRun) {
+			c.counts.NoTest++
+			return
+		}
+		c.counts.Passed++
+		return
+	}
+	if noTestFiles.MatchString(text) {
+		if pkg, ok := packageImportPath(text); ok {
+			c.notFailed = append(c.notFailed, pkg)
+		}
+		c.counts.NoTest++
+		return
+	}
+	if failedPackage.MatchString(text) {
+		c.counts.Failed++
+	}
+}
+
+func packageImportPath(text string) (string, bool) {
+	_, rest, tabbed := strings.Cut(text, "\t")
+	if !tabbed {
+		return "", false
+	}
+	pkg, _, _ := strings.Cut(rest, "\t")
+	pkg = strings.TrimSpace(pkg)
+	if pkg == "" {
+		return "", false
+	}
+	return pkg, true
 }
 
 // timePackage counts one log line as cached or timed when it is a result line

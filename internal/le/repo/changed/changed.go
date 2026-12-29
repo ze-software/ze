@@ -142,6 +142,8 @@ type Selection struct {
 	// Groups and Rest alone
 	// (plan/journal/gate-excludes-part-of-its-population.md).
 	Unresolved []string `json:"unresolved-packages,omitempty"`
+	Source     string   `json:"source,omitempty"`
+	Anchor     string   `json:"anchor,omitempty"`
 }
 
 // Empty reports whether nothing changed. Stated once, so no caller has to
@@ -352,11 +354,16 @@ func (s Selector) Select() (Selection, error) {
 	if err != nil {
 		return Selection{}, err
 	}
+	publishedScope := false
 	scope := newScope(s.Root)
 	if scope.File != "" {
 		if published, mine := scope.fromFile(); mine {
+			publishedScope = true
 			if slices.Contains(published.Packages, everyPackage) {
-				return Selection{Rest: []string{everyPackage}}, nil
+				return Selection{
+					Rest:   []string{everyPackage},
+					Source: "published whole tree",
+				}, nil
 			}
 		}
 	}
@@ -379,10 +386,17 @@ func (s Selector) Select() (Selection, error) {
 	if err != nil {
 		return Selection{}, err
 	}
+	var sourceText textbuf.Buffer
+	source := sourceText.Str("change set since ").Str(anchor.Commit).String()
+	if publishedScope {
+		source = "published change scope"
+	}
 	return Selection{
 		Groups:     grouped.Groups,
 		Rest:       rest,
 		Unresolved: unresolvedDirs(grouped.unmapped, rest),
+		Source:     source,
+		Anchor:     anchor.Commit,
 	}, nil
 }
 

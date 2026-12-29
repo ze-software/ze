@@ -658,6 +658,7 @@ type parsingRunner struct {
 	// executes tests concurrently. Set by Run; 1 until then, so a caller that
 	// never went through Run gets the authored value unchanged.
 	timeoutFactor int
+	verdict       RunVerdict
 }
 
 // NewParsingRunner creates a parsing test runner.
@@ -706,12 +707,23 @@ func joinExec(path, rest string) string {
 	return tb.String()
 }
 
+// Verdict returns the three-way verdict from the last Run / RunVerdict call.
+func (r *parsingRunner) Verdict() RunVerdict {
+	return r.verdict
+}
+
 // Run executes selected tests in parallel with real-time progress display.
 func (r *parsingRunner) Run(ctx context.Context, verbose, quiet bool) bool {
+	return r.RunVerdict(ctx, verbose, quiet) == VerdictPass
+}
+
+// RunVerdict executes selected tests and returns the three-way RunVerdict.
+func (r *parsingRunner) RunVerdict(ctx context.Context, verbose, quiet bool) RunVerdict {
 	selected := r.tests.Selected()
 	if len(selected) == 0 {
-		fmt.Fprintln(os.Stdout, "No tests selected") //nolint:errcheck // user output
-		return true
+		fmt.Fprintln(os.Stdout, "examined nothing: 0 selected, 0 skipped") //nolint:errcheck // user output
+		r.verdict = VerdictExaminedNothing
+		return VerdictExaminedNothing
 	}
 
 	shimDir, shimErr := os.MkdirTemp(sessionpath.EnsureScratchRoot(r.baseDir), "ze-parse-binshim-*")
@@ -809,7 +821,9 @@ func (r *parsingRunner) Run(ctx context.Context, verbose, quiet bool) bool {
 		}
 	})
 
-	return runner.Run(ctx)
+	_ = runner.Run(ctx)
+	r.verdict = runner.Verdict()
+	return r.verdict
 }
 
 // runTest executes a single parsing test.

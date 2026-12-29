@@ -9,10 +9,14 @@
 package testunit
 
 import (
+	"io"
+
 	"github.com/ze-software/ze/internal/le/gaterun"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
+	"github.com/ze-software/ze/internal/le/job"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	"github.com/ze-software/ze/internal/le/runlog"
 )
 
 // allVerb is the word that runs the whole checkout. It is an action beside the
@@ -23,15 +27,20 @@ const allVerb = "all"
 // allWhy is the reason the listing and the help print for that word.
 const allWhy = "the whole checkout race-instrumented, then each group above whose build tags hide its tests from that run"
 
-type actionRunner func(string, []string, string, []string) (gaterun.ActionReport, int)
+type streamRunner func(string, []string, string, []string, io.Writer) int
 type rootResolver func() (string, error)
 
 type toolchainLoader func(string) (gotoolchain.Toolchain, error)
 
+func runGroupStream(action string, argv []string, dir string, environ []string, tally io.Writer) int {
+	gaterun.Announce(action)
+	return gaterun.StreamTee(argv, dir, environ, tally)
+}
+
 // table derives dispatch, listing, and help from the group table, with `pkg`
 // appended as the action that runs named packages and `all` as the action that
 // runs the whole checkout.
-func table(tc gotoolchain.Toolchain, run actionRunner) leaction.Area {
+func table(tc gotoolchain.Toolchain, run streamRunner) leaction.Area {
 	actions := actionsFor(tc, Table(), run)
 	// `pkg` sits before `all`, so the help hint still ends by naming the run
 	// of the whole checkout.
@@ -51,7 +60,7 @@ func table(tc gotoolchain.Toolchain, run actionRunner) leaction.Area {
 
 // actionsFor turns a group population into the actions that run it. The spare
 // slots are for the `pkg` and `all` actions its first caller appends.
-func actionsFor(tc gotoolchain.Toolchain, rows []Group, run actionRunner) []leaction.Action {
+func actionsFor(tc gotoolchain.Toolchain, rows []Group, run streamRunner) []leaction.Action {
 	actions := make([]leaction.Action, 0, len(rows)+2)
 	for _, group := range rows {
 		actions = append(actions, leaction.Action{
@@ -69,7 +78,7 @@ func actionsFor(tc gotoolchain.Toolchain, rows []Group, run actionRunner) []leac
 // tests from that run. It sweeps an area of its own, so each command is
 // reported by name and the first failure's code is answered, which is what a
 // named multi-action selection already does.
-func allRunner(tc gotoolchain.Toolchain, run actionRunner) func() (any, int) {
+func allRunner(tc gotoolchain.Toolchain, run streamRunner) func() (any, int) {
 	return func() (any, int) {
 		actions := actionsFor(tc, allGroups(), run)
 		verbs := make([]string, 0, len(actions))
@@ -81,16 +90,31 @@ func allRunner(tc gotoolchain.Toolchain, run actionRunner) func() (any, int) {
 }
 
 // runner executes one group with the race detector's cgo requirement and the
-// test process concurrency cap.
-func runner(tc gotoolchain.Toolchain, group Group, run actionRunner) func() (any, int) {
+// test process concurrency cap, reading package counts through PkgReport and
+// shared runlog.PackageCounter.
+func runner(tc gotoolchain.Toolchain, group Group, run streamRunner) func() (any, int) {
 	return func() (any, int) {
-		return run(group.Verb, group.Argv(tc), tc.Root, tc.Environment(group.EnvOptions()))
+		argv := group.Argv(tc)
+		var counter runlog.PackageCounter
+		code := run(group.Verb, argv, tc.Root, tc.Environment(group.EnvOptions()), &counter)
+		_ = counter.Close() //nolint:errcheck // in-memory line flush after child exited
+		report := &PkgReport{
+			Action: group.Verb,
+			Vet:    group.crossTargeted(),
+			Job: job.Report{
+				Label:   group.Verb,
+				Command: argv,
+				Code:    code,
+			},
+		}
+		report.applyCounts(counter.Counts(), code)
+		return report, report.Code
 	}
 }
 
 // metadataOnly builds the command surface without reading the checkout.
 func metadataOnly() leaction.Area {
-	return table(gotoolchain.Toolchain{}, gaterun.Run)
+	return table(gotoolchain.Toolchain{}, runGroupStream)
 }
 
 // Actions returns the command surface as structured data. `all` is one of the
@@ -107,13 +131,13 @@ func Subs() string {
 
 // Answer is the `le test unit` command.
 func Answer(args []string) (any, int) {
-	return answer(args, lepath.Root, gotoolchain.New, gaterun.Run)
+	return answer(args, lepath.Root, gotoolchain.New, runGroupStream)
 }
 
 // answer keeps checkout and process seams replaceable by package tests. The
 // production path above always uses the repository root, native Go toolchain,
-// and gaterun subprocess execution.
-func answer(args []string, resolveRoot rootResolver, loadToolchain toolchainLoader, run actionRunner) (any, int) {
+// and streaming group execution.
+func answer(args []string, resolveRoot rootResolver, loadToolchain toolchainLoader, run streamRunner) (any, int) {
 	// The listing is answered before the checkout is read, so a developer who
 	// types the area name to see the groups starts no test run and waits on no
 	// toolchain probe (owner directive, 2026-09-02).
