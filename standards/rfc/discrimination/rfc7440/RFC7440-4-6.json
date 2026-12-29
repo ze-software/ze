@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientSequenceError",
     "unit-sha": "0d7b0104c43f475d",
     "claim-sha": "22a798ebb81c06ac",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.data",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::data",
     "producer-sha": "f40c89cede0f4f61",
-    "break": "body of tftpTransfer.data replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 392: \"t.sendACK(t.next - 1)\" -\u003e \"t.sendACK(block)\""
   },
   {
     "rid": "RFC7440-4-6",
@@ -16,9 +16,9 @@
     "unit": "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientSequenceError",
     "unit-sha": "0d7b0104c43f475d",
     "claim-sha": "ce00bbdd55172028",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.data",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::data",
     "producer-sha": "f40c89cede0f4f61",
-    "break": "body of tftpTransfer.data replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 387: \"t.gapAcked\" -\u003e \"t.gapAcked \u0026\u0026 false\""
   }
 ]

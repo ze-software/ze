@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientWindowOneIsLockstep",
     "unit-sha": "36d4078d47474990",
     "claim-sha": "fee569acdd14d96b",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.accept",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::accept",
     "producer-sha": "b33875412ad0fe8d",
-    "break": "body of tftpTransfer.accept replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 429: \"t.inWindow \u003c t.granted.Windowsize\" -\u003e \"t.inWindow \u003c= t.granted.Windowsize\""
   },
   {
     "rid": "RFC7440-4-3",
@@ -16,10 +16,10 @@
     "unit": "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientWindowOneIsLockstep",
     "unit-sha": "36d4078d47474990",
     "claim-sha": "01bb9f5408646ff0",
-    "route": "revert",
-    "producer": "internal/core/fetch/tftp.go::tftpTransfer.data",
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::data",
     "producer-sha": "f40c89cede0f4f61",
-    "break": "body of tftpTransfer.data replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 383: \"block-t.next \u003c uint16(\" -\u003e \"block-t.next \u003c= uint16(\""
   },
   {
     "rid": "RFC7440-4-3",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/rfc7440_window_send_test.go::TestRFC7440ServerWindowOneIsLockstep",
     "unit-sha": "74ee59ca89519dc4",
     "claim-sha": "bb75f7fc9d3b3e4c",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/handler.go::grantWindowsize",
-    "producer-sha": "19c10a2bca24a6ae",
-    "break": "body of grantWindowsize replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
+    "producer-sha": "43374ffc3b553094",
+    "break": "line 569: \"t.windowsize \u003e tftp.WindowsizeMin\" -\u003e \"t.windowsize \u003e= tftp.WindowsizeMin\""
   },
   {
     "rid": "RFC7440-4-3",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/tftpserver/rfc7440_window_send_test.go::TestRFC7440ServerWindowOneIsLockstep",
     "unit-sha": "74ee59ca89519dc4",
     "claim-sha": "56c657613aeea0c1",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::windowSender.sendWindow",
-    "producer-sha": "8b3659592f8ac01f",
-    "break": "body of windowSender.sendWindow replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::sendWindow",
+    "producer-sha": "4f483cce42e9ea3e",
+    "break": "line 156: \"s.windowsize\" -\u003e \"s.windowsize+1\""
   }
 ]

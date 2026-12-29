@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientRequestFieldsAreNULTerminatedASCII",
     "unit-sha": "202117c84c4bd422",
     "claim-sha": "54a4341c9cf3eee7",
-    "route": "revert",
-    "producer": "internal/core/tftp/request.go::BuildRRQ",
-    "producer-sha": "2bb1185baa156442",
-    "break": "body of BuildRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/tftp/request.go::appendField",
+    "producer-sha": "74f5f1e2c267b835",
+    "break": "line 117: \"append(pkt, 0)\" -\u003e \"pkt\""
   },
   {
     "rid": "RFC7440-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/fetch/rfc7440_client_test.go::TestRFC7440ClientRequestFieldsAreNULTerminatedASCII",
     "unit-sha": "202117c84c4bd422",
     "claim-sha": "8cd9874019d6b29e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/tftp/request.go::BuildRRQ",
     "producer-sha": "2bb1185baa156442",
-    "break": "body of BuildRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 38: \"strings.IndexByte(filename, 0) \u003e= 0\" -\u003e \"strings.IndexByte(filename, 0) \u003e= 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC7440-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPParseRRQ",
     "unit-sha": "0f2016420f805b4a",
     "claim-sha": "1ba5086bb86cd2c4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::parseRRQ",
     "producer-sha": "dfea8ae95f777e49",
-    "break": "body of parseRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 133: \"payload[:nulIdx]\" -\u003e \"payload[:nulIdx+1]\""
   },
   {
     "rid": "RFC7440-3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPParseRRQInvalid",
     "unit-sha": "8ed17cffd8ade3cf",
     "claim-sha": "c2a5ea64f29ed025",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::parseRRQ",
     "producer-sha": "dfea8ae95f777e49",
-    "break": "body of parseRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 136: \"-1\" -\u003e \"len(rest) - 1\""
   },
   {
     "rid": "RFC7440-3-1",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC7440FieldsAreNULTerminatedASCIIStrings",
     "unit-sha": "d2829203a91cd4a5",
     "claim-sha": "d90299299571e2f4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::parseRRQ",
     "producer-sha": "dfea8ae95f777e49",
-    "break": "body of parseRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 133: \"payload[:nulIdx]\" -\u003e \"payload[:nulIdx+1]\""
   },
   {
     "rid": "RFC7440-3-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC7440FieldsAreNULTerminatedASCIIStrings",
     "unit-sha": "d2829203a91cd4a5",
     "claim-sha": "0385b5a09f961c14",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::parseRRQ",
     "producer-sha": "dfea8ae95f777e49",
-    "break": "body of parseRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 164: \"-1\" -\u003e \"len(remaining) - 1\""
   }
 ]
