@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc8666_malformed_test.go::TestRFC8666LengthInvalidSubTLVIgnoresExtendedLSA",
     "unit-sha": "319c40a7986db579",
     "claim-sha": "35253e2d68e1e2a6",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_malformed.go::srV3ExtendedLengthInvalid",
-    "producer-sha": "10a3ce06844f2cfd",
-    "break": "body of srV3ExtendedLengthInvalid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_reception_v6.go::v6ReceivedPrefixSIDs",
+    "producer-sha": "4eaab98114965d38",
+    "break": "line 76: \"srV3ExtendedLengthInvalid(ext.TLVs)\" -\u003e \"srV3ExtendedLengthInvalid(ext.TLVs) \u0026\u0026 false\""
   },
   {
     "rid": "RFC8666-10-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc8666_malformed_test.go::TestRFC8666LengthInvalidSubTLVIgnoresExtendedLSA",
     "unit-sha": "319c40a7986db579",
     "claim-sha": "4ae3e1e4601aded8",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_reception_v6.go::srRemotePrefixSIDsV6",
-    "producer-sha": "0be077f6ed5bf164",
-    "break": "body of srRemotePrefixSIDsV6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec_v6.go::DecodePrefixSIDValueV6",
+    "producer-sha": "5c5c8080ce1d53f2",
+    "break": "line 66: \"width := 4\" -\u003e \"width := 3\""
   },
   {
     "rid": "RFC8666-10-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc8666_reader_ignore_test.go::TestRFC8666AdjSIDLengthInvalidIgnoredByReader",
     "unit-sha": "c76e02c99ad8cfeb",
     "claim-sha": "1c240fdcbc7365f7",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_malformed.go::srV3ExtendedLengthInvalid",
-    "producer-sha": "10a3ce06844f2cfd",
-    "break": "body of srV3ExtendedLengthInvalid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec_v6.go::DecodeAdjSIDValueV6",
+    "producer-sha": "003f9958c870a1f1",
+    "break": "line 115: \"width := 4\" -\u003e \"width := 3\""
   },
   {
     "rid": "RFC8666-10-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc8666_reader_ignore_test.go::TestRFC8666AdjSIDLengthInvalidIgnoredByReader",
     "unit-sha": "c76e02c99ad8cfeb",
     "claim-sha": "6fde30d28b7c4938",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_malformed.go::srV3ExtendedLengthInvalid",
-    "producer-sha": "10a3ce06844f2cfd",
-    "break": "body of srV3ExtendedLengthInvalid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/bgpls_export.go::extendedV3",
+    "producer-sha": "b58e088b5ecf1a8d",
+    "break": "line 1193: \"srV3ExtendedLengthInvalid(ext.TLVs)\" -\u003e \"srV3ExtendedLengthInvalid(ext.TLVs) \u0026\u0026 false\""
   },
   {
     "rid": "RFC8666-10-1",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc8666_reader_ignore_test.go::TestRFC8666SIDLabelLengthInvalidIgnoresLSA",
     "unit-sha": "4d4f0b10d6263ca7",
     "claim-sha": "faa7084dc92febc8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr_malformed.go::srV3SubTLVLengthInvalid",
     "producer-sha": "7dcabea8a8d792ac",
-    "break": "body of srV3SubTLVLengthInvalid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 124: \"length != 3 \u0026\u0026 length != 4\" -\u003e \"length != 4\""
   },
   {
     "rid": "RFC8666-10-1",
@@ -60,10 +60,10 @@
     "unit": "internal/plugins/ospf/rfc8666_reader_ignore_test.go::TestRFC8666SIDLabelLengthInvalidIgnoresLSA",
     "unit-sha": "4d4f0b10d6263ca7",
     "claim-sha": "98bde074a106a74f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr_malformed.go::srV3SubTLVLengthInvalid",
     "producer-sha": "7dcabea8a8d792ac",
-    "break": "body of srV3SubTLVLengthInvalid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 124: \"length != 3 \u0026\u0026 length != 4\" -\u003e \"length != 3 \u0026\u0026 length != 4 \u0026\u0026 false\""
   },
   {
     "rid": "RFC8666-10-1",
@@ -71,10 +71,10 @@
     "unit": "internal/plugins/ospf/sr_length_before_flags_test.go::TestRFC8666LengthBeforeFlagsIgnoresLSA",
     "unit-sha": "4f0802174f8bf965",
     "claim-sha": "92c56c57abae8ab0",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_reception_v6.go::srRemotePrefixSIDsV6",
-    "producer-sha": "0be077f6ed5bf164",
-    "break": "body of srRemotePrefixSIDsV6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec_v6.go::DecodePrefixSIDValueV6",
+    "producer-sha": "5c5c8080ce1d53f2",
+    "break": "line 76: \"ErrMalformed\" -\u003e \"ErrLength\""
   },
   {
     "rid": "RFC8666-10-1",
@@ -82,9 +82,9 @@
     "unit": "internal/plugins/ospf/sr_length_before_flags_test.go::TestRFC8666LengthBeforeFlagsIgnoresLSA",
     "unit-sha": "4f0802174f8bf965",
     "claim-sha": "adbb4d11e93f03ad",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr/codec_v6.go::DecodePrefixSIDValueV6",
     "producer-sha": "5c5c8080ce1d53f2",
-    "break": "body of DecodePrefixSIDValueV6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 72: \"len(v) != 4+width\" -\u003e \"len(v) != 4+width \u0026\u0026 flags.validVL()\""
   }
 ]

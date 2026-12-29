@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go::TestRFC8666NextHopFlagsAppliedOffBestPath",
     "unit-sha": "82b65bb4b71f0447",
     "claim-sha": "3916148176d68cd5",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_install.go::forwarding",
-    "producer-sha": "82e6c6a32a5a6e6d",
-    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_install.go::resolveForwarding",
+    "producer-sha": "ba03a84d55a270d2",
+    "break": "line 374: \"if advertised {\" -\u003e \"if advertised \u0026\u0026 nh.Router == rs.Originator {\""
   },
   {
     "rid": "RFC8666-6-18",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go::TestRFC8666OffPathAdvertiserFlagsNotAppliedToNextHop",
     "unit-sha": "22941cda74acf517",
     "claim-sha": "7ac782e3bdb00229",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_install.go::forwarding",
-    "producer-sha": "82e6c6a32a5a6e6d",
-    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_install.go::advertisedBy",
+    "producer-sha": "198906dd021c5680",
+    "break": "line 87: \"sr.PrefixSID{}, false\" -\u003e \"rs.SID, true\""
   }
 ]

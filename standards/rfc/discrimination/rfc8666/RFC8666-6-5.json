@@ -5,9 +5,9 @@
     "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored",
     "unit-sha": "5f200668c2abc8a6",
     "claim-sha": "c4e7a9f39b7a62d4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr_install.go::attachPrimaryLabels",
     "producer-sha": "2ec403d671dfabdf",
-    "break": "body of attachPrimaryLabels replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 167: \"!sr.HasAlgorithm(algos[rs.Originator], 0)\" -\u003e \"!sr.HasAlgorithm(algos[rs.Originator], 0) \u0026\u0026 false\""
   }
 ]
