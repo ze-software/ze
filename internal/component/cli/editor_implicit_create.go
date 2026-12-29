@@ -33,43 +33,66 @@ import (
 // commit that finds the entry in the configuration ignores it
 // (withoutCommittedSources).
 func (e *Editor) recordImplicitCreation(guard storage.WriteGuard, changeMeta *config.MetaTree, ops []config.StructuralOp, next config.StructuralOp) ([]config.StructuralOp, error) {
-	tokens, err := structuralEntryTokens(e.schema, next, next.OldKey)
+	creation, at, err := e.implicitCreation(guard, changeMeta, ops, next)
 	if err != nil {
 		return nil, err
+	}
+	if creation == nil {
+		return ops, nil
+	}
+	return slices.Insert(ops, at, *creation), nil
+}
+
+// implicitCreation answers the record that recordImplicitCreation adds and its
+// index in ops, or nil when the entry gets none.
+func (e *Editor) implicitCreation(guard storage.WriteGuard, changeMeta *config.MetaTree, ops []config.StructuralOp, next config.StructuralOp) (*config.StructuralOp, int, error) {
+	tokens, err := structuralEntryTokens(e.schema, next, next.OldKey)
+	if err != nil {
+		return nil, 0, err
 	}
 	entry, err := config.ResolveEditPath(e.schema, tokens.String())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	changed, err := e.sessionChangesUnder(entry, changeMeta, ops)
+	changed, err := e.sessionChangesUnder(entry, tokens, changeMeta, ops)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !changed {
-		return ops, nil
+		return nil, 0, nil
 	}
 	committed, err := e.readCommittedTree(guard)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	opened, _, err := parseConfigWithFormat(e.originalContent, e.schema)
+	opened, err := e.openedText()
 	if err != nil {
-		return nil, fmt.Errorf("read the configuration this session opened: %w", err)
+		return nil, 0, err
 	}
-	for _, base := range []*config.Tree{committed, opened} {
+	for _, base := range []*config.Tree{committed, opened.tree} {
 		if e.recordedOpsProduce(base, ops, next, tokens.String()) {
-			return ops, nil
+			return nil, 0, nil
 		}
+	}
+	return e.creationRecord(changeMeta, ops, next, tokens)
+}
+
+// creationRecord answers the record of the entry at tokens, which the caller
+// found to need one, and its index in ops. next gives its owner.
+func (e *Editor) creationRecord(changeMeta *config.MetaTree, ops []config.StructuralOp, next config.StructuralOp, tokens config.EditTokens) (*config.StructuralOp, int, error) {
+	entry, err := config.ResolveEditPath(e.schema, tokens.String())
+	if err != nil {
+		return nil, 0, err
 	}
 	at, err := e.creationIndex(ops, entry)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	base, err := e.changeBase(tokens, e.shownEntries(tokens), changeMeta, ops)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return slices.Insert(ops, at, config.StructuralOp{
+	return &config.StructuralOp{
 		Type:       config.StructuralOpCreateEntry,
 		User:       next.User,
 		Source:     next.Source,
@@ -78,25 +101,20 @@ func (e *Editor) recordImplicitCreation(guard storage.WriteGuard, changeMeta *co
 		ListName:   tokens[len(tokens)-1],
 		Implied:    true,
 		Base:       base,
-	}), nil
+	}, at, nil
 }
 
 // sessionChangesUnder reports whether this session assigned, created or toggled
 // anything at or under entry, saved or not. A deletion of the entry is no claim
-// to the entry another session puts there afterward.
-func (e *Editor) sessionChangesUnder(entry config.EditPath, changeMeta *config.MetaTree, ops []config.StructuralOp) (bool, error) {
+// to the entry another session puts there afterward, and a move is none to the
+// entry it orders. tokens is the canonical address of entry.
+func (e *Editor) sessionChangesUnder(entry config.EditPath, tokens config.EditTokens, changeMeta *config.MetaTree, ops []config.StructuralOp) (bool, error) {
 	for _, meta := range []*config.MetaTree{e.meta, changeMeta} {
 		if meta == nil {
 			continue
 		}
-		for _, change := range meta.SessionEntries(e.schema, e.session.ID) {
-			path, err := config.ResolveEditPath(e.schema, change.Path.String())
-			if err != nil {
-				return false, err
-			}
-			if path.HasPrefix(entry) {
-				return true, nil
-			}
+		if under := walkMetaReadOnly(meta, e.schema, tokens); under != nil && under.HasSession(e.session.ID) {
+			return true, nil
 		}
 	}
 	for i := range ops {
@@ -104,6 +122,9 @@ func (e *Editor) sessionChangesUnder(entry config.EditPath, changeMeta *config.M
 			continue
 		}
 		if deletesNode(ops[i]) {
+			continue
+		}
+		if ops[i].Type == config.StructuralOpInsertEntry {
 			continue
 		}
 		path, err := config.ResolveEditPath(e.schema, ops[i].SourcePath(e.schema))
@@ -406,6 +427,23 @@ func idleSource(schema *config.Schema, ops []config.StructuralOp, unsaved, saved
 				continue // It names no node, so it removed nothing.
 			}
 			return nil, err
+		}
+		if ops[i].Type == config.StructuralOpInsertEntry {
+			reference, err := structuralEntryPath(schema, ops[i], ops[i].NewKey)
+			if err != nil {
+				return nil, err
+			}
+			beside, err := config.ResolveEditPath(schema, reference)
+			if err != nil {
+				return nil, err
+			}
+			if source.HasPrefix(entry) {
+				return nil, nil // The move needs both entries it names.
+			}
+			if beside.HasPrefix(entry) {
+				return nil, nil
+			}
+			continue
 		}
 		if ops[i].Type == config.StructuralOpRename && entry.HasPrefix(source) {
 			if entry.Equal(source) {

@@ -187,6 +187,7 @@ const (
 	PendingChangeDeactivate PendingChangeKind = "deactivate"
 	PendingChangeActivate   PendingChangeKind = "activate"
 	PendingChangeCopy       PendingChangeKind = "copy"
+	PendingChangeInsert     PendingChangeKind = "insert"
 )
 
 // PendingChange is the unified pending-change view used by web diff/count UI.

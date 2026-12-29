@@ -83,6 +83,17 @@ func TestDraftRecordRoundTrip(t *testing.T) {
 		assert.Equal(t, content, again)
 	})
 
+	t.Run("a move of an entry", func(t *testing.T) {
+		held := "# ze-held " + baseTestOwner + "^pending:interface/dummy insert-entry interface dummy b before a\n"
+		tree, meta, record, err := ParseDraft("# ze-draft\n"+held+draftTestBody, NewSetParser(schema))
+		require.NoError(t, err)
+		require.Len(t, record.Held, 1)
+		assert.Equal(t, StructuralOpInsertEntry, record.Held[0].Type)
+		again, err := SerializeDraft(tree, meta, record, schema)
+		require.NoError(t, err)
+		assert.Contains(t, again, held)
+	})
+
 	t.Run("no header is not nothing saved", func(t *testing.T) {
 		_, _, record, err := ParseDraft("# ze-draft\n"+draftTestBody, NewSetParser(schema))
 		require.NoError(t, err)

@@ -59,7 +59,8 @@ func (e *Editor) writeThroughSet(path []string, key, value, stored string) error
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
-	shown := e.shownEntries(append(slices.Clone(path), key))
+	leafPath := append(slices.Clone(path), key)
+	shown, made := e.shownEntries(leafPath), e.entryToMake(leafPath)
 
 	// Validate the path against the schema before mutating anything.
 	// Use a temporary tree to check walkOrCreateIn succeeds.
@@ -75,6 +76,10 @@ func (e *Editor) writeThroughSet(path []string, key, value, stored string) error
 	}
 
 	base, err := e.settingBase(path, key, "", shown, changeMeta, changeOps)
+	if err != nil {
+		return err
+	}
+	changeOps, err = e.recordBeforeCreation(guard, changeMeta, changeOps, made)
 	if err != nil {
 		return err
 	}
@@ -160,7 +165,7 @@ func (e *Editor) writeThroughCreate(path []string) error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
-	shown := e.shownEntries(path)
+	shown, made := e.shownEntries(path), e.entryToMake(append(slices.Clone(path), ""))
 
 	// Validate the path against the schema.
 	if _, walkErr := e.walkOrCreateIn(e.probeTree(), path); walkErr != nil {
@@ -178,6 +183,10 @@ func (e *Editor) writeThroughCreate(path []string) error {
 	}
 
 	base, err := e.changeBase(path, shown, changeMeta, changeOps)
+	if err != nil {
+		return err
+	}
+	changeOps, err = e.recordBeforeCreation(guard, changeMeta, changeOps, made)
 	if err != nil {
 		return err
 	}
@@ -347,7 +356,7 @@ func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKe
 	if err := e.validateRenameLiveConflict(guard, saved.meta, proposedOp.PendingChange(e.schema)); err != nil {
 		return err
 	}
-	changeOps, err = e.recordImplicitCreation(guard, changeMeta, changeOps, proposedOp)
+	changeOps, err = e.recordNamedCreations(guard, changeMeta, changeOps, proposedOp)
 	if err != nil {
 		return fmt.Errorf("rename source creation: %w", err)
 	}
@@ -451,7 +460,7 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 	if err != nil {
 		return err
 	}
-	changeOps, err = e.recordImplicitCreation(guard, changeMeta, changeOps, op)
+	changeOps, err = e.recordNamedCreations(guard, changeMeta, changeOps, op)
 	if err != nil {
 		return fmt.Errorf("copy source creation: %w", err)
 	}
@@ -915,6 +924,14 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 			if err := target.CopyListEntry(ops[i].ListName, ops[i].OldKey, ops[i].NewKey); err != nil {
 				return err
 			}
+		case config.StructuralOpInsertEntry:
+			target := walkPath(tree, schema, parentPath)
+			if target == nil {
+				return fmt.Errorf("path not found: %s", ops[i].ParentPath)
+			}
+			if err := target.InsertListEntry(ops[i].ListName, ops[i].OldKey, ops[i].Position, ops[i].NewKey); err != nil {
+				return err
+			}
 		case config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
 			config.StructuralOpDeactivatePath, config.StructuralOpActivatePath:
 			if err := applyToggleOp(tree, schema, ops[i]); err != nil {
@@ -941,6 +958,8 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 // a previously committed ancestor, which remains a strict refusal
 // (activationBaselines). typed is nil when the changes carry no marks, and in
 // the pre-scan, which the commit follows with its own run.
+// A move is no part of that order: once everything else ran, entryOrder gives
+// the lists that hold one their order.
 // Every operation is checked strictly. A draft and a view are computed by
 // rebuildDraft instead, which leaves out what does not fit.
 //
@@ -952,10 +971,22 @@ func (e *Editor) applyStructuralOpsAroundEntries(tree *config.Tree, ops []config
 	if err != nil {
 		return err
 	}
+	order, err := newEntryOrder(e.schema, tree, ops)
+	if err != nil {
+		return err
+	}
 	if err := e.applyPlanAroundEntries(tree, plan.ops, typed, applyEntries, check); err != nil {
 		return err
 	}
-	return e.positionCreatedEntries(tree, e.tree, plan.positions)
+	if err := e.positionCreatedEntries(tree, e.tree, order.outside(plan.positions)); err != nil {
+		return err
+	}
+	if err := e.placeMoved(tree, order); err != nil {
+		return err
+	}
+	return e.runWaitingMoves(tree, order, func(op *config.StructuralOp, err error) error {
+		return &unfitOperation{op: *op, cause: fmt.Errorf("apply structural ops: %w", err)}
+	})
 }
 
 // applyPlanAroundEntries runs the planned ops of applyStructuralOpsAroundEntries.
@@ -1173,7 +1204,8 @@ func applyMemberOp(tree *config.Tree, schema *config.Schema, op config.Structura
 		}
 		return target.ActivateMultiValue(op.ListName, op.NewKey)
 	case "", config.StructuralOpRename, config.StructuralOpDeleteEntry, config.StructuralOpDeleteContainer, config.StructuralOpDeleteList,
-		config.StructuralOpCreateEntry, config.StructuralOpCopyEntry, config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
+		config.StructuralOpCreateEntry, config.StructuralOpCopyEntry, config.StructuralOpInsertEntry,
+		config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
 		config.StructuralOpDeactivatePath, config.StructuralOpActivatePath:
 		return nil
 	default:
@@ -1234,6 +1266,8 @@ func applyStructuralOpsToMeta(meta *config.MetaTree, schema *config.Schema, ops 
 			// Creation and copy carry no leaf metadata: the structural op is
 			// the attributed change, retained in the per-user change file.
 			continue
+		case config.StructuralOpInsertEntry:
+			continue // The metadata tree holds no order.
 		case "":
 			return fmt.Errorf("unsupported structural op %q", ops[i].Type)
 		default:
@@ -1532,6 +1566,9 @@ func conflictPath(schema *config.Schema, a, b config.PendingChange) (string, err
 func pendingConflictValue(schema *config.Schema, change config.PendingChange) string {
 	if isEntryMove(change.Kind) {
 		return change.Summary(schema)
+	}
+	if change.Kind == config.PendingChangeInsert {
+		return change.Summary(schema) // Its value is a place, which is no value of a leaf.
 	}
 	path, err := config.ParseEditPath(change.Path)
 	if err != nil {

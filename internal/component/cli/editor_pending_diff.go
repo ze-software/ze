@@ -128,7 +128,7 @@ func (e *Editor) pendingReviewChanges(guard storage.WriteGuard, scope []string) 
 					return nil, err
 				}
 				change.Previous = getValueAtPath(committed, e.schema, original)
-			case config.PendingChangeRename, config.PendingChangeCopy, config.PendingChangeDeactivate, config.PendingChangeActivate:
+			case config.PendingChangeRename, config.PendingChangeCopy, config.PendingChangeInsert, config.PendingChangeDeactivate, config.PendingChangeActivate:
 			}
 		}
 		review = append(review, contract.PendingChange{
@@ -201,12 +201,24 @@ func (e *Editor) unchangedPlainListReorders(committed *config.Tree, ops []config
 }
 
 func isPlainListReorderChange(schema *config.Schema, change config.PendingChange, reordered []config.EditPath) (bool, error) {
+	if change.Kind == config.PendingChangeInsert {
+		// The order of a list that is not `ordered-by user` has no meaning.
+		path, err := config.ParseEditPath(change.Path)
+		if err != nil {
+			return false, err
+		}
+		entry, ok, err := config.WalkListEntryPath(schema, path)
+		if err != nil {
+			return false, err
+		}
+		return ok && !entry.Node.UserOrdered, nil
+	}
 	if len(reordered) == 0 {
 		return false, nil
 	}
 	switch change.Kind {
 	case config.PendingChangeDelete, config.PendingChangeSet:
-	case config.PendingChangeRename, config.PendingChangeDeactivate, config.PendingChangeActivate, config.PendingChangeCopy:
+	case config.PendingChangeRename, config.PendingChangeDeactivate, config.PendingChangeActivate, config.PendingChangeCopy, config.PendingChangeInsert:
 		return false, nil
 	default:
 		return false, nil
@@ -555,7 +567,7 @@ func (e *Editor) toggleBaselineActivation(committed *config.Tree, ops []config.S
 			if matched {
 				return desired, nil
 			}
-		case config.StructuralOpInsertMember:
+		case config.StructuralOpInsertMember, config.StructuralOpInsertEntry:
 		case "":
 			return toggleActivationUnknown, fmt.Errorf("unsupported structural op %q", op.Type)
 		default:
@@ -682,6 +694,8 @@ func RenderPendingChanges(schema *config.Schema, changes []contract.PendingChang
 				return "", err
 			}
 			b.Str("+ copy ").Str(change.OldPath).Str(" to ").Str(change.NewPath).Byte('\n')
+		case contract.PendingChangeInsert:
+			b.Str("~ insert ").Str(change.Path).Byte(' ').Str(change.Value).Byte('\n')
 		case contract.PendingChangeDelete:
 			b.Str("- ").Str(change.Path).Byte(' ')
 			if change.Member == "" {

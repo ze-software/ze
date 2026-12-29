@@ -97,6 +97,8 @@ func formatChangeEntry(b *textbuf.Buffer, change config.PendingChange) {
 		b.Str("  ~ rename ").Str(change.OldPath).Str(" to ").Str(change.NewPath).Byte('\n')
 	case config.PendingChangeCopy:
 		b.Str("  + copy ").Str(change.OldPath).Str(" to ").Str(change.NewPath).Byte('\n')
+	case config.PendingChangeInsert:
+		b.Str("  ~ insert ").Str(change.Path).Byte(' ').Str(change.Value).Byte('\n')
 	case config.PendingChangeDeactivate:
 		b.Str("  ~ deactivate ").Str(change.Path)
 		writeChangeMember(b, change.Member)

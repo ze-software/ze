@@ -89,6 +89,7 @@ Each is one line and one pending change:
 | `create-entry <entry path>` | creating an entry, or loading a new entry | `set <entry path>` |
 | `create-source <path>` | renaming or copying an entry that `set` alone created, or inserting a leaf-list member under a container or entry that does not exist yet | `set <path>` |
 | `copy-entry <parent> <list> <source> to <target>` | `copy` | `copy <source path> to <target path>` |
+| `insert-entry <parent> <list> <entry> before\|after <reference>` | `insert` of a list entry beside another | `insert <entry path> before\|after <reference>` |
 | `deactivate-leaf <parent> <leaf>` | `deactivate` on a leaf | `deactivate <path>` |
 | `activate-leaf <parent> <leaf>` | `activate` on a leaf | `activate <path>` |
 | `deactivate-path <path>` | `deactivate` on a container or list entry | `deactivate <path>` |
@@ -412,6 +413,44 @@ saving session makes takes its position from that session's candidate. The entri
 that other sessions made keep the position they had in the draft. The adjustment
 changes list order only: it neither copies payloads nor transfers metadata, and
 unrelated entries retain their relative order.
+
+A list that holds an `insert-entry` line is the exception. Its moved entries, and
+every entry that a creation or a copy makes in it, take their positions from the
+order source: a copy of the committed configuration on which the creations,
+deletions, renames, copies and moves run once, in the order they are listed and
+under the names typed. The candidate cannot give them, because it does not hold
+what another commit added to the list. Toggles and member operations change no
+order and are skipped, and so is an operation whose target is missing at its turn.
+The creation program holds no move. A copy of an entry has the lists below it in
+the order they had when it was made, so a list that holds a move there makes its
+copy one that holds a move too.
+
+For the order source to know every entry of the list, `insert` first gives each
+entry that only `set` made its `create-source` line, in the order the screen shows
+them. Once a list holds a move, the next creation, rename or copy in it does the
+same. A load runs the operations for that once for each list, not once for each
+entry it makes, until a deletion, a rename or a copy changes what it knows.
+
+An entry that settings alone made, such as one of a colleague who moved nothing,
+is not in the order source. In the draft and the view it stands behind the
+committed entries, and takes its place among the other new ones as in a list
+without a move: from the candidate for the saving session, and from the draft
+before the save for the others. A move whose entry or reference no operation made, because a colleague
+saved it as settings, waits for those settings, and every later move in that list
+waits with it. One that finds nothing even then is left out of the draft and the
+view, and stays pending. A save, the view, a resume, a discard and a commit all
+order a list this way.
+
+The mark of an `insert-entry` line says what the operator saw of the moved entry:
+the digest when the committed text held it, `^pending:` when only a colleague's
+pending change made it, and nothing when the session made it. The place of the
+reference is not compared, so the line has no mark for it.
+
+A move that no longer fits stops the commit with the error of the replay. Until
+the questions about a move are built, a commit does not ask when another commit
+moved the same entry: the place of the last commit wins.
+<!-- source: internal/component/cli/editor_insert_entry.go -- writeThroughInsertEntry, newEntryOrder, copied, placeMoved, placeUnrecorded, moveBase -->
+<!-- source: internal/component/cli/editor_list_creations.go -- recordListCreations, producedEntries -->
 <!-- source: internal/component/cli/editor_create_entry.go -- positionCreatedEntries -->
 <!-- source: internal/component/config/tree.go -- RepositionListEntries -->
 
@@ -613,6 +652,7 @@ slash and without a key, so a rename of the entry leaves it right:
 |------|-------|
 | `delete-entry`, `delete-container`, `delete-list` | the digest |
 | `create-entry`, `create-source`, `insert-member` | either mark |
+| `insert-entry` | either mark, judged for the moved entry alone |
 | `set`, `nop`, `delete`, `replace-members` | either mark |
 | every other line | none |
 

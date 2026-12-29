@@ -42,6 +42,8 @@ const (
 	ChangeFileDeleteListToken = "delete-list"
 	// ChangeFileCopyEntryToken identifies a list-entry copy structural op line.
 	ChangeFileCopyEntryToken = "copy-entry"
+	// ChangeFileInsertEntryToken identifies a list-entry move structural op line.
+	ChangeFileInsertEntryToken = "insert-entry"
 	// ChangeFileDeactivateLeafToken identifies a leaf deactivation op line.
 	ChangeFileDeactivateLeafToken = "deactivate-leaf"
 	// ChangeFileActivateLeafToken identifies a leaf activation op line.
@@ -80,6 +82,9 @@ const (
 	// StructuralOpCopyEntry clones a keyed list entry under a new key. One op,
 	// not synthetic set entries, so the operator's intent stays one change.
 	StructuralOpCopyEntry StructuralOpType = ChangeFileCopyEntryToken
+	// StructuralOpInsertEntry moves a list entry directly before or after another
+	// entry of its list. It makes no entry and removes none.
+	StructuralOpInsertEntry StructuralOpType = ChangeFileInsertEntryToken
 	// StructuralOpDeactivateLeaf marks a leaf inactive; ListName is the leaf.
 	StructuralOpDeactivateLeaf StructuralOpType = ChangeFileDeactivateLeafToken
 	// StructuralOpActivateLeaf clears a leaf's inactive marker; ListName is the leaf.
@@ -103,12 +108,15 @@ const (
 	PendingChangeDeactivate PendingChangeKind = "deactivate"
 	PendingChangeActivate   PendingChangeKind = "activate"
 	PendingChangeCopy       PendingChangeKind = "copy"
+	PendingChangeInsert     PendingChangeKind = "insert"
 )
 
 // PendingChange is the unified pending-change view used by session diff/count code.
 // Producers MUST encode Path, OldPath and NewPath with FormatEditPath's quote
 // codec. Consumers MUST use ParseEditPath to recover their token boundaries.
 // Leaf changes use Path/Previous/Value. Renames and copies use OldPath/NewPath.
+// An insert has the moved entry in Path, and in Value the place it goes to as
+// the operator types it: `before` or `after` and the address of the reference.
 // Member is set for leaf-list member operations (add when Value non-empty,
 // remove when Value empty); members of the same leaf-list are independent
 // changes, not contested values.
@@ -131,7 +139,9 @@ type PendingChange struct {
 // delete-entry and delete-container use ListName/OldKey; the leaf and path
 // toggles use ListName as the last path element; the leaf-list member ops use
 // ListName (leaf name) and NewKey (member), with insert-member also using
-// Position and OldKey (the before/after reference member).
+// Position and OldKey (the before/after reference member); insert-entry uses
+// ListName, OldKey (the moved entry), Position (before or after) and NewKey (the
+// reference entry).
 type StructuralOp struct {
 	Type       StructuralOpType
 	User       string
@@ -147,8 +157,9 @@ type StructuralOp struct {
 	// container or entry that holds it. It has its own word on the line
 	// (ChangeFileCreateSourceToken) and is the same change to every other reader.
 	Implied bool
-	// Base says what the operation was typed against. Only a deletion, a creation
-	// and an inserted member have one (takesBase); on any other it is not written.
+	// Base says what the operation was typed against. Only a deletion, a creation,
+	// an inserted member and a moved entry have one (takesBase); on any other it
+	// is not written.
 	Base ChangeBase
 }
 
@@ -166,7 +177,7 @@ func (op StructuralOp) isMemberOp() bool {
 	case StructuralOpInsertMember, StructuralOpDeactivateMember, StructuralOpActivateMember:
 		return true
 	case StructuralOpRename, StructuralOpDeleteEntry, StructuralOpDeleteContainer, StructuralOpDeleteList,
-		StructuralOpCopyEntry, StructuralOpDeactivateLeaf, StructuralOpActivateLeaf,
+		StructuralOpCopyEntry, StructuralOpInsertEntry, StructuralOpDeactivateLeaf, StructuralOpActivateLeaf,
 		StructuralOpDeactivatePath, StructuralOpActivatePath:
 		return false
 	}
@@ -193,7 +204,9 @@ func (op StructuralOp) SourcePath(schema *Schema) string {
 	return op.targetPath(schema, key)
 }
 
-// DestinationPath returns the full YANG path to the renamed list entry.
+// DestinationPath returns the full YANG path to the renamed or copied list
+// entry. Every other operation leaves its entry where it is, a move included:
+// the order of a list is in no path.
 func (op StructuralOp) DestinationPath(schema *Schema) string {
 	if op.Type == StructuralOpRename || op.Type == StructuralOpCopyEntry || op.Type == "" {
 		return op.targetPath(schema, op.NewKey)
@@ -232,6 +245,15 @@ func (op StructuralOp) targetPath(schema *Schema, key string) string {
 	}
 	b.Str(QuoteIfNeeded(key))
 	return b.String()
+}
+
+// placeText answers where an insert-entry puts its entry, as the operator types
+// it: the position and the address of the reference in the list.
+func (op StructuralOp) placeText(schema *Schema) string {
+	list := StructuralOp{Type: StructuralOpDeleteList, ParentPath: op.ParentPath, ListName: op.ListName}
+	reference := strings.TrimPrefix(op.targetPath(schema, op.NewKey), list.SourcePath(schema)+" ")
+	var b textbuf.Buffer
+	return b.Str(op.Position).Byte(' ').Str(reference).String()
 }
 
 // PendingChange converts the structural op into the unified pending-change form.
@@ -288,6 +310,14 @@ func (op StructuralOp) PendingChange(schema *Schema) PendingChange {
 			OldPath:   op.SourcePath(schema),
 			NewPath:   op.DestinationPath(schema),
 		}
+	case StructuralOpInsertEntry:
+		return PendingChange{
+			User:      op.User,
+			SessionID: op.SessionKey(),
+			Kind:      PendingChangeInsert,
+			Path:      op.SourcePath(schema),
+			Value:     op.placeText(schema),
+		}
 	case StructuralOpDeactivateLeaf, StructuralOpDeactivatePath:
 		return PendingChange{
 			User:      op.User,
@@ -321,7 +351,7 @@ func (pc PendingChange) ConflictPaths() []string {
 	switch pc.Kind {
 	case PendingChangeRename, PendingChangeCopy:
 		return []string{pc.OldPath, pc.NewPath}
-	case "", PendingChangeSet, PendingChangeDelete, PendingChangeDeactivate, PendingChangeActivate:
+	case "", PendingChangeSet, PendingChangeDelete, PendingChangeDeactivate, PendingChangeActivate, PendingChangeInsert:
 	default:
 		panic("BUG: invalid pending change kind")
 	}
@@ -351,6 +381,9 @@ func (pc PendingChange) Summary(schema *Schema) string {
 		return tb.Str("rename ").Str(pc.OldPath).Str(" to ").Str(pc.NewPath).String()
 	case PendingChangeCopy:
 		return tb.Str("copy ").Str(pc.OldPath).Str(" to ").Str(pc.NewPath).String()
+	case PendingChangeInsert:
+		// Value holds a position and a key, which are no leaf value to mask.
+		return tb.Str("insert ").Str(pc.Path).Byte(' ').Str(pc.Value).String()
 	case PendingChangeDeactivate, PendingChangeActivate:
 		tb.Str(string(pc.Kind)).Byte(' ').Str(pc.Path)
 		if pc.Member == "" {
@@ -775,6 +808,9 @@ func parseStructuralOp(lineNum int, entry MetaEntry, cmdLine string) (Structural
 	case ChangeFileCopyEntryToken:
 		op, err := parseKeyMoveLine(lineNum, entry, cmdLine, StructuralOpCopyEntry)
 		return op, err, true
+	case ChangeFileInsertEntryToken:
+		op, err := parseInsertEntryLine(lineNum, entry, cmdLine)
+		return op, err, true
 	case ChangeFileDeactivateLeafToken:
 		op, err := parseToggleLine(lineNum, entry, cmdLine, StructuralOpDeactivateLeaf)
 		return op, err, true
@@ -804,6 +840,8 @@ func formatStructuralLine(op StructuralOp) string {
 		return formatDeleteListLine(op)
 	case StructuralOpInsertMember:
 		return formatInsertMemberLine(op)
+	case StructuralOpInsertEntry:
+		return formatInsertEntryLine(op)
 	case StructuralOpDeactivateMember, StructuralOpActivateMember:
 		return formatMemberToggleLine(op)
 	case StructuralOpDeactivateLeaf, StructuralOpActivateLeaf, StructuralOpDeactivatePath, StructuralOpActivatePath:
@@ -853,6 +891,57 @@ func parseInsertMemberLine(lineNum int, entry MetaEntry, cmdLine string) (Struct
 	op.ListName = rest[len(rest)-2]
 	op.ParentPath = rest[:len(rest)-2]
 	return op, nil
+}
+
+// parseInsertEntryLine parses a list entry move op line.
+// Form: insert-entry <parent-path...> <list> <entry> before|after <reference>
+// Each key is one token, quoted when it holds spaces. The position is read at
+// its fixed place, second to last, so an entry named `before` reads back exact.
+func parseInsertEntryLine(lineNum int, entry MetaEntry, cmdLine string) (StructuralOp, error) {
+	tokens, err := ParseEditPath(cmdLine)
+	if err != nil {
+		return StructuralOp{}, fmt.Errorf("line %d: %s: %w", lineNum, ChangeFileInsertEntryToken, err)
+	}
+	if entry.User == "" {
+		return StructuralOp{}, fmt.Errorf("line %d: %s requires #user metadata", lineNum, ChangeFileInsertEntryToken)
+	}
+	if len(tokens) < 5 {
+		return StructuralOp{}, fmt.Errorf("line %d: %s requires <list> <entry> before|after <reference>", lineNum, ChangeFileInsertEntryToken)
+	}
+	reference, position := tokens[len(tokens)-1], tokens[len(tokens)-2]
+	if position != InsertBefore && position != InsertAfter {
+		return StructuralOp{}, fmt.Errorf("line %d: %s must end with 'before <reference>' or 'after <reference>'", lineNum, ChangeFileInsertEntryToken)
+	}
+	return StructuralOp{
+		Type:       StructuralOpInsertEntry,
+		User:       entry.User,
+		Source:     entry.Source,
+		Time:       entry.Time,
+		ParentPath: tokens[1 : len(tokens)-4],
+		ListName:   tokens[len(tokens)-4],
+		OldKey:     tokens[len(tokens)-3],
+		NewKey:     reference,
+		Position:   position,
+	}, nil
+}
+
+func formatInsertEntryLine(op StructuralOp) string {
+	var b textbuf.Buffer
+	writeOperationPrefix(&b, op)
+	b.Str(ChangeFileInsertEntryToken)
+	b.Byte(' ')
+	if len(op.ParentPath) != 0 {
+		writeListAddress(&b, op.ParentPath)
+		b.Byte(' ')
+	}
+	b.Str(QuoteIfNeeded(op.ListName))
+	b.Byte(' ')
+	b.Str(QuoteIfNeeded(op.OldKey))
+	b.Byte(' ')
+	b.Str(op.Position)
+	b.Byte(' ')
+	b.Str(QuoteIfNeeded(op.NewKey))
+	return b.String()
 }
 
 // parseMemberToggleLine parses a deactivate-member or activate-member op line.

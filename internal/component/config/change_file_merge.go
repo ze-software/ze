@@ -108,7 +108,8 @@ func namesEntryOf(op, rename StructuralOp) bool {
 }
 
 // namedPaths answers the token paths the operation is about: both entries of a
-// rename or a copy, and one path for every other operation. The key of an entry
+// rename or a copy, the moved entry and its reference, and one path for every
+// other operation. The key of an entry
 // that the operation itself names is one token, as its line holds it.
 func (op StructuralOp) namedPaths() [][]string {
 	path := func(last ...string) []string {
@@ -117,7 +118,7 @@ func (op StructuralOp) namedPaths() [][]string {
 	// Every other operation names its path with ParentPath and ListName alone.
 	//exhaustive:ignore
 	switch op.Type {
-	case "", StructuralOpRename, StructuralOpCopyEntry:
+	case "", StructuralOpRename, StructuralOpCopyEntry, StructuralOpInsertEntry:
 		return [][]string{path(op.OldKey), path(op.NewKey)}
 	case StructuralOpDeleteEntry:
 		return [][]string{path(op.OldKey)}

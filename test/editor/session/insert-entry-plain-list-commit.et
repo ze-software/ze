@@ -1,0 +1,44 @@
+# Test: a session moves a peer ahead of another and commits
+# VALIDATES: spec-config-list-entry-insert AC-4: the order of peers has no
+#            meaning, so the comparison is empty, and the committed file and the
+#            editor opened after it still hold the new order
+# PREVENTS: a move that is accepted and never committed because nothing differs
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+  peer zulu { connection { remote { ip 192.0.2.1; } local { ip auto; } } session { asn { remote 65001; } } }
+  peer alpha { connection { remote { ip 192.0.2.2; } local { ip auto; } } session { asn { remote 65002; } } }
+  peer mike { connection { remote { ip 192.0.2.3; } local { ip auto; } } session { asn { remote 65003; } } }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=insert bgp peer mike before zulu
+input=enter
+expect=error:none
+expect=status:contains=Moved peer mike before zulu
+expect=dirty:true
+expect=key:path=file/active/test.conf.change.thomas:contains=insert-entry bgp peer mike before zulu
+
+input=type:text=show | compare
+input=enter
+expect=error:none
+expect=viewport:not-contains=192.0.2.3
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=Session committed
+expect=dirty:false
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+restart=editor
+input=type:text=show bgp
+input=enter
+expect=error:none
+expect=viewport:pattern=(?ms)peer mike \{.*peer zulu \{.*peer alpha \{

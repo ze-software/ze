@@ -967,8 +967,7 @@ the candidate unchanged.
 
 ### Moving a list entry
 
-In file mode (`ze config edit -f <file>`), `insert` also moves a list entry
-before or after another entry of the same list:
+`insert` also moves a list entry before or after another entry of the same list:
 
 ```
 insert bgp peer mike before zulu
@@ -988,9 +987,16 @@ chain, `show | compare` shows the change. In any other list the order has no
 meaning: `show` prints the new order and `show | compare` stays empty.
 
 The SSH editor, the web terminal and `ze config edit` on a stored
-configuration edit in a session, and a session does not record a move yet.
-`insert` refuses the move there, and the `fix:` line of that refusal shows the
-list in the order it keeps.
+configuration edit in a session. There a move is one pending change: `save` keeps
+it in the shared draft, `commit` writes the new order, and `discard` of the
+entry's path drops it. When you made entries of that list in the session with
+`set`, each is listed once more as a pending change, because the move needs them
+in their order. Inside an entry, `insert before <entry>` moves the entry you are
+in.
+
+A commit stops when the entry you moved, or the one you placed it beside, is no
+longer in the configuration. It does not ask yet when another commit moved the
+same entry: your place for it is the one written.
 <!-- source: internal/component/cli/model_commands_insert.go -- Model.cmdInsertEntry -->
 <!-- source: internal/component/cli/model_commands_insert_path.go -- Model.insertPathRefusal -->
 <!-- source: internal/component/cli/editor_commands.go -- Editor.InsertListEntry -->

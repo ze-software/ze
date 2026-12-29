@@ -432,6 +432,8 @@ Ze supports two kinds of chains, mirroring Linux `nftables`:
 - **Base chains** declare `type`, `hook`, `policy` (`accept` or `drop`), and an optional `priority` (defaults to `0`). The kernel registers a base chain directly at the named Netfilter hook, so packets enter it automatically as they traverse the network stack. If a packet reaches the end of a base chain without matching a terminal verdict, the chain's `policy` decides its fate.
 - **Regular chains** omit `type`, `hook`, `priority`, and `policy`. The kernel never delivers packets to a regular chain on its own. Another chain in the same table must invoke it with `jump` (if no term decides the packet, evaluation returns to the next term in the caller) or `goto` (evaluation does not return to the caller).
 
+The terms of a chain run from the first to the last. To put a term in another place, use `insert` in the configuration editor: `insert firewall table wan chain input term allow-ssh before drop-all`. It works in file mode and in a session, where the new order takes effect at `commit`. [Moving a list entry](config-editor.md#moving-a-list-entry) describes the command.
+
 #### Netfilter hooks
 
 Netfilter hooks are fixed interception points built into the Linux networking stack. Every packet passing through the kernel triggers the hooks along its path in order, and at each hook the kernel runs every attached base chain for the packet's protocol family.
@@ -2488,9 +2490,9 @@ ACL list until the firewall apply releases them.
 
 Two cases are outside this guarantee:
 
-- **External VPP links already up (`vpp external true`):** A link that is
-  already admin up when Ze connects to an external VPP stays up and is filtered
-  from the first firewall apply onward.
+- **VPP links already up on connect:** A link that is already admin up when Ze
+  connects to a running VPP (for example, one still running across a Ze
+  restart) stays up and is filtered from the first firewall apply onward.
 - **Firewall plugin restart (`ze request plugin restart firewall`):** Stopping
   and restarting the firewall plugin flushes Ze's rules and puts them back.
   Links that are already up stay up without rules between the flush and the
@@ -2892,9 +2894,10 @@ fail only when the configuration is applied:
   that Ze creates are exact.
 - An interface is in a VPP bridge or cross-connect, where the terms see its packets and
   the limits do not. Take it out, or delete the limits.
-- VPP does NAT44 on an interface although no table has a chain of type `nat`. An
-  external VPP keeps the NAT of an earlier configuration. `vppctl nat44 plugin disable`
-  removes it, and ends every NAT44 translation of that VPP.
+- VPP does NAT44 on an interface although no table has a chain of type `nat`. A
+  VPP that kept running from an earlier configuration retains its NAT state.
+  `vppctl nat44 plugin disable` removes it, and ends every NAT44 translation of
+  that VPP.
 - A traffic control class with a match uses the same interface, because VPP has
   one place for both. The error names the interface.
 - An interface has no room for the ACLs, as described above.

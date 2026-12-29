@@ -604,9 +604,53 @@ type loadStage struct {
 	committedRead bool
 	committed     *config.Tree
 	committedErr  error
+
+	// lists holds what recordListCreations found out about each list that holds
+	// a move, by the address of the list. It stands while the steps only add
+	// operations that make something.
+	lists map[string]*listRecords
 }
 
 var _ storage.WriteGuard = (*loadStage)(nil)
+
+// keepRecords keeps known, about the list at address, for the later steps. ops are
+// the operations it was judged by, with the creation records it asked for.
+func (s *loadStage) keepRecords(address string, known *listRecords, ops []config.StructuralOp) {
+	if s.lists == nil {
+		s.lists = make(map[string]*listRecords)
+	}
+	s.lists[address], s.ops = known, ops
+}
+
+// onlyMakes reports whether after is before with operations added behind it, none
+// of which removes, renames, copies or moves an entry. One look at the last
+// operation of before is enough: a step that drops one shifts it.
+func onlyMakes(before, after []config.StructuralOp) bool {
+	if len(after) < len(before) {
+		return false
+	}
+	if last := len(before) - 1; last >= 0 {
+		was, is := &before[last], &after[last]
+		if was.Type != is.Type {
+			return false
+		}
+		if was.ListName != is.ListName {
+			return false
+		}
+		if was.OldKey != is.OldKey {
+			return false
+		}
+		if was.NewKey != is.NewKey {
+			return false
+		}
+		if !slices.Equal(was.ParentPath, is.ParentPath) {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(after[len(before):], func(op config.StructuralOp) bool {
+		return deletesNode(op) || movesEntry(op) || isMove(op)
+	})
+}
 
 // changeFile answers the staged change file, reading and parsing it on the
 // first call. A change path other than the session's own is refused: a load
@@ -629,6 +673,9 @@ func (s *loadStage) changeFile(e *Editor, changePath string) (*config.Tree, *con
 func (s *loadStage) record(changePath string, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) error {
 	if changePath != s.changePath {
 		return fmt.Errorf("change file %s: %w", changePath, errLoadStage)
+	}
+	if !onlyMakes(s.ops, ops) {
+		s.lists = nil
 	}
 	s.tree, s.meta, s.ops, s.written = tree, meta, ops, true
 	return nil

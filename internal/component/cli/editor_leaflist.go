@@ -34,7 +34,8 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
-	shown := e.shownEntries(append(slices.Clone(path), key))
+	leafPath := append(slices.Clone(path), key)
+	shown, made := e.shownEntries(leafPath), e.entryToMake(leafPath)
 
 	// Validate the path against the schema before mutating anything.
 	if _, walkErr := e.walkOrCreateIn(e.probeTree(), path); walkErr != nil {
@@ -48,6 +49,10 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 	}
 
 	base, err := e.settingBase(path, key, member, shown, changeMeta, changeOps)
+	if err != nil {
+		return err
+	}
+	changeOps, err = e.recordBeforeCreation(guard, changeMeta, changeOps, made)
 	if err != nil {
 		return err
 	}
@@ -296,7 +301,7 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 			return err
 		}
 	case "", config.StructuralOpRename, config.StructuralOpDeleteEntry, config.StructuralOpDeleteContainer, config.StructuralOpDeleteList,
-		config.StructuralOpCreateEntry, config.StructuralOpCopyEntry, config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
+		config.StructuralOpCreateEntry, config.StructuralOpCopyEntry, config.StructuralOpInsertEntry, config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
 		config.StructuralOpDeactivatePath, config.StructuralOpActivatePath:
 		return fmt.Errorf("unsupported member op %q", opType)
 	default:
@@ -319,6 +324,10 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 	}
 	if createdParent {
 		parentBase, err := e.changeBase(path, shown, changeMeta, changeOps)
+		if err != nil {
+			return err
+		}
+		changeOps, err = e.recordBeforeCreation(guard, changeMeta, changeOps, e.entryToMake(append(slices.Clone(path), leafListName)))
 		if err != nil {
 			return err
 		}

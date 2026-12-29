@@ -30,6 +30,9 @@ func (c *completion) completeInsertPath(tokens, contextPath []string, endsWithSp
 		typed, prefix = tokens[:len(tokens)-1], tokens[len(tokens)-1]
 	}
 
+	if listPath, address, inside := c.insertInsideEntry(contextPath, typed); inside {
+		return c.insertEntryCompletions(listPath, address, typed, prefix)
+	}
 	path := slices.Clone(contextPath)
 	for len(typed) > 0 {
 		if c.isLeafList(path) {
@@ -58,6 +61,40 @@ func (c *completion) completeInsertPath(tokens, contextPath []string, endsWithSp
 		return c.insertEntryKeys(path, nil, prefix)
 	}
 	return c.insertPathWords(path, prefix)
+}
+
+// insertInsideEntry splits contextPath into its list and the address of the entry
+// it ends at. inside reports that typed goes on with the place of that entry:
+// nothing is typed yet, or a position word that is no child of the entry.
+func (c *completion) insertInsideEntry(contextPath, typed []string) (listPath, address []string, inside bool) {
+	schema, err := c.valueSchema()
+	// refuse-by-default: guards completeInsertPath -- without the schema the position is no known entry, and insertPathWords then offers nothing
+	if err != nil {
+		return nil, nil, false
+	}
+	entry, ok, err := config.WalkListEntryPath(schema, contextPath)
+	// refuse-by-default: guards completeInsertPath -- a position that names no entry has none to move, so the words are completed as a path
+	if err != nil {
+		return nil, nil, false
+	}
+	// refuse-by-default: guards completeInsertPath -- the position is no entry, so there is none to move and the words are completed as a path
+	if !ok {
+		return nil, nil, false
+	}
+	if entry.End != len(contextPath) {
+		return nil, nil, false
+	}
+	at := len(entry.ParentPath) + 1
+	if len(typed) == 0 {
+		return contextPath[:at], contextPath[at:], true
+	}
+	if !isInsertSide(typed[0]) {
+		return nil, nil, false
+	}
+	if effectiveChild(c.getEntry(contextPath[:at]), typed[0]) != nil {
+		return nil, nil, false
+	}
+	return contextPath[:at], contextPath[at:], true
 }
 
 // insertPathWords completes the word behind path: a child that insertTargets

@@ -1,0 +1,57 @@
+# Test: a session moves a firewall term ahead of another and commits
+# VALIDATES: spec-config-list-entry-insert user story 1, AC-3: the change file
+#            records the move, and the committed file holds the new order
+# PREVENTS: a session that shows a move and commits the old order
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+firewall {
+  table wan {
+    family inet
+    chain input {
+      type filter
+      hook input
+      priority 0
+      policy accept
+      term a { then { jump done; } }
+      term b { then { jump done; } }
+      term c { then { jump done; } }
+    }
+    chain done {
+      term finish { then { accept; } }
+    }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=insert firewall table wan chain input term c before a
+input=enter
+expect=error:none
+expect=status:contains=Moved term c before a
+expect=dirty:true
+expect=key:path=file/active/test.conf.change.thomas:contains=insert-entry firewall table wan chain input term c before a
+
+# The order of terms has a meaning, so the comparison shows the moved one.
+input=type:text=show | compare
+input=enter
+expect=error:none
+expect=viewport:contains=term c
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+restart=editor
+input=type:text=show firewall
+input=enter
+expect=error:none
+expect=viewport:pattern=(?ms)term c \{.*term a \{.*term b \{

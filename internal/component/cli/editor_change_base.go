@@ -130,6 +130,24 @@ func (e *Editor) changeBase(path []string, shown int, unsaved *config.MetaTree, 
 	if err != nil {
 		return config.ChangeBase{}, err
 	}
+	for i, end := range slices.Backward(ends) {
+		// The entries around a committed one are committed too.
+		base, err := e.entryBase(&opened, canonical[:end], i < shown, unsaved, ops)
+		if err != nil {
+			return config.ChangeBase{}, err
+		}
+		if !base.IsZero() {
+			return base, nil
+		}
+	}
+	return config.ChangeBase{}, nil
+}
+
+// entryBase answers what the one entry at the canonical address entry says about
+// a change typed in it or on it, by the rules of changeBase, and nothing when
+// this session makes the entry. shown says that the view showed the entry, and
+// can hold changes of other sessions.
+func (e *Editor) entryBase(opened *openedConfig, entry []string, shown bool, unsaved *config.MetaTree, ops []config.StructuralOp) (config.ChangeBase, error) {
 	// The commit replays this session's renames only, so a name that another
 	// session of the account gave is not one of this session's.
 	var renames []config.StructuralOp
@@ -138,41 +156,38 @@ func (e *Editor) changeBase(path []string, shown int, unsaved *config.MetaTree, 
 			renames = append(renames, ops[i])
 		}
 	}
-	for i, end := range slices.Backward(ends) {
-		entry := canonical[:end]
-		committed, err := committedPathOf(e.schema, renames, entry)
-		if err != nil {
-			return config.ChangeBase{}, err
-		}
-		if walkPath(opened.tree, e.schema, committed) != nil {
-			return config.BaseOnText(opened.digest), nil // The entries around it are committed too.
-		}
-		if i >= shown {
-			continue // The view had no such entry: this change makes it.
-		}
-		mine := changeMaker{session: e.session.ID, metas: []*config.MetaTree{e.meta, unsaved}, ops: ops}
-		own, err := e.sessionMakes(entry, opened.tree, &mine)
-		if err != nil {
-			return config.ChangeBase{}, err
-		}
-		if own {
-			continue
-		}
-		touched, err := e.touchedInView(entry, committed, unsaved, ops)
-		if err != nil {
-			return config.ChangeBase{}, err
-		}
-		if touched {
-			return config.BaseOnPending(e.schema, entry)
-		}
+	committed, err := committedPathOf(e.schema, renames, entry)
+	if err != nil {
+		return config.ChangeBase{}, err
 	}
-	return config.ChangeBase{}, nil
+	if walkPath(opened.tree, e.schema, committed) != nil {
+		return config.BaseOnText(opened.digest), nil
+	}
+	if !shown {
+		return config.ChangeBase{}, nil // The view had no such entry: this change makes it.
+	}
+	mine := changeMaker{session: e.session.ID, metas: []*config.MetaTree{e.meta, unsaved}, ops: ops}
+	own, err := e.sessionMakes(entry, opened.tree, &mine)
+	if err != nil {
+		return config.ChangeBase{}, err
+	}
+	if own {
+		return config.ChangeBase{}, nil
+	}
+	touched, err := e.touchedInView(entry, committed, unsaved, ops)
+	if err != nil {
+		return config.ChangeBase{}, err
+	}
+	if !touched {
+		return config.ChangeBase{}, nil
+	}
+	return config.BaseOnPending(e.schema, entry)
 }
 
 // touchedInView reports whether a pending change of any session that is behind the
 // view, or in the change file of this one, sets or creates something in entry, or
-// moves it. before is its name without the renames of this session, which is the
-// one that others use. A deletion leaves nothing, and nobody asked for an implied
+// renames it. before is its name without the renames of this session, which is the
+// one that others use. A deletion leaves nothing, a move only orders the list, and nobody asked for an implied
 // creation.
 func (e *Editor) touchedInView(entry, before []string, unsaved *config.MetaTree, ops []config.StructuralOp) (bool, error) {
 	entries := allSessionEntries(e.schema, e.meta)
@@ -184,6 +199,9 @@ func (e *Editor) touchedInView(entry, before []string, unsaved *config.MetaTree,
 	for _, change := range e.changesFrom(entries, asked) {
 		if change.Kind == config.PendingChangeDelete {
 			continue
+		}
+		if change.Kind == config.PendingChangeInsert {
+			continue // A move puts nothing in the entry.
 		}
 		for _, path := range change.ConflictPaths() {
 			for _, name := range names {
@@ -364,8 +382,9 @@ func (e *Editor) sessionMakes(entry []string, opened *config.Tree, by *changeMak
 			}
 		case "", config.StructuralOpDeactivateMember, config.StructuralOpActivateMember,
 			config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
-			config.StructuralOpDeactivatePath, config.StructuralOpActivatePath:
-			// A toggle makes no entry.
+			config.StructuralOpDeactivatePath, config.StructuralOpActivatePath,
+			config.StructuralOpInsertEntry:
+			// A toggle and a move make no entry.
 		}
 	}
 	if !moved {

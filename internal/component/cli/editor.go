@@ -1462,6 +1462,10 @@ func pendingChangeKey(change config.PendingChange) string {
 			// member in the key, a second member would dedupe into the first.
 			tb.Byte('|').Str(change.Member)
 		}
+		if change.Kind == config.PendingChangeInsert {
+			// Two moves of one entry are two changes.
+			tb.Byte('|').Str(change.Value)
+		}
 		return tb.String()
 	}
 }

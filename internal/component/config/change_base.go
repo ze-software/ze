@@ -198,14 +198,14 @@ func isSettingVerb(verb string) bool {
 }
 
 // takesBase reports whether a line of the op can hold base: a deletion takes a
-// digest, a creation and an inserted member take either form, and every other
-// operation takes none. The reader and the writer both ask it.
+// digest, a creation, an inserted member and a moved entry take either form, and
+// every other operation takes none. The reader and the writer both ask it.
 func (op StructuralOp) takesBase(base ChangeBase) bool {
 	switch op.Type {
 	case StructuralOpDeleteEntry, StructuralOpDeleteContainer, StructuralOpDeleteList:
 		_, onText := base.Text()
 		return onText
-	case StructuralOpCreateEntry, StructuralOpInsertMember:
+	case StructuralOpCreateEntry, StructuralOpInsertMember, StructuralOpInsertEntry:
 		return !base.IsZero()
 	case "", StructuralOpRename, StructuralOpCopyEntry,
 		StructuralOpDeactivateMember, StructuralOpActivateMember,
@@ -216,13 +216,21 @@ func (op StructuralOp) takesBase(base ChangeBase) bool {
 	return false
 }
 
-// refuseOperationBase judges the base of an operation line.
+// refuseOperationBase judges the base of an operation line. A move is about an
+// entry that was there when it was typed, so its path enters that entry too.
 func refuseOperationBase(schema *Schema, entry MetaEntry, op StructuralOp) error {
 	if entry.Base.IsZero() {
 		return nil
 	}
 	if !op.takesBase(entry.Base) {
 		return errBasePlace
+	}
+	if op.Type == StructuralOpInsertEntry {
+		path, err := ParseEditPath(op.SourcePath(schema))
+		if err != nil {
+			return err
+		}
+		return refuseMisplacedBase(schema, entry, path)
 	}
 	return refuseMisplacedBase(schema, entry, append(slices.Clone(op.ParentPath), op.ListName))
 }

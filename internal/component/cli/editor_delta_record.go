@@ -373,7 +373,7 @@ func (e *Editor) deltaMemberOp(path []string, opType config.StructuralOpType, le
 			return err
 		}
 	case "", config.StructuralOpRename, config.StructuralOpDeleteEntry, config.StructuralOpDeleteContainer, config.StructuralOpDeleteList,
-		config.StructuralOpCreateEntry, config.StructuralOpCopyEntry, config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
+		config.StructuralOpCreateEntry, config.StructuralOpCopyEntry, config.StructuralOpInsertEntry, config.StructuralOpDeactivateLeaf, config.StructuralOpActivateLeaf,
 		config.StructuralOpDeactivatePath, config.StructuralOpActivatePath:
 		return fmt.Errorf("unsupported member op %q", opType)
 	default:

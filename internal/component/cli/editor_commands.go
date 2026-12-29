@@ -1229,15 +1229,16 @@ func (e *Editor) CopyListEntry(parentPath []string, listName, srcKey string, dst
 // is config.InsertBefore or config.InsertAfter. Only the order of the list
 // changes.
 //
-// A session and a delta editor rebuild the configuration from what they
-// recorded, and neither records a move, so both refuse it before anything
-// changes: a move held in the tree alone would be lost at the commit.
+// A session records the move (writeThroughInsertEntry). A delta editor rebuilds
+// the configuration from what it recorded and does not record a move, so it
+// refuses one before anything changes: held in the tree alone, the move would be
+// lost at the commit.
 func (e *Editor) InsertListEntry(parentPath []string, listName, key, position, ref string) error {
 	if e.session != nil {
-		return insertNotRecorded("an editing session", parentPath, listName)
+		return e.writeThroughInsertEntry(parentPath, listName, key, position, ref)
 	}
 	if e.deltaTracking {
-		return insertNotRecorded("this editor", parentPath, listName)
+		return insertNotRecorded(parentPath, listName)
 	}
 	target := e.tree
 	if len(parentPath) > 0 {
@@ -1253,14 +1254,14 @@ func (e *Editor) InsertListEntry(parentPath []string, listName, key, position, r
 	return nil
 }
 
-// insertNotRecorded refuses a list entry move where, the kind of editor that
-// commits what it recorded, cannot record it. No line does the move there, so
+// insertNotRecorded refuses a list entry move in an editor that commits what it
+// recorded and cannot record a move. No line does the move there, so
 // the fix changes nothing: it shows the order the list keeps. It is written
 // behind `top` because the editor does not know the operator's position.
-func insertNotRecorded(where string, parentPath []string, listName string) error {
+func insertNotRecorded(parentPath []string, listName string) error {
 	fix := FixCommand{Verb: cmdShow, Args: slices.Concat(parentPath, []string{listName})}
 	return opererr.New(
-		"insert refused: "+where+" cannot move an entry of "+listName+" yet.",
+		"insert refused: this editor cannot move an entry of "+listName+" yet.",
 		"It commits the changes it recorded, and it does not record a move, so the new order would be lost. "+
 			"The list keeps its order, which the line below shows.",
 		cmdTop+" "+FrameFix(fix, nil))

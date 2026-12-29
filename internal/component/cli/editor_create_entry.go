@@ -26,20 +26,25 @@ type createdRename struct {
 	op    config.StructuralOp
 }
 
+// planCreations plans the operations of one session. A move is in no plan:
+// entryOrder gives the entries of its list their places once the plan ran.
 func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPlan, error) {
 	if !slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
 		return op.Type == config.StructuralOpCreateEntry
 	}) {
-		return creationPlan{ops: ops}, nil
+		return creationPlan{ops: withoutMoves(ops)}, nil
 	}
 	if !slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
 		return op.Type == config.StructuralOpRename || op.Type == config.StructuralOpCopyEntry
 	}) {
-		return creationPlan{ops: ops}, nil
+		return creationPlan{ops: withoutMoves(ops)}, nil
 	}
 	plan := creationPlan{ops: make([]config.StructuralOp, 0, len(ops))}
 	for index := range ops {
 		op := &ops[index]
+		if op.Type == config.StructuralOpInsertEntry {
+			continue
+		}
 		if op.Type != config.StructuralOpRename && op.Type != config.StructuralOpCopyEntry {
 			plan.ops = append(plan.ops, *op)
 			continue

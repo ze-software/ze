@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/test/yangtest"
@@ -119,7 +120,8 @@ func entryKeys(ed *Editor, container, name string) []string {
 //
 // VALIDATES: spec-config-list-entry-insert AC-1, AC-2 in plain mode: the order
 // changes, the editor is dirty and the saved file holds the new order. A session
-// and a delta editor refuse with a fix, because they do not record a move yet.
+// records the move as one pending change. A delta editor refuses with a fix,
+// because it does not record a move yet.
 // PREVENTS: a move held in the tree alone, which the commit would lose without
 // a word.
 func TestEditorInsertListEntry(t *testing.T) {
@@ -149,7 +151,7 @@ func TestEditorInsertListEntry(t *testing.T) {
 		assert.Equal(t, []string{"mike", "alpha", "zulu"}, entryKeys(saved, "bgp", "peer"))
 	})
 
-	t.Run("session refuses", func(t *testing.T) {
+	t.Run("session records", func(t *testing.T) {
 		configPath := writeTestConfig(t, insertPeersConfig)
 		store := newTestTreeStore(t, configPath)
 		ed, err := NewEditorWithStorage(store, configPath)
@@ -158,14 +160,21 @@ func TestEditorInsertListEntry(t *testing.T) {
 		session := NewEditSession("thomas", "ssh")
 		ed.SetSession(session)
 
-		err = ed.InsertListEntry(bgp, "peer", "mike", config.InsertBefore, "zulu")
-		require.ErrorContains(t, err, "an editing session cannot move an entry of peer yet")
-		assert.Equal(t, "fix: top show bgp peer", lastLine(err.Error()), "the line changes nothing when it is pasted alone")
-		assert.NotContains(t, err.Error(), "delete")
-		assert.Equal(t, start, entryKeys(ed, "bgp", "peer"))
-		assert.False(t, ed.Dirty())
+		require.Error(t, ed.InsertListEntry(bgp, "peer", "oscar", config.InsertBefore, "zulu"))
+		assert.False(t, ed.Dirty(), "a refused move changes nothing")
 		assert.Empty(t, ed.PendingChanges(session.ID))
 		assert.False(t, store.Exists(ChangePath(configPath, session.User)), "no change file is written")
+
+		require.NoError(t, ed.InsertListEntry(bgp, "peer", "mike", config.InsertBefore, "zulu"))
+		assert.Equal(t, []string{"mike", "zulu", "alpha"}, entryKeys(ed, "bgp", "peer"))
+		assert.True(t, ed.Dirty())
+		pending := ed.PendingChanges(session.ID)
+		require.Len(t, pending, 1)
+		assert.Equal(t, config.PendingChangeInsert, pending[0].Kind)
+		assert.Equal(t, string(contract.PendingChangeInsert), string(pending[0].Kind))
+		assert.Equal(t, "bgp peer mike", pending[0].Path)
+		assert.Equal(t, "before zulu", pending[0].Value)
+		assert.True(t, store.Exists(ChangePath(configPath, session.User)))
 	})
 
 	t.Run("delta refuses", func(t *testing.T) {
@@ -173,6 +182,8 @@ func TestEditorInsertListEntry(t *testing.T) {
 		ed := openDeltaEditor(t, newTestTreeStore(t, configPath), configPath)
 		err := ed.InsertListEntry(bgp, "peer", "mike", config.InsertBefore, "zulu")
 		require.ErrorContains(t, err, "cannot move an entry of peer yet")
+		assert.Equal(t, "fix: top show bgp peer", lastLine(err.Error()), "the line changes nothing when it is pasted alone")
+		assert.NotContains(t, err.Error(), "delete")
 		assert.Equal(t, start, entryKeys(ed, "bgp", "peer"))
 		assert.False(t, ed.Dirty())
 	})
@@ -754,6 +765,32 @@ func TestInsertEntryRepeatedKey(t *testing.T) {
 			note, _ := hops["edge#1"].Get("note")
 			assert.Equal(t, "second", note, "the repeat keeps its payload")
 		})
+
+		// A saved file can give the repeats new addresses, so the notes tell which
+		// entry stands where.
+		t.Run("session: "+tc.line, func(t *testing.T) {
+			t.Cleanup(yangtest.UseModule(t, "ze-insert-probe-conf.yang", insertProbe))
+			ed := openInsertSession(t, insertProbeConfig)
+			m, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
+			require.NoError(t, err)
+			result, err := m.dispatchCommand(tc.line)
+			require.NoError(t, err)
+			assert.Equal(t, tc.status, result.statusMessage)
+			assert.Equal(t, tc.want, entryKeys(ed, "insert-probe", "hop"))
+			notes := func(tree *config.Tree) []string {
+				var stood []string
+				for _, hop := range tree.GetContainer("insert-probe").GetListOrdered("hop") {
+					note, _ := hop.Value.Get("note")
+					stood = append(stood, note)
+				}
+				return stood
+			}
+			want := notes(ed.tree)
+			require.NoError(t, ed.SaveDraft())
+			assert.Equal(t, want, notes(draftMarkerSaved(t, ed)), "the draft")
+			savedDraftCommit(t, ed, false)
+			assert.Equal(t, want, notes(committedLoadTree(t, ed, ed.originalPath)), "the committed file")
+		})
 	}
 }
 
@@ -828,6 +865,15 @@ func TestInsertListCompletion(t *testing.T) {
 	assert.Equal(t, []string{"alpha"}, complete(peers, "insert bgp peer mike after al"))
 	assert.Empty(t, complete(peers, "insert bgp peer mike before zulu "))
 	assert.Empty(t, complete(peers, "insert bgp peer mike beside "))
+
+	// The position is inside the entry, which is then the one that moves.
+	inside := complete(peers, "insert ", "bgp", "peer", "mike")
+	require.GreaterOrEqual(t, len(inside), 2)
+	assert.Equal(t, []string{"before", "after"}, inside[:2])
+	assert.Equal(t, entry, inside, "Tab offers what it offers behind the whole path")
+	assert.Equal(t, []string{"zulu", "alpha"}, complete(peers, "insert before ", "bgp", "peer", "mike"))
+	assert.Equal(t, []string{"alpha"}, complete(peers, "insert after al", "bgp", "peer", "mike"))
+	assert.Empty(t, complete(peers, "insert before zulu ", "bgp", "peer", "mike"))
 
 	probe := newInsertProbeModel(t)
 	positions := []string{"before", "after", "first", "last"}

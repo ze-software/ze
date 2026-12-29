@@ -73,7 +73,8 @@ type draftBuilder struct {
 
 // rebuildDraft answers the content of a draft: the committed configuration with
 // the saved operations of all sessions, then their saved leaves, then the
-// operations that had to wait for a leaf or for each other. Nothing it applies
+// operations that had to wait for a leaf or for each other, and last the moves,
+// which order the lists that are then complete (entryOrder). Nothing it applies
 // is in the tree already, so it never judges whether something was applied.
 //
 // What does not fit is left out and logged. Its line stays in the record, so
@@ -84,7 +85,7 @@ func (e *Editor) rebuildDraft(from draftRebuild) (*config.Tree, error) {
 		editor: e, from: from, tree: from.committed.Clone(),
 		leafOnly: map[string]bool{}, own: map[string]bool{}, others: map[string]bool{},
 	}
-	ops, err := b.plannedOperations()
+	ops, listed, err := b.plannedOperations()
 	if err != nil {
 		return nil, err
 	}
@@ -122,15 +123,31 @@ func (e *Editor) rebuildDraft(from draftRebuild) (*config.Tree, error) {
 	for entry := range b.own {
 		delete(b.others, entry)
 	}
+	order, err := newEntryOrder(e.schema, from.committed, listed)
+	if err != nil {
+		return nil, fmt.Errorf("order the entries that moves name: %w", err)
+	}
 	// An editor that opens does not show the entries of its session yet, so
 	// those the candidate lacks keep the place they were saved at.
-	for _, order := range []*config.Tree{from.saved.tree, from.candidate} {
-		if err := e.positionCreatedEntries(b.tree, order, slices.Sorted(maps.Keys(b.own))); err != nil {
+	for _, places := range []*config.Tree{from.saved.tree, from.candidate} {
+		if err := e.positionCreatedEntries(b.tree, places, order.outside(slices.Sorted(maps.Keys(b.own)))); err != nil {
 			return nil, fmt.Errorf("place the entries of %s: %w", from.session, err)
 		}
 	}
-	if err := e.positionCreatedEntries(b.tree, from.saved.tree, slices.Sorted(maps.Keys(b.others))); err != nil {
+	if err := e.positionCreatedEntries(b.tree, from.saved.tree, order.outside(slices.Sorted(maps.Keys(b.others)))); err != nil {
 		return nil, fmt.Errorf("place the entries of other sessions: %w", err)
+	}
+	if err := e.placeMoved(b.tree, order); err != nil {
+		return nil, fmt.Errorf("place the moved entries: %w", err)
+	}
+	if err := b.placeUnrecorded(order); err != nil {
+		return nil, fmt.Errorf("place the entries beside the moved ones: %w", err)
+	}
+	if err := e.runWaitingMoves(b.tree, order, func(op *config.StructuralOp, err error) error {
+		b.skip(op, err.Error())
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("move the entries that settings made: %w", err)
 	}
 	return b.tree, nil
 }
@@ -142,9 +159,10 @@ func (b *draftBuilder) skip(op *config.StructuralOp, reason string) {
 
 // plannedOperations answers the saved operations, those of each session planned
 // on their own as its commit plans them, the sessions in the order of the record.
-func (b *draftBuilder) plannedOperations() ([]config.StructuralOp, error) {
+// listed holds the same operations as they were typed, which is how newEntryOrder
+// runs them.
+func (b *draftBuilder) plannedOperations() (planned, listed []config.StructuralOp, err error) {
 	schema, record := b.editor.schema, b.from.saved.record
-	var planned []config.StructuralOp
 	seen := map[string]bool{}
 	for i := range record.Held {
 		session := record.Held[i].SessionKey()
@@ -161,7 +179,8 @@ func (b *draftBuilder) plannedOperations() ([]config.StructuralOp, error) {
 		ops := slices.DeleteFunc(filterStructuralOps(record.Held, session), func(op config.StructuralOp) bool {
 			return refuseUnaddressable(schema, &op) != nil
 		})
-		plan, err := creationReplayPlan(schema, withoutCommittedSources(schema, b.from.committed, ops))
+		ops = withoutCommittedSources(schema, b.from.committed, ops)
+		plan, err := creationReplayPlan(schema, ops)
 		if err != nil {
 			// One session's record must not stop the others from saving.
 			draftLogger.Warn("saved operations of a session cannot be planned; the draft shows none of them",
@@ -169,6 +188,7 @@ func (b *draftBuilder) plannedOperations() ([]config.StructuralOp, error) {
 			continue
 		}
 		planned = append(planned, plan.ops...)
+		listed = append(listed, ops...)
 		for _, entry := range plan.positions {
 			b.madeBy(session)[entry] = true
 		}
@@ -178,12 +198,12 @@ func (b *draftBuilder) plannedOperations() ([]config.StructuralOp, error) {
 			}
 			created, err := config.ParseEditPath(plan.ops[j].SourcePath(schema))
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			b.makes(session, created)
 		}
 	}
-	return planned, nil
+	return planned, listed, nil
 }
 
 // leavesOut reports whether the operations of session stay out of the draft,
