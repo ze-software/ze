@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/dataplane/rfc4106_gcm_install_linux_test.go::TestRFC4106GCMKeyCannotOutliveTheSequenceSpace",
     "unit-sha": "3b84f8e2a00c7f2e",
     "claim-sha": "1900bc795bba7fc5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 261: \"state.OSeqMayWrap = false\" -\u003e \"state.OSeqMayWrap = true\""
   }
 ]
