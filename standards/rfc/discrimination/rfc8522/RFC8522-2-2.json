@@ -5,10 +5,10 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections",
     "unit-sha": "f7659feeeee398d3",
     "claim-sha": "3232d6dac7db3603",
-    "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
+    "route": "mutant",
+    "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522",
     "producer-sha": "64fe0355a82bc924",
-    "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 275: \"writeRFC8522Error(w, http.StatusBadRequest, \\\"unsupported Looking Glass command; GET /.well-known/looking-glass/v1/cmd lists available commands\\\", nil)\" -\u003e \"data := s.rfc8522BaseData(time.Now()); data[\\\"output\\\"], _ = s.askCtx(r.Context(), strings.ReplaceAll(rel, \\\"/\\\", \\\" \\\")); writeRFC8522Success(w, data)\""
   },
   {
     "rid": "RFC8522-2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections",
     "unit-sha": "f7659feeeee398d3",
     "claim-sha": "c2d134cff45d8054",
-    "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
-    "producer-sha": "64fe0355a82bc924",
-    "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522Ping",
+    "producer-sha": "514936a347c2acfc",
+    "break": "line 756: \"tb.Str(cmdShowPing).Byte(' ').Str(host)\" -\u003e \"tb.Str(cmdShowPing).Byte(' ').Str(host).Str(\\\" count 5\\\")\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming",
     "unit-sha": "e06ebc8970b45386",
     "claim-sha": "723cbd605876b1b0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/lg/handler_rfc8522.go::writeRFC8522Success",
     "producer-sha": "6bbcbae4f25eb7d0",
-    "break": "body of writeRFC8522Success replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 541: \"jsendFieldStatus: jsendSuccess\" -\u003e \"jsendFieldStatus: jsendError\""
   },
   {
     "rid": "RFC8522-2.3.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming",
     "unit-sha": "e06ebc8970b45386",
     "claim-sha": "165380b8566dc7b0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/lg/handler_rfc8522.go::writeRFC8522Error",
     "producer-sha": "65a80f0ecd56d322",
-    "break": "body of writeRFC8522Error replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 573: \"jsendFieldStatus: jsendError\" -\u003e \"jsendFieldStatus: jsendFail\""
   }
 ]

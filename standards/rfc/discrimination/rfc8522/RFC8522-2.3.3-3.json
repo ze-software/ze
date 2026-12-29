@@ -5,10 +5,10 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming",
     "unit-sha": "e06ebc8970b45386",
     "claim-sha": "4c7c5af52cfd54d8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/lg/handler_rfc8522.go::writeRFC8522Success",
     "producer-sha": "6bbcbae4f25eb7d0",
-    "break": "body of writeRFC8522Success replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 540: \"http.StatusOK\" -\u003e \"http.StatusBadGateway\""
   },
   {
     "rid": "RFC8522-2.3.3-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming",
     "unit-sha": "e06ebc8970b45386",
     "claim-sha": "99cb04cf9d9ea46e",
-    "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.writeRFC8522EngineFailure",
+    "route": "mutant",
+    "producer": "internal/component/lg/handler_rfc8522.go::writeRFC8522EngineFailure",
     "producer-sha": "4e7cd0a45798482c",
-    "break": "body of LGServer.writeRFC8522EngineFailure replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 608: \"http.StatusBadGateway\" -\u003e \"http.StatusInternalServerError\""
   },
   {
     "rid": "RFC8522-2.3.3-3",
@@ -27,9 +27,9 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting",
     "unit-sha": "bf7468adf95ddc60",
     "claim-sha": "4180a9c7026cb980",
-    "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
+    "route": "mutant",
+    "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522",
     "producer-sha": "64fe0355a82bc924",
-    "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 222: \"http.StatusBadRequest\" -\u003e \"http.StatusTooManyRequests\""
   }
 ]

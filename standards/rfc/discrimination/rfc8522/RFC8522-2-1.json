@@ -5,10 +5,10 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections",
     "unit-sha": "f7659feeeee398d3",
     "claim-sha": "58f57e44e1a8bd03",
-    "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
-    "producer-sha": "64fe0355a82bc924",
-    "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/lg/server.go::registerRoutes",
+    "producer-sha": "18430522aff0bc20",
+    "break": "line 694: \"s.mux.HandleFunc(\\\"/.well-known/looking-glass/\\\", s.handleRFC8522)\" -\u003e \"s.mux.HandleFunc(\\\"/.well-known/looking-glass/\\\", s.handleRFC8522); s.mux.HandleFunc(\\\"/looking-glass/\\\", func(w http.ResponseWriter, r *http.Request) { r.URL.Path = \\\"/.well-known\\\" + r.URL.Path; s.handleRFC8522(w, r) })\""
   },
   {
     "rid": "RFC8522-2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections",
     "unit-sha": "f7659feeeee398d3",
     "claim-sha": "88d910cb53f031b2",
-    "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
+    "route": "mutant",
+    "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522",
     "producer-sha": "64fe0355a82bc924",
-    "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 246: \"strings.ToLower(r.URL.Path), rfc8522V1Prefix)\" -\u003e \"strings.ToLower(r.URL.Path), \\\"/looking-glass/v1/\\\")\""
   }
 ]

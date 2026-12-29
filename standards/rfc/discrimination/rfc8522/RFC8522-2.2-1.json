@@ -5,9 +5,9 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored",
     "unit-sha": "2d38810f7749c0ef",
     "claim-sha": "f3e7862a36bcfd39",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/lg/handler_rfc8522.go::parseRFC8522Query",
     "producer-sha": "b45c01268c28683d",
-    "break": "body of parseRFC8522Query replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 313: \"continue\" -\u003e \"if val != \\\"\\\" { return q, \\\"unexpected random value \\\" + strconv.Quote(val) }\""
   }
 ]

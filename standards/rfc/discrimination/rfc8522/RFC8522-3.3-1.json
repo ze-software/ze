@@ -5,10 +5,10 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
     "unit-sha": "03daf01b6f44c2c9",
     "claim-sha": "478d99440c170a5b",
-    "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
+    "route": "mutant",
+    "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522",
     "producer-sha": "64fe0355a82bc924",
-    "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 260: \"case relLower == \\\"cmd\\\":\" -\u003e \"case strings.HasPrefix(relLower, \\\"cmd\\\"):\""
   },
   {
     "rid": "RFC8522-3.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
     "unit-sha": "03daf01b6f44c2c9",
     "claim-sha": "516d957508e3d733",
-    "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522Commands",
-    "producer-sha": "05455c0b1c84cdab",
-    "break": "body of LGServer.handleRFC8522Commands replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522",
+    "producer-sha": "64fe0355a82bc924",
+    "break": "line 260: \"case relLower == \\\"cmd\\\":\" -\u003e \"case relLower == \\\"cmd\\\" \u0026\u0026 false:\""
   }
 ]

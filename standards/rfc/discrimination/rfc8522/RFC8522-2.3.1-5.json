@@ -5,9 +5,9 @@
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming",
     "unit-sha": "e06ebc8970b45386",
     "claim-sha": "3e029f656bd0616c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/lg/handler_rfc8522.go::writeRFC8522Success",
     "producer-sha": "6bbcbae4f25eb7d0",
-    "break": "body of writeRFC8522Success replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 542: \"\\\"data\\\":           data,\" -\u003e \"\\\"data\\\": data, \\\"rate\\\": data[\\\"rate\\\"],\""
   }
 ]
