@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/protocol_rfc1195_test.go::TestRFC1195ISHRejectsCorruptionAndWrongCircuit",
     "unit-sha": "ccdd5280f009cea3",
     "claim-sha": "1c9d10fabfe20d24",
-    "route": "revert",
-    "producer": "internal/plugins/isis/circuit/ish.go::receiveISH",
-    "producer-sha": "34ab09e146da971e",
-    "break": "body of receiveISH replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/ish.go::DecodeISH",
+    "producer-sha": "9cd3b1cb698083d8",
+    "break": "line 105: \"!VerifyChecksum(pdu)\" -\u003e \"!VerifyChecksum(pdu) \u0026\u0026 false\""
   },
   {
     "rid": "RFC1195-4.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/protocol_rfc1195_test.go::TestRFC1195ISHTransmitReceive",
     "unit-sha": "f1a2526422b8829f",
     "claim-sha": "ec020be8563aad3b",
-    "route": "revert",
-    "producer": "internal/plugins/isis/circuit/ish.go::sendISH",
-    "producer-sha": "9d12a313ca681004",
-    "break": "body of sendISH replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/runtime.go::sendP2PHello",
+    "producer-sha": "30a3709125ab9d09",
+    "break": "line 416: \"c.sendISH()\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC1195-4.4-2",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc1195_ish_absence_test.go::TestRFC1195NeighborWithoutISHStillFormsAdjacency",
     "unit-sha": "6ba3b2f08fc9c6e3",
     "claim-sha": "f4bc00f88f1ec7b1",
-    "route": "revert",
-    "producer": "internal/plugins/isis/circuit/runtime.go::applyHello",
-    "producer-sha": "29bd11019b7a7cb9",
-    "break": "body of applyHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/runtime.go::handleP2PHello",
+    "producer-sha": "42354fbbd946a760",
+    "break": "line 108: \"level == 0\" -\u003e \"level == 0 || c.table.Len() == 0\""
   },
   {
     "rid": "RFC1195-4.4-2",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/rfc1195_ish_auth_test.go::TestRFC1195ISHConfiguredPassword",
     "unit-sha": "5b20c64a9f8c6e03",
     "claim-sha": "dd773cf6ef970b4f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/ish_auth.go::signISHPDU",
-    "producer-sha": "217c9c751dcf4ab5",
-    "break": "body of signISHPDU replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9e4da9e60c6e45d5",
+    "break": "line 44: \"packet.SignISH(pdu, candidate.key)\" -\u003e \"pdu, nil\""
   },
   {
     "rid": "RFC1195-4.4-2",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/isis/rfc1195_ish_auth_test.go::TestRFC1195ISHWrongPassword",
     "unit-sha": "a6b38ca91812f0c9",
     "claim-sha": "6becbf8d75cefe10",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/ish_auth.go::verifyISHFrame",
-    "producer-sha": "d4bbe786eb933dd5",
-    "break": "body of verifyISHFrame replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "87e8c3ece801bfa0",
+    "break": "line 122: \"err == nil\" -\u003e \"err == nil || required\""
   },
   {
     "rid": "RFC1195-4.4-2",

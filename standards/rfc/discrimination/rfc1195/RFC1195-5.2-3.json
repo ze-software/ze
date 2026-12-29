@@ -5,9 +5,9 @@
     "unit": "internal/plugins/isis/rfc1195_selection_test.go::TestRFC1195SameInterfaceAddressesBothLevels",
     "unit-sha": "f40d8c8617a7f784",
     "claim-sha": "8b51f78f4b05e5fb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/lsdb_wiring.go::levelState",
-    "producer-sha": "e48af99273efb0c4",
-    "break": "body of levelState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "12ca07627d8df0f4",
+    "break": "line 613: \"a.IsValid()\" -\u003e \"a.IsValid() \u0026\u0026 level == lsdb.Level1\""
   }
 ]

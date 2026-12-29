@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc1195_neighbor_addresses_test.go::TestRFC1195MultiAddressNeighborForwarding",
     "unit-sha": "355ebe935f9badc6",
     "claim-sha": "a8dfa7166f3f68cd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/runtime.go::helloInput",
     "producer-sha": "bcd611a8af1b9e8c",
-    "break": "body of helloInput replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 166: \"len(a.Addresses) \u003e 0\" -\u003e \"len(a.Addresses) == 1\""
   },
   {
     "rid": "RFC1195-4.2-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/rfc1195_neighbor_addresses_test.go::TestRFC1195MultiAddressNeighborRenumbered",
     "unit-sha": "82c4800b49465a9a",
     "claim-sha": "c7302520cf254ed7",
-    "route": "revert",
-    "producer": "internal/plugins/isis/circuit/runtime.go::helloInput",
-    "producer-sha": "bcd611a8af1b9e8c",
-    "break": "body of helloInput replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/adjacency/fsm.go::ReceiveHello",
+    "producer-sha": "7fed9bee9043160e",
+    "break": "line 188: \"adj.IPv4 = in.IPv4\" -\u003e \"if !adj.IPv4.IsValid() { adj.IPv4 = in.IPv4 }\""
   }
 ]

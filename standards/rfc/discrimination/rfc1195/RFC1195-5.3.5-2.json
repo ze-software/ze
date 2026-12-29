@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/rfc1195_spf_test.go::TestRFC1195PseudonodeCannotInheritRouterPrefixes",
     "unit-sha": "e5456eae99b0f667",
     "claim-sha": "bb6cf185e573cc82",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/lsdb/pseudonode.go::OriginatePseudonode",
     "producer-sha": "2771b4f76051e112",
-    "break": "body of OriginatePseudonode replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 105: \"pseudonodeFragments(maxSize, info.Members, o.metricStyle)\" -\u003e \"pseudonodeFragments(maxSize, info.Members, o.metricStyle); if own := o.lsdb.Lookup(level, types.NewLSPID(types.NewSourceID(info.SystemID, 0), 0)); own != nil { if lsp, err := own.Decode(); err == nil { for _, tlv := range lsp.TLVs { if tlv.Type == packet.TLVIPExternalReachability { fragments[0] = append(fragments[0], tlv) } } } }\""
   },
   {
     "rid": "RFC1195-5.3.5-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/isis/rfc1195_spf_test.go::TestRFC1195PseudonodeCannotInheritRouterPrefixes",
     "unit-sha": "e5456eae99b0f667",
     "claim-sha": "aed492026deeeae1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/lsdb/pseudonode.go::OriginatePseudonode",
     "producer-sha": "2771b4f76051e112",
-    "break": "body of OriginatePseudonode replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 105: \"pseudonodeFragments(maxSize, info.Members, o.metricStyle)\" -\u003e \"pseudonodeFragments(maxSize, info.Members, o.metricStyle); if own := o.lsdb.Lookup(level, types.NewLSPID(types.NewSourceID(info.SystemID, 0), 0)); own != nil { if lsp, err := own.Decode(); err == nil { for _, tlv := range lsp.TLVs { if tlv.Type == packet.TLVIPExternalReachability { fragments[0] = append(fragments[0], tlv) } } } }\""
   }
 ]

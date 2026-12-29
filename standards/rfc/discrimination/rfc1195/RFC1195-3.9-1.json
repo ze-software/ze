@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/auth_discard_rfc1195_test.go::TestRFC1195InvalidAuthLSPDiscardedAtReceive",
     "unit-sha": "c662113631ad0ff0",
     "claim-sha": "bdd03edf4d1427b2",
-    "route": "revert",
-    "producer": "internal/plugins/isis/auth_wiring.go::verifyFrame",
-    "producer-sha": "8c136abedada6b8d",
-    "break": "body of verifyFrame replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/auth_verify.go::verifyKey",
+    "producer-sha": "0c40faf47e16bca8",
+    "break": "line 136: \"hmac.Equal(digest, recvDigest)\" -\u003e \"hmac.Equal(digest, recvDigest) \u0026\u0026 false\""
   },
   {
     "rid": "RFC1195-3.9-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/auth_discard_rfc1195_test.go::TestRFC1195InvalidAuthLSPDiscardedAtReceive",
     "unit-sha": "c662113631ad0ff0",
     "claim-sha": "1d597f7fed320156",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/auth_wiring.go::verifyFrame",
-    "producer-sha": "8c136abedada6b8d",
-    "break": "body of verifyFrame replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "e51941b7a6dff2c5",
+    "break": "line 277: \"err != nil\" -\u003e \"err != nil \u0026\u0026 hello\""
   },
   {
     "rid": "RFC1195-3.9-1",

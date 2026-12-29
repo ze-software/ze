@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc1195_neighbor_addresses_test.go::TestRFC1195OffSubnetNeighborIsOnLinkNextHop",
     "unit-sha": "08b265ae146abd65",
     "claim-sha": "db34088fc989481c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf_wiring.go::ResolveNextHop",
     "producer-sha": "fa86deec17306279",
-    "break": "body of ResolveNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 245: \"OnLink: true\" -\u003e \"OnLink: netip.PrefixFrom(interfaceIPv4(InterfaceConfig{Name: c.Name()}), 24).Contains(addr)\""
   },
   {
     "rid": "RFC1195-4.4-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/rfc1195_neighbor_addresses_test.go::TestRFC1195OffSubnetNeighborNotResolvedBySubnet",
     "unit-sha": "5b034ef2858e977e",
     "claim-sha": "51257049647c66df",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf_wiring.go::ResolveNextHop",
     "producer-sha": "fa86deec17306279",
-    "break": "body of ResolveNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 245: \"return spf.NextHop{Addr: addr, Interface: c.Name(), OnLink: true}, true\" -\u003e \"name := c.Name(); for _, other := range circuits { if netip.PrefixFrom(interfaceIPv4(InterfaceConfig{Name: other.Name()}), 24).Contains(addr) { name = other.Name() } }; return spf.NextHop{Addr: addr, Interface: name, OnLink: true}, true\""
   }
 ]

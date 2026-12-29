@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/rfc1195_selection_test.go::TestRFC1195InternalEntryWithoutDefaultMetricRefused",
     "unit-sha": "c3b14cd7b3dc4e97",
     "claim-sha": "c56bbd614cc14df0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/tlv_narrow_ipv4.go::DecodeNarrowIPReachTLV",
     "producer-sha": "adf6795d00099f68",
-    "break": "body of DecodeNarrowIPReachTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 57: \"len(value)%narrowIPReachEntryLen != 0\" -\u003e \"len(value)%narrowIPReachEntryLen == narrowIPReachEntryLen-1 { value = append([]byte{0}, value...) } else if len(value)%narrowIPReachEntryLen != 0\""
   },
   {
     "rid": "RFC1195-3.10-3",
