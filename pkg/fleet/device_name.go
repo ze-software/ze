@@ -8,5 +8,29 @@ import "strings"
 // ValidDeviceKeyName reports whether a name fits one store key segment and
 // can also be used in the client's configuration and held/version key templates.
 func ValidDeviceKeyName(name string) bool {
-	return name != "" && name != "." && !strings.Contains(name, "/") && !strings.Contains(name, "..")
+	if name == "" {
+		return false
+	}
+	if name == "." {
+		return false
+	}
+	if strings.Contains(name, "/") {
+		return false
+	}
+	if strings.Contains(name, "\\") {
+		return false
+	}
+	if strings.Contains(name, "..") {
+		return false
+	}
+	for i := range len(name) {
+		ch := name[i]
+		if ch <= 0x20 {
+			return false
+		}
+		if ch >= 0x7f {
+			return false
+		}
+	}
+	return true
 }

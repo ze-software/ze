@@ -468,6 +468,19 @@ func TestSessionFactoryConfigEntry(t *testing.T) {
 		require.ErrorContains(t, err, "restricted by access control: config enter")
 		require.Nil(t, m)
 	}
+	var servesChecked atomic.Bool
+	storagecli.InstallDataRPC(&storagecli.DataRPCTarget{
+		ServesClient: func(string) bool {
+			servesChecked.Store(true)
+			return false
+		},
+	})
+	t.Cleanup(func() { storagecli.InstallDataRPC(nil) })
+
+	blockedModel, blockedErr := factory(t.Context(), "observer", "192.0.2.1:22", policy, zessh.SessionRequest{Mode: sshclient.CLIModeEdit, ConfigName: "client-edge.conf"})
+	require.ErrorContains(t, blockedErr, "restricted by access control: config enter client-edge.conf")
+	require.Nil(t, blockedModel)
+	assert.False(t, servesChecked.Load(), "entry authorization must run before ServesClient oracle")
 	m, err := factory(t.Context(), "observer", "192.0.2.1:22", policy, zessh.SessionRequest{Mode: sshclient.CLIModeEdit, ConfigName: "branch.conf"})
 	require.NoError(t, err)
 	model, ok := m.(cli.Model)

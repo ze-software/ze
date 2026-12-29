@@ -100,9 +100,9 @@ func (r ManagedRelayState) validate() error {
 func (s *ManagedServer) recordRelayState(name string, mc *rpc.MuxConn, op string, stated *fleet.RelayAdvertisement) error {
 	state, unreadable := relayStateOf(stated)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	device, err := s.activeSessionLocked(name, mc, op)
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	if device.Relay != state {
@@ -113,6 +113,7 @@ func (s *ManagedServer) recordRelayState(name string, mc *rpc.MuxConn, op string
 				"name", name, "error", unreadable)
 		}
 	}
+	s.mu.Unlock()
 	if s.alarms != nil {
 		s.alarms.OnRelayState(name, state)
 	}

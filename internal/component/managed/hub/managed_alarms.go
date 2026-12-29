@@ -49,9 +49,7 @@ const (
 	alarmResourceSubjectMemory  = "memory"
 	alarmResourceSubjectStorage = "storage"
 
-	alarmShowCommand        = "show fleet alarm"
-	alarmHubScopeProbeAlpha = "z0-ze-hub-scope-probe-a"
-	alarmHubScopeProbeDigit = "0z-ze-hub-scope-probe-b"
+	alarmShowCommand = "show fleet alarm"
 
 	alarmRestartFix     = "restart the query without a cursor to start a fresh snapshot"
 	alarmFilterChanged  = "alarm query filters changed between continuation pages"
@@ -2037,33 +2035,7 @@ func (s *ManagedAlarmStore) queryHistoryContinuationLocked(scope FleetDeviceScop
 // read visibility (verified against disjoint synthetic device probes so an
 // empty fleet never fails open, as well as every known device).
 func (s *ManagedAlarmStore) allowsHubScopeLocked(scope FleetDeviceScope) bool {
-	switch scope.mode {
-	case fleetScopeAllowAll:
-		return true
-	case fleetScopeDenyAll:
-		return false
-	case fleetScopeEvaluate:
-		if scope.scopeAuth == nil {
-			return false
-		}
-		if !scope.scopeAuth.AuthorizeLocalScope(scope.username, alarmShowCommand, nil, true) {
-			return false
-		}
-		if !scope.AllowsDevice(alarmHubScopeProbeAlpha) {
-			return false
-		}
-		if !scope.AllowsDevice(alarmHubScopeProbeDigit) {
-			return false
-		}
-		for name := range s.devices {
-			if !scope.AllowsDevice(name) {
-				return false
-			}
-		}
-		return true
-	default:
-		panic("BUG: server: unknown fleetScopeMode")
-	}
+	return scope.AllowsHubScope(alarmShowCommand, slices.Collect(maps.Keys(s.devices)))
 }
 
 func (s *ManagedAlarmStore) scopePermitsOpenSnapshotLocked(scope FleetDeviceScope, snap *alarmOpenSnapshot) bool {

@@ -98,6 +98,12 @@ func handleDataConfigUpdate(ctx *plugindispatch.CommandContext, validated comman
 	}
 	if client, isClient := managedhub.ClientNameFromConfigKey(name); isClient {
 		problem := pathUpdateDataConfig + ": " + name + " was not imported"
+		if !managedhub.ResolveFleetDeviceScope(ctx).AllowsDevice(client) {
+			return zePlugin.OperatorErrorResponse(opererr.New(
+				problem,
+				"this account may not manage configuration for client "+client+", so "+name+" is unchanged",
+				usageUpdateDataConfig)), nil
+		}
 		if refusal := unservedClientRefusal(target, problem, name, client); refusal != nil {
 			return zePlugin.OperatorErrorResponse(refusal), nil
 		}

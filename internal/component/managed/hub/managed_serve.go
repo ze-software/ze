@@ -1920,15 +1920,12 @@ func (s *ManagedServer) recordSampleReport(name string, mc *rpc.MuxConn, report 
 		return errors.New("sample report session is superseded")
 	}
 	receivedAt := s.currentTime().UTC()
+	s.mu.Unlock()
 	if err := s.history.Ingest(name, report, receivedAt); err != nil {
-		s.mu.Unlock()
 		return err
 	}
 	if s.alarms != nil {
 		s.alarms.OnSampleReport(name, *report, receivedAt)
-	}
-	s.mu.Unlock()
-	if s.alarms != nil {
 		s.alarms.OnHistoryHealth(s.history.HealthSnapshot(receivedAt))
 	}
 	return nil

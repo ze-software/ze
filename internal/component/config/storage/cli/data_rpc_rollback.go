@@ -61,6 +61,9 @@ func handleDataConfigRollback(ctx *plugindispatch.CommandContext, args command.V
 		return rollbackDaemonConfig(ctx, target, name, revision), nil
 	}
 	if client, managed := managedhub.ClientNameFromConfigKey(name); managed {
+		if !managedhub.ResolveFleetDeviceScope(ctx).AllowsDevice(client) {
+			return configRollbackRefusal("this account may not roll back configuration for managed client "+client, nil), nil
+		}
 		if target.ServesClient == nil {
 			return configRollbackRefusal("managed client "+client+" is not served by this daemon", nil), nil
 		}

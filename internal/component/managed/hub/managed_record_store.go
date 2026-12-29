@@ -96,13 +96,28 @@ func (s *ManagedServer) observeDeviceRecord(key string, removed bool) {
 	if !ok {
 		return
 	}
+	if !s.observeDeviceRecordLocked(name, removed) {
+		return
+	}
+	if s.history != nil {
+		s.history.FenceForgetDevice(name)
+	}
+	if s.alarms != nil {
+		s.alarms.OnDeviceForgotten(name)
+		if s.history != nil {
+			s.alarms.OnHistoryHealth(s.history.HealthSnapshot(s.currentTime()))
+		}
+	}
+}
+
+func (s *ManagedServer) observeDeviceRecordLocked(name string, removed bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.recordIO.closed {
-		return
+		return false
 	}
 	if !s.recordIO.loaded {
-		return // The initial guarded snapshot will include this change.
+		return false // The initial guarded snapshot will include this change.
 	}
 	if removed {
 		if s.recordIO.saving == name {
@@ -112,20 +127,11 @@ func (s *ManagedServer) observeDeviceRecord(key string, removed bool) {
 		delete(s.recordIO.failed, name)
 		if device := s.devices[name]; device != nil {
 			s.forgetDeviceRecordLocked(name, device)
-		} else {
-			if s.history != nil {
-				s.history.FenceForgetDevice(name)
-			}
-			if s.alarms != nil {
-				s.alarms.OnDeviceForgotten(name)
-				if s.history != nil {
-					s.alarms.OnHistoryHealth(s.history.HealthSnapshot(s.currentTime()))
-				}
-			}
 		}
-		return
+		return true
 	}
 	s.queueDeviceRecordLocked(name, false)
+	return false
 }
 
 func decodeDeviceRecord(name string, data []byte) (ManagedDeviceRecord, error) {
@@ -409,15 +415,6 @@ func (s *ManagedServer) syncDeviceRecord(name string) {
 }
 
 func (s *ManagedServer) forgetDeviceRecordLocked(name string, device *managedDevice) {
-	if s.history != nil {
-		s.history.FenceForgetDevice(name)
-	}
-	if s.alarms != nil {
-		s.alarms.OnDeviceForgotten(name)
-		if s.history != nil {
-			s.alarms.OnHistoryHealth(s.history.HealthSnapshot(s.currentTime()))
-		}
-	}
 	if !device.declared {
 		if device.conn != nil {
 			// Reload is closing this session and waiting for its done channel.

@@ -18,6 +18,8 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -673,4 +675,75 @@ func TestManagedServerAlarmSessionFencingAndRestartHeldDetail(t *testing.T) {
 	require.Equal(t, divBefore.ID, divAfter.ID)
 	require.Equal(t, divBefore.Since, divAfter.Since)
 	require.Equal(t, wantDetail, divAfter.Detail, "hub restart must preserve held-version detail")
+}
+
+// VALIDATES: Unlocking ManagedServer.mu before invoking alarm and history
+// collaborators prevents lock-order inversions under concurrent telemetry,
+// disconnects, and device deletion.
+// PREVENTS: Data races or deadlocks between ManagedServer.mu and ManagedAlarmStore/ManagedHistoryStore locks.
+func TestManagedServerConcurrentReportAndDisconnectRace(t *testing.T) {
+	t0 := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	store := storage.CreateMemory()
+	clients := map[string]string{"edge-01": testClientSecret}
+
+	srv := startAlarmWiringTestServer(t, store, clk, plugin.DefaultHubHistoryConfig(), alarmWiringTestConfig(), clients)
+
+	hubPipe, cliPipe := net.Pipe()
+	t.Cleanup(func() {
+		_ = hubPipe.Close()
+		_ = cliPipe.Close()
+	})
+	mc := rpc.NewMuxConn(rpc.NewConn(hubPipe, hubPipe))
+	t.Cleanup(func() { _ = mc.Close() })
+	require.NoError(t, srv.admitDevice("edge-01", netip.MustParseAddr("192.0.2.1"), mc))
+
+	errCh := make(chan error, 64)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 8 {
+			if invErr := srv.recordInventoryReport("edge-01", mc, fleet.InventoryReport{
+				CollectedAt:     t0.Format(time.RFC3339),
+				SoftwareVersion: "26.01.0",
+			}); invErr != nil {
+				errCh <- invErr
+			}
+			if hlthErr := srv.recordHealthReport("edge-01", mc, fleet.HealthReport{
+				Status:    fleet.HealthStatusHealthy,
+				CheckedAt: t0.Format(time.RFC3339),
+			}); hlthErr != nil {
+				errCh <- hlthErr
+			}
+			if rlyErr := srv.recordRelayState("edge-01", mc, "relay state", &fleet.RelayAdvertisement{
+				Version: fleet.RelayVersion,
+				Grant:   fleet.RelayGrantNone,
+			}); rlyErr != nil {
+				errCh <- rlyErr
+			}
+			if smpErr := srv.recordSampleReport("edge-01", mc, wiringCPUSampleReport(clk.Now(), 12.5)); smpErr != nil {
+				if !strings.Contains(smpErr.Error(), "rate limited") {
+					errCh <- smpErr
+				}
+			}
+		}
+	})
+	wg.Go(func() {
+		for range 8 {
+			if _, qErr := srv.Alarms().QueryOpen(allowAllFleetScope(), AlarmListQuery{}); qErr != nil {
+				errCh <- qErr
+			}
+			if _, sErr := srv.History().QueryStorage(allowAllFleetScope(), nil, clk.Now()); sErr != nil {
+				errCh <- sErr
+			}
+		}
+	})
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		require.NoError(t, err)
+	}
+
+	srv.disconnectDevice("edge-01", mc)
+	srv.drainDeviceRecords()
+	srv.observeDeviceRecord(deviceRecordKey("edge-01"), true)
 }

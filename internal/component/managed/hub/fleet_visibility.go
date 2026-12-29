@@ -90,6 +90,46 @@ func (s FleetDeviceScope) AllowsDevice(name string) bool {
 	return false
 }
 
+const (
+	hubScopeProbeAlpha = "z0-ze-hub-scope-probe-a"
+	hubScopeProbeDigit = "0z-ze-hub-scope-probe-b"
+)
+
+// AllowsHubScope reports whether the caller represented by s may read
+// hub-wide operational state gated by hubCommand. RBAC-evaluated scopes are
+// allowed only when the caller is authorized for hubCommand and holds
+// unrestricted device read visibility across disjoint synthetic probes (so an
+// empty fleet never fails open) as well as every name in knownDevices.
+func (s FleetDeviceScope) AllowsHubScope(hubCommand string, knownDevices []string) bool {
+	switch s.mode {
+	case fleetScopeAllowAll:
+		return true
+	case fleetScopeDenyAll:
+		return false
+	case fleetScopeEvaluate:
+		if s.scopeAuth == nil {
+			return false
+		}
+		if !s.scopeAuth.AuthorizeLocalScope(s.username, hubCommand, nil, true) {
+			return false
+		}
+		if !s.AllowsDevice(hubScopeProbeAlpha) {
+			return false
+		}
+		if !s.AllowsDevice(hubScopeProbeDigit) {
+			return false
+		}
+		for _, name := range knownDevices {
+			if !s.AllowsDevice(name) {
+				return false
+			}
+		}
+		return true
+	default:
+		panic("BUG: server: unknown fleetScopeMode")
+	}
+}
+
 // FilterDeviceNames returns the subset of names permitted by s, preserving
 // input order. Empty names are omitted.
 func (s FleetDeviceScope) FilterDeviceNames(names []string) []string {

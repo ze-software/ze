@@ -811,6 +811,7 @@ func TestAuditReceiptEnvelopeRoundTripAndValidation(t *testing.T) {
 		{name: "gap-to without lost", batch: AuditReceiptBatch{Epoch: "e1", GapTo: 1, Entries: []AuditReceiptEntry{validEntry}}},
 		{name: "lost without gap-from", batch: AuditReceiptBatch{Epoch: "e1", Lost: 1, GapTo: 1}},
 		{name: "gap-to before gap-from", batch: AuditReceiptBatch{Epoch: "e1", Lost: 1, GapFrom: 5, GapTo: 4}},
+		{name: "lost count mismatches gap span", batch: AuditReceiptBatch{Epoch: "e1", Lost: 5, GapFrom: 1, GapTo: 2}},
 		{name: "entry seq overlaps gap", batch: AuditReceiptBatch{Epoch: "e1", Lost: 2, GapFrom: 1, GapTo: 2, Entries: []AuditReceiptEntry{{Seq: 2, Action: FleetAuditReceiptActionDisable, Actor: "admin", Surface: "cli", EventAt: at1, Outcome: "success"}}}},
 		{name: "too many entries", batch: AuditReceiptBatch{Epoch: "e1", Entries: tooManyEntries}},
 		{name: "duplicate seq", batch: AuditReceiptBatch{Epoch: "e1", Entries: []AuditReceiptEntry{validEntry, validEntry}}},
@@ -836,5 +837,34 @@ func TestAuditReceiptEnvelopeRoundTripAndValidation(t *testing.T) {
 				t.Fatalf("expected validation error for %s, got nil", tc.name)
 			}
 		})
+	}
+}
+
+func TestValidDeviceKeyName(t *testing.T) {
+	valid := []string{"edge-01", "site_a.rtr-1", "a", "0z-node"}
+	for _, name := range valid {
+		if !ValidDeviceKeyName(name) {
+			t.Fatalf("expected valid device key name %q", name)
+		}
+	}
+
+	invalid := []string{
+		"",
+		".",
+		"..",
+		"../edge",
+		"edge/01",
+		`edge\01`,
+		"edge 01",
+		"edge\t01",
+		"edge\n01",
+		"edge\x00",
+		"edge\x7f",
+		"edge-\u00e9",
+	}
+	for _, name := range invalid {
+		if ValidDeviceKeyName(name) {
+			t.Fatalf("expected invalid device key name %q to be rejected", name)
+		}
 	}
 }

@@ -214,6 +214,11 @@ func handleDataRestore(ctx *plugindispatch.CommandContext, validated command.Val
 		}
 		return response, err
 	}
+	if parsed.client != "" {
+		if !managedhub.ResolveFleetDeviceScope(ctx).AllowsDevice(parsed.client) {
+			return dataRefusal(fmt.Errorf("request data restore: this account may not restore configuration for client %s", parsed.client)), nil
+		}
+	}
 	restoreCtx := sourceaccess.WithCommitOrigin(ctx.Context(), commandCommitOrigin(ctx))
 	response := restoreSelectedConfigFromSource(restoreCtx, target, parsed.client, func(deviceName string) (storage.RestoreSelection, error) {
 		return ReadSelectedRestoreSource(restoreCtx, parsed.path, parsed.sourceName, deviceName)

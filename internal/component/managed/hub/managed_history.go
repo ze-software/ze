@@ -2031,47 +2031,59 @@ func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[stri
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	hubAllowed := scope.AllowsHubScope("show fleet sample storage", slices.Collect(maps.Keys(h.devices)))
 	status := HistoryStorageStatus{
 		IntervalSeconds:           h.cfg.IntervalSeconds,
 		ConfiguredRetentionDays:   h.cfg.RetentionDays,
 		EffectiveRetentionSeconds: int64(h.effectiveRetentionLocked(nowUTC).Seconds()),
-		UsedBytes:                 h.totalAccountedBytes,
-		HubBudgetBytes:            h.cfg.HubBudgetBytes,
 		DeviceBudgetBytes:         h.cfg.DeviceBudgetBytes,
-		CapacityPressure:          h.hasCapacityPressureLocked(nowUTC),
 		DeviceCount:               len(h.devices),
-		LastCheckpointAt:          h.lastCheckpointOKAt,
-		LastCheckpointError:       h.lastCheckpointErr,
-		CheckpointFailed:          h.checkpointFailed,
-		CorruptShards:             len(h.corruptRecords),
-		RejectedReports:           h.rejectedReports,
-		RateLimitedReports:        h.rateLimitedReports,
 		Devices:                   []HistoryStorageDeviceUsage{},
 	}
-	if !h.lastCheckpointOKAt.IsZero() {
-		age := nowUTC.Sub(h.lastCheckpointOKAt)
-		if age > 0 {
-			status.LastCheckpointAgeSeconds = int64(age.Seconds())
+	if hubAllowed {
+		status.UsedBytes = h.totalAccountedBytes
+		status.HubBudgetBytes = h.cfg.HubBudgetBytes
+		status.CapacityPressure = h.hasCapacityPressureLocked(nowUTC)
+		status.LastCheckpointAt = h.lastCheckpointOKAt
+		status.LastCheckpointError = h.lastCheckpointErr
+		status.CheckpointFailed = h.checkpointFailed
+		status.CorruptShards = len(h.corruptRecords)
+		status.RejectedReports = h.rejectedReports
+		status.RateLimitedReports = h.rateLimitedReports
+		if !h.lastCheckpointOKAt.IsZero() {
+			age := nowUTC.Sub(h.lastCheckpointOKAt)
+			if age > 0 {
+				status.LastCheckpointAgeSeconds = int64(age.Seconds())
+			}
 		}
 	}
 
+	var scopedUsedBytes int64
 	for name, dev := range h.devices {
-		oldest, hasOldest := dev.oldestSeriesTime()
-		if !hasOldest && dev.latest.hasReport {
-			oldest = dev.latest.receivedAt
-			hasOldest = !oldest.IsZero()
-		}
-		if hasOldest && (status.OldestSample.IsZero() || oldest.Before(status.OldestSample)) {
-			status.OldestSample = oldest
-		}
 		if !scope.AllowsDevice(name) {
 			continue
 		}
+		oldest, hasOldest := dev.oldestSeriesTime()
+		if !hasOldest {
+			if dev.latest.hasReport {
+				oldest = dev.latest.receivedAt
+				hasOldest = !oldest.IsZero()
+			}
+		}
+		if hasOldest {
+			if status.OldestSample.IsZero() {
+				status.OldestSample = oldest
+			} else if oldest.Before(status.OldestSample) {
+				status.OldestSample = oldest
+			}
+		}
 		newest, _ := dev.newestSeriesTime()
 		eff, pressured := h.deviceEffectiveRetentionLocked(dev, nowUTC)
+		devUsed := h.deviceAccountedBytesLocked(dev)
+		scopedUsedBytes += devUsed
 		status.Devices = append(status.Devices, HistoryStorageDeviceUsage{
 			Device:                    name,
-			UsedBytes:                 h.deviceAccountedBytesLocked(dev),
+			UsedBytes:                 devUsed,
 			LatestBytes:               dev.latestBytes,
 			ShardBytes:                dev.persistedShardBytes + dev.unflushedRawDelta,
 			OldestSample:              oldest,
@@ -2079,6 +2091,9 @@ func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[stri
 			CapacityPressure:          pressured,
 			EffectiveRetentionSeconds: int64(eff.Seconds()),
 		})
+	}
+	if !hubAllowed {
+		status.UsedBytes = scopedUsedBytes
 	}
 	// Also include authorized declared devices with 0 usage only if they have history;
 	// keep Devices sorted descending by UsedBytes then ascending by Device name.

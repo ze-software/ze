@@ -15,12 +15,15 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/secret"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/storage/daemonroute"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -166,6 +169,56 @@ func TestShowDivergenceMasksSecrets(t *testing.T) {
 	assert.NotContains(t, string(encoded), divergenceServedSecret)
 	assert.NotContains(t, string(encoded), divergenceHeldSecret)
 	assert.NotContains(t, string(encoded), "address 10.0.0.2", "the answer carries configuration text")
+}
+
+// TestShowDivergenceMarksTemplateSecret proves that the show of one client
+// says that only a secret of a template changed, and prints neither secret.
+//
+// Method: the daemon route over two configurations whose template differs in
+// one $9$ text, then the local route over the JSON of that answer.
+// VALIDATES: spec-fleet-2 AC-23 on the divergence view.
+// PREVENTS: a change with two equal texts and no reason, and the $9$ text of a
+// template, which anybody can decode.
+// MUTATION: drop SecretChanged from the entry divergenceChanges builds for a
+// changed path, or the JSON name of the field.
+func TestShowDivergenceMarksTemplateSecret(t *testing.T) {
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
+	t.Cleanup(yangtest.UseTemplateModule(t))
+	servedToken, err := secret.Encode("first-value")
+	require.NoError(t, err)
+	heldToken, err := secret.Encode("other-value")
+	require.NoError(t, err)
+	source := func(token string) string {
+		return "template-probe { target { host edge-01; token " + token + "; } }"
+	}
+	configured := func(token string) string {
+		return "template-probe {\n\ttemplate edge {\n\t\tsource " + config.QuoteIfNeeded(source(token)) + "\n\t}\n}\n"
+	}
+	fleetStatusStore(t,
+		map[string]string{divergenceHeldKey(divergenceClient): divergenceHeldRecord(t, configured(heldToken))},
+		map[string]string{managedhub.ClientConfigKey(divergenceClient): configured(servedToken)})
+	installServing(t, divergenceClient)
+
+	got := showDivergenceToEveryone(t)
+	require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
+	detail, isDetail := got.Payload.(divergenceDetail)
+	require.True(t, isDetail, "payload is %T, want a divergence detail", got.Payload)
+	require.True(t, detail.DiffAvailable, "diff unavailable: %s", detail.DiffUnavailable)
+	masked := source(`"` + config.SecretDataPlaceholder + `"`)
+	want := []divergenceChange{{
+		Path: "template-probe/template/edge/source", Change: changeChanged, Old: masked, New: masked, SecretChanged: true,
+	}}
+	assert.Equal(t, want, detail.Changes)
+
+	encoded, err := json.Marshal(got.Payload)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), servedToken)
+	assert.NotContains(t, string(encoded), heldToken)
+	assert.Contains(t, string(encoded), `"secret-changed":true`)
+
+	drawn, answered := daemonDivergenceDetail(func(string) (string, error) { return string(encoded), nil }, divergenceClient)
+	require.True(t, answered)
+	assert.Equal(t, want, drawn.Changes)
 }
 
 // TestShowDivergenceListMarksOrphan proves that the list, with no daemon,
@@ -664,4 +717,44 @@ func TestDivergenceCommandsHideOtherDevices(t *testing.T) {
 	resp, err = open.Dispatcher().Dispatch(everyone, adopt(hidden))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status, "%s", resp.Error)
+}
+
+// TestDivergenceLocalRoutePropagatesDaemonRefusal proves that when the local
+// route queries a running daemon and receives a refusal (such as an RBAC denial),
+// it returns that refusal rather than falling back to everyDevice over the store.
+//
+// VALIDATES: RBAC non-bypass on `show fleet divergence`.
+// PREVENTS: local fallback leaking all held configs after a daemon refusal.
+func TestDivergenceLocalRoutePropagatesDaemonRefusal(t *testing.T) {
+	held := divergenceHeldRecord(t, divergenceClientConfig("10.0.0.2", divergenceHeldSecret))
+	served := divergenceClientConfig("10.0.0.1", divergenceServedSecret)
+	fleetStatusStore(t,
+		map[string]string{divergenceHeldKey(divergenceClient): held},
+		map[string]string{managedhub.ClientConfigKey(divergenceClient): served},
+	)
+	rendered := opererr.New(
+		pathDivergenceList+": access denied",
+		"the operator is not permitted to list fleet divergence",
+		"ze config edit",
+	).Error()
+	refuse := func(string) (string, error) {
+		return "", &daemonroute.Refusal{Message: rendered}
+	}
+
+	validated, err := command.ValidateArgs(nil, nil, nil)
+	require.NoError(t, err)
+
+	listAns := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
+		return answerDivergenceListWith(args, refuse, managedhub.FleetDeviceScope{})
+	}, validated)
+	require.Equal(t, 1, listAns.Code)
+	assert.Contains(t, listAns.Diagnostic, "access denied")
+	assert.Nil(t, listAns.Payload)
+
+	showAns := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
+		return answerDivergenceShowWith(args, refuse, managedhub.FleetDeviceScope{})
+	}, divergenceArgs(t))
+	require.Equal(t, 1, showAns.Code)
+	assert.Contains(t, showAns.Diagnostic, "access denied")
+	assert.Nil(t, showAns.Payload)
 }

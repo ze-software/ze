@@ -189,26 +189,37 @@ func (entry *managedDevice) snapshotLocked() ManagedDevice {
 }
 
 func (s *ManagedServer) admitOnListener(name string, addr netip.Addr, conn *rpc.MuxConn, bound *managedBound, secret string) error {
+	connectedSince, err := s.admitOnListenerLocked(name, addr, conn, bound, secret)
+	if err != nil {
+		return err
+	}
+	if s.alarms != nil {
+		s.alarms.OnDeviceConnected(name, connectedSince)
+	}
+	return nil
+}
+
+func (s *ManagedServer) admitOnListenerLocked(name string, addr netip.Addr, conn *rpc.MuxConn, bound *managedBound, secret string) (time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	device := s.devices[name]
 	if device == nil {
-		return &pluginipc.AuthRefusal{Claimed: name, Cause: pluginipc.AuthRefusedNoSecret}
+		return time.Time{}, &pluginipc.AuthRefusal{Claimed: name, Cause: pluginipc.AuthRefusedNoSecret}
 	}
 	if !device.declared {
-		return &pluginipc.AuthRefusal{Claimed: name, Cause: pluginipc.AuthRefusedNoSecret}
+		return time.Time{}, &pluginipc.AuthRefusal{Claimed: name, Cause: pluginipc.AuthRefusedNoSecret}
 	}
 	if bound != nil {
 		expected := bound.clients[name]
 		if expected == "" {
-			return &pluginipc.AuthRefusal{Claimed: name, Cause: pluginipc.AuthRefusedNoSecret}
+			return time.Time{}, &pluginipc.AuthRefusal{Claimed: name, Cause: pluginipc.AuthRefusedNoSecret}
 		}
 		if expected != secret {
-			return &pluginipc.AuthRefusal{Claimed: name, Cause: pluginipc.AuthRefusedToken}
+			return time.Time{}, &pluginipc.AuthRefusal{Claimed: name, Cause: pluginipc.AuthRefusedToken}
 		}
 	}
 	if device.conn != nil {
-		return ErrDuplicateClient
+		return time.Time{}, ErrDuplicateClient
 	}
 	device.conn, device.bound, device.secret = conn, bound, secret
 	device.sessionDone = make(chan struct{})
@@ -218,9 +229,6 @@ func (s *ManagedServer) admitOnListener(name string, addr netip.Addr, conn *rpc.
 	}
 	device.SourceAddress = addr.Unmap()
 	s.dirtyDeviceLocked(name)
-	if s.alarms != nil {
-		s.alarms.OnDeviceConnected(name, device.ConnectedSince)
-	}
 	var connectMeta map[string]string
 	if device.SourceAddress.IsValid() {
 		connectMeta = map[string]string{"source-address": device.SourceAddress.String()}
@@ -234,18 +242,28 @@ func (s *ManagedServer) admitOnListener(name string, addr netip.Addr, conn *rpc.
 		Outcome:   FleetAuditOutcomeSuccess,
 		Metadata:  connectMeta,
 	})
-	return nil
+	return device.ConnectedSince, nil
 }
 
 func (s *ManagedServer) disconnectDevice(name string, conn *rpc.MuxConn) {
+	disconnectedAt, notifyAlarm := s.disconnectDeviceLocked(name, conn)
+	if !notifyAlarm {
+		return
+	}
+	if s.alarms != nil {
+		s.alarms.OnDeviceDisconnected(name, disconnectedAt)
+	}
+}
+
+func (s *ManagedServer) disconnectDeviceLocked(name string, conn *rpc.MuxConn) (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	device := s.devices[name]
 	if device == nil {
-		return // The record has already been removed.
+		return time.Time{}, false // The record has already been removed.
 	}
 	if device.conn != conn {
-		return // A later admission already replaced this session.
+		return time.Time{}, false // A later admission already replaced this session.
 	}
 	device.conn, device.bound, device.secret = nil, nil, ""
 	close(device.sessionDone)
@@ -264,14 +282,12 @@ func (s *ManagedServer) disconnectDevice(name string, conn *rpc.MuxConn) {
 		device.forgetOnDisconnect = false
 		if !device.declared {
 			delete(s.devices, name)
-			return
+			return time.Time{}, false
 		}
 	}
 	device.LastSeen = disconnectedAt
 	s.dirtyDeviceLocked(name)
-	if s.alarms != nil {
-		s.alarms.OnDeviceDisconnected(name, device.LastSeen)
-	}
+	return device.LastSeen, true
 }
 
 func (s *ManagedServer) activeSessionLocked(name string, mc *rpc.MuxConn, op string) (*managedDevice, error) {
@@ -351,12 +367,14 @@ type managedReport[R any] interface {
 // recordManagedReport stores a validated copy of report on name's device when
 // mc is still that device's current session; op names the report in every
 // error. The validation and the clone run before s.mu is taken. store runs
-// under s.mu with the copy and its receive time: it sets the device's snapshot
-// and notifies the alarms. The device is then marked unpersisted and queued
-// for its record write, which the writer takes only after s.mu is released.
+// under s.mu with the copy and its receive time; afterUnlock runs once s.mu is
+// released (for alarm notifications). The device is then marked unpersisted
+// and queued for its record write, which the writer takes only after s.mu is
+// released.
 func recordManagedReport[R managedReport[R]](
 	s *ManagedServer, name string, mc *rpc.MuxConn, op string, report R,
 	store func(device *managedDevice, cloned R, receivedAt time.Time),
+	afterUnlock func(cloned R, receivedAt time.Time),
 ) error {
 	if mc == nil {
 		return errors.New(op + " requires an active authenticated session")
@@ -365,25 +383,41 @@ func recordManagedReport[R managedReport[R]](
 		return err
 	}
 	cloned := report.Clone()
+	receivedAt, err := recordManagedReportLocked(s, name, mc, op, cloned, store)
+	if err != nil {
+		return err
+	}
+	if afterUnlock != nil {
+		afterUnlock(cloned, receivedAt)
+	}
+	return nil
+}
+
+func recordManagedReportLocked[R managedReport[R]](
+	s *ManagedServer, name string, mc *rpc.MuxConn, op string, cloned R,
+	store func(device *managedDevice, cloned R, receivedAt time.Time),
+) (time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	device, err := s.activeSessionLocked(name, mc, op)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	store(device, cloned, s.currentTime().UTC())
+	receivedAt := s.currentTime().UTC()
+	store(device, cloned, receivedAt)
 	device.persisted = false
 	s.dirtyDeviceLocked(name)
-	return nil
+	return receivedAt, nil
 }
 
 func (s *ManagedServer) recordInventoryReport(name string, mc *rpc.MuxConn, report fleet.InventoryReport) error {
 	return recordManagedReport(s, name, mc, "inventory report", report,
 		func(device *managedDevice, cloned fleet.InventoryReport, receivedAt time.Time) {
-			snap := &ManagedInventorySnapshot{Report: cloned, ReceivedAt: receivedAt}
-			device.Inventory = snap
+			device.Inventory = &ManagedInventorySnapshot{Report: cloned, ReceivedAt: receivedAt}
+		},
+		func(cloned fleet.InventoryReport, receivedAt time.Time) {
 			if s.alarms != nil {
-				s.alarms.OnInventoryReport(name, *snap)
+				s.alarms.OnInventoryReport(name, ManagedInventorySnapshot{Report: cloned, ReceivedAt: receivedAt})
 			}
 		})
 }
@@ -391,10 +425,11 @@ func (s *ManagedServer) recordInventoryReport(name string, mc *rpc.MuxConn, repo
 func (s *ManagedServer) recordHealthReport(name string, mc *rpc.MuxConn, report fleet.HealthReport) error {
 	return recordManagedReport(s, name, mc, "health report", report,
 		func(device *managedDevice, cloned fleet.HealthReport, receivedAt time.Time) {
-			snap := &ManagedHealthSnapshot{Report: cloned, ReceivedAt: receivedAt}
-			device.Health = snap
+			device.Health = &ManagedHealthSnapshot{Report: cloned, ReceivedAt: receivedAt}
+		},
+		func(cloned fleet.HealthReport, receivedAt time.Time) {
 			if s.alarms != nil {
-				s.alarms.OnHealthReport(name, *snap)
+				s.alarms.OnHealthReport(name, ManagedHealthSnapshot{Report: cloned, ReceivedAt: receivedAt})
 			}
 		})
 }

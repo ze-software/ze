@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -1404,4 +1405,113 @@ func TestPrepareManagedListenersWithHistoryNormalizesZeroConfig(t *testing.T) {
 	_, err = srv.PrepareManagedListenersWithHistory(nil, "", bad)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "retention-days 0")
+}
+
+type storageScopeAuth struct {
+	allowHubCmd bool
+	allowed     map[string]bool
+	allowAllDev bool
+}
+
+func (s *storageScopeAuth) Authorize(string, string, string, bool) bool {
+	return false
+}
+
+func (s *storageScopeAuth) AuthorizeLocalScope(_, cmd string, args []string, _ bool) bool {
+	if len(args) == 0 {
+		if cmd == "show fleet sample storage" {
+			return s.allowHubCmd
+		}
+		return false
+	}
+	if cmd != aaa.FleetDeviceReadCommand {
+		return false
+	}
+	device, ok := fleetScopeDevice(args)
+	if !ok {
+		return false
+	}
+	if s.allowAllDev {
+		return true
+	}
+	return s.allowed[device]
+}
+
+// VALIDATES: QueryStorage scrubs hub-wide checkpoint errors, counters, budget
+// totals, and hidden devices' OldestSample timestamps when the caller lacks
+// unrestricted hub storage visibility, while preserving full storage status
+// for unrestricted RBAC admins.
+// PREVENTS: hub checkpoint errors or hidden device sample history leaking
+// through `show fleet sample storage`.
+func TestQueryStorageScopesAndScrubsUnauthorizedHubFields(t *testing.T) {
+	t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Config: plugin.DefaultHubHistoryConfig(),
+		Now:    func() time.Time { return t0 },
+	})
+
+	coreOld := t0.Add(-30 * time.Minute)
+	edgeOld := t0
+	require.NoError(t, h.Ingest("core-01", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples: []fleet.SampleReading{
+			{Figure: fleet.FigureCPUUsed, Value: 50},
+			{Figure: fleet.FigureMemoryUsed, Value: 1024},
+		},
+	}, coreOld))
+	require.NoError(t, h.Ingest("edge-01", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples: []fleet.SampleReading{
+			{Figure: fleet.FigureCPUUsed, Value: 20},
+		},
+	}, edgeOld))
+
+	h.mu.Lock()
+	h.checkpointFailed = true
+	h.lastCheckpointErr = "checkpoint write denied on /var/lib/ze/secret-path"
+	h.lastCheckpointOKAt = t0.Add(-20 * time.Minute)
+	h.rejectedReports = 3
+	h.rateLimitedReports = 4
+	h.corruptRecords["shard-bad"] = ManagedDeviceRecordFailure{Name: "core-01", Key: "shard-bad", Error: "bad crc"}
+	h.mu.Unlock()
+
+	restrictedScope := FleetDeviceScope{
+		mode:      fleetScopeEvaluate,
+		username:  "edge-op",
+		scopeAuth: &storageScopeAuth{allowHubCmd: true, allowed: map[string]bool{"edge-01": true}},
+	}
+	restricted, err := h.QueryStorage(restrictedScope, nil, t0)
+	require.NoError(t, err)
+	require.Len(t, restricted.Devices, 1)
+	require.Equal(t, "edge-01", restricted.Devices[0].Device)
+	require.Equal(t, 2, restricted.DeviceCount)
+	require.Equal(t, restricted.Devices[0].UsedBytes, restricted.UsedBytes)
+	require.True(t, restricted.OldestSample.Equal(edgeOld), "hidden core-01 older sample must not leak into OldestSample")
+	require.Zero(t, restricted.HubBudgetBytes)
+	require.False(t, restricted.CapacityPressure)
+	require.True(t, restricted.LastCheckpointAt.IsZero())
+	require.Zero(t, restricted.LastCheckpointAgeSeconds)
+	require.Empty(t, restricted.LastCheckpointError)
+	require.False(t, restricted.CheckpointFailed)
+	require.Zero(t, restricted.CorruptShards)
+	require.Zero(t, restricted.RejectedReports)
+	require.Zero(t, restricted.RateLimitedReports)
+
+	adminScope := FleetDeviceScope{
+		mode:      fleetScopeEvaluate,
+		username:  "hub-admin",
+		scopeAuth: &storageScopeAuth{allowHubCmd: true, allowAllDev: true},
+	}
+	admin, err := h.QueryStorage(adminScope, nil, t0)
+	require.NoError(t, err)
+	require.Len(t, admin.Devices, 2)
+	require.Equal(t, 2, admin.DeviceCount)
+	require.Greater(t, admin.UsedBytes, restricted.UsedBytes)
+	require.True(t, admin.OldestSample.Equal(coreOld))
+	require.Equal(t, "checkpoint write denied on /var/lib/ze/secret-path", admin.LastCheckpointError)
+	require.True(t, admin.CheckpointFailed)
+	require.False(t, admin.LastCheckpointAt.IsZero())
+	require.Equal(t, 1, admin.CorruptShards)
+	require.Equal(t, uint64(3), admin.RejectedReports)
+	require.Equal(t, uint64(4), admin.RateLimitedReports)
 }

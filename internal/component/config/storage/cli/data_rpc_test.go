@@ -2,16 +2,19 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -656,4 +659,82 @@ firewall {
 		require.NoError(t, err, key)
 		assert.Equal(t, want, got, key)
 	}
+}
+
+type dataClientScopeAuth struct {
+	allowedDevice string
+}
+
+func (a dataClientScopeAuth) Authorize(string, string, string, bool) bool {
+	return true
+}
+
+func (a dataClientScopeAuth) AuthorizeLocalScope(_, cmd string, args []string, _ bool) bool {
+	wantCmd, wantShape := aaa.FleetDeviceReadTokens(a.allowedDevice)
+	if cmd != wantCmd {
+		return false
+	}
+	return slices.Equal(args, wantShape)
+}
+
+// VALIDATES: update data config, request data config rollback, and request data
+// restore enforce FleetDeviceScope on managed client targets before consulting
+// ServesClient.
+// PREVENTS: out-of-scope operators mutating client configs or probing declared
+// managed client names via unserved-client error messages.
+func TestDataRPCManagedClientScopeBeforeServesClient(t *testing.T) {
+	store, configPath := dataRPCStore(t, func(context.Context) error { return nil })
+	var servesCalls []string
+	InstallDataRPC(&DataRPCTarget{
+		Store:      store,
+		ConfigPath: configPath,
+		ServesClient: func(name string) bool {
+			servesCalls = append(servesCalls, name)
+			return name == "edge" || name == "core"
+		},
+	})
+
+	const cfgText = "firewall {}\n"
+	b64 := base64.StdEncoding.EncodeToString([]byte(cfgText))
+	artifact := dataArtifact(t, "edge.conf", cfgText)
+
+	edgeOnlyCtx := &plugindispatch.CommandContext{
+		Username:       "edge-op",
+		Authorizer:     dataClientScopeAuth{allowedDevice: "edge"},
+		RequestContext: sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin()),
+	}
+
+	// Unauthorized existing ("core") and non-existent ("missing") clients MUST
+	// both be refused before ServesClient is consulted.
+	rollbackDefs := []command.ArgDef{
+		commandtest.Must(command.NewStringArg(keywordName, nil, nil, command.ArgOptions{})),
+		commandtest.Must(command.NewStringArg("revision", nil, nil, command.ArgOptions{})),
+	}
+	for _, client := range []string{"core", "missing"} {
+		clientKey := managedhub.ClientConfigKey(client)
+
+		upResp, err := handleDataConfigUpdate(edgeOnlyCtx, looseConfigArgs(t, clientKey, b64))
+		require.NoError(t, err)
+		require.Equal(t, zePlugin.StatusError, upResp.Status)
+		assert.Contains(t, upResp.Error, "may not manage configuration for client "+client)
+
+		rbArgs, vErr := command.ValidateArgs([]string{keywordName, clientKey, "revision", "1"}, rollbackDefs, nil)
+		require.NoError(t, vErr)
+		rbResp, err := handleDataConfigRollback(edgeOnlyCtx, rbArgs)
+		require.NoError(t, err)
+		require.Equal(t, zePlugin.StatusError, rbResp.Status)
+		assert.Contains(t, rbResp.Error, "may not roll back configuration for managed client "+client)
+
+		rsResp, err := handleDataRestore(edgeOnlyCtx, commandtest.Args("path", artifact, "config", "client", client))
+		require.NoError(t, err)
+		require.Equal(t, zePlugin.StatusError, rsResp.Status)
+		assert.Contains(t, rsResp.Error, "may not restore configuration for client "+client)
+	}
+	assert.Empty(t, servesCalls, "unauthorized client operations must fail before consulting ServesClient")
+
+	// Authorized client ("edge") reaches ServesClient and succeeds on restore/update.
+	rsResp, err := handleDataRestore(edgeOnlyCtx, commandtest.Args("path", artifact, "config", "client", "edge"))
+	require.NoError(t, err)
+	require.Equal(t, zePlugin.StatusDone, rsResp.Status, rsResp.Error)
+	assert.Contains(t, servesCalls, "edge")
 }

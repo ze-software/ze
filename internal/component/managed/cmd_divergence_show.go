@@ -33,11 +33,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/storage/daemonroute"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
@@ -127,12 +127,16 @@ type divergenceDetail struct {
 }
 
 // divergenceChange is one entry of the diff. Old is null for an added entry
-// and New for a removed one. A value under a secret leaf is the mask.
+// and New for a removed one. A value under a secret leaf is the mask, and a
+// template holds the mask in place of each secret in its text.
 type divergenceChange struct {
 	Path   string `json:"path"`
 	Change string `json:"change"`
 	Old    any    `json:"old"`
 	New    any    `json:"new"`
+	// SecretChanged says that a secret inside a template changed and that Old
+	// and New, which are masked, do not show it (config.DiffPair).
+	SecretChanged bool `json:"secret-changed,omitempty"`
 }
 
 // divergenceAsk sends line to the running daemon and answers its JSON. An
@@ -143,11 +147,28 @@ type divergenceAsk func(line string) (string, error)
 // askDivergenceOverSSH is the production divergenceAsk: the SSH client every
 // `ze <verb>` daemon command uses, with the stored credential and no prompt.
 func askDivergenceOverSSH(line string) (string, error) {
-	reached, err := sshclient.ReachDaemon("")
+	body, err := daemonroute.OverSSH(resolve.StoreDir(""), line)
 	if err != nil {
 		return "", err
 	}
-	return sshclient.ExecCommandRaw(reached.Credentials, line)
+	return string(body), nil
+}
+
+func daemonDivergenceRefusal(path string, err error) (*opererr.Error, bool) {
+	if native, ok := errors.AsType[*opererr.Error](err); ok {
+		return native, true
+	}
+	refusal, ok := errors.AsType[*daemonroute.Refusal](err)
+	if !ok {
+		return nil, false
+	}
+	if decoded, decodeErr := opererr.FromRendered(refusal.Message); decodeErr == nil {
+		return decoded, true
+	}
+	return opererr.New(
+		path+": "+refusal.Message,
+		"the running daemon refused this divergence query",
+		daemonroute.CommandFix(path)), true
 }
 
 // everyDevice is the visibility of the operator's own process, which reads the
@@ -175,7 +196,11 @@ func answerDivergenceListWith(validated command.ValidatedArgs, ask divergenceAsk
 	if !validated.Route().CallerLocal() {
 		return storeDivergence(pathDivergenceList, daemonServedClients(), read(scope.AllowsDevice))
 	}
-	if list, answered := daemonDivergenceList(ask); answered {
+	list, answered, daemonRefusal := daemonDivergenceListResult(ask)
+	if daemonRefusal != nil {
+		return command.LocalRefusal(1, daemonRefusal)
+	}
+	if answered {
 		return command.LocalAnswer{Payload: list}
 	}
 	return storeDivergence(pathDivergenceList, nil, read(everyDevice))
@@ -202,7 +227,11 @@ func answerDivergenceShowWith(validated command.ValidatedArgs, ask divergenceAsk
 	if !validated.Route().CallerLocal() {
 		return storeDivergence(divergenceShowCommand(name), daemonServedClients(), read(scope.AllowsDevice))
 	}
-	if detail, answered := daemonDivergenceDetail(ask, name); answered {
+	detail, answered, daemonRefusal := daemonDivergenceDetailResult(ask, name)
+	if daemonRefusal != nil {
+		return command.LocalRefusal(1, daemonRefusal)
+	}
+	if answered {
 		return command.LocalAnswer{Payload: detail}
 	}
 	return storeDivergence(divergenceShowCommand(name), nil, read(everyDevice))
@@ -682,47 +711,62 @@ func divergenceChanges(diff *config.ConfigDiff) []divergenceChange {
 	}
 	for _, path := range slices.Sorted(maps.Keys(diff.Changed)) {
 		pair := diff.Changed[path]
-		changes = append(changes, divergenceChange{Path: path, Change: changeChanged, Old: pair.Old, New: pair.New})
+		changes = append(changes, divergenceChange{
+			Path: path, Change: changeChanged, Old: pair.Old, New: pair.New, SecretChanged: pair.SecretChanged,
+		})
 	}
 	slices.SortStableFunc(changes, func(a, b divergenceChange) int { return strings.Compare(a.Path, b.Path) })
 	return changes
 }
 
+func daemonDivergenceQuery[T any](ask divergenceAsk, cmdLine string, valid func(*T) bool) (T, bool, *opererr.Error) {
+	var zero T
+	output, err := ask(cmdLine)
+	if err != nil {
+		refusal, _ := daemonDivergenceRefusal(cmdLine, err)
+		return zero, false, refusal
+	}
+	var decoded T
+	if !decodeDivergenceMatch(output, &decoded) {
+		return zero, false, nil
+	}
+	if !valid(&decoded) {
+		return zero, false, nil
+	}
+	return decoded, true, nil
+}
+
 // daemonDivergenceList asks the running daemon for the list. answered is
 // false when no daemon answered with one.
 func daemonDivergenceList(ask divergenceAsk) (divergenceList, bool) {
-	output, err := ask(pathDivergenceList)
-	if err != nil {
-		return divergenceList{}, false
-	}
-	var list divergenceList
-	if decodeDivergence(output, &list) != nil {
-		return divergenceList{}, false
-	}
-	// Guard: a document of another shape decodes with no clients key, so
-	// only a list answers.
-	if list.Clients == nil {
-		return divergenceList{}, false
-	}
-	return list, true
+	list, answered, _ := daemonDivergenceListResult(ask)
+	return list, answered
+}
+
+func daemonDivergenceListResult(ask divergenceAsk) (divergenceList, bool, *opererr.Error) {
+	return daemonDivergenceQuery(ask, pathDivergenceList, func(list *divergenceList) bool {
+		// Guard: a document of another shape decodes with no clients key, so
+		// only a list answers.
+		return list.Clients != nil
+	})
 }
 
 // daemonDivergenceDetail asks the running daemon for the show of client name.
 // answered is false when no daemon answered with the show of that client.
 func daemonDivergenceDetail(ask divergenceAsk, name string) (divergenceDetail, bool) {
-	output, err := ask(divergenceShowCommand(name))
-	if err != nil {
-		return divergenceDetail{}, false
-	}
-	var detail divergenceDetail
-	if decodeDivergence(output, &detail) != nil {
-		return divergenceDetail{}, false
-	}
-	// Guard: only the show of the client asked about answers.
-	if detail.Client != name {
-		return divergenceDetail{}, false
-	}
-	return detail, true
+	detail, answered, _ := daemonDivergenceDetailResult(ask, name)
+	return detail, answered
+}
+
+func daemonDivergenceDetailResult(ask divergenceAsk, name string) (divergenceDetail, bool, *opererr.Error) {
+	return daemonDivergenceQuery(ask, divergenceShowCommand(name), func(detail *divergenceDetail) bool {
+		// Guard: only the show of the client asked about answers.
+		return detail.Client == name
+	})
+}
+
+func decodeDivergenceMatch(output string, into any) bool {
+	return decodeDivergence(output, into) == nil
 }
 
 // decodeDivergence decodes a daemon's JSON answer strictly: a field neither

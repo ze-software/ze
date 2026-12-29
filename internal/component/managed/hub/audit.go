@@ -859,12 +859,13 @@ func (s *ManagedAuditStore) visitMatches(scope FleetDeviceScope, q FleetAuditQue
 	}
 
 	deviceAllowed := make(map[string]bool)
+	var hubScope auditHubScopeCache
 	visited := 0
 	for _, page := range slices.Backward(gen.pages) {
 		entries := page.entries
 		for ei := len(entries) - 1; ei >= 0; ei-- {
 			entry := &entries[ei]
-			if !auditEntryAuthorized(scope, entry.Device, deviceAllowed) {
+			if !auditEntryAuthorized(scope, entry.Device, deviceAllowed, &hubScope) {
 				continue
 			}
 			if !auditEntryMatchesQuery(entry, q) {
@@ -879,9 +880,20 @@ func (s *ManagedAuditStore) visitMatches(scope FleetDeviceScope, q FleetAuditQue
 	}
 }
 
-func auditEntryAuthorized(scope FleetDeviceScope, device string, cache map[string]bool) bool {
+const fleetAuditShowCommand = "show fleet audit"
+
+type auditHubScopeCache struct {
+	checked bool
+	allowed bool
+}
+
+func auditEntryAuthorized(scope FleetDeviceScope, device string, cache map[string]bool, hubScope *auditHubScopeCache) bool {
 	if device == "" {
-		return scope.mode == fleetScopeAllowAll
+		if !hubScope.checked {
+			hubScope.allowed = scope.AllowsHubScope(fleetAuditShowCommand, nil)
+			hubScope.checked = true
+		}
+		return hubScope.allowed
 	}
 	allowed, cached := cache[device]
 	if !cached {

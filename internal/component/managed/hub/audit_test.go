@@ -119,6 +119,69 @@ func (c *countingScopeAuth) AuthorizeLocalScope(_, _ string, args []string, _ bo
 	return ok
 }
 
+type auditAdminScopeAuth struct {
+	allowHubCmd bool
+	allowed     map[string]bool
+	allowAllDev bool
+}
+
+func (a *auditAdminScopeAuth) Authorize(string, string, string, bool) bool {
+	return false
+}
+
+func (a *auditAdminScopeAuth) AuthorizeLocalScope(_, cmd string, args []string, _ bool) bool {
+	if len(args) == 0 {
+		if cmd == fleetAuditShowCommand {
+			return a.allowHubCmd
+		}
+		return false
+	}
+	device, ok := fleetScopeDevice(args)
+	if !ok {
+		return false
+	}
+	if a.allowAllDev {
+		return true
+	}
+	return a.allowed[device]
+}
+
+// VALIDATES: Unrestricted RBAC operators (fleetScopeEvaluate granted
+// show-fleet-audit and all devices including probes) observe hub-scoped
+// Device == "" audit entries, while device-restricted operators do not.
+// PREVENTS: Device == "" hub audit entries hidden from all RBAC administrators.
+func TestAuditLogQueryUnrestrictedRBACAdminSeesHubRows(t *testing.T) {
+	mem := storage.CreateMemory()
+	t0 := time.Date(2026, 5, 16, 5, 0, 0, 0, time.UTC)
+	store := startTestAuditStore(t, ManagedAuditStoreConfig{
+		Store:      mem,
+		MaxEntries: 100,
+		Now:        func() time.Time { return t0 },
+	})
+
+	require.True(t, store.Append(FleetAuditEntry{EventTime: t0, Type: FleetAuditConfigFetch, Device: "edge-01"}))
+	require.True(t, store.Append(FleetAuditEntry{EventTime: t0, Type: FleetAuditConfigFetch, Device: "core-01"}))
+	require.True(t, store.Append(FleetAuditEntry{EventTime: t0, Type: "template.commit", Device: ""}))
+	require.NoError(t, store.Flush(context.Background()))
+
+	adminScope := FleetDeviceScope{
+		mode:      fleetScopeEvaluate,
+		username:  "hub-admin",
+		scopeAuth: &auditAdminScopeAuth{allowHubCmd: true, allowAllDev: true},
+	}
+	adminRows := store.Query(adminScope, FleetAuditQuery{})
+	require.Len(t, adminRows, 3)
+
+	restrictedScope := FleetDeviceScope{
+		mode:      fleetScopeEvaluate,
+		username:  "west-op",
+		scopeAuth: &auditAdminScopeAuth{allowHubCmd: true, allowed: map[string]bool{"edge-01": true}},
+	}
+	restrictedRows := store.Query(restrictedScope, FleetAuditQuery{})
+	require.Len(t, restrictedRows, 1)
+	assert.Equal(t, "edge-01", restrictedRows[0].Device)
+}
+
 func (c *countingScopeAuth) callCount(device string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

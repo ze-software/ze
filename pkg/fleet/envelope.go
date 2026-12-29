@@ -354,6 +354,9 @@ func (b AuditReceiptBatch) Validate() error {
 		if b.GapTo < b.GapFrom {
 			return errors.New("fleet: audit receipt gap-to must be >= gap-from when lost > 0")
 		}
+		if b.GapTo-b.GapFrom != b.Lost-1 {
+			return errors.New("fleet: audit receipt lost count must match gap-from..gap-to range")
+		}
 		if len(b.Entries) > 0 {
 			if b.Entries[0].Seq <= b.GapTo {
 				return errors.New("fleet: audit receipt first entry seq must follow gap-to")

@@ -62,12 +62,18 @@ func buildSessionModelFactoryWithHooks(
 		// daemon's own config asks for the bare strings.
 		namedConfig := ""
 		daemonOwnConfig := true
+		authorize := sessionConfigAuthorizer(username, remoteAddr, authorizer)
 		if request.ConfigName != "" {
 			daemonOwnConfig = request.ConfigName == filepath.Base(configPath)
 			if !daemonOwnConfig {
 				configPath = request.ConfigName
 				commitReload = nil
 				namedConfig = request.ConfigName
+			}
+			// Authorize config entry BEFORE checking declared clients or store
+			// existence so unauthorized operators cannot enumerate client names.
+			if err := authorize.AuthorizeEntry(namedConfig); err != nil {
+				return nil, err
 			}
 			if params.Store == nil {
 				return nil, fmt.Errorf("configuration %q unavailable: no persistent store", request.ConfigName)
@@ -163,7 +169,6 @@ func buildSessionModelFactoryWithHooks(
 
 		// Never attach an editor to a denied session. Even a redraw or a
 		// completion could otherwise expose the configuration at ze>.
-		authorize := sessionConfigAuthorizer(username, remoteAddr, authorizer)
 		withEditor := configPath != "" && configPath != "-" && params.Store != nil
 		if withEditor {
 			if err := authorize.AuthorizeEntry(namedConfig); err != nil {
