@@ -6,6 +6,7 @@ package hookruntime
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -233,25 +234,32 @@ func firstRune(text string) (rune, int) {
 // directory of other than two names, which the walk is not written for; and a
 // walk past its bounds.
 func ownerRecordUnlistedNamed(text string, quoted bool, standing ownerRecordStanding, work *ownerRecordWork) bool {
+	return ownerRecordUnlistedNamedReason(text, quoted, standing, work) != ""
+}
+
+func ownerRecordUnlistedNamedReason(text string, quoted bool, standing ownerRecordStanding, work *ownerRecordWork) string {
 	// refuse-by-default: guards ownerRecordWordNamed -- true is the refusing side: the walk follows two names, the directory's parent and the directory
 	if strings.Count(ownerRecordsDir, "/") != 1 {
-		return true
+		return "records directory shape unsupported (ownerRecordUnlistedNamed)"
 	}
 	// refuse-by-default: guards ownerRecordWordNamed -- true is the refusing side: any word read from inside the directory may lie there
 	if standing.inside {
-		return true
+		return "word " + ownerRecordSnippet(text) + " evaluated from inside tmp/spec-design/ (ownerRecordUnlistedNamed)"
 	}
 	layout, laid := braceLayoutOf(text, quoted)
 	// refuse-by-default: guards ownerRecordWordNamed -- true is the refusing side: a `{` that does not close is the brace braceAlternatives could not place
 	if !laid {
-		return true
+		return "word " + ownerRecordSnippet(text) + " holds an unclosed '{' that cannot be placed (ownerRecordUnlistedNamed)"
 	}
 	walk := braceWalk{layout: layout, standing: standing, work: work}
 	states := walk.span(0, len(text), 0, []braceWalkPlace{{behind: standing.below}})
 	for _, state := range states {
 		walk.closed(state)
 	}
-	return walk.named
+	if !walk.named {
+		return ""
+	}
+	return walk.reason + " in " + ownerRecordSnippet(text)
 }
 
 // braceLayout is the brace groups of one reading of a word, as
@@ -382,7 +390,15 @@ type braceWalk struct {
 	work     *ownerRecordWork
 	// named is set once a reading may name the directory, or a bound is
 	// passed.
-	named bool
+	named  bool
+	reason string
+}
+
+func (walk *braceWalk) setNamed(reason string) {
+	walk.named = true
+	if walk.reason == "" {
+		walk.reason = reason
+	}
 }
 
 // span reads text from index from up to to, from states, and answers the
@@ -427,7 +443,7 @@ func (walk *braceWalk) group(open, closing, depth int, states []braceWalkPlace) 
 	}
 	// refuse-by-default: guards ownerRecordUnlistedNamed -- named is the refusing side: a word nested past the bound is not walked further
 	if depth == braceWalkDepthMax {
-		walk.named = true
+		walk.setNamed("brace nesting deeper than " + strconv.Itoa(braceWalkDepthMax) + " levels (braceWalk)")
 		return nil
 	}
 	joined := []braceWalkPlace{}
@@ -453,7 +469,7 @@ func (walk *braceWalk) join(states []braceWalkPlace, state braceWalkPlace) []bra
 	}
 	// refuse-by-default: guards ownerRecordUnlistedNamed -- named is the refusing side: a word that needs more states than the bound is not walked further
 	if len(states) == braceWalkPlacesMax {
-		walk.named = true
+		walk.setNamed("brace walk exceeded " + strconv.Itoa(braceWalkPlacesMax) + " states (braceWalk)")
 		return states
 	}
 	return append(states, state)
@@ -465,7 +481,7 @@ func (walk *braceWalk) join(states []braceWalkPlace, state braceWalkPlace) []bra
 func (walk *braceWalk) feed(states []braceWalkPlace, character byte) []braceWalkPlace {
 	// refuse-by-default: guards ownerRecordUnlistedNamed -- named is the refusing side: a line past its work budget is read as naming the directory
 	if !walk.work.spend(0, len(states)) {
-		walk.named = true
+		walk.setNamed("brace walk exceeded work budget (braceWalk)")
 		return nil
 	}
 	after := make([]braceWalkPlace, 0, len(states)+1)
@@ -496,7 +512,7 @@ func (walk *braceWalk) read(state braceWalkPlace, character byte) braceWalkPlace
 	// refuse-by-default: guards ownerRecordUnlistedNamed -- named is the refusing side: `(#` opens a zsh globbing flag, under which a segment may match a name it does not spell (ownerRecordFlaggedNamed)
 	if character == '#' {
 		if state.flagOpen {
-			walk.named = true
+			walk.setNamed("zsh globbing flag '(#' in brace alternative (braceWalk)")
 		}
 	}
 	state.flagOpen = character == '('
@@ -539,7 +555,7 @@ func (walk *braceWalk) spell(spelled int, character byte) int {
 		spelled++
 	}
 	if spelled == len(ownerRecordsDir) {
-		walk.named = true
+		walk.setNamed("brace alternative spells tmp/spec-design (braceWalk)")
 		return 0
 	}
 	return spelled
@@ -555,7 +571,7 @@ func (walk *braceWalk) closed(state braceWalkPlace) bool {
 	}
 	if state.behind {
 		if braceWalkMayBeLast(state) {
-			walk.named = true
+			walk.setNamed("brace alternative matches tmp/spec-design/ segment pattern (braceWalk)")
 		}
 	}
 	if braceWalkMayBeFirst(state) {

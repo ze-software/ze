@@ -279,3 +279,90 @@ func TestOwnerRecordBashFollowsLinksOfAWriteTarget(t *testing.T) {
 		t.Errorf("a copy into a plain file outside was refused: %q", result.message)
 	}
 }
+
+// VALIDATES: every refusal from writeOwnerRecord and bashOwnerRecord includes
+// a trigger line naming both the rule that fired and the word, token, glob, or
+// path that matched tmp/spec-design/, truncated cleanly for long words or bodies.
+// PREVENTS: opaque tmp/spec-design/ refusals that hide which token or rule
+// matched the directory.
+func TestOwnerRecordRefusalNamesTriggerReason(t *testing.T) {
+	root := t.TempDir()
+	longPrefix := strings.Repeat("x", 150)
+
+	write := writeOwnerRecord(ownerRecordContext(t, root, "Write", map[string]any{
+		"file_path": "tmp/spec-design/approved/spec-widget.md", "content": "Digest: forged\n",
+	}))
+	requireOwnerRecordRefusal(t, "Write", write)
+	for _, want := range []string{"  trigger: ", "tmp/spec-design/approved/spec-widget.md", "ownerRecordPath"} {
+		if !strings.Contains(write.message, want) {
+			t.Errorf("Write refusal missing %q:\n%s", want, write.message)
+		}
+	}
+
+	cases := []struct {
+		name    string
+		command string
+		wants   []string
+	}{
+		{
+			name:    "literal path via text match",
+			command: "echo forged > tmp/spec-design/away.md",
+			wants:   []string{"  trigger: ", "tmp/spec-design/away.md", "ownerRecordWord"},
+		},
+		{
+			name:    "doubled slash via word match",
+			command: "echo forged > tmp//spec-design/away.md",
+			wants:   []string{"  trigger: ", "tmp//spec-design/away.md", "tmp/spec-design", "ownerRecordWordNamed"},
+		},
+		{
+			name:    "glob pattern tmp/*/",
+			command: "rm -rf tmp/*/",
+			wants:   []string{"  trigger: ", "tmp/*/", "tmp/*", "ownerRecordWordNamed"},
+		},
+		{
+			name:    "python body with regex pattern",
+			command: "python3 - <<'EOF'\nimport re\npat = re.compile(r'/tmp/[^/]*')\nEOF",
+			wants:   []string{"  trigger: ", "tmp/[^", "ownerRecordWordNamed"},
+		},
+		{
+			name:    "unparsed token",
+			command: "echo 'unclosed; rm -rf tmp/spec-desig?",
+			wants:   []string{"  trigger: ", "tmp/spec-desig?", "ownerRecordUnparsedNamed"},
+		},
+		{
+			name:    "exempt data body guarded glob",
+			command: "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\ncheck tmp/*/\nEOF",
+			wants:   []string{"  trigger: ", "tmp/*/", "tmp/*", "ownerRecordGuardedGlob"},
+		},
+		{
+			name:    "brace walk past alternative bound",
+			command: "rm -rf ./[]t]mp/spec-desig{n," + strings.Repeat("a,", 64) + "b}",
+			wants:   []string{"  trigger: ", "braceWalk"},
+		},
+		{
+			name:    "zsh forced overwrite target",
+			command: "echo x >!tmp//spec-design/away.md",
+			wants:   []string{"  trigger: ", "ownerRecordForcedTargetsNamed"},
+		},
+		{
+			name:    "long word truncated cleanly while preserving matched segments",
+			command: "rm -rf " + longPrefix + "/tmp/spec-desig?/away.md",
+			wants:   []string{"  trigger: ", "...", "tmp/spec-desig?", "ownerRecordWordNamed"},
+		},
+		{
+			name:    "long body truncated cleanly while preserving matched token",
+			command: "python3 - <<'EOF'\n" + longPrefix + "\nimport os\nos.system('rm -rf tmp/spec-desig?/away.md')\nEOF",
+			wants:   []string{"  trigger: ", "tmp/spec-desig?", "ownerRecordBodyNamed"},
+		},
+	}
+
+	for _, tc := range cases {
+		result := bashOwnerRecord(ownerRecordContext(t, root, "Bash", map[string]any{"command": tc.command}))
+		requireOwnerRecordRefusal(t, tc.name, result)
+		for _, want := range tc.wants {
+			if !strings.Contains(result.message, want) {
+				t.Errorf("%s: refusal missing %q:\n%s", tc.name, want, result.message)
+			}
+		}
+	}
+}

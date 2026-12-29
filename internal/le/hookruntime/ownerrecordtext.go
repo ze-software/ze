@@ -570,7 +570,7 @@ func markedSegments(text string) string {
 // `>!`, `>>!` and `>&!` write the file after the `!` (zshForcedOverwrite).
 // HEAD read such a line by its text alone, so this reading only adds. It
 // answers true once work is spent.
-func ownerRecordUnparsedNamed(command string, starts []string, work *ownerRecordWork) bool {
+func ownerRecordUnparsedNamed(command string, starts []string, work *ownerRecordWork) string {
 	tokens := strings.FieldsFunc(command, unparsedSeparator)
 	tokens = append(tokens, unparsedWords(command)...)
 	var targets []string
@@ -586,8 +586,8 @@ func ownerRecordUnparsedNamed(command string, starts []string, work *ownerRecord
 	}
 	tokens = append(tokens, targets...)
 	for _, token := range tokens {
-		if ownerRecordTokenNamed(token, starts, false, work) {
-			return true
+		if reason := ownerRecordTokenNamedReason("unparsed token", "ownerRecordUnparsedNamed", token, starts, false, work); reason != "" {
+			return reason
 		}
 	}
 	// The tokens split at `(`, so a globbing flag is read from the line: under
@@ -596,14 +596,14 @@ func ownerRecordUnparsedNamed(command string, starts []string, work *ownerRecord
 	// is read as typed, so a backslash-newline or a quote between the `#` and
 	// the flag's letter (`(#\<newline>a3)`), which zsh drops, still opens one.
 	if !strings.Contains(command, "(#") {
-		return false
+		return ""
 	}
 	for _, token := range tokens {
-		if ownerRecordFlaggedNamed(globFlagText+token, starts) {
-			return true
+		if reason := ownerRecordFlaggedNamedReason(globFlagText+token, starts); reason != "" {
+			return "unparsed token " + ownerRecordSnippet(token) + ": " + reason + " (ownerRecordUnparsedNamed)"
 		}
 	}
-	return false
+	return ""
 }
 
 // unparsedSeparator reports the bytes the tokens of a line the parser refused

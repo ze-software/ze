@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -47,7 +48,8 @@ func writeOwnerRecord(ctx context) *verdict {
 	if !ownerRecordPath.MatchString(filepath.ToSlash(absolutePath(ctx))) {
 		return nil
 	}
-	return ownerRecordBlockVerdict("the " + ctx.tool + " of " + relativePath(ctx))
+	rel := relativePath(ctx)
+	return ownerRecordBlockVerdict("the "+ctx.tool+" of "+rel, "tool path "+ownerRecordSnippet(rel)+" matches tmp/spec-design/ (ownerRecordPath)")
 }
 
 // ze point: none -- the rule that only Thomas's terminal records an owner authorization lives in ai/META-DECISIONS.md, "Test changes", outside the rule corpus
@@ -144,19 +146,20 @@ func bashOwnerRecord(ctx context) *verdict {
 	parse := ctx.commandParse()
 	starts, placed := ownerRecordStarts(worktreeLineStart(ctx.root, ctx.payload.Cwd), parse)
 	dataLine := ownerRecordDataLine(command, parse, commandIdentityPrefix(ctx))
-	if !ownerRecordNamed(command, parse, starts, placed, dataLine) {
+	trigger := ownerRecordNamedReason(command, parse, starts, placed, dataLine)
+	if trigger == "" {
 		return nil
 	}
 	walk := readerWalk{source: command, admit: ownerRecordAdmission(starts), recordWrites: true}
 	line, outside := judgeReaderWalk(command, parse, commandIdentityPrefix(ctx), walk)
 	if outside != "" {
-		return ownerRecordBlockVerdict("a shell line that names it and holds " + outside)
+		return ownerRecordBlockVerdict("a shell line that names it and holds "+outside, trigger)
 	}
 	if written := ownerRecordWrite(command, line, starts); written != "" {
-		return ownerRecordBlockVerdict(written)
+		return ownerRecordBlockVerdict(written, trigger)
 	}
 	if fed := leFedByLine(command, parse); fed != "" {
-		return ownerRecordBlockVerdict(fed + ", on a line that names it, so a program the le action runs can be handed the path")
+		return ownerRecordBlockVerdict(fed+", on a line that names it, so a program the le action runs can be handed the path", trigger)
 	}
 	return nil
 }
@@ -276,38 +279,90 @@ func directoryChange(call *syntax.CallExpr) (string, bool) {
 // read before any body token, and the word walks and the token readings of
 // the line share one budget (ownerRecordWork).
 func ownerRecordNamed(command string, parse commandParse, starts []string, placed, dataLine bool) bool {
-	if ownerRecordWord.MatchString(command) {
-		return true
+	return ownerRecordNamedReason(command, parse, starts, placed, dataLine) != ""
+}
+
+const ownerRecordSnippetMax = 72
+
+// ownerRecordSnippet formats text as a single-line quoted snippet with
+// substitutionMark removed, truncated cleanly at ownerRecordSnippetMax runes.
+func ownerRecordSnippet(text string) string {
+	clean := strings.ReplaceAll(text, substitutionMark, "")
+	runes := []rune(clean)
+	if len(runes) <= ownerRecordSnippetMax {
+		return strconv.Quote(clean)
+	}
+	quoted := strconv.Quote(string(runes[:ownerRecordSnippetMax]))
+	return quoted[:len(quoted)-1] + `..."`
+}
+
+// ownerRecordSegmentPairSnippet formats two matched path segments into one
+// bounded quoted snippet so long prefixes before `/` keep their trailing bytes.
+func ownerRecordSegmentPairSnippet(first, second string) string {
+	cleanFirst := strings.ReplaceAll(first, substitutionMark, "")
+	cleanSecond := strings.ReplaceAll(second, substitutionMark, "")
+	r1 := []rune(cleanFirst)
+	r2 := []rune(cleanSecond)
+	half := ownerRecordSnippetMax / 2
+	if len(r1) > half {
+		cleanFirst = "..." + string(r1[len(r1)-half:])
+	}
+	if len(r2) > half {
+		cleanSecond = string(r2[:half]) + "..."
+	}
+	return strconv.Quote(cleanFirst + "/" + cleanSecond)
+}
+
+// ownerRecordMatchToken extracts the whitespace-delimited token surrounding
+// text[start:end] for diagnostic display.
+func ownerRecordMatchToken(text string, start, end int) string {
+	left := start
+	for left > 0 && !isOwnerRecordSpace(text[left-1]) {
+		left--
+	}
+	right := end
+	for right < len(text) && !isOwnerRecordSpace(text[right]) {
+		right++
+	}
+	return strings.TrimSpace(text[left:right])
+}
+
+func isOwnerRecordSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+// ownerRecordNamedReason reports why ownerRecordNamed treats a line as naming
+// the records directory, naming both the rule that fired and the triggering
+// word or token, or "" when the line does not name it.
+func ownerRecordNamedReason(command string, parse commandParse, starts []string, placed, dataLine bool) string {
+	if loc := ownerRecordWord.FindStringIndex(command); loc != nil {
+		token := ownerRecordMatchToken(command, loc[0], loc[1])
+		return "command text " + ownerRecordSnippet(token) + " matches tmp/spec-design/ pattern (ownerRecordWord)"
 	}
 	work := ownerRecordWork{left: ownerRecordWorkMax}
 	if !parse.parsed() {
 		return ownerRecordUnparsedNamed(command, starts, &work)
 	}
 	if !placed {
-		return true
+		return "more than " + strconv.Itoa(ownerRecordStartsMax) + " directory changes (cd/pushd), so relative paths cannot be placed (ownerRecordStarts)"
 	}
 	exempt := ownerRecordExemptBodies(parse.file, dataLine)
 	nameless := ownerRecordNamelessBodies(parse.file, starts)
-	if ownerRecordWordsNamed(parse.file, starts, exempt, nameless, &work) {
-		return true
+	if reason := ownerRecordWordsNamedReason(parse.file, starts, exempt, nameless, &work); reason != "" {
+		return reason
 	}
-	if ownerRecordForcedTargetsNamed(parse.file, starts, &work) {
-		return true
+	if reason := ownerRecordForcedTargetsNamed(parse.file, starts, &work); reason != "" {
+		return reason
 	}
-	return ownerRecordBodiesNamed(parse.file, starts, exempt, nameless, &work)
+	return ownerRecordBodiesNamedReason(parse.file, starts, exempt, nameless, &work)
 }
 
-// ownerRecordForcedTargetsNamed reports whether the target of a forced
-// overwrite (zshForcedOverwrite) under node names the records directory once
-// its leading `!` is dropped. zsh writes `>!tmp//spec-design/x` to the path
-// after the `!`, which the bash parse holds as the one word
-// `!tmp//spec-design/x`, so neither the text pattern nor the word reading
-// sees the directory in it. ownerRecordUnparsedNamed reads a line with no
-// tree the same way. An extended glob `!(a|b)` is read as each alternative.
-func ownerRecordForcedTargetsNamed(node syntax.Node, starts []string, work *ownerRecordWork) bool {
-	named := false
+// ownerRecordForcedTargetsNamed reports the first forced-overwrite target
+// under node whose `!`-stripped word names the records directory, or "".
+func ownerRecordForcedTargetsNamed(node syntax.Node, starts []string, work *ownerRecordWork) string {
+	reason := ""
 	syntax.Walk(node, func(node syntax.Node) bool {
-		if named {
+		if reason != "" {
 			return false
 		}
 		redirect, isRedirect := node.(*syntax.Redirect)
@@ -317,18 +372,17 @@ func ownerRecordForcedTargetsNamed(node syntax.Node, starts []string, work *owne
 		if !zshForcedOverwrite(redirect) {
 			return true
 		}
-		named = forcedTargetNamed(redirect.Word, starts, work)
-		return !named
+		if inner := forcedTargetNamed(redirect.Word, starts, work); inner != "" {
+			reason = "zsh forced-overwrite target: " + inner + " (ownerRecordForcedTargetsNamed)"
+		}
+		return reason == ""
 	})
-	return named
+	return reason
 }
 
-// forcedTargetNamed judges a forced overwrite's target word with its leading
-// `!` dropped, read as any other word is (ownerRecordWordNamed): a literal
-// first part loses the `!`, and an extended glob `!(a|b)` becomes each of its
-// alternatives in turn, the parts after it kept. zshForcedOverwrite answers
-// true only for those two first parts, so every other word names nothing.
-func forcedTargetNamed(target *syntax.Word, starts []string, work *ownerRecordWork) bool {
+// forcedTargetNamed judges a forced overwrite's target word with its
+// leading `!` dropped, returning the trigger reason or "".
+func forcedTargetNamed(target *syntax.Word, starts []string, work *ownerRecordWork) string {
 	var leads []string
 	switch first := target.Parts[0].(type) {
 	case *syntax.Lit:
@@ -341,11 +395,11 @@ func forcedTargetNamed(target *syntax.Word, starts []string, work *ownerRecordWo
 	for _, lead := range leads {
 		parts := slices.Clone(target.Parts)
 		parts[0] = &syntax.Lit{Value: lead}
-		if ownerRecordWordNamed(&syntax.Word{Parts: parts}, starts, work) {
-			return true
+		if reason := ownerRecordWordNamedReason(&syntax.Word{Parts: parts}, starts, work); reason != "" {
+			return reason
 		}
 	}
-	return false
+	return ""
 }
 
 // ownerRecordWorkMax bounds the work the token readings and the word walks of
@@ -369,15 +423,13 @@ func (work *ownerRecordWork) spend(octets, times int) bool {
 	return work.left >= 0
 }
 
-// ownerRecordWordsNamed is HEAD's reading of a line's tree: whether a word
-// under node names the records directory (ownerRecordWordNamed), a
-// here-document body read as one word included, apart from each body exempt
-// holds, whose own words of expansion are still read, and from each body
-// nameless holds, which has none (ownerRecordNamelessBodies).
-func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt, nameless map[*syntax.Word]bool, work *ownerRecordWork) bool {
-	named := false
+// ownerRecordWordsNamedReason is HEAD's reading of a line's tree: it returns
+// the trigger reason for the first word under node that names the records
+// directory, or "".
+func ownerRecordWordsNamedReason(node syntax.Node, starts []string, exempt, nameless map[*syntax.Word]bool, work *ownerRecordWork) string {
+	reason := ""
 	syntax.Walk(node, func(node syntax.Node) bool {
-		if named {
+		if reason != "" {
 			return false
 		}
 		word, isWord := node.(*syntax.Word)
@@ -390,21 +442,19 @@ func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt, nameless m
 		if nameless[word] {
 			return true
 		}
-		named = ownerRecordWordNamed(word, starts, work)
-		return !named
+		reason = ownerRecordWordNamedReason(word, starts, work)
+		return reason == ""
 	})
-	return named
+	return reason
 }
 
-// ownerRecordBodiesNamed reports whether the text of a here-document body
-// under node names the records directory, read token by token
-// (ownerRecordBodyNamed): as data for a body exempt holds, and as a script a
-// shell runs for every other. A body nameless holds names nothing and is not
-// read (ownerRecordNamelessBodies).
-func ownerRecordBodiesNamed(node syntax.Node, starts []string, exempt, nameless map[*syntax.Word]bool, work *ownerRecordWork) bool {
-	named := false
+// ownerRecordBodiesNamedReason reports the trigger reason when the text of a
+// here-document body under node names the records directory, read token by token,
+// or "".
+func ownerRecordBodiesNamedReason(node syntax.Node, starts []string, exempt, nameless map[*syntax.Word]bool, work *ownerRecordWork) string {
+	reason := ""
 	syntax.Walk(node, func(node syntax.Node) bool {
-		if named {
+		if reason != "" {
 			return false
 		}
 		redirect, isRedirect := node.(*syntax.Redirect)
@@ -418,10 +468,10 @@ func ownerRecordBodiesNamed(node syntax.Node, starts []string, exempt, nameless 
 		if nameless[body] {
 			return true
 		}
-		named = ownerRecordBodyNamed(body, starts, exempt[body], work)
-		return !named
+		reason = ownerRecordBodyNamed(body, starts, exempt[body], work)
+		return reason == ""
 	})
-	return named
+	return reason
 }
 
 // hereDocumentBody answers the body of a here-document, `<<` or `<<-`, and
@@ -612,7 +662,7 @@ func ownerRecordDataLine(command string, parse commandParse, identity string) bo
 // are read from the body with each part bash expands taken as a split and as
 // nothing, and with each backslash-newline joined. It answers true once work
 // is spent.
-func ownerRecordBodyNamed(body *syntax.Word, starts []string, data bool, work *ownerRecordWork) bool {
+func ownerRecordBodyNamed(body *syntax.Word, starts []string, data bool, work *ownerRecordWork) string {
 	var split, joined strings.Builder
 	for _, part := range body.Parts {
 		literal, isLiteral := part.(*syntax.Lit)
@@ -627,46 +677,42 @@ func ownerRecordBodyNamed(body *syntax.Word, starts []string, data bool, work *o
 	for _, text := range texts {
 		if data {
 			if !work.spend(len(text), len(starts)) {
-				return true
+				return "here-document data body exceeded work budget (ownerRecordBodyNamed)"
 			}
-			if ownerRecordValueNamed(text, false, starts) {
-				return true
+			if reason := ownerRecordValueNamedReason(text, false, starts); reason != "" {
+				return "here-document data body: " + reason + " (ownerRecordBodyNamed)"
 			}
-			if ownerRecordGuardedGlob(text, starts) {
-				return true
+			if reason := ownerRecordGuardedGlob(text, starts); reason != "" {
+				return "here-document data body: " + reason + " (ownerRecordGuardedGlob)"
 			}
 		}
-		if ownerRecordTokensNamed(text, starts, data, work) {
-			return true
+		if reason := ownerRecordTokensNamedReason(text, starts, data, work); reason != "" {
+			return reason
 		}
 	}
-	return false
+	return ""
 }
 
-// ownerRecordTokensNamed judges each token of a here-document body's text
-// (ownerRecordTokenNamed). A token holding a `{` that closes past it is judged
-// a second time joined up to that brace (braceJoinedEnd), because a quoted or
-// escaped blank or newline (`{design,"a b"}`, `{design,a\ b}`,
-// `{design,'x<newline>y'}`) does not split a brace group for the shell the
-// text may reach. It answers true once work is spent.
-func ownerRecordTokensNamed(text string, starts []string, data bool, work *ownerRecordWork) bool {
+// ownerRecordTokensNamedReason judges each token of a here-document body's text
+// and returns the first trigger reason, or "".
+func ownerRecordTokensNamedReason(text string, starts []string, data bool, work *ownerRecordWork) string {
 	for _, span := range hereTokenSpans(text) {
 		start, end := span[0], span[1]
-		if ownerRecordTokenNamed(text[start:end], starts, data, work) {
-			return true
+		if reason := ownerRecordTokenNamedReason("here-document token", "ownerRecordBodyNamed", text[start:end], starts, data, work); reason != "" {
+			return reason
 		}
 		joined, scanned := braceJoinedEnd(text, start, end)
 		if !work.spend(scanned, 1) {
-			return true
+			return "here-document token " + ownerRecordSnippet(text[start:end]) + " exceeded work budget (ownerRecordTokensNamed)"
 		}
 		if joined == end {
 			continue
 		}
-		if ownerRecordTokenNamed(text[start:joined], starts, data, work) {
-			return true
+		if reason := ownerRecordTokenNamedReason("here-document token", "ownerRecordBodyNamed", text[start:joined], starts, data, work); reason != "" {
+			return reason
 		}
 	}
-	return false
+	return ""
 }
 
 // hereTokenSpans answers the start and end of each token of a here-document
@@ -692,35 +738,32 @@ func hereTokenSpans(text string) [][2]int {
 	return spans
 }
 
-// ownerRecordTokenNamed judges one token of a here-document body, or of a
-// line the hook holds no tree for, by each of its readings
-// (ownerRecordTokenReadings): in a body read as data as a literal path or as a
-// glob with a typed segment, and otherwise as a glob any of whose segments may
-// be wildcards. It answers true once work is spent.
-func ownerRecordTokenNamed(token string, starts []string, data bool, work *ownerRecordWork) bool {
+// ownerRecordTokenNamedReason judges one token of a here-document body or
+// unparsed line, returning the trigger reason or "".
+func ownerRecordTokenNamedReason(label, caller, token string, starts []string, data bool, work *ownerRecordWork) string {
 	readings, read := ownerRecordTokenReadings(token, work)
 	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a token past braceReadingsMax readings or past the line's work budget is read as naming the directory
 	if !read {
-		return true
+		return label + " " + ownerRecordSnippet(token) + " exceeded brace or work budget (" + caller + ")"
 	}
 	for _, reading := range readings {
 		if !work.spend(len(reading), len(starts)) {
-			return true
+			return label + " " + ownerRecordSnippet(token) + " exceeded work budget (" + caller + ")"
 		}
 		if !data {
-			if ownerRecordTextNamed(reading, true, starts) {
-				return true
+			if reason := ownerRecordTextNamedReason(reading, true, starts); reason != "" {
+				return label + " " + ownerRecordSnippet(token) + ": " + reason + " (" + caller + ")"
 			}
 			continue
 		}
-		if ownerRecordTextNamed(reading, false, starts) {
-			return true
+		if reason := ownerRecordTextNamedReason(reading, false, starts); reason != "" {
+			return label + " " + ownerRecordSnippet(token) + ": " + reason + " (" + caller + ")"
 		}
-		if ownerRecordGuardedGlob(reading, starts) {
-			return true
+		if reason := ownerRecordGuardedGlob(reading, starts); reason != "" {
+			return label + " " + ownerRecordSnippet(token) + ": " + reason + " (ownerRecordGuardedGlob)"
 		}
 	}
-	return false
+	return ""
 }
 
 // ownerRecordTokenReadings answers the readings of one token: the token as
@@ -1093,9 +1136,9 @@ func shellUnquoted(token string) string {
 // do, and `./internal/*/*/rs` does not, since a run of bare stars matches any
 // two directories. Each segment is matched as path.Match and as bash match it
 // (segmentMatches).
-func ownerRecordGuardedGlob(text string, starts []string) bool {
+func ownerRecordGuardedGlob(text string, starts []string) string {
 	if !strings.ContainsAny(text, "*?[") {
-		return false
+		return ""
 	}
 	directory := strings.Split(ownerRecordsDir, "/")
 	for _, start := range starts {
@@ -1106,11 +1149,11 @@ func ownerRecordGuardedGlob(text string, starts []string) bool {
 		segments := strings.Split(path.Clean(resolved), "/")
 		for at := 0; at+len(directory) <= len(segments); at++ {
 			if guardedSegmentsMatch(segments[at:at+len(directory)], directory) {
-				return true
+				return "guarded glob segments " + ownerRecordSegmentPairSnippet(segments[at], segments[at+1]) + " match tmp/spec-design"
 			}
 		}
 	}
-	return false
+	return ""
 }
 
 // guardedSegmentsMatch reports whether each segment matches the name beside
@@ -1158,24 +1201,27 @@ func hereTokenSeparator(character rune) bool {
 // more alternatives than braceAlternativesMax is walked instead of listed
 // (ownerRecordUnlistedNamed), which answers for every alternative at once and
 // reads a brace it cannot place as naming the directory, as before.
-func ownerRecordWordNamed(word *syntax.Word, starts []string, work *ownerRecordWork) bool {
+func ownerRecordWordNamedReason(word *syntax.Word, starts []string, work *ownerRecordWork) string {
 	value, err := readWordMarking(word, substitutionMark)
 	// refuse-by-default: guards bashOwnerRecord -- a word readWord cannot read is ANSI-C or locale quoting, which bash decodes at run time, the residue bashOwnerRecord names; the line's text is still matched
 	if err != nil {
-		return false
+		return ""
 	}
 	if !value.expands {
-		return ownerRecordTextNamed(value.text, false, starts)
+		if reason := ownerRecordTextNamedReason(value.text, false, starts); reason != "" {
+			return "literal word " + ownerRecordSnippet(value.text) + ": " + reason + " (ownerRecordWordNamed)"
+		}
+		return ""
 	}
 	shellText := wordShellText(word, substitutionMark)
 	if wordHoldsGlobFlag(word) {
-		if ownerRecordFlaggedNamed(globFlagText+strings.ReplaceAll(value.text, substitutionMark, ""), starts) {
-			return true
+		if reason := ownerRecordFlaggedNamedReason(globFlagText+strings.ReplaceAll(value.text, substitutionMark, ""), starts); reason != "" {
+			return "word " + ownerRecordSnippet(value.text) + " holds zsh globbing flag '(#' (" + reason + ", wordHoldsGlobFlag)"
 		}
 	}
 	standing := ownerRecordStandingOf(starts)
 	if ownerRecordSlashless(standing, value.text, shellText) {
-		return false
+		return ""
 	}
 	texts := []string{}
 	for _, quoted := range []bool{false, true} {
@@ -1185,8 +1231,8 @@ func ownerRecordWordNamed(word *syntax.Word, starts []string, work *ownerRecordW
 		}
 		alternatives, placed := braceAlternatives(reading, quoted, true)
 		if !placed {
-			if ownerRecordUnlistedNamed(reading, quoted, standing, work) {
-				return true
+			if reason := ownerRecordUnlistedNamedReason(reading, quoted, standing, work); reason != "" {
+				return reason
 			}
 			continue
 		}
@@ -1198,28 +1244,34 @@ func ownerRecordWordNamed(word *syntax.Word, starts []string, work *ownerRecordW
 		}
 	}
 	for _, text := range texts {
-		if ownerRecordTextNamed(text, true, starts) {
-			return true
+		if reason := ownerRecordTextNamedReason(text, true, starts); reason != "" {
+			return "word " + ownerRecordSnippet(value.text) + ": " + reason + " (ownerRecordWordNamed)"
 		}
 	}
-	return false
+	return ""
 }
 
 // ownerRecordTextNamed judges one reading of a word: the whole text, and the
 // value after an option's `=`. text may hold substitutionMark where an
 // expansion stands (ownerRecordValueNamed).
 func ownerRecordTextNamed(text string, pattern bool, starts []string) bool {
-	if ownerRecordValueNamed(text, pattern, starts) {
-		return true
+	return ownerRecordTextNamedReason(text, pattern, starts) != ""
+}
+
+func ownerRecordTextNamedReason(text string, pattern bool, starts []string) string {
+	if reason := ownerRecordValueNamedReason(text, pattern, starts); reason != "" {
+		return reason
 	}
 	if !strings.HasPrefix(strings.TrimLeft(text, substitutionMark), "-") {
-		return false
+		return ""
 	}
 	_, optionValue, isOption := strings.Cut(text, "=")
-	if !isOption {
-		return false
+	if isOption {
+		if reason := ownerRecordValueNamedReason(optionValue, pattern, starts); reason != "" {
+			return "option value " + ownerRecordSnippet(optionValue) + ": " + reason
+		}
 	}
-	return ownerRecordValueNamed(optionValue, pattern, starts)
+	return ""
 }
 
 // braceAlternativesMax bounds the readings braceAlternatives answers. A word
@@ -1399,15 +1451,15 @@ func braceGroup(text string, open int, quoted bool) (int, []int) {
 // before the text is matched or cleaned, and kept only inside the segments it
 // cannot turn into `.`, `..` or nothing (markedSegments), where it tells
 // segmentMatches that an expansion stands in that segment.
-func ownerRecordValueNamed(text string, pattern bool, starts []string) bool {
+func ownerRecordValueNamedReason(text string, pattern bool, starts []string) string {
 	plain := strings.ReplaceAll(text, substitutionMark, "")
-	if ownerRecordWord.MatchString(plain) {
-		return true
+	if loc := ownerRecordWord.FindStringIndex(plain); loc != nil {
+		return "spells tmp/spec-design in " + ownerRecordSnippet(ownerRecordMatchToken(plain, loc[0], loc[1]))
 	}
 	// A literal path, and the text of a body read as data, is no glob.
 	if pattern {
-		if ownerRecordFlaggedNamed(plain, starts) {
-			return true
+		if reason := ownerRecordFlaggedNamedReason(plain, starts); reason != "" {
+			return reason
 		}
 	}
 	text = markedSegments(text)
@@ -1416,37 +1468,32 @@ func ownerRecordValueNamed(text string, pattern bool, starts []string) bool {
 		if !path.IsAbs(resolved) {
 			resolved = start + "/" + resolved
 		}
-		if ownerRecordSegments(strings.Split(path.Clean(resolved), "/"), pattern) {
-			return true
+		if first, second, matched := ownerRecordSegmentsMatched(strings.Split(path.Clean(resolved), "/"), pattern); matched {
+			kind := "literal"
+			if pattern {
+				kind = "glob"
+			}
+			return kind + " segments " + ownerRecordSegmentPairSnippet(first, second) + " match tmp/spec-design"
 		}
 	}
-	return false
+	return ""
 }
 
-// ownerRecordFlaggedNamed reports whether text, which holds `(#`, may name the
-// records directory. `(#` opens a zsh globbing flag, and under approximate
-// matching (`(#a1)tmx/spec-design`, with extendedglob) a segment matches a
-// name it does not spell, so the hook cannot tell which name a segment of
-// such a text stands for. It answers true, the refusing side, for a text
-// with a `/`, whose segments may be the directory's two names, and for one
-// with no `/` read from a start that stands in `tmp/` or in the directory.
-// A text with no `(#` answers false and is read as any other.
-//
-// Only `(#` before a letter is a flag (globFlagOpening): zsh's flags are
-// letters (`i`, `l`, `I`, `b`, `B`, `m`, `M`, `a<n>`, `s`, `e`, `q`, `u`, `U`,
-// `c<n>`), so `(#.*)` in a regular expression is none.
-func ownerRecordFlaggedNamed(text string, starts []string) bool {
+func ownerRecordFlaggedNamedReason(text string, starts []string) string {
 	if !globFlagSpelled(text) {
-		return false
+		return ""
 	}
 	if strings.Contains(text, "/") {
-		return true
+		return "zsh globbing flag '(#' with '/' in " + ownerRecordSnippet(text) + " (ownerRecordFlaggedNamed)"
 	}
 	standing := ownerRecordStandingOf(starts)
 	if standing.inside {
-		return true
+		return "zsh globbing flag '(#' from tmp/ start in " + ownerRecordSnippet(text) + " (ownerRecordFlaggedNamed)"
 	}
-	return standing.below
+	if standing.below {
+		return "zsh globbing flag '(#' from tmp/ start in " + ownerRecordSnippet(text) + " (ownerRecordFlaggedNamed)"
+	}
+	return ""
 }
 
 // globFlagOpening matches the opening of a zsh globbing flag: `(#` and the
@@ -1504,13 +1551,18 @@ func wordHoldsGlobFlag(word *syntax.Word) bool {
 // unless it stands before a slash and cannot end the name beside it
 // (segmentEndsElsewhere).
 func ownerRecordSegments(segments []string, pattern bool) bool {
+	_, _, matched := ownerRecordSegmentsMatched(segments, pattern)
+	return matched
+}
+
+func ownerRecordSegmentsMatched(segments []string, pattern bool) (string, string, bool) {
 	directory := strings.Split(ownerRecordsDir, "/")
 	for at := 0; at+len(directory) <= len(segments); at++ {
 		if segmentsMatch(segments[at:at+len(directory)], directory, pattern) {
-			return true
+			return segments[at], segments[at+1], true
 		}
 	}
-	return false
+	return "", "", false
 }
 
 // segmentsMatch reports whether each segment matches the name beside it:
@@ -1551,7 +1603,7 @@ func ownerRecordWrite(command string, line readerLine, starts []string) string {
 		if value.expands {
 			return written + ", a write whose target the shell builds at run time"
 		}
-		if ownerRecordValueNamed(value.text, false, starts) {
+		if ownerRecordValueNamedReason(value.text, false, starts) != "" {
 			return written + ", which writes there"
 		}
 		if linkedTarget(value.text, starts) {
@@ -1583,7 +1635,7 @@ func linkedTarget(text string, starts []string) bool {
 			continue
 		}
 		// The followed path is absolute, so the start it is read from is moot.
-		if ownerRecordValueNamed(followed, false, []string{"/"}) {
+		if ownerRecordValueNamedReason(followed, false, []string{"/"}) != "" {
 			return true
 		}
 		if aliasTarget(followed, []string{"/"}) {
@@ -1723,7 +1775,7 @@ func plainLeCall(command lineCommand, starts []string) string {
 		return written + ", an le area that forwards its words to another program, which the line's input or files can hand the path"
 	}
 	for _, word := range command.words[1:] {
-		if ownerRecordValueNamed(word, false, starts) {
+		if ownerRecordValueNamedReason(word, false, starts) != "" {
 			return written + ", an le call that names a path there, which an action such as `./le job run` hands to a command"
 		}
 	}
@@ -1827,7 +1879,7 @@ func commitCreatePaths(command lineCommand, starts []string) string {
 			if index+offset >= len(command.words) {
 				break
 			}
-			if ownerRecordValueNamed(command.words[index+offset], false, starts) {
+			if ownerRecordValueNamedReason(command.words[index+offset], false, starts) != "" {
 				return "`" + strings.Join(command.sources, " ") + "`, a commit whose path value lies in the records directory"
 			}
 		}
@@ -1855,15 +1907,21 @@ func leCommitCreate(command lineCommand) bool {
 
 // ownerRecordBlockVerdict is the refusal both guards print: what, why, and the
 // command to hand Thomas.
-func ownerRecordBlockVerdict(what string) *verdict {
-	return &verdict{2, strings.Join([]string{
+func ownerRecordBlockVerdict(what, trigger string) *verdict {
+	lines := []string{
 		red + bold + "BLOCKED: tmp/spec-design/ holds Thomas's approvals, written only by ./le spec design and ./le rfc scope" + reset,
 		"  refused: " + what,
+	}
+	if trigger != "" {
+		lines = append(lines, "  trigger: "+trigger)
+	}
+	lines = append(lines,
 		"  why: an approval record admits a spec's claim and a scope receipt admits an RFC, so only Thomas's terminal or the judge action may write one",
 		"  fix: hand Thomas the command to run from his own terminal, for a design:",
 		"    ./le spec design approve spec <spec-path> words \"<what he said>\"",
 		"  or for the scope of an RFC:",
 		"    ./le rfc scope stem <stem> profile <name or none> use \"<what Ze's code does under the RFC>\" words \"<his decision>\"",
 		"  or, for a judge verdict, run ./le spec design judge from the judge agent",
-	}, "\n")}
+	)
+	return &verdict{2, strings.Join(lines, "\n")}
 }
