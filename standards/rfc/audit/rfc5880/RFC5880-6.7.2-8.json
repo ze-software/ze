@@ -3,8 +3,8 @@
   "requirement_sha": "6d588e984d7fb192",
   "tests": {
     "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880SimplePasswordSectionOutsideProperLengthNotBuilt": "69049dc5fe6d5288",
-    "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SimplePasswordRejectsForeignSectionShape": "5a25c74cc2d9bd47",
-    "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SimplePasswordSectionHeader": "5a25c74cc2d9bd47"
+    "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SimplePasswordRejectsForeignSectionShape": "4517ffbc51834a81",
+    "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SimplePasswordSectionHeader": "4517ffbc51834a81"
   },
   "units": {
     "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880SimplePasswordSectionOutsideProperLengthNotBuilt": "1fdfb79c78cbf823",

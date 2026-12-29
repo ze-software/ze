@@ -39,9 +39,9 @@
     "unit-sha": "e716329aeb254e0b",
     "claim-sha": "98e6c823c266e571",
     "route": "mutant",
-    "producer": "internal/component/bfd/engine/sockets.go::OpenSockets",
-    "producer-sha": "90e5541e6342d82c",
-    "break": "line 69: \"l.sockets.control.Attach(control)\" -\u003e \"l.sockets.control.Attach(control); for _, entry := range l.entries { entry.rxPackets, entry.txPackets = 0, 0 }\""
+    "producer": "internal/component/bfd/reopen.go::openOnDevice",
+    "producer-sha": "f22eb7648d32807f",
+    "break": "line 176: \"r.closeSockets(loop, key)\" -\u003e \"r.dropInstanceLoop(loop, key)\""
   },
   {
     "rid": "RFC5880-6.8.1-14",

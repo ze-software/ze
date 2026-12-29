@@ -19,6 +19,6 @@
     "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "line 166: \"if data[off+2] != v.keyID\" -\u003e \"if data[off+2] = v.keyID; data[off+2] != v.keyID\""
+    "break": "line 166: \"data[off+2] != v.keyID\" -\u003e \"false\""
   }
 ]

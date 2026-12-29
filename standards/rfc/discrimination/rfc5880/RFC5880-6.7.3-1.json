@@ -25,12 +25,12 @@
     "rid": "RFC5880-6.7.3-1",
     "polarity": "negative",
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880KeyedMD5RejectsForeignSectionShape",
-    "unit-sha": "585f61665958461f",
+    "unit-sha": "fc8b87047bd620e7",
     "claim-sha": "58150bc36eb19332",
     "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "line 160: \"if data[off+0] != v.authType\" -\u003e \"if data[off+0] = v.authType; data[off+0] != v.authType\""
+    "break": "line 160: \"data[off+0] != v.authType\" -\u003e \"false\""
   },
   {
     "rid": "RFC5880-6.7.3-1",

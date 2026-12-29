@@ -3,7 +3,7 @@
   "requirement_sha": "9135792e9b15c051",
   "tests": {
     "internal/component/bfd/engine/rfc5880_engine_clauses_test.go::TestRFC5880TickSpacesControlPacketsByLargerInterval": "836d84530c95a8b2",
-    "internal/component/bfd/session/rfc5880_session_clauses_test.go::TestRFC5880TransmitDeadlineUsesLargerOfBothIntervals": "73ca576e23cbd659",
+    "internal/component/bfd/session/rfc5880_session_clauses_test.go::TestRFC5880TransmitDeadlineUsesLargerOfBothIntervals": "fc0a336c0a28ffb3",
     "internal/component/bfd/session/rfc5880_test.go::TestRFC5880TransmitDeadlineClampsBadJitter": "8db25cbb4534cc2d",
     "internal/component/bfd/session/rfc5880_test.go::TestRFC5880TransmitDeadlineUsesNegotiatedInterval": "8db25cbb4534cc2d"
   },

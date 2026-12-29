@@ -3,8 +3,8 @@
   "requirement_sha": "88741c99034f89ec",
   "tests": {
     "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880SHA1TypesEnforcedDistinctly": "69049dc5fe6d5288",
-    "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880BothSHA1VariantsSupported": "5a25c74cc2d9bd47",
-    "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880UnsupportedAuthTypesRejected": "5a25c74cc2d9bd47"
+    "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880BothSHA1VariantsSupported": "4517ffbc51834a81",
+    "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880UnsupportedAuthTypesRejected": "4517ffbc51834a81"
   },
   "units": {
     "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880SHA1TypesEnforcedDistinctly": "b54555c1cbfd58a9",

@@ -8,7 +8,7 @@
     "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "line 160: \"if data[off+0] != v.authType\" -\u003e \"if data[off+0] = v.authType; data[off+0] != v.authType\""
+    "break": "line 160: \"data[off+0] != v.authType\" -\u003e \"false\""
   },
   {
     "rid": "RFC5880-6.7.3-16",

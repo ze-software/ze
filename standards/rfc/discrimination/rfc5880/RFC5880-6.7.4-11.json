@@ -8,7 +8,7 @@
     "route": "mutant",
     "producer": "internal/component/bfd/session/auth.go::Sign",
     "producer-sha": "46ea5bd2386e41fc",
-    "break": "line 72: \"m.vars.XmitAuthSeq\" -\u003e \"uint32(100)\""
+    "break": "line 72: \"m.vars.XmitAuthSeq\" -\u003e \"uint32(0)\""
   },
   {
     "rid": "RFC5880-6.7.4-11",

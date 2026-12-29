@@ -8,7 +8,7 @@
     "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "line 160: \"if data[off+0] != v.authType\" -\u003e \"if v.bodyLen == packet.AuthLenKeyedSHA1 { data[off+0] = v.authType }; if data[off+0] != v.authType\""
+    "break": "line 160: \"data[off+0] != v.authType\" -\u003e \"false\""
   },
   {
     "rid": "RFC5880-6.7.4-14",
@@ -25,11 +25,11 @@
     "rid": "RFC5880-6.7.4-14",
     "polarity": "negative",
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880AuthTypeMismatchDiscarded",
-    "unit-sha": "65e3a4b7c78d94b0",
+    "unit-sha": "38912d8a61eb47a5",
     "claim-sha": "aa944316f6fa5563",
     "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "line 160: \"if data[off+0] != v.authType\" -\u003e \"if v.bodyLen == packet.AuthLenKeyedSHA1 { data[off+0] = v.authType }; if data[off+0] != v.authType\""
+    "break": "line 160: \"data[off+0] != v.authType\" -\u003e \"false\""
   }
 ]

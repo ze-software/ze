@@ -19,6 +19,6 @@
     "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "line 163: \"if int(data[off+1]) != v.bodyLen\" -\u003e \"if data[off+1] = byte(v.bodyLen); int(data[off+1]) != v.bodyLen\""
+    "break": "line 163: \"int(data[off+1]) != v.bodyLen\" -\u003e \"false\""
   }
 ]

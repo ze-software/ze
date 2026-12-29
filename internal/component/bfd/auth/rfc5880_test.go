@@ -126,12 +126,18 @@ func TestRFC5880KeyedMD5RejectsForeignSectionShape(t *testing.T) {
 	if err := v.Verify(wrongType, c, &s1); err == nil {
 		t.Fatal("MD5 verifier accepted a section carrying Auth Type 4")
 	}
+	if s1.Initialized() {
+		t.Fatal("MD5 verifier initialized replay floor after Auth Type 4")
+	}
 
 	wrongLen := bytes.Clone(buf)
 	wrongLen[packet.MandatoryLen+1] = packet.AuthLenKeyedSHA1
 	var s2 SeqState
 	if err := v.Verify(wrongLen, c, &s2); err == nil {
 		t.Fatal("MD5 verifier accepted a section carrying Auth Len 28")
+	}
+	if s2.Initialized() {
+		t.Fatal("MD5 verifier initialized replay floor after Auth Len 28")
 	}
 }
 
@@ -170,12 +176,18 @@ func TestRFC5880KeyedSHA1RejectsForeignSectionShape(t *testing.T) {
 	if err := v.Verify(wrongType, c, &s1); err == nil {
 		t.Fatal("SHA1 verifier accepted a section carrying Auth Type 2")
 	}
+	if s1.Initialized() {
+		t.Fatal("SHA1 verifier initialized replay floor after Auth Type 2")
+	}
 
 	wrongLen := bytes.Clone(buf)
 	wrongLen[packet.MandatoryLen+1] = packet.AuthLenKeyedMD5
 	var s2 SeqState
 	if err := v.Verify(wrongLen, c, &s2); err == nil {
 		t.Fatal("SHA1 verifier accepted a section carrying Auth Len 24")
+	}
+	if s2.Initialized() {
+		t.Fatal("SHA1 verifier initialized replay floor after Auth Len 24")
 	}
 }
 
@@ -325,6 +337,9 @@ func TestRFC5880AuthTypeMismatchDiscarded(t *testing.T) {
 	if err := rfc5880Verifier(t, cfg).Verify(forged, c, &state); err == nil {
 		t.Fatal("verifier accepted a section whose Auth Type differs from bfd.AuthType")
 	}
+	if state.Initialized() {
+		t.Fatal("verifier initialized replay floor on Auth Type mismatch")
+	}
 }
 
 // RFC requirement: RFC5880-6.7.4-16 positive -- a Keyed SHA1 section whose
@@ -359,6 +374,9 @@ func TestRFC5880AuthLenMismatchDiscarded(t *testing.T) {
 	var s1 SeqState
 	if err := v.Verify(forgedByte, c, &s1); err == nil {
 		t.Fatal("verifier accepted a forged Auth Len byte")
+	}
+	if s1.Initialized() {
+		t.Fatal("verifier initialized replay floor on forged Auth Len")
 	}
 
 	short := c
