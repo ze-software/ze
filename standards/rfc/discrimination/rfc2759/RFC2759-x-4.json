@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc2759_clause_test.go::TestRFC2759NTResponseUsesTheBareUserName",
     "unit-sha": "0b73cc1ddc6c2861",
     "claim-sha": "66d9bb5f56a711d0",
-    "route": "revert",
-    "producer": "internal/core/eap/mschapv2.go::stripDomain",
-    "producer-sha": "9bb8aeb5b07ca21e",
-    "break": "body of stripDomain replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleMSCHAPv2Challenge",
+    "producer-sha": "ae265bc0e1f63da2",
+    "break": "line 860: \"ps.peerChallenge, ps.userName, ps.password\" -\u003e \"ps.peerChallenge, ps.identity, ps.password\""
   },
   {
     "rid": "RFC2759-x-4",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc2759_clause_test.go::TestRFC2759NTResponseUsesTheBareUserName",
     "unit-sha": "0b73cc1ddc6c2861",
     "claim-sha": "60fff33a8c3d5f0c",
-    "route": "revert",
-    "producer": "internal/core/eap/mschapv2.go::stripDomain",
-    "producer-sha": "9bb8aeb5b07ca21e",
-    "break": "body of stripDomain replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/eap_mschapv2.go::handleResponse",
+    "producer-sha": "9c1c1e9d01d96b65",
+    "break": "line 171: \"if !verifyNTResponse(m.authChallenge, peerChallenge, userName, m.password, ntResponse) {\" -\u003e \"if !verifyNTResponse(m.authChallenge, peerChallenge, userName, m.password, ntResponse) \u0026\u0026 !verifyNTResponse(m.authChallenge, peerChallenge, peerName, m.password, ntResponse) {\""
   },
   {
     "rid": "RFC2759-x-4",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc2759_mschapv2_test.go::TestChallengeHashExcludesDomainPrefix",
     "unit-sha": "10a62be26609d32a",
     "claim-sha": "8e7d74c1fc68e338",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/mschapv2.go::stripDomain",
     "producer-sha": "9bb8aeb5b07ca21e",
-    "break": "body of stripDomain replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 312: \"return userName[i+1:]\" -\u003e \"return userName\""
   },
   {
     "rid": "RFC2759-x-4",
@@ -38,9 +38,9 @@
     "unit": "internal/core/eap/rfc2759_mschapv2_test.go::TestChallengeHashExcludesDomainPrefix",
     "unit-sha": "10a62be26609d32a",
     "claim-sha": "773752dae02213b4",
-    "route": "revert",
-    "producer": "internal/core/eap/mschapv2.go::stripDomain",
-    "producer-sha": "9bb8aeb5b07ca21e",
-    "break": "body of stripDomain replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/mschapv2.go::challengeHash",
+    "producer-sha": "997f2fec6960846b",
+    "break": "line 61: \"h.Write([]byte(userName))\" -\u003e \"h.Write([]byte(userName)[:0])\""
   }
 ]
