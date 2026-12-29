@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/api/rfc5882_session_identity_test.go::TestCanonicalCollapsesEveryClientShapeOntoOneKey",
     "unit-sha": "a3b78ff79be842aa",
     "claim-sha": "65a3ef744ec2f2ad",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/api/session_identity.go::Canonical",
-    "producer-sha": "6fc4025dd3418d0c",
-    "break": "body of Canonical replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "02fd6c6e89e0e515",
+    "break": "line 91: \"r.Interface = name\" -\u003e \"_ = name\""
   },
   {
     "rid": "RFC5882-4.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/api/rfc5882_session_identity_test.go::TestCanonicalCollapsesMultiHopShapesOntoOneKey",
     "unit-sha": "1b62f85f775bec3e",
     "claim-sha": "cd7eb1e0043c382e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/api/session_identity.go::canonicalMultiHop",
     "producer-sha": "9edc5a8886b00a41",
-    "break": "body of canonicalMultiHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 140: \"r.Interface = \\\"\\\"\" -\u003e \"r.Interface += \\\"\\\"\""
   },
   {
     "rid": "RFC5882-4.4-1",
