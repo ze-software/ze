@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/engine/rfc5280_relying_party_test.go::TestRFC5280OCSPFetchDoesNotRecurseIntoTheResponderCertificate",
     "unit-sha": "62b3104abf845ead",
     "claim-sha": "c91902a2bfd57968",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/postauth_revocation.go::checkServerChainStatus",
-    "producer-sha": "2e54dce5530ff92b",
-    "break": "body of checkServerChainStatus replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/postauth_revocation.go::postOCSPRequest",
+    "producer-sha": "47eb7b31aad52dbf",
+    "break": "line 343: \"defer func() { _ = resp.Body.Close() }()\" -\u003e \"defer func() { _ = resp.Body.Close() }(); if resp.TLS != nil { for _, next := range resp.TLS.PeerCertificates[0].OCSPServer { if r, e := (\u0026http.Client{Transport: \u0026http.Transport{DisableKeepAlives: true, TLSClientConfig: \u0026tls.Config{InsecureSkipVerify: true}}}).Get(next); e == nil { _ = r.Body.Close() } } }\""
   }
 ]

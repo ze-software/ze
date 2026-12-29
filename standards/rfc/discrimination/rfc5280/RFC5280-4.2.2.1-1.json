@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/engine/rfc7296_hash_url_accept_test.go::TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured",
     "unit-sha": "68e011888c9f983d",
     "claim-sha": "a2e463d1ec6c2443",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/cert_payload.go::resolveCertPayloads",
     "producer-sha": "b799606fd5dc1cca",
-    "break": "body of resolveCertPayloads replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 177: \"if c.CertEncoding == wire.CertEncodingHashURL {\" -\u003e \"if c.CertEncoding == wire.CertEncodingHashURL \u0026\u0026 false {\""
   }
 ]

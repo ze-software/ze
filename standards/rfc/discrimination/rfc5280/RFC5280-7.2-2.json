@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5280_relying_party_test.go::TestRFC5280DNSNamesCompareCaseInsensitiveAndExact",
     "unit-sha": "7a2330cb2b3efb2b",
     "claim-sha": "83d0afaedf467da2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/remote_id.go::asciiEqualFold",
     "producer-sha": "eeba42bce0d8cd9b",
-    "break": "body of asciiEqualFold replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 65: \"asciiLower(a[i]) != asciiLower(b[i])\" -\u003e \"a[i] != b[i]\""
   },
   {
     "rid": "RFC5280-7.2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc5280_relying_party_test.go::TestRFC5280DNSNamesCompareCaseInsensitiveAndExact",
     "unit-sha": "7a2330cb2b3efb2b",
     "claim-sha": "14f01d4032e19d5c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/remote_id.go::asciiEqualFold",
     "producer-sha": "eeba42bce0d8cd9b",
-    "break": "body of asciiEqualFold replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 61: \"if len(a) != len(b) {\" -\u003e \"if len(a) \u003e len(b) { a = a[len(a)-len(b):] }; if len(a) != len(b) {\""
   }
 ]
