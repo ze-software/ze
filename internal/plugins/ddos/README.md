@@ -28,7 +28,7 @@ Owns Ze's volumetric DDoS detection and auto-mitigation plugin suite: two-stage 
 |---------|----------------|
 | `detect` | Two-stage DDoS detector, rolling baseline with poisoning guards and persistence, Stage-2 characterization, metrics, and doctor checks |
 | `detect/yang` | Embeds and registers the DDoS-detection configuration YANG schema module |
-| `flowspec` | Upstream BGP FlowSpec/RTBH responder, vector-to-FlowSpec translation, leak-probe state machine, doctor checks, and `show ddos flowspec` |
+| `flowspec` | Upstream BGP FlowSpec/RTBH responder, vector-to-FlowSpec translation, leak-probe state machine (it does not narrow the announced rule yet, see the primary design pages), doctor checks, and `show ddos flowspec` |
 | `flowspec/cmd/yang` | Embeds and registers the `ze-ddos-flowspec-cmd` YANG command schema module |
 | `flowspec/yang` | Embeds and registers the `ze-ddos-flowspec-conf` YANG configuration schema module |
 | `flowtriq` | Flowtriq cloud API client and DDoS event reporter |

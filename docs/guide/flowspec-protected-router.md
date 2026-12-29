@@ -381,7 +381,14 @@ The `ddos flowspec` block controls how Ze announces upstream FlowSpec mitigation
 | `response-level` | `enforce` | Announce mitigation instead of only logging. |
 | `action` | `rate-limit` | Announce rate-limit or discard. |
 | `rate-limit-bytes` | `1000000` | Bytes per second passed during mitigation. |
-| `hold-down` | `300` | Wait before first leak probe. |
+| `max-mitigation-duration` | `3600` | Seconds until Ze withdraws the rule. This is what normally ends it. With `0`, a rule that works upstream stays with no time limit. |
+| `hold-down`, `probe-interval`, `probe-window`, `probe-rate`, `backoff-cap` | see above | Timing and rate of the leak-probe. It runs only while Ze still sees the attack, and it does not change the announced rule. |
+
+Ze cannot see an attack that the upstream drops, so it cannot tell when the attack
+ends. To lift a rule before the time limit, commit `ddos flowspec response-level
+alert`, then commit `enforce` again. [DDoS mitigation](ddos-mitigation.md) explains
+each setting.
+<!-- source: internal/plugins/ddos/flowspec/responder.go -- probeTick, enforceMaxDuration, withdrawForConfig -->
 
 Under `ddos detect policy`, an `allow` rule with `match destination` applies
 to attacks against the named prefix. The default scope, `mitigation`, keeps

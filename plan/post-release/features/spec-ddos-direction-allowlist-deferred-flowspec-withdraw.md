@@ -327,6 +327,7 @@ Stage 4 is the defect: the branch knows mitigation is exempt and is the only pla
 |------------|------|-----------------|
 | `value-computed-once-never-refreshed.md` | 2026-11-13 | ddos-detect grades severity once at trigger, so a growing attack never reaches `blackhole-fallback` |
 | `exit-cleanup-runs-after-its-transport-closed.md` | 2026-11-13 | an in-process plugin's exit withdrawal is refused after `Run` stops dispatch, so ddos-flowspec ending while the daemon runs leaves its rule at the peers until its next start |
+| `unwired-feature.md` | 2026-12-29 | ddos-flowspec leak-probe never narrows the rule, stops when the upstream drop works, and compares bits with bytes |
 
 Scope added 2026-11-19, with the second row, moved from
 `spec-single-owner-lifecycle-1-plugin-process` (closed), whose
@@ -350,6 +351,23 @@ withdrawing an active announce when `SuppressMitigation` is set, which the
 Task table above records as a bare return, and the line numbers of that table
 no longer match the file. The pass starts by re-reading the Task against the
 code.
+
+Second finding for the design pass, 2026-12-29, read in the code and not run. The
+Task tables, A-4, A-5 and AC-7 are out of date on two points:
+
+- `probeTick` has a production caller. `subscribe` in `runEngine`
+  (`internal/plugins/ddos/flowspec/register.go`) subscribes `onOngoing`, which calls
+  `probeTick` (`responder.go`) for each `AttackOngoing` event.
+- `max-mitigation-duration` is enforced. `runMaxDurationWorker` (`register.go`)
+  calls `enforceMaxDuration` (`responder.go`) once a second, and that withdraws the
+  rule at the cap. `0` means no cap.
+
+The probe is still incomplete, which is the third row above. `probeTick` does
+nothing on `probeActionProbe` and only logs on `probeActionReTighten`. `applyTick`
+(`internal/plugins/ddos/detect/detector.go`) emits `AttackOngoing` only on an
+evaluation above the threshold, so the probe stops when the upstream drop works.
+`probe-rate` is in bits per second in the YANG, and `Tick` (`probe.go`) compares it
+with `CurrentBps`, which is in bytes per second.
 
 ## Known Limitations
 - Scoping this spec to the `SuppressMitigation` branch alone would leave the responder with exactly one working withdraw path and no others (A-4, A-5). That may still be the right first step, but it should be a decision rather than an accident.

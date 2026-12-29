@@ -401,7 +401,7 @@ are kebab-case. Address families are `"afi/safi"` strings (`"ipv4/unicast"`,
 | `copp` | Control-plane policing: rate-limit new TCP connections to the BGP listen port |
 | `container` | OCI containers run by Ze itself, behind the `ze_container` build gate: the configuration root, the restart request, the doctor codes and a start path not yet proven on a real kernel exist; no shipped build holds an image store, so none starts a container |
 | `ddos-detect` | Automatic DDoS attack detector with two-stage detection |
-| `ddos-flowspec` | DDoS FlowSpec/RTBH responder: upstream mitigation with leak-probe clear |
+| `ddos-flowspec` | DDoS FlowSpec/RTBH responder: upstream mitigation, normally ended by a time limit |
 | `ddos-flowtriq` | DDoS incident reporter for the Flowtriq cloud API |
 | `ddos-local` | DDoS local responder: on-host nftables drop on attack detection |
 | `ddos-observe` | DDoS observability: incident store, status CLI, doctor, metrics |

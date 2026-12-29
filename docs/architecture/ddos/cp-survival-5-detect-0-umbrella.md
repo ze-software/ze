@@ -42,10 +42,13 @@ response (1:1) and would make the detector name its consumers.
 
 ### Two stages, not continuous per-IP monitoring
 
-Stage 1 is a cheap rate trigger: one rate comparison per interface per tick.
-Stage 2 is pattern analysis, and it runs only after stage 1 triggers. Steady-state
-cost is therefore near zero. Continuous per-IP monitoring pays the analysis cost
-on every tick, whether or not anything is happening.
+Stage 1 is a cheap rate trigger. Each evaluation takes the highest packet rate and
+the highest bandwidth of any interface, and compares each with one baseline for the
+whole router. No interface has a baseline of its own, so the busiest one sets the
+threshold for all. Stage 2 is pattern analysis, and it runs only after stage 1
+triggers. Steady-state cost is therefore near zero. Continuous per-IP monitoring
+pays the analysis cost on every tick, whether or not anything is happening.
+<!-- source: internal/plugins/ddos/detect/detector.go -- tickRates, applyTick -->
 
 ### The threshold is computed BEFORE the sample joins the baseline
 
@@ -55,7 +58,7 @@ on every tick, whether or not anything is happening.
 ftagent adds the sample first. That order poisons the baseline on the exact tick
 that should trigger: the spike raises p99 and the comparison then finds nothing
 above it. Ze checks the threshold first, and `baseline.Add` excludes samples taken
-while the interface is above the threshold or already attacking.
+while a rate is above its threshold or the detector is in an attack.
 
 The exclusion admits one sample per `slowAdaptSamples` consecutive above-threshold
 samples, and any sample below the threshold restarts that run. Without a way back
@@ -71,9 +74,26 @@ never triggered.
 <!-- source: internal/plugins/ddos/flowspec/probe.go -- leak probe -->
 
 Ze has no inbound flow collector, and an upstream drop blinds every local sensor.
-A passive clear therefore has no signal to read. The responder instead lets a
-bounded trickle through and measures it. That trickle is the only honest evidence
-that the attack has stopped.
+A passive clear therefore has no signal to read. The decision is that the responder
+instead lets a bounded trickle through and measures it. That trickle is the only
+honest evidence that the attack has stopped.
+
+**The code does not carry this out yet.** Four parts are missing or differ:
+
+| The decision needs | The code today |
+|--------------------|----------------|
+| The probe narrows the rule to `probe-rate` | `probeTick` does nothing on `probeActionProbe`, and on `probeActionReTighten` it writes a log line. Nothing is announced again |
+| The probe advances while the upstream drops the attack | Only `AttackOngoing` drives it, and the detector emits that event only on an evaluation above its threshold. When the drop works, the events stop and the probe stops with them |
+| The probe measures the trickle | It reads the receive rate of the busiest interface, all traffic included |
+| `probe-rate` is in bits per second, as its YANG says | It is compared with `AttackOngoing.CurrentBps`, which is in bytes per second |
+
+`onCleared` ignores the detector's clear, so `max-mitigation-duration` is what ends
+a rule in the normal case, and with `0` that rule has no time limit. The probe can
+withdraw a rule only while the detector still sees the attack, which is the opposite
+of its purpose.
+<!-- source: internal/plugins/ddos/flowspec/responder.go -- probeTick, onOngoing, onCleared, enforceMaxDuration -->
+<!-- source: internal/plugins/ddos/detect/detector.go -- applyTick -->
+<!-- source: internal/component/iface/rate.go -- rateDelta -->
 
 ### The backend seams are replaceable
 
