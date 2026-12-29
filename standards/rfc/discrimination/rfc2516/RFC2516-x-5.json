@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516RefusingPADSEchoesRelaySessionID",
     "unit-sha": "125f5bfaff591e98",
     "claim-sha": "3bffc046ecbc336b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::BuildPADSError",
     "producer-sha": "83b4062b1bac8da6",
-    "break": "body of BuildPADSError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 410: \"b.AddTagCopy(padr.FindTag(TagRelaySessionID))\" -\u003e \"b.AddTagCopy(nil)\""
   },
   {
     "rid": "RFC2516-x-5",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516RefusingPADSEchoesRelaySessionID",
     "unit-sha": "125f5bfaff591e98",
     "claim-sha": "cdda2b7d85c163d1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::BuildPADSError",
     "producer-sha": "83b4062b1bac8da6",
-    "break": "body of BuildPADSError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 410: \"b.AddTagCopy(padr.FindTag(TagRelaySessionID))\" -\u003e \"if t := padr.FindTag(TagRelaySessionID); t != nil { b.AddTagCopy(t) } else { b.addTag(TagRelaySessionID, []byte{1}) }\""
   },
   {
     "rid": "RFC2516-x-5",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestRelaySessionIDEcho",
     "unit-sha": "56fa1fd47c68c1c7",
     "claim-sha": "d541ee45a2b9675c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::BuildPADO",
-    "producer-sha": "7a22cb254e8c485f",
-    "break": "body of BuildPADO replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "35f355f1cf8c1adb",
+    "break": "line 368: \"b.AddTagCopy(padi.FindTag(TagRelaySessionID))\" -\u003e \"b.AddTagCopy(nil)\""
   },
   {
     "rid": "RFC2516-x-5",
@@ -38,9 +38,9 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestRelaySessionIDNoEcho",
     "unit-sha": "ae281a23f948cf03",
     "claim-sha": "0e984d1b7618adcb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::BuildPADO",
-    "producer-sha": "7a22cb254e8c485f",
-    "break": "body of BuildPADO replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "35f355f1cf8c1adb",
+    "break": "line 368: \"b.AddTagCopy(padi.FindTag(TagRelaySessionID))\" -\u003e \"if t := padi.FindTag(TagRelaySessionID); t != nil { b.AddTagCopy(t) } else { b.addTag(TagRelaySessionID, []byte{1}) }\""
   }
 ]

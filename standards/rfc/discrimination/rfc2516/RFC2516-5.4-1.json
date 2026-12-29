@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestPADSAlwaysCarriesServiceName",
     "unit-sha": "7cce646a9ecf3a23",
     "claim-sha": "1b7e7dd9d5101d65",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::BuildPADS",
     "producer-sha": "9d60507b72ee62d4",
-    "break": "body of BuildPADS replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 395: \"b.AddTagString(TagServiceName, padr.ServiceNameString())\" -\u003e \"b.AddTagCopy(padr.FindTag(TagServiceName))\""
   }
 ]

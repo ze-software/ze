@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516AdmittedPADSCarriesTheNewSessionsID",
     "unit-sha": "166dee9546cc15d8",
     "claim-sha": "3fa6780463f60e55",
-    "route": "revert",
-    "producer": "internal/component/l2tp/pppoe/server.go::createTransport",
-    "producer-sha": "0a116877e8cae699",
-    "break": "body of createTransport replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
+    "producer-sha": "1036bb024067864e",
+    "break": "line 354: \"SessionID: sid,\" -\u003e \"SessionID: sid + 1,\""
   },
   {
     "rid": "RFC2516-7-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516PADRReplayKeepsTheSessionID",
     "unit-sha": "86d9cf7cb17263e9",
     "claim-sha": "ead3a93ed11e4e39",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/session.go::matchLiveCookie",
     "producer-sha": "49fe2d4ad1d53852",
-    "break": "body of matchLiveCookie replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 599: \"if !bytes.Equal(s.Cookie, cookie) {\" -\u003e \"if bytes.Equal(s.Cookie, cookie) {\""
   }
 ]

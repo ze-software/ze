@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516AdmittedPADSCarriesTheNewSessionsID",
     "unit-sha": "166dee9546cc15d8",
     "claim-sha": "8da9f5169a684cfe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
-    "producer-sha": "e99854c812e37a8b",
-    "break": "body of handlePADR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1036bb024067864e",
+    "break": "line 247: \"if !MatchServiceName(pkt, s.serviceNames) {\" -\u003e \"if MatchServiceName(pkt, s.serviceNames) {\""
   },
   {
     "rid": "RFC2516-5.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516UnservedServiceNameIsRefused",
     "unit-sha": "2b851e8bc29d3139",
     "claim-sha": "010012ba96968af4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
-    "producer-sha": "e99854c812e37a8b",
-    "break": "body of handlePADR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1036bb024067864e",
+    "break": "line 251: \"BuildPADSError(buf[:], s.hwAddr, pkt, s.acName, TagSvcNameError)\" -\u003e \"BuildPADSError(buf[:], s.hwAddr, pkt, s.acName, TagACSystemError)\""
   },
   {
     "rid": "RFC2516-5.4-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_server_test.go::TestPADRWithoutServiceNameGetsServiceNameError",
     "unit-sha": "64d2dcdadb3e5a4b",
     "claim-sha": "3bf30c684a26560a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
-    "producer-sha": "e99854c812e37a8b",
-    "break": "body of handlePADR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1036bb024067864e",
+    "break": "line 240: \"BuildPADSError(buf[:], s.hwAddr, pkt, s.acName, TagSvcNameError)\" -\u003e \"BuildPADSError(buf[:], s.hwAddr, pkt, s.acName, TagACSystemError)\""
   }
 ]

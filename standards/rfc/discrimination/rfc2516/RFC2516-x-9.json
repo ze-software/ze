@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_ac_mru_ceiling_linux_test.go::TestRFC2516AccessConcentratorNegotiatesMRUAtThePPPoECeiling",
     "unit-sha": "f35151f980823f59",
     "claim-sha": "a2082773ac451f3a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
-    "producer-sha": "e99854c812e37a8b",
-    "break": "body of handlePADR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1036bb024067864e",
+    "break": "line 456: \"PPPoEMaxMTU,\" -\u003e \"1500,\""
   },
   {
     "rid": "RFC2516-x-9",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_ac_mru_ceiling_linux_test.go::TestRFC2516AccessConcentratorRefusesAnMRUAboveThePPPoECeiling",
     "unit-sha": "f791fb88c6e188ea",
     "claim-sha": "9f0c3986c71ae69a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/lcp_options.go::negotiatePeerOption",
     "producer-sha": "69e11613d0c98f2d",
-    "break": "body of negotiatePeerOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 412: \"binary.BigEndian.PutUint16(suggest, maxMRU)\" -\u003e \"binary.BigEndian.PutUint16(suggest, mru)\""
   },
   {
     "rid": "RFC2516-x-9",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_host_session_mtu_test.go::TestRFC2516HostRefusesASessionMTUAboveThePPPoECeiling",
     "unit-sha": "c0ef633ee66199ff",
     "claim-sha": "138d9e743e1e2fcc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/dialer.go::pppoeSessionMTU",
     "producer-sha": "6de41697a3b729b9",
-    "break": "body of pppoeSessionMTU replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 52: \"configured \u003e sessionMTUMax\" -\u003e \"configured \u003e sessionMTUMax \u0026\u0026 false\""
   },
   {
     "rid": "RFC2516-x-9",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_host_session_mtu_test.go::TestRFC2516HostSessionMTUDefaultsToThePPPoECeiling",
     "unit-sha": "9bcea234b417a1d9",
     "claim-sha": "00fee310ab786c1e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/dialer.go::pppoeSessionMTU",
     "producer-sha": "6de41697a3b729b9",
-    "break": "body of pppoeSessionMTU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 47: \"sessionMTUMax\" -\u003e \"1500\""
   },
   {
     "rid": "RFC2516-x-9",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_mru_ceiling_test.go::TestRFC2516ClientNegotiatesMRUAtThePPPoECeiling",
     "unit-sha": "bdc86c8691186ff7",
     "claim-sha": "accb254f96e968ba",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
-    "producer-sha": "824c89b420634628",
-    "break": "body of negotiateLCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 552: \"= mru\" -\u003e \"= mru + 8\""
   },
   {
     "rid": "RFC2516-x-9",
@@ -60,10 +60,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_mru_ceiling_test.go::TestRFC2516ClientRefusesAnMRUAboveThePPPoECeiling",
     "unit-sha": "f43022fbc6b512e6",
     "claim-sha": "83a2339817df18a7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
-    "producer-sha": "824c89b420634628",
-    "break": "body of negotiateLCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 552: \"= mru\" -\u003e \"= mru + 8\""
   },
   {
     "rid": "RFC2516-x-9",
@@ -71,9 +71,9 @@
     "unit": "internal/component/l2tp/pppoeclient/session_test.go::TestLCPConfigRequestMRU",
     "unit-sha": "cacb7e97368743fb",
     "claim-sha": "c617a8aa90c204cf",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::sendLCPConfigRequest",
     "producer-sha": "2935f90e3aee73b3",
-    "break": "body of sendLCPConfigRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1415: \"mtu,\" -\u003e \"1500,\""
   }
 ]

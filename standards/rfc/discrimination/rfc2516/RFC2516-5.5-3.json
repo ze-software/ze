@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestBuildPADT",
     "unit-sha": "f81b84bfc651e7bf",
     "claim-sha": "857622c0a0ca62b3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::BuildPADT",
     "producer-sha": "dfae5e58d085b25a",
-    "break": "body of BuildPADT replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 417: \"CodePADT, sid)\" -\u003e \"CodePADT, 0)\""
   },
   {
     "rid": "RFC2516-5.5-3",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go::TestRFC2516HostPADTNamesItsAccessConcentratorAndSession",
     "unit-sha": "241bb7ce6b341a35",
     "claim-sha": "7e26cd760cf84c81",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/dialer.go::sendPADT",
     "producer-sha": "829c7fda5389edfb",
-    "break": "body of sendPADT replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 610: \"dstMAC, sid,\" -\u003e \"dstMAC, 0,\""
   },
   {
     "rid": "RFC2516-5.5-3",
@@ -49,9 +49,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go::TestRFC2516HostPADTNeverAddressesAGroupOrAForeignSession",
     "unit-sha": "4f4b5ffdb08f4581",
     "claim-sha": "42b998e9c25ad98a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/dialer.go::tryReadPADS",
     "producer-sha": "790eaa650e556b90",
-    "break": "body of tryReadPADS replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 578: \"pkt.SrcMAC != acMAC\" -\u003e \"pkt.SrcMAC != acMAC \u0026\u0026 false\""
   }
 ]

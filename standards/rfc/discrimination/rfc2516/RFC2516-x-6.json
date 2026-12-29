@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516AdmittedPADSCarriesTheNewSessionsID",
     "unit-sha": "166dee9546cc15d8",
     "claim-sha": "6ba990e13ecbab9d",
-    "route": "revert",
-    "producer": "internal/component/l2tp/pppoe/server.go::createTransport",
-    "producer-sha": "0a116877e8cae699",
-    "break": "body of createTransport replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
+    "producer-sha": "1036bb024067864e",
+    "break": "line 355: \"PeerMAC: pkt.SrcMAC,\" -\u003e \"PeerMAC: [EthALen]byte(BroadcastMAC),\""
   },
   {
     "rid": "RFC2516-x-6",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516SessionNeverBoundToANonUnicastPeer",
     "unit-sha": "e3ffc49e1919aa11",
     "claim-sha": "3353537f0e266be2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::ParseDiscovery",
     "producer-sha": "4f37b570278b8732",
-    "break": "body of ParseDiscovery replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 114: \"if pkt.SrcMAC[0]\u00260x01 != 0 {\" -\u003e \"if pkt.SrcMAC[0]\u00260x01 != 0 \u0026\u0026 false {\""
   }
 ]

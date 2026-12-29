@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go::TestRFC2516ACReceivedPADTClosesOnlyMatchingTransport",
     "unit-sha": "97a1bdcfbd8189cd",
     "claim-sha": "939810f453b2a875",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADT",
-    "producer-sha": "d5779a85bbea60b7",
-    "break": "body of handlePADT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "38846f37c936000b",
+    "break": "line 535: \"if s.sessions.markTeardown(sess) == nil {\" -\u003e \"if s.sessions.markTeardown(sess) != nil {\""
   },
   {
     "rid": "RFC2516-5.5-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go::TestRFC2516ACReceivedPADTClosesOnlyMatchingTransport",
     "unit-sha": "97a1bdcfbd8189cd",
     "claim-sha": "fb5b637514111613",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADT",
-    "producer-sha": "d5779a85bbea60b7",
-    "break": "body of handlePADT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "38846f37c936000b",
+    "break": "line 516: \"if !bytes.Equal(sess.MAC, pkt.SrcMAC[:]) {\" -\u003e \"if !bytes.Equal(sess.MAC, pkt.SrcMAC[:]) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC2516-5.5-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go::TestRFC2516ACSentPADTClosesTransportBeforeSend",
     "unit-sha": "078abcc866bc9ef8",
     "claim-sha": "6d0d480c899b91b6",
-    "route": "revert",
-    "producer": "internal/component/l2tp/pppoe/server.go::handleSessionDown",
-    "producer-sha": "b0395c189331b032",
-    "break": "body of handleSessionDown replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/server.go::finishSessionDown",
+    "producer-sha": "9badd4a50e99f5cb",
+    "break": "line 582: \"s.closeTransport(owner.opened)\" -\u003e \"_ = owner.opened\""
   },
   {
     "rid": "RFC2516-5.5-4",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go::TestRFC2516ClientPADTStopsOnlyMatchingSession",
     "unit-sha": "a003a69fbb6a072e",
     "claim-sha": "0f7ffec3c0dd84e4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/dialer.go::watchPADT",
     "producer-sha": "70dc245b55e88e2c",
-    "break": "body of watchPADT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 478: \"link.Close()\" -\u003e \"link\""
   },
   {
     "rid": "RFC2516-5.5-4",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go::TestRFC2516ClientPADTStopsOnlyMatchingSession",
     "unit-sha": "a003a69fbb6a072e",
     "claim-sha": "1bdceb7a455f84ef",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/dialer.go::watchPADT",
     "producer-sha": "70dc245b55e88e2c",
-    "break": "body of watchPADT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 475: \"pkt.SID != sid\" -\u003e \"pkt.SID != sid \u0026\u0026 false\""
   },
   {
     "rid": "RFC2516-5.5-4",
@@ -60,9 +60,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go::TestRFC2516ClientSentPADTStopsPPPBeforeSend",
     "unit-sha": "1f29717b395af623",
     "claim-sha": "af7d838ee0b888c1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/dialer.go::sendPADT",
     "producer-sha": "829c7fda5389edfb",
-    "break": "body of sendPADT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 607: \"link.Close()\" -\u003e \"link\""
   }
 ]

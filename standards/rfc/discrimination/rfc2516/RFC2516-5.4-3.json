@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516AdmittedPADSCarriesTheNewSessionsID",
     "unit-sha": "166dee9546cc15d8",
     "claim-sha": "38aed1d1a8abd984",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
-    "producer-sha": "e99854c812e37a8b",
-    "break": "body of handlePADR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1036bb024067864e",
+    "break": "line 381: \"frame := BuildPADS(buf[:], s.hwAddr, pkt, s.acName, sid)\" -\u003e \"frame := BuildPADS(buf[:], s.hwAddr, pkt, s.acName, sid+1)\""
   },
   {
     "rid": "RFC2516-5.4-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_session_id_test.go::TestRFC2516PADSCarriesTheSessionsID",
     "unit-sha": "8b4e1b52c6abf4fc",
     "claim-sha": "7a26879ac0c2e532",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
-    "producer-sha": "e99854c812e37a8b",
-    "break": "body of handlePADR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1036bb024067864e",
+    "break": "line 274: \"frame := BuildPADS(buf[:], s.hwAddr, pkt, s.acName, sid)\" -\u003e \"frame := BuildPADS(buf[:], s.hwAddr, pkt, s.acName, sid+1)\""
   },
   {
     "rid": "RFC2516-5.4-3",
@@ -27,9 +27,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_discovery_test.go::TestRFC2516PADSWithZeroSessionIDIsARefusal",
     "unit-sha": "4e40bf1d31b9216c",
     "claim-sha": "1409e55701fb1f21",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/dialer.go::tryReadPADS",
     "producer-sha": "790eaa650e556b90",
-    "break": "body of tryReadPADS replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 583: \"pkt.SID == 0\" -\u003e \"pkt.SID == 0 \u0026\u0026 false\""
   }
 ]

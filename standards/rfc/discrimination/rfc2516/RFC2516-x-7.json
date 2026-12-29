@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_admission_test.go::TestRFC2516BuildersWriteTheSendersMAC",
     "unit-sha": "ebc1ace185b72c82",
     "claim-sha": "b3f99d433f12b426",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::NewBuilder",
     "producer-sha": "74354f59e3cfedea",
-    "break": "body of NewBuilder replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 247: \"copy(buf[EthALen:2*EthALen], srcMAC[:])\" -\u003e \"copy(buf[EthALen:2*EthALen], dstMAC[:])\""
   },
   {
     "rid": "RFC2516-x-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestParseBroadcastSource",
     "unit-sha": "ecc3cd95ad72ccaa",
     "claim-sha": "2133037c315b76cd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::ParseDiscovery",
     "producer-sha": "4f37b570278b8732",
-    "break": "body of ParseDiscovery replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 112: \"return Packet{}, ErrBroadcastSource\" -\u003e \"return pkt, nil\""
   },
   {
     "rid": "RFC2516-x-7",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestParseMulticastSource",
     "unit-sha": "017aa936b0adb3b1",
     "claim-sha": "da9272e3ef9d8639",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::ParseDiscovery",
     "producer-sha": "4f37b570278b8732",
-    "break": "body of ParseDiscovery replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 114: \"if pkt.SrcMAC[0]\u00260x01 != 0 {\" -\u003e \"if pkt.SrcMAC[0]\u00260x01 != 0 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC2516-x-7",
@@ -38,9 +38,9 @@
     "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestParsePADI",
     "unit-sha": "1f516388b77e2c4a",
     "claim-sha": "afe900f760209d42",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoe/discovery.go::ParseDiscovery",
     "producer-sha": "4f37b570278b8732",
-    "break": "body of ParseDiscovery replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 114: \"if pkt.SrcMAC[0]\u00260x01 != 0 {\" -\u003e \"if pkt.SrcMAC[0]\u00260x01 == 0 {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/iface/rfc2516_pppoe_client_test.go::TestRFC2516HostReturnsToDiscoveryForTheNextSession",
     "unit-sha": "e23b764635e94195",
     "claim-sha": "9a85720981ba588e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/pppoe_client.go::runSession",
-    "producer-sha": "c32f502cae5fea75",
-    "break": "body of runSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "471cd80462e51ce0",
+    "break": "line 500: \"errors.New(\\\"pppoe-client: session lost\\\")\" -\u003e \"nil\""
   },
   {
     "rid": "RFC2516-7-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/iface/rfc2516_pppoe_client_test.go::TestRFC2516HostReturnsToDiscoveryForTheNextSession",
     "unit-sha": "e23b764635e94195",
     "claim-sha": "1967110a59f82fe1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/pppoe_client.go::runSession",
-    "producer-sha": "c32f502cae5fea75",
-    "break": "body of runSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "471cd80462e51ce0",
+    "break": "line 378: \"c.sessID = 0\" -\u003e \"_ = c.sessID\""
   }
 ]
