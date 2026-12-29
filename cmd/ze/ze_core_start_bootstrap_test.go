@@ -1614,3 +1614,39 @@ func TestManagedFirstStartLegacyWithoutDNSRefuses(t *testing.T) {
 		}
 	})
 }
+
+// VALIDATES: first start refuses a nil keepRoot callback on first-use no-config
+// and rejects "current" or "diff" answers before unpacking initial config bytes.
+func TestFetchInitialConfigRejectsInvalidFirstResponses(t *testing.T) {
+	hub := startWaitHub(t, nil)
+	store := firstUseStore(t, hub.addr)
+	boot, err := readManagedBootstrap(store)
+	if err != nil {
+		t.Fatalf("readManagedBootstrap: %v", err)
+	}
+	boot.keepRoot = nil
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, _, fetchErr := fetchInitialConfig(boot)
+		errCh <- fetchErr
+	}()
+	session := hub.nextSession(t)
+	answerBootFetch(t, session, nextBootFetch(t, session), noConfigAnswer(t, fleet.NoConfigNothingAssigned, ""))
+	fetchErr := <-errCh
+	if fetchErr == nil || !strings.Contains(fetchErr.Error(), "cannot be kept") {
+		t.Fatalf("fetchInitialConfig err = %v, want keepRoot refusal", fetchErr)
+	}
+
+	valid := bootConfigAnswer()
+	currentResp := valid
+	currentResp.Status = "current"
+	if _, err := firstConfigBytes(currentResp); err == nil || !strings.Contains(err.Error(), `"current"`) {
+		t.Fatalf("firstConfigBytes(current) = %v, want refusal", err)
+	}
+	diffResp := valid
+	diffResp.Mode = fleet.FetchModeDiff
+	if _, err := firstConfigBytes(diffResp); err == nil || !strings.Contains(err.Error(), "diff") {
+		t.Fatalf("firstConfigBytes(diff) = %v, want refusal", err)
+	}
+}

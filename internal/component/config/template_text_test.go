@@ -596,3 +596,26 @@ func TestTemplateExtensionsSchema(t *testing.T) {
 		require.ErrorContains(t, refusing.err(), tc.want)
 	}
 }
+
+// VALIDATES: RenderTemplate enforces the same empty, size, and NUL-byte bounds
+// as CheckTemplateSource, and CheckTemplateSources descends into FlexNode and
+// InlineListNode containers/entries.
+func TestRenderTemplateDirectBoundsAndFlexInlineListCheck(t *testing.T) {
+	schema := templateTestSchema()
+
+	_, err := RenderTemplate("", schema, templateTestValues("x"))
+	_ = requireTemplateRefusal(t, err, "empty direct render")
+	_, err = RenderTemplate("system { host a\x00b; }", schema, templateTestValues("x"))
+	_ = requireTemplateRefusal(t, err, "nul byte direct render")
+	_, err = RenderTemplate(strings.Repeat("a", TemplateSourceOctetsMax+1), schema, templateTestValues("x"))
+	_ = requireTemplateRefusal(t, err, "oversize direct render")
+
+	flexSchema := NewSchema()
+	flexSchema.Define("system", Container(Field("host", Leaf(TypeString))))
+	flexSchema.Define("wrap", Flex(Field("tpl", &LeafNode{Type: TypeString, ConfigTemplate: true})))
+	flexSchema.Define("items", InlineList(TypeString, Field("source", &LeafNode{Type: TypeString, ConfigTemplate: true})))
+	tree, err := NewParser(flexSchema).Parse(`wrap { tpl "system { hots x; }"; } items edge { source ""; }`)
+	require.NoError(t, err)
+	failures := CheckTemplateSources(tree, flexSchema)
+	require.Len(t, failures, 2)
+}

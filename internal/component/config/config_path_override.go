@@ -904,15 +904,35 @@ func recordAndLogConfigOverride(canonicalKey, winningLayer, value string, secret
 
 func isOverridableSchemaNode(node Node) bool {
 	switch n := node.(type) {
-	case *LeafNode, *ValueOrArrayNode, *BracketLeafListNode, *MultiLeafNode:
+	case *LeafNode:
+		return !n.ConfigTemplate
+	case *ValueOrArrayNode, *BracketLeafListNode, *MultiLeafNode:
 		return true
 	case *ListNode:
-		return !n.NoOverride
+		return !n.NoOverride && !nodeContainsConfigTemplate(n)
 	case *ContainerNode:
 		return n.Presence
 	default:
 		return false
 	}
+}
+
+// nodeContainsConfigTemplate reports whether node or any descendant within schema
+// depth holds a ze:config-template leaf.
+func nodeContainsConfigTemplate(node ChildProvider) bool {
+	for _, name := range node.Children() {
+		switch child := node.Get(name).(type) {
+		case *LeafNode:
+			if child.ConfigTemplate {
+				return true
+			}
+		case ChildProvider:
+			if nodeContainsConfigTemplate(child) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isBoolOrPresenceNode(node Node) bool {

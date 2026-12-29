@@ -811,3 +811,36 @@ func TestOverrideSchemaErrorIsLogged(t *testing.T) {
 		assert.Equal(t, before, Serialize(tree, schema), name)
 	}
 }
+
+// VALIDATES: ze:config-template leaves and lists containing them never accept
+// environment overrides, even when an enclosing list omits ze:no-override.
+func TestConfigTemplateNodesRejectEnvOverrides(t *testing.T) {
+	t.Cleanup(env.ClearCLI)
+	t.Cleanup(env.ResetCache)
+	const tmplOverrideYANG = `module ze-tmpl-override-probe-conf {
+  yang-version 1.1;
+  namespace "urn:ze:tmpl-override-probe";
+  prefix tprobe;
+  import ze-extensions { prefix ze; }
+  container tmpl-probe {
+    leaf direct { type string; ze:config-template; }
+    list entries {
+      key "name";
+      leaf name { type string; }
+      leaf source { type string; ze:config-template; }
+    }
+  }
+}`
+	t.Cleanup(yangtest.UseModule(t, "ze-tmpl-override-probe-conf.yang", tmplOverrideYANG))
+	schema, err := YANGSchema()
+	require.NoError(t, err)
+
+	tree := NewTree()
+	t.Setenv("ze.tmpl-probe.direct", "system { host injected; }")
+	t.Setenv("ze.tmpl-probe.entries", "edge source injected")
+	env.ResetCache()
+
+	ApplyConfigPathOverrides(tree, schema)
+	assert.Nil(t, tree.GetContainer("tmpl-probe"),
+		"env overrides MUST NOT write ze:config-template leaves or lists holding them")
+}

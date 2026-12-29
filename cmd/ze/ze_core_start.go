@@ -1019,6 +1019,12 @@ func fetchInitialConfig(boot managedBootstrap) ([]byte, *x509.Certificate, error
 	}
 	if resp.Status == fleet.FetchStatusNoConfig {
 		if kept != nil {
+			if boot.keepRoot == nil {
+				session.Close()
+				return nil, nil, opererr.New("the hub authority cannot be kept",
+					"first-use trust has no root writer configured",
+					"ze init --managed --force")
+			}
 			if keepErr := boot.keepRoot(kept); keepErr != nil {
 				session.Close()
 				return nil, nil, keepErr
@@ -1132,6 +1138,12 @@ func authenticateFirstSession(ctx context.Context, conn net.Conn, token, name st
 // fetch. It refuses one that is empty, that does not decode, or whose bytes are
 // not the ones its version or chain hash names.
 func firstConfigBytes(resp fleet.ConfigFetchResponse) ([]byte, error) {
+	if resp.Status == "current" {
+		return nil, errors.New(`hub answered "current" to a device with no initial configuration`)
+	}
+	if resp.Mode == fleet.FetchModeDiff {
+		return nil, errors.New("hub answered a diff to a device with no initial configuration")
+	}
 	if resp.Config == "" {
 		return nil, errHubReturnedEmptyConfig
 	}

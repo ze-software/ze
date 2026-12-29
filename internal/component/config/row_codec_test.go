@@ -593,3 +593,20 @@ func TestRowCodecAcceptsPresenceContainerAndMultiLeaf(t *testing.T) {
 	require.Equal(t, []string{"one", "two"}, entry.GetSlice("tags"))
 	require.Equal(t, input, FormScreen.Serialize(tree, schema))
 }
+
+// VALIDATES: compact row codecs parsed inside a configuration template enforce
+// secret and ephemeral template rules and mask closed rather than printing
+// unlocated secrets.
+func TestRowCodecInsideTemplateEnforcesSecretAndMasksClosed(t *testing.T) {
+	registerTypedRule()
+	schema := typedRowSchema()
+	encoded, err := secret.Encode("row-secret-99")
+	require.NoError(t, err)
+
+	clearErr := CheckTemplateSource("policy { typed r1 1.10 enable cleartext }\n", schema)
+	_ = requireTemplateRefusal(t, clearErr, "clear secret inside row codec")
+
+	good := "policy { typed r1 1.10 enable " + QuoteIfNeeded(encoded) + " }\n"
+	require.NoError(t, CheckTemplateSource(good, schema))
+	require.Equal(t, SecretDataPlaceholder, MaskTemplateSource(good, schema, DisplayStrip))
+}

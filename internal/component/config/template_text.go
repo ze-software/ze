@@ -7,6 +7,7 @@ package config
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
@@ -32,7 +33,21 @@ const TemplateSourceOctetsMax = 64 << 10
 type TemplateRefusal struct {
 	refusal *opererr.Error
 	line    int
+	column  int
 	label   string
+}
+
+// Column answers the column of the refused word on the line that Line answers,
+// counted in bytes from 1. named is false when Line names no line, and when the
+// refusal is about the line and no one word of it.
+func (r *TemplateRefusal) Column() (column int, named bool) { return r.column, r.column > 0 }
+
+// inLeaf answers the refusal with the leaf that holds the template before its
+// problem. path is the words an operator types to reach the leaf.
+func (r *TemplateRefusal) inLeaf(path []string) *TemplateRefusal {
+	placed := *r
+	placed.refusal = opererr.New(strings.Join(path, " ")+": "+r.refusal.Problem(), r.refusal.Why(), r.refusal.Fix())
+	return &placed
 }
 
 // Error renders the refusal as every operator error renders.
@@ -58,7 +73,7 @@ func (r *TemplateRefusal) MissingLabel() (key string, missing bool) {
 // nothing to run: no statement at the top level, or only deactivated ones. A
 // value that holds a placeholder is not judged: only RenderTemplate knows it.
 // The error is a *TemplateRefusal.
-func CheckTemplateSource(source string, schema *Schema) error {
+func validateTemplateSourceBounds(source string) error {
 	if source == "" {
 		return emptyTemplateRefusal()
 	}
@@ -72,11 +87,18 @@ func CheckTemplateSource(source string, schema *Schema) error {
 			"make the template shorter, or give a device that needs a longer text a direct configuration on the hub")
 	}
 	if before, _, found := strings.Cut(source, placeholderAwaited); found {
-		line := 1 + strings.Count(before, "\n")
-		return templateRefusalOf(newLineError(line, opererr.New(
+		at := textPlace{line: 1 + strings.Count(before, "\n"), col: len(before) - strings.LastIndexByte(before, '\n')}
+		return templateRefusalOf(newPlacedError(at, opererr.New(
 			"the text holds a NUL byte",
 			"a YANG string cannot hold one (RFC 7950 Section 9.4), and Ze marks a placeholder with it while it checks a template",
 			"remove the NUL byte from this line of the template")), false)
+	}
+	return nil
+}
+
+func CheckTemplateSource(source string, schema *Schema) error {
+	if err := validateTemplateSourceBounds(source); err != nil {
+		return err
 	}
 	tree, err := parseTemplate(source, schema, &placeholderOption{})
 	if err != nil {
@@ -109,6 +131,9 @@ func emptyTemplateRefusal() *TemplateRefusal {
 // values give the same bytes. The error is a *TemplateRefusal, and it is about
 // this one device when CheckTemplateSource accepts source with schema.
 func RenderTemplate(source string, schema *Schema, values TemplateValues) (string, error) {
+	if err := validateTemplateSourceBounds(source); err != nil {
+		return "", err
+	}
 	tree, err := parseTemplate(source, schema, &placeholderOption{values: &values})
 	if err != nil {
 		return "", err
@@ -137,11 +162,13 @@ func RenderTemplate(source string, schema *Schema, values TemplateValues) (strin
 
 // CheckTemplateSources checks each leaf of tree that schema marks
 // ze:config-template. A failure is at the nearest list entry that holds the
-// leaf, such as "bus/hub/template[edge]", else at its container. It judges a
-// deactivated template too: a caller that wants those left out prunes tree first.
+// leaf, such as "bus/hub/template[edge]", else at its container, and its error
+// names the leaf as an operator types it, "bus hub template edge source". It
+// judges a deactivated template too: a caller that wants those left out prunes
+// tree first.
 func CheckTemplateSources(tree *Tree, schema *Schema) []TreeFailure {
 	check := templateSourceCheck{schema: schema}
-	check.block(tree, schema, "", "")
+	check.block(tree, schema, templateBlock{})
 	return check.failures
 }
 
@@ -151,32 +178,55 @@ type templateSourceCheck struct {
 	failures []TreeFailure
 }
 
-// block checks tree, the block at path whose schema node is node. entry is the
-// path of the nearest list entry, empty outside any. The recursion is bounded
-// by the depth of the schema.
-func (c *templateSourceCheck) block(tree *Tree, node ChildProvider, path, entry string) {
+// templateBlock is the place of one block of the walk.
+type templateBlock struct {
+	path  string   // the block, such as "bus/hub/template[edge]"
+	entry string   // the nearest list entry, empty outside any
+	words []string // the block as an operator types it
+}
+
+// child answers the block name of b, with the words that reach it from b.
+func (b templateBlock) child(name string, words ...string) templateBlock {
+	return templateBlock{path: AppendPath(b.path, name), entry: b.entry, words: slices.Concat(b.words, words)}
+}
+
+// block checks tree, the block at the place at whose schema node is node. The
+// recursion is bounded by the depth of the schema.
+func (c *templateSourceCheck) block(tree *Tree, node ChildProvider, at templateBlock) {
 	for _, name := range node.Children() {
 		switch child := node.Get(name).(type) {
 		case *LeafNode:
 			if child.ConfigTemplate {
-				c.leaf(tree, name, path, entry)
+				c.leaf(tree, name, at)
 			}
 		case *ContainerNode:
 			if sub := tree.GetContainer(name); sub != nil {
-				c.block(sub, child, AppendPath(path, name), entry)
+				c.block(sub, child, at.child(name, name))
+			}
+		case *FlexNode:
+			if sub := tree.GetContainer(name); sub != nil {
+				c.block(sub, child, at.child(name, name))
 			}
 		case *ListNode:
-			for _, item := range tree.GetListOrdered(name) {
-				var at textbuf.Buffer
-				at.Str(AppendPath(path, name)).Byte('[').Str(tree.ListEntryKey(name, item.Key)).Byte(']')
-				c.block(item.Value, child, at.String(), at.String())
-			}
+			c.listEntries(tree, name, child, at)
+		case *InlineListNode:
+			c.listEntries(tree, name, child, at)
 		}
 	}
 }
 
+func (c *templateSourceCheck) listEntries(tree *Tree, name string, child ChildProvider, at templateBlock) {
+	for _, item := range tree.GetListOrdered(name) {
+		key := tree.ListEntryKey(name, item.Key)
+		var segment textbuf.Buffer
+		entry := at.child(segment.Str(name).Byte('[').Str(key).Byte(']').String(), name, QuoteIfNeeded(key))
+		entry.entry = entry.path
+		c.block(item.Value, child, entry)
+	}
+}
+
 // leaf checks the template the leaf name of tree holds, if it is set.
-func (c *templateSourceCheck) leaf(tree *Tree, name, path, entry string) {
+func (c *templateSourceCheck) leaf(tree *Tree, name string, at templateBlock) {
 	source, set := tree.Get(name)
 	if !set {
 		return
@@ -185,11 +235,14 @@ func (c *templateSourceCheck) leaf(tree *Tree, name, path, entry string) {
 	if err == nil {
 		return
 	}
-	at := path
-	if entry != "" {
-		at = entry
+	if refusal, ok := errors.AsType[*TemplateRefusal](err); ok {
+		err = refusal.inLeaf(at.child(name, name).words)
 	}
-	c.failures = append(c.failures, TreeFailure{BlockPath: at, Err: err})
+	block := at.path
+	if at.entry != "" {
+		block = at.entry
+	}
+	c.failures = append(c.failures, TreeFailure{BlockPath: block, Err: err})
 }
 
 // parseTemplate parses source as a template, with the values of option in
@@ -237,13 +290,17 @@ func templateRefusalOf(err error, rendering bool) *TemplateRefusal {
 		fix = "change what the placeholder on this line stands for (a label of the device, its name or its group), or correct the line"
 	}
 
+	column := refusedColumn(err, line)
 	var problem textbuf.Buffer
+	if column > 0 {
+		problem.Str("column ").Int(int64(column)).Str(" of ")
+	}
 	if line > 0 {
 		problem.Str("line ").Int(int64(line)).Str(" of the template: ")
 	} else {
 		problem.Str("in the template, ")
 	}
-	refusal := &TemplateRefusal{refusal: opererr.New(problem.Str(message).String(), why, fix), line: line}
+	refusal := &TemplateRefusal{refusal: opererr.New(problem.Str(message).String(), why, fix), line: line, column: column}
 	if missing, ok := errors.AsType[*missingLabelError](err); ok {
 		refusal.label = missing.label
 	}

@@ -367,7 +367,7 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		mHandshakesPending: reg.Gauge("ze_managed_handshakes_pending",
 			"Number of unauthenticated managed client handshakes currently in progress."),
 		mFetch: reg.CounterVec("ze_managed_config_fetch_total",
-			"Managed config-fetch requests served, by result (served|current|error).", []string{managedMetricResult}),
+			"Managed config-fetch requests served, by result (served|current|no-config|error).", []string{managedMetricResult}),
 		mPushed: reg.Counter("ze_managed_config_changed_pushed_total",
 			"config-changed notifications pushed to connected managed clients."),
 		mRecordWrites: reg.CounterVec("ze_managed_device_records_written_total",
@@ -925,44 +925,7 @@ func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Req
 			_ = mc.SendError(s.ctx, req.ID, tb.String())
 			return
 		}
-		if resp.Status == managedFetchStatusCurrent {
-			s.mFetch.With(managedFetchStatusCurrent).Inc()
-			session.clearPending()
-			if !resp.Reanchor {
-				s.clearChainResyncFailure(name)
-			}
-		} else {
-			s.mFetch.With("served").Inc()
-			prevMode := session.pendingMode
-			session.pendingVersion = resp.Version
-			session.pendingChain = resp.ChainHash
-			session.pendingMode = resp.Mode
-			if fr.Resync == fleet.ResyncModeFull {
-				if session.lastDiffReason == "" {
-					if prevMode == fleet.FetchModeDiff {
-						session.lastDiffReason = "diff verification or apply failed on client"
-					} else {
-						session.lastDiffReason = "client requested full replay"
-					}
-				}
-			} else {
-				session.lastDiffReason = diffReason
-			}
-			fetchMode := resp.Mode
-			if fetchMode == "" {
-				fetchMode = fleet.FetchModeFull
-			}
-			s.recordAudit(FleetAuditEntry{
-				Type:            FleetAuditConfigFetch,
-				Device:          name,
-				Actor:           fleetAuditActorHub,
-				Surface:         fleetAuditSurfaceSession,
-				Outcome:         FleetAuditOutcomeSuccess,
-				Version:         resp.Version,
-				PreviousVersion: fr.Version,
-				Metadata:        map[string]string{"mode": fetchMode},
-			})
-		}
+		s.applyFetchOutcome(name, fr, resp, diffReason, session)
 		if err := mc.SendResult(s.ctx, req.ID, resp); err != nil {
 			s.noteConfigFetchDeliveryFailure(name, mc, err)
 		}
@@ -1487,6 +1450,51 @@ func (s *ManagedServer) connectedClients() []string {
 
 // Stop closes sessions, waits for serving goroutines and flushes device history.
 // The caller MUST allow Stop to finish before reusing or closing the store.
+func (s *ManagedServer) applyFetchOutcome(name string, fr fleet.ConfigFetchRequest, resp fleet.ConfigFetchResponse, diffReason string, session *managedSession) {
+	switch resp.Status {
+	case managedFetchStatusCurrent:
+		s.mFetch.With(managedFetchStatusCurrent).Inc()
+		session.clearPending()
+		if !resp.Reanchor {
+			s.clearChainResyncFailure(name)
+		}
+	case fleet.FetchStatusNoConfig:
+		s.mFetch.With(fleet.FetchStatusNoConfig).Inc()
+		session.clearPending()
+	default:
+		s.mFetch.With("served").Inc()
+		prevMode := session.pendingMode
+		session.pendingVersion = resp.Version
+		session.pendingChain = resp.ChainHash
+		session.pendingMode = resp.Mode
+		if fr.Resync == fleet.ResyncModeFull {
+			if session.lastDiffReason == "" {
+				if prevMode == fleet.FetchModeDiff {
+					session.lastDiffReason = "diff verification or apply failed on client"
+				} else {
+					session.lastDiffReason = "client requested full replay"
+				}
+			}
+		} else {
+			session.lastDiffReason = diffReason
+		}
+		fetchMode := resp.Mode
+		if fetchMode == "" {
+			fetchMode = fleet.FetchModeFull
+		}
+		s.recordAudit(FleetAuditEntry{
+			Type:            FleetAuditConfigFetch,
+			Device:          name,
+			Actor:           fleetAuditActorHub,
+			Surface:         fleetAuditSurfaceSession,
+			Outcome:         FleetAuditOutcomeSuccess,
+			Version:         resp.Version,
+			PreviousVersion: fr.Version,
+			Metadata:        map[string]string{"mode": fetchMode},
+		})
+	}
+}
+
 func (s *ManagedServer) Stop() {
 	s.stopOnce.Do(func() {
 		if s.detachConfigObserver != nil {

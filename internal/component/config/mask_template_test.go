@@ -4,6 +4,7 @@
 package config
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/secret"
+	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
@@ -269,6 +272,116 @@ func TestGNMITemplateSource(t *testing.T) {
 	}
 }
 
+// VALIDATES: AC-23. VisitTemplateSources finds a template in a lowered map by
+// its place, in a deactivated block too, and gives its path as DiffMaps does.
+// PREVENTS: a surface that holds a map showing the secrets of a template, or
+// hiding the source address of a NAT rule.
+// MUTATION: visit each leaf, not only the one with ConfigTemplate, or drop the
+// list arm of visitTemplateLeaves.
+func TestVisitTemplateSources(t *testing.T) {
+	schema := templateTestSchema()
+	schema.Define("nat", Container(Field("source", Leaf(TypeString))))
+	tree := maskedTemplateTree(t, schema, "system { token hunter2; }")
+	tree.GetOrCreateContainer("nat").Set("source", "192.0.2.1")
+	lowered := tree.ToMap()
+
+	var paths []string
+	VisitTemplateSources(lowered, schema, func(holder map[string]any, name, path string) {
+		paths = append(paths, path)
+		holder[name] = MaskTemplateValue(holder[name], schema)
+	})
+	require.Equal(t, []string{"bus/hub/template/edge/source"}, paths)
+	shown := fmt.Sprint(lowered)
+	require.NotContains(t, shown, hiddenWord)
+	require.Contains(t, shown, "192.0.2.1")
+	require.Contains(t, shown, "system { token")
+
+	require.Panics(t, func() { VisitTemplateSources(lowered, nil, func(map[string]any, string, string) {}) })
+
+	inactive, err := NewParser(schema).Parse(`bus { hub { inactive: template edge { source "system { token hunter2; }"; } } }`)
+	require.NoError(t, err)
+	lowered, paths = inactive.ToMap(), nil
+	require.Contains(t, fmt.Sprint(lowered), hiddenWord, "the lowered map lost the deactivated template")
+	VisitTemplateSources(lowered, schema, func(holder map[string]any, name, path string) {
+		paths = append(paths, path)
+		holder[name] = MaskTemplateValue(holder[name], schema)
+	})
+	require.Equal(t, []string{"bus/hub/template/edge/source"}, paths)
+	require.NotContains(t, fmt.Sprint(lowered), hiddenWord)
+}
+
+// VALIDATES: AC-23. The schema build refuses a template leaf below the
+// top-level bgp block, and accepts one below the bgp block of an instance.
+// PREVENTS: a template whose secrets `ze config dump` and `ze config diff`
+// print, because both show the bgp block resolved.
+// MUTATION: remove the bgpBlockRoot check from yangToNodeOfAnyOS, or compare
+// another segment of the path than the first.
+func TestTemplateLeafBelowBGPRefused(t *testing.T) {
+	leaf := &model.Node{
+		Kind: model.NodeLeaf, Name: "source", Type: &model.Type{Kind: model.TypeString},
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "config-template"}}},
+	}
+	for _, path := range []string{"bgp/source", "bgp/peer/source"} {
+		var refusing schemaBuilder
+		refusing.yangToNode(yang.NodeCursor(leaf), path)
+		require.ErrorContains(t, refusing.err(), "at "+path+": ze:config-template is not supported below bgp")
+	}
+	for _, path := range []string{"network/instance/bgp/source", "bgp-hub/source"} {
+		var accepting schemaBuilder
+		accepting.yangToNode(yang.NodeCursor(leaf), path)
+		require.NoError(t, accepting.err(), path)
+	}
+}
+
+// VALIDATES: AC-23. A changed template hides its secrets on both sides, and
+// says that a secret changed only when the two texts do not show it.
+// PREVENTS: a comparison that shows two equal texts and no reason.
+// MUTATION: set SecretChanged to false, or to true, in MaskTemplatePair, or
+// remove the comparison of located from templateSecretChanged.
+func TestMaskTemplatePair(t *testing.T) {
+	schema := templateTestSchema()
+	const masked = `system { host a; token "/* SECRET-DATA */"; }`
+	for _, tc := range []struct {
+		name     string
+		old, new any
+		want     DiffPair
+	}{
+		{"secret", "system { host a; token hunter2; }", "system { host a; token other-word; }",
+			DiffPair{Old: masked, New: masked, SecretChanged: true}},
+		{"visible word", "system { host b; token hunter2; }", "system { host a; token hunter2; }",
+			DiffPair{Old: strings.Replace(masked, "host a", "host b", 1), New: masked}},
+		{"no text on one side", 7, "system { host a; token hunter2; }",
+			DiffPair{Old: SecretDataPlaceholder, New: masked, SecretChanged: true}},
+		{"one side does not parse", "system { host a; token hunter2;", "system { host a; token hunter2; }",
+			DiffPair{Old: SecretDataPlaceholder, New: masked, SecretChanged: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, MaskTemplatePair(DiffPair{Old: tc.old, New: tc.new}, schema))
+		})
+	}
+}
+
+// VALIDATES: AC-23. MaskBcrypt hides the secrets of a template as the mode of
+// the display says.
+// PREVENTS: a dump for another person that holds a $9$ text, which anybody can
+// decode.
+// MUTATION: pass DisplayEncode to maskClone in MaskBcrypt, whatever the mode.
+func TestMaskBcryptTemplateMode(t *testing.T) {
+	schema := templateTestSchema()
+	encoded := encodedTestSecret(t)
+	tree := maskedTemplateTree(t, schema, maskTemplateFixture(encoded))
+
+	kept := maskedTemplateSource(t, MaskBcrypt(tree, schema, DisplayEncode))
+	require.Contains(t, kept, "token "+encoded)
+	require.NotContains(t, kept, validBcryptHash)
+	require.NotContains(t, kept, hiddenWord)
+
+	stripped := maskedTemplateSource(t, MaskBcrypt(tree, schema, DisplayStrip))
+	require.NotContains(t, stripped, encoded)
+	require.NotContains(t, stripped, validBcryptHash)
+	require.Contains(t, stripped, "{{.DeviceName}}")
+}
+
 // VALIDATES: AC-20. Each printer of a stored configuration writes the text of a
 // template so that it reads back byte for byte.
 // PREVENTS: a commit that stores the placeholder in place of a secret.
@@ -293,4 +406,45 @@ func TestTemplateSourcePrintedAsStored(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, source, maskedTemplateSource(t, read))
 	}
+}
+
+// VALIDATES: multiset secret count in holdEverySecret, all-$ hash scanning in
+// hideEncodedWord, and ordered secret comparison when secrets swap between leaves.
+func TestTemplateSecretsDuplicateCountAndSwapAndMultiDollar(t *testing.T) {
+	schema := templateTestSchema()
+	encoded := encodedTestSecret(t)
+
+	// Two leaves with identical secrets require two recorded token entries.
+	tree, err := NewParser(schema).Parse("system { token " + encoded + "; contact " + encoded + "; }")
+	require.NoError(t, err)
+	single := &templateSecrets{at: map[int]templateSecret{10: {value: "a-test-value", encoded: true}}}
+	// Add a second Sensitive leaf onto a cloned test schema where both hold the same secret.
+	dupLeaf := &LeafNode{Type: TypeString, Sensitive: true}
+	dupSchema := NewSchema()
+	dupSchema.Define("system", Container(Field("token", dupLeaf), Field("contact", dupLeaf)))
+	dupTree, err := NewParser(dupSchema).Parse("system { token " + encoded + "; contact " + encoded + "; }")
+	require.NoError(t, err)
+	require.False(t, single.holdEverySecret(dupTree, dupSchema))
+	_ = tree
+
+	// Multi-$ prefix before a bcrypt hash must still redact the hash.
+	prefixedHash := "system { host a; } # tag$prefix" + validBcryptHash + " done"
+	masked := MaskTemplateSource(prefixedHash, schema, DisplayStrip)
+	require.NotContains(t, masked, validBcryptHash)
+	require.Contains(t, masked, "tag$prefix"+SecretDataPlaceholder+" done")
+
+	// Swapping two different secrets across two leaves while another leaf changes
+	// must report SecretChanged == true.
+	enc2, err := secret.Encode("second-secret")
+	require.NoError(t, err)
+	swapSchema := NewSchema()
+	swapSchema.Define("system", Container(
+		Field("host", Leaf(TypeString)),
+		Field("a", &LeafNode{Type: TypeString, Sensitive: true}),
+		Field("b", &LeafNode{Type: TypeString, Sensitive: true}),
+	))
+	baseSwap := "system { host one; a " + encoded + "; b " + enc2 + "; }"
+	workSwap := "system { host two; a " + enc2 + "; b " + encoded + "; }"
+	pair := MaskTemplatePair(DiffPair{Old: baseSwap, New: workSwap}, swapSchema)
+	require.True(t, pair.SecretChanged, "swapping two secrets must report SecretChanged")
 }

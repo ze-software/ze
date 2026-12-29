@@ -102,7 +102,13 @@ func (p *Parser) parseCodecRow(tree *Tree, name string, node *ListNode, key stri
 	if err != nil {
 		return lineErrorf(line, "%s %s: %w", name, key, err)
 	}
-	if err := checkRowFields(node, entry, p.keepRefusedValues); err != nil {
+	if err := checkRowFields(node, entry, p, line); err != nil {
+		if _, isLine := errors.AsType[*LineError](err); isLine {
+			return err
+		}
+		if errors.Is(err, errTemplateSecretPlace) {
+			return err
+		}
 		if failure, ok := errors.AsType[*rowFieldFailure](err); ok {
 			if _, isOp := operatorRefusal(failure.cause); isOp {
 				segments := make([]string, 0, len(failure.segments)+1)
@@ -167,7 +173,7 @@ func (p *Parser) rowWords() ([]string, error) {
 // in sorted order so diagnostics are deterministic. The schema bounds the
 // descent. Each entry is freshly built by codec.parse and locked parent
 // before child.
-func checkRowFields(schema ChildProvider, entry *Tree, keepRefused bool) error {
+func checkRowFields(schema ChildProvider, entry *Tree, p *Parser, line int) error {
 	if entry == nil {
 		return errors.New("missing row entry")
 	}
@@ -176,23 +182,23 @@ func checkRowFields(schema ChildProvider, entry *Tree, keepRefused bool) error {
 
 	for _, name := range schema.Children() {
 		childNode := schema.Get(name)
-		if err := checkRowSchemaChildLocked(entry, name, childNode, keepRefused); err != nil {
+		if err := checkRowSchemaChildLocked(entry, name, childNode, p, line); err != nil {
 			return err
 		}
 	}
 	return checkRowUnknownFieldsLocked(schema, entry)
 }
 
-func checkRowSchemaChildLocked(entry *Tree, name string, childNode Node, keepRefused bool) error {
+func checkRowSchemaChildLocked(entry *Tree, name string, childNode Node, p *Parser, line int) error {
 	if value, hasValue := entry.values[name]; hasValue {
 		if _, mirrored := entry.mirrored[name]; !mirrored {
-			if err := checkRowScalarLocked(entry, name, childNode, value, keepRefused); err != nil {
+			if err := checkRowScalarLocked(entry, name, childNode, value, p, line); err != nil {
 				return err
 			}
 		}
 	}
 	if members, hasMulti := entry.multiValues[name]; hasMulti {
-		if err := checkRowMultiLocked(entry, name, childNode, members, keepRefused); err != nil {
+		if err := checkRowMultiLocked(entry, name, childNode, members, p, line); err != nil {
 			return err
 		}
 	}
@@ -201,7 +207,7 @@ func checkRowSchemaChildLocked(entry *Tree, name string, childNode Node, keepRef
 		if !ok {
 			return fmt.Errorf("unknown row container %q", name)
 		}
-		if err := checkRowFields(container, child, keepRefused); err != nil {
+		if err := checkRowFields(container, child, p, line); err != nil {
 			return prefixRowFieldError(err, name)
 		}
 	}
@@ -220,7 +226,7 @@ func checkRowSchemaChildLocked(entry *Tree, name string, childNode Node, keepRef
 					cause:    err,
 				}
 			}
-			if err := checkRowFields(list, child, keepRefused); err != nil {
+			if err := checkRowFields(list, child, p, line); err != nil {
 				return prefixRowFieldError(err, name, key)
 			}
 		}
@@ -228,9 +234,30 @@ func checkRowSchemaChildLocked(entry *Tree, name string, childNode Node, keepRef
 	return nil
 }
 
-func checkRowScalarLocked(entry *Tree, name string, childNode Node, value string, keepRefused bool) error {
+func checkRowScalarLocked(entry *Tree, name string, childNode Node, value string, p *Parser, line int) error {
+	keepRefused := p != nil && p.keepRefusedValues
+	templateMode := p != nil && p.placeholders != nil
+	if templateMode {
+		if err := p.refuseTemplateNodeAt(name, childNode, textPlace{line: line}); err != nil {
+			return err
+		}
+	}
 	switch n := childNode.(type) {
 	case *LeafNode:
+		if templateMode && LeafHoldsSecret(n) && value != "" {
+			if p.placeholders.secrets != nil {
+				// Compact row codecs re-parse words without original source offsets;
+				// fail closed in masking mode so readTemplateText hides the template whole.
+				return errTemplateSecretPlace
+			}
+			tok := token{value: value, line: line}
+			if p.awaitsValue(value) {
+				tok.written = placeholderAwaited
+			}
+			if err := p.refuseTemplateSecret(tok, name, n); err != nil {
+				return err
+			}
+		}
 		decoded, wasEncoded, err := DecodeSecretText(name, n, value)
 		if err != nil {
 			return &rowFieldFailure{segments: []string{name}, cause: err}
@@ -249,17 +276,19 @@ func checkRowScalarLocked(entry *Tree, name string, childNode Node, value string
 			entry.values[name] = configTrue
 			return nil
 		}
-		refusal := ValidateLeafValue(n, []string{name}, value)
-		if refusal != nil {
-			if !keepRefused {
-				return &rowFieldFailure{
-					segments: []string{name},
-					fix:      leafFix(n, name, value),
-					cause:    refusal,
+		if p == nil || !p.awaitsValue(value) {
+			refusal := ValidateLeafValue(n, []string{name}, value)
+			if refusal != nil {
+				if !keepRefused {
+					return &rowFieldFailure{
+						segments: []string{name},
+						fix:      leafFix(n, name, value),
+						cause:    refusal,
+					}
 				}
+				entry.values[name] = value
+				return nil
 			}
-			entry.values[name] = value
-			return nil
 		}
 		entry.values[name] = NormalizeLeafNodeValue(n, value)
 		return nil
@@ -269,13 +298,15 @@ func checkRowScalarLocked(entry *Tree, name string, childNode Node, value string
 		}
 		return fmt.Errorf("unknown row leaf %q", name)
 	case *MultiLeafNode:
-		refusal := ValidateLeafValue(n.memberLeaf(), []string{name}, value)
-		if refusal != nil {
-			if !keepRefused {
-				return &rowFieldFailure{
-					segments: []string{name},
-					fix:      fileFix(name+" ", ";"),
-					cause:    refusal,
+		if p == nil || !p.awaitsValue(value) {
+			refusal := ValidateLeafValue(n.memberLeaf(), []string{name}, value)
+			if refusal != nil {
+				if !keepRefused {
+					return &rowFieldFailure{
+						segments: []string{name},
+						fix:      fileFix(name+" ", ";"),
+						cause:    refusal,
+					}
 				}
 			}
 		}
@@ -285,16 +316,25 @@ func checkRowScalarLocked(entry *Tree, name string, childNode Node, value string
 	}
 }
 
-func checkRowMultiLocked(entry *Tree, name string, childNode Node, members []string, keepRefused bool) error {
+func checkRowMultiLocked(entry *Tree, name string, childNode Node, members []string, p *Parser, line int) error {
+	keepRefused := p != nil && p.keepRefusedValues
+	if p != nil && p.placeholders != nil {
+		if err := p.refuseTemplateNodeAt(name, childNode, textPlace{line: line}); err != nil {
+			return err
+		}
+	}
+	hasAwaitedMember := p != nil && slices.ContainsFunc(members, p.awaitsValue)
 	if multi, ok := childNode.(*MultiLeafNode); ok {
-		joined := textbuf.Join(members, " ")
-		refusal := ValidateLeafValue(multi.memberLeaf(), []string{name}, joined)
-		if refusal != nil {
-			if !keepRefused {
-				return &rowFieldFailure{
-					segments: []string{name},
-					fix:      fileFix(name+" ", ";"),
-					cause:    refusal,
+		if !hasAwaitedMember {
+			joined := textbuf.Join(members, " ")
+			refusal := ValidateLeafValue(multi.memberLeaf(), []string{name}, joined)
+			if refusal != nil {
+				if !keepRefused {
+					return &rowFieldFailure{
+						segments: []string{name},
+						fix:      fileFix(name+" ", ";"),
+						cause:    refusal,
+					}
 				}
 			}
 		}
@@ -304,20 +344,22 @@ func checkRowMultiLocked(entry *Tree, name string, childNode Node, members []str
 	if !ok {
 		return fmt.Errorf("unknown row leaf-list %q", name)
 	}
-	refusal := validateMembers(leaf, []string{name}, members)
-	if refusal != nil {
-		if !keepRefused {
-			fix := fileFix(name+" ", ";")
-			if _, isBracket := childNode.(*BracketLeafListNode); isBracket {
-				fix = fileFix(name+" [ ", " ];")
+	if !hasAwaitedMember {
+		refusal := validateMembers(leaf, []string{name}, members)
+		if refusal != nil {
+			if !keepRefused {
+				fix := fileFix(name+" ", ";")
+				if _, isBracket := childNode.(*BracketLeafListNode); isBracket {
+					fix = fileFix(name+" [ ", " ];")
+				}
+				return &rowFieldFailure{
+					segments: []string{name},
+					fix:      fix,
+					cause:    refusal,
+				}
 			}
-			return &rowFieldFailure{
-				segments: []string{name},
-				fix:      fix,
-				cause:    refusal,
-			}
+			return nil
 		}
-		return nil
 	}
 	normalized := normalizeLeafListMembers(childNode, members)
 	if !slices.Equal(normalized, members) {
@@ -393,7 +435,7 @@ func (n *ListNode) compactRow(key string, entry *Tree) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	if err := checkRowFields(n, parsed, false); err != nil {
+	if err := checkRowFields(n, parsed, nil, 0); err != nil {
 		return nil, false
 	}
 	if SubtreesEqual(entry, parsed, n) {

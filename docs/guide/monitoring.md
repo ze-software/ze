@@ -475,6 +475,9 @@ at zero from the moment the component has a metrics registry.
 | `plugin` | `engine-op` | One request a plugin sent the engine: it is answered with an error and is not applied; the plugin keeps its connection and its other requests are served |
 | `command` | `handler` | One command: its caller gets an error that names the crash record, and Ze and every other command keep running. Changes the command had begun can be partly made. The failed command may have left a lock held: `ze show system goroutines \| limit mode blocked` shows what waits for a lock, and a restart of `ze` clears it |
 <!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics -->
+| `managed` | `relay-command` | One command the hub of this device sent: the hub gets an error that names the crash record, and Ze, the connection to the hub and every other command keep running. The command may have left a lock held, as for `command` / `handler` |
+| `managed` | `relay-control` | The connection of this device to its hub: it closes, and the device connects again on its own schedule |
+<!-- source: internal/component/managed/relay_panic.go -- relayPanics -->
 | `plugin` | `managed-client` | One managed client's connection: it closes and the client's name is released; the client connects again on its own schedule, and every other client keeps its connection |
 <!-- source: internal/component/plugin/server/panic_guard.go -- engineOpPanics -->
 <!-- source: internal/component/managed/hub/panic_guard.go -- managedPanics -->
@@ -943,7 +946,7 @@ persistence metrics:
 | `ze_managed_clients_declared` | gauge | | Managed clients declared in the running hub configuration |
 | `ze_managed_clients_connected` | gauge | | Managed clients currently connected to the hub |
 | `ze_managed_handshakes_pending` | gauge | | Unauthenticated managed handshakes in progress (capped at 32) |
-| `ze_managed_config_fetch_total` | counter | `result` | Config fetch requests (`served`, `current`, `error`) |
+| `ze_managed_config_fetch_total` | counter | `result` | Config fetch requests (`served`, `current`, `no-config`, `error`) |
 | `ze_managed_config_changed_pushed_total` | counter | | `config-changed` notifications pushed to connected clients |
 | `ze_managed_device_records_written_total` | counter | `result` | Persisted device history writes (`ok` or `failed`) |
 | `ze_managed_config_held_total` | counter | `result` | Held config uploads recorded on the hub |

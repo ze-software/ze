@@ -7,6 +7,7 @@ package config
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -54,6 +55,91 @@ func MaskTemplateSources(tree *Tree, schema *Schema, mode DisplayMode) {
 			holder.Set(name, MaskTemplateSource(source, schema, mode))
 		}
 	})
+}
+
+// VisitTemplateSources calls visit for each leaf that schema marks
+// ze:config-template in m, a configuration lowered by Tree.ToMap or
+// Tree.ToRunningMap. holder[name] is the value of the leaf, and visit can write
+// it. path is the place of the leaf from m, as DiffMaps spells it.
+//
+// It is for a surface that holds a map and no tree, and it reads the place of a
+// leaf, not its name: a leaf that is no template can have the same name. The
+// caller MUST hold a schema, because without one no template is found and each
+// secret inside one would be shown. The resolved bgp block has no place in the
+// schema, so a template below bgp would not be found there: the schema build
+// refuses one (schemaBuilder.yangToNodeOfAnyOS).
+func VisitTemplateSources(m map[string]any, schema *Schema, visit func(holder map[string]any, name, path string)) {
+	if schema == nil {
+		panic("BUG: config.VisitTemplateSources called without a schema")
+	}
+	if len(schema.templateLeafNames()) == 0 {
+		return
+	}
+	visitTemplateLeaves(m, schema.root, "", visit)
+}
+
+// visitTemplateLeaves is VisitTemplateSources below one node. It descends the
+// node kinds walkLeaves descends. The recursion is bounded by the depth of the
+// schema.
+func visitTemplateLeaves(m map[string]any, node Node, prefix string, visit func(holder map[string]any, name, path string)) {
+	parent, hasChildren := node.(ChildProvider)
+	if !hasChildren {
+		return
+	}
+	for _, name := range parent.Children() {
+		value, held := m[name]
+		if !held {
+			continue
+		}
+		path := joinPath(prefix, name)
+		child := parent.Get(name)
+		if leaf, isLeaf := child.(*LeafNode); isLeaf {
+			if leaf.ConfigTemplate {
+				visit(m, name, path)
+			}
+			continue
+		}
+		block, isBlock := value.(map[string]any)
+		if !isBlock {
+			continue
+		}
+		switch child.(type) {
+		case *ContainerNode, *FlexNode:
+			visitTemplateLeaves(block, child, path, visit)
+		case *ListNode, *InlineListNode:
+			for key, entry := range block {
+				if fields, isEntry := entry.(map[string]any); isEntry {
+					visitTemplateLeaves(fields, child, joinPath(path, key), visit)
+				}
+			}
+		}
+	}
+}
+
+// MaskTemplateValue answers the value of a template leaf, read from a map, with
+// every secret in it hidden (MaskTemplateSource, DisplayStrip). A value that is
+// no text cannot be searched, so it is hidden whole.
+func MaskTemplateValue(value any, schema *Schema) any {
+	source, isText := value.(string)
+	if !isText {
+		return SecretDataPlaceholder
+	}
+	return MaskTemplateSource(source, schema, DisplayStrip)
+}
+
+// MaskTemplatePair answers the changed value of a template leaf with every
+// secret hidden on both sides. The caller MUST compare the stored texts first:
+// two masked texts can be equal while a secret in them changed, and
+// SecretChanged says so.
+func MaskTemplatePair(pair DiffPair, schema *Schema) DiffPair {
+	before, beforeIsText := pair.Old.(string)
+	after, afterIsText := pair.New.(string)
+	return DiffPair{
+		Old: MaskTemplateValue(pair.Old, schema),
+		New: MaskTemplateValue(pair.New, schema),
+		// A side that is no text is hidden whole, so its change is hidden too.
+		SecretChanged: !beforeIsText || !afterIsText || templateSecretChanged(before, after, schema),
+	}
 }
 
 // RejectMaskedTemplateSources refuses a tree with a template that was copied
@@ -181,6 +267,8 @@ func (t templateText) placeholderLine() (line int, held bool) {
 // templateSecretChanged reports whether a display that hides the secrets of
 // base and work, two texts of one template, hides a change between them. A text
 // that is empty on one side is an addition or a removal, which a display shows.
+// When the secrets of only one text can be located, nobody can say whether one
+// of them changed, so the answer is that one may have.
 func templateSecretChanged(base, work string, schema *Schema) bool {
 	if base == work {
 		return false
@@ -192,31 +280,38 @@ func templateSecretChanged(base, work string, schema *Schema) bool {
 		return false
 	}
 	before, after := readTemplateText(base, schema), readTemplateText(work, schema)
+	if before.located != after.located {
+		return true
+	}
 	if before.masked(DisplayStrip) == after.masked(DisplayStrip) {
 		return true
 	}
-	// The display shows a change, and it can still hide another one. A line
-	// that was added or removed is visible, so only a secret that the longer
-	// text does not hold has changed.
+	// Preserve source offset order: every secret in the shorter template must
+	// match as an ordered subsequence of the longer template, so swapping two
+	// secrets is detected even if another secret line is added or removed.
 	fewer, more := before.values(), after.values()
 	if len(fewer) > len(more) {
 		fewer, more = more, fewer
 	}
+	j := 0
 	for _, value := range fewer {
-		i := slices.Index(more, value)
-		if i < 0 {
+		for j < len(more) && more[j] != value {
+			j++
+		}
+		if j == len(more) {
 			return true
 		}
-		more = slices.Delete(more, i, i+1)
+		j++
 	}
 	return false
 }
 
-// values answers the value of each located secret, in no order.
+// values answers the value of each located secret ordered by source offset.
 func (t templateText) values() []string {
-	values := make([]string, 0, len(t.secrets))
-	for _, held := range t.secrets {
-		values = append(values, held.value)
+	offsets := slices.Sorted(maps.Keys(t.secrets))
+	values := make([]string, 0, len(offsets))
+	for _, off := range offsets {
+		values = append(values, t.secrets[off].value)
 	}
 	return values
 }
@@ -277,15 +372,19 @@ func hideEncodedWords(text string, mode DisplayMode) string {
 // hideEncodedWord is hideEncodedWords for one word. A comment can write a hash
 // after other text, as in password=$2a$..., and punctuation after it.
 func hideEncodedWord(word string, mode DisplayMode) string {
-	at := strings.IndexByte(word, '$')
-	if at < 0 {
-		return word
-	}
-	for _, punctuation := range []string{"", ",:!?>", ".,:!?>"} {
-		candidate := strings.TrimRight(word[at:], punctuation)
-		if redact.IsPasswordHash(candidate) {
-			return word[:at] + SecretDataPlaceholder + word[at+len(candidate):]
+	for search := 0; search < len(word); {
+		idx := strings.IndexByte(word[search:], '$')
+		if idx < 0 {
+			break
 		}
+		at := search + idx
+		for _, punctuation := range []string{"", ",:!?>", ".,:!?>"} {
+			candidate := strings.TrimRight(word[at:], punctuation)
+			if redact.IsPasswordHash(candidate) {
+				return word[:at] + SecretDataPlaceholder + word[at+len(candidate):]
+			}
+		}
+		search = at + 1
 	}
 	if mode == DisplayEncode {
 		return word
@@ -348,9 +447,9 @@ func (s *templateSecrets) record(tok token, leaf *LeafNode) error {
 // has its place in s. A path of the parser that stores a secret and does not
 // call refuseTemplateSecret would else print that secret.
 func (s *templateSecrets) holdEverySecret(tree *Tree, schema *Schema) bool {
-	recorded := make(map[string]bool, len(s.at))
+	recorded := make(map[string]int, len(s.at))
 	for _, held := range s.at {
-		recorded[held.value] = true
+		recorded[held.value]++
 	}
 	every := true
 	walkLeaves(tree, schema.root, "", func(holder *Tree, name, _ string, leaf *LeafNode) {
@@ -361,8 +460,12 @@ func (s *templateSecrets) holdEverySecret(tree *Tree, schema *Schema) bool {
 		if !encoded {
 			text, _ = holder.Get(name) // empty for a leaf that is not set
 		}
-		if text != "" && !recorded[text] {
-			every = false
+		if text != "" {
+			if recorded[text] == 0 {
+				every = false
+				return
+			}
+			recorded[text]--
 		}
 	})
 	return every

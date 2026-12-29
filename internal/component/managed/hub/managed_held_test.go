@@ -587,3 +587,40 @@ func TestHoldingAckAfterFetchOfNewerEditClearsRefusal(t *testing.T) {
 	require.Equal(t, newerVersion, record.Version())
 	assert.Empty(t, s.doctor.snapshot().Rejected)
 }
+
+// VALIDATES: FetchStatusNoConfig increments the no-config metric, clears any
+// stale pending fetch state, and writes no FleetAuditConfigFetch audit entry.
+func TestFetchNoConfigMetricAndNoAudit(t *testing.T) {
+	store := heldTestStore(t)
+	reg := metrics.NewPrometheusRegistry()
+	srv, err := NewManagedServer(ManagedServerConfig{
+		Authority: newTestCA(t),
+		Store:     store,
+		Metrics:   reg,
+		Listeners: []ManagedListener{{
+			Addr:    "127.0.0.1:0",
+			Clients: map[string]string{testClientName: "edge01-secret-that-is-at-least-32ch"},
+		}},
+		ReadConfig: func(string) ([]byte, error) { return []byte(heldHubText), nil },
+	})
+	require.NoError(t, err)
+	require.NoError(t, srv.Start(t.Context()))
+	t.Cleanup(srv.Stop)
+
+	session := &managedSession{
+		pendingVersion: "stale-ver",
+		pendingChain:   "stale-chain",
+		pendingMode:    fleet.FetchModeFull,
+	}
+	srv.applyFetchOutcome(testClientName, fleet.ConfigFetchRequest{}, fleet.ConfigFetchResponse{Status: fleet.FetchStatusNoConfig}, "", session)
+
+	assert.Empty(t, session.pendingVersion)
+	assert.Empty(t, session.pendingChain)
+	assert.Empty(t, session.pendingMode)
+	lines := exposition(t, reg, "ze_managed_config_fetch_total")
+	assert.Contains(t, strings.Join(lines, "\n"), `result="no-config"} 1`)
+	assert.NotContains(t, strings.Join(lines, "\n"), `result="served"}`)
+	require.NoError(t, srv.audit.Flush(t.Context()))
+	rows := srv.audit.Query(allowAllFleetScope(), FleetAuditQuery{Type: FleetAuditConfigFetch})
+	assert.Empty(t, rows, "no-config must not emit a config.fetch audit entry")
+}
