@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/ipsec_manual_counter_mode_test.go::TestManualKeyingRefusesCounterModeCiphers",
     "unit-sha": "a5e724f78bac8da7",
     "claim-sha": "d8620bd4725c63f6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/config_ipsec.go::validateESPConfidentiality",
     "producer-sha": "6c765386d4847d11",
-    "break": "body of validateESPConfidentiality replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 188: \"ipsecEncNull, ipsecEncAES128, ipsecEncAES256\" -\u003e \"ipsecEncNull\""
   },
   {
     "rid": "RFC8221-3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/ipsec_manual_counter_mode_test.go::TestManualKeyingRefusesCounterModeCiphers",
     "unit-sha": "a5e724f78bac8da7",
     "claim-sha": "3626d29f199b787d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/config_ipsec.go::validateESPConfidentiality",
     "producer-sha": "6c765386d4847d11",
-    "break": "body of validateESPConfidentiality replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 186: \"if c.EncAlgo != \\\"\\\" {\" -\u003e \"switch c.EncAlgo { case \\\"aes128gcm\\\", \\\"aes256gcm\\\", \\\"aes128ccm16\\\", \\\"aes128ctr\\\", \\\"chacha20poly1305\\\": return nil }; if c.EncAlgo != \\\"\\\" {\""
   }
 ]
