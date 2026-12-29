@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate",
     "unit-sha": "f34eca55fc9cd04b",
     "claim-sha": "13bbcfaa2bb29577",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
     "producer-sha": "796174bb0f8b3d29",
-    "break": "body of LCPDoTransition replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 443: \"LCPActSER}\" -\u003e \"LCPActSER, LCPActSCR}\""
   },
   {
     "rid": "RFC1661-4.3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661RenegotiateOnConfigureRequestInOpened",
     "unit-sha": "98dcef2c5fc0e717",
     "claim-sha": "1e2bb6733f91d7cb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
     "producer-sha": "796174bb0f8b3d29",
-    "break": "body of LCPDoTransition replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 428: \"LCPActTLD, LCPActSCR, LCPActSCA\" -\u003e \"LCPActTLD, LCPActSCA\""
   },
   {
     "rid": "RFC1661-4.3-1",

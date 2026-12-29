@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go::TestClientLCPRejectRemovesOnlyRejectedOptions",
     "unit-sha": "203f608da5d08db5",
     "claim-sha": "95763fc7a7948101",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
-    "producer-sha": "824c89b420634628",
-    "break": "body of negotiateLCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 601: \"localMRU = 0\" -\u003e \"localMRU = cfg.mtu\""
   },
   {
     "rid": "RFC1661-5.4-5",
@@ -27,9 +27,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go::TestClientLCPRejectRemovesOnlyRejectedOptions",
     "unit-sha": "203f608da5d08db5",
     "claim-sha": "a1949ec1622f828c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
-    "producer-sha": "824c89b420634628",
-    "break": "body of negotiateLCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 602: \"mruRejected = true\" -\u003e \"mruRejected = true; localMagic = 0\""
   }
 ]

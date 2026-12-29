@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ConfigureRejectForOptionRefusedByConfiguration",
     "unit-sha": "f7a17d8e6313bafc",
     "claim-sha": "2f7043aa9a620748",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/lcp_options.go::negotiatePeerOption",
     "producer-sha": "69e11613d0c98f2d",
-    "break": "body of negotiatePeerOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 462: \"!policy.AcceptAuthProto\" -\u003e \"!policy.AcceptAuthProto \u0026\u0026 false\""
   },
   {
     "rid": "RFC1661-5.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ConfigureRejectForOptionRefusedByConfiguration",
     "unit-sha": "f7a17d8e6313bafc",
     "claim-sha": "36fe2c48485ee207",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/lcp_options.go::negotiatePeerOption",
     "producer-sha": "69e11613d0c98f2d",
-    "break": "body of negotiatePeerOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 484: \"negAck\" -\u003e \"negReject\""
   },
   {
     "rid": "RFC1661-5.4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureRejectEchoesUnsupportedOnly",
     "unit-sha": "4119340d64a6de8c",
     "claim-sha": "7dc8d088aff69a2e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ipcp.go::isKnownIPCPOption",
     "producer-sha": "291b853605e765e8",
-    "break": "body of isKnownIPCPOption replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 55: \"t == IPCPOptIPAddress || \" -\u003e \"\""
   },
   {
     "rid": "RFC1661-5.4-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_option_length_test.go::TestRFC1661NCPUnrecognizedTypeOutranksInvalidLength",
     "unit-sha": "67f62870e993af73",
     "claim-sha": "a0595792527f2488",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ncp.go::scanNCPOptions",
     "producer-sha": "ee56262fde3721fc",
-    "break": "body of scanNCPOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1482: \"ncpOptionsUnknownType\" -\u003e \"ncpOptionsBadLength\""
   },
   {
     "rid": "RFC1661-5.4-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_option_length_test.go::TestRFC1661NCPUnrecognizedTypeOutranksInvalidLength",
     "unit-sha": "67f62870e993af73",
     "claim-sha": "aed8e68b377c3ea9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ncp.go::scanNCPOptions",
     "producer-sha": "ee56262fde3721fc",
-    "break": "body of scanNCPOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1484: \"ncpOptionsBadLength\" -\u003e \"ncpOptionsUnknownType\""
   },
   {
     "rid": "RFC1661-5.4-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go::TestRFC1661ClientAcceptsServerAuthProtocol",
     "unit-sha": "93106acfe733eb81",
     "claim-sha": "fff5c6939805d97e",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/lcp_options.go::ParseLCPOptions",
-    "producer-sha": "99dccadbf4584e87",
-    "break": "body of ParseLCPOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::clientLCPPolicy",
+    "producer-sha": "23822a95db318e3a",
+    "break": "line 1475: \"true\" -\u003e \"false\""
   },
   {
     "rid": "RFC1661-5.4-1",
@@ -104,10 +104,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go::TestRFC1661ClientUnrecognizedTypeOutranksInvalidLength",
     "unit-sha": "4b2831a2f6de5625",
     "claim-sha": "e1680e852e3d86a8",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/lcp_options.go::ParseLCPOptions",
-    "producer-sha": "99dccadbf4584e87",
-    "break": "body of ParseLCPOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::LCPNakOrReject",
+    "producer-sha": "ffce7f7ed24aa3e6",
+    "break": "line 2802: \"rejects,\" -\u003e \"append(rejects, naks...),\""
   },
   {
     "rid": "RFC1661-5.4-1",
@@ -115,9 +115,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go::TestRFC1661ClientUnrecognizedTypeOutranksInvalidLength",
     "unit-sha": "4b2831a2f6de5625",
     "claim-sha": "9b586ffcf51dd7ed",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/lcp_options.go::ParseLCPOptions",
-    "producer-sha": "99dccadbf4584e87",
-    "break": "body of ParseLCPOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::LCPNakOrReject",
+    "producer-sha": "ffce7f7ed24aa3e6",
+    "break": "line 2801: \"len(rejects) \u003e 0\" -\u003e \"len(rejects) \u003e 0 \u0026\u0026 len(naks) == 0\""
   }
 ]

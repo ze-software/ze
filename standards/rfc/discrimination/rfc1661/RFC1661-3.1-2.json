@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NCPConfiguresEachFamilySeparately",
     "unit-sha": "52b59f4851e6bb58",
     "claim-sha": "0622ba11c9b0392d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ncp.go::sendNCPConfigureRequest",
     "producer-sha": "bb0b510833344112",
-    "break": "body of sendNCPConfigureRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1164: \"ncpProto(family)\" -\u003e \"ProtoLCP\""
   },
   {
     "rid": "RFC1661-3.1-2",

@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_magic_echo_test.go::TestFullInformationFieldReceived",
     "unit-sha": "cd2d7d5ef993c67c",
     "claim-sha": "e10d7a02006f5066",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/frame.go::ParseFrame",
     "producer-sha": "5e8d2bab9ea18a24",
-    "break": "body of ParseFrame replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 77: \"MaxFrameBufLen\" -\u003e \"MaxFrameLen\""
   },
   {
     "rid": "RFC1661-6.1-1",

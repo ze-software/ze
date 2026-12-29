@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go::TestRFC1661KeepaliveEchoOnlyInOpened",
     "unit-sha": "84855e1adb5480ac",
     "claim-sha": "a6864d7d0ae9e453",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/session_run.go::sendEchoRequest",
     "producer-sha": "67e08de14e9b2399",
-    "break": "body of sendEchoRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 3080: \"LCPEchoRequest\" -\u003e \"LCPDiscardRequest\""
   },
   {
     "rid": "RFC1661-5.8-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NoEchoOutsideOpened",
     "unit-sha": "46cbbad7d41f3340",
     "claim-sha": "815271c6447235f2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
     "producer-sha": "796174bb0f8b3d29",
-    "break": "body of LCPDoTransition replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 337: \"{NewState: LCPStateReqSent}\" -\u003e \"{NewState: LCPStateReqSent, Actions: []LCPAction{LCPActSER}}\""
   },
   {
     "rid": "RFC1661-5.8-2",
@@ -49,9 +49,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_lcp_transition_test.go::TestClientLCPEchoBeforeOpenDiscarded",
     "unit-sha": "25a920d84ec7303b",
     "claim-sha": "0780a74cfcc16e8e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
-    "producer-sha": "824c89b420634628",
-    "break": "body of negotiateLCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 663: \"continue\" -\u003e \"if err := sendEchoReply(w, buf, pkt, localMagic); err != nil { return lcpResult{}, err }\""
   }
 ]

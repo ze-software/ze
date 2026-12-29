@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661WellFormedBooleanDeclinedWithReject",
     "unit-sha": "bc177e9cc548c09e",
     "claim-sha": "c3a6507d30b75f0c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/lcp_options.go::negotiatePeerOption",
     "producer-sha": "69e11613d0c98f2d",
-    "break": "body of negotiatePeerOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 398: \"negReject\" -\u003e \"negNak\""
   },
   {
     "rid": "RFC1661-5.3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661WellFormedBooleanDeclinedWithReject",
     "unit-sha": "bc177e9cc548c09e",
     "claim-sha": "73912fd3079b5f10",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/lcp_options.go::negotiatePeerOption",
-    "producer-sha": "69e11613d0c98f2d",
-    "break": "body of negotiatePeerOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::LCPNakOrReject",
+    "producer-sha": "ffce7f7ed24aa3e6",
+    "break": "line 2801: \"len(rejects) \u003e 0\" -\u003e \"len(rejects) \u003e 0 \u0026\u0026 len(naks) == 0\""
   },
   {
     "rid": "RFC1661-5.3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661BooleanOptionsUseRejectNotNak",
     "unit-sha": "959e410fbc78751b",
     "claim-sha": "f969b3eece3fafc4",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/lcp_options.go::NegotiatePeerOptions",
-    "producer-sha": "9993047d948a7188",
-    "break": "body of NegotiatePeerOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/lcp_options.go::refusedOptionOutcome",
+    "producer-sha": "59e8a3273223f206",
+    "break": "line 383: \"negReject\" -\u003e \"negNak\""
   },
   {
     "rid": "RFC1661-5.3-2",
@@ -38,9 +38,9 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ValuedOptionUsesNak",
     "unit-sha": "cf3157c2f06c6176",
     "claim-sha": "eac33a528143e585",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/lcp_options.go::NegotiatePeerOptions",
-    "producer-sha": "9993047d948a7188",
-    "break": "body of NegotiatePeerOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/lcp_options.go::negotiatePeerOption",
+    "producer-sha": "69e11613d0c98f2d",
+    "break": "line 413: \"negNak\" -\u003e \"negReject\""
   }
 ]

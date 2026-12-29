@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go::TestRFC1661RunSendsLCPBeforeAnyOtherProtocol",
     "unit-sha": "e5c29a717537af6d",
     "claim-sha": "3a2c88b2fff43020",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/session_run.go::sendConfigureRequest",
-    "producer-sha": "b664efb5e0b088bf",
-    "break": "body of sendConfigureRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::run",
+    "producer-sha": "c79334819227f297",
+    "break": "line 244: \"LCPDoTransition(LCPStateInitial, LCPEventUp)\" -\u003e \"LCPDoTransition(LCPStateInitial, LCPEventUp); s.sendNCPConfigureRequest(AddressFamilyIPv4)\""
   }
 ]

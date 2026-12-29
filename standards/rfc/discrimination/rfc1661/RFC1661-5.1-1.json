@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661OpenTransmitsConfigureRequestOnWire",
     "unit-sha": "80d0a05714d2e0a2",
     "claim-sha": "fa4e5b46a81bcb15",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/session_run.go::applyTransition",
-    "producer-sha": "266e90dcbea5cd84",
-    "break": "body of applyTransition replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
+    "producer-sha": "796174bb0f8b3d29",
+    "break": "line 180: \"{NewState: LCPStateClosed}\" -\u003e \"{NewState: LCPStateClosed, Actions: []LCPAction{LCPActSCR}}\""
   },
   {
     "rid": "RFC1661-5.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661OpenTransmitsConfigureRequestOnWire",
     "unit-sha": "80d0a05714d2e0a2",
     "claim-sha": "cf3dda1829c0d237",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/session_run.go::performAction",
-    "producer-sha": "2b7b0508a8040200",
-    "break": "body of performAction replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6f18ce7b7e1e1fe2",
+    "break": "line 2468: \"s.sendConfigureRequest()\" -\u003e \"true\""
   },
   {
     "rid": "RFC1661-5.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661OpenTransmitsConfigureRequest",
     "unit-sha": "24ad46d6d51c2b3d",
     "claim-sha": "a7786cc776750b1b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
     "producer-sha": "796174bb0f8b3d29",
-    "break": "body of LCPDoTransition replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 216: \"LCPActIRC, LCPActSCR\" -\u003e \"LCPActIRC\""
   },
   {
     "rid": "RFC1661-5.1-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661UpWithoutOpenSendsNoConfigureRequest",
     "unit-sha": "0ef69e8c3d0903a8",
     "claim-sha": "667c522c13a51ee0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
     "producer-sha": "796174bb0f8b3d29",
-    "break": "body of LCPDoTransition replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 180: \"{NewState: LCPStateClosed}\" -\u003e \"{NewState: LCPStateClosed, Actions: []LCPAction{LCPActSCR}}\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go::TestClientLCPReplyCorrelation",
     "unit-sha": "a54b0da3305d3737",
     "claim-sha": "c051169853df9b24",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
-    "producer-sha": "824c89b420634628",
-    "break": "body of negotiateLCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5e61e92304653ecf",
+    "break": "line 412: \"request[6:requestLen])\" -\u003e \"request[6:requestLen]) || pkt.Code == ppp.LCPConfigureAck \u0026\u0026 pkt.Identifier == request[3]\""
   },
   {
     "rid": "RFC1661-5.2-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go::TestClientLCPReplyCorrelation",
     "unit-sha": "a54b0da3305d3737",
     "claim-sha": "9bad8388437d9025",
-    "route": "revert",
-    "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
-    "producer-sha": "824c89b420634628",
-    "break": "body of negotiateLCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/lcp.go::ValidateLCPReply",
+    "producer-sha": "90727c592b01f03d",
+    "break": "line 98: \"reply.Identifier != requestID\" -\u003e \"reply.Identifier != requestID \u0026\u0026 reply.Code != LCPConfigureAck\""
   }
 ]
