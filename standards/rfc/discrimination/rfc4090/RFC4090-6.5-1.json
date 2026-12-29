@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/frr_test.go::TestLocalRepairFallsBackToTeardown",
     "unit-sha": "545e494b9801ceaa",
     "claim-sha": "7914ccf1ea1855e4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
-    "producer-sha": "0813deeef463b11b",
-    "break": "body of tryLocalRepair replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "eb94fb1270925b9d",
+    "break": "line 426: \"if !ok {\" -\u003e \"if !ok { lsp.mu.Lock(); lsp.ProtectionInUse = true; lsp.RepairSender = sender; lsp.mu.Unlock(); return true\""
   },
   {
     "rid": "RFC4090-6.5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/rsvpte/frr_test.go::TestLocalRepairSendsNotify",
     "unit-sha": "a2916af5529da7f9",
     "claim-sha": "411cc721318d7bd2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
-    "producer-sha": "0813deeef463b11b",
-    "break": "body of tryLocalRepair replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "eb94fb1270925b9d",
+    "break": "line 439: \"if !bypassUp || !bypassNextHop.IsValid() || bypassLabel == 0 {\" -\u003e \"if true { _ = bypassUp; _ = bypassNextHop; _ = bypassLabel\""
   },
   {
     "rid": "RFC4090-6.5-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/rsvpte/literals_rfc_test.go::TestRFC4090LocalRepairNotifyLiterals",
     "unit-sha": "3524cf481e0960ab",
     "claim-sha": "984b83c7f9dfdfad",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
-    "producer-sha": "0813deeef463b11b",
-    "break": "body of tryLocalRepair replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "eb94fb1270925b9d",
+    "break": "line 439: \"if !bypassUp || !bypassNextHop.IsValid() || bypassLabel == 0 {\" -\u003e \"if true { _ = bypassUp; _ = bypassNextHop; _ = bypassLabel\""
   }
 ]

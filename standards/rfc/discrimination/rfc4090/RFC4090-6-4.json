@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090FlagsClearUntilBypassEstablished",
     "unit-sha": "6eba7e53d0277bc4",
     "claim-sha": "e53a34bdf787774b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::bypassEstablished",
     "producer-sha": "ee5c9515bf7879cb",
-    "break": "body of bypassEstablished replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 373: \"return false\" -\u003e \"return true\""
   },
   {
     "rid": "RFC4090-6-4",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090FlagsSetOnceBypassEstablished",
     "unit-sha": "71f176a0724b0112",
     "claim-sha": "9e3677d97ef3e404",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::bypassEstablished",
     "producer-sha": "ee5c9515bf7879cb",
-    "break": "body of bypassEstablished replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 377: \"return bypass.State == LSPStateUp \u0026\u0026 bypass.OutLabel != 0 \u0026\u0026 bypass.NextHop.IsValid()\" -\u003e \"_ = bypass; return false\""
   }
 ]

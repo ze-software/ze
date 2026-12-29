@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/frr_test.go::TestRROProtectionFlagsReflectState",
     "unit-sha": "f5cab09b59675519",
     "claim-sha": "8740b96d261e0367",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::rroProtectionFlags",
     "producer-sha": "f485360d9b8e2b03",
-    "break": "body of rroProtectionFlags replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 348: \"flags := RROFlagProtectionAvailable\" -\u003e \"flags := RROFlagProtectionAvailable | RROFlagProtectionInUse\""
   },
   {
     "rid": "RFC4090-4.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/rsvpte/frr_test.go::TestRROProtectionFlagsReflectState",
     "unit-sha": "f5cab09b59675519",
     "claim-sha": "639f586d988295a0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::rroProtectionFlags",
     "producer-sha": "f485360d9b8e2b03",
-    "break": "body of rroProtectionFlags replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 350: \"flags |= RROFlagProtectionInUse\" -\u003e \"_ = lsp\""
   },
   {
     "rid": "RFC4090-4.4-2",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_plr_flags_test.go::TestRFC4090RepairSetsInUseAndAvailable",
     "unit-sha": "bef03c21bab4e90e",
     "claim-sha": "262aca8182d7959b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
-    "producer-sha": "0813deeef463b11b",
-    "break": "body of tryLocalRepair replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "eb94fb1270925b9d",
+    "break": "line 466: \"lsp.ProtectionInUse = true\" -\u003e \"_ = lsp\""
   }
 ]

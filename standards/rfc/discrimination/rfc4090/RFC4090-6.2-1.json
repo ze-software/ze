@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090BypassDestinationIsMergePoint",
     "unit-sha": "ea8bb78609e1179e",
     "claim-sha": "4a8cf4df7be0a4e6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/register.go::bypassSession",
     "producer-sha": "e7ba0d6de27e4bdc",
-    "break": "body of bypassSession replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1449: \"TunnelEndpoint: bc.MergePoint,\" -\u003e \"TunnelEndpoint: netip.IPv4Unspecified(),\""
   }
 ]

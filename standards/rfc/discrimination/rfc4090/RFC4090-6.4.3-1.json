@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090FailureSwitchesToBackup",
     "unit-sha": "e2f4652889077a57",
     "claim-sha": "67b71aace308886d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
-    "producer-sha": "0813deeef463b11b",
-    "break": "body of tryLocalRepair replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "eb94fb1270925b9d",
+    "break": "line 457: \"err = e.programBackupStack(inLabel, imposedLabels(bypassLabel, protectedOut), bypassNextHop, pathMTU)\" -\u003e \"_ = inLabel; _ = bypassLabel; _ = protectedOut; _ = bypassNextHop; _ = pathMTU\""
   },
   {
     "rid": "RFC4090-6.4.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090FailureSwitchesToBackup",
     "unit-sha": "e2f4652889077a57",
     "claim-sha": "c839ee0ee20ecf61",
-    "route": "revert",
-    "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
-    "producer-sha": "0813deeef463b11b",
-    "break": "body of tryLocalRepair replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/engine.go::handleLinkDown",
+    "producer-sha": "8be9e717c27da971",
+    "break": "line 1219: \"if state == LSPStateDown || !ok || iface != ifaceName {\" -\u003e \"if state == LSPStateDown { _ = ok; _ = iface\""
   }
 ]

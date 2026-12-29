@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/frr_test.go::TestBuildPathIncludesFastReroute",
     "unit-sha": "c496a5ef5b176154",
     "claim-sha": "9d8308737fce4207",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::fastReroute",
     "producer-sha": "28c8753c8d789a15",
-    "break": "body of fastReroute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 217: \"flags := FRRFlagFacilityBackup\" -\u003e \"flags := uint8(0)\""
   },
   {
     "rid": "RFC4090-4.1-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/rsvpte/frr_test.go::TestFastRerouteOneToOneMethodFlag",
     "unit-sha": "ce229a1000250f43",
     "claim-sha": "ccf22d8842406795",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::fastReroute",
     "producer-sha": "28c8753c8d789a15",
-    "break": "body of fastReroute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 219: \"flags = FRRFlagOneToOneBackup\" -\u003e \"flags = FRRFlagFacilityBackup\""
   },
   {
     "rid": "RFC4090-4.1-2",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_plr_flags_test.go::TestRFC4090OneToOneRequestInPath",
     "unit-sha": "bdb5795d3d8b6657",
     "claim-sha": "adc228c85c73225c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::fastReroute",
     "producer-sha": "28c8753c8d789a15",
-    "break": "body of fastReroute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 219: \"flags = FRRFlagOneToOneBackup\" -\u003e \"flags = 0\""
   },
   {
     "rid": "RFC4090-4.1-2",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_plr_flags_test.go::TestRFC4090RequestNeverNamesOtherMethod",
     "unit-sha": "27e55f6bc62a5937",
     "claim-sha": "3b1f319d0cafc895",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::fastReroute",
     "producer-sha": "28c8753c8d789a15",
-    "break": "body of fastReroute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 219: \"flags = FRRFlagOneToOneBackup\" -\u003e \"flags = FRRFlagOneToOneBackup | FRRFlagFacilityBackup\""
   }
 ]

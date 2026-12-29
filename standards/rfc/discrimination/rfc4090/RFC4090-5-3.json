@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090HeadEndAcceptsRROProtectionFlags",
     "unit-sha": "e641c8c469c0f5fd",
     "claim-sha": "799a0b9561297642",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::receivedReservation",
     "producer-sha": "38110e8f415ad126",
-    "break": "body of receivedReservation replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 363: \"rsb.RRO = e.recordRoute(filter.RRO, msg.Session.TunnelID, flags, label)\" -\u003e \"rsb.RRO = func() []rroEntry { out := append([]rroEntry(nil), filter.RRO...); for i := range out { out[i].Flags = 0 }; return e.recordRoute(out, msg.Session.TunnelID, flags, label) }()\""
   },
   {
     "rid": "RFC4090-5-3",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090HeadEndAcceptsRROProtectionFlags",
     "unit-sha": "e641c8c469c0f5fd",
     "claim-sha": "e1f61ff998197475",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::receivedReservation",
     "producer-sha": "38110e8f415ad126",
-    "break": "body of receivedReservation replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 363: \"rsb.RRO = e.recordRoute(filter.RRO, msg.Session.TunnelID, flags, label)\" -\u003e \"rsb.RRO = func() []rroEntry { out := append([]rroEntry(nil), filter.RRO...); for i := range out { out[i].Flags |= RROFlagProtectionAvailable }; return e.recordRoute(out, msg.Session.TunnelID, flags, label) }()\""
   }
 ]

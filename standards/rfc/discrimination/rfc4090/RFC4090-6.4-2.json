@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090NoBackupPathBeforeRepair",
     "unit-sha": "03a953042b801d41",
     "claim-sha": "5f720b67e07d9200",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
-    "producer-sha": "0813deeef463b11b",
-    "break": "body of tryLocalRepair replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "eb94fb1270925b9d",
+    "break": "line 420: \"if bypass == nil || role != RoleIngress \u0026\u0026 inLabel == 0 || protectedOut == 0 || !sender.IsValid() {\" -\u003e \"if bypass != nil { lsp.mu.Lock(); lsp.ProtectionInUse = true; lsp.RepairSender = sender; lsp.mu.Unlock(); _ = e.sendPath(lsp); return true }; if bypass == nil || role != RoleIngress \u0026\u0026 inLabel == 0 || protectedOut == 0 || !sender.IsValid() {\""
   },
   {
     "rid": "RFC4090-6.4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090ProtectedPathSurvivesRepair",
     "unit-sha": "e2f24f1268c191f9",
     "claim-sha": "e39e6588cc951f05",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::backupPath",
     "producer-sha": "acd5cbcd73c8c709",
-    "break": "body of backupPath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 620: \"backup.ERO = slices.Clone(psb.ERO[index:])\" -\u003e \"backup.ERO = slices.Clone(psb.ERO[:1])\""
   }
 ]

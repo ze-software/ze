@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090NoBackupPathBeforeRepair",
     "unit-sha": "03a953042b801d41",
     "claim-sha": "fdac34d722e1b6b6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
-    "producer-sha": "0813deeef463b11b",
-    "break": "body of tryLocalRepair replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "eb94fb1270925b9d",
+    "break": "line 420: \"if bypass == nil || role != RoleIngress \u0026\u0026 inLabel == 0 || protectedOut == 0 || !sender.IsValid() {\" -\u003e \"if bypass != nil { lsp.mu.Lock(); lsp.ProtectionInUse = true; lsp.RepairSender = sender; lsp.mu.Unlock(); _ = e.sendPath(lsp); return true }; if bypass == nil || role != RoleIngress \u0026\u0026 inLabel == 0 || protectedOut == 0 || !sender.IsValid() {\""
   },
   {
     "rid": "RFC4090-6.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090ProtectedPathSurvivesRepair",
     "unit-sha": "e2f24f1268c191f9",
     "claim-sha": "3752eb3e16a0dde0",
-    "route": "revert",
-    "producer": "internal/plugins/rsvpte/engine.go::sendPath",
-    "producer-sha": "477136e01204fe21",
-    "break": "body of sendPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/engine.go::sendPathLocked",
+    "producer-sha": "307defe41686ceeb",
+    "break": "line 362: \"return route, buildPath(psb, e.cfg().RouterID, defaultIPTTL), nil\" -\u003e \"if lsp.ProtectionInUse { return route, buildPath(psb, lsp.PrevHop, defaultIPTTL), nil }; return route, buildPath(psb, e.cfg().RouterID, defaultIPTTL), nil\""
   }
 ]

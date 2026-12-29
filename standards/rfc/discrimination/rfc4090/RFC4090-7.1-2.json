@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090DifferentPathsDoNotMerge",
     "unit-sha": "c6f47efa97f2a8d9",
     "claim-sha": "72713731f2ea073f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/register.go::refreshPaths",
     "producer-sha": "16323bbbb2f31d7a",
-    "break": "body of refreshPaths replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1580: \"refreshDownstream := !isIngress \u0026\u0026 (lsp.ProtectionInUse || len(lsp.MergedPaths) \u003e 0 \u0026\u0026 lsp.Role == RoleTransit)\" -\u003e \"refreshDownstream := !isIngress \u0026\u0026 lsp.Role == RoleTransit\""
   },
   {
     "rid": "RFC4090-7.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090ProtectedPathSurvivesRepair",
     "unit-sha": "e2f24f1268c191f9",
     "claim-sha": "70efdb772d06c7dd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/register.go::refreshPaths",
     "producer-sha": "16323bbbb2f31d7a",
-    "break": "body of refreshPaths replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1580: \"refreshDownstream := !isIngress \u0026\u0026 (lsp.ProtectionInUse || len(lsp.MergedPaths) \u003e 0 \u0026\u0026 lsp.Role == RoleTransit)\" -\u003e \"refreshDownstream := !isIngress \u0026\u0026 lsp.ProtectionInUse\""
   }
 ]

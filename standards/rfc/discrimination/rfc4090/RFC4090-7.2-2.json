@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090StateExpiresWithoutRefresh",
     "unit-sha": "ffb2ec4f11ec6d69",
     "claim-sha": "d938a8caa16da02a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/register.go::cleanupTick",
     "producer-sha": "ff89be6e7cb074e5",
-    "break": "body of cleanupTick replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1639: \"expired := lspTable.expiredPSBs(now, live.RefreshMultiplier)\" -\u003e \"_ = now; var expired []lspKey\""
   },
   {
     "rid": "RFC4090-7.2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090StateExpiresWithoutRefresh",
     "unit-sha": "ffb2ec4f11ec6d69",
     "claim-sha": "9b21cf74b92bdcf9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/register.go::cleanupTick",
     "producer-sha": "ff89be6e7cb074e5",
-    "break": "body of cleanupTick replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1639: \"expired := lspTable.expiredPSBs(now, live.RefreshMultiplier)\" -\u003e \"expired := lspTable.expiredPSBs(now.Add(24*time.Hour), live.RefreshMultiplier)\""
   }
 ]

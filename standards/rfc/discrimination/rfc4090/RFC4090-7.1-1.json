@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090DifferentPathsDoNotMerge",
     "unit-sha": "c6f47efa97f2a8d9",
     "claim-sha": "70daa53b6ff4b133",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::mergeBackupPath",
     "producer-sha": "25d60d6e24bc262b",
-    "break": "body of mergeBackupPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 813: \"if lsp.Role != RoleEgress \u0026\u0026 !slices.Equal(lsp.PSB.ERO, rem) {\" -\u003e \"if false \u0026\u0026 lsp.Role != RoleEgress \u0026\u0026 !slices.Equal(lsp.PSB.ERO, rem) {\""
   },
   {
     "rid": "RFC4090-7.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_bypass_test.go::TestRFC4090ProtectedPathSurvivesRepair",
     "unit-sha": "e2f24f1268c191f9",
     "claim-sha": "bf339163a2e69801",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::mergeBackupPath",
     "producer-sha": "25d60d6e24bc262b",
-    "break": "body of mergeBackupPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 816: \"merged = true\" -\u003e \"merged = false\""
   }
 ]

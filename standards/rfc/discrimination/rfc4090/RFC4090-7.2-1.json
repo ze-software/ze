@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090DownstreamKeepsStateOnUpstreamLinkFailure",
     "unit-sha": "f89d9a1ee04764f9",
     "claim-sha": "71637b8fb5964675",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handleLinkDown",
     "producer-sha": "8be9e717c27da971",
-    "break": "body of handleLinkDown replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1259: \"e.tearLSPLocal(key)\" -\u003e \"_ = key\""
   },
   {
     "rid": "RFC4090-7.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090DownstreamKeepsStateOnUpstreamLinkFailure",
     "unit-sha": "f89d9a1ee04764f9",
     "claim-sha": "ee71347b4c3be82d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handleLinkDown",
     "producer-sha": "8be9e717c27da971",
-    "break": "body of handleLinkDown replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1219: \"if state == LSPStateDown || !ok || iface != ifaceName {\" -\u003e \"if state == LSPStateDown || !ok { _ = iface\""
   }
 ]

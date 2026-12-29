@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090NodeBitClearWithoutNodeBypass",
     "unit-sha": "657030b5119e9cdf",
     "claim-sha": "0734eb6c801cac7b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::selectBypass",
     "producer-sha": "c78b83e2ef5ceb5b",
-    "break": "body of selectBypass replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 314: \"if bc.MergePoint != mp {\" -\u003e \"if pr.NodeProtection \u0026\u0026 !bc.NodeProtection { return bypassKey(bc, cfg.RouterID), true }; if bc.MergePoint != mp {\""
   },
   {
     "rid": "RFC4090-6-6",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc4090_frr_test.go::TestRFC4090NodeBitSetWhenNodeProtected",
     "unit-sha": "3d749d857f3285b0",
     "claim-sha": "9e3abfdbc55768da",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/frr.go::rroProtectionFlags",
     "producer-sha": "f485360d9b8e2b03",
-    "break": "body of rroProtectionFlags replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 353: \"flags |= RROFlagNodeProtection\" -\u003e \"_ = lsp\""
   }
 ]
