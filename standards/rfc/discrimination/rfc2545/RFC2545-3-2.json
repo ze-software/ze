@@ -6,9 +6,9 @@
     "unit-sha": "2463630c312da647",
     "claim-sha": "5e748188044004cb",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::parseConfigRoute",
-    "producer-sha": "8c037291537c0bbc",
-    "break": "line 268: \"NextHop:      nextHop,\" -\u003e \"NextHop:      func() string { _ = nextHop; return \\\"2001:db8::99\\\" }(),\""
+    "producer": "internal/component/bgp/message/update_build_plugin.go::buildMPReachPlugin",
+    "producer-sha": "b2b1896f727294eb",
+    "break": "line 193: \"nhLen := profile.NextHopOctets(nextHop)\" -\u003e \"nhLen := profile.NextHopOctets(nextHop); if nextHop.Is6() { nhLen = 32 }\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -17,9 +17,9 @@
     "unit-sha": "a28b6be508655c10",
     "claim-sha": "587a23eb7d14b1a1",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/nlri/srpolicy/encode.go::EncodeRoute",
-    "producer-sha": "311e7089adf30f70",
-    "break": "line 86: \"NextHop:      nh,\" -\u003e \"NextHop:      nh.Next(),\""
+    "producer": "internal/component/bgp/message/update_build_plugin.go::buildMPReachPlugin",
+    "producer-sha": "b2b1896f727294eb",
+    "break": "line 193: \"nhLen := profile.NextHopOctets(nextHop)\" -\u003e \"nhLen := profile.NextHopOctets(nextHop); if nextHop.Is6() { nhLen = 32 }\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/next_hop_family_admission_test.go::TestFamilyNextHopForwardAdmission",
     "unit-sha": "27ffe6a6bbe90650",
     "claim-sha": "a3dfdd71df4a41a6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopWithheldWithSelf",
-    "producer-sha": "35d7a15943e81dba",
-    "break": "body of egressNextHopWithheldWithSelf replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b6f63d0205b7919c",
+    "break": "line 1433: \"if !emitted.mp.Is6() || !emitted.mp.IsGlobalUnicast() {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/next_hop_family_admission_test.go::TestFamilyNextHopForwardAdmission",
     "unit-sha": "27ffe6a6bbe90650",
     "claim-sha": "0d5094e884bcbd91",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopWithheldWithSelf",
-    "producer-sha": "35d7a15943e81dba",
-    "break": "body of egressNextHopWithheldWithSelf replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b6f63d0205b7919c",
+    "break": "line 1392: \"if profile.IPv6Roles \u0026\u0026 !slices.Contains(profile.Lengths, int(emitted.mpWireLen)) {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/next_hop_family_admission_test.go::TestFamilyNextHopOriginationAdmission",
     "unit-sha": "6f6d3dad990d74c6",
     "claim-sha": "3842dcf26c1d90b3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::ValidateMPNextHop",
     "producer-sha": "56c8ec700c165186",
-    "break": "body of ValidateMPNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 476: \"return ValidateIPv6NextHop(nextHop, linkLocal)\" -\u003e \"return ErrUnicastNextHopUnusable\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/next_hop_family_admission_test.go::TestFamilyNextHopOriginationAdmission",
     "unit-sha": "6f6d3dad990d74c6",
     "claim-sha": "6c2cab5e1e6d4ae6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::ValidateMPNextHop",
     "producer-sha": "56c8ec700c165186",
-    "break": "body of ValidateMPNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 450: \"if !slices.Contains(profile.Lengths, octets) {\" -\u003e \"if true { return nil }; if !slices.Contains(profile.Lengths, octets) {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateAppendsLinkLocalWhenSection3Holds",
     "unit-sha": "a6d38b7eebe373c7",
     "claim-sha": "ca618164cec5e612",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_initial_sync.go::sendDefaultOriginateRoutes",
-    "producer-sha": "c2899b4c93a6df1b",
-    "break": "body of sendDefaultOriginateRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "da33b728b3e2aef5",
+    "break": "line 1372: \"p.sendDefaultOriginateRoutesWithMode(context.Background(), session, nc, false, family.Family{})\" -\u003e \"// skipped default originate\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/peer_static_group_next_hop_test.go::TestStaticGroupedResolvedNextHopWire",
     "unit-sha": "299daa3fd876ea93",
     "claim-sha": "7af403662e172fad",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_static_wire.go::sendStaticRoutesGrouped",
-    "producer-sha": "a4c121a932cd4c12",
-    "break": "body of sendStaticRoutesGrouped replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_static_wire.go::sendStaticRoutesGroupedWithNextHops",
+    "producer-sha": "cbe5106ca45e1645",
+    "break": "line 284: \"update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)\" -\u003e \"update, buildErr := (*message.Update)(nil), message.ErrUnicastNextHopUnusable\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go::TestSessionSendAnnounceAcceptsLinkLocalSecondAddress",
     "unit-sha": "601fd7eb8d5117c0",
     "claim-sha": "ee6f7861020db813",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_wire.go::writeAnnounceUpdate",
-    "producer-sha": "faf3ed4513e2d69c",
-    "break": "body of writeAnnounceUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b03f3f808f3c31fe",
+    "break": "line 487: \"buf[off] = byte(nhLen)\" -\u003e \"buf[off] = byte(16)\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -104,10 +104,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go::TestSessionSendAnnounceRefusesNonLinkLocalSecondAddress",
     "unit-sha": "e4c63416487dad3a",
     "claim-sha": "49e0115b04ee342e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_wire.go::announceNextHopOctets",
     "producer-sha": "63d048308482c085",
-    "break": "body of announceNextHopOctets replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 90: \"if err := message.ValidateFamilyNextHop(family.IPv6Unicast, route.NextHop.Addr, linkLocalNextHop); err != nil {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -115,10 +115,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop",
     "unit-sha": "d15ba711c95c3b44",
     "claim-sha": "0c1c6d50848f3509",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceUpdate",
-    "producer-sha": "44ccbe7f2ba0402d",
-    "break": "body of buildBatchAnnounceUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceOutcome",
+    "producer-sha": "86923c2c50471498",
+    "break": "line 2225: \"if err := message.ValidateFamilyNextHop(batch.Family, facts.nextHop, netip.Addr{}); err != nil {\" -\u003e \"if err := message.ErrUnicastNextHopUnusable; err != nil {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -126,21 +126,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop",
     "unit-sha": "d15ba711c95c3b44",
     "claim-sha": "e88dd09d8ab0b580",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceUpdate",
-    "producer-sha": "44ccbe7f2ba0402d",
-    "break": "body of buildBatchAnnounceUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC2545-3-2",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestNamedCommitRefusesUnusableIPv6NextHop",
-    "unit-sha": "e357e723204e8b22",
-    "claim-sha": "8aa6ccb5ff7d3649",
-    "route": "revert",
-    "producer": "internal/component/bgp/rib/commit.go::buildMPReachNLRI",
-    "producer-sha": "e9a98fad6dd536ae",
-    "break": "body of buildMPReachNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceOutcome",
+    "producer-sha": "86923c2c50471498",
+    "break": "line 2215: \"inline := !hasRawMP \u0026\u0026 inlineIPv4Unicast(batch.Family, facts.nextHop)\" -\u003e \"facts.nextHop = netip.MustParseAddr(\\\"2001:db8:1::1\\\"); inline := !hasRawMP \u0026\u0026 inlineIPv4Unicast(batch.Family, facts.nextHop)\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -148,10 +137,21 @@
     "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestNamedCommitRefusesUnusableIPv6NextHop",
     "unit-sha": "e357e723204e8b22",
     "claim-sha": "338867b5b000a435",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/rib/commit.go::buildMPReachNLRI",
-    "producer-sha": "e9a98fad6dd536ae",
-    "break": "body of buildMPReachNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "66a694823f19bb69",
+    "break": "line 587: \"if err := mpReach.ValidateNextHops(); err != nil {\" -\u003e \"if err := message.ErrUnicastNextHopUnusable; err != nil {\""
+  },
+  {
+    "rid": "RFC2545-3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestNamedCommitRefusesUnusableIPv6NextHop",
+    "unit-sha": "e357e723204e8b22",
+    "claim-sha": "8aa6ccb5ff7d3649",
+    "route": "mutant",
+    "producer": "internal/component/bgp/rib/commit.go::buildMPReachNLRI",
+    "producer-sha": "66a694823f19bb69",
+    "break": "line 585: \"mpReach := attribute.NewMPReachNLRI(attribute.AFI(fam.AFI), attribute.SAFI(fam.SAFI), []netip.Addr{nextHop}, nlriBytes)\" -\u003e \"nextHop = netip.MustParseAddr(\\\"2001:db8:1::1\\\"); mpReach := attribute.NewMPReachNLRI(attribute.AFI(fam.AFI), attribute.SAFI(fam.SAFI), []netip.Addr{nextHop}, nlriBytes)\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -159,10 +159,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestOriginatedIPv6NextHopAdmissionAfterExportPolicy",
     "unit-sha": "30e014489a97fb8c",
     "claim-sha": "fdd9a59176ae2e37",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_write.go::Session.writeUpdateGated",
-    "producer-sha": "977ad4f0cd4f2a47",
-    "break": "body of Session.writeUpdateGated replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::writeUpdateGated",
+    "producer-sha": "efeb2855a09fdc9a",
+    "break": "line 745: \"writeErr = s.writePostPolicyUpdateBody(body, originated, overridden)\" -\u003e \"writeErr = message.ErrUnicastNextHopUnusable\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -170,21 +170,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestOriginatedIPv6NextHopAdmissionAfterExportPolicy",
     "unit-sha": "30e014489a97fb8c",
     "claim-sha": "6596988e04880e27",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_write.go::Session.writeUpdateGated",
-    "producer-sha": "977ad4f0cd4f2a47",
-    "break": "body of Session.writeUpdateGated replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC2545-3-2",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestQueuedOriginateRefusesUnusableIPv6NextHop",
-    "unit-sha": "73b81407469f3a12",
-    "claim-sha": "4fe07cc36579727f",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::writeUpdateGated",
+    "producer-sha": "efeb2855a09fdc9a",
+    "break": "line 745: \"writeErr = s.writePostPolicyUpdateBody(body, originated, overridden)\" -\u003e \"writeErr = nil\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -192,21 +181,21 @@
     "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestQueuedOriginateRefusesUnusableIPv6NextHop",
     "unit-sha": "73b81407469f3a12",
     "claim-sha": "7b72e003cafc58c8",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildQueuedRoutesUpdate",
+    "producer-sha": "b9b53616acf6ac7e",
+    "break": "line 96: \"if err := message.ValidateFamilyNextHop(fam, nextHop, netip.Addr{}); err != nil {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC2545-3-2",
     "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545EffectivePairPolicyAndMixedSibling",
-    "unit-sha": "5108887208b64723",
-    "claim-sha": "7da55248ea1e84df",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopWithheldWithSelf",
-    "producer-sha": "35d7a15943e81dba",
-    "break": "body of egressNextHopWithheldWithSelf replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestQueuedOriginateRefusesUnusableIPv6NextHop",
+    "unit-sha": "73b81407469f3a12",
+    "claim-sha": "4fe07cc36579727f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildQueuedRoutesUpdate",
+    "producer-sha": "b9b53616acf6ac7e",
+    "break": "line 94: \"fam := routeNLRI.Family()\" -\u003e \"fam := routeNLRI.Family(); nextHop = netip.MustParseAddr(\\\"2001:db8:1::1\\\")\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -214,10 +203,21 @@
     "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545EffectivePairPolicyAndMixedSibling",
     "unit-sha": "5108887208b64723",
     "claim-sha": "4c684d2087c0780f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopIntent",
     "producer-sha": "e0b26ccf934dfbc5",
-    "break": "body of applyEgressNextHopIntent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 233: \"if f.hasStaticNextHop {\" -\u003e \"if true { return true }; if f.hasStaticNextHop {\""
+  },
+  {
+    "rid": "RFC2545-3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545EffectivePairPolicyAndMixedSibling",
+    "unit-sha": "5108887208b64723",
+    "claim-sha": "7da55248ea1e84df",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopWithheldWithSelf",
+    "producer-sha": "b6f63d0205b7919c",
+    "break": "line 1392: \"if profile.IPv6Roles \u0026\u0026 !slices.Contains(profile.Lengths, int(emitted.mpWireLen)) {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -225,10 +225,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_peer_send_test.go::TestSendAnnounceAppendsLinkLocalWhenSection3Holds",
     "unit-sha": "0bdd40346fbffae8",
     "claim-sha": "ca618164cec5e612",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_wire.go::writeAnnounceUpdate",
-    "producer-sha": "faf3ed4513e2d69c",
-    "break": "body of writeAnnounceUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b03f3f808f3c31fe",
+    "break": "line 487: \"buf[off] = byte(nhLen)\" -\u003e \"buf[off] = byte(16)\""
   },
   {
     "rid": "RFC2545-3-2",

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateAppendsLinkLocalWhenSection3Holds",
     "unit-sha": "a6d38b7eebe373c7",
     "claim-sha": "8c220eaef31cb924",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_initial_sync.go::sendDefaultOriginateRoutes",
-    "producer-sha": "c2899b4c93a6df1b",
-    "break": "body of sendDefaultOriginateRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "da33b728b3e2aef5",
+    "break": "line 1372: \"p.sendDefaultOriginateRoutesWithMode(context.Background(), session, nc, false, family.Family{})\" -\u003e \"// skipped default originate\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink",
     "unit-sha": "9a4febacab249cf1",
     "claim-sha": "503dd2d530e3d3ae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_initial_sync.go::sendDefaultOriginateRoutes",
-    "producer-sha": "c2899b4c93a6df1b",
-    "break": "body of sendDefaultOriginateRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "da33b728b3e2aef5",
+    "break": "line 1372: \"p.sendDefaultOriginateRoutesWithMode(context.Background(), session, nc, false, family.Family{})\" -\u003e \"// skipped default originate\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -38,21 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go::TestRFC2545ForwardPolicyOwnGlobalJointSubnet",
     "unit-sha": "8b27167ab4db4217",
     "claim-sha": "72cd1515f377a51f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
     "producer-sha": "1325078e7c3515aa",
-    "break": "body of applyEgressNextHopScope replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC2545-3-3",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairSubnetConditions",
-    "unit-sha": "e28637a7e27b08ee",
-    "claim-sha": "d74d4de2ccff1d33",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
-    "producer-sha": "1325078e7c3515aa",
-    "break": "body of applyEgressNextHopScope replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1066: \"ll := egressLinkLocal(dest, facts, global, condition)\" -\u003e \"ll := netip.Addr{}\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -60,21 +49,21 @@
     "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairSubnetConditions",
     "unit-sha": "e28637a7e27b08ee",
     "claim-sha": "f25fb29c22cb01da",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
     "producer-sha": "1325078e7c3515aa",
-    "break": "body of applyEgressNextHopScope replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\""
   },
   {
     "rid": "RFC2545-3-3",
     "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc2545_joint_subnet_test.go::TestRFC2545JointSubnetWriter",
-    "unit-sha": "bcf26c7e3a17fd0a",
-    "claim-sha": "8737d884e4aaa9af",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
-    "producer-sha": "ba97f961c58ff969",
-    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairSubnetConditions",
+    "unit-sha": "e28637a7e27b08ee",
+    "claim-sha": "d74d4de2ccff1d33",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1010: \"if !baseFamily.NeedsNextHop() {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -82,10 +71,21 @@
     "unit": "internal/component/bgp/reactor/rfc2545_joint_subnet_test.go::TestRFC2545JointSubnetWriter",
     "unit-sha": "bcf26c7e3a17fd0a",
     "claim-sha": "e30161a160b41284",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
     "producer-sha": "ba97f961c58ff969",
-    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 205: \"if prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global) {\" -\u003e \"if true || (prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)) {\""
+  },
+  {
+    "rid": "RFC2545-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2545_joint_subnet_test.go::TestRFC2545JointSubnetWriter",
+    "unit-sha": "bcf26c7e3a17fd0a",
+    "claim-sha": "8737d884e4aaa9af",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
+    "producer-sha": "ba97f961c58ff969",
+    "break": "line 205: \"if prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global) {\" -\u003e \"if false \u0026\u0026 prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global) {\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -104,10 +104,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go::TestOrdinaryIPv6OwnGlobalJointSubnet",
     "unit-sha": "cff478f77dadfb1f",
     "claim-sha": "2afda7e77202db3b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-    "producer-sha": "e63c43dc48848eb9",
-    "break": "body of normalizeOrdinaryNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "30790a49f693ff6d",
+    "break": "line 537: \"applyEgressNextHopScope(peer, facts, \u0026mods, body, fam)\" -\u003e \"// skipped applyEgressNextHopScope\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -115,10 +115,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go::TestOrdinaryIPv6PolicyPairJointSubnet",
     "unit-sha": "bafbc3bebb5fec0d",
     "claim-sha": "50878002033c60d1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-    "producer-sha": "e63c43dc48848eb9",
-    "break": "body of normalizeOrdinaryNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "30790a49f693ff6d",
+    "break": "line 537: \"applyEgressNextHopScope(peer, facts, \u0026mods, body, fam)\" -\u003e \"// skipped applyEgressNextHopScope\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -126,10 +126,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_peer_send_test.go::TestSendAnnounceAppendsLinkLocalWhenSection3Holds",
     "unit-sha": "0bdd40346fbffae8",
     "claim-sha": "8c220eaef31cb924",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_wire.go::writeAnnounceUpdate",
-    "producer-sha": "faf3ed4513e2d69c",
-    "break": "body of writeAnnounceUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b03f3f808f3c31fe",
+    "break": "line 468: \"nhLen := 16\" -\u003e \"nextHop.withLinkLocal = false; nhLen := 16\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -137,10 +137,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_peer_send_test.go::TestSendAnnounceOmitsLinkLocalWhenPeerOffLink",
     "unit-sha": "27a583fb1c84698b",
     "claim-sha": "503dd2d530e3d3ae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_wire.go::writeAnnounceUpdate",
-    "producer-sha": "faf3ed4513e2d69c",
-    "break": "body of writeAnnounceUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b03f3f808f3c31fe",
+    "break": "line 468: \"nhLen := 16\" -\u003e \"nextHop.withLinkLocal = true; nhLen := 16\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -191,10 +191,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go::TestRFC2545ThirdPartyLinkLocalForward",
     "unit-sha": "7df16265974ad4d2",
     "claim-sha": "b175af4c6a35e186",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::linkScope.linkLocalNextHop",
-    "producer-sha": "602df978457d6505",
-    "break": "body of linkScope.linkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
+    "producer-sha": "856f237f52f5eac1",
+    "break": "line 290: \"if !ls.holdsCommonSubnet(global, condition) {\" -\u003e \"if false \u0026\u0026 !ls.holdsCommonSubnet(global, condition) {\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -202,10 +202,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go::TestRFC2545ThirdPartyLinkLocalForward",
     "unit-sha": "7df16265974ad4d2",
     "claim-sha": "c8fe477ea5ecf56a",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::linkScope.thirdPartyLinkLocal",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal",
     "producer-sha": "061935927499a739",
-    "break": "body of linkScope.thirdPartyLinkLocal replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 356: \"return linkLocal\" -\u003e \"_ = linkLocal; return netip.Addr{}\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -213,10 +213,10 @@
     "unit": "internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go::TestRFC2545StaticLabeledIPv6LinkLocalCommonSubnet",
     "unit-sha": "971e162b5cc998cc",
     "claim-sha": "fbb91097dad7c962",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_labeled.go::buildMPReachLabeledUnicast",
     "producer-sha": "18119f2d8e7aa8db",
-    "break": "body of buildMPReachLabeledUnicast replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 237: \"nhLen += p.LinkLocalNextHop.BitLen() / 8\" -\u003e \"nhLen += 0\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -224,10 +224,10 @@
     "unit": "internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go::TestRFC2545StaticLabeledIPv6LinkLocalCommonSubnet",
     "unit-sha": "971e162b5cc998cc",
     "claim-sha": "9b2204a3d34a73a6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_labeled.go::buildMPReachLabeledUnicast",
     "producer-sha": "18119f2d8e7aa8db",
-    "break": "body of buildMPReachLabeledUnicast replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 251: \"if nhLen == 32 {\" -\u003e \"if nhLen \u003e= 16 {\""
   },
   {
     "rid": "RFC2545-3-3",
