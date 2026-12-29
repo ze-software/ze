@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/lsdb/unknown_tlv_flood_rfc1195_test.go::TestRFC1195UnknownTLVsFloodedUnchanged",
     "unit-sha": "d5ddc963aced7fb6",
     "claim-sha": "b191c911a6c142a2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/lsdb/flooding.go::ReceiveLSP",
-    "producer-sha": "71ade1972f991393",
-    "break": "body of ReceiveLSP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "0eaaa3bba61e381f",
+    "break": "line 314: \"!ok\" -\u003e \"!ok || len(lsp.TLVs) \u003e 0 \u0026\u0026 lsp.TLVs[0].Type == 131\""
   },
   {
     "rid": "RFC3787-x-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/packet/tlv_opaque_test.go::TestISISIgnoreObsoleteTLVs131And133",
     "unit-sha": "cda82382c26e7f16",
     "claim-sha": "616a0bd105298d0a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/tlv_opaque.go::DecodeTLVs",
     "producer-sha": "28f97de83c0d82b9",
-    "break": "body of DecodeTLVs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 74: \"out = append(out, TLV{Type: typ, Value: value})\" -\u003e \"if typ != 131 { out = append(out, TLV{Type: typ, Value: value}) }\""
   },
   {
     "rid": "RFC3787-x-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/isis/packet/tlv_opaque_test.go::TestISISIgnoreObsoleteTLVs131And133",
     "unit-sha": "cda82382c26e7f16",
     "claim-sha": "bbd542760a57ef0a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/tlv_opaque.go::DecodeTLVs",
     "producer-sha": "28f97de83c0d82b9",
-    "break": "body of DecodeTLVs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 74: \"out = append(out, TLV{Type: typ, Value: value})\" -\u003e \"if typ != TLVProtocolsSupported || len(out) == 0 || out[0].Type != 131 { out = append(out, TLV{Type: typ, Value: value}) }\""
   }
 ]
