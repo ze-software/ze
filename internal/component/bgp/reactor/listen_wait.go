@@ -105,6 +105,7 @@ func (r *Reactor) awaitAddressInInstanceLocked(instance string, addr netip.Addr,
 	inst := canonicalInstance(instance)
 	failure := listenerDoctorFailure(refusal)
 	failure.cause += " " + wait.message()
+	failure.fix = "ze show interface"
 	failure.waits = true
 	waited := r.listenerWaitsInInstanceLocked(inst, addr, port)
 	r.recordBindFailureInInstanceLocked(inst, addr, port, failure)

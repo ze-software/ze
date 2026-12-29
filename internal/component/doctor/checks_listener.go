@@ -39,6 +39,7 @@ import (
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -76,6 +77,17 @@ type serviceListener struct {
 	// endpoints (config.RegisterListenerOwnDoctorCheck). checkListeners leaves
 	// it to that check.
 	ownCheck bool
+	// setting is the configuration path of the setting that gave host, as the
+	// operator types it after `set`, and remote is the address of the far end.
+	// Both are empty when no single setting corrects the address
+	// (dedupeListeners) or the service names none.
+	setting string
+	remote  string
+	// addressComing says that duplicate address detection still runs on host, and
+	// addressConfigured that the interface configuration has it. Either way host is
+	// right, although nothing can listen on it now.
+	addressComing     bool
+	addressConfigured bool
 }
 
 var listenerProbe = probeListener
@@ -247,11 +259,12 @@ func checkListeners(tree *config.Tree, daemonConfig bool) []diagnostic.Diagnosti
 		diags = append(diags, listenerSetUnknown(schemaErr))
 	}
 	diags = append(diags, unresolved...)
-	for _, l := range listeners {
+	for i := range listeners {
+		l := &listeners[i]
 		if l.ownCheck {
 			continue
 		}
-		err := listenerProbe(l)
+		err := listenerProbe(*l)
 		if err == nil {
 			continue
 		}
@@ -260,18 +273,54 @@ func checkListeners(tree *config.Tree, daemonConfig bool) []diagnostic.Diagnosti
 		if daemonConfig && errors.Is(err, syscall.EADDRINUSE) {
 			continue
 		}
-		diags = append(diags, listenerProbeFinding(&tb, l, err))
+		if errors.Is(err, syscall.EADDRNOTAVAIL) {
+			l.addressComing, l.addressConfigured = addressExpected(tree, l)
+		}
+		diags = append(diags, listenerProbeFinding(&tb, *l, err))
 	}
 
 	return diags
+}
+
+// addressExpected reports whether duplicate address detection still runs on the
+// address l listens on, and whether the interface configuration of tree gives an
+// interface that address, both in the network instance of l. Doctor MUST NOT propose
+// another address then: before the first start, no configured address is in place.
+//
+// A configuration this cannot read answers configured: doctor then proposes nothing,
+// and the check of that part of the configuration says what is wrong with it.
+func addressExpected(tree *config.Tree, l *serviceListener) (coming, configured bool) {
+	address, err := netip.ParseAddr(l.host)
+	if err != nil {
+		return false, false
+	}
+	instance := networkinstance.DefaultName
+	if l.device != "" && l.network != listenerNetworkUDP {
+		instance = l.device
+	}
+	if detecting, err := network.AddressInDetectionInInstance(instance, address); err == nil && detecting {
+		return true, false
+	}
+	root := tree.ToPluginMap()
+	instances, err := networkinstance.ParseMap(root)
+	// refuse-by-default: guards listenerProbeFinding -- an unread configuration proposes no address
+	if err != nil {
+		return false, true
+	}
+	kinds, err := config.ListsUnder("interface")
+	// refuse-by-default: guards listenerProbeFinding -- an unread configuration proposes no address
+	if err != nil {
+		return false, true
+	}
+	return false, len(networkinstance.AddressesOf(instance, instances, root, kinds).Holders(address)) > 0
 }
 
 // listenerProbeFinding is the finding for an endpoint the probe could not
 // bind. It carries the refusal the daemon reports for the same bind
 // (network.ListenError, which the BGP listener also answers), so ze doctor
 // and the daemon name the same cause and fix: CAP_NET_BIND_SERVICE and its
-// remedy for a privileged port, the holder of a port in use, the address list
-// for an address no interface holds.
+// remedy for a privileged port, the holder of a port in use, the addresses the
+// router has for an address no interface holds.
 //
 // A permission refusal depends on the privileges of the process that bound,
 // and the probe runs in whichever process answers the doctor request: the
@@ -292,15 +341,21 @@ func listenerProbeFinding(tb *textbuf.Buffer, l serviceListener, err error) diag
 			Fix: "ze config validate",
 		}
 	}
-	owner := l.service
+	site := network.ListenSite{Network: l.network, Endpoint: endpoint, Owner: l.service, AddressSetting: l.setting, AddressComing: l.addressComing, AddressConfigured: l.addressConfigured}
 	if l.device != "" {
-		place := " in network instance " // the VRF device has the name of its instance
-		if l.network == listenerNetworkUDP {
-			place = " on device "
+		place := " on device "
+		if l.network != listenerNetworkUDP {
+			place = " in network instance "
+			site.Instance = l.device // the VRF device has the name of its instance
 		}
-		owner = tb.Reset().Str(l.service).Str(place).Str(l.device).String()
+		site.Owner = tb.Reset().Str(l.service).Str(place).Str(l.device).String()
 	}
-	refusal := network.ListenError(network.ListenSite{Network: l.network, Endpoint: endpoint, Owner: owner}, err)
+	if remote, remoteErr := netip.ParseAddr(l.remote); remoteErr == nil {
+		// A peer with no address of its own (a range, or none yet) leaves Remote
+		// unset, and the refusal then proposes no address.
+		site.Remote = remote
+	}
+	refusal := network.ListenError(site, err)
 	tb.Reset().Str(refusal.Problem()).Str(": ").Str(refusal.Why()).Str(": ").Err(err)
 	if network.IsPortPermissionRefusal(err) {
 		tb.Str(". The probe measured process ").Int(int64(os.Getpid())).Str(" (uid ").Int(int64(os.Getuid())).
@@ -385,11 +440,15 @@ func listenerAddress(l serviceListener) string {
 	return net.JoinHostPort(l.host, l.port)
 }
 
+// dedupeListeners keeps one entry for each endpoint of a service. An endpoint
+// that several peers ask for keeps no setting: correcting one peer leaves the
+// others, so the finding names no single command for it.
 func dedupeListeners(listeners []serviceListener) []serviceListener {
 	var tb textbuf.Buffer
-	seen := make(map[string]bool, len(listeners))
+	seen := make(map[string]int, len(listeners))
 	result := make([]serviceListener, 0, len(listeners))
-	for _, l := range listeners {
+	for i := range listeners {
+		l := listeners[i]
 		if l.code == "" {
 			l.code = codeDoctorListenUnavailable
 		}
@@ -398,10 +457,13 @@ func dedupeListeners(listeners []serviceListener) []serviceListener {
 		}
 		key := tb.Reset().Str(l.service).Byte(0).Str(l.network).Byte(0).Str(l.host).Byte(0).Str(l.port).Byte(0).Str(l.code).
 			Byte(0).Str(l.device).String()
-		if seen[key] {
+		if at, found := seen[key]; found {
+			if result[at].setting != l.setting {
+				result[at].setting = ""
+			}
 			continue
 		}
-		seen[key] = true
+		seen[key] = len(result)
 		result = append(result, l)
 	}
 	return result
@@ -416,21 +478,24 @@ func extractBGPListeners(tree *config.Tree) []serviceListener {
 	var listeners []serviceListener
 	for _, block := range blocks {
 		for _, p := range block.Tree.GetListOrdered("peer") {
-			listeners = appendBGPListener(listeners, block.Instance, nil, p.Value)
+			listeners = appendBGPListener(listeners, block, block.OperatorPath+" peer "+p.Key, nil, p.Value)
 		}
 		for _, g := range block.Tree.GetListOrdered("group") {
+			group := block.OperatorPath + " group " + g.Key
 			if remoteIP, _ := nestedValue(g.Value, "connection", "remote", "ip"); remoteIP == "dynamic" {
-				listeners = appendBGPListener(listeners, block.Instance, nil, g.Value)
+				listeners = appendBGPListener(listeners, block, group, nil, g.Value)
 			}
 			for _, p := range g.Value.GetListOrdered("peer") {
-				listeners = appendBGPListener(listeners, block.Instance, g.Value, p.Value)
+				listeners = appendBGPListener(listeners, block, group+" peer "+p.Key, g.Value, p.Value)
 			}
 		}
 	}
 	return listeners
 }
 
-func appendBGPListener(listeners []serviceListener, instance string, parent, node *config.Tree) []serviceListener {
+// appendBGPListener appends the listener that node, the peer or group at path of
+// block, asks for. A peer of a group also reads what parent, the group, sets.
+func appendBGPListener(listeners []serviceListener, block config.BGPBlock, path string, parent, node *config.Tree) []serviceListener {
 	if accept, ok := inheritedValue(parent, node, "connection", "local", "accept"); ok && accept == "false" {
 		return listeners
 	}
@@ -449,7 +514,9 @@ func appendBGPListener(listeners []serviceListener, instance string, parent, nod
 	}
 
 	l := tcpListener("bgp", host, port, diagnostic.CodeDoctorBGPListen)
-	l.device = instance
+	l.device = block.Instance
+	l.setting = path + " connection local ip"
+	l.remote, _ = inheritedValue(parent, node, "connection", "remote", "ip")
 	return append(listeners, l)
 }
 

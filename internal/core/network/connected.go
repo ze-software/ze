@@ -77,33 +77,50 @@ func InterfacePrefixesInInstance(instance string) ([]netip.Prefix, error) {
 		if !ok {
 			continue
 		}
-		addr, ok := netip.AddrFromSlice(ipNet.IP)
+		prefix, ok := prefixOfNet(ipNet)
 		if !ok {
-			continue
-		}
-		ones, bits := ipNet.Mask.Size()
-		if ones == 0 {
-			if bits == 0 {
-				// Size reports 0,0 for a non-canonical mask it cannot describe as a
-				// prefix length. Such an address names no subnet.
-				continue
-			}
-		}
-		addr = addr.Unmap()
-		if addr.Is4() {
-			if bits == 128 {
-				// A 4-byte address carrying a 16-byte mask: the length counts bits
-				// of the IPv4-mapped form, so rebase it on the 4-byte address.
-				ones -= 96
-			}
-		}
-		prefix := netip.PrefixFrom(addr, ones)
-		if !prefix.IsValid() {
 			continue
 		}
 		out = append(out, prefix)
 	}
 	return out, nil
+}
+
+// InterfaceAddress is one address of a network instance, with its prefix length
+// and the name of the interface that has it.
+type InterfaceAddress struct {
+	Interface string
+	Prefix    netip.Prefix
+	// Unusable marks an IPv6 address that no socket can use now: duplicate address
+	// detection still runs on it, or found another host with it.
+	Unusable bool
+}
+
+// prefixOfNet answers ipNet as a prefix that keeps its host bits. It answers
+// false for one that names no subnet.
+func prefixOfNet(ipNet *net.IPNet) (netip.Prefix, bool) {
+	addr, ok := netip.AddrFromSlice(ipNet.IP)
+	if !ok {
+		return netip.Prefix{}, false
+	}
+	ones, bits := ipNet.Mask.Size()
+	if ones == 0 {
+		if bits == 0 {
+			// Size reports 0,0 for a non-canonical mask it cannot describe as a
+			// prefix length. Such an address names no subnet.
+			return netip.Prefix{}, false
+		}
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		if bits == 128 {
+			// A 4-byte address carrying a 16-byte mask: the length counts bits
+			// of the IPv4-mapped form, so rebase it on the 4-byte address.
+			ones -= 96
+		}
+	}
+	prefix := netip.PrefixFrom(addr, ones)
+	return prefix, prefix.IsValid()
 }
 
 // SharesSubnet reports whether addr lies inside one of prefixes.

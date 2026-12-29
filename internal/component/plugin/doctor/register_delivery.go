@@ -5,6 +5,10 @@
 // register.go, so the checks of each problem class sit with their own
 // registration. Each reads the running server's plugin snapshot, so each runs
 // at the runtime phase, which only the daemon runs.
+//
+// A dormant bus reception has no check here. It is the normal state of a
+// reception whose sender the configuration does not run, and it leaves the
+// operator nothing to repair, so `show event delivery` and `| implied` show it.
 
 package doctor
 
@@ -25,7 +29,6 @@ const (
 	pluginDeliveryCheckName      = "plugin-delivery"
 	pluginEnricherCheckName      = "plugin-enrichers"
 	pluginConfigCommitCheckName  = "plugin-config-commit"
-	pluginBusDormantCheckName    = "plugin-bus-dormant-receptions"
 	pluginDeliveryOrderFirst     = 730
 	pluginStateDependency        = "plugin-state"
 )
@@ -37,70 +40,63 @@ func init() {
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{server.CodeDoctorPluginCommandNotRegistered},
-			Check:     snapshotCheck(server.CodeDoctorPluginCommandNotRegistered, commandRefusalRows),
+			Check:     snapshotCheck(commandRefusalRows),
 		},
 		{
 			Name: pluginSubscriptionsCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 1,
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{server.CodeDoctorPluginSubscriptionDropped},
-			Check:     snapshotCheck(server.CodeDoctorPluginSubscriptionDropped, subscriptionDropRows),
+			Check:     snapshotCheck(subscriptionDropRows),
 		},
 		{
 			Name: pluginDeliveryGrantCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 2,
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{server.CodeDoctorPluginDeliveryDisagreement},
-			Check:     snapshotCheck(server.CodeDoctorPluginDeliveryDisagreement, deliveryDisagreementRows),
+			Check:     snapshotCheck(deliveryDisagreementRows),
 		},
 		{
 			Name: pluginClaimsCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 3,
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{server.CodeDoctorPluginClaimUnbacked},
-			Check:     snapshotCheck(server.CodeDoctorPluginClaimUnbacked, unbackedClaimRows),
+			Check:     snapshotCheck(unbackedClaimRows),
 		},
 		{
 			Name: pluginPostStartupCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 4,
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{server.CodeDoctorPluginPostStartupUndelivered},
-			Check:     snapshotCheck(server.CodeDoctorPluginPostStartupUndelivered, postStartupRows),
+			Check:     snapshotCheck(postStartupRows),
 		},
 		{
 			Name: pluginPanicCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 5,
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{diagnostic.CodeDoctorPluginPanic},
-			Check:     snapshotCheck(diagnostic.CodeDoctorPluginPanic, panicRows),
+			Check:     snapshotCheck(panicRows),
 		},
 		{
 			Name: pluginDeliveryCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 6,
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{process.CodeDoctorPluginDeliveryFailed},
-			Check:     snapshotCheck(process.CodeDoctorPluginDeliveryFailed, deliveryFailedRows),
+			Check:     snapshotCheck(deliveryFailedRows),
 		},
 		{
 			Name: pluginEnricherCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 7,
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{server.CodeDoctorPluginEnricherUnavailable},
-			Check:     snapshotCheck(server.CodeDoctorPluginEnricherUnavailable, enricherRows),
+			Check:     snapshotCheck(enricherRows),
 		},
 		{
 			Name: pluginConfigCommitCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 8,
 			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
 			Platforms: []string{diagnostic.DoctorPlatformAny},
 			Codes:     []string{server.CodeDoctorPluginConfigUnapplied},
-			Check:     snapshotCheck(server.CodeDoctorPluginConfigUnapplied, configUnappliedRows),
-		},
-		{
-			Name: pluginBusDormantCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: pluginDeliveryOrderFirst + 9,
-			Component: componentPlugin, Dependencies: []string{pluginStateDependency},
-			Platforms: []string{diagnostic.DoctorPlatformAny},
-			Codes:     []string{codeDoctorBusDormantReception},
-			Check:     snapshotCheck(codeDoctorBusDormantReception, dormantReceptionRows),
+			Check:     snapshotCheck(configUnappliedRows),
 		},
 	}
 	for i := range checks {

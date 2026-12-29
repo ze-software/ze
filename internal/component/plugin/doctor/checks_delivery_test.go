@@ -149,15 +149,19 @@ func TestDoctorClassChecks(t *testing.T) {
 	})
 }
 
-// TestDeliveryChecksAnswerNotPublished runs a registered check with no
-// server published (the local route, a test).
+// TestDeliveryChecksAnswerNotPublished runs a delivery check, and the check that
+// speaks for it, with no server published (the local route, a test).
 //
-// VALIDATES: the check says it could not read the plugin state, as a
-// warning under its own code.
-// PREVENTS: no row read as "no plugin has the problem".
+// VALIDATES: the delivery check answers nothing, and checkPluginStopped says, as a
+// warning, that what the plugins get was not judged.
+// PREVENTS: no row at all, read as "no plugin has the problem", and one cause
+// reported by each of the checks (TestUnreadPluginStateIsOneFinding runs them all).
 func TestDeliveryChecksAnswerNotPublished(t *testing.T) {
-	rows := snapshotCheck(process.CodeDoctorPluginDeliveryFailed, deliveryFailedRows)(diagnostic.DoctorCheckContext{})
-	oneRow(t, rows, process.CodeDoctorPluginDeliveryFailed, diagnostic.SeverityWarning, "cannot")
+	if rows := snapshotCheck(deliveryFailedRows)(diagnostic.DoctorCheckContext{}); len(rows) != 0 {
+		t.Fatalf("delivery check answered %+v, want the finding of checkPluginStopped alone", rows)
+	}
+	oneRow(t, checkPluginStopped(diagnostic.DoctorCheckContext{}), diagnostic.CodeDoctorPluginStopped,
+		diagnostic.SeverityWarning, "cannot tell whether every configured plugin is running and gets what it asked for")
 }
 
 // TestDeliveryBackpressureWaitReportedByDoctor drives a real Process to its

@@ -136,7 +136,8 @@ func TestListenErrorPermissionUnknownStartSaysMay(t *testing.T) {
 // producer does not classify, each with the start at 1024.
 //
 // VALIDATES: an address in use names the command that finds its holder, a
-// missing address names the address list, anything else names ze doctor.
+// missing address says what to change (a caller that names the setting gets the
+// set command: listen_address_test.go), anything else names ze doctor.
 // PREVENTS: a capability remedy for a port another program holds.
 func TestListenErrorOtherCausesKeepTheirOwnFix(t *testing.T) {
 	useUnprivilegedPortStart(t, 1024, nil)
@@ -149,7 +150,7 @@ func TestListenErrorOtherCausesKeepTheirOwnFix(t *testing.T) {
 	}{
 		{"address in use tcp", "tcp", listenRefusal("tcp", bgpSite.Endpoint, syscall.EADDRINUSE), "already listens", "sudo ss -ltnp 'sport = :179'"},
 		{"address in use udp", "udp", listenRefusal("udp", bgpSite.Endpoint, syscall.EADDRINUSE), "already listens", "sudo ss -lunp 'sport = :179'"},
-		{"address not available", "tcp", listenRefusal("tcp", bgpSite.Endpoint, syscall.EADDRNOTAVAIL), "no interface on this host holds the address 192.0.2.1", addressListCommand},
+		{"address not available", "tcp", listenRefusal("tcp", bgpSite.Endpoint, syscall.EADDRNOTAVAIL), "no interface on this host holds the address 192.0.2.1", "add 192.0.2.1 to an interface, or configure an address that an interface has"},
 		{"unclassified", "tcp", errors.New("forced listener failure"), "the kernel refused", unknownCauseCommand},
 	}
 	for _, tc := range cases {

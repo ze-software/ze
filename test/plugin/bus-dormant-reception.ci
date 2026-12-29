@@ -1,8 +1,9 @@
 # Test: an endpoint receiving an event with no configured sender starts dormant, refuses adding the sender on reload, activates after restart, and still refuses an unknown written sender path.
 # QUESTION: when an external endpoint `collector` registers reception of `acme:alert`
-# with no sender configured, does the daemon start cleanly with `show doctor | json`,
-# `show config running | implied | json`, and `show event delivery | json` reporting the
-# reception as dormant (missing sender); is attempting to add the external sender `alerter`
+# with no sender configured, does the daemon start cleanly with `show config running |
+# implied | json` and `show event delivery | json` reporting the reception as dormant
+# (missing sender), and with no finding of `show doctor | json` about it, because a
+# dormant reception is a normal state; is attempting to add the external sender `alerter`
 # by SIGHUP reload refused by `RefuseChangedDeclarations` naming `restart ze`; after
 # restarting with `alerter` configured, is `acme:alert` delivered to `collector` with
 # `show event delivery | json` showing the edge as `registered`; and as a negative control,
@@ -125,14 +126,15 @@ expect=stderr:contains=restart ze
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-# The implied view, the delivery view and the doctor each report the reception as dormant.
+# The implied view and the delivery view each report the reception as dormant. The
+# doctor answers, and has no finding about it.
 cmd=foreground:seq=3:exec=le test fixture plugin/bus-assert-implied rule /bus/endpoint/collector receive acme:alert dormant --dormant:exit=0
 expect=stdout:contains=OK: rule /bus/endpoint/collector receive acme:alert origin=dormant
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-assert-implied delivery-edge /bus/endpoint/collector acme:alert dormant:exit=0
 expect=stdout:contains=OK: delivery edge acme:alert to /bus/endpoint/collector origin=dormant
 cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
-expect=stdout:contains=doctor-bus-dormant-reception
-expect=stdout:contains=bus reception on /bus/endpoint/collector for message acme:alert is dormant
+expect=stdout:contains=doctor-
+reject=stdout:contains=dormant
 
 # Attempt to add external sender by SIGHUP reload -> refused by RefuseChangedDeclarations naming `restart ze`.
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload-refused with-sender.conf running.conf reload.refused:exit=0

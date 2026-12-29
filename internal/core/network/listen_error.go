@@ -1,5 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md — a listener the kernel refuses, in the operator's terms
 // Related: network.go — ListenerFactory, whose Listen returns the refusal this file explains
+// Detail: listen_address.go — the refusal of an address no interface holds
 // Related: ../../component/doctor/checks_listener.go — the bind probe that reports the same refusal before a start
 
 package network
@@ -33,10 +34,6 @@ const capNetBindService = "CAP_NET_BIND_SERVICE"
 // too when auditd does not run.
 const policyDenialCommand = "sudo journalctl -k -g denied"
 
-// addressListCommand lists the addresses this host holds, so the operator can
-// compare them with the configured one.
-const addressListCommand = "ip -brief address show"
-
 // unknownCauseCommand is the fix for a refusal this file does not explain:
 // the doctor's listener probe binds every configured endpoint again and names
 // what it finds.
@@ -53,6 +50,22 @@ type ListenSite struct {
 	// "bgp peer upstream1", "bgp group rs-clients", "ssh". Empty when the
 	// caller cannot name one.
 	Owner string
+	// Instance is the network instance the socket opens in. Empty is the
+	// default one.
+	Instance string
+	// AddressSetting is the configuration path of the setting that gave the
+	// address of Endpoint, as the operator types it after `set`. Empty when the
+	// caller cannot name one setting that corrects the listener.
+	AddressSetting string
+	// Remote is the address of the far end this listener serves. The zero
+	// netip.Addr when it serves none in particular.
+	Remote netip.Addr
+	// AddressComing says that the caller knows the address of Endpoint is on its
+	// way, so the refusal proposes no other and reads no address table.
+	AddressComing bool
+	// AddressConfigured says that the interface configuration has the address of
+	// Endpoint. While no interface has it, the refusal proposes no other.
+	AddressConfigured bool
 }
 
 // unprivilegedPortStart reads the sysctl. It is a variable so a test can
@@ -92,8 +105,10 @@ func UnprivilegedPortStart() (uint16, error) {
 //     capability: a security policy refused it
 //   - a permission refusal when the start cannot be read says the port may
 //     need CAP_NET_BIND_SERVICE, rather than asserting it
-//   - an address another socket holds, and an address no interface holds,
-//     keep their own cause and fix
+//   - an address another socket holds names the command that finds the holder
+//   - an address no interface holds names the addresses the network instance
+//     has, and the fix sets one of them only when Ze can tell which
+//     (addressRefusal)
 //
 // Safe for concurrent use.
 func ListenError(site ListenSite, cause error) *opererr.Error {
@@ -107,10 +122,7 @@ func ListenError(site ListenSite, cause error) *opererr.Error {
 			portHolderCommand(site))
 	}
 	if errors.Is(cause, syscall.EADDRNOTAVAIL) {
-		var why textbuf.Buffer
-		why.Str("no interface on this host holds the address ").Addr(site.Endpoint.Addr()).
-			Str(": add the address to an interface, or configure an address this host holds")
-		return opererr.Wrap(cause, problem, why.String(), addressListCommand)
+		return addressRefusal(site, problem, cause)
 	}
 	return opererr.Wrap(cause, problem, "the kernel refused to open the listening socket", unknownCauseCommand)
 }

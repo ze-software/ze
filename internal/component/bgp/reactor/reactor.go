@@ -2625,11 +2625,11 @@ func (r *Reactor) startListenerForAddressPortInInstance(instance string, addr ne
 		// an API call, a dynamic group a reload added, an address the kernel
 		// added) reports this one refusal, so the operator reads the same
 		// address, port, owner, cause and fix whichever route met it.
-		refusal := r.listenRefusalInInstance(inst, addr, port, err)
 		if wait != listenerWaitNone {
-			r.awaitAddressInInstanceLocked(inst, addr, port, refusal, wait)
+			r.awaitAddressInInstanceLocked(inst, addr, port, r.listenWaitRefusalInInstance(inst, addr, port, err), wait)
 			return nil
 		}
+		refusal := r.listenRefusalInInstance(inst, addr, port, err)
 		if !r.waitGoesOnInInstanceLocked(inst, addr, port, err) {
 			r.recordBindFailureInInstanceLocked(inst, addr, port, listenerDoctorFailure(refusal))
 		}

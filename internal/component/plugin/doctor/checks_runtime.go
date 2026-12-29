@@ -6,6 +6,8 @@
 package doctor
 
 import (
+	"errors"
+
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -16,6 +18,10 @@ import (
 // the command that shows what the daemon reports instead.
 const fixShowHealth = "ze show health"
 
+// fixAskAgain is the fix while ze still starts: the state is there once its
+// first plugin starts, so the same question then has an answer.
+const fixAskAgain = "ze doctor"
+
 // checkPluginStopped answers one error per configured plugin that is down:
 // its failure policy left it stopped, the respawn limit disabled it, its
 // restart failed or its startup handshake failed. Each names the plugin and
@@ -25,17 +31,23 @@ const fixShowHealth = "ze show health"
 // longer reported; a rejected reload preserves it.
 //
 // When the snapshot cannot be read it says so, as a warning, rather than
-// answering no row, which would read as every plugin running.
+// answering no row, which would read as every plugin running. That warning also
+// speaks for the registration and delivery checks (snapshotCheck), which read
+// the same snapshot and stay silent then.
 func checkPluginStopped(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	snapshot, err := server.PluginDoctorSnapshot()
 	if err != nil {
 		var message textbuf.Buffer
-		message.Str("cannot tell whether every configured plugin is running: ").Err(err)
+		message.Str("cannot tell whether every configured plugin is running and gets what it asked for: ").Err(err)
+		fix := fixShowHealth
+		if errors.Is(err, server.ErrDoctorSnapshotNotStarted) {
+			fix = fixAskAgain
+		}
 		return []diagnostic.Diagnostic{{
 			Code:     diagnostic.CodeDoctorPluginStopped,
 			Severity: diagnostic.SeverityWarning,
 			Message:  message.String(),
-			Fix:      fixShowHealth,
+			Fix:      fix,
 		}}
 	}
 	return pluginStoppedRows(&snapshot)

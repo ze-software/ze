@@ -18,31 +18,27 @@ import (
 const reloadRetryCommand = "ze request reload"
 
 // checkRemovalUnrecovered answers one error per plugin a refused reload
-// removed and could not restore.
+// removed and could not restore. With no server to read, checkPluginStopped
+// answers for it: one cause gives one finding.
 func checkRemovalUnrecovered(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	records, err := server.PluginReloadRecords()
+	// refuse-by-default: guards checkPluginStopped -- the state of an absent server is that check's finding
 	if err != nil {
-		return []diagnostic.Diagnostic{reloadRecordsUnread(server.CodeDoctorPluginRemovalUnrecovered, err)}
+		return nil
 	}
 	return removalUnrecoveredRows(&records)
 }
 
 // checkCapabilitiesNotRestored answers one error when a refused reload left
-// capability declarations it could not restore, until a reload commits.
+// capability declarations it could not restore, until a reload commits. With no
+// server to read, checkPluginStopped answers for it.
 func checkCapabilitiesNotRestored(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	records, err := server.PluginReloadRecords()
+	// refuse-by-default: guards checkPluginStopped -- the state of an absent server is that check's finding
 	if err != nil {
-		return []diagnostic.Diagnostic{reloadRecordsUnread(server.CodeDoctorPluginCapabilitiesNotRestored, err)}
+		return nil
 	}
 	return capabilitiesNotRestoredRows(&records)
-}
-
-// reloadRecordsUnread says the records could not be read, rather than
-// answering no row, which would read as every reload restored.
-func reloadRecordsUnread(code string, err error) diagnostic.Diagnostic {
-	var message textbuf.Buffer
-	message.Str("cannot tell whether a refused reload left plugin state unrestored: ").Err(err)
-	return diagnostic.Diagnostic{Code: code, Severity: diagnostic.SeverityWarning, Message: message.String(), Fix: fixShowHealth}
 }
 
 // removalUnrecoveredRows builds one row per unrestored removal.

@@ -1383,8 +1383,24 @@ follow the kernel's answer:
 | Permission on a port at or above that start | The capability is not the cause: a security policy (SELinux, AppArmor, a cgroup BPF program) refused the bind | `sudo journalctl -k -g denied` |
 | Permission, and the start cannot be read | The port may need `CAP_NET_BIND_SERVICE`; the refusal says it could not read the start rather than asserting it | The capability remedy |
 | Address in use (`EADDRINUSE`) | Another socket holds the address and port | `sudo ss -ltnp 'sport = :<port>'` |
-| Address not available (`EADDRNOTAVAIL`), and the address is not on its way | No interface holds the address | `ip -brief address show` |
+| Address not available (`EADDRNOTAVAIL`), not on its way, and exactly one address of the router is in the network of the peer's `connection remote ip` | No interface holds the address, the addresses the router has with their interfaces, and which one faces the peer | `set bgp peer <name> connection local ip <that address>` |
+| Address not available, not on its way, and no address or several are in that network | The same list, and `show interface` as the command to check with | `set bgp peer <name> connection local ip <address>`, with the value left open |
+| Address not available, not on its way, and several peers share the listener | The same list and check | Add the address to an interface, or configure an address that an interface has |
 | Anything else | The kernel refused the socket | `ze doctor` |
+
+An address that an interface has and the kernel refuses is a fourth case: an IPv6
+address that another host on the link has too. The refusal names the interface and
+that cause, and proposes no other address of the router, which would hide it. An
+address that came between the bind and the read is said to be there now.
+A listener that waits proposes none either, and does not read the address table.
+
+Ze never proposes an address it guessed: only an address in the peer's own
+network is certain. The addresses are those of the network instance the socket
+opens in, without loopback and link-local ones unless the configured address is
+one, and at most eight are named with a count of the rest. `internal/core/network`
+knows no BGP path. The reactor passes the path of the setting and the peer's remote
+address in the `ListenSite`, and a group's path when the peer is in one. A dynamic
+group has no single remote address, so its value stays open.
 
 The start and `AddPeer` return the refusal, so it reaches the operator as the
 start failure or the reload refusal: `bgp: start reactor: cannot listen on
@@ -1406,7 +1422,10 @@ address that is on its way").
 (`docs/architecture/doctor-and-health-checks.md`, the `listeners` check).
 
 <!-- source: internal/core/network/listen_error.go — ListenError, ListenSite, UnprivilegedPortStart, permissionRefusal -->
-<!-- source: internal/component/bgp/reactor/listen_refusal.go — listenRefusalInInstance, listenOwner, listenOwnerInInstance, peerListenOwner, logListenRefusal -->
+<!-- source: internal/core/network/listen_address.go — addressRefusal, heldRefusal, addressFacing, bindableAddresses -->
+<!-- test: internal/core/network/listen_address_test.go TestAddressRefusalSetsTheOneAddressFacingThePeer, TestAddressRefusalNeverGuessesAnAddress, TestAddressRefusalReadsTheInstanceOfTheListener -->
+<!-- test: internal/component/bgp/reactor/listen_refusal_address_test.go TestListenRefusalNamesTheSettingOfThePeer -->
+<!-- source: internal/component/bgp/reactor/listen_refusal.go — listenRefusalInInstance, listenWaitRefusalInInstance, listenClaimsInInstance, listenOwnerInInstance, peerListenOwner, logListenRefusal -->
 <!-- source: internal/component/bgp/reactor/instance.go — vrfListenerFactory, vrfListenerWaitFindings -->
 <!-- test: internal/component/bgp/reactor/vrf_reactor_test.go TestClientSessionFollowsInstance, TestSingleReactorIsolatesOverlappingVRFs, TestPeerOfInstanceIsDormantWithoutItsAddress -->
 <!-- source: internal/component/bgp/reactor/listen_wait.go — listenerWaitForInInstance, awaitAddressInInstanceLocked -->

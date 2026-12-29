@@ -6,31 +6,23 @@
 package fibkernel
 
 import (
-	"os"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
-// withNexthopFile stands in a kernel that does or does not expose
-// /proc/net/nexthop for the life of one test.
-func withNexthopFile(t *testing.T, err error) {
-	t.Helper()
-	previous := nexthopStatPath
-	nexthopStatPath = func(string) (os.FileInfo, error) { return nil, err }
-	t.Cleanup(func() { nexthopStatPath = previous })
-}
-
 // TestCheckKernelNexthopWarnsWithoutNexthopObjects drives the check over a
-// kernel whose /proc/net/nexthop is absent.
+// kernel that answers RTM_GETNEXTHOP with EOPNOTSUPP, as one before Linux 5.3 does.
 //
 // VALIDATES: the diagnostic carries doctor-kernel-nexthop as a warning and
-// names the path it looked for.
-// PREVENTS: an operator finding out from route dumps alone that ECMP is
-// expressed as legacy multipath.
+// names what Ze cannot install.
+// PREVENTS: an operator finding out from a missing route alone that this kernel
+// takes no ECMP route from Ze.
 func TestCheckKernelNexthopWarnsWithoutNexthopObjects(t *testing.T) {
-	withNexthopFile(t, os.ErrNotExist)
+	kernelNexthopsAnswer(t, unix.EOPNOTSUPP)
 
 	diags := checkKernelNexthop(diagnostic.DoctorCheckContext{})
 	if len(diags) != 1 {
@@ -39,18 +31,18 @@ func TestCheckKernelNexthopWarnsWithoutNexthopObjects(t *testing.T) {
 	if diags[0].Code != codeKernelNexthop || diags[0].Severity != diagnostic.SeverityWarning {
 		t.Fatalf("diagnostic = %s/%s, want %s at warning", diags[0].Code, diags[0].Severity, codeKernelNexthop)
 	}
-	if !strings.Contains(diags[0].Message, "nexthop") || !strings.Contains(diags[0].Message, "legacy multipath") {
-		t.Fatalf("message = %q, want the nexthop path and the multipath consequence", diags[0].Message)
+	if !strings.Contains(diags[0].Message, "nexthop") || !strings.Contains(diags[0].Message, "cannot install a route with several next hops") {
+		t.Fatalf("message = %q, want the nexthop objects and what Ze cannot install", diags[0].Message)
 	}
 }
 
 // TestCheckKernelNexthopIsSilentWithNexthopObjects is the positive half.
 //
-// VALIDATES: no diagnostic on a kernel that exposes the file.
+// VALIDATES: no diagnostic on a kernel that answers the question.
 // PREVENTS: a warning on every modern kernel, which an operator learns to
 // ignore.
 func TestCheckKernelNexthopIsSilentWithNexthopObjects(t *testing.T) {
-	withNexthopFile(t, nil)
+	kernelNexthopsAnswer(t, nil)
 
 	if diags := checkKernelNexthop(diagnostic.DoctorCheckContext{}); len(diags) != 0 {
 		t.Fatalf("diagnostics = %d, want 0: %+v", len(diags), diags)

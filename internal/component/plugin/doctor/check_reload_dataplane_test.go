@@ -15,8 +15,8 @@ import (
 
 // TestReloadRecordRows proves the two reload checks answer one error per
 // unrestored removal and per failed capability restore, each with its fix,
-// and say so when no server is published. Method: the row builders over a
-// records value; the checks with no published server.
+// and leave the finding about an absent server to checkPluginStopped. Method: the
+// row builders over a records value; the checks with no published server.
 //
 // VALIDATES: AC-28, AC-29 (spec-doctor-coverage-12-plugin-infra).
 func TestReloadRecordRows(t *testing.T) {
@@ -42,10 +42,12 @@ func TestReloadRecordRows(t *testing.T) {
 		checkRemovalUnrecovered, checkCapabilitiesNotRestored,
 	} {
 		rows := check(diagnostic.DoctorCheckContext{})
-		if len(rows) != 1 || rows[0].Severity != diagnostic.SeverityWarning {
-			t.Fatalf("check with no published server = %+v; want one warning saying it cannot tell", rows)
+		if len(rows) != 0 {
+			t.Fatalf("check with no published server = %+v; want the finding of checkPluginStopped alone", rows)
 		}
 	}
+	oneRow(t, checkPluginStopped(diagnostic.DoctorCheckContext{}), diagnostic.CodeDoctorPluginStopped,
+		diagnostic.SeverityWarning, "cannot tell whether every configured plugin is running")
 }
 
 // TestDataPlaneWriterRowMatchesRefusal proves `ze doctor` reports a selected

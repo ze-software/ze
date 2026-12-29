@@ -4,6 +4,7 @@ package reactor
 import (
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"strconv"
 	"syscall"
@@ -21,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // VALIDATES: an address still required by a configured passive peer names
@@ -65,33 +67,40 @@ func TestBGPRuntimeListenerDown(t *testing.T) {
 	assert.False(t, ok, "dial-only and automatically selected local addresses need no listener")
 }
 
-// VALIDATES: a configured address with no listener gets the same Ze interface
-// inspection command before a bind attempt and after a missing-address refusal.
+// VALIDATES: a configured address with no listener gets the Ze interface
+// inspection command before a bind attempt. After a missing-address refusal it
+// gets the fix the refusal gave the operator: the setting of the peer to change.
 func TestBGPRuntimeListenerNeedsLocalAddress(t *testing.T) {
 	r := newIfaceTestReactor(t)
 	settings := startWindowPeer("127.0.0.2", r.config.Port)
+	settings.LocalAddress = netip.MustParseAddr("192.0.2.10") // an address no interface has
 	require.NoError(t, r.AddPeer(settings))
 	r.mu.Lock()
 	r.listenersStarted = true
 	r.mu.Unlock()
-	check := func(hostCheck string) {
+	endpoint := net.JoinHostPort(settings.LocalAddress.String(), strconv.Itoa(r.config.Port))
+	check := func(says, fix string) {
 		t.Helper()
 		snapshot := r.doctorSnapshot()
-		row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-listener-down", startWindowEndpoint(r.config.Port))
+		row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-listener-down", endpoint)
 		require.True(t, ok)
 		assert.Equal(t, diagnostic.SeverityError, row.Severity)
-		assert.Contains(t, row.Message, hostCheck)
-		assert.Equal(t, "ze show interface", row.Fix)
+		assert.Contains(t, row.Message, says)
+		assert.Equal(t, fix, row.Fix)
 	}
-	check("ip address show to " + settings.LocalAddress.String())
+	check("ip address show to "+settings.LocalAddress.String(), "ze show interface")
 
 	r.SetListenerFactory(startupFailingListenerFactory{err: refusedBind(syscall.EADDRNOTAVAIL)})
 	r.mu.Lock()
 	err := r.startListenerForAddressPort(settings.LocalAddress, int(settings.LocalPort))
 	r.mu.Unlock()
 	require.ErrorIs(t, err, syscall.EADDRNOTAVAIL)
-	assert.ErrorContains(t, err, "\nfix: ip -brief address show")
-	check("ip -brief address show")
+	var refusal *opererr.Error
+	require.ErrorAs(t, err, &refusal)
+	assert.Contains(t, refusal.Fix(), "set bgp peer "+settings.Address.String()+" connection local ip ")
+	assert.ErrorContains(t, err, "\nfix: "+refusal.Fix())
+	assert.Contains(t, refusal.Why(), "no interface on this host holds the address "+settings.LocalAddress.String())
+	check(refusal.Why(), refusal.Fix())
 }
 
 // VALIDATES: losing the watch names the cause until the worker has subscribed

@@ -2623,7 +2623,9 @@ reached, whether the respawn limit disabled it, and the cause recorded for a
 failed startup. With no server in the process the answer is
 `ErrDoctorSnapshotNotPublished`, and before plugin startup begins
 `ErrDoctorSnapshotNotStarted`: never an empty list that reads as every plugin
-being fine.
+being fine. A configuration that runs no plugin makes no process manager, so once
+its startup is complete the answer is a snapshot with no plugin in it. A startup
+that failed before the first plugin answers that failure.
 <!-- source: internal/component/plugin/server/doctor_snapshot.go -- PluginDoctorSnapshot, DoctorSnapshot, PluginDoctorState, publishDoctorSnapshot -->
 
 Why ze last stopped itself survives the stop in the `meta/plugin/last-stop`
@@ -3002,10 +3004,17 @@ reported while inside `HandlerPanicWindow` (five minutes), with
 `HandlerPanicsTruncated` and one more row when the ring overwrote a panic still
 inside it. The snapshot
 also carries every finding of `deliveryDisagreements(nil)` and every role
-`unbackedClaims` returns, with its claimants. With no server published each
-check answers one warning saying it could not read the plugin state.
+`unbackedClaims` returns, with its claimants. When the snapshot
+cannot be read, `checkPluginStopped` alone answers one warning that the state of
+the plugins was not judged, and these nine answer nothing, as do
+`plugin-removal-recovery` and `plugin-capability-restore`: one cause gives one
+finding. A dormant bus reception is not a finding. It is the normal state of a
+reception whose sender the configuration does not run, and `show event delivery`
+and `| implied` show it.
 <!-- source: internal/component/plugin/doctor/register_delivery.go -- init -->
 <!-- source: internal/component/plugin/doctor/checks_delivery.go -- snapshotCheck -->
+<!-- source: internal/component/plugin/doctor/checks_runtime.go -- checkPluginStopped -->
+<!-- test: internal/component/plugin/doctor/checks_unread_test.go TestUnreadPluginStateIsOneFinding -->
 <!-- source: internal/component/plugin/process/doctor_records.go -- DoctorRecord, noteBatch, boundDoctorText -->
 <!-- source: internal/component/plugin/server/doctor_delivery.go -- registerProcessCommands, recordHandlerPanic, recordEnricherFailure -->
 <!-- source: internal/component/plugin/server/doctor_snapshot.go -- DeliveryDisagreement, UnbackedClaim -->

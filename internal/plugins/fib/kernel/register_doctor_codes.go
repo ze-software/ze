@@ -34,7 +34,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeKernelNexthop,
 		Title:       "Kernel nexthop objects unavailable",
-		Description: "The kernel does not support nexthop objects (requires Linux 5.3+). ECMP will fall back to multipath routes.",
+		Description: "The kernel answered that it has no nexthop objects, which Linux has since 5.3. Ze installs a route with several next hops (ECMP) as a group of nexthop objects, so it cannot install such a route in this kernel. Routes with one next hop are not affected. The message says so when Ze could not ask the kernel instead.",
 		Examples:    []string{exampleDoctorJSON},
 	},
 	{

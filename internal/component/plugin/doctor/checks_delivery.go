@@ -1,5 +1,6 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- plugin registration and delivery checks
 // Related: register_delivery.go -- registers these checks at the runtime phase
+// Related: checks_runtime.go -- checkPluginStopped, which reports a snapshot none of them could read
 // Related: ../server/doctor_snapshot.go -- PluginDoctorSnapshot, the state they read
 // Related: ../process/doctor_records.go -- the per-process records
 //
@@ -34,21 +35,16 @@ const (
 // record's bound, saying where they can be read.
 const loggedPastBound = "; each was logged, and the daemon's recent log lists those its buffer still holds"
 
-// snapshotCheck adapts a row builder into a runtime check. When the snapshot
-// cannot be read it says so under the check's code, as a warning, rather
-// than answering no row, which would read as no plugin having the problem.
-func snapshotCheck(code string, rows func(*server.DoctorSnapshot) []diagnostic.Diagnostic) func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+// snapshotCheck adapts a row builder into a runtime check. It answers no row
+// when the snapshot cannot be read: checkPluginStopped reads the same snapshot
+// at the same phase and says, once and for all of these checks, that the plugin
+// state was not judged. One cause gives one finding.
+func snapshotCheck(rows func(*server.DoctorSnapshot) []diagnostic.Diagnostic) func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	return func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 		snapshot, err := server.PluginDoctorSnapshot()
+		// refuse-by-default: guards checkPluginStopped -- the unread snapshot is that check's finding
 		if err != nil {
-			var message textbuf.Buffer
-			message.Str("cannot read the plugin state this check reports on: ").Err(err)
-			return []diagnostic.Diagnostic{{
-				Code:     code,
-				Severity: diagnostic.SeverityWarning,
-				Message:  message.String(),
-				Fix:      fixShowHealth,
-			}}
+			return nil
 		}
 		return rows(&snapshot)
 	}

@@ -12,7 +12,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/nldump"
-	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // AddressInDetection reports whether an interface of the default network
@@ -44,28 +43,9 @@ func AddressInDetectionInInstance(instance string, addr netip.Addr) (bool, error
 		}
 		link = index
 	}
-	var keep func(linkIndex int) bool
-	if isDefaultInstance(instance) {
-		inside, err := vrfnet.InstanceLinks()
-		if err != nil {
-			return false, err
-		}
-		keep = func(linkIndex int) bool {
-			_, isInside := inside[linkIndex]
-			return !isInside
-		}
-	} else {
-		members, err := instanceLinkSet(instance)
-		if err != nil {
-			return false, err
-		}
-		if len(members) == 0 {
-			return false, nil
-		}
-		keep = func(linkIndex int) bool {
-			_, isMember := members[linkIndex]
-			return isMember
-		}
+	keep, err := instanceLinkFilter(instance)
+	if err != nil {
+		return false, err
 	}
 	held, err := nldump.Complete(func() ([]netlink.Addr, error) {
 		return netlink.AddrList(nil, netlink.FAMILY_V6)

@@ -454,7 +454,14 @@ configuration gives it to none, that listener cannot open:
 - At startup, BGP does not start.
 - A commit that adds the peer is refused.
 
-The error starts with `cannot listen on 192.0.2.1:179 for bgp peer edge1`. A peer that
+The error starts with `cannot listen on 192.0.2.1:179 for bgp peer edge1`. It lists the
+addresses that the router has, with their interfaces. When exactly one of them is in the
+network of the peer's `remote ip`, the last line is the command to type, for example
+`fix: set bgp peer edge1 connection local ip 192.0.2.7`. Otherwise you choose the
+address: check with `show interface`.
+<!-- source: internal/core/network/listen_address.go -- addressRefusal -->
+
+A peer that
 already runs and then loses its address waits, whatever `accept` says.
 <!-- source: internal/component/bgp/reactor/reactor.go -- startListenerForAddressPort -->
 <!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitForInInstance -->

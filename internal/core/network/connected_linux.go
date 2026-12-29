@@ -8,6 +8,7 @@ import (
 	"net"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/nldump"
 	"github.com/ze-software/ze/internal/core/vrfnet"
@@ -70,6 +71,80 @@ func InterfaceAddrsInInstance(instance string) ([]net.Addr, error) {
 	return netAddrsFromNetlink(addresses, keep), nil
 }
 
+// interfaceAddressesInInstance returns the addresses InterfaceAddrsInInstance
+// returns, each with the name of its interface. It reads the link table beside the
+// address table, so a caller that needs no name MUST use InterfacePrefixesInInstance.
+func interfaceAddressesInInstance(instance string) ([]InterfaceAddress, error) {
+	keep, err := instanceLinkFilter(instance)
+	if err != nil {
+		return nil, err
+	}
+	links, err := net.Interfaces()
+	if err != nil {
+		return nil, fmt.Errorf("list interfaces: %w", err)
+	}
+	names := make(map[int]string, len(links))
+	for i := range links {
+		names[links[i].Index] = links[i].Name
+	}
+	addresses, err := nldump.Complete(func() ([]netlink.Addr, error) {
+		return netlink.AddrList(nil, netlink.FAMILY_ALL)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list interface addresses: %w", err)
+	}
+	out := make([]InterfaceAddress, 0, len(addresses))
+	for i := range addresses {
+		address := &addresses[i]
+		if !keep(address.LinkIndex) {
+			continue
+		}
+		name, known := names[address.LinkIndex]
+		if !known {
+			// The interface went away between the two reads, and its address with it.
+			continue
+		}
+		ipNet, ok := netOfAddress(address)
+		if !ok {
+			continue
+		}
+		prefix, ok := prefixOfNet(ipNet)
+		if !ok {
+			continue
+		}
+		out = append(out, InterfaceAddress{
+			Interface: name,
+			Prefix:    prefix,
+			Unusable:  address.Flags&(unix.IFA_F_TENTATIVE|unix.IFA_F_DADFAILED) != 0,
+		})
+	}
+	return out, nil
+}
+
+// instanceLinkFilter answers the question whether a link belongs to instance.
+// The links of the default instance are those of no named one. A named instance
+// that is absent, or that Ze does not own, has no link.
+func instanceLinkFilter(instance string) (func(linkIndex int) bool, error) {
+	if isDefaultInstance(instance) {
+		inside, err := vrfnet.InstanceLinks()
+		if err != nil {
+			return nil, err
+		}
+		return func(linkIndex int) bool {
+			_, isInside := inside[linkIndex]
+			return !isInside
+		}, nil
+	}
+	members, err := instanceLinkSet(instance)
+	if err != nil {
+		return nil, err
+	}
+	return func(linkIndex int) bool {
+		_, isMember := members[linkIndex]
+		return isMember
+	}, nil
+}
+
 // instanceLinkSet returns the kernel link indices belonging to the named Ze
 // network instance (the Ze-owned VRF device and its enslaved member links).
 // An unknown or unowned VRF returns an empty map and nil error.
@@ -118,16 +193,26 @@ func netAddrsFromNetlink(addresses []netlink.Addr, keep func(linkIndex int) bool
 		if !keep(address.LinkIndex) {
 			continue
 		}
-		if address.IPNet == nil {
+		ipNet, ok := netOfAddress(address)
+		if !ok {
 			continue
 		}
-		mask := address.Mask
-		// The netlink library puts the prefix length of a point-to-point address on
-		// its peer, and net.InterfaceAddrs on the local address.
-		if address.Peer != nil {
-			mask = address.Peer.Mask
-		}
-		out = append(out, &net.IPNet{IP: address.IP, Mask: mask})
+		out = append(out, ipNet)
 	}
 	return out
+}
+
+// netOfAddress answers address as net.InterfaceAddrs would, false when the
+// kernel gave it no local address.
+func netOfAddress(address *netlink.Addr) (*net.IPNet, bool) {
+	if address.IPNet == nil {
+		return nil, false
+	}
+	mask := address.Mask
+	// The netlink library puts the prefix length of a point-to-point address on
+	// its peer, and net.InterfaceAddrs on the local address.
+	if address.Peer != nil {
+		mask = address.Peer.Mask
+	}
+	return &net.IPNet{IP: address.IP, Mask: mask}, true
 }

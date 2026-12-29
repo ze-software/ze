@@ -169,7 +169,7 @@ Optional metadata:
 | `ApplyStage` | `ApplyStage` | Boot partition stage (`ApplyStageDefault` or `ApplyStageInterface`). Plugins marked `ApplyStageInterface` (`interface`, `iface-dhcp`) and their transitive dependencies handshake in Boot Stage 1 before hub Stage 2 `OnManagementReady` starts AAA and SSH |
 | `RoutingDistance` | `RoutingDistanceDecl` | Declares this plugin as a routing protocol ordered by configured `rib distance` (`Key` for static keys like `"ospf"`, `"isis"`, `"static"`, `"rsvp-te"`, or `ResolveKey` for config-dependent keys like BGP's `"ebgp"` vs `"ibgp"`). Key and `ResolveKey` are mutually exclusive. Compiled-in plugins with config-dependent distance register a resolver via `RegisterRoutingDistanceResolver` in `init()` (read through `GetRoutingDistanceResolver`). External plugins declare a static `routing-distance-key` at Stage 1 |
 | `Sends` | `[]rpc.MessageSendDecl` | Bus messages (events and `cli:` command prefixes) this participant sends by default, replacing the deleted lazy `EventTypes`/`SendTypes` declarations |
-| `Receives` | `[]rpc.MessageReceiveDecl` | Bus messages this participant receives by default (with optional default source and tag filters). An absent sender leaves a reception dormant and named by `\| implied` and `show doctor` (custom event/send token auto-load is deleted) |
+| `Receives` | `[]rpc.MessageReceiveDecl` | Bus messages this participant receives by default (with optional default source and tag filters). An absent sender leaves a reception dormant and named by `\| implied` and `show event delivery` (custom event/send token auto-load is deleted) |
 | `Claims` | `[]string` | Exclusive runtime roles this plugin takes over from another plugin's default |
 | `ClaimSessionScope` | `[]rpc.FilterSessionFact` | The BGP sessions the claims and the session-ready report apply to, such as `rs-client=true` for `bgp-rs`. Empty means every session the bus filter reaches |
 | `ReplaySourceScope` | `[]rpc.FilterSessionFact` | For the owner of peer-up replay, the BGP sessions whose received UPDATEs its replay needs. Empty means every session that feeds it. A commit refuses a bus filter that keeps one of them from the store the replay reads (`checkReplayStoreRequirements`) |
@@ -581,7 +581,7 @@ Their families and codecs enter the runtime registry when their startup tier
 accepts the declaration. The preflight still checks the configured families'
 internal providers against the runtime registry. Custom event-type and send-type auto-load
 are deleted; an absent sender leaves a registered reception dormant and named
-by `| implied` and `show doctor`.
+by `| implied` and `show event delivery`.
 
 Resolution needs the config it resolves for, because a `ConfigNeeds` entry
 decides whether its provider is pulled. Every caller passes a
@@ -783,7 +783,8 @@ Stages 1 to 5 of the handshake run per phase. The engine loads plugins across
 three phases in series: config-path auto-load, explicit bus endpoints, and
 unclaimed families. Custom event-type and send-type auto-load are deleted; an
 absent sender leaves a reception dormant and named by `| implied` and
-`show doctor`. A plugin's `OnStarted` fires after its ready acknowledgment
+`show event delivery`. It is a normal state with nothing to repair, so doctor
+reports no finding for it. A plugin's `OnStarted` fires after its ready acknowledgment
 within Stage 5, before plugins of a later phase are loaded. A declared
 initializer must return successfully and answer runtime-ready before its tier
 completes.

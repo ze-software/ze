@@ -17,6 +17,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -32,9 +33,11 @@ import (
 // before its server started or after it stopped.
 var ErrDoctorSnapshotNotPublished = errors.New("plugin state is not published: no plugin server runs in this process")
 
-// ErrDoctorSnapshotNotStarted is the answer when the server is published but
-// has not handed its plugins to a process manager yet, so it holds no plugin
-// state to report.
+// ErrDoctorSnapshotNotStarted is the answer when the server is published and is
+// still to hand its first plugin to a process manager, so it holds no plugin
+// state to report. A configuration that runs no plugin never makes a process
+// manager: once its startup is complete, that server answers a snapshot with no
+// plugin in it, which is the truth, and not this error.
 var ErrDoctorSnapshotNotStarted = errors.New("plugin state is not available yet: plugin startup has not begun")
 
 // DoctorSnapshot is the state of every plugin the running server knows of, as
@@ -176,8 +179,8 @@ func withdrawDoctorSnapshot(s *Server) {
 
 // PluginDoctorSnapshot answers the running server's plugin state, or
 // ErrDoctorSnapshotNotPublished when no server runs in this process, or
-// ErrDoctorSnapshotNotStarted when its plugins have not been started. Safe for
-// concurrent use.
+// ErrDoctorSnapshotNotStarted when its plugins have not been started, or the
+// error that ended a startup before the first plugin. Safe for concurrent use.
 func PluginDoctorSnapshot() (DoctorSnapshot, error) {
 	s := doctorSnapshotSource.Load()
 	if s == nil {
@@ -186,23 +189,42 @@ func PluginDoctorSnapshot() (DoctorSnapshot, error) {
 	return s.doctorSnapshot()
 }
 
-// doctorSnapshot reads the state of every plugin from the process manager.
-func (s *Server) doctorSnapshot() (DoctorSnapshot, error) {
-	pm := s.procManager.Load()
+// doctorPluginStates answers the state of every plugin pm holds: the configured
+// ones in configuration order, then each other process. pm is nil for a server
+// whose configuration runs no plugin.
+func (s *Server) doctorPluginStates(pm *process.ProcessManager) []PluginDoctorState {
 	if pm == nil {
-		return DoctorSnapshot{}, ErrDoctorSnapshotNotStarted
+		return nil
 	}
 	configured := pm.ConfiguredNames()
-	snapshot := DoctorSnapshot{Plugins: make([]PluginDoctorState, 0, len(configured))}
+	states := make([]PluginDoctorState, 0, len(configured))
 	for _, name := range configured {
-		snapshot.Plugins = append(snapshot.Plugins, s.pluginStateOf(name, true))
+		states = append(states, s.pluginStateOf(name, true))
 	}
 	for _, proc := range pm.AllProcesses() {
 		if slices.Contains(configured, proc.Name()) {
 			continue
 		}
-		snapshot.Plugins = append(snapshot.Plugins, s.pluginStateOf(proc.Name(), false))
+		states = append(states, s.pluginStateOf(proc.Name(), false))
 	}
+	return states
+}
+
+// doctorSnapshot reads the state of every plugin and of the delivery graph.
+func (s *Server) doctorSnapshot() (DoctorSnapshot, error) {
+	// Read before the manager: a startup that completed has published the
+	// manager of every phase it ran, so none here means it ran no phase.
+	complete := s.startupComplete()
+	pm := s.procManager.Load()
+	if pm == nil {
+		if !complete {
+			return DoctorSnapshot{}, ErrDoctorSnapshotNotStarted
+		}
+		if s.startupErr != nil {
+			return DoctorSnapshot{}, fmt.Errorf("plugin startup failed before the first plugin: %w", s.startupErr)
+		}
+	}
+	snapshot := DoctorSnapshot{Plugins: s.doctorPluginStates(pm)}
 	for _, d := range s.deliveryDisagreements(nil) {
 		snapshot.DeliveryDisagreements = append(snapshot.DeliveryDisagreements, DeliveryDisagreement{
 			Peer: d.peer, Process: d.process, Reason: d.reason, Granted: d.granted, Declared: d.declared,
