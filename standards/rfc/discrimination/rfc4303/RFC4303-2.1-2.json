@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4303_inbound_key_linux_test.go::TestRFC4303InboundESPToAnotherLocalAddressMapsToNoSA",
     "unit-sha": "b666675a1e452bcd",
     "claim-sha": "fe3eeed555a90981",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::installChildSA",
-    "producer-sha": "17aa3b0ab62f6479",
-    "break": "body of installChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::installChildDataplane",
+    "producer-sha": "85ab12d26ad36a11",
+    "break": "line 702: \"log.Debug(\" -\u003e \"if addrs, aerr := net.InterfaceAddrs(); aerr == nil { for _, a := range addrs { if n, ok := a.(*net.IPNet); ok \u0026\u0026 n.IP.To4() != nil \u0026\u0026 !n.IP.Equal(child.LocalAddr) { extra := inbound; extra.Dst = n.IP.To4(); _ = dp.InstallSA(extra) } } }; log.Debug(\""
   },
   {
     "rid": "RFC4303-2.1-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc4303_inbound_key_test.go::TestRFC4303InboundChildSAKeyedOnNegotiatedSPIAndLocalAddress",
     "unit-sha": "438968e46fbe3319",
     "claim-sha": "79120dabf54fc505",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::installChildSA",
-    "producer-sha": "17aa3b0ab62f6479",
-    "break": "body of installChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::installChildDataplane",
+    "producer-sha": "85ab12d26ad36a11",
+    "break": "line 562: \"child.LocalAddr\" -\u003e \"child.RemoteAddr\""
   },
   {
     "rid": "RFC4303-2.1-2",
