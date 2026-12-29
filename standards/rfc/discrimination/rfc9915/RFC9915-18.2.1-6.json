@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go::TestRFC9915Section1821AdvertiseSelection",
     "unit-sha": "6c1d92c7ebbace01",
     "claim-sha": "92ddb629dda9d35c",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::v6Preference",
-    "producer-sha": "fb674c1582be5fc8",
-    "break": "body of v6Preference replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::v6AdvertiseCollector.accept",
+    "producer-sha": "0bd7b55f44955698",
+    "break": "line 540: \"pref == 255\" -\u003e \"pref \u003e= 0\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go::TestRFC9915Section182101DuplicateAddressDeclined",
     "unit-sha": "5695a803bd776e35",
     "claim-sha": "15e31339eb29bdbc",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::buildDecline",
-    "producer-sha": "230ca6877612ef34",
-    "break": "body of buildDecline replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::runExchange",
+    "producer-sha": "d85a8fddc80b2ef4",
+    "break": "line 220: \"x.msg.UpdateOption(dhcpv6.OptElapsedTime(v6ElapsedTime(elapsed)))\" -\u003e \"x.msg.UpdateOption(dhcpv6.OptElapsedTime(v6ElapsedTime(elapsed))); if x.name == \\\"Decline\\\" { x.msg.Options.Del(dhcpv6.OptionElapsedTime) }\""
   }
 ]

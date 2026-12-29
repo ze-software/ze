@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go::TestRFC9915Section217OptionRequestEveryMessage",
     "unit-sha": "99ebd6883e5e69ac",
     "claim-sha": "f0330be221f45726",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::requestOptions",
-    "producer-sha": "d7b0ca726f3b49e3",
-    "break": "body of requestOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::buildFromLease",
+    "producer-sha": "778fd9421ea4f879",
+    "break": "line 713: \"kind != dhcpv6.MessageTypeRelease\" -\u003e \"kind == dhcpv6.MessageTypeRequest\""
   }
 ]

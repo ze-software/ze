@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go::TestRFC9915Section1824RenewOmitsExpiredLeases",
     "unit-sha": "e469abe8ac9ac7f6",
     "claim-sha": "9b4455d77eb1bc86",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_lease_linux.go::live",
     "producer-sha": "9824e6258b6e24a2",
-    "break": "body of live replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 348: \"b.kind == kind \u0026\u0026 !b.expiredAt(now)\" -\u003e \"b.kind == kind\""
   }
 ]

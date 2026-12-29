@@ -5,10 +5,10 @@
     "unit": "internal/component/iface/rfc9915_dhcp_v6_dad_integration_linux_test.go::TestRFC9915DuplicateAddressDeclinedOnTheLink",
     "unit-sha": "f9a13c79758533a6",
     "claim-sha": "6ac312a4ca87142b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::decline",
-    "producer-sha": "cf09e79521bcd8cb",
-    "break": "body of decline replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f1367b70fbc4caf7",
+    "break": "line 579: \"w.drop(b)\" -\u003e \"_ = iface.ReplaceAddressWithLifetime(w.c.ifaceName, b.prefix.String(), v6Seconds(v6Infinity), v6Seconds(v6Infinity))\""
   },
   {
     "rid": "RFC9915-18.2.8-6",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go::TestRFC9915Section182101DuplicateAddressDeclined",
     "unit-sha": "5695a803bd776e35",
     "claim-sha": "91d4b6075c74d58a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::decline",
-    "producer-sha": "cf09e79521bcd8cb",
-    "break": "body of decline replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "f1367b70fbc4caf7",
+    "break": "line 579: \"w.drop(b)\" -\u003e \"defer w.drop(b)\""
   }
 ]

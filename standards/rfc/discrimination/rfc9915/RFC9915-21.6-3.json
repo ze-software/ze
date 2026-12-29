@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go::TestDHCPv6LeaseHeldAcrossFiveRenewals",
     "unit-sha": "341b52e94f51a413",
     "claim-sha": "fb64a7449102f341",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_linux.go::effect",
     "producer-sha": "47a35f9f8b471e50",
-    "break": "body of effect replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 534: \"v6Seconds(b.preferred)\" -\u003e \"v6Seconds(b.valid)\""
   }
 ]

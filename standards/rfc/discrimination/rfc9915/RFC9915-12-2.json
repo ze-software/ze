@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go::TestRFC9915Section12IAIDStable",
     "unit-sha": "1e49066e8d34e0cd",
     "claim-sha": "228208695a2edf52",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_linux.go::v6IAIDFromMAC",
     "producer-sha": "c0deda339915cfec",
-    "break": "body of v6IAIDFromMAC replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 176: \"return iaid\" -\u003e \"if x, err := dhcpv6.GenerateTransactionID(); err == nil { copy(iaid[:], x[:]) }; return iaid\""
   }
 ]

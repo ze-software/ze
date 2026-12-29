@@ -5,10 +5,10 @@
     "unit": "internal/component/iface/rfc9915_dhcp_v6_dad_integration_linux_test.go::TestRFC9915DuplicateAddressDeclinedOnTheLink",
     "unit-sha": "f9a13c79758533a6",
     "claim-sha": "28a715ccdd6d020b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::checkDAD",
     "producer-sha": "91f8ea56744eeaec",
-    "break": "body of checkDAD replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 422: \"gone = append(gone, p)\" -\u003e \"w.dadChecked[p] = true\""
   },
   {
     "rid": "RFC9915-18.2.10.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go::TestRFC9915Section182101DuplicateAddressDeclined",
     "unit-sha": "5695a803bd776e35",
     "claim-sha": "46f31c84b939b321",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::checkDAD",
     "producer-sha": "91f8ea56744eeaec",
-    "break": "body of checkDAD replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 422: \"gone = append(gone, p)\" -\u003e \"w.dadChecked[p] = true\""
   },
   {
     "rid": "RFC9915-18.2.10.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go::TestRFC9915Section182101UniqueAddressKept",
     "unit-sha": "47ae225021d64be7",
     "claim-sha": "136c273ce71cec86",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::v6DADOf",
     "producer-sha": "1e0476919651c242",
-    "break": "body of v6DADOf replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 554: \"v6DADUnique\" -\u003e \"v6DADDuplicate\""
   }
 ]

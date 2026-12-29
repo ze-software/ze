@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go::TestRFC9915Section216PreferredAboveValidDiscarded",
     "unit-sha": "a0ec36a94c5b02ff",
     "claim-sha": "6ce04e4892f1f7cc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_lease_linux.go::v6AddressBinding",
     "producer-sha": "bba7caec252c51dc",
-    "break": "body of v6AddressBinding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 258: \"a.PreferredLifetime \u003e a.ValidLifetime\" -\u003e \"a.PreferredLifetime \u003e a.ValidLifetime \u0026\u0026 false\""
   }
 ]

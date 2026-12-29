@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_link_linux_test.go::TestDHCPv6LinkOneDatagramPerExchange",
     "unit-sha": "014c2d42ba578a0d",
     "claim-sha": "24b8c94cfec4c419",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::exchange",
     "producer-sha": "718fc40d80f1f3ab",
-    "break": "body of exchange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 129: \"reply, err := l.client.SendAndRead(listen, nclient6.AllDHCPRelayAgentsAndServers, msg, accept)\" -\u003e \"refused := false; reply, err := l.client.SendAndRead(listen, nclient6.AllDHCPRelayAgentsAndServers, msg, func(m *dhcpv6.Message) bool { refused = !accept(m); return true }); if refused { return nil, errV6NoAnswer }\""
   }
 ]

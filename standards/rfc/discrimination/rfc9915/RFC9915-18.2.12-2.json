@@ -16,10 +16,10 @@
     "unit": "internal/component/iface/rfc9915_dhcp_v6_link_move_integration_linux_test.go::TestRFC9915LinkMoveRebindsThroughTheMonitor",
     "unit-sha": "6ff0d425e314251c",
     "claim-sha": "55428c3175ee5b6d",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::rebindAfterMove",
-    "producer-sha": "68c7aba5f1065ce4",
-    "break": "body of rebindAfterMove replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v6_linux.go::maintain",
+    "producer-sha": "965e3de4a42e596f",
+    "break": "line 383: \"\u003e 0\" -\u003e \"\u003e 1\""
   },
   {
     "rid": "RFC9915-18.2.12-2",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go::TestRFC9915Section18212MoveRebindsWithConfirmParameters",
     "unit-sha": "3c48bce875e31bd2",
     "claim-sha": "5efc1ef9000a1c87",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::rebindAfterMove",
-    "producer-sha": "68c7aba5f1065ce4",
-    "break": "body of rebindAfterMove replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v6_linux.go::maintain",
+    "producer-sha": "965e3de4a42e596f",
+    "break": "line 383: \"\u003e 0\" -\u003e \"\u003e 1\""
   },
   {
     "rid": "RFC9915-18.2.12-2",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go::TestRFC9915Section18212NoMoveNoRebind",
     "unit-sha": "d0f9e6a0cd256f3b",
     "claim-sha": "1e510abff5ddc135",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::linkMoved",
     "producer-sha": "aee73540f36a66e3",
-    "break": "body of linkMoved replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 144: \"if !w.linkDown {\" -\u003e \"if !w.linkDown { w.moveDue, _ = w.lease.renewTimes();\""
   }
 ]

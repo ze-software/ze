@@ -5,9 +5,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go::TestRFC9915Section1824RenewAtT1CarriesLease",
     "unit-sha": "43f4a6202fdfcfc0",
     "claim-sha": "2399d94e81c45cb1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::buildFromLease",
     "producer-sha": "778fd9421ea4f879",
-    "break": "body of buildFromLease replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 710: \"if kind != dhcpv6.MessageTypeRebind {\" -\u003e \"if kind != dhcpv6.MessageTypeRebind \u0026\u0026 kind != dhcpv6.MessageTypeRenew {\""
   }
 ]
