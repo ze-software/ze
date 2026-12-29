@@ -1,2 +1,3 @@
-// Package provision implements the ze provision command that runs DHCP, PXE, and TFTP servers for remote device installation.
+// Package provision implements ze install remote, which serves the boot files
+// and disk image for a PXE installation.
 package provision

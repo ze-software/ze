@@ -1,4 +1,4 @@
-// Design: docs/architecture/cli/plugin-modes.md — ze provision: PXE/DHCP remote provisioning
+// Design: docs/architecture/cli/plugin-modes.md -- ze install remote
 
 package provision
 
@@ -13,49 +13,71 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
-
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/installarg"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rescueauth"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // provisionFlags are the flags of one provisioning run.
 type provisionFlags struct {
-	iface    string
-	network  string
-	image    string
-	sshUser  string
-	sshPass  string
-	address  string
-	kernel   string
-	initrd   string
-	pxeDir   string
-	reformat string
+	iface         string
+	network       string
+	image         string
+	sshUser       string
+	passwordStdin bool
+	address       string
+	kernel        string
+	initrd        string
+	pxeDir        string
+	ipxeDir       string
+	reformat      string
 }
 
 func parseFlags(args []string) (*provisionFlags, error) {
 	flags := &provisionFlags{}
-	fs := flag.NewFlagSet("provision", flag.ContinueOnError)
+	fs := flag.NewFlagSet("ze install remote", flag.ContinueOnError)
+	// A flag parse error can include the value supplied as a password.
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
 
 	fs.StringVar(&flags.iface, "interface", "", "Network interface for provisioning")
 	fs.StringVar(&flags.network, "network", "", "Provisioning network CIDR (e.g. 10.0.0.0/24)")
 	fs.StringVar(&flags.image, "image", "", "Path to gokrazy disk image")
 	fs.StringVar(&flags.sshUser, "ssh-username", "", "Admin username for installed target")
-	fs.StringVar(&flags.sshPass, "ssh-password", "", "Admin password for installed target (bcrypt-hashed before use)")
+	fs.BoolVar(&flags.passwordStdin, "ssh-password-stdin", false, "Read the target admin password from standard input")
 	fs.StringVar(&flags.address, "address", "", "Override server IP (default: first IPv4 on interface)")
 	fs.StringVar(&flags.kernel, "kernel", "", "Path to installer kernel (staged to boot directory)")
 	fs.StringVar(&flags.initrd, "initrd", "", "Path to installer initrd (staged to boot directory)")
+	fs.StringVar(&flags.ipxeDir, "ipxe-dir", "", "Directory containing ipxe.pxe and ipxe.efi")
 	fs.StringVar(&flags.pxeDir, "pxe-dir", defaultPXEDir, "PXE serve root, resolved against the working directory unless absolute: boot files served from <dir>/boot, TFTP from <dir>/tftp")
 	fs.StringVar(&flags.reformat, installarg.Flag, "", "Answer when the target disk holds other data or an unusable persistent partition: accept, refuse, or ask (default: refuse)")
-	fs.Usage = func() { usage() }
-
+	for _, arg := range args {
+		name, _, attached := strings.Cut(arg, "=")
+		switch name {
+		case "--ssh-password", "-ssh-password":
+			return nil, passwordInputError("ze install remote does not accept --ssh-password", "Other users can see passwords in command arguments.")
+		case "--ssh-password-stdin", "-ssh-password-stdin":
+			if attached {
+				return nil, passwordInputError("--ssh-password-stdin takes no value", "Other users can see passwords in command arguments.")
+			}
+		}
+	}
 	if err := fs.Parse(args); err != nil {
-		return nil, err
+		if errors.Is(err, flag.ErrHelp) {
+			return nil, err
+		}
+		return nil, opererr.New("invalid option for ze install remote",
+			"Check the option names and supply a value for each option except --ssh-password-stdin.",
+			"ze install remote --help")
+	}
+	if fs.NArg() != 0 {
+		return nil, passwordInputError("ze install remote takes no positional arguments", "Other users can see passwords in command arguments.")
 	}
 	return flags, nil
 }
@@ -88,12 +110,14 @@ func Run(args []string) int {
 	flags, err := parseFlags(args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			usage()
 			return 0
 		}
+		writeProvisionError("", err)
 		return 1
 	}
 
-	errs := validateFlags(flags.iface, flags.network, flags.image, flags.sshUser, flags.sshPass, flags.pxeDir)
+	errs := validateFlags(flags.iface, flags.network, flags.image, flags.sshUser, flags.passwordStdin, flags.pxeDir)
 	params, err := flags.params()
 	if err != nil {
 		errs = append(errs, err)
@@ -114,7 +138,10 @@ func Run(args []string) int {
 		return 1
 	}
 
-	ipxeDir := locateIPXEDir()
+	ipxeDir := flags.ipxeDir
+	if ipxeDir == "" {
+		ipxeDir = locateIPXEDir()
+	}
 	sc := stagingConfig{
 		KernelPath: flags.kernel,
 		InitrdPath: flags.initrd,
@@ -123,18 +150,18 @@ func Run(args []string) int {
 		TFTPDir:    params.tftpDir,
 	}
 	if stageErr := stageArtifacts(sc); stageErr != nil {
-		fmt.Fprintf(os.Stderr, "error: staging: %v\n", stageErr)
+		writeProvisionError("staging: ", stageErr)
 		return 1
 	}
 
 	if valErr := validateStaging(sc); valErr != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", valErr)
+		writeProvisionError("", valErr)
 		return 1
 	}
 
-	hash, hashErr := hashPassword(flags.sshPass)
+	hash, hashErr := hashPassword(os.Stdin, os.Stderr)
 	if hashErr != nil {
-		fmt.Fprintf(os.Stderr, "error: hashing password: %v\n", hashErr)
+		writeProvisionError("", hashErr)
 		return 1
 	}
 
@@ -156,6 +183,19 @@ func Run(args []string) int {
 	params.bootScriptURL = "http://" + serverIP + "/install/boot/boot.ipxe"
 
 	return forkAndServe(generateConfig(params))
+}
+
+func writeProvisionError(prefix string, err error) {
+	// Flag and password refusals already carry a remedy. Staging can also
+	// return a file error or a list of missing paths.
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		refusal = opererr.Wrap(err, "could not prepare the PXE boot files",
+			"The target cannot boot until all required files are available.",
+			"Check the paths and permissions for --kernel, --initrd, --ipxe-dir and --pxe-dir, then retry ze install remote.")
+	}
+	var out textbuf.Buffer
+	out.Str("error: ").Str(prefix).Str(refusal.Error()).Byte('\n').StdErr() //nolint:errcheck // command diagnostic
 }
 
 type configParams struct {
@@ -275,7 +315,7 @@ func dirOf(path string) string {
 	return "."
 }
 
-func validateFlags(iface, network, image, sshUser, sshPass, pxeDir string) []error {
+func validateFlags(iface, network, image, sshUser string, passwordStdin bool, pxeDir string) []error {
 	var errs []error
 
 	if bootDir, tftpDir := pxeDirs(pxeDir); !safeConfigValue(bootDir) || !safeConfigValue(tftpDir) {
@@ -327,8 +367,8 @@ func validateFlags(iface, network, image, sshUser, sshPass, pxeDir string) []err
 		errs = append(errs, errors.New("invalid --ssh-username: contains forbidden characters"))
 	}
 
-	if sshPass == "" {
-		errs = append(errs, errors.New("missing required flag: --ssh-password"))
+	if !passwordStdin {
+		errs = append(errs, passwordInputError("missing required flag: --ssh-password-stdin", "The target needs an administrator password."))
 	}
 
 	if iface != "" && safeConfigValue(iface) {
@@ -396,14 +436,6 @@ func resolveServerIP(iface, override string) (string, error) {
 func printRescueToken(w io.Writer, token string) {
 	fmt.Fprintf(w, "\nrescue token: %s\n", token)                                                    //nolint:errcheck // console notice; a failed write must not abort provisioning
 	fmt.Fprintf(w, "  needed to open a rescue shell if an install fails; not recoverable later\n\n") //nolint:errcheck // console notice
-}
-
-func hashPassword(password string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return "", err
-	}
-	return string(hash), nil
 }
 
 func dhcpRange(prefix netip.Prefix, serverIP netip.Addr) (start, stop netip.Addr) {
@@ -542,27 +574,28 @@ func killAndWait(cmd *exec.Cmd) {
 
 func usage() {
 	p := helpfmt.Page{
-		Command:   "ze provision",
+		Command:   "ze install remote",
 		ShortHelp: "Start DHCP+PXE, TFTP, and HTTP provisioning servers (requires root)",
-		Usage:     []string{"ze provision --interface <name> --network <cidr> --image <path> --ssh-username <user> --ssh-password <pass>"},
+		Usage:     []string{"ze install remote --interface <name> --network <cidr> --image <path> --ssh-username <user> --ssh-password-stdin"},
 		Sections: []helpfmt.HelpSection{
 			{Title: "Required flags", Entries: []helpfmt.HelpEntry{
 				{Name: "--interface", Desc: "Network interface for provisioning"},
 				{Name: "--network", Desc: "Provisioning network CIDR (e.g. 10.0.0.0/24)"},
 				{Name: "--image", Desc: "Path to gokrazy disk image"},
 				{Name: "--ssh-username", Desc: "Admin username for installed target"},
-				{Name: "--ssh-password", Desc: "Admin password (bcrypt-hashed before embedding in config)"},
+				{Name: "--ssh-password-stdin", Desc: "Read one admin password from standard input (1 to 72 bytes). Terminal input is hidden."},
 			}},
 			{Title: "Optional flags", Entries: []helpfmt.HelpEntry{
 				{Name: "--address", Desc: "Override server IP (default: first IPv4 on --interface)"},
 				{Name: "--kernel", Desc: "Path to installer kernel (copied to boot directory)"},
 				{Name: "--initrd", Desc: "Path to installer initrd (copied to boot directory)"},
+				{Name: "--ipxe-dir", Desc: "Source directory for ipxe.pxe and ipxe.efi. Existing TFTP files take precedence."},
 				{Name: "--reformat", Desc: "What the installer does when the target disk holds other data or an unusable persistent partition: accept erases it, refuse stops, ask prompts on the target's console (default: refuse)"},
-				{Name: "--pxe-dir", Desc: "PXE serve root, resolved against the working directory unless absolute; boot files under <dir>/boot, TFTP under <dir>/tftp (default: build/pxe, staged by the native appliance builder from the repo root)"},
+				{Name: "--pxe-dir", Desc: "Serve boot files from <dir>/boot and TFTP files from <dir>/tftp. The default is build/pxe under the working directory."},
 			}},
 		},
 		Examples: []string{
-			"ze provision --interface eth0 --network 10.0.0.0/24 --image /path/to/gokrazy.img --ssh-username admin --ssh-password secret",
+			"ze install remote --interface eth0 --network 10.0.0.0/24 --image router.img --ssh-username admin --ssh-password-stdin --ipxe-dir ./ipxe",
 		},
 	}
 	p.WriteErr()

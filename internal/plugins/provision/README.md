@@ -1,6 +1,13 @@
 # Network Provisioning CLI Plugin (internal/plugins/provision)
 
-Implements the local `ze provision` CLI subcommand that stages PXE/iPXE boot artifacts, resolves the serving interface, and runs temporary DHCP, TFTP, and HTTP image servers to install Ze on remote devices over the network. Does not own the standalone daemon server plugins (`internal/plugins/dhcpserver/`, `internal/plugins/tftpserver/`, `internal/plugins/imageserver/`) or local host install (`internal/plugins/local/`).
+The local `ze install remote` command resolves the serving interface and
+checks the operator's iPXE files before it starts DHCP, TFTP and HTTP.
+It reads the target password from standard input and pipes a configuration
+with the bcrypt hash to the serving process. The standalone servers live
+in `internal/plugins/dhcpserver/`, `internal/plugins/tftpserver/` and
+`internal/plugins/imageserver/`. Local host installation lives in `internal/plugins/local/`.
+<!-- source: internal/plugins/provision/register.go -- init -->
+<!-- source: internal/plugins/provision/main.go -- Run, generateConfig, forkAndServe -->
 
 ## Primary design document (read first)
 
@@ -21,4 +28,4 @@ Implements the local `ze provision` CLI subcommand that stages PXE/iPXE boot art
 
 ## Packages here
 
-- `.` -- `ze provision` CLI entry point, interface detection (`iface_linux.go`/`iface_other.go`), artifact resolution, PXE staging, and root command registration.
+- `.` owns command registration, interface selection, PXE staging and target password input.

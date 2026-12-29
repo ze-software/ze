@@ -3,20 +3,22 @@
 package provision
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/ze-software/ze/internal/core/cliio"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 const (
-	// defaultPXEDir is the consolidated build-output root for PXE artifacts.
-	// The native appliance builder stages the kernel, initrd, and iPXE binaries
-	// here. Provision serves boot files from <pxe-dir>/boot and TFTP from
-	// <pxe-dir>/tftp; --pxe-dir overrides the root (for example
-	// /var/lib/ze/install for a system install outside the repo checkout).
+	// defaultPXEDir is the serve root relative to the working directory.
+	// --pxe-dir overrides it for both the boot and TFTP directories.
 	defaultPXEDir  = "build/pxe"
 	defaultTFTPDir = "build/pxe/tftp"
 	defaultBootDir = "build/pxe/boot"
@@ -90,16 +92,28 @@ func stageArtifacts(cfg stagingConfig) error {
 		}
 	}
 
-	if cfg.IPXEDir != "" {
-		for _, name := range ipxeBinaries {
+	if cfg.IPXEDir == "" {
+		return nil // validateStaging reports all missing files together.
+	}
+
+	// Check the pair before copying either file. An installed image takes
+	// precedence even if the corresponding source is still a placeholder.
+	var needed []string
+	for _, name := range ipxeBinaries {
+		err := validateStagedIPXE(filepath.Join(td, name))
+		if errors.Is(err, os.ErrNotExist) {
 			src := filepath.Join(cfg.IPXEDir, name)
-			dst := filepath.Join(td, name)
-			if _, err := os.Stat(dst); err == nil {
-				continue
-			}
-			if err := copyFileIfRegular(src, dst); err != nil {
-				return fmt.Errorf("stage iPXE binary %s: %w", name, err)
-			}
+			err = validateIPXEBinary(src, src)
+			needed = append(needed, name)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for _, name := range needed {
+		src := filepath.Join(cfg.IPXEDir, name)
+		if err := stageIPXE(src, filepath.Join(td, name)); err != nil {
+			return fmt.Errorf("stage iPXE binary %s: %w", name, err)
 		}
 	}
 
@@ -119,8 +133,13 @@ func validateStaging(cfg stagingConfig) error {
 
 	for _, name := range ipxeBinaries {
 		path := filepath.Join(td, name)
-		if _, err := os.Stat(path); err != nil {
+		err := validateStagedIPXE(path)
+		if errors.Is(err, os.ErrNotExist) {
 			missing = append(missing, path)
+			continue
+		}
+		if err != nil {
+			return err
 		}
 	}
 
@@ -128,6 +147,100 @@ func validateStaging(cfg stagingConfig) error {
 		return &missingArtifactsError{paths: missing}
 	}
 	return nil
+}
+
+const ipxeBuild = "git clone https://github.com/ipxe/ipxe.git && cd ipxe/src && make bin/ipxe.pxe && make bin-x86_64-efi/ipxe.efi"
+
+// validateStagedIPXE follows the TFTP server's resolvePath rule. Only a
+// missing directory entry permits a copy. A broken link belongs to the operator.
+func validateStagedIPXE(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return validateIPXEBinary(path, path)
+	}
+	invalid := func(reason string) error {
+		var problem textbuf.Buffer
+		return opererr.New(problem.Str("invalid iPXE link ").Quoted(path).Str(": ").Str(reason).String(),
+			"TFTP can only serve boot images inside its root directory.",
+			"Replace this link with the boot image or point it to a file inside the TFTP directory.")
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	root, err := filepath.EvalSymlinks(filepath.Dir(absolute))
+	if err != nil {
+		return invalid(err.Error())
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	relative, err := filepath.Rel(root, resolved)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	if !filepath.IsLocal(relative) {
+		return invalid("the target is outside the TFTP directory")
+	}
+	return validateIPXEBinary(path, resolved)
+}
+
+// validateIPXEBinary screens the first 4 KiB for obvious non-images. Only
+// booting the target can establish that a build works on its firmware.
+func validateIPXEBinary(path, resolved string) error {
+	invalid := func(reason string) error {
+		var problem textbuf.Buffer
+		return opererr.New(problem.Str("invalid iPXE image ").Quoted(path).Str(": ").Str(reason).String(),
+			"PXE firmware cannot boot this file. Build iPXE and replace the file with the matching image.",
+			ipxeBuild)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	if !info.Mode().IsRegular() {
+		return invalid("expected a regular file")
+	}
+	file, err := cliio.OpenReader(resolved)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	defer file.Close() //nolint:errcheck // read-only
+	var header [4096]byte
+	n, err := io.ReadFull(file, header[:])
+	if bytes.HasPrefix(header[:n], []byte("iPXE ")) {
+		return invalid("the file contains iPXE placeholder text")
+	}
+	if n < len(header) {
+		short := errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+		if short {
+			return invalid("an iPXE image must contain at least 4096 bytes")
+		}
+		return invalid(err.Error())
+	}
+	if filepath.Base(path) == "ipxe.efi" {
+		if !bytes.HasPrefix(header[:], []byte("MZ")) {
+			return invalid("the UEFI image must start with MZ")
+		}
+		return nil
+	}
+	for _, b := range bytes.TrimRight(header[:], "\x00") {
+		switch b {
+		case '\t', '\r', '\n':
+			continue
+		}
+		if b < ' ' {
+			return nil
+		}
+		if b > '~' {
+			return nil
+		}
+	}
+	return invalid("expected a BIOS binary, found text or padding")
 }
 
 type missingArtifactsError struct {
@@ -146,6 +259,7 @@ func (e *missingArtifactsError) Error() string {
 
 func locateIPXEDir() string {
 	self, err := os.Executable()
+	// refuse-by-default: guards validateStaging -- without a source, both boot images must already exist in TFTP
 	if err != nil {
 		return ""
 	}
@@ -182,4 +296,44 @@ func copyFileIfRegular(src, dst string) error {
 	}
 
 	return out.Close()
+}
+
+// stageIPXE publishes a complete file without replacing an operator's image
+// if it arrived after the source checks.
+func stageIPXE(src, dst string) error {
+	in, err := cliio.OpenReader(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close() //nolint:errcheck // read-only
+	out, err := os.CreateTemp(filepath.Dir(dst), ".stage-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(out.Name()) //nolint:errcheck // temporary name only
+
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close() //nolint:errcheck // cleanup
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	// The source may have changed since preflight. Check the bytes that
+	// will be published, while reporting the source name to the operator.
+	if err := validateIPXEBinary(src, out.Name()); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(dst)) //nolint:gosec // TFTP directory for the exclusive rename
+	if err != nil {
+		return err
+	}
+	defer dir.Close() //nolint:errcheck // directory descriptor
+	if err := zefs.RenameNoReplace(dir, filepath.Base(out.Name()), filepath.Base(dst)); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return validateStagedIPXE(dst)
+		}
+		return err
+	}
+	return nil
 }

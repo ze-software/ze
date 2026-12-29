@@ -1,0 +1,27 @@
+# Does the registered remote installer refuse the original iPXE placeholders
+# before copying either file? Only the built command proves that --ipxe-dir
+# reaches staging and the refusal reaches stderr. No kernel or initrd is
+# available to start the servers.
+
+option=needs-linux
+tmpfs=router.img:terminator=END_IMAGE
+synthetic disk image
+END_IMAGE
+
+tmpfs=source/ipxe.pxe:final-newline=false:terminator=END_BIOS
+iPXE BIOS binary placeholder
+END_BIOS
+
+tmpfs=source/ipxe.efi:final-newline=false:terminator=END_UEFI
+iPXE UEFI binary placeholder
+END_UEFI
+
+cmd=foreground:seq=1:exec=ze install remote --interface lo --address 127.0.0.1 --network 127.0.0.0/24 --image router.img --ssh-username admin --ssh-password-stdin --ipxe-dir source --pxe-dir serve:exit=1
+expect=stderr:pattern=source/ipxe\.(pxe|efi)
+expect=stderr:contains=placeholder
+expect=stderr:contains=boot
+expect=stderr:contains=git clone https://github.com/ipxe/ipxe.git
+expect=stderr:contains=make bin/ipxe.pxe
+expect=stderr:contains=make bin-x86_64-efi/ipxe.efi
+expect=file:path=serve/tftp/ipxe.pxe:absent=true
+expect=file:path=serve/tftp/ipxe.efi:absent=true

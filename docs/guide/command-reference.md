@@ -4773,10 +4773,12 @@ ze install local --dry-run           # preview what would be done
 sudo ze install systemd              # write and enable ze.service
 sudo ze install systemd --start      # install, enable, and start
 ze install systemd --dry-run         # print the unit file, no writes
-ze install remote --interface eth0 --network 10.0.0.0/24 \
+sudo ./bin/ze-host install remote --interface eth0 --network 10.0.0.0/24 \
   --image /path/to/gokrazy.img \
-  --ssh-username admin --ssh-password secret
+  --ipxe-dir ./ipxe-boot \
+  --ssh-username admin --ssh-password-stdin
 ```
+<!-- source: internal/plugins/provision/main.go -- parseFlags, Run -->
 
 #### ze install local
 
@@ -4831,14 +4833,22 @@ sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
 | `--network` | Provisioning network CIDR, /8../30 (required) |
 | `--image` | Path to gokrazy disk image (required) |
 | `--ssh-username` | Admin username for installed target (required) |
-| `--ssh-password` | Admin password, bcrypt-hashed before use (required) |
+| `--ssh-password-stdin` | Read one password from standard input (required). Takes no value. Terminal input is hidden. |
+| `--kernel`, `--initrd` | Copy the installer kernel and initrd into the boot directory |
+| `--ipxe-dir` | Directory containing `ipxe.pxe` and `ipxe.efi`. Files already in the TFTP directory take precedence. |
+| `--pxe-dir` | Root of the `boot` and `tftp` directories (default `build/pxe`) |
 | `--address` | Override server IP (default: first IPv4 on interface, or from `--network` if none) |
 | `--reformat` | Answer when the target disk holds other data or an unusable persistent partition: `accept` erases it, `refuse` stops, `ask` prompts on the target's console (default: `refuse`) |
 
-Zero-touch provisioning server. Generates a ze config from CLI flags and
-forks `ze -` to start DHCP+PXE, TFTP, and HTTP servers for PXE-booting
-target machines with a gokrazy image. The DHCP pool range scales with
-subnet size. Requires root on Linux.
+<!-- source: internal/plugins/provision/main.go -- parseFlags, Run, generateConfig -->
+
+On the Linux build host, use `./bin/ze-host` to start DHCP, TFTP and HTTP
+on an isolated network. The example assumes that you already staged the
+kernel and initrd. Supply both [iPXE boot files](ze-install.md#ipxe-boot-files)
+and enter the target password at the prompt (1 to 72 bytes).
+<!-- source: cmd/ze/setup_features_setup.go -- provisioning import -->
+<!-- source: internal/plugins/provision/staging.go -- stageArtifacts, validateStaging -->
+<!-- source: internal/plugins/provision/password.go -- readPassword, readPasswordLine -->
 <!-- source: cmd/ze/install/dispatch.go -- dispatch -->
 <!-- source: internal/plugins/local/cmd_install.go -- cmdInstall -->
 <!-- source: internal/plugins/systemd/ -- unit file -->

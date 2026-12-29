@@ -718,10 +718,12 @@ can remove ONIE. Ze has no installer for a switch that boots ONIE yet.
 
 ## Installing on Real Hardware (End to End)
 
-This bare-metal PXE walkthrough follows the same chain as
-`./le test qemu installer`: build an image, serve it, boot an installer kernel
-and initrd, write the disk, then log in over SSH. The reference sections below
-describe each piece.
+This walkthrough uses the target's firmware to boot iPXE, then loads
+the installer kernel and initrd. The installer writes the image to disk.
+After the target restarts, log in over SSH.
+<!-- source: internal/plugins/provision/main.go -- Run, generateConfig -->
+<!-- source: internal/plugins/imageserver/handler.go -- serveBootIPXE -->
+<!-- source: internal/install/disk/run.go -- runHTTP -->
 
 ### 1. Build the disk image
 
@@ -789,25 +791,35 @@ profile fragment is not an exhaustive list of the drivers in the result.
 
 ### 3. Start the provisioning server
 
-On a ze device on the (isolated) provisioning network:
+Use a Linux host on an isolated provisioning network. Prepare the
+[iPXE boot files](#ipxe-boot-files) in `./ipxe-boot` before you start.
+Set `ZE_IMAGE` to the image path from step 1.
 <!-- source: internal/plugins/provision/main.go -- Run -->
 
 ```bash
+ZE_IMAGE="$HOME/.config/ze/appliances/prod/ze-YYYYMMDD-HHMMSS.img"
 sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 192.168.50.0/24 \
-  --image ~/.config/ze/appliances/prod/ze-<timestamp>.img \
+  --image "$ZE_IMAGE" \
   --kernel build/kernel/Image \
   --initrd build/initrd/initrd.img.gz \
+  --ipxe-dir ./ipxe-boot \
   --ssh-username admin \
-  --ssh-password 'choose-a-strong-one'
+  --ssh-password-stdin
 ```
+<!-- source: internal/plugins/provision/main.go -- parseFlags, Run -->
 
-`--kernel` and `--initrd` copy the installer files to `build/pxe/boot/`.
-Stock iPXE binaries from `third_party/ipxe/` are copied to
-`build/pxe/tftp/` if not already present. If the files are already
-staged from a previous run, omit `--kernel` and `--initrd`.
+Ze copies the kernel and initrd to `build/pxe/boot/`. It copies only missing
+iPXE files to `build/pxe/tftp/`. If all four files are already in place,
+omit `--kernel`, `--initrd` and `--ipxe-dir`.
 <!-- source: internal/plugins/provision/staging.go -- stageArtifacts -->
+
+At the prompt, enter a password for the bootstrap database. Ze hides
+what you type. The image from step 1 already has credentials and keeps
+them. See [SSH credentials](#ssh-credentials).
+<!-- source: internal/plugins/provision/password.go -- readPasswordLine -->
+<!-- source: internal/install/disk/system.go -- injectDB -->
 
 This runs DHCP (with PXE options and iPXE chainloading), TFTP (bootloaders),
 and the HTTP image server on `eth0`. It serves the image at
@@ -856,9 +868,15 @@ seed.
 
 ### 5. Log in and configure
 
+Use the SSH port, username and credentials configured for the appliance.
+Only a target that imported the bootstrap database uses the username
+and password supplied to `install remote`.
+
 ```bash
-ssh admin@<target-ip>      # the password given to --ssh-password
+ssh -p <ssh-port> <username>@<target-ip>
 ```
+<!-- source: internal/appliance/cmd_assemble.go -- assembleZeFS -->
+<!-- source: internal/install/disk/system.go -- injectDB -->
 
 ze's SSH endpoint is the network-OS CLI. Configure with `ze config edit` and
 commit; the committed config replaces the bootstrap config on the next restart.
@@ -1012,16 +1030,23 @@ target machines with a gokrazy image containing ze.
 
 ### Quick Start
 
+This example assumes that the kernel and initrd are in `build/pxe/boot/`.
+Supply the [iPXE boot files](#ipxe-boot-files) in `./ipxe-boot`.
+<!-- source: internal/plugins/provision/staging.go -- stageArtifacts, validateStaging -->
+
 ```bash
 sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 192.168.1.0/24 \
   --image /path/to/gokrazy.img \
+  --ipxe-dir ./ipxe-boot \
   --ssh-username admin \
-  --ssh-password changeme
+  --ssh-password-stdin
 ```
+<!-- source: internal/plugins/provision/main.go -- parseFlags, Run -->
 
-This starts three servers on `eth0`:
+Enter the [bootstrap password](#ssh-credentials) at the prompt. Ze then starts three servers on `eth0`.
+<!-- source: internal/plugins/provision/main.go -- Run, generateConfig -->
 
 | Protocol | Port | Purpose |
 |----------|------|---------|
@@ -1043,12 +1068,14 @@ Use `--address` to override.
 | `--network` | Yes | | Provisioning subnet CIDR (/8 to /30) |
 | `--image` | Yes | | Path to gokrazy disk image file |
 | `--ssh-username` | Yes | | Admin username for the installed target |
-| `--ssh-password` | Yes | | Admin password (bcrypt-hashed before embedding) |
+| `--ssh-password-stdin` | Yes | | Read the bootstrap password from standard input. The flag takes no value. |
 | `--address` | No | First IPv4 on interface (or from `--network` if none) | Server IP override |
 | `--kernel` | No | | Path to installer kernel (copied to boot directory) |
 | `--initrd` | No | | Path to installer initrd (copied to boot directory) |
+| `--ipxe-dir` | No | See [iPXE boot files](#ipxe-boot-files) | Source directory for missing `ipxe.pxe` and `ipxe.efi` files |
 | `--reformat` | No | `refuse` | Answer when the target disk holds other data or an unusable `/perm`: `accept` erases it, `refuse` stops, `ask` prompts on the target's console |
 | `--pxe-dir` | No | `build/pxe` | PXE serve root: boot files under `<dir>/boot`, TFTP under `<dir>/tftp` |
+<!-- source: internal/plugins/provision/main.go -- parseFlags, validateFlags, Run -->
 
 ### DHCP Pool
 
@@ -1098,22 +1125,67 @@ for operator customization; omitting `ze.reformat` reads as `refuse`.
 <!-- source: internal/plugins/imageserver/handler.go -- serveBootIPXE -->
 <!-- source: internal/plugins/imageserver/yang/ze-image-server-conf.yang -- leaf reformat -->
 
-Bootfiles are served from `build/pxe/tftp/` via TFTP.
-The installer kernel and initrd are served from `build/pxe/boot/`
-via HTTP. Stock iPXE binaries are bundled in `third_party/ipxe/` and
-staged automatically by `./bin/ze-host install remote`.
+### iPXE boot files
 
-The default `--pxe-dir build/pxe` is relative to the working directory. Run
-`./bin/ze-host install remote` from the repository root, or pass an absolute
-`--pxe-dir`. The command stages bundled iPXE files and the explicit
-`--kernel` and `--initrd` artifacts under that root.
+Supply both `ipxe.pxe` for BIOS and `ipxe.efi` for UEFI. The files in
+`third_party/ipxe/` are text placeholders. To build both files for x86
+from the Ze checkout, start in the repository root.
+<!-- source: third_party/ipxe/README.md -- Building from Source -->
+
+```bash
+git clone https://github.com/ipxe/ipxe.git
+make -C ipxe/src bin/ipxe.pxe bin-x86_64-efi/ipxe.efi
+mkdir -p ipxe-boot
+cp ipxe/src/bin/ipxe.pxe ipxe/src/bin-x86_64-efi/ipxe.efi ipxe-boot/
+```
+<!-- source: internal/plugins/provision/staging.go -- ipxeBuild -->
+
+Use `--ipxe-dir ./ipxe-boot` to supply the files. If you omit this option,
+Ze looks for `third_party/ipxe/` one level above the directory that contains
+the executable. Ze does not download boot files.
+<!-- source: internal/plugins/provision/staging.go -- locateIPXEDir, stageArtifacts -->
+
+By default, Ze serves iPXE from `build/pxe/tftp/` and the kernel and initrd
+from `build/pxe/boot/`. These paths start at the working directory.
+Use `--pxe-dir` to change the root of both directories.
+<!-- source: internal/plugins/provision/staging.go -- pxeDirs, defaultPXEDir -->
+
+**Files already in the TFTP directory take precedence.** If Ze reports a
+placeholder there, replace that file or choose a new `--pxe-dir`.
+Changing `--ipxe-dir` alone leaves the placeholder in place. A symbolic
+link in the TFTP directory must point to a file inside that directory.
+<!-- source: internal/plugins/provision/staging.go -- stageArtifacts, validateStagedIPXE -->
+
+Ze checks the size and format of both files before it starts the servers.
+Only a boot on the target confirms that its firmware accepts the files.
+<!-- source: internal/plugins/provision/staging.go -- validateStaging, validateIPXEBinary -->
 
 ### SSH Credentials
 
-The `--ssh-password` is bcrypt-hashed (cost 10) before being embedded
-in the generated config as `ssh-password-hash`. The plaintext password
-is never written to disk or config. It is visible in the process listing
-(`ps aux`) while `./bin/ze-host install remote` is running.
+The password applies when the installer downloads the bootstrap database.
+If the target already has a live store or the image contains a seed database,
+the installer keeps those credentials. The command still requires a password
+for the bootstrap database that it serves.
+<!-- source: internal/install/disk/system.go -- injectDB, bakedSeedPresent -->
+<!-- source: internal/plugins/provision/main.go -- validateFlags, Run -->
+
+Use `--ssh-password-stdin` without a value. At a terminal, Ze prompts
+for the target password and hides the input. For automation, pipe one line
+from a secret manager or redirect a protected file into the command.
+Keep that file outside the image, boot and TFTP directories.
+<!-- source: internal/plugins/provision/password.go -- readPasswordLine -->
+<!-- source: internal/plugins/provision/main.go -- generateConfig -->
+
+Use 1 to 72 bytes without a NUL byte. Ze preserves spaces and reads only
+the first line. The line can end with LF, CRLF or the end of the file.
+<!-- source: internal/plugins/provision/password.go -- readPassword, readPasswordLine -->
+
+Ze refuses the old `--ssh-password` option. It passes only the bcrypt hash
+of the password to the server through a pipe. The installation database
+uses that hash for SSH and the local administrator.
+<!-- source: internal/plugins/provision/main.go -- parseFlags, Run, generateConfig, forkAndServe -->
+<!-- source: internal/plugins/provision/password.go -- hashPassword -->
+<!-- source: internal/plugins/imageserver/handler.go -- buildZefsDB -->
 
 ### Generated Config
 
@@ -1221,8 +1293,9 @@ the latest image installed.
 - Disk image at the path specified by `--image`
 - Installer kernel and initrd: pass `--kernel` and `--initrd` on first run,
   or pre-stage files in `build/pxe/boot/`
-- iPXE binaries: bundled in `third_party/ipxe/`, auto-staged to
-  `build/pxe/tftp/` if not present
+- Both [iPXE boot files](#ipxe-boot-files) in the TFTP directory or a
+  source directory selected with `--ipxe-dir`
+<!-- source: internal/plugins/provision/staging.go -- stageArtifacts, validateStaging -->
 
 ### Shutdown
 

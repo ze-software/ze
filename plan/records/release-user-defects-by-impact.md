@@ -21,7 +21,7 @@ Excludes non-runtime release work: 3 parent umbrellas (`spec-bgp-one-off-defects
 | ---: | --- | --- | --- | --- |
 | 1 | `spec-privilege-drop-keeps-capabilities` | P1 | closed | Starting Ze as root with `ze.user` drops every Linux capability, breaking all privileged routing and interface features. |
 | 2 | [spec-pki-certificate-issuance-rfc5280](../release/fixes/spec-pki-certificate-issuance-rfc5280.md) | P1 | skeleton | Self-signed web and local CA certificates violate RFC 5280 requirements and can be rejected by strict TLS clients. |
-| 3 | [spec-daemon-runtime-one-off-defects-6-provision-ipxe](../release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md) | P1 | design | `ze install remote` stages 28-byte placeholder iPXE files into TFTP so remote PXE boot fails. |
+| 3 | `spec-daemon-runtime-one-off-defects-6-provision-ipxe` | P1 | closed | `ze install remote` staged 28-byte iPXE placeholders that kept the target from booting and required its password on the command line. |
 | 4 | `spec-ze-loads-kernel-modules-on-vendor-kernels` | P2 | closed | On Debian, Ubuntu, Rocky, and Fedora kernels, features whose kernel module is not preloaded fail instead of auto-loading. |
 | 5 | `spec-config-restore-filter-inputs` | P1 | closed | Restoring a saved configuration can silently change which BGP routes are accepted and which firewall addresses match. |
 | 6 | [spec-daemon-runtime-one-off-defects-2-config-plugin-map](../release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md) | P1 | design | Multi-entry keyed config lists without an explicit order key silently load zero peers. |

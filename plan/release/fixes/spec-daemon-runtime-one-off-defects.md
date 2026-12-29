@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -36,7 +36,7 @@ Set: this file is the umbrella of `spec-daemon-runtime-one-off-defects-<N>-<name
 | 3 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md` | Preserves non-nil `*plugin.Response` beside `dispatchErr` in `dispatchCommandPeerResponse`, adds a recovered goroutine starter to `pkg/plugin/sdk` and guards remaining raw plugin goroutines, exposes `Completable` in `commandRows` and adds a dedicated `complete-command` callback RPC, and deletes test-only `ipc.Authenticate` and `authenticateWithName` | plugin-infra | design |
 | 4 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md` | Honors dormant `mcp` block settings under `ze.mcp.enabled` gated by per-listener exposure checks without exiting `ze start`, stops stripping `\r` in `managed` `readLine`, queues SIGHUP behind `storage.ErrCandidateExists` and fixes the `-race` wakeup, and gates managed `ServesClient` data RPC readiness at boot | hub-engine | design |
 | 5 | Child 5 (`spec-daemon-runtime-one-off-defects-5-api-surfaces`, `c902afa801`) | Canonical ordering in `collectPaths`, `buildParamMeta`, `groupCommands`, `sortActions`, and `addYANGParams` stabilizes `tools/list` bytes; `:ready=MCP server listening on` closes the `mcp-header-mismatch-rejected.ci` readiness race; all seven `test/plugin` LG/BMP/RIB tests verified green | api-surfaces | closed |
-| 6 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md` | Refuses to stage the 28-byte ASCII iPXE placeholders in `internal/plugins/provision/staging.go` with an actionable `opererr.Error` naming the placeholder file and fetch instructions | system-plugins | design |
+| 6 | [Remote installation](../../../docs/architecture/provisioning/pxe-staging.md) | Refuse iPXE placeholders before copying or serving them. Read the administrator password from standard input. | system-plugins | implemented and verified |
 | 7 | Child 7, approved design `8bf2ae6d61` | Seven mock and eight CLI parsers now return through the stderr drain. `TestHarnessFlagHandlersReturn` verifies all fifteen, and `TestMockHelpAtProcessExit` verifies the native PeeringDB output. | le-tooling | implemented and verified |
 
 Every child also names `ai/doors/system.md`. Child 7's design is preserved at `8bf2ae6d61`, and its measured stderr baseline is recorded in `docs/architecture/testing/runner-architecture.md`, under Facts.
@@ -70,7 +70,7 @@ All 46 original rows of `## Owned journal rows` re-verified against HEAD on 2026
 | 19 | `nil-nil-return` | 2026-09-08 | `handshakeAt` | Retired (already fixed at HEAD: `7889671486`) | open |
 | 20 | `output-lost-to-an-exit-past-the-flush` | 2026-09-06 | Mock and test command help | Child 7 | fixed |
 | 21 | `output-not-byte-stable` | 2026-08-10 | mcp tools list | Child 5 | open |
-| 22 | `placeholder-shipped-as-the-real-artifact` | 2026-08-28 | `tools/ipxe-binaries/ipxe.efi` | Child 6 | open |
+| 22 | `placeholder-shipped-as-the-real-artifact` | 2026-08-28 | `tools/ipxe-binaries/ipxe.efi` | Child 6 | fixed |
 | 23 | `pointer-shared-across-the-names-it-indexes` | 2026-09-02 | storage active pointer | Retired (already fixed at HEAD: `ba67a8b89c`) | open |
 | 24 | `queued-request-waits-for-an-unrelated-trigger` | 2026-09-26 | `TestSIGHUPQueuedBehindTransactionRunsWhenItEnds` | Child 4 | open |
 | 25 | `silent-fall-through` | 2026-08-12 | hub reload guard, functional | Retired (already fixed at HEAD: `81447e1c4c`, `0a836dce95`) | open |
@@ -310,12 +310,11 @@ Held here solely until umbrella closure flips their `plan/journal/` markers from
 
 ## Work Not Done
 
-Children 1 through 4 and 6 carry the remaining implementation work:
+Children 1 through 4 carry the remaining implementation work.
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-1-core.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md`
 
 ## Review Gate
 

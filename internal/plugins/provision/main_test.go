@@ -96,7 +96,7 @@ func TestHasEnvKeyNormalization(t *testing.T) {
 func TestReformatFlagReachesTheGeneratedConfig(t *testing.T) {
 	base := []string{
 		"--interface", "eth0", "--network", "192.0.2.0/24", "--image", "/images/ze.img",
-		"--ssh-username", "admin", "--ssh-password", "secret",
+		"--ssh-username", "admin", "--ssh-password-stdin",
 	}
 	for _, tc := range []struct {
 		name string

@@ -11,7 +11,7 @@
 # well, before it configures an address or starts a server. The two stderr lines
 # are the proof.
 
-cmd=foreground:seq=1:exec=ze install remote --interface lo0 --network 10.0.0.0/24 --image /dev/null --ssh-username admin --ssh-password secret --reformat maybe
+cmd=foreground:seq=1:exec=ze install remote --interface lo0 --network 10.0.0.0/24 --image /dev/null --ssh-username admin --ssh-password-stdin --reformat maybe
 expect=exit:code=1
 expect=stderr:contains=--reformat
 expect=stderr:contains="maybe": expected accept, refuse, or ask

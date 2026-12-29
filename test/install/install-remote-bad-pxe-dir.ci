@@ -6,7 +6,7 @@
 # '{' is rejected by safeConfigValue and survives the exec tokenizer (which splits
 # on whitespace), so it exercises the path without needing a space in the arg.
 
-cmd=foreground:seq=1:exec=ze install remote --interface lo0 --network 10.0.0.0/24 --image /dev/null --ssh-username admin --ssh-password secret --pxe-dir /bad{dir}
+cmd=foreground:seq=1:exec=ze install remote --interface lo0 --network 10.0.0.0/24 --image /dev/null --ssh-username admin --ssh-password-stdin --pxe-dir /bad{dir}
 expect=exit:code=1
 expect=stderr:contains=--pxe-dir
 expect=stderr:contains=resolves

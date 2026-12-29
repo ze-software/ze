@@ -941,15 +941,28 @@ artifact:
 ./bin/ze-host appliance iso prod
 
 # Provision the resulting image over the network when needed.
+# Supply the two iPXE boot files in ./ipxe-boot.
 # A target disk that holds other data is refused; --reformat accept erases it.
 ZE_IMAGE='/absolute/path/from-image-ready/ze-YYYYMMDD-HHMMSS.img'
 sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 10.0.0.0/24 \
   --image "$ZE_IMAGE" \
+  --kernel build/kernel/Image \
+  --initrd build/initrd/initrd.img.gz \
+  --ipxe-dir ./ipxe-boot \
   --ssh-username admin \
-  --ssh-password 'choose-a-strong-one'
+  --ssh-password-stdin
 ```
+<!-- source: internal/plugins/provision/main.go -- parseFlags, Run -->
+
+Prepare the [iPXE boot files](ze-install.md#ipxe-boot-files) before you start
+the provisioning server. Enter the [bootstrap password](ze-install.md#ssh-credentials)
+at the prompt. For automation, supply one line on standard input.
+An image with its own seed database keeps its credentials.
+<!-- source: internal/plugins/provision/staging.go -- stageArtifacts, validateStaging -->
+<!-- source: internal/plugins/provision/password.go -- readPasswordLine -->
+<!-- source: internal/install/disk/system.go -- injectDB -->
 
 The `kernel` and `initrd` commands first check the XDG cache. If
 `ze.appliance.kernel.url` or `ze.appliance.initrd.url` is set, the matching

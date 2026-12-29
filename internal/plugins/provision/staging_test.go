@@ -30,10 +30,10 @@ func TestProvisionStaging(t *testing.T) {
 	bd := filepath.Join(stageDir, "boot")
 
 	ipxeDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(ipxeDir, "ipxe.pxe"), []byte("BIOS"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(ipxeDir, "ipxe.pxe"), testIPXEImage("ipxe.pxe"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(ipxeDir, "ipxe.efi"), []byte("UEFI"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(ipxeDir, "ipxe.efi"), testIPXEImage("ipxe.efi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -54,8 +54,8 @@ func TestProvisionStaging(t *testing.T) {
 	}{
 		{filepath.Join(bd, "vmlinuz"), "KERNEL"},
 		{filepath.Join(bd, "initrd.img.gz"), "INITRD"},
-		{filepath.Join(td, "ipxe.pxe"), "BIOS"},
-		{filepath.Join(td, "ipxe.efi"), "UEFI"},
+		{filepath.Join(td, "ipxe.pxe"), string(testIPXEImage("ipxe.pxe"))},
+		{filepath.Join(td, "ipxe.efi"), string(testIPXEImage("ipxe.efi"))},
 	}
 	for _, c := range checks {
 		data, err := os.ReadFile(c.path)
@@ -139,7 +139,7 @@ func TestProvisionPreStaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"ipxe.pxe", "ipxe.efi"} {
-		if err := os.WriteFile(filepath.Join(td, name), []byte("bin"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(td, name), testIPXEImage(name), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -317,7 +317,7 @@ func TestValidateFlagsPXEDir(t *testing.T) {
 	// config and must be rejected. Other flags are left invalid on purpose; we
 	// only assert the pxe-dir error is among those reported.
 	found := false
-	for _, e := range validateFlags("", "", "", "", "", "/has space/pxe") {
+	for _, e := range validateFlags("", "", "", "", false, "/has space/pxe") {
 		msg := e.Error()
 		if strings.Contains(msg, "--pxe-dir") {
 			found = true
@@ -334,7 +334,7 @@ func TestValidateFlagsPXEDir(t *testing.T) {
 	}
 
 	// A clean root produces no pxe-dir error.
-	for _, e := range validateFlags("", "", "", "", "", "build/pxe") {
+	for _, e := range validateFlags("", "", "", "", false, "build/pxe") {
 		if strings.Contains(e.Error(), "--pxe-dir") {
 			t.Errorf("unexpected --pxe-dir error for a clean root: %v", e)
 		}

@@ -1,11 +1,20 @@
 # Test: ze install remote -h — remote subcommand help
 # spec-install-4 AC-9: remote help shows required and optional flags.
 
-cmd=foreground:seq=1:exec=ze install remote -h
-expect=exit:code=0
+cmd=foreground:seq=1:exec=ze install remote -h:exit=0
 expect=stderr:contains=--interface
 expect=stderr:contains=--network
 expect=stderr:contains=--image
 expect=stderr:contains=--ssh-username
-expect=stderr:contains=--ssh-password
+expect=stderr:contains=--ssh-password-stdin
 expect=stderr:contains=--address
+expect=stderr:contains=--ipxe-dir
+expect=stderr:contains=ze install remote
+reject=stderr:pattern=--ssh-password([=[:space:]]|$)
+reject=stderr:contains=ze provision
+
+cmd=foreground:seq=2:exec=ze install remote --help:exit=0
+expect=stderr:contains=ze install remote
+expect=stderr:contains=--ssh-password-stdin
+expect=stderr:contains=--ipxe-dir
+reject=stderr:contains=ze provision
