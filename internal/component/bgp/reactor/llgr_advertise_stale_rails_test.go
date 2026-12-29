@@ -16,11 +16,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// TestAdvertiseLLGRStaleOnEveryRail checks that every rail that runs an export
-// chain tells its filters the destination's configured name and group, the two
-// facts bgp-gr's llgr-egress finds a peer's advertise-llgr-stale by. A member of
-// a listen range has no configuration of its own, so its group is all the filter
-// can find it by.
+// TestAdvertiseLLGRStaleOnEveryRail checks that the live forward, the route
+// server, the stale readvertise and the policy dry run tell the filters of an
+// export chain the destination's configured name and group, the two facts
+// bgp-gr's llgr-egress finds a peer's advertise-llgr-stale by. A member of a
+// listen range has no configuration of its own, so its group is all the filter
+// can find it by. Despite its name, the test does not drive the stored-route
+// relay, the replay of a held advertisement or the recovery election.
 //
 // Method: one plugin member that declares both facts, and the fields each rail
 // sent it.

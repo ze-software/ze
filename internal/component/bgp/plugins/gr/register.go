@@ -103,6 +103,10 @@ func init() {
 	policyview.MustRegisterMetadata(fieldStale, policyview.MetadataOctet)
 	resolveLLGRReaders()
 
+	// The engine ends the long-lived period of the families a commit takes off
+	// this list (onRetentionEnded).
+	retention.MustRegisterSetting(llgrRetention)
+
 	// RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when
 	// the route is further advertised."
 	var llgrStaleWire [4]byte

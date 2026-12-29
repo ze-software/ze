@@ -259,6 +259,55 @@ func (m *grStateManager) endCycle(peer grPeer) (grSource, bool) {
 	return state.source, true
 }
 
+// endedPeriod is what endLongLived did to a peer's retained cycle.
+type endedPeriod struct {
+	source grSource
+	// families are those whose long-lived period had begun.
+	families []family.Family
+	// entering is true while a timer callback of the peer still sends its commands,
+	// so a route of families can be at stale level 1 yet.
+	entering bool
+	// complete is true when the cycle held no other family, and is gone.
+	complete bool
+}
+
+// endLongLived ends the long-lived period of families for peer. A family still in
+// its Restart Time keeps it, and its routes go when that time ends: the period that
+// would follow is no longer configured. It answers false when peer has no cycle.
+// Safe for concurrent use.
+//
+// RFC 9494 Section 5: "They MUST require affirmative configuration per AFI/SAFI in
+// order to enable them."
+func (m *grStateManager) endLongLived(peer grPeer, families []family.Family) (endedPeriod, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state, held := m.peers[peer.owner]
+	if !held {
+		return endedPeriod{}, false
+	}
+	ended := endedPeriod{source: state.source, entering: m.expiring[peer.owner] != nil}
+	state.llgrCap = state.llgrCap.without(families)
+	for _, fam := range families {
+		timer, active := state.llgrFamilies[fam]
+		if !active {
+			continue
+		}
+		timer.Stop()
+		delete(state.llgrFamilies, fam)
+		delete(state.staleFamilies, fam)
+		ended.families = append(ended.families, fam)
+	}
+	state.inLLGR = len(state.llgrFamilies) > 0
+	if len(ended.families) == 0 {
+		return ended, true
+	}
+	if len(state.staleFamilies) == 0 && len(state.llstExpiredDuringSync) == 0 {
+		m.clearPeerLocked(peer)
+		ended.complete = true
+	}
+	return ended, true
+}
+
 // retainedFamilies answers the families whose routes are retained for
 // source now, sorted so a verdict renders the same for the same state. No
 // peer state answers none: the peer is in neither GR nor LLGR.

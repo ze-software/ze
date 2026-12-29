@@ -3691,8 +3691,8 @@ func (a *reactorAPIAdapter) sendStaleWithdrawal(ctx context.Context, target anno
 		// so fail closed and spare every held route.
 		return false, nil
 	}
-	// Non-LLGR eBGP peer, or a policy that rejects what the peer already holds:
-	// send a withdrawal for the same NLRIs.
+	// A peer without LLGR, external or internal, or a policy that rejects what
+	// the peer already holds: send a withdrawal for the same NLRIs.
 	wdAttr := getBuildBuf()
 	wdNlri := getBuildBuf()
 	defer putBuildBuf(wdAttr)

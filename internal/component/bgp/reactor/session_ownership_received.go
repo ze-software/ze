@@ -19,8 +19,8 @@ type fwdRelayKind uint8
 const (
 	// fwdRelayNone: the item forwards a received UPDATE, not a stored route.
 	fwdRelayNone fwdRelayKind = iota
-	// fwdRelayStored: a process, a refresh, a peer-up replay or an interface
-	// flip asked for the stored route to be sent. It is always written.
+	// fwdRelayStored: a process, a refresh or a peer-up replay asked for the
+	// stored route to be sent. It is always written.
 	fwdRelayStored
 	// fwdRelayValidation: a process relays the stored route because its import
 	// validation changed (rpc.StoredRoute.ValidationChange).
@@ -28,6 +28,10 @@ const (
 	// fwdRelayPolicyReload: an export policy change offers the stored route
 	// again. Only what the new policy changed is owed to the peer.
 	fwdRelayPolicyReload
+	// fwdRelayReadvertise: an interface or neighbor change offers every stored
+	// route of a family again. It is always written, and a route of an ended
+	// source opens no election (adjOutWrite.offersRetained).
+	fwdRelayReadvertise
 )
 
 // receivedDigester keeps the hash state and the fixed-byte scratch of
@@ -87,7 +91,7 @@ func (w *adjOutWrite) comparesReceived(entry *adjRIBOutRoute) bool {
 			return entry.initialRelay && !item.initialUpdate
 		case fwdRelayPolicyReload:
 			return true
-		case fwdRelayStored:
+		case fwdRelayStored, fwdRelayReadvertise:
 			return false
 		}
 		return false

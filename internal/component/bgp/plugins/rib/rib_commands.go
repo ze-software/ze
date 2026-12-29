@@ -1412,6 +1412,9 @@ func (r *RIBManager) markStaleCommand(args []string) (string, any, error) {
 			entry.StaleLevel = staleLevel
 			return true, false
 		})
+		// A route export policy withholds has no sent copy, and its restore owes
+		// the same level.
+		r.markPendingOwnerStaleLocked(owner, selected, staleLevel)
 
 		// Cancel existing expiry timer if consecutive restart.
 		r.stopGRExpiryLocked(r.grState[owner])
@@ -1440,10 +1443,12 @@ func (r *RIBManager) markStaleCommand(args []string) (string, any, error) {
 	return statusDone, map[string]any{"marked": marked}, nil
 }
 
-// purgeStaleCommand handles "request bgp rib purge-stale <peer> [family]".
-// Deletes only stale routes, optionally for a specific family.
+// purgeStaleCommand handles "request bgp rib purge-stale <peer> [family [level]]".
+// Deletes only stale routes, optionally for a specific family, and optionally only
+// those at a stale level or above it.
 // RFC 4724 Section 4.2: purge stale routes on EOR receipt or timer expiry.
-// Args: [0]=peer address, [1]=optional family (e.g., "ipv4/unicast").
+// Args: [0]=peer address, [1]=optional family (e.g., "ipv4/unicast"),
+// [2]=optional lowest stale level to purge.
 func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 	if len(args) < 1 {
 		return statusError, "", errPurgeStaleRequiresPeer
@@ -1466,6 +1471,19 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 			return statusError, "", fmt.Errorf("purge-stale: unknown family %q", familyFilter)
 		}
 		filtered = fam
+	}
+	// The engine names a level when only the retention at that level is over: a
+	// route below it is still in its ordinary restart time.
+	lowest := storage.StaleLevelFresh + 1
+	if len(args) >= 3 {
+		level, levelErr := strconv.ParseUint(args[2], 10, 8)
+		if levelErr != nil {
+			return statusError, "", fmt.Errorf("purge-stale: invalid stale level %q: %w", args[2], levelErr)
+		}
+		if level == 0 {
+			return statusError, "", errStaleLevelMustBe00
+		}
+		lowest = uint8(level)
 	}
 
 	// Capture old selected destinations before input removal can erase an
@@ -1505,7 +1523,7 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 			}
 			for _, fam := range families {
 				purged += peerRIB.RemoveFamilyMatching(fam, func(entry storage.RouteEntry) bool {
-					return entry.StaleLevel > storage.StaleLevelFresh
+					return entry.StaleLevel >= lowest
 				}, func(raw []byte, message uint64, addPath bool) {
 					affected = append(affected, staleNLRI{fam: fam, nlri: raw, addPath: addPath})
 					removed.add(fam, raw, addPath, message)

@@ -1102,19 +1102,22 @@ func (w *adjOutWrite) oweAnnouncement(fam family.Family, key adjOutKey, entry *a
 	return true
 }
 
-// offersRetained reports whether this write is a policy reload's offer of a
-// route whose source session ended and which the replaying process retains
-// (relayPolicyReloadBound). A recovery election ranks routes of live sessions
-// only (unsendableSurvivor), so owing such an offer to it would lose the route.
-// leavesRetained decides instead.
+// offersRetained reports whether this write is the offer, by a policy reload or
+// an interface re-advertisement, of a route whose source session ended and which
+// the replaying process retains (relayRetainedRun). A recovery election ranks
+// routes of live sessions only (unsendableSurvivor), so owing such an offer to
+// it would lose the route. leavesRetained decides instead.
 func (w *adjOutWrite) offersRetained(owner adjOutPath) bool {
-	if w.session.sentForward.relay != fwdRelayPolicyReload {
+	switch w.session.sentForward.relay {
+	case fwdRelayPolicyReload, fwdRelayReadvertise:
+		return !forwardSourceCurrent(owner.source, owner.generation)
+	case fwdRelayNone, fwdRelayStored, fwdRelayValidation:
 		return false
 	}
-	return !forwardSourceCurrent(owner.source, owner.generation)
+	return false
 }
 
-// leavesRetained reports whether a retained route a policy reload offers is
+// leavesRetained reports whether a retained route such a pass offers is
 // left unsent because the key has another holder: an owed record, whose election
 // answers it, another source's route, or a route of the same source's newer
 // session. With none of them no other candidate is on its way, or its own offer

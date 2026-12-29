@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
+	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -58,6 +59,12 @@ const (
 // llgrConfig is the config condition both insertions share: the per-family
 // list whose presence makes Ze advertise the LLGR Capability (code 71) to the peer.
 var llgrConfig = []string{"session", "capability", grConfigName, grLongLivedNode, grFamilyNode}
+
+// llgrRetention is the setting that permits a long-lived period. A commit that
+// takes a family off its list takes the LLGR Capability of that family away too,
+// and with the last one of an instance the egress procedure below, so the stale
+// routes of that family cannot stay.
+var llgrRetention = retention.Setting{Config: llgrConfig, StaleLevel: llgrStaleLevel}
 
 // grFilterDecls declares the two procedures. It has two readers and MUST
 // stay one function: register.go puts it on registry.Registration.Filters

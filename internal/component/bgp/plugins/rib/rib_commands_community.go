@@ -58,8 +58,9 @@ func registerCommunityCommands() {
 
 // attachCommunityCommand handles "request bgp rib attach-community <peer> <family> <community-hex>".
 // Attaches a 4-byte community to all stale routes for the specified peer and
-// family, and to the sent copies of those routes. LLGR_STALE also raises their
-// StaleLevel to DepreferenceThreshold (isLLGRStaleCommunity); any other
+// family, to the sent copies of those routes, and to the routes export policy
+// withholds from a neighbor (the pending desired store). LLGR_STALE also raises
+// their StaleLevel to DepreferenceThreshold (isLLGRStaleCommunity); any other
 // community leaves the level as mark-stale wrote it. A route or sent copy that
 // cannot take the community is counted, the rest are still decorated, and the
 // answer is then communityAttachIncomplete, never done.
@@ -122,6 +123,7 @@ func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) 
 			affected = append(affected, affectedNLRI{nlri: cp, addPath: ap})
 		})
 		missed.sent += r.attachSentSourceCommunityLocked(owner, fam, commBytes)
+		missed.sent += r.attachPendingOwnerCommunityLocked(owner, fam, commBytes, leastPreferred)
 	}
 
 	r.peerMu.Unlock()

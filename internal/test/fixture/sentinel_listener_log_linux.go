@@ -57,7 +57,7 @@ func (o *sentinelListenerLog) Write(data []byte) (int, error) {
 // markSentinel sets the flag of each sentinel a BGP reactor line names.
 // MUST be called with o.mu held.
 func (o *sentinelListenerLog) markSentinel(line []byte, seen *[2]bool) {
-	if !bytes.Contains(line, []byte("subsystem=bgp.reactor ")) {
+	if !bytes.Contains(line, []byte("subsystem=bgp ")) {
 		return
 	}
 	for index, sentinel := range o.sentinels {

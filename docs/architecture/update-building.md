@@ -1132,14 +1132,15 @@ writes are compared, and every other one sends:
 
 A refresh, an interface or neighbor flip, a peer-up replay and a relay a process
 asks for (`relay-stored-route`) with no mark are always written. The reload mark
-lives in the engine and no plugin request can set it. Only `validation-change`
+and the flip's own mark (`relayReplay.readvertise`) live in the engine and no
+plugin request can set them. Only `validation-change`
 comes from a plugin. A slot a selecting process holds is compared only with that
 process's own writes and with a recovery decision: a live forward or a relay
 takes it over by a write, so the selection cannot withdraw the route later. A
 repeat from another received UPDATE with the same bytes is still sent.
 <!-- source: internal/component/bgp/reactor/session_ownership_received.go -- comparesReceived, holdsReceived, holdsRecovered, readReceivedDigest -->
 <!-- source: internal/component/bgp/reactor/session_ownership_walk.go -- recordNLRI -->
-<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- relayPolicyReload, relayReplay -->
+<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- relayLiveRun, relayReplay -->
 <!-- test: internal/component/bgp/reactor/rfc4271_received_duplicate_test.go TestPolicyReloadRelaySendsOnlyChangedRoutes -->
 <!-- test: internal/component/bgp/reactor/received_duplicate_rails_test.go TestValidationRelayAfterInitialRelay, TestReloadRelayTakesOverSelectedSlot, TestRecoveryDecisionKeepsSelectedSlot -->
 

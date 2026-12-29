@@ -63,9 +63,9 @@ func TestRetainedPurgeRefusalPrintsOneFix(t *testing.T) {
 		then    bool // the fix repairs bgp-rib, and the purge is run after it
 	}{
 		{"stopped bgp-rib", native, "ze request plugin restart bgp-rib", true, true},
-		{"answer text", retainedPurgeRefusal("192.0.2.1", errors.New(asText.Error()), purge), "ze request plugin restart bgp-rib", false, true},
-		{"deadline text", retainedPurgeRefusal("192.0.2.1", errors.New(deadline.Error()), purge), "ze show system subsystem list", false, true},
-		{"plain failure", retainedPurgeRefusal("192.0.2.1", errors.New("the purge returned no answer"), purge), purge, false, false},
+		{"answer text", retainedPurgeRefusal(retainedPurge{address: "192.0.2.1"}, errors.New(asText.Error()), purge), "ze request plugin restart bgp-rib", false, true},
+		{"deadline text", retainedPurgeRefusal(retainedPurge{address: "192.0.2.1"}, errors.New(deadline.Error()), purge), "ze show system subsystem list", false, true},
+		{"plain failure", retainedPurgeRefusal(retainedPurge{address: "192.0.2.1"}, errors.New("the purge returned no answer"), purge), purge, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			text := tc.refusal.Error()
@@ -99,7 +99,7 @@ func TestRetainedPurgeRefusalCarriesOneFix(t *testing.T) {
 		{"answer text, after a refused end", &retentionEndError{announced: errors.New(native.Error())}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			text := retainedPurgeRefusal("192.0.2.1", tc.cause, exampleShowErrors).Error()
+			text := retainedPurgeRefusal(retainedPurge{address: "192.0.2.1"}, tc.cause, exampleShowErrors).Error()
 			require.Equal(t, 1, strings.Count(text, "fix: "), text)
 			require.True(t, strings.HasSuffix(text, "\nfix: ze request quiesce"), text)
 			for _, kept := range []string{"the retention did not end for 192.0.2.7", "its routes can be replayed",

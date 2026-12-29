@@ -51,13 +51,15 @@ func TestLLGREgressFilter_NonStale(t *testing.T) {
 	assert.Equal(t, 0, mods.Len(), "no mods for non-stale route")
 }
 
-// TestLLGREgressFilter_NoLLGRActive verifies atomic fast path when no peers are in LLGR.
+// TestLLGREgressFilter_StaleDepreferencesRegardlessOfActiveCount checks that a
+// route at stale level 2 is depreferenced toward an internal neighbor without
+// LLGR that has advertise-llgr-stale enable, although no peer is restarting.
 //
-// VALIDATES: AC-7: egress filter returns immediately when no peers in LLGR (zero overhead).
-// PREVENTS: Unnecessary map lookups and metadata checks on normal traffic.
-// TestLLGREgressFilter_StaleDepreferencesRegardlessOfActiveCount is the
-// regression guard for a real RFC 9494 Section 4.5.3 violation that this test
-// used to ENCODE as correct. That old test (TestLLGREgressFilter_NoLLGRActive)
+// VALIDATES: RFC 9494 Section 4.6: the route's stale level alone decides.
+// PREVENTS: a fast path keyed on restarting peers sending the route unmodified.
+//
+// It is the regression guard for a real violation that an older test used to
+// ENCODE as correct. That old test (TestLLGREgressFilter_NoLLGRActive, deleted)
 // asserted no modifications whenever the peer-restart counter was zero. Its dest
 // was eBGP (PeerAS 65001, LocalAS 65000), so its assertions were doubly weak: on
 // an eBGP dest the correct outcome is a withdraw, which also leaves mods.Len()==0,

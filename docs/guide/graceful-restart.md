@@ -423,10 +423,16 @@ their own timers, because the session is not re-established.
 
 ### When the engine ends a retention
 
-Two changes end a retention before End-of-RIB or a timer does: a peer of another
-AS connects from the address of a dynamic group member, or a commit removes the
-last import policy that accepts the peer's routes while the peer is down. Both
-run the same steps, in this order:
+Three changes end a retention before End-of-RIB or a timer does:
+
+- a peer of another AS connects from the address of a dynamic group member
+- a commit removes the last import policy that accepts the peer's routes while the
+  peer is down
+- a commit removes a family from `long-lived`, or removes `long-lived`, while the
+  routes of that family are in their long-lived period
+
+The first two run these steps, in this order. The third runs them for its families
+alone ("Removing `long-lived` while routes are retained", below):
 
 1. The engine emits `bgp-gr/retention-ended`, which carries the original
    `peer-owner` (a decimal string) and the `peer-address`, and waits until every
@@ -451,6 +457,42 @@ apply an earlier event, the refusal names `ze request plugin restart` with its
 endpoint name, because only a restart clears that failure. A `bus` filter that
 stops the `bgp-gr` endpoint from receiving this event leaves the copies of those
 other plugins in place until End-of-RIB or the restart timer.
+
+#### Removing `long-lived` while routes are retained
+
+RFC 9494 Section 5 requires configuration for each address family before the
+long-lived procedures run. When a commit takes a family away from a neighbor that
+is down, Ze ends the long-lived period of that family during the commit, before it
+sends any route again under the new configuration. Ze withdraws the routes from
+every neighbor that has them. This does not depend on whether another neighbor still
+has `long-lived`.
+
+| At the commit | What happens |
+|---------------|--------------|
+| The family is in its long-lived period | Its routes are deleted and withdrawn |
+| The family is still in its Restart Time | Its routes stay until the Restart Time ends. No long-lived period follows |
+| Another family of the neighbor stays under `long-lived` | Its routes and its timer do not change |
+| Only a `stale-time` changes | Nothing. The timer runs with the time the neighbor sent, and Ze advertises the new `stale-time` in its next OPEN |
+
+A change on a group applies to its members in the same way, dynamic members
+included. In a VRF, a reload of the configuration removes a changed neighbor and
+adds it again, and a dynamic member whose group lost the family is removed. That ends all the
+retention of the neighbor, the Restart Time too.
+
+If a step fails, the commit is refused, and the error names the neighbor, the
+setting, the families and one fix. The previous configuration comes back. The
+deleted routes do not: the neighbor sends them again in its next session. A family
+whose long-lived period was ended does not get it back for the same outage. Nor
+does a family that was still in its Restart Time: its routes go when that time
+ends, although `long-lived` is configured again.
+
+For this change the event also carries `setting`, the name of the block, and
+`families`. The purge names each family and stale level 2:
+`request bgp rib purge-stale <peer> <family> 2`.
+<!-- source: internal/component/bgp/retention/scope.go -- Setting, ScopesIn, Withdrawn -->
+<!-- source: internal/component/bgp/reactor/retention_withdrawn.go -- endWithdrawnRetention, withdrawnRetentionRefusal, keepsRetention -->
+<!-- source: internal/component/bgp/plugins/gr/retention_ended.go -- endLongLivedPeriod -->
+<!-- source: internal/component/bgp/plugins/gr/gr_state.go -- endLongLived -->
 
 The idle time of a dynamic group member, its group's `connect-retry`, does not end a
 retention. Ze removes a member whose neighbor does not come back, and the removal
@@ -727,8 +769,8 @@ inserts itself. On every peer whose `graceful-restart long-lived family` is
 configured, the list that makes Ze advertise the LLGR Capability,
 `bgp-gr:llgr-ingress` runs on import, ahead of every member the operator names
 in the import chain, and marks a received LLGR_STALE route as described above.
-While any peer configures `graceful-restart long-lived family`,
-`bgp-gr:llgr-egress` runs on every peer's export list, ahead of the operator's
+While any peer of a network instance configures `graceful-restart long-lived family`,
+`bgp-gr:llgr-egress` runs on the export list of every peer of that instance, ahead of the operator's
 members: RFC 9494 Section 4.3 binds the routes of the neighbor Ze advertised
 the capability to, and they can leave toward any peer. It
 declares `readvertise`, so the stale readvertise rail runs it too, and
@@ -768,7 +810,11 @@ NO_EXPORT that RFC 9494 Section 4.6 requires there.
 
 ### Readvertising a Stale Route
 
-RFC 9494 Section 4.3 governs a route at the LLGR stale level (2), whether Ze marked it or it arrived with LLGR_STALE, that ze forwards on to a neighbor from which the LLGR Capability was not received. The stale level on the ROUTE decides, not the restart state, so a route raised to level 2 by `request bgp rib mark-stale` takes the same treatment as one raised by a peer's LLGR period. There is one exception. The command marks the routes `bgp-rib` holds, and no LLGR period of the source stands behind that mark, so a `bgp-rr` or `bgp-rs` client that connects after the command gets the route from `bgp-adj-rib-in` as a fresh one.
+RFC 9494 Section 4.3 governs a route at the LLGR stale level (2), whether Ze marked it or it arrived with LLGR_STALE, that ze forwards on to a neighbor from which the LLGR Capability was not received. The stale level on the ROUTE decides, not the restart state, so a route raised to level 2 by `request bgp rib mark-stale` takes the same treatment as one raised by a peer's LLGR period. There are two exceptions.
+
+The treatment comes from the `llgr-egress` filter, which Ze puts in the export lists of a network instance only while at least one of its neighbors has `long-lived`. In an instance where no neighbor has it, the filter is not there. A route you mark with the command then goes to neighbors without LLGR too.
+
+The second exception is a late client. The command marks the routes `bgp-rib` holds, and no LLGR period of the source stands behind that mark, so a `bgp-rr` or `bgp-rs` client that connects after the command gets the route from `bgp-adj-rib-in` as a fresh one.
 
 | Destination | Action |
 |-------------|--------|
@@ -801,7 +847,8 @@ policy-withdrawn auxiliary route has no SENT bytes and is included in the
 captured family only while its source lease and denial token W remain current.
 Full policy can restore it on that same session; continued denial sends no
 further withdrawal, and source or destination retirement removes it. When its
-source entered LLGR meanwhile, the restore sends it at stale level 2 with
+source entered LLGR meanwhile, or an operator raised its routes to level 2 with
+`request bgp rib mark-stale`, the restore sends it at stale level 2 with
 LLGR_STALE, or withholds it, as the table above says. An
 unchanged authenticated output cut permits a conditional restore; a cut gap
 refuses the old proof and requires a fresh current-owner offer. Continued churn, an overtaken row that does not settle within the command's

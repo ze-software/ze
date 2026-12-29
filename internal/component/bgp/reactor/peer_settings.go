@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/bgp/retention"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
@@ -716,6 +717,13 @@ type PeerSettings struct {
 	// OPEN carried are kept (pluginCapabilityConfigSettings,
 	// peer_settings_negotiation.go).
 	RawCapabilityConfig map[string]map[string]string
+
+	// RetentionScopes is what the configuration permits plugins to retain of this
+	// peer's paths past its ordinary restart time, as the plugins registered it
+	// (retention.MustRegisterSetting). A commit that takes a family off it ends the
+	// retention of that family (Reactor.endWithdrawnRetention). Read-only once
+	// built: the members of a dynamic group share it.
+	RetentionScopes []retention.Scope
 }
 
 // NewPeerSettings creates a peer settings with default values.

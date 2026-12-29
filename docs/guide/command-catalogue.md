@@ -2092,10 +2092,11 @@ Usage: `request bgp rib mark-stale <peer> <restart-time> [level <level>] [family
 ### `request bgp rib purge-stale`
 
 Removes the routes of a peer still marked stale, as graceful restart does
-when the restart time runs out. The peer comes first, then an optional family.
+when the restart time runs out. The peer comes first, then an optional family, then
+an optional stale level.
 
 Mode: daemon | Wire: `ze-bgp:rib-purge-stale`
-Usage: `request bgp rib purge-stale <peer> [family <family>]`
+Usage: `request bgp rib purge-stale <peer> [family <family> [level <level>]]`
 **Task support:** forbidden
 
 **Arguments:**
@@ -2104,6 +2105,7 @@ Usage: `request bgp rib purge-stale <peer> [family <family>]`
 |------|------|----------|--------|---------|-------------|
 | `peer` | `union` | yes |  | Peer address | The address of the peer whose stale routes are purged. |
 | `family` | `string` |  |  | Address family, such as ipv4/flow | Given, only that family is purged. Absent, every family the peer holds. |
+| `level` | `uint8` |  | 1..max | Lowest stale level to purge | Typed after the family. Given, only the routes at that stale level or above it are purged: level 2 leaves the routes that are still in their ordinary restart time. Absent, every stale route. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

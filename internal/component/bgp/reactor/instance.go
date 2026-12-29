@@ -539,14 +539,33 @@ func (r *Reactor) PeersInInstance(instance string) []*Peer {
 
 // SetDynamicGroupsInInstance installs the dynamic groups for instance, closes
 // any dynamic peer whose group departed, and reconciles instance listeners.
+//
+// It also closes a member whose group no longer permits a retention it did, as the
+// instance's reconcile removes a configured peer that changed: the removal ends
+// what plugins retain of the member's paths.
 func (r *Reactor) SetDynamicGroupsInInstance(instance string, groups []*DynamicGroupConfig) {
-	inst := canonicalInstance(instance)
+	r.replaceDynamicGroupsInInstance(canonicalInstance(instance), groups, false)
+}
+
+// restoreDynamicGroupsInInstance puts groups back when a commit is refused. The groups
+// it replaces were never committed, so what they permitted closes no member that has
+// been there since before them. A member built from them that the restored ones do not
+// permit is closed.
+func (r *Reactor) restoreDynamicGroupsInInstance(inst string, groups []*DynamicGroupConfig) {
+	r.replaceDynamicGroupsInInstance(inst, groups, true)
+}
+
+func (r *Reactor) replaceDynamicGroupsInInstance(inst string, groups []*DynamicGroupConfig, refused bool) {
 	r.mu.Lock()
+	var previous []*DynamicGroupConfig
+	if !refused {
+		previous = r.dynamicGroupsLocked(inst)
+	}
 	r.installDynamicGroupsInInstanceLocked(inst, groups)
-	keepGroups := make(map[string]bool, len(groups))
+	keepGroups := make(map[string]*DynamicGroupConfig, len(groups))
 	for _, g := range groups {
 		if g != nil {
-			keepGroups[g.GroupName] = true
+			keepGroups[g.GroupName] = g
 		}
 	}
 	var removals []peerRemoval
@@ -555,7 +574,7 @@ func (r *Reactor) SetDynamicGroupsInInstance(instance string, groups []*DynamicG
 		if !settings.IsDynamic {
 			continue
 		}
-		if keepGroups[settings.GroupName] {
+		if g := keepGroups[settings.GroupName]; g != nil && g.keepsRetention(settings, previous) {
 			continue
 		}
 		removals = append(removals, r.removeDynamicPeer(peer, message.NotifyCeaseOtherConfigChange))

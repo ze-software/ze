@@ -107,7 +107,7 @@ func (p *Peer) dropDepartedAS(session *Session) *opererr.Error {
 			problem := tb.Str("peer ").Str(p.addrString).Str(": AS ").Uint32(arrived).
 				Str(" connected from the address AS ").Uint32(departed).
 				Str(" had, but the purge of the paths that AS left retained (Graceful Restart) did not complete").String()
-			return retainedPurgeError(problem, p.addrString, cause, fix)
+			return retainedPurgeError(problem, wholePurge(p), cause, fix)
 		}
 	}
 	// The held generations mirror the paths just purged.

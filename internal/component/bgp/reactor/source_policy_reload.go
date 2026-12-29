@@ -3,6 +3,8 @@
 // Related: session_flow.go -- the admission receipt this file holds
 // Related: receive_publication.go -- the receive frontier prepare settles
 // Related: dynamic_peer_as.go -- dropDepartedAS, the other caller of runRetainedPurge
+// Related: retention_withdrawn.go -- the end of a retention the configuration no longer permits
+// Related: retained_purge.go -- retainedPurge, which paths a purge deletes
 
 package reactor
 
@@ -281,7 +283,7 @@ func (r *Reactor) purgeRetained(peer *Peer) error {
 	if cause == nil {
 		return nil
 	}
-	return retainedPurgeRefusal(peer.addrString, cause, fix)
+	return retainedPurgeRefusal(wholePurge(peer), cause, fix)
 }
 
 // runRetainedPurge ends the retention of peer's paths. It announces the end and
@@ -304,43 +306,63 @@ func (r *Reactor) purgeRetained(peer *Peer) error {
 // of its own: the caller words its refusal with both (retainedPurgeError). The
 // caller MUST hold neither r.mu nor peer.mu.
 func (r *Reactor) runRetainedPurge(peer *Peer) (fix string, cause error) {
+	payload, err := retention.EncodeEnded(peer.sourceOwner, peer.addrString)
+	return r.endRetention(wholePurge(peer), payload, err)
+}
+
+// endRetention announces payload, which names what of the retention is over, then
+// runs purge. invalid is the error of the encoder that built payload.
+// runRetainedPurge says the rest.
+func (r *Reactor) endRetention(purge retainedPurge, payload string, invalid error) (fix string, cause error) {
 	// refuse-by-default: guards purgeRetained -- with no plugin server no process retains a path for the peer
 	if r.api == nil {
 		return "", nil
 	}
-	payload, err := retention.EncodeEnded(peer.sourceOwner, peer.addrString)
-	if err != nil {
+	if invalid != nil {
 		// No plugin was told, so every cycle keeps the timers that end it.
-		return retainedPurgeFix(peer.addrString), fmt.Errorf("the end of the retention was not announced: %w", err)
+		return purge.fix(), fmt.Errorf("the end of the retention was not announced: %w", invalid)
 	}
 	announced := r.announceRetentionEnded(payload)
 	// RFC 9494 Section 4.2: "The interval for which they are retained is limited
 	// by the sum of the Restart Time in the received Graceful Restart Capability
 	// and the Long-Lived Stale Time in the received Long-Lived Graceful Restart
 	// Capability."
-	fix, cause = r.purgeStalePaths(peer)
+	fix, cause = r.purgeStalePaths(purge)
 	if announced != nil {
 		return exampleShowErrors, &retentionEndError{announced: announced, purge: cause}
 	}
 	return fix, cause
 }
 
-// purgeStalePaths has bgp-rib delete the stale paths of peer and waits for its
-// answer, which it returns as runRetainedPurge does. The caller MUST hold neither
-// r.mu nor peer.mu.
-func (r *Reactor) purgeStalePaths(peer *Peer) (fix string, cause error) {
+// purgeStalePaths has bgp-rib delete the stale paths purge names and waits for its
+// answers, which it returns as runRetainedPurge does. A family that fails does not
+// stop the ones after it, and the first failure is returned. The caller MUST hold
+// neither r.mu nor peer.mu.
+func (r *Reactor) purgeStalePaths(purge retainedPurge) (fix string, cause error) {
 	command := r.api.Dispatcher().Registry().Lookup(retainedPurgeCommand)
 	// refuse-by-default: guards purgeRetained -- only bgp-rib retains a previous session's paths, and it is not loaded
 	if command == nil {
 		return "", nil
 	}
-	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: context.Background()}
-	response, err := r.api.Dispatcher().ForwardToPlugin(request, retainedPurgeCommand, []string{peer.addrString}, "*")
+	for _, words := range purge.arguments() {
+		lineFix, lineCause := r.purgeStaleLine(purge, words)
+		if cause == nil {
+			fix, cause = lineFix, lineCause
+		}
+	}
+	return fix, cause
+}
+
+// purgeStaleLine sends the command of purge that has words, and answers as
+// purgeStalePaths does.
+func (r *Reactor) purgeStaleLine(purge retainedPurge, words []string) (fix string, cause error) {
+	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: context.Background(), Instance: purge.instance}
+	response, err := r.api.Dispatcher().ForwardToPlugin(request, retainedPurgeCommand, words, "*")
 	if err != nil {
-		return retainedPurgeFix(peer.addrString), err
+		return purge.fix(), err
 	}
 	if response == nil {
-		return retainedPurgeFix(peer.addrString), errors.New("the purge returned no answer")
+		return purge.fix(), errors.New("the purge returned no answer")
 	}
 	if response.Error != "" {
 		// bgp-rib ran the purge and refused. The purge is not the fix: after a
@@ -359,17 +381,14 @@ func (r *Reactor) announceRetentionEnded(payload string) error {
 	return r.api.EmitEngineEventApplied(context.Background(), retention.Namespace, retention.EndedEventType, payload)
 }
 
-// retainedPurgeFix is the command that purges address's retained paths.
-func retainedPurgeFix(address string) string { return "ze " + retainedPurgeCommand + " " + address }
-
 // retainedPurgeRefusal is the operator error of a failed purge that an import
-// swap owed address's retained paths (retainedPurgeError).
-func retainedPurgeRefusal(address string, cause error, fix string) *opererr.Error {
-	return retainedPurgeError("peer "+address+": the import policy now rejects its routes, but the purge of the paths its "+
-		"previous session left retained (Graceful Restart) did not complete", address, cause, fix)
+// swap owed the retained paths of its peer (retainedPurgeError).
+func retainedPurgeRefusal(purge retainedPurge, cause error, fix string) *opererr.Error {
+	return retainedPurgeError("peer "+purge.address+": the import policy now rejects its routes, but the purge of the paths its "+
+		"previous session left retained (Graceful Restart) did not complete", purge, cause, fix)
 }
 
-// retainedPurgeError is the operator error of a purge of address's retained
+// retainedPurgeError is the operator error of a purge of retained
 // paths that failed because of cause. problem is its first line, which says what
 // owed the purge. fix repairs a cause that names no repair of its own. A cause
 // that is an operator error brings its own fix (operatorErrorIn), and the purge is
@@ -380,14 +399,14 @@ func retainedPurgeRefusal(address string, cause error, fix string) *opererr.Erro
 //
 // The text holds one fix, the last line: what the cause carries loses its own
 // (refusalText).
-func retainedPurgeError(problem, address string, cause error, fix string) *opererr.Error {
+func retainedPurgeError(problem string, purge retainedPurge, cause error, fix string) *opererr.Error {
 	why := retainedPathsLeft(cause)
-	next := ". Apply the fix below, then run " + retainedPurgeFix(address) + ". "
+	next := ". Apply the fix below, then run " + purge.fix() + ". "
 	if refusal, refused := errors.AsType[*retentionEndError](cause); refused {
 		cause = refusal.announced
 		if refusal.purge == nil {
 			why = "bgp-rib holds none of those paths any more, but another plugin did not drop its copies and can still advertise them: " +
-				"those of the peers its refusal names, or of " + address + " when it names none"
+				"those of the peers its refusal names, or of " + purge.address + " when it names none"
 			next = ". Apply the fix below. "
 		} else {
 			why = retainedPathsLeft(refusal.purge) + ". " + refusalText(refusal.purge)

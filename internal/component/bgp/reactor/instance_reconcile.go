@@ -221,7 +221,7 @@ func (r *Reactor) reconcileInstanceWithJournal(inst string, tableID uint32, vrfD
 				return nil
 			},
 			func() error {
-				r.SetDynamicGroupsInInstance(inst, prevGroups)
+				r.restoreDynamicGroupsInInstance(inst, prevGroups)
 				return nil
 			},
 		); err != nil {

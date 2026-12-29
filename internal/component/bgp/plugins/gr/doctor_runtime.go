@@ -89,24 +89,22 @@ func grRuntimeDoctorDeclarations() []rpc.DoctorCheckDecl {
 	}}
 }
 
-// parseGRRuntimeConfig parses a delivery with no running configuration under it.
-func parseGRRuntimeConfig(sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {
-	return parseGRRuntimeConfigOver(nil, sections)
-}
-
 // parseGRRuntimeConfigOver validates the BGP configuration sections and captures
-// the runtime capability family omissions, and the advertise-llgr-stale settings
-// over the running ones, without mutating plugin state.
-func parseGRRuntimeConfigOver(running advertiseStaleSettings, sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {
+// the runtime capability family omissions and the advertise-llgr-stale settings
+// over the running ones, without mutating plugin state. A reload delivers only
+// the sections that changed, so a network instance the delivery does not name
+// keeps what it has, and one delivered with no bgp block loses it.
+func parseGRRuntimeConfigOver(running grRuntimeConfig, sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {
 	if err := refuseUncarriedGRSections(sections); err != nil {
 		return grRuntimeConfig{}, false, err
 	}
-	var omissions []grCapabilityOmission
+	omissions := slices.Clone(running.omissions)
 	present := false
 	for _, section := range sections {
 		switch section.Root {
 		case configRootBGP:
 			present = true
+			omissions = withoutInstanceOmissions(omissions, "")
 			omissions = append(omissions, collectGRCapabilityOmissions(section.Data)...)
 		case instanceRootBGP:
 			present = true
@@ -114,6 +112,7 @@ func parseGRRuntimeConfigOver(running advertiseStaleSettings, sections []sdk.Con
 			if err != nil {
 				return grRuntimeConfig{}, false, err
 			}
+			omissions = withoutInstanceOmissions(omissions, inst)
 			if !hasBGP {
 				continue
 			}
@@ -123,15 +122,38 @@ func parseGRRuntimeConfigOver(running advertiseStaleSettings, sections []sdk.Con
 			omissions = append(omissions, collectGRCapabilityOmissionsFromSubtree(inst, bgpSubtree)...)
 		}
 	}
-	advertiseStale, err := parseAdvertiseStale(running, sections)
+	advertiseStale, err := parseAdvertiseStale(running.advertiseStale, sections)
 	if err != nil {
 		return grRuntimeConfig{}, false, err
 	}
 	return grRuntimeConfig{omissions: omissions, advertiseStale: advertiseStale}, present, nil
 }
 
-// setCapabilityOmissions replaces the active runtime capability omission list.
-// Safe for concurrent use.
+// withoutInstanceOmissions drops the omissions of one normalized network
+// instance. It reuses the slice, which MUST be the caller's own copy.
+func withoutInstanceOmissions(omissions []grCapabilityOmission, instance string) []grCapabilityOmission {
+	return slices.DeleteFunc(omissions, func(o grCapabilityOmission) bool {
+		return o.networkInstance == instance
+	})
+}
+
+// runningRuntimeConfig answers what the last install left, less the omissions
+// of the peers removed since (onPeerRemoved). A reload's delivery is parsed over
+// it. It is empty before the first install. Safe for concurrent use.
+func (gp *grPlugin) runningRuntimeConfig() grRuntimeConfig {
+	var running grRuntimeConfig
+	if settings := gp.staleAdvertising.settings.Load(); settings != nil {
+		running.advertiseStale = *settings
+	}
+	gp.mu.Lock()
+	running.omissions = slices.Clone(gp.capabilityOmissions)
+	gp.mu.Unlock()
+	return running
+}
+
+// setCapabilityOmissions replaces the active runtime capability omission list
+// with one that covers every network instance, as parseGRRuntimeConfigOver
+// builds it. Safe for concurrent use.
 func (gp *grPlugin) setCapabilityOmissions(omissions []grCapabilityOmission) {
 	gp.mu.Lock()
 	gp.capabilityOmissions = slices.Clone(omissions)

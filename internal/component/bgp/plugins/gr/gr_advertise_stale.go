@@ -244,11 +244,7 @@ func (gp *grPlugin) newRuntimeConfigTx(notifier filterapi.DefinitionNotifier) *f
 			gp.staleAdvertising.settings.Store(&cfg.advertiseStale)
 		})
 	parse := func(sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {
-		running := gp.staleAdvertising.settings.Load()
-		if running == nil {
-			return parseGRRuntimeConfig(sections)
-		}
-		return parseGRRuntimeConfigOver(*running, sections)
+		return parseGRRuntimeConfigOver(gp.runningRuntimeConfig(), sections)
 	}
 	install := func(cfg grRuntimeConfig) error {
 		return published.Publish(context.Background(), cfg)

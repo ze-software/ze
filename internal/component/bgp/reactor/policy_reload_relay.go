@@ -1,5 +1,6 @@
 // Design: docs/architecture/core-design.md -- the retained routes a post-commit export pass judges
 // Related: policy_reload.go -- replayNonSelectedRoutes, which reads the pages relayed here
+// Related: reactor_readvertise.go -- runExplicitReadvertisePass, the other pass that walks here
 // Related: relay_bound.go -- the bound request a retained source needs
 // Related: source_receipt.go -- the leases that say which ended sources a process retains
 package reactor
@@ -15,8 +16,8 @@ import (
 )
 
 var (
-	errPolicyReloadNoDeadline = errors.New("export policy reload: relaying a retained route needs a pass with a deadline")
-	errPolicyReloadNoOwner    = errors.New("export policy reload: the replaying process does not run, so it retains no source")
+	errPolicyReloadNoDeadline = errors.New("stored route pass: relaying a retained route needs a pass with a deadline")
+	errPolicyReloadNoOwner    = errors.New("stored route pass: the replaying process does not run, so it retains no source")
 )
 
 // policyReloadSource says what admits the relay of a stored route. A source
@@ -35,8 +36,10 @@ const (
 )
 
 // policyReloadWalk relays the routes one replaying process offers a destination
-// after its export policy changed. It lives for one pass and one process.
-// Not safe for concurrent use.
+// after its export policy changed, or after an interface or neighbor change
+// altered its next hop (runExplicitReadvertisePass). replay names which of the
+// two, and so what the final writer does with a route the destination holds. It
+// lives for one pass and one process. Not safe for concurrent use.
 type policyReloadWalk struct {
 	peer        *Peer
 	session     *Session
@@ -44,6 +47,7 @@ type policyReloadWalk struct {
 	instance    string
 	destination netip.Addr
 	sender      plugin.Sender
+	replay      relayReplay
 }
 
 // relay offers routes in their order, as runs of one source state. A run of
@@ -54,9 +58,10 @@ type policyReloadWalk struct {
 //
 // A source can end, or its lease can, at any point of a relay. So after a
 // refusal the states are asked again. When one moved, the run is cut again and
-// relayed in its new state; what it already wrote is not written twice
-// (fwdRelayPolicyReload). Any other refusal ends the walk, as do the end of the
-// destination's session and the end of ctx.
+// relayed in its new state. What it already wrote is not written twice by a
+// policy reload (fwdRelayPolicyReload); an interface re-advertisement can write
+// it again unchanged (fwdRelayReadvertise). Any other refusal ends the walk, as
+// do the end of the destination's session and the end of ctx.
 func (w *policyReloadWalk) relay(ctx context.Context, routes []rpc.StoredRoute, relayed func([]rpc.StoredRoute)) error {
 	// A source moves at most twice, which bounds the refusals a move explains.
 	moves := 2 * len(routes)
@@ -67,7 +72,7 @@ func (w *policyReloadWalk) relay(ctx context.Context, routes []rpc.StoredRoute, 
 		state, count := w.run(routes[start:])
 		run := routes[start : start+count]
 		if state == policyReloadEnded {
-			fwdLogger().Debug("export policy reload: source session ended and is not retained, route left out",
+			fwdLogger().Debug("stored route pass: source session ended and is not retained, route left out",
 				"source", run[0].SourcePeer, "destination", w.destination, "routes", count)
 			start += count
 			continue
@@ -96,7 +101,7 @@ func (w *policyReloadWalk) relay(ctx context.Context, routes []rpc.StoredRoute, 
 // current refuses a pass that is out of time or whose destination session ended.
 func (w *policyReloadWalk) current(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("export policy reload: %w", err)
+		return fmt.Errorf("stored route pass: %w", err)
 	}
 	if w.peer.currentSession() != w.session {
 		return errRecoveryDestinationClosed
@@ -167,7 +172,7 @@ func (w *policyReloadWalk) leaseOwner() (plugin.SelectedOwner, error) {
 
 func (w *policyReloadWalk) relayRun(ctx context.Context, run []rpc.StoredRoute, state policyReloadSource) error {
 	if state == policyReloadLive {
-		return w.adapter.relayPolicyReload(w.instance, w.destination, run, w.sender)
+		return w.adapter.relayLiveRun(w.instance, w.destination, run, w.sender, w.replay)
 	}
 	owner, err := w.leaseOwner()
 	if err != nil {
@@ -177,14 +182,14 @@ func (w *policyReloadWalk) relayRun(ctx context.Context, run []rpc.StoredRoute, 
 	if err != nil {
 		return err
 	}
-	return w.adapter.relayPolicyReloadBound(ctx, w.instance, w.destination, run, sender, owner)
+	return w.adapter.relayRetainedRun(ctx, w.instance, w.destination, run, sender, owner, w.replay)
 }
 
-// relayPolicyReloadBound is relayPolicyReload for routes whose source session
-// ended: owner's retained lease admits each of them. sender MUST name the
-// destination session, and ctx MUST have a deadline, because the call returns
-// only after the destination's writer took the routes.
-func (a *reactorAPIAdapter) relayPolicyReloadBound(ctx context.Context, instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, owner plugin.SelectedOwner) error {
+// relayRetainedRun is relayLiveRun for routes whose source session ended:
+// owner's retained lease admits each of them. sender MUST name the destination
+// session, and ctx MUST have a deadline, because the call returns only after the
+// destination's writer took the routes.
+func (a *reactorAPIAdapter) relayRetainedRun(ctx context.Context, instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, owner plugin.SelectedOwner, replay relayReplay) error {
 	if _, bounded := ctx.Deadline(); !bounded {
 		return errPolicyReloadNoDeadline
 	}
@@ -194,7 +199,7 @@ func (a *reactorAPIAdapter) relayPolicyReloadBound(ctx context.Context, instance
 	}
 	request.batchManaged = true
 	defer request.closeFlushContext()
-	return a.relayStoredRoutesAsInInstance(ctx, instance, destination, routes, sender, request, relayReplay{policyReload: true})
+	return a.relayStoredRoutesAsInInstance(ctx, instance, destination, routes, sender, request, replay)
 }
 
 // sessionEnded reports whether the session receipt id names, of the peer owner,

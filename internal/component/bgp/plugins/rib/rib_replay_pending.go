@@ -713,13 +713,13 @@ func (r *RIBManager) retirePendingSourceAffectedLocked(source uint64, affected [
 	}
 }
 
-// eachPendingSourceLocked calls fn for every pending desired entry that names
-// the exact original connection source, as matchesSent does for a sent copy, in
-// fam (zero = every family). fn may change the entry's stale level and export
-// input, which no index of the store reads. Caller MUST hold peerMu.
-func (r *RIBManager) eachPendingSourceLocked(source ribPhysicalSource, fam family.Family, fn func(*pendingDesiredEntry)) {
+// eachPendingOwnerLocked calls fn for every pending desired entry whose source
+// is owner, whatever connection it arrived on, in fam (zero = every family). fn
+// may change the entry's stale level and export input, which no index of the
+// store reads. Caller MUST hold peerMu.
+func (r *RIBManager) eachPendingOwnerLocked(owner uint64, fam family.Family, fn func(*pendingDesiredEntry)) {
 	everyFam := fam == (family.Family{})
-	for pk := range r.replayPending.bySource[source.owner] {
+	for pk := range r.replayPending.bySource[owner] {
 		if !everyFam && pk.family != fam {
 			continue
 		}
@@ -727,12 +727,20 @@ func (r *RIBManager) eachPendingSourceLocked(source ribPhysicalSource, fam famil
 		if !found {
 			continue
 		}
-		asSent := entry.asRibOutEntry()
-		if !source.matchesSent(&asSent) {
-			continue
-		}
 		fn(entry)
 	}
+}
+
+// eachPendingSourceLocked is eachPendingOwnerLocked for the entries that name
+// the exact original connection source, as matchesSent does for a sent copy.
+// Caller MUST hold peerMu.
+func (r *RIBManager) eachPendingSourceLocked(source ribPhysicalSource, fam family.Family, fn func(*pendingDesiredEntry)) {
+	r.eachPendingOwnerLocked(source.owner, fam, func(entry *pendingDesiredEntry) {
+		asSent := entry.asRibOutEntry()
+		if source.matchesSent(&asSent) {
+			fn(entry)
+		}
+	})
 }
 
 // markPendingSourceStaleLocked gives every pending desired entry of source in
@@ -756,18 +764,51 @@ func (r *RIBManager) markPendingSourceStaleLocked(source ribPhysicalSource, fam 
 // RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community to the stale routes being retained."
 func (r *RIBManager) attachPendingSourceCommunityLocked(source ribPhysicalSource, fam family.Family, community []byte, leastPreferred bool) (missed int) {
 	r.eachPendingSourceLocked(source, fam, func(entry *pendingDesiredEntry) {
-		if entry.staleLevel == storage.StaleLevelFresh {
-			return
-		}
-		if !entry.attachCommunity(community) {
+		if !entry.attachStaleCommunity(community, leastPreferred) {
 			missed++
-			return
-		}
-		if leastPreferred {
-			entry.staleLevel = storage.DepreferenceThreshold
 		}
 	})
 	return missed
+}
+
+// markPendingOwnerStaleLocked is markPendingSourceStaleLocked for the operator
+// command, which marks every connection of owner. Caller MUST hold peerMu.
+//
+// RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any neighbor
+// from which the Long-Lived Graceful Restart Capability has not been received."
+func (r *RIBManager) markPendingOwnerStaleLocked(owner uint64, fam family.Family, level uint8) {
+	r.eachPendingOwnerLocked(owner, fam, func(entry *pendingDesiredEntry) {
+		entry.staleLevel = level
+	})
+}
+
+// attachPendingOwnerCommunityLocked is attachPendingSourceCommunityLocked for
+// the operator command, which decorates every connection of owner. Caller MUST
+// hold peerMu, and MUST report a nonzero answer.
+func (r *RIBManager) attachPendingOwnerCommunityLocked(owner uint64, fam family.Family, community []byte, leastPreferred bool) (missed int) {
+	r.eachPendingOwnerLocked(owner, fam, func(entry *pendingDesiredEntry) {
+		if !entry.attachStaleCommunity(community, leastPreferred) {
+			missed++
+		}
+	})
+	return missed
+}
+
+// attachStaleCommunity attaches community to a stale entry, and with
+// leastPreferred raises it to the LLGR level. A fresh entry is left as it is and
+// answers true. False is an entry that could not take the community and keeps
+// its input and level.
+func (p *pendingDesiredEntry) attachStaleCommunity(community []byte, leastPreferred bool) bool {
+	if p.staleLevel == storage.StaleLevelFresh {
+		return true
+	}
+	if !p.attachCommunity(community) {
+		return false
+	}
+	if leastPreferred {
+		p.staleLevel = storage.DepreferenceThreshold
+	}
+	return true
 }
 
 // attachCommunity replaces the entry's export input with one that also holds

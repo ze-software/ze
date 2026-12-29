@@ -3238,7 +3238,7 @@ These commands are dispatched between plugins (bgp-gr to bgp-rib) and are not in
 request bgp rib retain-routes <peer> [on-down] [family ...]  # Retain all or selected families
 request bgp rib release-routes <peer>                   # Release retained routes
 request bgp rib mark-stale <peer> <restart-time> [level]  # Mark routes stale (level: 1=GR, 2=LLGR)
-request bgp rib purge-stale <peer> [family]             # Purge stale routes (optionally per-family)
+request bgp rib purge-stale <peer> [family [level]]     # Purge stale routes (optionally per-family, from a stale level up)
 request bgp rib attach-community <peer> <family> <hex>  # Attach community to stale routes in family
 request bgp rib delete-with-community <peer> <family> <hex>  # Delete routes carrying community in family
 ```

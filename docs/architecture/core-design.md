@@ -2575,7 +2575,8 @@ with an in-process BGP evaluator (`policychain/register.go`).
   NO_EXPORT (RFC 9494 Section 4.6), because it passes the neighbor's
   `community { send }`. The chain refuses the set of any other plugin
   (`applyExternalTreatment`), names the owner in the refusal, and the filter's
-  `on-error` decides the route.
+  `on-error` decides the route. The owner is matched by plugin name, which the
+  operator assigns.
 - **Session facts are fields of the same view.** `policyview` registers
   `peer-name`, `peer-group`, `peer-address`, `peer-owner`, `connection-id`, `local-as`, `peer-as`,
   `route-server-as`, `ibgp`, `rs-client` and `llgr-advertised` for the
@@ -5166,8 +5167,8 @@ again and relayed in its new state, and a route the peer already holds is not
 sent twice. Any other refusal ends the pass as a failure, and so do the end of
 the destination's session and the deadline.
 
-A retained route is never left to an election, because an election ranks routes
-of live sessions only. The writer sends the route when no other route holds its
+A retained route opens no election, because an election ranks routes of live
+sessions only. The writer sends the route when no other route holds its
 prefix at the peer, its own earlier withdrawal included. It leaves the route out
 when another source, or a newer session of the same source, holds the prefix or
 when an election for it is already due. A live route offered later in the same
@@ -5178,7 +5179,11 @@ pass meets the retained one, and the election replaces it.
 When several processes replay to one peer, a route counts as replayed only after
 one of them relayed it. A route the first process leaves out is therefore
 offered to the next, which may retain its source.
-<!-- source: internal/component/bgp/reactor/policy_reload_relay.go -- policyReloadWalk, relayPolicyReloadBound -->
+
+The re-advertisement after an interface or neighbor change uses the same walk,
+but always sends the whole family
+([interface event reactions](bgp/interface-event-reactions.md)).
+<!-- source: internal/component/bgp/reactor/policy_reload_relay.go -- policyReloadWalk, relayRetainedRun -->
 <!-- source: internal/component/bgp/reactor/forward_validation.go -- validationInstance -->
 <!-- test: internal/component/bgp/reactor/policy_reload_ended_source_test.go TestPolicyReplayRelaysEndedSourceUnderLease -->
 

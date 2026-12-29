@@ -46,7 +46,7 @@ func (r *Reactor) retainsPaths(peer *Peer) (bool, error) {
 		reqCtx = context.Background()
 	}
 	dispatcher := r.api.Dispatcher()
-	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: reqCtx}
+	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: reqCtx, Instance: peer.networkInstance()}
 	response, err := dispatcher.ForwardToPlugin(request, ribevents.QueryRetainedCommand, []string{peer.addrString}, "*")
 	if err != nil {
 		// refuse-by-default: guards removeIdleDynamicPeer -- no bgp-rib is configured, so no process retains a previous session's paths
@@ -69,16 +69,17 @@ func (r *Reactor) retainsPaths(peer *Peer) (bool, error) {
 	return *answer.StaleRoutes > 0, nil
 }
 
-// retainedShowFix is the command that shows what bgp-rib retains for address.
-func retainedShowFix(address string) string {
+// retainedShowFix is the command that shows what bgp-rib retains for address in
+// instance.
+func retainedShowFix(instance, address string) string {
 	var tb textbuf.Buffer
-	return tb.Str("ze show rib bgp | received | limit peer ").Str(address).Str(" | status").String()
+	return tb.Str("ze ").Str(operatorInstancePrefix(instance)).Str("show rib bgp | received | limit peer ").Str(address).Str(" | status").String()
 }
 
 // reportRetentionUnanswered tells the operator that peer stays because bgp-rib
 // gave no usable answer, once per retentionReportWindow.
 func reportRetentionUnanswered(peer *Peer, cause error) {
-	fix := retainedShowFix(peer.addrString)
+	fix := retainedShowFix(peer.networkInstance(), peer.addrString)
 	if refusal, operator := operatorErrorIn(cause); operator {
 		fix = refusal.Fix()
 	}

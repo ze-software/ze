@@ -112,6 +112,7 @@ func TestPositionalCommandsKeepTheirLines(t *testing.T) {
 		{path: pathPurgeStale, tokens: []string{"127.0.0.1"}},
 		{path: pathPurgeStale, tokens: []string{"127.0.0.1", "ipv4/unicast"}},
 		{path: pathPurgeStale, tokens: []string{"127.0.0.1", "ipv4/flowspec"}},
+		{path: pathPurgeStale, tokens: []string{"127.0.0.1", "ipv4/unicast", "2"}},
 		{path: pathRetainRoutes, tokens: []string{"*"}},
 		{path: pathRetainRoutes, tokens: []string{"127.0.0.1", "on-down", "ipv4/unicast", "ipv6/unicast"}},
 		{path: pathRetainRoutes, tokens: []string{"127.0.0.1", "ipv4/unicast"}},

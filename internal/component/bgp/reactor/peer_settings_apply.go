@@ -58,7 +58,7 @@ type peerSettingsSwap struct {
 // session is visible and self-healing; a session left running on stale settings is
 // the silent mis-enforcement this spec exists to remove.
 //
-// Seven fields qualify today, and each one qualifies for a reason read at the
+// Eight fields qualify today, and each one qualifies for a reason read at the
 // consumer:
 //
 //   - ImportPolicy: the ingress datapath re-reads it per received UPDATE through
@@ -108,6 +108,10 @@ type peerSettingsSwap struct {
 //     through the p.mu-guarded accessor Peer.Description, so the write needs
 //     no republication. A label edit that restarted the session would flap a
 //     peer for a change the wire never sees.
+//   - RetentionScopes: what the configuration permits plugins to retain. No session
+//     reads it: the swap compares it and ends the retention that is no longer
+//     permitted (endWithdrawnRetention). What the OPEN advertises for the same
+//     setting is a plugin capability, judged by Session.pluginCapabilitiesKept.
 //
 // The first four are the mutable set: resolveDynamicPeerSettings (reactor_dynamic.go)
 // writes the filter pair on the pointed-to struct under p.mu on a dynamic peer's
@@ -134,6 +138,7 @@ func hotSwappableSettings(dst, src *PeerSettings) {
 		dst.BFD = src.BFD
 	}
 	dst.AdminShutdown = src.AdminShutdown
+	dst.RetentionScopes = src.RetentionScopes
 }
 
 // peerSettingsRestartRequired reports whether applying next to a peer currently
@@ -343,7 +348,21 @@ func exportReconcileTxID(j configJournal) string {
 	return ""
 }
 
+// swapPeerJournaledWithGraphDiff is swapPeerJournaled with the delivery-edge changes
+// of the reload. Every swap goes through it, so it is also where the retention the
+// new settings no longer permit ends: after the publish, and before the commit's
+// acceptance releases the export reconcile (CompleteExportReconcileTx).
 func (a *reactorAPIAdapter) swapPeerJournaledWithGraphDiff(peer *Peer, next *PeerSettings, apply settingsCopier, unresolved bool, effDiff *effectivePeerBusDiff, j configJournal) error {
+	withdrawn := peer.withdrawnRetention(next, apply)
+	if err := a.swapPeerByImportDecision(peer, next, apply, unresolved, effDiff, j); err != nil {
+		return err
+	}
+	return a.r.endWithdrawnRetention(peer, withdrawn)
+}
+
+// swapPeerByImportDecision publishes the settings by the transition the effective
+// import decision needs (swapPeerJournaled).
+func (a *reactorAPIAdapter) swapPeerByImportDecision(peer *Peer, next *PeerSettings, apply settingsCopier, unresolved bool, effDiff *effectivePeerBusDiff, j configJournal) error {
 	previous := peer.hotSwappableSnapshot(apply)
 	// RFC 8212 Section 3
 	falls, err := peer.importDecisionFalls(next, apply, unresolved)

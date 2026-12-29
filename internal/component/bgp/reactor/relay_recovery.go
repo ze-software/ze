@@ -1007,20 +1007,22 @@ func (a *reactorAPIAdapter) queueRecovery(destination *Peer, route *rpc.StoredRo
 	case receiveCutUnspecified:
 		panic("BUG: recovery source receipt returned no cut state")
 	}
-	var spans []relayAttrSpan
-	update, id, _, err := a.buildRelayUpdate([]rpc.StoredRoute{*route}, &source, &spans)
-	if err != nil {
-		return err
-	}
-	defer a.r.recentUpdates.Release(id)
 	if survivor.StaleLevel != 0 {
 		// RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any
 		// neighbor from which the Long-Lived Graceful Restart Capability has not
 		// been received."
 		// The rebuilt bytes hold no level bgp-rib gave the route, so the export
 		// chain reads it here. The shared relayRebuiltMeta is never written.
-		update.Meta = map[string]any{filterapi.MetaKeyRebuilt: true, metaStaleKey: survivor.StaleLevel}
+		// It is set before the build, which publishes the update in the
+		// recent-update cache: a cache reader may observe it at once.
+		source.metadata = map[string]any{filterapi.MetaKeyRebuilt: true, metaStaleKey: survivor.StaleLevel}
 	}
+	var spans []relayAttrSpan
+	update, id, _, err := a.buildRelayUpdate([]rpc.StoredRoute{*route}, &source, &spans)
+	if err != nil {
+		return err
+	}
+	defer a.r.recentUpdates.Release(id)
 	source.info.sender, source.info.recovery = sender, admission
 	return a.forwardUpdateCore(update, id, []*Peer{destination}, source.info)
 }

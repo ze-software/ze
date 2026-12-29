@@ -9,6 +9,7 @@ package gr
 import (
 	"encoding/hex"
 	"fmt"
+	"maps"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -41,6 +42,28 @@ func (gp *grPlugin) connectionCurrentLocked(source grSource) bool {
 		return false
 	}
 	return sent.source.connectionID == source.connectionID
+}
+
+// withdrawSentLLGR takes families off the record of what Ze declared to peer, whose
+// configuration no longer lists them. The session that declared them is over, or is
+// one whose neighbor sent no LLGR Capability: the engine restarts any other.
+// RFC 9494 Section 5, quoted in exchangedLLGRLocked. Safe for concurrent use.
+func (gp *grPlugin) withdrawSentLLGR(peer grPeer, families []family.Family) {
+	gp.mu.Lock()
+	defer gp.mu.Unlock()
+	st := gp.stateForInstanceLocked(peer.networkInstance)
+	if st == nil {
+		return
+	}
+	sent, recorded := st.sentLLGRFamilies[peer.owner]
+	if !recorded {
+		return
+	}
+	declared := maps.Clone(sent.families)
+	for _, fam := range families {
+		delete(declared, fam)
+	}
+	st.sentLLGRFamilies[peer.owner] = grSentLLGR{source: sent.source, families: declared}
 }
 
 func (gp *grPlugin) exchangedLLGRLocked(source grSource) *llgrPeerCap {

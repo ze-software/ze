@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -40,6 +41,21 @@ type llgrResult struct {
 type llgrPeerCap struct {
 	connectionID uint64 // immutable OPEN physical connection
 	Families     []llgrCapFamily
+}
+
+// without answers a copy of c that lists none of families. The copy keeps c, which
+// other records share, as the OPEN stated it. A nil c answers nil.
+func (c *llgrPeerCap) without(families []family.Family) *llgrPeerCap {
+	if c == nil {
+		return nil
+	}
+	left := &llgrPeerCap{connectionID: c.connectionID}
+	for _, listed := range c.Families {
+		if !slices.Contains(families, listed.Family) {
+			left.Families = append(left.Families, listed)
+		}
+	}
+	return left
 }
 
 // llgrCapFamily represents one AFI/SAFI entry in a peer's LLGR capability.
@@ -283,6 +299,7 @@ func extractLLGRCapabilities(jsonStr string) []sdk.CapabilityDecl {
 
 func extractLLGRCapabilitiesWithOmissions(jsonStr string, logWarnings bool, onOmission func(grCapabilityOmission)) []sdk.CapabilityDecl {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
+	// refuse-by-default: guards capabilityExtractor -- it refuses a section that is not JSON (errGRInvalidBGPConfigJSON) before it asks for code 71
 	if !ok {
 		return nil
 	}

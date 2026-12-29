@@ -295,7 +295,7 @@ func positionalCommands() []positionalCommand {
 		{wireMethod: "ze-bgp:rib-mark-stale", path: "request bgp rib mark-stale",
 			leaves: []positionalLeaf{value(leafPeer), value("restart-time"), value("level"), value(leafFamily)}},
 		{wireMethod: "ze-bgp:rib-purge-stale", path: "request bgp rib purge-stale",
-			leaves: []positionalLeaf{value(leafPeer), value(leafFamily)}},
+			leaves: []positionalLeaf{value(leafPeer), value(leafFamily), value("level")}},
 		{wireMethod: "ze-bgp:rib-release-routes", path: "request bgp rib release-routes",
 			leaves: []positionalLeaf{value("selector")}},
 		{wireMethod: "ze-bgp:rib-attach-community", path: "request bgp rib attach-community",

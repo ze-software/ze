@@ -6,6 +6,7 @@
 // Related: peer_static_wire.go -- readvertiseStaticRoutesForFamily
 // Related: readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise runtime doctor warning
 // Related: policy_reload.go -- beginPolicyReplay, endPolicyReplay, flushPolicyReplay, policyReplayOwners
+// Related: policy_reload_relay.go -- policyReloadWalk, the relay of a page by the state of each route's source
 package reactor
 
 import (
@@ -66,6 +67,11 @@ type readvertiseReplayKey struct {
 	family     string
 	nlriHex    string
 	pathID     uint32
+}
+
+func readvertiseKeyOf(route *rpc.StoredRoute) readvertiseReplayKey {
+	return readvertiseReplayKey{sourcePeer: route.SourcePeer, family: route.Family,
+		nlriHex: route.NLRIHex, pathID: route.PathID}
 }
 
 // readvertiseCooldownDuration returns this peer's per-pass cooldown interval,
@@ -589,7 +595,10 @@ func (p *Peer) runOrdinaryReadvertisePass(ctx, passCtx context.Context, session 
 // capturing live source cuts, drains source publication and receive-store
 // application under one 2 s budget, verifies source progress, relays family
 // pages through policyReplayOwners, and flushes replay work under passCtx
-// before releasing the hold.
+// before releasing the hold. Each page is relayed by the state of each route's
+// source (policyReloadWalk): a route of an ended source goes under the owner's
+// retained lease, and without one it is left out and the pass goes on. passCtx
+// MUST have a deadline.
 func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session *Session, nc *NegotiatedCapabilities, families []family.Family, ownerStr, sessionStr string) {
 	r := p.reactor
 
@@ -722,36 +731,39 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 				}
 				return r.dispatchReadvertiseCommand(dispatchCtx, instance, owner, command, args...)
 			}
-			relayForOwner := func(_ context.Context, _ string, routes []rpc.StoredRoute) error {
+			walk := policyReloadWalk{peer: p, session: session, adapter: adapter, instance: instance,
+				destination: p.Settings().Address, sender: owner, replay: relayReplay{readvertise: true}}
+			// Only a relayed route is seen: one this owner leaves out is still
+			// offered to the next, which may retain its source.
+			var relayed func([]rpc.StoredRoute)
+			if len(owners) > 1 {
+				relayed = func(run []rpc.StoredRoute) {
+					for i := range run {
+						seen[readvertiseKeyOf(&run[i])] = struct{}{}
+					}
+				}
+			}
+			relayForOwner := func(relayCtx context.Context, _ string, routes []rpc.StoredRoute) error {
 				if p.currentSession() != session {
 					return errRecoveryDestinationClosed
 				}
 				batch := make([]rpc.StoredRoute, 0, len(routes))
-				for _, rt := range routes {
+				for i := range routes {
+					rt := &routes[i]
 					if rt.SourceOwner != 0 && rt.SourceConnectionID != 0 {
 						if _, skip := retired[retiredSourceKey{owner: rt.SourceOwner, connID: rt.SourceConnectionID}]; skip {
 							continue
 						}
 					}
 					if len(owners) > 1 {
-						k := readvertiseReplayKey{
-							sourcePeer: rt.SourcePeer,
-							family:     rt.Family,
-							nlriHex:    rt.NLRIHex,
-							pathID:     rt.PathID,
-						}
-						if _, dup := seen[k]; dup {
+						if _, dup := seen[readvertiseKeyOf(rt)]; dup {
 							continue
 						}
-						seen[k] = struct{}{}
 					}
 					rt.InitialUpdate = true
-					batch = append(batch, rt)
+					batch = append(batch, *rt)
 				}
-				if len(batch) == 0 {
-					return nil
-				}
-				return adapter.RelayStoredRouteInInstance(instance, p.Settings().Address, batch, owner)
+				return walk.relay(relayCtx, batch, relayed)
 			}
 			if _, err := ribevents.RelayReplayFamily(passCtx, dispatchForOwner, relayForOwner, p.addrString, fam, ""); err != nil {
 				relayErr = err

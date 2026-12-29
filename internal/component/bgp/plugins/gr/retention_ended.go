@@ -2,7 +2,8 @@
 // RFC: standards/rfc/short/rfc4724.md -- Section 4.2, Procedures for the Receiving Speaker
 // Overview: gr.go -- handleEvent delivers the event, runGRPlugin registers the settlement
 // Related: validation_cleanup.go -- emitCleanup, the event each connection's stores apply
-// Related: gr_state.go -- endCycle, expiryRunning and awaitExpiry
+// Related: gr_state.go -- endCycle, endLongLived, expiryRunning and awaitExpiry
+// Related: gr_llgr_exchange.go -- withdrawSentLLGR
 //
 // The engine can decide that the paths a peer left retained go before any
 // End-of-RIB or timer removes them: another AS answers at the address, or the
@@ -19,16 +20,21 @@
 // for its lifetime (process.DrainEventsApplied) and refuse every later applied
 // event, so a cleanup that a subscriber refuses is reported by the settlement,
 // which the engine can ask for again.
+//
+// A commit that takes families off `long-lived` ends their long-lived period alone
+// (endLongLivedPeriod). The ordinary restart time goes on.
 
 package gr
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/retention"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -42,7 +48,25 @@ const endedPeersNamedMax = 16
 // connections whose cleanup is not applied, in the order they ended.
 type grEndedRetention struct {
 	peer        grPeer
-	connections []grSource
+	connections []grEndedConnection
+}
+
+// grEndedConnection is one connection whose cleanup is owed.
+type grEndedConnection struct {
+	source grSource
+	// families limits the cleanup. Nil means every family.
+	families []family.Family
+	// unmarked is true when the long-lived marks of families were still being sent.
+	// The engine purges the long-lived stale level alone, so the settlement purges
+	// what such a mark never reached.
+	unmarked bool
+}
+
+func (c grEndedConnection) equal(other grEndedConnection) bool {
+	if c.source != other.source {
+		return false
+	}
+	return slices.Equal(c.families, other.families)
 }
 
 // onRetentionEnded drops the retained cycle of the peer the event names and
@@ -92,11 +116,21 @@ func (gp *grPlugin) onRetentionEnded(envelope rpc.EventEnvelope) error {
 	if err != nil {
 		return err
 	}
-	var retained []grSource
-	if current, held := mgr.endCycle(peer); held {
-		retained = gp.retainedConnections(current)
-		gp.forgetEarlierRetained(current)
-		gp.forgetConnectionCapabilities(current)
+	var retained []grEndedConnection
+	if ended.Setting() == "" {
+		if current, held := mgr.endCycle(peer); held {
+			for _, source := range gp.retainedConnections(current) {
+				retained = append(retained, grEndedConnection{source: source})
+			}
+			gp.forgetEarlierRetained(current)
+			gp.forgetConnectionCapabilities(current)
+		}
+	} else {
+		// Another plugin's setting permits nothing here.
+		if ended.Setting() != llgrRetention.Name() {
+			return nil
+		}
+		retained = gp.endLongLivedPeriod(mgr, peer, ended.Families())
 	}
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
@@ -109,6 +143,29 @@ func (gp *grPlugin) onRetentionEnded(envelope rpc.EventEnvelope) error {
 	owed.connections = append(owed.connections, retained...)
 	st.endedRetention[peer.owner] = owed
 	return nil
+}
+
+// endLongLivedPeriod ends the long-lived period of families for peer, whose
+// configuration no longer lists them, and answers the connections whose cleanup is
+// owed. A session whose DOWN is still to come enters no such period either.
+func (gp *grPlugin) endLongLivedPeriod(mgr *grStateManager, peer grPeer, families []family.Family) []grEndedConnection {
+	gp.withdrawSentLLGR(peer, families)
+	period, held := mgr.endLongLived(peer, families)
+	if !held {
+		return nil
+	}
+	if len(period.families) == 0 {
+		return nil
+	}
+	var retained []grEndedConnection
+	for _, source := range gp.retainedConnections(period.source) {
+		retained = append(retained, grEndedConnection{source: source, families: period.families, unmarked: period.entering})
+	}
+	if period.complete {
+		gp.forgetEarlierRetained(period.source)
+		gp.forgetConnectionCapabilities(period.source)
+	}
+	return retained
 }
 
 func (gp *grPlugin) settleRetentionEnded(ctx context.Context) error {
@@ -181,19 +238,28 @@ func (gp *grPlugin) settleEndedPeer(ctx context.Context, peer grPeer) error {
 		return err
 	}
 	gp.mu.Lock()
-	var owed []grSource
+	var owed []grEndedConnection
 	if st := gp.stateForInstanceLocked(peer.networkInstance); st != nil {
 		owed = slices.Clone(st.endedRetention[peer.owner].connections)
 	}
 	gp.mu.Unlock()
-	for _, source := range owed {
+	for _, connection := range owed {
+		source := connection.source
 		var subject textbuf.Buffer
 		subject.Str(retention.Namespace).Byte('/').Str(retention.EndedEventType).
 			Str(" owner ").Uint(source.owner).Str(" connection ").Uint(source.connectionID)
-		if err := gp.emitCleanup(ctx, source, nil, false, subject.String()); err != nil {
+		if err := gp.emitCleanup(ctx, source, connection.families, false, subject.String()); err != nil {
 			return err
 		}
-		gp.forgetEndedConnection(source)
+		if connection.unmarked {
+			for _, fam := range connection.families {
+				// The failure refuses the commit: no timer purges a route this command left.
+				if _, applied := gp.dispatchSourceAnswer(source, "request bgp rib source purge-stale", "family", fam.String()); !applied {
+					return fmt.Errorf("purge the %s routes retained from peer %s: %w", fam, source.peer(), errGRSourceCommandRefused)
+				}
+			}
+		}
+		gp.forgetEndedConnection(connection)
 	}
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
@@ -205,20 +271,20 @@ func (gp *grPlugin) settleEndedPeer(ctx context.Context, peer grPeer) error {
 	return nil
 }
 
-// forgetEndedConnection drops source, whose cleanup was applied, from the record
+// forgetEndedConnection drops connection, whose cleanup was applied, from the record
 // of its peer. The peer can have been removed meanwhile, and its record with it
 // (onPeerRemoved). Safe for concurrent use.
-func (gp *grPlugin) forgetEndedConnection(source grSource) {
+func (gp *grPlugin) forgetEndedConnection(connection grEndedConnection) {
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	st := gp.stateForInstanceLocked(source.networkInstance)
+	st := gp.stateForInstanceLocked(connection.source.networkInstance)
 	if st == nil {
 		return
 	}
-	record, held := st.endedRetention[source.owner]
+	record, held := st.endedRetention[connection.source.owner]
 	if !held {
 		return
 	}
-	record.connections = slices.DeleteFunc(record.connections, func(recorded grSource) bool { return recorded == source })
-	st.endedRetention[source.owner] = record
+	record.connections = slices.DeleteFunc(record.connections, connection.equal)
+	st.endedRetention[connection.source.owner] = record
 }

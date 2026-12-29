@@ -199,12 +199,11 @@ func (a *reactorAPIAdapter) RelayStoredRoute(destination netip.Addr, routes []rp
 	return a.relayStoredRoutes(context.Background(), destination, routes, sender, nil)
 }
 
-// relayPolicyReload offers stored routes of live sources to destination, in
-// instance, after an export policy change. The final writer leaves off the wire
-// each route the destination already holds with the same attributes
-// (fwdRelayPolicyReload). relayPolicyReloadBound relays those of ended sources.
-func (a *reactorAPIAdapter) relayPolicyReload(instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender) error {
-	return a.relayStoredRoutesAsInInstance(context.Background(), instance, destination, routes, sender, nil, relayReplay{policyReload: true})
+// relayLiveRun offers stored routes of live sources to destination, in instance,
+// for the pass replay names (policyReloadWalk). relayRetainedRun relays those of
+// ended sources.
+func (a *reactorAPIAdapter) relayLiveRun(instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, replay relayReplay) error {
+	return a.relayStoredRoutesAsInInstance(context.Background(), instance, destination, routes, sender, nil, replay)
 }
 
 func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) error {
@@ -255,13 +254,16 @@ func (a *reactorAPIAdapter) relayStoredRoutesAsInInstance(ctx context.Context, i
 // advertisement (replayForwardInput) adds the sent receipt every announcement
 // and withdrawal of the relay is fenced on, and the route metadata the first
 // send's export policy read. A policy reload (replayNonSelectedRoutes) adds
-// policyReload. The zero value is an ordinary relay, which is always
-// written unless its route is marked StoredRoute.ValidationChange (relayKind).
+// policyReload, and an interface or neighbor change (runExplicitReadvertisePass)
+// adds readvertise. At most one of the two is set. The zero value is an ordinary
+// relay, which is always written unless its route is marked
+// StoredRoute.ValidationChange (relayKind).
 type relayReplay struct {
 	heldReceipt  uint64
 	metadata     map[string]any
 	plan         *replayForwardPlan
 	policyReload bool
+	readvertise  bool
 }
 
 // relayKind names the relay of route for its forward items. relayRunLen keeps
@@ -269,6 +271,9 @@ type relayReplay struct {
 func (replay *relayReplay) relayKind(route *rpc.StoredRoute) fwdRelayKind {
 	if replay.policyReload {
 		return fwdRelayPolicyReload
+	}
+	if replay.readvertise {
+		return fwdRelayReadvertise
 	}
 	if route.ValidationChange {
 		return fwdRelayValidation

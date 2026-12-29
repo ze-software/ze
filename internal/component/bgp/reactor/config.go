@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -1040,6 +1041,7 @@ func applyNegotiationConfig(peerName string, sessionMap map[string]any, ps *Peer
 	if err := parseCapabilitiesFromTree(sessionMap, ps); err != nil {
 		return peerRefusalf(peerName, "capability %w", err)
 	}
+	ps.RetentionScopes = retention.ScopesIn(map[string]any{"session": sessionMap})
 	return nil
 }
 

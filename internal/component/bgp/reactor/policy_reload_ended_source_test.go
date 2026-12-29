@@ -174,17 +174,25 @@ func (f *endedReloadFixture) execute(instance sdk.CommandInstance, _, name strin
 	if len(args) < 2 {
 		return "", nil, errors.New("the replay names no cursor")
 	}
-	page, err := strconv.Atoi(args[1])
+	// A family-scoped walk resumes at "<page>:1", a plain one at "<page>".
+	cursor, _, _ := strings.Cut(args[1], ":")
+	page, err := strconv.Atoi(cursor)
 	if err != nil {
 		return "", nil, err
 	}
 	if onPage != nil {
 		onPage(page)
 	}
-	if page >= len(pages) {
-		return rpc.StatusDone, ribevents.ReplayPage{Routes: []rpc.StoredRoute{}}, nil
+	answer := ribevents.ReplayPage{Routes: []rpc.StoredRoute{}}
+	if page < len(pages) {
+		answer.Routes, answer.More = pages[page], page+1 < len(pages)
 	}
-	return rpc.StatusDone, ribevents.ReplayPage{Routes: pages[page], LastIndex: uint64(page) + 1, More: page+1 < len(pages)}, nil //nolint:gosec // a page index of a handful
+	if len(args) == 4 && args[2] == ribevents.ReplayFamilyArgument {
+		answer.Family, answer.LastCursor = args[3], strconv.Itoa(page+1)+":1"
+	} else if page < len(pages) {
+		answer.LastIndex = uint64(page) + 1 //nolint:gosec // a page index of a handful
+	}
+	return rpc.StatusDone, answer, nil
 }
 
 func (f *endedReloadFixture) judge(input rpc.FilterUpdateInput) rpc.FilterUpdateOutput {
@@ -358,7 +366,7 @@ func (c *endedReloadClock) Now() time.Time {
 	for {
 		frame, more := frames.Next()
 		building = building || strings.HasSuffix(frame.Function, ".buildRelayUpdateWithScratch")
-		bound = bound || strings.HasSuffix(frame.Function, ".relayPolicyReloadBound")
+		bound = bound || strings.HasSuffix(frame.Function, ".relayRetainedRun")
 		if !more {
 			break
 		}
@@ -652,12 +660,13 @@ func TestPolicyReplayRelaysEndedSourceUnderLease(t *testing.T) {
 }
 
 // TestRelayWaitsForBufferUnderRetainedLease asks for a read buffer on behalf of
-// a stored route whose source session has ended.
+// a stored route whose source session has ended. The pool always holds a buffer
+// here, so what is checked is who may wait for one, and never a wait itself.
 //
-// VALIDATES: a bound relay of a retained source waits for a buffer as one of a
-// live source does, until its lease ends.
-// PREVENTS: a retained route refused only because the read buffer pool was dry
-// when its relay started.
+// VALIDATES: the wait for a read buffer admits a bound relay of a retained
+// source while its lease lasts, and refuses it once the lease ended. It refuses
+// an unbound relay of that source.
+// PREVENTS: a retained route refused at the buffer wait because its session ended.
 func TestRelayWaitsForBufferUnderRetainedLease(t *testing.T) {
 	f := newBoundRelayWireFixture(t, false)
 	api, owner := f.target.api, f.target.owner

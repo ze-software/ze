@@ -1742,6 +1742,32 @@ bgp-rib's `request bgp rib purge-stale <peer>`, which
 deletes them, withdraws every copy sent and re-elects, as the restart timer's
 expiry would; with no RIB command registered nothing is retained. The purge
 is not undone by a rollback: the peer's next session sends those routes again.
+
+A swap also ends the retention that the new settings no longer permit. A plugin
+that retains paths under a per-family setting registers its configuration path and
+the lowest stale level such a path has (`retention.MustRegisterSetting`), so the
+engine names neither. `PeerSettings.RetentionScopes` holds the families the
+configuration lists there. `swapPeerJournaledWithGraphDiff`, which every swap goes
+through, compares them, publishes the settings, and calls `endWithdrawnRetention`
+for the families that left. It takes the steps of `purgeRetained` for those families
+alone: the event names the setting and the families, and
+`request bgp rib purge-stale <peer> <family> <level>` leaves the paths below that
+level, which are in their ordinary Restart Time. This happens whether or not another
+peer keeps the setting, and before the commit's acceptance releases the export
+reconcile (`CompleteExportReconcileTx`), which would offer the paths to every
+neighbor through chains the plugin's filter can have left. A failed purge refuses
+the commit (`withdrawnRetentionRefusal`), and a rollback does not bring the paths
+back. The purge and the question whether paths are still retained both run in the
+network instance of the peer, because bgp-rib keeps one store for each. In a named
+instance a section reload replaces a changed peer instead of swapping it, and
+`SetDynamicGroupsInInstance` closes a member whose group no longer permits what it
+did, so there the removal ends the retention.
+<!-- source: internal/component/bgp/reactor/retention_withdrawn.go -- withdrawnRetention, endWithdrawnRetention, withdrawnRetentionRefusal, keepsRetention -->
+<!-- source: internal/component/bgp/reactor/retained_purge.go -- retainedPurge, wholePurge -->
+<!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- swapPeerJournaledWithGraphDiff, hotSwappableSettings -->
+<!-- source: internal/component/bgp/retention/scope.go -- MustRegisterSetting, ScopesIn, Withdrawn -->
+<!-- test: internal/component/bgp/reactor/retention_withdrawn_test.go TestLongLivedRemovalWithdrawsTheRetainedRoutes, TestLongLivedRemovalLeavesTheRestartTime, TestLongLivedRemovalInANetworkInstance -->
+
 An Established
 peer takes the coordinator (`source_policy_reload.go`), which runs inside the
 BGP operation journal:

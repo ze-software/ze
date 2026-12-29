@@ -205,7 +205,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 			return response.Status, data, err
 		}
 		walk := policyReloadWalk{peer: p, session: session, adapter: adapter, instance: instance,
-			destination: p.Settings().Address, sender: owner}
+			destination: p.Settings().Address, sender: owner, replay: relayReplay{policyReload: true}}
 		relay := func(ctx context.Context, _ string, routes []rpc.StoredRoute) error {
 			for i := range routes {
 				routes[i].InitialUpdate = true

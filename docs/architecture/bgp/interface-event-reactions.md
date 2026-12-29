@@ -456,6 +456,34 @@ current stamps signal nothing).
 <!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- refreshForwardFactsIfLiveSeq, effectiveLinkScopeChanged, scheduleReadvertise -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- Session.noteLinkScopeWrite -->
 
+**A client of `bgp-rs` or `bgp-rr` also gets the new next hop on retained
+routes.** For such a client the pass reads the receive store page by page and
+sends every route of the family again, also one the client already holds. The
+store can offer routes of a source whose session ended, so each page is relayed
+by the state of each route's source:
+
+| Source of the route | What the pass does |
+|---------------------|--------------------|
+| Session up | Sends the route |
+| Session ended, retained by the replaying process (graceful restart, long-lived graceful restart) | Sends the route under that process's lease. It opens no election, which ranks live sources only. An election already open for the prefix decides it |
+| Session ended, no retained lease of that process | Leaves the route out and goes on to the next one and to later pages. When a second process replays to the client, the route is offered to it too, because it may retain the source |
+| Session ended while the pass waited for its last received routes | Leaves the routes out of this pass |
+
+A retained route passes the client's export chain as a route rebuilt from
+storage, under the identity of the ended session. So `llgr-egress` still
+withholds a long-lived stale route from a client without LLGR. If a source ends
+while its routes are relayed, the pass asks for the state again and goes on, and
+the client can then get a live route twice with the same content.
+
+The export policy reload relays its pages through the same walk
+([core design](../core-design.md)). It leaves out what the client already holds,
+which this pass never does.
+
+<!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- runExplicitReadvertisePass, waitReadvertiseReceiveBarrier -->
+<!-- source: internal/component/bgp/reactor/policy_reload_relay.go -- policyReloadWalk, relayRetainedRun -->
+<!-- source: internal/component/bgp/reactor/session_ownership_received.go -- fwdRelayReadvertise -->
+<!-- test: internal/component/bgp/reactor/reactor_readvertise_ended_source_test.go TestReadvertiseRelaysEndedSourceUnderLease, TestReadvertiseWithholdsRetainedStaleRoute, TestReadvertiseRestoresRetainedRouteWithoutElection -->
+
 Two Linux daemon tests prove live netlink condition-flip re-advertisement on a
 single surviving TCP connection without source resend.
 `rfc2545-condition-flip-readvertise.ci` removes and restores the shared
