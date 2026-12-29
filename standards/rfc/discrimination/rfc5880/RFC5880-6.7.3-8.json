@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/session/rfc5880_auth_seq_field_test.go::TestRFC5880SequenceFieldIsXmitAuthSeqAcrossTheCounterRange",
     "unit-sha": "17726533dd29f33b",
     "claim-sha": "82b76731531d78d0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Sign",
     "producer-sha": "b934a94ef59e0b8a",
-    "break": "body of Sign replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 84: \"seq)\" -\u003e \"seq\u00260x7FFFFFFF)\""
   },
   {
     "rid": "RFC5880-6.7.3-8",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/session/rfc5880_md5_seq_field_test.go::TestRFC5880MD5SequenceFieldIsXmitAuthSeq",
     "unit-sha": "2dda809cad97cb62",
     "claim-sha": "c0b4b523d916f9bc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/auth.go::Sign",
     "producer-sha": "46ea5bd2386e41fc",
-    "break": "body of Sign replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 78: \"off, seq)\" -\u003e \"off, seq+1)\""
   }
 ]

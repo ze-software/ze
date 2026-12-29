@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880AuthKeyIDMatchAccepted",
     "unit-sha": "18934da7c574178a",
     "claim-sha": "705195982200cb63",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "body of Verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 166: \"!=\" -\u003e \"==\""
   },
   {
     "rid": "RFC5880-6.7.4-15",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880AuthKeyIDMismatchDiscarded",
     "unit-sha": "4bded1af1fbf7088",
     "claim-sha": "9474149891bd8c8e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "body of Verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 166: \"if data[off+2] != v.keyID\" -\u003e \"if data[off+2] = v.keyID; data[off+2] != v.keyID\""
   }
 ]

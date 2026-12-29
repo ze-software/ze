@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880NoPollWhenIntervalsUnchanged",
     "unit-sha": "984ca748e2eb806f",
     "claim-sha": "2eddf43f4676d7bb",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/fsm.go::onStateChange",
-    "producer-sha": "4ed1ee92b4f69d5a",
-    "break": "body of onStateChange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::Init",
+    "producer-sha": "39bd57d2fe6e92b0",
+    "break": "line 299: \"m.vars.ConfiguredRequiredMinRxInterval\" -\u003e \"m.vars.ConfiguredRequiredMinRxInterval; m.vars.PollOutstanding = true\""
   },
   {
     "rid": "RFC5880-6.8.3-2",

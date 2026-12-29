@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880MeticulousOutsideWindowDiscarded",
     "unit-sha": "4248b1e63c76d7e0",
     "claim-sha": "3cb86fedb5e0cfcd",
-    "route": "revert",
-    "producer": "internal/component/bfd/auth/meticulous.go::Check",
-    "producer-sha": "0d7ec3911e063f57",
-    "break": "body of Check replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/sha1.go::newSHA1Verifier",
+    "producer-sha": "1be341ad6c3ef4ec",
+    "break": "line 211: \"cfg.Type == packet.AuthTypeMeticulousKeyedSHA1 || cfg.Meticulous\" -\u003e \"cfg.Meticulous\""
   },
   {
     "rid": "RFC5880-6.7.4-13",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880MeticulousWindowFollowsReceivedDetectMult",
     "unit-sha": "bb3fdde7aa04c99b",
     "claim-sha": "3590a62b79fbbcab",
-    "route": "revert",
-    "producer": "internal/component/bfd/auth/meticulous.go::Check",
-    "producer-sha": "0d7ec3911e063f57",
-    "break": "body of Check replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/sha1.go::Verify",
+    "producer-sha": "a96f098f3c6f9288",
+    "break": "line 171: \"if err := seqState.Check(\" -\u003e \"if v.bodyLen == packet.AuthLenKeyedSHA1 { c.DetectMult-- }; if err := seqState.Check(\""
   }
 ]

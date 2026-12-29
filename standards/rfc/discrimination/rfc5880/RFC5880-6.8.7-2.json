@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_jitter_tick_test.go::TestRFC5880PeriodicTransmitJitteredPerPacket",
     "unit-sha": "bac4fbbdbc18366b",
     "claim-sha": "8d8246eb68c74c6c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::tick",
-    "producer-sha": "8c3e44fbe04ccea6",
-    "break": "body of tick replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5614aff8c6cbc596",
+    "break": "line 306: \"AdvanceTxWithJitter(now, reduction)\" -\u003e \"AdvanceTxWithJitter(now, 0*reduction)\""
   },
   {
     "rid": "RFC5880-6.8.7-2",

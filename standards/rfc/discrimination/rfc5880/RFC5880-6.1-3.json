@@ -5,9 +5,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880ActiveRoleTransmitsWithoutReception",
     "unit-sha": "b4b268297193e572",
     "claim-sha": "e921185eab0d3298",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/session.go::Init",
-    "producer-sha": "39bd57d2fe6e92b0",
-    "break": "body of Init replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::applyRequest",
+    "producer-sha": "6a76dea81b0fe6e3",
+    "break": "line 349: \"RoleActive\" -\u003e \"RolePassive\""
   }
 ]

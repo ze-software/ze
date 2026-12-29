@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880DigestOverPartialPacketDiscarded",
     "unit-sha": "ae3bb70c7b421c92",
     "claim-sha": "2a2a9d36be20acc5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "body of Verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 193: \"h := v.digest(scratch)\" -\u003e \"if v.bodyLen == packet.AuthLenKeyedSHA1 { scratch = scratch[:off] }; h := v.digest(scratch)\""
   },
   {
     "rid": "RFC5880-6.7.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880DigestSpansEntirePacket",
     "unit-sha": "74200761bf24a59e",
     "claim-sha": "1e990b9671f0c8f4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Sign",
     "producer-sha": "b934a94ef59e0b8a",
-    "break": "body of Sign replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 86: \"off+s.bodyLen\" -\u003e \"off+packet.AuthLenKeyedMD5\""
   },
   {
     "rid": "RFC5880-6.7.4-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880DigestCoversWholePacket",
     "unit-sha": "d49641f933af53fd",
     "claim-sha": "b656e14c86f56010",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Sign",
     "producer-sha": "b934a94ef59e0b8a",
-    "break": "body of Sign replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 86: \"off+s.bodyLen\" -\u003e \"off+packet.AuthLenKeyedMD5\""
   },
   {
     "rid": "RFC5880-6.7.4-2",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880DigestRejectsMandatorySectionTamper",
     "unit-sha": "96e79cb306e4180f",
     "claim-sha": "c648a304302994ee",
-    "route": "revert",
-    "producer": "internal/component/bfd/auth/sha1.go::Verify",
-    "producer-sha": "a96f098f3c6f9288",
-    "break": "body of Verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/sha1.go::sha1Sum",
+    "producer-sha": "108b13c76f8bc7ab",
+    "break": "line 202: \"sha1.Sum(b)\" -\u003e \"sha1.Sum(b[packet.MandatoryLen:])\""
   }
 ]

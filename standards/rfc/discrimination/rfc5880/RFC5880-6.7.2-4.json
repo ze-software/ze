@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880SimplePasswordMissingSectionOrOtherTypeDiscarded",
     "unit-sha": "010a3bb8bfa0ecc1",
     "claim-sha": "78331032c167157a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/simple.go::Verify",
     "producer-sha": "a10c28df7f3da2fa",
-    "break": "body of Verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 162: \"packet.AuthTypeSimplePassword\" -\u003e \"packet.AuthTypeSimplePassword \u0026\u0026 false\""
   },
   {
     "rid": "RFC5880-6.7.2-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880SimplePasswordSectionOfTypeOneAccepted",
     "unit-sha": "1755ccb9dec9b1d7",
     "claim-sha": "054c0322ccb32a57",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/simple.go::Verify",
     "producer-sha": "a10c28df7f3da2fa",
-    "break": "body of Verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 162: \"!=\" -\u003e \"==\""
   }
 ]

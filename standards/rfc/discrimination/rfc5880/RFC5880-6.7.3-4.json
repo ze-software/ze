@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880MeticulousRejectsUnincrementedSequence",
     "unit-sha": "2ab6908d4c2ab3e5",
     "claim-sha": "f85f72319ed39cb8",
-    "route": "revert",
-    "producer": "internal/component/bfd/auth/meticulous.go::Check",
-    "producer-sha": "0d7ec3911e063f57",
-    "break": "body of Check replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/md5.go::newMD5Verifier",
+    "producer-sha": "d2174e8a586ddfa2",
+    "break": "line 27: \"cfg.Type == packet.AuthTypeMeticulousKeyedMD5 || cfg.Meticulous\" -\u003e \"cfg.Meticulous\""
   },
   {
     "rid": "RFC5880-6.7.3-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880MeticulousSequenceIncrementsPerPacket",
     "unit-sha": "32413f71deba5697",
     "claim-sha": "9c7ef3e18e66046c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/auth.go::AdvanceAuthSeq",
     "producer-sha": "2ec2d770c43827cf",
-    "break": "body of AdvanceAuthSeq replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 92: \"m.vars.XmitAuthSeq++\" -\u003e \"if m.vars.AuthType != packet.AuthTypeMeticulousKeyedMD5 { m.vars.XmitAuthSeq++ }\""
   },
   {
     "rid": "RFC5880-6.7.3-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/session/rfc5880_auth_seq_test.go::TestRFC5880MeticulousXmitAuthSeqWrapsAt32Bits",
     "unit-sha": "7b52866ed949d7d4",
     "claim-sha": "691aedd30518fa21",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/auth.go::AdvanceAuthSeq",
     "producer-sha": "2ec2d770c43827cf",
-    "break": "body of AdvanceAuthSeq replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 92: \"m.vars.XmitAuthSeq++\" -\u003e \"m.vars.XmitAuthSeq = max(m.vars.XmitAuthSeq, m.vars.XmitAuthSeq+1)\""
   },
   {
     "rid": "RFC5880-6.7.3-4",

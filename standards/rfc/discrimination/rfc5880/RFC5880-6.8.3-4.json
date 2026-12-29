@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/session/rfc5880_live_timers_test.go::TestRequiredMinRxReductionAppliedAtFinal",
     "unit-sha": "926eedb543c3835f",
     "claim-sha": "b2dadc8f67e9e8a3",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/fsm.go::Receive",
-    "producer-sha": "358034a974de9c16",
-    "break": "body of Receive replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::requiredMinRxInForceUs",
+    "producer-sha": "69219766f8e8c7d3",
+    "break": "line 111: \"m.rxRequiredHeld\" -\u003e \"m.rxRequiredHeldUs != 0\""
   },
   {
     "rid": "RFC5880-6.8.3-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/session/rfc5880_live_timers_test.go::TestRequiredMinRxReductionHeldUntilFinal",
     "unit-sha": "e3d2d1839dcb53ba",
     "claim-sha": "278fa6ba25345c43",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/timers.go::holdRequiredMinRxLocked",
     "producer-sha": "2979dcc413d784ec",
-    "break": "body of holdRequiredMinRxLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 132: \"true\" -\u003e \"false\""
   }
 ]

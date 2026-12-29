@@ -5,9 +5,9 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880NoPeriodicTransmitWhileAdminDown",
     "unit-sha": "7b0e21a4162db05c",
     "claim-sha": "11769b388fdcb72d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::tick",
-    "producer-sha": "8c3e44fbe04ccea6",
-    "break": "body of tick replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5614aff8c6cbc596",
+    "break": "line 294: \"!now.Before(entry.machine.AdminDownTransmitEnd())\" -\u003e \"!now.Before(entry.machine.AdminDownTransmitEnd()) \u0026\u0026 false\""
   }
 ]

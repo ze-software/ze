@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_discriminator_select_test.go::TestRFC5880YourDiscriminatorSelectsAmongSessions",
     "unit-sha": "2637e197dd4e2821",
     "claim-sha": "1e06928c03a53016",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::handleInbound",
-    "producer-sha": "6a8928f10b96dc7f",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "9dbdcd4d909d3ff1",
+    "break": "line 146: \"entry = l.byDiscr[c.YourDiscriminator]\" -\u003e \"entry = l.byKey[firstPacketObserved(in)]\""
   },
   {
     "rid": "RFC5880-6.8.6-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880UnknownYourDiscriminatorDiscarded",
     "unit-sha": "134086f723ccc7aa",
     "claim-sha": "5afee8a50279f59a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::handleInbound",
-    "producer-sha": "6a8928f10b96dc7f",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "9dbdcd4d909d3ff1",
+    "break": "line 146: \"entry = l.byDiscr[c.YourDiscriminator]\" -\u003e \"entry = l.byDiscr[c.YourDiscriminator]; if entry == nil { entry = l.byKey[firstPacketObserved(in)] }\""
   },
   {
     "rid": "RFC5880-6.8.6-7",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880YourDiscriminatorSelectsSession",
     "unit-sha": "0683c6c8100a64e7",
     "claim-sha": "4e403efbe49b179c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::handleInbound",
-    "producer-sha": "6a8928f10b96dc7f",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "9dbdcd4d909d3ff1",
+    "break": "line 146: \"entry = l.byDiscr[c.YourDiscriminator]\" -\u003e \"entry = l.byDiscr[c.MyDiscriminator]\""
   }
 ]

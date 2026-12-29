@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/rfc5880_key_management_hex_test.go::TestRFC5880KeyManagementConfigEntryAcceptsHexBinaryStrings",
     "unit-sha": "be51e810011077fa",
     "claim-sha": "5ac2a78c07f5d8b3",
-    "route": "revert",
-    "producer": "internal/component/bfd/config.go::parseAuthSecret",
-    "producer-sha": "4f4226b414e6fc02",
-    "break": "body of parseAuthSecret replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/config.go::parseAuthConfig",
+    "producer-sha": "d2efdf939368ce6c",
+    "break": "line 314: \"secret, err := parseAuthSecret(profileName, fields)\" -\u003e \"secret, err := parseAuthSecret(profileName, fields); if keyedSHA1(wire) \u0026\u0026 stringField(fields, \\\"secret-hex\\\") != \\\"\\\" { err = fmt.Errorf(\\\"bfd: profile %q: a hexadecimal secret is refused\\\", profileName) }\""
   },
   {
     "rid": "RFC5880-6.7.4-8",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/rfc5880_key_management_hex_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryBinaryByte",
     "unit-sha": "9e11fffb3b512fa2",
     "claim-sha": "37abcd1999d4b90c",
-    "route": "revert",
-    "producer": "internal/component/bfd/config.go::parseAuthSecret",
-    "producer-sha": "4f4226b414e6fc02",
-    "break": "body of parseAuthSecret replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/config.go::parseAuthConfig",
+    "producer-sha": "d2efdf939368ce6c",
+    "break": "line 314: \"secret, err := parseAuthSecret(profileName, fields)\" -\u003e \"secret, err := parseAuthSecret(profileName, fields); if keyedSHA1(wire) { secret = []byte(strings.ToValidUTF8(string(secret), \\\"?\\\")) }\""
   }
 ]

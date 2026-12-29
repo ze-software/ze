@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryAcceptsASCIIStrings",
     "unit-sha": "d352840efffbda8a",
     "claim-sha": "5e854bbbc57af580",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/config.go::parseAuthConfig",
     "producer-sha": "d2efdf939368ce6c",
-    "break": "body of parseAuthConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 314: \"secret, err := parseAuthSecret(profileName, fields)\" -\u003e \"secret, err := parseAuthSecret(profileName, fields); if wire == packet.AuthTypeSimplePassword \u0026\u0026 stringField(fields, \\\"secret\\\") != \\\"\\\" { err = fmt.Errorf(\\\"bfd: profile %q: an ASCII secret is refused\\\", profileName) }\""
   },
   {
     "rid": "RFC5880-6.7.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/rfc5880_key_management_config_test.go::TestRFC5880KeyManagementConfigEntryKeepsEveryASCIICharacter",
     "unit-sha": "abf5f477f35f2e3e",
     "claim-sha": "4994450dd28be1e4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/config.go::parseAuthConfig",
     "producer-sha": "d2efdf939368ce6c",
-    "break": "body of parseAuthConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 314: \"secret, err := parseAuthSecret(profileName, fields)\" -\u003e \"secret, err := parseAuthSecret(profileName, fields); if wire == packet.AuthTypeSimplePassword { secret = []byte(strings.TrimSpace(string(secret))) }\""
   },
   {
     "rid": "RFC5880-6.7.2-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/rfc5880_test.go::TestRFC5880SimplePasswordManagementAcceptsASCIIStrings",
     "unit-sha": "1a07aeb8729641d9",
     "claim-sha": "0c32f5c9126749ef",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/config.go::parseAuthConfig",
     "producer-sha": "d2efdf939368ce6c",
-    "break": "body of parseAuthConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 314: \"secret, err := parseAuthSecret(profileName, fields)\" -\u003e \"secret, err := parseAuthSecret(profileName, fields); if wire == packet.AuthTypeSimplePassword \u0026\u0026 stringField(fields, \\\"secret\\\") != \\\"\\\" { err = fmt.Errorf(\\\"bfd: profile %q: an ASCII secret is refused\\\", profileName) }\""
   }
 ]

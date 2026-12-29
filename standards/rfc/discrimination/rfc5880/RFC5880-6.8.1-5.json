@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880RemoteDiscrClearedAfterSilenceWhileDown",
     "unit-sha": "1f03948b1d033450",
     "claim-sha": "8e7e5e5f2b05b221",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/timers.go::CheckDetection",
     "producer-sha": "1386b1ea81534415",
-    "break": "body of CheckDetection replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 309: \"m.vars.RemoteDiscr = 0\" -\u003e \"if m.vars.RemoteSessionState != packet.StateDown { m.vars.RemoteDiscr = 0 }\""
   },
   {
     "rid": "RFC5880-6.8.1-5",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880RemoteDiscrClearedOnDetectionExpiry",
     "unit-sha": "4d925e7e24598564",
     "claim-sha": "1075ce28dcbb77a6",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/fsm.go::onStateChange",
-    "producer-sha": "4ed1ee92b4f69d5a",
-    "break": "body of onStateChange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::CheckDetection",
+    "producer-sha": "1386b1ea81534415",
+    "break": "line 325: \"m.onStateChange(prev)\" -\u003e \"peerDiscr := m.vars.RemoteDiscr; m.onStateChange(prev); m.vars.RemoteDiscr = peerDiscr\""
   },
   {
     "rid": "RFC5880-6.8.1-5",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880RemoteDiscrKeptOnNeighborSignaledDown",
     "unit-sha": "f4403b1c504c22dc",
     "claim-sha": "7edce3c9599917c8",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/fsm.go::onStateChange",
-    "producer-sha": "4ed1ee92b4f69d5a",
-    "break": "body of onStateChange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::armDetectionLocked",
+    "producer-sha": "dc80aaabbe085cdf",
+    "break": "line 285: \"now.Add(m.DetectionInterval())\" -\u003e \"now.Add(m.DetectionInterval()); if m.vars.RemoteSessionState == packet.StateDown { m.vars.RemoteDiscr = 0 }\""
   }
 ]

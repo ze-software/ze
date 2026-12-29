@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_xmit_auth_seq_test.go::TestRFC5880XmitAuthSeqAdvancesForAnOutOfTimerFinal",
     "unit-sha": "7e510ec68669de7f",
     "claim-sha": "2ed4bbd64d86492d",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/loop.go::sendLocked",
-    "producer-sha": "fcfc974f159dbfe6",
-    "break": "body of sendLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/auth.go::Sign",
+    "producer-sha": "46ea5bd2386e41fc",
+    "break": "line 72: \"seq := m.vars.XmitAuthSeq\" -\u003e \"seq := m.vars.XmitAuthSeq; if buf[1]\u00260x10 != 0 { seq-- }\""
   },
   {
     "rid": "RFC5880-6.7.4-9",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/engine/rfc5880_xmit_auth_seq_test.go::TestRFC5880XmitAuthSeqAdvancesOnStateAndContentChange",
     "unit-sha": "e5499e44a44607d4",
     "claim-sha": "37961e344acbfd4d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/auth.go::AdvanceAuthSeq",
     "producer-sha": "2ec2d770c43827cf",
-    "break": "body of AdvanceAuthSeq replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 92: \"m.vars.XmitAuthSeq++\" -\u003e \"if m.vars.AuthType != packet.AuthTypeKeyedSHA1 { m.vars.XmitAuthSeq++ }\""
   }
 ]

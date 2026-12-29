@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880MeticulousRejectsUnincrementedSequence",
     "unit-sha": "2ab6908d4c2ab3e5",
     "claim-sha": "ef12a3cbb6479598",
-    "route": "revert",
-    "producer": "internal/component/bfd/auth/meticulous.go::Check",
-    "producer-sha": "0d7ec3911e063f57",
-    "break": "body of Check replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/sha1.go::newSHA1Verifier",
+    "producer-sha": "1be341ad6c3ef4ec",
+    "break": "line 211: \"cfg.Type == packet.AuthTypeMeticulousKeyedSHA1 || cfg.Meticulous\" -\u003e \"cfg.Meticulous\""
   },
   {
     "rid": "RFC5880-6.7.4-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880MeticulousSequenceIncrementsPerPacket",
     "unit-sha": "32413f71deba5697",
     "claim-sha": "95221aafc22ce009",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/auth.go::AdvanceAuthSeq",
     "producer-sha": "2ec2d770c43827cf",
-    "break": "body of AdvanceAuthSeq replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 92: \"m.vars.XmitAuthSeq++\" -\u003e \"if m.vars.AuthType != packet.AuthTypeMeticulousKeyedSHA1 { m.vars.XmitAuthSeq++ }\""
   },
   {
     "rid": "RFC5880-6.7.4-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/session/rfc5880_auth_seq_test.go::TestRFC5880MeticulousXmitAuthSeqWrapsAt32Bits",
     "unit-sha": "7b52866ed949d7d4",
     "claim-sha": "3e1ab49b7635ae04",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/auth.go::AdvanceAuthSeq",
     "producer-sha": "2ec2d770c43827cf",
-    "break": "body of AdvanceAuthSeq replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 92: \"m.vars.XmitAuthSeq++\" -\u003e \"if m.vars.AuthType != packet.AuthTypeMeticulousKeyedSHA1 || m.vars.XmitAuthSeq != 0xFFFFFFFF { m.vars.XmitAuthSeq++ }\""
   },
   {
     "rid": "RFC5880-6.7.4-4",

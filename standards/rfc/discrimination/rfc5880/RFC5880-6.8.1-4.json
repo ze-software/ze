@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880InitVariableDefaults",
     "unit-sha": "7df3c971278d9bff",
     "claim-sha": "5868d36e7bd3e5a2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/session.go::Init",
     "producer-sha": "39bd57d2fe6e92b0",
-    "break": "body of Init replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 293: \"RemoteDiscr:          0\" -\u003e \"RemoteDiscr:          localDiscr\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880DesiredMinTxChangeReschedulesNextTx",
     "unit-sha": "105fdbd2d597373a",
     "claim-sha": "3e03f98b0dc96c41",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/timers.go::rescheduleTxLocked",
-    "producer-sha": "4b0e582f7350be72",
-    "break": "body of rescheduleTxLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::revertEchoSlowdownLocked",
+    "producer-sha": "832b48167cff21fe",
+    "break": "line 642: \"m.rescheduleTxLocked()\" -\u003e \"if m.vars.SessionState != packet.StateUp { m.rescheduleTxLocked() }\""
   },
   {
     "rid": "RFC5880-6.8.7-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880RemoteMinRxChangeReschedulesNextTx",
     "unit-sha": "032ab847b63b18f8",
     "claim-sha": "6d287037e4392296",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/timers.go::rescheduleTxLocked",
     "producer-sha": "4b0e582f7350be72",
-    "break": "body of rescheduleTxLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 400: \"txInterval == txIntervalPrev\" -\u003e \"txInterval \u003e= txIntervalPrev\""
   }
 ]

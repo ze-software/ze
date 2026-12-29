@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_release_test.go::TestRFC5880ReleasedSessionAskedAgainKeepsRemoteState",
     "unit-sha": "9e2973f513649e99",
     "claim-sha": "88eb27e84f38de84",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/engine.go::reviveReleasedLocked",
-    "producer-sha": "bcb92415ff19add0",
-    "break": "body of reviveReleasedLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::Reconfigure",
+    "producer-sha": "6ecf4000d385a03e",
+    "break": "line 322: \"requiredMinRx := m.vars.RequiredMinRxInterval\" -\u003e \"requiredMinRx := m.vars.RequiredMinRxInterval; m.vars.RemoteDiscr = 0\""
   },
   {
     "rid": "RFC5880-6.8.1-14",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_release_test.go::TestRFC5880ReleasedSessionPreservedForOneDetectionTime",
     "unit-sha": "b70a43ee58dd8f5c",
     "claim-sha": "59b056954d1a343b",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/engine.go::retireReleasedLocked",
-    "producer-sha": "956f1206310ba91c",
-    "break": "body of retireReleasedLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/loop.go::tick",
+    "producer-sha": "5614aff8c6cbc596",
+    "break": "line 275: \"if l.retireReleasedLocked(entry, now) {\" -\u003e \"if l.retireReleasedLocked(entry, now.Add(time.Hour)) {\""
   },
   {
     "rid": "RFC5880-6.8.1-14",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_sockets_test.go::TestAuthenticatedSessionOutlivesItsDevice",
     "unit-sha": "63346aa3a83ec36d",
     "claim-sha": "604a8567c3735092",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/sockets.go::CloseSockets",
     "producer-sha": "2e93aa7ae8fc325b",
-    "break": "body of CloseSockets replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 94: \"clearSendWarnings(entry)\" -\u003e \"clearSendWarnings(entry); entry.machine.DefectDown()\""
   },
   {
     "rid": "RFC5880-6.8.1-14",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bfd/rfc5880_instance_sockets_test.go::TestInstanceLoopKeepsItsClients",
     "unit-sha": "e716329aeb254e0b",
     "claim-sha": "98e6c823c266e571",
-    "route": "revert",
-    "producer": "internal/component/bfd/reopen.go::openOnDevice",
-    "producer-sha": "134240e4acd02872",
-    "break": "body of openOnDevice replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/sockets.go::OpenSockets",
+    "producer-sha": "90e5541e6342d82c",
+    "break": "line 69: \"l.sockets.control.Attach(control)\" -\u003e \"l.sockets.control.Attach(control); for _, entry := range l.entries { entry.rxPackets, entry.txPackets = 0, 0 }\""
   },
   {
     "rid": "RFC5880-6.8.1-14",
@@ -49,9 +49,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880StatePreservedForOneDetectionTime",
     "unit-sha": "9ccbe7deeed73455",
     "claim-sha": "f0901754efbfe509",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/timers.go::CheckDetection",
-    "producer-sha": "1386b1ea81534415",
-    "break": "body of CheckDetection replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::armDetectionLocked",
+    "producer-sha": "dc80aaabbe085cdf",
+    "break": "line 285: \"m.DetectionInterval()\" -\u003e \"m.DetectionInterval()/2\""
   }
 ]

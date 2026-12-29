@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_echo_session_test.go::TestRFC5880EchoDemultiplexedAmongSessions",
     "unit-sha": "13c7829a10f71ca8",
     "claim-sha": "53b19e8a009457b4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/echo.go::handleEchoInbound",
     "producer-sha": "6ba1bde643b07369",
-    "break": "body of handleEchoInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 144: \"l.recordEchoRTTLocked(entry, e,\" -\u003e \"l.recordEchoRTTLocked(l.entries[0], e,\""
   },
   {
     "rid": "RFC5880-6.8.8-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880EchoDemultiplexedToItsSession",
     "unit-sha": "416cc95a58e33173",
     "claim-sha": "0f25af671128021c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/echo.go::handleEchoInbound",
     "producer-sha": "6ba1bde643b07369",
-    "break": "body of handleEchoInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 144: \"l.recordEchoRTTLocked(entry, e, l.clk.Now(), in.Mode.String())\" -\u003e \"_ = e\""
   },
   {
     "rid": "RFC5880-6.8.8-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880UnknownEchoDropped",
     "unit-sha": "4980e5d040c40d79",
     "claim-sha": "bfe586c9f61613cd",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/echo.go::handleEchoInbound",
-    "producer-sha": "6ba1bde643b07369",
-    "break": "body of handleEchoInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/echo.go::findSessionByPeerLocked",
+    "producer-sha": "1dd931a3a61d7dc8",
+    "break": "line 170: \"if entry.machine.PeerAddr() == peer {\" -\u003e \"if entry.machine.PeerAddr() == peer || peer.IsValid() {\""
   }
 ]

@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880EchoEnabledWhenPeerAdvertisesNonZero",
     "unit-sha": "3d029f31aa8b1f95",
     "claim-sha": "0565ac528341dd51",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/timers.go::EchoEnabled",
     "producer-sha": "a4608916499310d7",
-    "break": "body of EchoEnabled replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 469: \"!= 0\" -\u003e \"== 0\""
   },
   {
     "rid": "RFC5880-6.8.9-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880EchoNotTransmittedWithoutPeerAdvertisement",
     "unit-sha": "3baa1b5b7706785e",
     "claim-sha": "683cc9ac16511657",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/timers.go::EchoEnabled",
     "producer-sha": "a4608916499310d7",
-    "break": "body of EchoEnabled replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 469: \"m.vars.RemoteMinEchoRxInterval != 0\" -\u003e \"(m.vars.RemoteMinEchoRxInterval != 0 || m.vars.SessionState == packet.StateUp)\""
   }
 ]

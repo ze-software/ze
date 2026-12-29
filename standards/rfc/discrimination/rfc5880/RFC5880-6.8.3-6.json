@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880EchoSlowdownPollsAfterSettledPoll",
     "unit-sha": "22cb90ba1bdd80f9",
     "claim-sha": "d56234628a3d01c2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/timers.go::pollSequenceIdle",
     "producer-sha": "9086fc3401dfe4b7",
-    "break": "body of pollSequenceIdle replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 454: \"return !m.pollSettling\" -\u003e \"return false\""
   },
   {
     "rid": "RFC5880-6.8.3-6",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880EchoSlowdownRevertWaitsForOutstandingPoll",
     "unit-sha": "997084d0a247b802",
     "claim-sha": "785895aff735b4c8",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/timers.go::pollSequenceIdle",
-    "producer-sha": "9086fc3401dfe4b7",
-    "break": "body of pollSequenceIdle replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::revertEchoSlowdownLocked",
+    "producer-sha": "832b48167cff21fe",
+    "break": "line 630: \"if !m.pollSequenceIdle() {\" -\u003e \"if !m.pollSequenceIdle() \u0026\u0026 false {\""
   },
   {
     "rid": "RFC5880-6.8.3-6",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880EchoSlowdownWaitsForOutstandingPoll",
     "unit-sha": "1366d011c50b9574",
     "claim-sha": "75683865c9c08894",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/timers.go::pollSequenceIdle",
-    "producer-sha": "9086fc3401dfe4b7",
-    "break": "body of pollSequenceIdle replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::ApplyEchoSlowdown",
+    "producer-sha": "17a6b966760c734e",
+    "break": "line 603: \"if !m.pollSequenceIdle() {\" -\u003e \"if !m.pollSequenceIdle() \u0026\u0026 false {\""
   }
 ]

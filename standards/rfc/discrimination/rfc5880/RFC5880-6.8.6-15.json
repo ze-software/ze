@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_demand_disjunct_test.go::TestRFC5880PeriodicTransmitDemandClearBothUp",
     "unit-sha": "c4dc67ebb3a3aa42",
     "claim-sha": "d408295e9b25b147",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::tick",
-    "producer-sha": "8c3e44fbe04ccea6",
-    "break": "body of tick replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5614aff8c6cbc596",
+    "break": "line 299: \"if next.IsZero() {\" -\u003e \"if next.IsZero() || (entry.machine.State() == packet.StateUp \u0026\u0026 entry.machine.RemoteState() == packet.StateUp) {\""
   },
   {
     "rid": "RFC5880-6.8.6-15",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_demand_disjunct_test.go::TestRFC5880PeriodicTransmitDemandSetLocalNotUpRemoteUp",
     "unit-sha": "90accbf099dee609",
     "claim-sha": "d01def31b4766578",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::tick",
-    "producer-sha": "8c3e44fbe04ccea6",
-    "break": "body of tick replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5614aff8c6cbc596",
+    "break": "line 299: \"if next.IsZero() {\" -\u003e \"if next.IsZero() || (entry.machine.State() != packet.StateUp \u0026\u0026 entry.machine.RemoteState() == packet.StateUp) {\""
   },
   {
     "rid": "RFC5880-6.8.6-15",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_demand_disjunct_test.go::TestRFC5880PeriodicTransmitDemandSetLocalUpRemoteNotUp",
     "unit-sha": "e4c86ccf49a01275",
     "claim-sha": "80c2c4acff2e833e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::tick",
-    "producer-sha": "8c3e44fbe04ccea6",
-    "break": "body of tick replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5614aff8c6cbc596",
+    "break": "line 299: \"if next.IsZero() {\" -\u003e \"if next.IsZero() || (entry.machine.State() == packet.StateUp \u0026\u0026 entry.machine.RemoteState() != packet.StateUp) {\""
   },
   {
     "rid": "RFC5880-6.8.6-15",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_demand_periodic_test.go::TestRFC5880PeriodicTransmitWhileDemandBitSetAndNotBothUp",
     "unit-sha": "20e4bbf29f62090a",
     "claim-sha": "13de804e5d0fa73b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::tick",
-    "producer-sha": "8c3e44fbe04ccea6",
-    "break": "body of tick replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5614aff8c6cbc596",
+    "break": "line 299: \"if next.IsZero() {\" -\u003e \"if next.IsZero() || (entry.machine.State() != packet.StateUp || entry.machine.RemoteState() != packet.StateUp) {\""
   },
   {
     "rid": "RFC5880-6.8.6-15",
@@ -49,9 +49,9 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880PeriodicTransmitWhenRemoteDemandInactive",
     "unit-sha": "335f16378aaec18e",
     "claim-sha": "9337a5dd854e2d5b",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/loop.go::tick",
-    "producer-sha": "8c3e44fbe04ccea6",
-    "break": "body of tick replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/loop.go::handleInbound",
+    "producer-sha": "9dbdcd4d909d3ff1",
+    "break": "line 198: \"entry.remoteSendsTo = in.Local\" -\u003e \"entry.remoteSendsTo = in.Local; if !c.Demand { entry.machine.AdvanceTxWithJitter(l.clk.Now(), 0) }\""
   }
 ]

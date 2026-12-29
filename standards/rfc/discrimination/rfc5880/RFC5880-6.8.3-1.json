@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880SlowStartFloorLiftedWhenUp",
     "unit-sha": "03bdb9db68405d57",
     "claim-sha": "6eb308a26ec8dcfe",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/fsm.go::onStateChange",
-    "producer-sha": "4ed1ee92b4f69d5a",
-    "break": "body of onStateChange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::RequestTimers",
+    "producer-sha": "078a74067ccfc97d",
+    "break": "line 367: \"req.DesiredMinTxInterval\" -\u003e \"max(SlowStartIntervalUs, req.DesiredMinTxInterval)\""
   },
   {
     "rid": "RFC5880-6.8.3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880SlowStartFloorRestoredOnAdminDown",
     "unit-sha": "5703d39973779f90",
     "claim-sha": "4d61d3ccd3f4977d",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/fsm.go::onStateChange",
-    "producer-sha": "4ed1ee92b4f69d5a",
-    "break": "body of onStateChange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::revertEchoSlowdownLocked",
+    "producer-sha": "832b48167cff21fe",
+    "break": "line 625: \"!m.echoSlowdownApplied\" -\u003e \"!m.echoSlowdownApplied \u0026\u0026 m.vars.SessionState == packet.StateUp\""
   },
   {
     "rid": "RFC5880-6.8.3-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880SlowStartFloorWhileNotUp",
     "unit-sha": "b6954adc5557d557",
     "claim-sha": "4e7b6f6ead0d6a8b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/session.go::Init",
     "producer-sha": "39bd57d2fe6e92b0",
-    "break": "body of Init replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 295: \"SlowStartIntervalUs\" -\u003e \"req.DesiredMinTxInterval\""
   }
 ]

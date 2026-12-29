@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880RemoteMinRxReductionHonoredImmediately",
     "unit-sha": "a94a554d51e06b85",
     "claim-sha": "ebdf048c3fb5602a",
-    "route": "revert",
-    "producer": "internal/component/bfd/session/timers.go::TransmitInterval",
-    "producer-sha": "5c5ea965c6b8cc02",
-    "break": "body of TransmitInterval replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/timers.go::rescheduleTxLocked",
+    "producer-sha": "4b0e582f7350be72",
+    "break": "line 398: \"m.TransmitInterval()\" -\u003e \"m.TransmitInterval(); m.txDesiredHeld, m.txDesiredHeldUs = true, uint32(txInterval/time.Microsecond)\""
   }
 ]

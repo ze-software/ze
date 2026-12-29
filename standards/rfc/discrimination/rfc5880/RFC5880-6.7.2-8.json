@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_keyed_test.go::TestRFC5880SimplePasswordSectionOutsideProperLengthNotBuilt",
     "unit-sha": "19081341f462721f",
     "claim-sha": "d83730f2be4a60cb",
-    "route": "revert",
-    "producer": "internal/component/bfd/auth/simple.go::simplePasswordLenValid",
-    "producer-sha": "e766491848062f10",
-    "break": "body of simplePasswordLenValid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/signer.go::NewSigner",
+    "producer-sha": "74964565965a495f",
+    "break": "line 138: \"nil, ErrKeyLengthInvalid\" -\u003e \"\u0026simpleSigner{keyID: cfg.KeyID, password: cfg.Secret, sectionLen: packet.SimplePasswordHeaderLen + len(cfg.Secret)}, nil\""
   },
   {
     "rid": "RFC5880-6.7.2-8",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SimplePasswordRejectsForeignSectionShape",
     "unit-sha": "a355fd2251d1f387",
     "claim-sha": "f7279edee1785fbc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/simple.go::Verify",
     "producer-sha": "a10c28df7f3da2fa",
-    "break": "body of Verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 162: \"packet.AuthTypeSimplePassword\" -\u003e \"packet.AuthTypeSimplePassword \u0026\u0026 false\""
   },
   {
     "rid": "RFC5880-6.7.2-8",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SimplePasswordSectionHeader",
     "unit-sha": "76f3c9fbb3e78adf",
     "claim-sha": "148e0848aa284258",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/simple.go::Sign",
     "producer-sha": "deffee9759ba1458",
-    "break": "body of Sign replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"byte(s.sectionLen)\" -\u003e \"byte(len(s.password))\""
   }
 ]
