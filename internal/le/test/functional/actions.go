@@ -21,6 +21,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
@@ -250,6 +251,14 @@ func table(s *session) leaction.Area {
 		Why:     "build the isolated ze and le test subjects and run every ExaBGP compatibility case",
 		Answer:  s.runExaBGP,
 	})
+	rows = append(rows, leaction.Action{
+		Verb:    fleetWebVerb,
+		Heavy:   true,
+		Does:    runDoes,
+		Summary: "run the fleet web browser suites on sample and real builds",
+		Why:     "build sample and real ze fleet binaries and run the fleet web browser cases and narrow/keyboard check",
+		Answer:  signalRooted(s.runFleetWeb),
+	})
 	return leaction.New(Area, rows...)
 }
 
@@ -326,6 +335,18 @@ func (s *session) runExaBGP() (any, int) {
 	return runExaBGP(context.Background(), root, nil)
 }
 
+func (s *session) runFleetWeb(ctx context.Context) (any, int) {
+	root, err := s.checkout()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err,
+			"Cannot locate the Ze repository root for fleet-web.",
+			"fleet-web builds sample and real ze binaries from the checkout root.",
+			"Run ./le test functional fleet-web inside the Ze repository checkout"))
+		return nil, 1
+	}
+	return runFleetWeb(ctx, root, nil)
+}
+
 // Actions answers the command surface as data, and is what a bare command line
 // prints. It is the table and nothing beside it, so a verb a reader sees here
 // is a verb this area dispatches.
@@ -343,7 +364,7 @@ func Subs() string {
 		action := &actions[index]
 		tb.Str(action.Verb).Str(" (").Str(action.Why).Str(") | ")
 	}
-	return tb.Str("<suite> | exabgp").String()
+	return tb.Str("<suite> | exabgp | fleet-web").String()
 }
 
 // Answer is the `le test functional` command.

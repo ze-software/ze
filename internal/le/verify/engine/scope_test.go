@@ -277,6 +277,7 @@ func TestChangedPopulationReadsScope(t *testing.T) {
 		switch {
 		case name == "go lint/run/changed", name == "verify deps/unit-changed",
 			name == FunctionalCommand+"/gating",
+			name == FunctionalCommand+"/fleet-web",
 			strings.HasPrefix(name, "go staticcheck/check/part/"),
 			strings.HasPrefix(name, "verify deps/unit-race-changed/part/"):
 			return true

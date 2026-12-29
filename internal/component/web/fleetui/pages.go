@@ -14,6 +14,7 @@ package fleetui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -315,6 +316,30 @@ const (
 	fragmentSubject = "the fleet fragments"
 	bugNoBuilder    = "has no builder"
 )
+
+// RegisteredPageKey identifies one registered fleet page by object kind and tab.
+type RegisteredPageKey struct {
+	Kind ObjectKind
+	Tab  string
+}
+
+// RegisteredPageKeys returns every registered page key in deterministic order.
+func RegisteredPageKeys() []RegisteredPageKey {
+	registeredPages.mu.RLock()
+	defer registeredPages.mu.RUnlock()
+
+	keys := make([]RegisteredPageKey, 0, len(registeredPages.pages))
+	for k := range registeredPages.pages {
+		keys = append(keys, RegisteredPageKey{Kind: k.kind, Tab: k.tab})
+	}
+	slices.SortFunc(keys, func(a, b RegisteredPageKey) int {
+		if a.Kind != b.Kind {
+			return strings.Compare(a.Kind.String(), b.Kind.String())
+		}
+		return strings.Compare(a.Tab, b.Tab)
+	})
+	return keys
+}
 
 // MustRegisterPage adds a page. Call it from init() in the register file of
 // the page family that owns the page. It panics on a page with no kind, a

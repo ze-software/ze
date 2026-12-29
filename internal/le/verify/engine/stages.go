@@ -444,13 +444,17 @@ func fullStages() []Stage {
 	), whole(
 		// govulncheck reads the vulnerability database over the network.
 		classed(ClassHost, stage("verify deps", "vulnerability"))...,
-	), whole(classed(ClassTests,
-		stage(FunctionalCommand, "exabgp"),
-		// The hot-path allocation benchmarks.
-		stage("verify deps", "alloc"),
-		// ./... skips the regression tests Ze carries in vendor patches.
-		stage("test unit", "pkg", "vendor-patches"),
-	)...))
+	),
+		// The fleet browser suites and narrow/keyboard check read the published
+		// change scope, so they sit outside whole(...).
+		classed(ClassTests, stage(FunctionalCommand, "fleet-web")),
+		whole(classed(ClassTests,
+			stage(FunctionalCommand, "exabgp"),
+			// The hot-path allocation benchmarks.
+			stage("verify deps", "alloc"),
+			// ./... skips the regression tests Ze carries in vendor patches.
+			stage("test unit", "pkg", "vendor-patches"),
+		)...))
 }
 
 // fastStages returns the per-edit population: every full stage except the
@@ -516,6 +520,7 @@ func changedStages() []Stage {
 		staticcheckStages(),
 		raceStages(),
 		classed(ClassTests, stage(FunctionalCommand, "gating")),
+		classed(ClassTests, stage(FunctionalCommand, "fleet-web")),
 	)
 }
 

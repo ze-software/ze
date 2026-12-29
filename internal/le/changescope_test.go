@@ -48,7 +48,7 @@ var reviewedReach = map[string][]string{
 	"verify deps/vulnerability": verifyDepsReaders,
 	"verify deps/unit-cached":   verifyDepsReaders,
 	"verify deps/alloc":         verifyDepsReaders,
-	"test functional/exabgp":    {"test/functional:selectSuites"},
+	"test functional/exabgp":    {"test/functional:fleetWebInScope", "test/functional:selectSuites"},
 }
 
 // TestAWholeStageReachesNoChangeScopeReader refuses a Whole claim the scan

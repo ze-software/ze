@@ -1349,3 +1349,25 @@ server (`--web-only`) and seeds its store itself.
 <!-- source: cmd/ze/hub/service_web.go -- runWebOnly, startWebServer -->
 <!-- source: internal/component/web/auth.go -- InsecureMiddleware -->
 <!-- source: internal/test/cli/cmd_web.go -- zeTestStartWebServer, zeTestSeedWebUsers -->
+
+### Browser verification (`fleet-web` and narrow/keyboard checks)
+
+`./le test functional fleet-web` is registered as a functional verification stage
+(`test functional/fleet-web`) in both `full` and `changed` verifier
+populations. When no published scope excludes the fleet interface, it builds
+both an isolated sample `ze` binary (`ze_fleet_ui`, `ze_fleet_ui_sample`) and a
+real `ze` binary (`ze_fleet_ui` without `ze_fleet_ui_sample`), runs each
+build's `fleet-` `.wb` browser suite, and executes
+`TestFleetPagesNarrowAndKeyboard`. On failure it names every failed `.wb` file
+(or `TestFleetPagesNarrowAndKeyboard`) and its targeted rerun command.
+
+`TestFleetPagesNarrowAndKeyboard` compares `fleetui.RegisteredPageKeys()` against
+its checked page set and the open list of later child specs so every new page
+is accounted for, verifies `900px` narrow-viewport stacking, fixed-overlay
+sidebar toggling, and full-width side-panel presentation without horizontal
+overflow, and exercises `1280px` keyboard focus outlines, tree arrow keys,
+column-menu toggling, and side-panel opening in a real browser.
+<!-- source: internal/le/test/functional/fleetweb.go -- runFleetWeb, fleetWebInScope, fleetWebReport -->
+<!-- source: internal/le/verify/engine/stages.go -- fullStages, changedStages -->
+<!-- source: internal/component/web/fleetui/pages.go -- RegisteredPageKey, RegisteredPageKeys -->
+<!-- source: internal/component/web/testing/fleet_pages_integration_test.go -- TestFleetPagesNarrowAndKeyboard, checkFleetPageRegistryCoverage -->

@@ -1,0 +1,513 @@
+// Design: docs/architecture/testing/runner-architecture.md -- browser checks
+// Related: internal/component/web/fleetui/pages.go -- RegisteredPageKeys
+
+//go:build integration && ze_fleet_ui && ze_fleet_ui_sample
+
+package webtesting
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ze-software/ze/internal/component/web"
+	"github.com/ze-software/ze/internal/component/web/fleetui"
+	"github.com/ze-software/ze/internal/component/web/fleetui/sample"
+)
+
+// specFleetUI2CheckedPages are the registered fleet pages checked by this spec.
+var specFleetUI2CheckedPages = map[fleetui.RegisteredPageKey]bool{
+	{Kind: fleetui.ObjectEstate, Tab: "devices"}: true,
+	{Kind: fleetui.ObjectGroup, Tab: "devices"}:  true,
+}
+
+// specFleetOpenPageOwners lists registered pages owned by later child specs
+// until each child adds its pages to specFleetUI2CheckedPages and its browser walk.
+var specFleetOpenPageOwners = map[fleetui.RegisteredPageKey]string{
+	{Kind: fleetui.ObjectEstate, Tab: "dashboard"}:  "spec-fleet-ui-3",
+	{Kind: fleetui.ObjectGroup, Tab: "dashboard"}:   "spec-fleet-ui-3",
+	{Kind: fleetui.ObjectEstate, Tab: "alarms"}:     "spec-fleet-ui-3",
+	{Kind: fleetui.ObjectGroup, Tab: "alarms"}:      "spec-fleet-ui-3",
+	{Kind: fleetui.ObjectDevice, Tab: "dashboard"}:  "spec-fleet-ui-4",
+	{Kind: fleetui.ObjectDevice, Tab: "system"}:     "spec-fleet-ui-4",
+	{Kind: fleetui.ObjectDevice, Tab: "interfaces"}: "spec-fleet-ui-4",
+	{Kind: fleetui.ObjectDevice, Tab: "routing"}:    "spec-fleet-ui-4",
+	{Kind: fleetui.ObjectDevice, Tab: "logs"}:       "spec-fleet-ui-4",
+	{Kind: fleetui.ObjectDevice, Tab: "console"}:    "spec-fleet-ui-9",
+	{Kind: fleetui.ObjectEstate, Tab: "tasks"}:      "spec-fleet-ui-9",
+	{Kind: fleetui.ObjectGroup, Tab: "tasks"}:       "spec-fleet-ui-9",
+	{Kind: fleetui.ObjectDevice, Tab: "tasks"}:      "spec-fleet-ui-9",
+	{Kind: fleetui.ObjectTasks, Tab: ""}:            "spec-fleet-ui-9",
+	{Kind: fleetui.ObjectDevice, Tab: "config"}:     "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectEstate, Tab: "rollouts"}:   "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "access"}:      "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "audit"}:       "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "devices"}:     "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "filters"}:     "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "history"}:     "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "labels"}:      "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "settings"}:    "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "states"}:      "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "templates"}:   "spec-fleet-ui-6",
+	{Kind: fleetui.ObjectAdmin, Tab: "tree-views"}:  "spec-fleet-ui-6",
+}
+
+func checkFleetPageRegistryCoverage(
+	registered []fleetui.RegisteredPageKey,
+	checked map[fleetui.RegisteredPageKey]bool,
+	open map[fleetui.RegisteredPageKey]string,
+) []string {
+	var gaps []string
+	seen := make(map[fleetui.RegisteredPageKey]bool, len(registered))
+	for _, key := range registered {
+		seen[key] = true
+		inChecked := checked[key]
+		owner, inOpen := open[key]
+		if !inChecked && !inOpen {
+			gaps = append(gaps, fmt.Sprintf("registered page %s/%q is neither checked nor on the open list", key.Kind.String(), key.Tab))
+			continue
+		}
+		if inChecked && inOpen {
+			gaps = append(gaps, fmt.Sprintf("registered page %s/%q appears in both checked and open lists (%s)", key.Kind.String(), key.Tab, owner))
+		}
+		if inOpen && strings.TrimSpace(owner) == "" {
+			gaps = append(gaps, fmt.Sprintf("open page %s/%q names no owning child spec", key.Kind.String(), key.Tab))
+		}
+	}
+	for key := range checked {
+		if !seen[key] {
+			gaps = append(gaps, fmt.Sprintf("checked page %s/%q is not registered", key.Kind.String(), key.Tab))
+		}
+	}
+	for key := range open {
+		if !seen[key] {
+			gaps = append(gaps, fmt.Sprintf("open page %s/%q is not registered", key.Kind.String(), key.Tab))
+		}
+	}
+	return gaps
+}
+
+func newSampleFleetServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	renderer, err := web.NewRenderer()
+	if err != nil {
+		t.Fatalf("create web renderer: %v", err)
+	}
+	source := sample.New(func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) })
+	t.Cleanup(source.Close)
+	source.Hold()
+
+	fleetRoutes := fleetui.NewRoutes(source.Parts(), "insecure")
+	mux := http.NewServeMux()
+	mux.Handle("/assets/", http.StripPrefix("/assets/", renderer.AssetHandler()))
+	mux.Handle("/fleet/", web.InsecureMiddleware(fleetRoutes))
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server
+}
+
+func newFleetIntegrationBrowser(t *testing.T, baseURL string) *Browser {
+	t.Helper()
+	if _, err := exec.LookPath(agentBrowserBin); err != nil {
+		t.Fatalf("fleet narrow/keyboard integration check requires %s: %v", agentBrowserBin, err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	t.Cleanup(cancel)
+
+	browser := newBrowser(baseURL)
+	browser.ctx = ctx
+	t.Cleanup(func() {
+		if err := browser.Close(); err != nil {
+			t.Errorf("close fleet browser: %v", err)
+		}
+	})
+	return browser
+}
+
+type narrowReport struct {
+	OK                 bool     `json:"ok"`
+	ScrollWidth        int      `json:"scrollWidth"`
+	InnerWidth         int      `json:"innerWidth"`
+	CardGridIssues     []string `json:"cardGridIssues"`
+	OffscreenControls  []string `json:"offscreenControls"`
+	PanelWidth         int      `json:"panelWidth"`
+	PanelState         string   `json:"panelState"`
+	SidebarPosition    string   `json:"sidebarPosition"`
+	SidebarCollapsed   bool     `json:"sidebarCollapsed"`
+	PostToggleOverflow bool     `json:"postToggleOverflow"`
+}
+
+func evalJSON[T any](b *Browser, expr string) (T, error) {
+	var zero T
+	out, err := b.runAgentOutput("eval", "JSON.stringify("+expr+")")
+	if err != nil {
+		return zero, err
+	}
+	trimmed := strings.TrimSpace(out)
+	// agent-browser wraps returned string values in JSON quotes.
+	if strings.HasPrefix(trimmed, `"`) {
+		var unquoted string
+		if err := json.Unmarshal([]byte(trimmed), &unquoted); err == nil {
+			trimmed = unquoted
+		}
+	}
+	if err := json.Unmarshal([]byte(trimmed), &zero); err != nil {
+		return zero, fmt.Errorf("decode %q: %w", trimmed, err)
+	}
+	return zero, nil
+}
+
+const narrowCheckJS = `(() => {
+	const innerWidth = window.innerWidth;
+	const scrollWidth = document.documentElement.scrollWidth;
+	const cardGridIssues = [];
+	document.querySelectorAll('.fleet-card-grid').forEach((grid, idx) => {
+		const cards = Array.from(grid.children).filter(el => el.getBoundingClientRect().height > 0);
+		if (cards.length > 1) {
+			const tops = new Set(cards.map(c => Math.round(c.getBoundingClientRect().top)));
+			if (tops.size < cards.length) {
+				cardGridIssues.push('grid ' + idx + ' shares rows across ' + cards.length + ' cards at narrow width');
+			}
+		}
+	});
+	const offscreenControls = [];
+	const controls = document.querySelectorAll('a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled]), summary');
+	controls.forEach(el => {
+		const cs = getComputedStyle(el);
+		if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden], .fleet-shell--collapsed .fleet-sidebar, .fleet-side-panel[data-fleet-panel="empty"]')) {
+			return;
+		}
+		if (el.getBoundingClientRect().width === 0 || el.getBoundingClientRect().height === 0) {
+			return;
+		}
+		el.scrollIntoView({block: 'nearest', inline: 'nearest'});
+		const r = el.getBoundingClientRect();
+		if (r.right > innerWidth + 1 || r.left < -1) {
+			offscreenControls.push((el.id || el.getAttribute('aria-label') || el.tagName) + ' left=' + Math.round(r.left) + ' right=' + Math.round(r.right));
+		}
+	});
+	const afterScrollWidth = document.documentElement.scrollWidth;
+	const panel = document.getElementById('fleet-side-panel');
+	const sidebar = document.getElementById('fleet-sidebar');
+	const shell = document.querySelector('.fleet-shell');
+	return {
+		ok: scrollWidth <= innerWidth && afterScrollWidth <= innerWidth && cardGridIssues.length === 0 && offscreenControls.length === 0,
+		scrollWidth: Math.max(scrollWidth, afterScrollWidth),
+		innerWidth: innerWidth,
+		cardGridIssues: cardGridIssues,
+		offscreenControls: offscreenControls,
+		panelWidth: panel ? Math.round(panel.getBoundingClientRect().width) : 0,
+		panelState: panel ? (panel.getAttribute('data-fleet-panel') || '') : '',
+		sidebarPosition: sidebar ? getComputedStyle(sidebar).position : '',
+		sidebarCollapsed: shell ? shell.classList.contains('fleet-shell--collapsed') : false
+	};
+})()`
+
+func runNarrowCheck(b *Browser) (narrowReport, error) {
+	rep, err := evalJSON[narrowReport](b, narrowCheckJS)
+	if err != nil {
+		return rep, err
+	}
+	if rep.ScrollWidth > rep.InnerWidth {
+		return rep, fmt.Errorf("horizontal overflow at %dpx viewport: scrollWidth=%d", rep.InnerWidth, rep.ScrollWidth)
+	}
+	if len(rep.CardGridIssues) > 0 {
+		return rep, fmt.Errorf("narrow cards did not stack in one column: %v", rep.CardGridIssues)
+	}
+	if len(rep.OffscreenControls) > 0 {
+		return rep, fmt.Errorf("controls cannot be scrolled inside %dpx viewport: %v", rep.InnerWidth, rep.OffscreenControls)
+	}
+	return rep, nil
+}
+
+type focusStepReport struct {
+	Tag          string `json:"tag"`
+	ID           string `json:"id"`
+	Label        string `json:"label"`
+	VisibleFocus bool   `json:"visibleFocus"`
+	OutlineStyle string `json:"outlineStyle"`
+	OutlineWidth string `json:"outlineWidth"`
+	BoxShadow    string `json:"boxShadow"`
+}
+
+const activeFocusCheckJS = `(() => {
+	const el = document.activeElement;
+	if (!el || el === document.body || el === document.documentElement) {
+		return {tag: 'BODY', visibleFocus: false};
+	}
+	const cs = getComputedStyle(el);
+	const w = parseFloat(cs.outlineWidth) || 0;
+	const hasOutline = cs.outlineStyle !== 'none' && w > 0;
+	const hasShadow = cs.boxShadow && cs.boxShadow !== 'none';
+	return {
+		tag: el.tagName,
+		id: el.id || '',
+		label: el.getAttribute('aria-label') || (el.textContent || '').trim().slice(0, 40),
+		visibleFocus: hasOutline || hasShadow,
+		outlineStyle: cs.outlineStyle,
+		outlineWidth: cs.outlineWidth,
+		boxShadow: cs.boxShadow
+	};
+})()`
+
+func checkTabControlsShowOutline(b *Browser, steps int) error {
+	seen := 0
+	for range steps {
+		if err := b.runAgent("press", "Tab"); err != nil {
+			return fmt.Errorf("press Tab: %w", err)
+		}
+		rep, err := evalJSON[focusStepReport](b, activeFocusCheckJS)
+		if err != nil {
+			return err
+		}
+		if rep.Tag == "BODY" {
+			continue
+		}
+		seen++
+		if !rep.VisibleFocus {
+			return fmt.Errorf("focused element <%s id=%q label=%q> has no visible outline (style=%s width=%s shadow=%s)",
+				rep.Tag, rep.ID, rep.Label, rep.OutlineStyle, rep.OutlineWidth, rep.BoxShadow)
+		}
+	}
+	if seen < 5 {
+		return fmt.Errorf("expected at least 5 focusable controls via Tab, got %d", seen)
+	}
+	return nil
+}
+
+// TestFleetPagesNarrowAndKeyboard verifies registered-page coverage, negative
+// fixture detection, 900px responsive layout/scroll containment, and 1,280px
+// keyboard navigation and visible focus indicators across spec-fleet-ui-2 pages.
+func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
+	t.Run("registry-completeness", func(t *testing.T) {
+		registered := fleetui.RegisteredPageKeys()
+		if gaps := checkFleetPageRegistryCoverage(registered, specFleetUI2CheckedPages, specFleetOpenPageOwners); len(gaps) > 0 {
+			t.Fatalf("page registry coverage gaps:\n%s", strings.Join(gaps, "\n"))
+		}
+
+		// Negative proof: omitting a registered page from both checked and open fails.
+		missingChecked := map[fleetui.RegisteredPageKey]bool{
+			{Kind: fleetui.ObjectEstate, Tab: "devices"}: true,
+		}
+		gaps := checkFleetPageRegistryCoverage(registered, missingChecked, specFleetOpenPageOwners)
+		if len(gaps) == 0 || !strings.Contains(strings.Join(gaps, "\n"), `group/"devices"`) {
+			t.Fatalf("omitted registered page did not fail check: %v", gaps)
+		}
+	})
+
+	t.Run("negative-narrow-overflow", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<!doctype html><html><body style="margin:0"><div style="width:1400px;height:40px">wide</div></body></html>`))
+		}))
+		t.Cleanup(srv.Close)
+
+		browser := newFleetIntegrationBrowser(t, srv.URL)
+		if err := browser.setViewport(900, 800); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.Open("/"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runNarrowCheck(browser); err == nil {
+			t.Fatal("narrow checker accepted 1400px horizontal overflow at 900px")
+		}
+	})
+
+	t.Run("negative-missing-focus-outline", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<!doctype html><html><head><style>#bad:focus,#bad:focus-visible{outline:none;box-shadow:none;}</style></head><body><button id="bad">Unoutlined</button></body></html>`))
+		}))
+		t.Cleanup(srv.Close)
+
+		browser := newFleetIntegrationBrowser(t, srv.URL)
+		if err := browser.setViewport(1280, 900); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.Open("/"); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkTabControlsShowOutline(browser, 2); err == nil {
+			t.Fatal("keyboard focus checker accepted a button with outline:none")
+		}
+	})
+
+	srv := newSampleFleetServer(t)
+
+	t.Run("narrow-900px", func(t *testing.T) {
+		browser := newFleetIntegrationBrowser(t, srv.URL)
+		if err := browser.setViewport(900, 800); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, pagePath := range []string{"/fleet/estate/devices/", "/fleet/group/site=lon/devices/"} {
+			if err := browser.Open(pagePath); err != nil {
+				t.Fatalf("open %s: %v", pagePath, err)
+			}
+			gotPath, pathErr := browser.runAgentOutput("eval", `document.getElementById('fleet-content-body').getAttribute('data-fleet-path')`)
+			if pathErr != nil || !strings.Contains(gotPath, "/devices/") {
+				t.Fatalf("%s did not render devices page (data-fleet-path=%q, err=%v)", pagePath, gotPath, pathErr)
+			}
+			rep, err := runNarrowCheck(browser)
+			if err != nil {
+				t.Fatalf("%s narrow check failed: %v", pagePath, err)
+			}
+			if !rep.SidebarCollapsed {
+				t.Fatalf("%s expected sidebar collapsed initially at 900px", pagePath)
+			}
+		}
+
+		// Verify sidebar opens as fixed overlay at 900px without horizontal overflow.
+		if err := browser.Open("/fleet/estate/devices/"); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.runAgent("click", `button[data-fleet-action="sidebar-toggle"]`); err != nil {
+			t.Fatalf("toggle sidebar at 900px: %v", err)
+		}
+		if err := browser.waitMs("150"); err != nil {
+			t.Fatal(err)
+		}
+		sidebarRep, err := runNarrowCheck(browser)
+		if err != nil {
+			t.Fatalf("narrow check with open sidebar: %v", err)
+		}
+		if sidebarRep.SidebarCollapsed || sidebarRep.SidebarPosition != "fixed" {
+			t.Fatalf("sidebar at 900px after toggle = collapsed:%v pos:%q, want open fixed overlay",
+				sidebarRep.SidebarCollapsed, sidebarRep.SidebarPosition)
+		}
+
+		// Verify open side panel spans full 900px viewport width.
+		if err := browser.Open("/fleet/estate/devices/?id=edge-lon-01"); err != nil {
+			t.Fatal(err)
+		}
+		panelRep, err := runNarrowCheck(browser)
+		if err != nil {
+			t.Fatalf("narrow check with open side panel: %v", err)
+		}
+		if panelRep.PanelState != "open" || panelRep.PanelWidth < 890 {
+			t.Fatalf("open side panel at 900px = state:%q width:%d, want open width ~900", panelRep.PanelState, panelRep.PanelWidth)
+		}
+	})
+
+	t.Run("keyboard-1280px", func(t *testing.T) {
+		browser := newFleetIntegrationBrowser(t, srv.URL)
+		if err := browser.setViewport(1280, 900); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, pagePath := range []string{"/fleet/estate/devices/", "/fleet/group/site=lon/devices/"} {
+			if err := browser.Open(pagePath); err != nil {
+				t.Fatalf("open %s: %v", pagePath, err)
+			}
+			gotPath, pathErr := browser.runAgentOutput("eval", `document.getElementById('fleet-content-body').getAttribute('data-fleet-path')`)
+			if pathErr != nil || !strings.Contains(gotPath, "/devices/") {
+				t.Fatalf("%s did not render devices page (data-fleet-path=%q, err=%v)", pagePath, gotPath, pathErr)
+			}
+			if err := checkTabControlsShowOutline(browser, 14); err != nil {
+				t.Fatalf("%s Tab focus check: %v", pagePath, err)
+			}
+		}
+
+		// Tree arrow keys + Enter activation on /fleet/estate/devices/.
+		if err := browser.Open("/fleet/estate/devices/"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := browser.runAgentOutput("eval", `(() => {
+			const link = document.querySelector('#fleet-tree .fleet-tree-item[aria-expanded="true"] > .fleet-tree-row .fleet-tree-link');
+			if (!link) throw new Error('no expanded tree item');
+			link.focus();
+			return link.textContent.trim();
+		})()`); err != nil {
+			t.Fatalf("focus tree item: %v", err)
+		}
+		if err := browser.runAgent("press", "ArrowLeft"); err != nil {
+			t.Fatal(err)
+		}
+		collapsedVal, err := browser.runAgentOutput("eval", `document.activeElement.closest('.fleet-tree-item').getAttribute('aria-expanded')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(collapsedVal, "false") {
+			t.Fatalf("ArrowLeft did not collapse expanded tree item: aria-expanded=%s", collapsedVal)
+		}
+		if err := browser.runAgent("press", "ArrowRight"); err != nil {
+			t.Fatal(err)
+		}
+		expandedVal, err := browser.runAgentOutput("eval", `document.activeElement.closest('.fleet-tree-item').getAttribute('aria-expanded')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(expandedVal, "true") {
+			t.Fatalf("ArrowRight did not re-expand tree item: aria-expanded=%s", expandedVal)
+		}
+		if err := browser.runAgent("press", "ArrowDown"); err != nil {
+			t.Fatal(err)
+		}
+		arrowStep, err := evalJSON[focusStepReport](bZeroCheck(browser), activeFocusCheckJS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !arrowStep.VisibleFocus || arrowStep.Tag != "A" {
+			t.Fatalf("ArrowDown tree link focus = %#v, want <a> with visible outline", arrowStep)
+		}
+
+		// Column menu open via Enter, toggle Version via Space, close via Escape.
+		if _, err := browser.runAgentOutput("eval", `document.querySelector('[data-fleet-columns-menu] [data-fleet-menu-button="true"]').focus();true`); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.runAgent("press", "Enter"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := browser.runAgentOutput("eval", `document.getElementById('fleet-col-toggle-version').focus();true`); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.runAgent("press", "Space"); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.waitMs("100"); err != nil {
+			t.Fatal(err)
+		}
+		colHidden, err := browser.runAgentOutput("eval", `document.querySelector('th[data-fleet-col="version"]').hidden`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(colHidden) != browserTrue {
+			t.Fatalf("column toggle by Space did not hide version header: %s", colHidden)
+		}
+		if err := browser.runAgent("press", "Escape"); err != nil {
+			t.Fatal(err)
+		}
+		menuHidden, err := browser.runAgentOutput("eval", `document.querySelector('[data-fleet-columns-menu] .fleet-columns-list').hidden`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(menuHidden) != browserTrue {
+			t.Fatalf("Escape did not close column menu: hidden=%s", menuHidden)
+		}
+
+		// Side panel open via Enter on row eye control.
+		if _, err := browser.runAgentOutput("eval", `document.querySelector('[data-fleet-eye="edge-lon-01"]').focus();true`); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.Press("Enter"); err != nil {
+			t.Fatal(err)
+		}
+		panelState, err := browser.runAgentOutput("eval", `document.getElementById('fleet-side-panel').getAttribute('data-fleet-panel')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(panelState, "open") {
+			t.Fatalf("Enter on eye control did not open side panel: state=%s", panelState)
+		}
+	})
+}
+
+func bZeroCheck(b *Browser) *Browser { return b }

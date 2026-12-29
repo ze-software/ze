@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func TestFullStagesMatchesNativeActionPopulation(t *testing.T) {
 		"ai rules/check/condensed", "ai rules/check/metadata", "repo arch-map/check",
 		"test health/check", "site facts/check", "site history/check",
 		"web htmx/check", "verify deps/evidence-vet", "ai hooks/unit",
-		"verify deps/vulnerability", "test functional/exabgp", "verify deps/alloc",
+		"verify deps/vulnerability", "test functional/fleet-web", "test functional/exabgp", "verify deps/alloc",
 		"test unit/pkg/vendor-patches",
 	}
 	stages := fullStages()
@@ -245,6 +246,34 @@ func TestRunnerRefusalReachesTheReport(t *testing.T) {
 	}
 	if report.Failure == nil || report.Failure.Kind != "killed" {
 		t.Fatalf("failure = %#v, want kind killed", report.Failure)
+	}
+}
+
+func TestFleetWebStageInPopulationsAndScoped(t *testing.T) {
+	const wantName = "test functional/fleet-web"
+	for _, mode := range []string{Mode, FastMode, ChangedMode} {
+		idx := slices.IndexFunc(StagesForMode(mode), func(one Stage) bool {
+			return one.Identity.Name == wantName
+		})
+		if idx < 0 {
+			t.Fatalf("%s missing from %s population", wantName, mode)
+		}
+		st := StagesForMode(mode)[idx]
+		if st.Class != ClassTests {
+			t.Fatalf("%s in %s has class %s, want tests", wantName, mode, st.Class)
+		}
+		if st.Whole {
+			t.Fatalf("%s in %s must not claim Whole (it reads the change scope)", wantName, mode)
+		}
+	}
+	for _, mode := range []string{FastMode, ChangedMode} {
+		part, err := JudgesInPart(mode, wantName)
+		if err != nil {
+			t.Fatalf("JudgesInPart(%s, %s): %v", mode, wantName, err)
+		}
+		if !part {
+			t.Fatalf("JudgesInPart(%s, %s) = false, want true", mode, wantName)
+		}
 	}
 }
 
