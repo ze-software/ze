@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC6891-7-1",
-    "polarity": "positive",
-    "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_ReplyCarriesOneRootOPTOrNone",
-    "unit-sha": "d338aa9823baab62",
-    "claim-sha": "61d92f32a8ab0e5d",
-    "route": "mutant",
-    "producer": "internal/core/dnsserver/recursive.go::setReplyOPT",
-    "producer-sha": "b5109175325f4698",
-    "break": "line 263: \"if !wanted {\" -\u003e \"if !wanted \u0026\u0026 false {\""
-  },
-  {
-    "rid": "RFC6891-7-1",
     "polarity": "negative",
     "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_ReplyCarriesOneRootOPTOrNone",
-    "unit-sha": "d338aa9823baab62",
+    "unit-sha": "6940490adb32deb2",
     "claim-sha": "86f8786d751b5ba1",
     "route": "mutant",
     "producer": "internal/core/dnsserver/recursive.go::setReplyOPT",
     "producer-sha": "b5109175325f4698",
     "break": "line 263: \"if !wanted {\" -\u003e \"if !wanted || true {\""
+  },
+  {
+    "rid": "RFC6891-7-1",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_ReplyCarriesOneRootOPTOrNone",
+    "unit-sha": "6940490adb32deb2",
+    "claim-sha": "61d92f32a8ab0e5d",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/recursive.go::setReplyOPT",
+    "producer-sha": "b5109175325f4698",
+    "break": "line 263: \"if !wanted {\" -\u003e \"if !wanted \u0026\u0026 false {\""
   }
 ]

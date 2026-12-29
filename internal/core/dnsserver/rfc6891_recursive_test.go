@@ -67,7 +67,9 @@ func rfc6891OPTCount(msg *dns.Msg) int {
 // METHOD: an answer func that adds two OPT RRs, driven once with an EDNS query
 // and once with a plain one, read back from the packed reply.
 func TestRFC6891_ReplyCarriesOneRootOPTOrNone(t *testing.T) {
+	ran := 0
 	addsTwo := func(msg, _ *dns.Msg, _ Peer) bool {
+		ran++
 		for range 2 {
 			opt := &dns.OPT{Hdr: dns.RR_Header{Name: "owner.example.test.", Rrtype: dns.TypeOPT}}
 			opt.SetUDPSize(4096)
@@ -90,6 +92,10 @@ func TestRFC6891_ReplyCarriesOneRootOPTOrNone(t *testing.T) {
 	if opt[0] != 0 {
 		t.Errorf("the OPT RR's NAME octet is %d, want 0 (root domain)", opt[0])
 	}
+	// Any uncompressed name ends in that zero octet, so the owner is read back whole too.
+	if got := extended.IsEdns0().Hdr.Name; got != "." {
+		t.Errorf("the reply's OPT RR is owned by %q, want the root domain", got)
+	}
 	if got := binary.BigEndian.Uint16(opt[1:3]); got != dns.TypeOPT {
 		t.Errorf("the last record's TYPE is %d, want 41 (OPT)", got)
 	}
@@ -98,6 +104,9 @@ func TestRFC6891_ReplyCarriesOneRootOPTOrNone(t *testing.T) {
 	// RFC requirement: RFC6891-7-1 positive -- a query with no OPT is answered with none, though the answer func added two.
 	if got := rfc6891OPTCount(plain); got != 0 {
 		t.Errorf("reply to a query with no OPT carries %d, want none", got)
+	}
+	if ran != 2 {
+		t.Errorf("the answer func that adds two OPT RRs ran %d times, want once for each query", ran)
 	}
 }
 
