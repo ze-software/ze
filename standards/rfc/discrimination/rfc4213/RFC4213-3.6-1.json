@@ -5,10 +5,10 @@
     "unit": "internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go::TestRFC4213SitDecapsulatesFromTheConfiguredRemote",
     "unit-sha": "b99e17166f3c5c21",
     "claim-sha": "5cdf2678d0ece3a5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/netlink/tunnel_linux.go::buildSittun",
-    "producer-sha": "ee1d9fed0a56f4fd",
-    "break": "body of buildSittun replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f5cdccdddb73be4f",
+    "break": "line 248: \"remote\" -\u003e \"nil\""
   },
   {
     "rid": "RFC4213-3.6-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go::TestRFC4213SitRefusesAnUnverifiedSource",
     "unit-sha": "9a69ea13041bba6d",
     "claim-sha": "6b6daa03405823d4",
-    "route": "revert",
-    "producer": "internal/plugins/iface/netlink/tunnel_linux.go::parseTunnelRemote",
-    "producer-sha": "4b1039d2e22f5de8",
-    "break": "body of parseTunnelRemote replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/iface/tunnel.go::CheckRemote",
+    "producer-sha": "b71da3a160b4ec57",
+    "break": "line 255: \"if remote.Unmap().IsUnspecified() {\" -\u003e \"if remote.Unmap().IsUnspecified() \u0026\u0026 s.Kind != TunnelKindSIT {\""
   }
 ]
