@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9514_export_test.go::TestRFC9514NativeSRv6Advertisements",
     "unit-sha": "c15de70ad7f17f5e",
     "claim-sha": "ad8493843b059e87",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
     "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 183: \"bgpls.SRv6SIDDescriptor{MultiTopologyID: sid.Topology, SRv6SID: sid.SID.AsSlice()})\" -\u003e \"bgpls.SRv6SIDDescriptor{MultiTopologyID: sid.Topology})\""
   }
 ]
