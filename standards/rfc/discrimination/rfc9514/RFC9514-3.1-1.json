@@ -1,17 +1,6 @@
 [
   {
     "rid": "RFC9514-3.1-1",
-    "polarity": "negative",
-    "unit": "internal/plugins/isis/rfc9514_bgpls_export_test.go::TestRFC9514ISISSRv6CapabilitiesSingleInstance",
-    "unit-sha": "c27a0a94ee09553c",
-    "claim-sha": "2b5bd588a59a47f9",
-    "route": "mutant",
-    "producer": "internal/plugins/isis/bgpls_export.go::capabilities",
-    "producer-sha": "e56aea44220d4b85",
-    "break": "line 756: \"attribute = 1038\" -\u003e \"attribute = 1038; node.Attributes = append(node.Attributes, linkstateevents.TLV{Type: 1038, Value: []byte{0, 0, 0, 0}})\""
-  },
-  {
-    "rid": "RFC9514-3.1-1",
     "polarity": "positive",
     "unit": "internal/plugins/isis/rfc9514_bgpls_export_test.go::TestRFC9514ISISSRv6CapabilitiesSingleInstance",
     "unit-sha": "c27a0a94ee09553c",
@@ -20,5 +9,16 @@
     "producer": "internal/plugins/isis/bgpls_export.go::capabilities",
     "producer-sha": "e56aea44220d4b85",
     "break": "line 756: \"attribute = 1038\" -\u003e \"attribute = 0\""
+  },
+  {
+    "rid": "RFC9514-3.1-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/isis/rfc9514_bgpls_export_test.go::TestRFC9514ISISSRv6CapabilitiesSingleInstance",
+    "unit-sha": "c27a0a94ee09553c",
+    "claim-sha": "2b5bd588a59a47f9",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/bgpls_export.go::capabilities",
+    "producer-sha": "e56aea44220d4b85",
+    "break": "line 772: \"if !slices.ContainsFunc(node.Attributes, func(t linkstateevents.TLV) bool { return t.Type == attribute }) {\" -\u003e \"if true {\""
   }
 ]
