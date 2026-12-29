@@ -144,6 +144,7 @@ type Client struct {
 type clientSocket struct {
 	source     network.SourceAddress
 	conn       *net.UDPConn
+	writeToUDP func([]byte, *net.UDPAddr) (int, error)
 	done       chan struct{}
 	ifindex    int
 	hasIfindex bool
@@ -156,6 +157,8 @@ type responseKey struct {
 }
 
 type responseWaiter struct {
+	key    responseKey
+	sent   time.Time // zero until the first successful send of this packet
 	auth   [AuthenticatorLen]byte
 	secret []byte
 	ch     chan []byte
@@ -288,9 +291,10 @@ func (c *Client) openSocketLocked(key socketKey) (*clientSocket, error) {
 		return nil, fmt.Errorf("radius: listen: %w", err)
 	}
 	sock := &clientSocket{
-		source: key.source,
-		conn:   conn,
-		done:   make(chan struct{}),
+		source:     key.source,
+		conn:       conn,
+		writeToUDP: conn.WriteToUDP,
+		done:       make(chan struct{}),
 	}
 	if key.instance != "" {
 		if idx, idxErr := deviceIndexInVRF(key.instance); idxErr == nil && idx > 0 {
@@ -485,23 +489,18 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 	// be consulted for responses to other types of request packets."
 	requireMessageAuthenticator := pkt.Code == CodeAccessRequest && !srv.AllowUnsignedResponse
 	key := responseKey{socket: sock, server: addr.String(), id: pkt.Identifier}
-	waiter, err := c.registerWaiter(key, requestAuth, secret, requireMessageAuthenticator, srv.ConfigPath)
-	if err != nil {
-		return nil, err
-	}
-	// The key and the waiter MOVE on an accounting retransmission, so the
-	// cleanup reads whichever pair is current rather than the first one.
-	defer func() { c.unregisterWaiter(key, waiter) }()
+	waiter := newResponseWaiter(key, requestAuth, secret, requireMessageAuthenticator, srv.ConfigPath)
+	// A retry can replace the waiter, so cleanup reads the current pair.
+	defer func() { c.unregisterWaiter(waiter.key, waiter) }()
 
 	timeout := c.config.Timeout
-	waitStart := time.Now() // the server had nothing to answer before this
 
 retryLoop:
 	for attempt := range c.config.Retries {
 		if err := context.Cause(ctx); err != nil {
 			return nil, c.requestEnded(ctx,
 				fmt.Errorf("radius: request to %s ended before it was sent: %w", serverAddr, err),
-				waitStart, waiter.silence(srv))
+				waiter.sent, waiter.silence(srv))
 		}
 
 		// The two request codes want OPPOSITE things from this loop.
@@ -520,29 +519,35 @@ retryLoop:
 		// by construction. A constant delay is not a shortcut around this: it
 		// reports a number that is never true after the first attempt.
 		if attempt > 0 && stampsAcctDelayTime {
-			c.unregisterWaiter(key, waiter)
+			c.unregisterWaiter(waiter.key, waiter)
 			setAcctDelayTime(pkt, time.Since(firstAttempt))
 			pkt.Identifier = c.NextID()
 			n, requestAuth, err = encodeRequest(pkt, secret, buf)
 			if err != nil {
 				return nil, err
 			}
-			key = responseKey{socket: sock, server: addr.String(), id: pkt.Identifier}
-			waiter, err = c.registerWaiter(key, requestAuth, secret, requireMessageAuthenticator, srv.ConfigPath)
-			if err != nil {
-				return nil, err
-			}
+			key.id = pkt.Identifier
+			waiter = newResponseWaiter(key, requestAuth, secret, requireMessageAuthenticator, srv.ConfigPath)
 		}
 
-		writeErr := c.writeRequest(ctx, sock, buf[:n], addr, observe)
-
+		writeErr := c.sendRequest(ctx, sock, buf[:n], addr, observe, waiter)
 		if writeErr != nil {
-			if inst := network.NormalizeDevice(srv.NetworkInstance); inst != "" {
-				c.evictSocket(socketKey{instance: inst, source: src}, sock)
+			_, transient := errors.AsType[retryableSend](writeErr)
+			canRetry := transient && attempt+1 < c.config.Retries
+			if !canRetry {
+				if inst := network.NormalizeDevice(srv.NetworkInstance); inst != "" {
+					c.evictSocket(socketKey{instance: inst, source: src}, sock)
+				}
+				if !waiter.sent.IsZero() {
+					// A prior send already waited a full interval for an answer.
+					writeErr = waitedError{error: writeErr, silence: waiter.silence(srv)}
+				}
+				return nil, fmt.Errorf("radius: write to %s: %w", serverAddr, writeErr)
 			}
-			return nil, fmt.Errorf("radius: write to %s: %w", serverAddr, writeErr)
 		}
 
+		// Until the first successful send, dispatchResponse cannot find
+		// this waiter. A late answer to an earlier send still counts.
 		timer := time.NewTimer(timeout)
 		for {
 			select {
@@ -570,7 +575,7 @@ retryLoop:
 				stopTimer(timer)
 				return nil, c.requestEnded(ctx,
 					fmt.Errorf("radius: request to %s ended before it answered: %w", serverAddr, context.Cause(ctx)),
-					waitStart, waiter.silence(srv))
+					waiter.sent, waiter.silence(srv))
 			case <-c.done:
 				stopTimer(timer)
 				return nil, fmt.Errorf("radius: client closed before %s answered", serverAddr)
@@ -903,10 +908,11 @@ func (c *Client) readAnswers(sock *clientSocket, buf []byte) (again bool) {
 	}
 }
 
-func (c *Client) registerWaiter(key responseKey, auth [AuthenticatorLen]byte, secret []byte,
+func newResponseWaiter(key responseKey, auth [AuthenticatorLen]byte, secret []byte,
 	requireMessageAuthenticator bool, configPath string,
-) (*responseWaiter, error) {
-	w := &responseWaiter{
+) *responseWaiter {
+	return &responseWaiter{
+		key:    key,
 		auth:   auth,
 		secret: secret,
 		ch:     make(chan []byte, 4),
@@ -914,15 +920,17 @@ func (c *Client) registerWaiter(key responseKey, auth [AuthenticatorLen]byte, se
 		requireMessageAuthenticator: requireMessageAuthenticator,
 		configPath:                  configPath,
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return nil, errors.New("radius: client closed")
-	}
-	c.wait[key] = append(c.wait[key], w)
-	return w, nil
 }
 
+// publishWaiterLocked makes the first successful send visible to the reader.
+// The caller MUST hold c.mu and MUST unregister the waiter when finished.
+func (c *Client) publishWaiterLocked(w *responseWaiter) {
+	w.sent = time.Now()
+	c.wait[w.key] = append(c.wait[w.key], w)
+}
+
+// unregisterWaiter MUST follow publishWaiterLocked and is safe for a packet
+// that never left the socket.
 func (c *Client) unregisterWaiter(key responseKey, waiter *responseWaiter) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -244,16 +244,33 @@ The client checks cancellation again after it gets the socket lock, before it
 writes. Each write has a finite deadline, bounded by the configured timeout
 or an earlier context deadline. The client clears that deadline before it
 releases the lock, so another request cannot inherit it.
-<!-- source: internal/component/radius/client_write.go -- Client.writeRequest -->
+<!-- source: internal/component/radius/client_write.go -- Client.sendRequest -->
+
+A temporary send failure uses one of the configured tries. For example, if
+the router has no route to the server and the socket accepts no bytes, Ze
+waits for the usual retry interval. With the defaults, Ze tries the same
+server again after 3 seconds, then after another 6 seconds. If all three
+sends fail, Ze moves on immediately and reports the last send error for
+that server. A local send failure alone never marks the server down.
+<!-- source: internal/component/radius/client.go -- Client.exchange, Client.askChosen -->
+<!-- source: internal/component/radius/client_write.go -- Client.sendRequest, transientSendFailure -->
+<!-- source: internal/component/radius/silent_server.go -- Client.requestEnded, Client.noteResult -->
+
+If the operating system denies permission to send, Ze tries the next
+eligible server immediately. Ze also stops trying that server if the
+socket accepts only part of the packet or Ze cannot clear its write deadline.
+<!-- source: internal/component/radius/client_write.go -- Client.sendRequest, transientSendFailure -->
+<!-- source: internal/component/radius/client.go -- Client.exchange, Client.askChosen -->
 
 For callers that need the first write outcome,
 `Client.SendToServersObserved` calls its observer once across retries and
 server failover, after the first actual UDP write attempt. A request that
 never attempts a write calls no observer. The observer runs synchronously
 outside the socket lock and must return promptly because the request waits
-for it.
+for it. If the first write fails and a retry succeeds, the observer still
+reports the first failure.
 <!-- source: internal/component/radius/client_observed.go -- Client.SendToServersObserved -->
-<!-- source: internal/component/radius/client_write.go -- Client.writeRequest -->
+<!-- source: internal/component/radius/client_write.go -- Client.sendRequest -->
 
 `RequestWrite.Server()` identifies the resolved destination.
 `Bytes()` reports the bytes the local socket accepted, and `Err()` reports

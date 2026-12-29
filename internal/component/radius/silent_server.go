@@ -58,6 +58,9 @@ func (e waitedError) Unwrap() []error { return []error{e.error, e.silence} }
 // the server. A long schedule can exceed the time of one login, and the server
 // would otherwise never be marked down.
 func (c *Client) requestEnded(ctx context.Context, err error, started time.Time, silence error) error {
+	if started.IsZero() {
+		return err // local backoff before the first send is no wait for a reply
+	}
 	if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return err
 	}

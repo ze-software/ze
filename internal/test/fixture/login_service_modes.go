@@ -144,7 +144,7 @@ func lsFixtureRadius(ctx context.Context, args []string) error {
 	// Unrestricted local admin with the same password proves that a RADIUS
 	// login-service refusal is terminal and never falls through to local/web fallback.
 	cfg.Str("\t\tuser admin { password \"").Str(lsTestPasswordHash).Str("\"; profile [ admin ]; }\n")
-	cfg.Str("\t\tradius {\n\t\t\tserver 127.0.0.1 { port ").Str(mockPort).Str("; key \"ze-mock-key\"; }\n")
+	cfg.Str("\t\tradius {\n\t\t\tserver 127.0.0.1 { port ").Str(mockPort).Str("; key \"ze-mock-key\"; source-address auto; }\n")
 	cfg.Str("\t\t\ttimeout 2;\n\t\t\tretries 1;\n\t\t\tlogin-service ssh-only;\n\t\t}\n")
 	cfg.Str("\t}\n\tauthorization {\n")
 	cfg.Str("\t\tprofile admin { run { default-action allow; } edit { default-action allow; } }\n")

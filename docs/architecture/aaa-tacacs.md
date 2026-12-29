@@ -101,9 +101,18 @@ another one after that request started. The server is there, and only that
 request was left unanswered.
 <!-- source: internal/component/aaa/server_monitor.go -- ServerMonitor.NoteUnanswered -->
 
-A login whose time ends while it waits marks the server down when it waited the
-configured `timeout`, or 10 seconds when `timeout` is longer. A host name whose
-DNS lookup does not end in that time counts as no answer.
+For RADIUS, a temporary UDP send failure that leaves the socket ready and
+accepts no bytes costs one try. The client waits only if another try remains.
+It starts the wait for an answer on the first successful send. Under the same
+lock it registers the request so the reader can match a reply. If a later
+send fails, the reader can still match a late answer during the retry wait.
+<!-- source: internal/component/radius/client_write.go -- Client.sendRequest, transientSendFailure -->
+<!-- source: internal/component/radius/client.go -- Client.exchange, Client.publishWaiterLocked, Client.dispatchResponse -->
+
+If the login deadline expires, Ze marks the RADIUS server down only after it
+has waited for an answer for the configured `timeout` or 10 seconds, whichever
+is shorter. Time spent retrying before the first successful send does not
+count. A hostname whose DNS lookup times out still counts as no answer.
 <!-- source: internal/component/radius/silent_server.go -- silentWait, Client.requestEnded, Client.lookupFailed -->
 
 **What a request asks.** `ChainAuthenticator` walks the login methods twice, with

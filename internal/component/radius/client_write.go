@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/network"
@@ -55,11 +58,31 @@ func resolveRequestAddressForSource(ctx context.Context, address string, src net
 	return &net.UDPAddr{IP: candidates[0].AsSlice(), Port: port}, nil
 }
 
-// writeRequest checks cancellation again at the actual serialized socket write.
+// retryableSend marks a failed UDP send that accepted no bytes and left
+// the socket ready to use. Deadline setup and cleanup errors never qualify.
+type retryableSend struct{ error }
+
+func (e retryableSend) Unwrap() error { return e.error }
+
+func transientSendFailure(err error) bool {
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+	errno, ok := errors.AsType[syscall.Errno](err)
+	if !ok {
+		return false
+	}
+	return slices.Contains([]syscall.Errno{
+		syscall.ENETUNREACH, syscall.ENETDOWN, syscall.EHOSTUNREACH, syscall.EHOSTDOWN,
+		syscall.ENOBUFS, syscall.EINTR, syscall.EAGAIN, syscall.ECONNREFUSED, syscall.ETIMEDOUT,
+	}, errno)
+}
+
+// sendRequest checks cancellation again at the actual serialized socket write.
 // Every writer installs its own finite deadline and clears it while still under
 // c.mu, so a queued request cannot inherit another request's socket deadline.
 // The observer runs only after a real write attempt and outside that mutex.
-func (c *Client) writeRequest(ctx context.Context, sock *clientSocket, data []byte, address *net.UDPAddr, observe func(RequestWrite)) error {
+func (c *Client) sendRequest(ctx context.Context, sock *clientSocket, data []byte, address *net.UDPAddr, observe func(RequestWrite), waiter *responseWaiter) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -82,16 +105,34 @@ func (c *Client) writeRequest(ctx context.Context, sock *clientSocket, data []by
 		c.mu.Unlock()
 		return err
 	}
-	written, writeErr := sock.conn.WriteToUDP(data, address)
+	written, writeErr := sock.writeToUDP(data, address)
 	if writeErr == nil {
 		if written != len(data) {
 			writeErr = io.ErrShortWrite
 		}
 	}
 	clearErr := sock.conn.SetWriteDeadline(time.Time{})
+	// dispatchResponse takes the same lock. Even an immediate answer sees
+	// the waiter, and a failed first send cannot trigger discard reports.
+	sendSucceeded := writeErr == nil && clearErr == nil
+	if sendSucceeded {
+		unpublished := waiter != nil && waiter.sent.IsZero()
+		if unpublished {
+			c.publishWaiterLocked(waiter)
+		}
+	}
 	c.mu.Unlock()
 	if observe != nil {
 		observe(RequestWrite{server: address.String(), bytes: written, failure: writeErr})
 	}
-	return errors.Join(writeErr, clearErr)
+	if clearErr != nil {
+		return errors.Join(writeErr, clearErr)
+	}
+	if written != 0 {
+		return writeErr
+	}
+	if transientSendFailure(writeErr) {
+		return retryableSend{writeErr}
+	}
+	return writeErr
 }
