@@ -49,10 +49,10 @@
     "unit": "internal/mrt/mrt_test.go::TestRIBGenericAddPathRoundTrip",
     "unit-sha": "5b483cd50dfbc9b9",
     "claim-sha": "a80bb5fa72dff1b2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/mrt/decode.go::DecodeRIBGenericRecord",
     "producer-sha": "2eda6a9196728261",
-    "break": "body of DecodeRIBGenericRecord replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 254: \"off += 4\" -\u003e \"off += 4; nlriStart = off\""
   },
   {
     "rid": "RFC8050-4.2-1",
@@ -60,9 +60,9 @@
     "unit": "internal/mrt/mrt_test.go::TestRIBGenericRoundTrip",
     "unit-sha": "0fbc75833a58683f",
     "claim-sha": "7a73f61f1cdf91c3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/mrt/decode.go::DecodeRIBGenericRecord",
     "producer-sha": "2eda6a9196728261",
-    "break": "body of DecodeRIBGenericRecord replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 266: \"copy(rec.NLRI, data[nlriStart:nlriStart+nlriBytes])\" -\u003e \"copy(rec.NLRI, data[nlriStart:nlriStart+nlriBytes]); if subtype == TDV2RIBGeneric { rec.NLRI = rec.NLRI[min(4, nlriBytes):] }\""
   }
 ]
