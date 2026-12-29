@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | tooling |
 | Priority | P0 |
 | Subsystem | evidence |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-14 |
+| Updated | 2026-12-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -33,30 +33,42 @@ DECLARES where an empty population is a legitimate answer; an undeclared zero is
 a failure. The declaration lives on the runner's own row (the suite row, the
 unit group row, the stage), never in a central list.
 
-**What is unmet today, read at the producer on 2026-11-14.**
+**What is unmet today, read at the producer on 2026-12-29 (`HEAD` `68df0d77ee`).**
 
 1. The `.ci` runner answers success for a run that executed nothing.
-   `runCISubcommandInner` (`internal/test/cli/ci_runner.go`) and the `le test bgp`
-   run path (`internal/test/cli/cmd_bgp.go`) print usage and return no error when
-   the selection holds no test, so the process exits 0. `Runner.Run`
+   `RunCISubcommandInner` (`internal/test/cirunner/cirunner.go`, extracted from
+   the 24-line wrapper `internal/test/cli/ci_runner.go`) and the `le test bgp`
+   run paths (`zeTestRunSimpleTests` and `zeTestRunEncodingOrAPI` in
+   `internal/test/cli/cmd_bgp.go`) print usage and return no error when the
+   selection holds no test, so the process exits 0. `Runner.Run`
    (`internal/test/runner/runner.go`) logs `no tests selected` and returns true.
    `runTest` (`internal/test/runner/runner_exec.go`) returns true for a test with
    a skip reason, so a run whose every test skipped is a pass.
 2. `./le test functional <suite>` and the gating run read only that exit code.
-   `runPrepared` (`internal/le/test/functional/run.go`) hands `Run.Record` the
-   suite's exit status and nothing else, so cause 1 reaches the gating verdict.
+   `Execute` (`internal/le/test/functional/run.go`, via `runner.StartServerProcess`)
+   and `runPrepared` hand `Run.Record` the suite's exit status and nothing else,
+   so cause 1 reaches the gating verdict. `suiteSmoke` (`le test smoke run`,
+   added to `Gating` in `internal/le/test/functional/suites.go`) prints its own
+   `testsmoke.RunReport` instead of `Display.Summary` and legitimately runs zero
+   plugins when no plugin directory changed.
 3. `./le test unit <group>` reads only an exit code. The group action calls
    `gaterun.Run` (`internal/le/gaterun/gaterun.go`), whose `ActionReport` carries
    the action, the command and the code. `go test` exits 0 over a pattern whose
-   packages hold no test, and over a package whose tests all skip.
-4. The QEMU run still passes an all-skipped suite. `allTestsRun.suite`
-   (`internal/le/test/qemu/alltests.go`) fails a suite that printed no summary
-   line, but a suite that printed `pass 0/0` (every test skipped) has
-   `suiteTally.Seen` true and keeps its exit code 0. The go test phases (unit,
-   installer, integration) leave `PhaseResult.Counted` false and are judged by
-   exit code alone.
+   packages hold no test, and over a package whose tests all skip. Meanwhile,
+   `internal/le/runlog/runlog.go` (`PackageResults`) and
+   `internal/le/test/qemu/alltests_unit.go` (`packageVerdicts`) maintain two
+   separate parsers for `go test` package lines.
+4. The QEMU run still passes an all-skipped suite and uncounted go test
+   phases. `allTestsRun.suite` (`internal/le/test/qemu/alltests.go`) fails a
+   suite that printed no summary line, but a suite that printed `pass 0/0`
+   (every test skipped) has `suiteTally.Seen` true and keeps its exit code 0;
+   `selectedStressCount` (`internal/le/test/qemu/alltests_stress.go`) consumes
+   the same tally. The go test phases (`unitPhase` in `alltests_unit.go`,
+   installer, and per-cap `integrationPhases`) leave `PhaseResult.Counted`
+   false and are judged by exit code alone.
 5. **CI's race pass judges only the push.** `.github/workflows/verify.yml` runs
-   each stage of `./le verify list full` as its own `./le <action>` process, and
+   13 shards (`HeavyStages`, `STAGE_MINUTES=150`, `GO_TEST_TIMEOUT=40m`) over
+   `./le verify list full`, each stage as its own `./le <action>` process, and
    never enters `runMode` (`internal/le/verify/engine/run.go`), so
    `publishChangeScope` never runs and `ZE_VERIFY_SCOPE_PACKAGES` is unset. With
    no published scope, `Selector.Select` (`internal/le/repo/changed/changed.go`)
@@ -66,21 +78,20 @@ unit group row, the stage), never in a central list.
    `main`, the three `verify deps unit-race-changed part <i> of 3` stages race the
    groups and packages of the Go files that push changed, plus the bare `ze_core`
    check on `./cmd/ze/hub`, and a push that changes no `.go` file races nothing
-   and exits 0. A local full run races the whole tree, because `scopeFor` publishes
-   `repochanged.WholeTree` for the full population and `Select` honors it. No
-   other workflow races the tree: the QEMU unit phase runs without `-race`
-   (`unitPhaseName`). The `raceParts` comment (`internal/le/verify/engine/stages.go`)
-   still states that every CI clone races the whole tree; that was true on
-   2026-10-17 (`5699693e1d`) and stopped being true when `1eb9e09b76` (2026-10-24)
-   anchored the change set on git.
+   and exits 0. Although the `raceParts` comment (`internal/le/verify/engine/stages.go`)
+   was updated with whole-tree `verify` piece durations (`97m`, `33m`, `67m+`),
+   CI still runs without `ZE_VERIFY_SCOPE_PACKAGES`, so a local full run races the
+   whole tree while CI shards race only the push diff.
 6. **The race pieces claim `Whole`.** `raceStages` declares them `Whole`
    because "a piece selects its groups from the anchor through the refs, not from
-   the published scope", but `Select` reads the published scope and races `./...`
-   when it says so. In a changed or fast run the pieces race the change set only,
-   yet `JudgesInPart` treats them as a full judgement, so a partial green can
-   replace a full run's race red in the failure index. `TestAWholeStageReachesNoChangeScopeReader`
-   (`internal/le/changescope_test.go`) misses it because its scan is
-   package-granular and does not follow the call into `internal/le/repo/changed`.
+   the published scope", and `TestAFullIdentityStageTakesAPartialRunsVerdict`
+   (`internal/le/verify/engine/carry_partial_test.go`) pins `JudgesInPart` as
+   false for `raceStages()[0]`. In a changed or fast run the pieces race the
+   change set only, yet `JudgesInPart` treats them as a full judgement, so a
+   partial green can replace a full run's race red in the failure index.
+   `TestAWholeStageReachesNoChangeScopeReader` (`internal/le/changescope_test.go`)
+   misses it because its scan is package-granular and does not follow the call
+   into `internal/le/repo/changed`.
 
 **Delivered since this spec was written.** History only: each row's fix is at
 its commit, and this spec owes it nothing.
@@ -126,34 +137,39 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 - [ ] `internal/test/runner/runner.go` - `Runner.Run` and `runSelected`: an empty selection logs `no tests selected` and returns true
 - [ ] `internal/test/runner/runner_exec.go` - `runTest` sets `StateSkip` and returns true for a record with a `SkipReason`
 - [ ] `internal/test/runner/display.go` - `Display.Summary` prints nothing when no test executed and none skipped
-- [ ] `internal/test/cli/ci_runner.go` - `RunCISubcommand` maps a nil error to 0; `runCISubcommandInner` returns nil after printing usage when `selected == 0`
-- [ ] `internal/test/cli/cmd_bgp.go` - the `le test bgp` run path prints usage and returns nil when `selected == 0`
-- [ ] `internal/le/test/functional/run.go` - `Execute` answers the child's code; `runPrepared` passes it to `Run.Record`; the run fails only on `FailedNames`
+- [ ] `internal/test/cli/ci_runner.go` - 24-line delegation wrapper re-exporting `AsksForHelp`, `RunCISubcommand`, and `RunCISubcommandInner` from `internal/test/cirunner`
+- [ ] `internal/test/cirunner/cirunner.go` - `RunCISubcommand` maps a nil error to 0; `RunCISubcommandInner` returns nil after printing usage when `selected == 0`
+- [ ] `internal/test/cli/cmd_bgp.go` - `zeTestRunSimpleTests` and `zeTestRunEncodingOrAPI` print usage and return nil when `selected == 0`
+- [ ] `internal/le/test/functional/run.go` - `Execute` starts child via `runner.StartServerProcess` and answers child code; `runPrepared` passes it to `Run.Record`; fails only on `FailedNames`
 - [ ] `internal/le/test/functional/report.go` - `GatingReport` and its four verdict lists
-- [ ] `internal/le/test/functional/suites.go` - `Suite` (`Name`, `Args`, `Summary`, `Why`, `Scaled`, `Warm`): the row a declaration would sit on
+- [ ] `internal/le/test/functional/suites.go` - `Suite` (`Name`, `Args`, `Summary`, `Why`, `Scaled`, `Warm`, plus `suiteSmoke` running `le test smoke run`): the row a native/empty-population declaration sits on
+- [ ] `internal/le/test/smoke/actions.go` - prints `testsmoke.RunReport` rather than `Display.Summary`, and legitimately runs zero plugins outside plugin changes
 - [ ] `internal/le/test/unit/actions.go` - `runner` calls `gaterun.Run` with the group's argv
 - [ ] `internal/le/test/unit/groups.go` - `Group`; `Argv` runs `go vet` instead of `go test` for a cross-targeted group
 - [ ] `internal/le/test/unit/pkg.go` - `PkgReport`, `read`, `summary`, the outcome vocabulary
 - [ ] `internal/le/gaterun/gaterun.go` - `Run` and `ActionReport`: an exit code and the argv
-- [ ] `internal/le/test/qemu/alltests.go` - `allTestsRun.suite`: no summary line fails, `Seen` with zero tests keeps the child's code
+- [ ] `internal/le/test/qemu/alltests.go` - `allTestsRun.suite`: no summary line fails, `Seen` with zero tests keeps the child's code; `integrationPhases` produces per-cap `PhaseResult`s
+- [ ] `internal/le/test/qemu/alltests_unit.go` - `unitPhase`, `PhaseBatch`, and `packageVerdicts` (duplicates `runlog.PackageResults` line parsing)
+- [ ] `internal/le/test/qemu/alltests_stress.go` - `selectedStressCount` consumes `suiteTally`
 - [ ] `internal/le/test/qemu/alltests_tally.go` - `suiteTally`: `Seen`, `Tests`, `Skipped`
 - [ ] `internal/le/test/qemu/alltests_report.go` - `PhaseResult` `Tests` and `Counted`; `AllTestsReport.Text`
-- [ ] `internal/le/verify/deps/verifydeps.go` - `Report` with `Skipped` and `Reason`; `runUnitRaceChanged`, `skipUnitRaceChanged` (its reason still says "green baseline"), `planUnitRaceChanged`, `changedSelection`
+- [ ] `internal/le/verify/deps/verifydeps.go` - `Report` with `Skipped` and `Reason`; `runUnitRaceChanged`, `skipUnitRaceChanged` (its reason still says "green baseline"), `skipEmptyPiece`, `planUnitRaceChanged`, `changedSelection`
 - [ ] `internal/le/repo/changed/changed.go` - `Selector.Select`: the published `./...` widening, then `ResolveAnchor`, then the committed `.go` diff
 - [ ] `internal/le/repo/changed/anchor.go` - `ResolveAnchor`: `@{u}`, then `refs/remotes/origin/HEAD`, then a refusal
 - [ ] `internal/le/repo/changed/scope.go` - `newScope`, `Packages`, `Scope.Resolve`, `fromFile`
 - [ ] `internal/le/verify/engine/run.go` - `runMode` publishes the change scope once per run
 - [ ] `internal/le/verify/engine/scope.go` - `publishChangeScope`, `selectChangeSet`, `scopeFor` (full publishes `WholeTree`)
 - [ ] `internal/le/verify/engine/stages.go` - `raceParts`, `Stage.Whole`, `JudgesInPart`, `raceStages` (declared `Whole`)
+- [ ] `internal/le/verify/engine/carry_partial_test.go` - `TestAFullIdentityStageTakesAPartialRunsVerdict` currently pins `JudgesInPart` as false for `raceStages()[0]`
 - [ ] `internal/le/population/population.go` - `Claim`, `Claim.Assess` (refuses an empty population), `Exemptions`
-- [ ] `.github/workflows/verify.yml` - the anchor step and the stage loop over `./le verify list full`
+- [ ] `.github/workflows/verify.yml` - 13 shards (`HeavyStages`, `STAGE_MINUTES=150`, `GO_TEST_TIMEOUT=40m`), anchor step, and stage loop over `./le verify list full`
 - [ ] `internal/le/commit/verification.go` - `verificationState` reports the certificate and refuses nothing
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
 - A real red keeps its own non-zero code everywhere; the population verdict never overwrites it.
 - `-h`, `help` and the list forms of a `.ci` runner still print and exit 0: they ask for no verdict.
 - `PkgReport`'s outcome names and JSON keys, which `./le test unit pkg | json` callers read.
-- `skipEmptyRacePiece`: a piece the hash deal left empty records `skipped` with its reason and exits 0, because piece 1 always runs the core check.
+- `skipEmptyPiece`: a piece the hash deal left empty records `skipped` with its reason and exits 0, because piece 1 always runs the core check.
 - A local `./le verify deps unit-race-changed` with no published scope still races the change set since the anchor: a person asking about their own change wants that answer.
 - The CI shard rule (round robin over `./le verify list full`) and `TestEachShardRunsOnePieceOfTheStaticcheckMatrix`.
 
@@ -171,12 +187,165 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 | Stage skip report | `internal/le/verify/deps/verifydeps.go`, `Report.Skipped`, `Report.Reason`, `Report.Text` | A verify deps stage that executed no test says so and why, and renders `executed no test, <reason>` | Extends: the race pieces' reason names the population source and the anchor commit instead of the stale "green baseline", and the executed line names how many packages it raced |
 | QEMU phase count | `internal/le/test/qemu/alltests_report.go`, `PhaseResult.Tests`, `PhaseResult.Counted`; `alltests_tally.go`, `suiteTally` | A functional suite phase carries its executed count from the runner's summary line; no line is a failure | Extends: an all-skipped suite is `examined nothing`, and the go test phases become counted from their package result lines. `suiteTally` moves beside its producer `Display.Summary` so the functional run reads the same line with the same code |
 | Unit package outcomes | `internal/le/test/unit/pkg.go`, `PkgReport`, `read`, `summary`, `outcomeNoTestRan` | `./le test unit pkg` refuses exit 0 with no passed package as `no test ran`, exit 1, and treats vet as its own outcome | Extends: the group action answers through the same report and outcome vocabulary, and the QEMU go test phases read their counts with the same `runlog.PackageResults` |
-| Package result lines | `internal/le/runlog/runlog.go`, `PackageResults`, `PackageCounts` | Counts `ok`, `no test files` and `FAIL` package lines of a `go test` log | Extends: becomes the one counter for every go test runner this spec touches |
+| Package result lines | `internal/le/runlog/runlog.go`, `PackageResults`, `PackageCounts` | Counts `ok`, `no test files` and `FAIL` package lines of a `go test` log | Extends: becomes the single line-level parser for every go test runner this spec touches, replacing the duplicate `packageVerdicts` parser in `internal/le/test/qemu/alltests_unit.go` |
 | Stage whole or partial declaration | `internal/le/verify/engine/stages.go`, `Stage.Whole`, `whole`, `JudgesInPart`; `internal/le/changescope_test.go`, `TestAWholeStageReachesNoChangeScopeReader` | A stage declares whether its action judges its whole subject whatever scope was published; the default is in part | Extends: the race pieces drop `Whole`, and the structural test learns the race selector's read of the scope so the claim cannot return |
 | Change-set anchor | `internal/le/repo/changed/anchor.go`, `ResolveAnchor`; `.github/workflows/verify.yml`, "Anchor the change set at the push or pull request base" | Computes the merge base the change set starts from; CI points it at the push's `before` commit | Does not change: it is right for the change-set stages. The race pass in CI stops reading it because the full population publishes the whole tree |
 | Published change scope | `internal/le/verify/engine/scope.go`, `publishChangeScope`, `scopeFor`; `internal/le/repo/changed/scope.go`, `WholeTree`, `fromFile` | `runMode` publishes one selection per run; the full population publishes `./...` and every tag | Extends: CI's stage loop runs under the scope this producer writes for the full population, so CI and a local full run share one answer. No second producer is written |
 | Judged of total | `internal/le/go/staticcheck/staticcheckfeaturematrix.go`, `Notice` (`Judged`, `Total`, `Reached`), `minMatrixRows` | The Staticcheck matrix prints the rows it judged out of the total and never judges zero rows | Does not apply as code: it is the precedent for the rendered shape (judged of claimed) that the `.ci` runner and the unit groups adopt |
 | Verify outcome codes | `docs/architecture/testing/verify-freshness-scope.md`, "Native stage execution": 0, 1, 2, and 3 (`Unjudged`) | A stage that reached no verdict answers 3, and `runCode` carries it up | Extends: `examined nothing` answers 3 in the `.ci` runner, so a verify stage that wraps a suite carries it up with no new code |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | Ze is a platform, and other people's code runs against it | the door every change reads | "Ze is not a closed program whose every caller sits in this repository." | agrees | Tooling-only spec under `internal/test/`, `internal/le/`, and `.github/workflows/`; zero shipped `ze` package behavior changes |
+| `docs/architecture/testing/verify-freshness-scope.md` | Native stage execution | the `// Design:` page of `verifydeps.go`, `stages.go`, `scope.go`, `changescope_test.go`; modified | "A run has four outcomes, not three. 0 certifies the tree, 1 says a stage judged it and found it wrong, 2 says the run itself broke, and 3 (`Unjudged`) says the run reached no verdict at all." | agrees | Examined nothing returns exit code 3; CI publishes the full-population scope and race pieces drop `Whole` |
+| `docs/architecture/testing/qemu-integration.md` | Quick Start | the `// Design:` page of `alltests_tally.go`, `alltests.go`, `alltests_report.go`; modified | "The legacy Alpine bootstrap is not an entry point for `test qemu all`." | agrees | Extends executed count and all-skipped checks to every suite and go test phase in QEMU |
+| `docs/architecture/testing/ci-format.md` | Syntax Overview | the `// Design:` page of `runner.go`, `display.go`, `ci_runner.go`, `cmd_bgp.go`, `run.go`, `suites.go`; modified | "All lines use key=value format with `:` separators:" | agrees | Updates exit codes and `examined nothing` line produced by `.ci` runners |
+| `docs/contributing/testing.md` | The escalation ladder | page modified by spec | "Use the narrowest test that covers your change. Escalate only when needed." | agrees | Adds the single authoritative statement of the population/examined-nothing verdict rule (AC-9) |
+| `docs/functional-tests.md` | Release Gate Coverage | page modified by spec | "The stage list is **not reproduced here**." | agrees | Documents exit 3 and `examined nothing` output without duplicating the Go stage table |
+| `docs/architecture/config/environment.md` | Design decisions | anchored to `internal/test/runner/runner.go` | "Whenever a setting has an environment variable, precedence is strictly: (1) command-line option, (2) environment variable, (3) configuration (then default, if any)" | agrees | Build-host test runner tooling adds no environment/CLI configuration option |
+| `docs/architecture/config/environment.md` | Design decisions | anchored to `internal/test/runner/runner.go` | "Configuration settings remain in their own configuration blocks rather than being placed under `environment { ... }` solely to expose an environment variable" | agrees | No configuration schema blocks are added or moved |
+| `docs/architecture/config/environment.md` | Design decisions | anchored to `internal/test/runner/runner.go` | "The precedence order in the first 2026-12-24 row above is superseded: precedence is strictly (1) command-line option, (2) environment variable, (3) configuration" | agrees | No config/env precedence layer is touched; internal `ZE_VERIFY_SCOPE_*` vars remain unchanged |
+| `docs/architecture/config/environment.md` | Design decisions | anchored to `internal/test/runner/runner.go` | "An environment-only bootstrap variable (with its automatic matching command-line option under `CLI > env` precedence, beside existing `ze.config.dir`)" | agrees | No daemon bootstrap config variable is touched |
+| `docs/architecture/config/environment.md` | Design decisions | anchored to `internal/test/runner/runner.go` | "Syslog accepts hostnames as well as addresses (resolving them through Ze's own DNS client once available, never via `/etc/resolv.conf`)." | agrees | Syslog and DNS client paths are outside this tooling spec |
+| `docs/architecture/config/environment.md` | Design decisions | anchored to `internal/test/runner/runner.go` | "Logging configuration lives under `system { log { ... } }` (outside `environment { ... }`), organized by output type (`stderr`, `stdout`, `kmsg`, `syslog`)" | agrees | Daemon logging configuration is untouched |
+| `docs/architecture/config/environment.md` | Design decisions | anchored to `internal/test/runner/runner.go` | "`system { log { syslog { ... } } }` supports multiple syslog hosts (each with its own address or hostname and `source-address`)" | agrees | Syslog targets and ExaBGP migration compat are untouched |
+| `docs/architecture/testing/interop.md` | Design decisions | anchored to `internal/le/test/qemu/alltests.go` | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | Docker interop kernel-capability gating is untouched |
+| `docs/architecture/testing/interop.md` | Design decisions | anchored to `internal/le/test/qemu/alltests.go` | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal." | agrees | Historical ExaBGP 4.2 wire comparison is untouched |
+| `docs/architecture/testing/interop.md` | Design decisions | anchored to `internal/le/test/qemu/alltests.go` | "Repair the scoped VPN helper startup race in spec #4." | agrees | VPN interop helper synchronization is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP." | agrees | Daemon commit validation / VPP backend rules are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | Config backend validation is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | VPP firewall validation is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Every data-plane selector names the plane it programs, `kernel` or `vpp`" | agrees | Data-plane config keywords are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under session configuration (`session { next-hop }`)." | agrees | BGP export policy is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent exposed in two authoring forms" | agrees | BGP policy statements are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain`" | agrees | Built-in filter chains are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding" | agrees | BGP next-hop folding is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and `policychain.Sets.NextHop` support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Policy chain addresses are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on locally originated routes" | agrees | Originated-route next-hop preservation is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Every automatic filter-chain member Ze inserts — both built-in BGP engine steps (`next-hop:auto` at the export tail, `loop-detection` at the import head) and plugin-declared `FilterInsertions` — is published through one queryable implied-filter seam" | agrees | Implied-filter pipe display is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start" | agrees | Daemon boot failure isolation is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP" | agrees | Daemon boot VPP mismatch handling is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "The two rows of 2026-11-26 above hold for the additional services only. The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot" | agrees | Daemon boot essential services are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Each plugin registers its own implied entry in `plugin { mandatory { } }`." | agrees | Mandatory plugin config is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running" | agrees | Management-plane fallback is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30 above." | agrees | Plugin failure handling is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`." | agrees | BGP reactor locking is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "The two reactor commands that write to a peer's session under the reactor lock `r.mu` (`sendRouteRefreshContext`, `SoftClearPeer`) choose their peers under the lock, release it, and then write." | agrees | BGP reactor parallel session writes are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | BGP per-peer config errors are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | BGP peer reload retry is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "A firewall term's `source-address` and `destination-address` are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | Firewall YANG leaf-lists are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model" | agrees | MPLS/LDP/RSVP-TE routing model is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Ze provides the built-in `admin` and `read-only` authorization profiles that `docs/guide/authorization.md` promises" | agrees | Authorization profiles are untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "A BGP prefix-list entry may name an address group (`policy address-group`) in place of its one prefix." | agrees | BGP prefix-list expansion is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Ze accepts by default a second BGP session whose neighbor presents a router-id that another neighbor of the same AS already uses" | agrees | Shared router-id doctor warning is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "Ze never starts with a policy route (`policy route`) left out because its configuration was refused, and refusing to start is not the answer either: Ze gets a rescue feature, as Junos has" | agrees | Policy-route rescue config is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start path" | agrees | Rescue fallback on parse error is untouched |
+| `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `unit/actions.go` & anchored to `unit/pkg.go` | "By default a long-lived stale route is to be withheld from every BGP neighbor that did not advertise LLGR, internal neighbors included." | agrees | BGP LLGR stale withholding is untouched |
+| `docs/contributing/running-commands.md` | Design decisions | `// Design:` page of `internal/le/test/unit/pkg.go` | "Every Go command le starts, a test run included, keeps its temp dirs in one directory on the drive that holds the per-user cache" | agrees | Unit group runner keeps `le`'s shared toolchain/temp-dir management |
+| `docs/contributing/running-commands.md` | Design decisions | `// Design:` page of `internal/le/test/unit/pkg.go` | "The age floor below which the store trim and `./le scratch clean` never remove a build cache entry, whatever the budget, is 90 minutes." | agrees | Store cache retention floor is untouched |
+| `docs/contributing/running-commands.md` | Design decisions | `// Design:` page of `internal/le/test/unit/pkg.go` | "The Go build cache budget (`ze.le.store.go-cache-budget`) is 40G by default, replacing 20G." | agrees | Build cache budget is untouched |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | anchored to `internal/le/verify/engine/stages.go` | "`ze_exabgp` is a dependent gate of `ze_bgp`" | agrees | Feature-gate compile dependencies are untouched; CI race pass tests all tags |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | anchored to `internal/le/verify/engine/stages.go` | "Every shipped optional feature is default-on and compile-out-able: it lives in `feature-gates.txt` under its own `ze_<feature>` build tag" | agrees | Feature-gate default-on policy is untouched; full scope includes every tag |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | anchored to `internal/le/verify/engine/stages.go` | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | External plugin query validation is untouched |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | anchored to `internal/le/verify/engine/stages.go` | "Every Ze routing plugin (`bgp`, `bgp-rib`, `bgp-rpki`, `bgp-adj-rib-in`, `bgp-gr`, `bgp-role`, `bgp-rs`, `bgp-rr`, BGP filters and capability plugins, `ospf`, `isis`) runs as one VRF-aware process serving all network instances (Option B2)" | agrees | Multi-VRF routing plugin process model is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "When `\| implied` modifies an existing config line (such as inserting automatic members into a `filters [ ... ];` list), it keeps the line intact and places an inline `# implied: ...` comment on the same line" | agrees | Config `\| implied` formatting is untouched by build-host test runner work |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "Everything on the bus is a participant named by its configuration path." | agrees | Bus participant addressing is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "A `send > to` list written on a participant replaces the destinations its messages have by registration; it never adds to them." | agrees | Bus `send > to` routing is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "A `receive > from` list limits who may address a participant." | agrees | Bus `receive > from` filtering is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "A send and a receive allow-list of message names (`send > allow`, `receive > allow`) exist on every participant" | agrees | Bus message allow-lists are untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "What is written on the participant and what is written in the `bus` section compile into one filter per participant." | agrees | Bus filter compilation is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "The bus does not arbitrate between participants: no exclusive-role rule, no commit refusal and no silent winner." | agrees | Bus participant autonomy is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "One display shows every registered default beside what the operator wrote, the defaults a written list replaced, and the line that produced each effective entry" | agrees | Bus default display is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuing to require TLS on all non-loopback listeners." | agrees | gNMI TLS listener policy is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "REST, gRPC and gNMI give no access to a caller that did not log in, on loopback too, as MCP does not." | agrees | API authentication enforcement is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "Route distribution that is not normal BGP distribution is controlled on the bus only, never on a BGP peer." | agrees | Bus `rib` distribution controls are untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "An origin NLRI that carries an explicit `path-information` (Path Identifier 0 included) goes to a destination peer on the direct rail, outside the RIB's election" | agrees | ADD-PATH origin routing is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "The dissemination role graph is compiled once per input generation (the published node set, the central bus configuration and the endpoint declarations) and shared by every per-peer resolution" | agrees | Bus dissemination role graph caching is untouched |
+| `docs/architecture/api/architecture.md` | Design decisions | design-decision hook for spec surfaces | "An API config session (REST, gRPC, gNMI) commits its recorded changes (delta against its starting configuration), never its whole candidate snapshot." | agrees | API delta commit conflict handling is untouched |
+| `docs/architecture/appliance/docker-host.md` | Design decisions | design-decision hook for spec surfaces | "The QEMU test guest carries Python and ExaBGP, as test-only contents of the docker-host image pinned by checksum, and nothing shipped changes." | agrees | QEMU test guest contents and checksum pinning stay unchanged |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design doc of `internal/le/...` packages (`internal/le/README.md`) | "Publish development documentation under `release/master/` and reserve `release/YY.WW.XX/` for each release." | agrees | Development tooling release-doc layout is untouched |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design doc of `internal/le/...` packages (`internal/le/README.md`) | "Use the feature catalogue for discovery, a primary operator guide for instructions and the feature inventory for evidence." | agrees | Feature catalogue tooling is untouched |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design doc of `internal/le/...` packages (`internal/le/README.md`) | "Validate rendered examples using the checkout's daemon and the CLI parser for laptop profiles." | agrees | Website example validation is untouched |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design doc of `internal/le/...` packages (`internal/le/README.md`) | "For Codex CLI, use the in-process adapter and verified reads." | agrees | AI CLI runner adapter is untouched |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design doc of `internal/le/...` packages (`internal/le/README.md`) | "`le` and `ze` are separate programs, and `le` contains no tool that loads Ze." | agrees | Preserves `le`/`ze` separation; runner/functional checks start `ze` child processes as designed |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design doc of `internal/le/...` packages (`internal/le/README.md`) | "`le` hands the building of an appliance image to `ze-host`." | agrees | Build delegation to `ze-host` is untouched |
+| `docs/architecture/storage-backends.md` | Design decisions | anchored to `internal/test/runner/record_dut_store.go` | "Configuration restore uses the active saved filter records in an existing backup." | agrees | Storage backup/restore behavior is untouched |
+| `docs/architecture/storage-backends.md` | Design decisions | anchored to `internal/test/runner/record_dut_store.go` | "During a live configuration restore, stage the selected configuration with its filter inputs." | agrees | Live restore staging is untouched |
+| `docs/architecture/storage-backends.md` | Design decisions | anchored to `internal/test/runner/record_dut_store.go` | "Keep the BGP graceful-restart marker beside the database: a private host-local record the storage owner keeps next to `database.lock`" | agrees | BGP GR storage marker placement is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | agrees | `ze` pipe command grammar is untouched; the new `le` scope action follows CLI grammar rules |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "A pipe operation works on the answer of the command before it." | agrees | Generic pipe stage semantics are untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed." | agrees | BGP graceful-restart storage reservation is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "In `\| text` and `\| table` output, a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | Table/record rendering layout is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "`show bgp peer` and `show bgp family` are retired into `show bgp`" | agrees | Shipped `show bgp` command tree is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`" | agrees | Interface configuration mutation rules are untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay" | agrees | Shell `ze interface` commands are untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Each operational subject owns one rich, logically nested data tree." | agrees | Operational data-tree structure is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "`\| status` and `\| summary` are standard pipe commands across subjects." | agrees | Pipe filter verbs are untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally." | agrees | Human terminal auto-fit rendering is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze." | agrees | Row-list payload shape is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "`peer` vs `address` field names across all five `show bgp` peer-row commands" | agrees | `show bgp` field naming is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Uniform route payload shape and pipe lookup: every BGP route row, `\| best` included, is one row" | agrees | `show rib` / BGP route row payload shape is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Every command that has `\| limit` keys declares one default selector" | agrees | Default pipe selector registration is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "When the one word typed after a command names a view that command registers" | agrees | Command view shorthand rewrite is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "A word left over after a command's declared grammar, and after the view-word or default-selector rewrite, is refused by the dispatcher" | agrees | Dispatcher leftover-word refusal is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Every command declares, for each of its `\| limit` keys, the type of the key's value, and has its default key" | agrees | Per-command `\| limit` value types are untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "On `show bgp` and `show bgp rib`, whose `\| limit family` key has the BGP address family as its type" | agrees | BGP family value validation is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Before the first release Ze owes no backward compatibility to its own earlier command spellings." | agrees | Pre-release command compatibility policy is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "A command may not register a view (a pipe operation or a pipe alias of that command) whose name is the name of one of that command's child commands" | agrees | Child-vs-view registration clash refusal is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "A configured object whose name is the word of a child command, below a command that selects that object by its default `\| limit` key" | agrees | Configured object name warning is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "The one word typed after `show bgp rib` is an IP form and only an IP form, as on other routers" | agrees | `show bgp rib` IP selector is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "`\| limit` is pre-processing: it narrows the command's own data, in the daemon or the plugin" | agrees | Pipe `\| limit` before view ordering is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "The BGP peers are their own subject, `show bgp peer`, singular as every command is" | agrees | `show bgp peer` subject separation is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "`show bgp peer` answers the peer rows themselves, a list, not the overview record" | agrees | `show bgp peer` row list answer is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does" | agrees | `show bgp \| summary` format is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "In `\| text` and `\| table`, the state cell of each peer of `show bgp \| summary` takes the Junos" | agrees | `show bgp \| summary` state column is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "A transition row of `show bgp peer \| history` names the configured peer in `name`, not `peer`" | agrees | `show bgp peer \| history` keys are untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "Every operational JSON key and every displayed CLI table heading is plain English, lowercase, hyphen-connected (`kebab-case`)" | agrees | Agrees: this spec uses lowercase kebab-case JSON keys (`examined-nothing`, `executed`, `skipped`) on build-host tooling reports too |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "On `show bgp peer`, the default key is `name`. `show bgp peer Check` means `show bgp peer \| limit name Check`." | agrees | `show bgp peer` default key is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "The main session reads this as `show bgp peer \| limit ip 127.0.0.2`, matching one remote IPv4 or IPv6 address." | agrees | `show bgp peer \| limit ip` is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "On `show bgp peer`, `\| limit asn 65001` selects peers in remote AS 65001." | agrees | `show bgp peer \| limit asn` is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "On `show bgp peer`, `name` selects a configured name only." | agrees | `show bgp peer` name-vs-ip separation is untouched |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/test/cli/cmd_engine_steps.go` | "A named commit holds announcements through its own action, `request commit announce <name> peer <selector> text <update text>`." | agrees | Named BGP commit announcements are untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | anchored to `internal/test/cli/cmd_web.go` | "The proposed alarm defaults apply together. A missing relay grant stays visible while the device is offline." | agrees | Fleet UI alarm lifecycle is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | anchored to `internal/test/cli/cmd_web.go` | "Thomas chose the following rule for Resource high at reconnect." | agrees | Fleet UI resource-high reconnect rule is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | anchored to `internal/test/cli/cmd_web.go` | "When a critical alarm becomes visible again after its cause clears, show its toast to an authorized viewer of the affected device." | agrees | Fleet UI critical-alarm notifications are untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | anchored to `internal/test/cli/cmd_web.go` | "For Force complete on a staged rollout, Thomas chose" | agrees | Fleet UI staged rollout completion is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | anchored to `internal/test/cli/cmd_web.go` | "The post-release device page offers the same authorized alarm rows as the device filter on the estate or group Alarms tab." | agrees | Fleet UI device alarms tab is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | anchored to `internal/test/cli/cmd_web.go` | "Do not build the fleet interface in ze by default; build it in zem (and zem-demo), keeping ze_fleet_ui as an opt-in build tag that can be turned on." | agrees | Fleet UI build-tag policy is untouched |
+| `docs/architecture/container/runtime.md` | Design decisions | anchored to `internal/le/test/qemu/containerboot.go` | "Container workloads ship in the first release" | agrees | Container workload feature gating is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Ze refuses to run VPP unmanaged. When VPP is external, the operator accepts that Ze may terminate and restart it" | agrees | VPP lifecycle management is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Ze knows how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does with the embedded runtime" | agrees | VPP external startup management is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "After a failure, when the VPP process is alive, forwarding continued, and Ze reconnects and can read the state it configured, Ze continues from where it is" | agrees | VPP live reconnect recovery is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "When VPP could have crashed or stopped forwarding, Ze reflects it in its own model and makes sure IGP and BGP peers are updated" | agrees | VPP crash control-plane reaction is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "One timer: the alive test and the loss declaration use the same time, and a probe missed inside it is not a loss." | agrees | VPP alive-test timer model is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "As soon as a loss is declared, Ze makes sure the process is terminal (kill through the retained pidfd, then wait for the exit proof), then restarts and reconfigures VPP." | agrees | VPP loss termination model is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Inside the single timer Ze reconnects to the same pidfd-proven process and a full readback of what it installed" | agrees | VPP recovery forms are untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Blackholing during the restart is accepted. Routes are withdrawn (VPP-backed interfaces down in Ze's model, so IGP and BGP react) only when neither recovery form succeeds" | agrees | VPP restart withdrawal rule is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "systemd configuration: Ze cannot be sure that an OS update will not change the unit's settings, so it detects the settings and adapts." | agrees | VPP systemd adaptation is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Two limits. The alive test and the loss declaration use the same time: a probe missed inside it is not a loss, and a failed alive test is the loss declaration." | agrees | VPP two-limit recovery timer is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Inside the reconnect-and-verify limit, the same pidfd-proven process answering over the API with the data Ze configured is the sign it is alive" | agrees | VPP data-presence adoption is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "A recovery deadline and a crash-loop limit (N restarts inside a window) bound recovery. Past either, Ze withdraws" | agrees | VPP recovery deadline and crash-loop bound are untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "After a withdrawal Ze keeps retrying recovery with a growing backoff." | agrees | VPP backoff retries are untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "The VPP loss itself triggers no withdrawal: no VPP-backed interface goes down in Ze's model while Ze recovers." | agrees | VPP protocol timer independence is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Ze's own VPP started outside `ze-vpp@<release>.service` (proven via `/run/ze-vpp/start-record`) is reported under `doctor-vpp-outside-unit`" | agrees | VPP identity doctor reporting is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Ze's own VPP build is always shipped with Ze: on the appliance the image build places the built VPP bundle as files" | agrees | Embedded VPP bundle shipping is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Ze starts only its own VPP, the one installed with Ze. When Ze finds no VPP in its own folder it starts none" | agrees | VPP binary provenance requirement is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Every Ze patch is ported to VPP version 26, and that one version is used everywhere." | agrees | VPP v26.06 standardization is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Every appliance image carries Ze's VPP, test images included, by one path and with no setting that leaves it out." | agrees | Appliance image VPP inclusion is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "nFPM stays the tool that assembles the package, the package follows Debian Policy, and the APT and DNF repository comes after the first release." | agrees | DEB/RPM nFPM packaging is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "VPP is post-release. The first release ships the Linux kernel data plane and carries no VPP" | agrees | VPP post-release boundary is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Ze starts VPP only in a way that it controls: it spawns the process itself, which the appliance needs, or it drives a systemd unit, which a Linux server needs." | agrees | VPP managed startup requirement is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Who starts VPP and which VPP runs are two questions. Ze controls how VPP runs and starts, and may delegate the starting to systemd." | agrees | VPP systemd delegation rule is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "On a Linux server the `ze` program carries Ze's VPP and the hashes of its files, so one file is deployed." | agrees | VPP single-binary extraction is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Without Ze's own VPP, Ze refuses to run the VPP backend." | agrees | VPP missing-binary refusal is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "A DEB, an RPM and every other package carry the same single `ze` program, with VPP inside it, and the install steps of the package set up the system." | agrees | Package single-binary parity is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Ze does not work with a VPP that is not its own: it reports it and does not use it." | agrees | Non-Ze VPP refusal is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "The time between two tries to start VPP doubles, up to a maximum that is not long." | agrees | VPP retry backoff doubling is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "After a withdrawal for repeated crashes, the VPP-backed interfaces come up in Ze's model only when VPP has stayed up for a wait." | agrees | VPP stability wait is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "Ze detects how to start VPP, and no configuration setting chooses it." | agrees | VPP startup-method auto-detection is untouched |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `// Design:` page of `vppdeferred.go`, `vppdeferred_test.go`, `vppunit.go` | "When a new Ze finds the VPP that an older Ze release started, and its files differ from the ones the new Ze ships, that VPP counts as Ze's own" | agrees | VPP upgrade handoff is untouched |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -209,14 +378,14 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| `.ci` runner exit code | writer | `internal/test/cli/ci_runner.go` `RunCISubcommand`; `internal/test/cli/cmd_bgp.go` run path | a nil error maps to 0, including the `selected == 0` usage branch | change: examined nothing answers 3 with its message |
-| `.ci` runner exit code | reader | `internal/le/test/functional/run.go` `Execute`, `runPrepared` | the child code goes to `Run.Record` and nothing else is read | change: 3 is read as examined nothing and judged against the suite row |
-| `.ci` runner exit code | reader | `internal/le/test/qemu/alltests.go` `allTestsRun.suite` | the code is kept when a summary line was seen | change: 3 and an all-skipped tally fail unless the selection declares empty |
+| `.ci` runner exit code | writer | `internal/test/cirunner/cirunner.go` `RunCISubcommand`, `RunCISubcommandInner`; `internal/test/cli/cmd_bgp.go` `zeTestRunSimpleTests`, `zeTestRunEncodingOrAPI` (`internal/test/cli/ci_runner.go` delegates) | a nil error maps to 0, including the `selected == 0` usage branch | change: examined nothing answers 3 with its message |
+| `.ci` runner exit code | reader | `internal/le/test/functional/run.go` `Execute`, `runPrepared`, `suites.go` (`suiteSmoke` native `RunReport` row) | `Execute` runs `runner.StartServerProcess` and hands child code to `Run.Record`; nothing else is read | change: 3 is read as examined nothing and judged against the suite row (native reporting rows like `suiteSmoke` declare their native verdict path) |
+| `.ci` runner exit code | reader | `internal/le/test/qemu/alltests.go` `allTestsRun.suite`; `alltests_stress.go` `selectedStressCount` | the code is kept when a summary line was seen | change: 3 and an all-skipped tally fail unless the selection declares empty |
 | `.ci` runner exit code | reader | `internal/le/test/stressrepro/selected.go` `RunSelected` | already fails a zero-exit child with no summary or an all-skipped summary (`qemu-integration.md`) | preserve: a 3 is a failed child there already |
 | `.ci` summary line | writer | `internal/test/runner/display.go` `Display.Summary` | prints nothing with no executed and no skipped test | preserve the line; add the examined-nothing line beside it |
-| `.ci` summary line | reader | `internal/le/test/qemu/alltests_tally.go` `suiteTally` | the only reader today | change: moves to the runner package so the functional run reads it too |
-| `go test` package result lines | writer | the Go toolchain's `go test`, started through `gotoolchain.Toolchain.GoTest` by `internal/le/test/unit/groups.go` `Group.Argv` and the QEMU go test phases | `go test` without `-v` prints one `ok`, `?` or `FAIL` line per package | preserve: Ze does not write these lines |
-| `go test` package result lines | reader | `internal/le/runlog/runlog.go` `PackageResults`, used by `internal/le/test/unit/pkg.go` `readLog` | counts passed, no-test and failed packages | extend: the group action and the QEMU go test phases read through it |
+| `.ci` summary line | reader | `internal/le/test/qemu/alltests_tally.go` `suiteTally` | the only reader today (`alltests.go` and `alltests_stress.go`) | change: moves to `internal/test/runner` so the functional run reads it too |
+| `go test` package result lines | writer | the Go toolchain's `go test`, started through `gotoolchain.Toolchain.GoTest` by `internal/le/test/unit/groups.go` `Group.Argv`, `internal/le/test/qemu/alltests_unit.go`, and the QEMU go test phases | `go test` without `-v` prints one `ok`, `?` or `FAIL` line per package | preserve: Ze does not write these lines |
+| `go test` package result lines | reader | `internal/le/runlog/runlog.go` `PackageResults`, used by `internal/le/test/unit/pkg.go` `readLog` (while `internal/le/test/qemu/alltests_unit.go` currently parses separately via `packageVerdicts`) | counts passed, no-test and failed packages | extend: becomes the single shared line-level parser for the unit group action and every QEMU go test phase |
 | published change scope files and variables | writer | `internal/le/verify/engine/scope.go` `publishChangeScope` | runs only inside `runMode` | extend: CI reaches the same writer before its stage loop |
 | published change scope files and variables | reader | `internal/le/repo/changed/changed.go` `Selector.Select`; `internal/le/repo/changed/scope.go` `Scope.Resolve`, `fromFile` | `Select` widens to `./...`; `Resolve` serves `repochanged.Packages` | preserve both readers |
 | `Stage.Whole` | writer | `internal/le/verify/engine/stages.go` `whole`, called by `raceStages` and `fullStages` | `raceStages` returns its pieces through `whole` | change: `raceStages` stops calling `whole` |
@@ -246,7 +415,7 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 | A-1 | On a push to `main`, CI's race pieces race only the packages of the Go files the push changed | Read chain: the workflow's stage loop never enters `runMode`; `Selector.Select` with no published scope uses `ResolveAnchor`; the anchor step sets the upstream to `before`. Read, not executed | AC-6 is unnecessary and the release reason falls to P1 | Read the `Unit tests: changed groups (race-instrumented), part <i> of 3:` note in a shard log of the latest `verify` run on `main`, and compare its package list with `./...` | unvalidated |
 | A-2 | No legitimate caller relies on a `.ci` runner exiting 0 for an empty selection | `ai/rules/commands.md` names that exit 0 as a defect; callers found by the census | A caller turns red on change and must declare its empty case on its own row | Census search re-run at implementation, plus the functional `runner` suite | unvalidated |
 | A-3 | Some suites legitimately skip every test on some hosts | `qemu-integration.md`: `policy` skips its tests unprivileged | Without a declaration the gating run turns red on those hosts | `TestADeclaredAllSkippedSuiteStaysGreen` over the real suite rows | unvalidated |
-| A-4 | The whole-tree race pass fits the CI job bound in three pieces | `raceParts` was cut to three pieces when CI raced the whole tree, before 2026-10-24; `timeout-minutes: 180` | The piece count rises, which `TestEachShardRunsOnePieceOfTheStaticcheckMatrix` and the shard count constrain | The shard durations of the first CI run after AC-6, read from the run | unvalidated |
+| A-4 | The whole-tree race pass fits the CI job bound in three pieces | `raceParts` cites whole-tree `verify` piece durations (`97m`, `33m`, `67m+`); CI runs 13 shards (`STAGE_MINUTES=150`, `GO_TEST_TIMEOUT=40m`) | The piece count rises, which `TestEachShardRunsOnePieceOfTheStaticcheckMatrix` and the shard count constrain | The shard durations of the first CI run after AC-6, read from the run | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -268,7 +437,7 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `./le test plugin --pattern <text matching nothing>` | → | `runCISubcommandInner`, the bgp run path, `Runner.Run` answering examined nothing | `test/runner/runner-empty-selection-examines-nothing.ci` |
+| `./le test plugin --pattern <text matching nothing>` | → | `RunCISubcommandInner`, the `cmd_bgp` run paths (`zeTestRunSimpleTests`, `zeTestRunEncodingOrAPI`), `Runner.Run` answering examined nothing | `test/runner/runner-empty-selection-examines-nothing.ci` |
 | `./le test <suite>` where every selected test skips | → | `Runner.Run` and `Display.Summary` rendering examined nothing, exit 3 | `TestAnAllSkippedRunExaminesNothing` |
 | `./le test functional <suite>` whose child examined nothing | → | `runPrepared`, `Run.Record` reading the count and the row's declaration | `TestASuiteThatExecutedNoTestFailsTheGatingRun` |
 | `./le test unit <group>` over a pattern holding no test | → | the group answer through `PkgReport` | `TestAUnitGroupThatRanNoTestIsNotAPass` |
@@ -281,12 +450,12 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | `./le test <suite>` or `./le test bgp <suite>` with a selector that matches no test | Prints `examined nothing: <selector> matched no test of <suite>`, then the usage, and exits 3 | `-h`, `help` and the list forms print and exit 0, because they ask for no verdict |
 | AC-2 | A `.ci` run whose every selected test skipped | Prints `examined nothing: <n> selected, <n> skipped` with each skip reason, and exits 3. A run with at least one executed test keeps today's summary line and code | A run where some tests skipped and at least one executed: its verdict is that test's, and the skips stay listed |
-| AC-3 | `./le test functional <suite>` or the gating run, where a suite answers 3 or its summary shows zero executed | The suite's line names `<n> executed, <m> skipped`; an examined-nothing suite is in `FailedNames` and the run exits non-zero. A suite whose row declares the host condition under which skipping all is legitimate answers `examined nothing (declared: <why>)`, and the run stays green | Suites whose row carries the declaration, because a host that lacks the privilege a suite needs is a real state (A-3) |
-| AC-4 | `./le test unit <group>` or `./le test unit all` | Each group answer names the packages that passed, held no test, or failed, read from the job log. A group run that exits 0 with no passed package answers `no test ran` and exit 1, in `PkgReport`'s vocabulary | A cross-targeted group, which runs `go vet` by design and answers the existing vet outcome |
-| AC-5 | `le test qemu all` | A suite phase whose summary shows zero executed tests is failed with the reason, unless the run's selection (`only needs-linux`, `test <path>`) declares that suite may hold no selected test; the unit, installer and integration phases carry `Counted` from their package result lines, and one that exits 0 with no passed package fails | A suite with no test marked `option=needs-linux` under `only needs-linux`, because the selection asked for none there; it renders as examined nothing, not as a pass line |
-| AC-6 | A push to `main` or a pull request, in `.github/workflows/verify.yml` | Every stage of the shard runs under the scope the engine publishes for the full population, so the three race pieces race their hash-dealt share of `./...` and the matrix and functional stages read the same answer a local full run reads | A push that changes no `.go` file still races the whole tree; the piece the deal leaves empty keeps its existing skip |
-| AC-7 | Any race piece finishes | Its answer names the population and its source (`published whole tree`, `published change scope`, or `change set since <anchor commit>`) and the number of packages it raced; a skip's reason names the anchor commit | A piece the hash deal left empty, which keeps `skipEmptyRacePiece`'s reason |
-| AC-8 | A changed or fast run whose race piece is green, over a failure index holding a full run's race red | The full run's red stands, carried with `carried-from`, because the race pieces are judged in part in a partial population; `TestAWholeStageReachesNoChangeScopeReader` refuses a `Whole` claim on them | The `go lint run` and `go patch-stamps check` `Whole` claims, which read no scope |
+| AC-3 | `./le test functional <suite>` or the gating run, where a suite answers 3 or its summary shows zero executed | The suite's line names `<n> executed, <m> skipped`; an examined-nothing suite is in `FailedNames` and the run exits non-zero. A suite whose row declares native non-`.ci` reporting (such as `suiteSmoke`) keeps its native report, and a suite whose row declares the host condition under which skipping all is legitimate answers `examined nothing (declared: <why>)` and stays green | Suites whose row declares native reporting (`suiteSmoke`) or host condition (`policy` unprivileged), never a hardcoded list in `runPrepared` |
+| AC-4 | `./le test unit <group>` or `./le test unit all` | Each group answer names the packages that passed, held no test, or failed, read from the job log through shared `runlog.PackageResults`. A group run that exits 0 with no passed package answers `no test ran` and exit 1, in `PkgReport`'s vocabulary | A cross-targeted group, which runs `go vet` by design and answers the existing vet outcome |
+| AC-5 | `le test qemu all` | A suite phase whose summary shows zero executed tests is failed with the reason, unless the run's selection (`only needs-linux`, `test <path>`) declares that suite may hold no selected test; `unitPhase` (`alltests_unit.go`), installer and `integrationPhases` carry `Counted` from shared `runlog.PackageResults`, and one that exits 0 with no passed package fails | A suite with no test marked `option=needs-linux` under `only needs-linux`, because the selection asked for none there; it renders as examined nothing, not as a pass line |
+| AC-6 | A push to `main` or a pull request, in `.github/workflows/verify.yml` | Every stage of the shard runs under the scope the engine publishes for the full population, so the three race pieces race their hash-dealt share of `./...` and the matrix and functional stages read the same answer a local full run reads | A push that changes no `.go` file still races the whole tree; the piece the deal leaves empty keeps its existing `skipEmptyPiece` skip |
+| AC-7 | Any race piece finishes | Its answer names the population and its source (`published whole tree`, `published change scope`, or `change set since <anchor commit>`) and the number of packages it raced; a skip's reason names the anchor commit | A piece the hash deal left empty, which keeps `skipEmptyPiece`'s reason |
+| AC-8 | A changed or fast run whose race piece is green, over a failure index holding a full run's race red | The full run's red stands, carried with `carried-from`, because `raceStages` drops `Whole` (`carry_partial_test.go` updated to assert `JudgesInPart` is true); `TestAWholeStageReachesNoChangeScopeReader` refuses a `Whole` claim on them | The `go lint run` and `go patch-stamps check` `Whole` claims, which read no scope |
 | AC-9 | A reader looks for the rule | `docs/contributing/testing.md` states the verdict shape once: the population claimed, the number judged, `examined nothing` as the third verdict, exit 3, and the declaration on the runner's own row, with source anchors to each producer | None: every other page and spec points at that section rather than restating it |
 
 ## 🧪 TDD Test Plan
@@ -294,20 +463,20 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestASelectionThatMatchesNothingExaminesNothing` | `internal/test/cli/ci_runner_test.go` | AC-1 for the generic `.ci` subcommand and the bgp run path | |
-| `TestHelpFormsStillExitZero` | `internal/test/cli/ci_runner_test.go` | AC-1 survivor | |
+| `TestASelectionThatMatchesNothingExaminesNothing` | `internal/test/cirunner/cirunner_test.go` | AC-1 for `RunCISubcommand` / `RunCISubcommandInner` and `internal/test/cli/cmd_bgp_test.go` (`zeTestRunSimpleTests`, `zeTestRunEncodingOrAPI`) | |
+| `TestHelpFormsStillExitZero` | `internal/test/cirunner/cirunner_test.go` | AC-1 survivor | |
 | `TestAnAllSkippedRunExaminesNothing` | `internal/test/runner/runner_test.go` | AC-2: exit 3 and the line | |
 | `TestOneExecutedTestKeepsTheRunsVerdict` | `internal/test/runner/runner_test.go` | AC-2 survivor | |
 | `TestASuiteThatExecutedNoTestFailsTheGatingRun` | `internal/le/test/functional/run_test.go` | AC-3 failure half | |
-| `TestADeclaredAllSkippedSuiteStaysGreen` | `internal/le/test/functional/run_test.go` | AC-3 declaration, over the real suite rows | |
+| `TestADeclaredAllSkippedSuiteStaysGreen` | `internal/le/test/functional/run_test.go` | AC-3 declarations (`suiteSmoke` native report and `policy` host condition), over the real suite rows | |
 | `TestAUnitGroupThatRanNoTestIsNotAPass` | `internal/le/test/unit/testunit_test.go` | AC-4 | |
 | `TestACrossTargetedGroupAnswersVet` | `internal/le/test/unit/testunit_test.go` | AC-4 survivor | |
-| `TestASuiteWhoseEveryTestSkippedIsNotAPass` | `internal/le/test/qemu/alltests_tally_test.go` | AC-5 suite half | |
-| `TestGoTestPhasesCarryTheirPackageCount` | `internal/le/test/qemu/alltests_test.go` | AC-5 go test half | |
+| `TestASuiteWhoseEveryTestSkippedIsNotAPass` | `internal/le/test/qemu/alltests_tally_test.go` | AC-5 suite half (including `selectedStressCount`) | |
+| `TestGoTestPhasesCarryTheirPackageCount` | `internal/le/test/qemu/alltests_test.go` | AC-5 go test half (`unitPhase` in `alltests_unit.go`, installer, `integrationPhases` via shared `runlog.PackageResults`) | |
 | `TestCIStagesRunUnderTheFullPopulationScope` | `internal/le/workflowcheck/workflowcheck_test.go` | AC-6: the workflow publishes the full population's scope through the engine before its stage loop | |
 | `TestRaceChangedExecutesTheWholeTreeAFullRunPublished` | `internal/le/verify/deps/racecoverage_test.go` | AC-6 selection half, existing and kept | |
 | `TestRacePieceNamesItsPopulationSource` | `internal/le/verify/deps/racecoverage_test.go` | AC-7 | |
-| `TestAPartialRaceGreenDoesNotReplaceAFullRaceRed` | `internal/le/verify/engine/artifacts_test.go` | AC-8 | |
+| `TestAPartialRaceGreenDoesNotReplaceAFullRaceRed` | `internal/le/verify/engine/artifacts_test.go` | AC-8 (alongside `carry_partial_test.go` `TestAFullIdentityStageTakesAPartialRunsVerdict` updated for `raceStages` dropping `Whole`) | |
 | `TestAWholeStageReachesNoChangeScopeReader` | `internal/le/changescope_test.go` | AC-8: extended to the race selector's scope read | |
 
 ### Boundary Tests (numeric inputs)
@@ -325,33 +494,21 @@ Not applicable. This spec changes no protocol behavior and no wire format.
 ### Interop Tests (Scope: protocol)
 Not applicable. Build-host tooling with no protocol peer (`ai/rules/interop-and-goal-validation.md`).
 
-## Files to Modify
-- `internal/test/runner/runner.go` - `Runner.Run` reports examined nothing for an empty or all-skipped selection
-- `internal/test/runner/display.go` - the examined-nothing line beside `Display.Summary`
-- `internal/test/cli/ci_runner.go` - `runCISubcommandInner` and `RunCISubcommand` answer 3 for examined nothing
-- `internal/test/cli/cmd_bgp.go` - the bgp run path answers the same
-- `internal/le/test/qemu/alltests_tally.go` - `suiteTally` moves to `internal/test/runner`, beside its producer
-- `internal/le/test/qemu/alltests.go` - all-skipped suite and counted go test phases
-- `internal/le/test/qemu/alltests_report.go` - the counts the go test phases now carry
-- `internal/le/test/functional/run.go` - `runPrepared` and `Run.Record` read the count and the declaration
-- `internal/le/test/functional/suites.go` - the `Suite` row gains the declaration
-- `internal/le/test/functional/report.go` - the per-suite executed line
-- `internal/le/test/unit/actions.go` - the group answer reads the job log through `PkgReport`
-- `internal/le/test/unit/pkg.go` - the report shared with the group action
-- `internal/le/verify/deps/verifydeps.go` - the race piece names its population source; the stale "green baseline" reason
-- `internal/le/verify/engine/stages.go` - the race pieces drop `Whole`; the stale `raceParts` and `raceStages` comments
-- `internal/le/verify/engine/scope.go` - the scope the full population publishes is reachable from the workflow through one le action
-- `internal/le/changescope_test.go` - the `Whole` scan learns the race selector's scope read
-- `.github/workflows/verify.yml` - publish the full population's scope before the stage loop
-- `docs/contributing/testing.md` - the rule's one statement (AC-9)
-- `docs/architecture/testing/verify-freshness-scope.md` - CI's race population, the race pieces' `Whole` claim
-- `docs/architecture/testing/qemu-integration.md` - the all-skipped suite and the counted go test phases
-- `docs/functional-tests.md` - exit 3 and the examined-nothing line
-- `docs/architecture/testing/ci-format.md` - the runner's exit codes, which the `.ci` runner files declare as their design page
-- `ai/rules/commands.md` - the directive that tells the reader to distrust a runner's exit 0 is narrowed to what stays true once the runner refuses
+## Subsystems changed
+- `internal/test/runner` -- `Runner.Run` and `Display.Summary` report `examined nothing` (exit 3 / summary line), plus relocated `suiteTally`
+- `internal/test/cirunner` -- `RunCISubcommand` and `RunCISubcommandInner` answer exit 3 for empty selections (`-h`/`help` stay 0)
+- `internal/test/cli` -- `zeTestRunSimpleTests` and `zeTestRunEncodingOrAPI` in `cmd_bgp.go` answer exit 3 for empty selections; `ci_runner.go` delegates
+- `internal/le/test/functional` -- `Suite` row declarations (native `suiteSmoke`, host-skip `policy`), `runPrepared`, `Run.Record`, and `GatingReport`
+- `internal/le/test/smoke` -- `RunReport` integration with the `Suite` row's native-report declaration
+- `internal/le/test/unit` -- group action reads job log via `PkgReport` / shared `runlog.PackageResults` (and keeps `vet` survivor)
+- `internal/le/runlog` -- single line-level `go test` package verdict parser shared with unit groups and QEMU go test phases
+- `internal/le/test/qemu` -- `allTestsRun.suite`, `alltests_unit.go`, `alltests_stress.go`, `alltests_report.go`, and moved `suiteTally` import
+- `internal/le/verify/deps` -- race pieces name population source, package count, and anchor commit (updating stale "green baseline" / `skipEmptyPiece` notes)
+- `internal/le/verify/engine` -- `raceStages` drop `Whole`, `scope.go` exposes full-population scope publication to CI, `carry_partial_test.go` & `artifacts_test.go`
+- `internal/le/workflowcheck` -- `TestCIStagesRunUnderTheFullPopulationScope` checks workflow scope publication
+- `.github/workflows` -- publish the full population's scope before the stage loop in `verify.yml`
 
-## Files to Create
-- `test/runner/runner-empty-selection-examines-nothing.ci` - functional proof of AC-1
+Note: `internal/le/changescope_test.go` (file in `internal/le`), `test/runner/runner-empty-selection-examines-nothing.ci` (new `.ci` functional test in `test/runner`), and documentation updates in `docs/contributing/testing.md`, `docs/contributing/running-commands.md`, `docs/architecture/testing/verify-freshness-scope.md`, `docs/architecture/testing/qemu-integration.md`, `docs/architecture/testing/ci-format.md`, `docs/functional-tests.md`, and `ai/rules/commands.md` (listed in `### Documentation Update Checklist (BLOCKING)`) are also modified alongside those 12 subsystems without adding broad `docs/`, `ai/`, or bare `internal/le` directory bullets.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -391,22 +548,48 @@ Not applicable. Build-host tooling with no protocol peer (`ai/rules/interop-and-
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED: `./le spec citation anchors spec plan/release/validation/spec-a-gate-reports-the-population-it-judged.md` at implementation. Declared by the changed files: `docs/architecture/testing/ci-format.md` (affected: the `.ci` runner's exit 3 and the examined-nothing line), `docs/architecture/core-design.md` (unaffected: no command engine or composition-root fact changes; the one new le action registers like every other), and the pages in rows 10 and 12 |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `verify-freshness-scope.md` states that the race pieces judge the same packages in every population, and `stages.go` that every CI clone races the whole tree; both statements change |
 
+### Public Pages (BLOCKING when an operator sees the change)
+Build-host tooling and CI scripts only; operators of the shipped `ze` binary see no change.
+
+## Design presentation
+
+### What changes
+Every test gate (`.ci` runners, `./le test functional`, `./le test unit <group>`, `le test qemu`, and CI's verify shards) reports the population it actually judged. Any undeclared zero-test run or all-skipped suite answers `examined nothing` (exit 3 on `.ci` runners, failed in gating/QEMU/unit unless declared on the runner's own row), unit and QEMU `go test` runners share `runlog.PackageResults`, `.github/workflows/verify.yml` publishes the full-population change scope before running its 13 shards so race passes cover the whole tree, and `raceStages` drops `Whole`.
+
+### Before and after
+1. **Empty/all-skipped `.ci` selection:** Before: prints usage or `no tests selected` and exits 0. After: prints `examined nothing: <selector> matched no test of <suite>` or `examined nothing: <n> selected, <n> skipped` and exits 3 (`-h`/`help` and list forms stay 0).
+2. **Gating functional & unit group runs:** Before: reads child exit code only (`suiteSmoke` or empty package patterns can pass silently). After: functional suites read moved `suiteTally` (honoring declared native/`policy` exceptions on the `Suite` row), unit groups read shared `runlog.PackageResults` / `PkgReport` (`vet` stays intact), and QEMU go test phases carry `Counted` package totals.
+3. **CI verify race shards:** Before: `.github/workflows/verify.yml` left `ZE_VERIFY_SCOPE_PACKAGES` unset, racing only the push diff while claiming `Whole`. After: CI publishes full scope before the shard loop, race pieces report population source and package count, and `raceStages` is judged in part (`Whole` removed).
+
+### Alternatives set aside
+| Alternative | Why set aside |
+|-------------|---------------|
+| Run CI shards through `./le verify worktree` | Detached worktrees lack `@{u}` and resolve `refs/remotes/origin/HEAD` to `HEAD`, making changed stages judge nothing |
+| Have `unit-race-changed` silently race `./...` when unset | Changes standalone local developer invocations away from diff-scoping |
+| Central allow-list of empty suites | Duplicates row metadata; each suite/group row already owns its declaration (`ai/rules/principles.md`) |
+
+### Documents departed from
+none
+
+### Choices for Thomas
+none (resolved design; no `departs` row and no owner policy ambiguity).
+
 ## Implementation Steps
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- the declaration field on the suite row and the examined-nothing code path, with nothing failing yet
    - Tests: `TestASelectionThatMatchesNothingExaminesNothing`, `runner-empty-selection-examines-nothing`
-   - Files: `internal/test/runner/runner.go`, `internal/test/cli/ci_runner.go`, `internal/test/cli/cmd_bgp.go`, `internal/le/test/functional/suites.go`
+   - Files: `internal/test/runner/runner.go`, `internal/test/cirunner/cirunner.go`, `internal/test/cli/cmd_bgp.go`, `internal/le/test/functional/suites.go`
    - Verify: the tests fail on today's exit 0, then pass
-2. **Phase: the `.ci` runner and its callers** -- all-skipped, the moved tally, the functional verdict
+2. **Phase: the `.ci` runner and its callers** -- all-skipped, the moved tally, the functional verdict (`suiteSmoke` native row, `policy` host declaration)
    - Tests: `TestAnAllSkippedRunExaminesNothing`, `TestOneExecutedTestKeepsTheRunsVerdict`, `TestASuiteThatExecutedNoTestFailsTheGatingRun`, `TestADeclaredAllSkippedSuiteStaysGreen`
-   - Files: runner, display, the tally move, functional run and report
+   - Files: `internal/test/runner/`, `internal/test/runner/suite_tally.go` (moved from `internal/le/test/qemu`), `internal/le/test/functional/`
    - Verify: the gating run over the real suite table names each declared suite and why
-3. **Phase: go test runners** -- unit groups and the QEMU go test phases
+3. **Phase: go test runners** -- shared `runlog.PackageResults` across unit groups and the QEMU go test phases (`alltests_unit.go`, installer, `integrationPhases`)
    - Tests: `TestAUnitGroupThatRanNoTestIsNotAPass`, `TestACrossTargetedGroupAnswersVet`, `TestASuiteWhoseEveryTestSkippedIsNotAPass`, `TestGoTestPhasesCarryTheirPackageCount`
-   - Files: `internal/le/test/unit/actions.go`, `pkg.go`, `internal/le/test/qemu/alltests.go`, `alltests_report.go`
-4. **Phase: the race pass** -- CI scope, population naming, `Whole`
+   - Files: `internal/le/runlog/`, `internal/le/test/unit/actions.go`, `internal/le/test/unit/pkg.go`, `internal/le/test/qemu/alltests.go`, `internal/le/test/qemu/alltests_unit.go`, `internal/le/test/qemu/alltests_stress.go`, `internal/le/test/qemu/alltests_report.go`
+4. **Phase: the race pass** -- CI scope publication, population naming, drop `Whole` from `raceStages`
    - Tests: `TestCIStagesRunUnderTheFullPopulationScope`, `TestRacePieceNamesItsPopulationSource`, `TestAPartialRaceGreenDoesNotReplaceAFullRaceRed`, `TestAWholeStageReachesNoChangeScopeReader`
-   - Files: `verifydeps.go`, `stages.go`, `scope.go`, `changescope_test.go`, `.github/workflows/verify.yml`
+   - Files: `internal/le/verify/deps/verifydeps.go`, `internal/le/verify/engine/stages.go`, `internal/le/verify/engine/scope.go`, `internal/le/verify/engine/carry_partial_test.go`, `internal/le/changescope_test.go`, `internal/le/workflowcheck/`, `.github/workflows/verify.yml`
    - Verify: after the push, read each race shard's package list in the CI log (A-1, A-4) and record the shard durations
 5. **Phase: pages** -- AC-9 and the pages in the documentation checklist, in the same commits as the code they describe
 
@@ -418,7 +601,7 @@ Not applicable. Build-host tooling with no protocol peer (`ai/rules/interop-and-
 | Correctness | A real red keeps its own code; exit 3 never replaces a 1; a declared empty stays 0 and says why |
 | Naming | The phrase is `examined nothing` in every rendering; JSON keys kebab-case (`executed`, `skipped`, `examined-nothing`) |
 | Data flow | One summary reader, one package counter, one scope producer; CI and a local full run read one published answer |
-| Rule: `ai/rules/no-layering.md` | `suiteTally` is moved, not copied; the race pieces' `Whole` claim is deleted, not overridden |
+| Rule: `ai/rules/no-layering.md` | `suiteTally` is moved, not copied; `packageVerdicts` (`alltests_unit.go`) and `runlog.PackageResults` merge into one shared parser; the race pieces' `Whole` claim is deleted, not overridden |
 | Rule: `ai/rules/principles.md` | Each declaration is on its own row and is named as the guard it is; no list of suites allowed to be empty exists anywhere |
 
 ### Deliverables Checklist
@@ -527,3 +710,14 @@ Not applicable. This spec implements no protocol behavior.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Disposition
+
+- **Verdict:** `REWORK`
+- **Inspected at:** `68df0d77ee`
+- **Why:** All 9 acceptance criteria (AC-1 through AC-9) remain unmet at `HEAD`, and four parts of the `2026-11-14` spec drifted on `main`:
+  1. **AC-1 (`bc01e3e9af`):** The `.ci` dispatcher moved from `internal/test/cli/ci_runner.go` (now a 24-line wrapper) into `internal/test/cirunner/cirunner.go` (`RunCISubcommand`, `RunCISubcommandInner`); both `cirunner.go` and `cmd_bgp.go` (`zeTestRunSimpleTests`, `zeTestRunEncodingOrAPI`) still return `nil` on `selected == 0`.
+  2. **AC-3 (`18120e030f`, `b4b86d0a99`):** `suiteSmoke` (`le test smoke run`) was added to `Gating` in `internal/le/test/functional/suites.go` and prints `testsmoke.RunReport` instead of `Display.Summary`, while `Execute` in `internal/le/test/functional/run.go` runs via `runner.StartServerProcess`.
+  3. **AC-5 (`ee0f3676e7`):** `unitPhase` moved to `internal/le/test/qemu/alltests_unit.go` (`PhaseBatch`, `packageVerdicts` using `boundedLines`), `integrationPhases` produces one `PhaseResult` per timeout cap, and `alltests_stress.go` (`selectedStressCount`) also consumes `suiteTally`. Unit and QEMU go test phases should share one line-level parser via `internal/le/runlog/runlog.go`.
+  4. **AC-6/7/8 (`914012a374`, `5961f4c6d9`):** CI moved to 13 shards (`HeavyStages`, `STAGE_MINUTES=150`, `GO_TEST_TIMEOUT=40m`), `stages.go` (`raceParts`) now cites whole-tree `verify` durations (`97m`, `33m`, `67m+`), `skipEmptyRacePiece` became `skipEmptyPiece`, and `internal/le/verify/engine/carry_partial_test.go` (`TestAFullIdentityStageTakesAPartialRunsVerdict`) pins `JudgesInPart` as false for `raceStages()[0]`.
+- **Rework scope:** Updated `## Task`, `## Current Behavior`, `## Existing Mechanisms`, `## Data Flow`, `## Acceptance Criteria`, `## TDD Test Plan`, `## Subsystems changed`, `## Design documents`, `## Public Pages`, `## Design presentation`, `## Implementation Steps`, and `Critical Review Checklist` to match `HEAD` (`68df0d77ee`).
