@@ -239,6 +239,36 @@ func TestGRSourceCommandRegistrationAndRefusal(t *testing.T) {
 	require.False(t, r.retainedPeers[731])
 }
 
+// TestGRSourcePurgeRepeatedAfterTheEnginePurge repeats the purge of an earlier
+// connection after the engine's own purge removed the last stale route of the peer.
+//
+// VALIDATES: with if-held the repeated purge answers zero and leaves the current
+// connection its route. Without it, the unknown connection is refused.
+// PREVENTS: a commit refused for ever, because bgp-gr repeats a purge that can no
+// longer succeed.
+// MUTATION: purgePhysicalSourceCommand without the errSourceNotHeld case.
+func TestGRSourcePurgeRepeatedAfterTheEnginePurge(t *testing.T) {
+	r, _ := sourceLeaseTestRIB(t, true)
+	address := netip.MustParseAddr("192.0.2.246")
+	grSourceCommandRoute(t, r, address, 751, 111, 81, 60, nil)
+	grSourceCommandRun(t, r, "retain-routes", 751, 111, "on-down", "families", "ipv4/unicast")
+	grSourceCommandRun(t, r, "mark-stale", 751, 111, "restart-time", "0", "stale-level", "2")
+	grSourceCommandRoute(t, r, address, 751, 112, 82, 61, nil)
+	status, _, err := r.handleCommand("request bgp rib purge-stale", "*", []string{address.String(), "ipv4/unicast", "2"})
+	require.NoError(t, err)
+	require.Equal(t, statusDone, status)
+
+	args := []string{"owner", "751", "connection", "111", "family", "ipv4/unicast"}
+	_, _, err = r.handleCommand(cmdRIBSourcePurgeStale, "*", args)
+	require.ErrorIs(t, err, errSourceNotHeld)
+	status, data, err := r.handleCommand(cmdRIBSourcePurgeStale, "*", append(args, kwIfHeld))
+	require.NoError(t, err)
+	require.Equal(t, statusDone, status)
+	require.Equal(t, map[string]any{jsonKeyPeerOwner: "751", "connection-id": "111", "purged": 0}, data)
+	current := grSourceCommandRead(t, r, 751, 61)
+	require.Equal(t, uint64(112), current.SourceConnectionID())
+}
+
 // grSourceCommandRoute inserts only after the actual SDK lease acquire. Its
 // returned storage ownership MUST be released by the owning fixture manager;
 // each local borrowed reference MUST be released before this helper returns.

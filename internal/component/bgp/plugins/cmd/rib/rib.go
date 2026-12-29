@@ -231,6 +231,7 @@ const (
 	leafSession      = "session"
 	leafDestination  = "destination"
 	leafOnDown       = "on-down"
+	leafIfHeld       = "if-held"
 )
 
 // positionalCommands lists the commands of this package's YANG module whose
@@ -256,7 +257,7 @@ func positionalCommands() []positionalCommand {
 		{wireMethod: "ze-bgp:rib-source-mark-stale", path: "request bgp rib source mark-stale",
 			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword("restart-time"), keyword("stale-level"), keyword("long-lived-remaining"), keyword(leafFamily)})},
 		{wireMethod: "ze-bgp:rib-source-purge-stale", path: "request bgp rib source purge-stale",
-			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily)})},
+			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily), flag(leafIfHeld)})},
 		{wireMethod: "ze-bgp:rib-source-attach-community", path: "request bgp rib source attach-community",
 			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily), keyword(leafCommunity)})},
 		{wireMethod: "ze-bgp:rib-source-delete-with-community", path: "request bgp rib source delete-with-community",

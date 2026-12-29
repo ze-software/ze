@@ -319,7 +319,7 @@ func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *fa
 		if len(receipts) == 0 {
 			r.peerMu.Unlock()
 			release()
-			return 0, nil, sourceCommandRefused("The original received connection has no current or pending lifetime")
+			return 0, nil, errSourceNotHeld
 		}
 	}
 	if err := r.physicalSentOutputReadyLocked(source, receipts); err != nil {

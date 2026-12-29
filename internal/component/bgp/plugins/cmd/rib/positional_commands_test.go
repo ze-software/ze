@@ -141,6 +141,8 @@ func TestPositionalCommandsKeepTheirLines(t *testing.T) {
 		{path: pathSourceMarkStale, tokens: []string{"owner", "5", "connection", "9", "restart-time", "0", "stale-level", "2", "long-lived-remaining", "10000000000", "family", "ipv4/unicast"}},
 		{path: pathSourcePurgeStale, tokens: []string{"owner", "5", "connection", "9"}},
 		{path: pathSourcePurgeStale, tokens: []string{"owner", "5", "connection", "9", "family", "ipv4/unicast"}},
+		{path: pathSourcePurgeStale, tokens: []string{"owner", "5", "connection", "9", "if-held"}},
+		{path: pathSourcePurgeStale, tokens: []string{"owner", "5", "connection", "9", "family", "ipv4/unicast", "if-held"}},
 		{path: pathSourceAttachCommunity, tokens: []string{"owner", "5", "connection", "9", "family", "ipv4/unicast", "community", "ffff0006"}},
 		{path: pathSourceDeleteCommunity, tokens: []string{"owner", "5", "connection", "9", "family", "ipv4/unicast", "community", "ffff0007"}},
 		{path: pathRecovery, tokens: []string{"192.0.2.1", "3", "ipv4/unicast", "true", "false", "0a0000=1,2"}},

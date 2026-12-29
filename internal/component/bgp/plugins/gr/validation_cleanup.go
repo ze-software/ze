@@ -51,6 +51,9 @@ func (gp *grPlugin) prepareValidationCleanup(source grSource, command string, ar
 	switch command {
 	case "request bgp rib source release-routes":
 	case "request bgp rib source purge-stale":
+		if last := len(args) - 1; last >= 0 && args[last] == "if-held" {
+			args = args[:last]
+		}
 		if len(args) != 0 {
 			if len(args) != 2 {
 				return false

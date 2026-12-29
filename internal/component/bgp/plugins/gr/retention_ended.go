@@ -254,7 +254,9 @@ func (gp *grPlugin) settleEndedPeer(ctx context.Context, peer grPeer) error {
 		if connection.unmarked {
 			for _, fam := range connection.families {
 				// The failure refuses the commit: no timer purges a route this command left.
-				if _, applied := gp.dispatchSourceAnswer(source, "request bgp rib source purge-stale", "family", fam.String()); !applied {
+				// The engine purges after a refusal too, so a repeated settlement can name a
+				// connection that is gone from the RIB, which if-held accepts.
+				if _, applied := gp.dispatchSourceAnswer(source, "request bgp rib source purge-stale", "family", fam.String(), "if-held"); !applied {
 					return fmt.Errorf("purge the %s routes retained from peer %s: %w", fam, source.peer(), errGRSourceCommandRefused)
 				}
 			}

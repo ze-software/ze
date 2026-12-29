@@ -58,6 +58,13 @@ func sourceCommandRefused(problem string) error {
 	return opererr.New(problem, "No other peer or physical connection may complete this GR operation", "ze request reload")
 }
 
+// errSourceNotHeld refuses a removal for a connection that has no route, no
+// retained cycle and no source lease left.
+var errSourceNotHeld = sourceCommandRefused("The original received connection has no current or pending lifetime")
+
+// kwIfHeld is the last word of a purge that accepts such a connection.
+const kwIfHeld = "if-held"
+
 const (
 	cmdRIBSourceRetainRoutes        = "request bgp rib source retain-routes"
 	cmdRIBSourceReleaseRoutes       = "request bgp rib source release-routes"
@@ -355,10 +362,18 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 	return physicalSourceAnswer(source, "marked", marked)
 }
 
+// purgePhysicalSourceCommand purges the stale routes of one original connection.
+// With if-held it answers zero for a connection the RIB no longer holds: a caller
+// that repeats a purge whose output was refused has nothing left to remove.
 func (r *RIBManager) purgePhysicalSourceCommand(_ string, args []string) (string, any, error) {
 	source, rest, err := parseRIBPhysicalSource(args)
 	if err != nil {
 		return statusError, nil, err
+	}
+	ifHeld := false
+	if last := len(rest) - 1; last >= 0 && rest[last] == kwIfHeld {
+		ifHeld = true
+		rest = rest[:last]
 	}
 	selected, err := parsePhysicalSourceFamily(rest)
 	if err != nil {
@@ -366,6 +381,9 @@ func (r *RIBManager) purgePhysicalSourceCommand(_ string, args []string) (string
 	}
 	// RFC 4724 Section 4.2: purge only stale original received routes.
 	count, err := r.removePhysicalSource(source, selected, func(entry *storage.RouteEntry) bool { return entry.StaleLevel > storage.StaleLevelFresh }, removalPruneFamily)
+	if ifHeld && errors.Is(err, errSourceNotHeld) {
+		return physicalSourceAnswer(source, "purged", 0)
+	}
 	if err != nil {
 		return statusError, nil, err
 	}
