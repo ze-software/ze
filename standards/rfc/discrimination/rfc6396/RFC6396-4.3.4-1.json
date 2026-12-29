@@ -27,9 +27,9 @@
     "unit": "internal/plugins/mrt/rfc6396_dump_test.go::TestDumpV2RIBEntryASPathIs4Byte",
     "unit-sha": "208385a569a039b0",
     "claim-sha": "6cdae5dd4fc5f53c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/mrt/dump.go::writeTableDumpV2",
-    "producer-sha": "c36d65611ec8ad5d",
-    "break": "body of writeTableDumpV2 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "295d26d728e01d61",
+    "break": "line 160: \"seq++\" -\u003e \"seq++; if len(attrs) \u003e 4 \u0026\u0026 attrs[1] == 2 { end := 3 + int(attrs[2]); narrow := []byte{attrs[0], 2, 0, attrs[3], attrs[4]}; for i := 5; i+4 \u003c= end; i += 4 { narrow = append(narrow, attrs[i+2], attrs[i+3]) }; narrow[2] = byte(len(narrow) - 3); attrs = append(narrow, attrs[end:]...) }\""
   }
 ]

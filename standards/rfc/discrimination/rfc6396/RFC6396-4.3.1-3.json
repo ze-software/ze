@@ -5,9 +5,9 @@
     "unit": "internal/plugins/mrt/rfc6396_dump_test.go::TestDumpV2PeerIndexBeforeFirstRIBEntry",
     "unit-sha": "555db09ec6f177b4",
     "claim-sha": "791e55055bd98ece",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/mrt/dump.go::writeTableDumpV2",
-    "producer-sha": "c36d65611ec8ad5d",
-    "break": "body of writeTableDumpV2 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "295d26d728e01d61",
+    "break": "line 157: \"c.writePeerIndexTable(\" -\u003e \"defer c.writePeerIndexTable(\""
   }
 ]

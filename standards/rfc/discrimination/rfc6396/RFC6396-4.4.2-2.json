@@ -27,9 +27,9 @@
     "unit": "internal/plugins/mrt/rfc6396_component_test.go::TestOneBGPMessagePerBGP4MPRecord",
     "unit-sha": "c2959871f90919f4",
     "claim-sha": "ec4b917e6114a7fc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/mrt/component.go::OnBGPMessage",
-    "producer-sha": "d97d12e7faf7fe86",
-    "break": "body of OnBGPMessage replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "45230ab03e20e82f",
+    "break": "line 167: \"rawBytes)\" -\u003e \"append(rawBytes[:len(rawBytes):len(rawBytes)], rawBytes...))\""
   }
 ]

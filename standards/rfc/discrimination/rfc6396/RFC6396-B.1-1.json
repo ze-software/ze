@@ -5,9 +5,9 @@
     "unit": "internal/plugins/mrt/rfc6396_invariants_test.go::TestRFC6396NoDeprecatedInformationalTypesEmitted",
     "unit-sha": "0428e961350395f9",
     "claim-sha": "06e9352fd8642646",
-    "route": "revert",
-    "producer": "internal/plugins/mrt/dump.go::Component.bgp4mpTypeSubtypeFor",
+    "route": "mutant",
+    "producer": "internal/plugins/mrt/dump.go::bgp4mpTypeSubtypeFor",
     "producer-sha": "68ffc4dacf9eec3d",
-    "break": "body of Component.bgp4mpTypeSubtypeFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 345: \"mrtfmt.TypeBGP4MP\" -\u003e \"uint16(4)\""
   }
 ]
