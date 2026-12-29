@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/rfc4303_esp_test.go::TestRFC4303ESPReplayWindowWithoutIntegrityIsRefused",
     "unit-sha": "8a99f0cc5b46e9bb",
     "claim-sha": "59567e7d510317a9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/config_ipsec.go::validateIPsecInterface",
     "producer-sha": "30c3ee956902c48e",
-    "break": "body of validateIPsecInterface replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 138: \"if !ok {\" -\u003e \"if !ok \u0026\u0026 c.ReplayWindow == 0 {\""
   }
 ]

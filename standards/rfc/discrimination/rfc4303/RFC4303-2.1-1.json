@@ -115,10 +115,10 @@
     "unit": "internal/plugins/ospf/rfc4303_spi_test.go::TestIPsecSPIZeroRefused",
     "unit-sha": "a5ee183c4427972e",
     "claim-sha": "6f17634c9be911f7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/config_ipsec.go::validateIPsecInterface",
     "producer-sha": "30c3ee956902c48e",
-    "break": "body of validateIPsecInterface replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 127: \"c.SPI \u003c ipsecSPIMin\" -\u003e \"c.SPI \u003c ipsecSPIMin || c.SPI \u003e 0x7fffffff\""
   },
   {
     "rid": "RFC4303-2.1-1",
