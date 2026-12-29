@@ -1176,7 +1176,7 @@ and sweeps them after reconvergence. A kernel route monitor restores externally
 deleted Ze routes with their accepted forwarding metadata. Recovery requires
 matching ownership of the prefix, table and priority, so withdrawn routes stay
 withdrawn. Conflicting foreign replacements are retained and reported.
-<!-- source: internal/plugins/fib/kernel/fibkernel.go -- fibKernel, startupSweep, sweepStale -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- fibKernel, startupSweep, sweepInstance -->
 <!-- source: internal/plugins/fib/kernel/monitor_linux.go -- kernel route monitor -->
 
 Repair replays reassert each unchanged, successfully installed IPv4 route after

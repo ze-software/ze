@@ -207,6 +207,13 @@ module ze-sysrib-api {
         leaf-list backup-repair-labels { type zt:mpls-label; ordered-by user; }
         leaf backup-interface { type string { length "1..255"; } }
         leaf backup-on-link { type boolean; }
+        leaf stale {
+            type boolean;
+            description
+                "True when the source held this path in the previous run of Ze
+                 and has not selected it again, so the kernel can still forward
+                 on it. Absent, the source selected the path in this run.";
+        }
     }
 
     rpc route-view-open {

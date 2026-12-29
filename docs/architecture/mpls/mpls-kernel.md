@@ -544,7 +544,7 @@ in VPP CLI completion, and excluded alone under `LoadConfigForStart` while
 VPP keeps its FIB when Ze stops, and `fib-vpp` does not flush on stop, so the
 label routes a previous writer installed in MPLS table 0 survive a Ze restart
 and keep forwarding while no source remembers them. A new writer removes them
-with fib-kernel's stale-mark-then-sweep (`startupSweep`, `sweepStale`) applied
+with fib-kernel's stale-mark-then-sweep (`startupSweep`, `sweepInstance`) applied
 to the label table:
 
 1. When it opens, after creating table 0 and before it asks for the replay,
@@ -611,13 +611,16 @@ stale-mark-then-sweep lifecycle on `AF_MPLS`:
    owed. An unattributed leftover is refused with `EEXIST` naming
    `doctor-fib-sweep-incomplete` without touching the kernel.
 4. **Sweep and post-sweep replay.** `OnStarted` starts `waitAndSweepStale`
-   whenever either IP stale routes or `f.staleMPLS` is non-empty. Inside
-   `sweepStale`, `sweepStaleMPLSLocked` deletes every remaining attributed
+   whenever either IP stale routes or `f.staleMPLS` is non-empty. It sweeps the
+   IP routes of each network instance when that instance is due, and the labels
+   once, in `sweepShared`, after the last instance: a leftover in-label can carry
+   traffic into an instance BGP has not finished with, and its kernel entry names
+   no instance. There `sweepStaleMPLSLocked` deletes every remaining attributed
    stale in-label via `delMPLSSwap` (leaving any entry taken over by another
    kernel protocol untouched via `mplsSwapOwned`, and leaving unattributed
    in-labels untouched), forgets removed entries in Pass 3, and reports failed
    deletes under `doctor-fib-sweep-incomplete` with the
-   `ip -f mpls route del <label>` fix. After `sweepStale` releases `f.mu`, if a
+   `ip -f mpls route del <label>` fix. After `sweepShared` releases `f.mu`, if a
    live add was refused over an attributed leftover, `waitAndSweepStale` calls
    `emitLabelReplayRequest` once outside `f.mu`.
 5. **Stop flush.** When `flush-on-stop` is true, `flushRoutes` deletes every

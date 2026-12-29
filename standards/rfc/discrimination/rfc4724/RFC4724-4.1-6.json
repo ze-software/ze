@@ -20,5 +20,60 @@
     "producer": "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale",
     "producer-sha": "cb0f75f1ab6fa339",
     "break": "body of fibKernel.waitAndSweepStale replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestInstanceThatWaitedForNothingIsSweptAtSweepDelay",
+    "unit-sha": "82c525a6a4209dc4",
+    "claim-sha": "ee5f18e3e3e34c9a",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::selectionComplete",
+    "producer-sha": "29ea2d64c86d1f09",
+    "break": "line 132: \"s.earliest\" -\u003e \"s.clock.Now()\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestShortBoundFedInstanceOutlastsItsFeeder",
+    "unit-sha": "b4a3ea184f72ec9b",
+    "claim-sha": "cea321eb1814aa3d",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::selectionDeferred",
+    "producer-sha": "342a104df4afe393",
+    "break": "line 115: \"s.clock.Now().Add(ev.MaxDelay + s.sweepDelay)\" -\u003e \"s.earliest\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred",
+    "unit-sha": "316f28d80348f068",
+    "claim-sha": "0a38cb9e91eea8d9",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::takeDue",
+    "producer-sha": "547a98cee6c49b4f",
+    "break": "line 165: \"!sweep.deadline.After(now)\" -\u003e \"(!sweep.deadline.After(now) \u0026\u0026 false)\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred",
+    "unit-sha": "316f28d80348f068",
+    "claim-sha": "7233e75578ac08d2",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::takeDue",
+    "producer-sha": "547a98cee6c49b4f",
+    "break": "line 165: \"!sweep.deadline.After(now)\" -\u003e \"(!sweep.deadline.After(now) || true)\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone",
+    "unit-sha": "66208419ffbab03c",
+    "claim-sha": "0ca931e9465752a0",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::readNotes",
+    "producer-sha": "2f949dd4dc906644",
+    "break": "line 95: \"noted \u003e 0 {\" -\u003e \"noted \u003e 0 \u0026\u0026 name == networkinstance.DefaultName {\""
   }
 ]

@@ -99,3 +99,16 @@ func TestFIBKernelStartsAfterTheBGPRIB(t *testing.T) {
 	assert.NotContains(t, reg.Dependencies, "bgp-rib")
 	assert.NotContains(t, reg.OptionalDependencies, "bgp-rib")
 }
+
+// VALIDATES: AC-18 -- fib-kernel starts after the plugin that publishes the
+// network instances, so its stale sweep knows each instance's table, and it
+// declares no dependency on that plugin.
+// PREVENTS: a sweep that starts before the instances are published and removes
+// the routes of every instance with those of the default one.
+func TestFIBKernelStartsAfterTheNetworkInstances(t *testing.T) {
+	reg := registry.Lookup(pluginName)
+	require.NotNil(t, reg)
+	assert.Contains(t, reg.StartAfter, "network-instance")
+	assert.NotContains(t, reg.Dependencies, "network-instance")
+	assert.NotContains(t, reg.OptionalDependencies, "network-instance")
+}

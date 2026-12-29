@@ -129,6 +129,12 @@ type protocolRoute struct {
 	// MEANS, in recordOSInstalledWinner.
 	osInstalled bool
 
+	// stale is true when the source held this path in the previous run of Ze
+	// and has not selected it again (locrib.Path.Stale). It is no part of
+	// arbitration. It decides whether Ze programs the winner
+	// (retainedByKernel), and a fresh path in its place is a change.
+	stale bool
+
 	// ecmpNextHops carries the authority's complete selected forwarding group.
 	// Aligned metadata retains each member's owner, labels and Service SID;
 	// the consumer never reconstructs membership from unselected candidates.
@@ -212,9 +218,15 @@ type sysRIB struct {
 	// programmedByZe is the one test: the ADDRESS is invalid for a route
 	// reached over a device alone, which no validity test can tell from a
 	// prefix Ze never programmed. A prefix is absent when the OS owns it, when
-	// its next-hop stopped resolving, or when the operator withholds the
-	// protocol that holds it; the route stays in the system RIB in each case.
+	// its next-hop stopped resolving, when the operator withholds the protocol
+	// that holds it, or when the kernel still holds the route of the previous
+	// run; the route stays in the system RIB in each case.
 	installed map[prefixKey]installedPath
+	// removedInRun names each prefix with a best route whose install Ze removed
+	// in this run and has not made again, so the kernel holds no route of the
+	// previous run for it. No key is in both maps. recordInstall and
+	// forgetInstall write both.
+	removedInRun map[prefixKey]struct{}
 	// ldpBindings stores remote LDP FEC-to-label bindings keyed by prefix then
 	// advertising PeerID, guarded by mu. fibChange consults this table to
 	// decorate eligible unlabeled unicast winners whose resolved next hop
@@ -251,6 +263,7 @@ func newSysRIB() *sysRIB {
 		best:            make(map[prefixKey]*protocolRoute),
 		lastECMP:        make(map[prefixKey][]sysribevents.ECMPPath),
 		installed:       make(map[prefixKey]installedPath),
+		removedInRun:    make(map[prefixKey]struct{}),
 		ldpBindings:     make(map[netip.Prefix]map[string]ldpBinding),
 	}
 	return s
@@ -425,17 +438,18 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 		}
 		// The producer took its last route for the prefix away. A Withdraw is
 		// owed only where Ze has an install outstanding: a best route and a
-		// programmed route are different things, and three states hold the
+		// programmed route are different things, and four states hold the
 		// first without the second -- a protocol the operator withholds, a
-		// prefix whose entry the OS owns, and a next-hop that stopped
-		// resolving. Withdrawing one of those tells a FIB writer to remove an
-		// entry it never made, which the kernel writer reports as a FIB sync
-		// failure for every prefix (internal/plugins/fib/kernel/fibkernel.go,
-		// processEvent).
+		// prefix whose entry the OS owns, a next-hop that stopped resolving,
+		// and a route the kernel retained from the previous run. Withdrawing
+		// one of those tells a FIB writer to remove an entry it never made,
+		// which the kernel writer reports as a FIB sync failure for every
+		// prefix (internal/plugins/fib/kernel/fibkernel.go, processEvent).
 		programmed := s.programmedByZe(key)
 		delete(s.best, key)
 		delete(s.lastECMP, key)
 		delete(s.installed, key)
+		delete(s.removedInRun, key)
 		s.untrackNextHops(key, prev)
 		if !programmed {
 			return nil
@@ -449,6 +463,17 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 
 	if !s.fibPermitted(winner.protocol) {
 		return s.recordWithheldWinner(key, prev, winner, protocols)
+	}
+
+	// RFC 4724 Section 4.1: "It is noted that prior to route selection, the
+	// speaker has no routes to advertise to its peers and no routes to update
+	// the forwarding state." The kernel already forwards on this route, so it
+	// is recorded as the best one and nothing is programmed or tracked. No
+	// group is outstanding either: Ze has no install for the prefix.
+	if s.retainedByKernel(key, winner) {
+		s.best[key] = winner
+		delete(s.lastECMP, key)
+		return nil
 	}
 
 	if prev == nil {
@@ -467,17 +492,17 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 			return nil
 		}
 		s.lastECMP[key] = entry.ECMPPaths
-		s.installed[key] = installedEntry(&entry, verdict)
+		s.recordInstall(key, &entry, verdict)
 		return &entry
 	}
 
 	// The resolver tracks the next-hop of every route Ze MEANS to program, and
 	// only those: a cascade re-evaluates what the kernel holds, and a prefix
 	// whose entry the OS owns must not be re-evaluated into a second install.
-	// So the two paths that decline to program (recordWithheldWinner and
-	// recordOSInstalledWinner) release the tracking rather than take it, and
-	// the winner that takes the prefix back re-establishes it here, whether or
-	// not the next-hop changed. Tracking the withheld winner instead would put
+	// So the three paths that decline to program (recordWithheldWinner,
+	// recordOSInstalledWinner and the retained winner above) release the
+	// tracking rather than take it, and the winner that takes the prefix back
+	// re-establishes it here, whether or not the next-hop changed. Tracking the withheld winner instead would put
 	// the entry back under a route Ze does not program, and would need a second
 	// guard in cascadeRecompute to keep the OS-installed prefix out.
 	//
@@ -501,7 +526,7 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 	entry, verdict := s.fibEntry(key, winner)
 	if verdict == fibForbidden {
 		delete(s.lastECMP, key)
-		delete(s.installed, key)
+		s.forgetInstall(key)
 		// Nothing is programmed for the prefix now, so no group is
 		// outstanding either. The Withdraw is owed only where Ze had an
 		// install to remove: the previous winner may have had no forwarding
@@ -523,7 +548,10 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 	// an unchanged configured gateway can resolve onto a different device or
 	// member. An unproved answer stays with the cascade, which withdraws a
 	// previously proved path rather than reinstalling its unresolved gateway.
-	if prev.protocol == winner.protocol && prev.nextHop == winner.nextHop &&
+	// A fresh path in the place of a stale one is a change with every other
+	// field equal: the FIB writer removes a route of the previous run that
+	// nothing refreshed.
+	if prev.stale == winner.stale && prev.protocol == winner.protocol && prev.nextHop == winner.nextHop &&
 		prev.nextHopInterface == winner.nextHopInterface &&
 		prev.nextHopWeight == winner.nextHopWeight &&
 		prev.nextHopOnLink == winner.nextHopOnLink &&
@@ -541,7 +569,7 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 	}
 
 	s.lastECMP[key] = entry.ECMPPaths
-	s.installed[key] = installedEntry(&entry, verdict)
+	s.recordInstall(key, &entry, verdict)
 	// An Update names an entry to replace, and a prefix Ze holds no install for
 	// has none: the previous winner's protocol was withheld, the OS owned the
 	// entry, or its next-hop stopped resolving. The two verbs reach the kernel
@@ -612,7 +640,7 @@ func (s *sysRIB) recordOSInstalledWinner(key prefixKey, prev, winner *protocolRo
 	if !hadZeRoute {
 		return nil
 	}
-	delete(s.installed, key)
+	s.forgetInstall(key)
 	logger().Info("sysrib: withdrawing the route Ze programmed, the operating system owns this prefix now",
 		"prefix", key.prefix, "protocol", winner.protocol)
 	return withdrawal(key)
@@ -820,6 +848,14 @@ func (s *sysRIB) cascadeRecompute(key prefixKey) *outgoingChange {
 		return nil
 	}
 
+	// The kernel holds the route of the previous run for this prefix, and only
+	// the source can refresh it. trackNextHopGroup takes no tracking for one,
+	// but a dependent names no family (nhDependent), so a tracked route of
+	// another family over the same prefix leads here.
+	if s.retainedByKernel(key, best) {
+		return nil
+	}
+
 	// A cascade is the resolver telling Ze that a covering route moved, so with
 	// no resolver wired there is nothing to re-resolve. fibEntry answers for
 	// that state too, and the permission sweep is the caller that wants the
@@ -851,7 +887,7 @@ func (s *sysRIB) cascadeRecompute(key prefixKey) *outgoingChange {
 		return nil
 	}
 	if verdict == fibUnproved && s.installed[key].proved {
-		delete(s.installed, key)
+		s.forgetInstall(key)
 		delete(s.lastECMP, key)
 		return withdrawal(key)
 	}
@@ -887,7 +923,7 @@ func (s *sysRIB) fibInstall(key prefixKey, entry outgoingChange, verdict fibVerd
 	// case, as recomputeForwarding does. One Ze never programmed is left alone,
 	// because a Withdraw asks a FIB writer to delete an entry it never made.
 	if verdict == fibForbidden {
-		delete(s.installed, key)
+		s.forgetInstall(key)
 		delete(s.lastECMP, key)
 		if !programmed {
 			return nil
@@ -902,11 +938,11 @@ func (s *sysRIB) fibInstall(key prefixKey, entry outgoingChange, verdict fibVerd
 		// inside a connected covering route resolves to itself, and a cascade
 		// reads the proof to tell a path that was LOST from one the resolver
 		// never covered. So it is recorded whether or not anything is emitted.
-		s.installed[key] = installedEntry(&entry, verdict)
+		s.recordInstall(key, &entry, verdict)
 		return nil
 	}
 
-	s.installed[key] = installedEntry(&entry, verdict)
+	s.recordInstall(key, &entry, verdict)
 	s.lastECMP[key] = entry.ECMPPaths
 	// An Update names an entry to replace and a prefix Ze holds no install for
 	// has none, so the verb follows the install rather than the change:

@@ -89,7 +89,7 @@ func routeViewCopyEntry(table uint32, fam family.Family, prefix netip.Prefix, gr
 		Level: uint8(best.Level), OSPFRouteType: uint8(best.OSPFRouteType),
 		BackupNextHop: best.BackupNextHop, BackupRepairLabels: slices.Clone(best.BackupRepairLabels),
 		BackupInterface: best.BackupInterface, BackupOnLink: best.BackupOnLink,
-		NextHopTableID: best.NextHopTableID,
+		NextHopTableID: best.NextHopTableID, Stale: best.Stale,
 	}
 	ecmp := group.ForwardingMembers(*best)
 	if len(ecmp) > 0 {

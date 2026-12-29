@@ -1,6 +1,6 @@
 // Design: docs/guide/ospf.md -- fast reroute: the kernel carries the primary path only
 // Related: nexthop_linux.go -- buildRichRoute, which sends the primary path(s) alone
-// Related: fibkernel.go -- processEvent, sweepStale and flushRoutes keep the set below
+// Related: fibkernel.go -- processEvent, sweepInstance and flushRoutes keep the set below
 // Related: register.go -- the init() that registers the code below
 //
 // A routing protocol may hand this plugin a fast-reroute backup next hop beside

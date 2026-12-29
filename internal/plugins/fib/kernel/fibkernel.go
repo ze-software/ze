@@ -8,6 +8,7 @@
 // Detail: pending_retry.go -- bounded backoff retry for pending FIB installs
 // Detail: route_recovery.go -- link-up and periodic kernel route recovery
 // Detail: routekey.go -- the table and prefix that name one owned route
+// Detail: sweep_schedule.go -- when the stale routes of each network instance are swept
 //
 // fib-kernel subscribes to (sysrib, best-change) on the EventBus and
 // programs OS routes via netlink (Linux) or route socket (Darwin). Uses a
@@ -34,10 +35,12 @@ import (
 
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/routewatch"
@@ -209,6 +212,19 @@ var fibSyncFailureDiagnosticCode = diagnostic.CodeMeta{
 	Examples: []string{exampleShowErrors, exampleShowWarnings, "ze show diagnostic " + reportCodeFIBSyncFailure},
 }
 
+// fibOrphanDiagnosticCode describes reportCodeFIBOrphan for `ze show diagnostic`.
+var fibOrphanDiagnosticCode = diagnostic.CodeMeta{
+	Code:  reportCodeFIBOrphan,
+	Title: "The startup sweep removed routes no protocol announced again",
+	Description: "fib-kernel keeps the routes a previous run of Ze left in the kernel, and removes at startup the ones " +
+		"no routing protocol announced again in time. Traffic to those prefixes now follows another route, or none. " +
+		"Each network instance has a warning of its own: the subject is `sweep` for the default one, and " +
+		"`sweep network-instance <name>` for the others. It is normal after a protocol or a neighbor was taken out of " +
+		"the configuration. Otherwise look for a neighbor that did not come back with `ze show bgp peer`, and compare " +
+		"`ze show rib` with the routes you expect.",
+	Examples: []string{exampleShowWarnings, "ze show diagnostic " + reportCodeFIBOrphan},
+}
+
 const fibLagTimeout = 30 * time.Second
 const maxPendingEntries = 10000
 
@@ -224,10 +240,10 @@ type fibKernel struct {
 	routeEpoch      uint64
 	forwardingEpoch map[routeKey]uint64
 	// retained records startup ownership without marking a stale route refreshed.
-	// Replay can replace these entries; untouched ones still reach sweepStale.
+	// Replay can replace these entries; untouched ones still reach sweepInstance.
 	retained map[routeKey]bool
 	// staleRoutes counts, for each route, the kernel entries startup listed for
-	// it: a crashed replace can leave two at different priorities. sweepStale
+	// it: a crashed replace can leave two at different priorities. sweepInstance
 	// deletes them and keeps the count the kernel refused; an install takes the
 	// slot and drops the count, and a withdraw drops one for the one entry it
 	// deleted; flushRoutes deletes what is left and clears the map.
@@ -235,7 +251,7 @@ type fibKernel struct {
 	// supersededRoutes counts, for each route, the Ze entries at other
 	// priorities that remain after a partial apply (replaceOwnedRoute installed
 	// the new entry but could not delete one or more superseded ones).
-	// sweepStale does not touch this map; retry, withdraw, and flushRoutes
+	// sweepInstance does not touch this map; retry, withdraw, and flushRoutes
 	// remove every entry counted here.
 	supersededRoutes map[routeKey]int
 	// mplsInstalled tracks which installed routes carry MPLS labels (push).
@@ -284,12 +300,15 @@ type fibKernel struct {
 	// writer draws on creation; a replay batch carrying another token belongs
 	// to another writer. Set in newFIBKernel, then read only.
 	labelReplayToken uint64
-	backend          routeBackend
-	stopped          atomic.Bool
-	mu               sync.RWMutex
-	cfgMu            sync.RWMutex
-	cfg              fibConfig
-	cfgSet           bool
+	// clock times the startup sweep (waitAndSweepStale). Set in newFIBKernel,
+	// then read only; a test replaces it before the sweep starts.
+	clock   clock.Clock
+	backend routeBackend
+	stopped atomic.Bool
+	mu      sync.RWMutex
+	cfgMu   sync.RWMutex
+	cfg     fibConfig
+	cfgSet  bool
 }
 
 func (f *fibKernel) setConfig(cfg fibConfig) {
@@ -334,6 +353,7 @@ func newFIBKernel(backend routeBackend) *fibKernel {
 		retryWake:        make(chan struct{}, 1),
 		recoveryWake:     make(chan struct{}, 1),
 		labelReplayToken: mplsfibevents.NewReplayToken(),
+		clock:            clock.RealClock{},
 		backend:          backend,
 	}
 }
@@ -1257,12 +1277,28 @@ var fibSweepDiagnosticCode = diagnostic.CodeMeta{
 	Examples: []string{exampleShowErrors, "ze show diagnostic " + reportCodeFIBSweepIncomplete},
 }
 
-// sweepStale removes routes that are still stale (not refreshed by sysrib).
+// keyNetworkInstance is the detail key that names the instance a sweep report
+// is about.
+const keyNetworkInstance = "network-instance"
+
+// orphanSubject names the sweep of one instance on the report bus. Each
+// instance is swept at its own time, so its warning has a subject of its own:
+// under a shared one, a clean sweep would clear what the earlier sweep of
+// another instance reported.
+func orphanSubject(instance string) string {
+	if instance == networkinstance.DefaultName {
+		return "sweep"
+	}
+	return "sweep network-instance " + instance
+}
+
+// sweepInstance removes the routes of one network instance that are still stale
+// (not refreshed by sysrib). stale holds the routes of that instance alone.
 // Uses write lock to keep f.installed consistent with kernel state.
 // Raises a fib-orphan warning if any orphan routes are swept (AC-13), and one
 // doctor-fib-sweep-incomplete error when a delete failed: that route is still
 // in the kernel, forwarding with no RIB entry behind it.
-func (f *fibKernel) sweepStale(stale map[routeKey]string) {
+func (f *fibKernel) sweepInstance(instance string, stale map[routeKey]string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -1304,21 +1340,37 @@ func (f *fibKernel) sweepStale(stale map[routeKey]string) {
 			report.FitMessage("FIB startup sweep left stale Ze routes in the kernel, which keep forwarding with no route behind them: "+
 				strconv.Itoa(failed)+" of "+strconv.Itoa(len(stale))+" stale routes could not be deleted, first "+
 				firstKey.String()+": "+firstErr.Error()),
-			sweepFix, map[string]any{keyOperation: "sweep", "stale": len(stale), keyFailed: failed,
+			sweepFix, map[string]any{keyOperation: "sweep", keyNetworkInstance: instance, "stale": len(stale), keyFailed: failed,
 				"first-failure": firstKey.String(), "first-error": firstErr.Error()})
 	}
 
 	if orphanCount > 0 {
-		report.RaiseWarning(reportSourceFIB, reportCodeFIBOrphan, "sweep",
+		report.RaiseWarning(reportSourceFIB, reportCodeFIBOrphan, orphanSubject(instance),
 			strconv.Itoa(orphanCount)+" orphan routes removed from FIB (no RIB entry)",
-			map[string]any{"orphan_count": orphanCount})
+			map[string]any{"orphan_count": orphanCount, keyNetworkInstance: instance})
 	} else {
-		report.ClearWarning(reportSourceFIB, reportCodeFIBOrphan, "sweep")
+		report.ClearWarning(reportSourceFIB, reportCodeFIBOrphan, orphanSubject(instance))
 	}
 
 	if m := fibMetricsPtr.Load(); m != nil {
 		m.routesInstalled.Set(float64(len(f.installed)))
 	}
+}
+
+// sweepShared removes what startup found that belongs to no single instance:
+// the nexthop objects and the AF_MPLS in-labels. It MUST run once, after the
+// last instance was swept.
+//
+// A leftover in-label can carry traffic into an instance BGP has not finished
+// with, and its kernel entry names no instance, so a sweep with the first
+// instance could cut the forwarding of the one still waiting. The wait harms no
+// owner: the source that saved the label takes it back at any time, and a
+// source refused over another's leftover gets its replay after this sweep, as
+// it does with one instance. Routes of several tables share a nexthop object,
+// and the kernel removes every route of an object it deletes.
+func (f *fibKernel) sweepShared() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
 	if nhb, ok := f.backend.(nexthopSweepBackend); ok {
 		if nhErr := nhb.sweepStaleNexthops(); nhErr != nil {
@@ -1435,84 +1487,54 @@ func (f *fibKernel) run(ctx context.Context, flushOnStop bool, ready chan<- erro
 }
 
 // waitAndSweepStale coordinates post-restart stale-route removal with BGP
-// deferred route selection (RFC 4724 Section 4.1).
+// deferred route selection (RFC 4724 Section 4.1), separately for each network
+// instance.
 //
 // RFC 4724 Section 4.1: "After the BGP speaker performs route selection, the
 // forwarding state of the speaker MUST be updated and any previously marked
 // stale information MUST be removed."
 //
-// If BGP signals SelectionDeferred with a MaxDelay longer than fallbackDelay,
-// the fallback safety-net timer is extended past MaxDelay so preserved
-// forwarding entries are not deleted before BGP completes route selection. As
-// soon as BGP emits SelectionComplete, sweepStale runs immediately. When no
-// BGP deferral is active, fallbackDelay (cfg.SweepDelay) triggers the sweep.
+// Each instance has one deadline (sweepSchedule). It is fallbackDelay
+// (cfg.SweepDelay) after the start, later by the wait BGP noted for the
+// instance before this plugin listened. A SelectionDeferred of the instance
+// moves it past the bound the event carries, so preserved forwarding entries
+// are not deleted before BGP completes route selection, and SelectionComplete
+// ends it. When the last instance is swept, the labels and nexthop objects
+// follow (sweepShared), and the label sources refused meanwhile are asked again.
+//
+// It returns when nothing is left to sweep or ctx ends. ready, when not nil, is
+// closed once every later event is heard.
 func (f *fibKernel) waitAndSweepStale(ctx context.Context, stale map[routeKey]string, fallbackDelay time.Duration, ready chan<- struct{}) {
+	schedule := newSweepSchedule(f.clock, networkinstance.GetRegistry(), stale, fallbackDelay)
 	eb := getEventBus()
-	deferredCh := make(chan time.Duration, 1)
-	completeCh := make(chan struct{}, 1)
-
 	if eb != nil {
-		unsubDef := ribevents.SelectionDeferred.Subscribe(eb, func(ev *ribevents.SelectionDeferredEvent) {
-			if ev == nil {
-				return
-			}
-			select {
-			case deferredCh <- ev.MaxDelay:
-			default:
-			}
-		})
-		defer unsubDef()
-
-		unsubDone := ribevents.SelectionComplete.Subscribe(eb, func(_ *ribevents.SelectionCompleteEvent) {
-			select {
-			case completeCh <- struct{}{}:
-			default:
-			}
-		})
-		defer unsubDone()
+		defer ribevents.SelectionDeferred.Subscribe(eb, schedule.selectionDeferred)()
+		defer ribevents.SelectionComplete.Subscribe(eb, schedule.selectionComplete)()
 	}
 
-	// Check whether bgp-rib already armed RFC 4724 Section 4.1 selection deferral
-	// during Stage 2 (OnConfigure) before fib-kernel subscribed at Stage 5
-	// (OnStarted). Reading after Subscribe guarantees we either observe the
-	// active deferral here or receive SelectionComplete on completeCh.
-	initialDelay := fallbackDelay
-	if active := ribevents.ActiveSelectionDeferral(); active > 0 {
-		if extended := active + fallbackDelay; extended > initialDelay {
-			initialDelay = extended
-		}
-	}
-
+	// bgp-rib arms the deferral during Stage 2 (OnConfigure), before fib-kernel
+	// subscribes at Stage 5 (OnStarted). Reading the notes after Subscribe
+	// guarantees that a wait is seen in its note or in its event.
+	schedule.readNotes()
 	if ready != nil {
 		close(ready)
 	}
 
-	timer := time.NewTimer(initialDelay)
-	defer timer.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case maxDelay := <-deferredCh:
-			extended := maxDelay + fallbackDelay
-			if extended > fallbackDelay {
-				if !timer.Stop() {
-					select {
-					case <-timer.C:
-					default:
-					}
-				}
-				timer.Reset(extended)
-			}
-		case <-completeCh:
-			f.sweepStale(stale)
-			f.emitPostSweepLabelReplay(eb)
-			return
-		case <-timer.C:
-			f.sweepStale(stale)
+	for ctx.Err() == nil {
+		due, next, waiting := schedule.takeDue()
+		for _, sweep := range due {
+			f.sweepInstance(sweep.instance, sweep.stale)
+		}
+		if !waiting {
+			f.sweepShared()
 			f.emitPostSweepLabelReplay(eb)
 			return
 		}
+		timer := f.clock.AfterFunc(next.Sub(f.clock.Now()), schedule.signal)
+		select {
+		case <-ctx.Done():
+		case <-schedule.wake:
+		}
+		timer.Stop()
 	}
 }

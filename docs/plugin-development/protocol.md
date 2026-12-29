@@ -1531,6 +1531,11 @@ hop names the table that next hop is looked up in, and its absence means the
 route's own table. Every entry names its
 table, `254` for the main one. A candidate request or a published entry without
 `table-id` is refused.
+
+A path with `stale` true is a route of the previous run of Ze that its source has
+not selected again. A consumer MUST NOT program it while the kernel still holds
+that route, and MUST program the path that comes without the key afterwards, even
+when every other field is equal.
 <!-- source: pkg/plugin/rpc/route_view.go -- RouteViewEntry, RouteViewPath, RouteViewNextHop -->
 
 A refused publication does not by itself authorize reopening. For a benign

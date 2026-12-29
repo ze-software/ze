@@ -2,7 +2,7 @@
 // Related: mplsowner.go -- bucketed in-label -> source persistent state store
 // Related: mplsentry.go -- handleMPLSEntry reclaim, refusal, and removal
 // Related: mplsentry_linux.go -- netlinkBackend.listZeMPLSSwaps
-// Related: fibkernel.go -- startupSweep, sweepStale, waitAndSweepStale, flushRoutes
+// Related: fibkernel.go -- startupSweep, sweepShared, waitAndSweepStale, flushRoutes
 //
 // Linux keeps protocol-250 AF_MPLS routes when fib-kernel stops with
 // flush-on-stop false (or crashes). At open, startupMPLSSweep lists those
@@ -11,8 +11,9 @@
 // kernel, and reports any listing failure, unreadable bucket, or unattributed
 // leftover in-label under doctor-fib-sweep-incomplete. Only the saved source
 // may reclaim or delete a leftover in-label; unreclaimed attributed leftovers
-// are swept with the IP stale sweep, and unattributed leftovers stay untouched
-// until removed manually.
+// are swept once, after the IP stale sweep of the last network instance
+// (sweepShared), and unattributed leftovers stay untouched until removed
+// manually.
 package fibkernel
 
 import (

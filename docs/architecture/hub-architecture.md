@@ -465,6 +465,28 @@ crash records at daemon start; the hub names no plugin for it.
 <!-- source: cmd/ze/hub/main.go -- registry.RunBootEffects call -->
 <!-- source: internal/component/plugin/registry/boot.go -- RunBootEffects -->
 
+### Work before the first plugin phase
+
+A plugin can own work that must be done before any plugin runs. It declares it
+as `Registration.BeforeStart`. The plugin server calls the hook of each
+registration the startup set selects, once each, in plugin-name order, before
+Stage 1. The hook receives the lowered configuration, the daemon's store and the
+event bus. It runs in the daemon process, also when the plugin itself runs in a
+process of its own.
+
+The hook cannot refuse the start: it reports its own failure, and the start goes
+on. It returns a function that ends what it left running, or nil. The server
+calls that function when it stops, after the plugins ended, and also when a phase
+failed after the hook. When the server is already stopping, it calls the function
+at once and no further hook.
+
+A start that is refused because a plugin's dependency is missing calls no hook.
+A reload calls none, and a plugin that only an unclaimed address family loads is
+selected too late for one. No plugin declares the hook yet.
+<!-- source: internal/component/plugin/registry/before_start.go -- BeforeStartInput -->
+<!-- source: internal/component/plugin/server/before_start.go -- runBeforeStart, beforeStartRegistrations -->
+<!-- test: internal/component/plugin/server/before_start_test.go TestBeforeStartRunsBeforeFirstPhase, TestBeforeStartEndsWorkOfAStoppingServer -->
+
 The launch records a `ConfigSource` on the shared storage handle. Explicit-file
 starts always read that file and refresh stored history; bare starts read the
 stored active version. Reload, archive and BGP readers retain that decision,

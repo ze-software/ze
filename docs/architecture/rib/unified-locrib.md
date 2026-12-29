@@ -331,6 +331,70 @@ path with no producer event, and tightening one withdraws it.
 <!-- source: internal/core/rib/locrib/entry.go -- selectBest -->
 <!-- source: internal/core/rib/locrib/distance.go -- reselectShard, dispatchReselected -->
 
+**A route of the previous run is a stale path, and it competes as any other.**
+RFC 4724 Section 4.1 has a Restarting Speaker retain the forwarding state of its
+BGP routes and mark them stale until it has selected routes again. A source with
+no path in the Loc-RIB loses every prefix to the next protocol, so a retained
+route has to be a candidate here. `RIB.InsertStale` stores one with `Path.Stale`
+set. The import gate, the distance and the metric apply to it, and neither
+`selectBest` nor the forwarding members read the mark. A worse route is then
+stored behind it with no change dispatched, and a better one is selected at once.
+The Loc-RIB learns a mark and a source number here, and nothing of BGP.
+
+The RIB owns the mark, as it owns `Hidden`: `InsertStale` sets it, `Insert` and
+`InsertForward` clear it whatever the producer wrote, and `Reselect` keeps it. It
+is out of `key()` and in `Equal`. A fresh path therefore takes the place of the
+stale one of its `(Source, Instance)`, and dispatches a `ChangeUpdate` even when
+no other field moved, because the kernel route a consumer left alone then needs
+its refresh. The other direction is refused: `InsertStale` never replaces a path
+that is not stale.
+
+Three sweeps end the wait, and each promotes the next candidate as `Remove` does:
+
+| Call | Removes the stale paths of one source in |
+|------|------------------------------------------|
+| `RIB.RemoveStaleFamily` | one family of one table, under one path instance |
+| `RIB.RemoveStale` | every family of one table, which is one network instance |
+| `TableSet.RemoveStale` | every table |
+
+The family sweep names the family and the instance the Loc-RIB stores under. BGP
+stores labeled unicast under the unicast family with an instance of its own, so
+the end of the unicast wait leaves the stale labeled paths, and the reverse.
+No component calls the stale insert or the sweeps yet.
+<!-- source: internal/core/rib/locrib/stale.go -- InsertStale, RemoveStale, RemoveStaleFamily -->
+<!-- source: internal/core/rib/locrib/candidate.go -- Path.Stale -->
+<!-- test: internal/core/rib/locrib/stale_test.go TestLocRIBStaleCandidateCompetesAndIsSwept, TestLocRIBFreshInsertReplacesStale, TestLocRIBSweepStaleByFamilyAndSource -->
+
+The system RIB programs nothing for a stale winner, because the kernel already
+forwards on it. It records the route as the best one, takes no next-hop tracking,
+and declines it in the cascade and in the permission sweep too. Prefixes with no
+stale winner are programmed at once. A fresh path in the place of the stale one is
+published with every field equal, so the kernel route is refreshed. The mark
+reaches a forked system RIB as `stale` on the selected path.
+
+This holds only while the kernel can still have that route. When Ze programmed a
+better route for the prefix in this run, or removed one, the retained route is
+gone. The stale path is then programmed as any other when it wins the prefix
+back, or no route would forward the prefix until BGP selects routes again.
+<!-- source: internal/component/sysrib/stale_winner.go -- retainedByKernel, recordInstall, forgetInstall -->
+<!-- source: internal/component/sysrib/sysrib.go -- recomputeForwarding, cascadeRecompute -->
+<!-- source: internal/component/sysrib/fibimport.go -- trackNextHopGroup, applyFIBImport, fibStateChange -->
+<!-- test: internal/component/sysrib/stale_winner_test.go TestSysRIBDeferralRetainsBGPWinnerOverIGP_LocalAndForked, TestStaleWinnerIsProgrammedOnceTheKernelLostItsRoute, TestRemovedRouteRecordLeavesWithThePrefix -->
+
+**A planned restart can make the Loc-RIB refuse one source.**
+`TableSet.RefuseSource` makes every table, those created later included, ignore
+each later insert, removal and stale sweep of that source, with no change
+dispatched. The sessions a stopping BGP closes then withdraw nothing from the
+kernel, whether `bgp-rib` is internal or forked, because both write here. The
+stored paths stay and still compete, and the other sources go on. Writers check
+the refusal under the shard lock, and `RefuseSource` takes each shard lock once
+before it returns, so no change of the source follows its return. Nothing lifts a
+refusal, because the process ends next. While no source is refused, the check
+costs an insert one atomic load and a nil check. No component calls it yet.
+<!-- source: internal/core/rib/locrib/refused_source.go -- RefuseSource, refusedSources, joinWriters -->
+<!-- source: internal/core/rib/locrib/manager.go -- insert, Remove, removeShardChunk -->
+<!-- test: internal/core/rib/locrib/refused_source_test.go TestLocRIBRefusesClosedSource, TestRefuseSourceWaitsForChangeInFlight -->
+
 **The policy plugin is the only publisher of the snapshot.** A plugin whose
 config holds an attachment declares it from its own `init()` with
 `policy.MustRegisterRIBImport`. `isis`, `ospf`, `static` and `connected` fill

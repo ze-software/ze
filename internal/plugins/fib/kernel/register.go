@@ -144,8 +144,10 @@ func parseFIBConfig(sections []sdk.ConfigSection) (fibConfig, error) {
 // What happens on the way back up is the other half, and it is why the
 // default is the honest answer rather than an optimistic one: startupSweep
 // (fibkernel.go) marks the surviving ze routes rather than deleting them, and
-// sweepStale removes only the ones sysrib does not refresh inside the sweep
-// window. So the forwarding state is continuous across the restart.
+// sweepInstance removes only the ones sysrib does not refresh inside the sweep
+// window. So the forwarding state is continuous across the restart. Which
+// routes did survive is the separate question heldForwardingState answers
+// (forwarding_held.go).
 //
 // A malformed leaf answers false. parseFIBConfig REFUSES such a section, so
 // the daemon never reaches a state where this prediction matters, and false
@@ -205,9 +207,9 @@ func init() {
 		panic("BUG: register fib-kernel flush event code: " + err.Error())
 	}
 
-	// The startup-sweep error (fibkernel.go, sweepStale) is registered the same
-	// way. It stays out of the health row for the same reason: the sweep runs
-	// once per start and nothing clears what it raised.
+	// The startup-sweep error (fibkernel.go, sweepInstance and sweepShared) is
+	// registered the same way. It stays out of the health row for the same
+	// reason: each sweep runs once per start and nothing clears what it raised.
 	if err := diagnostic.Register(fibSweepDiagnosticCode); err != nil {
 		panic("BUG: register fib-kernel sweep diagnostic code: " + err.Error())
 	}
@@ -223,6 +225,15 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: reportCodeFIBSyncFailure}); err != nil {
 		panic("BUG: register fib-kernel sync-failure event code: " + err.Error())
+	}
+
+	// The orphan warning (fibkernel.go, sweepInstance) counts what each startup
+	// sweep removed.
+	if err := diagnostic.Register(fibOrphanDiagnosticCode); err != nil {
+		panic("BUG: register fib-kernel orphan diagnostic code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: reportCodeFIBOrphan}); err != nil {
+		panic("BUG: register fib-kernel orphan event code: " + err.Error())
 	}
 
 	// The label-owner persistence warning (mplsowner.go) stays active while
@@ -249,7 +260,12 @@ func init() {
 		// selection-deferred and selection-complete so it keeps preserved routes
 		// until BGP has selected (waitAndSweepStale). With no BGP process neither
 		// event arrives and the configured sweep delay alone runs the sweep.
-		StartAfter: []string{"bgp-rib"},
+		//
+		// The sweep keeps one deadline for each network instance, so it reads the
+		// configured instances as it starts, and network-instance publishes them
+		// in its own configure. That plugin can itself start after bgp-rib, so the
+		// edge to bgp-rib alone does not order it before this one.
+		StartAfter: []string{"bgp-rib", "network-instance"},
 		// This plugin is the writer for the kernel data plane, the name
 		// `interface { backend }` gives the Linux kernel. A route producer
 		// that declares NeedsDataPlane is answered with this plugin when the
@@ -263,6 +279,7 @@ func init() {
 		DataPlane:                kernelPlaneName,
 		HostSideDataPlane:        true,
 		PreservesForwardingState: preservesForwardingState,
+		HoldsForwardingState:     heldForwardingState,
 		InProcessConfigVerifier:  verifyFIBConfig,
 		Sends:                    fibKernelSends(),
 		RunEngine:                runFIBKernelPlugin,

@@ -189,6 +189,7 @@ func (s *Server) runPluginStartup() {
 	// (remaining config-path and explicit plugins, then staggered routing
 	// activation in signalStartupComplete).
 	stage1Phase, stage3ConfigPhase, stage3ExplicitPhase := partitionBootStages(configPhase, explicitPhase)
+	s.runBeforeStart(configPhase, explicitPhase)
 	if len(configPhase) > 0 && s.reactor != nil {
 		s.reactor.AddAPIProcessCount(autoCount)
 	}

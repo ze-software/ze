@@ -83,6 +83,7 @@ func prepareRouteViewSelectedMetadata(change *locrib.Change, members []projectio
 			metric:   path.Metric, labels: slices.Clone(path.Labels), pathMTU: path.PathMTU, srv6SID: path.SRv6SID, routeType: path.RouteType,
 			backupNextHop: path.BackupNextHop, backupLabels: slices.Clone(path.BackupRepairLabels),
 			backupInterface: path.BackupInterface, backupOnLink: path.BackupOnLink, ecmpNextHops: slices.Clone(change.ECMP), ecmpMetadata: metadata,
+			stale: path.Stale,
 		}}, nil
 	case locrib.ChangeUnspecified:
 		return nil, routeViewRefusal("The selected routing change has no action", "No forwarding state was changed", "ze request reload")

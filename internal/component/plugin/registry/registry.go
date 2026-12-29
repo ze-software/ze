@@ -399,6 +399,21 @@ type Registration struct {
 	// for good while the supervisor holds the pipe open.
 	BootEffect func(configName string, configData []byte)
 
+	// BeforeStart is work the plugin owns that MUST be done before any plugin
+	// runs: BGP restoring the routes of the previous run, which the system RIB
+	// reads as soon as it starts. The plugin server calls it once in a daemon's
+	// life, in the daemon process whatever the plugin's placement, for each
+	// registration the startup set selects, in plugin-name order. It is never
+	// called on a reload, nor for a plugin that only an unclaimed address family
+	// loads, because that plugin is selected later. Nil = no such work.
+	//
+	// The start waits for it, so it MUST NOT block. It cannot refuse the start:
+	// it reports its own failure and returns. The function it returns ends what
+	// it left running. The server calls that function once while it stops, after
+	// the plugins ended, and also when the start failed. It MUST return only when
+	// that work has ended. A hook that leaves nothing running returns nil.
+	BeforeStart func(input BeforeStartInput) (stop func())
+
 	// ConfigureEventBus is called before RunEngine with the EventBus instance.
 	// The plugin stores the reference for emitting and subscribing to
 	// namespaced events.
@@ -468,6 +483,17 @@ type Registration struct {
 	// address family depend upon the actual forwarding state and
 	// configuration."
 	PreservesForwardingState func(tree map[string]any) bool
+
+	// HoldsForwardingState answers which of routes this plugin's forwarding
+	// plane holds now, one answer for each route in the order asked, or an
+	// error when it could not look. A plugin that sets PreservesForwardingState
+	// declares it too: without it the plugin counts as holding nothing
+	// (ForwardingStateHeld, forwarding_held.go).
+	//
+	// It MUST read the forwarding plane, not the memory of a running engine,
+	// and MUST change nothing there. BGP asks before any plugin has started,
+	// and again while ze stops.
+	HoldsForwardingState func(routes []ForwardingRoute) ([]bool, error)
 
 	// InProcessConfigRouteParser parses an update block's NLRI content tokens
 	// into a PluginRoute. Replaces hardcoded family switch cases in the central

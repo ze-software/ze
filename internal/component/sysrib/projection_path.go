@@ -94,7 +94,7 @@ func projectionPath(wire *rpc.RouteViewPath, value *selectedProjectionPath) erro
 		Level: ribpolicy.ISISLevel(wire.Level), OSPFRouteType: ribpolicy.OSPFRouteType(wire.OSPFRouteType),
 		BackupNextHop: wire.BackupNextHop, BackupRepairLabels: slices.Clone(wire.BackupRepairLabels),
 		BackupInterface: wire.BackupInterface, BackupOnLink: wire.BackupOnLink,
-		NextHopTableID: wire.NextHopTableID,
+		NextHopTableID: wire.NextHopTableID, Stale: wire.Stale,
 	}
 	value.path.ECMP = make([]locrib.NextHop, len(wire.ECMP))
 	value.members = make([]projectionMemberMetadata, len(wire.ECMP))

@@ -49,6 +49,7 @@ The primary registry. A plugin registration carries everything the core needs.
 | `ConfigureEngineLogger` | Callback to set plugin logger |
 | `ConfigureMetrics` | Callback to set metrics registry |
 | `BootEffect` | Work run once at daemon start, never on reload, via `registry.RunBootEffects` (crash harvest) |
+| `BeforeStart` | Work the plugin server runs once before the first plugin phase, for a registration the startup set selects; it returns the function that ends it at stop, or nil |
 
 **Location:** `internal/component/plugin/registry/registry.go`
 **Registration:** `registry.Register(Registration{...})` in plugin `init()`

@@ -215,6 +215,10 @@ type RouteViewPath struct {
 	// route's own table. The Service SID is looked up in the main table
 	// whatever this says.
 	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
+	// Stale says the source held this path in the previous run of Ze and has
+	// not selected it again, so the kernel can still forward on it. Absent
+	// means the source selected the path in this run.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // RouteViewCandidatesInput names a separately pinned candidate snapshot.

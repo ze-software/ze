@@ -207,7 +207,8 @@ state.
     `startupSweep` lists protocol-250 `AF_MPLS` in-labels (`listZeMPLSSwaps`),
     attaches saved sources, reconciles unlisted saved entries out of the store
     (unless listing failed), lets only the saved source reclaim or delete its
-    leftover, sweeps unreclaimed attributed leftovers in `sweepStale` (leaving
+    leftover, sweeps unreclaimed attributed leftovers in `sweepShared`, once, after
+    the IP routes of the last network instance (leaving
     unattributed and foreign-taken-over entries untouched and emitting one
     post-sweep `emitLabelReplayRequest` outside `f.mu` if a leftover refused
     another source), and removes live + attributed stale `AF_MPLS` entries in

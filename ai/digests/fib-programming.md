@@ -174,8 +174,10 @@ Route wins in a protocol, then gets programmed in the kernel:
     report unattributed leftovers under `doctor-fib-sweep-incomplete`), starts
     `f.run` (`internal/plugins/fib/kernel/register.go`), then after `sweep-delay`
     (default 30s, `internal/plugins/fib/kernel/backend.go`) or BGP
-    `SelectionComplete` calls `sweepStale` (`fibkernel.go`) to delete unrefreshed
-    IP routes and unreclaimed attributed `AF_MPLS` in-labels (`sweepStaleMPLSLocked`),
+    `SelectionComplete`, timed for each network instance (`sweep_schedule.go`),
+    calls `sweepInstance` (`fibkernel.go`) to delete the instance's unrefreshed
+    IP routes, and after the last instance `sweepShared` to delete unreclaimed
+    attributed `AF_MPLS` in-labels (`sweepStaleMPLSLocked`) and nexthop objects,
     raising `doctor-fib-sweep-incomplete` on failures and calling
     `emitLabelReplayRequest` once outside `f.mu` if a leftover refused another
     source's add (`emitPostSweepLabelReplay`). `f.run` (`fibkernel.go`) also emits
@@ -263,7 +265,9 @@ Route wins in a protocol, then gets programmed in the kernel:
 | `core/rtproto/rtproto.go` | `RTPROT_ZE=250`/`RTPROT_STATIC=251`/`RTPROT_PolicyRoute=252`, `IsZe` |
 | `core/mplsfib/events.go` | `EntryBatch`/`Entry`: label-distribution-source (RSVP-TE/LDP) → data-plane writer (fib-kernel, fib-vpp) channel, bypasses sysrib; `ReplayRequest`, `ApplyReplay` |
 | `core/mplsfib/label.go` | `ValidateEntry`/`ValidateOutLabels`: the one label validation every writer applies |
-| `fib/kernel/fibkernel.go` | `fibKernel`: `processEvent` (best-change dispatch), pending/lag tracking, `startupSweep`/`sweepStale`/`flushRoutes` |
+| `fib/kernel/fibkernel.go` | `fibKernel`: `processEvent` (best-change dispatch), pending/lag tracking, `startupSweep`/`sweepInstance`/`sweepShared`/`flushRoutes` |
+| `fib/kernel/sweep_schedule.go` | `sweepSchedule`: one stale-sweep deadline for each network instance |
+| `fib/kernel/forwarding_held.go` | `heldForwardingState`: which routes the kernel still holds, for `registry.ForwardingStateHeld` |
 | `fib/kernel/backend_linux.go` | Linux kernel backend: `addRoute`/`delRoute`/`replaceRoute`/`listZeRoutes`, `RTPROT_ZE` |
 | `fib/kernel/richroute.go` | `RichRoute`/`richRouteBackend`: labels/ECMP/SRv6/table-ID programming interface; `Backup` is carried for replay identity and not programmed |
 | `fib/kernel/mplsentry.go` | `handleMPLSEntry`: private-table bypass push (`mplsContextBackend`) and `AF_MPLS` swap/pop (`mplsBackend`) with three-pass owner persistence |

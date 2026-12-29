@@ -140,7 +140,7 @@ func (s *sysRIB) recordWithheldWinner(key prefixKey, prev, winner *protocolRoute
 	if !hadZeRoute {
 		return nil
 	}
-	delete(s.installed, key)
+	s.forgetInstall(key)
 	logger().Info("sysrib: withdrawing the route Ze programmed, the prefix is held by a withheld protocol now",
 		"prefix", key.prefix, "protocol", winner.protocol)
 	return withdrawal(key)
@@ -153,9 +153,9 @@ func (s *sysRIB) recordWithheldWinner(key prefixKey, prev, winner *protocolRoute
 //
 // Meaning to program is wider than programming. A prefix whose next-hop or
 // whose SRv6 SID does not resolve is tracked with nothing installed, which is
-// what brings it back when the resolution returns. The two paths that DECLINE
-// the prefix release it instead: recordWithheldWinner and
-// recordOSInstalledWinner.
+// what brings it back when the resolution returns. The paths that DECLINE the
+// prefix release it instead: recordWithheldWinner, recordOSInstalledWinner, and
+// recomputeForwarding for a winner the kernel retained (retainedByKernel).
 //
 // The pair MUST balance. Every path that takes a prefix on calls this, and
 // every path that gives it up calls untrackNextHops.
@@ -248,6 +248,9 @@ func (s *sysRIB) trackNextHopGroup(key prefixKey) {
 		return
 	}
 	if !s.fibPermitted(winner.protocol) {
+		return
+	}
+	if s.retainedByKernel(key, winner) {
 		return
 	}
 	s.trackNextHops(key, winner)
@@ -375,12 +378,12 @@ func routeDistance(priority int) uint8 {
 // usually in.
 //
 // What decides is the PERMISSION that CHANGED, never the FIB state on its own.
-// A prefix Ze does not program is absent for three reasons and this setting is
-// only one of them: the OS owns the entry, the next-hop stopped resolving, or
-// the operator withholds the protocol. Acting on absence alone would program
-// the first two here, and the worker's configure runs this sweep on every
-// configuration it applies, so an edit elsewhere in `rib` would put an
-// unreachable route back.
+// A prefix Ze does not program is absent for four reasons and this setting is
+// only one of them: the OS owns the entry, the next-hop stopped resolving, the
+// kernel retained the route of the previous run, or the operator withholds the
+// protocol. Acting on absence alone would program the first three here, and the
+// worker's configure runs this sweep on every configuration it applies, so an
+// edit elsewhere in `rib` would put an unreachable route back.
 //
 // The group is swept as well as the winner, because a member is programmed
 // exactly as the winner is. Withholding a protocol that holds no prefix of its
@@ -413,7 +416,7 @@ func (s *sysRIB) applyFIBImport(permit map[string]bool) map[family.Family][]outg
 			if !s.programmedByZe(key) {
 				continue
 			}
-			delete(s.installed, key)
+			s.forgetInstall(key)
 			changesByFamily[key.family] = append(changesByFamily[key.family], *withdrawal(key))
 			continue
 		}
@@ -428,9 +431,10 @@ func (s *sysRIB) applyFIBImport(permit map[string]bool) map[family.Family][]outg
 			// Newly permitted. The tracking the withhold released comes back
 			// BEFORE the state is computed, so the prefix is re-evaluated when
 			// the path to its next-hop changes, whether or not it is programmed
-			// now. An OS-installed winner takes none, because Ze programs
-			// nothing for it whichever way the permission goes.
-			if !route.osInstalled {
+			// now. An OS-installed winner and one the kernel retained take
+			// none, because Ze programs nothing for them whichever way the
+			// permission goes.
+			if !route.osInstalled && !s.retainedByKernel(key, route) {
 				s.trackNextHops(key, route)
 			}
 		}
@@ -494,6 +498,11 @@ func (s *sysRIB) fibStateChange(key prefixKey, route *protocolRoute) *outgoingCh
 	// nothing whichever way the permission goes. fibEntry answers for the
 	// prefix rather than for the writer, so the test is owed here.
 	if route.osInstalled {
+		return nil
+	}
+	// The kernel holds the route of the previous run, and a permission does not
+	// refresh it. The source does, when it selects the route again.
+	if s.retainedByKernel(key, route) {
 		return nil
 	}
 

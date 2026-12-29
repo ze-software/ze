@@ -135,7 +135,7 @@ and it does not subscribe to `bgp-rib/best-change`.
 | ConfigRoots | `fib.kernel` |
 | WantsConfig | `fib.kernel` |
 | Dependencies | `rib`, `sysctl` |
-| Start after | `bgp-rib`, when it is loaded (never pulled in) |
+| Start after | `bgp-rib` and `network-instance`, when they are loaded (never pulled in) |
 | Commands | `show fib kernel` |
 | Transaction | Verify (accept), Apply (no-op journal, reacts to bus events), Rollback (no-op) |
 | VerifyBudget | 1s |
@@ -151,10 +151,12 @@ and it does not subscribe to `bgp-rib/best-change`.
 **Bus subscribes:** `system-rib/best-change` (programs OS routes from system best),
 and `bgp-rib/selection-deferred` and `bgp-rib/selection-complete`, which hold the
 sweep of routes left by a previous run until BGP has selected its routes (RFC
-4724 Section 4.1). Without BGP neither event arrives and `sweep-delay` alone
-times the sweep.
+4724 Section 4.1). Each event names one network instance and holds or starts the
+sweep of that instance alone ([FIB Architecture](../fib/README.md#one-stale-sweep-for-each-network-instance)).
+Without BGP neither event arrives and `sweep-delay` alone times the sweep.
 <!-- source: internal/plugins/fib/kernel/register.go -- init -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale -->
+<!-- source: internal/plugins/fib/kernel/sweep_schedule.go -- sweepSchedule -->
 
 ---
 

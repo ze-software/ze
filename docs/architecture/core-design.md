@@ -3794,8 +3794,10 @@ A Withdraw carries one test, and every producer makes it: ze owes a Withdraw
 only where it has an INSTALL OUTSTANDING for the prefix. `programmedByZe` is
 that test, and it reads the presence of the prefix in the resolved-next-hop
 table rather than any property of the route. A best route is not an install.
-A withheld protocol's winner, an entry the OS owns and a next-hop that stopped
-resolving each leave a best route with nothing programmed, so a Withdraw
+A withheld protocol's winner, an entry the OS owns, a next-hop that stopped
+resolving and a route the kernel retained from the previous run
+(`docs/architecture/rib/unified-locrib.md`, "A route of the previous run is a
+stale path") each leave a best route with nothing programmed, so a Withdraw
 published for one asks a FIB writer to delete an entry it never made. The kernel
 writer answers that with an error and a `fib-sync-failure` report for each
 prefix, which on a route collector with `fib-withhold [ bgp ]` is every route
@@ -4035,7 +4037,8 @@ kernel add and forgotten after kernel delete, with dirty-bucket retry under
 out of the store (skipping reconcile when listing fails), and reports any
 unattributed leftover under `doctor-fib-sweep-incomplete` with the
 `ip -f mpls route del <label>` fix. Only the saved source reclaims or removes
-its leftover; `sweepStale` removes unreclaimed attributed leftovers (leaving
+its leftover; `sweepShared`, which runs once after the IP routes of the last
+network instance were swept, removes unreclaimed attributed leftovers (leaving
 unattributed and foreign-taken-over entries untouched) and `waitAndSweepStale`
 emits one post-sweep `emitLabelReplayRequest` outside `f.mu` if a leftover
 refused another source's add. On stop, `flush-on-stop true` removes live
@@ -4043,7 +4046,7 @@ refused another source's add. On stop, `flush-on-stop true` removes live
 failed deletes in `doctor-fib-flush-incomplete`), while `flush-on-stop false`
 removes nothing and flushes any dirty store buckets once.
 <!-- source: internal/plugins/fib/kernel/backend_linux.go -- listZeRoutes -->
-<!-- source: internal/plugins/fib/kernel/fibkernel.go -- startupSweep, sweepStale, sweepRouteLocked, delListedLocked -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- startupSweep, sweepInstance, sweepShared, sweepRouteLocked, delListedLocked -->
 <!-- source: internal/plugins/fib/kernel/mplsowner.go -- writeLabelBucketsLocked, flushLabelBucketsLocked, flushDirtyLabelOwnerBuckets -->
 <!-- source: internal/plugins/fib/kernel/mplsstale.go -- mplsListBackend, startupMPLSSweep, sweepStaleMPLSLocked, emitPostSweepLabelReplay, flushMPLSLocked -->
 <!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- listZeMPLSSwaps -->
@@ -4068,7 +4071,7 @@ reference-counted `rtprotZE` Linux member nexthop objects (`Nhmsg.Family = AF_IN
 group (`RTM_NEWNEXTHOP`), installs the route with `RTA_NH_ID` (and no
 `RTA_MULTIPATH`), and releases obsolete groups before unreferenced members on
 replace, withdraw, startup sweep, and flush.
-<!-- source: internal/plugins/fib/kernel/fibkernel.go -- routeBackend, startupSweep, sweepStale -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- routeBackend, startupSweep, sweepInstance -->
 <!-- source: internal/plugins/fib/kernel/richroute.go -- RichRoute, richRouteBackend interface, routePriority -->
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute, routeTypeToLinux, buildMultiPath -->
 <!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- nexthopManager, buildMultiPathTargets, addECMPNexthopRoute, replaceECMPNexthopRoute, rawNexthopNetlinkOps -->

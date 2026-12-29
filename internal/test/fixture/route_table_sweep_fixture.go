@@ -134,7 +134,7 @@ func sweepScenario(ctx context.Context, p routeTablePlugin) error {
 	if err := awaitSweepKernel(ctx, sweepPollAttempts, sweepMainTable); err != nil {
 		return err
 	}
-	// The sweep holds fib-kernel's lock to its end (sweepStale) and this
+	// The sweep holds fib-kernel's lock to its end (sweepInstance) and this
 	// command takes that lock (showInstalled), so once it answers no delete of
 	// the sweep is left to come.
 	if err := requireOnlyMainInstalled(ctx, p); err != nil {

@@ -6157,6 +6157,11 @@ candidate record names that table, and the page's `other-tables-total` counts th
 other tables that hold a route. A publication carries the same two keys on its entries, a
 withdrawal included. An entry with no `table-id`, or with a number no route
 table has, is refused.
+
+A selected path carries `stale` as true when its source held it in the previous
+run of Ze and has not selected it again. The kernel can still forward on such a
+route. A path without the key was selected in this run.
+<!-- test: pkg/plugin/rpc/route_view_stale_test.go TestRouteViewPathCarriesStaleMark -->
 <!-- source: pkg/plugin/rpc/route_view.go -- RouteViewEntry, RouteViewCandidatesInput, RouteViewCandidatesOutput -->
 <!-- source: internal/component/sysrib/route_view_output.go -- routeViewValidateOutputEntry -->
 <!-- source: internal/component/sysrib/route_view_candidates.go -- routeViewCandidateSelectorOf -->
