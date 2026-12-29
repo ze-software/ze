@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_resv_error_test.go::TestRFC2205PathTearObjectsIgnored",
     "unit-sha": "3a51df76111adef2",
     "claim-sha": "327f0640623a87b3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathTear",
-    "producer-sha": "ce60d06c7f8341e3",
-    "break": "body of handlePathTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8ee535ac56197fc6",
+    "break": "line 1068: \"if e.table.Remove(key) == nil {\" -\u003e \"if true { _ = lsp\""
   },
   {
     "rid": "RFC2205-3-13",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc2205_resv_error_test.go::TestRFC2205PathTearTSpecNotUsed",
     "unit-sha": "a2533534689828d0",
     "claim-sha": "fcdefa1b45fab682",
-    "route": "revert",
-    "producer": "internal/plugins/rsvpte/reroute.go::pathTearLocked",
-    "producer-sha": "c52ba35b9241f646",
-    "break": "body of pathTearLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/wire.go::DecodeMessage",
+    "producer-sha": "739fb9690da55f7f",
+    "break": "line 974: \"if pathTearIgnored(hdr.MsgType, objHdr.ClassNum) {\" -\u003e \"if false \u0026\u0026 pathTearIgnored(hdr.MsgType, objHdr.ClassNum) {\""
   }
 ]

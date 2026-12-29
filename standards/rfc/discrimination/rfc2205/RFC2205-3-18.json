@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_resv_error_test.go::TestRFC2205FixedFilterErrorPerDescriptor",
     "unit-sha": "189fe4a04d5a720b",
     "claim-sha": "d5bae6605c5373e9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handleResv",
     "producer-sha": "fb9186cf86009608",
-    "break": "body of handleResv replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 875: \"e.acceptReservation(src, msg, descriptor, \u0026descriptor.Filters[j])\" -\u003e \"e.acceptReservation(src, msg, descriptor, \u0026descriptor.Filters[j]); if i \u003e 0 { return }\""
   },
   {
     "rid": "RFC2205-3-18",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc2205_resv_error_test.go::TestRFC2205FixedFilterGoodDescriptorKept",
     "unit-sha": "c6ce1506bec5167b",
     "claim-sha": "961de06bd8b84c6d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handleResv",
     "producer-sha": "fb9186cf86009608",
-    "break": "body of handleResv replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 875: \"e.acceptReservation(src, msg, descriptor, \u0026descriptor.Filters[j])\" -\u003e \"e.acceptReservation(src, msg, descriptor, \u0026descriptor.Filters[j]); if i == 0 { return }\""
   }
 ]

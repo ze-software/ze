@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_carrier_test.go::TestRFC2205PathNeverLeavesWithoutRouterAlertCarrier",
     "unit-sha": "df0d17034b9076ea",
     "claim-sha": "b897041a0c2e0575",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathTransit",
     "producer-sha": "6753caacf59798e2",
-    "break": "body of handlePathTransit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 839: \"if err := e.transport.SendPath(route, raw); err != nil {\" -\u003e \"_ = route.Destination; if err := e.transport.Send(nextHop, raw); err != nil {\""
   },
   {
     "rid": "RFC2205-x-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go::TestRFC2205ResvConfNeverLeavesWithoutRouterAlertCarrier",
     "unit-sha": "3dd4e2cb4fb1d9b7",
     "claim-sha": "5c04e83e89a63687",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/confirmation.go::sendResvConf",
     "producer-sha": "863bbfed5fb132bb",
-    "break": "body of sendResvConf replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 83: \"return e.transport.SendPath(route, raw)\" -\u003e \"return e.transport.Send(route.NextHop, raw)\""
   },
   {
     "rid": "RFC2205-x-1",

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_carrier_test.go::TestRFC2205PathTearNotAddressedHopByHop",
     "unit-sha": "d48c84a2d7c99e0a",
     "claim-sha": "4c2c2d6e471f1ac1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathTear",
-    "producer-sha": "ce60d06c7f8341e3",
-    "break": "body of handlePathTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8ee535ac56197fc6",
+    "break": "line 1127: \"if err := e.transport.SendPath(tearRoute, tearRaw); err != nil {\" -\u003e \"if err := e.transport.Send(tearRoute.NextHop, tearRaw); err != nil {\""
   },
   {
     "rid": "RFC2205-3-12",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_carrier_test.go::TestRFC2205PathTearRoutedLikePath",
     "unit-sha": "8aba045342540808",
     "claim-sha": "377cc00a0546200c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathTear",
-    "producer-sha": "ce60d06c7f8341e3",
-    "break": "body of handlePathTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8ee535ac56197fc6",
+    "break": "line 1127: \"if err := e.transport.SendPath(tearRoute, tearRaw); err != nil {\" -\u003e \"tearRoute.Source = e.cfg().RouterID; if err := e.transport.SendPath(tearRoute, tearRaw); err != nil {\""
   },
   {
     "rid": "RFC2205-3-12",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go::TestRFC2205PathTearRouteEqualsPathRoute",
     "unit-sha": "67ca0fda736af90f",
     "claim-sha": "275693a2d56f7dd8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reroute.go::pathTearLocked",
     "producer-sha": "c52ba35b9241f646",
-    "break": "body of pathTearLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 190: \"route := e.pathRoute(psb, lsp.NextHop)\" -\u003e \"route := e.pathRoute(psb, lsp.NextHop); route.Source = e.cfg().RouterID\""
   }
 ]

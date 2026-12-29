@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_engine_test.go::TestRFC2205PathTearWithoutStateNotRelayed",
     "unit-sha": "5eef1a596ab82f07",
     "claim-sha": "9c476a3f4793e164",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathTear",
-    "producer-sha": "ce60d06c7f8341e3",
-    "break": "body of handlePathTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8ee535ac56197fc6",
+    "break": "line 1059: \"if !ok {\" -\u003e \"if !ok { _ = e.transport.SendPath(PathRoute{Destination: msg.Session.TunnelEndpoint, NextHop: msg.Hop.NextHop}, buildPathTear(\u0026pathStateBlock{Session: msg.Session, SenderTemplate: msg.SenderTemplate}, e.cfg().RouterID)); return\""
   },
   {
     "rid": "RFC2205-2-7",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc2205_engine_test.go::TestRFC2205TransitPathTearRelayedWithoutDelay",
     "unit-sha": "99dc89cf50da44bd",
     "claim-sha": "34ec5e01b6bba024",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathTear",
-    "producer-sha": "ce60d06c7f8341e3",
-    "break": "body of handlePathTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8ee535ac56197fc6",
+    "break": "line 1126: \"if role == RoleTransit \u0026\u0026 len(tearRaw) \u003e 0 {\" -\u003e \"_ = tearRaw; if false {\""
   }
 ]

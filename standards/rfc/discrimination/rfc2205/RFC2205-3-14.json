@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_engine_test.go::TestRFC2205PathTearForOtherLSPLeavesReservation",
     "unit-sha": "0d7bbb0da6e4f7e1",
     "claim-sha": "a01ca6eb62bd586b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathTear",
-    "producer-sha": "ce60d06c7f8341e3",
-    "break": "body of handlePathTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8ee535ac56197fc6",
+    "break": "line 1054: \"key := keyFromMessage(msg)\" -\u003e \"key := keyFromMessage(msg); key.LSPID = 1\""
   },
   {
     "rid": "RFC2205-3-14",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go::TestRFC2205PathStateDeletedAtCleanupTimeout",
     "unit-sha": "53fd609b6dd22785",
     "claim-sha": "75bfa5463ad27d73",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::tearLSPLocal",
-    "producer-sha": "ed9b2aaba2553bd0",
-    "break": "body of tearLSPLocal replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "4c17d71b18f20744",
+    "break": "line 1309: \"e.admission.release(admIface, key)\" -\u003e \"_ = admIface\""
   },
   {
     "rid": "RFC2205-3-14",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go::TestRFC2205RefreshedPathStateKept",
     "unit-sha": "36255c244387ffdf",
     "claim-sha": "09d27d2d222c1303",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/fsm.go::expiredPSBs",
     "producer-sha": "54b5441a363226eb",
-    "break": "body of expiredPSBs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 387: \"if now.After(deadline) {\" -\u003e \"_ = deadline; if true {\""
   }
 ]

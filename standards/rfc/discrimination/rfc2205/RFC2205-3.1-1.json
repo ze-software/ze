@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/literals_rfc_test.go::TestRFC2205EmittedVersionIsOne",
     "unit-sha": "37fae73bc0baa699",
     "claim-sha": "b432937dd9c27445",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/wire.go::encodeHeader",
     "producer-sha": "4bcd18c916bf0c23",
-    "break": "body of encodeHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 201: \"buf[0] = (h.Version \u003c\u003c 4) | (h.Flags \u0026 0x0F)\" -\u003e \"buf[0] = h.Flags \u0026 0x0F\""
   },
   {
     "rid": "RFC2205-3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/rsvpte/wire_test.go::TestRSVPDecodeHeaderBadVersion",
     "unit-sha": "ef53129f4d1dfcb5",
     "claim-sha": "b7a674cfbff4cbfe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/wire.go::DecodeHeader",
     "producer-sha": "0bd91b57354f3023",
-    "break": "body of DecodeHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 222: \"if h.Version != rsvpVersion {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC2205-3.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/rsvpte/wire_test.go::TestRSVPHeaderRoundTrip",
     "unit-sha": "c7914d0c3dae327a",
     "claim-sha": "3b03af4f0fec93a8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/wire.go::encodeHeader",
     "producer-sha": "4bcd18c916bf0c23",
-    "break": "body of encodeHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 201: \"buf[0] = (h.Version \u003c\u003c 4) | (h.Flags \u0026 0x0F)\" -\u003e \"buf[0] = (2 \u003c\u003c 4) | (h.Flags \u0026 0x0F)\""
   }
 ]

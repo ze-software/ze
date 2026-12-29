@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_resv_error_test.go::TestRFC2205ResvTearForOtherHopNotRouted",
     "unit-sha": "890efcbd7e293f70",
     "claim-sha": "c0083a79fa3b4f66",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::handleResvTear",
     "producer-sha": "6c0302394a06df97",
-    "break": "body of handleResvTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 514: \"matched = lsp.RSB != nil \u0026\u0026 lsp.RSB.Style == msg.Style \u0026\u0026 lsp.RSB.Hop == msg.Hop \u0026\u0026 e.samePeer(lsp.RSB.Hop.NextHop, src)\" -\u003e \"matched = lsp.RSB != nil \u0026\u0026 lsp.RSB.Style == msg.Style \u0026\u0026 e.samePeer(lsp.RSB.Hop.NextHop, src)\""
   },
   {
     "rid": "RFC2205-3-17",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc2205_resv_error_test.go::TestRFC2205ResvTearRoutedLikeResv",
     "unit-sha": "17848d306ae5bbe0",
     "claim-sha": "d9d9a946d98b1152",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::handleResvTear",
     "producer-sha": "6c0302394a06df97",
-    "break": "body of handleResvTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 519: \"e.removeReservation(lsp, msg.ForwardObjects)\" -\u003e \"_ = lsp\""
   }
 ]

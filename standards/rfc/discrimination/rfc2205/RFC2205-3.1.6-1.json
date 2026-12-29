@@ -5,10 +5,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go::TestRFC2205ResvTearScopeNotObeyed",
     "unit-sha": "cfd92c13338cfe39",
     "claim-sha": "37cfeec609b806c4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::handleResvTear",
     "producer-sha": "6c0302394a06df97",
-    "break": "body of handleResvTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 519: \"e.removeReservation(lsp, msg.ForwardObjects)\" -\u003e \"_ = lsp\""
   },
   {
     "rid": "RFC2205-3.1.6-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go::TestRFC2205ResvTearWithScopeTearsDown",
     "unit-sha": "d8bf00c7dee7622d",
     "claim-sha": "d7a3a33d7ca7d097",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::handleResvTear",
     "producer-sha": "6c0302394a06df97",
-    "break": "body of handleResvTear replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 519: \"e.removeReservation(lsp, msg.ForwardObjects)\" -\u003e \"_ = lsp\""
   }
 ]

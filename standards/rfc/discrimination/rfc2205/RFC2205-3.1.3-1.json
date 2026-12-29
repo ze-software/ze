@@ -27,10 +27,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_mandatory_test.go::TestEnginePathWithTimeValuesAccepted",
     "unit-sha": "dd19448bdc089542",
     "claim-sha": "77bca7252d90efd2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathEgress",
     "producer-sha": "d98ace2e37fe087d",
-    "break": "body of handlePathEgress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 697: \"if err := e.transport.Send(src, raw); err != nil {\" -\u003e \"_ = src; _ = raw; if err := errors.New(\\\"broken\\\"); err != nil {\""
   },
   {
     "rid": "RFC2205-3.1.3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_mandatory_test.go::TestEnginePathWithoutTimeValuesDropped",
     "unit-sha": "cbf236a5c155d101",
     "claim-sha": "2caeada0f9cebe81",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/mandatory.go::checkMandatoryObjects",
     "producer-sha": "686cf5d0eba4a70c",
-    "break": "body of checkMandatoryObjects replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 73: \"if !present {\" -\u003e \"if !present \u0026\u0026 classNum != ClassTimeValues {\""
   },
   {
     "rid": "RFC2205-3.1.3-1",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go::TestRFC2205MalformedMessageLoggedLocally",
     "unit-sha": "86952fb4cb052093",
     "claim-sha": "186310cf606045d5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePacket",
-    "producer-sha": "07bc811b30fa4c27",
-    "break": "body of handlePacket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "c88eadc784ccd2dd",
+    "break": "line 199: \"e.log.Warn(\\\"rsvp-te: decode failed\\\", \\\"src\\\", pkt.Src, \\\"error\\\", err)\" -\u003e \"_ = err\""
   },
   {
     "rid": "RFC2205-3.1.3-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go::TestRFC2205WellFormedMessageNotLogged",
     "unit-sha": "526ec2483b98d0b3",
     "claim-sha": "f3c577a30667cac2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::handlePathEgress",
     "producer-sha": "d98ace2e37fe087d",
-    "break": "body of handlePathEgress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 697: \"if err := e.transport.Send(src, raw); err != nil {\" -\u003e \"_ = src; _ = raw; if err := errors.New(\\\"broken\\\"); err != nil {\""
   }
 ]
