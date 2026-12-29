@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc8669_reserved_flags_test.go::TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception",
     "unit-sha": "0022f3c267bc0b2a",
     "claim-sha": "7220294c6b64d2a8",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/prefixsid.go::EncodePrefixSID",
-    "producer-sha": "15e1bf769285daa1",
-    "break": "body of EncodePrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid.go::parsePrefixSIDWithSRGB",
+    "producer-sha": "b23e3a84eafeef4f",
+    "break": "line 144: \"srgbTLV[3] = 0                   // Flags high byte\" -\u003e \"srgbTLV[3] = 0x80                // Flags high byte\""
   },
   {
     "rid": "RFC8669-3.2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/message/rfc8669_reserved_flags_test.go::TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception",
     "unit-sha": "0022f3c267bc0b2a",
     "claim-sha": "598f7bf016162498",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
-    "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid_wire.go::validatePrefixSIDTLVs",
+    "producer-sha": "12292fb431326eae",
+    "break": "line 313: \"return nil\" -\u003e \"if tlvType == prefixSIDTLVOriginatorSRGB \u0026\u0026 len(value) \u003e 1 \u0026\u0026 (value[0] != 0 || value[1] != 0) { return errEmptyPrefixSIDAttribute }; return nil\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669ConformingTLVLengthsAcceptedOnLabeledUnicast",
     "unit-sha": "bec299bcc9808b7b",
     "claim-sha": "c35e1751149a41c3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
     "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 168: \"if len(tlvValue) != prefixSIDLabelIndexLen \u0026\u0026 discard == nil {\" -\u003e \"if discard == nil {\""
   },
   {
     "rid": "RFC8669-6-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669EmptyAttributeMalformed",
     "unit-sha": "1e76dd742438237f",
     "claim-sha": "7a0ecb08a88fda59",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
     "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 116: \"if len(value) == 0 {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC8669-6-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669LabelIndexLengthMalformedOnLabeledUnicast",
     "unit-sha": "60a1b8e06a516cd0",
     "claim-sha": "4cf611d500517d7a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
     "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 168: \"if len(tlvValue) != prefixSIDLabelIndexLen \u0026\u0026 discard == nil {\" -\u003e \"if false \u0026\u0026 discard == nil {\""
   },
   {
     "rid": "RFC8669-6-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669SRGBLengthMalformedOnLabeledUnicast",
     "unit-sha": "2b57669d86359f89",
     "claim-sha": "1064d297e74ba646",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
     "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 175: \"if !prefixSIDSRGBLengthValid(len(tlvValue)) \u0026\u0026 discard == nil {\" -\u003e \"if false \u0026\u0026 discard == nil {\""
   },
   {
     "rid": "RFC8669-6-1",
