@@ -14,11 +14,11 @@
     "rid": "RFC2661-5.8-1",
     "polarity": "positive",
     "unit": "internal/component/l2tp/rfc2661_reliable_test.go::TestTickBackoffSchedule",
-    "unit-sha": "dd07c03465c2526b",
+    "unit-sha": "fc92356f8730f45d",
     "claim-sha": "04d33ddd04974b0e",
     "route": "mutant",
     "producer": "internal/component/l2tp/reliable.go::Tick",
     "producer-sha": "6b0250e67671ce1a",
-    "break": "line 646: \"e.rtimeout *= 2\" -\u003e \"e.rtimeout *= 3\""
+    "break": "line 646: \"e.rtimeout *= 2\" -\u003e \"e.rtimeout *= 1\""
   }
 ]

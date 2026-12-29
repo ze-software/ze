@@ -3,7 +3,7 @@
   "requirement_sha": "1231d6cf37111038",
   "tests": {
     "internal/component/l2tp/rfc2661_iccn_proxy_flags_test.go::TestRFC2661ProxyICCNAVPFlags": "1b061338e0d1baec",
-    "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661WrittenAVPFlags": "4e174bad1e56ede1"
+    "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661WrittenAVPFlags": "049e3844364d45fc"
   },
   "units": {
     "internal/component/l2tp/rfc2661_iccn_proxy_flags_test.go::TestRFC2661ProxyICCNAVPFlags": "9f5b0fec47f5a450",

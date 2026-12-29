@@ -849,6 +849,7 @@ type stopCCNInfo struct {
 // Assigned Tunnel ID and Result Code are required per S6.4.
 func parseStopCCN(payload []byte) (stopCCNInfo, error) {
 	var info stopCCNInfo
+	var assignedTIDSeen, resultCodeSeen bool
 	iter := NewAVPIterator(payload)
 	first := true
 	for {
@@ -896,6 +897,7 @@ func parseStopCCN(payload []byte) (stopCCNInfo, error) {
 				return stopCCNInfo{}, fmt.Errorf("l2tp: read StopCCN assigned tunnel id: %w", rerr)
 			}
 			info.AssignedTunnelID = v
+			assignedTIDSeen = true
 			continue
 		}
 		if attrType == AVPResultCode {
@@ -908,11 +910,20 @@ func parseStopCCN(payload []byte) (stopCCNInfo, error) {
 				info.Error = rc.Error
 			}
 			info.Message = rc.Message
+			resultCodeSeen = true
 			continue
 		}
 	}
 	if first {
 		return stopCCNInfo{}, errors.New("l2tp: empty StopCCN body")
+	}
+	// RFC 2661 Section 6.4: "The following AVPs MUST be present in the
+	// StopCCN: Message Type, Assigned Tunnel ID, Result Code."
+	if !assignedTIDSeen {
+		return stopCCNInfo{}, errors.New("l2tp: StopCCN missing Assigned Tunnel ID AVP (RFC 2661 S6.4)")
+	}
+	if !resultCodeSeen {
+		return stopCCNInfo{}, errors.New("l2tp: StopCCN missing Result Code AVP (RFC 2661 S6.4)")
 	}
 	return info, nil
 }

@@ -283,6 +283,8 @@ func TestReactor_MalformedSCCRQCreatesNoTunnel(t *testing.T) {
 	off += WriteAVPString(b, off, true, AVPHostName, "bad-peer")
 	off += WriteAVPUint16(b, off, true, AVPMessageType, uint16(MsgSCCRQ))
 	off += WriteAVPUint16(b, off, true, AVPAssignedTunnelID, 333)
+	off += WriteAVPBytes(b, off, true, 0, AVPProtocolVersion, protocolVersionValue[:])
+	off += WriteAVPUint32(b, off, true, AVPFramingCapabilities, 3)
 	total := 12 + off
 	pkt := make([]byte, total)
 	WriteControlHeader(pkt, 0, uint16(total), 0, 0, 0, 0)

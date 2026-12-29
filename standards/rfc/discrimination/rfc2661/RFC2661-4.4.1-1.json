@@ -3,7 +3,7 @@
     "rid": "RFC2661-4.4.1-1",
     "polarity": "positive",
     "unit": "internal/component/l2tp/rfc2661_message_type_test.go::TestUnknownMessageTypeClearsTunnelWhenMandatory",
-    "unit-sha": "86349a7822886188",
+    "unit-sha": "77c3fcea854c2bb2",
     "claim-sha": "96923d9921fec948",
     "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::handleMessage",
@@ -14,11 +14,11 @@
     "rid": "RFC2661-4.4.1-1",
     "polarity": "negative",
     "unit": "internal/component/l2tp/rfc2661_message_type_test.go::TestUnknownMessageTypeClearsTunnelWhenMandatory",
-    "unit-sha": "86349a7822886188",
+    "unit-sha": "77c3fcea854c2bb2",
     "claim-sha": "303bbbae47359981",
     "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::handleMessage",
     "producer-sha": "595448ffef19b22f",
-    "break": "line 188: \"entry.MessageTypeMandatory\" -\u003e \"entry.MessageTypeMandatory || !entry.Malformed\""
+    "break": "line 188: \"entry.MessageTypeMandatory\" -\u003e \"true\""
   }
 ]

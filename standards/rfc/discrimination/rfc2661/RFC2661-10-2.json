@@ -69,12 +69,12 @@
     "rid": "RFC2661-10-2",
     "polarity": "negative",
     "unit": "internal/component/l2tp/rfc2661_tunnel_initiator_test.go::TestParseSCCRP_Rejects",
-    "unit-sha": "ebfc42396d5dd0f2",
+    "unit-sha": "4a3675377ac36fed",
     "claim-sha": "f30dee94c03814bd",
     "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_initiator.go::parseSCCRP",
     "producer-sha": "efec7f346ebd9132",
-    "break": "line 344: \"return sccrpInfo{}, errors.New(\\\"l2tp: SCCRP Assigned Tunnel ID AVP must be non-zero\\\")\" -\u003e \"return info, nil\""
+    "break": "line 381: \"info.AssignedTunnelID == 0\" -\u003e \"false\""
   },
   {
     "rid": "RFC2661-10-2",

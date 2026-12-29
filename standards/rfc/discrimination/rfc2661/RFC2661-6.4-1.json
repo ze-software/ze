@@ -14,11 +14,11 @@
     "rid": "RFC2661-6.4-1",
     "polarity": "negative",
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661MandatoryAVPSetsParsed",
-    "unit-sha": "0f355eb28287245a",
-    "claim-sha": "8e9236a7dec882de",
+    "unit-sha": "10c34acbbddb1af0",
+    "claim-sha": "0bfac8f93cf2fe59",
     "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::parseStopCCN",
-    "producer-sha": "075899daf24ea63e",
-    "break": "line 914: \"if first {\" -\u003e \"if first \u0026\u0026 false {\""
+    "producer-sha": "f88c4f1ea0fc74fb",
+    "break": "line 925: \"!resultCodeSeen\" -\u003e \"false \u0026\u0026 resultCodeSeen\""
   }
 ]

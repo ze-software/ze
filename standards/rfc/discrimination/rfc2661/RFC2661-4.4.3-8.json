@@ -3,18 +3,18 @@
     "rid": "RFC2661-4.4.3-8",
     "polarity": "positive",
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661StopCCNRepeatsFirstAssignedTunnelID",
-    "unit-sha": "d460eaad0510b1d0",
+    "unit-sha": "2b78b2d8a7d3d6e2",
     "claim-sha": "80566e1feca16ccf",
     "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::teardownStopCCN",
     "producer-sha": "8fe9f2d3a4b5da69",
-    "break": "line 402: \"writeStopCCNBody(*bodyBuf, t.localTID, rc)\" -\u003e \"writeStopCCNBody(*bodyBuf, t.remoteTID, rc)\""
+    "break": "line 402: \"writeStopCCNBody(*bodyBuf, t.localTID, rc)\" -\u003e \"writeStopCCNBody(*bodyBuf, t.localTID+1, rc)\""
   },
   {
     "rid": "RFC2661-4.4.3-8",
     "polarity": "negative",
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661StopCCNRepeatsFirstAssignedTunnelID",
-    "unit-sha": "d460eaad0510b1d0",
+    "unit-sha": "2b78b2d8a7d3d6e2",
     "claim-sha": "842e5048fed35c22",
     "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::teardownStopCCN",

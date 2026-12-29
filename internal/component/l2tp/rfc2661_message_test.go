@@ -379,8 +379,10 @@ func TestRFC2661MandatoryAVPSetsParsed(t *testing.T) {
 		// RFC requirement: RFC2661-6.3-1 negative -- parseSCCCN refuses a body with no Message Type AVP.
 		{"SCCCN empty", nil, scccn, false},
 		{"SCCCN Message Type only", bodyOf(MsgSCCCN), scccn, true},
-		// RFC requirement: RFC2661-6.4-1 negative -- parseStopCCN refuses a body with no Message Type AVP.
+		// RFC requirement: RFC2661-6.4-1 negative -- parseStopCCN refuses a body missing Message Type, Assigned Tunnel ID, or Result Code.
 		{"StopCCN empty", nil, stopccn, false},
+		{"StopCCN no Assigned Tunnel ID", bodyOf(MsgStopCCN, resultCodeAVP()), stopccn, false},
+		{"StopCCN no Result Code", bodyOf(MsgStopCCN, u16AVP(AVPAssignedTunnelID, 5)), stopccn, false},
 		{"StopCCN full", bodyOf(MsgStopCCN, u16AVP(AVPAssignedTunnelID, 5), resultCodeAVP()), stopccn, true},
 		// RFC requirement: RFC2661-6.6-1 negative -- parseICRQ refuses an ICRQ missing the Assigned Session ID AVP, and one missing the Call Serial Number AVP.
 		{"ICRQ no Assigned Session ID", bodyOf(MsgICRQ, u32AVP(AVPCallSerialNumber, 1)), icrq, false},
@@ -404,8 +406,10 @@ func TestRFC2661MandatoryAVPSetsParsed(t *testing.T) {
 		{"OCCN no Framing Type", bodyOf(MsgOCCN, u32AVP(AVPTxConnectSpeed, 64000)), occn, false},
 		// RFC requirement: RFC2661-6.11-1 positive -- parseOCCN accepts an OCCN carrying Message Type, Tx Connect Speed and Framing Type.
 		{"OCCN full", bodyOf(MsgOCCN, u32AVP(AVPTxConnectSpeed, 64000), u32AVP(AVPFramingType, 1)), occn, true},
-		// RFC requirement: RFC2661-6.12-2 negative -- parseCDN refuses a body with no Message Type AVP.
+		// RFC requirement: RFC2661-6.12-2 negative -- parseCDN refuses a body missing Message Type, Result Code, or Assigned Session ID.
 		{"CDN empty", nil, cdn, false},
+		{"CDN no Result Code", bodyOf(MsgCDN, u16AVP(AVPAssignedSessionID, 9)), cdn, false},
+		{"CDN no Assigned Session ID", bodyOf(MsgCDN, resultCodeAVP()), cdn, false},
 		{"CDN full", bodyOf(MsgCDN, resultCodeAVP(), u16AVP(AVPAssignedSessionID, 9)), cdn, true},
 		// RFC requirement: RFC2661-6.13-1 negative -- parseWEN refuses a WEN missing the Call Errors AVP.
 		{"WEN no Call Errors", bodyOf(MsgWEN), wen, false},

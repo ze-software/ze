@@ -25,11 +25,11 @@
     "rid": "RFC2661-9-1",
     "polarity": "negative",
     "unit": "internal/component/l2tp/rfc2661_session_fsm_test.go::TestStopCCNQueuesAllTeardowns",
-    "unit-sha": "44839fd324bf717a",
+    "unit-sha": "81157cf09e04515d",
     "claim-sha": "d5b6df01cfc3560e",
     "route": "mutant",
-    "producer": "internal/component/l2tp/session_fsm.go::handleICCN",
-    "producer-sha": "febd2fc34af1f54d",
-    "break": "line 215: \"sess.transition(L2TPSessionEstablished, \\\"ICCN received\\\")\" -\u003e \"sess.transition(L2TPSessionEstablished, \\\"ICCN received\\\"); t.removeSession(sess.localSID, l2tpevents.TerminateCauseNASError)\""
+    "producer": "internal/component/l2tp/tunnel_fsm.go::handleHello",
+    "producer-sha": "aca7fffdea8af3b9",
+    "break": "line 942: \"return nil\" -\u003e \"return t.teardownStopCCN(now, ResultCodeValue{Result: resultProtocolError}, l2tpevents.TerminateCauseNASError)\""
   }
 ]

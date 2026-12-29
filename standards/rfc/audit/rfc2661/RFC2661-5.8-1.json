@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC2661RetransmitBackoffDoubles ticks 1ns before and at 1s, 3s and 7s: a constant 1s interval fires before the 3s deadline and goes red, a missing retransmit goes red. Single-polarity marker accepted.",
+  "note": "Re-judged against RFC 2661 Section 5.8 (\"Each subsequent retransmission of a message MUST employ an exponential backoff interval.\"). Both positive units (TestRFC2661RetransmitBackoffDoubles and strengthened TestTickBackoffSchedule) now tick 1ns before each doubled deadline as well as at the deadline (1s, 2s, 4s up to cap), so a constant 1s retransmit interval fires early and fails as verified by the updated e.rtimeout *= 1 mutant on reliable.go::Tick. Single-polarity marker remains valid.",
   "requirement_sha": "addfe6b5d5db6066",
   "tests": {
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661RetransmitBackoffDoubles": "055162183ff6df00",
-    "internal/component/l2tp/rfc2661_reliable_test.go::TestTickBackoffSchedule": "1da6320bfe08bd17"
+    "internal/component/l2tp/rfc2661_reliable_test.go::TestTickBackoffSchedule": "3fefdd833a7565ab"
   },
   "units": {
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661RetransmitBackoffDoubles": "f869a32ded318671",
-    "internal/component/l2tp/rfc2661_reliable_test.go::TestTickBackoffSchedule": "4e410de38c96a079"
+    "internal/component/l2tp/rfc2661_reliable_test.go::TestTickBackoffSchedule": "528d3d20b4664c2b"
   },
   "verdict": "enforced"
 }

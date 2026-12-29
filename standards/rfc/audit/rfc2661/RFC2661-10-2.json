@@ -1,15 +1,15 @@
 {
-  "note": "Tags merged from retired RFC2661-24.10-1 (same sentence, section 5.3). Sender: TestRFC2661LocalIDsNeverZero (tunnel ID across the 0xFFFF wrap, session ID over 2^20 draws). Receiver, tunnel: TestRFC2661PeerZeroTunnelIDRefused, TestSCCRQWithZeroAssignedTunnelIDIsAnswered (StopCCN code 3, no tunnel) against TestSCCRQWithNonZeroAssignedTunnelIDEstablishes, the .ci over the wire both ways, and TestParseSCCRP_Rejects against TestTunnelInitiatorHandshake for the SCCRP half. Receiver, session: TestSession_SIDBoundary_Zero/MaxUint16.",
+  "note": "Re-judged against RFC 2661 Section 5.3 (\"The value of 0 for Session ID and Tunnel ID is special and MUST NOT be used as an Assigned Session ID or Assigned Tunnel ID.\"). Local allocation: TestRFC2661LocalIDsNeverZero covers TID across 0xFFFF wrap and SID over 2^20 draws. Peer TID (SCCRQ): TestRFC2661PeerZeroTunnelIDRefused, TestSCCRQWithZeroAssignedTunnelIDIsAnswered vs TestSCCRQWithNonZeroAssignedTunnelIDEstablishes, and test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci. Peer TID (SCCRP): TestTunnelInitiatorHandshake and strengthened TestParseSCCRP_Rejects, which now supplies all other Section 6.2 mandatory AVPs (ProtocolVersion, FramingCapabilities, HostName) in both noTID and zeroTID and requires \"non-zero\" on zeroTID, curing the earlier missing-AVP confound so tunnel_initiator.go::parseSCCRP's info.AssignedTunnelID == 0 check is directly isolated. Peer SID: TestSession_SIDBoundary_Zero vs TestSession_SIDBoundary_MaxUint16.",
   "requirement_sha": "def41eea5d51e30b",
   "tests": {
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661LocalIDsNeverZero": "055162183ff6df00",
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661PeerZeroTunnelIDRefused": "055162183ff6df00",
     "internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go::TestSCCRQWithNonZeroAssignedTunnelIDEstablishes": "c9cc0de6b69a9e2e",
     "internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go::TestSCCRQWithZeroAssignedTunnelIDIsAnswered": "c9cc0de6b69a9e2e",
-    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_SIDBoundary_MaxUint16": "cdf14215cca4b3be",
-    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_SIDBoundary_Zero": "cdf14215cca4b3be",
-    "internal/component/l2tp/rfc2661_tunnel_initiator_test.go::TestParseSCCRP_Rejects": "fb2f8aaa2ddb2a00",
-    "internal/component/l2tp/rfc2661_tunnel_initiator_test.go::TestTunnelInitiatorHandshake": "fb2f8aaa2ddb2a00",
+    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_SIDBoundary_MaxUint16": "16ab5003872978c2",
+    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_SIDBoundary_Zero": "16ab5003872978c2",
+    "internal/component/l2tp/rfc2661_tunnel_initiator_test.go::TestParseSCCRP_Rejects": "eb77f0d801fb8f68",
+    "internal/component/l2tp/rfc2661_tunnel_initiator_test.go::TestTunnelInitiatorHandshake": "eb77f0d801fb8f68",
     "test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci": "aca9894b4579f5a6",
     "test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#2": "aca9894b4579f5a6"
   },
@@ -20,7 +20,7 @@
     "internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go::TestSCCRQWithZeroAssignedTunnelIDIsAnswered": "002df26945563b4c",
     "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_SIDBoundary_MaxUint16": "9aaf1eddbc2d20e9",
     "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_SIDBoundary_Zero": "549842b442a835e3",
-    "internal/component/l2tp/rfc2661_tunnel_initiator_test.go::TestParseSCCRP_Rejects": "5e8310d63269834f",
+    "internal/component/l2tp/rfc2661_tunnel_initiator_test.go::TestParseSCCRP_Rejects": "09914f4b58dda1c3",
     "internal/component/l2tp/rfc2661_tunnel_initiator_test.go::TestTunnelInitiatorHandshake": "45a43dfbc39206d3",
     "test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci": "aca9894b4579f5a6",
     "test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#2": "aca9894b4579f5a6"

@@ -859,6 +859,13 @@ func TestStopCCNQueuesAllTeardowns(t *testing.T) {
 	if len(tun.pendingKernelTeardowns) != 0 {
 		t.Fatalf("expected 0 pending teardowns before StopCCN, got %d", len(tun.pendingKernelTeardowns))
 	}
+	tun.handleHello(now, bodyOf(MsgHello))
+	if len(tun.pendingKernelTeardowns) != 0 {
+		t.Fatalf("expected 0 pending teardowns after non-StopCCN HELLO, got %d", len(tun.pendingKernelTeardowns))
+	}
+	if len(tun.sessions) != 3 {
+		t.Fatalf("expected 3 established sessions to persist before StopCCN, got %d", len(tun.sessions))
+	}
 
 	// Build StopCCN payload directly (same pattern as existing tests).
 	var buf [64]byte

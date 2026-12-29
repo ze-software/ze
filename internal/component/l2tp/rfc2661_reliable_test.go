@@ -390,6 +390,10 @@ func TestTickBackoffSchedule(t *testing.T) {
 	expected := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 4 * time.Second}
 	now := t0
 	for i, want := range expected {
+		early := e.Tick(now.Add(want - time.Nanosecond))
+		if len(early.Retransmits) != 0 || early.TeardownRequired {
+			t.Fatalf("tick %d before %v: returned %+v, want empty", i, want, early)
+		}
 		now = now.Add(want)
 		result := e.Tick(now)
 		if len(result.Retransmits) != 1 {

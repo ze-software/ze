@@ -1,15 +1,15 @@
 {
-  "note": "TestRFC2661StopCCNClearsSessionsSilently clears an established and a wait-connect session and now asserts sendQueue does not grow beside no datagram and nextSendSeq unchanged, which removes the cwnd-1 confound the earlier verdict named: a CDN handleStopCCN enqueued behind the unacknowledged ICRP now turns it red. Clearing also held by TestSession_StopCCN_CascadeSessions, and TestStopCCNQueuesAllTeardowns is the negative.",
+  "note": "Re-judged against RFC 2661 Section 6.4 (StopCCN closes the control connection and implicitly clears all active sessions without sending explicit call control messages). Positive TestRFC2661StopCCNClearsSessionsSilently clears an established and a wait-connect session with zero datagrams emitted, nextSendSeq unchanged, and sendQueue unchanged even when cwnd is full; TestSession_StopCCN_CascadeSessions confirms sessions drop to zero and tunnel transitions to Closed. Strengthened negative TestStopCCNQueuesAllTeardowns now verifies a valid non-StopCCN control message (handleHello) triggers zero teardowns and preserves all 3 established sessions before StopCCN queues all 3 teardowns, isolating StopCCN as the cascade trigger.",
   "requirement_sha": "d0add38fb6db42ea",
   "tests": {
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661StopCCNClearsSessionsSilently": "055162183ff6df00",
-    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_StopCCN_CascadeSessions": "cdf14215cca4b3be",
-    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestStopCCNQueuesAllTeardowns": "cdf14215cca4b3be"
+    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_StopCCN_CascadeSessions": "16ab5003872978c2",
+    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestStopCCNQueuesAllTeardowns": "16ab5003872978c2"
   },
   "units": {
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661StopCCNClearsSessionsSilently": "327914a7c874074a",
     "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_StopCCN_CascadeSessions": "71c01fff365324a4",
-    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestStopCCNQueuesAllTeardowns": "3fe8db9561cef6f5"
+    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestStopCCNQueuesAllTeardowns": "9dca043e6510cf81"
   },
   "verdict": "enforced"
 }

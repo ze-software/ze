@@ -116,17 +116,29 @@ func TestParseSCCRP_Rejects(t *testing.T) {
 	_, err := parseSCCRP(nil)
 	require.Error(t, err)
 
-	// Message Type only, no Assigned Tunnel ID.
-	buf := make([]byte, 32)
-	n := WriteAVPUint16(buf, 0, true, AVPMessageType, uint16(MsgSCCRP))
-	_, err = parseSCCRP(buf[:n])
+	// All mandatory Section 6.2 AVPs present except Assigned Tunnel ID.
+	noTID := bodyOf(MsgSCCRP,
+		func(b []byte, off int) int {
+			return WriteAVPBytes(b, off, true, 0, AVPProtocolVersion, protocolVersionValue[:])
+		},
+		u32AVP(AVPFramingCapabilities, 3),
+		strAVP(AVPHostName, "peer"),
+	)
+	_, err = parseSCCRP(noTID)
 	require.Error(t, err)
 
-	// Zero Assigned Tunnel ID.
-	off := WriteAVPUint16(buf, 0, true, AVPMessageType, uint16(MsgSCCRP))
-	off += WriteAVPUint16(buf, off, true, AVPAssignedTunnelID, 0)
-	_, err = parseSCCRP(buf[:off])
+	// Zero Assigned Tunnel ID with all other Section 6.2 mandatory AVPs present.
+	zeroTID := bodyOf(MsgSCCRP,
+		func(b []byte, off int) int {
+			return WriteAVPBytes(b, off, true, 0, AVPProtocolVersion, protocolVersionValue[:])
+		},
+		u32AVP(AVPFramingCapabilities, 3),
+		strAVP(AVPHostName, "peer"),
+		u16AVP(AVPAssignedTunnelID, 0),
+	)
+	_, err = parseSCCRP(zeroTID)
 	require.Error(t, err)
+	require.Contains(t, err.Error(), "non-zero")
 }
 
 // --- Initiator FSM (AC-1, AC-2) ---

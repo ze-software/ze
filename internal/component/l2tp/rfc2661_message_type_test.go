@@ -34,9 +34,9 @@ func TestUnknownMessageTypeClearsTunnelWhenMandatory(t *testing.T) {
 
 	t.Run("M-bit set clears the tunnel", func(t *testing.T) {
 		now := time.Now()
-		tun, defaults := dialedTunnel(t, now)
+		tun, defaults, _ := dialUntilEstablished(t, now, "")
 
-		pkt := controlBody(messageTypeBody(true, unknownType))
+		pkt := wrapControl(messageTypeBody(true, unknownType), tun.localTID, 0, tun.engine.nextRecvSeq, tun.engine.nextSendSeq)
 		hdr, err := ParseMessageHeader(pkt)
 		require.NoError(t, err)
 		out := tun.Process(hdr, pkt[hdr.PayloadOff:hdr.Length], now, defaults, nil)
@@ -55,15 +55,14 @@ func TestUnknownMessageTypeClearsTunnelWhenMandatory(t *testing.T) {
 
 	t.Run("M-bit clear is ignored", func(t *testing.T) {
 		now := time.Now()
-		tun, defaults := dialedTunnel(t, now)
-		before := tun.state
+		tun, defaults, _ := dialUntilEstablished(t, now, "")
 
-		pkt := controlBody(messageTypeBody(false, unknownType))
+		pkt := wrapControl(messageTypeBody(false, unknownType), tun.localTID, 0, tun.engine.nextRecvSeq, tun.engine.nextSendSeq)
 		hdr, err := ParseMessageHeader(pkt)
 		require.NoError(t, err)
 		out := tun.Process(hdr, pkt[hdr.PayloadOff:hdr.Length], now, defaults, nil)
 
-		require.Equal(t, before, tun.state, "an optional unknown Message Type changes no state")
+		require.Equal(t, L2TPTunnelEstablished, tun.state, "an optional unknown Message Type leaves the tunnel established")
 		for _, o := range out {
 			shdr, perr := ParseMessageHeader(o.bytes)
 			require.NoError(t, perr)

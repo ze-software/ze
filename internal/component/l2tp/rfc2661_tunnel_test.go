@@ -252,9 +252,9 @@ func TestRFC2661StopCCNRepeatsFirstAssignedTunnelID(t *testing.T) {
 
 	stopHdr, stopBody := findWire(t, tun.teardownStopCCN(now, ResultCodeValue{Result: resultGeneralError}, l2tpevents.TerminateCauseAdminReset), MsgStopCCN)
 	got := avpU16(t, stopBody, AVPAssignedTunnelID)
-	require.Equal(t, first, got, "StopCCN Assigned Tunnel ID AVP differs from the SCCRQ's")
 	require.EqualValues(t, 777, stopHdr.TunnelID, "the header carries the peer's TID")
 	require.NotEqualValues(t, 777, got, "the AVP carries the peer's TID instead of ours")
+	require.Equal(t, first, got, "StopCCN Assigned Tunnel ID AVP differs from the SCCRQ's")
 }
 
 // RFC requirement: RFC2661-4.4.3-9 positive -- an SCCRP carrying a Challenge

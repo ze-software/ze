@@ -998,6 +998,7 @@ type cdnInfo struct {
 // Required: Message Type (14), Result Code, Assigned Session ID.
 func parseCDN(payload []byte) (cdnInfo, error) {
 	var info cdnInfo
+	var resultCodeSeen, assignedSIDSeen bool
 	iter := NewAVPIterator(payload)
 	first := true
 	for {
@@ -1052,12 +1053,14 @@ func parseCDN(payload []byte) (cdnInfo, error) {
 				info.errorCode = rc.Error
 			}
 			info.message = rc.Message
+			resultCodeSeen = true
 		case AVPAssignedSessionID:
 			v, rerr := readAVPUint16(value)
 			if rerr != nil {
 				return cdnInfo{}, fmt.Errorf("l2tp: read CDN assigned session id: %w", rerr)
 			}
 			info.assignedSessionID = v
+			assignedSIDSeen = true
 		case AVPQ931CauseCode:
 			v, rerr := readQ931Cause(value)
 			if rerr == nil {
@@ -1067,6 +1070,14 @@ func parseCDN(payload []byte) (cdnInfo, error) {
 	}
 	if first {
 		return cdnInfo{}, errors.New("l2tp: empty CDN body")
+	}
+	// RFC 2661 Section 6.12: "The following AVPs MUST be present in the CDN:
+	// Message Type, Result Code, Assigned Session ID."
+	if !resultCodeSeen {
+		return cdnInfo{}, errors.New("l2tp: CDN missing Result Code AVP (RFC 2661 S6.12)")
+	}
+	if !assignedSIDSeen {
+		return cdnInfo{}, errors.New("l2tp: CDN missing Assigned Session ID AVP (RFC 2661 S6.12)")
 	}
 	return info, nil
 }

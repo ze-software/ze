@@ -1,15 +1,15 @@
 {
-  "note": "Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (foreground fixture assertions unchanged). Re-read RFC 2661 Section 4.4.1: 'The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1).' Positive TestRFC2661EveryEmittedMessageOpensWithMessageType checks all 11 control message body writers (SCCRQ, SCCRP, SCCCN, StopCCN, ICRQ, ICRP, ICCN, OCRQ, OCRP, CDN, HELLO), TestWriteICRPBody checks ICRP, and the .ci fixture independently reads offset 12 of a live UDP SCCRP and asserts attribute type 0. Negative TestReactor_MalformedSCCRQCreatesNoTunnel sends an SCCRQ opening with Host Name before Message Type and asserts it is dropped with zero tunnels created; ReliableEngine.makeRecvEntry enforces the same rule for established tunnels. Verdict stands.",
+  "note": "Re-judged against RFC 2661 Section 4.4.1 (\"The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1).\"). Positive TestRFC2661EveryEmittedMessageOpensWithMessageType checks all 11 control body writers (plus HELLO), TestWriteICRPBody checks ICRP, and test/l2tp/rfc2661-emitted-control-shape.ci verifies offset 12 on a live UDP SCCRP via an external parser. Strengthened negative TestReactor_MalformedSCCRQCreatesNoTunnel now includes AVPProtocolVersion and AVPFramingCapabilities alongside HostName, MessageType (second), and AssignedTunnelID, isolating the Message-Type-first check in tunnel_fsm.go::parseSCCRQ from missing-AVP errors and failing when that check is weakened. All four covers carry verified mutant records.",
   "requirement_sha": "c54b46bf2c0af1c0",
   "tests": {
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661EveryEmittedMessageOpensWithMessageType": "055162183ff6df00",
-    "internal/component/l2tp/rfc2661_reactor_test.go::TestReactor_MalformedSCCRQCreatesNoTunnel": "682284f029358810",
-    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestWriteICRPBody": "cdf14215cca4b3be",
+    "internal/component/l2tp/rfc2661_reactor_test.go::TestReactor_MalformedSCCRQCreatesNoTunnel": "82af18ae18149fca",
+    "internal/component/l2tp/rfc2661_session_fsm_test.go::TestWriteICRPBody": "16ab5003872978c2",
     "test/l2tp/rfc2661-emitted-control-shape.ci": "66cb388d76ec5007"
   },
   "units": {
     "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661EveryEmittedMessageOpensWithMessageType": "065306e52fee5819",
-    "internal/component/l2tp/rfc2661_reactor_test.go::TestReactor_MalformedSCCRQCreatesNoTunnel": "86a21ba31274ae48",
+    "internal/component/l2tp/rfc2661_reactor_test.go::TestReactor_MalformedSCCRQCreatesNoTunnel": "6065642d83dbe369",
     "internal/component/l2tp/rfc2661_session_fsm_test.go::TestWriteICRPBody": "f4398307be960a76",
     "test/l2tp/rfc2661-emitted-control-shape.ci": "66cb388d76ec5007"
   },
