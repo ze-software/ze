@@ -236,7 +236,8 @@ type AdjRIBInManager struct {
 	// so a test manager with no engine notes no change.
 	emitValidation func([]ribevents.ValidationRoute) error
 	// announceGate tells every process that reads ribevents.RouteEligible
-	// the gate's state (emitValidationGateEvent in a running plugin), so a
+	// the gate's state, one for all network instances (validationGateState,
+	// emitted by emitValidationGateEvent in a running plugin), so a
 	// process this store's lookup cannot reach fails closed rather than
 	// answering every route eligible. Nil announces nothing: a test manager
 	// with no engine has no other process to tell.
@@ -480,12 +481,12 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 
 	inputConfig := newAdjRIBInHostConfigTx(host, nil, inputs)
 	inputConfig.Register(p)
+	p.OnConfigCommitted(func(string) error { return host.dropRemovedInstances() })
 	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
-		inst := normalizeAdjRIBInInstance(instance.Name)
 		if command == cmdAdjRIBInQueryPrePolicy {
-			return queryPrePolicyCommand(inputs.storeForInstance(inst), args, peer, pipes)
+			return queryPrePolicyCommand(inputs.storeForInstance(normalizeAdjRIBInInstance(instance.Name)), args, peer, pipes)
 		}
-		return host.forInstance(inst).handleCommand(command, args, peer, pipes...)
+		return host.handleInstanceCommand(instance.Name, command, args, peer, pipes...)
 	})
 
 	// Stage 2. Resolve peer-up replay ownership here -- strictly before the
@@ -515,7 +516,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:         []string{prePolicyConfigRoot, instancePrePolicyConfigRoot, policy.RootName},
+		WantsConfig:         []string{prePolicyConfigRoot, instancePrePolicyConfigRoot, instanceRootBGP, policy.RootName},
 		SignalsSessionReady: true,
 		Commands:            commandDecls(),
 		Sends:               adjRIBInBusSends(),

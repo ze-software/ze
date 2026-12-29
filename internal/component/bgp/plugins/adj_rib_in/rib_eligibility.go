@@ -567,22 +567,114 @@ func (r *AdjRIBInManager) emitValidationChunk(frameTimeout time.Duration, event 
 	return nil
 }
 
-// eligibilityCommand answers ribevents.EligibilityRequest from routeEligible,
-// routePresent, and routeValidationState, for a process this store's lookup
-// cannot reach in memory. The validation-gate announcement names it, so no
-// reader names this plugin.
+// eligibilityCommand answers ribevents.EligibilityRequest from
+// validationLookups, for a process this store's lookup cannot reach in memory.
+// The validation-gate announcement names it, so no reader names this plugin.
 const eligibilityCommand = "request bgp adj-rib-in eligibility"
+
+// validationLookups is the one set of callbacks that answers for the receive
+// gate, registered in the daemon and served through eligibilityCommand. The
+// host's choose the store by the instance of each route. A manager without a
+// host exists only in tests and answers from its own store.
+func (r *AdjRIBInManager) validationLookups() ribevents.ValidationLookupConfig {
+	if r.host != nil {
+		return ribevents.ValidationLookupConfig{
+			Eligible:   r.host.routeEligible,
+			Present:    r.host.routePresent,
+			Progress:   r.host.eligibilityProgress,
+			State:      r.host.routeValidationState,
+			StateCheck: r.host.validationStateReady,
+		}
+	}
+	return ribevents.ValidationLookupConfig{
+		Eligible:   r.routeEligible,
+		Present:    r.routePresent,
+		Progress:   r.eligibilityProgress,
+		State:      r.routeValidationState,
+		StateCheck: r.validationStateReady,
+	}
+}
+
+// inCommandInstance names the instance the command runs in on a route that
+// names none. The engine runs the command in no instance and names one in each
+// query. bgp-rr and bgp-rs run it in their own instance and name none.
+func (r *AdjRIBInManager) inCommandInstance(route ribevents.ValidationRoute) ribevents.ValidationRoute {
+	if route.NetworkInstance == "" {
+		route.NetworkInstance = r.networkInstance
+	}
+	return route
+}
+
+// refuseForeignInstance refuses a request that runs in a named instance and
+// asks about another one. The engine holds a process to the instance it is
+// pinned to by the command line and by the RPC, but it does not read a name in
+// an argument, so this command is the only place that can. One such query
+// refuses the whole request, and the text is the same whether or not the other
+// instance exists.
+//
+// caller is the instance as the engine sent it, not normalized: `default` is the
+// instance of a process pinned to it, and only "" is a request that runs in none.
+// Such a request may mix them: the engine and a forked bgp-rib ask that way.
+func refuseForeignInstance(caller, request string) error {
+	if caller == "" {
+		return nil
+	}
+	// The names are read as the asker wrote them, because ribevents.ValidationRoute
+	// decodes `default` to no name. A string and not a pointer: a null then keeps
+	// the name before it, as it does in that decoder.
+	var input struct {
+		Queries []struct {
+			Route struct {
+				NetworkInstance string `json:"network-instance"`
+			} `json:"route"`
+		} `json:"queries"`
+	}
+	if err := json.Unmarshal([]byte(request), &input); err != nil {
+		return err
+	}
+	for i := range input.Queries {
+		named := input.Queries[i].Route.NetworkInstance
+		if named != "" && named != caller {
+			return fmt.Errorf("query %d names another network instance than %q, the one the command runs in: ask only about routes of that instance, or name none", i, caller)
+		}
+	}
+	return nil
+}
 
 // eligibilityAnswerCommand serves eligibilityCommand: one argument, the
 // compact JSON EligibilityRequest, bounded by ribevents.EligibilityBatchMax.
-func (r *AdjRIBInManager) eligibilityAnswerCommand(args []string) (string, any, error) {
+// One request may name several instances, but only a request that runs in none:
+// refuseForeignInstance, which reads caller, the instance the engine sent.
+func (r *AdjRIBInManager) eligibilityAnswerCommand(caller string, args []string) (string, any, error) {
 	if len(args) != 1 {
 		return statusError, "", errors.New(eligibilityCommand + " requires one argument: the JSON eligibility request")
 	}
-	answer, err := ribevents.AnswerEligibility(args[0], r.routeEligible, r.routePresent, r.eligibilityProgress, ribevents.EligibilityStateProvider{
-		Lookup: r.routeValidationState,
-		Check:  r.validationStateReady,
-	})
+	if err := refuseForeignInstance(caller, args[0]); err != nil {
+		return statusError, "", fmt.Errorf("%s: %w", eligibilityCommand, err)
+	}
+	lookups := r.validationLookups()
+	stateCheck := lookups.StateCheck
+	if caller != "" {
+		// Another instance that is stopped or does not validate is not the
+		// caller's to know, and does not change this answer.
+		stateCheck = r.validationStateReady
+	}
+	answer, err := ribevents.AnswerEligibility(args[0],
+		func(route ribevents.ValidationRoute, msgID uint64) bool {
+			return lookups.Eligible(r.inCommandInstance(route), msgID)
+		},
+		func(route ribevents.ValidationRoute) bool {
+			return lookups.Present(r.inCommandInstance(route))
+		},
+		func(route ribevents.ValidationRoute, minimum uint64) (bool, error) {
+			return lookups.Progress(r.inCommandInstance(route), minimum)
+		},
+		ribevents.EligibilityStateProvider{
+			Lookup: func(route ribevents.ValidationRoute, msgID uint64) (ribevents.RouteValidationState, error) {
+				return lookups.State(r.inCommandInstance(route), msgID)
+			},
+			Check: stateCheck,
+		})
 	if err != nil {
 		return statusError, "", fmt.Errorf("%s: %w", eligibilityCommand, err)
 	}
@@ -605,8 +697,22 @@ func (r *AdjRIBInManager) emitValidationGateEvent(state ribevents.ValidationGate
 	return nil
 }
 
-// announcedGateCommand announces the state an enable-validation or
-// disable-validation command left, once the command returned and so released
+// validationGateState is the gate a reader is told: enabled while a store of any
+// network instance validates. A reader holds one gate for its whole process, so
+// the state of one instance would switch the check off for the others. The
+// caller MUST hold the gateMu of the host until the emission of this state
+// ended. A manager without a host exists only in tests and answers for itself.
+func (r *AdjRIBInManager) validationGateState() ribevents.ValidationGateState {
+	if r.host != nil {
+		return ribevents.ValidationGateState{Enabled: r.host.validationEnabledAnywhere(), Command: eligibilityCommand}
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return ribevents.ValidationGateState{Enabled: r.validationEnabled, Command: eligibilityCommand}
+}
+
+// announcedGateCommand announces the gate after an enable-validation or
+// disable-validation command, once the command returned and so released
 // the store lock. A command that failed announces nothing. An announcement
 // that fails fails the command: the caller (bgp-rpki) then reports that
 // validation is not in force, where a silent success would leave a process
@@ -614,6 +720,10 @@ func (r *AdjRIBInManager) emitValidationGateEvent(state ribevents.ValidationGate
 func (r *AdjRIBInManager) announcedGateCommand(status string, data any, err error) (string, any, error) {
 	if err != nil {
 		return status, data, err
+	}
+	if r.host != nil {
+		r.host.gateMu.Lock()
+		defer r.host.gateMu.Unlock()
 	}
 	if err := r.admitMutation(true); err != nil {
 		return statusError, "", err
@@ -623,9 +733,7 @@ func (r *AdjRIBInManager) announcedGateCommand(status string, data any, err erro
 	if r.announceGate == nil {
 		return status, data, nil
 	}
-	r.mu.RLock()
-	state := ribevents.ValidationGateState{Enabled: r.validationEnabled, Command: eligibilityCommand}
-	r.mu.RUnlock()
+	state := r.validationGateState()
 	if announceErr := r.announceGate(state); announceErr != nil {
 		r.recordGateFailure(gateFailureValidationAnnounce, gateNameValidation, "BGP readers", announceErr)
 		logger().Error("bgp-adj-rib-in: validation-gate not announced: readers in other processes may not enforce validation",
@@ -633,7 +741,27 @@ func (r *AdjRIBInManager) announcedGateCommand(status string, data any, err erro
 		return statusError, "", announceErr
 	}
 	r.clearGateFailure(gateFailureValidationAnnounce)
+	if r.host != nil {
+		if !state.Enabled {
+			r.host.tellOthersGateOff(r, state)
+		}
+	}
 	return status, data, nil
+}
+
+// tellGate announces state in the instance of this store and keeps a failure as
+// a doctor finding. The caller MUST hold the gateMu of the host.
+func (r *AdjRIBInManager) tellGate(state ribevents.ValidationGateState) error {
+	// refuse-by-default: guards tellOthersGateOff -- a nil announcer is a test manager with no engine, and no other process exists to tell
+	if r.announceGate == nil {
+		return nil
+	}
+	if err := r.announceGate(state); err != nil {
+		r.recordGateFailure(gateFailureValidationAnnounce, gateNameValidation, "BGP readers", err)
+		return err
+	}
+	r.clearGateFailure(gateFailureValidationAnnounce)
+	return nil
 }
 
 // removeInstalled also invalidates a replaced path before its replacement has

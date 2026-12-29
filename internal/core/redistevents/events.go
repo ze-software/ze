@@ -242,6 +242,26 @@ type RouteChangeBatch struct {
 	Community []uint32
 }
 
+// mainTable is networkinstance.DefaultTableID. This package is a leaf and does
+// not import it.
+const mainTable = 254
+
+// EventNetworkInstance implements events.InstancePayload. An entry names its
+// table and no instance, so a batch with a route outside the main table is for
+// no endpoint that is pinned to an instance.
+func (b *RouteChangeBatch) EventNetworkInstance() (instance string, confined bool) {
+	if b == nil {
+		return "", true
+	}
+	for i := range b.Entries {
+		table := b.Entries[i].Table
+		if table != 0 && table != mainTable {
+			return "", false
+		}
+	}
+	return "", true
+}
+
 // IsReplay reports whether this batch answers a replay request (nonzero
 // ReplayID) rather than carrying a normal incremental change. Derived from the
 // shared replay.IsReplay predicate over ReplayID, so there is no second source

@@ -22,6 +22,9 @@ const (
 	// instancePrePolicyConfigRoot is the `bgp pre-policy-rib` block of a
 	// network instance, as a declared root.
 	instancePrePolicyConfigRoot = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + prePolicyConfigRoot
+	// instanceRootBGP is the `bgp` block of a network instance, as a read root.
+	// Its removal ends the receive store of the instance.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/bgp"
 	// instancePlugin owns the list of network instances. It carries the need
 	// that loads bgp-adj-rib-in when only an instance configures pre-policy-rib.
 	instancePlugin = "network-instance"
@@ -67,7 +70,7 @@ func init() {
 		Description:             "Adj-RIB-In storage (raw hex replay)",
 		YANG:                    yang.ZeBGPAdjRibInConf,
 		ConfigRoots:             []string{prePolicyConfigRoot, instancePrePolicyConfigRoot},
-		ConfigReads:             []string{policy.RootName},
+		ConfigReads:             []string{policy.RootName, instanceRootBGP},
 		InProcessConfigVerifier: verifyPrePolicyConfig,
 		RFCs:                    []string{"4271"},
 		RunEngine:               runAdjRIBInPlugin,
@@ -95,7 +98,7 @@ func init() {
 	}
 	requireRegistered(registry.Register(reg))
 	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
-		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, "bgp", "pre-policy-rib"},
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, protocolNameBGP, "pre-policy-rib"},
 		Value:     registry.AnyValue,
 		Providers: []string{adjRIBInPluginName},
 	}); err != nil {

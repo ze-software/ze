@@ -78,36 +78,50 @@ func networkInstanceFromBusPath(path string) string {
 	return normalizePeerInstance(vrf)
 }
 
+// endpointPin answers the network instance the operator pinned proc to, in the
+// form of the runtime keys ("" for the default instance), and whether there is a
+// pin. A reader MUST take "no pin" from pinned and never from an empty instance:
+// a pin to `default` holds like any other. Allocates nothing.
+func endpointPin(proc *process.Process) (instance string, pinned bool) {
+	if proc == nil {
+		return "", false
+	}
+	pin := proc.NetworkInstance()
+	if pin == "" {
+		return "", false
+	}
+	return normalizePeerInstance(pin), true
+}
+
 // enforceEndpointNetworkInstance validates and resolves the effective
 // network-instance for an inbound plugin-to-engine RPC or DirectBridge call
 // from proc, honoring Pillar 3 and Owner Decision C-2=(a):
 //   - Unpinned endpoint (proc == nil or proc.NetworkInstance() == ""): validates
 //     and normalizes wireInstance ("" or "default" -> "", named VRF -> named VRF).
-//   - VRF-pinned endpoint (proc.NetworkInstance() == "<vrf>"):
-//   - absent ("") -> stamped with "<vrf>"
-//   - explicit matching "<vrf>" -> accepted as "<vrf>"
-//   - any other instance (including explicit "default" or another VRF) ->
+//   - Pinned endpoint (proc.NetworkInstance() is a name, "default" included):
+//   - absent ("") -> stamped with the pin
+//   - the pin itself -> accepted
+//   - any other instance (including explicit "default" on a pin to a VRF) ->
 //     refused fail-closed with an *opererr.Error and doctor-plugin-request-refused.
+//
+// The answer is normalized, so a pin to "default" answers "".
 //
 // Allocates nothing on accepted calls (unpinned or pinned).
 func enforceEndpointNetworkInstance(proc *process.Process, wireInstance string) (string, error) {
-	pinned := ""
-	if proc != nil {
-		pinned = normalizePeerInstance(proc.NetworkInstance())
-	}
-	if pinned == "" {
+	pin, pinned := endpointPin(proc)
+	if !pinned {
 		return rpc.NormalizeWireNetworkInstance(wireInstance)
 	}
 	if wireInstance == "" {
-		return pinned, nil
+		return pin, nil
+	}
+	if normalizePeerInstance(wireInstance) == pin {
+		return pin, nil
 	}
 	if err := rpc.ValidateNetworkInstance(wireInstance); err != nil {
 		return "", err
 	}
-	if wireInstance == pinned {
-		return pinned, nil
-	}
-	return "", refusePinnedNetworkInstanceMismatch(proc, pinned, wireInstance)
+	return "", refusePinnedNetworkInstanceMismatch(proc, proc.NetworkInstance(), wireInstance)
 }
 
 // enforceEndpointNetworkInstanceJSON enforces VRF pinning for a framed JSON RPC
@@ -123,11 +137,7 @@ func enforceEndpointNetworkInstanceJSON(proc *process.Process, raw json.RawMessa
 // enforceEndpointNetworkInstanceJSONField is enforceEndpointNetworkInstanceJSON
 // for a named JSON key (e.g. "network-instance" or "source-network-instance").
 func enforceEndpointNetworkInstanceJSONField(proc *process.Process, raw json.RawMessage, key, decodedInstance string) (string, error) {
-	if proc == nil {
-		return enforceEndpointNetworkInstance(nil, decodedInstance)
-	}
-	pinned := normalizePeerInstance(proc.NetworkInstance())
-	if pinned == "" {
+	if _, pinned := endpointPin(proc); !pinned {
 		return rpc.NormalizeWireNetworkInstance(decodedInstance)
 	}
 	if decodedInstance == "" && len(raw) > 0 {
@@ -186,7 +196,7 @@ func enforceDeclareCapabilitiesNetworkInstance(proc *process.Process, raw json.R
 		return nil
 	}
 	var rawElems []json.RawMessage
-	if proc != nil && normalizePeerInstance(proc.NetworkInstance()) != "" && len(raw) > 0 {
+	if _, pinned := endpointPin(proc); pinned && len(raw) > 0 {
 		var err error
 		rawElems, err = rawJSONArrayElements(raw, wireKeyCapabilities)
 		if err != nil {
@@ -216,7 +226,7 @@ func enforceRelayStoredRoutesNetworkInstance(proc *process.Process, raw json.Raw
 	}
 	input.NetworkInstance = resolved
 	var rawElems []json.RawMessage
-	if proc != nil && normalizePeerInstance(proc.NetworkInstance()) != "" && len(raw) > 0 {
+	if _, pinned := endpointPin(proc); pinned && len(raw) > 0 {
 		rawElems, err = rawJSONArrayElements(raw, wireKeyRoutes)
 		if err != nil {
 			return err
@@ -262,7 +272,7 @@ func enforceSelectRoutesNetworkInstance(proc *process.Process, raw json.RawMessa
 	}
 	input.NetworkInstance = resolved
 	var rawElems []json.RawMessage
-	if proc != nil && normalizePeerInstance(proc.NetworkInstance()) != "" && len(raw) > 0 {
+	if _, pinned := endpointPin(proc); pinned && len(raw) > 0 {
 		rawElems, err = rawJSONArrayElements(raw, wireKeyRoutes)
 		if err != nil {
 			return err
@@ -292,7 +302,7 @@ func enforceSelectRoutesNetworkInstance(proc *process.Process, raw json.RawMessa
 // validation decision in input.
 func enforceBatchValidateNetworkInstance(proc *process.Process, raw json.RawMessage, input *rpc.BatchValidateInput) error {
 	var rawElems []json.RawMessage
-	if proc != nil && normalizePeerInstance(proc.NetworkInstance()) != "" && len(raw) > 0 {
+	if _, pinned := endpointPin(proc); pinned && len(raw) > 0 {
 		var err error
 		rawElems, err = rawJSONArrayElements(raw, wireKeyDecisions)
 		if err != nil {
@@ -347,6 +357,9 @@ func refusePinnedNetworkInstanceMismatch(proc *process.Process, pinned, requeste
 // for the named network instance pinned. It checks the live command registry
 // first and falls back to the reactor's current config tree when available.
 func resolvePinnedInstanceTable(s *Server, pinned string) (uint32, bool) {
+	if pinned == networkinstance.DefaultName {
+		return networkinstance.DefaultTableID, true
+	}
 	known := command.NetworkInstances()
 	for i := range known {
 		if known[i].Name == pinned && known[i].TableID != 0 {
@@ -366,19 +379,17 @@ func resolvePinnedInstanceTable(s *Server, pinned string) (uint32, bool) {
 }
 
 // enforcePinnedEndpointTableID enforces AC-51 for table-scoped RPCs
-// (inject-wire-route and route-metrics): when proc is an external endpoint
-// pinned to a named network instance <vrf>, tableID MUST match <vrf>'s
-// configured routing table. Targeting any other table (such as 254) or an
-// unresolvable instance is refused fail-closed naming the endpoint, instance,
-// and both table IDs. Unpinned/shared plugins return nil.
+// (inject-wire-route, route-metrics, route-install and route-remove): when proc
+// is an external endpoint pinned to a network instance, tableID MUST be the
+// routing table of that instance, 254 for `default`. Targeting any other table
+// or an unresolvable instance is refused fail-closed naming the endpoint,
+// instance, and both table IDs. Unpinned/shared plugins return nil.
 func enforcePinnedEndpointTableID(s *Server, proc *process.Process, tableID uint32) error {
-	if proc == nil {
+	// refuse-by-default: guards checkPinnedRouteTables -- an endpoint the operator did not pin may name the table of every instance
+	if _, held := endpointPin(proc); !held {
 		return nil
 	}
-	pinned := normalizePeerInstance(proc.NetworkInstance())
-	if pinned == "" {
-		return nil
-	}
+	pinned := proc.NetworkInstance()
 	name := proc.Name()
 	if name == "" {
 		name = unknownPluginName

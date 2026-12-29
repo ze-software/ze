@@ -1227,6 +1227,14 @@ func (rp *rPKIPlugin) drainAndDispatch(batch []validationRequest) {
 
 // dispatchBatch sends a batch of validation decisions to adj-rib-in
 // via the typed BatchValidate path (no string serialization for internal plugins).
+// The batch can mix network instances: the engine sends one command for each.
+//
+// The counts of the answer are not read. The store counts a verdict it ignored
+// as accepted or rejected, and it cannot say why it ignored one: a source whose
+// session ended is, to the store, a source it never had. Peers go down with
+// verdicts in flight, so a report here would be a false alarm on normal churn. A
+// new route whose verdict was lost is logged when its wait ends
+// (doctor-bgp-validation-timeout).
 func (rp *rPKIPlugin) dispatchBatch(batch []validationRequest) {
 	if rp.validationDispatchHook != nil {
 		rp.validationDispatchHook()
@@ -1262,10 +1270,10 @@ func (rp *rPKIPlugin) dispatchBatch(batch []validationRequest) {
 	_, err := rp.plugin.BatchValidate(ctx, decisions)
 	if err != nil {
 		var tb textbuf.Buffer
-		tb.Str("rpki: batch validation command failed for ").Int(int64(len(batch))).
+		tb.Str("rpki: the receive store did not confirm every verdict of a batch of ").Int(int64(len(batch))).
 			Str(" route(s) (").Err(err).Str("); the BGP engine misses validation state")
 		reportErr := rp.raiseVerdictUndelivered("batch-validate", tb.String())
-		logger().Warn("rpki: batch validation command failed",
+		logger().Warn("rpki: batch validation not confirmed for every route",
 			"code", codeDoctorRPKIVerdictUndelivered,
 			"count", len(batch), "error", err,
 			issuequeue.Outcome(reportErr))

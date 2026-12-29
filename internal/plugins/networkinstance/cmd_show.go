@@ -81,6 +81,31 @@ type instanceView struct {
 	// kernel reads the links of the kernel. It MUST be set when instances holds a
 	// named instance, and nothing calls it otherwise.
 	kernel kernelReader
+	// only is the one instance the command runs in, and "" for all of them. The
+	// answer and each refusal then say nothing of another instance.
+	only string
+}
+
+// in answers v for a command that runs in the network instance named name, and v
+// itself for "".
+func (v instanceView) in(name string) instanceView {
+	v.only = name
+	return v
+}
+
+// heldInstances answers the instances of held that a command running in the
+// instance named only can speak of: that one alone, and all of them for "".
+func heldInstances(held []ni.Instance, only string) ([]ni.Instance, error) {
+	if only == "" {
+		return held, nil
+	}
+	at := slices.IndexFunc(held, func(instance ni.Instance) bool { return instance.Name == only })
+	if at < 0 {
+		var problem textbuf.Buffer
+		problem.Str(cmdShowNetworkInstance).Str(": no network instance is named ").Quoted(only)
+		return nil, opererr.New(problem.String(), "the running configuration has no instance of that name", "ze show doctor")
+	}
+	return held[at : at+1], nil
 }
 
 // newInstanceView reads the interfaces of root, the config that declares
@@ -108,7 +133,9 @@ func newInstanceView(instances *ni.Registry, root map[string]any) (instanceView,
 // and sdk.Registration share it, so the two declarations stay equal.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{{
-		Name:            cmdShowNetworkInstance,
+		Name: cmdShowNetworkInstance,
+		// In one instance, the answer is the row of that instance alone.
+		Instance:        true,
 		Shape:           rpc.AnswerTypeTable,
 		Columns:         []string{colName, colTableID, colState, colInterfaces},
 		DefaultSelector: limitKeyName,
@@ -192,7 +219,7 @@ func showWithoutPlugin(ctx *plugindispatch.CommandContext, pipe []sdk.PipeOperat
 	const unavailable = cmdShowNetworkInstance + ": the interfaces of the router could not be read"
 	lifecycle := ctx.Reactor()
 	if lifecycle == nil {
-		return instanceView{}.rows(pipe)
+		return instanceView{}.in(ctx.Instance).rows(pipe)
 	}
 	tree := lifecycle.GetConfigTree()
 	if tree == nil {
@@ -200,6 +227,11 @@ func showWithoutPlugin(ctx *plugindispatch.CommandContext, pipe []sdk.PipeOperat
 	}
 	running := config.ActiveConfigMap(tree)
 	if use := namedInstanceInUse(running); use.InUse {
+		if ctx.Instance != "" {
+			// The path in the config can name another instance.
+			return nil, opererr.New("plugin "+pluginName+" is not running, so the instance cannot be shown",
+				"only the plugin can answer for a network instance", "ze show doctor")
+		}
 		return nil, opererr.New("plugin "+pluginName+" is not running, so the instances cannot be shown",
 			"the running config has "+use.ConfigPath+", and only the plugin can answer for a named instance", "ze show doctor")
 	}
@@ -207,7 +239,7 @@ func showWithoutPlugin(ctx *plugindispatch.CommandContext, pipe []sdk.PipeOperat
 	if err != nil {
 		return nil, err
 	}
-	return view.rows(pipe)
+	return view.in(ctx.Instance).rows(pipe)
 }
 
 // handleCommand answers a command the engine sent to the running plugin.
@@ -238,7 +270,11 @@ func (v instanceView) rows(pipe []sdk.PipeOperation) ([]showNetworkInstanceRow, 
 	if err != nil {
 		return nil, err
 	}
-	instances := v.instances.Instances()
+	instances, err := heldInstances(v.instances.Instances(), v.only)
+	if err != nil {
+		return nil, err
+	}
+	filter.only = v.only
 	if err := refuseUnknownInstance(instances, filter); err != nil {
 		return nil, err
 	}
@@ -315,7 +351,7 @@ func showOnVPP(ctx *plugindispatch.CommandContext, pipe []sdk.PipeOperation) ([]
 	const unavailable = cmdShowNetworkInstance + ": the interfaces of the router could not be read"
 	lifecycle := ctx.Reactor()
 	if lifecycle == nil {
-		return rowsOnVPP(nil, nil, nil, pipe, nil)
+		return rowsOnVPP(nil, nil, nil, pipe, nil, ctx.Instance)
 	}
 	tree := lifecycle.GetConfigTree()
 	if tree == nil {
@@ -335,15 +371,21 @@ func showOnVPP(ctx *plugindispatch.CommandContext, pipe []sdk.PipeOperation) ([]
 	if b := iface.GetBackend(); b != nil {
 		tb, _ = b.(iface.TableInstanceBackend)
 	}
-	return rowsOnVPP(instances, running, kinds, pipe, tb)
+	return rowsOnVPP(instances, running, kinds, pipe, tb, ctx.Instance)
 }
 
-func rowsOnVPP(instances *ni.Registry, root map[string]any, kinds []string, pipe []sdk.PipeOperation, tb iface.TableInstanceBackend) ([]showNetworkInstanceRow, error) {
+// rowsOnVPP answers the rows from the tables VPP holds, for the instance named
+// only, or for every instance when only is "".
+func rowsOnVPP(instances *ni.Registry, root map[string]any, kinds []string, pipe []sdk.PipeOperation, tb iface.TableInstanceBackend, only string) ([]showNetworkInstanceRow, error) {
 	filter, err := parseShowFilter(pipe)
 	if err != nil {
 		return nil, err
 	}
-	all := instances.Instances()
+	all, err := heldInstances(instances.Instances(), only)
+	if err != nil {
+		return nil, err
+	}
+	filter.only = only
 	if err := refuseUnknownInstance(all, filter); err != nil {
 		return nil, err
 	}
@@ -420,14 +462,19 @@ func rowsOnVPP(instances *ni.Registry, root map[string]any, kinds []string, pipe
 }
 
 // showFilter holds the `| limit` values of one command. byTable says a table
-// was given, because table 0 is a value an operator can type.
+// was given, because table 0 is a value an operator can type. only is the
+// instance the command runs in, which no `| limit` value widens.
 type showFilter struct {
+	only    string
 	name    string
 	table   uint32
 	byTable bool
 }
 
 func (f showFilter) admits(instance *ni.Instance) bool {
+	if f.only != "" && instance.Name != f.only {
+		return false
+	}
 	if f.name != "" && instance.Name != f.name {
 		return false
 	}

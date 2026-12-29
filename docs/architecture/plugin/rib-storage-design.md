@@ -37,7 +37,11 @@ absent = `default`): `BestChangeBatch`, `ReplayPage`, `ReplaySource`,
 `ValidationRoute` (updating `validationRouteJSON`, `JSONSizeBound` for a
 15-byte max label, and refusing >15-byte labels on marshal/unmarshal),
 `RecoveryRequest` (`AppendRecoveryArgs`/`ParseRecoveryArgs`), `FlowSpecChange`,
-`SelectionDeferredEvent`, and `SelectionCompleteEvent`. Selection deferral
+`SelectionDeferredEvent`, and `SelectionCompleteEvent`. The payloads that are events
+also state it through `events.InstancePayload`, which keeps an event from an endpoint
+pinned to another instance, for a `bgp-rib` inside the daemon and a forked one alike
+(`docs/architecture/api/process-protocol.md`, "VRF-pinned external endpoints").
+Selection deferral
 tracking is keyed per network instance (`NoteSelectionDeferredInInstance`,
 `ClearSelectionDeferredInInstance`, `ActiveSelectionDeferralInInstance`).
 
@@ -64,6 +68,7 @@ section tears down only that instance's `RIBManager` (withdrawing its installed
 Loc-RIB/forked routes and deleting its gauges) while leaving `default` and all
 other VRFs untouched.
 <!-- source: internal/core/bgp/ribevents/ribevents.go -- BestChangeBatch, NoteSelectionDeferredInInstance, ClearSelectionDeferredInInstance, ActiveSelectionDeferralInInstance -->
+<!-- source: internal/core/bgp/ribevents/payload_instance.go -- EventNetworkInstance -->
 <!-- source: internal/core/bgp/ribevents/replay.go -- ReplayPage -->
 <!-- source: internal/core/bgp/ribevents/replay_sources.go -- ReplaySource -->
 <!-- source: internal/core/bgp/ribevents/validation.go -- ValidationRoute, validationRouteJSON, JSONSizeBound -->
@@ -2224,11 +2229,15 @@ validation's ordinary rejection, which removes the stored route. A retained path
 does not enter the timeout queue and cannot become eligible through fail-open.
 It becomes usable when a later decision accepts the same received generation.
 
-The engine routes each complete RPKI validation batch to the actual process
+The engine routes an RPKI validation batch to the actual process
 registered for `request bgp adj-rib-in batch-validate`, on socket and direct SDK
-rails. It preserves all nine fields per decision and fails the whole request
-if that registered owner is missing or refuses it; a process-local manager
-cannot substitute for a forked receive store.
+rails, with one command for each network instance the batch names, because each
+instance has its own store. It preserves all nine fields per decision. It fails
+the request if that registered owner is missing, or if a store refuses its
+command, and then names the instances that are not confirmed
+(`process-protocol.md`). A process-local manager cannot substitute for a forked
+receive store.
+<!-- source: internal/component/plugin/server/dispatch_batch_validate.go -- dispatchBatchValidation -->
 
 An empty validation batch still enters the receive store's normal mutation
 admission. It refuses a removed, stopped or terminally failed owner, and must
@@ -2411,7 +2420,24 @@ receive store runs in, and only when that is the daemon. Every
 `enable-validation` and `disable-validation` therefore also announces the
 gate's state as `bgp-rib/validation-gate`
 (`{"enabled": true, "command": "request bgp adj-rib-in eligibility"}`), through
-`emit-event` on both transports. The announcement names the command the store
+`emit-event` on both transports. A process has one gate for all network
+instances, so `enabled` is true while the store of any instance validates. The
+announcements of all instances have one order, and a later one never carries an
+older state (`adjRIBHost.gateMu`). An announcement goes out in the instance of the
+command, except that the end of validation is announced in every instance: an
+endpoint pinned to an instance that stopped validating earlier was told then that
+the gate stays enabled.
+
+A commit that removes the `bgp` block of a network instance also removes the
+store of that instance, once the commit is final (`dropRemovedInstances`). When no
+other store validates, the end of validation is announced then. An instance that is
+added again gets a new, empty store. The plugin reads the root
+`network/instance/*/bgp` for this alone, and does not own it.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/host.go -- dropRemovedInstances, tellOthersGateOff -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_config.go -- instanceRunsBGP -->
+<!-- test: internal/component/bgp/plugins/adj_rib_in/instance_removal_test.go TestRemovedInstanceDoesNotKeepTheGate, TestInstanceAddedAgainStartsClean, TestRolledBackRemovalKeepsTheStore -->
+
+The announcement names the command the store
 serves for eligibility queries, so no reader names the plugin that owns the
 gate. A process that receives it and holds no lookup of its own (the daemon
 while `bgp-adj-rib-in` runs forked, or a forked `bgp-rib`) asks the store
@@ -2419,7 +2445,18 @@ through that command: one argument, the JSON `ribevents.EligibilityRequest`
 (`{"queries": [{"route": <route>, "msg-id": <id>, "present": <bool>}]}`),
 answered by `{"answers": [<bool>, ...]}` in query order, at most
 `ribevents.EligibilityBatchMax` (1024) queries per command and
-`ribevents.GateLookupTimeout` (5 s) per answer. The reactor's forward path
+`ribevents.GateLookupTimeout` (5 s) per answer. Each `<route>` may carry
+`network-instance`, and the store of that instance answers it, by the same
+lookups the daemon registers when the store runs in it. One command may mix
+instances. The engine runs the command in no instance, so a route in a VRF has
+to name its own. A route that names none is answered by the instance the
+command runs in, which is how `bgp-rr` and `bgp-rs` ask inside a VRF. A command
+whose caller names an instance is refused whole when one of its queries names
+another (`refuseForeignInstance`), so a pinned endpoint cannot read the verdicts of
+another instance. `default` is such a name, for the caller and in a query: only a
+request that runs in no instance, as the engine's, may mix them. A route
+in an instance the store does not hold is ineligible and not present. The
+reactor's forward path
 batches its questions per NLRI section, at most 256 prefixes a command
 (`eligibilityBatch`), rather than asking per prefix. `bgp-rib` asks the same
 way: one command for each selection's candidate paths
@@ -2459,7 +2496,8 @@ answer, a count mismatch, unexpected `answers`, an unknown state word, or any
 `unavailable` entry returns a nil slice and a `*ribevents.ValidationStateError`
 on the first chunk that fails. Empty state batches fail closed identically on
 both sides of the process boundary: in-process providers run `StateCheck`
-(`validationStateReady`) before returning, and remote callers still dispatch
+(`validationStateReady`, which a stopped store of any network instance fails,
+and disabled validation only when no instance validates) before returning, and remote callers still dispatch
 `EligibilityRequest{State: true}` under `GateLookupTimeout`, where
 `AnswerEligibility` runs the owner's `EligibilityStateProvider.Check` before
 any query loop so a disabled, stopped, failing, or silent receive store refuses
@@ -2508,6 +2546,12 @@ the rules it keeps (`flowSpecRuleBatch`, `ribevents.FlowSpecRedirectRefusedBatch
 replay withdraws), redirect refused, no routes replayed. Every reader
 registers a dispatch: `bgp-rr`, `bgp-rs` and `bgp-adj-rib-in` through
 `dispatch-command-args`, the daemon through its command dispatcher.
+
+Ze runs FlowSpec only in the default instance, so the command refuses a caller
+that runs in a VRF, and the whole request when a query names a VRF
+(`refuseFlowSpecInstance`).
+<!-- source: internal/component/bgp/plugins/rib/rib_flowspec_gate.go -- refuseFlowSpecInstance -->
+<!-- test: internal/component/bgp/plugins/rib/rib_flowspec_gate_instance_test.go TestFlowSpecGateRefusesQueryNamingVRF -->
 
 A subscription delivers future events only, so a reader whose subscription
 went live after an owner announced would never learn the gate. A reader
@@ -3630,7 +3674,10 @@ copy is still current.
 `PeerRIB` provides aggregate methods: `MarkAllStale`, `PurgeFamilyStale`, `PurgeAllStale`, `StaleCount`.
 
 **RIB commands:** `request bgp rib mark-stale <peer> <restart-time> [<level> [<family>]]` and
-`request bgp rib purge-stale <peer> [<family>]`.
+`request bgp rib purge-stale <peer> [<family> [<level>]]`. The level is the lowest
+one the purge removes, 1 when absent. The engine names 2 when only the Long-Lived
+Graceful Restart period of the family is over, so routes in the Restart Time stay.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- purgeStaleCommand -->
 The operator commands above address every owner at the address. The GR plugin
 uses `request bgp rib source mark-stale` to name one connection. Level 1 marks a
 route stale. Level 2 lowers its preference during Long-Lived Graceful Restart.
@@ -3658,16 +3705,18 @@ path.
 <!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- attachSentSourceCommunityLocked -->
 <!-- test: internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go TestAttachCommunityDepreferencesOnlyLLGRStale -->
 
-The source forms of `mark-stale` and `attach-community` also reach the pending
+Both forms of `mark-stale` and `attach-community` also reach the pending
 desired store: a route export policy withdrew from a neighbor takes the level
 and the community its sent copies take, on the export input its restore sends.
-They match the exact owner and connection, as for a sent copy, and skip a fresh
+The source forms match the exact owner and connection. The operator forms match
+every connection of each owner at the address. Attaching skips a fresh
 entry. An entry that cannot take the community keeps its input and level and is
 counted with the sent copies in the refusal. A restore that needs `renew` takes
 the route from the exporting process, whose copy lacks the community, so the
 reactor gives the export chain the requested stale level and `llgr-egress` adds
 LLGR_STALE.
-<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- eachPendingSourceLocked, markPendingSourceStaleLocked, attachPendingSourceCommunityLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- eachPendingOwnerLocked, eachPendingSourceLocked, markPendingSourceStaleLocked, attachPendingSourceCommunityLocked, markPendingOwnerStaleLocked, attachPendingOwnerCommunityLocked -->
+<!-- test: internal/component/bgp/plugins/rib/rfc9494_pending_desired_operator_test.go TestOperatorMarkReachesPolicyWithheldRoute -->
 <!-- source: internal/component/bgp/reactor/replay_transition.go -- handleReplayRenew -->
 <!-- test: internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale -->
 <!-- test: internal/component/bgp/reactor/replay_renew_stale_level_test.go TestReplayRenewCarriesStaleLevel -->

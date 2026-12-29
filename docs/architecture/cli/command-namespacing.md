@@ -216,7 +216,10 @@ When an operator runs any of those commands in a named instance, every printed
 fix hint includes `network instance <name>`, and `update` commands write strictly
 under `network instance <name> bgp`.
 `show network instance red`, with no word after the name, stays the command
-that shows one instance.
+that shows one instance. `show network instance` declares the form too: run in one
+instance, as it is for an endpoint pinned to it, it answers the row of that instance
+alone.
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- commandDecls, heldInstances -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/instance.go -- instanceCommand, bgpConfigPath -->
 <!-- source: internal/plugins/ospf/register.go -- commandDecls -->

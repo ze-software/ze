@@ -138,6 +138,14 @@ type BestChangeBatch struct {
 	Changes  []BestChangeEntry `json:"changes"`
 }
 
+// EventNetworkInstance implements events.InstancePayload. A batch holds the
+// changes of every route table in the one order a FIB writer can apply, because
+// a route of one table can resolve in another. So it belongs to no single
+// instance, and an endpoint pinned to one does not receive it.
+func (*BestChangeBatch) EventNetworkInstance() (instance string, confined bool) {
+	return "", false
+}
+
 // IsReplay reports whether this batch is a full-table replay (nonzero token)
 // rather than an incremental change, via the shared replay predicate.
 func (b *BestChangeBatch) IsReplay() bool { return replay.IsReplay(b.ReplayID) }

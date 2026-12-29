@@ -20,6 +20,10 @@ const gateEventTimeout = 5 * time.Second
 // forked store, or a store beside a forked RIB, replays FlowSpec rules rather
 // than none. gate-query asks this store to announce its validation gate again,
 // for a reader whose subscription went live after bgp-rpki enabled it.
+//
+// The host asks every instance, because a reader pinned to one receives only
+// the events of that instance. Each announces the state of the whole process
+// (validationGateState).
 func (r *AdjRIBInManager) handleGateEvent(text string) bool {
 	matched, err := ribevents.ApplyFlowSpecGate(text)
 	if err != nil {
@@ -36,6 +40,11 @@ func (r *AdjRIBInManager) handleGateEvent(text string) bool {
 	if !ribevents.IsGateQuery(text) {
 		return false
 	}
+	if r.host != nil {
+		r.host.gateMu.Lock()
+		defer r.host.gateMu.Unlock()
+	}
+	// refuse-by-default: guards announcedGateCommand -- a store that is stopped announces nothing: its readers keep the gate they have, and every route of it is refused
 	if err := r.admitMutation(false); err != nil {
 		return true
 	}
@@ -44,10 +53,8 @@ func (r *AdjRIBInManager) handleGateEvent(text string) bool {
 	if r.announceGate == nil {
 		return true
 	}
-	r.mu.RLock()
-	current := ribevents.ValidationGateState{Enabled: r.validationEnabled, Command: eligibilityCommand}
-	r.mu.RUnlock()
-	if err := r.announceGate(current); err != nil {
+	// refuse-by-default: guards runtimeDoctorCheck -- the failure is logged and kept as a doctor finding; the event itself was a gate-query, which is all the answer says
+	if err := r.announceGate(r.validationGateState()); err != nil {
 		r.recordGateFailure(gateFailureValidationAnnounce, gateNameValidation, "late-subscribing BGP readers", err)
 		logger().Error("bgp-adj-rib-in: validation-gate not announced again: a reader that subscribed late may select unvalidated routes",
 			"code", codeDoctorBGPRIBGateUnannounced, "fix", fixShowDoctor, "error", err)

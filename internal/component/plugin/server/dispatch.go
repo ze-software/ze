@@ -428,12 +428,20 @@ func (s *Server) deliverEventWithContextInInstance(ctx context.Context, emitter 
 	return s.deliverEventCapturedInInstance(ctx, emitter, networkInstance, namespace, eventType, direction, peerAddress, payload, nil)
 }
 
-func filterProcsForInstance(procs []*process.Process, normInstance string) []*process.Process {
+// filterProcsForInstance keeps the processes that may receive an event of
+// normInstance. An event that is not confined to one instance is for the
+// processes with no pin alone. It filters procs in place.
+func filterProcsForInstance(procs []*process.Process, normInstance string, confined bool) []*process.Process {
 	if len(procs) == 0 {
 		return procs
 	}
 	kept := procs[:0]
 	for _, proc := range procs {
+		if !confined {
+			if _, pinned := endpointPin(proc); pinned {
+				continue
+			}
+		}
 		if procPermittedForInstance(proc, normInstance) {
 			kept = append(kept, proc)
 		}
@@ -444,7 +452,8 @@ func filterProcsForInstance(procs []*process.Process, normInstance string) []*pr
 // deliverEventCapturedInInstance is the same delivery producer scoped to
 // networkInstance. Applied emission captures its exact process/connection and
 // one buffered application result per receiver; ordinary emission keeps the
-// original queue-only behavior.
+// original queue-only behavior. An event of the engine (nil emitter) that names
+// no instance takes the one its payload states (events.InstancePayload).
 func (s *Server) deliverEventCapturedInInstance(ctx context.Context, emitter *process.Process, networkInstance, namespace, eventType, direction, peerAddress string, payload any, capture *eventEmissionCapture) (int, error) {
 	if namespace == "" || eventType == "" {
 		return 0, &rpc.RPCCallError{Message: "emit-event requires namespace and event-type"}
@@ -516,6 +525,16 @@ func (s *Server) deliverEventCapturedInInstance(ctx context.Context, emitter *pr
 		}
 	}
 
+	// An emission scoped to a named instance is judged by that name alone.
+	confined := true
+	if normInstance == "" {
+		var stated string
+		stated, confined = events.PayloadNetworkInstance(enginePayload)
+		if emitter == nil {
+			normInstance = normalizePeerInstance(stated)
+		}
+	}
+
 	if s.eventRing != nil {
 		source := stampedSender
 		if source == "" {
@@ -561,7 +580,7 @@ func (s *Server) deliverEventCapturedInInstance(ctx context.Context, emitter *pr
 	// event has no peer" must never be the same answer (ai/rules/evidence.md).
 	var procs []*process.Process
 	if peerAddress == "" {
-		procs = filterProcsForInstance(s.subscriptions.getMatching(nsID, etID, dirID, "", ""), normInstance)
+		procs = filterProcsForInstance(s.subscriptions.getMatching(nsID, etID, dirID, "", ""), normInstance, confined)
 		if capture != nil && slices.Contains(procs, emitter) {
 			return 0, eventAppliedSelfRefusal()
 		}
@@ -577,7 +596,7 @@ func (s *Server) deliverEventCapturedInInstance(ctx context.Context, emitter *pr
 		// and bgp:update-rpki from bgp-rpki-decorator) are sent by the endpoint,
 		// not by the peer participant. Route them through the endpoint's compiled
 		// bus edges while keeping each subscriber's peer filter intact.
-		procs = filterProcsForInstance(s.subscriptions.getMatching(nsID, etID, dirID, peerAddress, ""), normInstance)
+		procs = filterProcsForInstance(s.subscriptions.getMatching(nsID, etID, dirID, peerAddress, ""), normInstance, confined)
 		if capture != nil && slices.Contains(procs, emitter) {
 			return 0, eventAppliedSelfRefusal()
 		}
@@ -1002,6 +1021,11 @@ func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc
 	}
 	if refusal := s.dispatcher.InstanceRefusal(cmdCtx, instance, command, aaa.CanonicalCommand(command, args, "")); refusal != nil {
 		refusedAs = dispatch.RefusalLine
+		refused := config.DisplayCommand(aaa.CanonicalCommand(full, args, peer))
+		logger().Error("dispatch-command-args refused", "plugin", proc.Name(), "command", refused, "error", refusal,
+			"code", diagnostic.CodeDoctorPluginRequestRefused)
+		refusePluginRequest(proc.Name(),
+			"dispatch-command-args failed for plugin "+proc.Name()+", which ran "+strconv.Quote(refused)+": "+refusal.Error())
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 

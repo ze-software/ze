@@ -955,7 +955,7 @@ const (
 // external-process declaration change refusals.
 type PluginConfig struct {
 	Name             string         // Endpoint identifier.
-	NetworkInstance  string         // Pinned VRF name for external endpoints; empty means unpinned (default/all instances).
+	NetworkInstance  string         // Network instance an external endpoint is pinned to, "default" included; empty means unpinned (all instances).
 	CompiledPlugin   string         // Explicit compiled registration name; identifies the compiled plugin regardless of Name or SeparateProcess.
 	SeparateProcess  bool           // Run a compiled-in plugin as a separate forked process over TLS connect-back.
 	Run              string         // Command to execute (empty for compiled-in plugins unless using legacy Internal+Run spelling).

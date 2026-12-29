@@ -1,0 +1,244 @@
+# Test: an external endpoint pinned to one network instance cannot read another by
+# typing its name in the text of a command
+#
+# QUESTION: does a live daemon refuse `show network instance blue rib` from an external
+# program that the operator pinned to `red`, with one text for an instance that exists
+# and one that does not, and still answer the same line typed for `red`?
+# WHY NOT A UNIT TEST: TestVRFPinnedEndpointTypedInstance builds the process and the
+# command itself. Only a live daemon proves that the pin the operator wrote in `bus`
+# reaches the dispatcher for a program that connects back over TLS, on a command Ze
+# really serves for each instance.
+#
+# VALIDATES: a typed instance is held against `bus endpoint <name> network-instance`,
+#            for dispatch-command and dispatch-command-args.
+# PREVENTS: a program pinned to red that reads the routes of blue or of default.
+#
+# RUN: ./le test qemu ci test test/plugin/vrf-pinned-external-endpoint-typed-instance.ci
+
+option=needs-linux:caps=net-admin
+# A network namespace of its own, so the VRF devices never touch the host kernel.
+option=netns-link:name=eth1
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+tmpfs=ext-red.run:mode=755:terminator=EOF_RUN
+#!/usr/bin/env -S python3 -I
+# External plugin in Python 3 speaking the documented process protocol over TLS
+# (docs/plugin-development/protocol.md).
+import json, os, socket, ssl, subprocess, sys
+
+DECL = {"protocol-version": 1, "sends": [{"message": "cli:show rib"}, {"message": "cli:show network instance"}]}
+
+if os.environ.get("ZE_PLUGIN_MODE") == "declare":
+    print("#1 ze-plugin-engine:declare-registration " + json.dumps(DECL, separators=(",", ":")), flush=True)
+    sys.exit(0)
+
+def log(msg):
+    print("EXTRED " + msg, file=sys.stderr, flush=True)
+
+def stop(msg):
+    log(msg)
+    sys.exit(1)
+
+name = os.environ["ZE_PLUGIN_NAME"]
+host = os.environ["ZE_PLUGIN_HUB_HOST"]
+ctx = ssl.create_default_context(cadata=os.environ["ZE_PLUGIN_CA_PEM"])
+ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+raw = socket.create_connection((host, int(os.environ["ZE_PLUGIN_HUB_PORT"])), timeout=30)
+conn = ctx.wrap_socket(raw, server_hostname=host)
+conn.settimeout(None)
+reader = conn.makefile("rb")
+
+def send(line):
+    conn.sendall(line.encode() + b"\n")
+
+def recv():
+    line = reader.readline()
+    if not line:
+        return None
+    return line.decode().rstrip("\n")
+
+def split(line):
+    ident, _, rest = line.partition(" ")
+    verb, _, payload = rest.partition(" ")
+    return ident, verb, payload
+
+def answer(line):
+    ident, verb, _ = split(line)
+    if ":" not in verb:
+        return
+    send(ident + " ok")
+    if verb == "ze-plugin-callback:bye":
+        sys.exit(0)
+
+def await_request(method):
+    while True:
+        line = recv()
+        if line is None:
+            stop("eof awaiting " + method)
+        answer(line)
+        if split(line)[1] == method:
+            return
+
+# The last line of an answer: a success, an error, or the terminator of a record
+# answer (docs/plugin-development/protocol.md, the words of an answer line).
+LAST = ("ok", "error", "end", "wrn", "sum", "nay")
+
+def call(n, method, params):
+    """Answers the word of the last line, and the text of every line."""
+    send("#%d %s %s" % (n, method, json.dumps(params, separators=(",", ":"))))
+    lines = []
+    while True:
+        line = recv()
+        if line is None:
+            stop("eof awaiting #%d %s" % (n, method))
+        ident, verb, payload = split(line)
+        if ident != "#%d" % n:
+            answer(line)
+            continue
+        lines.append(payload)
+        if verb in LAST:
+            return verb, "\n".join(lines)
+
+def must(n, method, params):
+    verb, payload = call(n, method, params)
+    if verb != "ok":
+        stop("%s-refused %s" % (method, payload))
+
+must(0, "auth", {"token": os.environ["ZE_PLUGIN_HUB_TOKEN"], "name": name})
+must(1, "ze-plugin-engine:declare-registration", DECL)
+await_request("ze-plugin-callback:configure")
+must(2, "ze-plugin-engine:declare-capabilities", {"capabilities": []})
+await_request("ze-plugin-callback:share-registry")
+must(3, "ze-plugin-engine:ready", {"encoding": "json"})
+log("stage5=ok")
+
+# The test writes this file once the routes of red and of blue are in the RIB.
+subprocess.run(["le", "test", "fixture", "plugin/bus-wait-file", "routes.ready"],
+               stdout=subprocess.DEVNULL, check=True)
+
+n = 10
+for method in ("dispatch-command", "dispatch-command-args"):
+    refusals = set()
+    for instance in ("blue", "green", "default"):
+        verb, payload = call(n, "ze-plugin-engine:" + method, {"command": "show network instance %s rib" % instance})
+        n += 1
+        if verb != "error" or "pinned to network-instance" not in payload:
+            stop("%s %s: not refused, verb=%s payload=%s" % (method, instance, verb, payload))
+        if "10.9." in payload:
+            stop("%s %s: the refusal holds a route: %s" % (method, instance, payload))
+        refusals.add(payload)
+    if len(refusals) != 1:
+        stop("%s: the refusals differ: %s" % (method, sorted(refusals)))
+    log(method + " others=refused")
+
+verb, payload = call(n, "ze-plugin-engine:dispatch-command", {"command": "show network instance red rib"})
+if verb == "error" or "10.9.1.0/24" not in payload:
+    stop("red: no route of red, verb=%s payload=%s" % (verb, payload))
+if "10.9.2.0/24" in payload or "10.9.3.0/24" in payload:
+    stop("red: a route of another instance: " + payload)
+log("red=answered")
+
+# With no instance typed, the endpoint reads its own instance and hears of no other.
+verb, payload = call(n + 1, "ze-plugin-engine:dispatch-command", {"command": "show rib"})
+if verb == "error" or "10.9.1.0/24" not in payload:
+    stop("bare: no route of red, verb=%s payload=%s" % (verb, payload))
+if "10.9.2.0/24" in payload or "10.9.3.0/24" in payload:
+    stop("bare: a route of another instance: " + payload)
+log("bare=red")
+
+verb, payload = call(n + 2, "ze-plugin-engine:dispatch-command", {"command": "show network instance"})
+if verb == "error" or "red" not in payload:
+    stop("listing: no row of red, verb=%s payload=%s" % (verb, payload))
+if "blue" in payload or "default" in payload:
+    stop("listing: another instance: " + payload)
+verb, payload = call(n + 3, "ze-plugin-engine:dispatch-command", {"command": "show network instance blue"})
+# The command itself answers this one, as records, so the last line is not "error".
+if "no network instance is named" not in payload or "1001" in payload:
+    stop("listing blue: not refused, verb=%s payload=%s" % (verb, payload))
+log("listing=red")
+
+with open("ext-red.done.tmp", "w") as fh:
+    fh.write("ok\n")
+os.replace("ext-red.done.tmp", "ext-red.done")
+
+while True:
+    line = recv()
+    if line is None:
+        sys.exit(0)
+    answer(line)
+EOF_RUN
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+static {
+	table default {
+		route 10.9.3.0/24 { blackhole { } }
+	}
+}
+network {
+	instance red {
+		table 1000;
+		static {
+			route 10.9.1.0/24 { blackhole { } }
+		}
+	}
+	instance blue {
+		table 1001;
+		static {
+			route 10.9.2.0/24 { blackhole { } }
+		}
+	}
+}
+bus {
+	endpoint ext-red {
+		network-instance red;
+		external {
+			run ./ext-red.run;
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=daemon:exec=ze start running.conf:ready=Ze running.
+expect=stderr:contains=EXTRED stage5=ok
+expect=stderr:contains=EXTRED dispatch-command others=refused
+expect=stderr:contains=EXTRED dispatch-command-args others=refused
+expect=stderr:contains=EXTRED red=answered
+expect=stderr:contains=EXTRED bare=red
+expect=stderr:contains=EXTRED listing=red
+reject=stderr:contains=Traceback
+reject=stderr:pattern=panic
+
+# An operator reads both instances, so blue has an answer the endpoint could have got.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer "10.9.1.0/24" "show network instance red rib | json compact":exit=0
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer "10.9.2.0/24" "show network instance blue rib | json compact":exit=0
+cmd=foreground:seq=4:exec=le test fixture runner/run-to-file stdout routes.ready run ze cli -c "show network instance blue rib | json compact":exit=0
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file ext-red.done:exit=0
+expect=stdout:contains=OK: marker file ext-red.done appeared
+
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-plugin-request-refused ext-red "pinned to network-instance":exit=0
+
+cmd=stop:seq=7:name=daemon:signal=term

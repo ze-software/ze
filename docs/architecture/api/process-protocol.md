@@ -217,6 +217,71 @@ an absent `network-instance` with `<vrf>`, accepts an explicit matching
 `doctor-plugin-request-refused`.
 <!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance, enforceEndpointNetworkInstanceJSON, refusePinnedNetworkInstanceMismatch -->
 
+The pin also holds for an instance that `<name>` types in the text of a command:
+`show network instance <other> ...` in `dispatch-command` or
+`dispatch-command-args`, also inside `system dispatch command`. `InstanceRefusal`
+refuses every typed name but `<vrf>`, `default` included, and both RPCs raise
+`doctor-plugin-request-refused`. The refusal names the pin and the setting
+`bus endpoint <name> network-instance`. It is the same text whether or not the
+other instance exists, so the plugin cannot learn which instances there are. An
+endpoint with no pin can type any instance.
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- InstanceRefusal, pinnedInstanceRefusal -->
+<!-- test: internal/component/plugin/server/vrf_pinned_endpoint_typed_instance_test.go TestVRFPinnedEndpointTypedInstance -->
+
+The rule for a command that declares the instance form, for events, for the
+`network-instance` field and for a route table is one: a pinned endpoint sees and
+changes only its own instance.
+
+- A bare command runs in the pin (`RunningInstance`), so `show route` from an
+  endpoint pinned to `red` answers for `red`, and `show network instance` shows `red`
+  alone.
+- `route-install`, `route-remove`, `inject-wire-route` and `route-metrics` accept only
+  the table of the pin.
+- The filters that the endpoint inserts at Stage 1 join only the chains of the pin.
+- `network-instance default` is a pin like any other: the endpoint is held to the
+  default instance and to table 254. Only an endpoint with no `network-instance` is
+  unrestricted.
+
+An event that the daemon itself emits is delivered by the instance its payload states,
+through one method (`events.InstancePayload`), so the engine names no event type:
+
+| Event | What a pinned endpoint receives |
+|-------|---------------------------------|
+| `bgp-rib/best-change`, `flowspec-change`, `selection-deferred`, `selection-complete` | Those of its own instance |
+| `system-rib/best-change` | None. One batch holds the changes of every table, in the order in which the FIB can apply them, and a route of one table can resolve in another |
+| `<protocol>/route-change` (redistribution) | An endpoint pinned to `default` receives a batch whose routes are all in the main table. A batch with a route of another table names the table and no instance, so it reaches no pinned endpoint |
+| Any other, `isis`, `ospf` and `interface` events included | An endpoint pinned to `default` receives it, whatever instance it is about, because its payload names none. This is a gap: the event of a protocol that runs in `red` reaches it too |
+
+An event that a plugin emits in a named instance goes by that name, whatever its payload
+states. An endpoint with no pin receives them all, and so do the plugins inside the daemon.
+<!-- source: internal/core/events/instance.go -- InstancePayload, PayloadNetworkInstance -->
+<!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCapturedInInstance, filterProcsForInstance -->
+<!-- source: internal/component/sysrib/events/events.go -- BestChangeBatch.EventNetworkInstance -->
+<!-- source: internal/core/redistevents/events.go -- RouteChangeBatch.EventNetworkInstance -->
+<!-- test: internal/component/plugin/server/engine_event_instance_test.go TestEngineEventReachesTheInstanceItsPayloadStates, TestEngineEventAppliedStaysInItsInstance -->
+
+A command that does not declare the form is outside the rule. It answers a pinned
+endpoint as it answers any other, for the whole router or for the default instance.
+Examples are `show interface`, `show neighbor`, `show config`, `show doctor`,
+`show version` and `show rib nexthop`. The MPLS label table (`mpls-fib-apply`) is also
+one for the router. An endpoint runs only the commands its `sends` declares and the
+operator grants, so do not grant such a command to an endpoint that must not read it.
+
+The engine does not read an instance name inside the JSON argument of a command. The
+command that takes one checks it: `request bgp adj-rib-in eligibility` refuses a query
+for another instance than the one its caller named, `default` included, and
+`request bgp rib flowspec-gate` refuses a caller in a VRF and a query that names one,
+because Ze runs FlowSpec only in the default instance.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- refuseForeignInstance -->
+<!-- source: internal/component/bgp/plugins/rib/rib_flowspec_gate.go -- refuseFlowSpecInstance -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- RunningInstance, mayListInstances -->
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- endpointPin, enforcePinnedEndpointTableID -->
+<!-- source: internal/component/plugin/server/dispatch_route.go -- checkPinnedRouteTables -->
+<!-- source: internal/component/plugin/server/server.go -- thirdPartyFilterInsertions -->
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- heldInstances -->
+<!-- test: internal/component/plugin/server/vrf_pinned_endpoint_confinement_test.go TestVRFPinnedEndpointBareCommandRunsInPin -->
+<!-- test: internal/component/plugin/server/vrf_pinned_endpoint_confinement_test.go TestVRFPinnedToDefaultDelivery -->
+
 **Per-instance dynamic exclusive claims.** Exclusive claims in
 `startup_claims.go` are keyed by `claimScope{instance, token}` (using
 `networkinstance.Scope`) rather than a flat token map. `RecordClaim`,
@@ -698,7 +763,10 @@ so a publication failure during shutdown remains a failure result.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_publication_owner.go -- failValidationOwner, removeValidationOwner -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- runAdjRIBInPlugin -->
 It also emits `bgp-rib/validation-gate`, `{"enabled": <bool>, "command":
-<string>}`, after each `enable-validation` and `disable-validation`. `command`
+<string>}`, after each `enable-validation` and `disable-validation`. `enabled`
+is true while any network instance validates, whatever instance the command ran
+in. When the last instance stops, by `disable-validation` or because a commit
+removed its `bgp` block, `false` is emitted in every instance. `command`
 names the hidden command the store serves for eligibility queries, so a
 process that cannot read its lookup in memory asks through it, and refuses a
 route the command cannot answer (`ribevents.NoteValidationGate`,
@@ -5054,8 +5122,15 @@ and `Ineligible` cannot both be true. A successful call returns
 `BatchValidateResult` (`accepted`, `rejected`, `early`, `dropped`), including
 for an empty batch; an empty or null result is an error at the SDK boundary.
 
-The engine sends each complete batch to the process that registered
+The engine sends a batch to the process that registered
 `request bgp adj-rib-in batch-validate`, using the existing nine-field command.
+The nine fields name no network instance, and a command reaches the store of one
+instance only. A batch that mixes instances is therefore one command for each, in
+the order the instances first appear, with the order of the decisions kept in
+each, and the result is the sum. A batch of one instance stays one command.
+Every decision is checked first, so one refused decision sends nothing: a
+decision that both accepts and excludes, or one that names another instance than
+the pin of the caller.
 The configured process name may be an alias. Command registration refuses a
 second owner of the same path; dispatch retains the registered process and
 connection for the call. Both socket and direct SDK requests use that route, so a forked receive store
@@ -5065,6 +5140,12 @@ under the server's runtime request context and the command timeout; it has no
 resource cancellation scope. A socket caller abandoning its wait does not
 prove that the receive-store command was canceled or joined. A missing owner, refused command, invalid JSON or null
 answer fails the whole request; there is no implicit receiver fallback.
+When the command of one instance fails, the commands of the others are still
+sent. The caller gets no result, but an error that names each instance that is not
+confirmed and the number of its decisions. The commands run one after another
+within the caller's one deadline, and an instance that is not reached before it
+ends is sent nothing and is named too.
+<!-- source: internal/component/plugin/server/dispatch_batch_validate.go -- dispatchBatchValidation, unconfirmedInstances -->
 
 An empty validation batch still enters the receive store's normal mutation
 admission. It refuses a removed, stopped or terminally failed owner, and must

@@ -198,8 +198,8 @@ func runNetworkInstancePlugin(conn net.Conn) int {
 	}
 	sdk.NewConfigTx(instanceView{}, parseNetworkInstanceSections, install).Register(p)
 
-	p.OnExecuteCommand(func(_, cmdName string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
-		return running.Load().handleCommand(cmdName, pipe)
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, cmdName string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
+		return running.Load().in(instance.Name).handleCommand(cmdName, pipe)
 	})
 
 	ctx, cancel := sdk.SignalContext()

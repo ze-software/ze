@@ -614,6 +614,36 @@ func (e *Engine) ExecutePeerPipe(ctx context.Context, command string, args []str
 		}
 		return out.Data, nil
 	}
+	return e.executeWire(ctx, input)
+}
+
+// ExecuteInInstance runs one plugin command in the named network instance, as
+// the engine runs a command that declares it answers in one. An empty instance
+// is the bare command.
+func (e *Engine) ExecuteInInstance(ctx context.Context, instance, command string, args []string) (json.RawMessage, error) {
+	input := &rpc.ExecuteCommandInput{Serial: "1", Command: command, Args: args, Instance: instance}
+	if e.bridge == nil {
+		return e.executeWire(ctx, input)
+	}
+	// The typed bridge call carries no instance, so the request goes framed.
+	raw, err := e.callback(ctx, methodExecuteCommand, input)
+	if err != nil {
+		return nil, err
+	}
+	var out rpc.ExecuteCommandOutput
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	if out.Status != rpc.StatusDone {
+		return nil, errors.New(command + ": " + out.Status + ": " + string(out.Data))
+	}
+	return out.Data, nil
+}
+
+// executeWire sends one command on the MuxConn and returns the document of its
+// record answer.
+func (e *Engine) executeWire(ctx context.Context, input *rpc.ExecuteCommandInput) (json.RawMessage, error) {
+	command := input.Command
 	answer, err := e.mux.CallAnswer(ctx, methodExecuteCommand, input)
 	if err != nil {
 		return nil, err

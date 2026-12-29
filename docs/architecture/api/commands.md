@@ -4359,8 +4359,8 @@ name: `show network instance red` stays the command that shows one instance.
 |------|---------------|
 | Authorization | The bare command, chain included, decides. Then the user's local profiles are read on the full line and can only refuse (`docs/architecture/aaa-tacacs.md`, "Authorization arguments are enforced") |
 | Accounting and audit | The full line |
-| Refusals | After authorization, a command that does not declare the form is refused with the bare line as the fix, and so is an unknown name. A caller who can run `show network instance` gets the names of the instances and that command as the fix instead (`mayListInstances`). A stream never lists them, because its lookup does not know the caller |
-| Handler | The name in `CommandContext.Instance`, `ValidatedArgs.Instance` for a stream, or `InteractiveRequest.Instance`. A plugin gets the name and the table number in `execute-command` |
+| Refusals | After authorization, a command that does not declare the form is refused with the bare line as the fix, and so is an unknown name. A caller who can run `show network instance` gets the names of the instances and that command as the fix instead (`mayListInstances`). A stream never lists them, because its lookup does not know the caller. Before all of these, a plugin that the operator pinned to an instance (`bus endpoint <name> network-instance`) is refused every other name, with one text for a name that exists and one that does not (`pinnedInstanceRefusal`) |
+| Handler | The name in `CommandContext.Instance`, `ValidatedArgs.Instance` for a stream, or `InteractiveRequest.Instance`. A plugin gets the name and the table number in `execute-command`. For a bare line that a plugin sends, the name is the `network-instance` of its request, or else its pin, when the command declares the form (`RunningInstance`) |
 
 These rules hold on each route: a one-shot line, a stream, an interactive session, a
 command one plugin runs on another, argument completion, and an API or MCP call, which

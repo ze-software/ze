@@ -824,7 +824,9 @@ while full-tree `ValidateBusConfig` (backed by `ze:reference "network-instance"`
 refuses undeclared VRF names. At runtime, `DeliveryGraph` delivers only `<vrf>`
 events to the pinned endpoint with `omitInstance = true`, and `plugin/server`
 stamps absent `network-instance` on inbound RPCs with `<vrf>` and refuses any
-cross-VRF mismatch fail-closed (`doctor-plugin-request-refused`).
+cross-VRF mismatch fail-closed (`doctor-plugin-request-refused`). The
+dispatcher refuses another instance typed in the text of a command the same way
+(`InstanceRefusal`).
 
 **Per-VRF `FilterInsertions`.** Declared filter insertions are evaluated per
 VRF `bgpTree` (`insertDeclaredFiltersInInstance`, `anyPeerHoldsInInstance`,

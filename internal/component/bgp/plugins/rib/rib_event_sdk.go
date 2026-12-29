@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -128,32 +129,18 @@ func (b *sdkEventBus) emitSDKEvent(frameTimeout time.Duration, input *rpc.EmitEv
 	return delivered, nil
 }
 
-// sdkEventNetworkInstance extracts the optional network-instance label from
-// domain ribevents payloads emitted across the forked SDK bus.
+// sdkEventNetworkInstance is the network instance payload states, "" for one
+// that states none. A validation change is a bare list, which cannot implement
+// events.InstancePayload: its routes are all of one instance.
 func sdkEventNetworkInstance(payload any) string {
-	switch ev := payload.(type) {
-	case *ribevents.BestChangeBatch:
-		if ev != nil {
-			return ev.NetworkInstance
+	if routes, ok := payload.([]ribevents.ValidationRoute); ok {
+		if len(routes) == 0 {
+			return ""
 		}
-	case *ribevents.FlowSpecChange:
-		if ev != nil {
-			return ev.NetworkInstance
-		}
-	case *ribevents.SelectionDeferredEvent:
-		if ev != nil {
-			return ev.NetworkInstance
-		}
-	case *ribevents.SelectionCompleteEvent:
-		if ev != nil {
-			return ev.NetworkInstance
-		}
-	case []ribevents.ValidationRoute:
-		if len(ev) > 0 {
-			return ev[0].NetworkInstance
-		}
+		return routes[0].NetworkInstance
 	}
-	return ""
+	instance, _ := events.PayloadNetworkInstance(payload)
+	return instance
 }
 
 // sdkEventEntries names only this producer's existing batch shapes. Arbitrary

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // flowSpecGateCommand is the command a process that does not hold this RIB's
@@ -31,11 +33,50 @@ func (r *RIBManager) flowSpecGateAnswerCommand(_ string, args []string) (string,
 	if len(args) != 1 {
 		return statusError, nil, errors.New(flowSpecGateCommand + " requires one argument: the JSON FlowSpec request")
 	}
+	if err := r.refuseFlowSpecInstance(args[0]); err != nil {
+		return statusError, nil, fmt.Errorf("%s: %w", flowSpecGateCommand, err)
+	}
 	answer, err := ribevents.AnswerFlowSpecFor(args[0], r.flowSpecEligible, r.flowSpecPresent, r.flowSpecPath, r.flowSpecRoutes, r.flowSpecRedirectRefusedFor, r.sourceProgress)
 	if err != nil {
 		return statusError, nil, fmt.Errorf("%s: %w", flowSpecGateCommand, err)
 	}
 	return statusDone, answer, nil
+}
+
+// refuseFlowSpecInstance refuses a request that runs in a named network
+// instance, and one with a query that names one. Ze runs FlowSpec in the default
+// instance alone, so neither has a verdict, and flowSpecPath reads no instance:
+// it would answer such a query from the default instance. One such query refuses
+// the whole request, with one text whether or not that instance exists.
+func (r *RIBManager) refuseFlowSpecInstance(request string) error {
+	const why = "Ze runs FlowSpec only in the default network instance, so no other instance has a FlowSpec verdict"
+	if r.networkInstance != "" {
+		var problem textbuf.Buffer
+		problem.Str("the FlowSpec request runs in network instance ").Quoted(r.networkInstance)
+		return opererr.New(problem.String(), why,
+			"send the request from an endpoint of the default instance: `bus endpoint <name> network-instance default`")
+	}
+	// A string and not a pointer: a null then keeps the name before it, as it
+	// does in the decoder of ribevents.ValidationRoute.
+	var input struct {
+		Queries []struct {
+			Route struct {
+				NetworkInstance string `json:"network-instance"`
+			} `json:"route"`
+		} `json:"queries"`
+	}
+	if err := json.Unmarshal([]byte(request), &input); err != nil {
+		return err
+	}
+	for i := range input.Queries {
+		if normalizeInstanceName(input.Queries[i].Route.NetworkInstance) == "" {
+			continue
+		}
+		var problem textbuf.Buffer
+		problem.Str("FlowSpec query ").Int(int64(i)).Str(" names a network instance other than default")
+		return opererr.New(problem.String(), why, "remove network-instance from the route of the query")
+	}
+	return nil
 }
 
 // announceFlowSpecGate tells every process that reads the FlowSpec lookup

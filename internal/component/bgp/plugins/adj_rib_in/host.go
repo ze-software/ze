@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"sync"
@@ -44,13 +45,25 @@ type adjRIBHost struct {
 	plugin        *sdk.Plugin
 	ingestTracked bool
 
+	// gateMu puts the validation-gate announcements of all instances in one
+	// order: it is held from the read of the state until the emission ended, so
+	// a later announcement never carries an older state. It MUST be taken before
+	// mutationMu, mu and the mu of a store. The emission never enters this store
+	// again: the engine queues the event for each subscriber, and the engine's
+	// own subscriber only replaces its gate.
+	gateMu sync.Mutex
+
 	mu               sync.RWMutex
 	started          bool
 	issues           *issuequeue.Queue
 	claimActive      func(string) bool
 	inspectionPolicy *policy.Registry
 	instances        map[string]*AdjRIBInManager
-	scanners         []func()
+	// scanners stops and joins the timeout scanner of each instance.
+	scanners map[string]func()
+	// configured holds the named instances whose configuration has a `bgp`
+	// block, nil until the first configuration was read (setConfigured).
+	configured map[string]bool
 }
 
 func newAdjRIBHost(p *sdk.Plugin) *adjRIBHost {
@@ -98,10 +111,13 @@ func (h *adjRIBHost) newInstanceManagerLocked(inst string) *AdjRIBInManager {
 func (h *adjRIBHost) startInstanceScannerLocked(r *AdjRIBInManager) {
 	stopCh := make(chan struct{})
 	scannerDone := r.startTimeoutScanner(stopCh)
-	h.scanners = append(h.scanners, sync.OnceFunc(func() {
+	if h.scanners == nil {
+		h.scanners = make(map[string]func())
+	}
+	h.scanners[r.networkInstance] = sync.OnceFunc(func() {
 		close(stopCh)
 		<-scannerDone
-	}))
+	})
 }
 
 // start attaches the issue queue and starts timeout scanners for existing
@@ -123,11 +139,103 @@ func (h *adjRIBHost) start(issues *issuequeue.Queue) {
 // stopScanners stops and joins every per-instance validation timeout scanner.
 func (h *adjRIBHost) stopScanners() {
 	h.mu.Lock()
-	stops := slices.Clone(h.scanners)
+	stops := h.scanners
 	h.scanners = nil
 	h.mu.Unlock()
 	for _, stop := range stops {
 		stop()
+	}
+}
+
+// setConfigured records the named instances whose configuration has a `bgp`
+// block. The caller MUST NOT change instances afterwards.
+func (h *adjRIBHost) setConfigured(instances map[string]bool) {
+	if instances == nil {
+		instances = map[string]bool{}
+	}
+	h.mu.Lock()
+	h.configured = instances
+	h.mu.Unlock()
+}
+
+// dropRemovedInstances removes the store of each named instance that the
+// configuration no longer runs BGP in, then tells the readers when no store
+// validates any more. A store that stayed would keep the gate enabled for the
+// whole process, with nobody left to disable it. An instance that comes back
+// gets a new store.
+//
+// It MUST run once the commit is final: a rollback cannot put the routes back.
+// A late event of a removed peer can make an empty store that does not
+// validate; the next commit this plugin takes part in drops that one too.
+func (h *adjRIBHost) dropRemovedInstances() error {
+	h.gateMu.Lock()
+	defer h.gateMu.Unlock()
+
+	h.mu.Lock()
+	var dropped []*AdjRIBInManager
+	var stops []func()
+	if h.configured != nil {
+		for inst, r := range h.instances {
+			if inst == "" {
+				continue
+			}
+			if h.configured[inst] {
+				continue
+			}
+			dropped = append(dropped, r)
+			delete(h.instances, inst)
+			if stop := h.scanners[inst]; stop != nil {
+				stops = append(stops, stop)
+				delete(h.scanners, inst)
+			}
+		}
+	}
+	h.mu.Unlock()
+
+	for _, stop := range stops {
+		stop()
+	}
+	validated := false
+	var errs []error
+	for _, r := range dropped {
+		if err := r.removeValidationOwner(""); err != nil {
+			errs = append(errs, fmt.Errorf("network instance %q: remove its receive store: %w", r.networkInstance, err))
+		}
+		if r.releaseRemoved() {
+			validated = true
+		}
+	}
+	if !validated {
+		return errors.Join(errs...)
+	}
+	if h.validationEnabledAnywhere() {
+		return errors.Join(errs...)
+	}
+	// The endpoints pinned to a dropped instance are told as well.
+	state := ribevents.ValidationGateState{Command: eligibilityCommand}
+	for _, r := range slices.Concat(h.snapshotInstances(), dropped) {
+		if err := r.tellGate(state); err != nil {
+			errs = append(errs, fmt.Errorf("network instance %q: %w", r.networkInstance, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// tellOthersGateOff announces a gate that no instance needs any more in every
+// instance but the one of said, which announced it already. Without it, an
+// endpoint pinned to an instance that stopped validating earlier keeps the
+// gate it was told then. A failure is logged and kept as a doctor finding, and
+// costs that endpoint questions it need not ask. The caller MUST hold gateMu.
+func (h *adjRIBHost) tellOthersGateOff(said *AdjRIBInManager, state ribevents.ValidationGateState) {
+	for _, r := range h.snapshotInstances() {
+		if r == said {
+			continue
+		}
+		if err := r.tellGate(state); err != nil {
+			logger().Warn("bgp-adj-rib-in: the end of validation was not announced: a reader in another process keeps asking for verdicts",
+				"code", codeDoctorBGPRIBGateUnannounced, "fix", fixShowDoctor,
+				"network-instance", r.networkInstance, "error", err)
+		}
 	}
 }
 
@@ -149,6 +257,17 @@ func (h *adjRIBHost) forInstance(inst string) *AdjRIBInManager {
 	r = h.newInstanceManagerLocked(inst)
 	h.instances[inst] = r
 	return r
+}
+
+// handleInstanceCommand runs command in the store of caller, the instance as the
+// engine sent it: `default` for a process pinned to it, "" for a request that
+// runs in none. Both reach the default store, and only the eligibility command
+// tells them apart (refuseForeignInstance).
+func (h *adjRIBHost) handleInstanceCommand(caller, command string, args []string, peer string, pipes ...sdk.PipeOperation) (string, any, error) {
+	if command == eligibilityCommand {
+		return h.forInstance(caller).eligibilityAnswerCommand(caller, args)
+	}
+	return h.forInstance(caller).handleCommand(command, args, peer, pipes...)
 }
 
 // forInstanceIfExists returns the AdjRIBInManager for canonical network
@@ -291,44 +410,47 @@ func jsonBGPNetworkInstance(jsonStr string) (string, error) {
 	return normalizeAdjRIBInInstance(envelope.BGP.NetworkInstance), nil
 }
 
+// handleBatchValidateTyped applies each decision in the store of the network
+// instance it names. A store that fails does not stop the others: a route whose
+// verdict is lost can become eligible. A result means every store applied its
+// decisions; the error names each instance whose store did not.
 func (h *adjRIBHost) handleBatchValidateTyped(decisions []rpc.ValidationDecision) (*rpc.BatchValidateResult, error) {
-	if len(decisions) == 0 {
-		return &rpc.BatchValidateResult{}, nil
-	}
-	// Fast path: all decisions belong to a single network instance.
-	firstInst := normalizeAdjRIBInInstance(decisions[0].NetworkInstance)
-	single := true
-	for i := 1; i < len(decisions); i++ {
-		if normalizeAdjRIBInInstance(decisions[i].NetworkInstance) != firstInst {
-			single = false
-			break
-		}
-	}
-	if single {
-		return h.forInstance(firstInst).handleBatchValidateTyped(decisions)
-	}
-	// Mixed batch: group by instance while preserving order per instance.
-	grouped := make(map[string][]rpc.ValidationDecision)
-	var order []string
-	for i := range decisions {
-		inst := normalizeAdjRIBInInstance(decisions[i].NetworkInstance)
-		if _, seen := grouped[inst]; !seen {
-			order = append(order, inst)
-		}
-		grouped[inst] = append(grouped[inst], decisions[i])
-	}
 	total := &rpc.BatchValidateResult{}
-	for _, inst := range order {
-		part, err := h.forInstance(inst).handleBatchValidateTyped(grouped[inst])
+	var errs []error
+	for _, group := range ni.GroupByInstance(decisions, decisionInstance) {
+		part, err := h.forInstance(group.Instance).handleBatchValidateTyped(group.Items)
 		if err != nil {
-			return nil, err
+			errs = append(errs, fmt.Errorf("network instance %q: %w", group.Instance, err))
+			continue
 		}
 		total.Accepted += part.Accepted
 		total.Rejected += part.Rejected
 		total.Early += part.Early
 		total.Dropped += part.Dropped
 	}
+	if len(errs) != 0 {
+		return nil, errors.Join(errs...)
+	}
 	return total, nil
+}
+
+func decisionInstance(decision *rpc.ValidationDecision) string {
+	return normalizeAdjRIBInInstance(decision.NetworkInstance)
+}
+
+// validationEnabledAnywhere reports whether a store of any network instance
+// validates. The gate of a reader is one for its whole process, so this is the
+// state it is told.
+func (h *adjRIBHost) validationEnabledAnywhere() bool {
+	for _, r := range h.snapshotInstances() {
+		r.mu.RLock()
+		enabled := r.validationEnabled
+		r.mu.RUnlock()
+		if enabled {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *adjRIBHost) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) {
@@ -405,11 +527,30 @@ func (h *adjRIBHost) routeValidationState(route ribevents.ValidationRoute, msgID
 	return r.routeValidationState(route, msgID)
 }
 
+// validationStateReady reports whether a request that names no instance can be
+// answered. A stopped store refuses it. An instance that does not validate
+// refuses it only when no other one validates: a query about one of its routes
+// gets that error from routeValidationState.
 func (h *adjRIBHost) validationStateReady() error {
+	validates := false
+	var disabled error
 	for _, r := range h.snapshotInstances() {
-		if err := r.validationStateReady(); err != nil {
+		err := r.validationStateReady()
+		if err == nil {
+			validates = true
+			continue
+		}
+		failure, typed := errors.AsType[*ribevents.ValidationStateError](err)
+		if !typed {
 			return err
 		}
+		if failure.Kind != ribevents.ValidationStateFailureDisabled {
+			return err
+		}
+		disabled = err
 	}
-	return nil
+	if validates {
+		return nil
+	}
+	return disabled
 }

@@ -76,6 +76,12 @@ func (s *Server) opRouteInstall(ctx context.Context, proc *process.Process, para
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid route-install params: ").Err(err).String()}
 	}
+	for i := range input.Routes {
+		if err := s.checkPinnedRouteTables(proc, input.Routes[i].TableID, input.Routes[i].NextHopTableID); err != nil {
+			s.routeCounter().With(proc.Name(), "install", "error").Inc()
+			return nil, err
+		}
+	}
 	keys, err := s.installPluginRoutes(proc.Name(), input)
 	if err != nil {
 		s.routeCounter().With(proc.Name(), "install", "error").Inc()
@@ -83,6 +89,22 @@ func (s *Server) opRouteInstall(ctx context.Context, proc *process.Process, para
 	}
 	s.routeCounter().With(proc.Name(), "install", "ok").Inc()
 	return &rpc.RouteInstallOutput{Installed: uint32(len(keys))}, nil
+}
+
+// checkPinnedRouteTables refuses an entry of a pinned endpoint that names the
+// table of another network instance, for the route or for its next hop. A table
+// of 0 is not judged here: the parse of the batch refuses it for a route, and
+// for a next hop it is the table of the route.
+func (s *Server) checkPinnedRouteTables(proc *process.Process, table, nextHopTable uint32) error {
+	if table != 0 {
+		if err := enforcePinnedEndpointTableID(s, proc, table); err != nil {
+			return err
+		}
+	}
+	if nextHopTable == 0 {
+		return nil
+	}
+	return enforcePinnedEndpointTableID(s, proc, nextHopTable)
 }
 
 // installPluginRoutes applies a batch and makes pluginName the owner of its
@@ -104,6 +126,12 @@ func (s *Server) opRouteRemove(ctx context.Context, proc *process.Process, param
 		s.routeCounter().With(proc.Name(), "remove", "error").Inc()
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid route-remove params: ").Err(err).String()}
+	}
+	for i := range input.Routes {
+		if err := s.checkPinnedRouteTables(proc, input.Routes[i].TableID, 0); err != nil {
+			s.routeCounter().With(proc.Name(), "remove", "error").Inc()
+			return nil, err
+		}
 	}
 	keys, err := s.removePluginRoutes(proc.Name(), input)
 	if err != nil {

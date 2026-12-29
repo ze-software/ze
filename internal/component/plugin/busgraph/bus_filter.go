@@ -125,8 +125,8 @@ type BusParticipantInput struct {
 	// EndpointName is the endpoint or process name used for delivery when this
 	// participant is an endpoint; empty for non-endpoint participants.
 	EndpointName string
-	// NetworkInstance holds the pinned network-instance name for a VRF-pinned
-	// external endpoint; empty means unpinned (default or multi-VRF).
+	// NetworkInstance is the network instance an external endpoint is pinned to,
+	// as the operator wrote it: "default" is a pin, and only empty is unpinned.
 	NetworkInstance string
 	// OwnerEndpoint names the authenticated endpoint permitted to stamp
 	// messages as this participant; empty when owned by EndpointName itself.
@@ -1336,7 +1336,7 @@ func compileParticipantFilter(
 	filter := &CompiledParticipantFilter{
 		Path:             p.Path,
 		EndpointName:     p.EndpointName,
-		NetworkInstance:  NormalizePeerInstance(p.NetworkInstance),
+		NetworkInstance:  p.NetworkInstance,
 		OwnerEndpoint:    ownerEP,
 		SecondaryPaths:   slices.Clone(p.SecondaryPaths),
 		ParentPath:       p.ParentPath,

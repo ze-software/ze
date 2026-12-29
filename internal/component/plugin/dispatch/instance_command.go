@@ -69,12 +69,16 @@ func deniesInstance(authorizer plugin.Authorizer, username string, tokens []stri
 
 // mayListInstances reports whether the caller of ctx can run the command that
 // lists the network instances. The names can be those of customers, so it
-// answers false whenever no authorizer can say yes for that caller.
+// answers false whenever no authorizer can say yes for that caller, and for a
+// process pinned to one instance, which is told of no other.
 func (d *Dispatcher) mayListInstances(ctx *CommandContext) bool {
 	if d == nil {
 		return false
 	}
 	if ctx == nil {
+		return false
+	}
+	if ctx.Process != nil && ctx.Process.NetworkInstance() != "" {
 		return false
 	}
 	if d.authorizer == nil && ctx.Authorizer == nil {
@@ -83,14 +87,22 @@ func (d *Dispatcher) mayListInstances(ctx *CommandContext) bool {
 	return d.isAuthorized(ctx, ShowInstancesFix, strings.Fields(ShowInstancesFix), true)
 }
 
-// instanceRefusal refuses a command typed for a network instance when the
-// command at path does not declare that it answers in one, and when no instance
-// has that name. bareLine is the line without the instance. It answers nil for a
-// bare command. The caller MUST ask after authorization, so a refused operator
-// learns nothing here. d and ctx say who asks (instanceTableOf).
+// InstanceRefusal refuses a command typed for a network instance when the
+// calling process is pinned to another one, when the command at path does not
+// declare that it answers in one, and when no instance has that name. bareLine
+// is the line without the instance. It answers nil for a bare command. The
+// caller MUST ask after authorization, so a refused operator learns nothing
+// here. d and ctx say who asks (InstanceTableOf).
+//
+// It is the one place that holds a typed instance against the pin, so every
+// route that takes the instance off a line MUST ask it before it runs anything.
 func (d *Dispatcher) InstanceRefusal(ctx *CommandContext, instance, path, bareLine string) *opererr.Error {
 	if instance == "" {
 		return nil
+	}
+	// The pin is judged first: a later refusal says whether the instance exists.
+	if refusal := pinnedInstanceRefusal(ctx, instance, bareLine); refusal != nil {
+		return refusal
 	}
 	if !command.AnswersInInstance(path) {
 		return instanceUnsupported(instance, path, bareLine)
@@ -99,7 +111,74 @@ func (d *Dispatcher) InstanceRefusal(ctx *CommandContext, instance, path, bareLi
 	return refusal
 }
 
-// instanceTableOf answers the route table of the instance named instance, and
+// RunningInstance answers the network instance the command at path runs in, for
+// the caller of ctx. typed is the instance its line names, which InstanceRefusal
+// has accepted, and it wins. A bare line runs in the instance of the request
+// (CommandContext.NetworkInstance), and without one in the pin of the calling
+// process, but only for a command that declares it answers in an instance. It
+// answers "" for any other command, which runs as a bare one.
+//
+// The pin keeps its own name, `default` included: some commands answer a bare
+// line for every table, and `default` for the main table alone.
+//
+// It is the one place that gives a bare line its instance, so every route that
+// runs a command MUST take the instance from here.
+func RunningInstance(ctx *CommandContext, typed, path string) string {
+	if typed != "" {
+		return typed
+	}
+	if ctx == nil {
+		return ""
+	}
+	if !command.AnswersInInstance(path) {
+		return ""
+	}
+	if ctx.NetworkInstance != "" {
+		return ctx.NetworkInstance
+	}
+	if ctx.Process == nil {
+		return ""
+	}
+	return ctx.Process.NetworkInstance()
+}
+
+// pinnedInstanceRefusal refuses the typed instance when the operator pinned the
+// process of ctx to another one (`bus endpoint <name> network-instance`). The
+// name `default` is a name like any other: it is refused unless it is the pin.
+// The text does not repeat the typed name and is the same whether or not that
+// instance exists, so a pinned plugin cannot ask which instances there are.
+//
+// A ctx with no process is the call of an operator or of the engine, and a
+// process with no pin serves every instance: neither is held here.
+func pinnedInstanceRefusal(ctx *CommandContext, instance, bareLine string) *opererr.Error {
+	if ctx == nil {
+		return nil
+	}
+	if ctx.Process == nil {
+		return nil
+	}
+	pin := ctx.Process.NetworkInstance()
+	if pin == "" {
+		return nil
+	}
+	if pin == instance {
+		return nil
+	}
+	fix, err := command.InstanceLine(bareLine, pin)
+	if err != nil {
+		// The bare line runs in the pin too, so it is a fix as good.
+		fix = bareLine
+	}
+	name := ctx.Process.Name()
+	var problem, why textbuf.Buffer
+	problem.Str("endpoint ").Quoted(name).Str(" is pinned to network-instance ").Quoted(pin).
+		Str(", and the command names another network instance")
+	why.Str("a pinned endpoint runs a command only in its own network instance, and `bus endpoint ").
+		Str(name).Str(" network-instance` is the setting that says which")
+	return opererr.New(problem.String(), why.String(), redact.Command(fix))
+}
+
+// InstanceTableOf answers the route table of the instance named instance, and
 // 0 for a bare command. It refuses a name no instance of the running
 // configuration has. The refusal lists the names only to a caller that can list
 // them (mayListInstances), and tells any other caller nothing but that the name

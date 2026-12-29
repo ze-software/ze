@@ -59,7 +59,7 @@ func TestEligibilityProgressFollowsWholeOriginalUpdateOnBothRails(t *testing.T) 
 				request := ribevents.EligibilityRequest{Queries: []ribevents.EligibilityQuery{{Route: ribevents.ValidationRoute{Peer: address, PeerOwner: 7, ConnectionID: 9, Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix(prefix)}, MsgID: msgID, AfterMsgID: min}}}
 				raw, err := json.Marshal(request)
 				require.NoError(t, err)
-				status, data, err := r.eligibilityAnswerCommand([]string{string(raw)})
+				status, data, err := r.eligibilityAnswerCommand("", []string{string(raw)})
 				if err != nil {
 					return ribevents.EligibilityAnswer{}, err
 				}

@@ -102,6 +102,21 @@ func (r *AdjRIBInManager) removeValidationOwner(string) error {
 	return nil
 }
 
+// releaseRemoved ends a store that its host dropped: it stops validating and
+// its gauges go to zero. It reports whether the store validated. The lookup of
+// the process stays registered, because the other instances still answer it.
+func (r *AdjRIBInManager) releaseRemoved() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	validated := r.validationEnabled
+	r.validationEnabled = false
+	for addr := range r.filteredByPeer {
+		setFilteredRoutesMetricInInstance(r.networkInstance, addr, 0)
+	}
+	clear(r.filteredByPeer)
+	return validated
+}
+
 // releaseValidationOwner runs after SDK Run has joined admitted handlers and
 // the runtime owner has stopped and joined its timeout scanner.
 // Successful removal releases the lookup. An exit with no removal, which a

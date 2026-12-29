@@ -43,10 +43,12 @@ type prePolicyConfig struct {
 // adjRIBInConfig holds the plugin's own bgp/pre-policy-rib and
 // network/instance/*/bgp/pre-policy-rib roots beside the read-only policy
 // registry used by `| limit community-list` and `| limit as-path-list` on both
-// views.
+// views. bgpInstances holds the named instances that have a `bgp` block, which
+// are the ones that keep a receive store.
 type adjRIBInConfig struct {
 	prePolicy        prePolicyConfig
 	instances        map[string]prePolicyConfig
+	bgpInstances     map[string]bool
 	inspectionPolicy *policy.Registry
 }
 
@@ -114,13 +116,30 @@ func parseInstancePrePolicySection(section sdk.ConfigSection) (instance string, 
 	return inst, preMap, true, nil
 }
 
+// instanceRunsBGP reports whether an instanceRootBGP section holds a `bgp`
+// block. A section without one is the removal of that block.
+func instanceRunsBGP(section sdk.ConfigSection) (instance string, runs bool, err error) {
+	inst := normalizeAdjRIBInInstance(section.NetworkInstance)
+	if inst == "" {
+		return "", false, fmt.Errorf("read %s: missing network instance name", instanceRootBGP)
+	}
+	var root map[string]map[string]map[string]struct {
+		BGP json.RawMessage `json:"bgp"`
+	}
+	if err := json.Unmarshal([]byte(section.Data), &root); err != nil {
+		return "", false, fmt.Errorf("read network instance %s bgp: %w", inst, err)
+	}
+	return inst, len(root[ni.ConfigRoot][ni.InstanceListKey][inst].BGP) != 0, nil
+}
+
 func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSection) (adjRIBInConfig, bool, error) {
 	cfg := adjRIBInConfig{
 		prePolicy:        base.prePolicy,
 		inspectionPolicy: base.inspectionPolicy,
 	}
 	readPrePolicy := false
-	readPolicy := false
+	readOtherRoot := false
+	bgpInstances := maps.Clone(base.bgpInstances)
 	nextInstances := maps.Clone(base.instances)
 	for _, section := range sections {
 		switch section.Root {
@@ -130,7 +149,21 @@ func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSecti
 				return adjRIBInConfig{}, false, err
 			}
 			cfg.inspectionPolicy = definitions
-			readPolicy = true
+			readOtherRoot = true
+		case instanceRootBGP:
+			inst, runs, err := instanceRunsBGP(section)
+			if err != nil {
+				return adjRIBInConfig{}, false, err
+			}
+			readOtherRoot = true
+			if !runs {
+				delete(bgpInstances, inst)
+				continue
+			}
+			if bgpInstances == nil {
+				bgpInstances = make(map[string]bool)
+			}
+			bgpInstances[inst] = true
 		case prePolicyConfigRoot:
 			var wrapper map[string]any
 			if err := json.Unmarshal([]byte(section.Data), &wrapper); err != nil {
@@ -171,13 +204,14 @@ func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSecti
 			nextInstances[inst] = parsed
 		}
 	}
+	cfg.bgpInstances = bgpInstances
 	if readPrePolicy {
 		if len(nextInstances) > 0 {
 			cfg.instances = nextInstances
 		}
 		return cfg, true, nil
 	}
-	if readPolicy {
+	if readOtherRoot {
 		cfg.instances = base.instances
 		return cfg, true, nil
 	}
@@ -209,6 +243,7 @@ func newAdjRIBInHostConfigTx(host *adjRIBHost, r *AdjRIBInManager, inputs *prePo
 		}
 		if host != nil {
 			host.setInspectionPolicy(cfg.inspectionPolicy)
+			host.setConfigured(cfg.bgpInstances)
 		} else if r != nil {
 			r.inspectionPolicy.Store(cfg.inspectionPolicy)
 		}

@@ -426,8 +426,10 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 			if f.EndpointName == "" {
 				continue
 			}
-			if pin := NormalizePeerInstance(f.NetworkInstance); pin != "" {
-				endpointPin[f.EndpointName] = pin
+			// The presence of the key is the pin: its value "" is a pin to the
+			// default instance.
+			if f.NetworkInstance != "" {
+				endpointPin[f.EndpointName] = NormalizePeerInstance(f.NetworkInstance)
 			}
 		}
 	}

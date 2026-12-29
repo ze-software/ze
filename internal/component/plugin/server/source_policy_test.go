@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,7 +33,8 @@ func sourcePolicyRequest(operation rpc.SourcePolicyOperation) rpc.SourcePolicyIn
 	return input
 }
 
-func startSourcePolicyOwner(t *testing.T, wire bool, event sdk.EventHandler, handler func(context.Context, rpc.SourcePolicyInput) error) (*Server, *SourcePolicyOwner) {
+// startSourcePolicyOwner starts the owner pinned to the network instance pin names, or to none.
+func startSourcePolicyOwner(t *testing.T, wire bool, event sdk.EventHandler, handler func(context.Context, rpc.SourcePolicyInput) error, pin ...string) (*Server, *SourcePolicyOwner) {
 	t.Helper()
 	snapshot := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snapshot) })
@@ -52,7 +54,7 @@ func startSourcePolicyOwner(t *testing.T, wire bool, event sdk.EventHandler, han
 		}
 		return 0
 	})
-	if err := s.runPluginPhase([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: plugin.EncodingJSON}}); err != nil {
+	if err := s.runPluginPhase([]plugin.PluginConfig{{Name: name, NetworkInstance: strings.Join(pin, ""), Internal: true, Encoder: plugin.EncodingJSON}}); err != nil {
 		t.Fatal(err)
 	}
 	owners, err := s.CaptureSourcePolicyOwnersOf([]string{name, name})

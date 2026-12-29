@@ -1021,8 +1021,9 @@ func (s *Server) thirdPartyFilterInsertions() []registry.ProcessFilterInsertions
 			continue
 		}
 		answer = append(answer, registry.ProcessFilterInsertions{
-			Process:    proc.Name(),
-			Insertions: slices.Clone(reg.FilterInsertions),
+			Process:         proc.Name(),
+			NetworkInstance: proc.NetworkInstance(),
+			Insertions:      slices.Clone(reg.FilterInsertions),
 		})
 	}
 	slices.SortFunc(answer, func(a, b registry.ProcessFilterInsertions) int { return strings.Compare(a.Process, b.Process) })

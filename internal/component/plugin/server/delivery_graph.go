@@ -315,7 +315,7 @@ func (s *Server) busEndpointInputsWithTree(namespace string, busCfg plugin.BusCo
 		out = append(out, busgraph.BusParticipantInput{
 			Path:                  canonicalPath,
 			EndpointName:          epName,
-			NetworkInstance:       normalizePeerInstance(networkInstance),
+			NetworkInstance:       networkInstance,
 			SecondaryPaths:        secondary,
 			Sends:                 sends,
 			Receives:              receives,
@@ -371,7 +371,8 @@ func busEndpointNetworkInstanceInTree(cfgTree map[string]any, epName string) str
 		if endpoints, ok := busMap["endpoint"].(map[string]any); ok {
 			if epMap, ok := endpoints[epName].(map[string]any); ok {
 				if inst, ok := epMap[wireKeyNetworkInstance].(string); ok {
-					return normalizePeerInstance(inst)
+					// The name as written: "default" is a pin, "" is none.
+					return inst
 				}
 			}
 		}
@@ -486,14 +487,15 @@ func (s *Server) DiscardRuntimeSubscriptions() {
 
 // procPermittedForInstance reports whether proc may receive an event belonging
 // to normalized instance ("" = default, non-empty = named VRF). Unpinned
-// processes accept all instances; VRF-pinned external processes accept only
-// their pinned VRF.
+// processes accept all instances; a pinned external process accepts only its
+// own, the default instance for a pin to "default".
 func procPermittedForInstance(proc *process.Process, normInstance string) bool {
 	if proc == nil {
 		return false
 	}
-	pin := normalizePeerInstance(proc.NetworkInstance())
-	if pin == "" {
+	pin, pinned := endpointPin(proc)
+	// refuse-by-default: guards PeerScopedProcsInInstance -- an endpoint the operator did not pin takes the events of every instance
+	if !pinned {
 		return true
 	}
 	return pin == normInstance

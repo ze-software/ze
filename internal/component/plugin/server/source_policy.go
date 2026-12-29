@@ -194,9 +194,9 @@ func (owner *SourcePolicyOwner) Call(ctx context.Context, input rpc.SourcePolicy
 	if err := owner.current(); err != nil {
 		return err
 	}
-	if pin := normalizePeerInstance(owner.proc.NetworkInstance()); pin != "" {
+	if pin, pinned := endpointPin(owner.proc); pinned {
 		if normInst != pin {
-			return refusePinnedNetworkInstanceMismatch(owner.proc, pin, normInst)
+			return refusePinnedNetworkInstanceMismatch(owner.proc, owner.proc.NetworkInstance(), normInst)
 		}
 		// Unmodified VRF-pinned external owner: omit network-instance on wire.
 		input.Source.NetworkInstance = ""

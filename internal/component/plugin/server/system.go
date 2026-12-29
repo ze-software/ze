@@ -828,6 +828,7 @@ func handleArgComplete(ctx *dispatch.CommandContext, cmdName string, completedAr
 	if refusal := ctx.Dispatcher().InstanceRefusal(ctx, instance, cmdName, cmdName); refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
+	instance = dispatch.RunningInstance(ctx, instance, cmdName)
 	instanceTable, refusal := ctx.Dispatcher().InstanceTableOf(ctx, instance, cmdName)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal

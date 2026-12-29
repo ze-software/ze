@@ -595,8 +595,9 @@ func (p *Process) Name() string {
 	return p.config.Name
 }
 
-// NetworkInstance returns the pinned network instance configured on this
-// endpoint, or empty string when the endpoint is not pinned to a VRF.
+// NetworkInstance returns the network instance the operator pinned this endpoint
+// to, as written: "default" is a pin like any other. Empty is no pin, which
+// serves every instance.
 func (p *Process) NetworkInstance() string {
 	return p.config.NetworkInstance
 }

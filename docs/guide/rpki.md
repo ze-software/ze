@@ -953,10 +953,12 @@ an already admitted `BatchValidate` request before acknowledging cleanup.
 Cleanup does not increment the configuration generation or invalidate useful
 siblings. The existing lifetime ledger and route trackers supply the check;
 no completed-source registry or tombstone is kept. The socket and direct SDK `batch-validate` requests use the same admission and
-join. Their engine operation forwards the complete batch to the registered
+join. Their engine operation forwards the batch to the registered
 receive-store command owner, including when that owner runs forked under a
-configured alias. It refuses a missing owner or failed whole-batch answer
-rather than applying decisions to a daemon-local store.
+configured alias, with one command for each network instance the batch names. It
+refuses a missing owner or a failed answer rather than applying decisions to a
+daemon-local store. When one instance fails, the others still get their verdicts,
+and the error names the instances whose verdicts are not confirmed.
 
 An empty validation batch still enters the receive store's normal mutation
 admission. It refuses a removed, stopped or terminally failed owner, and must

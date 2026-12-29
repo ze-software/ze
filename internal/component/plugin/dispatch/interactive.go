@@ -676,6 +676,7 @@ func (m *SessionManager) openWithDispatcher(ctx *CommandContext, srv Runtime, d 
 			return nil, refusal
 		}
 	}
+	instance = RunningInstance(ctx, instance, prefix)
 
 	var validated command.ValidatedArgs
 	if opts.validatedArgs != nil {

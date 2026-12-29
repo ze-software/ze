@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/opid"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -255,7 +256,8 @@ type CommandContext struct {
 	// A peer's `bus { receive { ... } }` block is evaluated against
 	// it, so a guard that puts a message on a peer's wire reads THIS field and
 	// nothing else. Process above answers a different question, which is the RPC
-	// session the command arrived on, and no guard consults it.
+	// session the command arrived on. One guard consults it: InstanceRefusal
+	// reads the network instance the operator pinned that process to.
 	//
 	// The zero value means nobody said. It is refused rather than read as the
 	// operator, so a dispatch path added later cannot inherit the operator's
@@ -276,17 +278,18 @@ type CommandContext struct {
 	// nothing receives the answer the chain asked for.
 	RendersResidualChain bool
 
-	// Instance is the network instance the running line names, and "" for a
-	// bare command. The engine sets it once the line is read. Only a command
-	// that declares the instance form (command.RegisterInstanceCommand) runs
-	// with one, and its handler MUST answer for that instance alone.
+	// Instance is the network instance the command runs in: the one its line
+	// names, else the one RunningInstance gives a bare line, else "". The
+	// engine sets it once the line is read. Only a command that declares the
+	// instance form (command.RegisterInstanceCommand) runs with one, and its
+	// handler MUST answer for that instance alone.
 	Instance string
 
 	// NetworkInstance is the RPC-level network-instance scope validated and
 	// stamped by enforceEndpointNetworkInstance for BGP engine RPCs
-	// (update-route, dispatch-command, dispatch-command-args). Distinct from
-	// Instance (which tracks the CLI "network instance <name>" line prefix).
-	// Empty means the default network instance.
+	// (update-route, dispatch-command, dispatch-command-args). RunningInstance
+	// turns it into the Instance of a bare line. Empty means the default
+	// network instance or no scope: only the pin of Process tells them apart.
 	NetworkInstance string
 
 	// pipeOperations is the declared list of the line Dispatch is running:
@@ -446,6 +449,10 @@ func RequireDaemon(ctx *CommandContext) (plugin.ReactorLifecycle, *plugin.Respon
 // complement is a perfectly good answer and "!edge1" legitimately returns
 // several peers. This one must name one target for a destructive verb, so it
 // accepts the same selector spellings and a strictly narrower set of meanings.
+//
+// Only the peers of the network instance the command runs in count
+// (PeersMatching). The address it answers names a peer in that instance alone:
+// another instance can have a different peer at the same address.
 func ResolveSinglePeer(ctx *CommandContext, action string) (netip.Addr, *plugin.Response, error) {
 	if _, errResp, err := RequireBGP(ctx, "there is no BGP peer for this command to act on"); err != nil {
 		return netip.Addr{}, errResp, err
@@ -660,7 +667,32 @@ func refuseSenderPeerTarget(
 	return &plugin.Response{Status: plugin.StatusError, Error: refusal.Error()}, refusal
 }
 
-// PeersMatching returns every configured peer the selector names.
+// peersOfCommandInstance returns the peers of the network instance the command
+// runs in, the default one for a bare command. A reactor that does not know
+// instances has peers of the default one alone.
+func peersOfCommandInstance(ctx *CommandContext) []plugin.PeerInfo {
+	r := ctx.Reactor()
+	if r == nil {
+		return nil
+	}
+	instance := ctx.Instance
+	if instance == "" {
+		instance = ctx.NetworkInstance
+	}
+	if scoped, ok := r.(plugin.ReactorInstanceIntrospector); ok {
+		return scoped.PeersInInstance(instance)
+	}
+	if instance == "" {
+		return r.Peers()
+	}
+	if instance == networkinstance.DefaultName {
+		return r.Peers()
+	}
+	return nil
+}
+
+// PeersMatching returns every configured peer the selector names in the network
+// instance the command runs in (peersOfCommandInstance).
 //
 // It is the plural sibling of ResolveSinglePeer, and the two share one matcher
 // on purpose: a caller that acts on a SUBSET of the fan-out has to resolve the
@@ -671,14 +703,10 @@ func refuseSenderPeerTarget(
 // Returns nil when no reactor is attached, which is a context with nothing to
 // select from rather than an empty selection.
 func PeersMatching(ctx *CommandContext, sel *selector.Selector) []plugin.PeerInfo {
-	r := ctx.Reactor()
-	if r == nil {
-		return nil
-	}
 	if sel == nil {
 		return nil
 	}
-	peers := r.Peers()
+	peers := peersOfCommandInstance(ctx)
 	var out []plugin.PeerInfo
 	for i := range peers {
 		if SelectorMatchesPeer(sel, &peers[i]) {
@@ -2130,6 +2158,9 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		if refusal := d.InstanceRefusal(ctx, line.Instance(), matchedCmd.Name, bareInput); refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
+		if ctx != nil {
+			ctx.Instance = RunningInstance(ctx, line.Instance(), matchedCmd.Name)
+		}
 
 		// Reject flag-shaped leftovers before the handler sees them.
 		//
@@ -2306,6 +2337,9 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		}
 		if refusal := d.InstanceRefusal(ctx, line.Instance(), matchedPlugin.Name, bareInput); refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), refusal
+		}
+		if ctx != nil {
+			ctx.Instance = RunningInstance(ctx, line.Instance(), matchedPlugin.Name)
 		}
 	} else if line.Instance() != "" {
 		// A subsystem receives its command as one string, which has no place
@@ -2834,21 +2868,13 @@ func (d *Dispatcher) RouteToProcess(cmdCtx *CommandContext, cmd *RegisteredComma
 	return d.routeToProcessWithEvents(cmdCtx, cmd, args, cmdCtx.PipeOperations(), peerSelector, false)
 }
 
-// commandInstance answers the network instance the plugin command name runs in.
-// The line's own words win. Without them it is the instance the calling plugin
-// stamped on its request, as the builtin commands read it, and only for a
-// command that declares it answers in one: any other runs as a bare command.
+// commandInstance answers the network instance the plugin command name runs in
+// (RunningInstance). It also covers a command handed over by name, with no line.
 func commandInstance(cmdCtx *CommandContext, name string) string {
 	if cmdCtx == nil {
 		return ""
 	}
-	if cmdCtx.Instance != "" {
-		return cmdCtx.Instance
-	}
-	if !command.AnswersInInstance(name) {
-		return ""
-	}
-	return cmdCtx.NetworkInstance
+	return RunningInstance(cmdCtx, cmdCtx.Instance, name)
 }
 
 // routeToProcessWithEvents runs route R9 for cmd: pipe is the declared list

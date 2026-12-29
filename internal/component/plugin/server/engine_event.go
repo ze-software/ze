@@ -182,6 +182,10 @@ func (e *engineEventSubscribers) invokeHandler(ns events.NamespaceID, et events.
 // payload is the publisher's typed Go value. In-process subscribers receive
 // it directly; plugin-process subscribers receive JSON bytes marshaled once
 // per Emit (only when at least one plugin-process subscriber exists).
+//
+// A payload that states its network instance (events.InstancePayload) does not
+// reach an endpoint pinned to another one. Any other payload is an event of the
+// default instance. Engine subscribers and endpoints with no pin receive both.
 func (s *Server) EmitEngineEvent(namespace, eventType string, payload any) (int, error) {
 	return s.deliverEvent(nil, namespace, eventType, "", "", payload)
 }

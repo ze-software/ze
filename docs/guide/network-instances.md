@@ -416,7 +416,9 @@ instance alone:
 | `show network instance red route lookup 192.0.2.1` | The route that Linux uses in `red` for that address. An address with no route there is refused |
 | `show network instance red mtu host 192.0.2.1` | The path MTU from `red` to that address. It needs `host`: the tunnels belong to the default instance |
 
-The same command without the words answers as before. Each command says whether it can
+The same command without the words answers as before. A command for one peer, such as
+`request peer 192.0.2.1 teardown`, then looks only at the peers of `default`, so a peer
+of `red` with the same address or another name does not count. Each command says whether it can
 answer for one instance, and Ze refuses the others with the command to use in place. Tab
 offers the instance names, and after a name only the commands that work there. To refuse
 an instance to a user, see
@@ -424,6 +426,8 @@ an instance to a user, see
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance -->
 <!-- source: internal/component/mtu/cmd/instance.go -- refuseTunnelsInInstance -->
 <!-- source: internal/component/plugin/dispatch/instance_command.go -- instanceRefusal -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ResolveSinglePeer, peersOfCommandInstance -->
+<!-- test: internal/component/plugin/server/resolve_peer_instance_test.go TestResolveSinglePeerStaysInTheCommandInstance -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls -->
 <!-- source: internal/plugins/static/show_rib_provider.go -- routeManager.answerShowRIB -->
 <!-- source: internal/component/iface/cmd/route_instance.go -- routeInstance -->
@@ -672,7 +676,13 @@ apply with a reload, so use `commit confirmed` for this change every time.
   `bus { endpoint <name> { network-instance red; external { ... } } }`: the
   daemon delivers only `red` events (with `network-instance` omitted so
   unmodified scripts parse standard frames) and stamps inbound requests to
-  `red`. Built-in `internal` endpoints refuse `network-instance` because each
+  `red`. The commands that answer for one instance, such as `show route` and
+  `show network instance`, answer the script for `red` alone. Write
+  `network-instance default` to hold a script to the default instance; without
+  the setting it is not held to any. The `system-rib/best-change` event mixes the routes
+  of all instances, so no pinned script receives it. A command about the whole router, such as
+  `show interface` or `show config`, is not limited by the pin, so grant it only
+  to a script that may read it. Built-in `internal` endpoints refuse `network-instance` because each
   built-in plugin serves all configured instances from one process.
 
 ```ze

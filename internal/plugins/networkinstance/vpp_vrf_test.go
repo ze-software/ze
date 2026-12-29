@@ -361,7 +361,7 @@ func TestShowNetworkInstanceVPPView(t *testing.T) {
 		},
 	}
 
-	rows, err := rowsOnVPP(reg, root, kinds, nil, tb)
+	rows, err := rowsOnVPP(reg, root, kinds, nil, tb, "")
 	require.NoError(t, err)
 	require.Len(t, rows, 3)
 
@@ -375,13 +375,13 @@ func TestShowNetworkInstanceVPPView(t *testing.T) {
 		Name: "red", TableID: 1001, State: stateActive, Interfaces: []string{"dum0", "dum1"},
 	}, rows[2])
 
-	filtered, err := rowsOnVPP(reg, root, kinds, []sdk.PipeOperation{limit("table", "1001")}, tb)
+	filtered, err := rowsOnVPP(reg, root, kinds, []sdk.PipeOperation{limit("table", "1001")}, tb, "")
 	require.NoError(t, err)
 	require.Len(t, filtered, 1)
 	assert.Equal(t, "red", filtered[0].Name)
 
 	tbErr := &fakeVPPShowTableBackend{listErr: errors.New("vpp offline")}
-	_, err = rowsOnVPP(reg, root, kinds, nil, tbErr)
+	_, err = rowsOnVPP(reg, root, kinds, nil, tbErr, "")
 	require.Error(t, err)
 	_, ok := errors.AsType[*opererr.Error](err)
 	assert.True(t, ok, "expected structured opererr on VPP read failure")

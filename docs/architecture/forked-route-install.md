@@ -171,7 +171,11 @@ external endpoint is restricted to its pinned instance's table.
 `ze-plugin-engine:inject-wire-route` likewise requires a mandatory `table-id`
 (`254` or `1000..1999`) so forked and external injectors name the exact target
 table, and VRF-pinned external endpoints are refused if they target any table
-other than their pinned network instance's table.
+other than their pinned network instance's table. `route-install` and
+`route-remove` hold a pinned endpoint to the same table, for a route and for its
+next hop, and refuse the whole batch.
+<!-- source: internal/component/plugin/server/dispatch_route.go -- checkPinnedRouteTables -->
+<!-- test: internal/component/plugin/server/vrf_pinned_endpoint_confinement_test.go TestVRFPinnedEndpointRouteTables -->
 
 <!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- metric feed and selected-route sink -->
 <!-- source: internal/component/plugin/server/dispatch_route_metrics.go -- registered metric RPC -->
