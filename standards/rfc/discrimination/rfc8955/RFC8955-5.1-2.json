@@ -28,9 +28,9 @@
     "unit-sha": "548703fb2419c5d7",
     "claim-sha": "816251ae780212b7",
     "route": "mutant",
-    "producer": "internal/plugins/flowspec-firewall/rule_chains.go::ruleChains",
-    "producer-sha": "fd06b7eac61538ae",
-    "break": "line 20: \"terms[i].Actions = beforeMarkActions(terms[i].Actions)\" -> \"terms[i].Actions = []firewall.Action{firewall.Accept{}}\""
+    "producer": "internal/plugins/flowspec-firewall/state.go::tableOf",
+    "producer-sha": "bbde04900bf75ab7",
+    "break": "line 121: \"return order\" -> \"return -order\""
   },
   {
     "rid": "RFC8955-5.1-2",
@@ -39,8 +39,8 @@
     "unit-sha": "548703fb2419c5d7",
     "claim-sha": "a6993c56fe7548ba",
     "route": "mutant",
-    "producer": "internal/plugins/flowspec-firewall/rule_chains.go::ruleChains",
-    "producer-sha": "fd06b7eac61538ae",
-    "break": "line 20: \"terms[i].Actions = beforeMarkActions(terms[i].Actions)\" -> \"terms[i].Actions = nil\""
+    "producer": "internal/plugins/flowspec-firewall/state.go::tableOf",
+    "producer-sha": "bbde04900bf75ab7",
+    "break": "line 120: \"if order := flowspec.Compare(a.entry.flow, b.entry.flow); order != 0 {\" -> \"if order := flowspec.Compare(a.entry.flow, b.entry.flow); false && order != 0 {\""
   }
 ]

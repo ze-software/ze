@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8955_flowspec_bestchange_test.go::TestRFC8955FlowSpecLosingPathIsNeverPublished",
     "unit-sha": "c4e4342c6a7aad98",
     "claim-sha": "bd100247e82e8d38",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/bestpath_selection.go::selectBestCandidates",
-    "producer-sha": "2f1d07c11c858e50",
-    "break": "body of selectBestCandidates replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::reconcileFlowSpecs",
+    "producer-sha": "8a4b7844057ea2df",
+    "break": "line 577: \"if current == nil || ComparePair(flow.candidate, current.candidate) \u003c 0 || (ComparePair(flow.candidate, current.candidate) == 0 \u0026\u0026 flow.key.PathID \u003c current.key.PathID) {\" -\u003e \"if current == nil || true {\""
   },
   {
     "rid": "RFC8955-6-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8955_flowspec_bestchange_test.go::TestRFC8955FlowSpecPathSelectionPicksOneSetOfAttributes",
     "unit-sha": "eb51e425054af4b9",
     "claim-sha": "bc1bf2bc576ef3f2",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange",
-    "producer-sha": "184a3ec3f6b97352",
-    "break": "body of checkRouteBestChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::electRoute",
+    "producer-sha": "04412979b429d928",
+    "break": "line 1326: \"r.reconcileFlowSpecs()\" -\u003e \"_ = fam\""
   }
 ]

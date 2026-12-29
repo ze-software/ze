@@ -6,8 +6,8 @@
     "unit-sha": "f8a3c8185d17ddc2",
     "claim-sha": "9f89a97c0fba8c76",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/nlri/flowspec/config_builder.go::buildFlowSpecComponents",
-    "producer-sha": "1d6088b701220b50",
-    "break": "line 96: \"add(key, flowspec.NewFlowNumericComponent(typ, matches))\" -\u003e \"if len(matches) \u003e 1 { matches = matches[:1] }; add(key, flowspec.NewFlowNumericComponent(typ, matches))\""
+    "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::writeToAFI",
+    "producer-sha": "60d1d6394148d40e",
+    "break": "line 243: \"if i \u003e 0 \u0026\u0026 m.And {\" -\u003e \"if i == 0 || m.And {\""
   }
 ]

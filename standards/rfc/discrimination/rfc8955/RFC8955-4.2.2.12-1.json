@@ -6,8 +6,8 @@
     "unit-sha": "d7c50a43caa394fd",
     "claim-sha": "f23afea4b1103079",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/nlri/flowspec/config_builder.go::buildFlowSpecComponents",
-    "producer-sha": "1d6088b701220b50",
-    "break": "line 125: \"add(flowspec.KwFragment, flowspec.NewFlowFragmentMatchComponent(matches))\" -\u003e \"if len(matches) \u003e 1 { matches = matches[:1] }; add(flowspec.KwFragment, flowspec.NewFlowFragmentMatchComponent(matches))\""
+    "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::Bytes",
+    "producer-sha": "c9228fc24371d566",
+    "break": "line 65: \"return data\" -\u003e \"if c.compType == FlowFragment { out := []byte{data[0]}; for i := 1; i+1 \u003c len(data); i += 2 { out = append(out, data[i]|0x10, 0, data[i+1]) }; return out }; return data\""
   }
 ]

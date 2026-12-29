@@ -6,9 +6,9 @@
     "unit-sha": "165e8c9536f08830",
     "claim-sha": "729fe7db0d085eb0",
     "route": "mutant",
-    "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::NewFlowTCPFlagsMatchComponent",
-    "producer-sha": "a7661a6860b004e2",
-    "break": "line 484: \"func NewFlowTCPFlagsMatchComponent(matchList []FlowMatch) FlowComponent {\" -\u003e \"func NewFlowTCPFlagsMatchComponent(matchList []FlowMatch) FlowComponent { return \u0026numericComponent{compType: FlowTCPFlags};\""
+    "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::writeToAFI",
+    "producer-sha": "60d1d6394148d40e",
+    "break": "line 254: \"op |= byte(m.Op \u0026 mask)\" -\u003e \"if c.compType == FlowTCPFlags { op |= 0x0C }; op |= byte(m.Op \u0026 mask)\""
   },
   {
     "rid": "RFC8955-4.2.1.2-1",

@@ -6,9 +6,9 @@
     "unit-sha": "e62336d056a94b2f",
     "claim-sha": "1fd923179debf674",
     "route": "mutant",
-    "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::writeToAFI",
-    "producer-sha": "60d1d6394148d40e",
-    "break": "line 250: \"mask := FlowOperator(0x07)\" -\u003e \"mask := FlowOperator(0x00)\""
+    "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::operandWidth",
+    "producer-sha": "19007e2a7b3e8676",
+    "break": "line 204: \"if compType == FlowFlowLabel \u0026\u0026 value \u003c= 0xFFFFFFFF {\" -\u003e \"if compType == FlowSourcePort { return 2, 4 }; if compType == FlowFlowLabel \u0026\u0026 value \u003c= 0xFFFFFFFF {\""
   },
   {
     "rid": "RFC8955-4.2.2.6-1",
@@ -17,8 +17,8 @@
     "unit-sha": "bc38f727442f52d1",
     "claim-sha": "d04e32899d9665ae",
     "route": "mutant",
-    "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::writeToAFI",
-    "producer-sha": "60d1d6394148d40e",
-    "break": "line 250: \"mask := FlowOperator(0x07)\" -\u003e \"mask := FlowOperator(0x00)\""
+    "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::operandWidth",
+    "producer-sha": "19007e2a7b3e8676",
+    "break": "line 204: \"if compType == FlowFlowLabel \u0026\u0026 value \u003c= 0xFFFFFFFF {\" -\u003e \"if compType == FlowSourcePort { return 2, 4 }; if compType == FlowFlowLabel \u0026\u0026 value \u003c= 0xFFFFFFFF {\""
   }
 ]

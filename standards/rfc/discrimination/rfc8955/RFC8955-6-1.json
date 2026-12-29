@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9117_best_match_test.go::TestRFC9117AuthorizationUsesLongestCoveringRoute",
     "unit-sha": "e44ac48e5ada89ef",
     "claim-sha": "16542364304b5ffb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::flowSpecAuthorized",
     "producer-sha": "0a47a97a2218c705",
-    "break": "body of flowSpecAuthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 258: \"if best == nil || u.prefix.Bits() \u003e best.prefix.Bits() || (u.prefix == best.prefix \u0026\u0026 ComparePair(u.candidate, best.candidate) \u003c 0) {\" -\u003e \"if best == nil || u.prefix.Bits() \u003c best.prefix.Bits() || (u.prefix == best.prefix \u0026\u0026 ComparePair(u.candidate, best.candidate) \u003c 0) {\""
   },
   {
     "rid": "RFC8955-6-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9117_best_match_test.go::TestRFC9117AuthorizationUsesLongestCoveringRoute",
     "unit-sha": "e44ac48e5ada89ef",
     "claim-sha": "8d1454e45ee71d46",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::flowSpecAuthorized",
     "producer-sha": "0a47a97a2218c705",
-    "break": "body of flowSpecAuthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 258: \"if best == nil || u.prefix.Bits() \u003e best.prefix.Bits() || (u.prefix == best.prefix \u0026\u0026 ComparePair(u.candidate, best.candidate) \u003c 0) {\" -\u003e \"if best == nil || u.prefix.Bits() \u003c best.prefix.Bits() || (u.prefix == best.prefix \u0026\u0026 ComparePair(u.candidate, best.candidate) \u003c 0) {\""
   },
   {
     "rid": "RFC8955-6-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecAuthorizationFromReceivedUpdates",
     "unit-sha": "8a8f69d5b9c795cc",
     "claim-sha": "c4d8361dbcfae51f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::flowSpecAuthorized",
     "producer-sha": "0a47a97a2218c705",
-    "break": "body of flowSpecAuthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 262: \"if best == nil {\" -\u003e \"if best == nil { return true }; if false {\""
   },
   {
     "rid": "RFC8955-6-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecAuthorizationFromReceivedUpdates",
     "unit-sha": "8a8f69d5b9c795cc",
     "claim-sha": "00c73863174bea74",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::flowSpecAuthorized",
     "producer-sha": "0a47a97a2218c705",
-    "break": "body of flowSpecAuthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 265: \"if !flow.localDomain \u0026\u0026 (!flow.originator.IsValid() || flow.originator != best.originator) {\" -\u003e \"if !flow.localDomain \u0026\u0026 (!flow.originator.IsValid() || flow.originator == best.originator) {\""
   },
   {
     "rid": "RFC8955-6-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecForeignMoreSpecificLosingPathInvalidatesRule",
     "unit-sha": "1310c1625508d509",
     "claim-sha": "2f23de38c4a8b78f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::flowSpecAuthorized",
     "producer-sha": "0a47a97a2218c705",
-    "break": "body of flowSpecAuthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 285: \"if u.domain == flow.domain \u0026\u0026 u.prefix.Bits() \u003e flow.destination.Bits() \u0026\u0026 flow.destination.Contains(u.prefix.Addr()) \u0026\u0026 u.firstAS != best.firstAS {\" -\u003e \"if u.domain == flow.domain \u0026\u0026 u.prefix.Bits() \u003e flow.destination.Bits() \u0026\u0026 flow.destination.Contains(u.prefix.Addr()) {\""
   },
   {
     "rid": "RFC8955-6-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecForeignMoreSpecificLosingPathInvalidatesRule",
     "unit-sha": "1310c1625508d509",
     "claim-sha": "395a31be472426e0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::flowSpecAuthorized",
     "producer-sha": "0a47a97a2218c705",
-    "break": "body of flowSpecAuthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 285: \"if u.domain == flow.domain \u0026\u0026 u.prefix.Bits() \u003e flow.destination.Bits() \u0026\u0026 flow.destination.Contains(u.prefix.Addr()) \u0026\u0026 u.firstAS != best.firstAS {\" -\u003e \"if false \u0026\u0026 u.domain == flow.domain \u0026\u0026 u.prefix.Bits() \u003e flow.destination.Bits() \u0026\u0026 flow.destination.Contains(u.prefix.Addr()) \u0026\u0026 u.firstAS != best.firstAS {\""
   },
   {
     "rid": "RFC8955-6-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecVPNValidationSeparatesAFIAndRD",
     "unit-sha": "01899a507e6c12eb",
     "claim-sha": "6ff6c7ac62b7ed5a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::flowSpecAuthorized",
     "producer-sha": "0a47a97a2218c705",
-    "break": "body of flowSpecAuthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 265: \"if !flow.localDomain \u0026\u0026 (!flow.originator.IsValid() || flow.originator != best.originator) {\" -\u003e \"if !flow.localDomain \u0026\u0026 (!flow.originator.IsValid() || flow.originator == best.originator) {\""
   },
   {
     "rid": "RFC8955-6-1",
@@ -82,9 +82,9 @@
     "unit": "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecVPNValidationSeparatesAFIAndRD",
     "unit-sha": "01899a507e6c12eb",
     "claim-sha": "71f3a82cba56f5bc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::flowSpecAuthorized",
     "producer-sha": "0a47a97a2218c705",
-    "break": "body of flowSpecAuthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 262: \"if best == nil {\" -\u003e \"if best == nil { if flow.domain.rd != [8]byte{} { return true };\""
   }
 ]
