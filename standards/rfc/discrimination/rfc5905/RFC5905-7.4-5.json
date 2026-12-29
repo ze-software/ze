@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ntp/rfc5905_kiss_reply_wire_test.go::TestKissOfDeathTimestampsDoNotMoveTheClock",
     "unit-sha": "9343d17643729ecf",
     "claim-sha": "7dab3569b3d0c930",
-    "route": "revert",
-    "producer": "internal/plugins/ntp/ntp.go::syncWorker.doSync",
-    "producer-sha": "afb9db2290193e12",
-    "break": "body of syncWorker.doSync replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ntp/query.go::ProcessResponse",
+    "producer-sha": "3d1af8a0344d790e",
+    "break": "line 56: \"reply[packetStratum] != 0\" -\u003e \"reply[packetStratum] != 0 \u0026\u0026 string(reply[12:16]) != \\\"RATE\\\"\""
   },
   {
     "rid": "RFC5905-7.4-5",
