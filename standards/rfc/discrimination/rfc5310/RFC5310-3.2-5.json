@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_sent_iih_test.go::TestRFC5310P2PHelloSignedOverPaddedPDU",
     "unit-sha": "cfc6c17ab715e379",
     "claim-sha": "a00526f8d21ffb06",
-    "route": "revert",
-    "producer": "internal/plugins/isis/circuit/hello.go::padHello",
-    "producer-sha": "7e8e98423ebf8209",
-    "break": "body of padHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/runtime.go::sendP2PHello",
+    "producer-sha": "30a3709125ab9d09",
+    "break": "line 410: \"c.signHello(adjLevel, pdu)\" -\u003e \"c.signHello(adjLevel, c.buildP2PHello(state, neighbor, haveNeighbor, mtu)); pdu = padHello(pdu, mtu)\""
   },
   {
     "rid": "RFC5310-3.2-5",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/isis/circuit/runtime_test.go::TestISISHelloSignedOverPaddedPDU",
     "unit-sha": "06ddf49a87e6c60b",
     "claim-sha": "1df2452918c72715",
-    "route": "revert",
-    "producer": "internal/plugins/isis/circuit/hello.go::padHello",
-    "producer-sha": "7e8e98423ebf8209",
-    "break": "body of padHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/runtime.go::sendLANHello",
+    "producer-sha": "c89b5f473b67f583",
+    "break": "line 379: \"c.signHello(level, pdu)\" -\u003e \"c.signHello(level, c.buildLANHello(level, c.heardSNPAs(), mtu)); pdu = padHello(pdu, mtu)\""
   }
 ]
