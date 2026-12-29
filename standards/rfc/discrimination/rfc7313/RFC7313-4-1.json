@@ -2,6 +2,17 @@
   {
     "rid": "RFC7313-4-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt",
+    "unit-sha": "997594d8bd489fa3",
+    "claim-sha": "0c6b15a6b8966532",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::beginRefresh",
+    "producer-sha": "650fccba1ca2731e",
+    "break": "line 699: \"r.sendRefreshMarker(target, peerMarkerBoRR, fam)\" -\u003e \"r.sendRefreshMarker(target, peerMarkerEoRR, fam)\""
+  },
+  {
+    "rid": "RFC7313-4-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence",
     "unit-sha": "51e873d42a047197",
     "claim-sha": "1ba257d831445dc5",

@@ -4527,12 +4527,17 @@ retired: nothing reached the session, and its Adj-RIB-Out ended with it, so
 the caller counts a definite non-delivery rather than an unknown outcome. The
 SDK returns that failure as an error answering
 `errors.Is(err, rpc.ErrTargetSessionRetired)`, with the engine's failure text
-unchanged. Zero or absent leaves the outcome unknown. A cause with no failure,
-a value the SDK does not know, and a cause 1 beside a `replay-result` fail
-validation: the settlement register ended with the retired session, so no
-phase can be true of it and the engine never builds such a result. On any of
+unchanged. 2 means the request was a BoRR bound to one destination session and
+the engine refused it because it has not sent the End-of-RIB of that family on
+that session (RFC 7313 Section 4). The session lives and nothing was sent, so
+the caller keeps the refresh and asks again. The SDK returns that failure as an
+error answering `errors.Is(err, rpc.ErrEndOfRIBNotSent)`. Zero or absent leaves
+the outcome unknown. A cause with no failure, a value the SDK does not know, and
+a cause 1 or 2 beside a `replay-result` fail validation: the settlement register
+ended with the retired session, so no phase can be true of it, and a refused
+BoRR is no transaction. The engine never builds such a result. On any of
 the three refusals `UpdateRouteOutput.Validate` and `UpdateRouteOutput.Err`
-return the validation error rather than `rpc.ErrTargetSessionRetired`, leaving
+return the validation error rather than the named one, leaving
 the outcome unknown and letting no caller read a phase. An unbound request is
 never classified, because one retired session among its targets says nothing
 about the others.

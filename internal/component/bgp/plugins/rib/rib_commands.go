@@ -309,6 +309,7 @@ func doRegisterBuiltinCommands() {
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
 				return r.purgeStaleCommand(args)
 			}},
+		{[]string{ribevents.PurgeRetainedCommand}, (*RIBManager).purgeRetainedCommand},
 		{[]string{"request bgp rib inject"},
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.injectRoute(sel, args)
@@ -899,10 +900,12 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 	r.peerMu.RUnlock()
 
 	resent, refused := 0, 0
+	var postponed []ribevents.PostponedRefresh
 	for _, peer := range peersToResend {
-		peerResent, peerRefused := r.resendFamiliesBracketed(destinations[peer], groupsToResend[peer])
+		peerResent, peerRefused, peerPostponed := r.resendFamiliesBracketed(destinations[peer], groupsToResend[peer])
 		resent += peerResent
 		refused += peerRefused
+		postponed = append(postponed, peerPostponed...)
 	}
 
 	// RFC 7313 Section 4: locally initiated refresh on admitted ordinary
@@ -914,7 +917,11 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 
 	// refused names the routes the engine did not take, so an operator never
 	// reads a resend the engine rejected as delivered.
-	return map[string]any{"resent": resent, "refused": refused, jsonKeyPeers: len(peersToResend) + ordinaryPeers}
+	answer := map[string]any{"resent": resent, "refused": refused, jsonKeyPeers: len(peersToResend) + ordinaryPeers}
+	if len(postponed) != 0 {
+		answer[ribevents.PostponedRefreshesKey] = postponed
+	}
+	return answer
 }
 
 // resendFamiliesBracketed resends a peer's Adj-RIB-Out one family at a time,
@@ -932,7 +939,11 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 // speaker has received the "Enhanced Route Refresh Capability" from a peer".
 // A family with no route in the Adj-RIB-Out gets no bracket: there is nothing of
 // it this refresh replays, so nothing for the peer to mark stale against.
-func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []replayGroup) (resent, refused int) {
+//
+// A family whose End-of-RIB is not sent yet is postponed: nothing of it is sent
+// now, its routes count as neither resent nor refused, and the retry worker
+// sends its whole refresh later (postponeRefresh). The other families go on.
+func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []replayGroup) (resent, refused int, postponed []ribevents.PostponedRefresh) {
 	byFamily := make(map[family.Family][]replayGroup)
 	families := make([]family.Family, 0, 2)
 	for i := range groups {
@@ -947,7 +958,17 @@ func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []
 
 	for _, fam := range families {
 		famGroups := byFamily[fam]
-		if err := r.sendRefreshMarker(target, peerMarkerBoRR, fam); isReplaySessionEnded(err) {
+		if why, kept := r.joinPostponedRefresh(target, fam); kept {
+			postponed = append(postponed, ribevents.NewPostponedRefresh(target.peer, fam, why))
+			continue
+		}
+		err := r.sendRefreshMarker(target, peerMarkerBoRR, fam)
+		if errors.Is(err, rpc.ErrEndOfRIBNotSent) {
+			r.postponeRefresh(target, fam, ribevents.RefreshPostponedForEndOfRIB)
+			postponed = append(postponed, ribevents.NewPostponedRefresh(target.peer, fam, ribevents.RefreshPostponedForEndOfRIB))
+			continue
+		}
+		if isReplaySessionEnded(err) {
 			logger().Warn("clear bgp rib out stopped before BoRR: its destination session ended", "peer", target.peer,
 				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 			for i := range famGroups {
@@ -963,7 +984,7 @@ func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []
 				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		}
 	}
-	return resent, refused
+	return resent, refused, postponed
 }
 
 // sendRoutes sends routes to a peer without the "plugin session ready" signal.
@@ -1443,13 +1464,21 @@ func (r *RIBManager) markStaleCommand(args []string) (string, any, error) {
 	return statusDone, map[string]any{"marked": marked}, nil
 }
 
-// purgeStaleCommand handles "request bgp rib purge-stale <peer> [family [level]]".
-// Deletes only stale routes, optionally for a specific family, and optionally only
-// those at a stale level or above it.
+// purgeStaleCommand handles "request bgp rib purge-stale <peer> [family [level]]",
+// the operator's purge. It leaves a restart cycle that bgp-gr opened to bgp-gr
+// (endOperatorCycleLocked).
+func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
+	return r.purgeStaleRoutes(args, r.endOperatorCycleLocked)
+}
+
+// purgeStaleRoutes deletes only stale routes, optionally for a specific family, and
+// optionally only those at a stale level or above it. After the deletion it calls
+// endCycle for each owner at the address, with peerMu held and with the family of
+// args, or nil for every family. endCycle decides whether the restart cycle ends.
 // RFC 4724 Section 4.2: purge stale routes on EOR receipt or timer expiry.
 // Args: [0]=peer address, [1]=optional family (e.g., "ipv4/unicast"),
 // [2]=optional lowest stale level to purge.
-func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
+func (r *RIBManager) purgeStaleRoutes(args []string, endCycle func(owner uint64, selected *family.Family)) (string, any, error) {
 	if len(args) < 1 {
 		return statusError, "", errPurgeStaleRequiresPeer
 	}
@@ -1463,14 +1492,14 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 	// fall through the loop below and report success over nothing purged, so
 	// the operator was told the stale routes were gone.
 	familyFilter := ""
-	var filtered family.Family
+	var selected *family.Family
 	if len(args) >= 2 {
 		familyFilter = args[1]
 		fam, ok := parseFamily(familyFilter)
 		if !ok {
 			return statusError, "", fmt.Errorf("purge-stale: unknown family %q", familyFilter)
 		}
-		filtered = fam
+		selected = &fam
 	}
 	// The engine names a level when only the retention at that level is over: a
 	// route below it is still in its ordinary restart time.
@@ -1515,13 +1544,7 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 		var removed removedReceivedOwners
 		peerRIB := r.bgpPeers[owner]
 		if peerRIB != nil {
-			var families []family.Family
-			if familyFilter == "" {
-				families = peerRIB.Families()
-			} else {
-				families = []family.Family{filtered}
-			}
-			for _, fam := range families {
+			for _, fam := range physicalSourceFamilies(peerRIB, selected) {
 				purged += peerRIB.RemoveFamilyMatching(fam, func(entry storage.RouteEntry) bool {
 					return entry.StaleLevel >= lowest
 				}, func(raw []byte, message uint64, addPath bool) {
@@ -1530,10 +1553,7 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 				})
 			}
 		}
-		if peerRIB == nil || peerRIB.StaleCount() == 0 {
-			r.stopGRExpiryLocked(r.grState[owner])
-			delete(r.grState, owner)
-		}
+		endCycle(owner, selected)
 		writes = append(writes, r.withdrawRemovedSentLocked(owner, removed)...)
 	}
 	r.peerMu.Unlock()

@@ -48,7 +48,7 @@ func retiredSessionAnswers(t *testing.T) []retiredSessionAnswer {
 		{name: "cause with no failure fails validation",
 			output: rpc.UpdateRouteOutput{FailureCause: rpc.UpdateRouteFailureTargetRetired}},
 		{name: "unknown cause fails validation",
-			output: rpc.UpdateRouteOutput{Failure: refusal, FailureCause: rpc.UpdateRouteFailureTargetRetired + 1}},
+			output: rpc.UpdateRouteOutput{Failure: refusal, FailureCause: rpc.UpdateRouteFailureEndOfRIBNotSent + 1}},
 	}
 	var answers []retiredSessionAnswer
 	for _, result := range results {
@@ -464,7 +464,7 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 
 		// Contrast rows on commit(T): cause 0, absent cause, transport failure,
 		// and validation failures (cause 1 with no failure, cause 1 beside
-		// ReplayResult, unknown cause 2) MUST stay unknown, keep T/stage, and
+		// ReplayResult, an unknown cause) MUST stay unknown, keep T/stage, and
 		// issue status(T)!
 		contrasts := []struct {
 			name string
@@ -482,7 +482,7 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 					DestinationSession: destSession, Cut: 40, Digest: "aa99", StatusOnly: true,
 				},
 			}, nil},
-			{"validation-unknown-cause", &rpc.UpdateRouteOutput{Failure: refusalText, FailureCause: rpc.UpdateRouteFailureTargetRetired + 1}, nil},
+			{"validation-unknown-cause", &rpc.UpdateRouteOutput{Failure: refusalText, FailureCause: rpc.UpdateRouteFailureEndOfRIBNotSent + 1}, nil},
 		}
 		for _, tc := range contrasts {
 			for _, framed := range []bool{false, true} {

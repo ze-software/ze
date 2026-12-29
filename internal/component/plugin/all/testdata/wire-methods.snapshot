@@ -78,6 +78,7 @@ ze-bgp:rib-flowspec-gate
 ze-bgp:rib-inject
 ze-bgp:rib-mark-stale
 ze-bgp:rib-provider-query
+ze-bgp:rib-purge-retained
 ze-bgp:rib-purge-stale
 ze-bgp:rib-query-retained
 ze-bgp:rib-query-routes

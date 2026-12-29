@@ -46,7 +46,9 @@
 # (internal/component/bgp/reactor/source_policy_reload.go) without
 # announceRetentionEnded leaves bgp-gr its cycle: the End-of-RIB makes it purge and
 # release a connection bgp-rib no longer knows, and stderr carries the code of the
-# refused command.
+# refused command. retainedPurgeCommand (the same file) set to the operator's
+# `request bgp rib purge-stale` leaves bgp-rib its restart cycle, which bgp-gr has
+# dropped: the observer reads a gr-state row for 127.0.0.1 before the End-of-RIB.
 
 option=timeout:value=60s
 

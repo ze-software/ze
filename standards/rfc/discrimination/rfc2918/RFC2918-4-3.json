@@ -90,6 +90,29 @@
   {
     "rid": "RFC2918-4-3",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB",
+    "unit-sha": "af99051f21ca5099",
+    "claim-sha": "2886725704ba6a90",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::completeEOR",
+    "producer-sha": "8dd7182c5cba16f6",
+    "break": "line 218: \"w.wakePostponedRefresh(fam)\" -\u003e \"_ = fam\""
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
+    "unit": "test/plugin/refresh-before-end-of-rib.ci",
+    "unit-sha": "a1734e485eb631ac",
+    "claim-sha": "d58b1c57d1243ba7",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/selected_refresh.go::Session.sendEngineRefreshMarker",
+    "producer-sha": "9a7aa5a5223b6d62",
+    "break": "body of Session.sendEngineRefreshMarker replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "citation": "expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801"
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
     "unit": "test/plugin/refresh-config-static.ci",
     "unit-sha": "e8c5dbf23384a3f1",
     "claim-sha": "def37428f24761e2",

@@ -1694,6 +1694,20 @@ routes in `directOriginTable`. When a direct route cannot be sent, the reactor
 resends the route that stands in for it, an older direct one or a configured one,
 before EoRR. A static route first sent by a refresh is withdrawn when a reload
 removes it, like any other.
+
+A refresh asked for before Ze sent the End-of-RIB of its family is refused by the
+same BoRR gate, and the reactor keeps it instead of sending routes with no BoRR.
+The gate and the record of the kept family share one hold of the session's
+writer, on the state of that connection, so a family is kept once and goes with
+the connection. The write that completes the End-of-RIB wakes the peer's
+readvertise worker, which sends the whole answer: BoRR, routes, EoRR. A raw
+End-of-RIB wakes it too, because the frame on the socket is what counts. Only a
+kept answer leaves from the worker. Any other refresh is still answered from
+`handleRouteRefresh`, and `Session.engineRefreshMu` keeps two answers of one
+session from mixing. `clear bgp rib out` lists the kept families under
+`postponed`.
+<!-- source: internal/component/bgp/reactor/refresh_postponed.go -- postponeEngineRefreshHeld, wakePostponedRefresh, answerPostponedRefreshes -->
+<!-- test: internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB -->
 <!-- source: internal/component/bgp/reactor/refused_give_back.go -- refreshGivenBack -->
 <!-- source: internal/component/bgp/reactor/peer_static_wire.go -- refreshStaticRoutesWhere, recordStaticWireSent -->
 <!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestRefreshSendsTheConfiguredRouteBehindARefusedOne -->

@@ -48,7 +48,8 @@ func parseQueryRetainedArgs(args []string) (netip.Addr, error) {
 }
 
 // retainedAtAddress counts the stale received routes of the owners at address
-// that purgeStaleCommand purges. A GR cycle alone retains no route.
+// that purgeStaleRoutes purges. A GR cycle alone retains no route: an operator's
+// purge leaves the cycle that bgp-gr opened, with nothing in it.
 //
 // StaleCount visits each route those owners hold and builds no row. peerMu is
 // held for reading meanwhile, as ribSummary holds it, so a purge is seen whole or

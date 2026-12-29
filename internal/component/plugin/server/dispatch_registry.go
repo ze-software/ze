@@ -632,6 +632,10 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 // non-delivery on either transport. An unbound request can reach many
 // sessions, and one retired among them says nothing about the others, so its
 // failure stays unclassified. The command's error is read, never its text.
+//
+// A BoRR the engine refused before the End-of-RIB of its family gets a cause of
+// its own, so the caller keeps the refresh and asks again. A session that also
+// retired answers nothing later, so that cause wins.
 func classifyBoundUpdateRouteFailure(output *rpc.UpdateRouteOutput, destinationSession uint64, dispatchErr error) {
 	if destinationSession == 0 {
 		return
@@ -640,6 +644,10 @@ func classifyBoundUpdateRouteFailure(output *rpc.UpdateRouteOutput, destinationS
 		return
 	}
 	if !errors.Is(dispatchErr, rpc.ErrTargetSessionRetired) {
+		if errors.Is(dispatchErr, rpc.ErrEndOfRIBNotSent) {
+			output.ReplayResult = nil
+			output.FailureCause = rpc.UpdateRouteFailureEndOfRIBNotSent
+		}
 		return
 	}
 	// The settlement register ended with the retired Session, so no phase can

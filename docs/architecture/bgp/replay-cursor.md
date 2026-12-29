@@ -104,7 +104,9 @@ Continued churn or an unknown outcome cannot complete End. Any replay control
 refused with `failure-cause` 1 (`rpc.ErrTargetSessionRetired`) settles the
 session as a definite non-delivery with zero `status(T)` probes and releases
 all staged and pending state back to pool baseline. A stale command cannot
-overwrite a later advertisement.
+overwrite a later advertisement. `failure-cause` 2 (`rpc.ErrEndOfRIBNotSent`)
+settles nothing: it refuses a BoRR before the End-of-RIB on a live session, and
+the refresh is kept for later.
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry, replayPendingStore -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- executeReplayTransition, reconcileInFlightStage, settleReplaySessionRetired -->
 <!-- test: internal/component/bgp/plugins/rib/rib_refresh_prepolicy_test.go TestRefreshPolicyDenialAndRestorationFeedback -->
@@ -152,6 +154,9 @@ feed the peer, so the reactor also drives its refresh and condition-flip paths:
   direct one Ze could not send, or that export policy denied, is sent after them
   (`refreshGivenBack`). EoRR is not sent when the export filter of a held route did
   not answer: the peer keeps that route, and the next refresh closes the bracket.
+  Before Ze's End-of-RIB for the family no BoRR may leave, so the refresh is kept
+  on the connection and the peer's readvertise worker sends it whole after the
+  End-of-RIB (`answerPostponedRefreshes`).
 - On a policy or condition flip (`runExplicitReadvertisePass`), the reactor
   rebuilds standing direct rows through `rebuildDirectOriginsForFamily`,
   carrying each slot's stored sent receipt with `ReplayNone` so the final writer

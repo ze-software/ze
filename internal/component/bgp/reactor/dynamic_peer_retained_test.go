@@ -425,7 +425,7 @@ func TestIdleTimeAsksTheRIBAboutTheMember(t *testing.T) {
 // link-local addresses keeps the zone of its connection.
 // PREVENTS: the purge refused by the grammar, so each session of another AS at that
 // address is closed (spec-irr-policy-per-session AC-41).
-// MUTATION: the peer leaf of purge-stale has the type zt:ip-address.
+// MUTATION: the peer leaf of purge-retained has the type zt:ip-address.
 func TestRetentionCommandsNameALinkLocalPeerWithItsZone(t *testing.T) {
 	const name = "scoped-answering-rib"
 	rib := &answeringRIB{answer: func() (any, error) {

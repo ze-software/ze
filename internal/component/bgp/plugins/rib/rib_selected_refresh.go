@@ -8,6 +8,7 @@ import (
 	"iter"
 	"net/netip"
 
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -678,10 +679,64 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 		logger().Debug("refresh observation belongs to an ended Session", "peer", peer, "session", session)
 		return
 	}
-	routes := r.collectRibOutRoutes(owner, fam)
+	r.peerMu.RUnlock()
+
+	if _, kept := r.joinPostponedRefresh(target, fam); kept {
+		return
+	}
+	if err := r.answerRefresh(context.Background(), target, fam); errors.Is(err, rpc.ErrEndOfRIBNotSent) {
+		r.postponeRefresh(target, fam, ribevents.RefreshPostponedForEndOfRIB)
+	}
+}
+
+// beginRefresh sends the BoRR of one refresh of fam. An error means that nothing
+// of the refresh may follow: the End-of-RIB is not sent yet
+// (rpc.ErrEndOfRIBNotSent, and the caller keeps the refresh), or the Session
+// ended, which is already logged. Any other failure of the marker lets the
+// refresh go on. Caller MUST NOT hold peerMu.
+func (r *RIBManager) beginRefresh(target replayDestination, fam family.Family) error {
+	// RFC 7313 Section 4: marker ordering brackets the existing SENT replay.
+	err := r.sendRefreshMarker(target, peerMarkerBoRR, fam)
+	if errors.Is(err, rpc.ErrEndOfRIBNotSent) {
+		return err
+	}
+	if !isReplaySessionEnded(err) {
+		return nil
+	}
+	if errors.Is(err, rpc.ErrTargetSessionRetired) {
+		r.settleReplaySessionRetired(target.owner, target.session, err)
+	}
+	logger().Warn("refresh replay stopped before BoRR: its destination session ended", "peer", target.peer,
+		"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
+	return err
+}
+
+// answerRefresh sends the whole answer to one refresh of fam: the BoRR, the
+// routes target's Session was sent, then the EoRR. The inventory is read once
+// the BoRR is accepted, and a Session that ended by then is sent nothing more.
+//
+// It sends no route and no EoRR when the engine refuses the BoRR because the
+// End-of-RIB is not sent yet (rpc.ErrEndOfRIBNotSent), and the caller keeps the
+// refresh. Every other error is already logged. Caller MUST NOT hold peerMu.
+func (r *RIBManager) answerRefresh(ctx context.Context, target replayDestination, fam family.Family) error {
+	if err := r.beginRefresh(target, fam); err != nil {
+		return err
+	}
+
+	r.peerMu.RLock()
+	current, captured := r.replayDestinationLocked(target.owner, target.peer)
+	if !captured {
+		r.peerMu.RUnlock()
+		return errReplayDestinationEnded
+	}
+	if current != target {
+		r.peerMu.RUnlock()
+		return errReplayDestinationEnded
+	}
+	routes := r.collectRibOutRoutes(target.owner, fam)
 	var pending []*pendingDesiredEntry
 	if target.session != 0 {
-		pending = r.collectPendingDesiredLocked(owner, target.session, fam, false)
+		pending = r.collectPendingDesiredLocked(target.owner, target.session, fam, false)
 	}
 	r.peerMu.RUnlock()
 	defer func() {
@@ -690,30 +745,20 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 		}
 	}()
 
-	// RFC 7313 Section 4: marker ordering brackets the existing SENT replay.
-	if err := r.sendRefreshMarker(target, peerMarkerBoRR, fam); isReplaySessionEnded(err) {
-		if errors.Is(err, rpc.ErrTargetSessionRetired) {
-			r.settleReplaySessionRetired(target.owner, target.session, err)
-		}
-		logger().Warn("refresh replay stopped before BoRR: its destination session ended", "peer", target.peer,
-			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
-		return
-	}
-
 	sendTx := r.defaultReplaySend()
 	if r.supportsReplayTransactions() && target.session != 0 && sendTx != nil {
-		if err := r.sendRoutesTransactional(context.Background(), target, fam, routes, pending, sendTx); err != nil {
-			return
+		if err := r.sendRoutesTransactional(ctx, target, fam, routes, pending, sendTx); err != nil {
+			return err
 		}
 	} else {
 		if !r.sendRoutes(target, routes) {
-			return
+			return errReplayDestinationEnded
 		}
 		if len(pending) > 0 {
 			logger().Warn("refresh replay withheld EoRR: policy-withdrawn pending routes require replay-result-version 1",
 				"peer", target.peer, "session", target.session, "family", fam, "pending", len(pending),
 				"code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
-			return
+			return nil
 		}
 	}
 
@@ -723,7 +768,9 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 		}
 		logger().Warn("refresh replay stopped before EoRR: its destination session ended", "peer", target.peer,
 			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
+		return err
 	}
+	return nil
 }
 
 // sendRoutesTransactional replays held routes and eligible policy-withdrawn

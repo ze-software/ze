@@ -1432,7 +1432,7 @@ reads words (`inject`, `withdraw`, `mark-stale`, `purge-stale`, `retain-routes`,
 `release-routes`, `attach-community`, `delete-with-community`, the six
 `source` commands, `recovery`, `drain-replay`, `reconcile-export-local`,
 `refeed-local`, `refresh-selected`, `flowspec-gate`, `query-selected`,
-`query-retained`; `replay`, `accept-routes`,
+`query-retained`, `purge-retained`; `replay`, `accept-routes`,
 `reject-routes`, `revalidate`, `enable-validation`, `eligibility`,
 `batch-validate`) declares those words as leaves of its node in
 `ze-rib-cmd.yang`, in the order the handler reads them. A value the handler
@@ -3727,7 +3727,24 @@ Restart Time has a five-second safety margin if its LLGR mark never arrives,
 including when the peer held zero routes at DOWN.
 The safety timer also clears the cycle five seconds after its last deadline if
 no release arrived. The RIB discards the cycle when the peer goes down without
-retention or an operator purges the last stale path, even with no Adj-RIB-In.
+retention.
+
+`peerGRState.source` says who opened a cycle, and so which purge ends it:
+
+| Purge | A cycle `bgp-gr` opened (`source` set) | A cycle an operator's `mark-stale` opened (`source` nil) |
+|-------|----------------------------------------|---------------------------------|
+| `purge-stale` (operator) | Kept, even empty. `bgp-gr` ends it at End-of-RIB or at its timer, and its commands are refused for a cycle that is gone | Ends with the last stale path, even with no Adj-RIB-In |
+| `purge-retained <peer>` (engine) | Ends | Ends |
+| `purge-retained <peer> <family> [<level>]` (engine) | Kept in the Restart Time. In the long-lived period the family loses its deadline, and the cycle ends when no family has one and no path is stale | Ends with the last stale path |
+
+The hidden command `request bgp rib purge-retained`
+(`ribevents.PurgeRetainedCommand`) is what the reactor sends for a retention it
+ended, after `bgp-gr` dropped its part. It deletes what `purge-stale` deletes
+(`purgeStaleRoutes`). An operator who types it is refused, with
+`request bgp rib purge-stale` as the fix.
+<!-- source: internal/component/bgp/plugins/rib/rib_purge_retained.go -- purgeRetainedCommand, endOperatorCycleLocked, endRetainedCycleLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- purgeStaleRoutes -->
+<!-- test: internal/component/bgp/plugins/rib/rib_purge_retained_test.go TestOperatorPurgeKeepsTheCycleOfTheGRPlugin, TestOperatorPurgeEndsAnOperatorCycle, TestRetainedPurgeEndsTheCycle, TestRetainedPurgeOfOneFamily, TestPurgeRetainedIsInternal -->
 
 The hidden command `request bgp rib query-retained <peer>`
 (`ribevents.QueryRetainedCommand`) reads that state and changes nothing. The reactor
@@ -5138,6 +5155,31 @@ Session keeps the unbound form.
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_destination.go -- replayDestination, replayDestinationLocked, sendReplay -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- replayLegacyRefresh -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendRoutesWithCursor -->
+
+The engine refuses a BoRR that comes before the End-of-RIB of its family
+(`rpc.ErrEndOfRIBNotSent`). On that refusal the legacy ROUTE-REFRESH replay,
+`clear bgp rib out` and the bound peer-group replay send no route and no EoRR.
+`bgp-rib` keeps the family for that session, one entry however often it is asked
+for, and the worker of `runAggregateRetries` answers it. The worker runs beside
+the event loop, so it waits for the sent event of the End-of-RIB: until that is
+applied, a route sent before the End-of-RIB can be missing from the Adj-RIB-Out,
+and an EoRR would make the peer remove that route. The event names the session
+it was written on, and one of another session counts for nothing. When it is
+applied the worker wakes at once and sends one BoRR, the routes of the
+Adj-RIB-Out as it is then, and one EoRR.
+
+An End-of-RIB that a raw packet carried publishes no sent event. So after every
+10 seconds without the event the worker asks the engine for the BoRR. A refusal
+means that no End-of-RIB is sent, and it goes on waiting. When the engine accepts
+that BoRR, no route follows it. One second later the worker starts again with a
+new BoRR and sends the whole answer, with or without the event. A peer may
+receive a BoRR at any time (RFC 7313 Section 4). Every entry goes with its
+session. `clear bgp rib out-excluding-owner` fails such a family at once and
+keeps nothing.
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponedRefresh, postponeRefresh, markEndOfRIBApplied, attemptPostponedRefresh, settlePostponedRefresh -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- beginRefresh, answerRefresh -->
+<!-- source: internal/core/bgp/ribevents/postponed_refresh.go -- PostponedRefresh, RefreshPostponement -->
+<!-- test: internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go TestPostponedRefreshWithoutTheSentEvent -->
 
 An unappliable original UPDATE records a failed processing gap on that same
 physical RIB actor. The scalar position does not advance across it, and a later

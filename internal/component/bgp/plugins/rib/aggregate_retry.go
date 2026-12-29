@@ -200,7 +200,8 @@ func (r *RIBManager) retryAggregates(ctx context.Context) time.Time {
 
 // runAggregateRetries sends the announcements that failed again. It is a worker
 // of its own because an attempt waits for the peer, and a recomputation that
-// waited there would hold up every aggregate.
+// waited there would hold up every aggregate. It answers the postponed route
+// refreshes too (rib_refresh_postponed.go), which wait for the engine the same way.
 func (r *RIBManager) runAggregateRetries(ctx context.Context) {
 	if r.plugin == nil {
 		return
@@ -214,6 +215,7 @@ func (r *RIBManager) runAggregateRetries(ctx context.Context) {
 	clk := r.deferClock()
 	for {
 		next := r.retryAggregates(ctx)
+		next = earlierRetry(next, r.retryPostponedRefreshes(ctx))
 		if ctx.Err() != nil {
 			return
 		}

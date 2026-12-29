@@ -3209,6 +3209,19 @@ completion status without interpreting diagnostic-looking result bytes.
 <!-- source: internal/component/bgp/reactor/reactor_api_advertised.go -- WithdrawAdvertised, adjOutWithdrawalNLRI -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/advertised.go -- handleRibClearAdvertised -->
 
+A family whose End-of-RIB Ze has not sent yet on that session cannot start with a
+BoRR (RFC 7313 Section 4), so `clear bgp rib out` postpones it. The command
+succeeds, and the answer has a `postponed` list beside the counts. Each row holds
+the `address`, the `family`, the `reason` and `answered-when`, which says what
+ends the wait. Its routes are in neither `resent` nor `refused`. The list is
+absent when nothing waits. bgp-rib lists the peers it feeds, and the reactor's
+rows for peers with `rib from disable` follow them. The whole refresh leaves once
+the End-of-RIB is sent.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- resendFamiliesBracketed -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- appendPostponedRefreshes -->
+<!-- source: internal/core/bgp/ribevents/postponed_refresh.go -- PostponedRefresh -->
+<!-- test: internal/component/bgp/plugins/cmd/rib/clear_out_postponed_test.go TestClearRibOutListsPostponedRefreshes -->
+
 Before `clear bgp rib out` starts replay, bgp-rib applies its queued events.
 The replay command then uses the same plugin process and connection.
 Both operations share the command deadline. A failed event, stopped owner or
@@ -3264,6 +3277,12 @@ The engine asks `bgp-rib` what these commands left with the hidden
 `request bgp rib query-retained <peer>`. It changes nothing and answers
 `{"stale-routes": N}`, the number of stale routes at that address. An empty
 restart cycle retains no route and does not keep a dynamic member.
+
+When the engine ends a retention, it sends the hidden
+`request bgp rib purge-retained <peer> [<family> [<level>]]`. It deletes the same
+routes as `purge-stale` and also ends the restart cycle `bgp-gr` opened, which
+`purge-stale` leaves to `bgp-gr`. With a family, the cycle goes on for the others.
+<!-- source: internal/component/bgp/plugins/rib/rib_purge_retained.go -- purgeRetainedCommand -->
 <!-- source: internal/core/bgp/ribevents/replay.go -- QueryRetainedCommand, RetainedAnswer -->
 
 `retain-routes` without `on-down` withdraws advertisements for families removed
@@ -6920,7 +6939,7 @@ Two rules govern what such an entry carries.
   validating `<afi/safi>` through `family.LookupFamily` and returning
   `(MsgID, store sequence)`-ordered pages with an echoed `family` and separate
   `last-cursor` tuple. The hidden RIB commands `recovery`, `reconcile-export-local`,
-  `refeed-local`, `refresh-selected` and `query-retained`, the RIB commands `inject`,
+  `refeed-local`, `refresh-selected`, `query-retained` and `purge-retained`, the RIB commands `inject`,
   `withdraw peer`, `mark-stale`, `purge-stale`, `attach-community` and
   `delete-with-community`, and the hidden Adj-RIB-In commands
   `replay routes` and `replay path` retain the interface zone of a link-local

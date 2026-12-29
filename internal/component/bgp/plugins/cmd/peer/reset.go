@@ -32,6 +32,9 @@ const (
 	resetResultQueued  = "queued"
 	resetResultSkipped = "skipped"
 	resetResultFailed  = "failed"
+	// resetResultPostponed: nothing was sent yet. bgp-rib keeps the refresh and
+	// sends it whole after the End-of-RIB of the family.
+	resetResultPostponed = "postponed"
 )
 
 type resetScope uint8
@@ -296,6 +299,12 @@ func resetOutboundPeer(ctx *plugindispatch.CommandContext, peer *plugin.PeerInfo
 	if !ok {
 		return resetPeerResult{resetResultFailed, "The RIB returned no structured replay result."}
 	}
+	return replayAnswerResult(raw)
+}
+
+// replayAnswerResult reads the answer of bgp-rib to one bound replay. A result
+// this command does not define is a failure, never an outcome it repeats.
+func replayAnswerResult(raw plugin.RawJSON) resetPeerResult {
 	var data struct {
 		Result string `json:"result"`
 		Reason string `json:"reason"`
@@ -304,7 +313,7 @@ func resetOutboundPeer(ctx *plugindispatch.CommandContext, peer *plugin.PeerInfo
 		return resetPeerResult{resetResultFailed, err.Error()}
 	}
 	switch data.Result {
-	case resetResultApplied, resetResultQueued, resetResultSkipped, resetResultFailed:
+	case resetResultApplied, resetResultQueued, resetResultSkipped, resetResultFailed, resetResultPostponed:
 		return resetPeerResult{data.Result, data.Reason}
 	default:
 		return resetPeerResult{resetResultFailed, "The RIB returned an unknown replay result."}

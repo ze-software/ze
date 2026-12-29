@@ -452,6 +452,9 @@ type RIBManager struct {
 	// replaySessions holds per-(destinationOwner, destinationSession)
 	// transactional replay workers and in-flight stages. Guarded by peerMu.
 	replaySessions map[replayDestSession]*replaySessionTracker
+	// postponed holds the refreshes a live session is still owed, one for each
+	// family (rib_refresh_postponed.go). Guarded by peerMu.
+	postponed postponedRefreshes
 	// Atomic fast-path counters so received UPDATEs pay zero lock overhead
 	// when no pending desired entry or in-flight replay stage exists.
 	replayPendingCount  atomic.Int64
@@ -1140,7 +1143,9 @@ func (r *RIBManager) updateRouteWithMetaContext(parent context.Context, peerSele
 func (r *RIBManager) updateRouteRequest(parent context.Context, input rpc.UpdateRouteInput) error {
 	if r.updateRefuseHook != nil {
 		if err := r.updateRefuseHook(input); err != nil {
-			r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
+			if reportsForwardRefusal(input, err) {
+				r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
+			}
 			return err
 		}
 	}
@@ -1162,7 +1167,9 @@ func (r *RIBManager) updateRouteRequest(parent context.Context, input rpc.Update
 	defer cancel()
 	_, _, err := r.plugin.UpdateRouteRequest(ctx, input)
 	if err != nil {
-		r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
+		if reportsForwardRefusal(input, err) {
+			r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
+		}
 	}
 	return err
 }
@@ -1224,6 +1231,7 @@ func (r *RIBManager) dispatch(event *Event) {
 // handleSent processes sent UPDATE events.
 // Stores routes in ribOut for replay on reconnect.
 func (r *RIBManager) handleSent(event *Event) {
+	r.noteEndOfRIBBody(event.PeerOwner, event.DestinationSession, event.GetRawUpdateBytes())
 	if _, lifecycle := event.RouteMeta["rib-lifecycle"]; lifecycle {
 		return
 	}
@@ -2352,6 +2360,8 @@ func commandDecls() []sdk.CommandDecl {
 		// Engine plumbing: the reactor asks what Graceful Restart retains of an
 		// idle dynamic member before it removes the member.
 		{Name: ribevents.QueryRetainedCommand, Shape: shapeMap, Instance: true},
+		// Engine plumbing: the reactor purges the paths of a retention it ended.
+		{Name: ribevents.PurgeRetainedCommand, Instance: true},
 		// Device-local read-only source for managed fleet metric sampling.
 		{Name: cmdFleetSourceBGPRIB, Shape: shapeDoc},
 		// LLGR uses these through the engine dispatcher, not private handlers.

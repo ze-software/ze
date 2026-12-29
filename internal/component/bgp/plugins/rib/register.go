@@ -135,6 +135,7 @@ func init() {
 	command.RegisterInternalOnlyCommand(cmdShowRIB, operatorShowRIB)
 	command.RegisterInternalOnlyCommand(ribinspect.CommandQuerySelected, "show rib bgp | adj-rib-in")
 	command.RegisterInternalOnlyCommand(ribevents.QueryRetainedCommand, operatorShowRetained)
+	command.RegisterInternalOnlyCommand(ribevents.PurgeRetainedCommand, "request bgp rib purge-stale")
 	command.RegisterInternalOnlyCommand(cmdInjectWireRoute, "show rib bmp")
 
 	_ = events.RegisterNamespace(ribevents.Namespace,

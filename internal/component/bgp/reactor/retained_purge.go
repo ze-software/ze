@@ -47,7 +47,7 @@ func (p retainedPurge) fix() string {
 		if i > 0 {
 			tb.Str(" && ")
 		}
-		tb.Str("ze ").Str(operatorInstancePrefix(p.instance)).Str(retainedPurgeCommand)
+		tb.Str("ze ").Str(operatorInstancePrefix(p.instance)).Str(operatorPurgeCommand)
 		for _, word := range words {
 			tb.Byte(' ').Str(word)
 		}

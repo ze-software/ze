@@ -62,7 +62,7 @@
     "claim-sha": "9c1f6395ac0de381",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/gr/gr.go::handleStructuredState",
-    "producer-sha": "f9296717f5cfb765",
+    "producer-sha": "6976ceb322df9bec",
     "break": "body of handleStructuredState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
     "citation": "expect=stderr:contains=OK: NOTIFICATION close retained 0 routes and created no gr-state row"
   },

@@ -909,6 +909,10 @@ type Peer struct {
 	// to send the ROUTE-REFRESH requests the session then owes (senderRecheck).
 	// Capacity 1; senders never block.
 	refreshWake chan struct{}
+	// postponedRefreshWake asks the same worker to answer the refreshes that
+	// waited for an End-of-RIB (answerPostponedRefreshes). Capacity 1; senders
+	// never block.
+	postponedRefreshWake chan struct{}
 	// nextHopLog bounds the records about the next hops this peer sends. It
 	// outlives the sessions.
 	nextHopLog nextHopLog
@@ -988,6 +992,7 @@ func NewPeer(settings *PeerSettings) *Peer {
 		history:         newFSMHistory(),
 		health:          newSessionHealthInInstance(settings.NetworkInstance, addrStr, clk),
 	}
+	p.postponedRefreshWake = make(chan struct{}, 1)
 	p.adjOut.giveBackWake = make(chan struct{}, 1)
 	p.advanceSourcePolicyEpoch()
 	readinessNotice := make(chan struct{})

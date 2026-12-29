@@ -6,7 +6,6 @@ package reactor
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -14,9 +13,12 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-var errBoRRBeforeEOR = errors.New("bgp: cannot send BoRR because EOR has not reached this session's wire for this family when Graceful Restart is supported")
+// errBoRRBeforeEOR is the refusal under the name a plugin reads it by, so a
+// caller on either side of the plugin RPC keeps the refresh and asks again.
+var errBoRRBeforeEOR = rpc.ErrEndOfRIBNotSent
 
 // checkBoRRAllowedHeld enforces RFC 7313 Section 4: "For a BGP speaker that
 // supports the BGP Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI>
@@ -213,6 +215,7 @@ func (w *observedBGPWriter) completeEOR(frame []byte) {
 		w.sentEOR = make(map[family.Family]bool)
 	}
 	w.sentEOR[fam] = true
+	w.wakePostponedRefresh(fam)
 }
 
 func (w *observedBGPWriter) eorFamily(fam family.Family) bool {

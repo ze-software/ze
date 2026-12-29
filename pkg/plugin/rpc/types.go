@@ -1519,7 +1519,7 @@ type UpdateRouteOutput struct {
 	// nonzero only beside a Failure, and zero leaves the outcome unknown.
 	FailureCause UpdateRouteFailureCause `json:"failure-cause,omitempty"`
 	// ReplayResult carries optional typed replay transaction phase and settlement
-	// facts for a session-bound replay control. It is refused beside FailureCause 1.
+	// facts for a session-bound replay control. It is refused beside a FailureCause.
 	ReplayResult *ReplayResult `json:"replay-result,omitempty"`
 }
 

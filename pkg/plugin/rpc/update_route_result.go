@@ -44,6 +44,11 @@ const (
 	// work because that session had retired. Nothing of it reached the session,
 	// and the session's Adj-RIB-Out ended with it: a definite non-delivery.
 	UpdateRouteFailureTargetRetired
+	// UpdateRouteFailureEndOfRIBNotSent is set only on a request bound to one
+	// destination session, when the engine refused a BoRR because the
+	// End-of-RIB of that family has not been sent on that session. The session
+	// lives and nothing was sent: the caller asks again later.
+	UpdateRouteFailureEndOfRIBNotSent
 )
 
 // ReplayPhase is the lifecycle phase of one session-bound replay transaction.
@@ -268,6 +273,21 @@ type targetRetiredFailure struct{ reason string }
 func (failure *targetRetiredFailure) Error() string { return failure.reason }
 func (failure *targetRetiredFailure) Unwrap() error { return ErrTargetSessionRetired }
 
+// ErrEndOfRIBNotSent is the engine's refusal of a BoRR that comes before the
+// End-of-RIB of its family on that session. The refresh is owed and can be
+// answered later, so this names neither an ended session nor a marker the peer
+// is not owed. Test it with errors.Is.
+//
+// RFC 7313 Section 4: "For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI> to a neighbor before it sends the EoR for the <AFI, SAFI> to the neighbor."
+var ErrEndOfRIBNotSent = errors.New("bgp: cannot send BoRR because EOR has not reached this session's wire for this family when Graceful Restart is supported")
+
+// endOfRIBNotSentFailure keeps the engine's whole failure text while answering
+// errors.Is(err, ErrEndOfRIBNotSent), on the framed and direct transports.
+type endOfRIBNotSentFailure struct{ reason string }
+
+func (failure *endOfRIBNotSentFailure) Error() string { return failure.reason }
+func (failure *endOfRIBNotSentFailure) Unwrap() error { return ErrEndOfRIBNotSent }
+
 // RouteAdmission is raw result input at the SDK boundary. One value describes
 // one native key in one concrete authorized Peer scope. Generation identifies
 // the retained contribution; it is not an OriginReceipt or a writer revision.
@@ -379,8 +399,8 @@ func (output *UpdateRouteOutput) Validate() error {
 }
 
 // validateFailureCause refuses a cause no Failure carries, a cause this SDK
-// does not know, and a retired-session cause beside a replay-result: the
-// settlement register ended with that Session, so no phase can be true of it.
+// does not know, and either known cause beside a replay-result: the settlement
+// register ended with a retired Session, and a refused BoRR is no transaction.
 func (output *UpdateRouteOutput) validateFailureCause() error {
 	// Open wire enum: a newer or foreign engine can send any value.
 	switch output.FailureCause {
@@ -394,6 +414,14 @@ func (output *UpdateRouteOutput) validateFailureCause() error {
 			return errors.New("update-route retired-session failure cause carries a replay-result; the settlement register ended with that session and no phase can be true of it")
 		}
 		return nil
+	case UpdateRouteFailureEndOfRIBNotSent:
+		if output.Failure == "" {
+			return errors.New("update-route failure cause has no failure; return the failure the engine refused the work with")
+		}
+		if output.ReplayResult != nil {
+			return errors.New("update-route End-of-RIB failure cause carries a replay-result; a refused BoRR is no replay transaction")
+		}
+		return nil
 	default:
 		return errors.New("update-route failure cause is unknown; the outcome stays unknown to the caller")
 	}
@@ -401,7 +429,8 @@ func (output *UpdateRouteOutput) validateFailureCause() error {
 
 // Err preserves a real command failure while leaving partial counts, receipts
 // and warnings available to the caller. Intentional suppression is success.
-// A retired-session failure answers errors.Is(err, ErrTargetSessionRetired).
+// A retired-session failure answers errors.Is(err, ErrTargetSessionRetired),
+// and a BoRR refused before the End-of-RIB errors.Is(err, ErrEndOfRIBNotSent).
 func (output *UpdateRouteOutput) Err() error {
 	if err := output.Validate(); err != nil {
 		return err
@@ -409,6 +438,9 @@ func (output *UpdateRouteOutput) Err() error {
 	if output.Failure != "" {
 		if output.FailureCause == UpdateRouteFailureTargetRetired {
 			return &targetRetiredFailure{reason: output.Failure}
+		}
+		if output.FailureCause == UpdateRouteFailureEndOfRIBNotSent {
+			return &endOfRIBNotSentFailure{reason: output.Failure}
 		}
 		return errors.New(output.Failure)
 	}

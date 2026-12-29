@@ -834,7 +834,13 @@ func (s *Session) handleRouteRefresh(body []byte) error {
 	if p := s.drainPeer(); p != nil && p.reactor != nil {
 		if p.reactor.DeliveryGraph().PeerRIBFromDisabledAddrInInstance(p.networkInstance(), p.addrString) {
 			fam := family.Family{AFI: rr.AFI, SAFI: rr.SAFI}
-			if _, _, resendErr := p.reactor.ResendDirectAndConfiguredForPeer(context.Background(), p, s, fam); resendErr != nil {
+			_, _, resendErr := p.reactor.ResendDirectAndConfiguredForPeer(context.Background(), p, s, fam)
+			// RFC 7313 Section 4: "For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI> to a neighbor before it sends the EoR for the <AFI, SAFI> to the neighbor."
+			// The refresh is kept and reported, and the peer's worker answers it.
+			if errors.Is(resendErr, errBoRRBeforeEOR) {
+				return nil
+			}
+			if resendErr != nil {
 				sessionLogger().Warn("route-refresh answer for rib-from-disable peer failed",
 					"code", codeDoctorBGPRouteNotSent, "peer", s.settings.Address, "family", fam, "error", resendErr)
 			}

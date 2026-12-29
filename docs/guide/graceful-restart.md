@@ -481,7 +481,15 @@ alone ("Removing `long-lived` while routes are retained", below):
    connection the cycle retained, which removes the routes from
    `bgp-adj-rib-in`, `bgp-rs`, `bgp-rr` and `bgp-rpki`. It sends `bgp-rib` no
    command. The capabilities of the connection that has just sent its OPEN stay.
-3. The engine runs `request bgp rib purge-stale` for the address.
+3. The engine runs its hidden command `request bgp rib purge-retained` for the
+   address. It deletes the stale routes and ends the restart cycle in `bgp-rib`.
+
+An operator's `request bgp rib purge-stale <peer> [<family>]` ends no retention that
+`bgp-gr` started. The stale routes go at once, and the neighbors get their
+withdrawal. The peer stays under `gr-state` in
+`show rib bgp | received | status` until `bgp-gr` ends the cycle, at End-of-RIB or
+at its timer.
+<!-- source: internal/component/bgp/plugins/rib/rib_purge_retained.go -- endOperatorCycleLocked, endRetainedCycleLocked -->
 
 When a plugin does not complete its cleanup, step 3 still runs, because `bgp-gr`
 has stopped the timers that would remove the paths later. The change is then
@@ -512,6 +520,7 @@ has `long-lived`.
 | The family is still in its Restart Time | Its routes stay until the Restart Time ends. No long-lived period follows |
 | Another family of the neighbor stays under `long-lived` | Its routes and its timer do not change |
 | Only a `stale-time` changes | Nothing. The timer runs with the time the neighbor sent, and Ze advertises the new `stale-time` in its next OPEN |
+| Only a `max-stale-time` changes | Nothing. The timer goes on, and the new limit applies when the session is next lost |
 
 A change on a group applies to its members in the same way, dynamic members
 included. In a VRF, a reload of the configuration removes a changed neighbor and
@@ -527,7 +536,7 @@ ends, although `long-lived` is configured again.
 
 For this change the event also carries `setting`, the name of the block, and
 `families`. The purge names each family and stale level 2:
-`request bgp rib purge-stale <peer> <family> 2`.
+`request bgp rib purge-retained <peer> <family> 2`.
 <!-- source: internal/component/bgp/retention/scope.go -- Setting, ScopesIn, Withdrawn -->
 <!-- source: internal/component/bgp/reactor/retention_withdrawn.go -- endWithdrawnRetention, withdrawnRetentionRefusal, keepsRetention -->
 <!-- source: internal/component/bgp/plugins/gr/retention_ended.go -- endLongLivedPeriod -->
@@ -538,7 +547,7 @@ retention. Ze removes a member whose neighbor does not come back, and the remova
 drops its paths, so Ze asks `bgp-rib` first. A member whose paths are still retained
 stays, and Ze asks again after the next idle time. It is removed at the first one
 that ends after the Restart Time, and the Long-Lived Stale Time when the neighbor
-negotiated one, are over. Until then the member keeps its place under `max-peers`:
+negotiated one (`max-stale-time` at most), are over. Until then the member keeps its place under `max-peers`:
 leave room for neighbors that restart. When `bgp-rib` does not answer, the member
 stays too, and `show errors` has `doctor-bgp-retention-unanswered` with the command to
 run.

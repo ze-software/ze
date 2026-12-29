@@ -539,6 +539,10 @@ type Session struct {
 	// unrelated Sessions' held selected/write paths. Marker mutations hold
 	// both; terminal cleanup holds selectedMu after sealing this Session.
 	selectedRefresh atomic.Pointer[selectedRefreshPending]
+	// engineRefreshMu keeps one refresh the reactor answers whole, from its BoRR
+	// to its EoRR: the read goroutine, a command and the peer's worker each send
+	// them. It MUST precede selectedMu and writeMu.
+	engineRefreshMu sessionWriteMutex
 
 	// onTCPConnected observes this connection's published socket before its
 	// FSM event and local OPEN lifecycle. The factory MUST install it before

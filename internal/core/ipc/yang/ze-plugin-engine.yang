@@ -1879,13 +1879,13 @@ module ze-plugin-engine {
             ze:help "Route command failure reason";
         }
         leaf failure-cause {
-            type uint8 { range "0..1"; }
-            description "Classification of failure. 1: the request was bound to one destination session and the engine refused it because that session had retired, a definite non-delivery. 0 or absent: unclassified, the outcome stays unknown. Present only beside a failure and never beside replay-result.";
-            ze:help "Failure classification: 1 retired target session";
+            type uint8 { range "0..2"; }
+            description "Classification of failure. 1: the request was bound to one destination session and the engine refused it because that session had retired, a definite non-delivery. 2: the request was a BoRR bound to one destination session and the engine refused it because the End-of-RIB of that family has not been sent on that session; the session lives, nothing was sent, and the caller asks again later. 0 or absent: unclassified, the outcome stays unknown. Present only beside a failure and never beside replay-result.";
+            ze:help "Failure classification: 1 retired target session, 2 End-of-RIB not sent yet";
         }
         container replay-result {
             presence "A session-bound replay control carries typed transaction settlement facts.";
-            description "Self-contained replay transaction phase and settlement result on update-route. Absent on ordinary route commands and refused beside failure-cause 1.";
+            description "Self-contained replay transaction phase and settlement result on update-route. Absent on ordinary route commands and refused beside failure-cause 1 or 2.";
             ze:help "Typed replay transaction settlement result";
             leaf phase {
                 type enumeration {

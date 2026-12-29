@@ -53,6 +53,10 @@ type observedBGPWriter struct {
 	// Only completed EOR frames of this connection epoch are recorded here.
 	// Protected by Session.writeMu; replacement writers start with an empty set.
 	sentEOR map[family.Family]bool
+	// postponedRefresh holds the families whose refresh the reactor answers once
+	// their End-of-RIB is written. Protected by Session.writeMu; it ends with this
+	// connection and MUST NOT be copied into a replacement writer.
+	postponedRefresh map[family.Family]bool
 }
 
 // Write offers data to the socket, then to the observers. Called only under

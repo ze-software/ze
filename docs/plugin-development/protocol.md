@@ -1452,6 +1452,14 @@ event reaches you, and the event can be waiting for the work you are doing.
 Retry any other refusal, because the session can still be established.
 <!-- source: pkg/plugin/rpc/selected_failure.go -- SelectedFailureSessionEnded, ErrSelectedSessionEnded -->
 
+An `update-route` request bound to one destination session has a `failure-cause`
+of its own. `1` says that the session ended, so send it no retry
+(`rpc.ErrTargetSessionRetired`). `2` answers a BoRR that came before Ze's
+End-of-RIB for the family (`rpc.ErrEndOfRIBNotSent`). The session is alive and
+nothing was sent. Send no route and no EoRR for that refresh, keep it, and start
+again with a BoRR after the End-of-RIB.
+<!-- source: pkg/plugin/rpc/update_route_result.go -- UpdateRouteFailureTargetRetired, UpdateRouteFailureEndOfRIBNotSent -->
+
 Use `SelectRefresh` to bracket a selected replay on that same owner's stream.
 Preserve the captured address, `peer-owner` and `destination-session`, and name
 one negotiated family. Action `1` begins and action `2` ends the replay. Await

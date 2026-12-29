@@ -309,6 +309,7 @@ func (r *RIBManager) settleReplaySessionRetired(destOwner, destSession uint64, r
 	r.clearTrackerStageLocked(tracker)
 	tracker.pendingAckTxID = 0
 	r.retirePendingSessionLocked(destOwner, destSession)
+	r.dropPostponedRefreshesLocked(func(ended replayDestSession) bool { return ended == dest })
 }
 
 // retireReplaySessionLocked drops replay transaction state and pending desired
@@ -329,6 +330,7 @@ func (r *RIBManager) retireReplaySessionLocked(destOwner, destSession uint64) {
 		delete(r.replaySessions, dest)
 	}
 	r.retirePendingSessionLocked(destOwner, destSession)
+	r.dropPostponedRefreshesLocked(func(ended replayDestSession) bool { return ended == dest })
 }
 
 // retireReplayDestinationExceptSessionLocked drops replay trackers and pending
@@ -347,6 +349,12 @@ func (r *RIBManager) retireReplayDestinationExceptSessionLocked(destOwner, keepS
 		delete(r.replaySessions, dest)
 	}
 	r.retirePendingDestinationExceptSessionLocked(destOwner, keepSession)
+	r.dropPostponedRefreshesLocked(func(ended replayDestSession) bool {
+		if ended.owner != destOwner {
+			return false
+		}
+		return keepSession == 0 || ended.session != keepSession
+	})
 }
 
 // retireAllReplayStateLocked releases every pending desired entry and every
@@ -358,6 +366,7 @@ func (r *RIBManager) retireAllReplayStateLocked() {
 		delete(r.replaySessions, dest)
 	}
 	r.retirePendingAllLocked()
+	r.dropPostponedRefreshesLocked(func(replayDestSession) bool { return true })
 	r.replayInFlightCount.Store(0)
 }
 

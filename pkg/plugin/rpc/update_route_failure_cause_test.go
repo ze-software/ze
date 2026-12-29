@@ -49,7 +49,7 @@ func TestUpdateRouteRetiredCauseSurvivesTheFrame(t *testing.T) {
 func TestUpdateRouteFailureCauseRefusals(t *testing.T) {
 	cases := map[string]*UpdateRouteOutput{
 		"cause without failure": {FailureCause: UpdateRouteFailureTargetRetired},
-		"unknown cause":         {Failure: "refused", FailureCause: UpdateRouteFailureTargetRetired + 1},
+		"unknown cause":         {Failure: "refused", FailureCause: UpdateRouteFailureEndOfRIBNotSent + 1},
 	}
 	for name, output := range cases {
 		if err := output.Validate(); err == nil {

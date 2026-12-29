@@ -1757,9 +1757,10 @@ still have paths its previous session admitted: Graceful Restart and LLGR keep
 them in bgp-rib, stale and eligible. Once the policy is published,
 `purgeRetained` announces the end of their retention and waits for its
 subscribers, as for a departed AS ("The AS a dynamic member learned"), then runs
-bgp-rib's `request bgp rib purge-stale <peer>`, which
-deletes them, withdraws every copy sent and re-elects, as the restart timer's
-expiry would; with no RIB command registered nothing is retained. The purge
+bgp-rib's hidden `request bgp rib purge-retained <peer>`, which
+deletes them, ends their restart cycle, withdraws every copy sent and re-elects, as
+the restart timer's expiry would; with no RIB command registered nothing is
+retained. A refusal names the operator's `purge-stale` as the repair. The purge
 is not undone by a rollback: the peer's next session sends those routes again.
 
 A swap also ends the retention that the new settings no longer permit. A plugin
@@ -1770,7 +1771,7 @@ configuration lists there. `swapPeerJournaledWithGraphDiff`, which every swap go
 through, compares them, publishes the settings, and calls `endWithdrawnRetention`
 for the families that left. It takes the steps of `purgeRetained` for those families
 alone: the event names the setting and the families, and
-`request bgp rib purge-stale <peer> <family> <level>` leaves the paths below that
+`request bgp rib purge-retained <peer> <family> <level>` leaves the paths below that
 level, which are in their ordinary Restart Time. This happens whether or not another
 peer keeps the setting, and before the commit's acceptance releases the export
 reconcile (`CompleteExportReconcileTx`), which would offer the paths to every

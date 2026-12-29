@@ -283,6 +283,29 @@ func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *fa
 	return count, join()
 }
 
+// pruneFamilyExpiryLocked drops the deadline of fam, whose stale routes were
+// purged, and re-arms the timer of the cycle. With no deadline left the cycle ends
+// at its safety timer, unless its owner ends it first. A family without a deadline
+// changes nothing. state MUST have a source, and the caller MUST hold peerMu.
+func (r *RIBManager) pruneFamilyExpiryLocked(state *peerGRState, fam family.Family) {
+	if _, tracked := state.familyExpiry[fam]; !tracked {
+		return
+	}
+	delete(state.familyExpiry, fam)
+	if len(state.familyExpiry) > 0 {
+		state.ExpiresAt = maxFamilyExpiry(state.familyExpiry)
+	} else {
+		now := time.Now()
+		if state.ExpiresAt.IsZero() || state.ExpiresAt.After(now) {
+			state.ExpiresAt = now
+		}
+	}
+	r.stopGRExpiryLocked(state)
+	if !r.stopping {
+		r.armPhysicalExpiryLocked(state)
+	}
+}
+
 // beginPhysicalRemoval drops the matching input and holds the original leases
 // until the caller joins the resulting output. A superseded timer returns no
 // work. The caller MUST call each returned join exactly once, outside peerMu.
@@ -348,21 +371,7 @@ func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *fa
 		state.forgetEarlier(source)
 	case removalPruneFamily:
 		if selected != nil && source.ownsState(state) {
-			if _, tracked := state.familyExpiry[*selected]; tracked {
-				delete(state.familyExpiry, *selected)
-				if len(state.familyExpiry) > 0 {
-					state.ExpiresAt = maxFamilyExpiry(state.familyExpiry)
-				} else {
-					now := time.Now()
-					if state.ExpiresAt.IsZero() || state.ExpiresAt.After(now) {
-						state.ExpiresAt = now
-					}
-				}
-				r.stopGRExpiryLocked(state)
-				if !r.stopping {
-					r.armPhysicalExpiryLocked(state)
-				}
-			}
+			r.pruneFamilyExpiryLocked(state, *selected)
 		}
 	case removalKeepState:
 		// Community-filtered deletion and per-family timer expiry manage

@@ -580,6 +580,9 @@ func (r *RIBManager) admitReceivedPeer(se *rpc.StructuredEvent, peerAddr netip.A
 // handleSentStructured processes sent UPDATE events from wire types.
 // Interns wire attribute bytes into pool.RibOut for deduplication.
 func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
+	if sent, _ := se.RawMessage.(*bgptypes.RawMessage); sent != nil {
+		r.noteEndOfRIBApplied(se.PeerOwner, se.DestinationSession, sent.WireUpdate)
+	}
 	msgID := se.MessageID
 	if _, lifecycle := se.Meta["rib-lifecycle"]; lifecycle {
 		return

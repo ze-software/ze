@@ -124,6 +124,17 @@ const RefreshSelectedPrefixArgument = "prefix"
 // Argument: "<peer>", a valid IP address, with its zone when it is link-local.
 const QueryRetainedCommand = "request bgp rib query-retained"
 
+// PurgeRetainedCommand has bgp-rib delete the stale received paths of one peer
+// address, whose retention the engine ended. It also ends the restart cycle that
+// held them: bgp-gr was told of the end first, and releases no cycle afterwards.
+// An operator types `request bgp rib purge-stale` instead, which leaves the cycle
+// to bgp-gr.
+//
+// Arguments: "<peer> [<family> [<level>]]", as purge-stale takes them. With a
+// family, the retention of that family alone is over, and the cycle ends with the
+// last family it holds.
+const PurgeRetainedCommand = "request bgp rib purge-retained"
+
 // RetainedAnswer is the answer to QueryRetainedCommand, over every peer owner at
 // the address. An unknown address answers zero. A missing count means the
 // answer is unusable, so the reader must keep the member.

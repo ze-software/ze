@@ -535,6 +535,8 @@ func (request *ownerExcludedResend) buildFailureError(r *RIBManager, failures []
 			why.Str("; the dispatcher stopped deciding output for every destination, so no refresh can settle and the bracket was left open with no EoRR (the peer may hold stale routes of this family until they are sent again)")
 		case failure.sessionEnded:
 			why.Str("; the captured session ended, and the new session's initial advertisement sends this family again")
+		case errors.Is(failure.cause, rpc.ErrEndOfRIBNotSent):
+			why.Str("; nothing of this family was sent to this peer, and this command does not send it later")
 		default:
 			why.Str("; the bracket was left open with no EoRR, so the peer may hold stale routes of this family until they are sent again")
 		}

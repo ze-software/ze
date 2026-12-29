@@ -408,7 +408,7 @@ func TestLongLivedRemovalInANetworkInstance(t *testing.T) {
 	require.NoError(t, commitPeerSettings(t, r, peer, func(next *PeerSettings) {
 		next.RetentionScopes = longLivedScopes(t, "ipv6/unicast")
 	}))
-	require.Equal(t, []string{"red: request bgp rib purge-stale 192.0.2.1 ipv4/unicast 2"}, rib.seen())
+	require.Equal(t, []string{"red: request bgp rib purge-retained 192.0.2.1 ipv4/unicast 2"}, rib.seen())
 	require.Equal(t, []string{"announced", "settled"}, steps.steps())
 	require.Equal(t, "session capability graceful-restart long-lived", steps.ended.Setting())
 	require.Equal(t, []family.Family{family.IPv4Unicast}, steps.ended.Families())
@@ -431,7 +431,7 @@ func TestRetentionCommandsNameTheNetworkInstance(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, retained)
 	require.Equal(t, []string{
-		"red: request bgp rib purge-stale 192.0.2.1",
+		"red: request bgp rib purge-retained 192.0.2.1",
 		"red: " + ribevents.QueryRetainedCommand + " 192.0.2.1",
 	}, rib.seen())
 	require.Equal(t, "ze network instance red request bgp rib purge-stale 192.0.2.1", wholePurge(peer).fix())

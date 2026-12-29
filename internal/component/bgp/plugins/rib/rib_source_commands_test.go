@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -254,7 +255,7 @@ func TestGRSourcePurgeRepeatedAfterTheEnginePurge(t *testing.T) {
 	grSourceCommandRun(t, r, "retain-routes", 751, 111, "on-down", "families", "ipv4/unicast")
 	grSourceCommandRun(t, r, "mark-stale", 751, 111, "restart-time", "0", "stale-level", "2")
 	grSourceCommandRoute(t, r, address, 751, 112, 82, 61, nil)
-	status, _, err := r.handleCommand("request bgp rib purge-stale", "*", []string{address.String(), "ipv4/unicast", "2"})
+	status, _, err := r.handleCommand(ribevents.PurgeRetainedCommand, "*", []string{address.String(), "ipv4/unicast", "2"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 

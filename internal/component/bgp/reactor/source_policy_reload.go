@@ -258,13 +258,18 @@ func (a *reactorAPIAdapter) swapImportFalling(peer *Peer, next *PeerSettings, ap
 }
 
 // retainedPurgeCommand is the RIB command that deletes a peer's stale paths,
-// the ones Graceful Restart and LLGR retained from its previous session.
-const retainedPurgeCommand = "request bgp rib purge-stale"
+// the ones Graceful Restart and LLGR retained from its previous session, and ends
+// the restart cycle that held them.
+const retainedPurgeCommand = ribevents.PurgeRetainedCommand
+
+// operatorPurgeCommand is what an operator types to delete the same paths. The
+// engine's own command is refused to an operator (retainedPurge.fix).
+const operatorPurgeCommand = "request bgp rib purge-stale"
 
 // purgeRetained deletes the paths a peer that is not Established still has
 // retained from its previous session, after a swap published an import policy
 // that rejects them. A retained path is stale (RFC 4724 Section 4.2), and
-// purge-stale withdraws every copy of it the RIB sent and re-elects, as the
+// the purge withdraws every copy of it the RIB sent and re-elects, as the
 // restart timer's expiry would. The previous session's paths cannot be
 // re-admitted under the new policy: only the peer's next session can send
 // them again, and it admits under the published policy. A rollback that

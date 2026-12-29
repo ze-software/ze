@@ -276,6 +276,8 @@ func positionalCommands() []positionalCommand {
 		{wireMethod: "ze-bgp:rib-flowspec-gate", path: "request bgp rib flowspec-gate", leaves: []positionalLeaf{value("query")}},
 		{wireMethod: "ze-bgp:rib-query-selected", path: ribinspect.CommandQuerySelected, leaves: []positionalLeaf{value("query")}},
 		{wireMethod: "ze-bgp:rib-query-retained", path: ribevents.QueryRetainedCommand, leaves: []positionalLeaf{value(leafPeer)}},
+		{wireMethod: "ze-bgp:rib-purge-retained", path: ribevents.PurgeRetainedCommand,
+			leaves: []positionalLeaf{value(leafPeer), value(leafFamily), value("level")}},
 		{wireMethod: "ze-bgp:adj-rib-in-replay-routes", path: "request bgp adj-rib-in replay routes",
 			adjRIBIn: true, leaves: []positionalLeaf{
 				value(leafDestination), value("cursor"), value("max-msg-id"), keyword("source-progress"), keyword(leafFamily),
@@ -775,12 +777,21 @@ func answeredFailure(resp *plugin.Response) error {
 	return errors.New(resp.Error)
 }
 
+// combineClearOutResults answers clear bgp rib out from bgp-rib's answer and the
+// reactor's. A refresh the reactor postponed is not a failure: it is listed beside
+// the counts, as bgp-rib lists its own.
 func combineClearOutResults(
 	fwdResp *plugin.Response,
 	fwdErr error,
 	reactorResent, reactorRefused, reactorPeers int,
 	reactorErr error,
 ) (*plugin.Response, error) {
+	var postponed []ribevents.PostponedRefresh
+	if waits, waiting := errors.AsType[*ribevents.PostponedRefreshError](reactorErr); waiting {
+		if waits.Failure == nil {
+			postponed, reactorErr = waits.Postponed, nil
+		}
+	}
 	if reactorErr != nil {
 		if fwdErr == nil {
 			fwdErr = answeredFailure(fwdResp)
@@ -793,14 +804,14 @@ func combineClearOutResults(
 	}
 	if fwdErr != nil {
 		if reactorPeers > 0 && isRIBPluginAbsentError(fwdErr) {
-			counts := clearOutCountsResponse(reactorResent, reactorRefused, reactorPeers)
+			counts := clearOutCountsResponse(reactorResent, reactorRefused, reactorPeers, postponed)
 			counts.Warnings = stoppedRIBWarning(fwdErr)
 			return counts, nil
 		}
 		return fwdResp, fwdErr
 	}
 	if fwdResp == nil {
-		return clearOutCountsResponse(reactorResent, reactorRefused, reactorPeers), nil
+		return clearOutCountsResponse(reactorResent, reactorRefused, reactorPeers, postponed), nil
 	}
 	if fwdResp.Status != plugin.StatusDone {
 		return fwdResp, nil
@@ -808,25 +819,51 @@ func combineClearOutResults(
 	if reactorPeers == 0 && reactorResent == 0 && reactorRefused == 0 {
 		return fwdResp, nil
 	}
-	merged, err := mergeClearOutResponse(fwdResp, reactorResent, reactorRefused, reactorPeers)
+	merged, err := mergeClearOutResponse(fwdResp, reactorResent, reactorRefused, reactorPeers, postponed)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 	}
 	return merged, nil
 }
 
-func clearOutCountsResponse(resent, refused, peers int) *plugin.Response {
-	return &plugin.Response{
-		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			fieldClearOutResent:  resent,
-			fieldClearOutRefused: refused,
-			fieldClearOutPeers:   peers,
-		},
+func clearOutCountsResponse(resent, refused, peers int, postponed []ribevents.PostponedRefresh) *plugin.Response {
+	data := plugin.Map{
+		fieldClearOutResent:  resent,
+		fieldClearOutRefused: refused,
+		fieldClearOutPeers:   peers,
 	}
+	if len(postponed) > 0 {
+		data[ribevents.PostponedRefreshesKey] = postponed
+	}
+	return &plugin.Response{Status: plugin.StatusDone, Data: data}
 }
 
-func mergeClearOutResponse(fwdResp *plugin.Response, reactorResent, reactorRefused, reactorPeers int) (*plugin.Response, error) {
+// appendPostponedRefreshes adds the reactor's postponed refreshes after those
+// bgp-rib's answer lists. An answer with neither gets no list.
+func appendPostponedRefreshes(answer plugin.Map, postponed []ribevents.PostponedRefresh) error {
+	if len(postponed) == 0 {
+		return nil
+	}
+	var rows []any
+	if listed, present := answer[ribevents.PostponedRefreshesKey]; present {
+		held, isList := listed.([]any)
+		if !isList {
+			return errors.New(`clear bgp rib out: the "postponed" field of bgp-rib's answer is not a list`)
+		}
+		rows = slices.Clone(held)
+	}
+	for _, row := range postponed {
+		rows = append(rows, row)
+	}
+	answer[ribevents.PostponedRefreshesKey] = rows
+	return nil
+}
+
+func mergeClearOutResponse(
+	fwdResp *plugin.Response,
+	reactorResent, reactorRefused, reactorPeers int,
+	postponed []ribevents.PostponedRefresh,
+) (*plugin.Response, error) {
 	merged := make(plugin.Map, 3)
 	switch existing := fwdResp.Data.(type) {
 	case plugin.Map:
@@ -855,6 +892,9 @@ func mergeClearOutResponse(fwdResp *plugin.Response, reactorResent, reactorRefus
 	merged[fieldClearOutResent] = baseResent + reactorResent
 	merged[fieldClearOutRefused] = baseRefused + reactorRefused
 	merged[fieldClearOutPeers] = basePeers + reactorPeers
+	if err := appendPostponedRefreshes(merged, postponed); err != nil {
+		return nil, err
+	}
 	out := *fwdResp
 	out.Data = merged
 	return &out, nil

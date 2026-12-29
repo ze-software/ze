@@ -107,6 +107,15 @@ func grASChangeSequence(ctx context.Context, p *sdk.Plugin) error {
 	if len(held) != 0 {
 		return fmt.Errorf("AS %d is up and bgp-rib still holds %s of the AS before it: %v", grASChangeSecondASN, grASChangeFirstPrefix, held)
 	}
+	// The second member has sent no End-of-RIB yet, so only the engine's purge can
+	// have ended this cycle.
+	cycle, running, err := grPurgeCycle(ctx, p, addrLoopback)
+	if err != nil {
+		return err
+	}
+	if running {
+		return fmt.Errorf("AS %d is up and bgp-rib still runs the restart cycle of the AS before it: %v", grASChangeSecondASN, cycle)
+	}
 	if err := os.WriteFile(grASChangeGone, []byte("ok"), 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", grASChangeGone, err)
 	}

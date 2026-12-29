@@ -50,6 +50,7 @@ func TestRIBCommandsTakeAScopedPeer(t *testing.T) {
 		{cmdRibWithdraw, []string{peer, "ipv6/unicast", "2001:db8::/32"}},
 		{pathMarkStale, []string{peer, "120"}},
 		{pathPurgeStale, []string{peer, "ipv6/unicast"}},
+		{pathPurgeRetained, []string{peer, "ipv6/unicast", "2"}},
 		{pathAttachCommunity, []string{peer, "ipv6/unicast", "ffff0006"}},
 		{pathDeleteWithCommunity, []string{peer, "ipv6/unicast", "ffff0007"}},
 		{pathReleaseRoutes, []string{peer}},

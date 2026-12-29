@@ -63,7 +63,12 @@ func parseBoundReplay(args []string) (boundReplayRequest, error) {
 	return boundReplayRequest{owner: owner, session: session, family: fam}, nil
 }
 
-const boundReplayResultSkipped = "skipped"
+const (
+	boundReplayResultSkipped = "skipped"
+	// boundReplayResultPostponed: nothing was sent, and the whole refresh
+	// follows the End-of-RIB of the family. It is neither success nor failure.
+	boundReplayResultPostponed = "postponed"
+)
 
 func (r *RIBManager) replayBound(request boundReplayRequest) boundReplayResult {
 	r.peerMu.RLock()
@@ -98,9 +103,13 @@ func (r *RIBManager) replayBound(request boundReplayRequest) boundReplayResult {
 	if len(groups) == 0 {
 		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The captured session has no advertised paths for this family."}
 	}
-	resent, refused := r.resendFamiliesBracketed(target, groups)
+	resent, refused, postponed := r.resendFamiliesBracketed(target, groups)
+	var reason textbuf.Buffer
+	if len(postponed) != 0 {
+		row := postponed[0] // The request names one family.
+		return boundReplayResult{Result: boundReplayResultPostponed, Reason: reason.Str(row.Family).Str(": ").Str(row.Reason).Byte(' ').Str(row.AnsweredWhen).String()}
+	}
 	if refused != 0 {
-		var reason textbuf.Buffer
 		return boundReplayResult{Result: "failed", Reason: reason.Str("Replayed ").Int(int64(resent)).Str(" paths; ").Int(int64(refused)).Str(" were refused.").String()}
 	}
 	if resent == 0 {

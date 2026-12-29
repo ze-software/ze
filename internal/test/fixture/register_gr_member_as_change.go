@@ -24,4 +24,8 @@ func init() {
 	Register(idle, func(ctx context.Context, _ []string) error {
 		return Observe(ctx, idle, &sdk.Registration{}, grMemberIdle)
 	}, StopsDaemon)
+	const purge = "plugin/gr-manual-purge-before-end-of-rib"
+	Register(purge, func(ctx context.Context, _ []string) error {
+		return Observe(ctx, purge, &sdk.Registration{}, grManualPurge)
+	}, StopsDaemon)
 }

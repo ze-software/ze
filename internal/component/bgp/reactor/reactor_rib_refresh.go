@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -40,7 +41,10 @@ import (
 // peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
 // outbound route filtering policy."
 // RFC 7313 Section 4: BoRR before re-advertisement, EoRR after completion.
-// Safe for concurrent use.
+//
+// rpc.ErrEndOfRIBNotSent means that nothing was sent and the refresh is kept: the
+// peer's worker answers it once the End-of-RIB of fam is written.
+// Safe for concurrent use: one answer of a session is sent whole before the next.
 func (r *Reactor) ResendDirectAndConfiguredForPeer(ctx context.Context, peer *Peer, session *Session, fam family.Family) (resent, refused int, err error) {
 	if r == nil {
 		return 0, 0, nil
@@ -70,6 +74,10 @@ func (r *Reactor) ResendDirectAndConfiguredForPeer(ctx context.Context, peer *Pe
 	if !nc.Has(fam) {
 		return 0, 0, ErrFamilyNotNegotiated
 	}
+	if err := session.engineRefreshMu.LockContext(ctx); err != nil {
+		return 0, 0, err
+	}
+	defer session.engineRefreshMu.Unlock()
 
 	borrWritten, borrErr := session.sendEngineRefreshMarker(ctx, peer, fam, rpc.SelectedRefreshBegin)
 	if borrErr != nil {
@@ -137,8 +145,9 @@ func (r *Reactor) ResendRIBFromDisabledPeers(ctx context.Context, rawSel string)
 
 // ResendRIBFromDisabledPeersFamily re-advertises filterFam (or every negotiated
 // family when filterFam is zero) for every established peer matching rawSel
-// whose compiled bus filter sets `rib from disable` (C-14). Safe for concurrent
-// use.
+// whose compiled bus filter sets `rib from disable` (C-14). When a family waits
+// for its End-of-RIB, the error is a *ribevents.PostponedRefreshError that names
+// it, and the counts are those of the other families. Safe for concurrent use.
 func (r *Reactor) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
 	if r == nil {
 		return 0, 0, 0, nil
@@ -179,6 +188,7 @@ func (r *Reactor) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel s
 	})
 
 	var errs []error
+	var postponed []ribevents.PostponedRefresh
 	for _, peer := range matched {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			errs = append(errs, ctxErr)
@@ -216,10 +226,19 @@ func (r *Reactor) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel s
 			fSent, fRefused, fErr := r.ResendDirectAndConfiguredForPeer(ctx, peer, session, fam)
 			resent += fSent
 			refused += fRefused
+			// RFC 7313 Section 4: "For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI> to a neighbor before it sends the EoR for the <AFI, SAFI> to the neighbor."
+			if errors.Is(fErr, errBoRRBeforeEOR) {
+				postponed = append(postponed, ribevents.NewPostponedRefresh(peer.Settings().Address, fam,
+					ribevents.RefreshPostponedForEndOfRIB))
+				continue
+			}
 			if fErr != nil {
 				errs = append(errs, fErr)
 			}
 		}
+	}
+	if len(postponed) > 0 {
+		return resent, refused, peers, &ribevents.PostponedRefreshError{Postponed: postponed, Failure: errors.Join(errs...)}
 	}
 	return resent, refused, peers, errors.Join(errs...)
 }

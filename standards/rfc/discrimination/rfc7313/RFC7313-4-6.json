@@ -2,6 +2,28 @@
   {
     "rid": "RFC7313-4-6",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt",
+    "unit-sha": "997594d8bd489fa3",
+    "claim-sha": "9f3489f90c9f44da",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_refresh_postponed.go::duePostponedRefreshes",
+    "producer-sha": "23329d8ea91659e3",
+    "break": "line 222: \"entry.retryAt.After(now)\" -\u003e \"(entry.retryAt.After(now) || true)\""
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt",
+    "unit-sha": "997594d8bd489fa3",
+    "claim-sha": "91fbde2f39599308",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::beginRefresh",
+    "producer-sha": "650fccba1ca2731e",
+    "break": "line 700: \"if errors.Is(err, rpc.ErrEndOfRIBNotSent) {\" -\u003e \"if errors.Is(err, rpc.ErrEndOfRIBNotSent) \u0026\u0026 false {\""
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported",
     "unit-sha": "e6971903291c0c4e",
     "claim-sha": "c2e393f8121c4566",
@@ -20,5 +42,39 @@
     "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::Session.checkBoRRAllowedHeld",
     "producer-sha": "60ba4c1bc27a4e3f",
     "break": "body of Session.checkBoRRAllowedHeld replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB",
+    "unit-sha": "af99051f21ca5099",
+    "claim-sha": "76a8e2a4a3fb420f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::completeEOR",
+    "producer-sha": "8dd7182c5cba16f6",
+    "break": "line 218: \"w.wakePostponedRefresh(fam)\" -\u003e \"_ = fam\""
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB",
+    "unit-sha": "af99051f21ca5099",
+    "claim-sha": "b9e7759c56dfbc59",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::checkBoRRAllowedHeld",
+    "producer-sha": "60ba4c1bc27a4e3f",
+    "break": "line 34: \"!s.wireWriter.sentEOR[fam]\" -\u003e \"(!s.wireWriter.sentEOR[fam] \u0026\u0026 false)\""
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "positive",
+    "unit": "test/plugin/refresh-before-end-of-rib.ci",
+    "unit-sha": "a1734e485eb631ac",
+    "claim-sha": "658ac346a835a16e",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/selected_refresh.go::Session.sendEngineRefreshMarker",
+    "producer-sha": "9a7aa5a5223b6d62",
+    "break": "body of Session.sendEngineRefreshMarker replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "citation": "expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101"
   }
 ]

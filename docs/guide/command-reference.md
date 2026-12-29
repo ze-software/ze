@@ -209,7 +209,7 @@ ze cli -c "show config validation <config-file> | json"   # the same verdict as 
 
 | Flag | Purpose |
 |------|---------|
-| `-v` | Verbose output: a summary of a valid config, with one line per BGP peer |
+| `-v` | Verbose output: a summary of the config, a refused one included, with one line per BGP peer |
 | `-q` | Quiet mode (exit code only) |
 
 The `-v` summary shows each BGP peer as the daemon builds it, after group
@@ -225,6 +225,23 @@ Peers:
   - edge-b 192.0.2.2 AS64501 group edge (connect disabled)
   - bare-a: incomplete, the daemon does not start it: missing required session > asn > remote
 ```
+
+A peer with no remote AS or no remote IP after inheritance makes the config invalid,
+because every commit of it is refused. The error names the peer and the command that
+completes it:
+
+```text
+configuration invalid: router.conf
+
+Errors:
+  bgp peer bare-a has no session asn remote, so its session cannot start and a commit is refused
+    fix: set bgp peer bare-a session asn remote <value>
+```
+
+`ze start` still starts with such a file and leaves that peer down, so you can correct it
+from the editor.
+<!-- source: internal/component/config/cli/cmd_validate.go -- runValidationUnansweredWithContext, writeConfigSummary -->
+<!-- test: internal/component/config/cli/cmd_validate_missing_peer_test.go TestValidateRefusesAPeerNoCommitAccepts -->
 <!-- source: internal/component/config/cli/cmd_validate.go -- buildValidationSummary, peerSummaryLine -->
 <!-- source: internal/component/bgp/config/register.go -- peerSummariesFromTree -->
 <!-- source: internal/component/bgp/reactor/config.go -- PeersAndSkippedFromTree -->
@@ -6194,7 +6211,7 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 | `show rib bgp \| adj-rib-in` | read-only | Show raw Adj-RIB-In entries as a flat `routes[]` array holding `address` and `peer`. Each route includes `filtered` (`bool`) and, when import-filtered, `filter-step` naming the denying ingress step. Narrow it with `\| limit peer` (every peer selector form, `as<N>` and `!` exclusions included) or `\| limit asn <N>` (the peers whose observed remote AS is N, as `show rib bgp \| limit asn` selects in the RIB), and `\| limit family`, `prefix`, `exact` or `covering`; a line selects its peers once, so a second `\| limit peer` or `\| limit asn` is refused <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- queryRoutes, parseAdjRIBInQueryPipes, admitsPeer, readPeerLimit --> |
 | `show rib bgp \| adj-rib-in \| status` | read-only | Adj-RIB-In summary with `total-routes`, `filtered-routes`, `validation-decisions-dropped`, and per-peer `peers[]` count rows. The counts cover only the routes every `\| limit peer`, `asn`, `family`, `prefix`, `exact` and `covering` selects, so `show rib bgp \| limit exact 10.0.0.0/8 \| adj-rib-in \| status` counts that prefix's routes; every peer the peer limit admits keeps its row. A route operation (`\| first`, `\| match`, `\| count`) is refused <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- queryStatus, status, adjRIBInStatusLimits --> |
 | `clear bgp rib in <selector>` | write | Clear Adj-RIB-In for the peers the selector matches (`*` for all peers; the bare `clear bgp rib in` is refused) |
-| `clear bgp rib out <selector> [family <family>]` | write | Regenerate and re-advertise Adj-RIB-Out (`*` for all peers; the bare `clear bgp rib out` is refused). Each family is sent between a BoRR and an EoRR to a peer that negotiated Enhanced Route Refresh (RFC 7313). `family` limits the replay to one family, typed after its keyword: `clear bgp rib out * family ipv4/unicast`; a family with no keyword is refused |
+| `clear bgp rib out <selector> [family <family>]` | write | Regenerate and re-advertise Adj-RIB-Out (`*` for all peers; the bare `clear bgp rib out` is refused). Each family is sent between a BoRR and an EoRR to a peer that negotiated Enhanced Route Refresh (RFC 7313). `family` limits the replay to one family, typed after its keyword: `clear bgp rib out * family ipv4/unicast`; a family with no keyword is refused. Before Ze has sent its End-of-RIB for a family, the refresh of that family is postponed: the answer lists the peer and the family under `postponed` with the reason and what ends the wait, and the routes follow the End-of-RIB. With `manual-eor` that is when the End-of-RIB is requested |
 | `clear bgp rib advertised <selector> [family <family>]` | write | Withdraw every route advertised to the matching peers, configured routes included. The peers hold nothing from Ze until routes are announced again. To resend the table instead, use `clear bgp rib out`. `*` selects every peer. The bare form is refused, and so is a selector that matches no peer <!-- source: internal/component/bgp/plugins/cmd/peer/advertised.go -- handleRibClearAdvertised --> |
 | `clear bgp rib out-excluding-owner owner <id> [family <family>]` | write | Replay to live destinations except one nonzero unsigned 64-bit configured owner. Same-address owners remain separate. Ordinary destinations use selected routes; auxiliary destinations reoffer held output under the captured receipt (original export input for full policy, sent view for opted-only stale policy). On an overtaken held-row receipt (transactional `ReplayPhaseCancelled` or non-transactional `UpdateRouteOutput` warning), auxiliary replay waits 1 s, re-reads the current SENT row under the same session, and retries inside the open BoRR/EoRR bracket (skipping any row withdrawn meanwhile) until every surviving row settles or the 30 s budget ends. A previously policy-withdrawn auxiliary route has no SENT bytes and is included in the captured family only while its source lease and denial token W remain current; full policy can restore it on that session while an unchanged output cut holds (a cut gap refuses the old proof and requires a fresh current-owner offer), continued denial sends no further withdrawal, and source or destination retirement removes it. Completion waits for the captured session's output; continued churn, an overtaken row at budget expiry, an unknown outcome, or a replaced or unresolved destination withholds End (no EoRR) and returns one operator error naming each failed peer, family, and cause with one precedence-selected fix command. Returns refreshed and refused destination counts on completion. A neighbor that negotiated none of the families is sent nothing and is in neither count. <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, resend --> |
 | `request bgp rib source retain-routes owner <id> connection <id> on-down families <afi/safi>...` | internal write | Prepare only the original received connection's negotiated GR/LLGR families |

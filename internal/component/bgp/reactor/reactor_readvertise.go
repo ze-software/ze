@@ -115,6 +115,9 @@ func (p *Peer) readvertiseStopping() bool {
 // It also sends what a refused route had displaced (giveBackDisplaced), at once
 // and during the cooldown too: the peer already has the withdrawal. The RIB
 // answers each run of one family within readvertiseBarrierBudget.
+//
+// It also answers a refresh of a `rib from disable` peer that waited for the
+// End-of-RIB (answerPostponedRefreshes), at once and during the cooldown too.
 func (p *Peer) readvertiseWorker(ctx context.Context) {
 	defer p.wg.Done()
 	recheck := senderRecheck{peer: p, wake: p.refreshWake}
@@ -133,6 +136,9 @@ func (p *Peer) readvertiseWorker(ctx context.Context) {
 			continue
 		case <-p.adjOut.giveBackWake:
 			p.giveBackDisplaced(ctx)
+			continue
+		case <-p.postponedRefreshWake:
+			p.answerPostponedRefreshes(ctx)
 			continue
 		case <-p.readvertiseWake:
 		}
@@ -180,6 +186,8 @@ func (p *Peer) waitReadvertiseCooldown(ctx context.Context, recheck *senderReche
 			recheck.rearm()
 		case <-p.adjOut.giveBackWake:
 			p.giveBackDisplaced(ctx)
+		case <-p.postponedRefreshWake:
+			p.answerPostponedRefreshes(ctx)
 		case <-p.readvertiseWake:
 			trailing = true
 		case <-timer.C():

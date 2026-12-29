@@ -142,7 +142,9 @@ func (a *reactorAPIAdapter) SelectRefresh(ctx context.Context, request *plugin.S
 // in the same order as SelectRefresh, enforces RFC 7313 Section 4's EoR gate
 // before BoRR, and records engineRefreshHolder so no plugin can close the
 // engine's bracket. Returns (false, nil) when Enhanced Route Refresh was not
-// negotiated on this session.
+// negotiated on this session. A BoRR refused by the EoR gate keeps the refresh,
+// which the peer's worker answers after the EoR (answerPostponedRefreshes), and
+// the error is rpc.ErrEndOfRIBNotSent.
 func (s *Session) sendEngineRefreshMarker(ctx context.Context, peer *Peer, fam family.Family, action rpc.SelectedRefreshAction) (bool, error) {
 	if s == nil {
 		return false, errAdjOutSession
@@ -189,7 +191,7 @@ func (s *Session) sendEngineRefreshMarker(ctx context.Context, peer *Peer, fam f
 	// RFC 7313 Section 4: "For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI> to a neighbor before it sends the EoR for the <AFI, SAFI> to the neighbor."
 	if action == rpc.SelectedRefreshBegin {
 		if err := s.checkBoRRAllowedHeld(fam); err != nil {
-			return false, err
+			return false, s.postponeEngineRefreshHeld(peer, fam)
 		}
 	}
 	conn := s.conn
@@ -217,5 +219,9 @@ func (s *Session) sendEngineRefreshMarker(ctx context.Context, peer *Peer, fam f
 	}
 	peer.incrRefreshSent()
 	s.recordSelectedRefreshHolder(conn, fam, action, engineRefreshHolder)
+	if action == rpc.SelectedRefreshBegin && s.wireWriter != nil {
+		// The answer that starts here is the one a kept refresh waits for.
+		delete(s.wireWriter.postponedRefresh, fam)
+	}
 	return true, nil
 }
