@@ -118,6 +118,23 @@ func (o *policerRates) Close(ctx context.Context) error {
 	return o.cleanup(bounded)
 }
 
+// retireExited drops all retained policer state without VPP API calls once the
+// captured VPP process generation is proved dead.
+func (o *policerRates) retireExited() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.closed = true
+	o.pending, o.last = nil, nil
+	o.objects = [2]policerOwnership{}
+}
+
+// released reports whether both directional policer slots are cleared.
+func (o *policerRates) released() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.objects[0] == nil && o.objects[1] == nil
+}
+
 // cleanup MUST run under mu, including during compensation of initial setup.
 // Its fixed two slots are also the bound on cleanup after partial acquisition.
 func (o *policerRates) cleanup(ctx context.Context) error {

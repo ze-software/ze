@@ -25,6 +25,7 @@ type SessionSnapshot struct {
 	State           SessionState
 	UnitNum         int // Kernel display only; -1 when the interface is not pppN.
 	Identity        ppp.SessionIdentity
+	RateOwner       string
 	CreatedAt       time.Time
 }
 
@@ -165,6 +166,21 @@ func sessionUnitDisplay(session *Session) int {
 	return unit
 }
 
+// sessionRateOwner extracts the declared rate-owner command while st.mu is held.
+func sessionRateOwner(session *Session) string {
+	if session.Opened == nil {
+		return ""
+	}
+	policy := session.Opened.RatePolicy()
+	if policy == nil {
+		return ""
+	}
+	if policy.Owner() == nil {
+		return ""
+	}
+	return policy.Owner().Command()
+}
+
 // snapshotAdmission refuses a departed or replaced owner under the same lock
 // that copies its immutable identity and mutable transport snapshot.
 func (st *SessionTable) snapshotAdmission(expected *Session) (SessionSnapshot, bool) {
@@ -185,6 +201,7 @@ func (st *SessionTable) snapshotAdmission(expected *Session) (SessionSnapshot, b
 		State:           s.State,
 		UnitNum:         sessionUnitDisplay(s),
 		Identity:        sessionIdentity(s),
+		RateOwner:       sessionRateOwner(s),
 		CreatedAt:       s.CreatedAt,
 	}, true
 }

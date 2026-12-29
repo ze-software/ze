@@ -473,3 +473,46 @@ func TestShaperRefusesMissingDirectionRate(t *testing.T) {
 		}
 	}
 }
+
+// TestShaperSkipsSessionWithDedicatedRateOwner proves the shaper ignores
+// subscriber sessions that declare their own rate-owner command (such as VPP
+// PPPoE policers) while still shaping sessions owned by request l2tp shaper rate.
+func TestShaperSkipsSessionWithDedicatedRateOwner(t *testing.T) {
+	mb := setupMockBackend(t)
+	s := &shaperPlugin{}
+	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 4_000_000})
+
+	vppID := subscriber.SessionID(subscriber.AccessPPPoE, uint64(31), 501)
+	s.onSessionUp(&subevents.SessionUpPayload{
+		Session: subscriber.Session{
+			ID:            vppID,
+			AccessType:    subscriber.AccessPPPoE,
+			PPPoESID:      501,
+			AccessIfIndex: 31,
+			PppInterface:  "pppoe_session9",
+			RateOwner:     "request pppoe rate",
+		},
+	})
+	if _, ok := mb.getApplied("pppoe_session9"); ok {
+		t.Fatal("shaper applied kernel TC to session owned by request pppoe rate")
+	}
+	if _, stored := s.sessions.Load(vppID); stored {
+		t.Fatal("shaper stored session state for dedicated rate-owner session")
+	}
+
+	kernelID := subscriber.SessionID(subscriber.AccessPPPoE, uint64(31), 502)
+	t.Cleanup(func() { s.sessions.Delete(kernelID) })
+	s.onSessionUp(&subevents.SessionUpPayload{
+		Session: subscriber.Session{
+			ID:            kernelID,
+			AccessType:    subscriber.AccessPPPoE,
+			PPPoESID:      502,
+			AccessIfIndex: 31,
+			PppInterface:  "ppp31",
+			RateOwner:     rateCommand,
+		},
+	})
+	if _, ok := mb.getApplied("ppp31"); !ok {
+		t.Fatal("shaper skipped kernel PPPoE session owned by request l2tp shaper rate")
+	}
+}

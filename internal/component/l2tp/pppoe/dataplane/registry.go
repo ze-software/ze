@@ -54,11 +54,20 @@ type Backend interface {
 	// provider's caller MUST subscribe before preparation and Close before
 	// joining its sole lifecycle worker. No notification proves native release.
 	WatchLifecycle(ze.EventBus) (*LifecycleWatch, bool, error)
+	// SupportsKernelTC reports whether sessions on this backend terminate on
+	// kernel netdevs compatible with Linux TBF/HTB shaping (true unless opted out).
+	SupportsKernelTC() bool
 
 	sessionDataplane()
 }
 
 var sessionDataplanes sessionRegistry
+
+// RegisterSessionRateSupport declares whether a named PPPoE session backend
+// supports Linux kernel TBF/HTB shaping. Unregistered providers default to true.
+func RegisterSessionRateSupport(name string, supportsKernelTC bool) error {
+	return sessionDataplanes.registerRateSupport(name, supportsKernelTC)
+}
 
 // RegisterSessionDataplane registers a provider's preparer, normally from its
 // register.go init. Names use the shared node-name syntax, bounded to 63 bytes.
@@ -85,8 +94,9 @@ func SessionDataplaneNames() []string {
 // sessionRegistry's zero value is ready for registration and lookup. Its mutex
 // protects only registration state; a factory runs without holding that mutex.
 type sessionRegistry struct {
-	mu        sync.RWMutex
-	providers map[string]sessionProvider
+	mu          sync.RWMutex
+	providers   map[string]sessionProvider
+	rateSupport map[string]bool
 }
 
 type sessionProvider struct {
@@ -125,6 +135,29 @@ func (r *sessionRegistry) register(name string, prepare PrepareFunc, lifecycle .
 	return nil
 }
 
+func (r *sessionRegistry) registerRateSupport(name string, supportsKernelTC bool) error {
+	const nameMax = 63
+	if err := naming.ValidateNodeName("PPPoE session backend", name, nameMax); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rateSupport == nil {
+		r.rateSupport = make(map[string]bool)
+	}
+	r.rateSupport[name] = supportsKernelTC
+	return nil
+}
+
+func (r *sessionRegistry) supportsKernelTC(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if supported, ok := r.rateSupport[name]; ok {
+		return supported
+	}
+	return true
+}
+
 func (r *sessionRegistry) lookup(name string) (Backend, error) {
 	r.mu.RLock()
 	provider, exists := r.providers[name]
@@ -160,6 +193,10 @@ type sessionBackend struct {
 }
 
 func (b *sessionBackend) Name() string { return b.name }
+
+func (b *sessionBackend) SupportsKernelTC() bool {
+	return sessionDataplanes.supportsKernelTC(b.name)
+}
 
 func (b *sessionBackend) Prepare(ctx context.Context, name string) (Access, error) {
 	if nilResource(ctx) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -32,8 +33,9 @@ func validateBackendGate(tree *config.Tree) error {
 	if err != nil {
 		return err
 	}
-	if _, err := dataplane.LookupSessionDataplane(backend); err == nil {
-		return nil
+	backendSpec, err := dataplane.LookupSessionDataplane(backend)
+	if err == nil {
+		return validateRateSupportGate(tree, backendSpec)
 	}
 	providers := dataplane.SessionDataplaneNames()
 	fix := "ze doctor"
@@ -98,4 +100,40 @@ func backendSchemaError(cause error) error {
 	return opererr.Wrap(cause, "PPPoE backend configuration schema is unavailable",
 		"The candidate cannot be checked for PPPoE session support",
 		"Install a Ze build containing the interface and PPPoE YANG modules, then restart Ze")
+}
+
+// validateRateSupportGate refuses kernel TBF/HTB shaper settings when the
+// selected PPPoE backend uses non-kernel policers and no kernel L2TP tunnel
+// configuration shares that shaper (AC-9, AC-26).
+func validateRateSupportGate(tree *config.Tree, backend dataplane.Backend) error {
+	if backend == nil {
+		return nil
+	}
+	if backend.SupportsKernelTC() {
+		return nil
+	}
+	l2tp := tree.GetContainer("l2tp")
+	if l2tp == nil {
+		return nil
+	}
+	if l2tp.GetContainer("shaper") == nil {
+		return nil
+	}
+	if hasKernelL2TPService(tree, l2tp) {
+		return nil
+	}
+	return opererr.New(
+		"/l2tp/shaper/qdisc-type cannot use interface backend "+strconv.Quote(backend.Name())+" for PPPoE-only shaping",
+		"The VPP PPPoE data plane enforces subscriber rates with per-session policers rather than Linux TBF/HTB queueing disciplines until VPP subscriber shaping lands.",
+		"delete l2tp shaper",
+	)
+}
+
+func hasKernelL2TPService(tree, l2tp *config.Tree) bool {
+	if env := tree.GetContainer("environment"); env != nil {
+		if envL2TP := env.GetContainer("l2tp"); envL2TP != nil && len(envL2TP.GetList("server")) > 0 {
+			return true
+		}
+	}
+	return len(l2tp.GetList("remote")) > 0 || len(l2tp.GetList("relay")) > 0 || len(l2tp.GetList("relay-realm")) > 0
 }

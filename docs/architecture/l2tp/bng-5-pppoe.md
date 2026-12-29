@@ -208,13 +208,20 @@ loads `policer_plugin.so`: VPP v26.06 serves policers from that plugin. Every
 VPP access loads it, although no configuration names a rate. RADIUS gives the
 rate when a session comes up, and loading the plugin then would restart VPP
 under the sessions it carries. Its doctor code is
-`doctor-vpp-pppoe-policer-plugin`. No session creates a policer yet: the rate
-owner in the VPP data plane has no production caller.
+`doctor-vpp-pppoe-policer-plugin`. VPP PPPoE sessions attach a per-session
+`LocalRatePolicy` (`request pppoe rate`) via `NewOpenedSessionWithRatePolicy`,
+while kernel PPPoE sessions attach a `RemoteRatePolicy`
+(`request l2tp shaper rate`). `Subsystem.onSessionIPAssigned` installs any
+RADIUS `Filter-Id` rate through the local policy before acknowledging forwarding
+to PPP, rolling back and canceling the assignment if VPP policer setup fails.
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerPolicerStartup -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/factory.go -- openWithOps, RateOwnerCommand -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionIPAssigned, installLocalRate -->
 
-**A factory result has two explicit owners.** `NewOpenedSession` is the only
-constructor for the sealed `OpenedSession` result. It validates the borrowed
-frame streams, data-plane handle and transport owner, including typed nils.
+**A factory result has two explicit owners.** `NewOpenedSession` and
+`NewOpenedSessionWithRatePolicy` are the sole constructors for the sealed
+`OpenedSession` result. They validate the borrowed frame streams, data-plane
+handle, transport owner, and rate policy, including typed nils.
 The PPP driver borrows the frame channel and owns `Dataplane`; the access
 concentrator ends the transport with `CloseTransport`. That operation invokes
 the transport close once and returns the same result on every call. Construction
@@ -222,7 +229,7 @@ consumes both owners on failure as well as success. If a factory returns a
 session with an error, `Access.Open` closes both owners before returning the
 failure, preserving cleanup errors. A backend that uses one owner for both
 roles must meet the handle's idempotent close contract.
-<!-- source: internal/component/l2tp/pppoe/dataplane/session.go -- NewOpenedSession, OpenedSession, openedSession.CloseTransport -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/session.go -- NewOpenedSession, NewOpenedSessionWithRatePolicy, OpenedSession, openedSession.CloseTransport -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/access.go -- preparedAccess.Open -->
 
 A missing provider or refused factory also raises a historical
@@ -764,9 +771,28 @@ new connection in the background reconciliation. When that limit expires,
 Ze kills the process through its retained pidfd and waits for the exit proof,
 which retires these owners, so no owner waits on a VPP that never exits. That is not built
 yet; `plan/post-release/features/spec-pppoe-vpp-dataplane.md` owns it.
-<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/rate_owner.go -- policerRates, policerRates.Close, policerRates.cleanup -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/rate_owner.go -- policerRates, policerRates.Close, policerRates.cleanup, policerRates.retireExited -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/rate_transaction.go -- policerRates.Prepare, policerRateTransaction.Apply, policerRateTransaction.Rollback -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/rate_features.go -- binaryAPI.quarantinePolicers -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/session.go -- session.closeNative -->
+
+`session.closeNative` sets admin down and disables both IPv4 and IPv6 receive
+arcs, closes the session's `policerRates` owner (retiring slots without API
+calls when the captured VPP generation has exited, otherwise disabling all
+policer features before unbinding and deleting), removes owned routes, and only
+deletes the VPP session interface once every policer and route cleanup is
+confirmed. Runtime rate changes on VPP PPPoE sessions execute through
+`Subsystem.ExecuteRateTransaction` (`request pppoe rate`), while
+`l2tp-shaper` skips sessions whose `RateOwner` names another command. Offline
+verification (`validateRateSupportGate`) refuses `l2tp shaper` under a
+non-kernel-TC PPPoE backend unless kernel L2TP services are co-configured.
+Operator session teardown runs via `clear pppoe session id|user|address`,
+reusing `endAdmission` and `waitAdmission` so VPP/kernel cleanup precedes PADT.
+<!-- source: internal/component/l2tp/pppoe/rate_transaction.go -- Subsystem.ExecuteRateTransaction -->
+<!-- source: internal/component/l2tp/pppoe/clear.go -- Subsystem.ClearSessionByID, Subsystem.ClearSessionByUser, Subsystem.ClearSessionByAddress -->
+<!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateRateSupportGate -->
+<!-- source: internal/component/l2tp/pppoe/cmd/clear.go -- handleClearSessionID, handleClearSessionUser, handleClearSessionAddress -->
+<!-- source: internal/component/l2tp/pppoe/cmd/rate.go -- handleRate -->
 
 The VPP IPv6 carrier borrows that same PPP socket. Its sole reader intercepts
 direct IPv6 Router Solicitations and DHCPv6 client datagrams punted by patch

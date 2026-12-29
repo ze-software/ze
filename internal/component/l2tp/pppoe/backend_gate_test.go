@@ -4,10 +4,14 @@
 package pppoe
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	_ "github.com/ze-software/ze/internal/component/l2tp/plugins/shaper/yang"
+	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 )
 
 // TestPPPoEVerifyRefusesVPPBackend drives the shared validation entry point,
@@ -62,6 +66,74 @@ func TestPPPoEVerifyAllowsNoAccessInterface(t *testing.T) {
 	tree := pppoeBackendTree(t, "interface { backend vpp } pppoe { ac-name proof }")
 	if _, err := config.ValidateCustomSections(tree); err != nil {
 		t.Fatalf("PPPoE without an access interface refused: %v", err)
+	}
+}
+
+// TestPPPoEVerifyRefusesKernelShaperOnNonTCBackend verifies AC-9: standalone VPP
+// PPPoE refuses l2tp shaper (which targets Linux TBF/HTB qdiscs), while
+// co-configured L2TP server listeners preserve AC-26 kernel shaping.
+func TestPPPoEVerifyRefusesKernelShaperOnNonTCBackend(t *testing.T) {
+	const name = "test-non-tc-vpp"
+	if err := dataplane.RegisterSessionDataplane(name, func(context.Context, string) (dataplane.Access, error) {
+		return nil, errors.New("test only")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dataplane.RegisterSessionRateSupport(name, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate non-TC VPP capability check via direct validateRateSupportGate
+	// on parsed trees so tests remain independent of ze_vpp build tags.
+	tree := pppoeBackendTree(t, `
+interface {
+    ethernet access0 {}
+}
+pppoe {
+    interface access0 {}
+}
+l2tp {
+    shaper {
+        qdisc-type tbf
+        default-rate 10mbit
+    }
+}`)
+	backend, err := dataplane.LookupSessionDataplane(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = validateRateSupportGate(tree, backend)
+	if err == nil {
+		t.Fatal("expected refusal for standalone PPPoE non-TC backend with l2tp shaper")
+	}
+	if !strings.Contains(err.Error(), "/l2tp/shaper/qdisc-type") || !strings.Contains(err.Error(), "delete l2tp shaper") {
+		t.Fatalf("unexpected refusal text: %v", err)
+	}
+
+	// AC-26: co-configured L2TP server listener keeps l2tp shaper valid.
+	l2tpTree := pppoeBackendTree(t, `
+environment {
+    l2tp {
+        server s1 {
+            ip 192.0.2.1
+            port 1701
+        }
+    }
+}
+interface {
+    ethernet access0 {}
+}
+pppoe {
+    interface access0 {}
+}
+l2tp {
+    shaper {
+        qdisc-type tbf
+        default-rate 10mbit
+    }
+}`)
+	if err := validateRateSupportGate(l2tpTree, backend); err != nil {
+		t.Fatalf("co-configured L2TP server refused: %v", err)
 	}
 }
 

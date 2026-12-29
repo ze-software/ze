@@ -138,15 +138,19 @@ also punts subscriber IPv6 control traffic. VPP access also loads
 `policer_plugin.so`, VPP's rate limiter.
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, registerPolicerStartup -->
 
-Subscribers on the VPP provider are not rate limited yet. Session-up hands
-each session to the subscriber shaper, whose upload policer the VPP traffic
-backend refuses, so neither the default nor the RADIUS rate is enforced.
-`ze doctor` lists each such session under `doctor-l2tp-shaper-not-applied`. A CoA
-rate change for it is answered with a CoA-NAK, because the backend refuses the
-upload policer of the new rate too.
-<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, applyTC -->
-<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyInterface -->
-<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate, applyRate -->
+On the VPP provider, initial subscriber rates supplied via RADIUS `Filter-Id`
+are installed via per-session VPP policers (`policer-input` and `policer-output`)
+before subscriber IP forwarding is acknowledged, and standalone PPPoE configurations
+refuse `l2tp shaper` (`delete l2tp shaper`) because TBF/HTB queueing targets Linux TC;
+co-configured L2TP server listeners keep `l2tp shaper` accepted for kernel L2TP tunnels.
+Sessions owned by PPPoE policers carry `rate-owner` `"request pppoe rate"` so the kernel
+`l2tp-shaper` plugin skips them rather than raising `doctor-l2tp-shaper-not-applied`.
+Dynamic CoA rate replacement via `authradius` remains pending until `confirmCoA`
+routes by `RateOwner`.
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/factory.go -- openWithOps -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionIPAssigned, installLocalRate -->
+<!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateRateSupportGate -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp -->
 
 With `firewall { backend vpp; }`, PPP negotiation completes as usual, while
 subscriber data traffic starts only after the firewall backend binds ACLs to the
@@ -549,6 +553,9 @@ Ze's runtime kernel. The stock Alpine kernel has no `CONFIG_PPPOE`.
 | `show pppoe session \| limit id <sid>` | Show one session |
 | `show pppoe \| statistics` | Per-interface counters |
 | `show pppoe interfaces` | Configured access interfaces |
+| `clear pppoe session id <sid> [interface <name>] [cause <code>] [reason <text>]` | Disconnect a live PPPoE session by local session ID |
+| `clear pppoe session user <name> [cause <code>] [reason <text>]` | Disconnect the single live PPPoE session matching `<name>` |
+| `clear pppoe session address <ip> [cause <code>] [reason <text>]` | Disconnect the single live PPPoE session holding `<ip>` |
 
 The pipe form is the canonical spelling. One word after `show pppoe session`
 is a short form of it: `show pppoe session 7` runs as

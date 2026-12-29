@@ -66,6 +66,10 @@ func init() {
 		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:pppoe-summary", Handler: handleSummary},
 		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:pppoe-session", Handler: handleSession},
 		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:pppoe-interfaces", Handler: handleInterfaces},
+		plugindispatch.RPCRegistration{WireMethod: wirePPPoERate, Handler: handleRate},
+		plugindispatch.RPCRegistration{WireMethod: wirePPPoEClearID, Handler: handleClearSessionID},
+		plugindispatch.RPCRegistration{WireMethod: wirePPPoEClearUser, Handler: handleClearSessionUser},
+		plugindispatch.RPCRegistration{WireMethod: wirePPPoEClearAddress, Handler: handleClearSessionAddress},
 	)
 }
 

@@ -14,16 +14,19 @@ import (
 	"github.com/ze-software/ze/internal/core/callsink"
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 )
 
 // OpenedSession separates PPP's data-plane ownership from the access
 // concentrator's transport ownership. A nil interface is invalid. The sealed
-// interface can be created only by NewOpenedSession, never as a public zero value.
-// Frames and Dataplane borrow the admitted values and are safe for concurrent
-// access. Their own interface contracts govern the operations they expose.
+// interface can be created only by NewOpenedSession or
+// NewOpenedSessionWithRatePolicy, never as a public zero value.
+// Frames, Dataplane and RatePolicy borrow the admitted values and are safe for
+// concurrent access. Their own interface contracts govern the operations they expose.
 type OpenedSession interface {
 	Frames() ppp.FrameChannel
 	Dataplane() ppp.SessionHandle
+	RatePolicy() subscriber.RatePolicy
 	// RelayDescriptor borrows the transport descriptor until CloseTransport.
 	// The relay owner MUST serialize its descriptor use against transport close.
 	// A transport without this capability returns an explicit error.
@@ -70,7 +73,19 @@ type OriginalRelayTransport interface {
 // stream is required; Opened may be nil but MUST NOT contain a typed nil. The
 // handle's dynamic value MUST be comparable for exact ownership comparisons.
 func NewOpenedSession(frames ppp.FrameChannel, handle ppp.SessionHandle,
-	transport io.Closer) (opened OpenedSession, err error) {
+	transport io.Closer) (OpenedSession, error) {
+	return newOpenedSession(frames, handle, transport, nil, false)
+}
+
+// NewOpenedSessionWithRatePolicy consumes handle and transport on every outcome
+// and validates policy via subscriber.ValidateRatePolicy before admission.
+func NewOpenedSessionWithRatePolicy(frames ppp.FrameChannel, handle ppp.SessionHandle,
+	transport io.Closer, policy subscriber.RatePolicy) (OpenedSession, error) {
+	return newOpenedSession(frames, handle, transport, policy, true)
+}
+
+func newOpenedSession(frames ppp.FrameChannel, handle ppp.SessionHandle,
+	transport io.Closer, policy subscriber.RatePolicy, requirePolicy bool) (opened OpenedSession, err error) {
 	// Until publication, even a provider accessor panic leaves both ownership
 	// roles here. Release each independently before the admission guard sees it.
 	defer func() {
@@ -110,10 +125,13 @@ func NewOpenedSession(frames ppp.FrameChannel, handle ppp.SessionHandle,
 			err = errors.New("PPPoE session has no transport owner")
 		}
 	}
+	if err == nil && (requirePolicy || policy != nil) {
+		err = subscriber.ValidateRatePolicy(policy)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &openedSession{frames: borrowed, handle: handle, transport: transport}, nil
+	return &openedSession{frames: borrowed, handle: handle, transport: transport, ratePolicy: policy}, nil
 }
 
 // Each owner gets its own panic boundary so a failed release cannot prevent
@@ -138,6 +156,7 @@ type openedSession struct {
 	frames           *sessionFrames
 	handle           ppp.SessionHandle
 	transport        io.Closer
+	ratePolicy       subscriber.RatePolicy
 	transportMu      sync.Mutex
 	transportClosed  bool
 	transportClosing bool
@@ -145,8 +164,9 @@ type openedSession struct {
 	closeErr         error
 }
 
-func (s *openedSession) Frames() ppp.FrameChannel     { return s.frames }
-func (s *openedSession) Dataplane() ppp.SessionHandle { return s.handle }
+func (s *openedSession) Frames() ppp.FrameChannel          { return s.frames }
+func (s *openedSession) Dataplane() ppp.SessionHandle      { return s.handle }
+func (s *openedSession) RatePolicy() subscriber.RatePolicy { return s.ratePolicy }
 
 func (s *openedSession) CloseTransport() error {
 	s.transportMu.Lock()

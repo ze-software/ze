@@ -4,6 +4,7 @@ package dataplane
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 )
 
 // TestOpenedSessionBorrowsFrames checks that construction preserves the
@@ -568,5 +570,51 @@ func closeTestSession(t *testing.T, opened OpenedSession) {
 	}
 	if err := opened.CloseTransport(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type forgedSessionRatePolicy struct{ subscriber.RatePolicy }
+
+type stubRateController struct{}
+
+func (stubRateController) Prepare(context.Context, subscriber.Rates) (subscriber.RateTransaction, error) {
+	return nil, errors.New("not implemented")
+}
+
+// TestOpenedSessionWithRatePolicyValidatesPolicy verifies valid local/remote
+// policies are preserved while nil or forged policies fail and close owners.
+func TestOpenedSessionWithRatePolicyValidatesPolicy(t *testing.T) {
+	owner, err := subscriber.NewRateOwnerCommand("request pppoe rate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := subscriber.NewRemoteRatePolicy(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := subscriber.NewLocalRatePolicy(owner, stubRateController{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range []subscriber.RatePolicy{remote, local} {
+		frames, handle, transport := testSessionResources()
+		opened, err := NewOpenedSessionWithRatePolicy(frames, handle, transport, policy)
+		if err != nil {
+			t.Fatalf("unexpected error for %T: %v", policy, err)
+		}
+		if opened.RatePolicy() != policy {
+			t.Fatalf("RatePolicy() = %v, want %v", opened.RatePolicy(), policy)
+		}
+		closeTestSession(t, opened)
+	}
+	for _, bad := range []subscriber.RatePolicy{nil, forgedSessionRatePolicy{RatePolicy: remote}} {
+		frames, handle, transport := testSessionResources()
+		opened, err := NewOpenedSessionWithRatePolicy(frames, handle, transport, bad)
+		if err == nil || opened != nil {
+			t.Fatalf("expected failure for %T, got opened=%v err=%v", bad, opened, err)
+		}
+		if handle.closes != 1 || transport.closes != 1 {
+			t.Fatalf("bad rate policy did not close both owners: handle=%d transport=%d", handle.closes, transport.closes)
+		}
 	}
 }

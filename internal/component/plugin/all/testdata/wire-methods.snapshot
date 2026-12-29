@@ -327,7 +327,11 @@ ze-l2tp:listeners
 ze-l2tp:observer
 ze-l2tp:outgoing-call
 ze-l2tp:pool-show
+ze-l2tp:pppoe-clear-session-address
+ze-l2tp:pppoe-clear-session-id
+ze-l2tp:pppoe-clear-session-user
 ze-l2tp:pppoe-interfaces
+ze-l2tp:pppoe-rate
 ze-l2tp:pppoe-session
 ze-l2tp:pppoe-summary
 ze-l2tp:reliable

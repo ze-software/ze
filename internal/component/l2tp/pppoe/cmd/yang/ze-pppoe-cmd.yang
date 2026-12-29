@@ -4,9 +4,14 @@ module ze-pppoe-cmd {
 
     import ze-extensions    { prefix ze; }
     import ze-cli-show-cmd  { prefix clishowcmd; }
+    import ze-cli-clear-cmd { prefix cliclearcmd; }
 
     description
         "PPPoE access concentrator sessions and statistics.";
+
+    revision 2026-12-29 {
+        description "Add clear pppoe session id/user/address and hidden request pppoe rate.";
+    }
 
     revision 2026-11-26 {
         description "Add hidden show fleet source pppoe read-only sample producer.";
@@ -72,6 +77,125 @@ name, session limit, and how many sessions are active now.";
                     ze:command "ze-l2tp:fleet-source-pppoe";
                     description "Returns the current active PPPoE access-concentrator subscriber session count for the fleet sample collector when the PPPoE subsystem is running.";
                     ze:help "Read PPPoE subscriber sessions for fleet sampling.";
+                }
+            }
+        }
+    }
+
+    grouping pppoe-clear-audit {
+        description "Optional audit attributes recorded when an operator clears a PPPoE session.";
+        leaf cause {
+            type uint32;
+            ze:keyword-only;
+            description "RFC 2866 Acct-Terminate-Cause value (defaults to Admin Reset).";
+            ze:help "RADIUS Acct-Terminate-Cause value.";
+        }
+        leaf reason {
+            type string { length "1..256"; }
+            ze:keyword-only;
+            description "Operator reason logged with the teardown.";
+            ze:help "Teardown reason.";
+        }
+    }
+
+    augment "/cliclearcmd:clear" {
+        container pppoe {
+            config false;
+            description "Disconnects live PPPoE subscriber sessions without changing configuration.";
+            ze:help "Clear PPPoE subscriber sessions.";
+
+            container session {
+                config false;
+                description "Disconnects one live PPPoE subscriber session by session ID, user name, or assigned IP address.";
+                ze:help "Clear a live PPPoE subscriber session.";
+
+                container id {
+                    config false;
+                    ze:command "ze-l2tp:pppoe-clear-session-id";
+                    description "Disconnects the active PPPoE session matching the decimal session ID:
+clear pppoe session id <sid> [interface <name>] [cause <code>] [reason <text>].
+When multiple access interfaces share the same session ID, specify interface <name>.";
+                    ze:help "Disconnect a PPPoE session by session ID.";
+
+                    leaf session-id {
+                        type string {
+                            pattern '0*([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])' {
+                                error-message "session-id is a decimal number from 1 to 65535: RFC 2516 reserves 0, which is never assigned.";
+                            }
+                        }
+                        mandatory true;
+                        description "PPPoE session ID (1..65534 active sessions; RFC 2516 reserves 0).";
+                        ze:help "PPPoE session ID (1..65535).";
+                    }
+                    leaf interface {
+                        type string { length "1..15"; }
+                        ze:keyword-only;
+                        description "Optional access interface name when multiple interfaces use the same SID.";
+                        ze:help "Access interface name.";
+                    }
+                    uses pppoe-clear-audit;
+                }
+
+                container user {
+                    config false;
+                    ze:command "ze-l2tp:pppoe-clear-session-user";
+                    description "Disconnects the single live PPPoE session matching username byte for byte:
+clear pppoe session user <username> [cause <code>] [reason <text>].";
+                    ze:help "Disconnect a PPPoE session by user name.";
+
+                    leaf username {
+                      type string { length "1..253"; }
+                      mandatory true;
+                      description "Subscriber user name, matched byte for byte.";
+                      ze:help "Subscriber user name.";
+                    }
+                    uses pppoe-clear-audit;
+                }
+
+                container address {
+                    config false;
+                    ze:command "ze-l2tp:pppoe-clear-session-address";
+                    description "Disconnects the single live PPPoE session holding the assigned IP address:
+clear pppoe session address <ip> [cause <code>] [reason <text>].";
+                    ze:help "Disconnect a PPPoE session by assigned IP address.";
+
+                    leaf assigned-address {
+                        type string { length "1..45"; }
+                        mandatory true;
+                        description "Assigned IPv4 or delegated IPv6 address.";
+                        ze:help "Assigned subscriber IP address.";
+                    }
+                    uses pppoe-clear-audit;
+                }
+            }
+        }
+    }
+
+    container request {
+        config false;
+
+        container pppoe {
+            config false;
+            ze:hidden true;
+            description "Hidden synchronous rate transactions for VPP PPPoE subscriber sessions.";
+            ze:help "PPPoE subscriber rate transactions.";
+
+            container rate {
+                config false;
+                ze:hidden true;
+                ze:command "ze-l2tp:pppoe-rate";
+                ze:task-support forbidden;
+                description "Prepares, applies, commits or rolls back one VPP PPPoE subscriber rate transaction.";
+                ze:help "Run one PPPoE subscriber rate transaction.";
+
+                leaf transaction {
+                    type string {
+                        length "1..8192";
+                    }
+                    mandatory true;
+                    ze:keyword-only;
+                    description "JSON rate transaction payload after keyword transaction.";
+                    ze:help "Rate transaction JSON.";
                 }
             }
         }

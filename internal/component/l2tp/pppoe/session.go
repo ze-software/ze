@@ -20,6 +20,7 @@ import (
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/core/callsink"
 )
 
@@ -130,6 +131,9 @@ type Session struct {
 	// (retainCounterReceipt, counterCaptureFor).
 	counterNetwork l2tpevents.NetworkLifetime
 	counterReceipt ppp.NetworkCounterReceipt
+	// localRateInstalled records whether a LocalRatePolicy (such as VPP per-session
+	// policers) has already installed the initial Filter-Id rate on this admission.
+	localRateInstalled bool
 	// networkWithdrawn is true from the LCP-down that withdrew the session's
 	// network lifetime and published its subscriber session-down until LCP
 	// opens again. PPP requests an address only with LCP Opened, so while it is
@@ -690,11 +694,52 @@ func (st *SessionTable) localPPPAvailable(expected *Session) bool {
 	return expected != nil && st.sessions[expected.SID] == expected && expected.State != StateTeardown && !expected.bridgePreparing && expected.unusedLease != nil
 }
 
+// ratePolicyFor returns the session's admitted RatePolicy when expected is live.
+func (st *SessionTable) ratePolicyFor(expected *Session) subscriber.RatePolicy {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if expected == nil {
+		return nil
+	}
+	if st.sessions[expected.SID] != expected {
+		return nil
+	}
+	if expected.State == StateTeardown {
+		return nil
+	}
+	if expected.Opened == nil {
+		return nil
+	}
+	return expected.Opened.RatePolicy()
+}
+
+// isLocalRateInstalled reports whether expected already installed its initial
+// local rate policy.
+func (st *SessionTable) isLocalRateInstalled(expected *Session) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return expected != nil && st.sessions[expected.SID] == expected && expected.localRateInstalled
+}
+
+// markLocalRateInstalled records that expected completed its initial local rate
+// installation.
+func (st *SessionTable) markLocalRateInstalled(expected *Session) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if expected == nil || st.sessions[expected.SID] != expected {
+		return
+	}
+	expected.localRateInstalled = true
+}
+
 // PADSPublication returns the original owner's immutable progress snapshot.
 func (st *SessionTable) PADSPublication(expected *Session) (PADSPublication, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if expected == nil || st.sessions[expected.SID] != expected {
+	if expected == nil {
+		return PADSUnspecified, false
+	}
+	if st.sessions[expected.SID] != expected {
 		return PADSUnspecified, false
 	}
 	return expected.padsPublication, true

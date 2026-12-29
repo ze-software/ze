@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	pppkernel "github.com/ze-software/ze/internal/component/l2tp/ppp/kernel"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 )
 
 type sessionBackend interface {
@@ -24,6 +25,10 @@ type sessionBackend interface {
 
 // Name is the exact registry and interface-backend identity for this provider.
 const Name = "kernel"
+
+// RateOwnerCommand is the remote rate transaction command owning kernel PPPoE
+// subscriber shaping.
+const RateOwnerCommand = "request l2tp shaper rate"
 
 type factoryOps struct {
 	backend       func() (sessionBackend, error)
@@ -58,6 +63,14 @@ func openWithOps(ctx context.Context, request dataplane.Request, ops factoryOps)
 		return nil, err
 	}
 	if err := validateRequest(request); err != nil {
+		return nil, err
+	}
+	ownerCmd, err := subscriber.NewRateOwnerCommand(RateOwnerCommand)
+	if err != nil {
+		return nil, err
+	}
+	remotePolicy, err := subscriber.NewRemoteRatePolicy(ownerCmd)
+	if err != nil {
 		return nil, err
 	}
 	backend, err := ops.backend()
@@ -129,11 +142,11 @@ func openWithOps(ctx context.Context, request dataplane.Request, ops factoryOps)
 	if err != nil {
 		return nil, err
 	}
-	// NewOpenedSession consumes both owners on every outcome. Relinquish our
+	// NewOpenedSessionWithRatePolicy consumes both owners on every outcome. Relinquish our
 	// deferred cleanup before transferring them, including an invalid result.
 	transportOwner := transport
 	transport = nil
-	opened, err = dataplane.NewOpenedSession(frames, handle, transportOwner)
+	opened, err = dataplane.NewOpenedSessionWithRatePolicy(frames, handle, transportOwner, remotePolicy)
 	if err != nil {
 		return nil, err
 	}

@@ -6556,9 +6556,13 @@ The existing bare and `all` observer summary forms remain available.
 | `show pppoe session \| limit id <sid>` | run | Show one session by session ID |
 | `show pppoe \| statistics` | run | Per-interface session counts and limits |
 | `show pppoe interfaces` | run | Configured PPPoE access interfaces |
+| `clear pppoe session id <sid> [interface <name>] [cause <code>] [reason <text>]` | run | Disconnect one live PPPoE session by local session ID; shared SIDs require `interface` |
+| `clear pppoe session user <name> [cause <code>] [reason <text>]` | run | Disconnect the single live PPPoE session matching `<name>` |
+| `clear pppoe session address <ip> [cause <code>] [reason <text>]` | run | Disconnect the single live PPPoE session holding assigned IP `<ip>` |
 
 <!-- source: internal/component/l2tp/pppoe/cmd/yang/ze-pppoe-cmd.yang -->
 <!-- source: internal/component/l2tp/pppoe/cmd/pppoe.go -- RPC handlers -->
+<!-- source: internal/component/l2tp/pppoe/cmd/clear.go -- handleClearSessionID, handleClearSessionUser, handleClearSessionAddress -->
 
 ### L2TPv2 Web UI
 

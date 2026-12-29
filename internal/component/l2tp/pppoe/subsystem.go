@@ -76,6 +76,11 @@ type Subsystem struct {
 	relayWake  chan struct{}
 	drainDones []<-chan struct{}
 	bus        ze.EventBus
+
+	rateMu      sync.Mutex
+	ratePending pppoeRateChange
+	rateLast    pppoeRateChange
+	rateNow     func() time.Time
 	// routeObserver is owned by the running access lifecycle under lifecycleMu.
 	// It MUST outlive every terminal subscriber notice, including stop retry.
 	routeObserver *l2tp.SubscriberRouteSubscription
@@ -313,6 +318,7 @@ func (s *Subsystem) stopLocked(ctx context.Context) error {
 	}
 	subscriber.UnregisterCounterSource(subscriber.AccessPPPoE)
 	subscriber.UnregisterDisconnectHandler(subscriber.AccessPPPoE)
+	s.clearPendingRateTransactions()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.discFD >= 0 {
@@ -582,6 +588,7 @@ func (s *Subsystem) subscriberSession(control ppp.SessionControl, sid uint16) (s
 	sess.AccessInterface = snap.IfName
 	sess.ServiceName = snap.ServiceName
 	sess.PppInterface = snap.Identity.InterfaceName
+	sess.RateOwner = snap.RateOwner
 	if val, ok := s.pendingAuth.Load(pendingAuthFor(control)); ok {
 		info, valid := val.(pendingAuthInfo)
 		if !valid {
@@ -638,9 +645,12 @@ func (s *Subsystem) onSessionUp(e ppp.EventSessionUp) {
 		// RFC 2865 Section 5.28: "This Attribute sets the maximum number of
 		// consecutive seconds of idle connection allowed to the user before
 		// termination of the session or prompt." The idle timer reads the
-		// receive counter of the session's pppN.
+		// receive counter of the session's data-plane handle.
 		if server, session, live := s.sessionForControl(e.Control, e.SessionID); live {
-			s.armRADIUSTimers(server, session, sess.ID, sess.PppInterface, l2tp.ReadIfaceRXBytes)
+			s.armRADIUSTimers(server, session, sess.ID, sess.PppInterface, func(string) (uint64, error) {
+				counters, err := e.Control.Counters()
+				return counters.RxBytes, err
+			})
 		}
 	}
 
@@ -695,6 +705,10 @@ func (s *Subsystem) onSessionIPAssigned(e ppp.EventSessionIPAssigned) {
 	}
 	if err := s.retainNetworkCounters(e, sess.ID); err != nil {
 		return // refused and reported; the assignment is canceled
+	}
+	if err := s.installLocalRate(e.Control, e.SessionID, &sess); err != nil {
+		e.Cancel()
+		return
 	}
 	sess.Username = e.Username
 
@@ -762,15 +776,99 @@ func (s *Subsystem) retainNetworkCounters(e ppp.EventSessionIPAssigned, subscrib
 		refusal := opererr.Wrap(err, problem, why, fix)
 		s.logger.Warn(refusal.Error(), "code", diagnostic.CodeDoctorInternalDefect, "fix", fix,
 			"interface", session.IfName, "pppoe-session", e.SessionID,
-			"subscriber-id", subscriberID, "error", err)
+			detailSubscriberID, subscriberID, "error", err)
 		report.RaiseWarningFix(SubsystemName, diagnostic.CodeDoctorInternalDefect,
 			assignmentReportSubject, problem+": "+why, fix,
 			map[string]any{"interface": session.IfName, "pppoe-session": e.SessionID,
-				"subscriber-id": subscriberID, "cause": err.Error()})
+				detailSubscriberID: subscriberID, "cause": err.Error()})
 		return refusal
 	}
 	server.sessions.retainCounterReceipt(session, e.NetworkLifetime, receipt)
 	return nil
+}
+
+// rateInstallSubject is the runtime doctor subject of a refused local policer install.
+const rateInstallSubject = "pppoe rate install"
+const detailSubscriberID = "subscriber-id"
+
+// installLocalRate installs the session's local rate policy (for backends such
+// as VPP that enforce per-session policers on the data-plane handle) before
+// onSessionIPAssigned acknowledges forwarding.
+func (s *Subsystem) installLocalRate(control ppp.SessionControl, sid uint16, sess *subscriber.Session) error {
+	server, session, found := s.sessionForControl(control, sid)
+	if !found {
+		return errCounterSessionGone
+	}
+	policy := server.sessions.ratePolicyFor(session)
+	local, ok := policy.(subscriber.LocalRatePolicy)
+	// refuse-by-default: guards onSessionIPAssigned -- remote-policy backends shape at SessionUp instead of pre-forwarding policers
+	if !ok {
+		return nil
+	}
+	if local == nil {
+		return nil
+	}
+	if server.sessions.isLocalRateInstalled(session) {
+		return nil
+	}
+	meta := l2tp.LoadSessionMetadata(sess.ID)
+	if meta == nil {
+		return nil
+	}
+	if meta.FilterID == "" {
+		return nil
+	}
+	down, up, parsed := traffic.ParseFilterIDRate(meta.FilterID)
+	// refuse-by-default: guards onSessionIPAssigned -- non-rate Filter-Id values carry no subscriber rate limit
+	if !parsed {
+		return nil
+	}
+	rates, err := subscriber.NewRates(down, up)
+	if err != nil {
+		return s.reportLocalRateInstallError(session, sess.ID, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tx, err := local.Prepare(ctx, rates)
+	if err != nil {
+		if tx != nil {
+			rbCtx, rbCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err = errors.Join(err, tx.Rollback(rbCtx))
+			rbCancel()
+		}
+		return s.reportLocalRateInstallError(session, sess.ID, err)
+	}
+	if err := tx.Apply(ctx); err != nil {
+		rbCtx, rbCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = errors.Join(err, tx.Rollback(rbCtx))
+		rbCancel()
+		return s.reportLocalRateInstallError(session, sess.ID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		rbCtx, rbCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = errors.Join(err, tx.Rollback(rbCtx))
+		rbCancel()
+		return s.reportLocalRateInstallError(session, sess.ID, err)
+	}
+	server.sessions.markLocalRateInstalled(session)
+	sess.DownloadRate = down
+	sess.UploadRate = up
+	return nil
+}
+
+func (s *Subsystem) reportLocalRateInstallError(session *Session, subscriberID string, cause error) error {
+	const problem = "PPPoE refused a subscriber rate policy"
+	const why = "Ze could not confirm the data-plane policers, so forwarding remains disabled"
+	const fix = "ze show doctor"
+	refusal := opererr.Wrap(cause, problem, why, fix)
+	s.logger.Warn(refusal.Error(), "code", diagnostic.CodeDoctorInternalDefect, "fix", fix,
+		"interface", session.IfName, "pppoe-session", session.SID,
+		detailSubscriberID, subscriberID, "error", cause)
+	report.RaiseWarningFix(SubsystemName, diagnostic.CodeDoctorInternalDefect,
+		rateInstallSubject, problem+": "+why, fix,
+		map[string]any{"interface": session.IfName, "pppoe-session": session.SID,
+			detailSubscriberID: subscriberID, "cause": cause.Error()})
+	return refusal
 }
 
 // onSessionDown publishes the teardown and sends the PADT that ends the
@@ -815,6 +913,7 @@ func (s *Subsystem) onSessionDown(e ppp.EventSessionDown) {
 	}) {
 		return
 	}
+	s.invalidateRateSession(session.SubscriberID)
 	server.handleSessionDown(session)
 }
 

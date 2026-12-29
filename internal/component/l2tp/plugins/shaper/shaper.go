@@ -98,6 +98,11 @@ func (s *shaperPlugin) onSessionUp(payload *subevents.SessionUpPayload) {
 	if err := subscriber.RequireID(logger(), sess.ID); err != nil {
 		return
 	}
+	if sess.RateOwner != "" && sess.RateOwner != rateCommand {
+		logger().Debug("l2tp-shaper: session uses dedicated backend rate owner",
+			"subscriber", sess.ID, "rate-owner", sess.RateOwner)
+		return
+	}
 	if sess.PppInterface == "" {
 		// Both transports fill PppInterface from the PPP unit they created
 		// (l2tp subscriberBridge.onSessionUp, pppoe onSessionUp), so an empty

@@ -1,0 +1,51 @@
+// Design: docs/architecture/l2tp/bng-5-pppoe.md -- synchronous local PPPoE policer rate RPC
+// Related: ../rate_transaction.go -- Subsystem.ExecuteRateTransaction
+
+package cmd
+
+import (
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
+	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/core/opererr"
+)
+
+const (
+	cmdRequestPPPoERate  = "request pppoe rate"
+	wirePPPoERate        = "ze-l2tp:pppoe-rate"
+	leafPPPoETransaction = "transaction"
+)
+
+// handleRate serves the hidden `request pppoe rate transaction <json>` RPC for
+// VPP PPPoE subscriber rate changes.
+func handleRate(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	svc := pppoe.LookupService()
+	if svc == nil {
+		return serviceAbsence.Response(ctx), nil
+	}
+	transaction, found := validated.Keyed(leafPPPoETransaction)
+	if !found {
+		fault := opererr.New(
+			cmdRequestPPPoERate+" was given no transaction",
+			"The command runs one JSON rate transaction after the keyword transaction.",
+			cmdRequestPPPoERate+" transaction <json>",
+		)
+		return plugin.OperatorErrorResponse(fault), nil
+	}
+	peer := ""
+	if ctx != nil {
+		peer = ctx.PeerSelector()
+	}
+	result, err := svc.ExecuteRateTransaction([]string{leafPPPoETransaction, transaction}, peer)
+	if err != nil {
+		refusal := opererr.Wrap(
+			err,
+			"PPPoE subscriber rate change failed",
+			"The requested change was not confirmed by the PPPoE data plane",
+			cmdShowPPPoESession,
+		)
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
+	return jsonResponse("pppoe rate", result)
+}

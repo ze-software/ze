@@ -66,6 +66,7 @@ type Session struct {
 
 	DownloadRate uint64
 	UploadRate   uint64
+	RateOwner    string `json:"rate-owner,omitempty"`
 
 	ActivatedAt time.Time
 	// AcctSessionID is the Acct-Session-Id the RADIUS accountant issued for

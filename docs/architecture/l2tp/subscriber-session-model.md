@@ -60,12 +60,14 @@ is a Ze defect and panics with `BUG`.
 `onSessionUp` arms them once, at the session's first activation, through
 `l2tp.StartSubscriberTimeouts`. It runs the same `expireSessionTimeout` the
 L2TP reactor's `runSessionTimeout` runs, and the same `watchIdleTimeout` its
-`runIdleTimeout` runs, over the receive counter of the session's pppN. On
-expiry a timer ends the session by the same route as a Disconnect-Request,
-with cause Session-Timeout or Idle-Timeout. `withdrawSubscriber` stops both
-with the subscriber session and clears the warning the idle timer raised for
-a counter it could not read. A timer stopped before it fired ends nothing, and
-the next activation arms its own.
+`runIdleTimeout` runs, reading receive bytes through the session's data-plane
+handle (`SessionControl.Counters`) so both kernel units and VPP interfaces report
+counters without sysfs name lookups. On expiry a timer ends the session by the
+same route as a Disconnect-Request, with cause Session-Timeout or Idle-Timeout.
+`withdrawSubscriber` stops both with the subscriber session and clears the
+warning the idle timer raised for a counter it could not read. A timer stopped
+before it fired ends nothing, and the next activation arms its own.
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- Subsystem.onSessionUp -->
 <!-- source: internal/component/l2tp/subscriber_timeout.go -- StartSubscriberTimeouts, SubscriberTimeouts, expireSessionTimeout -->
 <!-- source: internal/component/l2tp/session_timeout.go -- watchIdleTimeout -->
 
@@ -349,6 +351,14 @@ That caller must finish installation before it acknowledges assignment and
 allows forwarding. The session handle remains the sole cleanup owner: the
 borrowed policy has no independent close operation.
 <!-- source: internal/component/l2tp/subscriber/rate_policy.go -- Rates, LocalRatePolicy, RateController, RateTransaction -->
+
+`subscriber.Session.RateOwner` carries the declared owner command string into
+the shared registry (`request l2tp shaper rate` for kernel sessions,
+`request pppoe rate` for VPP sessions). `l2tp-shaper` checks `RateOwner` in
+`onSessionUp` and skips sessions whose declared owner differs from its own
+command, preventing VPP PPPoE sessions from hitting the Linux TC path.
+<!-- source: internal/component/l2tp/subscriber/session.go -- Session.RateOwner -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- shaperPlugin.onSessionUp -->
 
 ## Subscriber transmit limit
 

@@ -46,6 +46,7 @@ type session struct {
 	// A withdrawing pair leaves addresses before its first native mutation.
 	// It remains here until its exact peer and any closing-family paths are gone.
 	withdrawals map[netip.Prefix]sessionRoute
+	rates       *policerRates
 	ready       bool // transport readiness; each negotiated family gates separately
 	closed      bool
 	closeErr    error
@@ -95,6 +96,9 @@ func (s *session) Close() error {
 // native child owner, including policers, MUST finish before session deletion.
 func (s *session) closeNative(ctx context.Context) error {
 	if s.api.processExited() {
+		if s.rates != nil {
+			s.rates.retireExited()
+		}
 		clear(s.routes)
 		clear(s.stagedRoutes)
 		clear(s.addresses)
@@ -107,6 +111,9 @@ func (s *session) closeNative(ctx context.Context) error {
 	for family := range 2 {
 		cleanupErr = errors.Join(cleanupErr, s.api.setIP(ctx, s.identity.NativeIndex, family == 1, false))
 	}
+	if s.rates != nil {
+		cleanupErr = errors.Join(cleanupErr, s.rates.Close(ctx))
+	}
 	for route := range s.routes {
 		receipt, err := s.programRoute(ctx, false, route)
 		cleanupErr = errors.Join(cleanupErr, err)
@@ -114,7 +121,7 @@ func (s *session) closeNative(ctx context.Context) error {
 			delete(s.routes, route)
 		}
 	}
-	if cleanupErr == nil && len(s.routes) == 0 {
+	if cleanupErr == nil && len(s.routes) == 0 && (s.rates == nil || s.rates.released()) {
 		cleanupErr = s.api.remove(ctx, s.sid, s.mac, s.tables[0])
 	}
 	return cleanupErr

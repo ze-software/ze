@@ -17,11 +17,17 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Name is the exact interface/session backend name selected by registration.
 const Name = "vpp"
+
+// RateOwnerCommand is the local rate transaction command declared for VPP
+// PPPoE subscriber sessions.
+const RateOwnerCommand = "request pppoe rate"
 
 type factoryOps struct {
 	access   func(context.Context, dataplane.Request) (preparedSessionAccess, error)
@@ -173,16 +179,32 @@ func openWithOps(ctx context.Context, request dataplane.Request, ops factoryOps)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	ownerCmd, err := subscriber.NewRateOwnerCommand(RateOwnerCommand)
+	if err != nil {
+		return nil, err
+	}
+	var prefixBuf textbuf.Buffer
+	prefix := prefixBuf.Reset().
+		Str("ze-pppoe/s").
+		Str(textbuf.StringUint32(receipt.index)).
+		Str("-").
+		Str(textbuf.StringUint16(request.SessionID)).
+		String()
+	policy, native, err := newPolicerRatePolicy(ownerCmd, receipt.index, prefix, access.api)
+	if err != nil {
+		return nil, err
+	}
+	owner.rates = native
 	owner.identity.InterfaceName = name
 	owner.readCounters = ops.counters(access.api)
 	// VPP has confirmed the created index above, so every dump from now on
 	// carries its row; an earlier one cannot answer for this session.
 	owner.created = time.Now()
 	registerPPPoESession(owner)
-	// NewOpenedSession consumes both roles even if validation or an accessor
-	// panics. The allocation rollback above relinquishes authority before it.
+	// NewOpenedSessionWithRatePolicy consumes both roles even if validation or
+	// an accessor panics. The allocation rollback above relinquishes authority before it.
 	transferred = true
-	return dataplane.NewOpenedSession(owner, owner, owner)
+	return dataplane.NewOpenedSessionWithRatePolicy(owner, owner, owner, policy)
 }
 
 func validateRequest(request dataplane.Request) error {

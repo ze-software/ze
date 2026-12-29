@@ -12,5 +12,8 @@ func init() {
 	if err := dataplane.RegisterSessionDataplane(vppdataplane.Name, vppdataplane.Prepare); err != nil {
 		panic("BUG: cannot register VPP PPPoE session backend: " + err.Error())
 	}
+	if err := dataplane.RegisterSessionRateSupport(vppdataplane.Name, false); err != nil {
+		panic("BUG: cannot register VPP PPPoE rate capability: " + err.Error())
+	}
 	registerStartup()
 }
