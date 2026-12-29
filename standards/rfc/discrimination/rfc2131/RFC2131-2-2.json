@@ -5,10 +5,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4ExtendIgnoresServerEchoesOnVeth",
     "unit-sha": "ea82378b6bcbbcbd",
     "claim-sha": "2d504ff15526861a",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4RequestModifiers",
-    "producer-sha": "07fb4ebe779149ed",
-    "break": "body of v4RequestModifiers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::sendV4Extend",
+    "producer-sha": "7227df0bf0cff7d4",
+    "break": "line 285: \"attempt := v4Attempt{\" -\u003e \"request.UpdateOption(dhcpv4.OptClientIdentifier(lease.ack.Options.Get(dhcpv4.OptionClientIdentifier))); attempt := v4Attempt{\""
   },
   {
     "rid": "RFC2131-2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4RenewCarriesClientID",
     "unit-sha": "1700213d2116670c",
     "claim-sha": "4a863a1e50bed076",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4RequestModifiers",
-    "producer-sha": "07fb4ebe779149ed",
-    "break": "body of v4RequestModifiers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::sendV4Extend",
+    "producer-sha": "7227df0bf0cff7d4",
+    "break": "line 285: \"attempt := v4Attempt{\" -\u003e \"request.DeleteOption(dhcpv4.OptionClientIdentifier); attempt := v4Attempt{\""
   }
 ]

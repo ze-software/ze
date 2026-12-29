@@ -5,10 +5,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4ExpiresOnTimeOnVeth",
     "unit-sha": "5ecf07f61e298859",
     "claim-sha": "d1309826b7554eda",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::teardownV4",
-    "producer-sha": "31e27f6638f28b6f",
-    "break": "body of teardownV4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4LeaseFromAck",
+    "producer-sha": "70f62abe342a21e0",
+    "break": "line 425: \"sent.Add(duration)\" -\u003e \"sent.Add(duration + 1500*time.Millisecond)\""
   },
   {
     "rid": "RFC2131-4.4.5-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4RenewsRepeatedlyOnVeth",
     "unit-sha": "f78f80350cd35258",
     "claim-sha": "19b0a79a58492965",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::extendV4",
     "producer-sha": "a2d55d8a235de185",
-    "break": "body of extendV4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 253: \"return next, true\" -\u003e \"return lease, true\""
   }
 ]

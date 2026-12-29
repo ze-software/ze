@@ -5,10 +5,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4ExtendIgnoresServerEchoesOnVeth",
     "unit-sha": "ea82378b6bcbbcbd",
     "claim-sha": "8ffd10e6d1a9fd77",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4ExtendRequest",
-    "producer-sha": "c2ff65fb9f3cd7c1",
-    "break": "body of v4ExtendRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::sendV4Extend",
+    "producer-sha": "7227df0bf0cff7d4",
+    "break": "line 285: \"attempt := v4Attempt{\" -\u003e \"if rebinding { request.UpdateOption(dhcpv4.OptServerIdentifier(lease.server)) }; attempt := v4Attempt{\""
   },
   {
     "rid": "RFC2131-4.4.5-7",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4RebindAcceptsAnyServerOnVeth",
     "unit-sha": "9a61379208cebc4b",
     "claim-sha": "9ddc425ec52359a8",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4ExtendRequest",
-    "producer-sha": "c2ff65fb9f3cd7c1",
-    "break": "body of v4ExtendRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::sendV4Extend",
+    "producer-sha": "7227df0bf0cff7d4",
+    "break": "line 285: \"attempt := v4Attempt{\" -\u003e \"if rebinding { request.UpdateOption(dhcpv4.OptServerIdentifier(lease.server)) }; attempt := v4Attempt{\""
   }
 ]

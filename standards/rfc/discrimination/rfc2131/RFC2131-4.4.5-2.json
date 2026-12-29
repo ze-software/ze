@@ -5,10 +5,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_v4_timers_linux_test.go::TestV4ServerTimersHonoredWhenOrdered",
     "unit-sha": "6cb1b06018d84fad",
     "claim-sha": "8de2045ee1721d64",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4LeaseTimers",
     "producer-sha": "4bf35d54c806f20c",
-    "break": "body of v4LeaseTimers replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 479: \"return t1, t2, false\" -\u003e \"return defaultT1, t2, false\""
   },
   {
     "rid": "RFC2131-4.4.5-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_v4_timers_linux_test.go::TestV4ServerTimersHonoredWhenOrdered",
     "unit-sha": "6cb1b06018d84fad",
     "claim-sha": "4a8d46c1a5e01f44",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4LeaseTimers",
     "producer-sha": "4bf35d54c806f20c",
-    "break": "body of v4LeaseTimers replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 473: \"if t1 \u003e= t2 {\" -\u003e \"if t1 \u003e= t2 \u0026\u0026 false {\""
   }
 ]

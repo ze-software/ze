@@ -5,10 +5,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4RenewalMovesToNewAddressOnVeth",
     "unit-sha": "84b808343f259343",
     "claim-sha": "317684d18b6dca11",
-    "route": "revert",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::removeV4Address",
-    "producer-sha": "b1f223e4cf29fbd4",
-    "break": "body of removeV4Address replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::installV4Lease",
+    "producer-sha": "026c4ee98d89daea",
+    "break": "line 572: \"if c.v4Address != \\\"\\\" \u0026\u0026 c.v4Address != cidr {\" -\u003e \"if c.v4Address != \\\"\\\" \u0026\u0026 c.v4Address != cidr \u0026\u0026 false {\""
   },
   {
     "rid": "RFC2131-4.4.5-5",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4RenewsRepeatedlyOnVeth",
     "unit-sha": "f78f80350cd35258",
     "claim-sha": "af5742ff9c919bc4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::installV4Lease",
     "producer-sha": "026c4ee98d89daea",
-    "break": "body of installV4Lease replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 572: \"if c.v4Address != \\\"\\\" \u0026\u0026 c.v4Address != cidr {\" -\u003e \"if c.v4Address == cidr { lease.server = nil }; if c.v4Address != \\\"\\\" {\""
   }
 ]

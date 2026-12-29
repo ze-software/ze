@@ -5,10 +5,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4ExtendIgnoresServerEchoesOnVeth",
     "unit-sha": "ea82378b6bcbbcbd",
     "claim-sha": "d1aa9e9090795b52",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::sendV4Extend",
     "producer-sha": "7227df0bf0cff7d4",
-    "break": "body of sendV4Extend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 294: \"!rebinding \u0026\u0026 lease.server != nil\" -\u003e \"lease.server != nil\""
   },
   {
     "rid": "RFC2131-4.3.2-5",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_lease_maintenance_integration_linux_test.go::TestDHCPv4RebindAcceptsAnyServerOnVeth",
     "unit-sha": "9a61379208cebc4b",
     "claim-sha": "4312f59afa53a78d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::sendV4Extend",
     "producer-sha": "7227df0bf0cff7d4",
-    "break": "body of sendV4Extend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 294: \"!rebinding \u0026\u0026 lease.server != nil\" -\u003e \"lease.server != nil\""
   }
 ]

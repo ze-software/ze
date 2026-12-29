@@ -5,10 +5,10 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_v4_timers_linux_test.go::TestV4RetransmitSchedule",
     "unit-sha": "09cac805ec75c59b",
     "claim-sha": "f5097d806263e326",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4NextAttempt",
     "producer-sha": "6a9fc65c9227f751",
-    "break": "body of v4NextAttempt replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 333: \"wait := max(remaining/2, v4RetransmitFloor)\" -\u003e \"wait := max(remaining/4, v4RetransmitFloor)\""
   },
   {
     "rid": "RFC2131-4.4.5-8",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/dhcp/rfc2131_dhcp_v4_timers_linux_test.go::TestV4RetransmitSchedule",
     "unit-sha": "09cac805ec75c59b",
     "claim-sha": "9bf01710217fd5f0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v4_linux.go::v4NextAttempt",
     "producer-sha": "6a9fc65c9227f751",
-    "break": "body of v4NextAttempt replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 333: \"wait := max(remaining/2, v4RetransmitFloor)\" -\u003e \"wait := max(remaining/2, v4RetransmitFloor); if remaining \u003e 40*time.Second \u0026\u0026 remaining \u003c= v4RetransmitFloor { wait = remaining / 2 }\""
   }
 ]
