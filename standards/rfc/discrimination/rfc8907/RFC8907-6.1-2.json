@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907ArgumentNamesCarryNoSeparator",
     "unit-sha": "6295b55828ea79a3",
     "claim-sha": "c713bd4366b186f7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/tacacs/authorizer.go::splitTacacsTokens",
     "producer-sha": "bef583b61647e3ca",
-    "break": "body of splitTacacsTokens replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 39: \"\\\"cmd-arg=\\\"\" -\u003e \"\\\"cmd-word=\\\"\""
   },
   {
     "rid": "RFC8907-6.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/tacacs/rfc8907_body_test.go::TestRFC8907ArgumentValueKeepsSeparatorOutOfName",
     "unit-sha": "c39b5506d5f231bf",
     "claim-sha": "83538b1b1fe8cfb0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/tacacs/authorizer.go::splitTacacsTokens",
     "producer-sha": "bef583b61647e3ca",
-    "break": "body of splitTacacsTokens replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 39: \"\\\"cmd-arg=\\\"\" -\u003e \"\\\"cmd-arg\\\"\""
   }
 ]

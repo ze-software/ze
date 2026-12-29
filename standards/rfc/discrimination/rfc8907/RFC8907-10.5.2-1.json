@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907MatchingObfuscationKeepsStatusAndConnection",
     "unit-sha": "67e61b8582c39074",
     "claim-sha": "2aca54a4e13e8b43",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::exchange",
+    "producer-sha": "9b20572f9bdae43c",
+    "break": "line 782: \"unencrypted != (len(srv.Key) == 0)\" -\u003e \"unencrypted || len(srv.Key) \u003e 0\""
   },
   {
     "rid": "RFC8907-10.5.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/tacacs/rfc8907_header_test.go::TestRFC8907ObfuscationMismatchClosesAndFails",
     "unit-sha": "d99c0b77d8f8672d",
     "claim-sha": "59e8a6bdcac0f073",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::exchange",
+    "producer-sha": "9b20572f9bdae43c",
+    "break": "line 782: \"unencrypted != (len(srv.Key) == 0)\" -\u003e \"unencrypted \u0026\u0026 false\""
   },
   {
     "rid": "RFC8907-10.5.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientAcceptsObfuscatedReply",
     "unit-sha": "f8d57dee5ea8a710",
     "claim-sha": "397098acb212e5cf",
-    "route": "revert",
-    "producer": "internal/component/tacacs/packet.go::Encrypt",
-    "producer-sha": "a22b0d7352d4472d",
-    "break": "body of Encrypt replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::exchange",
+    "producer-sha": "9b20572f9bdae43c",
+    "break": "line 782: \"unencrypted != (len(srv.Key) == 0)\" -\u003e \"unencrypted || len(srv.Key) \u003e 0\""
   },
   {
     "rid": "RFC8907-10.5.2-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientRefusesUnobfuscatedReply",
     "unit-sha": "7ed82de7262cace5",
     "claim-sha": "ec13a7df1abc0263",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "262b6fc37939e04d",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::exchange",
+    "producer-sha": "9b20572f9bdae43c",
+    "break": "line 782: \"unencrypted != (len(srv.Key) == 0)\" -\u003e \"unencrypted \u0026\u0026 false\""
   }
 ]

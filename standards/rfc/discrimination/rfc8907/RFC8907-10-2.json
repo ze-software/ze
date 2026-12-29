@@ -5,9 +5,9 @@
     "unit": "internal/component/tacacs/rfc8907_obfuscation_test.go::TestRFC8907ClientNeverSendsUnobfuscatedBody",
     "unit-sha": "571fb75cc6bb8fe5",
     "claim-sha": "91841bb7608bbf3e",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "262b6fc37939e04d",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/packet.go::Packet.MarshalInto",
+    "producer-sha": "153550797a5baeb8",
+    "break": "line 201: \"p.Header.Flags \u0026 FlagSingleConnect\" -\u003e \"p.Header.Flags\u0026FlagSingleConnect | FlagUnencrypted\""
   }
 ]

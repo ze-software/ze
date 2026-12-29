@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907ClientDoesNotResignalSingleConnect",
     "unit-sha": "5877a511cebe0041",
     "claim-sha": "e6295600da06600a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "262b6fc37939e04d",
+    "break": "line 699: \"!reused\" -\u003e \"!reused || true\""
   },
   {
     "rid": "RFC8907-4.3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907FlagClearedOnLaterReplyIsIgnored",
     "unit-sha": "78b84295c29c3300",
     "claim-sha": "d36a62c2c52f8118",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "262b6fc37939e04d",
+    "break": "line 730: \"true\" -\u003e \"!reused || keepOpen\""
   }
 ]

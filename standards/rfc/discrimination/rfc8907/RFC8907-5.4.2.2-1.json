@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907PAPClientSendsNoContinue",
     "unit-sha": "7d67d9a4226be762",
     "claim-sha": "9c92f8e23a9cd201",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::exchange",
+    "producer-sha": "9b20572f9bdae43c",
+    "break": "line 827: \"validateReplyStatus(pkt.Header.Type, status);\" -\u003e \"func() error { if status == AuthenStatusGetPass { _, _ = conn.Write(buf[:bodyEnd]) }; return validateReplyStatus(pkt.Header.Type, status) }();\""
   },
   {
     "rid": "RFC8907-5.4.2.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907PAPExchangeIsOneStartOneReply",
     "unit-sha": "f1f981087f11df43",
     "claim-sha": "fb91dd50bc333714",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::Authenticate",
-    "producer-sha": "bc029ebe86990814",
-    "break": "body of Authenticate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::exchange",
+    "producer-sha": "9b20572f9bdae43c",
+    "break": "line 752: \"writeErr == nil\" -\u003e \"_, again := conn.Write(buf[:wireLen]); writeErr == nil \u0026\u0026 again == nil\""
   }
 ]

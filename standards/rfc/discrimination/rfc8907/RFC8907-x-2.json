@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_status_test.go::TestRFC8907FollowIsNotAuthenticated",
     "unit-sha": "43390028b328ef76",
     "claim-sha": "5b7ecf93ee5f0161",
-    "route": "revert",
-    "producer": "internal/component/tacacs/authenticator.go::Authenticate",
-    "producer-sha": "4f32ab33835cd7c4",
-    "break": "body of Authenticate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/authenticator.go::AuthenticateWith",
+    "producer-sha": "3bdbdc8e63fad987",
+    "break": "line 110: \"reply.Status == AuthenStatusFollow\" -\u003e \"false\""
   },
   {
     "rid": "RFC8907-x-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/tacacs/rfc8907_status_test.go::TestRFC8907FollowTargetIsNeverContacted",
     "unit-sha": "ab01674a788a7852",
     "claim-sha": "e6b1eb8798b736d3",
-    "route": "revert",
-    "producer": "internal/component/tacacs/authenticator.go::Authenticate",
-    "producer-sha": "4f32ab33835cd7c4",
-    "break": "body of Authenticate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::authenticateWith",
+    "producer-sha": "49b8b46156977f6e",
+    "break": "line 193: \"UnmarshalAuthenReply(replyData)\" -\u003e \"UnmarshalAuthenReply(replyData); if reply != nil \u0026\u0026 reply.Status == AuthenStatusFollow { if fc, e := net.Dial(\\\"tcp\\\", reply.ServerMsg); e == nil { _ = fc.Close() } }\""
   }
 ]

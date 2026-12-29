@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907NoSecondPacketWithoutSingleConnect",
     "unit-sha": "d350a6568191cf26",
     "claim-sha": "ffc93c4e6405f7cd",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::exchange",
+    "producer-sha": "9b20572f9bdae43c",
+    "break": "line 752: \"writeErr == nil\" -\u003e \"_, again := conn.Write(buf[:wireLen]); writeErr == nil \u0026\u0026 again == nil\""
   },
   {
     "rid": "RFC8907-4.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907SecondSessionReusesEstablishedConnection",
     "unit-sha": "742460586c38ebc3",
     "claim-sha": "7f529efb9a84dd26",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::acquireConn",
+    "producer-sha": "0323bace7bc9ab19",
+    "break": "line 916: \"; ok {\" -\u003e \"; ok \u0026\u0026 false {\""
   }
 ]

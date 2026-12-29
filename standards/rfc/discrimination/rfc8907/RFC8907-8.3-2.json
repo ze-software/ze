@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_accounting_test.go::TestRFC8907SecondCommandCarriesOtherTaskID",
     "unit-sha": "f8f9feb2c3cc060e",
     "claim-sha": "691633e1fc70d32d",
-    "route": "revert",
-    "producer": "internal/component/tacacs/accounting.go::CommandStart",
-    "producer-sha": "ec98e896c367ffa0",
-    "break": "body of CommandStart replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/accounting.go::commandStart",
+    "producer-sha": "1663a8dbba0f0e70",
+    "break": "line 144: \"Add(1)\" -\u003e \"Load()\""
   },
   {
     "rid": "RFC8907-8.3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/tacacs/rfc8907_accounting_test.go::TestRFC8907StartAndStopShareTaskID",
     "unit-sha": "5c4be0a88ebc9c1f",
     "claim-sha": "66b863d85091227c",
-    "route": "revert",
-    "producer": "internal/component/tacacs/accounting.go::CommandStop",
-    "producer-sha": "877875d9c9ff57aa",
-    "break": "body of CommandStop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/accounting.go::commandStop",
+    "producer-sha": "ce5ff485f17be390",
+    "break": "line 189: \"taskID\" -\u003e \"taskID+\\\"0\\\"\""
   }
 ]

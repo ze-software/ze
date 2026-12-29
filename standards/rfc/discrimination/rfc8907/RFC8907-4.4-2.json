@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907HealthyPooledConnectionKeepsAcceptingSessions",
     "unit-sha": "40a566a3b277ea28",
     "claim-sha": "cd9f5bd573cf0edf",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::trySend",
-    "producer-sha": "5a4db0f688c5f951",
-    "break": "body of trySend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::acquireConn",
+    "producer-sha": "0323bace7bc9ab19",
+    "break": "line 916: \"; ok {\" -\u003e \"; ok \u0026\u0026 false {\""
   },
   {
     "rid": "RFC8907-4.4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907NoNewSessionOnBrokenPooledConnection",
     "unit-sha": "2a67da2f2ffb50be",
     "claim-sha": "9ce263c99125f019",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::closeAndEvict",
-    "producer-sha": "7079703ade374cf4",
-    "break": "body of closeAndEvict replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::trySend",
+    "producer-sha": "262b6fc37939e04d",
+    "break": "line 692: \"c.closeAndEvict(srv.Address, conn)\" -\u003e \"_ = conn\""
   }
 ]

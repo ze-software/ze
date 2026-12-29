@@ -5,10 +5,10 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907FirstPacketCarriesSequenceOne",
     "unit-sha": "3ee05cfae1456575",
     "claim-sha": "ef9d10d45418767b",
-    "route": "revert",
-    "producer": "internal/component/tacacs/client.go::sendToServers",
-    "producer-sha": "a3332adf26c42fae",
-    "break": "body of sendToServers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::sendToChosen",
+    "producer-sha": "0e092b5b8bb4279a",
+    "break": "line 313: \"1,\" -\u003e \"3,\""
   },
   {
     "rid": "RFC8907-4.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/tacacs/rfc8907_connection_test.go::TestRFC8907ReplyReusingSequenceOneIsRefused",
     "unit-sha": "45ca87ca50aa4c29",
     "claim-sha": "b32db63708fa33ba",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/tacacs/client.go::validateResponseHeader",
     "producer-sha": "48e12afe17dae9cf",
-    "break": "body of validateResponseHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 854: \"resp.SeqNo != expectedSeq\" -\u003e \"false\""
   }
 ]
