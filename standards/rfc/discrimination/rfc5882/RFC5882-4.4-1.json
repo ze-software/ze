@@ -115,9 +115,9 @@
     "unit": "internal/plugins/ospf/rfc5882_shared_key_test.go::TestOSPFNeighborRequestReachesTheSharedKey",
     "unit-sha": "0c6d0e3afcdd783b",
     "claim-sha": "136f3a0888189201",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/bfd_client.go::bfdRequestForNeighbor",
-    "producer-sha": "4a8d6851185dbe2c",
-    "break": "body of bfdRequestForNeighbor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/bfd_client.go::bfdRequestForNeighborInVRF",
+    "producer-sha": "f810b6650be03bc3",
+    "break": "line 573: \"ifname\" -\u003e \"\\\"\\\"\""
   }
 ]

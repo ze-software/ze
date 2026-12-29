@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc5882_bfd_client_test.go::TestOSPFBFDAdminDownTakesNoAction",
     "unit-sha": "ec2ac223d566496c",
     "claim-sha": "2888c2dd37ad7a48",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bfd_client.go::runBFDSubscriber",
-    "producer-sha": "241cf940a0529dd8",
-    "break": "body of runBFDSubscriber replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "17e16932bd436939",
+    "break": "line 341: \"if change.State == api.StateAdminDown {\" -\u003e \"if change.State == api.StateAdminDown { e.neighbors.NeighborDown(c.key.iface, c.key.router)\""
   },
   {
     "rid": "RFC5882-4.2-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/ospf/rfc5882_bfd_client_test.go::TestOSPFBFDRemoteAdminDownTakesNoAction",
     "unit-sha": "1bde837cad164293",
     "claim-sha": "8e36615d4a32cb66",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bfd_client.go::runBFDSubscriber",
-    "producer-sha": "241cf940a0529dd8",
-    "break": "body of runBFDSubscriber replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "17e16932bd436939",
+    "break": "line 347: \"change.RemoteAdminDown {\" -\u003e \"change.RemoteAdminDown { e.neighbors.NeighborDown(c.key.iface, c.key.router)\""
   }
 ]
