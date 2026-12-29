@@ -5,10 +5,10 @@
     "unit": "internal/component/gtsm/rfc5082_gtsm_linux_test.go::TestGTSMDeliversAnICMPErrorNoSessionClaims",
     "unit-sha": "1e13b622898f5eea",
     "claim-sha": "aa60a30b3e55d6a3",
-    "route": "revert",
-    "producer": "internal/plugins/firewall/nft/lower_linux.go::quotedIPv4HeaderGuard",
-    "producer-sha": "1a818f5437fd005d",
-    "break": "body of quotedIPv4HeaderGuard replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/gtsm/gtsm.go::peerTerms",
+    "producer-sha": "5a19992769d23fc9",
+    "break": "line 846: \"firewall.MatchICMPErrorQuotedTCPPort{Port: p.Port, Side: side},\" -\u003e \"/* no quoted port match */\""
   },
   {
     "rid": "RFC5082-3-4",
@@ -60,9 +60,9 @@
     "unit": "internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMNoFloorDeliversAnUnknownPacket",
     "unit-sha": "3ef814c91f0625bd",
     "claim-sha": "8b8a2d5f9a4cea3c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/network/ttl_linux.go::setIPMinTTL",
     "producer-sha": "eb0c54d8b4ca66c2",
-    "break": "body of setIPMinTTL replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 51: \"if ttl == 0 {\" -\u003e \"if ttl == 0 { ttl = 255 }; if ttl == 0 {\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/core/network/rfc5082_ttl_gtsm_egress_integration_linux_test.go::TestGTSMConfiguredEgressDoesNotDecrement",
     "unit-sha": "1e82ea7e0e462060",
     "claim-sha": "37bcce2b5732b4a4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/network/ttl_linux.go::setIPTTL",
     "producer-sha": "46e81fbdb8c0773f",
-    "break": "body of setIPTTL replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 20: \"unix.IP_TTL, int(ttl))\" -\u003e \"unix.IP_TTL, int(ttl)-1)\""
   }
 ]

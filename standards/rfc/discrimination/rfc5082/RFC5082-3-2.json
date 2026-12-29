@@ -5,10 +5,10 @@
     "unit": "internal/component/gtsm/rfc5082_gtsm_linux_test.go::TestGTSMDeliversAQuotedICMPErrorAtTTL255",
     "unit-sha": "85c79d3b1c46ce04",
     "claim-sha": "0f633d6916d6b6e3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/gtsm/gtsm.go::peerTerms",
-    "producer-sha": "dcb7cbca78167b26",
-    "break": "body of peerTerms replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5a19992769d23fc9",
+    "break": "line 847: \"firewall.MatchIPv4TTLBelow{Floor: p.Floor},\" -\u003e \"/* no TTL match */\""
   },
   {
     "rid": "RFC5082-3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/gtsm/rfc5082_gtsm_linux_test.go::TestGTSMDropsADangerousQuotedICMPError",
     "unit-sha": "3db22994e3b89c5f",
     "claim-sha": "e2799312a1113b08",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/gtsm/gtsm.go::peerTerms",
-    "producer-sha": "dcb7cbca78167b26",
-    "break": "body of peerTerms replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5a19992769d23fc9",
+    "break": "line 849: \"firewall.Drop{}\" -\u003e \"firewall.Accept{}\""
   },
   {
     "rid": "RFC5082-3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/gtsm/rfc5082_gtsm_linux_test.go::TestGTSMMinHopCountDropsALowHopLimitICMPv6Error",
     "unit-sha": "8b0307c1bb085366",
     "claim-sha": "085ca86194889f42",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/network/ttl_linux.go::setIPMinTTL",
     "producer-sha": "eb0c54d8b4ca66c2",
-    "break": "body of setIPMinTTL replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 61: \"unix.IPV6_MINHOPCOUNT, int(ttl))\" -\u003e \"unix.IPV6_MINHOPCOUNT, 1)\""
   },
   {
     "rid": "RFC5082-3-2",
@@ -49,10 +49,10 @@
     "unit": "internal/component/gtsm/rfc5082_gtsm_linux_test.go::TestGTSMTransmittedICMPErrorWithoutTheRouteMetricIsNot255",
     "unit-sha": "90caead12db0a1e5",
     "claim-sha": "1f5b5374f2e1afba",
-    "route": "revert",
-    "producer": "internal/component/gtsm/route_linux.go::withdrawHopLimitRoute",
-    "producer-sha": "ee51e46132b31e5b",
-    "break": "body of withdrawHopLimitRoute replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/gtsm/route_linux.go::withdraw",
+    "producer-sha": "f42097ae309228ef",
+    "break": "line 269: \"o.forget(addr)\" -\u003e \"o.forget(addr); if len(own) \u003e 0 { left := own[0]; left.Protocol = unix.RTPROT_STATIC; _ = routeAdd(\u0026left) }\""
   },
   {
     "rid": "RFC5082-3-2",
@@ -71,10 +71,10 @@
     "unit": "internal/component/gtsm/rfc5082_gtsm_linux_test.go::TestGTSMTransmittedICMPv6ErrorWithoutTheRouteMetricIsNot255",
     "unit-sha": "edae680643955a22",
     "claim-sha": "5fe2a4609c3896a1",
-    "route": "revert",
-    "producer": "internal/component/gtsm/route_linux.go::withdrawHopLimitRoute",
-    "producer-sha": "ee51e46132b31e5b",
-    "break": "body of withdrawHopLimitRoute replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/gtsm/route_linux.go::withdraw",
+    "producer-sha": "f42097ae309228ef",
+    "break": "line 269: \"o.forget(addr)\" -\u003e \"o.forget(addr); if len(own) \u003e 0 { left := own[0]; left.Protocol = unix.RTPROT_STATIC; _ = routeAdd(\u0026left) }\""
   },
   {
     "rid": "RFC5082-3-2",

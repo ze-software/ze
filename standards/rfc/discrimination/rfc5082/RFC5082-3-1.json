@@ -5,10 +5,10 @@
     "unit": "internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMDialerSetsOutgoingTTLTo255",
     "unit-sha": "221b5b1f6f452c96",
     "claim-sha": "9d69d6be41cbb574",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/network/ttl_linux.go::setIPTTL",
     "producer-sha": "46e81fbdb8c0773f",
-    "break": "body of setIPTTL replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 20: \"unix.IP_TTL, int(ttl))\" -\u003e \"unix.IP_TTL, int(ttl)-1)\""
   },
   {
     "rid": "RFC5082-3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMDialerWithoutOutTTLLeavesTheDefault",
     "unit-sha": "7ffd59735bca5c9a",
     "claim-sha": "f78f5d3778f5bd9e",
-    "route": "revert",
-    "producer": "internal/core/network/network.go::DialContext",
-    "producer-sha": "f4d5539ec1520bbf",
-    "break": "body of DialContext replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/network/network.go::buildNetDialer",
+    "producer-sha": "281156d9ec58a248",
+    "break": "line 226: \"nd := net.Dialer{Timeout: timeout}\" -\u003e \"nd := net.Dialer{Timeout: timeout}; if d.OutTTL == 0 { d.OutTTL = 255 }\""
   }
 ]
