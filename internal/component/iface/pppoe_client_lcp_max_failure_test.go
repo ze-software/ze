@@ -18,6 +18,8 @@ import (
 
 // TestPPPoEClientLCPMaxFailureFromConfig checks the declared default and both
 // valid limits through the production parser and the Dial configuration.
+//
+// RFC requirement: RFC1661-4.6-4 positive -- a pppoe-client configured with "lcp max-failure 1" or "lcp max-failure 255" dials with that Max-Failure.
 func TestPPPoEClientLCPMaxFailureFromConfig(t *testing.T) {
 	for _, maximum := range []int{0, 1, 255} {
 		t.Run(strconv.Itoa(maximum), func(t *testing.T) {

@@ -3,11 +3,11 @@
     "rid": "RFC1661-5.2-1",
     "polarity": "negative",
     "unit": "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable",
-    "unit-sha": "983f98ab680a4c29",
+    "unit-sha": "5ae1366489fdf046",
     "claim-sha": "fc7d5a95b0d549a5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ncp.go::evalIPCPRequest",
-    "producer-sha": "b4ebab10c57dfc59",
-    "break": "body of evalIPCPRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "0680747c5d85f0a1",
+    "break": "line 850: \"opts.IPAddress != s.peerIPv4\" -\u003e \"opts.IPAddress != s.peerIPv4 \u0026\u0026 false\""
   }
 ]

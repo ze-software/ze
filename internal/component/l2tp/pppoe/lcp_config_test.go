@@ -9,6 +9,11 @@ import (
 
 // TestPPPoEParseLCPContainer uses the real config parser and server config
 // mapper, so a disconnected leaf or server copy loses a distinct value.
+//
+// RFC requirement: RFC1661-4.6-1 positive -- an operator who writes "pppoe lcp restart-timer 6000" gets a six-second Restart timer in the server's LCP settings.
+// RFC requirement: RFC1661-4.6-2 positive -- an operator who writes "pppoe lcp max-terminate 3" gets a Max-Terminate of three in the server's LCP settings.
+// RFC requirement: RFC1661-4.6-3 positive -- an operator who writes "pppoe lcp max-configure 4" gets a Max-Configure of four in the server's LCP settings.
+// RFC requirement: RFC1661-4.6-4 positive -- an operator who writes "pppoe lcp max-failure 6" gets a Max-Failure of six in the server's LCP settings.
 func TestPPPoEParseLCPContainer(t *testing.T) {
 	p := extractFromConfigText(t, "set pppoe interface eth0\nset pppoe lcp restart-timer 6000\nset pppoe lcp max-terminate 3\nset pppoe lcp max-configure 4\nset pppoe lcp max-failure 6\n")
 	if p.LCP.RestartTimer() != 6*time.Second {

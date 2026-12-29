@@ -1,15 +1,21 @@
 {
-  "note": "Sentence: the acknowledged Configuration Options MUST NOT be reordered or modified in any way. (a) Reordering: TestRFC1661ConfigureAckDoesNotReorderOptions sends MRU,Magic and Magic,MRU and bytes.Equal(pkt.Data, data) goes red on a normalized order. (b) Modifying: TestRFC1661ConfigureAckEchoesOptionsVerbatim bytes.Equal(pkt.Data, data) goes red on any changed value or length; TestRFC1877ConfigureAckEchoesAcceptable carries the same check for IPCP.",
+  "code": {
+    "internal/component/l2tp/ppp/ncp.go::sendNCPConfigureAck": "0192e9995fd80f22",
+    "internal/component/l2tp/ppp/session_run.go::sendConfigureAck": "54468d6ecb39c33b",
+    "internal/component/l2tp/pppoeclient/ipcp_independent.go::answerIPCPRequest": "4f95e321791fad44",
+    "internal/component/l2tp/pppoeclient/session.go::sendLCPAck": "b0ce4818ea81b919"
+  },
+  "note": "Section 5.2: \"The acknowledged Configuration Options MUST NOT be reordered or modified in any way.\" Proven on the shared L2TP and PPPoE server. For LCP, the Ack's options must equal the request's bytes (TestRFC1661ConfigureAckEchoesOptionsVerbatim), and the same two options sent in both orders must come back in each order, so a normalized list goes red (TestRFC1661ConfigureAckDoesNotReorderOptions). For IPCP, a three-option request must come back byte for byte (TestRFC1877ConfigureAckEchoesAcceptable; the edit to its other subtest does not touch that check). Not proven on the PPPoE client, which writes its Acks in code of its own: sendLCPAck for LCP and answerIPCPRequest for IPCP. No test tagged for this id runs either, so a client that changed or reordered the options it acknowledges leaves all three tags green. The earlier 'enforced' did not mention the client. An untagged test in pppoeclient/client_owner_test.go compares the client's whole LCP Ack frame with the peer's options, and TestConnectedChangesNewestWins does so for a one-option IPCP Ack. Tag client tests for this id, one of them with two options in both orders, each with a recorded break, to reach 'enforced'.",
   "requirement_sha": "e4e0a40a9df761c7",
   "tests": {
-    "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable": "a65c290db4ba68a7",
+    "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable": "6c257cc99b005724",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckDoesNotReorderOptions": "501f5d6d19f891f7",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckEchoesOptionsVerbatim": "501f5d6d19f891f7"
   },
   "units": {
-    "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable": "bbba5bcde2729466",
+    "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable": "ecc7a65ab70a63e3",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckDoesNotReorderOptions": "a665a70e308bc642",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckEchoesOptionsVerbatim": "d94762f04091a218"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

@@ -47,18 +47,18 @@
     "rid": "RFC1661-6.4-7",
     "polarity": "negative",
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go::TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue",
-    "unit-sha": "0492f4b5abbd6389",
+    "unit-sha": "681597b6a4ea1186",
     "claim-sha": "75a365c911cc93b4",
     "route": "mutant",
-    "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
-    "producer-sha": "5e61e92304653ecf",
-    "break": "line 636: \"generateDifferentMagic(localMagic)\" -\u003e \"localMagic, nil\""
+    "producer": "internal/component/l2tp/pppoeclient/session.go::generateDifferentMagic",
+    "producer-sha": "cbe16ed91d31af3e",
+    "break": "line 1741: \"magic != previous\" -\u003e \"magic != previous || true\""
   },
   {
     "rid": "RFC1661-6.4-7",
     "polarity": "positive",
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go::TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue",
-    "unit-sha": "0492f4b5abbd6389",
+    "unit-sha": "681597b6a4ea1186",
     "claim-sha": "d17d4ab60b82d3aa",
     "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",

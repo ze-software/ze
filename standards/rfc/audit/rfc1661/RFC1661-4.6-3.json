@@ -1,24 +1,30 @@
 {
   "code": {
+    "internal/component/iface/pppoe_client_timing.go::parsePPPoEClientTiming": "725d67c431c21c23",
     "internal/component/l2tp/ppp/session_run.go::applyTransition": "3d9de803843ee71f",
     "internal/component/l2tp/ppp/session_run.go::run": "ac161ca9aa7663b3",
     "internal/component/l2tp/ppp/session_run.go::sendConfigureRequest": "ac2d6361902b9606",
     "internal/component/l2tp/pppconfig/lcp.go::ParseLCP": "c4a2f42d76ad4fad",
+    "internal/component/l2tp/pppoeclient/dialer.go::Dialer.Dial": "d7367caad58f785f",
     "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "3ba7aadec3192ee5"
   },
-  "note": "Section 4.6: \"Max-Configure MUST be configurable\". The tagged units prove that the server spends the value it is given: budgets of three and five send exactly that many Configure-Requests before Stopped, an answer to the second request stops at two, and the same holds through Driver and run for accepted proxy LCP. A fixed budget goes red. Every unit starts from NewLCPConfig, so no tagged test shows an operator can set the value: remove the max-configure leaf, or its parsing in pppconfig.ParseLCP, and all four tags stay green. The PPPoE client counts cfg.lcpMaxConfigure in negotiateLCP, and a fixed count there also leaves them green. Untagged tests cover both: TestPPPoEParseLCPContainer, TestL2TPParseLCPContainer (Linux integration), TestPPPoEClientLCPTimingFromConfig and TestLCPConfiguredBudget. Tag those, each with a recorded break, to restore 'enforced'.",
+  "note": "Section 4.6: \"Max-Configure MUST be configurable\". Proven: the shared server automaton sends exactly the configured three or five Configure-Requests, also after accepted proxy LCP, and stops at two when the second is answered; the PPPoE server takes the operator's max-configure 4 from config text (TestPPPoEParseLCPContainer). The new client tag proves that a parsed 'lcp max-configure 3' reaches the Dial configuration, and stops there, at a fake dialer. Two breaks leave every tag green: (1) a fixed ten in the client's negotiateLCP, which keeps its own configureRemaining counter, or in the copy Dialer.Dial makes; (2) an l2tp lcp block that ExtractParameters or extractFromProvider does not pass on. TestLCPConfiguredBudget covers negotiateLCP, TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd (Linux integration) covers the client from configuration to wire, and TestL2TPParseLCPContainer (Linux integration) covers the L2TP entry. None is tagged for this id. Tag one client test and the L2TP one, each with a recorded break, to reach 'enforced'.",
   "requirement_sha": "311ab45a10d13659",
   "tests": {
+    "internal/component/iface/pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig": "4765fd437d516e0c",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure#2": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationAnswerStopsRestartBudget": "898b316c9d23f9bb",
-    "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationUsesConfiguredRestartBudget": "898b316c9d23f9bb"
+    "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationUsesConfiguredRestartBudget": "898b316c9d23f9bb",
+    "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7"
   },
   "units": {
+    "internal/component/iface/pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig": "690ba1eba3e4c522",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure": "9eab96bead30aea0",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure#2": "9eab96bead30aea0",
     "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationAnswerStopsRestartBudget": "d3d05fd599b7ce82",
-    "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationUsesConfiguredRestartBudget": "1ce9a70c572076e0"
+    "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationUsesConfiguredRestartBudget": "1ce9a70c572076e0",
+    "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d"
   },
   "verdict": "weak"
 }

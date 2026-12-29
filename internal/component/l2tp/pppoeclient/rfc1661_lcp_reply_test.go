@@ -3,6 +3,7 @@ package pppoeclient
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/binary"
 	"log/slog"
 	"testing"
@@ -187,6 +188,15 @@ func TestClientLCPNakChangesIdentifierAndDropsStaleReply(t *testing.T) {
 // RFC requirement: RFC1661-6.4-7 negative -- the replacement cannot reuse the previous Magic-Number.
 // MUTATION: omit generateDifferentMagic in the client Nak branch; the old value reappears.
 func TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue(t *testing.T) {
+	// The first random draw repeats the Magic-Number the client already sent,
+	// so a redraw that kept its first draw would keep the old value.
+	const secondDraw uint32 = 0x2468ACE1
+	var draws [8]byte
+	binary.BigEndian.PutUint32(draws[0:4], clientMagic)
+	binary.BigEndian.PutUint32(draws[4:8], secondDraw)
+	saved := rand.Reader
+	t.Cleanup(func() { rand.Reader = saved })
+	rand.Reader = bytes.NewReader(draws[:])
 	synctest.Test(t, func(t *testing.T) {
 		w := &frameLog{}
 		frames := make(chan readFrame)
@@ -230,6 +240,9 @@ func TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue(t *testing.T) {
 		}
 		if magic == 0 || magic == clientMagic {
 			t.Fatalf("new Magic = %#x, want fresh nonzero value", magic)
+		}
+		if magic != secondDraw {
+			t.Fatalf("new Magic = %#x, want the second random draw %#x", magic, secondDraw)
 		}
 		// The Nak looped back carries the value Ze itself suggested to the
 		// server; adopting it would let both ends send the same Magic-Number,

@@ -2,6 +2,17 @@
   {
     "rid": "RFC1661-4.6-4",
     "polarity": "positive",
+    "unit": "internal/component/iface/pppoe_client_lcp_max_failure_test.go::TestPPPoEClientLCPMaxFailureFromConfig",
+    "unit-sha": "15ed986eb7b45178",
+    "claim-sha": "a12b0b8e7261e5e4",
+    "route": "mutant",
+    "producer": "internal/component/iface/pppoe_client_timing.go::parsePPPoEClientTiming",
+    "producer-sha": "0222bddfe9e12579",
+    "break": "line 347: \"LCPMaxFailure:      maxFailure\" -\u003e \"LCPMaxFailure:      5 + 0*maxFailure\""
+  },
+  {
+    "rid": "RFC1661-4.6-4",
+    "polarity": "positive",
     "unit": "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure",
     "unit-sha": "0897334a1498cf90",
     "claim-sha": "90c4a68d656bfbbb",
@@ -20,6 +31,17 @@
     "producer": "internal/component/l2tp/ppp/session_run.go::sendConfigureAck",
     "producer-sha": "19ede7ebf60984f8",
     "break": "line 2021: \"s.lcpNakCount = 0\" -\u003e \"s.lcpNakCount += 0\""
+  },
+  {
+    "rid": "RFC1661-4.6-4",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer",
+    "unit-sha": "24ef9f7ef085624b",
+    "claim-sha": "a8e43dfcc7a1d524",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppconfig/lcp.go::ParseLCP",
+    "producer-sha": "550ccb69a23c4b7a",
+    "break": "line 72: \"defaults[i] = n\" -\u003e \"if i != 3 { defaults[i] = n }\""
   },
   {
     "rid": "RFC1661-4.6-4",

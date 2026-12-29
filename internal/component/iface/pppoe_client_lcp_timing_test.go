@@ -59,6 +59,11 @@ func TestPPPoEClientLCPBounds(t *testing.T) {
 	}
 }
 
+// TestPPPoEClientLCPTimingFromConfig checks that configured LCP timing passes
+// the production parser and reaches the client's Dial configuration.
+//
+// RFC requirement: RFC1661-4.6-1 positive -- a pppoe-client configured with "lcp restart-timer 500" dials with a 500 ms Restart timer.
+// RFC requirement: RFC1661-4.6-3 positive -- a pppoe-client configured with "lcp max-configure 3" dials with a Max-Configure of three.
 func TestPPPoEClientLCPTimingFromConfig(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		entry, _, err := lcpTimingEntry(t, map[string]any{"restart-timer": "500", "max-configure": "3"})

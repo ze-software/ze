@@ -20,5 +20,16 @@
     "producer": "internal/component/l2tp/ppp/session_run.go::applyTransition",
     "producer-sha": "266e90dcbea5cd84",
     "break": "line 1601: \"s.state = tr.NewState\" -\u003e \"if pkt.Code != LCPTerminateAck { s.state = tr.NewState }\""
+  },
+  {
+    "rid": "RFC1661-4.6-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer",
+    "unit-sha": "24ef9f7ef085624b",
+    "claim-sha": "47a7377c5462de9c",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppconfig/lcp.go::ParseLCP",
+    "producer-sha": "550ccb69a23c4b7a",
+    "break": "line 72: \"defaults[i] = n\" -\u003e \"if i != 1 { defaults[i] = n }\""
   }
 ]

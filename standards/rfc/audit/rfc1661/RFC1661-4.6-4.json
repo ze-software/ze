@@ -8,17 +8,21 @@
     "internal/component/l2tp/pppoeclient/dialer.go::Dialer.Dial": "d7367caad58f785f",
     "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "3ba7aadec3192ee5"
   },
-  "note": "Section 4.6: \"Max-Failure MUST be configurable\". The tagged units prove the counter on both senders of LCP Configure-Naks. With a limit of two and of five, the server and the PPPoE client each send that many Naks and then a Configure-Reject holding the peer's original MRU option, and a sent Configure-Ack renews the budget on each side. A fixed limit, a Reject carrying the suggested value, or a missing renewal goes red. Every unit takes the limit from NewLCPConfig or a sessionConfig literal, so no tagged test shows an operator can set it: remove the max-failure leaf, or its parsing in pppconfig.ParseLCP or parseLCPMaxFailure, and all four tags stay green while Ze breaks the sentence. Untagged tests cover that entry: TestPPPoEParseLCPContainer, TestL2TPParseLCPContainer (Linux integration) and TestPPPoEClientLCPMaxFailureFromConfig. Tag those, each with a recorded break, to restore 'enforced'.",
+  "note": "Section 4.6: \"Max-Failure MUST be configurable\". The nearest of the four to proven. Both Nak senders, the shared server automaton and the client's negotiateLCP, send exactly the configured two or five Naks, then a Reject holding the peer's original MRU, and a sent Ack renews the budget. The PPPoE server takes the operator's max-failure 6 from config text (TestPPPoEParseLCPContainer), and a parsed client limit of 1, 255 or the schema default reaches the Dial configuration (TestPPPoEClientLCPMaxFailureFromConfig). What stays open is the L2TP server's operator entry: an ExtractParameters or extractFromProvider that ignored 'l2tp lcp max-failure' leaves every tag green. TestL2TPParseLCPContainer (Linux integration) checks it and is untagged. A smaller hole is the copy of the limit in Dialer.Dial, between the two tagged client tests: a constant there also leaves them green. Tag the L2TP test, and a client test that crosses Dialer.Dial, each with a recorded break, to reach 'enforced'.",
   "requirement_sha": "7104b6b68b990684",
   "tests": {
+    "internal/component/iface/pppoe_client_lcp_max_failure_test.go::TestPPPoEClientLCPMaxFailureFromConfig": "750076d9b09c6b70",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure#2": "b8b9e139eaa3fbaa",
+    "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7",
     "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureAckRenewsBudget": "8f0dbb2f5223d613",
     "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureConvertsFurtherNak": "8f0dbb2f5223d613"
   },
   "units": {
+    "internal/component/iface/pppoe_client_lcp_max_failure_test.go::TestPPPoEClientLCPMaxFailureFromConfig": "96c8a0f3afe2ba2d",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure": "f69247e87e920009",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure#2": "f69247e87e920009",
+    "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d",
     "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureAckRenewsBudget": "6cb38ff785e52d49",
     "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureConvertsFurtherNak": "722d8421c9b1ab01"
   },

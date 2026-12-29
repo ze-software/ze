@@ -57,7 +57,18 @@ func TestRFC1877ConfigureAckEchoesAcceptable(t *testing.T) {
 		unacceptable := []byte{IPCPOptIPAddress, 6, 9, 9, 9, 9}
 		td.writePeerNCPPacket(t, ProtoIPCP, LCPConfigureRequest, 0x31, unacceptable)
 
-		nak := readIPCPUntil(t, td, LCPConfigureNak)
+		// The first reply decides. Only Ze's own Configure-Request may come
+		// before it, so an Ack is reported as an Ack, not as a missing Nak.
+		var nak LCPPacket
+		for range 6 {
+			nak = td.readPeerNCPPacket(t, ProtoIPCP)
+			if nak.Code != LCPConfigureRequest {
+				break
+			}
+		}
+		if nak.Code == LCPConfigureAck {
+			t.Fatalf("Ze acknowledged the unacceptable IP-Address: Configure-Ack Data = % x", nak.Data)
+		}
 		if nak.Code != LCPConfigureNak {
 			t.Fatalf("got code %d, want Configure-Nak for the unacceptable IP-Address", nak.Code)
 		}
