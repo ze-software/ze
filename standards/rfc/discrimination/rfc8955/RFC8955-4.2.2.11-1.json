@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/types_test.go::TestRFC8955DSCPValueSingleOctet",
     "unit-sha": "f7a973573460f34b",
     "claim-sha": "8db05bc1e3d0f00a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/flowspec/config_builder.go::buildFlowSpecComponents",
     "producer-sha": "1d6088b701220b50",
-    "break": "body of buildFlowSpecComponents replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 96: \"add(key, flowspec.NewFlowNumericComponent(typ, matches))\" -\u003e \"if typ == flowspec.FlowDSCP \u0026\u0026 len(matches) \u003e 0 { matches[0].Value |= 0x100 }; add(key, flowspec.NewFlowNumericComponent(typ, matches))\""
   }
 ]

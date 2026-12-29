@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/nlri/flowspec/rfc8955_vpn_test.go::TestRFC8955VPNNLRIStructure",
     "unit-sha": "a7d5a8045eaa2143",
     "claim-sha": "619539e073ac74b6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/types_vpn.go::ParseFlowSpecVPN",
     "producer-sha": "ce9b7070a09b55c9",
-    "break": "body of ParseFlowSpecVPN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 143: \"if err := fs.parseComponents(value[8:], fsFamily); err != nil {\" -\u003e \"if err := fs.parseComponents(value[0:], fsFamily); err != nil {\""
   },
   {
     "rid": "RFC8955-8-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/nlri/flowspec/rfc8955_vpn_test.go::TestRFC8955VPNNLRIStructure",
     "unit-sha": "a7d5a8045eaa2143",
     "claim-sha": "7afc17e82d0f4a96",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/types_vpn.go::ParseFlowSpecVPN",
     "producer-sha": "ce9b7070a09b55c9",
-    "break": "body of ParseFlowSpecVPN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 130: \"return nil, ErrFlowSpecTruncated\" -\u003e \"return nil, nil\""
   }
 ]

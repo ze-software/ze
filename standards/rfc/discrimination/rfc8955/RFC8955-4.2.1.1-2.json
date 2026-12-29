@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/rfc8955_text_encode_reserved_test.go::TestRFC8955TextLeadingAndEncodedUnset",
     "unit-sha": "de5b0dd8a65cf947",
     "claim-sha": "6ca68e82d2e3ef1e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/types_numeric.go::writeToAFI",
     "producer-sha": "60d1d6394148d40e",
-    "break": "body of writeToAFI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 243: \"if i \u003e 0 \u0026\u0026 m.And {\" -\u003e \"if m.And {\""
   },
   {
     "rid": "RFC8955-4.2.1.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/types_test.go::TestRFC8955FirstOperatorAndBitTreatedUnsetOnDecode",
     "unit-sha": "b21bdad4cb4bf851",
     "claim-sha": "9c6119aab15d6239",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/types.go::ParseFlowSpec",
     "producer-sha": "f8ef94c56c23c1f0",
-    "break": "body of ParseFlowSpec replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 394: \"func ParseFlowSpec(fam Family, data []byte) (*FlowSpec, error) {\" -\u003e \"func ParseFlowSpec(fam Family, data []byte) (*FlowSpec, error) { if len(data) \u003e 3 \u0026\u0026 data[1] == 5 \u0026\u0026 (data[2]\u00260x40) != 0 { return nil, ErrFlowSpecTruncated }\""
   }
 ]

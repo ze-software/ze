@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/flowspec_wire_contract_test.go::TestFlowSpecUpdateIgnoresConfiguredNextHop",
     "unit-sha": "21717a2349dc3031",
     "claim-sha": "f971018d137de245",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_flowspec.go::buildMPReachFlowSpec",
     "producer-sha": "79c93eebd4dfdd0c",
-    "break": "body of buildMPReachFlowSpec replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 178: \"value[3] = 0 // next-hop length, RFC 8955 Section 4\" -\u003e \"value[3] = 4 // break: non-zero FlowSpec next-hop length\""
   },
   {
     "rid": "RFC8955-4-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/flowspec_wire_contract_test.go::TestFlowSpecUpdateIgnoresConfiguredNextHop",
     "unit-sha": "21717a2349dc3031",
     "claim-sha": "6de56b4cd4cc579b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_flowspec.go::buildMPReachFlowSpec",
     "producer-sha": "79c93eebd4dfdd0c",
-    "break": "body of buildMPReachFlowSpec replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 178: \"value[3] = 0 // next-hop length, RFC 8955 Section 4\" -\u003e \"if p.NextHop.IsValid() { value[3] = 4 }\""
   },
   {
     "rid": "RFC8955-4-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/flowspec_forward_wire_test.go::TestFlowSpecForwardingOmitsNextHop",
     "unit-sha": "ec7137f46b7a09c7",
     "claim-sha": "7f6a1458ee09bec2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyNextHopFamilyRedirect",
     "producer-sha": "536a2ed7159b78aa",
-    "break": "body of applyNextHopFamilyRedirect replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 502: \"func applyNextHopFamilyRedirect(redirect *redirectNextHop, mods *filterapi.ModAccumulator, base nextHopValue, payload []byte) {\" -\u003e \"func applyNextHopFamilyRedirect(redirect *redirectNextHop, mods *filterapi.ModAccumulator, base nextHopValue, payload []byte) { return;\""
   },
   {
     "rid": "RFC8955-4-3",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/flowspec_forward_wire_test.go::TestFlowSpecForwardingOmitsNextHop",
     "unit-sha": "ec7137f46b7a09c7",
     "claim-sha": "02a2159a3d547a48",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyNextHopFamilyRedirect",
     "producer-sha": "536a2ed7159b78aa",
-    "break": "body of applyNextHopFamilyRedirect replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 502: \"func applyNextHopFamilyRedirect(redirect *redirectNextHop, mods *filterapi.ModAccumulator, base nextHopValue, payload []byte) {\" -\u003e \"func applyNextHopFamilyRedirect(redirect *redirectNextHop, mods *filterapi.ModAccumulator, base nextHopValue, payload []byte) { if base.mpIgnored { return };\""
   },
   {
     "rid": "RFC8955-4-3",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/flowspec_rs_wire_test.go::TestFlowSpecRouteServerOmitsNextHop",
     "unit-sha": "99380f4df4a96ca2",
     "claim-sha": "344647c5805e1b1a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::payloadNextHop",
-    "producer-sha": "b59ad9e10bf3fe7a",
-    "break": "body of payloadNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "f845ef09d7592096",
+    "break": "line 173: \"out.mpIgnored = nhLen != 0\" -\u003e \"out.mpIgnored = false; out.mp = netip.MustParseAddr(\\\"192.0.2.2\\\")\""
   },
   {
     "rid": "RFC8955-4-3",
@@ -93,21 +93,10 @@
     "unit": "internal/component/bgp/reactor/rfc8955_flowspec_forward_mixed_test.go::TestFlowSpecForwardingKeepsLegacyNextHop",
     "unit-sha": "1ba3964257a54a47",
     "claim-sha": "0c5a426726d16e25",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::payloadNextHop",
     "producer-sha": "f845ef09d7592096",
-    "break": "body of payloadNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC8955-4-3",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc8955_redirect_default_wire_test.go::TestFlowSpecDefaultPathOmitsRedirectNextHop",
-    "unit-sha": "a4caff63c1490add",
-    "claim-sha": "7454beb4d223bf30",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/update_build_plugin.go::MPReachCarriesNextHop",
-    "producer-sha": "36026b4a83e6a8be",
-    "break": "body of MPReachCarriesNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 173: \"out.mpIgnored = nhLen != 0\" -\u003e \"out.mp = out.legacy\""
   },
   {
     "rid": "RFC8955-4-3",
@@ -119,6 +108,17 @@
     "producer": "internal/component/bgp/reactor/peer_forward_facts.go::precomputeRedirectNextHop",
     "producer-sha": "f6fd204fb806dc8d",
     "break": "body of precomputeRedirectNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC8955-4-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc8955_redirect_default_wire_test.go::TestFlowSpecDefaultPathOmitsRedirectNextHop",
+    "unit-sha": "a4caff63c1490add",
+    "claim-sha": "7454beb4d223bf30",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_build_plugin.go::MPReachCarriesNextHop",
+    "producer-sha": "36026b4a83e6a8be",
+    "break": "line 276: \"return redirectsToNextHop\" -\u003e \"return true\""
   },
   {
     "rid": "RFC8955-4-3",

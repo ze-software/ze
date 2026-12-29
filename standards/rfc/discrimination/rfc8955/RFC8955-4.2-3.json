@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/rfc8955_unmatchable_test.go::TestFlowSpecUnmatchableRefused",
     "unit-sha": "72c52f1f250eb519",
     "claim-sha": "2f147a88d661740c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/unmatchable.go::CheckMatchable",
     "producer-sha": "0c4011c61e729836",
-    "break": "body of CheckMatchable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 69: \"if narrowed.empty() {\" -\u003e \"if false \u0026\u0026 narrowed.empty() {\""
   },
   {
     "rid": "RFC8955-4.2-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/rfc8955_unmatchable_test.go::TestFlowSpecUnmatchableRefused",
     "unit-sha": "72c52f1f250eb519",
     "claim-sha": "8a92446d656d457c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/unmatchable.go::CheckMatchable",
     "producer-sha": "0c4011c61e729836",
-    "break": "body of CheckMatchable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 56: \"var required protocolSet\" -\u003e \"if has(FlowICMPType) { return ErrFlowSpecUnmatchable }; var required protocolSet\""
   },
   {
     "rid": "RFC8955-4.2-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/rfc8955_unmatchable_values_test.go::TestFlowSpecUnmatchableByValueRefused",
     "unit-sha": "9e2a3f8f0342be9a",
     "claim-sha": "c21a1b3f980b3be4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/unmatchable.go::CheckMatchable",
     "producer-sha": "0c4011c61e729836",
-    "break": "body of CheckMatchable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 69: \"if narrowed.empty() {\" -\u003e \"if false \u0026\u0026 narrowed.empty() {\""
   },
   {
     "rid": "RFC8955-4.2-3",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/rfc8955_unmatchable_values_test.go::TestFlowSpecUnmatchableByValueRefused",
     "unit-sha": "9e2a3f8f0342be9a",
     "claim-sha": "3e6fd910867524d6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/unmatchable.go::CheckMatchable",
     "producer-sha": "0c4011c61e729836",
-    "break": "body of CheckMatchable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 69: \"if narrowed.empty() {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC8955-4.2-3",
@@ -104,10 +104,10 @@
     "unit": "internal/core/bgp/nlri/flowspec/rfc8955_unmatchable_test.go::TestCheckMatchable",
     "unit-sha": "466afaf1fa23ba1c",
     "claim-sha": "d57e918f75177a04",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/unmatchable.go::CheckMatchable",
     "producer-sha": "0c4011c61e729836",
-    "break": "body of CheckMatchable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 69: \"if narrowed.empty() {\" -\u003e \"if false \u0026\u0026 narrowed.empty() {\""
   },
   {
     "rid": "RFC8955-4.2-3",
@@ -115,10 +115,10 @@
     "unit": "internal/core/bgp/nlri/flowspec/rfc8955_unmatchable_test.go::TestCheckMatchable",
     "unit-sha": "466afaf1fa23ba1c",
     "claim-sha": "081df46e6cf58f2d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/unmatchable.go::CheckMatchable",
     "producer-sha": "0c4011c61e729836",
-    "break": "body of CheckMatchable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 69: \"if narrowed.empty() {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC8955-4.2-3",

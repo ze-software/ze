@@ -5,10 +5,10 @@
     "unit": "internal/plugins/flowspec-firewall/rfc8955_selected_integration_linux_test.go::TestSelectedFlowSpecKernelPacketSemantics",
     "unit-sha": "548703fb2419c5d7",
     "claim-sha": "c44fcfef4f342fdb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowspec-firewall/rule_chains.go::ruleChains",
     "producer-sha": "fd06b7eac61538ae",
-    "break": "body of ruleChains replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 64: \"firewall.Return{}\" -> \"firewall.Accept{}\""
   },
   {
     "rid": "RFC8955-7.3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/flowspec-firewall/rfc8955_selected_integration_linux_test.go::TestSelectedFlowSpecKernelPacketSemantics",
     "unit-sha": "548703fb2419c5d7",
     "claim-sha": "be8e7ac9775ed572",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowspec-firewall/rule_chains.go::ruleChains",
     "producer-sha": "fd06b7eac61538ae",
-    "break": "body of ruleChains replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 60: \"if deferMark {\" -> \"if false && deferMark {\""
   }
 ]

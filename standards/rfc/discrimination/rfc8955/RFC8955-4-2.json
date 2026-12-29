@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/plugin_test.go::TestIPv4FlowSpecNegotiatesMultiprotocolCapability",
     "unit-sha": "00f278b1b2e65bc1",
     "claim-sha": "ffd02dc2f8c54f9c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/family/registry.go::LookupFamily",
     "producer-sha": "21f48ea3797552f2",
-    "break": "body of LookupFamily replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 422: \"f, ok := state.Load().familyByName[s]\" -\u003e \"f, ok := state.Load().familyByName[s]; f.SAFI = 0\""
   }
 ]

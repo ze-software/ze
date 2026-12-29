@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/cli/rfc8955_decode_test.go::TestRFC8955TrafficRateNegativeDecodesAsZero",
     "unit-sha": "9b6d91c181e176ff",
     "claim-sha": "0e0d805ae16a496e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/cli/decode_extcomm.go::parseExtendedCommunities",
     "producer-sha": "4a05dd4e9f58076e",
-    "break": "body of parseExtendedCommunities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 70: \"\\\"string\\\": string(comm.AppendDecoded(text[:0])),\" -\u003e \"\\\"string\\\": string(append(comm.AppendDecoded(text[:0]), byte(120))),\""
   },
   {
     "rid": "RFC8955-7.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/cli/rfc8955_decode_test.go::TestRFC8955TrafficRateNegativeDecodesAsZero",
     "unit-sha": "9b6d91c181e176ff",
     "claim-sha": "6b674283ae9b0565",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/cli/decode_extcomm.go::parseExtendedCommunities",
     "producer-sha": "4a05dd4e9f58076e",
-    "break": "body of parseExtendedCommunities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 67: \"for i, comm := range comms {\" -\u003e \"for i, comm := range comms { if comm[1] == 6 || comm[1] == 12 { comm[4] \u0026= 0x7f }\""
   }
 ]
