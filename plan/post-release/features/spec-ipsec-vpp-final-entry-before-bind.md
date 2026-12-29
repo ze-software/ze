@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Subsystem | ipsec |
 | Release reason | IPsec ships Experimental in the first release, and the VPP data plane is post-release, so the two VPP windows in `RFC4301-5.2-1` and `RFC4301-5.2-9` are post-release work. |
-| RFC gaps | RFC4301-5.2-1, RFC4301-5.2-9 |
+| RFC gaps | RFC4301-5-1, RFC4301-5.2-1, RFC4301-5.2-9 |
 | Depends | `spec-vpp-failure-lifecycle` (its phase 5 owns the IPsec replay after a VPP restart, uncommitted on 2026-12-29), `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` (the 10 second retry and its refusal record, on Linux only), `spec-ipsec-refused-commit-restores-the-spd` (a final entry on VPP stops deleting the entries that share its selector) |
 | Phase | - |
 | Handoff | - |
@@ -78,7 +78,7 @@ The final entry goes into the SPD before the bind, on every path that binds: a s
 
 - `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "SPD dispositions" and "VPP recovery on `vpp/reconnected` and `vpp/adopted`": the VPP order.
 - `docs/guide/ipsec.md`, "When the entry is not there": the VPP row.
-- `standards/rfc/short/rfc4301.md`: the gap text of `RFC4301-5.2-1` and `RFC4301-5.2-9`, with their audit verdicts.
+- `standards/rfc/short/rfc4301.md`: the annotations of `RFC4301-5-1`, `RFC4301-5.2-1` and `RFC4301-5.2-9`, with their audit verdicts.
 
 ### Subsystems
 

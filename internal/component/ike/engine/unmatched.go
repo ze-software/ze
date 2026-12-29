@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions
 // Related: ../dataplane/ike_socket_bypass_linux.go -- BypassIKESocket, the IKE bypass, on Ze's own IKE sockets ahead of every SPD entry
 // Related: spd_policy.go -- the operator's entries, searched between the two
+// Related: final_entry_retry.go -- the timed retry of a catch-all the start could not install
 // RFC: standards/rfc/short/rfc4301.md -- Section 5, the disposition of an unmatched packet
 
 package engine
@@ -113,9 +114,10 @@ func spdCatchAllEntries(family net.IP, action dataplane.SPAction, ifID uint32) [
 // ForwardDefaultInstaller claims FWD once per namespace; other directions and
 // backends keep explicit catch-all policies.
 //
-// It runs on every apply, ahead of the operator's entries (apply.go), and the backend
-// upserts a template-free policy (xfrmBackend.InstallPolicy), so a changed
-// disposition replaces the entry under the same selector rather than adding a second.
+// It runs on every apply: ahead of the operator's entries on the first one, after they are
+// reconciled on a reload (applyConfigLocked). The backend upserts a template-free policy
+// (xfrmBackend.InstallPolicy), so a changed disposition replaces the entry under the same
+// selector rather than adding a second.
 //
 // Where a peer negotiated the wildcard of a family, its PROTECT policy has the kernel
 // identity of this entry, and the kernel holds one of the two. The XFRM backend then
@@ -157,9 +159,10 @@ func installUnmatched(dp dataplane.Dataplane, action dataplane.SPAction, log *sl
 // with, which nothing can refuse (owner decision 2026-11-19, "Install, log, doctor",
 // which Thomas extended to the catch-all on 2026-11-20). It tries every entry of the
 // catch-all, keeps each one the dataplane accepted and the namespace FWD claim, and
-// answers every refusal joined, nil when the whole catch-all is in force. The caller
-// logs the answer at Error, records it for the ipsec-spd-install doctor check and goes
-// on with the rest of the configuration (applyConfig).
+// answers every refusal joined, in one fixed order, nil when the whole catch-all is in
+// force. The caller records the answer for the ipsec-spd-install doctor check, logs it at
+// Error when it is new, and goes on (assertUnmatched). A retry of a refused catch-all takes
+// this form too.
 //
 // A missing dataplane is still answered alone and at once (errUnmatchedNoDataplane):
 // there is nothing to install into, and the start then refuses the configure step as a
@@ -267,13 +270,27 @@ func catchAllInstallHint(cause error, phase applyPhase) string {
 // carry it, under codeDoctorIPsecSPDCatchAllMissing. cause is what
 // installUnmatchedAtStart answered.
 //
-// The fix is chosen by the kernel's answer (xfrmRequest.fix) and ends in a restart: a
-// reload reaches the engine only when `vpn` changed, so the running configuration is
-// installed again by a restart (or by any commit that changes `vpn ipsec`, which
-// re-asserts the catch-all and refuses itself if it fails again). cause joins every
-// refused entry, and errors.Is reads each, so a missing capability is named when any
-// entry was refused for it.
+// It is the refusal on a backend the address worker's timer serves, so it says that Ze
+// tries again by itself (retryRefusedFinalEntries). The fix is chosen by the kernel's
+// answer (xfrmRequest.fix) and still ends in a restart, because a missing capability or
+// kernel feature reaches the running process no other way. cause joins every refused
+// entry, and errors.Is reads each, so a missing capability is named when any entry was
+// refused for it.
 func unmatchedStartRefusal(action dataplane.SPAction, cause error) *opererr.Error {
+	return unmatchedNotInForce(action, cause, finalEntryRetryClause())
+}
+
+// unmatchedBoundInterfaceRefusal is unmatchedStartRefusal on a backend that binds its SPD
+// to one interface (RequiresPolicyInterface, VPP), which the timer does not serve. There a
+// restart installs the catch-all, and so does an address event (retryPolicyInterface) or a
+// commit that changes `vpn ipsec`.
+func unmatchedBoundInterfaceRefusal(action dataplane.SPAction, cause error) *opererr.Error {
+	return unmatchedNotInForce(action, cause, "Once it is gone, a restart of Ze installs the catch-all")
+}
+
+// unmatchedNotInForce builds both refusals above. recovery is the sentence that says how
+// the catch-all goes in later.
+func unmatchedNotInForce(action dataplane.SPAction, cause error, recovery string) *opererr.Error {
 	name := unmatchedActionName(action)
 	problem := "The SPD catch-all `vpn ipsec unmatched " + name + "` is NOT in force: Ze could not install it when the daemon started"
 	why := "Traffic that no SPD entry matches meets no final entry, so the kernel passes it in the clear"
@@ -284,7 +301,7 @@ func unmatchedStartRefusal(action dataplane.SPAction, cause error) *opererr.Erro
 			"traffic), the packet MUST be discarded.\" The final discard entry that ensures it is a SHOULD (Section 4.4.1)"
 	}
 	why += ". A start never refuses the IPsec block, so Ze installed the rest of the configuration and every catch-all entry the dataplane accepted. " +
-		"The cause: " + xfrmRequest.cause(cause) + ". Once it is gone, a restart of Ze installs the catch-all"
+		"The cause: " + xfrmRequest.cause(cause) + ". " + recovery
 	return opererr.Wrap(cause, problem, why, xfrmRequest.fix(cause, ""))
 }
 
@@ -440,7 +457,8 @@ const implicitBypassICMPClause = ", with `set vpn ipsec site-to-site peer <name>
 // commit to refuse. Such a file may mean the RFC default, and installing bypass
 // for it would make the default dead at every boot. So the discard is installed,
 // and the start says it, at Error level, with the same facts and commands as the
-// refusal. `ze doctor` reports the same state under the same code
+// refusal. When the start could not install the discard, the timed retry that does says it
+// (retryRefusedFinalEntries). `ze doctor` reports the same state under the same code
 // (checkIPsecImplicitDiscard).
 func warnImplicitDiscardAtStart(cfg *ipsec.IPsecConfig, log *slog.Logger) {
 	if !implicitDiscardInForce(cfg) {

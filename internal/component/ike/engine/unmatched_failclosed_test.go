@@ -24,7 +24,8 @@ import (
 )
 
 // catchAllRefusingDP is a backend that declares, ahead of any install, that it cannot
-// hold an SPD entry bound to no interface, as the VPP backend does.
+// hold an SPD entry bound to no interface. No backend of Ze declares that: VPP holds the
+// catch-all in the SPD it binds to its WAN interface.
 type catchAllRefusingDP struct {
 	bypassDP
 }
@@ -195,8 +196,8 @@ func failClosedBypassEntry(t *testing.T, name, local string) ipsec.SPDPolicy {
 
 // A catch-all with no dataplane, or on a platform without XFRM, is an error from
 // installUnmatched for both dispositions. The one bypass that is neither installed nor
-// refused is on a backend that declares it holds no entry bound to no interface (VPP),
-// the gap standards/rfc/short/rfc4301.md keeps open on RFC4301-5.2-1 and RFC4301-5.2-9.
+// refused is on a backend that declares it holds no entry bound to no interface
+// (dataplane.ErrNoNodeWideSPD), which no backend of Ze does.
 func TestUnmatchedWithNoEnforcingDataplaneIsAnError(t *testing.T) {
 	log := slogutil.Logger("test")
 	unsupported := &bypassDP{installErr: dataplane.ErrNotSupported}

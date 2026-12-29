@@ -1149,6 +1149,17 @@ until an install pass places it, because until then the traffic routed into that
 interface meets the DISCARD catch-all. A reload still refuses a catch-all it cannot install (`installUnmatched`,
 `installXFRMInterfaceEntries`), and a start with no dataplane loaded is still
 refused, because nothing can hold any entry.
+
+On Linux XFRM the refusal of a start does not last until a restart: the address
+worker tries the node-wide catch-all and each refused interface's own again every
+10 seconds, until the kernel takes them (decided 2026-12-29). The discard of the
+node-wide catch-all is held back while an operator entry of the running
+configuration is missing. On VPP no timer runs, and an address event, a commit that
+changes `vpn ipsec` or a restart installs the catch-all. The timer, the hold and
+the records are in
+[ipsec-7](ipsec-7-ikev2-engine.md#the-timer-for-a-refused-final-spd-entry).
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- finalEntryRetryDue, retryRefusedFinalEntries, missingRunningEntry -->
+<!-- test: internal/component/ike/engine/final_entry_retry_kernel_linux_test.go TestFinalEntryRetryInstallsAgainstTheKernel -->
 <!-- source: internal/component/ike/engine/apply.go -- assertUnmatched -->
 <!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- recordInterfaceCatchAllAtStart -->
 <!-- source: internal/component/ike/engine/unmatched.go -- installUnmatchedAtStart -->
@@ -1654,8 +1665,7 @@ carries a different disposition. On an empty `vpn ipsec {}` block under
 and calls `teardownEmptyPolicyInterfaceCatchAll`; when a deferred WAN interface
 binds at runtime, `retryPolicyInterface` re-runs `assertUnmatched` before
 `retryRefusedSPDPolicies` so the final entry sits in force ahead of deferred
-operator rules. Because `vppBackend` declares `RequiresPolicyInterface`,
-`spdPlatformUnavailable` never treats a VPP refusal as a missing-OS stub:
+operator rules. No refusal of an operator entry is dropped, on VPP or on XFRM:
 constrained non-TCP/UDP/SCTP selectors (`ErrSAOptionRefused`), unbound or
 conflicting WAN interfaces (`ErrPolicyInterfaceUnresolvable`,
 `ErrPolicyInterfaceSPDConflict`), VPP API errors, and `ErrNotSupported` all
@@ -1676,7 +1686,7 @@ fixes outer IPv4 checksum updates under `ENCAP_COPY_DF` (RFC 4301 Section 8.1
 <!-- source: internal/component/ike/dataplane/vpp_readback.go -- vppBackend.policyInfoFromVPP -->
 <!-- source: internal/component/ike/engine/unmatched.go -- omitsCatchAllForward, removeUnmatchedWithAction -->
 <!-- source: internal/component/ike/engine/apply.go -- ikeEngineState.applyConfigLocked, ikeEngineState.teardownEmptyPolicyInterfaceCatchAll, ikeEngineState.retryPolicyInterface -->
-<!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart, spdPlatformUnavailable -->
+<!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart -->
 <!-- source: internal/component/ike/engine/child.go -- isXFRMUnsupported -->
 <!-- test: internal/component/ike/dataplane/rfc4301_final_entry_vpp_test.go TestRFC4301VPPFinalSPDEntryHonorsUnmatchedLeaf, TestRFC4301VPPFinalSPDEntryRefusesInvalidDisposition -->
 <!-- test: internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go TestVPPRealCleartextProbe, TestVPPRealCleartextCatchAllProbe -->
@@ -1736,8 +1746,9 @@ that is not installed is never a warning: config verify refuses `unmatched
 discard` when the loaded backend's `CatchAllSupported`
 (`dataplane.CatchAllInstaller`) says no, or when no dataplane is loaded, and
 `installUnmatched` returns an error for a discard install that fails, which
-fails a reload before the operator's entries, the cookie threshold or any peer
-change. A BYPASS catch-all that is not installed fails a reload the same way
+fails a reload before the cookie threshold or any peer changes. The operator's
+entries have changed by then, because a reload reconciles them first, so the
+refused commit leaves its own entries in the dataplane. A BYPASS catch-all that is not installed fails a reload the same way
 (no dataplane, no XFRM, a failed install), because without the entry an inbound
 packet meets no SPD-I entry at all (RFC 4301 Section 5.2). The daemon's start
 is never refused for a failed install, of either disposition: it installs what
@@ -1800,13 +1811,18 @@ reverse order. An interface catch-all the backend refuses is an error
 `__xfrm_policy_check` accepts an unmatched inbound packet whose secpath holds
 only transport-mode or offloaded states. No exemption of that interface is
 installed in the same pass, so nothing is handed to the SPD that lacks its
-final entry. The address worker has no commit to refuse, so it logs the error,
-and the next apply retries. `applyConfig` installs new entries before re-asserting the node
+final entry. The address worker has no commit to refuse, so it records the refusal
+for `ze doctor`, logs one cause once, and tries the entry again every 10 seconds
+(`followXFRMInterfaces`, `retryInterfaceFinalEntries`). That holds for Linux XFRM,
+the one backend with an SPD for each if_id; VPP keeps no interface entry to try
+again. `applyConfig` installs new entries before re-asserting the node
 catch-all on a reload and prunes stale ones after it; the address worker
 (`followAddress`, on `addr-added`, `addr-removed` and `created`) rebuilds them,
 and `releaseSPD` removes them through the SPD ledger after the Child SA policies
 (`stopAllPeers` ran first) and before the node catch-all.
-<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- readXFRMInterface, planXFRMInterfaceEntries, placeXFRMInterfaceEntries -->
+<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- readXFRMInterface, planXFRMInterfaceEntries, placeXFRMInterfaceEntries, followXFRMInterfaces -->
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- retryInterfaceFinalEntries -->
+<!-- test: internal/component/ike/engine/final_entry_retry_interface_test.go TestAddressEventRecordsARefusedInterfaceFinalEntry -->
 
 The IPv6 source entry would also pass a packet from that address routed out of
 another interface, so under DISCARD each source address gets a tunnel-source
@@ -1912,15 +1928,22 @@ running SPD and disposition stay as they were (RFC 4301 Section 4.4.1, "MUST
 allow creation of entries"). The start is never refused (owner decision
 2026-11-19): it installs each entry whole or not at all, logs a refused one at
 Error and records it for the `ipsec-spd-install` doctor check, and the next
-accepted reload installs it, because it is absent from `installedSPD`. A step
+accepted reload installs it, because it is absent from `installedSPD`. On Linux
+XFRM the address worker also tries it again every 10 seconds while the node-wide
+catch-all is in (`retryRefusedSPDPolicies`), and logs one cause once. On VPP no
+timer runs, and the entry waits for that reload or a restart, or for the address
+event that binds the WAN interface or installs the refused catch-all. A step
 that fails on the way (the undo cannot restore or remove a policy, or an
 accepted reload cannot remove an entry's previous form) is logged and answered
 as a divergence of its selector (`spdReconcile`); `recordSPDReconcile` keeps it
 until a later reconcile settles that selector, and `ipsec-spd-install` reports
 it under `doctor-ipsec-spd-undo-incomplete` with its direction, selector,
 priority, the backend's answer and the same restart (`spdInstallFixRestart`). A
-platform with no XFRM (`isXFRMUnsupported`) refuses nothing, since no dataplane
-exists to hold an entry. `verifySPDOrder` (`spd_order.go`) refuses at commit two
+kernel that answers it has no XFRM (`isXFRMUnsupported`) refuses an entry as any
+other refusal does: the start records it, and a reload fails. Taken for "nothing to do", that answer would record as
+installed a bypass the kernel does not hold, and the DISCARD that a timed retry
+installs once the kernel accepts would cut the traffic the bypass lets through.
+`verifySPDOrder` (`spd_order.go`) refuses at commit two
 operator entries, or an entry and a policy-based peer at its `policy-priority`
 (or, for a tunnel-mode peer, at the rank one below it, where its outbound forward
 and delivery entries sit), that overlap (`dataplane.PolicySelectorsOverlap` over

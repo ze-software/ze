@@ -523,16 +523,23 @@ func TestVPPOperatorSPDRefusalsFailApply(t *testing.T) {
 			})
 		}
 
-		// Control: a non-Linux XFRM stub (RequiresPolicyInterface == false) answering
-		// ErrNotSupported is still recognized as a platform with no dataplane.
+		// A node-wide backend with no XFRM behind it (the non-Linux stub) refuses the entry
+		// the same way: reported as installed, no retry would ever install it.
 		stubDP := &policyIfaceDP{
 			requireIface: false,
 			installErr: func(dataplane.SPParams) error {
 				return fmt.Errorf("%w: xfrm not available on darwin", dataplane.ErrNotSupported)
 			},
 		}
-		if _, err := reconcileSPDPolicies(stubDP, nil, map[string]ipsec.SPDPolicy{"drop-icmp": dropEntry}, slogutil.DiscardLogger()); err != nil {
-			t.Fatalf("non-Linux stub control returned error %v, want nil", err)
+		if _, err := reconcileSPDPolicies(stubDP, nil, map[string]ipsec.SPDPolicy{"drop-icmp": dropEntry}, slogutil.DiscardLogger()); err == nil {
+			t.Fatal("non-Linux stub: reconcileSPDPolicies succeeded, want refusal")
+		} else if refusal, ok := errors.AsType[*opererr.Error](err); !ok || !strings.Contains(refusal.Problem(), "drop-icmp") {
+			t.Fatalf("non-Linux stub: the refusal %v does not name entry drop-icmp", err)
+		} else if refusal.Fix() != spdInstallFixCommit {
+			t.Fatalf("non-Linux stub: fix = %q, want %q", refusal.Fix(), spdInstallFixCommit)
+		}
+		if len(stubDP.removed) != 0 {
+			t.Fatalf("non-Linux stub: rollback removed %d entries, want 0: none was written", len(stubDP.removed))
 		}
 	})
 

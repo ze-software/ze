@@ -288,8 +288,8 @@ func TestRFC4301InboundClearPacketIsDiscardedByTheSPDIEntryItMatches(t *testing.
 
 // TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf pins the step 3b
 // sentence "If there is no match, discard the traffic." to the `vpn ipsec unmatched` leaf.
-// It carries no RFC requirement tag: RFC4301-5.2-9 is a {gap} for the paths that install
-// no catch-all at all (VPP, before the first apply). Method: a clear datagram to local
+// It carries no RFC requirement tag: RFC4301-5.2-9 is a {gap} for the paths that leave
+// no catch-all in the dataplane, such as a start whose entry it refuses. Method: a clear datagram to local
 // port 7109, which no operator entry names; with `unmatched discard` written it must be
 // counted as XfrmInPolBlock and never delivered, and with `unmatched bypass` it is
 // delivered. The leaf-absent case is TestRFC4301InboundClearPacketIsDiscardedByTheDefaultFinalEntry.

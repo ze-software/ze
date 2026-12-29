@@ -817,7 +817,8 @@ octets an accepted exchange carried.
 
 ## Following a dynamic WAN address
 
-`dynamic_wan.go` holds the address worker. Two sources feed its one-slot trigger
+`dynamic_wan.go` holds the address worker. It also owns the timer that tries a
+refused final SPD entry again (below). Two sources feed its one-slot trigger
 channel, drained by one goroutine:
 
 - the kernel address table watch (`network.WatchAddresses`, the one the BGP
@@ -915,3 +916,84 @@ stored on the SA (`cycleRemote`, `cycleLocal`) and every reader takes it through
 `cycleRemoteAddress` and `cycleLocalAddress`. A responder SA records the datagram's
 source and destination the same way. `respond` peers configured by name are matched
 against `respondNames` (`respond_names.go`), which only the worker fills.
+
+### The timer for a refused final SPD entry
+
+The address worker also tries again the SPD entries that the dataplane refused:
+the node-wide catch-all, the own final entry of each bound XFRM interface, and
+each operator entry the start could not install. The timer is one more case of the select in `addressWorker.run`, so
+no second goroutine writes the SPD, and a retry never runs beside an apply.
+
+The timer runs on the Linux kernel backend only. A backend that binds its SPD to
+one interface (`RequiresPolicyInterface`, VPP) never arms it: a final entry that
+goes in there deletes any other entry with its selector, the PROTECT entries of a
+tunnel that negotiated the wildcard included. On VPP the refused catch-all waits
+for an address event (`retryPolicyInterface`), a commit that changes `vpn ipsec`,
+or a restart.
+
+| State | Event | Next state |
+|-------|-------|------------|
+| Not armed | A trigger was served and a refusal is recorded (`finalEntryRetryDue`) | Armed, 10 seconds (`finalEntryRetry`) |
+| Not armed | A trigger was served and nothing is recorded | Not armed |
+| Armed | Another trigger was served | Armed, same deadline, so frequent address events cannot put the retry off |
+| Armed | The wait is over, the pass ran, and a refusal is still recorded | Armed, 10 seconds |
+| Armed | The wait is over, the pass ran, and nothing is recorded | Not armed |
+
+`applyConfigLocked` kicks the worker last, so the first trigger after a start
+already finds the refusals of that start.
+
+One pass (`retryRefusedFinalEntries`) holds `applyMu` throughout and has two steps.
+Neither waits for the other:
+
+1. `retryNodeWideFinalEntry` installs the node-wide catch-all, when it is recorded
+   as refused, through `assertUnmatched`, under the rules of the start. Once the
+   whole entry is in, it logs one Info line. Then `retryRefusedSPDPolicies` tries
+   each operator `vpn ipsec policy` entry the start had refused, at every pass that
+   finds or puts the catch-all in, and at none while the catch-all is refused or
+   held. One try is not enough, because a bypass refused under a DISCARD in force
+   can be the one that lets the operator in. So a refused operator entry
+   (`spdRefused`) arms the timer as a refused final entry does. An entry that goes
+   in leaves the record with one Info line. In the pass that put the catch-all in,
+   the start's line about an implicit discard follows when `unmatched` is unset.
+2. `retryInterfaceFinalEntries` reads the recorded interfaces and tries their
+   final entries, and touches no guard and no exemption. Once an interface has its
+   entry, one full pass (`followXFRMInterfaces`) places the guard and the
+   exemptions after it. An address event runs that same full pass, and does not
+   try the node-wide catch-all.
+
+**The hold.** The pass installs no DISCARD while an operator entry of the running
+configuration is neither installed in its running form nor recorded as refused
+(`missingRunningEntry`). A reload reconciles the operator entries before it
+installs the catch-all, so a commit refused at the catch-all leaves that state,
+and the missing entry may be the one that lets the operator in. The record then
+holds `unmatchedHeldRefusal`, which names the entry and gives the restart as the
+fix, and the timer stays armed. A restart, or the next accepted commit that
+changes `vpn ipsec`, ends the hold. A BYPASS catch-all is never held, and the hold
+stops no interface's own entry.
+
+**The records.** `unmatchedRefused`, `interfaceCatchAllRefused` and `spdRefused`
+(the operator entries) arm the timer, feed the `ipsec-spd-install` doctor check,
+and hold the last refusal, so one cause makes one Error line over any number of
+retries and address events. A half of an operator entry that went in and could not
+be taken back is in `spdDiverged`, and its Error line follows the same rule. On
+VPP no timer tries an operator entry: it waits for a commit that changes
+`vpn ipsec` or a restart, or for the address event that binds the WAN interface or
+installs the refused catch-all. An
+interface leaves its record when its whole final entry is in, or when an adopted
+configuration no longer binds it. An interface that cannot be read keeps its
+record, and its Warn line comes once for each cause (`interfaceReadFailed`). When
+an apply ends, refused or accepted, the last failed read of each interface the
+running configuration does not bind is dropped, so the next commit that binds it
+warns again. A backend switch clears every record with the SPD it releases.
+
+<!-- source: internal/component/ike/engine/spd_policy.go -- installEachSPDPolicy, undoSPDInstall -->
+<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- forgetUnboundReadFailures -->
+<!-- test: internal/component/ike/engine/final_entry_retry_operator_test.go TestRefusedOperatorEntryRetriedUnderTheDiscard -->
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- finalEntryRetry, finalEntryTimer, finalEntryRetryDue, retryRefusedFinalEntries, retryNodeWideFinalEntry, retryInterfaceFinalEntries, missingRunningEntry, unmatchedHeldRefusal -->
+<!-- source: internal/component/ike/engine/dynamic_wan.go -- addressWorker, addressWorker.run, followAddress -->
+<!-- source: internal/component/ike/engine/apply.go -- applyConfigLocked, retryPolicyInterface, retryRefusedSPDPolicies, recordUnmatchedRefusal -->
+<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- followXFRMInterfaces, placeXFRMInterfaceFinalEntries, forgetUnboundXFRMInterfaces, recordInterfaceCatchAllRefusals, readBoundXFRMInterface -->
+<!-- test: internal/component/ike/engine/final_entry_retry_test.go TestFinalEntryRetriedAfterStart -->
+<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestFinalEntryRefusalLoggedOncePerCause, TestFinalEntryRetryWaitsForTheApplyAndTheStop, TestNoTimedRetryOnABoundInterfaceBackend, TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestAddressEventsDoNotHoldTheRetryOff -->
+<!-- test: internal/component/ike/engine/final_entry_retry_interface_test.go TestInterfaceFinalEntryRetriedAfterStart, TestInterfaceRetriedWhateverTheNodeWideEntryMeets, TestUnreadInterfaceKeepsItsFinalEntryFinding -->
+<!-- test: internal/component/ike/engine/final_entry_retry_kernel_linux_test.go TestFinalEntryRetryInstallsAgainstTheKernel -->

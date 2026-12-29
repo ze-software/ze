@@ -64,21 +64,23 @@ func (s *ikeEngineState) recordSPDReconcile(outcome spdReconcile) {
 }
 
 // answerSPDInstall answers ipsec-spd-install from the engine's process: first one error
-// when the start could not install the SPD catch-all whole and no later apply has
-// (unmatchedRefused, assertUnmatched), saying plainly that it is not in force, and one
-// for each bound XFRM interface whose own catch-all the start could not install, in name
-// order (interfaceCatchAllRefused, recordInterfaceCatchAllAtStart); then one for each
-// bound XFRM interface with an exemption the last install pass could not place, in name
-// order (interfaceExemptionRefused); then one
-// error for each operator SPD entry of the running configuration that the dataplane refused at
-// the start and that no later apply has installed, in entry name order; then one error
-// for each selector at which a failed reconcile step left the dataplane disagreeing
-// with the running configuration (recordSPDReconcile), in message order.
+// when the start could not install the SPD catch-all whole and no later apply or retry has,
+// or the timed retry holds it back (unmatchedRefused, assertUnmatched,
+// retryNodeWideFinalEntry), saying plainly that it is not in force, and one for each bound
+// XFRM interface whose own catch-all the start, a timed retry or an address event could
+// not install, in name order (interfaceCatchAllRefused, recordInterfaceCatchAllRefusals);
+// then one for each bound XFRM interface with an exemption the last full install pass
+// could not place, in name order (interfaceExemptionRefused); then one error for each
+// operator SPD entry of the running configuration that the dataplane refused at the start
+// and that no later apply or retry has installed, in entry name order; then one error for
+// each selector at which a failed reconcile step left the dataplane disagreeing with the
+// running configuration (recordSPDReconcile), in message order.
 //
 // A reload never leaves a refused entry behind: its refusal refuses the commit and
 // keeps the running entries (reconcileSPDPolicies), so only the start, which nothing
 // can refuse, records one (installSPDPoliciesAtStart). An accepted reload installs
-// every entry it holds, a refused one included, and clears the record (applyConfig).
+// every entry it holds, a refused one included, and clears the record (applyConfig). A
+// retry that puts an entry in clears that entry's record (retryRefusedSPDPolicies).
 //
 // Safe for concurrent use: applyMu guards both records, as it guards every member the
 // apply writes.
@@ -147,7 +149,7 @@ func answerSPDInstall(s *ikeEngineState) []rpc.DoctorCheckDiagnostic {
 	return out
 }
 
-// spdRefusalMessage is the doctor message of a refusal the start recorded: its problem,
+// spdRefusalMessage is the doctor message of a recorded refusal: its problem,
 // why it matters, and the dataplane's own answer as the evidence. A cause that joins
 // several answers (installUnmatchedAtStart, one per refused entry) is written on one line,
 // each answer after a semicolon, because a finding is one line.

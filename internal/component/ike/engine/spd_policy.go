@@ -4,6 +4,7 @@
 // Related: spd_order.go -- verifySPDOrder, the commit refusal of an order a tie decides and of a selector a peer also installs
 // Related: ../dataplane/policy_owner.go -- the ledger that refuses an entry at a selector a Child SA policy holds
 // Related: doctor_spd_install.go -- the ipsec-spd-install check of an entry the start could not install
+// Related: final_entry_retry.go -- the timed retry of an entry the start could not install
 // RFC: standards/rfc/short/rfc4301.md -- SPD dispositions and ordering (Sections 4.4.1, 7.4), transit traffic (Section 6)
 
 package engine
@@ -422,12 +423,12 @@ const spdInstallFixCommit = "commit"
 
 // spdInstallFixRestart answers the fix line that retries an entry the start could not
 // install. A reload reaches the engine only when `vpn` changed, so an untouched
-// configuration is installed again by a restart, or by any commit that changes
-// `vpn ipsec`. It is also the fix of a divergence (spdDivergence): only a restart
-// rebuilds a selector no later commit rewrites. `ze signal restart` exits without
-// starting a new process, so privilege.RestartRemedy words the restart for this
-// process: systemctl only under ze.service, the stop-and-start steps otherwise. Safe
-// for concurrent use.
+// configuration is installed again by a restart, by any commit that changes
+// `vpn ipsec`, or by a retry (retryRefusedSPDPolicies). It is also the
+// fix of a divergence (spdDivergence): only a restart rebuilds a selector no later commit
+// rewrites. `ze signal restart` exits without starting a new process, so
+// privilege.RestartRemedy words the restart for this process: systemctl only under
+// ze.service, the stop-and-start steps otherwise. Safe for concurrent use.
 func spdInstallFixRestart() string {
 	return privilege.RestartRemedy()
 }
@@ -506,21 +507,6 @@ func (r *spdReconcile) add(step spdReconcile) {
 	r.diverged = append(r.diverged, step.diverged...)
 }
 
-// spdPlatformUnavailable reports whether err means this OS offers no IPsec
-// dataplane at all (such as the non-Linux XFRM stub), rather than an active
-// dataplane refusing an operator SPD entry. A backend that binds its SPD to a
-// WAN policy interface (RequiresPolicyInterface, such as VPP) is an active
-// dataplane, so any refusal from it (ErrSAOptionRefused,
-// ErrPolicyInterfaceUnresolvable, ErrPolicyInterfaceSPDConflict, VPP API error,
-// or ErrNotSupported) fails reload and is reported at startup instead of being
-// dropped silently.
-func spdPlatformUnavailable(dp dataplane.Dataplane, err error) bool {
-	if dp.RequiresPolicyInterface() {
-		return false
-	}
-	return isXFRMUnsupported(err)
-}
-
 // reconcileSPDPolicies reconciles the operator's SPD entries against what is installed,
 // for a configuration that can still be refused: a reload, or a first apply that
 // arrived as one. It is all or nothing, and it answers, beside the refusal, what it left
@@ -546,9 +532,10 @@ func spdPlatformUnavailable(dp dataplane.Dataplane, err error) bool {
 // The entries reach the dataplane in their order, lowest first, and in name order
 // within one order (spdInstallOrder), never in map order.
 //
-// A platform with no XFRM at all is no refusal (isXFRMUnsupported): no dataplane exists
-// there to hold any entry, and the catch-all, which the apply installs first, has already
-// answered for it (installUnmatched). A removal that finds nothing is silent.
+// A kernel that answers it has no XFRM (isXFRMUnsupported) refuses as any other does. Taken
+// for "nothing to do", that answer recorded as installed a bypass the dataplane does not
+// hold, and a DISCARD that goes in later, once the kernel accepts, would then cut the traffic
+// the bypass lets through. A removal that finds nothing is silent.
 func reconcileSPDPolicies(dp dataplane.Dataplane, previous, next map[string]ipsec.SPDPolicy, log *slog.Logger) (spdReconcile, error) {
 	var outcome spdReconcile
 	if dp == nil {
@@ -567,12 +554,8 @@ func reconcileSPDPolicies(dp dataplane.Dataplane, previous, next map[string]ipse
 				written = append(written, entries[i])
 				continue
 			}
-			if spdPlatformUnavailable(dp, err) {
-				log.Debug("ike: spd policies unavailable on this platform", "error", err)
-				return spdReconcile{}, nil
-			}
 			// The undo decides every written selector, so the writes settle nothing.
-			return undoSPDInstall(dp, previous, written, log), spdInstallRefusal(name, next[name], &entries[i], err, spdInstallFixCommit)
+			return undoSPDInstall(dp, previous, written, nil, log), spdInstallRefusal(name, next[name], &entries[i], err, spdInstallRetryByHand, spdInstallFixCommit)
 		}
 	}
 
@@ -587,7 +570,9 @@ func reconcileSPDPolicies(dp dataplane.Dataplane, previous, next map[string]ipse
 // which nothing can refuse: a start must never refuse the IPsec block (owner decision
 // 2026-11-19, "Install, log, doctor"). Every entry the dataplane holds is installed;
 // one it refuses is logged at Error with its fix, left out of the installed set, and
-// answered in refused, which the ipsec-spd-install doctor check reports.
+// answered in refused, which the ipsec-spd-install doctor check reports. A kernel that
+// answers it has no XFRM refuses every entry, and each is recorded so, because the timed retry
+// installs the entries the record names and no other (retryRefusedSPDPolicies).
 //
 // Each entry goes in whole or not at all: the halves of a refused entry that did go in
 // are removed again, so installed is exactly what the dataplane holds, the next reload
@@ -595,6 +580,27 @@ func reconcileSPDPolicies(dp dataplane.Dataplane, previous, next map[string]ipse
 // removes no half it does not know of. A half whose removal fails is answered in
 // outcome as diverged, beside the selectors the start settled.
 func installSPDPoliciesAtStart(dp dataplane.Dataplane, next map[string]ipsec.SPDPolicy, log *slog.Logger) (installed map[string]ipsec.SPDPolicy, refused map[string]*opererr.Error, outcome spdReconcile) {
+	return installEachSPDPolicy(dp, next, spdInstallRecord{}, log)
+}
+
+// spdInstallRecord is what the engine holds about its operator entries when it tries the
+// refused ones again. Its zero value is the start, which has tried none.
+type spdInstallRecord struct {
+	// installed is the entries the dataplane holds, which an undo puts back where a retried
+	// entry replaced one of their policies in place.
+	installed map[string]ipsec.SPDPolicy
+	// refused is each entry refused before, with the refusal (ikeEngineState.spdRefused).
+	refused map[string]*opererr.Error
+	// diverged is each undo step that failed before (ikeEngineState.spdDiverged).
+	diverged map[spdSelector]spdDivergence
+}
+
+// installEachSPDPolicy is the install pass of installSPDPoliciesAtStart, and of each retry
+// of the entries it refused (retryRefusedSPDPolicies), under the same rules. held is what
+// the engine recorded before the pass: a refusal or a failed undo step whose cause is
+// recorded already is answered again and not logged again, because the timed retry meets it
+// every finalEntryRetry.
+func installEachSPDPolicy(dp dataplane.Dataplane, next map[string]ipsec.SPDPolicy, held spdInstallRecord, log *slog.Logger) (installed map[string]ipsec.SPDPolicy, refused map[string]*opererr.Error, outcome spdReconcile) {
 	if dp == nil {
 		return next, nil, outcome
 	}
@@ -609,11 +615,7 @@ func installSPDPoliciesAtStart(dp dataplane.Dataplane, next map[string]ipsec.SPD
 				written = append(written, entries[i])
 				continue
 			}
-			if spdPlatformUnavailable(dp, err) {
-				log.Debug("ike: spd policies unavailable on this platform", "error", err)
-				return next, nil, spdReconcile{}
-			}
-			refusal = spdInstallRefusal(name, next[name], &entries[i], err, spdInstallFixRestart())
+			refusal = spdInstallRefusal(name, next[name], &entries[i], err, spdStartRetryClause(dp), spdInstallFixRestart())
 			break
 		}
 		if refusal == nil {
@@ -623,9 +625,11 @@ func installSPDPoliciesAtStart(dp dataplane.Dataplane, next map[string]ipsec.SPD
 			}
 			continue
 		}
-		outcome.add(undoSPDInstall(dp, nil, written, log))
-		log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),
-			refusal.LogAttrs(slog.String("code", codeDoctorIPsecSPDInstallRefused))...)
+		outcome.add(undoSPDInstall(dp, held.installed, written, held.diverged, log))
+		if !sameSPDRefusalCause(held.refused[name], refusal) {
+			log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),
+				refusal.LogAttrs(slog.String("code", codeDoctorIPsecSPDInstallRefused))...)
+		}
 		if refused == nil {
 			refused = make(map[string]*opererr.Error)
 		}
@@ -634,14 +638,37 @@ func installSPDPoliciesAtStart(dp dataplane.Dataplane, next map[string]ipsec.SPD
 	return installed, refused, outcome
 }
 
+// sameSPDRefusalCause reports whether the dataplane gave refusal the answer it gave held,
+// the entry's recorded refusal, which is nil for an entry with none. The answers are
+// compared and not the texts, because one cause can stop another half of the entry.
+func sameSPDRefusalCause(held, refusal *opererr.Error) bool {
+	if held == nil {
+		return false
+	}
+	return held.Unwrap().Error() == refusal.Unwrap().Error()
+}
+
+// spdInstallRetryByHand ends the refusal of an entry Ze does not try again by itself.
+const spdInstallRetryByHand = "Remove the cause the dataplane names, then retry"
+
+// spdStartRetryClause answers how the refusal of an entry the start or a retry could not
+// install ends. The address worker's timer serves no backend that binds its SPD to one
+// interface (finalEntryRetryDue), so the text promises no retry there.
+func spdStartRetryClause(dp dataplane.Dataplane) string {
+	if dp.RequiresPolicyInterface() {
+		return spdInstallRetryByHand
+	}
+	return operatorEntryRetryClause()
+}
+
 // spdInstallRefusal is the operator error for one entry the dataplane refused: the
-// entry, the half of it that failed, the dataplane's own answer as the cause, and the
-// command that retries.
+// entry, the half of it that failed, the dataplane's own answer as the cause, how the
+// entry goes in later (retry), and the command that retries (fix).
 //
 // An entry refused because a peer's Child SA policy holds its selector
 // (dataplane.PolicyOwnedError) is not fixed by a retry, so its fix is the command that
-// removes the entry, whatever fix the caller named.
-func spdInstallRefusal(name string, p ipsec.SPDPolicy, sp *dataplane.SPParams, err error, fix string) *opererr.Error {
+// removes the entry, whatever retry and fix the caller named.
+func spdInstallRefusal(name string, p ipsec.SPDPolicy, sp *dataplane.SPParams, err error, retry, fix string) *opererr.Error {
 	action := spdActionName(p.Action)
 	if _, owned := errors.AsType[*dataplane.PolicyOwnedError](err); owned {
 		return opererr.Wrap(err,
@@ -660,8 +687,7 @@ func spdInstallRefusal(name string, p ipsec.SPDPolicy, sp *dataplane.SPParams, e
 	return opererr.Wrap(err,
 		"Ze could not install operator SPD policy "+name+" ("+action+", direction "+dirLabel(sp.Dir)+")",
 		"The dataplane refused the entry, so the traffic `vpn ipsec policy "+name+"` names would meet the next "+
-			"entry of the SPD instead of this "+action+" one; the entries in force before stay as they were. "+
-			"Remove the cause the dataplane names, then retry",
+			"entry of the SPD instead of this "+action+" one; the entries in force before stay as they were. "+retry,
 		fix)
 }
 
@@ -672,7 +698,11 @@ func spdInstallRefusal(name string, p ipsec.SPDPolicy, sp *dataplane.SPParams, e
 // then disagrees with the running configuration at that selector; a removal that failed
 // is also kept in the SPD ledger (removeZePolicy), so the exit keeps the catch-all
 // beneath it. Every step that succeeds answers its selector as settled.
-func undoSPDInstall(dp dataplane.Dataplane, previous map[string]ipsec.SPDPolicy, written []dataplane.SPParams, log *slog.Logger) spdReconcile {
+//
+// known is the divergences recorded before the call. A step that fails as recorded there
+// is not logged again, because a timed retry can fail the same step every finalEntryRetry.
+// A commit passes nil, so each refused commit logs its own.
+func undoSPDInstall(dp dataplane.Dataplane, previous map[string]ipsec.SPDPolicy, written []dataplane.SPParams, known map[spdSelector]spdDivergence, log *slog.Logger) spdReconcile {
 	var outcome spdReconcile
 	held := make(map[spdSelector]dataplane.SPParams)
 	for name := range previous {
@@ -685,20 +715,26 @@ func undoSPDInstall(dp dataplane.Dataplane, previous map[string]ipsec.SPDPolicy,
 		sp := &written[i]
 		if old, ok := held[selectorOf(sp)]; ok {
 			if err := dp.InstallPolicy(old); err != nil {
-				log.Error("ike: could not restore an operator SPD entry after a refused install",
-					"code", codeDoctorIPsecSPDUndoIncomplete,
-					"dir", dirLabel(old.Dir), "src", old.Src, "dst", old.Dst, "priority", old.Priority, "error", err)
-				outcome.diverged = append(outcome.diverged, newSPDDivergence(spdDivergenceNotRestored, &old, err))
+				left := newSPDDivergence(spdDivergenceNotRestored, &old, err)
+				if known[left.selector] != left {
+					log.Error("ike: could not restore an operator SPD entry after a refused install",
+						"code", codeDoctorIPsecSPDUndoIncomplete,
+						"dir", dirLabel(old.Dir), "src", old.Src, "dst", old.Dst, "priority", old.Priority, "error", err)
+				}
+				outcome.diverged = append(outcome.diverged, left)
 				continue
 			}
 			outcome.settled = append(outcome.settled, selectorOf(sp))
 			continue
 		}
 		if err := removeZePolicy(dp, *sp); !policyGone(err) {
-			log.Error("ike: could not remove an operator SPD entry after a refused install",
-				"code", codeDoctorIPsecSPDUndoIncomplete,
-				"dir", dirLabel(sp.Dir), "src", sp.Src, "dst", sp.Dst, "priority", sp.Priority, "error", err)
-			outcome.diverged = append(outcome.diverged, newSPDDivergence(spdDivergenceNotTakenBack, sp, err))
+			left := newSPDDivergence(spdDivergenceNotTakenBack, sp, err)
+			if known[left.selector] != left {
+				log.Error("ike: could not remove an operator SPD entry after a refused install",
+					"code", codeDoctorIPsecSPDUndoIncomplete,
+					"dir", dirLabel(sp.Dir), "src", sp.Src, "dst", sp.Dst, "priority", sp.Priority, "error", err)
+			}
+			outcome.diverged = append(outcome.diverged, left)
 			continue
 		}
 		outcome.settled = append(outcome.settled, selectorOf(sp))

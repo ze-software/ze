@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | ipsec |
@@ -37,9 +37,10 @@ The startup window is a real gap in a MUST, so both rows keep their `{gap}`. Rul
 **Decided 2026-12-29 (coordinator message, marked as authorized): keep 5c and retry on a timer.** The design:
 
 - The worker that already follows interface addresses under the apply lock (`addressWorker`, `dynamic_wan.go`) owns the retry, so no second goroutine reaches the SPD and a retry never runs beside an apply.
-- While the start's record says the node-wide final entry, or a bound XFRM interface's own, is refused, the worker tries again every 10 seconds. With nothing refused the timer is not armed.
+- While the start's record says the node-wide final entry, or a bound XFRM interface's own, or an operator entry is refused, the worker tries again every 10 seconds. With nothing refused the timer is not armed.
 - A retry keeps the start's rules: each entry the dataplane accepts stays in, and a refusal stops nothing else.
 - When the node-wide entry goes in, the discard is recorded in force, `ze doctor` stops reporting it, and one log line says so. The operator entries the start had refused are tried in the same pass, after it and never before. An interface's own final entry recovers apart, and holds nothing else back.
+- An operator entry that stays refused is tried again every 10 seconds too, once the node-wide entry is in. A refused bypass under a DISCARD in force can be the one that lets the operator in, so one try is not enough.
 - The retry installs no DISCARD while an entry of the running `vpn ipsec policy` is neither installed nor recorded as refused, because that discard could cut the operator off.
 - A repeated refusal with the same cause is logged once. A changed cause is logged again.
 - The log line and the doctor finding say that Ze tries again by itself, beside the cause to remove. They stop naming a restart as the only way out.
@@ -89,10 +90,11 @@ Done means the retry is built and tested, and both rows and their audit verdicts
 
 **Confirmed defects:**
 - An interface that a pass could not read is not in that pass's refusals, so its record is deleted and the doctor finding goes, although the entry is not in.
+- A kernel that answers "no XFRM" to an operator entry is read as "nothing to do": the start, and a commit then refused at the final entry, record every entry as installed although none is in. The hold and the retry both trust that record, so if the kernel then accepts, the retry would put the DISCARD in with the bypass entries missing and unreported.
 - A commit whose candidate no longer binds the interface deletes the record in its install pass. A later refusal of that commit leaves the old configuration running with no finding.
 
 **Behavior to preserve:**
-- A refused final entry refuses a commit that changes `vpn ipsec`, with today's text.
+- A refused final entry refuses a commit that changes `vpn ipsec`, with today's text. Where the kernel answers "no XFRM", an operator entry of that commit is now refused before the final entry is tried, so its error is the one shown (AC-15).
 - The `Fix` value of both start refusals, the doctor code `doctor-ipsec-spd-catch-all-missing` and the check `ipsec-spd-install`.
 - A start with no dataplane loaded is refused.
 - An address event still moves peers, exemptions and guards as today.
@@ -101,7 +103,7 @@ Done means the retry is built and tested, and both rows and their audit verdicts
 - On Linux XFRM, a refused final entry is tried again every 10 seconds until it is in.
 - One cause makes one line, on the timer and on address events alike.
 - Both start refusals say that Ze tries again, on a backend where the timer runs. The record survives a pass that did not install the entry.
-- A timed retry that installs the node-wide final entry then tries the refused operator entries, in the same pass.
+- A timed retry that installs the node-wide final entry then tries the refused operator entries, in the same pass. On Linux XFRM, an operator entry the start refused is tried again every 10 seconds while the node-wide entry is in, whichever apply or retry put it in. Its text says so.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -112,10 +114,10 @@ Done means the retry is built and tested, and both rows and their audit verdicts
 | Bind retry | `apply.go` `retryPolicyInterface` | On address events, for a backend that binds one interface: binds, asserts the final entry, tries operator entries | Does not apply: the timer is not armed on such a backend, and its address event keeps today's order. `spec-ipsec-vpp-final-entry-before-bind` owns both |
 | Interface entry pass | `unmatched_xfrm_interface.go` `planXFRMInterfaceEntries`, `placeXFRMInterfaceEntries` | Reads the bound interfaces, places final entries, then guards and exemptions | Extends: the same pass with a filter for the final entries of the recorded interfaces |
 | Refusal records | `apply.go` `unmatchedRefused`, `interfaceCatchAllRefused`, `spdRefused` | Hold what the start could not install, for the doctor | Extends: they also arm the timer and hold the last logged cause |
-| Operator entry retry | `apply.go` `retryRefusedSPDPolicies` | Tries each refused operator entry once | Extends: also called on Linux, right after a timed retry installs the node-wide final entry |
+| Operator entry retry | `apply.go` `retryRefusedSPDPolicies` | Tries each refused operator entry once | Extends: also called on Linux by each timed pass that finds or puts the node-wide final entry in, and it logs only a new or changed cause |
 | Runtime doctor check | `doctor_spd_install.go` `answerSPDInstall` | Reports each record | Extends: text only, no new code or check |
 | Test-only recording backends | `dataplane/recording_spd_refused_zetest.go` | Refuse one install for a `.ci`, absent from a shipped build | Extends: one more backend, which refuses final entries at first |
-| Reconcile and undo of the operator entries on a reload | `spd_policy.go` `reconcileSPDPolicies`, `undoSPDInstall` | Installs the new forms, removes the old ones, and takes back its own writes when one is refused | Does not apply: `spec-ipsec-refused-commit-restores-the-spd` owns what a refused commit leaves in place |
+| Reconcile and undo of the operator entries on a reload | `spd_policy.go` `reconcileSPDPolicies`, `undoSPDInstall` | Installs the new forms, removes the old ones, and takes back its own writes when one is refused | Extends in one point: an answer of "no XFRM" is a refusal like any other, on a start and on a reload (AC-15). `spec-ipsec-refused-commit-restores-the-spd` owns what a refused commit leaves in place |
 | VPP restart replay and bind order | `dataplane/vpp_policy.go`, `dataplane/vpp_restored.go` | Bind, then install | Does not apply: `spec-ipsec-vpp-final-entry-before-bind` owns both |
 
 ## Design documents
@@ -125,11 +127,12 @@ Done means the retry is built and tested, and both rows and their audit verdicts
 | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Following a dynamic WAN address | `// Design:` page of `dynamic_wan.go`, changed by this spec | "`dynamic_wan.go` holds the address worker." | agrees | The timer is a case of the same loop, and no goroutine is added |
 | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | Same page | "The IPsec engine (the `ike` plugin) runs inside the daemon only, for now" | agrees | The retry runs in the engine, inside the daemon |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Decisions | `// Design:` page of the SPD files, changed by this spec | "**A catch-all that fails to install at boot follows the start-up rule.**" | agrees | The start still installs what it can, logs, reports and refuses nothing. The retry follows it |
-| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | SPD dispositions | Same page | "The address worker has no commit to refuse, so it logs the error, and the next apply retries." | departs | On Linux XFRM the worker retries on its own timer, and logs one cause once |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | SPD dispositions | Same page | "tries the entry again every 10 seconds" | agrees | The design departed from the earlier sentence ("Documents departed from"). Phase 4 corrected the page |
 | `docs/architecture/doctor-and-health-checks.md` | Every finding names the command that fixes it | Page of the check this spec rewords | "A doctor diagnostic carries `fix`: the command or config statement the operator runs to clear the problem, alone and with no label" | agrees | `Fix` is unchanged. The retry is stated in the message |
-| `docs/architecture/doctor-and-health-checks.md` | The phase decides what a check may read | Same page | "the reload whose catch-all goes in clears it." | departs | A timed retry on Linux XFRM, or an address event, clears it too |
-| `docs/guide/ipsec.md` | When the entry is not there | `// Design:` page of engine files, changed by this spec | "kernel's answer and a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise `ze signal stop`, then start ze again the way it was started) as the retry." | departs | On Linux XFRM, Ze is the retry, every 10 seconds. The restart stays the fix for a missing capability, during a hold (AC-13), and on VPP |
-| `docs/guide/ipsec.md` | Route-based tunnels under `discard` | Same page | "An interface address change meets the same failure with no commit to refuse, so the daemon logs it as an error and the next commit fails until the entry goes in." | departs | The daemon also records it for `ze doctor` and tries again every 10 seconds |
+| `docs/architecture/doctor-and-health-checks.md` | The phase decides what a check may read | Same page | "On Linux XFRM a timed retry clears it too" | agrees | The design departed from the earlier sentence ("Documents departed from"). Phase 4 corrected the page |
+| `docs/guide/ipsec.md` | When the entry is not there | `// Design:` page of engine files, changed by this spec | "On the Linux kernel backend Ze then tries the catch-all again every 10 seconds" | agrees | The design departed from the earlier sentence ("Documents departed from"). Phase 4 corrected the page |
+| `docs/guide/ipsec.md` | Route-based tunnels under `discard` | Same page | "as it does for the node-wide catch-all, and logs one line when" | agrees | The design departed from the earlier sentence ("Documents departed from"). Phase 4 corrected the page |
+| `docs/guide/ipsec.md` | Security Policy Database entries | Same page | "On the Linux kernel backend Ze also tries the entry again by itself" | agrees | The design departed from the earlier sentence ("Documents departed from"). Phase 4 corrected the page |
 | `docs/architecture/system-architecture.md` | Facts | The Linux proof relies on it | "`golang.org/x/sys/unix.Capset` and `unix.Prctl` invoke single-thread `RawSyscall`/`Syscall6` on Linux, whereas Go's `syscall.Setgroups`, `syscall.Setgid`, and `syscall.Setuid` apply across all OS threads through `syscall.AllThreadsSyscall`." | agrees | The test changes the capabilities of its own locked thread only |
 | `docs/architecture/system-architecture.md` | Facts | same | "Linux's `cap_capset` requires `new->cap_inheritable` to be a subset of `old->cap_inheritable \| old->cap_bset` unconditionally (even with `CAP_SETPCAP`), requires `new->cap_inheritable` to be a subset of `old->cap_inheritable \| old->cap_permitted` without `CAP_SETPCAP`, requires `new->cap_permitted` to be a subset of `old->cap_permitted`, and requires `new->cap_effective` to be a subset of `new->cap_permitted`." | agrees | The test drops the effective bit and keeps the permitted one, so it can raise the effective bit again |
 | `standards/rfc/short/rfc4301.md` | Compliance Checklist | Governing standard of the SPD code | "[RFC4301-5.2-1] [MUST] Since the SPD-I is just a part of the SPD, if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded. (§4.4.1)" | agrees | The retry installs the entry that discards. Until it is in, the row keeps its disclosed `{gap}` |
@@ -242,7 +245,7 @@ Done means the retry is built and tested, and both rows and their audit verdicts
 2. After each trigger and each timed retry, the worker reads the records under `applyMu`. With a refusal recorded and the timer not armed, it arms the timer for 10 seconds. On a backend that binds one interface (`RequiresPolicyInterface`) it never arms it. An armed timer is never reset, so frequent address events cannot hold it off.
 3. The timer fires. The worker takes `applyMu` for the whole pass and does the steps below. Before the first apply, with nothing recorded, or on a backend that binds one interface (a switch can happen while the timer is armed), it does nothing.
 4. Node-wide entry, if recorded as refused and not held (below): the pass calls `assertUnmatched` with the start phase, and `discardInForce` takes the answer.
-5. When step 4 put the node-wide entry in, the same pass writes one Info line and tries the refused operator entries once. If `unmatched` is unset, the start's line about the implicit discard follows, because the discard now cuts the router's own clear traffic. None of this waits for an interface.
+5. When step 4 put the node-wide entry in, the same pass writes one Info line and tries the refused operator entries. With no node-wide refusal recorded, each later pass tries those still refused. An entry that goes in leaves `spdRefused`, with one Info line. While the node-wide entry is refused or held, no pass tries them. If `unmatched` is unset, the start's line about the implicit discard follows, because the discard now cuts the router's own clear traffic. None of this waits for an interface.
 6. Interface final entries, for the recorded interfaces only. The pass reads each one and tries its final entries. It touches no exemption and no guard.
 7. When an interface's final entries all went in, one Info line names the interface, and one full interface pass places its guard and exemptions in the existing order.
 8. The next `ze doctor` reads the records and reports only what is still refused.
@@ -258,7 +261,7 @@ An address event on Linux tries the interface entries, never the node-wide one, 
 
 When nothing is held, the retry also writes again, with the running disposition, any node-wide final entry the refused commit had rewritten. With no node-wide refusal recorded, those entries stay as the refused commit left them. `spec-ipsec-refused-commit-restores-the-spd` owns that, and it removes the need for the hold.
 
-**Timer states:**
+**Timer states.** "A refusal recorded" means the node-wide entry, an interface's final entry, or an operator entry (`spdRefused`):
 
 | State | Event | Next state |
 |-------|-------|------------|
@@ -276,7 +279,7 @@ When nothing is held, the retry also writes again, with the running disposition,
 | Node-wide refusal | The start phase and each retry, with the last cause | The whole final entry is in, by a retry or a commit |
 | Interface refusal | The start, each retry and each address event that meets a refusal | All final entries of that interface are in, or an adopted configuration no longer binds it |
 
-The record of the refused operator entries (`spdRefused`) keeps today's rules. A backend switch clears every record with the SPD it releases. Known Limitations covers a restore that then fails.
+The record of the refused operator entries (`spdRefused`) keeps today's rules, and a timed pass that installs an entry removes it. The last read failure of an interface (kept for the log rule) goes when the interface reads again, or when an apply ends, refused or accepted, and the running configuration does not bind the interface. A backend switch clears every record with the SPD it releases. Known Limitations covers a restore that then fails.
 
 A failed read removes nothing. The last read failure of each interface is kept to log one line for each cause.
 
@@ -318,13 +321,15 @@ No wire format changes. The retry sends the XFRM requests the start already send
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A line is repeated every 10 seconds | More than one Error or Warn line in the AC-2 test | One cause, one line. The timed pass touches only recorded final entries |
+| R-1 | A line is repeated every 10 seconds | More than one Error or Warn line in the AC-2 test | One cause, one line. The timed pass touches only recorded entries, and the line of a failed undo of a half-installed operator entry follows the same rule |
 | R-2 | The cause compares as changed because refusals are met in map order | The AC-2 test fails on some runs | The entries of an interface are tried, and its cause kept, in a fixed order |
 | R-3 | Address events hold the retry off | An event every second, and no retry | An armed timer is not reset |
 | R-4 | A discard goes in long after the start and cuts the router's clear traffic with nothing said | The router loses BGP or SSH minutes after boot | The recovery line, and the implicit-discard line when `unmatched` is unset |
 | R-5 | A slow name lookup in the same loop delays a retry | A retry later than 10 seconds | Accepted: the interval is a minimum, and the lookup ends on stop |
 | R-6 | An interface deleted for good keeps its finding | The finding stays with no interface | Accepted: Ze cannot tell that its SPD has the entry. Unbinding the interface removes the finding. It holds back no operator entry (AC-12) |
 | R-7 | The retry installs a DISCARD while a running bypass entry is missing, and cuts the operator off | SSH is lost some seconds after a refused commit | The hold (AC-13) |
+| R-9 | The kernel accepts after a start it answered with "no XFRM", and the DISCARD goes in with the bypass entries missing and unreported | SSH is lost some seconds later | Every entry the kernel did not take is recorded as refused (AC-15) |
+| R-8 | An operator discard goes in minutes after boot, while a bypass that overlaps it is still refused | Traffic of that bypass stops | Accepted: a start does the same today, and the bypass is tried again every 10 seconds (AC-14) |
 
 ## Blast Radius
 | Question | Answer |
@@ -353,6 +358,8 @@ No wire format changes. The retry sends the XFRM requests the start already send
 | AC-9 | A commit that changes `vpn ipsec` while the dataplane still refuses | The commit is refused with today's text, the finding of the final entry stays and the retry goes on | What the refused commit leaves in place, its operator entries included: `spec-ipsec-refused-commit-restores-the-spd` owns it |
 | AC-12 | The start refused the node-wide entry, an interface's final entry and an operator bypass. The dataplane then accepts the first and the third, and the interface stays refused or cannot be read | One pass installs the node-wide entry, then the bypass. The Info line and, with `unmatched` unset, the implicit-discard line are written | The interface's finding stays, and its retry goes on |
 | AC-13 | The node-wide DISCARD is recorded as refused. A commit that sets `unmatched bypass` and deletes a running bypass entry is refused at the final entry. The dataplane then accepts everything | No timed pass installs the DISCARD. `ze doctor` keeps the finding, names the missing entry and gives the restart as its fix. The next accepted commit that changes `vpn ipsec` installs the final entry and clears the finding | Clear traffic passes until then, as today: the hold prefers that to cutting the operator off |
+| AC-14 | The node-wide DISCARD is in, from the start or from a timed pass, and an operator bypass stays refused. The dataplane then accepts the bypass | The timer stays armed. The bypass goes in on the next pass, one Info line names it, and its finding goes. One unchanged cause makes one Error line over several passes | On VPP no timer runs, and the entry waits as today |
+| AC-15 | A start whose dataplane answers every install with EPROTONOSUPPORT, the answer Ze reads as "no XFRM", alone or followed by a commit refused for that cause. The dataplane then accepts | Each running operator entry is recorded as refused, with one Error line and one finding beside the final entry's. The commit is refused with the operator error of the first entry it could not install. One timed pass then installs the DISCARD and the entries after it, and every finding goes | A refused commit that holds no `policy` entry is refused at the final entry and clears the record, so the hold of AC-13 applies. Whether a running kernel ever changes this answer is not claimed: the record must be true whatever the kernel does next |
 
 AC-10 and AC-11 are not used here: the two follow-up specs quote those numbers from an earlier draft.
 
@@ -379,6 +386,9 @@ All are in `internal/component/ike/engine`. They use the existing fakes (`refusi
 | `TestCommitStillRefusedWhileTheRetryRuns` | AC-9 | |
 | `TestOperatorEntriesFollowTheNodeWideEntry` | AC-12, with an interface refused and with one unreadable | |
 | `TestRetryHoldsTheDiscardWhileARunningEntryIsMissing` | AC-13: no DISCARD install, the finding and its text, the end of the hold; and a BYPASS final entry that is not held | |
+| `TestRefusedOperatorEntryRetriedUnderTheDiscard` | AC-14, with the DISCARD in from the start and from a timed pass, the log rule and the VPP exclusion | |
+| `TestStartWithoutXFRMRecordsEachOperatorEntry` | AC-15, after the start alone and after a refused commit | |
+| `TestVPPOperatorSPDRefusalsFailApply` (existing, one control changed) | AC-15: a node-wide backend with no XFRM refuses the entry, where the control expected silence | |
 | `TestAddressEventsDoNotHoldTheRetryOff` | R-3 | |
 | `TestFinalEntryRefusalSaysZeTriesAgain` | The text of both start refusals; `Fix` unchanged | |
 ### Boundary Tests (numeric inputs)
@@ -420,7 +430,7 @@ All are in `internal/component/ike/engine`. They use the existing fakes (`refusi
 | Pipe completeness | N-A | No output added |
 | Env var registration | No | The seam is a test variable, not an environment value |
 | Doctor check for runtime dependencies | No | No new dependency |
-| Doctor code per problem class | Yes | Existing `doctor-ipsec-spd-catch-all-missing`, check `ipsec-spd-install`, runtime phase, for each refusal line. The recovery line is Info and carries no code. The Warn line of a failed interface read names the same code, because the final entry is what is missing |
+| Doctor code per problem class | Yes | Existing `doctor-ipsec-spd-catch-all-missing`, check `ipsec-spd-install`, runtime phase, for each refusal line. The recovery line is Info and carries no code. The Warn line of a failed interface read names the same code, because the final entry is what is missing. The registered descriptions of `doctor-ipsec-spd-catch-all-missing` and `doctor-ipsec-spd-install-refused` (`internal/component/ike/engine/register_doctor_codes.go`) name only a commit and a restart today: phase 4 adds the retry on Linux XFRM to both, and a refusal on an address event and the hold to the first |
 | Prometheus counters/metrics | No | The doctor finding carries the state |
 | BGP family surface (new SAFI / capability / attribute) | N-A | Not BGP |
 
@@ -432,13 +442,13 @@ All are in `internal/component/ike/engine`. They use the existing fakes (`refusi
 | 3 | CLI command added/changed? | No | None |
 | 4 | API/RPC added/changed? | No | None |
 | 5 | Plugin added/changed? | No | None |
-| 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md`: "When the entry is not there" and "Route-based tunnels under `discard`". The VPP row there still calls `unmatched bypass` an open RFC 4301 gap, which item 1 settled: correct it. Two paragraphs there put the final entry before the operator entries, which is wrong for a reload today: "The catch-all is installed before the `policy` entries, the peers and the cookie threshold of the same configuration, so a refused apply leaves the previous entries and threshold in place", and the paragraph after it on the cost of that order. State the order of a start and of a reload apart, say that a refused commit can leave its `policy` entries in force, and keep the cost for the start. Limit the 10 second retry to the Linux kernel backend: on VPP the page says that an address event, a commit or a restart installs the entry. Describe the hold of AC-13 and its way out |
+| 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md`: "When the entry is not there" and "Route-based tunnels under `discard`". The VPP row there still calls `unmatched bypass` an open RFC 4301 gap, which item 1 settled: correct it. Two paragraphs there put the final entry before the operator entries, which is wrong for a reload today: "The catch-all is installed before the `policy` entries, the peers and the cookie threshold of the same configuration, so a refused apply leaves the previous entries and threshold in place", and the paragraph after it on the cost of that order. State the order of a start and of a reload apart, say that a refused commit can leave its `policy` entries in force, and keep the cost for the start. Limit the 10 second retry to the Linux kernel backend: on VPP the page says that an address event, a commit or a restart installs the entry. Describe the hold of AC-13 and its way out. "Security Policy Database entries" names a restart or a commit as the retry of a refused `policy` entry: add that on the Linux kernel backend Ze tries it again every 10 seconds while the catch-all is in (AC-14) |
 | 7 | Wire format changed? | No | None |
 | 8 | Plugin SDK/protocol changed? | No | None |
 | 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4301.md`: the gap text of `RFC4301-5.2-1` and `RFC4301-5.2-9`, with their audit verdicts. The text limits the retry to Linux XFRM, and stops naming `ze signal restart`, which starts no new process |
 | 10 | Test infrastructure changed? | No | The test backend is described in its own file |
 | 11 | Adds, completes or removes something a comparison lists? | No | None |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-7-ikev2-engine.md` (the worker's timer), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (Decisions, "SPD dispositions"), `docs/architecture/doctor-and-health-checks.md` (`ipsec-spd-install`). "SPD dispositions" also says that a refused discard install "fails a reload before the operator's entries, the cookie threshold or any peer change". That is wrong today for the operator entries, which a reload reconciles first, as a later paragraph of the same section says. Correct it: only the cookie threshold and the peers are unchanged. Each of the three pages limits the timer to Linux XFRM and says what VPP waits for |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-7-ikev2-engine.md` (the worker's timer), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (Decisions, "SPD dispositions"), `docs/architecture/doctor-and-health-checks.md` (`ipsec-spd-install`). "SPD dispositions" also says that a refused discard install "fails a reload before the operator's entries, the cookie threshold or any peer change". That is wrong today for the operator entries, which a reload reconciles first, as a later paragraph of the same section says. Correct it: only the cookie threshold and the peers are unchanged. Each of the three pages limits the timer to Linux XFRM and says what VPP waits for. For AC-14, also on Linux XFRM only: "SPD dispositions" says that the next accepted reload installs a refused operator entry, and the timed retry does too; the `ipsec-7` section on the timer names the operator entries where it says what arms it, what a pass does and what the records are; the `ipsec-spd-install` paragraph of the doctor page says that a timed retry clears an operator entry's finding. For AC-15, "SPD dispositions" loses "A platform with no XFRM (`isXFRMUnsupported`) refuses nothing", and says that this answer refuses an entry as any other does |
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | No | None |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | None |
@@ -467,7 +477,7 @@ The retry is one more timer in the worker that already follows interface address
 | 1 | Start | Installs what it can and records the refused final entry |
 | 2 | Address worker, every 10 seconds | Takes the apply lock and tries the recorded entries |
 | 3 | Dataplane | Accepts or refuses |
-| 4 | Address worker | When the node-wide entry goes in, clears its record, logs once and tries the refused operator entries |
+| 4 | Address worker | When the node-wide entry goes in, clears its record, and logs once. While it is in, tries the refused operator entries at each pass |
 | 5 | `ze doctor` | Reads the record |
 
 A commit refused in that state can still leave its own `vpn ipsec policy` entries behind, as today. `spec-ipsec-refused-commit-restores-the-spd` owns that. When such a commit took a running entry out, the retry holds the discard back, because the missing entry may be the one that lets SSH in. `ze doctor` names the entry and gives a restart as the fix.
@@ -484,6 +494,13 @@ A commit refused in that state can still leave its own `vpn ipsec policy` entrie
 4. `ze doctor` after the cause is gone:
    - Before: `doctor-ipsec-spd-catch-all-missing` until the restart or the commit
    - After: no finding, at most about 10 seconds later
+5. A `vpn ipsec policy` entry the kernel refused at the start:
+   - Before: the finding ends "Remove the cause the dataplane names, then retry", and one restart or commit is the retry
+   - After: it ends "Ze tries again every 10 seconds while the SPD catch-all is installed, and installs the entry once the cause is gone". When it goes in, one Info line: "ike: operator SPD policy let-in is now installed, `vpn ipsec policy let-in` is in force"
+6. A kernel that answers "protocol not supported" to a `vpn ipsec policy` entry:
+   - Before: nothing in the log or in `ze doctor` names the entry. A commit is refused with the catch-all's error
+   - After: a start logs and reports each entry under `doctor-ipsec-spd-install-refused`, as for any other cause. A commit is refused with the error of the first entry it could not install
+
 ### Alternatives set aside
 
 | Alternative | Why set aside |
@@ -501,8 +518,12 @@ A commit refused in that state can still leave its own `vpn ipsec policy` entrie
 - `docs/architecture/doctor-and-health-checks.md`, "The phase decides what a check may read": "the reload whose catch-all goes in clears it." After this work the page says that a timed retry, an address event or a reload whose catch-all goes in clears it.
 - `docs/guide/ipsec.md`, "When the entry is not there": "kernel's answer and a restart of Ze (...) as the retry." After this work the page says that Ze tries again every 10 seconds, and that the restart is the fix for a missing capability or kernel feature.
 - `docs/guide/ipsec.md`, "Route-based tunnels under `discard`": "An interface address change meets the same failure with no commit to refuse, so the daemon logs it as an error and the next commit fails until the entry goes in." After this work the page adds that `ze doctor` reports it and that Ze tries again every 10 seconds.
+- `docs/guide/ipsec.md`, "Security Policy Database entries": a refused entry has "a restart of Ze (...) as the retry; any commit that changes `vpn ipsec` retries it too." After this work the page adds that Ze tries it again every 10 seconds while the catch-all is in.
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "SPD dispositions": "the next accepted reload installs it, because it is absent from `installedSPD`." After this work the page adds the timed retry.
 
-All four follow from the retry decided on 2026-12-29. Each new sentence is limited to the Linux kernel backend, and says that on VPP an address event, a commit or a restart installs the entry.
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "SPD dispositions": "A platform with no XFRM (`isXFRMUnsupported`) refuses nothing, since no dataplane exists to hold an entry." After this work the page says that such an answer refuses an operator entry as any other refusal does: the start records it, and a reload fails. "Before and after", item 6, shows it.
+
+The first four follow from the retry decided on 2026-12-29, the next two from AC-14, which the independent code review asked for, and the last from AC-15. Each new sentence is limited to the Linux kernel backend, and says that on VPP an address event, a commit or a restart installs the entry.
 
 ### Choices for Thomas
 
@@ -516,7 +537,7 @@ All four follow from the retry decided on 2026-12-29. Each new sentence is limit
    - Tests: `ipsec-start-final-entry-retried.ci`, `TestFinalEntryRetriedAfterStart`
    - Verify: both fail because the pass installs nothing
 2. **Phase: Node-wide entry** -- the pass, the guard that keeps the timer off a backend that binds one interface, the log rule, the operator order, the hold and the recovery line
-   - Tests: AC-1, AC-2 (node-wide), AC-4, AC-5, AC-8, AC-9, AC-12 (with a fake interface refusal), AC-13, R-3
+   - Tests: AC-1, AC-2 (node-wide), AC-4, AC-5, AC-8, AC-9, AC-12 (with a fake interface refusal), AC-13, AC-14, AC-15, R-3
    - Verify: tests fail → implement → tests pass, and the `.ci` passes
 3. **Phase: Bound XFRM interfaces** -- the filtered pass, the record rules, the fixed order, the read-failure line, address events
    - Tests: AC-2 (interface), AC-3, AC-6, AC-7
@@ -529,9 +550,9 @@ All four follow from the retry decided on 2026-12-29. Each new sentence is limit
 | Check | What to verify for this spec |
 |-------|------------------------------|
 | Completeness | Every AC-N has an implementation, named by file and symbol |
-| Correctness | A record leaves only by the record rules. On Linux the timed retry installs a refused operator entry only in a pass that put the node-wide entry in, and an address event installs none. The timed retry installs no DISCARD while a running operator entry is missing from both records. The start does install them (ruling 5c), and a commit does so before its node-wide final entry, both as today |
+| Correctness | A record leaves only by the record rules. On Linux the timed retry installs a refused operator entry only with the node-wide entry in, and an address event installs none. The timed retry installs no DISCARD while a running operator entry is missing from both records. The start does install them (ruling 5c), and a commit does so before its node-wide final entry, both as today |
 | Data flow | Every retry runs in the worker goroutine under `applyMu` |
-| Operator errors and doctor codes | Every refusal line names `doctor-ipsec-spd-catch-all-missing`, and `Fix` is unchanged |
+| Operator errors and doctor codes | Every refusal line of a final entry names `doctor-ipsec-spd-catch-all-missing`, and of an operator entry `doctor-ipsec-spd-install-refused`. `Fix` is unchanged |
 | Rule: `ai/rules/stale-comments.md` | The comments on `unmatchedRefused`, `interfaceCatchAllRefused`, `unmatchedStartRefusal`, `followAddress` and `addressWorker` describe the retry. The comment on `installUnmatched` ("ahead of the operator's entries") and the one on `reconcileSPDPolicies` ("which the apply installs first") are true of a start only: correct them with the pages |
 
 ### Deliverables Checklist
@@ -569,8 +590,10 @@ All four follow from the retry decided on 2026-12-29. Each new sentence is limit
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| The timed pass tries only the recorded final entries, and one full interface pass follows a success | The full pass each time | The full pass repeats guard and exemption lines, which AC-2 forbids |
+| The timed pass tries only the recorded entries, final and operator, and one full interface pass follows a success | The full pass each time | The full pass repeats guard and exemption lines, which AC-2 forbids |
 | Refused operator entries follow the node-wide entry, in the same pass | Wait until no final entry is refused | They stand on the node-wide entry alone. An interface that never comes back would hold them back for good, with the DISCARD in force |
+| A refused operator entry keeps the timer armed | One try after the node-wide entry | With the DISCARD in force, a bypass refused twice would cut SSH until a restart. The independent review of the code found it |
+| Record an entry refused for "no XFRM" as refused | Try every running entry again when the node-wide entry goes in | The false record is the defect. Trying entries recorded as installed would rewrite entries in force, and one refused then could not be told from one that never went in |
 | Hold the DISCARD while a running operator entry is missing with no record | Install the missing entries in the pass; or wait for `spec-ipsec-refused-commit-restores-the-spd` | Installing them is a partial undo, which can leave the refused commit's forms beside them. The hold needs no undo, and that spec removes it |
 | An address event records its refusal in the start's record | A second record for events | The state is the same, so the finding and the retry must be too |
 ## Known Limitations
@@ -605,7 +628,7 @@ The enforcing comments on `installUnmatchedEntries` and `placeXFRMInterfaceEntri
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-9, AC-12 and AC-13 all demonstrated
+- [ ] AC-1..AC-9 and AC-12..AC-15 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the package tests of `internal/component/ike/engine` and `internal/component/ike/dataplane`, and `./le test functional ipsec`

@@ -1812,7 +1812,10 @@ configuration the daemon starts with is never refused: an entry the kernel
 refuses at start is left out, logged at Error, and reported by `ze doctor`
 (`ipsec-spd-install`, code `doctor-ipsec-spd-install-refused`) with
 a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise `ze signal stop`, then start ze again the way it was started) as the retry; any commit that changes `vpn ipsec` retries it
-too. When the kernel also refuses a step that puts things back (the old form of
+too. On the Linux kernel backend Ze also tries the entry again by itself, every 10
+seconds while the catch-all is installed ([When the entry is not
+there](#when-the-entry-is-not-there)). Ze logs one cause once, and one line when
+the entry is in. On the VPP backend no timer runs. When the kernel also refuses a step that puts things back (the old form of
 an entry after a refused commit, or a half written before the refusal), or a
 commit cannot remove the old form of an entry it changed or removed, the kernel
 is left holding something the running configuration does not: `ze doctor`
@@ -2137,32 +2140,95 @@ never refused for it: Ze installs every catch-all entry the kernel accepts and
 the rest of the block, logs the failure at Error, and `ze doctor`
 (`ipsec-spd-install`, code `doctor-ipsec-spd-catch-all-missing`) says the
 catch-all, under `discard` the default discard, is not in force, with the
-kernel's answer and a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise `ze signal stop`, then start ze again the way it was started) as the retry. The one exception is the
-VPP backend:
+kernel's answer and its fix. Until the catch-all is in, the kernel passes
+traffic that no entry matches in the clear.
+
+On the Linux kernel backend Ze then tries the catch-all again every 10 seconds,
+until the kernel accepts it. You need no commit and no restart once the cause is
+gone. Ze logs one cause once, not at each try. When the catch-all goes in, the
+`ze doctor` finding is gone and the log says:
+
+```
+ike: the SPD catch-all is now installed, `vpn ipsec unmatched discard` is in force
+```
+
+Ze also tries again each `policy` entry the kernel refused at the start: right
+after the catch-all goes in, then every 10 seconds while the catch-all is
+installed, until the kernel accepts the entry. This matters most with `discard`,
+because a refused `bypass` entry can be the one that lets your SSH session in. Ze
+does not try these entries while the catch-all is missing. When an entry goes in,
+its `ze doctor` finding is gone and one log line names it.
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- retryRefusedFinalEntries, operatorEntryRetryClause -->
+<!-- test: internal/component/ike/engine/final_entry_retry_operator_test.go TestRefusedOperatorEntryRetriedUnderTheDiscard -->
+
+If `unmatched` is not set, the log line about the default discard (above) follows
+the first try of the `policy` entries after the catch-all goes in, because the
+discard now drops the router's own clear traffic.
+
+Some causes do not go away by themselves. A running Ze cannot gain
+`CAP_NET_ADMIN`, and a kernel cannot gain a feature it was built without. For
+those, the fix `ze doctor` names is needed. It restarts Ze: with
+`sudo systemctl restart ze` under ze.service, otherwise with `ze signal stop`,
+then a start of ze the way it was started.
+
+On the VPP backend Ze does not try again on a timer. There an address change on
+an interface, a commit that changes `vpn ipsec` or a restart of Ze installs the
+catch-all.
+
+**When Ze holds the discard back.** A commit can be refused at the catch-all
+while Ze still tries to install the one from the start. That commit has already
+changed the `policy` entries, so an entry of the running configuration can be
+missing. It may be the entry that lets your SSH session in. So Ze does not
+install the `discard` catch-all in that state. `ze doctor` keeps the finding,
+names the missing entry, and gives the restart of Ze as the fix. Until then the
+kernel still passes unmatched traffic in the clear. There are two ways out:
+
+- Restart Ze. The start installs the catch-all and your `policy` entries again.
+- Commit a change to `vpn ipsec`. When the kernel accepts it, the `policy`
+  entries and the catch-all of the new configuration are in.
+
+Ze never holds back a `bypass` catch-all, because it drops nothing. The hold
+exists on the Linux kernel backend only, because it belongs to the timer.
+
+What happens in each situation:
 
 | Situation | `discard` | `bypass` |
 |---|---|---|
-| The VPP backend, whose single SPD is bound to `vpn ipsec interface <name>` | Accepted; Ze installs the `catch-all` `IN` and `OUT` `DISCARD` entries at `PriorityUnmatched` (`math.MinInt32` in VPP) on that bound WAN SPD | Accepted; Ze installs the `catch-all` `IN` and `OUT` `BYPASS` entries at `PriorityUnmatched` on that bound WAN SPD, passing unmatched traffic in the clear. This is an open RFC 4301 gap |
+| The VPP backend, whose single SPD is bound to `vpn ipsec interface <name>` | Accepted; Ze installs the `catch-all` `IN` and `OUT` `DISCARD` entries at `PriorityUnmatched` (`math.MinInt32` in VPP) on that bound WAN SPD | Accepted; Ze installs the `catch-all` `IN` and `OUT` `BYPASS` entries at `PriorityUnmatched` on that bound WAN SPD, passing unmatched traffic in the clear. This is not an RFC 4301 gap: the packet matches an SPD entry, and the entry says bypass |
 | A build off Linux, or a kernel without XFRM | Refused at commit; a start runs without the entry and reports it, as in the row above | A commit is refused; a start runs without the entry, logs it at Error and `ze doctor` reports it. Fix: run Ze on a Linux kernel with XFRM (`CONFIG_XFRM_USER`) |
 | No dataplane loaded (the daemon logged that the load failed) | Refused at commit, and a start fails: the configure step returns the error | The apply fails, at start too. Fix: the cause the daemon logged |
 | The install itself fails when the configuration is applied, which includes a daemon without `CAP_NET_ADMIN`: it can open the XFRM socket, so the commit check passes, and the kernel refuses the install | A commit fails with the error and is not reported applied. A start installs every entry the kernel accepts, logs the failure at Error, and `ze doctor` reports that the default discard is not in force | Same as `discard`, the finding naming the bypass entry. Fix: the one for the kernel's answer, in the table below |
 | Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Two exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
 
-The catch-all is installed before the `policy` entries, the peers and the
-cookie threshold of the same configuration, so a refused apply leaves the
-previous entries and threshold in place.
+A start of Ze and a later commit install the entries in a different order:
 
-That order has a cost with `discard`. Between the catch-all install and the
-install of your `bypass` entries, traffic those entries are meant to pass
-matches only the catch-all and is dropped. This happens on the first apply,
-and on every reload that adds or changes a `bypass` entry, for the flows that
-entry covers (a changed entry is removed and installed again). An entry the
-reload leaves unchanged stays installed throughout. The window lasts as long as the apply takes to install the `policy`
-entries. When you first turn `discard` on, commit the `bypass` entries while
-`unmatched` is still `bypass`, then set `unmatched discard` in a later commit:
-the entries are then already installed when the catch-all starts dropping. A
-`bypass` entry added or changed once `discard` is in force always crosses the
-window.
+| Step | Start of Ze | Commit on a running engine |
+|---|---|---|
+| 1 | the catch-all | the `policy` entries |
+| 2 | the `policy` entries | the catch-all |
+| 3 | the cookie threshold, then the peers | the cookie threshold, then the peers |
+
+The order of a start has a cost with `discard`. Between the catch-all and your
+`bypass` entries, traffic those entries are meant to pass matches only the
+catch-all and is dropped. The window lasts as long as Ze takes to install the
+`policy` entries. The commit that adds the first `vpn` block starts the engine,
+so it has the order and the window of a start. To avoid the window on a router
+that is in service, commit the `bypass` entries with `unmatched bypass` first,
+then set `unmatched discard` in a later commit.
+
+A commit on a running engine has no such window. When it turns `discard` on, your
+`bypass` entries are in before the catch-all starts to drop, and the new form of
+a changed entry goes in before the old one comes out. That order has another cost. A commit refused at the catch-all has
+already changed the `policy` entries, and Ze does not put the previous ones back.
+The cookie threshold and the peers stay as they were. The next accepted commit
+that changes `vpn ipsec`, or a restart of Ze, installs the entries of its own
+configuration.
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- finalEntryRetry, retryNodeWideFinalEntry, missingRunningEntry, unmatchedHeldRefusal -->
+<!-- source: internal/component/ike/engine/apply.go -- applyConfigLocked, assertUnmatched, retryPolicyInterface -->
+<!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart -->
+<!-- test: internal/component/ike/engine/final_entry_retry_test.go TestFinalEntryRetriedAfterStart -->
+<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestNoTimedRetryOnABoundInterfaceBackend -->
+<!-- test: internal/component/ike/engine/final_entry_retry_kernel_linux_test.go TestFinalEntryRetryInstallsAgainstTheKernel -->
 
 #### Route-based tunnels under `discard`
 
@@ -2215,10 +2281,21 @@ not in force. Either way no `if_id` 0 entry hands that interface any traffic. Wi
 kernel would still accept an unmatched inbound packet that arrived under a
 transport-mode or offloaded state. Fix: the one for the kernel's answer, in the
 table below, then commit again. An interface address change meets the same failure with no commit
-to refuse, so the daemon logs it as an error and the next commit fails until
-the entry goes in. On a reload that
+to refuse, so the daemon logs it as an error, `ze doctor` reports it under the same
+code, and the next commit that changes `vpn ipsec` fails until the entry goes in.
+After a refusal at a start or at an address change, Ze tries that interface's entry again
+every 10 seconds, as it does for the node-wide catch-all, and logs one line when
+it is in. The `if_id` 0 entries of that interface follow it. An interface
+whose entry is missing holds back neither the node-wide catch-all nor another
+interface. If Ze cannot read such an interface, the finding stays, and the
+warning comes once for each cause. All of this section is about the Linux kernel
+backend. VPP keeps no policy database for each XFRM interface, so there is no
+such entry to try again. On a reload that
 turns `discard` on, the entries go in before the catch-all changes, so a
 running tunnel never loses traffic.
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- retryInterfaceFinalEntries -->
+<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- followXFRMInterfaces, recordInterfaceCatchAllRefusals, readBoundXFRMInterface -->
+<!-- test: internal/component/ike/engine/final_entry_retry_interface_test.go TestInterfaceFinalEntryRetriedAfterStart, TestAddressEventRecordsARefusedInterfaceFinalEntry, TestUnreadInterfaceKeepsItsFinalEntryFinding -->
 
 Each of these refusals, of the node-wide catch-all, of an interface's final
 entry or of an `if_id` 0 exemption, names its cause from the kernel's answer,
@@ -2226,7 +2303,10 @@ and so does a refused tunnel-source rule (NETLINK_ROUTE) or a refused
 publication of the tunnel-source guard's nft table (NETLINK_NETFILTER). The fix
 ends in a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise
 `ze signal stop`, then start ze again the way it was started); a refused commit
-also needs the commit again.
+also needs the commit again. On the Linux kernel backend a catch-all or an
+interface's final entry that was refused at a start needs that restart only when
+the cause is in Ze's own process or in the kernel's build. Otherwise remove the
+cause, and Ze installs the entry at its next try.
 
 | Kernel answer | Cause | Fix |
 |---------------|-------|-----|

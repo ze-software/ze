@@ -56,3 +56,20 @@ func TestRecordingESPFormUnavailableBackendAbsentFromShippedBuild(t *testing.T) 
 		t.Fatalf("Load(recording-esp-form-unavailable) = %v, want the unknown-backend refusal", err)
 	}
 }
+
+// VALIDATES: a shipped build has no recording-final-entry-refused-once backend, so
+// ze.test.ike.dataplane cannot make a shipped daemon start with no final SPD entry for a
+// test's reason.
+// METHOD: load the backend by name, as runEngine does, and expect the unknown-backend
+// refusal.
+// PREVENTS: a test-only refusal reaching an operator, whose router would then pass
+// unmatched traffic from its start.
+func TestRecordingFinalEntryRefusedOnceBackendAbsentFromShippedBuild(t *testing.T) {
+	err := Load("recording-final-entry-refused-once")
+	if err == nil {
+		t.Fatal("a shipped build loaded the recording-final-entry-refused-once dataplane")
+	}
+	if !strings.Contains(err.Error(), "not registered") {
+		t.Fatalf("Load(recording-final-entry-refused-once) = %v, want the unknown-backend refusal", err)
+	}
+}

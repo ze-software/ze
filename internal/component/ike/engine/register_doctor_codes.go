@@ -220,7 +220,9 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The configuration the daemon started with holds a `vpn ipsec policy` entry the " +
 			"dataplane refused to install. A start never refuses the IPsec block, so Ze installed every " +
 			"other entry, left this one out whole and logged the refusal at Error. The traffic the entry " +
-			"names meets the next entry of the SPD instead (RFC 4301 Section 4.4.1). A commit that " +
+			"names meets the next entry of the SPD instead (RFC 4301 Section 4.4.1). On the Linux kernel " +
+			"(XFRM) backend Ze tries the entry again every 10 seconds while the SPD catch-all is installed, and " +
+			"the finding goes when the entry is in. On VPP no timer runs. On both, a commit that " +
 			"changes `vpn ipsec` installs the entry again, and so does a restart; a commit whose entry the " +
 			"dataplane refuses is refused itself and keeps the running entries. The doctor finding names " +
 			"the entry, the dataplane's answer and the command that retries.",
@@ -250,7 +252,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  codeDoctorIPsecSPDCatchAllMissing,
-		Title: "The SPD catch-all is not in force: the dataplane refused it at start",
+		Title: "The SPD catch-all is not in force: the dataplane refused it, or Ze holds it back",
 		Description: "The daemon started with a `vpn ipsec` block whose SPD catch-all (`vpn ipsec unmatched`, " +
 			"discard unless set) the dataplane refused to install, wholly or in part. A start never refuses the " +
 			"IPsec block, so Ze installed every catch-all entry the dataplane accepted and the rest of the " +
@@ -260,12 +262,19 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"is a daemon without CAP_NET_ADMIN, EPROTONOSUPPORT a kernel without XFRM (CONFIG_XFRM_USER), " +
 			"EACCES a security module's denial, and any other answer is named as one Ze does not classify. " +
 			"Its fix is that cause's, and ends in the restart for this process, a systemd command only when " +
-			"ze runs under ze.service, otherwise the steps for a ze started another way. A commit that " +
+			"ze runs under ze.service, otherwise the steps for a ze started another way. On the Linux kernel " +
+			"(XFRM) backend Ze also tries the catch-all again every 10 seconds, and the finding goes when it is in. " +
+			"On VPP no timer runs, and an address change on an interface tries it again. On both, a commit that " +
 			"changes `vpn ipsec` installs the catch-all again too, and is refused if the dataplane still refuses " +
-			"it. The same holds for the final entry of each XFRM interface a peer binds with `vti bind`, " +
-			"which is always a discard: the finding then names the interface whose default discard is not in " +
-			"force, and Ze hands that interface no traffic from the node-wide SPD. The doctor finding names the " +
-			"disposition or the interface and the dataplane's answer for each refused entry.",
+			"it. Such a refused commit can leave a `vpn ipsec policy` entry of the running configuration out of the " +
+			"dataplane. On Linux XFRM Ze then holds the discard back, because it could cut the traffic that entry " +
+			"lets through, and the finding names the entry: a restart, or the next accepted commit that changes " +
+			"`vpn ipsec`, installs both. The final entry of each XFRM interface a peer binds with `vti bind` is " +
+			"always a discard, and Ze reports it here too when the dataplane refuses it at a start or on an " +
+			"address change, for example when the interface comes back under a new if_id. The finding then names " +
+			"the interface whose default discard is not in force, and Ze hands that interface no new traffic from " +
+			"the node-wide SPD and tries its entry again every 10 seconds. The doctor finding names the " +
+			"disposition or the interface, and the dataplane's answer for each refused entry.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-spd-catch-all-missing"},
 	},
 	{

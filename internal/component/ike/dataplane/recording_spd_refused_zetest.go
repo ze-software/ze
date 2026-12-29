@@ -3,6 +3,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- dataplane backend registry
 // Related: recording_zetest.go -- the recording dataplane embedded by this fixture
 // Related: register_recording_zetest.go -- its registration, in the same build only
+// Related: recording_final_entry_refused_once_zetest.go -- the fixture that embeds this one
 
 package dataplane
 

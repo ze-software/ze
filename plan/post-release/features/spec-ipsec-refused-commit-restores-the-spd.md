@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Subsystem | ipsec |
 | Release reason | IPsec ships Experimental in the first release, so what a refused `vpn ipsec` commit leaves behind is post-release work. |
-| RFC gaps | RFC4301-5.2-1, RFC4301-5.2-9 |
+| RFC gaps | RFC4301-5-1, RFC4301-5.2-1, RFC4301-5.2-9 |
 | Depends | `spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps` (the 10 second retry and its refusal records) |
 | Phase | - |
 | Handoff | - |
@@ -120,6 +120,8 @@ Its risk R-7 stands: an undo can itself be refused, so a rejected bypass can sta
 5. Whether a first apply can arrive as a reload outside a backend switch. There the final entries go in first, so a refusal at a later step would leave them in force for a configuration that was refused.
 6. A `departs` row for each page sentence the chosen order contradicts.
 7. The end of the hold. The source spec's timed retry installs no DISCARD while a running operator entry is neither installed nor recorded as refused, because a refused commit can cause that state (its AC-13). Once a refused commit restores the entries, that state cannot arise from one, so this work removes the hold and its text. It also replaces the test `TestRetryHoldsTheDiscardWhileARunningEntryIsMissing`. First check that an undo step the dataplane refused cannot bring the state back.
+8. The window of a backend switch that succeeds. `applyReloadWithBackendSwitch` releases the whole SPD of the old backend before the new one holds its final entry, so an unmatched packet can cross in between. The design closes that window, or states with evidence why the two backends cannot overlap.
+9. A final entry on VPP that a tunnel's wildcard PROTECT entry deleted, with no commit involved. It has to come back when the tunnel goes down.
 
 Outside this spec: a commit that IKE accepted and another component then refused. For that case `rollback` applies the previous configuration again.
 
@@ -149,7 +151,7 @@ Outside this spec: a commit that IKE accepted and another component then refused
 
 - `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: the order of a reload in "SPD dispositions", and the yield record, which the policy ownership text describes for the kernel only.
 - `docs/guide/ipsec.md`, "When the entry is not there": what a refused commit leaves.
-- `standards/rfc/short/rfc4301.md`: the gap text of both rows names three paths with no final entry. The VPP cases above that end with neither entry, and the failed backend switch, are not among them.
+- `standards/rfc/short/rfc4301.md`: the annotations of `RFC4301-5-1`, `RFC4301-5.2-1` and `RFC4301-5.2-9` name five paths with no final entry. This spec closes two: the change of `vpn ipsec backend`, and the VPP entry that deletes the catch-all.
 
 Two sentences in the first two pages put the final entry before the operator entries. That is wrong for a reload today:
 

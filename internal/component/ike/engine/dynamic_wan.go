@@ -3,6 +3,7 @@
 // Related: reconcile.go -- reconcilePeersWith, which starts each peer on the socket pair of its origin
 // Related: respond_names.go -- the DNS responder cache this worker refreshes
 // Related: doctor_interface_address.go -- the doctor view of the peers that wait
+// Related: final_entry_retry.go -- the timer this worker keeps for the refused SPD entries
 // RFC: standards/rfc/short/rfc4555.md -- address change triggers (Section 3.5)
 
 package engine
@@ -175,7 +176,10 @@ func publishWaiting(cfg *ipsec.IPsecConfig, plan *peerPlan) {
 // addressWorker follows interface addresses for one engine: it re-reads the configured
 // interface and the bound XFRM interfaces on every change of the kernel address table,
 // on every `interface/addr-added`, `interface/addr-removed` and `interface/created`
-// event, and refreshes the `respond` peers' names every respondNameRefresh.
+// event, and refreshes the `respond` peers' names every respondNameRefresh. While a final
+// SPD entry is recorded as refused, by the start or by an address event, or an operator
+// entry by the start, it also runs ikeEngineState.retryRefusedFinalEntries every
+// finalEntryRetry.
 //
 // The kernel address table watch is the source that always runs. The bus events come
 // from the iface component's monitor, which starts only when the configuration has an
@@ -187,8 +191,9 @@ func publishWaiting(cfg *ipsec.IPsecConfig, plan *peerPlan) {
 // Lifecycle: startAddressWorker creates the trigger channel, subscribes, and starts the
 // one goroutine, which opens the address table watch and keeps it open; kick enqueues
 // without blocking; Stop unsubscribes, cancels the watch, closes stop and waits for the
-// goroutine. The goroutine reaches engine state only through
-// ikeEngineState.followAddress, which takes applyMu, so it never runs beside an apply.
+// goroutine, which stops its timers as it returns. The goroutine changes engine state only
+// through ikeEngineState.followAddress and ikeEngineState.retryRefusedFinalEntries, and
+// each takes applyMu, so neither runs beside an apply.
 type addressWorker struct {
 	trigger chan struct{}
 	stop    chan struct{}
@@ -196,6 +201,8 @@ type addressWorker struct {
 	unsub   []func()
 	// cancel ends the address table watch; the watcher then closes its channel.
 	cancel context.CancelFunc
+	// startFinalEntryTimer is startFinalEntryTimerFn as it was when the worker started.
+	startFinalEntryTimer func() (<-chan time.Time, func() bool)
 }
 
 // startAddressWorker subscribes to the interface address events on bus and starts the
@@ -208,6 +215,8 @@ func startAddressWorker(s *ikeEngineState, bus ze.EventBus) *addressWorker {
 		stop:    make(chan struct{}),
 		done:    make(chan struct{}),
 		cancel:  cancel,
+
+		startFinalEntryTimer: startFinalEntryTimerFn,
 	}
 	if bus != nil {
 		// The payload is not read: it names a kernel device, while the configured
@@ -237,6 +246,11 @@ func (w *addressWorker) kick() {
 
 // run is the worker loop. It ends only when stop closes. A nil changes channel is a watch
 // that is not running: the select never picks it, and the retry timer starts it again.
+//
+// The final entry timer is armed after a trigger is served, because applyConfig kicks the
+// worker last: the first apply always reaches that arm with its refusals recorded, and so
+// does a refusal the address event itself met. It is armed again after a timed pass that
+// left a refusal in the record.
 func (w *addressWorker) run(ctx context.Context, s *ikeEngineState) {
 	defer close(w.done)
 	ticker := time.NewTicker(respondNameRefresh)
@@ -245,6 +259,9 @@ func (w *addressWorker) run(ctx context.Context, s *ikeEngineState) {
 	retry := time.NewTimer(addressWatchRetry)
 	retry.Stop()
 	defer retry.Stop()
+
+	finalEntries := finalEntryTimer{start: w.startFinalEntryTimer}
+	defer finalEntries.disarm()
 
 	changes := w.watchAddresses(ctx, s, retry)
 	for {
@@ -267,7 +284,13 @@ func (w *addressWorker) run(ctx context.Context, s *ikeEngineState) {
 			changes = w.watchAddresses(ctx, s, retry)
 		case <-w.trigger:
 			s.followAddress()
+			// Before the names: resolving them can take as long as a DNS timeout.
+			finalEntries.arm(s)
 			resolveRespondNames(respondNames.queries(), w.stop, s.log)
+		case <-finalEntries.due:
+			finalEntries.disarm()
+			s.retryRefusedFinalEntries()
+			finalEntries.arm(s)
 		case <-ticker.C:
 			resolveRespondNames(respondNames.queries(), w.stop, s.log)
 		}
@@ -329,7 +352,9 @@ func (w *addressWorker) Stop() {
 // the exception: it is re-pointed to the reopened pair and kept, and MOBIKE moves its SA
 // (mobileSessionsOn, repointSessions, apply.go). It then restarts any route-chosen session whose
 // source left the host, and rebuilds the SPD entries of the bound XFRM interfaces (each
-// interface SPD's catch-all and the if_id 0 exemptions) from what they hold now. It does nothing before the first apply.
+// interface SPD's catch-all and the if_id 0 exemptions) from what they hold now. A
+// catch-all the dataplane refuses there is recorded, so `ze doctor` reports it and the
+// timed retry serves it (followXFRMInterfaces). It does nothing before the first apply.
 //
 // The event is a trigger and the resolver is the truth, so a burst of events, or an event
 // for another interface, costs one read and changes nothing (R-1: act only on a change).
@@ -367,15 +392,7 @@ func (s *ikeEngineState) followAddress() {
 	// A bound XFRM interface that gained or lost an address, or came back under a new
 	// index or if_id, needs its SPD entries and its tunnel-source guard rebuilt
 	// (unmatched_xfrm_interface.go, source_guard.go).
-	entries := s.planXFRMInterfaceEntries(s.applied)
-	if err := s.installXFRMInterfaceEntries(dataplane.Get(), entries); err != nil {
-		// No commit to refuse here: the refused entries stay out of the record, so the
-		// next commit or address change retries them, and that commit fails until they go in.
-		s.log.Error("ike: after an address change an XFRM interface SPD has no final entry, so under `unmatched discard` traffic routed into it may meet the DISCARD catch-all",
-			"error", err,
-			"fix", "make sure each interface `vti bind` names exists and is an XFRM interface (`show interface <name>`); the next commit or address change installs the entry again")
-	}
-	s.pruneXFRMInterfaceEntries(dataplane.Get(), entries)
+	s.followXFRMInterfaces(dataplane.Get())
 	s.restartVanishedRouteSources()
 }
 

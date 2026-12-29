@@ -354,7 +354,7 @@ plugin's process:
 | `fib-vpp-linux-routes` | `fib-vpp` | a route typed by hand in Linux that VPP prefers to Ze's, with the prefix, the VPP table, whether VPP forwards by it or drops the traffic, and `ip route del <prefix>` as fix; or VPP did not list its routes, so Ze cannot tell; read from VPP at each answer (warning) | `doctor-fib-vpp-linux-route` |
 | `fib-p4-refused-routes` | `fib-p4` | a route outside the main table, refused because the P4 switch has one forwarding table, or a route that names no table | `doctor-fib-p4-route-refused` |
 | `ipsec-state-scope` | `ike` | a missing, partial or unreadable complete state-scope receipt with configured IPsec peers, before a Child SA attempt; the finding retains the shared installation validator's cause and native kernel-build repair commands | `doctor-ipsec-state-scope` |
-| `ipsec-spd-install` | `ike` | a WAN policy-interface bind (`vpn ipsec interface`) that was unset, unresolvable, or conflicted with another SPD on the dataplane at start; the SPD catch-all (`vpn ipsec unmatched`), or a bound XFRM interface's own final entry, the dataplane refused at start, so that default discard is not in force; an if_id 0 exemption of a bound XFRM interface the dataplane refused on the last install pass, so the traffic routed into that interface is dropped; an operator SPD entry the dataplane refused at start; a selector where a failed undo or removal left the dataplane disagreeing with the running configuration, with its direction, selector, priority and the dataplane's answer | `doctor-ipsec-spd-interface-unresolvable`, `doctor-ipsec-spd-interface-conflict`, `doctor-ipsec-spd-catch-all-missing`, `doctor-ipsec-spd-exemption-missing`, `doctor-ipsec-spd-install-refused`, `doctor-ipsec-spd-undo-incomplete` |
+| `ipsec-spd-install` | `ike` | a WAN policy-interface bind (`vpn ipsec interface`) that was unset, unresolvable, or conflicted with another SPD on the dataplane at start; the SPD catch-all (`vpn ipsec unmatched`) the dataplane refused at start, or a bound XFRM interface's own final entry it refused at start or on an address event, so that default discard is not in force (on Linux XFRM until Ze's retry, every 10 seconds, installs it); an if_id 0 exemption of a bound XFRM interface the dataplane refused on the last full install pass, so the traffic routed into that interface is dropped; an operator SPD entry the dataplane refused at start (on Linux XFRM until Ze's retry, every 10 seconds while the catch-all is in, installs it); a selector where a failed undo or removal left the dataplane disagreeing with the running configuration, with its direction, selector, priority and the dataplane's answer | `doctor-ipsec-spd-interface-unresolvable`, `doctor-ipsec-spd-interface-conflict`, `doctor-ipsec-spd-catch-all-missing`, `doctor-ipsec-spd-exemption-missing`, `doctor-ipsec-spd-install-refused`, `doctor-ipsec-spd-undo-incomplete` |
 | `ipsec-source-guard` | `ike` | an IPv6 address of a bound XFRM interface whose tunnel-source guard the kernel refused, its source rule or the publish of the nft table `ze_ipsec_source_guard`, so its if_id 0 source exemption stays uninstalled and IPv6 host traffic from it routed into the interface is dropped at the DISCARD catch-all, with the interface, the address, the refused step, the cause the kernel's answer gives and that cause's fix | `doctor-ipsec-source-guard-missing` |
 | `ipsec-spd-forward-bypass` | `ike` | an installed operator SPD bypass with a port, on a dataplane with a forward lookup (XFRM) whose kernel does not reassemble forwarded fragments first (no capability bit 3, or a receipt Ze could not read), whose local prefix is not one address the host holds now, so forwarded traffic on its ports misses it (RFC 4301 Section 7.4); a commit refuses such an entry and a start installs and logs it. Ze's runtime kernel gathers fragments, so the entry is projected and nothing is reported | `doctor-ipsec-spd-forward-bypass` |
 | `ipsec-ike-socket-bypass` | `ike` | an IKE socket the engine holds whose per-socket IPsec bypass the kernel refused, with the socket and the kernel's answer | `doctor-ipsec-ike-socket-bypass` |
@@ -1504,17 +1504,31 @@ records (`recordChildRefused`), which exists only in the engine's process.
 `ipsec-spd-install` is a third: it reports each operator `vpn ipsec policy`
 entry the dataplane refused when the daemon started, which the start records
 (`installSPDPoliciesAtStart`) instead of refusing the IPsec block. A reload
-never leaves one behind, because a refused entry refuses the commit. It reports
+never leaves one behind, because a refused entry refuses the commit. On Linux XFRM
+a timed retry clears such a finding too: while the catch-all is in, the address
+worker tries the entry again every 10 seconds, and the message says so
+(`operatorEntryRetryClause`). VPP has no such retry. It reports
 first, under `doctor-ipsec-spd-catch-all-missing`, an SPD catch-all the start
 could not install whole (`assertUnmatched`): the finding says the catch-all, under
 `discard` the default discard, is not in force, with the dataplane's answer and
 the restart for this process (`spdInstallFixRestart`, which is
 `privilege.RestartRemedy`: `sudo systemctl restart ze` only under ze.service,
 otherwise `ze signal stop` and a start the way ze was started, because
-`ze signal restart` exits without starting a new process); the reload whose catch-all goes in clears it. Under `doctor-ipsec-spd-exemption-missing` it reports each bound XFRM
-interface with an if_id 0 exemption the last install pass could not place
-(`interfaceExemptionRefused`, rebuilt by every pass at start, reload or address
-event), with the direction, the dataplane's answer and the same restart; the
+`ze signal restart` exits without starting a new process). It reports the same way
+each bound XFRM interface whose own final entry a start, an address event or a
+timed retry could not install. The reload whose catch-all goes in clears the
+finding. On Linux XFRM a timed retry clears it too: the address worker tries each
+refused entry again every 10 seconds, and the message says so
+(`finalEntryRetryClause`). An address event also clears it, for an interface's
+entry on Linux XFRM and for the catch-all on VPP. VPP has no timer, so there the
+finding stays until such an event, a commit that changes `vpn ipsec` or a restart.
+While the timed retry holds the discard back, because a refused commit left an
+operator entry of the running configuration missing, the finding names that entry
+and keeps the restart as its fix (`unmatchedHeldRefusal`).
+Under `doctor-ipsec-spd-exemption-missing` it reports each bound XFRM
+interface with an if_id 0 exemption the last full install pass could not place
+(`interfaceExemptionRefused`, rebuilt by every full pass: at a start, a reload or an
+address event, and after a timed retry put an interface's final entry in), with the direction, the dataplane's answer and the same restart; the
 pass that places the exemption clears it. No commit is refused for it, because
 the entry fails closed. A source exemption whose tunnel-source guard the kernel
 refused never reaches the dataplane, so it is not in that record: the
@@ -1559,6 +1573,8 @@ of an explicit candidate configuration still reports occupied endpoints.
 <!-- source: internal/component/ike/engine/doctor_runtime.go -- engineDoctorChecks, answerDoctorCheck, answerESPFormFastPath -->
 <!-- source: internal/component/ike/engine/doctor_child_install.go -- childInstallCheckDecl, recordChildRefused -->
 <!-- source: internal/component/ike/engine/doctor_spd_install.go -- spdInstallCheckDecl, answerSPDInstall, recordSPDReconcile -->
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- retryRefusedFinalEntries, finalEntryRetryClause, unmatchedHeldRefusal -->
+<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestFinalEntryRefusalSaysZeTriesAgain, TestNoTimedRetryOnABoundInterfaceBackend, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing -->
 <!-- source: internal/component/ike/engine/doctor_source_guard.go -- sourceGuardCheckDecl, answerSourceGuard, sourceGuards.findings -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- installSPDPoliciesAtStart, reconcileSPDPolicies, spdReconcile, undoSPDInstall, removeReplacedSPDPolicies -->
 <!-- source: internal/component/ike/engine/doctor_ike_socket_bypass.go -- ikeSocketBypassCheckDecl, answerIKESocketBypass, checkIKESocketBypass -->

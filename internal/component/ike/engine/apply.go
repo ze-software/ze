@@ -3,6 +3,7 @@
 // RFC: standards/rfc/short/rfc3948.md -- UDP encapsulation of ESP on port 4500 (Section 2.1)
 // Related: register.go -- runEngine, which owns the one ikeEngineState and feeds it both deliveries
 // Related: reconcile.go -- reconcilePeers and stopPeerSession, the peer half of an apply
+// Related: final_entry_retry.go -- the timer that serves the refused final entries recorded here
 package engine
 
 import (
@@ -74,9 +75,10 @@ var shareNATTFn = natTraversalMobile
 //
 // Two goroutines write it: the SDK dispatch goroutine (applyConfig, from OnConfigure and
 // OnConfigApply, and OnAllPluginsReady) and the address worker (followAddress,
-// dynamic_wan.go). Each holds applyMu for its whole step, so the members need no lock of
-// their own. The peers map is the exception, and it is guarded by peersMu because the
-// shared dispatch goroutine reads it too.
+// dynamic_wan.go, and retryRefusedFinalEntries, final_entry_retry.go). Each holds applyMu
+// for its whole step, so the members need no lock of their own. The peers map is the
+// exception, and it is guarded by peersMu because the shared dispatch goroutine reads it
+// too.
 //
 // peers is the SAME map object as activePeersMap, which operator `clear` relies on:
 // TerminateAllSAs deletes from that map and calls reEstablishFn, and the reconcile then
@@ -90,7 +92,8 @@ type ikeEngineState struct {
 	log         *slog.Logger
 
 	// applyMu serializes every writer of this state: an apply, a live backend
-	// switch, the deferred startup reconcile, and the address worker's re-plan.
+	// switch, the deferred startup reconcile, the address worker's re-plan and its timed
+	// retry of a refused final entry.
 	applyMu sync.Mutex
 
 	// loadedBackend records the dataplane backend name currently owned by
@@ -150,8 +153,11 @@ type ikeEngineState struct {
 	// spdRefused is each operator SPD entry of the running configuration that the
 	// dataplane refused at the start, by entry name, with the refusal; nil when there is
 	// none (installSPDPoliciesAtStart). A refused reload never adds one, because it is
-	// refused whole, and an accepted reload clears it. The ipsec-spd-install doctor
-	// check reads it under applyMu (doctor_spd_install.go).
+	// refused whole, and an accepted reload clears it. A retry that puts an entry in takes
+	// it out, and one that is refused again keeps the latest refusal
+	// (retryRefusedSPDPolicies). The ipsec-spd-install doctor check reads it under applyMu
+	// (doctor_spd_install.go), and the address worker keeps its final entry timer armed
+	// while it holds an entry (finalEntryRetryDue).
 	spdRefused map[string]*opererr.Error
 
 	// spdDiverged is each selector at which the dataplane disagrees with the running
@@ -168,28 +174,41 @@ type ikeEngineState struct {
 	policyInterfaceRefused     *opererr.Error
 	policyInterfaceRefusalCode string
 
-	// unmatchedRefused is the catch-all the start could not install whole
-	// (installUnmatchedAtStart, unmatchedStartRefusal); nil when the running catch-all is
-	// in force. A reload whose catch-all goes in clears it, and a refused reload leaves it
-	// as it was. The ipsec-spd-install doctor check reads it under applyMu
-	// (doctor_spd_install.go).
+	// unmatchedRefused is why the catch-all is not in force: the start, or a retry since,
+	// could not install it whole (unmatchedStartRefusal), or the timed retry holds it back
+	// (unmatchedHeldRefusal); nil when the running catch-all is in force. A retry or a
+	// reload whose catch-all goes in clears it, and a refused reload leaves it as it was.
+	// It is also the refusal last logged (recordUnmatchedRefusal). The ipsec-spd-install
+	// doctor check reads it under applyMu (doctor_spd_install.go), and the address worker
+	// keeps its final entry timer armed while it is set (finalEntryRetryDue).
 	unmatchedRefused *opererr.Error
 
 	// unmatchedAction records the last catch-all action passed to assertUnmatched so
 	// releaseSPD and empty-config teardown remove the exact disposition installed.
 	unmatchedAction dataplane.SPAction
 
-	// interfaceCatchAllRefused is each bound XFRM interface whose SPD catch-all the start
-	// could not install, by interface name; nil or empty when there is none
-	// (recordInterfaceCatchAllAtStart). A later install pass that puts that catch-all in,
-	// or finds no peer binding the interface, removes it (placeXFRMInterfaceEntries). The
-	// ipsec-spd-install doctor check reads it under applyMu.
+	// interfaceCatchAllRefused is each bound XFRM interface whose SPD catch-all the start, a
+	// timed retry or an address event could not install, by interface name, with the refusal
+	// last logged; nil or empty when there is none (recordInterfaceCatchAllRefusals). An
+	// interface leaves it when an install pass puts its whole catch-all in
+	// (placeXFRMInterfaceFinalEntries), or when an adopted configuration no longer binds it
+	// (forgetUnboundXFRMInterfaces). The ipsec-spd-install doctor check reads it under
+	// applyMu, and the address worker keeps its final entry timer armed while it holds an
+	// interface (finalEntryRetryDue).
 	interfaceCatchAllRefused map[string]*opererr.Error
 
+	// interfaceReadFailed is the cause of the last failed read of each bound XFRM interface,
+	// by interface name, so one cause makes one Warn line (readBoundXFRMInterface). A read
+	// that answers clears it, and so does the end of an apply, refused or accepted, that
+	// leaves the running configuration not binding the interface
+	// (forgetUnboundReadFailures). Guarded by applyMu.
+	interfaceReadFailed map[string]string
+
 	// interfaceExemptionRefused is each bound XFRM interface with an if_id 0 exemption the
-	// backend refused on the last install pass, start, reload or address event alike, by
-	// interface name, with the first refusal (placeXFRMInterfaceEntries). Each pass
-	// replaces it, since each pass retries every exemption it does not hold. The
+	// backend refused on the last full install pass, start, reload or address event alike,
+	// by interface name, with the first refusal (placeXFRMInterfaceEntries). Each full pass
+	// replaces it, since each one retries every exemption it does not hold. A timed retry
+	// that installs no interface catch-all leaves it (retryInterfaceFinalEntries). The
 	// ipsec-spd-install doctor check reads it under applyMu.
 	interfaceExemptionRefused map[string]*opererr.Error
 
@@ -207,8 +226,8 @@ type ikeEngineState struct {
 	// policy it never managed.
 	spdApplied bool
 
-	// discardInForce is true once an apply installed a DISCARD catch-all, and false
-	// after one installed a BYPASS. The commit check reads it on the SDK's verify path
+	// discardInForce is true once an apply or a retry installed a DISCARD catch-all, and
+	// false after one installed a BYPASS. The commit check reads it on the SDK's verify path
 	// (refuseImplicitDiscard, unmatched.go), so it is atomic.
 	discardInForce atomic.Bool
 
@@ -455,6 +474,7 @@ func (s *ikeEngineState) teardownForBackendSwitchLocked() {
 	s.unmatchedRefused = nil
 	s.unmatchedAction = 0
 	s.interfaceCatchAllRefused = nil
+	s.interfaceReadFailed = nil
 	s.interfaceExemptionRefused = nil
 	s.xfrmEntries = nil
 	s.discardInForce.Store(false)
@@ -484,7 +504,15 @@ func (s *ikeEngineState) restoreBackendLocked(prevBackend string, prevCfg *ipsec
 	return nil
 }
 
-func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPhase) error {
+func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPhase) (refusal error) {
+	// A refused apply may have read an interface only cfg binds (planXFRMInterfaceEntries).
+	// Its failed read is forgotten with cfg, so the next commit that binds the interface
+	// warns again.
+	defer func() {
+		if refusal != nil {
+			s.forgetUnboundReadFailures(s.applied)
+		}
+	}()
 
 	// The interface lookup and the refusal it can raise run FIRST, before anything
 	// about the running engine changes. A refused reload rolls the transaction back,
@@ -551,8 +579,8 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// installing them second would leave a window in which the lower-ranked entry is
 	// the only match (reconcileSPDPolicies, spd_policy.go).
 	//
-	// The catch-all goes in first, ahead of the operator's entries and the cookie
-	// threshold, and on the first apply it is the first step that can refuse the
+	// On the first apply the catch-all goes in first, ahead of the operator's entries and
+	// the cookie threshold, and it is the first step that can refuse the
 	// configuration after the interface check above. A catch-all that
 	// could not be installed, DISCARD or BYPASS, leaves an inbound packet meeting no
 	// SPD-I entry at all, so a reload fails and the configuration is not reported
@@ -560,8 +588,10 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// every catch-all entry the dataplane accepts, logs the rest at Error, records them
 	// for `ze doctor` and goes on, with no discard in force (assertUnmatched; owner
 	// decision 2026-11-20, 5c). Only a missing dataplane still refuses the start, since
-	// nothing can be installed. Running it before the operator's entries
-	// and the cookie threshold means a refusal leaves those unchanged. The entries a
+	// nothing can be installed. A refusal on the first apply therefore leaves the
+	// operator's entries and the cookie threshold unchanged. On a reload the operator's
+	// entries were reconciled before it (below), so a refusal leaves the cookie threshold
+	// and the peers unchanged, and not those entries. The entries a
 	// partial install did place carry the configured disposition: under DISCARD they
 	// drop what they match, under BYPASS they pass it in the clear, which is what the
 	// packet would meet with no entry at all, so neither opens anything the refused apply
@@ -729,6 +759,7 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// when the address moves (followAddress, dynamic_wan.go).
 	plan := planPeers(cfg, ifIP)
 	s.applied = cfg
+	s.forgetUnboundXFRMInterfaces(cfg)
 	s.ifAddr = ifIP
 	// The interface check above already logged an absent interface.
 	s.ifMissing = interfaceAbsent(ifErr)
@@ -831,8 +862,8 @@ func (s *ikeEngineState) applyPolicyInterface(dp dataplane.Dataplane, dpName str
 }
 
 // retryPolicyInterface retries a WAN SPD bind (or refreshes WAN IKE bypass
-// entries after an address change) from the dynamic WAN worker. Logs only when
-// the refusal changes so unrelated interface events stay quiet.
+// entries after an address change) from the dynamic WAN worker. Logs a refused bind or
+// catch-all only when the refusal changes, so unrelated interface events stay quiet.
 // The caller holds applyMu.
 func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName string) {
 	if dp == nil {
@@ -875,6 +906,12 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 	}
 }
 
+// retryRefusedSPDPolicies tries once more each operator entry of the running configuration
+// recorded as refused, under the start's rules (installEachSPDPolicy). An entry that goes in
+// leaves the record with one Info line that names it. One that is refused again stays, and is
+// logged only when its cause changed. The timed pass calls it only while the node-wide final
+// entry is in (retryRefusedFinalEntries), and retryPolicyInterface calls it after it tried
+// that entry, whatever the answer. The caller holds applyMu.
 func (s *ikeEngineState) retryRefusedSPDPolicies(dp dataplane.Dataplane) {
 	if s.applied == nil {
 		return
@@ -891,7 +928,12 @@ func (s *ikeEngineState) retryRefusedSPDPolicies(dp dataplane.Dataplane) {
 	if len(pending) == 0 {
 		return
 	}
-	installed, refused, outcome := installSPDPoliciesAtStart(s.spdForward.pin(dp), pending, s.log)
+	held := spdInstallRecord{installed: s.installedSPD, refused: s.spdRefused, diverged: s.spdDiverged}
+	installed, refused, outcome := installEachSPDPolicy(s.spdForward.pin(dp), pending, held, s.log)
+	for _, name := range spdInstallOrder(installed) {
+		s.log.Info("ike: operator SPD policy "+name+" is now installed, `vpn ipsec policy "+name+"` is in force",
+			"policy", name, "action", spdActionName(installed[name].Action))
+	}
 	if s.installedSPD == nil {
 		s.installedSPD = make(map[string]ipsec.SPDPolicy, len(installed))
 	}
@@ -926,17 +968,20 @@ func policyInterfaceRefusal(ifaceName string, err error) (*opererr.Error, string
 	), code
 }
 
-// assertUnmatched installs the SPD catch-all `unmatched` names, on every apply, and
-// answers whether the whole catch-all is in force. The caller holds applyMu.
+// assertUnmatched installs the SPD catch-all `unmatched` names, on every apply and on every
+// retry of a refused one, and answers whether the whole catch-all is in force. The caller
+// holds applyMu.
 //
 // RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that matches
 // anything that is otherwise unmatched, and discards it."
 //
 // A reload answers a refusal as its error, so the apply is refused (installUnmatched).
 // The start answers none but a missing dataplane (installUnmatchedAtStart): it installs
-// every entry the dataplane accepts, logs the refusal at Error, records it for the
-// ipsec-spd-install doctor check and lets the apply go on (owner decision 2026-11-20,
-// 5c). The access-security door trap "A refusal added for reload also ran at startup"
+// every entry the dataplane accepts, records the refusal for the ipsec-spd-install doctor
+// check, logs it at Error when it is new or changed (recordUnmatchedRefusal) and lets the
+// apply go on (owner decision 2026-11-20, 5c). A retry (retryRefusedFinalEntries,
+// retryPolicyInterface) passes the start phase, so it keeps these rules.
+// The access-security door trap "A refusal added for reload also ran at startup"
 // is why the two deliveries take different functions here.
 func (s *ikeEngineState) assertUnmatched(dp dataplane.Dataplane, action dataplane.SPAction, phase applyPhase) (bool, error) {
 	if phase == applyReload {
@@ -957,11 +1002,26 @@ func (s *ikeEngineState) assertUnmatched(dp dataplane.Dataplane, action dataplan
 		return false, err
 	}
 	s.unmatchedAction = action
-	refusal := unmatchedStartRefusal(action, err)
+	if dp.RequiresPolicyInterface() {
+		// No timer runs on this backend (finalEntryRetryDue), so the text promises none.
+		s.recordUnmatchedRefusal(unmatchedBoundInterfaceRefusal(action, err))
+		return false, nil
+	}
+	s.recordUnmatchedRefusal(unmatchedStartRefusal(action, err))
+	return false, nil
+}
+
+// recordUnmatchedRefusal records why the node-wide final entry is not in force and logs it
+// at Error when it differs from the refusal already recorded. A retry meets the same
+// refusal every finalEntryRetry, and one cause is worth one line. The caller holds applyMu.
+func (s *ikeEngineState) recordUnmatchedRefusal(refusal *opererr.Error) {
+	changed := s.unmatchedRefused == nil || s.unmatchedRefused.Error() != refusal.Error()
+	s.unmatchedRefused = refusal
+	if !changed {
+		return
+	}
 	s.log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),
 		refusal.LogAttrs(slog.String("code", codeDoctorIPsecSPDCatchAllMissing))...)
-	s.unmatchedRefused = refusal
-	return false, nil
 }
 
 func (s *ikeEngineState) catchAllActionForRemoval() dataplane.SPAction {

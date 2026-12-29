@@ -2,11 +2,13 @@
 // Related: unmatched.go -- the catch-all these entries are ranked above
 // Related: established.go -- resolveIfID, the if_id a bound peer's Child SA policies carry
 // Related: dynamic_wan.go -- the address worker that re-reads the interfaces
+// Related: final_entry_retry.go -- the timed retry of a refused interface catch-all
 // RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the SPD selection function of a multi-SPD implementation
 
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -68,7 +70,8 @@ type xfrmInterfaceEntry struct {
 }
 
 // xfrmInterfaceRoleOrder is the order the roles of a bound interface's entries are
-// installed in; removal runs it backwards. The interface's own catch-all goes in
+// installed in (placeXFRMInterfaceEntries, one step for each role); removal runs it
+// backwards (pruneXFRMInterfaceEntries). The interface's own catch-all goes in
 // first, so its SPD has its final entry before the if_id 0 exemption hands any packet
 // on to it, and it comes out last, after the exemption stopped handing packets over.
 var xfrmInterfaceRoleOrder = [...]dataplane.PolicyRole{
@@ -242,11 +245,90 @@ func readXFRMInterface(name string) (xfrmInterfaceFacts, error) {
 type xfrmInterfacePlan struct {
 	entries map[spdSelector]*xfrmInterfaceEntry
 	guards  map[string]sourceGuardSpec
+	// read names each interface whose entries here come from a read. The entries of any
+	// other are those Ze already held, so they do not tell whether its final entry is
+	// whole, and its refusal stays recorded (placeXFRMInterfaceFinalEntries).
+	read map[string]bool
+}
+
+func newXFRMInterfacePlan() xfrmInterfacePlan {
+	return xfrmInterfacePlan{
+		entries: make(map[spdSelector]*xfrmInterfaceEntry),
+		guards:  make(map[string]sourceGuardSpec),
+		read:    make(map[string]bool),
+	}
+}
+
+// addFinalEntries adds the final entry of the SPD of the interface name, as facts reads it.
+func (p xfrmInterfacePlan) addFinalEntries(name string, facts xfrmInterfaceFacts) {
+	p.read[name] = true
+	// RFC 4301 Section 4.4.1, Section 5.2: the interface SPD's final entry.
+	catchAll := interfaceSPDCatchAll(facts.ifID)
+	for i := range catchAll {
+		entry := &catchAll[i]
+		// The catch-all names its SPD, and every other entry at this if_id (the
+		// Child SA policies) is named from it when the dataplane is read.
+		entry.SPD = name
+		p.entries[selectorOf(entry)] = &xfrmInterfaceEntry{iface: name, role: dataplane.PolicyRoleInterfaceCatchAll, params: *entry}
+	}
+}
+
+// withRole answers the entries of role in one fixed order: by interface, then direction,
+// then address. An install pass keeps the first refusal of each interface, so in map
+// order two entries refused for two causes would read as a changed cause on some passes.
+func (p xfrmInterfacePlan) withRole(role dataplane.PolicyRole) []*xfrmInterfaceEntry {
+	out := make([]*xfrmInterfaceEntry, 0, len(p.entries))
+	for _, entry := range p.entries {
+		if entry.role == role {
+			out = append(out, entry)
+		}
+	}
+	slices.SortFunc(out, func(a, b *xfrmInterfaceEntry) int {
+		return cmp.Or(
+			cmp.Compare(a.iface, b.iface),
+			cmp.Compare(a.params.Dir, b.params.Dir),
+			cmp.Compare(a.params.Src.String(), b.params.Src.String()),
+			cmp.Compare(a.params.Dst.String(), b.params.Dst.String()),
+		)
+	})
+	return out
+}
+
+// readBoundXFRMInterface reads one bound interface for a plan. It answers false when the
+// read failed, or answered an if_id of 0, because an entry built for that would sit in the
+// node-wide SPD.
+//
+// A failure is logged at Warn when it is new or its cause changed, and not on every pass:
+// the timed retry reads a recorded interface every finalEntryRetry (interfaceReadFailed).
+// The caller holds applyMu.
+func (s *ikeEngineState) readBoundXFRMInterface(name string) (xfrmInterfaceFacts, bool) {
+	facts, err := readXFRMInterfaceFn(name)
+	if err == nil && facts.ifID == 0 {
+		err = errors.New("the interface reports if_id 0, which is the node-wide SPD")
+	}
+	if err == nil {
+		delete(s.interfaceReadFailed, name)
+		return facts, true
+	}
+	cause := err.Error()
+	last, failedBefore := s.interfaceReadFailed[name]
+	if !failedBefore || last != cause {
+		s.log.Warn("ike: cannot read a bound XFRM interface, keeping its SPD entries as they were; "+
+			"until it reads, a new interface SPD has no final entry, and under `unmatched discard` traffic routed into it may meet the DISCARD catch-all; "+
+			"fix: make sure the interface `vti bind` names exists and is an XFRM interface (`show interface "+name+"`)",
+			"interface", name, "error", err, "code", codeDoctorIPsecSPDCatchAllMissing)
+	}
+	if s.interfaceReadFailed == nil {
+		s.interfaceReadFailed = make(map[string]string)
+	}
+	s.interfaceReadFailed[name] = cause
+	return xfrmInterfaceFacts{}, false
 }
 
 // planXFRMInterfaceEntries answers the SPD entries the bound XFRM interfaces of cfg
-// need now, and their guards. Every bound interface gets its own SPD's catch-all (interfaceSPDCatchAll),
-// whatever `unmatched` says. Only while the if_id 0 catch-all discards does it also get
+// need now, and their guards. Every bound interface gets its own SPD's catch-all
+// (interfaceSPDCatchAll), whatever `unmatched` says. Only while the if_id 0 catch-all
+// discards does it also get
 // the if_id 0 exemptions (xfrmInterfaceExemptions): under a bypass catch-all the
 // traffic reaches the interface without them.
 //
@@ -255,23 +337,16 @@ type xfrmInterfacePlan struct {
 // Removing them for a transient lookup fault would drop the tunnel's traffic, which is
 // what followAddress refuses for the IKE address too. An interface that does not exist
 // yet is the same failure; the address worker reads it again when its addresses or its
-// link appear. A read answering an if_id of 0 is refused like a failed read, because an
-// entry built for it would sit in the node-wide SPD. A failed read keeps the interface's
-// guard as held too, while the catch-all discards. The caller holds applyMu.
+// link appear, and the timed retry reads it again while its final entry is recorded as
+// refused (retryInterfaceFinalEntries). A failed read keeps the interface's guard as held
+// too, while the catch-all discards. The caller holds applyMu.
 func (s *ikeEngineState) planXFRMInterfaceEntries(cfg *ipsec.IPsecConfig) xfrmInterfacePlan {
-	next := make(map[spdSelector]*xfrmInterfaceEntry)
-	plan := xfrmInterfacePlan{entries: next, guards: make(map[string]sourceGuardSpec)}
+	plan := newXFRMInterfacePlan()
+	next := plan.entries
 	discards := cfg.Unmatched == dataplane.SPActionDiscard
 	for _, name := range boundXFRMInterfaces(cfg) {
-		facts, err := readXFRMInterfaceFn(name)
-		if err == nil && facts.ifID == 0 {
-			err = errors.New("the interface reports if_id 0, which is the node-wide SPD")
-		}
-		if err != nil {
-			s.log.Warn("ike: cannot read a bound XFRM interface, keeping its SPD entries as they were; "+
-				"until it reads, a new interface SPD has no final entry, and under `unmatched discard` traffic routed into it may meet the DISCARD catch-all; "+
-				"fix: make sure the interface `vti bind` names exists and is an XFRM interface (`show interface "+name+"`)",
-				"interface", name, "error", err)
+		facts, read := s.readBoundXFRMInterface(name)
+		if !read {
 			for sel, held := range s.xfrmEntries {
 				if held.iface != name {
 					continue
@@ -286,15 +361,7 @@ func (s *ikeEngineState) planXFRMInterfaceEntries(cfg *ipsec.IPsecConfig) xfrmIn
 			}
 			continue
 		}
-		// RFC 4301 Section 4.4.1, Section 5.2: the interface SPD's final entry.
-		catchAll := interfaceSPDCatchAll(facts.ifID)
-		for i := range catchAll {
-			p := &catchAll[i]
-			// The catch-all names its SPD, and every other entry at this if_id (the
-			// Child SA policies) is named from it when the dataplane is read.
-			p.SPD = name
-			next[selectorOf(p)] = &xfrmInterfaceEntry{iface: name, role: dataplane.PolicyRoleInterfaceCatchAll, params: *p}
-		}
+		plan.addFinalEntries(name, facts)
 		if !discards {
 			continue
 		}
@@ -326,9 +393,10 @@ func exemptionSource(p *dataplane.SPParams) (netip.Addr, bool) {
 
 // installXFRMInterfaceEntries installs every entry of next the engine does not hold
 // yet, role by role in xfrmInterfaceRoleOrder, and records each one the backend took.
-// One that failed is left out of the record, so the next apply or address event tries
-// it again. A failed exemption is logged at error level because it fails closed: the
-// bound tunnel's traffic meets the DISCARD catch-all.
+// One that failed is left out of xfrmEntries, so the next apply or address event tries
+// it again, and the timed retry does too for an interface recorded as refused
+// (retryInterfaceFinalEntries). A failed exemption is logged at error level because it
+// fails closed: the bound tunnel's traffic meets the DISCARD catch-all.
 //
 // A failed interface catch-all is an error the caller returns, as installUnmatched's is
 // for the node-wide SPD: the interface's SPD then has no final entry. The kernel drops
@@ -352,18 +420,18 @@ func exemptionSource(p *dataplane.SPParams) (netip.Addr, bool) {
 // instant holds a source BYPASS without its guard (source_guard.go). The caller holds
 // applyMu.
 //
-// This is the form a reload and the address worker use. The daemon's start calls
-// placeXFRMInterfaceEntries itself and reports a refused interface catch-all instead of
-// returning it (owner decision 2026-11-20, 5c; recordInterfaceCatchAllAtStart).
+// This is the form a reload uses. The daemon's start and the address worker have no commit
+// to refuse: each calls placeXFRMInterfaceEntries itself and records a refused interface
+// catch-all instead of returning it (owner decision 2026-11-20, 5c;
+// recordInterfaceCatchAllAtStart, followXFRMInterfaces).
 func (s *ikeEngineState) installXFRMInterfaceEntries(dp dataplane.Dataplane, plan xfrmInterfacePlan) error {
 	return interfaceCatchAllRefused(s.placeXFRMInterfaceEntries(dp, plan))
 }
 
-// placeXFRMInterfaceEntries is the install pass of installXFRMInterfaceEntries. It
-// answers each interface whose SPD catch-all the backend refused in this pass, with the
-// backend's answer; nil or empty when there is none. An interface the start recorded
-// (interfaceCatchAllRefused) that this pass did not refuse again leaves the record: its
-// catch-all is in, or no peer binds it any more. The caller holds applyMu.
+// placeXFRMInterfaceEntries is the install pass of installXFRMInterfaceEntries: the final
+// entries, then the guards, then the exemptions. It answers each interface whose SPD
+// catch-all the backend refused in this pass, with the backend's answer; nil or empty when
+// there is none. The caller holds applyMu.
 func (s *ikeEngineState) placeXFRMInterfaceEntries(dp dataplane.Dataplane, plan xfrmInterfacePlan) map[string]error {
 	if dp == nil {
 		// refuse-by-default: guards installUnmatched -- every apply refuses a missing dataplane there
@@ -376,80 +444,158 @@ func (s *ikeEngineState) placeXFRMInterfaceEntries(dp dataplane.Dataplane, plan 
 		s.interfaceExemptionRefused = nil
 		return nil
 	}
-	next := plan.entries
-	if s.xfrmEntries == nil {
-		s.xfrmEntries = make(map[spdSelector]*xfrmInterfaceEntry)
-	}
-	noIfIDSPD := catchAllUnsupported(dp)
-	// noFinalEntry names each interface whose catch-all the backend refused in this pass.
-	noFinalEntry := make(map[string]error)
+	noFinalEntry := s.placeXFRMInterfaceFinalEntries(dp, plan)
+	guarded := guards.install(plan.guards, s.log)
 	// noExemption names each interface with an exemption the backend refused in this
 	// pass, with the first refusal.
 	noExemption := make(map[string]*opererr.Error)
-	for _, role := range xfrmInterfaceRoleOrder {
-		if role == dataplane.PolicyRoleInterfaceCatchAll && noIfIDSPD != nil {
-			s.warnNoInterfaceCatchAll(next, noIfIDSPD)
+	for _, entry := range plan.withRole(dataplane.PolicyRoleInterfaceExemption) {
+		sel := selectorOf(&entry.params)
+		if _, held := s.xfrmEntries[sel]; held {
 			continue
 		}
-		var guarded map[netip.Addr]bool
-		if role == dataplane.PolicyRoleInterfaceExemption {
-			guarded = guards.install(plan.guards, s.log)
+		if source, isSource := exemptionSource(&entry.params); isSource && !guarded[source] {
+			continue
 		}
-		for sel, entry := range next {
-			if entry.role != role {
-				continue
-			}
-			if interfaceForwardDefault(dp, entry) {
-				continue
-			}
-			if _, held := s.xfrmEntries[sel]; held {
-				continue
-			}
-			if source, isSource := exemptionSource(&entry.params); isSource && role == dataplane.PolicyRoleInterfaceExemption && !guarded[source] {
-				continue
-			}
-			if role == dataplane.PolicyRoleInterfaceExemption {
-				// The catch-all role ran first, so noFinalEntry is complete for this pass.
-				if _, refused := noFinalEntry[entry.iface]; refused {
-					continue
-				}
-			}
-			err := dp.InstallPolicy(entry.params)
-			if err == nil {
-				s.xfrmEntries[sel] = entry
-				continue
-			}
-			if role == dataplane.PolicyRoleInterfaceCatchAll {
-				// Answered, not reported here: each caller reports the interface once, the
-				// reload as its refusal (interfaceCatchAllRefused), the start at Error
-				// (recordInterfaceCatchAllAtStart) and the address worker at Error
-				// (followAddress). This line keeps the direction for a debug log.
-				s.log.Debug("ike: the backend refused an SPD catch-all entry of a bound XFRM interface",
-					"interface", entry.iface, "dir", entry.params.Dir, "error", err)
-				noFinalEntry[entry.iface] = err
-				continue
-			}
-			s.log.Error("ike: could not install an SPD exemption of a bound XFRM interface: "+xfrmRequest.cause(err)+
-				". Under `unmatched discard` the traffic routed into that interface is dropped at the node-wide catch-all. "+
-				"The next commit or address change retries it. To fix it: "+xfrmRequest.fix(err, ""),
-				"interface", entry.iface, "dir", entry.params.Dir, "error", err,
-				"code", codeDoctorIPsecSPDExemptionMissing)
-			if _, seen := noExemption[entry.iface]; !seen {
-				noExemption[entry.iface] = interfaceExemptionRefusal(entry, err)
-			}
+		if _, refused := noFinalEntry[entry.iface]; refused {
+			continue
+		}
+		err := dp.InstallPolicy(entry.params)
+		if err == nil {
+			s.xfrmEntries[sel] = entry
+			continue
+		}
+		s.log.Error("ike: could not install an SPD exemption of a bound XFRM interface: "+xfrmRequest.cause(err)+
+			". Under `unmatched discard` the traffic routed into that interface is dropped at the node-wide catch-all. "+
+			"The next commit or address change retries it. To fix it: "+xfrmRequest.fix(err, ""),
+			"interface", entry.iface, "dir", entry.params.Dir, "error", err,
+			"code", codeDoctorIPsecSPDExemptionMissing)
+		if _, seen := noExemption[entry.iface]; !seen {
+			noExemption[entry.iface] = interfaceExemptionRefusal(entry, err)
 		}
 	}
-	for name := range s.interfaceCatchAllRefused {
-		if _, still := noFinalEntry[name]; !still {
-			delete(s.interfaceCatchAllRefused, name)
-		}
-	}
-	// Every pass retries each exemption it does not hold, so this pass's refusals are the
+	// Every full pass retries each exemption it does not hold, so this pass's refusals are the
 	// whole record: an exemption that went in, or that no plan names any more, is gone
 	// from it. One skipped because its interface has no final entry is reported by that
 	// interface's catch-all finding instead.
 	s.interfaceExemptionRefused = noExemption
 	return noFinalEntry
+}
+
+// placeXFRMInterfaceFinalEntries installs the final entries of plan the engine does not
+// hold yet, and touches no guard, no exemption and no record of either. It answers each
+// interface with an entry the backend refused in this pass, and the first refusal in the
+// order of withRole. The caller holds applyMu, and dp keeps one SPD for each if_id
+// (RequiresPolicyInterface answers false).
+//
+// An interface recorded as refused (interfaceCatchAllRefused) leaves the record only here,
+// once its whole final entry is in, or when an adopted configuration no longer binds it
+// (forgetUnboundXFRMInterfaces). So an interface the plan could not read stays recorded,
+// and so does one that only a refused commit unbinds.
+func (s *ikeEngineState) placeXFRMInterfaceFinalEntries(dp dataplane.Dataplane, plan xfrmInterfacePlan) map[string]error {
+	if s.xfrmEntries == nil {
+		s.xfrmEntries = make(map[spdSelector]*xfrmInterfaceEntry)
+	}
+	noFinalEntry := make(map[string]error)
+	if noIfIDSPD := catchAllUnsupported(dp); noIfIDSPD != nil {
+		s.warnNoInterfaceCatchAll(plan.entries, noIfIDSPD)
+		return noFinalEntry
+	}
+	for _, entry := range plan.withRole(dataplane.PolicyRoleInterfaceCatchAll) {
+		if interfaceForwardDefault(dp, entry) {
+			continue
+		}
+		sel := selectorOf(&entry.params)
+		if _, held := s.xfrmEntries[sel]; held {
+			continue
+		}
+		err := dp.InstallPolicy(entry.params)
+		if err == nil {
+			s.xfrmEntries[sel] = entry
+			continue
+		}
+		// Answered, not reported here: each caller reports the interface once, the reload
+		// as its refusal (interfaceCatchAllRefused), the start and the address worker at
+		// Error (recordInterfaceCatchAllRefusals). This line keeps the direction for a
+		// debug log.
+		s.log.Debug("ike: the backend refused an SPD catch-all entry of a bound XFRM interface",
+			"interface", entry.iface, "dir", entry.params.Dir, "error", err)
+		if _, seen := noFinalEntry[entry.iface]; seen {
+			continue
+		}
+		noFinalEntry[entry.iface] = err
+	}
+	for name := range s.interfaceCatchAllRefused {
+		if !plan.read[name] {
+			continue
+		}
+		if _, refused := noFinalEntry[name]; refused {
+			continue
+		}
+		delete(s.interfaceCatchAllRefused, name)
+	}
+	return noFinalEntry
+}
+
+// forgetUnboundXFRMInterfaces drops what the engine records about each interface cfg does
+// not bind: its refused final entry and its last failed read. Its SPD is no longer Ze's.
+// It MUST be called only once cfg is adopted, because a commit refused later in its apply
+// leaves the running configuration, which may still bind the interface. The caller holds
+// applyMu.
+func (s *ikeEngineState) forgetUnboundXFRMInterfaces(cfg *ipsec.IPsecConfig) {
+	bound := boundXFRMInterfaces(cfg)
+	maps.DeleteFunc(s.interfaceCatchAllRefused, func(name string, _ *opererr.Error) bool {
+		return !slices.Contains(bound, name)
+	})
+	s.forgetUnboundReadFailures(cfg)
+}
+
+// forgetUnboundReadFailures drops the last failed read of each interface running does not
+// bind, so a later configuration that binds it again warns again. running is the
+// configuration in force once an apply ended, and nil when there is none, which binds
+// nothing. The caller holds applyMu.
+func (s *ikeEngineState) forgetUnboundReadFailures(running *ipsec.IPsecConfig) {
+	var bound []string
+	if running != nil {
+		bound = boundXFRMInterfaces(running)
+	}
+	maps.DeleteFunc(s.interfaceReadFailed, func(name, _ string) bool {
+		return !slices.Contains(bound, name)
+	})
+}
+
+// followXFRMInterfaces is the full pass the address worker makes over the bound XFRM
+// interfaces of the running configuration, after an address event and after a timed retry
+// put an interface's final entry in: it installs what they need now and removes what they
+// no longer need.
+//
+// There is no commit to refuse, so a refused final entry is recorded for the
+// ipsec-spd-install doctor check and the timed retry, as the start does. An interface whose
+// final entry went in leaves the record with one Info line, and this same pass placed its
+// guard and exemptions after that entry. The caller holds applyMu, after the first apply.
+func (s *ikeEngineState) followXFRMInterfaces(dp dataplane.Dataplane) {
+	recorded := slices.Sorted(maps.Keys(s.interfaceCatchAllRefused))
+	plan := s.planXFRMInterfaceEntries(s.applied)
+	noFinalEntry := s.placeXFRMInterfaceEntries(dp, plan)
+	s.recordInterfaceCatchAllRefusals(noFinalEntry, interfaceCatchAllLaterRefusal)
+	s.logInterfacesRecovered(recorded)
+	s.pruneXFRMInterfaceEntries(dp, plan)
+}
+
+// logInterfacesRecovered writes one Info line for each interface of recorded, the record
+// before an install pass, that the pass took out of it, and reports whether there was one.
+// The caller holds applyMu.
+func (s *ikeEngineState) logInterfacesRecovered(recorded []string) bool {
+	recovered := false
+	for _, name := range recorded {
+		if _, still := s.interfaceCatchAllRefused[name]; still {
+			continue
+		}
+		recovered = true
+		s.log.Info("ike: the SPD catch-all of XFRM interface "+name+" is now installed, the default discard of that interface is in force",
+			"interface", name)
+	}
+	return recovered
 }
 
 // interfaceExemptionRefusal is the operator error for an if_id 0 exemption of a bound
@@ -474,8 +620,23 @@ func interfaceExemptionRefusal(entry *xfrmInterfaceEntry, cause error) *opererr.
 // the start-up rule of decision 3 (a)). The pass has already installed every other
 // entry it could and no exemption of a refused interface. The caller holds applyMu.
 func (s *ikeEngineState) recordInterfaceCatchAllAtStart(noFinalEntry map[string]error) {
+	s.recordInterfaceCatchAllRefusals(noFinalEntry, interfaceCatchAllStartRefusal)
+}
+
+// recordInterfaceCatchAllRefusals records each interface of noFinalEntry as refused, in name
+// order, and logs it at Error with the text refusalOf builds. A pass that meets the cause
+// already recorded changes nothing and logs nothing, because the timed retry meets it every
+// finalEntryRetry. The causes are compared and not the texts, because the start and a later
+// pass word one cause differently. The caller holds applyMu.
+func (s *ikeEngineState) recordInterfaceCatchAllRefusals(noFinalEntry map[string]error, refusalOf func(name string, cause error) *opererr.Error) {
 	for _, name := range slices.Sorted(maps.Keys(noFinalEntry)) {
-		refusal := interfaceCatchAllStartRefusal(name, noFinalEntry[name])
+		cause := noFinalEntry[name]
+		if held, recorded := s.interfaceCatchAllRefused[name]; recorded {
+			if held.Unwrap().Error() == cause.Error() {
+				continue
+			}
+		}
+		refusal := refusalOf(name, cause)
 		s.log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),
 			refusal.LogAttrs(slog.String("code", codeDoctorIPsecSPDCatchAllMissing))...)
 		if s.interfaceCatchAllRefused == nil {
@@ -487,17 +648,32 @@ func (s *ikeEngineState) recordInterfaceCatchAllAtStart(noFinalEntry map[string]
 
 // interfaceCatchAllStartRefusal is the operator error for one XFRM interface whose SPD
 // catch-all, always a discard (interfaceSPDCatchAll), the start could not install. The
-// fix is chosen by the dataplane's answer and ends in a restart, for the reason
+// text says that Ze tries again by itself (retryRefusedFinalEntries). No backend that binds
+// its SPD to one interface reaches it, because placeXFRMInterfaceEntries installs nothing
+// there. The fix is chosen by the dataplane's answer and ends in a restart, for the reason
 // unmatchedStartRefusal gives.
 func interfaceCatchAllStartRefusal(name string, cause error) *opererr.Error {
+	return interfaceCatchAllNotInForce(name, cause, " when the daemon started",
+		"A start never refuses the IPsec block, so Ze installed the rest of the configuration and no entry hands traffic on to that interface")
+}
+
+// interfaceCatchAllLaterRefusal is interfaceCatchAllStartRefusal for a refusal the address
+// worker meets, on an address event or a timed retry.
+func interfaceCatchAllLaterRefusal(name string, cause error) *opererr.Error {
+	return interfaceCatchAllNotInForce(name, cause, "",
+		"The rest of the configuration stays in force, and until the catch-all is in Ze installs no new entry that hands traffic on to that interface")
+}
+
+// interfaceCatchAllNotInForce builds both refusals above. when ends the problem, and
+// remainder says what stays in force without the entry.
+func interfaceCatchAllNotInForce(name string, cause error, when, remainder string) *opererr.Error {
 	return opererr.Wrap(cause,
-		"The default discard of XFRM interface "+name+" is NOT in force: Ze could not install that interface's SPD catch-all when the daemon started",
+		"The default discard of XFRM interface "+name+" is NOT in force: Ze could not install that interface's SPD catch-all"+when,
 		"Traffic that no entry of that interface's SPD matches meets no final entry, and the kernel accepts some of it "+
 			"(an inbound packet under a transport-mode or offloaded state). RFC 4301 Section 5 requires it dropped: "+
 			"\"If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic), the packet MUST be discarded.\" "+
-			"The final discard entry that ensures it is a SHOULD (Section 4.4.1). "+
-			"A start never refuses the IPsec block, so Ze installed the rest of the configuration and no entry hands traffic on to that interface. "+
-			"The cause: "+xfrmRequest.cause(cause)+". Once it is gone, a restart of Ze installs the catch-all",
+			"The final discard entry that ensures it is a SHOULD (Section 4.4.1). "+remainder+
+			". The cause: "+xfrmRequest.cause(cause)+". "+finalEntryRetryClause(),
 		xfrmRequest.fix(cause, ""))
 }
 

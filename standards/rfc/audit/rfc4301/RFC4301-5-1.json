@@ -1,0 +1,25 @@
+{
+  "code": {
+    "internal/component/ike/engine/apply.go::assertUnmatched": "4e7c9c370a03bca3",
+    "internal/component/ike/engine/apply.go::restoreBackendLocked": "c5c93dadb8eee26a",
+    "internal/component/ike/engine/final_entry_retry.go::finalEntryRetryDue": "6be11dfebe20cc56",
+    "internal/component/ike/engine/final_entry_retry.go::retryRefusedFinalEntries": "fdb72dc4841eb9b9",
+    "internal/component/ike/engine/unmatched.go::installUnmatchedEntries": "b96c9c5102966795",
+    "internal/component/ike/engine/unmatched.go::spdCatchAllEntries": "307f9fb37442d6d6"
+  },
+  "note": "First judgement, 2026-12-29 (independent /ze-rfc-audit; code read, nothing run) against RFC 4301 Section 5. Tested: \"If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic)\". Gap: \"the packet MUST be discarded\". Producer: internal/component/ike/engine/unmatched.go::installUnmatchedEntries. The row carried no annotation and read as met. It binds the same no-match discard as RFC4301-5.2-1 and RFC4301-5.2-9, and the outbound direction too, so it is unmet on the same paths. At a start whose final entry the dataplane refuses, installUnmatchedEntries goes on (owner ruling 5c of 2026-11-20), and Linux XFRM accepts what no policy matches in every direction until the entry goes in; Ze's own refusal text (unmatchedNotInForce) quotes Section 5 as not met there. The timed retry shortens that window on Linux XFRM alone. The annotation is {partial} and not {gap} because four tags with recorded breaks prove the entry Ze asks for, and a {gap} row can hold none. What the tags prove, one by one: TestRFC4301UnmatchedDiscardIsTheLastEntryOfEveryDatabase (positive) asserts exact wildcard discard entries, three directions, two families, ranked last, and would fail if one were missing or passed traffic. TestRFC4301UnmatchedNeverDiscardsWhatTheOperatorDidNotAskToDiscard (negative) is the near case, a packet that a BYPASS final entry matches, and asserts the six entries exactly. These two carry the pair. TestRFC4301UnmatchedLeafIsReadAsWritten (positive) proves the leaf and its default alone. TestRFC4301UnmatchedLeafRefusesAnUnknownWord is a WEAK negative: a refused word is no case of a packet and its policy, and its claim says the word is refused 'by name' while the body checks only that an error came back. No tagged test sends a packet, installs into a kernel, or meets a refusing dataplane. Packet evidence with the entry installed, on XFRM, stands without a tag for this row: TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf (inbound, both dispositions) and TestRFC4301OutboundPacketIsDiscardedByTheEntryItMatches (outbound: a datagram no operator entry names is refused with EPERM, counted once as XfrmOutPolBlock and not delivered; tagged RFC4301-5.1-4 and RFC4301-5.1-6). Both would be better positives here than the parser test.",
+  "requirement_sha": "8be7c55cd2a63b5e",
+  "tests": {
+    "internal/component/ike/engine/rfc4301_unmatched_test.go::TestRFC4301UnmatchedDiscardIsTheLastEntryOfEveryDatabase": "52b8d2b8a5644f55",
+    "internal/component/ike/engine/rfc4301_unmatched_test.go::TestRFC4301UnmatchedNeverDiscardsWhatTheOperatorDidNotAskToDiscard": "52b8d2b8a5644f55",
+    "internal/component/ike/ipsec/rfc4301_unmatched_test.go::TestRFC4301UnmatchedLeafIsReadAsWritten": "c4be81efc2eaaa9d",
+    "internal/component/ike/ipsec/rfc4301_unmatched_test.go::TestRFC4301UnmatchedLeafRefusesAnUnknownWord": "c4be81efc2eaaa9d"
+  },
+  "units": {
+    "internal/component/ike/engine/rfc4301_unmatched_test.go::TestRFC4301UnmatchedDiscardIsTheLastEntryOfEveryDatabase": "af2b23bbaa5e7008",
+    "internal/component/ike/engine/rfc4301_unmatched_test.go::TestRFC4301UnmatchedNeverDiscardsWhatTheOperatorDidNotAskToDiscard": "6591adb7a03988fd",
+    "internal/component/ike/ipsec/rfc4301_unmatched_test.go::TestRFC4301UnmatchedLeafIsReadAsWritten": "f40e17c37c277c72",
+    "internal/component/ike/ipsec/rfc4301_unmatched_test.go::TestRFC4301UnmatchedLeafRefusesAnUnknownWord": "390c9e9423eba909"
+  },
+  "verdict": "partial"
+}
