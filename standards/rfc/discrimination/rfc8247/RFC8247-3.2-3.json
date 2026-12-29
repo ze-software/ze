@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/ike_auth_algorithms_test.go::TestRFC8247SignatureHashes",
     "unit-sha": "4c7fd6885ecf1901",
     "claim-sha": "257ea52c900a62ce",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth_signature_scheme.go::hashFromAlgID",
-    "producer-sha": "0edeb27e1b6e14ac",
-    "break": "body of hashFromAlgID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/auth_signature_scheme.go::recognizes",
+    "producer-sha": "836ace6b3c76a7a7",
+    "break": "line 238: \"if alg.oid != nil \u0026\u0026 bytes.Equal(oid, alg.oid) {\" -\u003e \"if alg.oid != nil \u0026\u0026 bytes.Equal(oid, alg.oid) \u0026\u0026 !bytes.Equal(oid, oidSHA256WithRSA) {\""
   },
   {
     "rid": "RFC8247-3.2-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/ike_auth_algorithms_test.go::TestRFC8247SignatureHashes",
     "unit-sha": "4c7fd6885ecf1901",
     "claim-sha": "9a0d0a70a99ecbe3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth_signature_scheme.go::hashFromAlgID",
     "producer-sha": "0edeb27e1b6e14ac",
-    "break": "body of hashFromAlgID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 296: \"return nil\" -\u003e \"return crypto.SHA1.New\""
   }
 ]

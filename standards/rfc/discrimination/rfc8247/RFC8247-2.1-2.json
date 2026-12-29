@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go::TestRFC8247AESCBCKeysTheIKESA",
     "unit-sha": "d8e198b752990727",
     "claim-sha": "c0bb073892fb5a6e",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::buildSKMessageCBCWithMsgID",
-    "producer-sha": "d32a169a6beea61a",
-    "break": "body of buildSKMessageCBCWithMsgID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/keys.go::DeriveSKKeys",
+    "producer-sha": "2312053627bc0bcf",
+    "break": "line 83: \"encKeyMaterialLen(enc)\" -\u003e \"min(encKeyMaterialLen(enc), 16)\""
   },
   {
     "rid": "RFC8247-2.1-2",
@@ -19,6 +19,6 @@
     "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::acceptEncryption",
     "producer-sha": "62247f481f88d39a",
-    "break": "line 268: \"!specifiedEncryption[remote.ID]\" -> \"!specifiedEncryption[remote.ID] && remote.ID != ENCR_3DES\""
+    "break": "line 268: \"!specifiedEncryption[remote.ID]\" -\u003e \"!specifiedEncryption[remote.ID] \u0026\u0026 remote.ID != ENCR_3DES\""
   }
 ]

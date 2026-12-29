@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7427_method_test.go::TestRFC7427DigitalSignatureMethodIsUsed",
     "unit-sha": "2d56c76e00695ea3",
     "claim-sha": "7aeed067e520a379",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::computeX509Auth",
     "producer-sha": "acca5af3920e9a56",
-    "break": "body of computeX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 465: \"wire.AuthMethodDigitalSig\" -\u003e \"wire.AuthMethodPSK\""
   },
   {
     "rid": "RFC8247-3.1-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc7427_method_test.go::TestRFC7427DigitalSignatureMethodIsUsed",
     "unit-sha": "2d56c76e00695ea3",
     "claim-sha": "61c99178c087ac9e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::computeX509Auth",
     "producer-sha": "acca5af3920e9a56",
-    "break": "body of computeX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 435: \"if sa.RemoteHashAlgos == nil {\" -\u003e \"if sa.RemoteHashAlgos == nil || len(sa.RemoteHashAlgos) \u003e 0 {\""
   }
 ]

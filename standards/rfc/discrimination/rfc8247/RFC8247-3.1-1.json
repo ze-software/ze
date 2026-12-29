@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc8247_legacy_auth_test.go::TestRFC8247LegacyRSAVerifiesSHA1",
     "unit-sha": "859b0df611a60d10",
     "claim-sha": "f669108c8459209d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth_legacy.go::verifyLegacyRSAAuth",
     "producer-sha": "ab0029bbb8108e82",
-    "break": "body of verifyLegacyRSAAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 125: \"if fipsOnly \u0026\u0026 hashFunc == crypto.SHA1 {\" -\u003e \"if hashFunc == crypto.SHA1 {\""
   },
   {
     "rid": "RFC8247-3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc8247_legacy_auth_test.go::TestRFC8247LegacyRSAVerifiesSHA1",
     "unit-sha": "859b0df611a60d10",
     "claim-sha": "96f5199d1bc774bf",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth_legacy.go::verifyLegacyRSAAuth",
     "producer-sha": "ab0029bbb8108e82",
-    "break": "body of verifyLegacyRSAAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 142: \"return errSignatureFailed\" -\u003e \"return nil\""
   },
   {
     "rid": "RFC8247-3.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc8247_legacy_auth_test.go::TestRFC8247LegacySignatureWithoutNotify",
     "unit-sha": "4fd3c67418e367bd",
     "claim-sha": "823aebd6492f811e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth_legacy.go::signLegacyRSAAuth",
     "producer-sha": "23b89cff9d4499bc",
-    "break": "body of signLegacyRSAAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 98: \"wire.AuthMethodRSASig\" -\u003e \"wire.AuthMethodDigitalSig\""
   },
   {
     "rid": "RFC8247-3.1-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc8247_legacy_auth_test.go::TestRFC8247LegacySignatureWithoutNotify",
     "unit-sha": "4fd3c67418e367bd",
     "claim-sha": "a96f6f5ae7c1093c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::computeX509Auth",
     "producer-sha": "acca5af3920e9a56",
-    "break": "body of computeX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 435: \"if sa.RemoteHashAlgos == nil {\" -\u003e \"if sa.RemoteHashAlgos == nil || len(sa.RemoteHashAlgos) \u003e 0 {\""
   }
 ]
