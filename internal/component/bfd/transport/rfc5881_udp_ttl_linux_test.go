@@ -4,6 +4,7 @@ package transport
 
 import (
 	"bytes"
+	"encoding/binary"
 	"net"
 	"net/netip"
 	"strconv"
@@ -21,13 +22,12 @@ import (
 // PREVENTS: regression where Start skips the setsockopt and the kernel
 // default TTL (usually 64) is used instead.
 //
-// RFC requirement: RFC5881-5-1 positive -- with authentication not in use, the
-// transmitted TTL/Hop Limit is 255: applySocketOptions
-// (internal/component/bfd/transport/udp_linux.go:79) sets IP_TTL=255 at Start,
-// so the bound socket reports IP_TTL 255.
-// RFC requirement: RFC5881-5-3 positive -- the same IP_TTL=255 is applied
-// unconditionally (udp_linux.go:79), so the transmitted TTL is 255 whether or
-// not authentication is in use.
+// RFC requirement: RFC5881-5-1 positive -- after Start the bound single-hop IPv4
+// socket reports IP_TTL 255, and a Control packet with the A bit clear, sent
+// through a single-hop IPv4 transport, arrives with TTL 255 at a plain UDP socket.
+// RFC requirement: RFC5881-5-3 positive -- a Control packet with the A bit set
+// and a Simple Password section, sent through a single-hop IPv4 transport,
+// arrives with TTL 255 at a plain UDP socket.
 func TestUDPSetOutboundTTL255(t *testing.T) {
 	u := &UDP{
 		Bind: netip.MustParseAddrPort("127.0.0.1:0"),
@@ -63,6 +63,69 @@ func TestUDPSetOutboundTTL255(t *testing.T) {
 	if ttl != 255 {
 		t.Fatalf("IP_TTL = %d, want 255", ttl)
 	}
+
+	// The packets themselves are read too, because the option above says nothing
+	// about what Send does with a packet, authenticated or not.
+	probe, port := newSourceProbe(t)
+	sender := sourceSender(t, port, api.SingleHop)
+	for _, c := range []struct {
+		name          string
+		authenticated bool
+	}{{"unauthenticated", false}, {"authenticated", true}} {
+		out := Outbound{To: netip.MustParseAddr("127.0.0.1"), Mode: api.SingleHop, Bytes: rfc5881ControlBytes(c.authenticated)}
+		if got := sentTTL(t, probe, sender, out); got != 255 {
+			t.Fatalf("an %s Control packet left with TTL %d, want 255", c.name, got)
+		}
+	}
+}
+
+// sentTTL sends out through u and answers the TTL the packet reached probe with,
+// read from the IP_TTL control message the kernel attaches under IP_RECVTTL.
+func sentTTL(t *testing.T, probe *sourceProbe, u *UDP, out Outbound) int {
+	t.Helper()
+	raw, err := probe.conn.SyscallConn()
+	if err != nil {
+		t.Fatalf("probe SyscallConn: %v", err)
+	}
+	var optErr error
+	if err := raw.Control(func(fd uintptr) {
+		optErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_RECVTTL, 1)
+	}); err != nil {
+		t.Fatalf("probe Control: %v", err)
+	}
+	if optErr != nil {
+		t.Fatalf("probe IP_RECVTTL: %v", optErr)
+	}
+	if err := u.Send(out); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if err := probe.conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatalf("probe read deadline: %v", err)
+	}
+	buf := make([]byte, 128)
+	oob := make([]byte, 64)
+	n, oobn, _, _, err := probe.conn.ReadMsgUDP(buf, oob)
+	if err != nil {
+		t.Fatalf("probe read: %v", err)
+	}
+	if !bytes.Equal(buf[:n], out.Bytes) {
+		t.Fatalf("the probe read %x, want the packet sent, %x", buf[:n], out.Bytes)
+	}
+	messages, err := unix.ParseSocketControlMessage(oob[:oobn])
+	if err != nil {
+		t.Fatalf("parse the probe's control messages: %v", err)
+	}
+	for _, m := range messages {
+		if m.Header.Level != unix.IPPROTO_IP || m.Header.Type != unix.IP_TTL {
+			continue
+		}
+		if len(m.Data) < 4 {
+			t.Fatalf("the IP_TTL control message holds %d octets, want 4", len(m.Data))
+		}
+		return int(binary.NativeEndian.Uint32(m.Data))
+	}
+	t.Fatal("the packet arrived with no IP_TTL control message")
+	return 0
 }
 
 // VALIDATES: RFC 5881 Section 5 -- a UDP socket with IP_RECVTTL enabled

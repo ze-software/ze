@@ -25,11 +25,11 @@
     "rid": "RFC5881-5-3",
     "polarity": "positive",
     "unit": "internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go::TestUDPSetOutboundTTL255",
-    "unit-sha": "d7404fece48ebc3a",
-    "claim-sha": "4feeabf2aa104609",
+    "unit-sha": "fb3bdb63b792abb9",
+    "claim-sha": "fb5c76531618cb95",
     "route": "mutant",
-    "producer": "internal/component/bfd/transport/udp_linux.go::applySocketOptions",
-    "producer-sha": "018c89e51ff3391c",
-    "break": "line 80: \"unix.IP_TTL, 255)\" -\u003e \"unix.IP_TTL, 254)\""
+    "producer": "internal/component/bfd/transport/udp.go::Send",
+    "producer-sha": "dd9c18417e01bf0f",
+    "break": "line 306: \"to := u.destination(out)\" -\u003e \"to := u.destination(out); if len(out.Bytes) \u003e 1 \u0026\u0026 out.Bytes[1]\u00260x04 != 0 { if raw, rerr := conn.SyscallConn(); rerr == nil { _ = raw.Control(func(fd uintptr) { _ = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_TTL, 254) }) } }\""
   }
 ]
