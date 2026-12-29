@@ -5,10 +5,10 @@
     "unit": "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable",
     "unit-sha": "d28403cf8c049d32",
     "claim-sha": "8ab4ec60b3277ac5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/dnsserver/secure.go::dohRequestBody",
     "producer-sha": "ecd5f4f73536d829",
-    "break": "body of dohRequestBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 647: \"base64.RawURLEncoding.DecodeString(enc)\" -\u003e \"base64.RawStdEncoding.DecodeString(enc)\""
   },
   {
     "rid": "RFC8484-6-2",
@@ -16,10 +16,10 @@
     "unit": "internal/core/dnsserver/rfc8484_get_base64url_test.go::TestRFC8484GetPayloadIsBase64URLInTheDNSVariable",
     "unit-sha": "d28403cf8c049d32",
     "claim-sha": "e0a27e3d32f3d109",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/dnsserver/secure.go::dohRequestBody",
     "producer-sha": "ecd5f4f73536d829",
-    "break": "body of dohRequestBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 647: \"base64.RawURLEncoding.DecodeString(enc)\" -\u003e \"base64.RawURLEncoding.DecodeString(strings.NewReplacer(\\\"+\\\", \\\"-\\\", \\\"/\\\", \\\"_\\\").Replace(enc))\""
   },
   {
     "rid": "RFC8484-6-2",
@@ -27,10 +27,10 @@
     "unit": "internal/core/dnsserver/secure_test.go::TestDoHGetRejectsBadDNSParam",
     "unit-sha": "ec7d82f6251e3412",
     "claim-sha": "cd8b8c5ca673de68",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/dnsserver/secure.go::dohRequestBody",
     "producer-sha": "ecd5f4f73536d829",
-    "break": "body of dohRequestBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 643: \".Get(\\\"dns\\\")\" -\u003e \".Get(\\\"dns\\\"); if enc == \\\"\\\" { enc = \\\"AAABAAABAAAAAAAAAAACAAE\\\" }\""
   },
   {
     "rid": "RFC8484-6-2",
@@ -38,9 +38,9 @@
     "unit": "internal/core/dnsserver/secure_test.go::TestDoHListener",
     "unit-sha": "9ed7fba64acb58cc",
     "claim-sha": "595dad210354646c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/dnsserver/secure.go::dohRequestBody",
     "producer-sha": "ecd5f4f73536d829",
-    "break": "body of dohRequestBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 643: \".Get(\\\"dns\\\")\" -\u003e \".Get(\\\"query\\\")\""
   }
 ]
