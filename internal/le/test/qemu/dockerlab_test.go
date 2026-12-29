@@ -127,6 +127,21 @@ func TestDockerLabHostLeTargetsTheForwardedSocket(t *testing.T) {
 	}
 }
 
+// VALIDATES: the lab's ssh offers the run's key alone and never stores it in
+// the user's ssh-agent, whatever ~/.ssh/config says.
+// METHOD: read the options every lab ssh call is built from.
+// PREVENTS: "AddKeysToAgent yes" in the user's configuration leaving one key
+// per run in the agent, until servers refuse the user's own logins with "too
+// many authentication failures".
+func TestDockerLabKeyStaysOutOfTheAgent(t *testing.T) {
+	argv := strings.Join(dockerLabSession{key: "/run/key", port: 2222}.args(), " ")
+	for _, want := range []string{"-i /run/key", "-o IdentitiesOnly=yes", "-o AddKeysToAgent=no"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("ssh options lack %q:\n%s", want, argv)
+		}
+	}
+}
+
 // VALIDATES: the action is registered with its keywords, so `./le test qemu`
 // lists it and the grammar accepts lab, env, command, kernel and timeout.
 func TestDockerLabActionIsRegistered(t *testing.T) {

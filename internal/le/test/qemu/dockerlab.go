@@ -834,10 +834,12 @@ type dockerLabSession struct {
 	user string
 }
 
-// args answers ssh's options and destination, before any command.
+// args answers ssh's options and destination, before any command. The key
+// belongs to one run, so AddKeysToAgent=no overrides a user configuration that
+// would leave it in their ssh-agent.
 func (s dockerLabSession) args(extra ...string) []string {
 	args := []string{
-		"-i", s.key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+		"-i", s.key, "-o", "IdentitiesOnly=yes", "-o", "AddKeysToAgent=no", "-o", "BatchMode=yes",
 		"-o", sshNoHostKeyCheck, "-o", sshNoKnownHosts,
 		"-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", "-p", strconv.Itoa(s.port),
 	}
