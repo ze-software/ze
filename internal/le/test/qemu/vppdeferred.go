@@ -223,16 +223,39 @@ func appendCounterfactualText(tb *textbuf.Buffer, rep *VPPDeferredCounterfactual
 	if rep.Unpatched != nil {
 		tb.Str("    unpatched (").Str(rep.Unpatched.Variant).Str("): passed=").Str(strconv.FormatBool(rep.Unpatched.Passed)).
 			Str(" -- ").Str(rep.Unpatched.Detail).Byte('\n')
+		appendFailedArmLogTail(tb, "unpatched", rep.Unpatched)
 	}
 	if rep.Baseline != nil {
 		tb.Str("    baseline (").Str(rep.Baseline.Variant).Str("): passed=").Str(strconv.FormatBool(rep.Baseline.Passed)).
 			Str(" -- ").Str(rep.Baseline.Detail).Byte('\n')
+		appendFailedArmLogTail(tb, "baseline", rep.Baseline)
 	}
 	if rep.Reason != "" {
 		tb.Str("    reason: ").Str(rep.Reason).Byte('\n')
 	}
 	if rep.Console != "" {
 		tb.Str("    console: ").Str(rep.Console).Byte('\n')
+	}
+}
+
+func appendFailedArmLogTail(tb *textbuf.Buffer, label string, arm *VPPDeferredCounterfactualArm) {
+	if arm == nil {
+		return
+	}
+	if arm.Passed {
+		return
+	}
+	if len(arm.LogTail) == 0 {
+		return
+	}
+	const maxPrinted = 40
+	lines := arm.LogTail
+	if len(lines) > maxPrinted {
+		lines = lines[len(lines)-maxPrinted:]
+	}
+	tb.Str("    ").Str(label).Str(" log:\n")
+	for _, line := range lines {
+		tb.Str("      ").Str(line).Byte('\n')
 	}
 }
 
@@ -1272,15 +1295,22 @@ func evaluatePatch0107Pair(unpatchedIface bool, unpatchedOut, unpatchedLog strin
 	return rep
 }
 
-var patch0108Sentinels = []string{
-	"10.108.0.0/24",
-	"10.108.1.0/24",
-	"10.108.2.0/24",
-	"10.108.3.0/24",
-	"10.108.240.0/24",
-	"10.108.241.0/24",
-	"10.108.242.0/24",
-	"10.108.243.0/24",
+var patch0108Sentinels = buildPatch0108Sentinels()
+
+func buildPatch0108Sentinels() []string {
+	const (
+		firstOctet = 12
+		lastOctet  = 22
+		perOctet   = 250
+	)
+	sentinels := make([]string, 0, (lastOctet-firstOctet+1)*perOctet)
+	for a := firstOctet; a <= lastOctet; a++ {
+		for b := range perOctet {
+			var tb textbuf.Buffer
+			sentinels = append(sentinels, tb.Str("10.108.").Int(int64(a)).Byte('.').Int(int64(b)).Str("/32").String())
+		}
+	}
+	return sentinels
 }
 
 func (r *Run) runPatch0108(ctx context.Context) (*VPPDeferredCounterfactualReport, error) {
@@ -1309,6 +1339,7 @@ func (r *Run) runPatch0108(ctx context.Context) (*VPPDeferredCounterfactualRepor
 
 const patch0108StartupConf = `unix {
   nodaemon
+  pidfile /run/vpp/vpp.pid
   cli-listen ` + vppDeferred0108CLISock + `
   log ` + vppDeferred0108LogPath + `
 }
@@ -1332,16 +1363,15 @@ plugins {
 }
 
 linux-cp {
-  lcp-sync
   lcp-auto-subint
 }
 
 linux-nl {
-  nl-rx-buffer-size 4096
+  nl-rx-buffer-size 200000
 }
 `
 
-func (r *Run) runPatch0108Arm(ctx context.Context, docker *interoplab.Docker, variant, imageTag string) (vppFIB, kernelRoutes, vppLog string, err error) {
+func (r *Run) runPatch0108Arm(ctx context.Context, docker *interoplab.Docker, variant, imageTag string) (vppAddrs, kernelAddrs, vppLog string, err error) {
 	evidenceParent := filepath.Join(r.Tree, "tmp", "evidence")
 	if mkErr := os.MkdirAll(evidenceParent, 0o750); mkErr != nil {
 		return "", "", "", mkErr
@@ -1403,7 +1433,7 @@ func (r *Run) runPatch0108Arm(ctx context.Context, docker *interoplab.Docker, va
 	}
 
 	sections := splitTaggedSections(stdout.String())
-	return sections["VPP_FIB"], sections["KERNEL_ROUTES"], sections["VPP_LOG"] + "\n" + sections["SHOW_LOG"], nil
+	return sections["VPP_ADDRS"], sections["KERNEL_ADDRS"], sections["VPP_LOG"] + "\n" + sections["SHOW_LOG"], nil
 }
 
 func patch0108ContainerScript(variant string) string {
@@ -1422,58 +1452,74 @@ func patch0108ContainerScript(variant string) string {
 	tb.Str("for _i in $(seq 1 25); do ip link show dev ").Str(vppDeferred0108HostIf).Str(" >/dev/null 2>&1 && break; sleep 0.2; done\n")
 	tb.Str("ip link set dev ").Str(vppDeferred0108HostIf).Str(" up\n")
 	tb.Str("ip addr replace 192.0.2.1/30 dev ").Str(vppDeferred0108HostIf).Byte('\n')
-	tb.Str("python3 - <<'PY'\n")
-	tb.Str("import subprocess, time\n")
-	tb.Str("sentinels = ").Str(pythonStringList(patch0108Sentinels)).Byte('\n')
-	tb.Str("batch = [f'route replace {p} via 192.0.2.2 dev ").Str(vppDeferred0108HostIf).Str("' for p in sentinels]\n")
-	tb.Str("for a in range(109, 117):\n")
-	tb.Str("    for b in range(0, 250):\n")
-	tb.Str("        batch.append(f'route replace 10.{a}.{b}.0/24 via 192.0.2.2 dev ").Str(vppDeferred0108HostIf).Str("')\n")
-	tb.Str("subprocess.run(['ip', '-batch', '-'], input='\\n'.join(batch) + '\\n', text=True, check=True)\n")
-	tb.Str("for _ in range(40):\n")
-	tb.Str("    out = subprocess.check_output(['vppctl', '-s', '").Str(vppDeferred0108CLISock).Str("', 'show', 'ip', 'fib', '10.108.243.0/24'], text=True)\n")
-	tb.Str("    if '10.108.243.0/24 fib:' in out:\n")
-	tb.Str("        break\n")
-	tb.Str("    time.sleep(0.2)\n")
-	tb.Str("add_churn = [f'route replace 10.108.{b}.0/24 via 192.0.2.2 dev ").Str(vppDeferred0108HostIf).Str("' for b in range(32, 232)]\n")
-	tb.Str("add_churn += [f'route replace 10.200.{b}.0/24 via 192.0.2.2 dev ").Str(vppDeferred0108HostIf).Str("' for b in range(0, 250)]\n")
-	tb.Str("del_churn = [f'route del 10.108.{b}.0/24 via 192.0.2.2 dev ").Str(vppDeferred0108HostIf).Str("' for b in range(32, 232)]\n")
-	tb.Str("del_churn += [f'route del 10.200.{b}.0/24 via 192.0.2.2 dev ").Str(vppDeferred0108HostIf).Str("' for b in range(0, 250)]\n")
-	tb.Str("add_txt = '\\n'.join(add_churn) + '\\n'\n")
-	tb.Str("del_txt = '\\n'.join(del_churn) + '\\n'\n")
-	tb.Str("end = time.monotonic() + 5.0\n")
-	tb.Str("while time.monotonic() < end:\n")
-	tb.Str("    subprocess.run(['ip', '-batch', '-'], input=add_txt, text=True, check=False)\n")
-	tb.Str("    subprocess.run(['ip', '-batch', '-'], input=del_txt, text=True, check=False)\n")
-	tb.Str("time.sleep(4.0)\n")
-	tb.Str("PY\n")
-	tb.Str("echo '===KERNEL_ROUTES==='\n")
-	tb.Str("ip -4 route show\n")
-	tb.Str("echo '===VPP_FIB==='\n")
-	tb.Str("for p in")
-	for _, s := range patch0108Sentinels {
-		tb.Byte(' ').Str(s)
-	}
-	tb.Str("; do\n")
-	tb.Str("  vppctl -s ").Str(vppDeferred0108CLISock).Str(" show ip fib \"$p\"\n")
+	tb.Str("awk 'BEGIN { for (a=10; a<23; a++) for (b=0; b<250; b++) printf \"addr replace 10.108.%d.%d/32 dev ").Str(vppDeferred0108HostIf).Str("\\n\", a, b }' > /tmp/seed_addrs.batch\n")
+	tb.Str("ip -batch /tmp/seed_addrs.batch\n")
+	tb.Str("for _i in $(seq 1 80); do\n")
+	tb.Str("  if vppctl -s ").Str(vppDeferred0108CLISock).Str(" show interface address loop0 | grep -Fq '10.108.22.249/32'; then\n")
+	tb.Str("    break\n")
+	tb.Str("  fi\n")
+	tb.Str("  sleep 0.2\n")
 	tb.Str("done\n")
+	tb.Str("sleep 1.5\n")
+	tb.Str("awk 'BEGIN {\n")
+	tb.Str("  for (a=201; a<206; a++) for (b=0; b<240; b++) printf \"route replace 10.%d.%d.0/24 via 192.0.2.2 dev ").Str(vppDeferred0108HostIf).Str("\\n\", a, b\n")
+	tb.Str("}' > /tmp/overflow.batch\n")
+	tb.Str("awk 'BEGIN {\n")
+	tb.Str("  d = 0\n")
+	tb.Str("  for (a=10; a<12; a++) {\n")
+	tb.Str("    for (b=0; b<250; b++) {\n")
+	tb.Str("      w = int(d / 50)\n")
+	tb.Str("      printf \"addr del 10.108.%d.%d/32 dev ").Str(vppDeferred0108HostIf).Str("\\n\", a, b > (\"/tmp/del_wave_\" w \".batch\")\n")
+	tb.Str("      d++\n")
+	tb.Str("    }\n")
+	tb.Str("  }\n")
+	tb.Str("  for (w=0; w<10; w++) close(\"/tmp/del_wave_\" w \".batch\")\n")
+	tb.Str("}'\n")
+	tb.Str("prev_sync=$(vppctl -s ").Str(vppDeferred0108CLISock).Str(" show logging | grep -Fc 'Wait before next synchronization attempt' || true)\n")
+	tb.Str("vpp_pid=$(cat /run/vpp/vpp.pid 2>/dev/null || true)\n")
+	tb.Str("if [ -z \"$vpp_pid\" ]; then\n")
+	tb.Str("  for _p in /proc/[0-9]*/comm; do\n")
+	tb.Str("    if [ \"$(cat \"$_p\" 2>/dev/null)\" = \"vpp_main\" ]; then\n")
+	tb.Str("      vpp_pid=${_p#/proc/}\n")
+	tb.Str("      vpp_pid=${vpp_pid%/comm}\n")
+	tb.Str("      break\n")
+	tb.Str("    fi\n")
+	tb.Str("  done\n")
+	tb.Str("fi\n")
+	tb.Str("if [ -z \"$vpp_pid\" ]; then\n")
+	tb.Str("  echo \"VPP_PID_NOT_FOUND\" >&2\n")
+	tb.Str("  exit 1\n")
+	tb.Str("fi\n")
+	tb.Str("kill -STOP \"$vpp_pid\"\n")
+	tb.Str("ip -batch /tmp/overflow.batch >/dev/null 2>&1 || true\n")
+	tb.Str("kill -CONT \"$vpp_pid\"\n")
+	tb.Str("for _i in $(seq 1 250); do\n")
+	tb.Str("  cur_sync=$(vppctl -s ").Str(vppDeferred0108CLISock).Str(" show logging | grep -Fc 'Wait before next synchronization attempt' || true)\n")
+	tb.Str("  if [ \"$cur_sync\" -gt \"$prev_sync\" ]; then\n")
+	tb.Str("    break\n")
+	tb.Str("  fi\n")
+	tb.Str("  sleep 0.02\n")
+	tb.Str("done\n")
+	tb.Str("sleep 1.92\n")
+	tb.Str("for w in $(seq 0 9); do\n")
+	tb.Str("  ip -batch \"/tmp/del_wave_${w}.batch\" >/dev/null 2>&1 || true\n")
+	tb.Str("  sleep 0.02\n")
+	tb.Str("done\n")
+	tb.Str("sleep 3\n")
+	tb.Str("for _i in $(seq 1 20); do\n")
+	tb.Str("  if vppctl -s ").Str(vppDeferred0108CLISock).Str(" show logging | grep -Fq ").Str(shellQuote(vppDeferred0108CompleteLog)).Str("; then\n")
+	tb.Str("    break\n")
+	tb.Str("  fi\n")
+	tb.Str("  sleep 0.5\n")
+	tb.Str("done\n")
+	tb.Str("echo '===KERNEL_ADDRS==='\n")
+	tb.Str("ip -4 addr show dev ").Str(vppDeferred0108HostIf).Byte('\n')
+	tb.Str("echo '===VPP_ADDRS==='\n")
+	tb.Str("vppctl -s ").Str(vppDeferred0108CLISock).Str(" show interface address loop0\n")
 	tb.Str("echo '===SHOW_LOG==='\n")
 	tb.Str("vppctl -s ").Str(vppDeferred0108CLISock).Str(" show logging\n")
 	tb.Str("echo '===VPP_LOG==='\n")
 	tb.Str("cat ").Str(vppDeferred0108LogPath).Str(" 2>/dev/null || true\n")
-	return tb.String()
-}
-
-func pythonStringList(items []string) string {
-	var tb textbuf.Buffer
-	tb.Byte('[')
-	for i, item := range items {
-		if i > 0 {
-			tb.Str(", ")
-		}
-		tb.Quoted(item)
-	}
-	tb.Byte(']')
 	return tb.String()
 }
 
@@ -1490,101 +1536,82 @@ func waitForFilePath(path string, timeout time.Duration) bool {
 	}
 }
 
-func vppFIBHasExactPrefix(fibOut, prefix string) bool {
-	normalized := strings.ReplaceAll(fibOut, "\r\n", "\n")
-	for line := range strings.SplitSeq(normalized, "\n") {
-		if line == "" {
-			continue
-		}
-		if line[0] == ' ' {
-			continue
-		}
-		if line[0] == '\t' {
-			continue
-		}
-		before, _, isHeader := strings.Cut(line, " fib:")
-		if isHeader {
-			if strings.TrimSpace(before) == prefix {
-				return true
-			}
+func tokenSet(text string) map[string]struct{} {
+	tokens := make(map[string]struct{})
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		for field := range strings.FieldsSeq(line) {
+			tokens[field] = struct{}{}
 		}
 	}
-	return false
+	return tokens
 }
 
-func kernelHasRoutePrefix(kernelRoutes, prefix string) bool {
-	for line := range strings.SplitSeq(strings.ReplaceAll(kernelRoutes, "\r\n", "\n"), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) > 0 {
-			if fields[0] == prefix {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func evaluatePatch0108Unpatched(sentinels []string, vppFIBAfter, kernelRoutes, vppLog string) (bool, string) {
-	if strings.Contains(vppLog, vppDeferred0108FailedLog) {
-		return false, "unpatched VPP unexpectedly logged \"" + vppDeferred0108FailedLog + "\""
-	}
-	swept := 0
-	liveKernel := 0
+func countLiveSentinelAddresses(sentinels []string, kernelAddrs, vppAddrsAfter string) (liveKernel, missingFromVPP, vppTokenCount int) {
+	kernelTokens := tokenSet(kernelAddrs)
+	vppTokens := tokenSet(vppAddrsAfter)
 	for _, prefix := range sentinels {
-		if !kernelHasRoutePrefix(kernelRoutes, prefix) {
+		if _, ok := kernelTokens[prefix]; !ok {
 			continue
 		}
 		liveKernel++
-		if !vppFIBHasExactPrefix(vppFIBAfter, prefix) {
-			swept++
+		if _, ok := vppTokens[prefix]; !ok {
+			missingFromVPP++
 		}
 	}
-	if liveKernel == 0 {
-		return false, "no sentinel route remained in the kernel route table"
+	return liveKernel, missingFromVPP, len(vppTokens)
+}
+
+func evaluatePatch0108Unpatched(sentinels []string, vppAddrsAfter, kernelAddrs, vppLog string) (bool, string) {
+	if strings.Contains(vppLog, vppDeferred0108FailedLog) {
+		return false, "unpatched VPP unexpectedly logged \"" + vppDeferred0108FailedLog + "\""
+	}
+	liveKernel, swept, vppTokenCount := countLiveSentinelAddresses(sentinels, kernelAddrs, vppAddrsAfter)
+	if liveKernel != len(sentinels) {
+		var tb textbuf.Buffer
+		tb.Str("kernel retained ").Int(int64(liveKernel)).Byte('/').Int(int64(len(sentinels))).
+			Str(" live sentinel addresses")
+		return false, tb.String()
 	}
 	if swept == 0 {
-		return false, "without-0108 retained all sentinel routes instead of sweeping after interrupted resync"
+		var tb textbuf.Buffer
+		tb.Str("without-0108 retained all ").Int(int64(liveKernel)).
+			Str(" sentinel addresses (vpp_tokens=").Int(int64(vppTokenCount)).
+			Str(") instead of sweeping after interrupted resync")
+		return false, tb.String()
 	}
 	var tb textbuf.Buffer
 	tb.Str("without-0108 swept ").Int(int64(swept)).Byte('/').Int(int64(liveKernel)).
-		Str(" live sentinel routes without logging kernel sync failure")
+		Str(" live sentinel addresses without logging kernel sync failure")
 	return true, tb.String()
 }
 
-func evaluatePatch0108Baseline(sentinels []string, vppFIBAfter, kernelRoutes, vppLog string) (bool, string) {
+func evaluatePatch0108Baseline(sentinels []string, vppAddrsAfter, kernelAddrs, vppLog string) (bool, string) {
 	if !strings.Contains(vppLog, vppDeferred0108FailedLog) {
 		return false, "baseline VPP did not log \"" + vppDeferred0108FailedLog + "\""
 	}
 	if !strings.Contains(vppLog, vppDeferred0108CompleteLog) {
 		return false, "baseline VPP did not log \"" + vppDeferred0108CompleteLog + "\" after retry"
 	}
-	liveKernel := 0
-	missing := 0
-	for _, prefix := range sentinels {
-		if !kernelHasRoutePrefix(kernelRoutes, prefix) {
-			continue
-		}
-		liveKernel++
-		if !vppFIBHasExactPrefix(vppFIBAfter, prefix) {
-			missing++
-		}
-	}
-	if liveKernel == 0 {
-		return false, "no sentinel route remained in the kernel route table"
+	liveKernel, missing, _ := countLiveSentinelAddresses(sentinels, kernelAddrs, vppAddrsAfter)
+	if liveKernel != len(sentinels) {
+		var tb textbuf.Buffer
+		tb.Str("kernel retained ").Int(int64(liveKernel)).Byte('/').Int(int64(len(sentinels))).
+			Str(" live sentinel addresses")
+		return false, tb.String()
 	}
 	if missing > 0 {
 		var tb textbuf.Buffer
-		tb.Str("baseline VPP lost ").Int(int64(missing)).Byte('/').Int(int64(liveKernel)).Str(" live sentinel routes")
+		tb.Str("baseline VPP lost ").Int(int64(missing)).Byte('/').Int(int64(liveKernel)).Str(" live sentinel addresses")
 		return false, tb.String()
 	}
 	var tb textbuf.Buffer
-	tb.Str("baseline logged failed resync, retained all ").Int(int64(liveKernel)).Str(" live sentinel routes, and completed retry")
+	tb.Str("baseline logged failed resync, retained all ").Int(int64(liveKernel)).Str(" live sentinel addresses, and completed retry")
 	return true, tb.String()
 }
 
-func evaluatePatch0108Pair(sentinels []string, unpatchedFIB, unpatchedKernel, unpatchedLog, baselineFIB, baselineKernel, baselineLog string) VPPDeferredCounterfactualReport {
-	uOK, uDetail := evaluatePatch0108Unpatched(sentinels, unpatchedFIB, unpatchedKernel, unpatchedLog)
-	bOK, bDetail := evaluatePatch0108Baseline(sentinels, baselineFIB, baselineKernel, baselineLog)
+func evaluatePatch0108Pair(sentinels []string, unpatchedAddrs, unpatchedKernel, unpatchedLog, baselineAddrs, baselineKernel, baselineLog string) VPPDeferredCounterfactualReport {
+	uOK, uDetail := evaluatePatch0108Unpatched(sentinels, unpatchedAddrs, unpatchedKernel, unpatchedLog)
+	bOK, bDetail := evaluatePatch0108Baseline(sentinels, baselineAddrs, baselineKernel, baselineLog)
 	rep := VPPDeferredCounterfactualReport{
 		Patch:   "0108-linux-cp-keep-entries-after-failed-resync",
 		Verdict: RunVerdictFail,

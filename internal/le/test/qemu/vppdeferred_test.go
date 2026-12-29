@@ -291,54 +291,75 @@ func TestEvaluatePatch0107Counterfactual(t *testing.T) {
 }
 
 // VALIDATES: evaluatePatch0108Pair accepts realistic RED (without-0108 sweeps live
-// kernel sentinel routes without logging failure) + GREEN (baseline logs failed
-// resync, retains all live routes, and logs retry completion), and fails if
-// unpatched keeps all routes or baseline loses any route or misses logs.
-// PREVENTS: counterfactual 0108 proof passing vacuously without real route sweep/retention.
+// kernel sentinel addresses without logging failure) + GREEN (baseline logs failed
+// resync, retains all live addresses, and logs retry completion), and fails if
+// unpatched keeps all addresses or baseline loses any address or misses logs.
+// PREVENTS: counterfactual 0108 proof passing vacuously without real sweep/retention.
 func TestEvaluatePatch0108Counterfactual(t *testing.T) {
-	sentinels := slices.Clone(patch0108Sentinels)
+	sentinels := slices.Clone(patch0108Sentinels[:8])
 	var kernelB strings.Builder
-	var greenFIB strings.Builder
-	var redFIB strings.Builder
+	var greenAddrs strings.Builder
+	var redAddrs strings.Builder
+	greenAddrs.WriteString("loop0 (up):\n  L3 192.0.2.1/30\n")
+	redAddrs.WriteString("loop0 (up):\n  L3 192.0.2.1/30\n")
 	for i, p := range sentinels {
-		kernelB.WriteString(p + " via 192.0.2.2 dev zelcp0\n")
-		greenFIB.WriteString(p + " fib:0 index:10 locks:2\n  API refs:1\n")
+		kernelB.WriteString("    inet " + p + " scope global zelcp0\n")
+		greenAddrs.WriteString("  L3 " + p + "\n")
 		if i < 2 {
-			redFIB.WriteString(p + " fib:0 index:10 locks:2\n  API refs:1\n")
-		} else {
-			redFIB.WriteString("0.0.0.0/0 fib:0 index:0 locks:2\n  default-route\n")
+			redAddrs.WriteString("  L3 " + p + "\n")
 		}
 	}
-	kernelRoutes := kernelB.String()
-	redLog := "linux-cp/nl: Error receiving dump replies of type route: Interrupted system call\n"
+	kernelAddrs := kernelB.String()
+	redLog := "linux-cp/nl: Error receiving dump replies of type addr: Dump was interrupted (-27)\n"
 	greenLog := "linux-cp/nl: Synchronization with the kernel failed (1 in a row). Entries that it did not confirm are kept, so VPP can hold entries that the kernel deleted. Next attempt in 2000ms\n" +
 		"linux-cp/nl: Synchronization complete after 1 failed attempts\n"
 
-	pass := evaluatePatch0108Pair(sentinels, redFIB.String(), kernelRoutes, redLog, greenFIB.String(), kernelRoutes, greenLog)
+	pass := evaluatePatch0108Pair(sentinels, redAddrs.String(), kernelAddrs, redLog, greenAddrs.String(), kernelAddrs, greenLog)
 	if pass.Verdict != RunVerdictPass {
 		t.Fatalf("expected PASS on valid 0108 counterfactual, got %v (%s)", pass.Verdict, pass.Reason)
 	}
 
-	// Unpatched must fail if it retains all sentinel routes.
-	noSweep := evaluatePatch0108Pair(sentinels, greenFIB.String(), kernelRoutes, redLog, greenFIB.String(), kernelRoutes, greenLog)
+	// Unpatched must fail if it retains all sentinel addresses.
+	noSweep := evaluatePatch0108Pair(sentinels, greenAddrs.String(), kernelAddrs, redLog, greenAddrs.String(), kernelAddrs, greenLog)
 	if noSweep.Verdict != RunVerdictFail || noSweep.Unpatched.Passed {
-		t.Fatalf("expected RED arm failure when unpatched keeps all sentinel routes: %+v", noSweep)
+		t.Fatalf("expected RED arm failure when unpatched keeps all sentinel addresses: %+v", noSweep)
+	}
+	failText := (VPPDeferredReport{Proof: vppDeferredProofPatch0108, Arch: ArchAMD64, Verdict: RunVerdictFail, Patch0108: &noSweep}).Text()
+	if !strings.Contains(failText, "unpatched log:") || !strings.Contains(failText, "Dump was interrupted") {
+		t.Fatalf("expected failed counterfactual Text() to include failed arm log tail:\n%s", failText)
 	}
 
 	// Unpatched must fail if it logs patch-0108's failure string.
-	leakedLog := evaluatePatch0108Pair(sentinels, redFIB.String(), kernelRoutes, greenLog, greenFIB.String(), kernelRoutes, greenLog)
+	leakedLog := evaluatePatch0108Pair(sentinels, redAddrs.String(), kernelAddrs, greenLog, greenAddrs.String(), kernelAddrs, greenLog)
 	if leakedLog.Verdict != RunVerdictFail || leakedLog.Unpatched.Passed {
 		t.Fatalf("expected RED arm failure when unpatched emits 0108 log: %+v", leakedLog)
 	}
 
-	// Baseline must fail if it misses "Synchronization complete after" or loses a route.
-	noComplete := evaluatePatch0108Pair(sentinels, redFIB.String(), kernelRoutes, redLog, greenFIB.String(), kernelRoutes, "linux-cp/nl: Synchronization with the kernel failed (1 in a row)")
+	// Baseline must fail if it misses "Synchronization complete after" or loses an address.
+	noComplete := evaluatePatch0108Pair(sentinels, redAddrs.String(), kernelAddrs, redLog, greenAddrs.String(), kernelAddrs, "linux-cp/nl: Synchronization with the kernel failed (1 in a row)")
 	if noComplete.Verdict != RunVerdictFail || noComplete.Baseline.Passed {
 		t.Fatalf("expected GREEN arm failure when completion log is missing: %+v", noComplete)
 	}
 
-	sweptGreen := evaluatePatch0108Pair(sentinels, redFIB.String(), kernelRoutes, redLog, redFIB.String(), kernelRoutes, greenLog)
+	sweptGreen := evaluatePatch0108Pair(sentinels, redAddrs.String(), kernelAddrs, redLog, redAddrs.String(), kernelAddrs, greenLog)
 	if sweptGreen.Verdict != RunVerdictFail || sweptGreen.Baseline.Passed {
-		t.Fatalf("expected GREEN arm failure when baseline sweeps sentinel routes: %+v", sweptGreen)
+		t.Fatalf("expected GREEN arm failure when baseline sweeps sentinel addresses: %+v", sweptGreen)
+	}
+}
+
+// VALIDATES: patch0108ContainerScript generates POSIX sh + awk + ip -batch
+// address-dump churn without relying on python3, which is absent from the VPP runtime image.
+// PREVENTS: exit 127 ("python3: not found") inside ze-vpp-deployment containers.
+func TestPatch0108ContainerScriptNoPython(t *testing.T) {
+	for _, variant := range []string{vppDeferredVariantWithout0108, vppDeferredVariantBaseline} {
+		script := patch0108ContainerScript(variant)
+		for _, want := range []string{"ip -batch", "awk", "kill -STOP", "show interface address loop0", vppDeferred0108CompleteLog} {
+			if !strings.Contains(script, want) {
+				t.Fatalf("variant %s script missing %q", variant, want)
+			}
+		}
+		if strings.Contains(script, "python") {
+			t.Fatalf("variant %s script unexpectedly invokes python:\n%s", variant, script)
+		}
 	}
 }
