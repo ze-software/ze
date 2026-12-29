@@ -1,0 +1,98 @@
+# Test: a daemon whose dataplane refuses the inbound final SPD entries while it starts
+# installs them by itself once the dataplane accepts them.
+# Spec: spec-ipsec-spd-final-discard-vpp-ospf-spd-i-gaps (AC-1, RFC 4301 Section 4.4.1,
+#       the nominal final entry of an SPD; owner decision 2026-11-20, 5c).
+#
+# QUESTION: after a start that could not put `vpn ipsec unmatched discard` in force, does
+# the router reach the discard with no commit, no address change and no restart, and do
+# the two commands an operator asks (`show vpn ipsec dataplane policy`, `show doctor`)
+# say so?
+#
+# VALIDATES:
+#   - the start logs the missing final entry at Error with the backend's answer, and does
+#     not stop;
+#   - the inbound final entry of each address family is then listed as a discard in the
+#     node SPD;
+#   - the ipsec-spd-install doctor check no longer reports the default discard, while the
+#     same answer still reports the operator entry `held`, which this backend refuses for
+#     good. So the check ran, and the missing finding is a cleared one;
+#   - the log says the catch-all is now installed.
+# PREVENTS: a router that passes unmatched inbound traffic until somebody restarts it,
+#   because its dataplane refused one entry for a moment at boot.
+#
+# WHY A TEST BACKEND. No operator configuration makes the kernel refuse the final entry
+# and accept it later: the entry is a fixed wildcard the backend upserts, and a process
+# started without CAP_NET_ADMIN cannot be given it while it runs. The zetest-only
+# recording-final-entry-refused-once backend
+# (internal/component/ike/dataplane/recording_final_entry_refused_once_zetest.go) refuses
+# the first install of each inbound final entry and an operator entry at order 4242, and
+# records every other write, so the test runs unprivileged.
+#
+# WHY THE UNIT TEST IS NOT ENOUGH. TestFinalEntryRetriedAfterStart fires the worker's
+# timer by hand, and TestFinalEntryRetryInstallsAgainstTheKernel calls the timed pass over
+# the real kernel with no worker. Only the daemon runs the real timer, from its own start
+# to the answers of its own commands.
+#
+# WHY NO STEP READS THE MISSING ENTRY THROUGH A COMMAND. Only the retry interval would
+# separate that answer from the recovery, so a slow host would fail it. The Error line of
+# the start is the state before, and it cannot expire.
+#
+# RED PROOF: with retryNodeWideFinalEntry (internal/component/ike/engine/
+#   final_entry_retry.go) returning before it installs anything, the first listing step
+#   below ends with "output never matched regexp".
+
+option=env:var=ze_test_ike_dataplane:value=recording-final-entry-refused-once
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_log_ike:value=info
+option=timeout:value=90s
+
+stdin=config:terminator=EOF_CONFIG
+bus {
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched discard
+		policy held {
+			action bypass
+			order 4242
+			direction both
+			local {
+				prefix 198.18.254.0/24
+			}
+			remote {
+				prefix 198.18.255.0/24
+			}
+		}
+	}
+}
+EOF_CONFIG
+
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=75s
+
+# The JSON keys of a row are sorted and no value of a row is an object, so `[^}]*` keeps
+# one match inside one row. Each step asks again until the row is there; its timeout is
+# the bound on a daemon that never installs it, not a wait.
+command=show vpn ipsec dataplane policy | json
+expect=output:matches="action": ?"discard"[^}]*"direction": ?"in"[^}]*"dst": ?"0\.0\.0\.0/0"[^}]*"role": ?"catch-all"[^}]*"spd": ?"node":timeout=40
+expect=output:matches="action": ?"discard"[^}]*"direction": ?"in"[^}]*"dst": ?"::/0"[^}]*"role": ?"catch-all"[^}]*"spd": ?"node":timeout=10
+
+command=show doctor config ze-bgp.conf | json
+expect=output:contains=doctor-ipsec-spd-install-refused:timeout=25
+expect=output:absent=doctor-ipsec-spd-catch-all-missing:timeout=5
+expect=output:absent=doctor-plugin-unreachable:timeout=5
+
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+expect=stderr:contains=The default discard is NOT in force
+expect=stderr:contains=the recording-final-entry-refused-once test backend refuses the first install of each inbound final SPD entry
+expect=stderr:contains=the SPD catch-all is now installed
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
