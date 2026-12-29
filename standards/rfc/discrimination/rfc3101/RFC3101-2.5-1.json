@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go::TestOSPFv3NSSABorderRouterDefaultPBit",
     "unit-sha": "4be14e1e41d39e23",
     "claim-sha": "36301c9ba28032fd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
     "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 168: \"in.NSSAPolicies[area].NoSummary\" -\u003e \"false\""
   },
   {
     "rid": "RFC3101-2.5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go::TestOSPFv3NSSABorderRouterDefaultPBit",
     "unit-sha": "4be14e1e41d39e23",
     "claim-sha": "cbc192c33a4041cc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
     "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 162: \"rec.Pref == prefType7P0\" -\u003e \"rec.Pref != prefType5\""
   },
   {
     "rid": "RFC3101-2.5-1",
@@ -27,21 +27,10 @@
     "unit": "internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go::TestOSPFv3NSSANonBorderRouterInstallsPClearDefault",
     "unit-sha": "d306f29c4fcd790c",
     "claim-sha": "618fbe721a857002",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
     "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC3101-2.5-1",
-    "polarity": "positive",
-    "unit": "internal/plugins/ospf/spf/rfc3101_external_nssa_test.go::TestOSPFNSSABorderRouterDefaultPBit",
-    "unit-sha": "3b7b87d5d7daab12",
-    "claim-sha": "3500c85c26780f24",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
-    "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 159: \"in.NSSABorderRouter \u0026\u0026 rec.Prefix.Bits() == 0\" -\u003e \"rec.Prefix.Bits() == 0\""
   },
   {
     "rid": "RFC3101-2.5-1",
@@ -49,10 +38,21 @@
     "unit": "internal/plugins/ospf/spf/rfc3101_external_nssa_test.go::TestOSPFNSSABorderRouterDefaultPBit",
     "unit-sha": "3b7b87d5d7daab12",
     "claim-sha": "fca343ace1119b3c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
     "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 162: \"rec.Pref == prefType7P0\" -\u003e \"rec.Pref != prefType5\""
+  },
+  {
+    "rid": "RFC3101-2.5-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/spf/rfc3101_external_nssa_test.go::TestOSPFNSSABorderRouterDefaultPBit",
+    "unit-sha": "3b7b87d5d7daab12",
+    "claim-sha": "3500c85c26780f24",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
+    "producer-sha": "890e0ad80b723413",
+    "break": "line 168: \"in.NSSAPolicies[area].NoSummary\" -\u003e \"in.NSSAPolicies[area].NoSummary \u0026\u0026 rec.Pref != prefType7P1\""
   },
   {
     "rid": "RFC3101-2.5-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/ospf/spf/rfc3101_external_nssa_test.go::TestOSPFNSSANonBorderRouterInstallsPClearDefault",
     "unit-sha": "ba5135232d866bbf",
     "claim-sha": "0999cc4c994add8b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
     "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 159: \"in.NSSABorderRouter \u0026\u0026 rec.Prefix.Bits() == 0\" -\u003e \"rec.Prefix.Bits() == 0\""
   }
 ]

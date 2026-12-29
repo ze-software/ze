@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/spf/rfc3101_external_nssa_test.go::TestOSPFNSSABorderRouterDefaultPBit",
     "unit-sha": "3b7b87d5d7daab12",
     "claim-sha": "b97230d0e55c34d1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
     "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 162: \"rec.Pref == prefType7P0\" -\u003e \"rec.Pref != prefType5\""
   },
   {
     "rid": "RFC3101-2.4-7",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/spf/rfc3101_external_nssa_test.go::TestOSPFNSSABorderRouterDefaultPBit",
     "unit-sha": "3b7b87d5d7daab12",
     "claim-sha": "94451067bf577efe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
     "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 162: \"rec.Pref == prefType7P0\" -\u003e \"rec.Pref == prefType5\""
   }
 ]

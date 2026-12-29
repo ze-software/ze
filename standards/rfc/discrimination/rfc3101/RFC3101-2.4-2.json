@@ -5,9 +5,9 @@
     "unit": "internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go::TestOSPFv3NSSADefaultPBitFollowsForwardingAddress",
     "unit-sha": "faaacddcded2dcf5",
     "claim-sha": "dfc4f41d2a27c5b2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/origination_v6_nssa.go::v6OriginateNSSALSA",
     "producer-sha": "b5f8dda8f28cab22",
-    "break": "body of v6OriginateNSSALSA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 131: \"!hasFA\" -\u003e \"false\""
   }
 ]

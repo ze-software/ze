@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: a border router unable to import Type-3 summaries into an NSSA. spf/area_type_test.go TestOSPFNSSAType3SummaryImport asserts a regular NSSA keeps the inter-area Type-3 (line 88) and a no-summary NSSA suppresses it (line 99), proving the import is optional and supported.",
+  "note": "Re-judged by reading; no break was observed. TestOSPFNSSAType3SummaryImport requires applyAreaTypePolicy to keep the inter-area Type-3 for a regular NSSA and to drop it for a no-summary NSSA, so an import that cannot happen, or cannot be turned off, goes red. The new DefaultCost on the regular case does not touch these assertions. Limits: both tags stop at applyAreaTypePolicy. No tagged test reads an imported Type-3 out of an NSSA database through OriginateSummaries, and no test gives v6ApplyAreaTypePolicy an inter-area prefix, so the OSPFv3 import into an NSSA is unproven.",
   "requirement_sha": "e7b15fa907047381",
   "tests": {
-    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport": "cd0b5106bcb1bcdc",
-    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport#2": "cd0b5106bcb1bcdc"
+    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport": "858a2eefa6123829",
+    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport#2": "858a2eefa6123829"
   },
   "units": {
-    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport": "b2e130ace4c20410",
-    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport#2": "b2e130ace4c20410"
+    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport": "07f87fb148102046",
+    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport#2": "07f87fb148102046"
   },
   "verdict": "enforced"
 }

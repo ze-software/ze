@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_areas_test.go::TestRFC3101NSSABorderEBitInEveryNonStubArea",
     "unit-sha": "47d2b399377d142d",
     "claim-sha": "0601f8cee7e27f12",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::NSSABorderEBit",
     "producer-sha": "b97e562cf30a61a0",
-    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1089: \"interfacesAreaType(byArea[area]) == types.AreaTypeStub\" -\u003e \"area != types.BackboneArea\""
   },
   {
     "rid": "RFC3101-3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_areas_test.go::TestRFC3101NoNSSAAttachedEBitClearEverywhere",
     "unit-sha": "535c858893b5e9f7",
     "claim-sha": "258722c98b809055",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::NSSABorderEBit",
     "producer-sha": "b97e562cf30a61a0",
-    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1093: \"interfacesAreaType(byArea[active]) == types.AreaTypeNSSA\" -\u003e \"interfacesAreaType(byArea[active]) != types.AreaTypeStub\""
   },
   {
     "rid": "RFC3101-3.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_test.go::TestRFC3101NSSABorderRouterSetsEBit",
     "unit-sha": "8e09965694f14ffb",
     "claim-sha": "bdb1bd9aba8d8ce5",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/origination.go::NSSABorderEBit",
-    "producer-sha": "b97e562cf30a61a0",
-    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateFromTopology",
+    "producer-sha": "f77adaeabc2255bc",
+    "break": "line 105: \"asbr || NSSABorderEBit(abr, byArea, activeAreas, area)\" -\u003e \"asbr\""
   },
   {
     "rid": "RFC3101-3.1-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_test.go::TestRFC3101NSSABorderRouterSetsEBit",
     "unit-sha": "8e09965694f14ffb",
     "claim-sha": "638bf2706f50f4aa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::NSSABorderEBit",
     "producer-sha": "b97e562cf30a61a0",
-    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1093: \"interfacesAreaType(byArea[active]) == types.AreaTypeNSSA\" -\u003e \"interfacesAreaType(byArea[active]) != types.AreaTypeStub\""
   },
   {
     "rid": "RFC3101-3.1-1",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc3101_v6_nssa_border_ebit_test.go::TestRFC3101V6NSSABorderEBitInEveryNonStubArea",
     "unit-sha": "a898f3510056fa9f",
     "claim-sha": "3263a18d2e2f3cdd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::NSSABorderEBit",
     "producer-sha": "b97e562cf30a61a0",
-    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1093: \"interfacesAreaType(byArea[active]) == types.AreaTypeNSSA\" -\u003e \"active == area \u0026\u0026 interfacesAreaType(byArea[active]) == types.AreaTypeNSSA\""
   },
   {
     "rid": "RFC3101-3.1-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/ospf/rfc3101_v6_nssa_border_ebit_test.go::TestRFC3101V6NoNSSAAttachedEBitClearEverywhere",
     "unit-sha": "b7180acbbae978d2",
     "claim-sha": "bd708f0bd1098702",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::NSSABorderEBit",
     "producer-sha": "b97e562cf30a61a0",
-    "break": "body of NSSABorderEBit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1097: \"return false\" -\u003e \"return true\""
   }
 ]

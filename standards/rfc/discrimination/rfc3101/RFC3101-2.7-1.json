@@ -3,7 +3,7 @@
     "rid": "RFC3101-2.7-1",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport",
-    "unit-sha": "13e8ce4cd36f760b",
+    "unit-sha": "60adc5a6f044cc0b",
     "claim-sha": "380746deece13d83",
     "route": "mutant",
     "producer": "internal/plugins/ospf/spf/area_type.go::applyAreaTypePolicy",

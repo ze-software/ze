@@ -84,7 +84,7 @@ func TestOSPFNSSAType3SummaryImport(t *testing.T) {
 
 	// RFC requirement: RFC3101-2.7-1 positive -- a regular NSSA imports
 	// inter-area Type-3 summary-LSAs and drops Type-4 ASBR summaries.
-	imported := applyAreaTypePolicy(desired, AreaSummaryPolicy{Type: types.AreaTypeNSSA})
+	imported := applyAreaTypePolicy(desired, AreaSummaryPolicy{Type: types.AreaTypeNSSA, DefaultCost: 9})
 	assert.True(t, slices.Contains(imported, type3), "regular NSSA imports the inter-area Type-3 summary")
 	assert.False(t, slices.Contains(imported, type4), "NSSA drops the Type-4 ASBR summary")
 	// RFC requirement: RFC3101-2.7-2 negative -- a regular NSSA does not

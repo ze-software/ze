@@ -1,5 +1,5 @@
 {
-  "note": "Re-judged against current committed source. RFC 3101 Section 2.4 requires NSSA border routers to originate a default into every directly attached NSSA; Sections 2.4 and 2.7 distinguish regular Type-7 defaults from no-summary Type-3 defaults. TestOSPFNSSABorderRouterDefaultsEveryArea configures backbone plus regular and no-summary NSSAs, calls applyNSSADefaults, and requires the regular area's default LSID. TestOSPFNSSANoSummaryDefaultInjection exercises OriginateSummaries and requires the actual no-summary default LSA and decoded metric. TestOSPFNSSAType3SummaryImport independently distinguishes the regular and no-summary policy results. TestOSPFv3NSSABorderRouterOriginatesDefault requires the 0x2007 NSSA-LSA with a zero-length prefix through the shared reconciler. applyNSSADefaults iterates configured attached NSSAs; wantsType7Default grants the ABR default without an operator gate, while OriginateSummaries supplies the no-summary default. Removing either producer branch fails its positive assertion. TestOSPFNSSAInternalRouterOriginatesNoBorderDefault is the clean non-ABR applicability control. The additional v3 internal-router negative lacks a usable forwarding address, so it is not credited as an independent discriminator for this requirement. checkNSSADefault still waits for Full and requires the exact selected, destination-selected, installed OSPF default and its active FIB next hop in one FRR route entry through requireRouteInstalledVia. Its new removal of Docker's competing default restores that topology without relaxing the assertion. Its new first-epoch capture is additive: finish joins nativeErr with capture errors and cannot turn a failed default assertion into success. The Type-5 exclusion observation concerns a separate requirement and is not substituted for the default assertion. The unchanged unit controls plus preserved installed-route assertion enforce this requirement. This audit is a source rejudgment, not a new runtime or mutation result.",
+  "note": "Re-judged by reading; no break was observed. TestOSPFNSSABorderRouterDefaultsEveryArea drives applyNSSADefaults on a backbone, a no-summary NSSA and a regular NSSA and requires the default Type-7 in the regular one. TestOSPFNSSANoSummaryDefaultInjection requires the Type-3 default, with its metric, in the no-summary one through OriginateSummaries, and TestOSPFNSSAType3SummaryImport requires it from applyAreaTypePolicy; that assertion did not change, only the regular-NSSA input beside it. TestOSPFv3NSSABorderRouterOriginatesDefault requires the 0x2007 default with a zero-length prefix. checkNSSADefault requires FRR to install 0.0.0.0/0 via the border router with no operator leaf. Removing either producer branch goes red. TestOSPFNSSAInternalRouterOriginatesNoBorderDefault is the negative. Limits: no fixture has two regular NSSAs, so 'all' rests on one NSSA of each kind; the OSPFv3 internal-router negative also lacks a forwarding address, so it does not isolate this rule.",
   "requirement_sha": "4b357d8f2afb7da7",
   "tests": {
     "internal/le/interoplab/bgp/check_rfc.go::checkNSSADefault": "d2ce087ca86db220",
@@ -7,8 +7,8 @@
     "internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go::TestOSPFNSSAInternalRouterOriginatesNoBorderDefault": "49a610561289e458",
     "internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go::TestOSPFv3NSSABorderRouterOriginatesDefault": "27ef71771c12eb5c",
     "internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go::TestOSPFv3NSSAInternalRouterDefaultNeedsForwardingAddress": "27ef71771c12eb5c",
-    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSANoSummaryDefaultInjection": "cd0b5106bcb1bcdc",
-    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport": "cd0b5106bcb1bcdc"
+    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSANoSummaryDefaultInjection": "858a2eefa6123829",
+    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport": "858a2eefa6123829"
   },
   "units": {
     "internal/le/interoplab/bgp/check_rfc.go::checkNSSADefault": "40865f6ea4a68789",
@@ -17,7 +17,7 @@
     "internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go::TestOSPFv3NSSABorderRouterOriginatesDefault": "c90da797563d21c8",
     "internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go::TestOSPFv3NSSAInternalRouterDefaultNeedsForwardingAddress": "71efafdc760b612f",
     "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSANoSummaryDefaultInjection": "56db5f97fcfce795",
-    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport": "b2e130ace4c20410"
+    "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport": "07f87fb148102046"
   },
   "verdict": "enforced"
 }

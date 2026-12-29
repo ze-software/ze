@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc3101_nssa_test.go::TestOSPFNSSATranslation",
     "unit-sha": "2e51e5d5b99ba019",
     "claim-sha": "bdc527ac16f0b2fc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/nssa.go::translateNSSA",
     "producer-sha": "f27faf642c6ad5e9",
-    "break": "body of translateNSSA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 540: \"metric: body.Metric\" -\u003e \"metric: body.Metric + 1\""
   },
   {
     "rid": "RFC3101-3.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc3101_translation_test.go::TestRFC3101TranslatedType5FollowsSourceFields",
     "unit-sha": "f7637c16c477783a",
     "claim-sha": "5ce140c08e153f45",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/nssa.go::translateNSSA",
-    "producer-sha": "f27faf642c6ad5e9",
-    "break": "body of translateNSSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/nssa.go::applyTranslations",
+    "producer-sha": "a8b88d2d9f5c44c5",
+    "break": "line 558: \"for network, tr := range desired {\" -\u003e \"for network, tr := range desired { if _, done := prev[network]; done { next[network] = tr.area; continue }\""
   }
 ]
