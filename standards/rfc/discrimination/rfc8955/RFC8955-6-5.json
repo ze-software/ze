@@ -17,8 +17,8 @@
     "unit-sha": "eb51e425054af4b9",
     "claim-sha": "bc1bf2bc576ef3f2",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::electRoute",
-    "producer-sha": "04412979b429d928",
-    "break": "line 1326: \"r.reconcileFlowSpecs()\" -\u003e \"_ = fam\""
+    "producer": "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::reconcileFlowSpecs",
+    "producer-sha": "8a4b7844057ea2df",
+    "break": "line 577: \"if current == nil || ComparePair(flow.candidate, current.candidate) \u003c 0 || (ComparePair(flow.candidate, current.candidate) == 0 \u0026\u0026 flow.key.PathID \u003c current.key.PathID) {\" -\u003e \"if current == nil || ComparePair(flow.candidate, current.candidate) \u003e 0 || (ComparePair(flow.candidate, current.candidate) == 0 \u0026\u0026 flow.key.PathID \u003c current.key.PathID) {\""
   }
 ]

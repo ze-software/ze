@@ -67,17 +67,6 @@
   },
   {
     "rid": "RFC8955-4-3",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/flowspec_rs_wire_test.go::TestFlowSpecRouteServerOmitsNextHop",
-    "unit-sha": "99380f4df4a96ca2",
-    "claim-sha": "344647c5805e1b1a",
-    "route": "mutant",
-    "producer": "internal/component/bgp/reactor/forward_next_hop.go::payloadNextHop",
-    "producer-sha": "f845ef09d7592096",
-    "break": "line 173: \"out.mpIgnored = nhLen != 0\" -\u003e \"out.mpIgnored = false; out.mp = netip.MustParseAddr(\\\"192.0.2.2\\\")\""
-  },
-  {
-    "rid": "RFC8955-4-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/flowspec_rs_wire_test.go::TestFlowSpecRouteServerOmitsNextHop",
     "unit-sha": "99380f4df4a96ca2",
@@ -86,6 +75,17 @@
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyNextHopFamilyRedirect",
     "producer-sha": "536a2ed7159b78aa",
     "break": "line 514: \"setMPNextHop(mods, nil, base.mpIgnored)\" -\u003e \"if false { setMPNextHop(mods, nil, base.mpIgnored) }\""
+  },
+  {
+    "rid": "RFC8955-4-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/flowspec_rs_wire_test.go::TestFlowSpecRouteServerOmitsNextHop",
+    "unit-sha": "99380f4df4a96ca2",
+    "claim-sha": "344647c5805e1b1a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::payloadNextHop",
+    "producer-sha": "f845ef09d7592096",
+    "break": "line 169: \"if out.mpFamily.NeedsNextHop() {\" -\u003e \"if true || out.mpFamily.NeedsNextHop() {\""
   },
   {
     "rid": "RFC8955-4-3",
