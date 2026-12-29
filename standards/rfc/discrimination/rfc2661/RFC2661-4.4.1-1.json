@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_message_type_test.go::TestUnknownMessageTypeClearsTunnelWhenMandatory",
     "unit-sha": "86349a7822886188",
     "claim-sha": "96923d9921fec948",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::handleMessage",
-    "producer-sha": "9d2a4717a953dc3d",
-    "break": "body of handleMessage replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "595448ffef19b22f",
+    "break": "line 188: \"entry.MessageTypeMandatory\" -\u003e \"entry.MessageTypeMandatory \u0026\u0026 false\""
   },
   {
     "rid": "RFC2661-4.4.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_message_type_test.go::TestUnknownMessageTypeClearsTunnelWhenMandatory",
     "unit-sha": "86349a7822886188",
     "claim-sha": "303bbbae47359981",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::handleMessage",
-    "producer-sha": "9d2a4717a953dc3d",
-    "break": "body of handleMessage replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "595448ffef19b22f",
+    "break": "line 188: \"entry.MessageTypeMandatory\" -\u003e \"entry.MessageTypeMandatory || !entry.Malformed\""
   }
 ]

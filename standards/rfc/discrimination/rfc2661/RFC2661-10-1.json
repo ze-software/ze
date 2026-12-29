@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661CDNCleansUpAndSendsNothing",
     "unit-sha": "45b98513ed61b580",
     "claim-sha": "c2e7e547f56a43da",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::handleCDN",
-    "producer-sha": "24aa77119f7819e4",
-    "break": "body of handleCDN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3adb41a427ea5d61",
+    "break": "line 406: \"t.removeSession(sessionID, terminateCauseForCDN(info.result))\" -\u003e \"_ = terminateCauseForCDN(info.result)\""
   },
   {
     "rid": "RFC2661-10-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_CDN_AnyState",
     "unit-sha": "d4071e5abcc0780f",
     "claim-sha": "3ffb8019e5ae77ff",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::handleCDN",
-    "producer-sha": "24aa77119f7819e4",
-    "break": "body of handleCDN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3adb41a427ea5d61",
+    "break": "line 406: \"t.removeSession(sessionID, terminateCauseForCDN(info.result))\" -\u003e \"_ = terminateCauseForCDN(info.result)\""
   },
   {
     "rid": "RFC2661-10-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_CDN_EstablishedSession",
     "unit-sha": "c6cd87e729ed35c6",
     "claim-sha": "893723df8d835751",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::handleCDN",
-    "producer-sha": "24aa77119f7819e4",
-    "break": "body of handleCDN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3adb41a427ea5d61",
+    "break": "line 406: \"t.removeSession(sessionID, terminateCauseForCDN(info.result))\" -\u003e \"_ = terminateCauseForCDN(info.result)\""
   },
   {
     "rid": "RFC2661-10-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_CDN_UnknownSessionDropped",
     "unit-sha": "fbd6915bf0bc953d",
     "claim-sha": "dc141fcba5f5015c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::handleCDN",
-    "producer-sha": "24aa77119f7819e4",
-    "break": "body of handleCDN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3adb41a427ea5d61",
+    "break": "line 389: \"logger.Debug(\\\"l2tp: CDN for unknown session; dropped\\\", reportFieldSessionID, sessionID)\" -\u003e \"logger.Debug(\\\"l2tp: CDN for unknown session; dropped\\\", reportFieldSessionID, sessionID); for sid := range t.sessions { t.removeSession(sid, l2tpevents.TerminateCauseNASError) }\""
   },
   {
     "rid": "RFC2661-10-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CDNCleansUpSilently",
     "unit-sha": "740c058477066b8b",
     "claim-sha": "01126ccd4dd608aa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::handleCDN",
-    "producer-sha": "24aa77119f7819e4",
-    "break": "body of handleCDN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3adb41a427ea5d61",
+    "break": "line 406: \"t.removeSession(sessionID, terminateCauseForCDN(info.result))\" -\u003e \"_ = terminateCauseForCDN(info.result)\""
   },
   {
     "rid": "RFC2661-10-1",
@@ -60,9 +60,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CDNCleansUpSilently",
     "unit-sha": "740c058477066b8b",
     "claim-sha": "8b47deb63f7799d4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::dispatchToSession",
-    "producer-sha": "a2d773252c0bba1e",
-    "break": "body of dispatchToSession replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "cc880b2ee7f9b494",
+    "break": "line 75: \"return t.handleCDN(sessionID, payload, logger)\" -\u003e \"return append(t.handleCDN(sessionID, payload, logger), t.sendCDNNoSession(0, cdnResultGeneralError, now, logger)...)\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661HelloShape",
     "unit-sha": "f33cddd348948804",
     "claim-sha": "191c99b9410f074d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::handleHelloTimer",
     "producer-sha": "061d9d78d990dcef",
-    "break": "body of handleHelloTimer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 991: \"AVPMessageType\" -\u003e \"AVPFirmwareRevision\""
   }
 ]

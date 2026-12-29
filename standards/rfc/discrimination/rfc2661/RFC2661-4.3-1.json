@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_hidden_avp_receive_test.go::TestHiddenAVPNotRevealedRefusesICRQ",
     "unit-sha": "415c1f93e0404083",
     "claim-sha": "0b1a3a8cf355fb39",
-    "route": "revert",
-    "producer": "internal/component/l2tp/hidden.go::revealHiddenAVP",
-    "producer-sha": "5c5f565d33e047e5",
-    "break": "body of revealHiddenAVP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/hidden.go::revealHiddenAVPs",
+    "producer-sha": "932105a7fafc92e7",
+    "break": "line 63: \"var rv []byte\" -\u003e \"var rv []byte; for s := NewAVPIterator(body); ; { v, a, f, val, ok := s.Next(); if !ok { break }; if f\u0026FlagHidden == 0 \u0026\u0026 isRandomVectorAVP(v, a) { rv = val; break } }\""
   },
   {
     "rid": "RFC2661-4.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_session_initiator_test.go::TestWriteICCNBodyHiddenAVP33",
     "unit-sha": "d964fb030803f169",
     "claim-sha": "3a1e7c5025a0569f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/iccn_proxy.go::writeICCNProxyPAP",
     "producer-sha": "5a774e90b8606627",
-    "break": "body of writeICCNProxyPAP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 193: \"off += writeAVPRandomVector(buf, off)\" -\u003e \"writeAVPRandomVector(buf, off)\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/rfc2661_reactor_test.go::TestDeadPeerZLBAckKeepsTunnelUp",
     "unit-sha": "e14b8fabab95616a",
     "claim-sha": "8d8bbd51d7b31e29",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/reactor.go::handleTick",
     "producer-sha": "0c65e1f62ac545e9",
-    "break": "body of handleTick replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 821: \"tunnel.lastLiveness\" -\u003e \"tunnel.lastActivity\""
   }
 ]

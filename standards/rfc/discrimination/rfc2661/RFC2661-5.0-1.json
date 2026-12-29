@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CallNeedsEstablishedTunnel",
     "unit-sha": "5da0dc7a4d32a422",
     "claim-sha": "e561f9d81f340dfe",
-    "route": "revert",
-    "producer": "internal/component/l2tp/session_initiator.go::placeIncomingCall",
-    "producer-sha": "5dbc5da6583f96f7",
-    "break": "body of placeIncomingCall replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_initiator.go::newInitiatorSession",
+    "producer-sha": "f83c5025e50cac8f",
+    "break": "line 189: \"if t.state != L2TPTunnelEstablished {\" -\u003e \"if t.state != L2TPTunnelEstablished || true {\""
   },
   {
     "rid": "RFC2661-5.0-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CallNeedsEstablishedTunnel",
     "unit-sha": "5da0dc7a4d32a422",
     "claim-sha": "d1d32cc58b897d7c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::newInitiatorSession",
-    "producer-sha": "c6c5af905e57c21e",
-    "break": "body of newInitiatorSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f83c5025e50cac8f",
+    "break": "line 189: \"if t.state != L2TPTunnelEstablished {\" -\u003e \"if t.state != L2TPTunnelEstablished \u0026\u0026 false {\""
   }
 ]

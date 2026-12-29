@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661StopCCNAcknowledged",
     "unit-sha": "d175d5033f8862c3",
     "claim-sha": "26455f73cf170af4",
-    "route": "revert",
-    "producer": "internal/component/l2tp/reliable.go::BuildZLB",
-    "producer-sha": "fa3e7ee42b8a6205",
-    "break": "body of BuildZLB replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_fsm.go::closeOnPeerStopCCN",
+    "producer-sha": "b48c1d26cdd42eaa",
+    "break": "line 836: \"t.engine.Close(now)\" -\u003e \"t.engine.Close(now); t.engine.needsZLB = false\""
   },
   {
     "rid": "RFC2661-5.7-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661StopCCNAcknowledged",
     "unit-sha": "d175d5033f8862c3",
     "claim-sha": "f70b4198a1e814e4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::handleStopCCN",
     "producer-sha": "44a8978e29f37f02",
-    "break": "body of handleStopCCN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 811: \"t.closeOnPeerStopCCN(now, \\\"StopCCN received\\\")\" -\u003e \"return t.teardownStopCCN(now, ResultCodeValue{Result: resultGeneralError}, l2tpevents.TerminateCauseLostService)\""
   }
 ]

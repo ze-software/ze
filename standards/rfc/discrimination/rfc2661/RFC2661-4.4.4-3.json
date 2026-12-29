@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CallCapabilitiesChecked",
     "unit-sha": "66b45d8712f9fa4b",
     "claim-sha": "70127a7299cdfca1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::writeOCRQBody",
     "producer-sha": "426246cf8b7c43ba",
-    "break": "body of writeOCRQBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 371: \"AVPBearerType, bearerType\" -\u003e \"AVPBearerType, 0\""
   },
   {
     "rid": "RFC2661-4.4.4-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CallCapabilitiesChecked",
     "unit-sha": "66b45d8712f9fa4b",
     "claim-sha": "a8a1d151e91f8366",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::placeOutgoingCall",
     "producer-sha": "4e3d393fd0b74041",
-    "break": "body of placeOutgoingCall replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 134: \"p.bearerType\u0026^t.peerBearer != 0\" -\u003e \"p.bearerType\u0026^t.peerBearer != 0 \u0026\u0026 false\""
   }
 ]

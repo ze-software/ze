@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_header_test.go::TestWriteControlHeader",
     "unit-sha": "aa829663ed91d455",
     "claim-sha": "ee3c14799e6fdf86",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/header.go::WriteControlHeader",
     "producer-sha": "dbf0242ff433065e",
-    "break": "body of WriteControlHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 149: \"controlFlagsFixed\" -\u003e \"controlFlagsFixed|0x0010\""
   },
   {
     "rid": "RFC2661-x-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661ReservedHeaderBitsIgnoredOnReceive",
     "unit-sha": "162b2c0c0575b769",
     "claim-sha": "e5f2afecb251ab12",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/header.go::ParseMessageHeader",
     "producer-sha": "220c906f1ea2c907",
-    "break": "body of ParseMessageHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 84: \"h.Version != verL2TP\" -\u003e \"h.Version != verL2TP || word\u00260x34F0 != 0\""
   },
   {
     "rid": "RFC2661-x-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661ReservedHeaderBitsSentZero",
     "unit-sha": "c70d4729542b6783",
     "claim-sha": "10d9491504d10a3c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/header.go::WriteControlHeader",
     "producer-sha": "dbf0242ff433065e",
-    "break": "body of WriteControlHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 149: \"controlFlagsFixed\" -\u003e \"controlFlagsFixed|0x0010\""
   },
   {
     "rid": "RFC2661-x-1",

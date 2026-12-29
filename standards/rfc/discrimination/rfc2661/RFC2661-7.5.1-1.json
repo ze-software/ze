@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CDNCleansUpSilently",
     "unit-sha": "740c058477066b8b",
     "claim-sha": "203e3a1ffbbad865",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::handleCDN",
-    "producer-sha": "24aa77119f7819e4",
-    "break": "body of handleCDN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3adb41a427ea5d61",
+    "break": "line 389: \"logger.Debug(\\\"l2tp: CDN for unknown session; dropped\\\", reportFieldSessionID, sessionID)\" -\u003e \"logger.Debug(\\\"l2tp: CDN for unknown session; dropped\\\", reportFieldSessionID, sessionID); for sid := range t.sessions { t.removeSession(sid, l2tpevents.TerminateCauseNASError) }\""
   },
   {
     "rid": "RFC2661-7.5.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CDNCleansUpSilently",
     "unit-sha": "740c058477066b8b",
     "claim-sha": "e650aa704d1ac21d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session.go::removeSession",
-    "producer-sha": "18dacb707bd09fe7",
-    "break": "body of removeSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cb0385b8c22464b4",
+    "break": "line 521: \"if established {\" -\u003e \"if established \u0026\u0026 sess.lnsMode {\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/rfc2661_lower_layer_linux_test.go::TestControlSocketKeepsUDPChecksums",
     "unit-sha": "9939551b33225508",
     "claim-sha": "118648c4825a5965",
-    "route": "revert",
-    "producer": "internal/component/l2tp/listener.go::newUDPListener",
-    "producer-sha": "0cf628af92450c25",
-    "break": "body of newUDPListener replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/listener.go::Start",
+    "producer-sha": "ffb5695426cc8e16",
+    "break": "line 154: \"unix.SO_REUSEPORT, 1)\" -\u003e \"unix.SO_REUSEPORT, 1); _ = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, 0xb, 1)\""
   }
 ]

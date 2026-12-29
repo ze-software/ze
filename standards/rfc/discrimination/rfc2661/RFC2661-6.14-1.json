@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661SLIUpdatesACCM",
     "unit-sha": "ebcb310754aab091",
     "claim-sha": "5743ba309cb116dc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::handleSLI",
-    "producer-sha": "3c2baa49cedf5d1e",
-    "break": "body of handleSLI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "f2df62b5c36249f9",
+    "break": "line 486: \"sess.accm = info.accm\" -\u003e \"if sess.accm == (ACCMValue{}) { sess.accm = info.accm }\""
   },
   {
     "rid": "RFC2661-6.14-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661SLIUpdatesACCM",
     "unit-sha": "ebcb310754aab091",
     "claim-sha": "c35895b603b36ca8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::handleSLI",
-    "producer-sha": "3c2baa49cedf5d1e",
-    "break": "body of handleSLI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "f2df62b5c36249f9",
+    "break": "line 461: \"sess := t.lookupSession(sessionID)\" -\u003e \"sess := t.lookupSession(sessionID); for _, s := range t.sessions { if sess == nil { sess = s } }\""
   }
 ]

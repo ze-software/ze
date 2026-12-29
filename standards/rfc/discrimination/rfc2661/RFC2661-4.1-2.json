@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661EveryEmittedMessageOpensWithMessageType",
     "unit-sha": "42fb2e2edec2a529",
     "claim-sha": "f73e7b718dfafb81",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::handleHelloTimer",
     "producer-sha": "061d9d78d990dcef",
-    "break": "body of handleHelloTimer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 991: \"n := WriteAVPUint16(*bodyBuf, 0, true, AVPMessageType, uint16(MsgHello))\" -\u003e \"n := WriteAVPUint16(*bodyBuf, 0, true, AVPReceiveWindowSize, 1); n += WriteAVPUint16(*bodyBuf, n, true, AVPMessageType, uint16(MsgHello))\""
   },
   {
     "rid": "RFC2661-4.1-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/rfc2661_reactor_test.go::TestReactor_MalformedSCCRQCreatesNoTunnel",
     "unit-sha": "83054f52037722ec",
     "claim-sha": "54832a623831f67f",
-    "route": "revert",
-    "producer": "internal/component/l2tp/tunnel_fsm.go::parseSCCRQ",
-    "producer-sha": "efcedab1f6ba074a",
-    "break": "body of parseSCCRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/reactor.go::handle",
+    "producer-sha": "233295c8fb5e336d",
+    "break": "line 430: \"r.answerRefusedSCCRQ(pkt.from, hdr.Ns, rejection)\" -\u003e \"r.answerRefusedSCCRQ(pkt.from, hdr.Ns, rejection); if rejection == errSCCRQMessageTypeNotFirst { r.tunnelsMu.Lock(); r.locateTunnelLocked(pkt.from, hdr, \u0026sccrqInfo{MessageType: MsgSCCRQ, AssignedTunnelID: 333}); r.tunnelsMu.Unlock() }\""
   },
   {
     "rid": "RFC2661-4.1-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/rfc2661_session_fsm_test.go::TestWriteICRPBody",
     "unit-sha": "66e2ddb7eded0336",
     "claim-sha": "d25c3995a9bb8d75",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::writeICRPBody",
     "producer-sha": "88995b6714882c2b",
-    "break": "body of writeICRPBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1179: \"off += WriteAVPUint16(buf, off, true, AVPMessageType, uint16(MsgICRP))\" -\u003e \"off += WriteAVPUint16(buf, off, true, AVPReceiveWindowSize, 1); off += WriteAVPUint16(buf, off, true, AVPMessageType, uint16(MsgICRP))\""
   },
   {
     "rid": "RFC2661-4.1-2",

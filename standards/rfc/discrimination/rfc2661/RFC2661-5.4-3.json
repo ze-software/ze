@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_lower_layer_linux_test.go::TestLACKernelSessionFollowsPeerSequencing",
     "unit-sha": "f8f41b564d14855f",
     "claim-sha": "4b2d7e7f06972f7d",
-    "route": "revert",
-    "producer": "internal/component/l2tp/reactor_kernel.go::collectKernelEventsLocked",
-    "producer-sha": "d12ae27a45367ad4",
-    "break": "body of collectKernelEventsLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_initiator.go::handleICRP",
+    "producer-sha": "cd31603e25a9edaf",
+    "break": "line 285: \"sess.lnsMode = false\" -\u003e \"sess.lnsMode = true\""
   },
   {
     "rid": "RFC2661-5.4-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_lower_layer_linux_test.go::TestLACKernelSessionFollowsPeerSequencing",
     "unit-sha": "f8f41b564d14855f",
     "claim-sha": "21f2fde60759a9cb",
-    "route": "revert",
-    "producer": "internal/component/l2tp/reactor_kernel.go::collectKernelEventsLocked",
-    "producer-sha": "d12ae27a45367ad4",
-    "break": "body of collectKernelEventsLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_fsm.go::handleICCN",
+    "producer-sha": "febd2fc34af1f54d",
+    "break": "line 223: \"sess.lnsMode = true\" -\u003e \"sess.lnsMode = false\""
   }
 ]

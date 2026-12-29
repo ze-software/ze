@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661WrittenAVPFlags",
     "unit-sha": "3edd0f9577ed6309",
     "claim-sha": "14bbabec4ccb1010",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/avp.go::WriteAVPUint16",
     "producer-sha": "65a1aa9d9a059b69",
-    "break": "body of WriteAVPUint16 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 274: \"AVPFlags(0)\" -\u003e \"FlagHidden\""
   }
 ]

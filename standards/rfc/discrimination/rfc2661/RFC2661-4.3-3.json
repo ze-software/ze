@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661WrittenAVPFlags",
     "unit-sha": "3edd0f9577ed6309",
     "claim-sha": "fa3c54efbab98b3c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::writeICRQBody",
     "producer-sha": "b242785385f027fc",
-    "break": "body of writeICRQBody replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 339: \"off += WriteAVPString(buf, off, true, AVPCallingNumber, callingNumber)\" -\u003e \"off += WriteAVPString(buf, off, true, AVPCallingNumber, callingNumber); buf[off-AVPHeaderLen-len(callingNumber)] |= 0x40\""
   },
   {
     "rid": "RFC2661-4.3-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_session_initiator_test.go::TestWriteICCNBodyPAPProxyHiddenOrAbsent",
     "unit-sha": "4bfc0d1758d4682c",
     "claim-sha": "a046f52229c198c0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/iccn_proxy.go::newICCNProxy",
     "producer-sha": "a5ad426659a98893",
-    "break": "body of newICCNProxy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 63: \"authReason = proxyAuthReasonNoSharedSecret\" -\u003e \"authReason = proxyAuthReasonNoSharedSecret; p.sendAuth, p.secret = true, []byte(\\\"none\\\")\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661MandatoryAVPSetsEmitted",
     "unit-sha": "ba70a70b5cdd83c1",
     "claim-sha": "88b4ddfcd1b1515a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::writeCDNBody",
     "producer-sha": "f851273ae65cae82",
-    "break": "body of writeCDNBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1199: \"off += \" -\u003e \"_ = \""
   },
   {
     "rid": "RFC2661-6.12-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661MandatoryAVPSetsParsed",
     "unit-sha": "0f355eb28287245a",
     "claim-sha": "7f5293161240c473",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::parseCDN",
     "producer-sha": "c4fd8c785869719e",
-    "break": "body of parseCDN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1068: \"if first {\" -\u003e \"if first \u0026\u0026 false {\""
   }
 ]

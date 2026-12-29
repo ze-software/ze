@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661AnsweringSideVerifiesChallengeResponse",
     "unit-sha": "0a22b21389627e50",
     "claim-sha": "1672c876a0bea1ea",
-    "route": "revert",
-    "producer": "internal/component/l2tp/tunnel_fsm.go::handleSCCRQ",
-    "producer-sha": "bc858a8cb15b8253",
-    "break": "body of handleSCCRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_fsm.go::handleSCCCN",
+    "producer-sha": "8ef253bdca7c3b84",
+    "break": "line 338: \"if t.ourChallenge != nil {\" -\u003e \"if t.ourChallenge != nil \u0026\u0026 scccn.ChallengeResponsePresent {\""
   },
   {
     "rid": "RFC2661-5.1.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661InitiatorAnswersChallenge",
     "unit-sha": "2307ba58488d2588",
     "claim-sha": "79967cc6af6b9644",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_initiator.go::handleSCCRP",
     "producer-sha": "5afea5790d87a8ee",
-    "break": "body of handleSCCRP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 155: \"if sccrp.ChallengePresent {\" -\u003e \"if sccrp.ChallengePresent \u0026\u0026 false {\""
   }
 ]

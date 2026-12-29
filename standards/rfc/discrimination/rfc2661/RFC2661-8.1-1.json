@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661LocalTerminationSendsStopCCN",
     "unit-sha": "2630da8b433a1f6f",
     "claim-sha": "6e5aa8548996d362",
-    "route": "revert",
-    "producer": "internal/component/l2tp/tunnel_initiator.go::initiate",
-    "producer-sha": "dcbbaededbaa1104",
-    "break": "body of initiate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_fsm.go::enqueuedSend",
+    "producer-sha": "24000eb690c14e0d",
+    "break": "line 63: \"t.peerAddr\" -\u003e \"netip.AddrPortFrom(t.peerAddr.Addr(), t.peerAddr.Port()+t.engine.nextSendSeq)\""
   }
 ]

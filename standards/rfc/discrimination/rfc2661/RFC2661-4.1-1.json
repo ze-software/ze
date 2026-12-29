@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_avp_test.go::TestAVPCatalogRoundTrip",
     "unit-sha": "14bcc8ac300d54c2",
     "claim-sha": "33bacf2b9e49e2bd",
-    "route": "revert",
-    "producer": "internal/component/l2tp/avp.go::WriteAVPUint16",
-    "producer-sha": "65a1aa9d9a059b69",
-    "break": "body of WriteAVPUint16 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/avp.go::WriteAVPHeader",
+    "producer-sha": "22f1927f30a428fe",
+    "break": "line 236: \"word |= uint16(totalLen) \u0026 0x03FF\" -\u003e \"word |= uint16(totalLen) \u0026 0x03FF; word |= 0x0400\""
   },
   {
     "rid": "RFC2661-4.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/rfc2661_avp_test.go::TestAVPIteratorReservedBits",
     "unit-sha": "6418fa513ef7d04d",
     "claim-sha": "af37c44e92fc68f8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/avp.go::Next",
     "producer-sha": "124bc6045a0a7368",
-    "break": "body of Next replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 168: \"word\u00260x3C00 != 0\" -\u003e \"word\u00260x3C00 != 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC2661-4.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661ReservedAVPBitTreatedAsUnrecognized",
     "unit-sha": "358c2dcdfeaffb14",
     "claim-sha": "936c2f2c27f558f7",
-    "route": "revert",
-    "producer": "internal/component/l2tp/session_fsm.go::parseICRQ",
-    "producer-sha": "4af56fac1cad4104",
-    "break": "body of parseICRQ replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/avp.go::Next",
+    "producer-sha": "124bc6045a0a7368",
+    "break": "line 168: \"word\u00260x3C00 != 0\" -\u003e \"word\u00260x3C00 != 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC2661-4.1-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go::TestUnrecognizedMandatoryAVPInHelloClearsTunnel",
     "unit-sha": "d46c6ec236c965d2",
     "claim-sha": "63af39935460c86c",
-    "route": "revert",
-    "producer": "internal/component/l2tp/tunnel_fsm.go::parseHello",
-    "producer-sha": "cbad43831ea390d9",
-    "break": "body of parseHello replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/avp.go::Next",
+    "producer-sha": "124bc6045a0a7368",
+    "break": "line 168: \"word\u00260x3C00 != 0\" -\u003e \"word\u00260x3C00 != 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC2661-4.1-1",

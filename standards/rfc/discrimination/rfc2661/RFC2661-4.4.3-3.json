@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tiebreaker_test.go::TestTieBreakerLoserDiscardsItsTunnel",
     "unit-sha": "0bfbdd3ecb040351",
     "claim-sha": "b53407a43cbb31fb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/reactor.go::resolveTieBreakerLocked",
     "producer-sha": "3cc30f05131ba203",
-    "break": "body of resolveTieBreakerLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1097: \"losers = append(losers, existing)\" -\u003e \"_ = existing\""
   },
   {
     "rid": "RFC2661-4.4.3-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tiebreaker_test.go::TestTieBreakerWinnerKeepsItsTunnel",
     "unit-sha": "41042899715e5ff7",
     "claim-sha": "7c3abf03236b951f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/reactor.go::resolveTieBreakerLocked",
     "producer-sha": "3cc30f05131ba203",
-    "break": "body of resolveTieBreakerLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1102: \"newLoses = true\" -\u003e \"newLoses = true; losers = append(losers, existing)\""
   }
 ]

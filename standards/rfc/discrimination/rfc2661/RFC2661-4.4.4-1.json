@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661HeaderSessionIDBeforeAndAfterAssignment",
     "unit-sha": "2d042afa34e1d59a",
     "claim-sha": "e21e19afd06a8404",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::handleICRP",
-    "producer-sha": "80c7016795327f46",
-    "break": "body of handleICRP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cd31603e25a9edaf",
+    "break": "line 272: \"Enqueue(sess.remoteSID,\" -\u003e \"Enqueue(0,\""
   },
   {
     "rid": "RFC2661-4.4.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661HeaderSessionIDNeverWrong",
     "unit-sha": "bfe99f229ed35fea",
     "claim-sha": "f36f883903f61bdd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::dispatchToSession",
-    "producer-sha": "a2d773252c0bba1e",
-    "break": "body of dispatchToSession replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "cc880b2ee7f9b494",
+    "break": "line 85: \"sess := t.lookupSession(sessionID)\" -\u003e \"sess := t.lookupSession(sessionID); for _, s := range t.sessions { if sess == nil { sess = s } }\""
   }
 ]

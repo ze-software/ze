@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661StopCCNClearsSessionsSilently",
     "unit-sha": "e454d5a69988e4ba",
     "claim-sha": "2c43d53df0454a37",
-    "route": "revert",
-    "producer": "internal/component/l2tp/tunnel_fsm.go::handleStopCCN",
-    "producer-sha": "44a8978e29f37f02",
-    "break": "body of handleStopCCN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_fsm.go::closeOnPeerStopCCN",
+    "producer-sha": "b48c1d26cdd42eaa",
+    "break": "line 831: \"cleared := t.clearSessions(l2tpevents.TerminateCauseLostService)\" -\u003e \"for _, s := range t.sessions { t.teardownSession(s, cdnResultGeneralError, l2tpevents.TerminateCauseLostService, now, t.logger) }; cleared := t.clearSessions(l2tpevents.TerminateCauseLostService)\""
   },
   {
     "rid": "RFC2661-9-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/rfc2661_session_fsm_test.go::TestSession_StopCCN_CascadeSessions",
     "unit-sha": "33ed2f43c50fd868",
     "claim-sha": "05d532619440bfcc",
-    "route": "revert",
-    "producer": "internal/component/l2tp/tunnel_fsm.go::handleStopCCN",
-    "producer-sha": "44a8978e29f37f02",
-    "break": "body of handleStopCCN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_fsm.go::closeOnPeerStopCCN",
+    "producer-sha": "b48c1d26cdd42eaa",
+    "break": "line 831: \"t.clearSessions(l2tpevents.TerminateCauseLostService)\" -\u003e \"[]*L2TPSession(nil)\""
   },
   {
     "rid": "RFC2661-9-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/l2tp/rfc2661_session_fsm_test.go::TestStopCCNQueuesAllTeardowns",
     "unit-sha": "44839fd324bf717a",
     "claim-sha": "d5b6df01cfc3560e",
-    "route": "revert",
-    "producer": "internal/component/l2tp/tunnel_fsm.go::handleStopCCN",
-    "producer-sha": "44a8978e29f37f02",
-    "break": "body of handleStopCCN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_fsm.go::handleICCN",
+    "producer-sha": "febd2fc34af1f54d",
+    "break": "line 215: \"sess.transition(L2TPSessionEstablished, \\\"ICCN received\\\")\" -\u003e \"sess.transition(L2TPSessionEstablished, \\\"ICCN received\\\"); t.removeSession(sess.localSID, l2tpevents.TerminateCauseNASError)\""
   }
 ]

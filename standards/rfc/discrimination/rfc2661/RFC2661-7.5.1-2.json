@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661LACSendsCDNOnDisconnect",
     "unit-sha": "2041a2bd46da5415",
     "claim-sha": "6bb93746cfccddb8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::teardownSession",
     "producer-sha": "957f53391b4090d6",
-    "break": "body of teardownSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 538: \"t.enqueuedSend(wire)\" -\u003e \"t.enqueuedSend(wire)[:0]\""
   }
 ]

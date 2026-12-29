@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661MandatoryAVPSetsEmitted",
     "unit-sha": "ba70a70b5cdd83c1",
     "claim-sha": "7e708e5286561957",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::writeICCNBody",
     "producer-sha": "318c7173cd36687c",
-    "break": "body of writeICCNBody replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 352: \"off += \" -\u003e \"_ = \""
   },
   {
     "rid": "RFC2661-6.8-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661MandatoryAVPSetsParsed",
     "unit-sha": "0f355eb28287245a",
     "claim-sha": "6b146e4ed56efe4b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_fsm.go::parseICCN",
     "producer-sha": "b5f4c1bd64f14b38",
-    "break": "body of parseICCN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 781: \"!hasTxSpeed\" -\u003e \"!hasTxSpeed \u0026\u0026 false\""
   }
 ]

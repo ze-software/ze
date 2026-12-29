@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CallCapabilitiesChecked",
     "unit-sha": "66b45d8712f9fa4b",
     "claim-sha": "448caf3d4b19621d",
-    "route": "revert",
-    "producer": "internal/component/l2tp/session_initiator.go::peerFramingAllows",
-    "producer-sha": "6a0ccc09986cce48",
-    "break": "body of peerFramingAllows replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_initiator.go::placeIncomingCall",
+    "producer-sha": "5dbc5da6583f96f7",
+    "break": "line 94: \"!t.peerFramingAllows(p.framingOrDefault(), logger)\" -\u003e \"!t.peerFramingAllows(p.framingOrDefault(), logger) \u0026\u0026 false\""
   },
   {
     "rid": "RFC2661-4.4.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661CallCapabilitiesChecked",
     "unit-sha": "66b45d8712f9fa4b",
     "claim-sha": "fe616d50280efb8a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::placeIncomingCall",
     "producer-sha": "5dbc5da6583f96f7",
-    "break": "body of placeIncomingCall replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 94: \"!t.peerFramingAllows(p.framingOrDefault(), logger)\" -\u003e \"t.peerFramingAllows(p.framingOrDefault(), logger)\""
   }
 ]

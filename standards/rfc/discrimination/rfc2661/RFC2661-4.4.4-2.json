@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661HeaderSessionIDBeforeAndAfterAssignment",
     "unit-sha": "2d042afa34e1d59a",
     "claim-sha": "b3297caedbb72bcd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::placeIncomingCall",
     "producer-sha": "5dbc5da6583f96f7",
-    "break": "body of placeIncomingCall replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 104: \"Enqueue(0,\" -\u003e \"Enqueue(sess.localSID,\""
   },
   {
     "rid": "RFC2661-4.4.4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661HeaderSessionIDNeverWrong",
     "unit-sha": "bfe99f229ed35fea",
     "claim-sha": "4049a41a40e289bb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/session_initiator.go::placeIncomingCall",
     "producer-sha": "5dbc5da6583f96f7",
-    "break": "body of placeIncomingCall replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 104: \"Enqueue(0,\" -\u003e \"Enqueue(sess.localSID,\""
   }
 ]

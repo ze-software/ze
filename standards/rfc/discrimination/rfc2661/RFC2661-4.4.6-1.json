@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661CallErrorsReservedZero",
     "unit-sha": "685f31b08b05fb31",
     "claim-sha": "9f83aac458195539",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/avp_compound.go::writeAVPCallErrors",
     "producer-sha": "0adae23f239d3fa3",
-    "break": "body of writeAVPCallErrors replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 161: \"buf[valueOff:], 0)\" -\u003e \"buf[valueOff:], 1)\""
   }
 ]

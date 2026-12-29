@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661StopCCNRepeatsFirstAssignedTunnelID",
     "unit-sha": "d460eaad0510b1d0",
     "claim-sha": "80566e1feca16ccf",
-    "route": "revert",
-    "producer": "internal/component/l2tp/tunnel_fsm.go::writeStopCCNBody",
-    "producer-sha": "a96799aa5f842675",
-    "break": "body of writeStopCCNBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_fsm.go::teardownStopCCN",
+    "producer-sha": "8fe9f2d3a4b5da69",
+    "break": "line 402: \"writeStopCCNBody(*bodyBuf, t.localTID, rc)\" -\u003e \"writeStopCCNBody(*bodyBuf, t.remoteTID, rc)\""
   },
   {
     "rid": "RFC2661-4.4.3-8",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_tunnel_test.go::TestRFC2661StopCCNRepeatsFirstAssignedTunnelID",
     "unit-sha": "d460eaad0510b1d0",
     "claim-sha": "842e5048fed35c22",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::teardownStopCCN",
     "producer-sha": "8fe9f2d3a4b5da69",
-    "break": "body of teardownStopCCN replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 402: \"writeStopCCNBody(*bodyBuf, t.localTID, rc)\" -\u003e \"writeStopCCNBody(*bodyBuf, t.remoteTID, rc)\""
   }
 ]

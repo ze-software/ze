@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go::TestRFC2661ConfiguredMaxRetransmitClearsTunnel",
     "unit-sha": "1fac29c1fba9cf17",
     "claim-sha": "ab988aae76740d57",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/reactor_setters.go::reliableConfig",
     "producer-sha": "39409276aa2ae909",
-    "break": "body of reliableConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 73: \"r.params.Defaults.MaxRetransmit\" -\u003e \"DefaultMaxRetransmit\""
   },
   {
     "rid": "RFC2661-5.8-8",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go::TestRFC2661ConfiguredMaxRetransmitClearsTunnel",
     "unit-sha": "1fac29c1fba9cf17",
     "claim-sha": "772eed75996502e6",
-    "route": "revert",
-    "producer": "internal/component/l2tp/reactor_setters.go::reliableConfig",
-    "producer-sha": "39409276aa2ae909",
-    "break": "body of reliableConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/reliable.go::Tick",
+    "producer-sha": "6b0250e67671ce1a",
+    "break": "line 628: \"e.attempts \u003e e.maxRetransmit\" -\u003e \"e.attempts \u003e= e.maxRetransmit\""
   }
 ]

@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/rfc2661_session_initiator_test.go::TestWriteICCNBodyProxyAVPs",
     "unit-sha": "999fd54cf9d89ca8",
     "claim-sha": "c6b1baf206531c23",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/iccn_proxy.go::writeICCNProxyCHAP",
     "producer-sha": "dc9b68534c888678",
-    "break": "body of writeICCNProxyCHAP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 170: \"off += WriteAVPBytes(buf, off, false, 0, AVPProxyAuthenResponse, p.auth.Response)\" -\u003e \"_ = p.auth.Response\""
   }
 ]

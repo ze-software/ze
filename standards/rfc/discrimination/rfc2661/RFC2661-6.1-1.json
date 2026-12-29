@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/rfc2661_obligations_test.go::TestRFC2661SCCRQCarriesSection61AVPs",
     "unit-sha": "7f6d17e0f7db9266",
     "claim-sha": "4f5208cd18bcc2d9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_initiator.go::writeSCCRQBody",
     "producer-sha": "fd52028b34ceb6cf",
-    "break": "body of writeSCCRQBody replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 200: \"off += \" -\u003e \"_ = \""
   },
   {
     "rid": "RFC2661-6.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go::TestSCCRQMissingMandatoryAVPIsAnswered",
     "unit-sha": "4457360d2ab908dc",
     "claim-sha": "721ed73309b98d91",
-    "route": "revert",
-    "producer": "internal/component/l2tp/reactor.go::sendUnassociatedStopCCN",
-    "producer-sha": "5a1a354cc4ce5400",
-    "break": "body of sendUnassociatedStopCCN replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_fsm.go::parseSCCRQ",
+    "producer-sha": "efcedab1f6ba074a",
+    "break": "line 636: \"!assignedTunnelIDSeen\" -\u003e \"!assignedTunnelIDSeen \u0026\u0026 false\""
   },
   {
     "rid": "RFC2661-6.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go::TestSCCRQWithEveryMandatoryAVPEstablishes",
     "unit-sha": "7f50ae036564fffe",
     "claim-sha": "15945f76611dc204",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/tunnel_fsm.go::handleSCCRQ",
     "producer-sha": "bc858a8cb15b8253",
-    "break": "body of handleSCCRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 260: \"t.peerHostName = sccrq.HostName\" -\u003e \"t.peerHostName = sccrq.HostName; if sccrq.AssignedTunnelID != 0 { return t.teardownStopCCN(now, ResultCodeValue{Result: resultNotAuthorized}, l2tpevents.TerminateCauseNASError) }\""
   },
   {
     "rid": "RFC2661-6.1-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go::TestSCCRQWithShortFramingCapabilitiesIsAnswered",
     "unit-sha": "f7873d5de90d0016",
     "claim-sha": "4999012f38c1a83d",
-    "route": "revert",
-    "producer": "internal/component/l2tp/reactor.go::answerRefusedSCCRQ",
-    "producer-sha": "8f5d726e0e9183a5",
-    "break": "body of answerRefusedSCCRQ replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_fsm.go::parseSCCRQ",
+    "producer-sha": "efcedab1f6ba074a",
+    "break": "line 538: \"rerr != nil\" -\u003e \"rerr != nil \u0026\u0026 false\""
   },
   {
     "rid": "RFC2661-6.1-1",

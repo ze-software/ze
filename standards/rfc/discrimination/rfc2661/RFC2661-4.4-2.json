@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/rfc2661_message_test.go::TestRFC2661WrittenAVPFlags",
     "unit-sha": "3edd0f9577ed6309",
     "claim-sha": "b71e34c2db8a4cab",
-    "route": "revert",
-    "producer": "internal/component/l2tp/avp.go::WriteAVPHeader",
-    "producer-sha": "22f1927f30a428fe",
-    "break": "body of WriteAVPHeader replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/tunnel_initiator.go::writeSCCRQBody",
+    "producer-sha": "fd52028b34ceb6cf",
+    "break": "line 209: \"false, 0, AVPTieBreaker\" -\u003e \"true, 0, AVPTieBreaker\""
   }
 ]
