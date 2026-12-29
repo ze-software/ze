@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathMalformedRejected",
     "unit-sha": "bd8b3b9cbd4b6de4",
     "claim-sha": "faadff9fc6da2f98",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::ParseAS4Path",
     "producer-sha": "1352bfd9129be282",
-    "break": "body of ParseAS4Path replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 202: \"if count == 0 {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC6793-6-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathWellFormedAccepted",
     "unit-sha": "4d4cd8ff792d2b69",
     "claim-sha": "aee2f7ca208d82e1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::ParseAS4Path",
     "producer-sha": "1352bfd9129be282",
-    "break": "body of ParseAS4Path replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 186: \"if len(data)%2 != 0 {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC6793-6-1",
@@ -27,9 +27,9 @@
     "unit": "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793MalformedAS4PathIsDiscarded",
     "unit-sha": "cdd39cbaa9b6806d",
     "claim-sha": "c1458d1a18b8e28e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::reconstructASPath",
     "producer-sha": "3956aa018dee54c1",
-    "break": "body of reconstructASPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 952: \"as4Path, err := ParseAS4Path(as4pathValue)\" -\u003e \"as4Path, err := \u0026AS4Path{}, error(nil)\""
   }
 ]

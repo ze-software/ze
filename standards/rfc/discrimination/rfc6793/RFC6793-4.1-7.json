@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793NewSpeakerAS4AttributesAreDiscarded",
     "unit-sha": "9cac7aaec04e8a67",
     "claim-sha": "0c9a5afc96129911",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::ReconcileASPathFamily",
     "producer-sha": "972a1c07729fed4b",
-    "break": "body of ReconcileASPathFamily replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 737: \"if recv.SourceASN4 {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC6793-4.1-7",
@@ -16,10 +16,10 @@
     "unit": "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath",
     "unit-sha": "9e6765d56e77eb7f",
     "claim-sha": "498659a43f4f0a0f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::canonicalizeASPath",
-    "producer-sha": "b8a50b2bb49e4154",
-    "break": "body of canonicalizeASPath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9db98f48e4e7e4a4",
+    "break": "line 937: \"if as4pathValue == nil {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC6793-4.1-7",

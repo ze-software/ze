@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight",
     "unit-sha": "1145b259f4699ef9",
     "claim-sha": "b2a6f574d2e59a03",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::ParseAS4Aggregator",
     "producer-sha": "b0db08608b03be2d",
-    "break": "body of ParseAS4Aggregator replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 331: \"if len(data) != 8 {\" -\u003e \"if len(data) == 8 {\""
   },
   {
     "rid": "RFC6793-6-2",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight",
     "unit-sha": "1145b259f4699ef9",
     "claim-sha": "293c01d5231f5853",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::ParseAS4Aggregator",
     "producer-sha": "b0db08608b03be2d",
-    "break": "body of ParseAS4Aggregator replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 331: \"if len(data) != 8 {\" -\u003e \"if false {\""
   }
 ]
