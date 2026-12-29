@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc4302_ipsec_integration_linux_test.go::TestIPsecInstallerXFRMReplayWindow",
     "unit-sha": "888469fb40397faa",
     "claim-sha": "2a4dfd806024f167",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 249: \"int(p.ReplayWin)\" -\u003e \"0\""
   },
   {
     "rid": "RFC4302-3.4.3-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/rfc4302_ipsec_integration_linux_test.go::TestIPsecInstallerXFRMReplayWindow",
     "unit-sha": "888469fb40397faa",
     "claim-sha": "70d435f16ff2e785",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 252: \"state.ESN = p.ESN\" -\u003e \"state.ESN = p.ESN; if p.ReplayWin == 0 { state.ReplayWindow = 32 }\""
   }
 ]
