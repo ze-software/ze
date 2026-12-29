@@ -152,6 +152,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | AC-36 | TI-LFA repair over a Prefix-SID Ze must ignore (added 2026-12-29) | RFC 8665 Section 5: "A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV (Section 3.1) MUST ignore the Prefix-SID Sub-TLV." The repair lookup applies the tests of the primary install: topology 0, algorithm 0, and algorithm 0 advertised by the originator. With no other SID the route has no TI-LFA backup |
 | AC-37 | TI-LFA repair label toward an ABR (added 2026-12-29) | The label Ze pushes to reach a P-node belongs to a prefix that is the P-node's own. An ABR that also advertises a lower /32 of another area is still reached through its own /32. When Ze cannot tell that a prefix is the router's own, the route has no TI-LFA backup |
 | AC-38 | OSPF LDP synchronization with several LDP peers on a LAN (added 2026-12-29) | RFC 6138 Section 4: the Router-LSA carries no link to the transit network for the subnet "until LDP is operational with all neighboring routers on that subnet." With two neighbors on a segment that is not a cut-edge, the transit link is absent until both sessions are operational and the hold-down has passed |
+| AC-39 | BFD Echo on an IPv6 single-hop session (added 2026-12-29) | With an `echo` profile and IPv6 enabled, a session to an IPv6 peer sends its Echo packets, receives them back, and goes Down with Echo Function Failed when they stop. Until Ze can do that, the session keeps its configured Control intervals and the commit names the limit. A slower Control interval with no Echo behind it is never the result |
 
 ## 🧪 TDD Test Plan
 
@@ -188,6 +189,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 |------------|------|-----------------|
 | `validated-value-discarded-by-its-caller` | 2026-12-29 | AC-35: OSPF installs a Prefix-SID of another topology |
 | `validated-value-discarded-by-its-caller` | 2026-12-29 | AC-36: TI-LFA repair ignores the SID's algorithm |
+| `guard-added-to-one-half-of-a-pair` | 2026-12-29 | AC-39: BFD opens no IPv6 Echo socket |
 | `field-carries-two-meanings` | 2026-12-29 | AC-37: TI-LFA repair label toward an ABR can lead to another router |
 | `view-reads-one-instance-of-several` | 2026-12-29 | AC-38: OSPF LDP synchronization keeps one state for all LDP peers of a LAN |
 | `requirement-applied-outside-the-case-it-names` | 2026-12-29 | AC-34: OSPF ABR ignores a summary inside an area range, not only one equal to it |
