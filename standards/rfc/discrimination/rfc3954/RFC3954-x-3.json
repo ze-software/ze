@@ -5,10 +5,10 @@
     "unit": "internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go::TestRFC3954CounterTemplateFlowSetBigEndian",
     "unit-sha": "74ce4a6262c47571",
     "claim-sha": "bfe4072486f3e86a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/netflow9/template.go::BuildCounterTemplate",
     "producer-sha": "993dc36fa7a83ed9",
-    "break": "body of BuildCounterTemplate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 65: \"binary.BigEndian.PutUint16(buf[off:], CounterTemplateID)\" -\u003e \"binary.LittleEndian.PutUint16(buf[off:], CounterTemplateID)\""
   },
   {
     "rid": "RFC3954-x-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go::TestRFC3954FlowTailBigEndian",
     "unit-sha": "f8c5a11505309b9a",
     "claim-sha": "903f953831b3540f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/netflow9/flow_data.go::writeFlowTail",
     "producer-sha": "ca3c3b37087df18e",
-    "break": "body of writeFlowTail replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 164: \"binary.BigEndian.PutUint32(buf[off:], fr.SrcAS)\" -\u003e \"binary.LittleEndian.PutUint32(buf[off:], fr.SrcAS)\""
   },
   {
     "rid": "RFC3954-x-3",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go::TestRFC3954IPv6FlowDataFlowSetBigEndian",
     "unit-sha": "cda63430b815f8ed",
     "claim-sha": "6292306273c09896",
-    "route": "revert",
-    "producer": "internal/plugins/flowexport/netflow9/flow_data.go::writeFlowTail",
-    "producer-sha": "ca3c3b37087df18e",
-    "break": "body of writeFlowTail replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/netflow9/flow_data.go::writeFlowDataFlowSet6",
+    "producer-sha": "bf98ca2f1b5d6622",
+    "break": "line 72: \"binary.BigEndian.PutUint16(buf[off:], FlowTemplateID6)\" -\u003e \"binary.LittleEndian.PutUint16(buf[off:], FlowTemplateID6)\""
   },
   {
     "rid": "RFC3954-x-3",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go::TestRFC3954IPv6TemplateFlowSetBigEndian",
     "unit-sha": "cdc3ae3cde4da0ea",
     "claim-sha": "bdb26730cb1cb11a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/netflow9/flow_template.go::BuildFlowTemplate6",
     "producer-sha": "f9b56d32897e420a",
-    "break": "body of BuildFlowTemplate6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 133: \"binary.BigEndian.PutUint16(buf[off:], FlowTemplateID6)\" -\u003e \"binary.LittleEndian.PutUint16(buf[off:], FlowTemplateID6)\""
   },
   {
     "rid": "RFC3954-x-3",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/flowexport/netflow9/rfc3954_data_test.go::TestNetflow9DataFlowSet",
     "unit-sha": "657460760150bdab",
     "claim-sha": "18c217b0a58940ae",
-    "route": "revert",
-    "producer": "internal/plugins/flowexport/netflow9/data.go::writeDataFlowSet",
-    "producer-sha": "74fe3f9ad49e8af4",
-    "break": "body of writeDataFlowSet replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/netflow9/data.go::writeCounterRecord",
+    "producer-sha": "ed6a27ee67674d3f",
+    "break": "line 69: \"binary.BigEndian.PutUint64(buf[off:], ic.IfInOctets)\" -\u003e \"binary.LittleEndian.PutUint64(buf[off:], ic.IfInOctets)\""
   },
   {
     "rid": "RFC3954-x-3",
@@ -60,10 +60,10 @@
     "unit": "internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go::TestNetflow9Header",
     "unit-sha": "8051c04dff52c7c1",
     "claim-sha": "af8c5b2187a7476c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/netflow9/encoder.go::writePacketHeader",
     "producer-sha": "f414997719d539e1",
-    "break": "body of writePacketHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 20: \"binary.BigEndian.PutUint32(buf[off+4:], sysUpTime)\" -\u003e \"binary.LittleEndian.PutUint32(buf[off+4:], sysUpTime)\""
   },
   {
     "rid": "RFC3954-x-3",
@@ -71,10 +71,10 @@
     "unit": "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954FlowDataFlowSetBigEndian",
     "unit-sha": "d808d3d95538fc74",
     "claim-sha": "e6f083b0384b0806",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/netflow9/flow_data.go::writeFlowTail",
     "producer-sha": "ca3c3b37087df18e",
-    "break": "body of writeFlowTail replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 156: \"binary.BigEndian.PutUint64(buf[off:], fr.Bytes)\" -\u003e \"binary.LittleEndian.PutUint64(buf[off:], fr.Bytes)\""
   },
   {
     "rid": "RFC3954-x-3",
@@ -82,9 +82,9 @@
     "unit": "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954TemplateFlowSetBigEndian",
     "unit-sha": "c91ff2de76fda5fb",
     "claim-sha": "e2654bd8f9de0d03",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/netflow9/flow_template.go::BuildFlowTemplate",
     "producer-sha": "a48fb3109fab222e",
-    "break": "body of BuildFlowTemplate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"binary.BigEndian.PutUint16(buf[off:], f[0])\" -\u003e \"binary.LittleEndian.PutUint16(buf[off:], f[0])\""
   }
 ]
