@@ -1,25 +1,25 @@
 [
   {
     "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/nlri/mup/rfc7606_test.go::TestMUPISDWithoutPrefixSIDTreatAsWithdraw",
-    "unit-sha": "084cfb5b353ebdbd",
-    "claim-sha": "0e4fd21389747cee",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::checkSegmentDiscovery",
-    "producer-sha": "4b515a8949f1325b",
-    "break": "body of checkSegmentDiscovery replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/nlri/mup/rfc7606_test.go::TestMUPISDWithoutPrefixSIDTreatAsWithdraw",
     "unit-sha": "084cfb5b353ebdbd",
     "claim-sha": "ee975630fa180d5c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::checkSegmentDiscovery",
     "producer-sha": "4b515a8949f1325b",
-    "break": "body of checkSegmentDiscovery replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 243: \"if !hasPrefixSID {\" -\u003e \"if !hasPrefixSID || routeType == MUPISD {\""
+  },
+  {
+    "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/mup/rfc7606_test.go::TestMUPISDWithoutPrefixSIDTreatAsWithdraw",
+    "unit-sha": "084cfb5b353ebdbd",
+    "claim-sha": "0e4fd21389747cee",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::checkSegmentDiscovery",
+    "producer-sha": "4b515a8949f1325b",
+    "break": "line 259: \"return nlritype.Withdraw\" -\u003e \"return nlritype.Keep\""
   },
   {
     "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.3.3-3",

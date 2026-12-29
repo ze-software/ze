@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_applicability_test.go::TestMUPST1DoesNotInterpretInapplicableAddressTLV",
     "unit-sha": "eb74a6d2e6e4ed5a",
     "claim-sha": "f6b57323f897f916",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/mup.go::DecodeNLRIHex",
-    "producer-sha": "a08495c01173ea36",
-    "break": "body of DecodeNLRIHex replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "c2c1d6d871dcab0f",
+    "break": "line 133: \"return mupSectionJSON(routes, addPath), nil\" -\u003e \"_ = routes; return nil, errMUPEmptySection\""
   },
   {
     "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.1.5-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_applicability_test.go::TestMUPST1IgnoresST2OnlyTLVs",
     "unit-sha": "f61d4a0dfe147450",
     "claim-sha": "5ed2de3b1d187fec",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/mup.go::DecodeNLRIHex",
-    "producer-sha": "a08495c01173ea36",
-    "break": "body of DecodeNLRIHex replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "c2c1d6d871dcab0f",
+    "break": "line 133: \"return mupSectionJSON(routes, addPath), nil\" -\u003e \"out := mupSectionJSON(routes, addPath); if m, ok := out.(map[string]any); ok { m[\\\"teid\\\"] = \\\"0\\\" }; return out, nil\""
   }
 ]

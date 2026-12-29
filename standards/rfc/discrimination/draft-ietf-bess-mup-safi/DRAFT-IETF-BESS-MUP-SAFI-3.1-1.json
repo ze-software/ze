@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go::TestMUPDefinedRouteTypesSurviveIngress",
     "unit-sha": "78db0b7ddafae034",
     "claim-sha": "633bea8ae158526f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::RecognizeNLRI",
     "producer-sha": "5a5cf35ccd5fa8b1",
-    "break": "body of RecognizeNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 77: \"if routeType.Implemented(arch) {\" -\u003e \"if false \u0026\u0026 routeType.Implemented(arch) {\""
   },
   {
     "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go::TestMUPOtherRouteTypesSilentlyIgnoredAtIngress",
     "unit-sha": "577c058b377d407d",
     "claim-sha": "90e58b47aa18f9d9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::RecognizeNLRI",
     "producer-sha": "5a5cf35ccd5fa8b1",
-    "break": "body of RecognizeNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 77: \"if routeType.Implemented(arch) {\" -\u003e \"if true || routeType.Implemented(arch) {\""
   },
   {
     "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_safi_test.go::TestRFCMUPUnknownRouteTypeIsNotRejected",
     "unit-sha": "eac84496ecc3b5ec",
     "claim-sha": "f8b01d832f34884a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/types.go::ParseMUP",
     "producer-sha": "e374c7adea89f7b9",
-    "break": "body of ParseMUP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 162: \"return mup, rest, nil\" -\u003e \"if !mup.parsed { return nil, nil, ErrMUPTruncated }; return mup, rest, nil\""
   }
 ]

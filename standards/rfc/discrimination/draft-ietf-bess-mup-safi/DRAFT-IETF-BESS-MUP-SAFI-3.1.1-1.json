@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go::TestMUPMalformedRouteTreatedAsWithdrawnAtIngress",
     "unit-sha": "8511593eb606e9ee",
     "claim-sha": "83bf34c4d407c24f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/types.go::parseBodyISD",
     "producer-sha": "ed500f3c98ec07e9",
-    "break": "body of parseBodyISD replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 260: \"addr, bits, used, err := m.parsePrefixField(rest)\" -\u003e \"if len(rest) \u003e 1 \u0026\u0026 int(rest[0]) \u003e addrOctets(m.afi)*8 { return nil }; addr, bits, used, err := m.parsePrefixField(rest)\""
   },
   {
     "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.1.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go::TestMUPWellFormedRouteKeptAtIngress",
     "unit-sha": "72bac72894c342e8",
     "claim-sha": "0419af7e03169693",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/types.go::parseBodyISD",
     "producer-sha": "ed500f3c98ec07e9",
-    "break": "body of parseBodyISD replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 267: \"m.prefix = addr\" -\u003e \"_, _ = addr, bits; return ErrMUPPrefixLength\""
   }
 ]
