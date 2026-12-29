@@ -5,10 +5,10 @@
     "unit": "internal/plugins/geodns/rfc2181_clarifications_test.go::TestRFC2181NSTargetIsNotAnAlias",
     "unit-sha": "5e82017e6f6bb3dd",
     "claim-sha": "e3295199dd800b9a",
-    "route": "revert",
-    "producer": "internal/plugins/geodns/server.go::appendNS",
-    "producer-sha": "7a2ab511ba38a3d3",
-    "break": "body of appendNS replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/geodns/server.go::answerQuestions",
+    "producer-sha": "6c34351695221d10",
+    "break": "line 290: \"msg.Ns = append(msg.Ns, buildSOA(st, zone))\" -\u003e \"msg.Answer = append(msg.Answer, \u0026dns.CNAME{Hdr: hdr(q.Name, dns.TypeCNAME, st.cfg.DefaultTTL), Target: \\\"www.\\\" + zone})\""
   },
   {
     "rid": "RFC2181-10.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/geodns/rfc2181_server_test.go::TestRFC2181_NSCanonicalWithGlue",
     "unit-sha": "916ec93b26bb4304",
     "claim-sha": "c7c6278875e5d1cd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/geodns/server.go::appendNS",
     "producer-sha": "7a2ab511ba38a3d3",
-    "break": "body of appendNS replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 209: \"append(msg.Answer, ns)\" -\u003e \"append(msg.Answer, ns, \u0026dns.CNAME{Hdr: hdr(nsName, dns.TypeCNAME, st.cfg.DefaultTTL), Target: \\\"www.\\\" + zone})\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/geodns/rfc2181_clarifications_test.go::TestRFC2181ReplySourcedFromTheQueriedAddress",
     "unit-sha": "0656bb0a6d4ba0e4",
     "claim-sha": "846ff2549fb39f25",
-    "route": "revert",
-    "producer": "internal/core/dnsserver/manager.go::bind",
-    "producer-sha": "024666ec63a91edf",
-    "break": "body of bind replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/handler.go::send",
+    "producer-sha": "0749cf8876496bea",
+    "break": "line 139: \"w.WriteMsg(msg)\" -\u003e \"func() error { c, err := net.Dial(w.RemoteAddr().Network(), w.RemoteAddr().String()); if err != nil { return err }; defer c.Close(); wire, err := msg.Pack(); if err != nil { return err }; _, err = c.Write(wire); return err }()\""
   },
   {
     "rid": "RFC2181-4.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/geodns/rfc2181_server_test.go::TestRFC2181_UDPReplySourceAndPort",
     "unit-sha": "9a8aa8fdcd10c44e",
     "claim-sha": "9f59427ac6efddef",
-    "route": "revert",
-    "producer": "internal/core/dnsserver/manager.go::bind",
-    "producer-sha": "024666ec63a91edf",
-    "break": "body of bind replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/handler.go::send",
+    "producer-sha": "0749cf8876496bea",
+    "break": "line 139: \"w.WriteMsg(msg)\" -\u003e \"func() error { c, err := net.DialUDP(\\\"udp4\\\", \u0026net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: w.LocalAddr().(*net.UDPAddr).Port}, w.RemoteAddr().(*net.UDPAddr)); if err != nil { return err }; defer c.Close(); wire, err := msg.Pack(); if err != nil { return err }; _, err = c.Write(wire); return err }()\""
   }
 ]

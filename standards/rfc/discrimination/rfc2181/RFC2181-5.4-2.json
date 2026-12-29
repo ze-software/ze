@@ -5,10 +5,10 @@
     "unit": "internal/component/resolve/dns/rfc2181_cache_rrset_test.go::TestRFC2181FormingAnRRSetDiscardsTheWholeCachedSet",
     "unit-sha": "309dbc9e28979c38",
     "claim-sha": "d96eac9a3034aef0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/resolve/dns/cache.go::put",
     "producer-sha": "86bd12d0d5340a7e",
-    "break": "body of put replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 146: \"c.removeLocked(existing)\" -\u003e \"c.removeLocked(existing); records = append(existing.records, records...)\""
   },
   {
     "rid": "RFC2181-5.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/resolve/dns/rfc2181_cache_rrset_test.go::TestRFC2181FormingAnRRSetDiscardsTheWholeCachedSet",
     "unit-sha": "309dbc9e28979c38",
     "claim-sha": "f4f088e7f6664ab9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/resolve/dns/cache.go::put",
     "producer-sha": "86bd12d0d5340a7e",
-    "break": "body of put replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 146: \"c.removeLocked(existing)\" -\u003e \"for k, e := range c.entries { if k.name == existing.key.name { c.removeLocked(e) } }\""
   },
   {
     "rid": "RFC2181-5.4-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/resolve/dns/rfc2181_cache_test.go::TestRFC2181_CacheReplacesRRSetNoMerge",
     "unit-sha": "104a32380f88701a",
     "claim-sha": "63a895d1fd0c0992",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/resolve/dns/cache.go::put",
     "producer-sha": "86bd12d0d5340a7e",
-    "break": "body of put replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 146: \"c.removeLocked(existing)\" -\u003e \"existing.key.name += \\\" (old)\\\"; c.entries[existing.key] = existing\""
   },
   {
     "rid": "RFC2181-5.4-2",
