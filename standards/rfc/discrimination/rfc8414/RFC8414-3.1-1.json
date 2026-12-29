@@ -16,9 +16,9 @@
     "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataRequestUsesNoOtherVerbOrPath",
     "unit-sha": "90b04affcc924ebb",
     "claim-sha": "1188b2f34bfc2c56",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 71: \"resp, err := client.Do(req)\" -\u003e \"if probe, probeErr := client.Head(metadataURL); probeErr == nil { _ = probe.Body.Close() }; resp, err := client.Do(req)\""
   }
 ]

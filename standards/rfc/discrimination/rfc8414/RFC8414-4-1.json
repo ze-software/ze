@@ -5,10 +5,10 @@
     "unit": "internal/component/mcp/rfc8414_jwt_test.go::TestRFC8414IssuerCompareNotOnJSONText",
     "unit-sha": "6a2052a2332d27ba",
     "claim-sha": "90d00c2cc50ae8cc",
-    "route": "revert",
-    "producer": "internal/component/mcp/jwt.go::verifyJWT",
-    "producer-sha": "d7f2925a3dc4abcb",
-    "break": "body of verifyJWT replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/mcp/jwt.go::parseJWT",
+    "producer-sha": "dcffd51b73e225a3",
+    "break": "line 269: \"json.Unmarshal(payloadBytes, \u0026claims)\" -\u003e \"json.Unmarshal([]byte(strings.ReplaceAll(string(payloadBytes), \\\"\\\\\\\\\\\", \\\"\\\\\\\\\\\\\\\\\\\")), \u0026claims)\""
   },
   {
     "rid": "RFC8414-4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/mcp/rfc8414_jwt_test.go::TestRFC8414IssuerCompareUnescapesJSON",
     "unit-sha": "55764be1096c0157",
     "claim-sha": "ab4c2dfa4f2d295c",
-    "route": "revert",
-    "producer": "internal/component/mcp/jwt.go::verifyJWT",
-    "producer-sha": "d7f2925a3dc4abcb",
-    "break": "body of verifyJWT replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/mcp/jwt.go::parseJWT",
+    "producer-sha": "dcffd51b73e225a3",
+    "break": "line 269: \"json.Unmarshal(payloadBytes, \u0026claims)\" -\u003e \"json.Unmarshal([]byte(strings.ReplaceAll(string(payloadBytes), \\\"\\\\\\\\\\\", \\\"\\\\\\\\\\\\\\\\\\\")), \u0026claims)\""
   },
   {
     "rid": "RFC8414-4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerUnescapedBeforeCompare",
     "unit-sha": "8069662a1c1f4a07",
     "claim-sha": "5ad46f90724fcf33",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 97: \"json.Unmarshal(body, \u0026raw)\" -\u003e \"json.Unmarshal([]byte(strings.ReplaceAll(string(body), \\\"\\\\\\\\\\\", \\\"\\\\\\\\\\\\\\\\\\\")), \u0026raw)\""
   },
   {
     "rid": "RFC8414-4-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerUnescapedBeforeCompare",
     "unit-sha": "8069662a1c1f4a07",
     "claim-sha": "cc030634f9488b12",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 113: \"if md.Issuer != baseURL {\" -\u003e \"if unescaped := \\\"\\\"; json.Unmarshal([]byte(\\\"\\\\\\\"\\\"+baseURL+\\\"\\\\\\\"\\\"), \u0026unescaped) == nil { baseURL = unescaped }; if md.Issuer != baseURL {\""
   }
 ]

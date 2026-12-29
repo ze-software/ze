@@ -5,10 +5,10 @@
     "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataFetchNeverDowngradesToCleartext",
     "unit-sha": "960d3118dd929feb",
     "claim-sha": "8cbd927bb0986cfe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 71: \"resp, err := client.Do(req)\" -\u003e \"resp, err := client.Do(req); if err != nil { req.URL.Scheme = \\\"http\\\"; resp, err = client.Do(req) }\""
   },
   {
     "rid": "RFC8414-6.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataFetchOverTLS",
     "unit-sha": "625f5762f3d5b2a8",
     "claim-sha": "80b57c5c1c126cf9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 71: \"resp, err := client.Do(req)\" -\u003e \"req.URL.Scheme = \\\"http\\\"; resp, err := client.Do(req)\""
   }
 ]

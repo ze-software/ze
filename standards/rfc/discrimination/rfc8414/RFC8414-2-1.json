@@ -5,10 +5,10 @@
     "unit": "internal/component/mcp/rfc8414_as_metadata_test.go::TestFetchASMetadata_MissingIssuer",
     "unit-sha": "7ac44652ce9d46a8",
     "claim-sha": "e4afc2a48230d561",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 104: \"if md.Issuer == \\\"\\\" {\" -\u003e \"if md.Issuer == \\\"\\\" { md.Issuer = baseURL }; if md.Issuer == \\\"\\\" {\""
   },
   {
     "rid": "RFC8414-2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/mcp/rfc8414_as_metadata_test.go::TestFetchASMetadata_Success",
     "unit-sha": "3d7f5a95707f5169",
     "claim-sha": "fb63f46019cffd65",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 120: \"return md, nil\" -\u003e \"return asMetadata{JWKSURI: md.JWKSURI}, nil\""
   },
   {
     "rid": "RFC8414-2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment",
     "unit-sha": "061895c4abcf4382",
     "claim-sha": "4bade9c646e95103",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 120: \"return md, nil\" -\u003e \"return asMetadata{JWKSURI: md.JWKSURI}, nil\""
   },
   {
     "rid": "RFC8414-2-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment",
     "unit-sha": "061895c4abcf4382",
     "claim-sha": "f5170ab4bdc8f922",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::asMetadataURL",
     "producer-sha": "40613bae2cd4d34e",
-    "break": "body of asMetadataURL replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 146: \"u.RawQuery != \\\"\\\" || u.ForceQuery\" -\u003e \"u.RawQuery != \\\"\\\" \u0026\u0026 u.ForceQuery\""
   }
 ]
