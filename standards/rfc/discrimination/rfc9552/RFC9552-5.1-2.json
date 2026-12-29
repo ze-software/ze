@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go::TestRFC9552NativeLinkTLVsCanonicalOrder",
     "unit-sha": "09dbf9dcc4b65e9d",
     "claim-sha": "f38650bceb4f100b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeNativeLink",
     "producer-sha": "aee3269c893d0f98",
-    "break": "body of encodeNativeLink replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 240: \"a.Value, b.Value\" -\u003e \"b.Value, a.Value\""
   },
   {
     "rid": "RFC9552-5.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go::TestRFC9552NativeLinkTLVsReorderedSource",
     "unit-sha": "3ebc20ee19b6d7ad",
     "claim-sha": "6d47e3915a571303",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeNativeLink",
     "producer-sha": "aee3269c893d0f98",
-    "break": "body of encodeNativeLink replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 240: \"bytes.Compare(a.Value, b.Value)\" -\u003e \"0\""
   }
 ]

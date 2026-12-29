@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go::TestNodeDescriptorNeverRepeatsASubTLVType",
     "unit-sha": "cad1f4cb49105e69",
     "claim-sha": "77b9457dbf492f81",
-    "route": "revert",
-    "producer": "internal/core/bgp/nlri/bgpls/types.go::WriteTLV",
-    "producer-sha": "f9bdde8c3d5c639f",
-    "break": "body of WriteTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/bgpls/types_descriptor.go::NodeDescriptor.WriteTo",
+    "producer-sha": "bd29422b783f1f74",
+    "break": "line 137: \"TLVBGPRouterID\" -\u003e \"TLVIGPRouterID\""
   },
   {
     "rid": "RFC9552-5.2.1.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go::TestSRv6SIDNLRIKeepsItsSIDOutOfTheNodeDescriptor",
     "unit-sha": "1070feec8092b97a",
     "claim-sha": "cb586d60929d3fbd",
-    "route": "revert",
-    "producer": "internal/core/bgp/nlri/bgpls/types.go::WriteTLVBytes",
-    "producer-sha": "639daee7d4883a3b",
-    "break": "body of WriteTLVBytes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/bgpls/types_srv6.go::BGPLSSRv6SID.WriteTo",
+    "producer-sha": "3b6c2c1065db8be3",
+    "break": "line 142: \"uint16(localNodeLen)\" -\u003e \"uint16(localNodeLen+sidDescLen)\""
   }
 ]

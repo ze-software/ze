@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9552_semantic_test.go::TestRFC9552LinkStateNLRIFramingTwinsAreDiscarded",
     "unit-sha": "b3a5158d72e26eb7",
     "claim-sha": "a310e2cef3dbfd06",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_bgpls_nlri.go::bgplsNLRIWellFormed",
     "producer-sha": "1e157272c89f3d1d",
-    "break": "body of bgplsNLRIWellFormed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 261: \"int(binary.BigEndian.Uint16(body[off+2 : off+4]))\" -\u003e \"min(int(binary.BigEndian.Uint16(body[off+2:off+4])), len(body)-off-bgplsTLVHeaderLen)\""
   },
   {
     "rid": "RFC9552-8.2.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc9552_semantic_test.go::TestRFC9552LinkStateNLRISemanticErrorsAreNotMalformed",
     "unit-sha": "a9c9881e19accc4e",
     "claim-sha": "db3bcd3c42ad94f2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_bgpls_nlri.go::bgplsNLRIWellFormed",
     "producer-sha": "1e157272c89f3d1d",
-    "break": "body of bgplsNLRIWellFormed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 277: \"!bgplsNodeDescriptorWellFormed(value)\" -\u003e \"len(value) == 0 || !bgplsNodeDescriptorWellFormed(value)\""
   },
   {
     "rid": "RFC9552-8.2.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/core/bgp/nlri/bgpls/rfc9552_test.go::TestRFC9552NLRIContentsNeverMakeItMalformed",
     "unit-sha": "75529446b8036d8c",
     "claim-sha": "5d598be68aca7201",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/bgpls/types.go::parseBGPLS",
     "producer-sha": "0053c4e282d8830d",
-    "break": "body of parseBGPLS replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 328: \"node.cached\" -\u003e \"if node.LocalNode.IGPRouterID == nil { return nil, ErrBGPLSTruncated }; node.cached\""
   },
   {
     "rid": "RFC9552-8.2.2-1",
@@ -38,9 +38,9 @@
     "unit": "internal/core/bgp/nlri/bgpls/rfc9552_test.go::TestRFC9552NLRIFramingErrorsRejected",
     "unit-sha": "4fa9b3bce2700cff",
     "claim-sha": "2f1e3f366b690e7f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/bgpls/types.go::parseBGPLS",
     "producer-sha": "0053c4e282d8830d",
-    "break": "body of parseBGPLS replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 305: \"int(binary.BigEndian.Uint16(data[2:4]))\" -\u003e \"min(int(binary.BigEndian.Uint16(data[2:4])), len(data)-4)\""
   }
 ]

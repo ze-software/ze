@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9552_nlri_test.go::TestRFC9552LinkStateSameTypeTLVsInOrderArePropagated",
     "unit-sha": "dad6ff60bdd57101",
     "claim-sha": "2c48b6df5fa210fb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_bgpls_nlri.go::bgplsTLVOrdered",
     "producer-sha": "353eac2ec3424cbf",
-    "break": "body of bgplsTLVOrdered replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 308: \"if previousType != tlvType {\" -\u003e \"if previousType == tlvType { return false }; if previousType != tlvType {\""
   },
   {
     "rid": "RFC9552-5.1-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc9552_nlri_test.go::TestRFC9552LinkStateSameTypeTLVsOutOfOrderAreDiscarded",
     "unit-sha": "6a14a38b35f4cdf6",
     "claim-sha": "8d9427b0e00a7dd2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_bgpls_nlri.go::bgplsTLVOrdered",
     "producer-sha": "353eac2ec3424cbf",
-    "break": "body of bgplsTLVOrdered replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 308: \"if previousType != tlvType {\" -\u003e \"if previousType == tlvType { return true }; if previousType != tlvType {\""
   }
 ]

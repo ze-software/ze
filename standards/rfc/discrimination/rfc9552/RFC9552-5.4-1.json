@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go::TestRFC9552NativePrivateUseWithoutEnterpriseRefused",
     "unit-sha": "7c34f2b60ab184f6",
     "claim-sha": "d0d116ddb40de749",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::originateAttributes",
     "producer-sha": "cf6475a902210ef1",
-    "break": "body of originateAttributes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 294: \"attr.Type \u003e= 65000\" -\u003e \"false\""
   }
 ]

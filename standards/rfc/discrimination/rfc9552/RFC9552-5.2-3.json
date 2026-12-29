@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go::TestRFC9552NativeProtocolIDFollowsSource",
     "unit-sha": "349ca0afad99f007",
     "claim-sha": "9405cdf0581d171d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
     "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 58: \"snapshot.Domain.Protocol\" -\u003e \"max(snapshot.Domain.Protocol, linkstateevents.ISISLevel2)\""
   },
   {
     "rid": "RFC9552-5.2-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go::TestRFC9552NativeProtocolIDFollowsSource",
     "unit-sha": "349ca0afad99f007",
     "claim-sha": "3ccf93b1be414b1d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
     "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 51: \"snapshot.Domain.Protocol \u003e linkstateevents.BGP\" -\u003e \"false\""
   }
 ]

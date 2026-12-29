@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/nlri/bgpls/rfc9552_types_descriptor_key_test.go::TestSameNodeHasOneKeyWhateverTheStorageOrder",
     "unit-sha": "a51eaa5d84bb6ed4",
     "claim-sha": "b9fb79c40cfc68bb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/bgpls/types.go::parseNodeDescriptorTLVsAt",
     "producer-sha": "fc55f28978aa6496",
-    "break": "body of parseNodeDescriptorTLVsAt replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 424: \"len(value) \u003e= 4\" -\u003e \"len(value) \u003e= 4 \u0026\u0026 len(nd.IGPRouterID) == 0\""
   }
 ]

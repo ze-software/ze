@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/ls/rfc9552_test.go::TestRFC9552AttributeSyntaxStillRejected",
     "unit-sha": "795f88f2ee273b14",
     "claim-sha": "25181626f8509f28",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/ls/attr.go::iterateAttrTLVs",
     "producer-sha": "193a961cd2733ca4",
-    "break": "body of iterateAttrTLVs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 97: \"return bgpls.ErrBGPLSTruncated\" -\u003e \"if lookupLsAttrTLVDecoder(tlvType) == nil { return nil }; return bgpls.ErrBGPLSTruncated\""
   },
   {
     "rid": "RFC9552-5.1-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc9552_nlri_test.go::TestRFC9552LinkStateNLRIUnknownTLVOverrunIsDiscarded",
     "unit-sha": "3d82021399975cc1",
     "claim-sha": "6d0fb315913e6860",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_bgpls_nlri.go::bgplsNLRIWellFormed",
     "producer-sha": "1e157272c89f3d1d",
-    "break": "body of bgplsNLRIWellFormed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 261: \"int(binary.BigEndian.Uint16(body[off+2 : off+4]))\" -\u003e \"min(int(binary.BigEndian.Uint16(body[off+2:off+4])), len(body)-off-bgplsTLVHeaderLen)\""
   },
   {
     "rid": "RFC9552-5.1-4",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc9552_nlri_test.go::TestRFC9552LinkStateNLRIWithUnknownTLVsIsPropagated",
     "unit-sha": "57cd9d4f30aa5663",
     "claim-sha": "e1c663dfd83a3ab2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_bgpls_nlri.go::bgplsNLRIWellFormed",
     "producer-sha": "1e157272c89f3d1d",
-    "break": "body of bgplsNLRIWellFormed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 281: \"previousType\" -\u003e \"if tlvType \u003e 265 \u0026\u0026 tlvType != 518 { return false }; previousType\""
   }
 ]

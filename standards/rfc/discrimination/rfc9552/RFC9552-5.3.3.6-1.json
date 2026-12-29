@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go::TestRFC9552NativeOpaqueOSPFv2PrefixProvenance",
     "unit-sha": "2a87c63ffef4901c",
     "claim-sha": "02ac0722e7fae1a1",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::validOpaqueSource",
-    "producer-sha": "6b997f3de9cf18ee",
-    "break": "body of validOpaqueSource replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::originateAttributes",
+    "producer-sha": "cf6475a902210ef1",
+    "break": "line 312: \"1157\" -\u003e \"1097\""
   },
   {
     "rid": "RFC9552-5.3.3.6-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go::TestRFC9552NativeOpaqueOSPFv2PrefixProvenance",
     "unit-sha": "2a87c63ffef4901c",
     "claim-sha": "414b3b75c74ac522",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::validOpaqueSource",
     "producer-sha": "6b997f3de9cf18ee",
-    "break": "body of validOpaqueSource replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 421: \"source == linkstateevents.OSPFv2ExtendedPrefix\" -\u003e \"(source == linkstateevents.OSPFv2ExtendedPrefix || source == linkstateevents.OSPFv2ExtendedLink)\""
   }
 ]

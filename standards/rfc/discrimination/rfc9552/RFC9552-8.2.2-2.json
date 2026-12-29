@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/ls/rfc9552_test.go::TestRFC9552AttributeSyntaxStillRejected",
     "unit-sha": "795f88f2ee273b14",
     "claim-sha": "20d991dae8a96caa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/ls/attr.go::iterateAttrTLVs",
     "producer-sha": "193a961cd2733ca4",
-    "break": "body of iterateAttrTLVs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 97: \"return bgpls.ErrBGPLSTruncated\" -\u003e \"if false { return bgpls.ErrBGPLSTruncated }; return nil\""
   },
   {
     "rid": "RFC9552-8.2.2-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc9552_semantic_test.go::TestRFC9552BGPLSAttributeFramingTwinsAreDiscarded",
     "unit-sha": "bf68c35232039670",
     "claim-sha": "efbef0bd1299c77b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_bgpls.go::validateBGPLSAttr",
     "producer-sha": "d9a4f8119494d761",
-    "break": "body of validateBGPLSAttr replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 100: \"off+tlvLen \u003e length\" -\u003e \"false\""
   },
   {
     "rid": "RFC9552-8.2.2-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc9552_semantic_test.go::TestRFC9552BGPLSAttributeSemanticErrorsAreNotMalformed",
     "unit-sha": "98fddade9c4fa253",
     "claim-sha": "c7e61e8845261348",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_bgpls.go::validateBGPLSAttr",
     "producer-sha": "d9a4f8119494d761",
-    "break": "body of validateBGPLSAttr replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 100: \"off+tlvLen \u003e length\" -\u003e \"off+tlvLen \u003e length || int(attrData[off-4])\u003c\u003c8|int(attrData[off-3]) == 1088 \u0026\u0026 tlvLen != 4\""
   }
 ]

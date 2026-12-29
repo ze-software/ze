@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc9552_router_id_test.go::TestRFC9552OSPFInterASRouterIDsReachExporter",
     "unit-sha": "c411739e3a270a46",
     "claim-sha": "d93330b95f302f3d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bgpls_export.go::trafficEngineering",
     "producer-sha": "29ee38e5d8c438a9",
-    "break": "body of trafficEngineering replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 865: \"te.Link.HasRemoteASBRv6\" -\u003e \"te.Link.HasRemoteASBRv6 \u0026\u0026 false\""
   },
   {
     "rid": "RFC9552-5.3.2.1-1",
@@ -60,10 +60,10 @@
     "unit": "internal/plugins/ospf/rfc9552_router_id_test.go::TestRFC9552OSPFRouterIDAbsenceReachExporter",
     "unit-sha": "b17249d44edbafc7",
     "claim-sha": "dfbeccc181a7f509",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bgpls_export.go::linkAttributes",
     "producer-sha": "f28ac6f4ccee0cc0",
-    "break": "body of linkAttributes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1445: \"link.Local.RouterID\" -\u003e \"link.Remote.RouterID\""
   },
   {
     "rid": "RFC9552-5.3.2.1-1",
@@ -71,9 +71,9 @@
     "unit": "internal/plugins/ospf/rfc9552_router_id_test.go::TestRFC9552OSPFRouterIDsReachExporter",
     "unit-sha": "15d5e38086929d1e",
     "claim-sha": "7f7d07a339c14dab",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bgpls_export.go::linkAttributes",
     "producer-sha": "f28ac6f4ccee0cc0",
-    "break": "body of linkAttributes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1454: \"attr.Type+2\" -\u003e \"attr.Type\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go::TestRFC9552NativeDescriptorChangeWithdrawsFirst",
     "unit-sha": "7b9a5717cdf38034",
     "claim-sha": "c219da606ec7292b",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
-    "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/ls_export/export_state.go::reconcilePeer",
+    "producer-sha": "aecb38911924f8d2",
+    "break": "line 355: \"; !exists\" -\u003e \"; !exists \u0026\u0026 false\""
   },
   {
     "rid": "RFC9552-5.2-6",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go::TestRFC9552NativeDescriptorChangeWithdrawsFirst",
     "unit-sha": "7b9a5717cdf38034",
     "claim-sha": "8f8dbc2a59f64c24",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
-    "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/ls_export/export_state.go::reconcilePeer",
+    "producer-sha": "aecb38911924f8d2",
+    "break": "line 355: \"; !exists\" -\u003e \"; !exists || !bytes.Equal(desired[key].attributes, sent[key].attributes)\""
   },
   {
     "rid": "RFC9552-5.2-6",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go::TestRFC9552NativeDescriptorTLVAddRemoveWithdrawsFirst",
     "unit-sha": "7b14e8e10e482f10",
     "claim-sha": "3abefcb1c93db2a6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_state.go::reconcilePeer",
     "producer-sha": "aecb38911924f8d2",
-    "break": "body of reconcilePeer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 355: \"; !exists\" -\u003e \"; !exists \u0026\u0026 false\""
   },
   {
     "rid": "RFC9552-5.2-6",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc9552_withdraw_test.go::TestRFC9552LinkStateWithdrawalLeavesInMPUnreach",
     "unit-sha": "71414d3264ceec5f",
     "claim-sha": "ae0a4febe0aa9c68",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchWithdrawUpdate",
-    "producer-sha": "874de972d73692d5",
-    "break": "body of buildBatchWithdrawUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/mpnlri.go::MPUnreachNLRI.Code",
+    "producer-sha": "59641c267a293b4a",
+    "break": "line 464: \"return AttrMPUnreachNLRI\" -\u003e \"return AttrMPReachNLRI\""
   }
 ]

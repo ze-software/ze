@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeDefinedFlags",
     "unit-sha": "a76420f780fa1f71",
     "claim-sha": "85e6e34cfa4b0686",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::clearOriginatedReserved",
     "producer-sha": "52e68cb09ad57c46",
-    "break": "body of clearOriginatedReserved replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 359: \"0xf0\" -\u003e \"0xe0\""
   },
   {
     "rid": "RFC9552-5.3.3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeReservedFlagsCleared",
     "unit-sha": "32f57a2d5693123e",
     "claim-sha": "6d670957cce606c4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::clearOriginatedReserved",
     "producer-sha": "52e68cb09ad57c46",
-    "break": "body of clearOriginatedReserved replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 359: \"0xf0\" -\u003e \"0xff\""
   },
   {
     "rid": "RFC9552-5.3.3.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552IGPFlagsUndefinedBitsIgnored",
     "unit-sha": "d613acea8b018136",
     "claim-sha": "9cc53e7c5735691e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/ls/attr_prefix.go::decodeIGPFlags",
     "producer-sha": "c19ff19d452e96f4",
-    "break": "body of decodeIGPFlags replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 52: \"len(data) \u003c 1\" -\u003e \"len(data) \u003c 1 || data[0]\u00260x0f != 0\""
   },
   {
     "rid": "RFC9552-5.3.3.1-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552UndefinedIGPBitsDoNotSetDefinedFlags",
     "unit-sha": "f7b56f668b66de93",
     "claim-sha": "3d690c5f125f6e5c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/ls/attr_prefix.go::decodeIGPFlags",
     "producer-sha": "c19ff19d452e96f4",
-    "break": "body of decodeIGPFlags replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 55: \"data[0]\" -\u003e \"data[0] | data[0]\u003c\u003c4\""
   }
 ]

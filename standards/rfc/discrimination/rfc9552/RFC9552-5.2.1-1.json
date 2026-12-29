@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/rfc9552_router_id_test.go::TestRFC9552OSPFRouterIDsReachExporter",
     "unit-sha": "15d5e38086929d1e",
     "claim-sha": "815a9ef79798f575",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/bgpls_export.go::trafficEngineering",
-    "producer-sha": "29ee38e5d8c438a9",
-    "break": "body of trafficEngineering replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/bgpls_export.go::publishBGPLSLocked",
+    "producer-sha": "5cc9aa6a5f7e8ed6",
+    "break": "line 203: \"area.linkAttributes(routerIDs)\" -\u003e \"area.linkAttributes(routerIDs); for i := range area.snapshot.Nodes { area.snapshot.Nodes[i].Attributes = slices.DeleteFunc(area.snapshot.Nodes[i].Attributes, func(tlv linkstateevents.TLV) bool { return tlv.Type == 1028 }) }\""
   }
 ]
