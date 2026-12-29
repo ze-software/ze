@@ -19,9 +19,9 @@ In early December I decided to try again in two steps. First, I got my migrated 
 
 *This article was drafted with Gemini. The hardware testing, experience and conclusions are mine. Gemini helped sanitise the configuration, collect the upstream patch references, draw the diagram and draft the text.*
 
-## Why test a home router when the first release targets BGP and BMP
+## Why test a home router
 
-Ze started as a replacement for ExaBGP, so the first release supports BGP and BMP. Every other capability in the [feature catalogue](../../features/) ships marked experimental. That includes PPPoE, nftables firewalling, the DHCP server, IKEv2 IPsec, L2TP and WireGuard.
+Ze started as a replacement for ExaBGP, but the first release is not limited to BGP. It also includes OSPF, IS-IS, PPPoE, nftables firewalling, the DHCP server, IKEv2 IPsec, L2TP and WireGuard. We have not implemented every part of every specification, so the [feature catalogue](../../features/) says how far each one goes, and most are still marked experimental.
 
 My longer-term aim for Ze goes further than BGP. At Exa Networks, I want to replace our Faros customer-premises appliances with Ze. I am also interested to see whether Ze can serve as an L2TP Network Server (LNS).
 
