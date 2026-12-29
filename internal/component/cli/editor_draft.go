@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -723,6 +724,10 @@ func (e *Editor) SaveDraft() error {
 	}
 	saved = e.withoutDone(guard, saved)
 	committed, err := e.readCommittedTree(guard)
+	//nolint:errorlint // Only sessionLinesRefusal, which says all of it, comes unwrapped. A wrapped one is of a value, and needs the words below.
+	if refusal, ok := err.(*opererr.Error); ok {
+		return refusal
+	}
 	if err != nil {
 		return fmt.Errorf("save: %w, so there is no base to save onto; fix the file, then save again", err)
 	}
@@ -1668,6 +1673,9 @@ func (e *Editor) readCommittedTreeFrom(guard storage.WriteGuard) (*config.Tree, 
 	}
 	tree, _, err := parseConfigWithFormat(string(data), e.schema)
 	if err != nil {
+		if refusal := e.sessionLinesRefusal(string(data)); refusal != nil {
+			return nil, refusal
+		}
 		return nil, fmt.Errorf("parse committed config %s: %w", e.originalPath, err)
 	}
 	return tree, nil

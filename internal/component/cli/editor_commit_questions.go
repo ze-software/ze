@@ -152,9 +152,8 @@ func (e *Editor) commitQuestions(guard storage.WriteGuard, merge *commitMerge) (
 	if merge == nil {
 		tree, _, _, err := e.parseForCommit(view.text)
 		if err != nil {
-			// The commit refuses this text itself, with the reason, forced or not.
-			asked.blocked = true
-			return asked, nil //nolint:nilerr // The save and the merge that follow report it.
+			// No answer to a question passes this, forced or not, so it comes first.
+			return nil, err
 		}
 		merge = &commitMerge{tree: tree, entries: entries, ops: withoutCommittedSources(e.schema, tree, ops)}
 	}

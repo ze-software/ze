@@ -185,3 +185,18 @@ func TestValidatePendingHasUnfinishedOperations(t *testing.T) {
 	assert.Contains(t, string(judged), "bfd profile faster detect-multiplier 3")
 	assert.Contains(t, string(judged), "bfd single-hop-session 192.0.2.9 profile faster")
 }
+
+// TestLineCorrectionNamesItsStore: a line this build does not know is corrected
+// where the configuration is, which for a backup and an artifact is not the store
+// of the daemon.
+//
+// VALIDATES: AC-49: each text names its own store, and quotes a name with a space.
+// PREVENTS: a fix that imports the copy into the configuration of the daemon, or
+// that writes it over a file of the same name in the current folder.
+func TestLineCorrectionNamesItsStore(t *testing.T) {
+	backup := backupLineCorrection("my backup.zefs", "router.conf")
+	assert.Contains(t, backup, "`mkdir corrected && ze data --path \"my backup.zefs\" cat file/active/router.conf > corrected/router.conf`")
+	assert.Contains(t, backup, "`ze data --path \"my backup.zefs\" import corrected/router.conf`")
+	artifact := artifactLineCorrection("a1", "router.conf")
+	assert.Contains(t, artifact, "`ze request config artifact import artifact a1 name router.conf transfer <token>`")
+}

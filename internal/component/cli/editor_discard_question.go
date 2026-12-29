@@ -598,11 +598,16 @@ func (e *Editor) takeDiscarded(guard storage.WriteGuard, files *resumeFiles, lin
 // more, so a screen that cannot be computed is a warning: as an error it would
 // deny the discard, and its audit row would be lost. The caller MUST hold guard.
 func (e *Editor) showAfterDiscard(guard storage.WriteGuard, warning string) string {
-	err := e.reloadSessionView(guard)
+	return e.warnUnshown(e.reloadSessionView(guard), warning)
+}
+
+// warnUnshown adds to warning that the screen could not be computed after a
+// discard that was written, because of err. A nil err adds nothing.
+func (e *Editor) warnUnshown(err error, warning string) string {
 	if err == nil {
 		return warning
 	}
-	why, fix := "it can still show what was discarded. Your other pending changes were kept", e.sessionCommands().Check
+	why, fix := "it can still show what was discarded, and nothing else was dropped", e.sessionCommands().Check
 	if errors.Is(err, errChangeFileUnparsable) {
 		why, fix = "your own pending changes cannot be read, so nothing can be edited, saved or committed until they are dropped",
 			e.sessionCommands().DiscardAll
@@ -615,6 +620,21 @@ func (e *Editor) showAfterDiscard(guard storage.WriteGuard, warning string) stri
 	}
 	var both textbuf.Buffer
 	return both.Str(warning).Byte('\n').Str(refusal.Error()).String()
+}
+
+// releaseDiscard releases the lock of a discard that answers warning and err. A
+// store in one file writes when the lock goes, so a failure there takes back an
+// answer that says the changes are gone, and the audit row with it.
+func (e *Editor) releaseDiscard(guard storage.WriteGuard, warning string, err error) (string, error) {
+	released := guard.Release()
+	if released == nil {
+		return warning, err
+	}
+	if err != nil {
+		return warning, err // The refusal is the answer.
+	}
+	return "", opererr.Wrap(released, "the discard could not be stored",
+		"the store did not take it, so the changes can still be pending", e.sessionCommands().Check)
 }
 
 // discardNotFinished is what a confirmed discard reports when a change it took

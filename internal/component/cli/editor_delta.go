@@ -301,15 +301,15 @@ func (e *Editor) prepareDeltaCommit(
 	stamp time.Time,
 	validate func(previous, candidate string) error,
 ) (deltaCommitPlan, error) {
-	if refusal := e.unknownLinesRefusal(); refusal != nil {
-		return deltaCommitPlan{}, refusal
-	}
 	if e.schema == nil {
 		return deltaCommitPlan{}, errSchemaNotAvailable
 	}
 
 	committedTree, existingMeta, err := parseConfigWithFormat(committedContent, e.schema)
 	if err != nil {
+		if refusal := e.sessionLinesRefusal(committedContent); refusal != nil {
+			return deltaCommitPlan{}, refusal
+		}
 		return deltaCommitPlan{}, fmt.Errorf("parse config: %w", err)
 	}
 

@@ -96,6 +96,7 @@ type Editor struct {
 	draftProblem       error                                // Why the saved draft is not in the view (LoadDraft, checkDraftChanged)
 	draftClear         string                               // Command that clears an unreadable draft (SetDraftClearCommand)
 	discardAudit       string                               // Audit text of what the last discard took beyond this session's own changes (TakeDiscardAudit)
+	lineCorrection     string                               // How to correct a line this build does not know, empty for the store of the daemon (SetLineCorrection)
 	commands           *SessionCommands                     // Commands that a message names, nil for those of the configuration editor (SetSessionCommands)
 
 	// unknownLines holds the lines of originalContent that tree does not hold,

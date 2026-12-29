@@ -88,6 +88,8 @@ to in-process registry handlers.
    (`parseEditingLines`, `editor_parse.go`). A non-session editor keeps them in
    `Editor.unknownLines`: `commitContent` refuses to write without them, and
    `Model.validateCommit` reports them as a warning, so only `force` drops them.
+   A session editor refuses the commit, a save of something new and a `set`
+   (`sessionLinesRefusal`), also with `force`.
 8. **Offline (`ze <verb> ...`).** `dispatchMain` (`cmd/ze/dispatch.go`) → `zeDispatch`
    (`cmd/ze/ze_core_dispatch.go`). A YANG verb (`isYANGVerb`, `ze_core_dispatch.go`) →
    `cmdutil.RunCommand` (`cmd/ze/internal/cmdutil/cmdutil.go`), which validates against the

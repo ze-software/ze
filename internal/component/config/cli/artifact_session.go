@@ -35,6 +35,17 @@ func artifactFileClear(id, path string) string {
 	return line.String()
 }
 
+// artifactLineCorrection says how to replace the configuration name in an
+// artifact with a corrected copy.
+func artifactLineCorrection(id, name string) string {
+	var steps textbuf.Buffer
+	steps.Str("correct or delete each line in a copy of the configuration, upload the copy with `ze request config artifact upload begin`, `append` and `finish`, and run `ze request config artifact import artifact ")
+	command.WriteInvocationValue(&steps, id)
+	steps.Str(" name ")
+	command.WriteInvocationValue(&steps, name)
+	return steps.Str(" transfer <token>` with the token of the upload").String()
+}
+
 // artifactSessionCommands answers the commands that act on the session of name
 // in an artifact, and the one that checks the artifact. Those of the
 // configuration editor are no commands here. The discard takes no path, so
@@ -180,6 +191,7 @@ func artifactSessionOperation(action string) artifactOperation {
 			ed.SetDraftClearCommand(artifactFileClear(artifactValue(args, "artifact"), editor.DraftPath(name)))
 			commands := artifactSessionCommands(artifactValue(args, "artifact"), name)
 			ed.SetSessionCommands(commands)
+			ed.SetLineCorrection(artifactLineCorrection(artifactValue(args, "artifact"), name))
 			ed.SetSession(editor.NewEditSession(user, "local"))
 			var warnings []string
 			ed.SetReplacedReport(func(text string) { warnings = append(warnings, text) })

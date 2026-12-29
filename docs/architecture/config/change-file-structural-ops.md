@@ -1004,16 +1004,18 @@ text, masked, for the audit row. The caller takes it once with `TakeDiscardAudit
 question, a refusal and a failure leave no text. In the web terminal and the CLI bar
 only the row of `discard <path>` reads what is left, so the others have their row
 also when the change file of the user cannot be read. When the view cannot be
-computed again after a discard of a path or of another session, the discard still
-counts: the answer is a warning and the row is written.
+computed again after a discard, the discard still counts: the answer is a warning and the
+row is written. A store in one file writes when the lock goes. When that write fails, the
+answer is an error, and no row is written.
 
 An artifact has no `force`. `session discard` there answers the same losses, with the
 commands that remove the files that hold them.
-<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, entriesLost, discardLosses, lossOf, takeDiscarded, takenAudit, WithDiscardAudit, showAfterDiscard -->
+<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, entriesLost, discardLosses, lossOf, takeDiscarded, takenAudit, WithDiscardAudit, showAfterDiscard, releaseDiscard -->
 <!-- source: internal/component/config/cli/artifact_session.go -- artifactDiscardRefusal, artifactFileClear -->
 <!-- source: internal/component/cli/contract/discard.go -- ParseDiscard, DiscardQuestion -->
 <!-- source: internal/component/cli/editor_take_out.go -- writeDiscard, settleDraft -->
 <!-- test: internal/component/cli/editor_discard_question_test.go TestDiscardAsksForColleague, TestDiscardAsksNothing, TestDiscardFinishedLater, TestDiscardAsksWhenSourceWasDeleted, TestDiscardOfUnsavedMoveAsksNothing, TestDiscardAsksForUnsavedNameBeyond, TestDiscardSessionOverOwnUnreadableChanges, TestDiscardWaitsForColleaguesCommit -->
+<!-- test: internal/component/cli/editor_take_out_test.go TestDiscardAllOverUnreadableConfiguration, TestDiscardNotStored -->
 <!-- source: internal/component/cli/editor_draft_rebuild.go -- refuseUnaddressable -->
 
 ### The order of the writes
@@ -1097,7 +1099,10 @@ refuses has saved them to the draft, and they stay pending there.
 Each look reads the stored files under the lock and not the memory of the editor, so
 a change that a colleague saved a moment ago counts.
 It first finishes an earlier commit, then checks that the configuration was neither
-created nor removed meanwhile, and then asks about:
+created nor removed meanwhile. A session with changes is refused when the committed
+configuration holds a line this build does not know, also with `force` and before any
+question. The refusal names each line (`sessionLinesRefusal`), and a save of something
+new and an edit that reads the committed configuration give the same one. Then the commit asks about:
 
 | What it found | The question | `force` |
 |---------------|--------------|---------|

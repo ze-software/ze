@@ -718,7 +718,12 @@ func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
 	m.searchCache = "" // tree changed, invalidate cached set-view
 	// The row names what the discard dropped: a path discard keeps the
 	// changes outside its path, and those MUST NOT read as discarded.
-	dropped := audit.DroppedDiff(before, m.editor.Diff())
+	// Without a path all of them went, also when the screen cannot be computed
+	// again and still shows them.
+	dropped := before
+	if len(request.Path) > 0 {
+		dropped = audit.DroppedDiff(before, m.editor.Diff())
+	}
 	m.recordConfigDiscard(WithDiscardAudit(dropped, m.editor.TakeDiscardAudit()))
 
 	msg := "Session changes discarded"

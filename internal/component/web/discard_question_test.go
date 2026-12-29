@@ -5,6 +5,7 @@ package web
 
 import (
 	"errors"
+	"html"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/test/golden"
 )
@@ -412,6 +414,44 @@ func TestWebDiscardWritesItsRowWithoutAReview(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestWebOverUnknownCommittedLine commits and discards while the committed
+// configuration holds a line this build does not know.
+//
+// VALIDATES: AC-49 in the browser: `commit now` in the terminal, in the CLI bar and
+// with the button names the line and how to correct it, and keeps the change. The
+// discard of the path works, and writes its row.
+// PREVENTS: the review that a commit and a discard read first failing on the line,
+// so that the operator can do neither and is sent to `show doctor`.
+func TestWebOverUnknownCommittedLine(t *testing.T) {
+	renderer, err := newHubRenderer()
+	require.NoError(t, err)
+	mgr := newTestEditorManager(t)
+	require.NoError(t, mgr.SetValue("testuser", []string{"bgp"}, "router-id", "192.0.2.99"))
+	text := "set bgp router-id 1.2.3.4\nset bgp session asn local 65000\nset bgp no-such-setting red\n"
+	_, err = storage.RestoreConfig(mgr.store, mgr.configPath, []byte(text))
+	require.NoError(t, err)
+	c := discardAskManager(t, mgr, mgr.schema)
+	terminal := HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr, mgr.schema, nil, nil, nil, c.recorder)
+	bar := HandleCLICommandWithAuthorizerAndAudit(mgr, mgr.schema, renderer, nil, c.recorder)
+	button := HandleConfigCommitWithAuthorizerAndAudit(mgr, renderer, nil, nil, c.recorder)
+	commit := url.Values{webCommandField: {"commit now"}}
+	for name, response := range map[string]*httptest.ResponseRecorder{
+		"terminal": c.post(t, terminal, "/cli/terminal", commit),
+		"bar":      c.post(t, bar, "/cli", commit),
+		"button":   c.post(t, button, "/config/commit", url.Values{}),
+	} {
+		body := html.UnescapeString(response.Body.String())
+		assert.Contains(t, body, "line 3: set bgp no-such-setting red", name)
+		assert.Contains(t, body, " ze config import --name ", name)
+		assert.Equal(t, 1, mgr.ChangeCount("testuser"), name)
+	}
+
+	response := c.post(t, terminal, "/cli/terminal", url.Values{webCommandField: {"discard bgp router-id"}})
+	requireStatus(t, http.StatusOK, response)
+	assert.Zero(t, mgr.ChangeCount("testuser"))
+	assert.Len(t, c.rows(), 1)
 }
 
 // TestWebDiscardSavedNeedsAnAuditText asks an editor that cannot say what it

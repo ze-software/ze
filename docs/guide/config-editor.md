@@ -1277,6 +1277,25 @@ your session last read it, not one that somebody committed since, so the commit
 asks about the newer value (STALE). When the committed configuration no longer
 reads or parses, the edit is refused and the change file is left as it was: it is
 never treated as an empty configuration.
+
+A line this build does not know can also come into the committed configuration while
+your session has changes. You can still view and discard them. A commit is refused, also
+with `force`, and so are a `save` of something new and a `set`. Your changes stay
+pending. A session reads the version in the store of the daemon, so the corrected text
+has to be imported there. The answer gives the commands:
+
+```
+This configuration has 1 line(s) that this build of Ze does not know:
+  line 5: set bgp peer peer1 no-such-setting red (<what is wrong with it>)
+The editor cannot keep a line it cannot read, so a commit would write the configuration without it.
+fix: in a shell on the router, run `ZE_CONFIG_DIR=/etc/ze ze config cat router.conf > fixed.conf`, correct or delete each line in fixed.conf, run `ZE_CONFIG_DIR=/etc/ze ze config import --name router.conf fixed.conf`, then try again here. Delete fixed.conf after that, because it holds the passwords
+```
+
+In a backup and in an artifact, the last line gives the commands for that file. An API
+session gets the same text when it commits.
+<!-- source: internal/component/cli/editor_unknown_lines.go -- sessionLinesRefusal, howToCorrect, SetLineCorrection -->
+<!-- test: internal/component/cli/editor_take_out_test.go TestSessionRefusesUnknownCommittedLine, TestObsoleteFieldStillDiscards -->
+<!-- test: internal/component/web/discard_question_test.go TestWebOverUnknownCommittedLine -->
 <!-- source: internal/component/cli/editor_draft.go -- readCommittedTreeFrom, writeThroughSet, writeThroughDelete -->
 <!-- source: internal/component/cli/editor_change_base.go -- openedValue -->
 <!-- test: internal/component/cli/editor_contested_typing_test.go TestContestedLeafCommittedBeforeTyping, TestContestedLeafTypedAgain -->

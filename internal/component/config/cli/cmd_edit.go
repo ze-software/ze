@@ -37,6 +37,7 @@ import (
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 // ephemeralPollInterval is the interval between SSH port readiness checks.
@@ -608,7 +609,28 @@ func cmdEditBackup(backupPath, configName, user string) int {
 		return exitError
 	}
 	ed.OwnStore()
+	ed.SetLineCorrection(backupLineCorrection(backupPath, filepath.Base(configName)))
 	return runBackupSession(ed)
+}
+
+// backupLineCorrection says how to replace configName in the artifact with a
+// corrected copy. The open editor holds the lock of the artifact, so it has to go
+// first. The import names the configuration after the file, so the copy has its
+// name, in a folder of its own: in the current one it could overwrite the
+// configuration of the router.
+func backupLineCorrection(backupPath, configName string) string {
+	quoted := func(value string) string {
+		var word textbuf.Buffer
+		command.WriteInvocationValue(&word, value)
+		return word.String()
+	}
+	backup, key := quoted(backupPath), quoted(zefs.KeyFileActive.Key(configName))
+	copied := quoted(filepath.Join("corrected", configName))
+	var steps textbuf.Buffer
+	return steps.Str("leave the editor, run `mkdir corrected && ze data --path ").Str(backup).Str(" cat ").Str(key).
+		Str(" > ").Str(copied).Str("`, correct or delete each line in that file, run `ze data --path ").
+		Str(backup).Str(" import ").Str(copied).
+		Str("`, then open the backup again. Delete the folder after that, because the file holds the passwords").String()
 }
 
 // backupEditorUser names the operator a backup session records as the author

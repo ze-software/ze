@@ -730,9 +730,12 @@ the number of the line, because the line can hold a secret.
 The committed baseline uses the editor constructor's existing parse policy.
 Known fields in set or metadata-set text remain inspectable when another field
 is obsolete. This does not make that source valid for commit: publication keeps
-its strict reader. The draft and change-file parsers keep their existing
+its strict reader. In a session a commit over it, and a save of something new, are
+refused with a text that names each such line, and force does not pass it. The review
+and a discard read it as the view does, so both still work. The draft and change-file parsers keep their existing
 refusals; the committed-view retry never applies to pending intent.
 <!-- source: internal/component/cli/editor_parse.go -- parseEditingConfig -->
+<!-- source: internal/component/cli/editor_unknown_lines.go -- sessionLinesRefusal -->
 
 A resume holds one storage guard but consists of separate writes, and an error can
 leave one file with the new session and the other with the old one. The next

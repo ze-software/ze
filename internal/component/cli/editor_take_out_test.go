@@ -7,13 +7,18 @@ package cli
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
@@ -476,6 +481,128 @@ func TestObsoleteFieldStillDiscards(t *testing.T) {
 	data, err := store.ReadFile(configPath)
 	require.NoError(t, err)
 	assert.Contains(t, string(data), unknownSetLine)
+}
+
+// TestSessionRefusesUnknownCommittedLine works over a stored configuration that
+// holds a line this build does not know, with one change saved and one not.
+// VALIDATES: AC-49: a `set`, a save of something new and every kind of commit name
+// the line and its fix, offer no force, and write neither file. The review still
+// lists the changes. After what the fix says, an import of a corrected copy, the
+// same session saves and commits. An API session is refused with the same text.
+// PREVENTS: the parser's error as the whole answer, and a fix that names a file
+// nobody reads: the store has an active version, as that of a daemon does.
+func TestSessionRefusesUnknownCommittedLine(t *testing.T) {
+	configPath := writeTestConfig(t, knownSetConfig)
+	store := newTestTreeStore(t, configPath)
+	_, _, err := storage.EnsureActiveVersion(store, configPath, []byte(knownSetConfig), time.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	ed := resumeAt(t, store, configPath, 1)
+	takeOutKeep(t, ed)
+	draftRebuildSet(t, ed, "fresh", "mtu", "1500")
+	_, err = storage.RestoreConfig(store, configPath, []byte(unknownSetConfig))
+	require.NoError(t, err)
+	draft, pending := savedDraftText(t, ed), pendingKinds(ed, ed.session.ID)
+
+	attempts := map[string]func() error{
+		"save":             ed.SaveDraft,
+		"set":              func() error { return ed.SetValue(savedReuseDummy("fresh"), "mtu", "1400") },
+		"candidate":        func() error { _, err := ed.CommitCandidate(false); return err },
+		"candidate forced": func() error { _, err := ed.CommitCandidate(true); return err },
+		"commit forced":    func() error { _, err := ed.CommitSessionForce(); return err },
+		"staged forced":    func() error { _, _, err := ed.CommitSessionCandidateForce(time.Now()); return err },
+	}
+	for _, path := range commitPaths {
+		attempts["commit "+path.name] = func() error { _, err := path.commit(ed); return err }
+	}
+	api, err := NewEditorWithStorage(store, configPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, api.Close()) })
+	api.EnableDeltaTracking()
+	require.NoError(t, api.SetValue([]string{"bgp"}, "router-id", "10.8.8.8"))
+	attempts["API"] = func() error {
+		_, _, _, err := api.StageDeltaCandidate(time.Now(), sourceaccess.LocalCommitOrigin(), nil)
+		return err
+	}
+	for name, attempt := range attempts {
+		err := attempt()
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%s: %v", name, err)
+		assert.Equal(t, refusal.Error(), err.Error(), "%s adds nothing around the refusal", name)
+		assert.Contains(t, refusal.Problem(), "does not know:\n  line 5: "+unknownSetLine, name)
+		ze, base := "`ZE_CONFIG_DIR="+filepath.Dir(configPath)+" ze config ", filepath.Base(configPath)
+		assert.Contains(t, refusal.Fix(), ze+"cat "+base+" > fixed.conf`", name)
+		assert.Contains(t, refusal.Fix(), ze+"import --name "+base+" fixed.conf`", name)
+		assert.NotContains(t, refusal.Fix(), "force", name)
+	}
+	stored, err := storage.ReadActiveConfig(store, configPath)
+	require.NoError(t, err)
+	assert.Equal(t, unknownSetConfig, string(stored))
+	assert.Equal(t, draft, savedDraftText(t, ed))
+	assert.Equal(t, pending, pendingKinds(ed, ed.session.ID))
+	review, err := ed.PendingReview(nil)
+	require.NoError(t, err)
+	assert.Contains(t, review, "+ interface dummy fresh mtu 1500")
+
+	_, err = storage.RestoreConfig(store, configPath, []byte(knownSetConfig))
+	require.NoError(t, err)
+	draftMarkerSave(t, ed, 1)
+	savedDraftCommit(t, ed, false)
+	stored, err = storage.ReadActiveConfig(store, configPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(stored), takeOutKeptID)
+}
+
+// TestDiscardAllOverUnreadableConfiguration discards everything while nobody can
+// read the committed configuration.
+// VALIDATES: the stored changes go, and the answer is a success with a warning. The
+// screen can still list them, which the warning says. The audit row has them.
+// PREVENTS: an error for a discard that happened, with no row or an empty one.
+func TestDiscardAllOverUnreadableConfiguration(t *testing.T) {
+	configPath := writeTestConfig(t, knownSetConfig)
+	store := newTestTreeStore(t, configPath)
+	ed := resumeAt(t, store, configPath, 1)
+	takeOutKeep(t, ed)
+	require.NoError(t, store.WriteFile(configPath, []byte("bgp {\n\trouter-id\n"), 0o600))
+
+	recorder, err := audit.NewMemory(100)
+	require.NoError(t, err)
+	m, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
+	require.NoError(t, err)
+	m.SetAuditRecorder(recorder, audit.SSH, "thomas", "192.0.2.10:2222")
+	answer := typeCommand(t, &m, "discard all")
+	assert.Contains(t, answer.statusMessage+answer.output, "the changes were discarded, but the screen could not be computed again")
+	rows := recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard})
+	require.Len(t, rows, 1)
+	assert.Contains(t, rows[0].Detail, takeOutKeptID)
+	assert.False(t, takeOutDraftExists(ed))
+	assert.False(t, store.Exists(ChangePath(configPath, ed.session.User)))
+}
+
+// TestDiscardNotStored discards in a store that writes when its lock goes, and
+// fails to.
+// VALIDATES: `discard all` and `discard session <id>` answer an error, with no
+// text for an audit row.
+// PREVENTS: a discard that is reported as done on a full disk.
+func TestDiscardNotStored(t *testing.T) {
+	for _, whose := range []string{"own", "session"} {
+		t.Run(whose, func(t *testing.T) {
+			ed := savedReplayEditor(t)
+			other := creationReviewOther(t, ed)
+			request := contract.DiscardRequest{}
+			if whose == "session" {
+				takeOutKeep(t, other)
+				request.Session = other.session.ID
+			} else {
+				takeOutKeep(t, ed)
+			}
+			ed.store = &clearReleaseStore{Storage: ed.store, path: DraftPath(ed.originalPath)}
+			warning, err := ed.DiscardPending(request)
+			require.ErrorIs(t, err, errNoteRelease)
+			assert.ErrorContains(t, err, "the discard could not be stored")
+			assert.Empty(t, warning)
+			assert.Empty(t, ed.TakeDiscardAudit())
+		})
+	}
 }
 
 // TestDiscardIdleRenameReadsColleagues discards the one setting of an entry that

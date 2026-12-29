@@ -439,6 +439,9 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 func (e *Editor) parseForCommit(content string) (*config.Tree, *config.MetaTree, []string, error) {
 	tree, meta, err := parseConfigWithFormat(content, e.schema)
 	if err != nil {
+		if refusal := e.sessionLinesRefusal(content); refusal != nil {
+			return nil, nil, nil, refusal
+		}
 		return nil, nil, nil, fmt.Errorf("parse config: %w", err)
 	}
 	if config.DetectFormat(content) != config.FormatHierarchical {
@@ -622,7 +625,7 @@ func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, er
 	if err != nil {
 		return "", fmt.Errorf("discard lock: %w", err)
 	}
-	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
+	defer func() { warning, err = e.releaseDiscard(guard, warning, err) }()
 
 	canonical, err := config.CanonicalEditPath(e.schema, request.Path)
 	if err != nil {
@@ -703,7 +706,7 @@ func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, er
 	if startsOver {
 		// No change of this session is left, so it starts over from the
 		// configuration as it is now.
-		return warning, e.acceptCommittedView(guard)
+		return e.warnUnshown(e.acceptCommittedView(guard), warning), nil
 	}
 	return e.showAfterDiscard(guard, warning), nil
 }
@@ -1047,7 +1050,7 @@ func (e *Editor) discardOther(request contract.DiscardRequest) (warning string, 
 	if err != nil {
 		return "", fmt.Errorf("discard session lock: %w", err)
 	}
-	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
+	defer func() { warning, err = e.releaseDiscard(guard, warning, err) }()
 
 	files := resumeFiles{path: ChangePath(e.originalPath, user)}
 	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)

@@ -75,7 +75,8 @@ func (e *Editor) pendingReviewChanges(guard storage.WriteGuard, scope []string) 
 	if err != nil {
 		return nil, fmt.Errorf("read committed configuration: %w", err)
 	}
-	committed, _, err := parseConfigWithFormat(string(data), e.schema)
+	// As the view reads it: a line this build does not know hides no change.
+	committed, _, err := parseEditingConfig(string(data), e.schema)
 	if err != nil {
 		return nil, fmt.Errorf("parse committed configuration: %w", err)
 	}
