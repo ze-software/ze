@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination",
     "unit-sha": "49bde07950d95024",
     "claim-sha": "9662edb2fd02cb9a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/lsdb_wiring.go::leakedToPrefixInfos",
     "producer-sha": "f4832c3a5aef6c22",
-    "break": "body of leakedToPrefixInfos replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 818: \"lp.UpDown,\" -\u003e \"lp.UpDown || true,\""
   },
   {
     "rid": "RFC5305-4.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination",
     "unit-sha": "49bde07950d95024",
     "claim-sha": "82e41b6be16196ef",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/lsdb_wiring.go::leakedToPrefixInfos",
     "producer-sha": "f4832c3a5aef6c22",
-    "break": "body of leakedToPrefixInfos replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 818: \"lp.UpDown,\" -\u003e \"lp.UpDown \u0026\u0026 false,\""
   },
   {
     "rid": "RFC5305-4.1-1",
