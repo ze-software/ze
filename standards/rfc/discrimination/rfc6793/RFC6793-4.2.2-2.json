@@ -41,6 +41,6 @@
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::AS4PathFor",
     "producer-sha": "735306fa81d6fd85",
-    "break": "line 434: \"return \u0026AS4Path{Segments: path.Segments}\" -\u003e \"return nil\""
+    "break": "line 451: \"return \u0026AS4Path{Segments: path.Segments}\" -\u003e \"return nil\""
   }
 ]
