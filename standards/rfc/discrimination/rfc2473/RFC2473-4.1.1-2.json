@@ -5,10 +5,20 @@
     "unit": "internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go::TestRFC2473EncapLimitDecrementedIntoTheOuterHeader",
     "unit-sha": "8845396189e86d28",
     "claim-sha": "0558792918810ac4",
-    "route": "revert",
-    "producer": "internal/plugins/iface/netlink/tunnel_linux.go::buildIp6tnl",
-    "producer-sha": "e4c60b3410786448",
-    "break": "body of buildIp6tnl replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "leaves on the underlay with an encapsulating Tunnel Encapsulation Limit option of 2",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/ip6_tunnel.c::ipxip6_tnl_xmit",
+      "net/ipv6/ip6_tunnel.c::init_tel_txopt"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/iface/tunnel.go",
+        "reason": "tunnel.go only carries the addresses and the configured limit of the link; the kernel takes the outer limit from the packet that enters, so no value tunnel.go can hold makes it anything but one less than the limit of 3 it found"
+      }
+    ],
+    "later-route": "patched-kernel"
   },
   {
     "rid": "RFC2473-4.1.1-2",
@@ -16,9 +26,19 @@
     "unit": "internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go::TestRFC2473EncapLimitFromThePacketNotTheConfiguredLimit",
     "unit-sha": "63a6a10d6ceb86c6",
     "claim-sha": "074da47fc9bb5b7a",
-    "route": "revert",
-    "producer": "internal/plugins/iface/netlink/tunnel_linux.go::buildIp6tnl",
-    "producer-sha": "e4c60b3410786448",
-    "break": "body of buildIp6tnl replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "one less than the limit found in the packet, never the configured 4",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/ip6_tunnel.c::ipxip6_tnl_xmit",
+      "net/ipv6/ip6_tunnel.c::init_tel_txopt"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/iface/tunnel.go",
+        "reason": "tunnel.go only carries the addresses and the configured limit of the link; the kernel takes the outer limit from the packet that enters, so no value tunnel.go can hold makes it the configured 4 instead of 2"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]
