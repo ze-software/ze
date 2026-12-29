@@ -38,31 +38,10 @@
     "unit": "internal/plugins/vrrp/owner_answer_integration_linux_test.go::TestVRRPOwnerAnswersWithVirtualMACOnly",
     "unit-sha": "423b9913f99b3dfc",
     "claim-sha": "39dd527b5aba7724",
-    "route": "no-break",
-    "citation": "without the filter the parent answers the same ARP request",
-    "reason": "kernel-producer",
-    "kernel-functions": [
-      "net/ipv4/arp.c::arp_process"
-    ],
-    "ze-state-excluded": [
-      {
-        "producer": "internal/component/firewall/backend.go",
-        "reason": "backend.go only loads the kernel firewall backend before any filter is applied in control"
-      },
-      {
-        "producer": "internal/component/iface/backend.go",
-        "reason": "backend.go only declares the Backend interface for device and address setup, never kernel ARP replies"
-      },
-      {
-        "producer": "internal/plugins/firewall/nft/register.go",
-        "reason": "register.go only registers the nft kernel firewall driver at init, applying no owner filter during control"
-      },
-      {
-        "producer": "internal/plugins/vrrp/packet/packet.go",
-        "reason": "packet.go only formats virtual router MAC bytes for setup, never parent physical MAC ARP replies"
-      }
-    ],
-    "later-route": "patched-kernel"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/ownerfilter.go::clearOwnerFilter",
+    "producer-sha": "f28a6678e9c01615",
+    "break": "line 119: \"ownerFilterLedger.change(ownerFilterState, instanceOwner, filterWant[ownerFilterEntry]{}, reconcileOwnerFilterLocked)\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC5798-8.1.2-1",
