@@ -1,18 +1,19 @@
 {
   "code": {
     "internal/component/l2tp/ppp/session_run.go::applyTransition": "3d9de803843ee71f",
-    "internal/component/l2tp/ppp/session_run.go::sendTerminateRequest": "17239e3886955542",
     "internal/component/l2tp/pppconfig/lcp.go::ParseLCP": "c4a2f42d76ad4fad",
     "internal/component/l2tp/pppoeclient/session.go::sendLCPTerminateRequest": "d4b21ae036e8e876"
   },
-  "note": "Section 4.6: \"There is one required restart counter for Terminate-Requests\", and \"Max-Terminate MUST be configurable\". Proven for the PPPoE server: the operator's max-terminate 3 reaches its LCP settings from config text (TestPPPoEParseLCPContainer), and the shared automaton sends exactly the configured two or four Terminate-Requests before Closed, one when the first is answered (TestConfiguredLCPMaxTerminate). Two parts are not proven, and the earlier 'enforced' named neither. (1) L2TP: no tagged test shows that 'l2tp lcp max-terminate' reaches the session, so an ExtractParameters that dropped it leaves every tag green; TestL2TPParseLCPContainer (Linux integration) checks it untagged. (2) The PPPoE client also sends LCP Terminate-Requests (openedLCP.terminate, closeIdleLCP). It sends one, waits for no Terminate-Ack and ends the session, which is a fixed limit of one, and pppoe-client has no max-terminate leaf. The summary says Max-Terminate does not apply to it, but quotes no RFC sentence that exempts a sender of Terminate-Requests, and Section 4.6 has none. The row carries no annotation for the client. To reach 'enforced': tag the L2TP entry test with a recorded break, and either give the client the counter and its leaf, or disclose the client's part on the row.",
+  "note": "Section 4.6: \"There is one required restart counter for Terminate-Requests\", and \"Max-Terminate MUST be configurable\". Proven for the two servers at both ends: 'max-terminate 3' reaches the L2TP settings (startup and reload parsers) and the PPPoE server's settings, and the shared automaton sends exactly the configured two or four Terminate-Requests, one when the first is answered. The new L2TP tag closes that part of the earlier verdict. Two parts stay open. (1) The product: the PPPoE client also sends LCP Terminate-Requests (openedLCP.terminate, closeIdleLCP). It sends one, waits for no Terminate-Ack and has no max-terminate leaf, so its limit is a fixed one. Section 4.6 exempts no sender, and the summary's 'does not apply to it' quotes no RFC sentence. The row carries no annotation for this. (2) The proof: the copies of the settings into StartSession, one for L2TP and one for the PPPoE server, have no tagged test, so a constant there leaves every tag green. TestL2TPStartSessionCarriesLCPRestartConfig covers the L2TP one, untagged; no test covers the PPPoE one. To reach 'enforced': give the client the counter, the Restart timer on its Terminate-Request and the leaf, with tagged tests, and tag a test of each StartSession copy with a recorded break. Until the client has the counter, the row owes a partial annotation that names it.",
   "requirement_sha": "7776fff902cc3b78",
   "tests": {
+    "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer": "3a951ab905999caa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate#2": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7"
   },
   "units": {
+    "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate": "45de7b5c47a69078",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate#2": "45de7b5c47a69078",
     "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d"

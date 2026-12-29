@@ -4,17 +4,21 @@
     "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "3ba7aadec3192ee5",
     "internal/component/l2tp/pppoeclient/session.go::sendLCPAck": "b0ce4818ea81b919"
   },
-  "note": "Section 5.2: when every option is recognizable and every value acceptable, \"the implementation MUST transmit a Configure-Ack\". Proven on the shared L2TP and PPPoE server: an acceptable LCP request draws an Ack with its Identifier and exact options, an acceptable IPCP request draws an Ack, an unrecognized option draws a Reject and no Ack, and a wrong IP-Address draws a Nak. The edited IPCP negative now judges Ze's first reply, so an Ack sent before a Nak goes red; it did not before. Not proven on the PPPoE client, which decides and sends its Ack in code of its own (negotiateLCP, sendLCPAck). No test tagged for this id runs that code, so a client that sent no Ack to an acceptable request leaves all three tags green, and its LCP never opens. This is the gap that held 6.4-7 at 'weak', and the earlier 'enforced' did not mention the client. TestRFC1661ClientAcksANonZeroMagic sends the client an acceptable request and requires a Configure-Ack, but is tagged for 6.4-3 alone. Tag it for this id, with a recorded break of the client's Ack branch, to reach 'enforced'.",
+  "note": "Section 5.2: when every option is recognizable and every value acceptable, \"the implementation MUST transmit a Configure-Ack\". Ze has two LCP Ack senders and both are now tested in both directions. Shared L2TP and PPPoE server: an acceptable request draws an Ack with its Identifier, an unrecognized option draws a Reject and no Ack, and for IPCP a wrong IP-Address draws a Nak as the first reply. PPPoE client (negotiateLCP, sendLCPAck): a request with acceptable MRU, CHAP-MD5, Magic-Number and PFC options draws an Ack with its Identifier. An MRU of 2000 draws a Nak, an unrecognized Type draws a Reject, and every packet with that Identifier is read, so an Ack before or after the refusal goes red too. Each refused request holds one acceptable option beside the bad one, so the bad one alone decides. The client's recorded breaks are the two that matter: no Ack sent, and the negotiator's refusals ignored.",
   "requirement_sha": "4931db159b9e3ffd",
   "tests": {
     "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable": "6c257cc99b005724",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckEchoesOptionsVerbatim": "501f5d6d19f891f7",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureRejectForUnrecognizedOption": "501f5d6d19f891f7"
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureRejectForUnrecognizedOption": "501f5d6d19f891f7",
+    "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientAckRepeatsOptionsInReceivedOrder": "e239a6b2adc43663",
+    "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientDoesNotAckUnacceptableRequest": "e239a6b2adc43663"
   },
   "units": {
     "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable": "ecc7a65ab70a63e3",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckEchoesOptionsVerbatim": "d94762f04091a218",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureRejectForUnrecognizedOption": "01ea5207dfc1ae98"
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureRejectForUnrecognizedOption": "01ea5207dfc1ae98",
+    "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientAckRepeatsOptionsInReceivedOrder": "6b2693ef6d2cb549",
+    "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientDoesNotAckUnacceptableRequest": "6ca393441827e5d6"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }
