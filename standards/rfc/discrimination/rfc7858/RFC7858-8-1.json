@@ -5,10 +5,10 @@
     "unit": "internal/core/dnsserver/rfc7858_bcp195_test.go::TestRFC7858DoTNegotiatesOnlyBCP195Suites",
     "unit-sha": "e84cf0008f449d64",
     "claim-sha": "809afac45c396655",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/selfcert/selfcert.go::NewTLSConfig",
-    "producer-sha": "9e333cd472e00b0e",
-    "break": "body of NewTLSConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "b2ff28e289eb98e2",
+    "break": "line 328: \"tls.VersionTLS12,\" -\u003e \"tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384},\""
   },
   {
     "rid": "RFC7858-8-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/dnsserver/rfc7858_bcp195_test.go::TestRFC7858DoTNegotiatesOnlyBCP195Suites",
     "unit-sha": "e84cf0008f449d64",
     "claim-sha": "4ff8be4aea8f5e20",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/selfcert/selfcert.go::NewTLSConfig",
-    "producer-sha": "9e333cd472e00b0e",
-    "break": "body of NewTLSConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "b2ff28e289eb98e2",
+    "break": "line 328: \"tls.VersionTLS12,\" -\u003e \"tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_RC4_128_SHA, tls.TLS_ECDHE_RSA_WITH_RC4_128_SHA, tls.TLS_RSA_WITH_RC4_128_SHA, tls.TLS_RSA_WITH_AES_128_CBC_SHA},\""
   },
   {
     "rid": "RFC7858-8-1",
@@ -27,10 +27,10 @@
     "unit": "internal/core/dnsserver/secure_test.go::TestDoTListener",
     "unit-sha": "f514dc01ae109f07",
     "claim-sha": "c3cdcbe662c85d44",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/selfcert/selfcert.go::NewTLSConfig",
-    "producer-sha": "9e333cd472e00b0e",
-    "break": "body of NewTLSConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "b2ff28e289eb98e2",
+    "break": "line 328: \"tls.VersionTLS12,\" -\u003e \"tls.VersionTLS10, MaxVersion: tls.VersionTLS11,\""
   },
   {
     "rid": "RFC7858-8-1",
@@ -38,9 +38,9 @@
     "unit": "internal/core/dnsserver/secure_test.go::TestDoTRejectsBelowTLS12",
     "unit-sha": "eeeaf010f3c0874c",
     "claim-sha": "d62075162e681daa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/selfcert/selfcert.go::NewTLSConfig",
-    "producer-sha": "9e333cd472e00b0e",
-    "break": "body of NewTLSConfig replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "b2ff28e289eb98e2",
+    "break": "line 328: \"tls.VersionTLS12,\" -\u003e \"tls.VersionTLS10,\""
   }
 ]
