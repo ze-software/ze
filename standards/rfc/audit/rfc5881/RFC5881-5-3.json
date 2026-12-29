@@ -1,15 +1,15 @@
 {
-  "note": "Judge 2026-09-30 (rejudge, netns+pinning). \u00a75 \"If BFD authentication is in use on a session, all BFD Control packets MUST be sent with a TTL or Hop Limit value of 255.\" + same wire unit with an auth section, now in netns. - (R1 a) TestRFC5881AuthenticatedControlBelow255IsDiscardedOffTheWire: Keyed SHA1 session, signed packets at 254 dropped (Down, RemoteDiscr 0), at 255 accepted (Init). Revert records on passesTTLGate (-) and applySocketOptions (+) observed red.",
+  "note": "Re-judged 2026-12-29 (independent auditor) after 0cea65275a. RFC 5881 Section 5: with authentication, all Control packets MUST be sent with TTL or Hop Limit 255. The old TestUDPSetOutboundTTL255 inferred this from a socket option; it now sends a Control packet with the A bit set and a Simple Password section and requires TTL 255 at a separate plain UDP socket. TestRFC5881ControlLeavesWithTTL255OnTheWire does so in IPv4 and IPv6. Both records break Send for packets with the A bit alone, so they show the authenticated case is judged apart from RFC5881-5-1. Negative, on reception: signed Keyed SHA1 packets at 254 leave the session Down with no RemoteDiscr, and the signed packet at 255 moves it to Init. The RFC permits that discard (MAY) and does not require it; the test asserts Ze's choice and does not claim an obligation.",
   "requirement_sha": "f2f1ffe5ae8db6b9",
   "tests": {
     "internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go::TestRFC5881AuthenticatedControlBelow255IsDiscardedOffTheWire": "b27d2d5cb5079f05",
     "internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go::TestRFC5881ControlLeavesWithTTL255OnTheWire": "1aa2d39d3b0cd82e",
-    "internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go::TestUDPSetOutboundTTL255": "9fd41d7683776620"
+    "internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go::TestUDPSetOutboundTTL255": "3b15e88e97993561"
   },
   "units": {
     "internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go::TestRFC5881AuthenticatedControlBelow255IsDiscardedOffTheWire": "2d9ec136aa6767e7",
     "internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go::TestRFC5881ControlLeavesWithTTL255OnTheWire": "fde61bb234e77c2b",
-    "internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go::TestUDPSetOutboundTTL255": "672d376abb95068a"
+    "internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go::TestUDPSetOutboundTTL255": "47c5d08076166f8f"
   },
   "verdict": "enforced"
 }
