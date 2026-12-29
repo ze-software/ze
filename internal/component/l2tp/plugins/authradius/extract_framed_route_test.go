@@ -13,12 +13,13 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 )
 
-// RFC requirement: RFC2865-5.22 -- a Framed-Route without a slash length
-// defaults to the class A (/8), B (/16), or C (/24) prefix length; an IPv6
-// Framed-IPv6-Route without a slash length defaults to /128; multi-metric
-// lists keep the primary decimal metric; and a non-numeric token in the
-// metric position rejects only that route rather than fabricating Metric=0 or
-// failing the Access-Accept.
+// VALIDATES: RFC 2865 Section 5.22: a Framed-Route without a slash length
+// defaults to the class A (/8), B (/16), or C (/24) prefix length. The rest is
+// Ze's choice, because neither RFC 2865 nor RFC 3162 settles it: an IPv6
+// Framed-IPv6-Route without a slash length defaults to /128, a multi-metric
+// list keeps its first metric, and a token in the metric position that does
+// not fit an unsigned 32-bit decimal makes the parse fail rather than give
+// Metric=0.
 // PREVENTS: silently dropping valid subscriber routes lacking /len, or
 // silently turning non-numeric metric words into Metric=0.
 func TestParseFramedRouteRFC2865Formats(t *testing.T) {
@@ -98,7 +99,7 @@ func TestParseFramedRouteRFC2865Formats(t *testing.T) {
 			text:   "192.168.1.0/24 192.168.1.1 1 2 -1 3 400",
 			wantOK: true, prefix: "192.168.1.0/24", gateway: "192.168.1.1", metric: 1,
 		},
-		// Non-numeric words or negative values in the metric slot are rejected per RFC 2865/3162 metric grammar.
+		// Ze refuses a word or a negative value as the first metric. Neither RFC prescribes it.
 		{
 			name:   "non_numeric_word_tag_refused",
 			text:   "192.168.1.0/24 0.0.0.0 tag 100",
