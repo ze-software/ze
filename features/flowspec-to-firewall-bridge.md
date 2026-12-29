@@ -17,7 +17,7 @@
 | Docs | docs/guide/flowspec-protected-router.md |
 | Doc review | 2026-11-28: The protected-router guide’s `inet ze_flowspec` table and input and forward chains match `tableName` and the table builder in flowspec-firewall/state.go. The guide identifies predicates the bridge refuses. |
 | Defect review | 2026-10-07: journal table-ownership row judged stale by the audit; no plan/immediate spec names internal/plugins/flowspec-firewall |
-| Extra criteria | supported: a translated rule drops matching packets in nftables = test/firewall/flowspec-fw-packet-drop.ci |
+| Extra criteria | supported: a translated rule drops matching packets in nftables = internal/plugins/flowspec-firewall/rfc8955_packet_zero_integration_linux_test.go::TestSelectedFlowSpecZeroPacketRateKernel |
 
 ## Description
 

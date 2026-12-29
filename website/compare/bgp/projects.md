@@ -27,7 +27,7 @@ does not establish continuous coverage or independent certification.
 | --- | --- | --- |
 | Ze | [netlab definition][ze-lab] | In the Ze repository. No upstream netlab integration run was verified. |
 | BIRD | [netlab 26.08][lab] and [current build instructions][lab-now] | The 26.08 recipe pins 2.19.1. The online guide describes a BIRD 3 build. Check the recipe in the installed netlab release. |
-| FRR | [Fuzzing][frr-fuzz] and [Topotests][frr-topo] | The guide describes AFL on a separate branch and BGP tests with ExaBGP. |
+| FRR | [Fuzzing][frr-fuzz] and [Topotests][frr-topo] | The guide describes libFuzzer and AFL targets on a separate branch, and BGP tests with ExaBGP. The main tree has a fuzz test for IS-IS TLVs. |
 | GoBGP | [Fuzz targets][go-fuzz] and [scenario tests][go-test] | Includes BGP and BMP parsers. The Zebra tests exercise Quagga integration. |
 | rustbgpd | [Interop records][rust-int] | The project identifies the counterpart and workload for individual runs. |
 | freeRtr | [Feature report][free] | The project records results for individual configurations, including BGP policy. |

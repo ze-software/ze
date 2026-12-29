@@ -7,7 +7,7 @@ Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS a
 **Ze is pre-release.** A **Yes** for Ze means the code does it today. It does not mean that production use has proven it.
 Treat a Ze feature as Experimental unless the [feature status page](../reference/feature-status/) says Supported.
 
-**Last reviewed 26 December 2026.** Each page identifies the software versions or source snapshots behind its findings.
+**Last reviewed 28 December 2026.** Each page identifies the software versions or source snapshots behind its findings.
 
 Download one CSV record per feature and implementation, or use the JSON that generates the tables.
 The page review date covers the revision as a whole. A blank date in the CSV means no individual review was recorded.
@@ -50,6 +50,16 @@ The page review date covers the revision as a whole. A blank date in the CSV mea
     </ul>
   </a>
 </div>
+
+## Source comparisons
+
+These pages explain how each project and Ze are built, and what each choice means for an operator.
+Claude Opus 5.6, an AI model, wrote them on 28 December 2026 from the source code. Each page names the versions it read.
+
+- [BIRD 2 and 3](source/bird/)
+- [FRR](source/frr/)
+- [VyOS](source/vyos/)
+- [freeRtr](source/freertr/), in 25 reports
 
 ## Reading the pages
 

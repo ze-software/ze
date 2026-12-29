@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-26",
+  "reviewed": "2026-12-28",
   "products": {
     "ze": {"name": "Ze", "version": "34519134359a71a8b4d85c478826937d778cc93b", "reference": "ze-tree"},
     "frr": {"name": "FRR", "version": "10.7.1", "reference": "frr-tree"},
@@ -9,6 +9,16 @@
     "holo": {"name": "Holo", "version": "0.9.0", "reference": "holo"}
   },
   "sources": {
+    "bird-bird2-data-yml-j2-l191-l205-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/gitlab/data.yml.j2#L191-205",
+    "bird-bird2-rt-c-l1516-l1519-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/proto/ospf/rt.c#L1516-1519",
+    "bird-bird2-config-y-l225-l300-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/proto/ospf/config.Y#L225-300",
+    "bird-bird2-contributing-md-l1-l155-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/CONTRIBUTING.md#L1-155",
+    "frr-src-ospf-ri-c-l777-l780-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_ri.c#L777-L780",
+    "frr-src-ospf-vty-c-l2597-l2617-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_vty.c#L2597-L2617",
+    "frr-src-isis-circuit-c-l608-l627-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_circuit.c#L608-L627",
+    "frr-src-isis-ldp-sync-c-l205-l207-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_ldp_sync.c#L205-L207",
+    "frr-src-isisd-rst-l414-l416-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L414-L416",
+    "frr-src-changelog-l339-l343-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/debian/changelog#L339-L343",
     "bird2": "https://bird.nic.cz/doc/bird-2.20.1.html",
     "bird3": "https://bird.nic.cz/doc/bird-3.4.1.html",
     "isisfr": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst",
@@ -592,6 +602,21 @@
     "github-com-ze-software-ze-commit-ea3969d5785bcee44c7e56ad835d38129f9ed489": "https://github.com/ze-software/ze/commit/ea3969d5785bcee44c7e56ad835d38129f9ed489",
     "codeberg-org-mc36-freertr-src-commit-ceb9f05b35775dcb6e147fe2e05380e874031e2a-changelog-txt-l1": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/changelog.txt#L1",
     "free": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a",
+    "free-rtrospf4area-java-l674-l724-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrOspf4area.java#L674-L724",
+    "free-rout-ospf34-tst-l62-l161-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/cfg/rout-ospf34.tst#L62-L161",
+    "free-rtraggreg-java-l111-l129-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrAggreg.java#L111-L129",
+    "free-rtrospf4iface-java-l1496-l1500-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrOspf4iface.java#L1496-L1500",
+    "free-rtrospf4iface-java-l1186-l1197-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrOspf4iface.java#L1186-L1197",
+    "free-rtrospf4area-java-l1166-l1195-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrOspf4area.java#L1166-L1195",
+    "free-rtrospf6area-java-l632-l676-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrOspf6area.java#L632-L676",
+    "free-rtrospfsr-java-l34-l44-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrOspfSr.java#L34-L44",
+    "free-spfcalc-java-l672-l685-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/spf/spfCalc.java#L672-L685",
+    "free-rtrospf4area-java-l196-l208-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrOspf4area.java#L196-L208",
+    "free-rtrisisiface-java-l1610-l1632-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrIsisIface.java#L1610-L1632",
+    "free-rout-isis046-tst-l66-l175-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/cfg/rout-isis046.tst#L66-L175",
+    "free-rtrisislevel-java-l1095-l1124-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrIsisLevel.java#L1095-L1124",
+    "free-userformat-java-l970-l1090-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userFormat.java#L970-L1090",
+    "free-servsnmp-java-l116-l185-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/serv/servSnmp.java#L116-L185",
     "ob": "https://man.openbsd.org/OpenBSD-7.8/ospfd.8",
     "holo": "https://github.com/holo-routing/holo/tree/v0.9.0"
   },
@@ -717,7 +742,7 @@
             "ze": {"status": "Partial", "qualification": "(open gaps in translator election and default route)", "explanation": "Ze sends Type 7 routes, elects a translator and translates Type 7 to Type 5. Two open specifications cover the check that a translator is reachable and the source of the default route. The OSPFv3 area has no translator or summary settings.", "source": "ze-ospf-md-l355", "references": ["ze-spec-ospf-nssa-translator-reachability-md-l1", "ze-spec-ospf-nssa-single-abr-producer-md-l1"], "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "source": "frr-ospfd-rst-l494", "references": ["frr-ospf6d-rst-l221"], "reviewed": "2026-12-26"},
             "bird": {"status": "Yes", "source": "bird2-ospf-nssa", "references": ["bird3-ospf-nssa"], "reviewed": "2026-12-26"},
-            "free": {"status": "Partial", "qualification": "(no Type 7 to Type 5 translation found)", "explanation": "The area type exists and has tests against other products. The border router sets the translator bit. We read the code that builds external routes and found only redistributed routes there.", "source": "free-rtrospf4-java-l314", "references": ["free-rtrospf4area-java-l653"], "reviewed": "2026-12-26"},
+            "free": {"status": "Partial", "qualification": "(sends NSSA routes on as Type 3, not Type 5)", "explanation": "The area type exists and has tests against other products. The border router sets the translator bit, but sends the routes of the area to other areas as Type 3 summaries.", "source": "free-rtrospf4area-java-l674-l724-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "We read both manuals and the full keyword list of both configuration parsers.", "source": "ob-man-ospfd-conf-5", "references": ["ob-parse-y-l825", "ob-parse-y-l642"], "reviewed": "2026-12-26"},
             "holo": {"status": "No", "explanation": "The configuration check refuses this area type.", "source": "holo-configuration-rs-l1581", "reviewed": "2026-12-26"}
           }
@@ -729,7 +754,7 @@
             "ze": {"status": "Partial", "qualification": "(OSPFv2 setting only)", "explanation": "A range can have a cost or stay hidden. The configuration of an OSPFv3 area has no ranges.", "source": "ze-ospf-md-l16", "references": ["ze-ze-ospf-conf-yang-l982", "ze-ze-ospf-conf-yang-l20"], "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "source": "frr-ospfd-rst-l400", "references": ["frr-ospf6d-rst-l207"], "reviewed": "2026-12-26"},
             "bird": {"status": "Yes", "source": "bird2-ospf-networks", "references": ["bird3-ospf-networks"], "reviewed": "2026-12-26"},
-            "free": {"status": "No", "explanation": "Filters can remove routes between areas. We found no command that makes one summary route.", "source": "free-rtrospf4-java-l321", "reviewed": "2026-12-26"},
+            "free": {"status": "Partial", "qualification": "(not into area 0)", "explanation": "The aggregate command makes one route for the areas other than area 0, in both OSPF versions. In the project test for it, area 0 does not get that route. A filter can hide the single routes.", "source": "free-rout-ospf34-tst-l62-l161-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "We read both manuals and the full keyword list of both configuration parsers.", "source": "ob-man-ospfd-conf-5", "references": ["ob-parse-y-l825"], "reviewed": "2026-12-26"},
             "holo": {"status": "Yes", "source": "holo-configuration-rs-l537", "reviewed": "2026-12-26"}
           }
@@ -741,7 +766,7 @@
             "ze": {"status": "No", "explanation": "Ranges in Ze apply between areas. We found no summary setting for redistributed routes.", "source": "ze-ze-ospf-conf-yang-l982", "references": ["ze-ze-ospf-conf-yang-l853"], "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "source": "frr-ospfd-rst-l1284", "references": ["frr-ospf6d-rst-l153"], "reviewed": "2026-12-26"},
             "bird": {"status": "Partial", "qualification": "(only for routes that leave an NSSA)", "source": "bird2-ospf-external", "references": ["bird3-ospf-external"], "reviewed": "2026-12-26"},
-            "free": {"status": "No", "explanation": "We read the configuration options of the OSPF process and found none for this.", "source": "free-rtrospf4-java-l284", "reviewed": "2026-12-26"},
+            "free": {"status": "Partial", "qualification": "(through a separate aggregation process)", "explanation": "The aggregate command of OSPF does not act on redistributed routes. A second process, aggreg4 or aggreg6, can shorten routes to one mask length, and OSPF can redistribute the result. We found no test of this.", "source": "free-rtraggreg-java-l111-l129-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "We read both manuals and the full keyword list of both configuration parsers.", "source": "ob-man-ospfd-conf-5", "references": ["ob-parse-y-l825"], "reviewed": "2026-12-26"},
             "holo": {"status": "No", "explanation": "Holo cannot send external routes yet.", "source": "holo-lsdb-rs-l985", "reviewed": "2026-12-26"}
           }
@@ -813,7 +838,7 @@
             "ze": {"status": "Partial", "qualification": "(the lending interface must run OSPF)", "explanation": "A point-to-point link borrows the address of another interface, usually the loopback. If that interface leaves OSPF, no router advertises the borrowed address.", "source": "ze-ospf-md-l99", "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "explanation": "On a point-to-point link with a /32 address.", "source": "frr-ospfd-rst-l782", "reviewed": "2026-12-26"},
             "bird": {"status": "Yes", "explanation": "With the point-to-point and point-to-multipoint types.", "source": "bird2-ospf-ptp-netmask", "references": ["bird3-ospf-ptp-netmask"], "reviewed": "2026-12-26"},
-            "free": {"status": "Not checked", "explanation": "We found no setting or test with this name and did not try one."},
+            "free": {"status": "Unclear", "qualification": "(no command to borrow an address)", "explanation": "An interface needs its own address, and no command borrows one. With verify-source off, OSPF accepts a neighbor outside its own network, so the same /32 address on two interfaces could work. We found no test of that.", "source": "free-rtrospf4iface-java-l1496-l1500-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "Not checked", "explanation": "The manuals do not mention it, and we did not trace the code."},
             "holo": {"status": "Yes", "explanation": "On point-to-point links.", "source": "holo-lsdb-rs-l468", "reviewed": "2026-12-26"}
           }
@@ -885,7 +910,7 @@
             "ze": {"status": "Yes", "explanation": "On request, for each key chain. The router stores a boot count on disk, and new keys are needed after that storage is lost.", "source": "ze-ze-ospf-conf-yang-l1422", "references": ["ze-ospf-md-l743"], "reviewed": "2026-12-26"},
             "frr": {"status": "No", "explanation": "We searched the OSPF source and the manual for this RFC and its authentication type and found neither.", "source": "frr-ospf-auth-c-l658", "reviewed": "2026-12-26"},
             "bird": {"status": "No", "explanation": "The list of supported standards in proto/ospf/ospf.c does not name it, and a search for the RFC found nothing.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
-            "free": {"status": "Not checked", "explanation": "The interface offers MD5 and SHA. We did not trace how it builds sequence numbers."},
+            "free": {"status": "No", "explanation": "The sequence number has 32 bits and comes from the clock. The router does not compare the number in a received packet with the last one.", "source": "free-rtrospf4iface-java-l1186-l1197-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "The authentication code uses MD5 only.", "source": "ob-auth-c-l36", "reviewed": "2026-12-26"},
             "holo": {"status": "No", "explanation": "We searched the OSPF source and the list of supported standards in the readme.", "source": "holo-readme-md-l221", "reviewed": "2026-12-26"}
           }
@@ -908,7 +933,7 @@
           "cells": {
             "ze": {"status": "Partial", "qualification": "(Linux only; fixed keys; AH missing on the appliance)", "explanation": "Ze installs the IPsec entries itself, with ESP or AH. The open defect list says that the kernel of the appliance does not have the AH part.", "source": "ze-ospf-md-l759", "references": ["ze-spec-ospf-isis-bfd-vrrp-one-off-defects-md-l128"], "reviewed": "2026-12-26"},
             "frr": {"status": "No", "explanation": "We read the full list of OSPF commands in the source and found no such command. IPsec set up outside FRR was not checked.", "source": "frr-ospf6d-rst-l615", "reviewed": "2026-12-26"},
-            "bird": {"status": "No", "explanation": "We found no IPsec option in the OSPF chapter of the manual. IPsec set up outside BIRD was not checked.", "source": "bird2-ospf-config", "references": ["bird3-ospf-config"], "reviewed": "2026-12-26"},
+            "bird": {"status": "No", "explanation": "We found no IPsec option in the manual and no IPsec code in the OSPF source of either version. IPsec set up outside BIRD was not checked.", "source": "bird-bird2-config-y-l225-l300-2026-12-28", "references": ["bird2-ospf-config", "bird3-ospf-config"], "reviewed": "2026-12-28"},
             "free": {"status": "No", "explanation": "The OSPFv3 interface has no such option.", "source": "free-rtrospf6iface-java-l772", "reviewed": "2026-12-26"},
             "ob": {"status": "Partial", "qualification": "(set up by hand outside the daemon)", "explanation": "The manual says that ospf6d relies on IPsec, is unaware of it, and does not help users to set up the IPsec flows.", "source": "ob-man-ospf6d-8", "reviewed": "2026-12-26"},
             "holo": {"status": "No", "explanation": "We searched the OSPF source and the list of supported standards in the readme.", "source": "holo-readme-md-l224", "reviewed": "2026-12-26"}
@@ -969,7 +994,7 @@
             "ze": {"status": "Yes", "explanation": "First delay, hold time and longest hold time.", "source": "ze-ze-ospf-conf-yang-l692", "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "source": "frr-ospfd-rst-l163", "references": ["frr-ospf6d-rst-l54"], "reviewed": "2026-12-26"},
             "bird": {"status": "Partial", "qualification": "(one fixed interval)", "explanation": "Changes are handled at a regular interval, one second by default.", "source": "bird2-ospf-tick", "references": ["bird3-ospf-tick"], "reviewed": "2026-12-26"},
-            "free": {"status": "Not checked", "explanation": "We found no such setting and did not trace the timing in the code."},
+            "free": {"status": "No", "explanation": "A change starts the calculation at once. Changes that arrive while it runs share the next one. There is no setting for a delay.", "source": "free-rtrospf4area-java-l1166-l1195-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "Yes", "explanation": "A delay and a hold time, in milliseconds.", "source": "ob-man-ospfd-conf-5", "references": ["ob-man-ospf6d-conf-5"], "reviewed": "2026-12-26"},
             "holo": {"status": "Yes", "explanation": "RFC 8405.", "source": "holo-readme-md-l192", "reviewed": "2026-12-26"}
           }
@@ -1059,7 +1084,7 @@
           "feature": "Router information (RFC 7770)",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(default instance only)", "explanation": "Ze sends and reads it. The segment routing label range of another router comes from these LSAs. The capability bits themselves are only shown.", "source": "ze-sr-install-go-l63-l71", "references": ["ze-instance-config-go-l200", "ze-ospf-md-l274"], "version": "35f84e0609, 75f4de922e, 3451913435", "reviewed": "2026-12-26"},
-            "frr": {"status": "Partial", "qualification": "(the source cites the older RFC 4970)", "explanation": "The router-info command turns it on for an area or the whole network. We could not confirm that it covers RFC 7770.", "source": "frr-ospf-ri-c-l1-l7", "reviewed": "2026-12-26"},
+            "frr": {"status": "Partial", "qualification": "(one LSA, without the additions of RFC 7770)", "explanation": "The router-info command turns it on for an area or the whole network. FRR sends one instance with the informational capabilities. It does not send several instances or the functional capabilities.", "source": "frr-src-ospf-ri-c-l777-l780-2026-12-28", "references": ["frr-ospf-ri-c-l1-l7"], "reviewed": "2026-12-28"},
             "bird": {"status": "No", "explanation": "The project lists the RFC as supported. In the source, the only call to ospf_originate_ri_lsa is commented out, and lsa_validate_ri says: we do not really process RI LSAs.", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-26"},
             "free": {"status": "Yes", "source": "free-rtrospf4area-java-l771", "references": ["free-rtrospf6area-java-l906"], "reviewed": "2026-12-26"},
             "ob": {"status": "No", "explanation": "ospfd stores opaque LSAs without reading them. We read both manuals and the full keyword list of both configuration parsers.", "source": "ob-rde-lsdb-c-l254", "reviewed": "2026-12-26"},
@@ -1085,7 +1110,7 @@
             "ze": {"status": "Partial", "qualification": "(sends 3 of 7 types, only with segment routing)", "explanation": "Ze reads them for segment routing labels and for BGP-LS export. The route calculation does not use them. The open defect list names two format faults.", "source": "ze-sr-origination-v6-go-l1-l11", "references": ["ze-spec-ospf-isis-bfd-vrrp-one-off-defects-md-l131"], "version": "11481de3ea, 3451913435", "reviewed": "2026-12-26"},
             "frr": {"status": "No", "explanation": "The table of LSA types ends at function code 11. The extended types fall outside it and go to the handler for unknown types.", "source": "frr-ospf6-lsa-h-l51-l62", "references": ["frr-ospf6-lsa-c-l175-l201"], "reviewed": "2026-12-26"},
             "bird": {"status": "No", "explanation": "BIRD accepts them as unknown types. Its OSPFv3 decoder knows the base types only. See proto/ospf/lsalib.c L121-140 and L729-756.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
-            "free": {"status": "Partial", "qualification": "(used for segment routing data)", "explanation": "The source defines the extended types. We found the prefix type in use for segment routing and BIER, and did not check a full replacement of the base types.", "source": "free-rtrospf6lsa-java-l127", "references": ["free-rtrospf6area-java-l728"], "reviewed": "2026-12-26"},
+            "free": {"status": "Partial", "qualification": "(sends 3 types, for segment routing and BIER)", "explanation": "It sends E-Router, E-Intra-Area-Prefix and E-Inter-Area-Prefix. It reads the two prefix types. The base types still carry the topology.", "source": "free-rtrospf6area-java-l632-l676-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "We searched the ospf6d source for the extended types and found none.", "source": "ob-parse-y-l642", "reviewed": "2026-12-26"},
             "holo": {"status": "Yes", "explanation": "With a setting to turn it on.", "source": "holo-readme-md-l228", "references": ["holo-configuration-rs-l456"], "reviewed": "2026-12-26"}
           }
@@ -1145,7 +1170,7 @@
             "ze": {"status": "Partial", "qualification": "(6 required parts missing)", "explanation": "Ze sends and reads the labels and installs them. Its own record declares 6 gaps at the MUST level. With both versions on one label block, two neighbors can get the same label.", "source": "ze-rfc8666-md-l418-l442", "references": ["ze-spec-ospf-isis-bfd-vrrp-one-off-defects-md-l140"], "version": "11481de3ea, 3451913435", "reviewed": "2026-12-26"},
             "frr": {"status": "No", "explanation": "The labels travel in extended LSAs, and FRR sends those to its handler for unknown types.", "source": "frr-ospf6-lsa-h-l51-l62", "references": ["frr-ospf6-lsa-c-l175-l201"], "reviewed": "2026-12-26"},
             "bird": {"status": "No", "explanation": "BIRD accepts the extended LSAs as unknown types and does not read the labels. See proto/ospf/lsalib.c L121-140 and L729-756.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
-            "free": {"status": "Yes", "explanation": "We did not check each requirement of the RFC.", "source": "free-rtrospf6-java-l328", "references": ["free-rtrospf6area-java-l728"], "reviewed": "2026-12-26"},
+            "free": {"status": "Partial", "qualification": "(SID type numbers differ from the RFC)", "explanation": "It sends and reads prefix labels, and sends link labels. Both use type number 2, from OSPFv2. RFC 8666 gives them 4 and 5, so a router that follows the RFC does not read them.", "source": "free-rtrospfsr-java-l34-l44-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "We read both manuals and the full keyword list of both configuration parsers.", "source": "ob-man-ospf6d-conf-5", "references": ["ob-parse-y-l642"], "reviewed": "2026-12-26"},
             "holo": {"status": "Yes", "source": "holo-readme-md-l232", "reviewed": "2026-12-26"}
           }
@@ -1169,7 +1194,7 @@
             "ze": {"status": "No", "explanation": "Ze advertises algorithm 0 only.", "source": "ze-ospf-md-l634", "reviewed": "2026-12-26"},
             "frr": {"status": "No", "explanation": "The flex-algo commands are in the IS-IS manual. The OSPF manuals have none.", "source": "frr-ospfd-rst-l1244", "reviewed": "2026-12-26"},
             "bird": {"status": "No", "explanation": "The list of supported standards in proto/ospf/ospf.c does not name it.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
-            "free": {"status": "Yes", "explanation": "It has its own published tests.", "source": "free-rtrospf4-java-l337", "references": ["free-rtrospf6-java-l350"], "reviewed": "2026-12-26"},
+            "free": {"status": "Partial", "qualification": "(no algorithm definition is sent or read)", "explanation": "It advertises the algorithms it takes part in and calculates over the routers that do the same. We found no algorithm definition, so link limits and other metrics do not apply. Prefix labels always name algorithm 0. It has its own published tests.", "source": "free-spfcalc-java-l672-l685-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "We read both manuals and the full keyword list of both configuration parsers.", "source": "ob-man-ospfd-conf-5", "references": ["ob-parse-y-l825"], "reviewed": "2026-12-26"},
             "holo": {"status": "No", "explanation": "We searched the OSPF source for it and found nothing.", "source": "holo-readme-md-l231", "reviewed": "2026-12-26"}
           }
@@ -1179,7 +1204,7 @@
           "feature": "Loop-free alternate, LFA (RFC 5286)",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(computed and shown, not used for traffic)", "explanation": "Ze sends nothing extra on the wire, which is correct. It shows the backup in show rib ospf | fast-reroute. The Linux kernel gets the main path only.", "source": "ze-backup-report-go-l6-l12", "references": ["ze-ospf-md-l650"], "version": "11481de3ea, 3451913435", "reviewed": "2026-12-26"},
-            "frr": {"status": "Unclear", "qualification": "(the OSPF manual names TI-LFA only)", "explanation": "The fast-reroute command of OSPF has the ti-lfa form. We could not establish whether plain LFA exists for OSPF.", "source": "frr-ospfd-rst-l1313-l1321", "reviewed": "2026-12-26"},
+            "frr": {"status": "No", "qualification": "(TI-LFA only)", "explanation": "The only fast-reroute command of ospfd is the TI-LFA one.", "source": "frr-src-ospf-vty-c-l2597-l2617-2026-12-28", "references": ["frr-ospfd-rst-l1313-l1321"], "reviewed": "2026-12-28"},
             "bird": {"status": "No", "explanation": "The route calculation drops longer paths, merges equal ones and installs that list. It has no separate repair path. See proto/ospf/rt.c in 2.20.1 L1910-1970 and L2067-2115, in 3.4.1 L1885-1940 and L2046-2106.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
             "free": {"status": "No", "explanation": "We searched the source for LFA, loop-free and fast reroute and found nothing.", "source": "free-rtrospf4-java-l284", "reviewed": "2026-12-26"},
             "ob": {"status": "No", "explanation": "We read both manuals and the full keyword list of both configuration parsers.", "source": "ob-man-ospfd-conf-5", "references": ["ob-parse-y-l825"], "reviewed": "2026-12-26"},
@@ -1228,8 +1253,8 @@
           "cells": {
             "ze": {"status": "No", "explanation": "Ze can be the customer router. For the provider side it has no DN bit, no domain identifier, no VPN import or export and no sham link, although OSPF runs in a named network instance.", "source": "ze-spec-ospf-ext-0-umbrella-md-l105-l113", "references": ["ze-ospf-vrf-runtime-go", "ze-ospf-md-l393"], "version": "11481de3ea, e494c93d32, 3451913435", "reviewed": "2026-12-26"},
             "frr": {"status": "No", "explanation": "RFC 4577 requires the DN bit when a provider router sends Type 3 or Type 5 LSAs to a customer. The code that builds these headers supplies only the external routing bit or zero.", "source": "frr-ospf-lsa-c-l1266-l1276", "references": ["frr-ospf-lsa-c-l1788-l1798", "frr-ospfd-h-l687-l688", "frr-rfc4577-html-section-4-2-5-1"], "reviewed": "2026-12-26"},
-            "bird": {"status": "Partial", "qualification": "(sets and checks the DN bit)", "explanation": "The vpn pe setting turns on the DN bit checks and marks exported routes. We could not establish the rest of the provider role.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
-            "free": {"status": "Not checked", "explanation": "We found no sham link or domain identifier in the OSPF source, and did not trace the VPN side."},
+            "bird": {"status": "Partial", "qualification": "(sets and checks the DN bit)", "explanation": "The vpn pe setting ignores routes that carry the DN bit and marks exported external routes with it. We found no domain identifier and no sham link in either version, and the supported standards name RFC 4576 only. BIRD does have an L3VPN protocol that links a VRF table to BGP.", "source": "bird-bird2-rt-c-l1516-l1519-2026-12-28", "references": ["bird-bird-2-20-1-tar-gz", "bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-28"},
+            "free": {"status": "No", "explanation": "OSPF can run in a customer VRF and exchange routes with BGP there. We found no DN bit, no domain identifier and no sham link.", "source": "free-rtrospf4area-java-l196-l208-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "We read both manuals and the full keyword list of both configuration parsers.", "source": "ob-man-ospfd-conf-5", "references": ["ob-parse-y-l825"], "reviewed": "2026-12-26"},
             "holo": {"status": "No", "explanation": "The YANG deviations mark the sham link as not supported, and the readme does not name the RFC.", "source": "holo-holo-ietf-ospf-deviations-yang-l357", "reviewed": "2026-12-26"}
           }
@@ -1321,7 +1346,7 @@
             "ze": {"status": "No", "explanation": "Ze pads Hello packets to the size of the link. We found no setting for it.", "source": "ze-hello-go-l255", "references": ["ze-ze-isis-conf-yang-l153"], "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "source": "frr-isisd-rst-l232", "reviewed": "2026-12-26"},
             "bird": {"status": "N/A", "explanation": "BIRD has no IS-IS."},
-            "free": {"status": "No", "explanation": "We read the interface options and found none for this.", "source": "free-rtrisisiface-java-l942", "reviewed": "2026-12-26"},
+            "free": {"status": "No", "explanation": "It never pads them, and has no setting for it.", "source": "free-rtrisisiface-java-l1610-l1632-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "N/A", "explanation": "OpenBSD has no IS-IS in its base system."},
             "holo": {"status": "Yes", "source": "holo-configuration-rs-l238", "reviewed": "2026-12-26"}
           }
@@ -1441,7 +1466,7 @@
             "ze": {"status": "No", "explanation": "The guide says that Ze does not have the manual summaries of RFC 1195.", "source": "ze-isis-md-l63", "reviewed": "2026-12-26"},
             "frr": {"status": "No", "explanation": "We read the full IS-IS chapter of the manual and the command source and found no such command.", "source": "frr-isisd-rst-l191", "reviewed": "2026-12-26"},
             "bird": {"status": "N/A", "explanation": "BIRD has no IS-IS."},
-            "free": {"status": "No", "explanation": "Filters can remove routes. We found no command that makes one summary route.", "source": "free-rtrisis-java-l1347", "reviewed": "2026-12-26"},
+            "free": {"status": "Yes", "explanation": "The aggregate command, for IPv4 and IPv6, with its own published tests. A filter can hide the single routes. The summary-only option also removes them from the table of the router itself.", "source": "free-rout-isis046-tst-l66-l175-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "N/A", "explanation": "OpenBSD has no IS-IS in its base system."},
             "holo": {"status": "Yes", "explanation": "From Level 1 into Level 2.", "source": "holo-configuration-rs-l941", "reviewed": "2026-12-26"}
           }
@@ -1573,7 +1598,7 @@
             "ze": {"status": "No", "explanation": "Ze always waits 200 ms.", "source": "ze-computer-go-l30-l39", "references": ["ze-spec-isis-spf-lsp-timers-md-l1"], "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "explanation": "Commands: spf-interval and spf-delay-ietf.", "source": "frr-isis-cli-c-l920-l972", "reviewed": "2026-12-26"},
             "bird": {"status": "N/A", "explanation": "BIRD has no IS-IS."},
-            "free": {"status": "Not checked", "explanation": "We found no such setting and did not trace the timing in the code."},
+            "free": {"status": "No", "explanation": "A change starts the calculation at once. Changes that arrive while it runs share the next one. There is no setting for a delay.", "source": "free-rtrisislevel-java-l1095-l1124-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "N/A", "explanation": "OpenBSD has no IS-IS in its base system."},
             "holo": {"status": "Yes", "explanation": "RFC 8405.", "source": "holo-readme-md-l192", "reviewed": "2026-12-26"}
           }
@@ -1677,7 +1702,7 @@
             "ze": {"status": "No", "explanation": "Ze computes one shortest path tree for each level and shares it between IPv4 and IPv6.", "source": "ze-computer-go-l373-l405", "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "explanation": "Command: flex-algo, over segment routing.", "source": "frr-isisd-rst-l522-l538", "reviewed": "2026-12-26"},
             "bird": {"status": "N/A", "explanation": "BIRD has no IS-IS."},
-            "free": {"status": "Yes", "explanation": "It has its own published tests.", "source": "free-rtrisis-java-l1371", "reviewed": "2026-12-26"},
+            "free": {"status": "Partial", "qualification": "(no algorithm definition is sent or read)", "explanation": "It advertises the algorithms it takes part in and calculates over the routers that do the same. We found no algorithm definition, so link limits and other metrics do not apply. Prefix labels always name algorithm 0. It has its own published tests.", "source": "free-spfcalc-java-l672-l685-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "N/A", "explanation": "OpenBSD has no IS-IS in its base system."},
             "holo": {"status": "No", "explanation": "We searched the IS-IS source for it and found nothing.", "source": "holo-readme-md-l194", "reviewed": "2026-12-26"}
           }
@@ -1687,7 +1712,7 @@
           "feature": "Loop-free alternate, LFA (RFC 5286)",
           "cells": {
             "ze": {"status": "No", "explanation": "IS-IS installs equal paths as active ones and computes no backup path. The Linux part of Ze would also leave a backup path out of the kernel.", "source": "ze-install-go-l221-l264", "references": ["ze-backup-report-go-l6-l12-bd12367c"], "reviewed": "2026-12-26"},
-            "frr": {"status": "Yes", "explanation": "Command: isis fast-reroute lfa. The platform table of FRR says that no platform supports backup next hops in the kernel.", "source": "frr-isisd-rst-l284-l306", "references": ["frr-isisd-rst-l284", "frr-about-rst-l172"], "reviewed": "2026-12-26"},
+            "frr": {"status": "Yes", "explanation": "Command: isis fast-reroute lfa. When a link or neighbor goes down, isisd moves its routes to the stored backup before the new SPF run. The kernel holds no standby next hop.", "source": "frr-src-isis-circuit-c-l608-l627-2026-12-28", "references": ["frr-isisd-rst-l284-l306", "frr-isisd-rst-l284", "frr-about-rst-l172"], "reviewed": "2026-12-28"},
             "bird": {"status": "N/A", "explanation": "BIRD has no IS-IS."},
             "free": {"status": "No", "explanation": "We searched the source for LFA, loop-free and fast reroute and found nothing.", "source": "free-rtrisis-java-l1265", "reviewed": "2026-12-26"},
             "ob": {"status": "N/A", "explanation": "OpenBSD has no IS-IS in its base system."},
@@ -1699,7 +1724,7 @@
           "feature": "Remote LFA through LDP (RFC 7490)",
           "cells": {
             "ze": {"status": "No", "explanation": "IS-IS installs equal paths as active ones and computes no backup path.", "source": "ze-install-go-l221-l264", "reviewed": "2026-12-26"},
-            "frr": {"status": "Yes", "explanation": "Command: isis fast-reroute remote-lfa tunnel mpls-ldp. The platform table of FRR says that no platform supports backup next hops in the kernel.", "source": "frr-isisd-rst-l292", "references": ["frr-about-rst-l172"], "reviewed": "2026-12-26"},
+            "frr": {"status": "Yes", "explanation": "Command: isis fast-reroute remote-lfa tunnel mpls-ldp. When a link or neighbor goes down, isisd moves its routes to the stored backup before the new SPF run. The kernel holds no standby next hop.", "source": "frr-src-isis-circuit-c-l608-l627-2026-12-28", "references": ["frr-isisd-rst-l292", "frr-about-rst-l172"], "reviewed": "2026-12-28"},
             "bird": {"status": "N/A", "explanation": "BIRD has no IS-IS."},
             "free": {"status": "No", "explanation": "We searched the source for LFA, loop-free and fast reroute and found nothing.", "source": "free-rtrisis-java-l1265", "reviewed": "2026-12-26"},
             "ob": {"status": "N/A", "explanation": "OpenBSD has no IS-IS in its base system."},
@@ -1711,7 +1736,7 @@
           "feature": "TI-LFA with segment routing",
           "cells": {
             "ze": {"status": "No", "explanation": "IS-IS installs equal paths as active ones and computes no backup path.", "source": "ze-install-go-l221-l264", "reviewed": "2026-12-26"},
-            "frr": {"status": "Yes", "explanation": "Command: isis fast-reroute ti-lfa. The platform table of FRR says that no platform supports backup next hops in the kernel.", "source": "frr-isisd-rst-l302", "references": ["frr-about-rst-l172"], "reviewed": "2026-12-26"},
+            "frr": {"status": "Yes", "explanation": "Command: isis fast-reroute ti-lfa. When a link or neighbor goes down, isisd moves its routes to the stored backup before the new SPF run. The kernel holds no standby next hop.", "source": "frr-src-isis-circuit-c-l608-l627-2026-12-28", "references": ["frr-isisd-rst-l302", "frr-about-rst-l172"], "reviewed": "2026-12-28"},
             "bird": {"status": "N/A", "explanation": "BIRD has no IS-IS."},
             "free": {"status": "No", "explanation": "We searched the source for LFA, loop-free and fast reroute and found nothing.", "source": "free-rtrisis-java-l1265", "reviewed": "2026-12-26"},
             "ob": {"status": "N/A", "explanation": "OpenBSD has no IS-IS in its base system."},
@@ -1723,7 +1748,7 @@
           "feature": "Wait for LDP before using a link (RFC 5443)",
           "cells": {
             "ze": {"status": "No", "explanation": "The link metric comes from the settings of the link or level. IS-IS gets no news of LDP sessions.", "source": "ze-lsdb-wiring-go-l470-l531", "references": ["ze-lsdb-wiring-go-l972-l983", "ze-register-go-l59-l63"], "reviewed": "2026-12-26"},
-            "frr": {"status": "Yes", "explanation": "Command: mpls ldp-sync.", "source": "frr-isis-cli-c-l3276-l3295", "reviewed": "2026-12-26"},
+            "frr": {"status": "Partial", "qualification": "(default VRF only)", "explanation": "Command: mpls ldp-sync.", "source": "frr-src-isis-ldp-sync-c-l205-l207-2026-12-28", "references": ["frr-isis-cli-c-l3276-l3295"], "reviewed": "2026-12-28"},
             "bird": {"status": "N/A", "explanation": "BIRD has no IS-IS."},
             "free": {"status": "Yes", "source": "free-rtrisisiface-java-l483", "reviewed": "2026-12-26"},
             "ob": {"status": "N/A", "explanation": "OpenBSD has no IS-IS in its base system."},
@@ -1805,7 +1830,7 @@
             "ze": {"status": "Yes", "explanation": "JSON and YAML, for each show command.", "source": "ze-command-reference-md-l1163", "reviewed": "2026-12-26"},
             "frr": {"status": "Partial", "qualification": "(many commands, not all)", "explanation": "The manual marks the commands that have a json option.", "source": "frr-ospfd-rst-l1026", "references": ["frr-isisd-rst-l313"], "reviewed": "2026-12-26"},
             "bird": {"status": "No", "explanation": "The commands print text. The manual has no JSON option for them.", "source": "bird2-cli-show-ospf-neighbors", "references": ["bird3-cli-show-ospf-neighbors"], "reviewed": "2026-12-26"},
-            "free": {"status": "Not checked", "explanation": "freeRtr can print tables in several formats. We did not check JSON for these commands."},
+            "free": {"status": "Partial", "qualification": "(tables only, as a fragment)", "explanation": "The terminal tablemode json command prints each table as JSON members without the outer braces. Views that are not tables, such as the SPF tree, stay as text.", "source": "free-userformat-java-l970-l1090-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "The manuals of ospfctl and ospf6ctl have no such option.", "source": "ob-man-ospfctl-8", "references": ["ob-man-ospf6ctl-8"], "reviewed": "2026-12-26"},
             "holo": {"status": "Yes", "explanation": "Through gRPC and gNMI, from YANG data.", "source": "holo-readme-md-l42", "reviewed": "2026-12-26"}
           }
@@ -1815,7 +1840,7 @@
           "feature": "Metrics for Prometheus",
           "cells": {
             "ze": {"status": "Yes", "explanation": "Series that start with ze_ospf and ze_isis.", "source": "ze-isis-md-l643", "references": ["ze-ospf-md-l92"], "reviewed": "2026-12-26"},
-            "frr": {"status": "No", "explanation": "We searched the user manual and found no built-in endpoint. Separate exporters exist and were not checked.", "source": "frr-snmp-rst-l10", "reviewed": "2026-12-26"},
+            "frr": {"status": "No", "explanation": "A search of the manual and the whole source tree found no built-in endpoint. Separate exporters exist and were not checked.", "source": "frr-snmp-rst-l10", "reviewed": "2026-12-28"},
             "bird": {"status": "No", "explanation": "We searched the source and the manual and found nothing. Separate exporters exist and were not checked.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
             "free": {"status": "Yes", "explanation": "The sensor definitions for OSPF and IS-IS are in the source tree.", "source": "free-lsigp-ospf-txt", "references": ["free-lsigp-isis-txt"], "reviewed": "2026-12-26"},
             "ob": {"status": "No", "explanation": "The manuals of the daemons and their control programs do not describe one.", "source": "ob-man-ospfd-8", "references": ["ob-man-ospfctl-8"], "reviewed": "2026-12-26"},
@@ -1829,7 +1854,7 @@
             "ze": {"status": "No", "explanation": "We found no SNMP code for either protocol.", "source": "ze-readme-md-l1", "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "explanation": "Through an SNMP agent that speaks AgentX. FRR must be built with this option.", "source": "frr-ospf-snmp-c", "references": ["frr-ospf6-snmp-c", "frr-isis-snmp-c", "frr-snmp-rst-l10"], "reviewed": "2026-12-26"},
             "bird": {"status": "No", "explanation": "We searched the source and found nothing.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
-            "free": {"status": "No", "explanation": "freeRtr has an SNMP server. We searched for the standard OSPF and IS-IS table numbers and found none.", "source": "free-readme-md-l79", "reviewed": "2026-12-26"},
+            "free": {"status": "Partial", "qualification": "(through sensors the user writes, not the standard tables)", "explanation": "The SNMP server answers from sensors, and a sensor can turn the output of a show command into SNMP values. The OSPF and IS-IS sensors in the source tree have no SNMP number, and we found none of the standard tables.", "source": "free-servsnmp-java-l116-l185-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"},
             "ob": {"status": "No", "explanation": "We searched the source of snmpd and both daemons for OSPF tables and found none.", "source": "ob-man-snmpd-8", "references": ["ob-parse-y-l825"], "reviewed": "2026-12-26"},
             "holo": {"status": "No", "explanation": "We searched the routing, OSPF and IS-IS source and found nothing.", "source": "holo-readme-md-l42", "reviewed": "2026-12-26"}
           }
@@ -1887,8 +1912,8 @@
           "feature": "Tests against other products",
           "cells": {
             "ze": {"status": "Yes", "explanation": "Most use FRR. A few use BIRD and freeRtr.", "source": "ze-ze-conf", "references": ["ze-ze-conf-2"], "reviewed": "2026-12-26"},
-            "frr": {"status": "Not checked", "explanation": "The manual says that IS-IS segment routing was tested against Cisco and Juniper routers. We did not check the test tree for other products."},
-            "bird": {"status": "Not checked", "explanation": "The release archive has no interoperability tests. We did not search the other repositories of the project."},
+            "frr": {"status": "No", "qualification": "(the manual mentions trials with Cisco and Juniper)", "explanation": "The IS-IS and OSPF tests in the tree run FRR against FRR. The manual says that IS-IS segment routing was tested against Cisco and Juniper routers.", "source": "frr-src-isisd-rst-l414-l416-2026-12-28", "reviewed": "2026-12-28"},
+            "bird": {"status": "Unclear", "explanation": "The CI lists of BIRD 2.20.1 and 3.4.1 name no other routing product. The test definitions are in the bird-tools repository, which we did not read.", "source": "bird-bird2-data-yml-j2-l191-l205-2026-12-28", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "explanation": "Test files for four other router images. The files do not name the vendor in their title.", "source": "free-intop1-ospf01-tst", "references": ["free-intop1-isis01-tst"], "reviewed": "2026-12-26"},
             "ob": {"status": "No", "explanation": "The regression tests in the source send Hello packets made by a script and use no other product.", "source": "github-com-openbsd-src-tree-602ee8824480aca2191b6b95b205b3e38018438d-regress-usr-sbin-ospfd", "reviewed": "2026-12-26"},
             "holo": {"status": "Yes", "explanation": "The project publishes network topologies that include other products.", "source": "holo-readme-md-l128", "reviewed": "2026-12-26"}
@@ -1900,7 +1925,7 @@
           "cells": {
             "ze": {"status": "Yes", "source": "ze-ospf-stub-ci", "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "source": "github-com-frrouting-frr-tree-frr-10-7-1-tests-topotests", "reviewed": "2026-12-26"},
-            "bird": {"status": "Not checked", "explanation": "We did not search the source and the other repositories of the project for OSPF tests."},
+            "bird": {"status": "Partial", "qualification": "(run by the project CI, kept in another repository)", "explanation": "Both archives hold unit tests for the libraries, filters and routing table, but none for OSPF. The CI list in each one runs ten OSPF scenarios on several BIRD routers. The scenarios are in the bird-tools repository of the project. See gitlab/data.yml.j2 and CONTRIBUTING.md L141–153 of either version.", "source": "bird-bird2-data-yml-j2-l191-l205-2026-12-28", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "source": "codeberg-org-mc36-freertr-src-commit-ceb9f05b35775dcb6e147fe2e05380e874031e2a-cfg", "reviewed": "2026-12-26"},
             "ob": {"status": "Partial", "qualification": "(Hello packets only)", "source": "github-com-openbsd-src-tree-602ee8824480aca2191b6b95b205b3e38018438d-regress-usr-sbin-ospfd", "reviewed": "2026-12-26"},
             "holo": {"status": "Yes", "source": "github-com-holo-routing-holo-tree-v0-9-0-holo-ospf-tests-conformance", "references": ["github-com-holo-routing-holo-tree-v0-9-0-holo-isis-tests-conformance"], "reviewed": "2026-12-26"}
@@ -1944,7 +1969,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Required; contributors keep copyright and let the maintainer license the work under any terms", "explanation": "The agreement says that the maintainer may offer the project under a commercial license.", "source": "github-com-ze-software-ze-blob-34519134359a71a8b4d85c478826937d778cc93b-cla-md-l24-l36", "reviewed": "2026-12-26"},
             "frr": {"status": "Detail", "qualification": "None; each commit needs a Signed-off-by line (Developer Certificate of Origin)", "source": "github-com-frrouting-frr-blob-frr-10-7-1-doc-developer-workflow-rst-l523", "reviewed": "2026-12-26"},
-            "bird": {"status": "Detail", "qualification": "None stated in the CONTRIBUTING.md file of BIRD 3", "source": "bird-bird-3-4-1-tar-gz", "reviewed": "2026-12-26"},
+            "bird": {"status": "Detail", "qualification": "None stated in the CONTRIBUTING.md file of either version", "source": "bird-bird2-contributing-md-l1-l155-2026-12-28", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-28"},
             "free": {"status": "Detail", "qualification": "None mentioned in the contribution section of the readme", "explanation": "The section invites patches on the mailing list.", "source": "codeberg-org-mc36-freertr-src-commit-ceb9f05b35775dcb6e147fe2e05380e874031e2a-readme-md-l120", "reviewed": "2026-12-26"},
             "ob": {"status": "Not checked", "explanation": "The source of the daemons does not state contributor terms."},
             "holo": {"status": "Detail", "qualification": "None; contributions come under the MIT license with no extra terms", "source": "holo-readme-md-l308", "reviewed": "2026-12-26"}
@@ -2027,7 +2052,7 @@
           "feature": "Project age",
           "cells": {
             "ze": {"status": "Detail", "qualification": "First commit on 19 December 2025", "source": "github-com-ze-software-ze-commit-ea3969d5785bcee44c7e56ad835d38129f9ed489", "reviewed": "2026-12-26"},
-            "frr": {"status": "Not checked", "explanation": "The manual says that FRR is a fork of Quagga. It gives no date there."},
+            "frr": {"status": "Detail", "qualification": "Version 2.0 packaged in January 2017, as a fork of Quagga", "explanation": "The package changelog records the switch from Quagga on 23 January 2017. Code from Quagga is older.", "source": "frr-src-changelog-l339-l343-2026-12-28", "reviewed": "2026-12-28"},
             "bird": {"status": "Detail", "qualification": "Version 0.0.0 on 13 May 2000", "explanation": "Stated in the NEWS file.", "source": "bird-bird-2-20-1-tar-gz", "references": ["bird-bird-3-4-1-tar-gz"], "reviewed": "2026-12-26"},
             "free": {"status": "Detail", "qualification": "Earliest changelog entry on 6 August 2012", "explanation": "This is not a first release date. The project can be older than its changelog.", "source": "codeberg-org-mc36-freertr-src-commit-ceb9f05b35775dcb6e147fe2e05380e874031e2a-changelog-txt-l1", "reviewed": "2026-12-26"},
             "ob": {"status": "Detail", "qualification": "ospfd first appeared in OpenBSD 3.7, and ospf6d in OpenBSD 4.2", "source": "ob-man-ospfd-8", "references": ["ob-man-ospf6d-8"], "reviewed": "2026-12-26"},

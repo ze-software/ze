@@ -23,7 +23,7 @@ VyOS file that shows it. A version is given where the VyOS build selects one.
 | --- | --- | --- |
 | [VyOS](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/README.md#L1) | Commands, commit and rollback, HTTP API, image builder and installer, failover routes, uplink tests | Not pinned |
 | [FRR](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/frr/package.toml#L14) | BGP, OSPF, IS-IS, RIP, Babel, OpenFabric, LDP, BFD, PIM, NHRP, EVPN, static routes | 9d7b378b80fed (stable/10.7) |
-| [Linux kernel](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/data/defaults.toml#L17) | Forwarding, interfaces, bridges, VLANs, tunnels, WireGuard, VRF, MPLS, traffic shaping | 6.18.68 |
+| [Linux kernel](https://github.com/vyos/vyos-build/blob/a25e1fed462e9cefa78d578c390c883a8e6b6a30/data/defaults.toml#L17) | Forwarding, interfaces, bridges, VLANs, tunnels, WireGuard, VRF, MPLS, traffic shaping | 6.18.70 |
 | [VPP](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/vpp/package.toml#L10) | Optional faster forwarding outside the kernel | stable/2510 |
 | [DPDK](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L350) | Network card drivers for VPP | Not pinned |
 | [nftables](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/netfilter/package.toml#L8) | Firewall, NAT, address groups, packet marking | 1.0.9 |
@@ -41,7 +41,7 @@ VyOS file that shows it. A version is given where the VyOS build selects one.
 | [ndppd](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/ndppd/package.toml#L3) | IPv6 neighbor discovery proxy | 0.2.5 |
 | [igmpproxy](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L199) | IGMP proxy | Not pinned |
 | [keepalived](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/keepalived/package.toml#L3) | VRRP and virtual servers | 2.3.3 |
-| [HAProxy](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/haproxy/package.toml#L3) | Load balancing | 3.0.29 |
+| [HAProxy](https://github.com/vyos/vyos-build/blob/a25e1fed462e9cefa78d578c390c883a8e6b6a30/scripts/package-build/haproxy/package.toml#L3) | Load balancing | 3.0.35 |
 | [PowerDNS Recursor](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/pdns-recursor/package.toml#L3) | DNS resolver and local zones | 4.8.8 |
 | [ddclient](https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/ddclient/package.toml#L3) | Dynamic DNS updates | ae21b1deee |
 | [Avahi](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L160) | mDNS repeater | Not pinned |
@@ -123,10 +123,10 @@ measure the effort or performance of these approaches.
 
 - VyOS generic plugin model: not found in inspected sources. I found XML owner/script extensibility and dynamic Python module loading, not a general third-party plugin process SDK.
 - freeRtr external SDK or plugin model: not found in inspected sources. I found in-process Java class registries and service/router lists.
-- The freeRtr [Debian manifest](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/debian1/control#L1) lists build and runtime dependencies. We could not establish a separate per-module dependency graph.
+- The freeRtr [Debian manifest](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/debian1/control#L1) lists build and runtime dependencies. The router is [one Java module](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/module-info.java) that needs only modules of the JDK.
 - VyOS zero-copy: no application-level zero-copy buffer management in VyOS Python; the only reference is a VPP memif mode toggle ([python/vyos/vpp/control_vpp.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/vpp/control_vpp.py)). C helpers and external daemons are out of scope here.
 - freeRtr schema generation: freeRtr generates YANG from its embedded help/CLI schema (`userHelp.getYang` [user/userHelp.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userHelp.java), `userNetconf.makeYang` [user/userNetconf.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userNetconf.java)); the help/defaults themselves are Java-embedded.
 - Ze full generated-protobuf outputs: proto schema is at [api/proto/ze.proto](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/api/proto/ze.proto) (defines `ZeService` and `ZeConfigService`); generated `.pb.go` outputs are out of scope here.
-- Runtime behavior of VyOS configd itself is only indirectly evidenced here through generated include JSON and guards such as `is_systemd_service_running('vyos-configd.service')` in [protocols_bgp.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py); the configd daemon implementation itself is out of scope here.
+- VyOS configd is a long-running daemon. It holds the configuration scripts in memory, runs each one the commit needs, and renders FRR once after the last script (`src/services/vyos-configd`).
 
 </details>

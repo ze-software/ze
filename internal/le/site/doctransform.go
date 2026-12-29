@@ -708,6 +708,13 @@ var journeyKeyLabels = map[string]string{
 	"security":        labelSecurity,
 }
 
+// labelCompare is the eyebrow of every page in the comparison section.
+const labelCompare = "Compare"
+
+// sourceComparisonPrefix starts the destination of every page that compares the
+// source of one project with Ze.
+const sourceComparisonPrefix = "compare/source/"
+
 // journeyLabel answers the eyebrow above one page's title.
 //
 // The registry's own label wins, because it describes the page's public role.
@@ -723,6 +730,11 @@ func journeyLabel(page sitePage, metadata map[string]string) string {
 	if stated := metadata["journey"]; stated != "" {
 		return stated
 	}
+	// A source comparison is written under docs/research/ and published in the
+	// comparison section, so its destination names it better than its folder.
+	if strings.HasPrefix(page.Dest, sourceComparisonPrefix) {
+		return labelCompare
+	}
 	if page.DocRel != "" {
 		area, _, _ := strings.Cut(page.DocRel, "/")
 		area = strings.TrimSuffix(area, ".md")
@@ -734,7 +746,7 @@ func journeyLabel(page sitePage, metadata map[string]string) string {
 	key := strings.Trim(normalizePageKey(page.Dest), "/")
 	switch {
 	case strings.HasPrefix(key, "compare/"):
-		return "Compare"
+		return labelCompare
 	case strings.HasPrefix(key, "contribute/"):
 		return journeyCommunity
 	case strings.HasPrefix(key, "quality/"):

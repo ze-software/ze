@@ -3,7 +3,7 @@
 ## Sources
 
 - 83 blog articles from ipng.ch (Pim van Pelt / IPng Networks, AS8298)
-- VyOS vyos-1x codebase (VPP integration: ~6000 LOC Python + XML + Jinja2)
+- VyOS vyos-1x codebase (VPP integration: about 14,000 lines of Python, XML and Jinja2, without the smoke tests)
 - Ze codebase (current state)
 
 ---
@@ -77,7 +77,7 @@ Do what IPng does: let VPP + LCP run underneath, ze talks to Linux TAPs without 
 - Ze manages VPP lifecycle (startup.conf generation, DPDK binding, systemd unit) as a new component.
 - No changes to BGP, interface, or FIB code paths.
 
-**What ze adds:** VPP lifecycle management, startup.conf generation from YANG config, NIC driver binding/unbinding, hugepage setup, CPU isolation. Essentially what VyOS's `vpp.py` conf_mode script does (~900 LOC Python, equivalent in Go).
+**What ze adds:** VPP lifecycle management, startup.conf generation from YANG config, NIC driver binding/unbinding, hugepage setup, CPU isolation. Essentially what VyOS's `vpp.py` conf_mode script does (about 1,300 lines of Python, equivalent in Go).
 
 **What users get:** 10-35x forwarding performance with zero changes to their BGP/OSPF config. The BGP session still uses ze, routes still flow through ze's RIB, but packets are forwarded by VPP instead of the kernel.
 
@@ -136,15 +136,15 @@ Strategy 3 is where ze could differentiate from VyOS and IPng's vppcfg: direct F
 | GoVPP integration | Binary API client wrapper | ~500 LOC (Strategy 2: ~3000) |
 | `fib-vpp` plugin | Direct FIB programming | ~2000 LOC (Strategy 3 only) |
 
-### What ze would uniquely offer vs VyOS
+### How Ze and VyOS differ
 
 | Feature | VyOS | Ze with VPP |
 |---------|------|-------------|
 | BGP implementation | FRR (external) | Ze's own (internal, zero-copy wire format) |
 | Config model | XML + Python scripts | YANG-native, same model for CLI/web/API |
 | FIB programming | Kernel netlink routes (indirect) | Could do direct VPP API (Strategy 3) |
-| Plugin extensibility | Monolithic | Plugin registry, EventBus pub/sub |
-| L2VPN config | Manual VPP CLI / vppcfg | Integrated YANG config with validation |
+| Extension | XML command definitions with Python owner scripts | Plugin registry, EventBus pub/sub |
+| L2 and tunnel config on VPP | Bridge, VXLAN, GRE and cross-connect interfaces in the VyOS CLI, with validation | YANG config with validation |
 | Wire encoding | N/A (FRR handles it) | Buffer-first, zero-copy, pool dedup |
 
 ### Risks and constraints

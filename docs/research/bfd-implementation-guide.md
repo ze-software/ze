@@ -841,7 +841,7 @@ If one side runs authenticated BFD and the other does not, packets are silently 
 
 ### Partial or Deferred
 
-- **Authentication**: the packet-parsing side is present, but full keyed-MD5/SHA1 production handling has outstanding TODOs. For a first-pass ze implementation this is fine; authentication can be added later.
+- **Authentication**: this guide noted outstanding TODOs here when it read release 10.5.3. Release 10.7.1 takes a key chain and supports clear text and HMAC-SHA1. For a first-pass ze implementation this is fine; authentication can be added later.
 - **Demand mode (RFC 5880 §6.6)**: the D bit is recognised but detection-timer suppression is not fully wired.
 - **S-BFD (RFC 7880, RFC 7881)**: seamless BFD reflector and initiator modes exist in the codebase but are not the main deployment path. Defer.
 - **Micro-BFD on LAG (RFC 7130)**: per-member-link sessions on LAG bundles. Defer.

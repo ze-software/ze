@@ -10,7 +10,7 @@ These notes explain the BGP, OSPF and IS-IS comparisons and the limits of the ev
 **Ze is pre-release.** A **Yes** for Ze means the code does it today. It does not mean that production use has proven it.
 Treat a Ze feature as Experimental unless the [feature status page](features.md) says Supported.
 
-**Last reviewed 22 December 2026.** The tables use the versions below. A project may have changed since its snapshot.
+**Last reviewed 28 December 2026.** The tables use the versions below. A project may have changed since its snapshot.
 We reviewed documentation and source without running the daemons.
 For an unclear finding, the explanation identifies what the sources leave unresolved.
 A scenario describes the operation its authors intended to exercise. We name a result only where the project reports one.
@@ -33,9 +33,15 @@ A blank review date means no individual review was recorded.
 | ExaBGP | Development commit [c0ed0b13][exa] (2026-12-20), after release 5.0.15. We consulted the [command reference][exa-cli] on the review date. |
 | RustyBGP | Development commit 34925722 (2026-11-29), after release 0.2.0: [features and Linux integration][rusty] and [configuration][rusty-conf] |
 | rustbgpd | Development commit f1264993 (2026-12-21), after release 0.88.0: [feature tour][tour], [RFC notes][rust-rfc] and [limits][rust-limits] |
-| freeRtr | Commit ceb9f05b (2026-03-25): [project overview][free-os] and [recorded feature tests][free] |
+| freeRtr | Commits [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) (2026-12-28), for answers dated 2026-12-28, and ceb9f05b (2026-03-25) for the others: [project overview][free-os] and [recorded feature tests][free] |
 
-Newer versions existed on the review date: GoBGP 4.12.0, OpenBSD 8.0 and portable OpenBGPD 9.3, and later commits of freeRtr. The tables do not cover them.
+Newer versions existed on the review date: GoBGP 4.12.0, and OpenBSD 8.0 with portable OpenBGPD 9.3. The tables do not cover them.
+
+**BIRD review.** Claude Opus 5.6, an AI model, reviewed the BIRD answers on 28 December 2026 against releases 2.20.1 and 3.4.1. It checked every answer of No, Partial, N/A or Not checked in the source and skimmed the others. It did not run BIRD. The answers it changed are dated 2026-12-28.
+
+**FRR review.** Claude Opus 5.6, an AI model, reviewed the FRR answers on 28 December 2026 against release 10.7.1. It checked every answer of No, Partial, Unclear or Not checked in the source and skimmed the others. It did not run FRR. The answers it changed are dated 2026-12-28.
+
+**freeRtr review.** Claude Opus 5.6, an AI model, reviewed the freeRtr answers on 28 December 2026 against commit [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) of the same day. It checked every answer other than Yes in the source and skimmed the Yes answers. It did not run freeRtr. The answers it changed are dated 2026-12-28 and cite that commit. The others keep their earlier review date and cite commit ceb9f05b of 25 March 2026.
 
 **Yes** means the documentation or implementation shows the named operation. **Partial** identifies a limited implementation.
 **No** applies to the operation, version and scope shown in the cell. A missing manual entry alone is inconclusive.
@@ -48,7 +54,7 @@ management access, DNS, flow export and system diagnostics. [IGP](#ospf-standard
 <!-- source: docs/contributing/feature-maturity.md -- Scope and Level, the ceiling -->
 <!-- source: features/README.md -- canonical feature declarations -->
 
-Last updated: 2026-12-22
+Last updated: 2026-12-28
 
 ## Overview
 
@@ -133,7 +139,7 @@ Ze accepts asplain, asdot and asdot+ input. `bgp as-notation` chooses the output
 **BFD strict mode in Ze** takes effect when both peers negotiate the capability.
 [Ze waits][ze-bfd] for BFD Up or AdminDown before proceeding. If a peer omits
 the capability, BGP can establish normally. [FRR 10.7.1][frr-bfd] documents
-a local strict setting. We did not establish negotiation of the draft capability in FRR.
+a local strict setting. FRR's list of capability codes does not include the draft capability, so the two peers do not negotiate it.
 <!-- source: internal/component/bfd/client/bgp/yang/ze-bfd-bgp-conf.yang -- leaf strict -->
 <!-- source: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/fsm.go#L1279-L1299 -- OPEN capabilities -->
 <!-- source: internal/core/bgp/asn/asn.go -- Parse, Text, the three RFC 5396 notations -->
@@ -399,8 +405,9 @@ kernel. The feature is declared Experimental.
 <!-- source: features/runs/route-policy.json -- the recorded run of the 30 paired cases -->
 
 [BIRD 3][bird3] and [BIRD 2][bird2] apply filters on protocol channels.
-FRR documents [Zebra kernel-install filters][frr-zebra] and redistribution
-maps for [OSPF][ospf4] and [IS-IS][isisfr]. [OpenBGPD][ob] filters incoming
+FRR applies route maps to each BGP neighbor in both directions. It also documents
+[Zebra kernel-install filters][frr-zebra] and redistribution maps for
+[OSPF][ospf4] and [IS-IS][isisfr]. [OpenBGPD][ob] filters incoming
 and outgoing BGP UPDATEs. [GoBGP][go-policy] documents global RIB and peer
 policy assignments. A BGP policy does not establish IGP policy support.
 
@@ -415,8 +422,9 @@ The initial SYN-ACK can also use the default TTL before the group settings apply
 
 [BIRD 2][bird2] and [BIRD 3][bird3] support TCP-AO on supported systems and
 exclude dynamic BGP sessions. [GoBGP](https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/server.go#L3835-L3899) and [ExaBGP](https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/src/exabgp/reactor/network/tcp.py#L290-L299) also implement TCP-AO on Linux with kernel support. [rustbgpd][tour] documents Linux keyrings.
-[freeRtr's tests][free] exercise policy based on ASPA validity. That evidence
-does not identify a specific revision of the ASPA algorithm. The [FRR 10.7.1 RPKI module](https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_rpki.c#L893-L899) checks route origins. The [rolling manual](https://docs.frrouting.org/en/latest/bgp.html#aspa-as-path-verification) documents ASPA with a compatible RTR library.
+[freeRtr's tests][free] exercise policy based on ASPA validity. Its source checks
+the provider steps of the path in both directions. Since December 2026 the check also uses
+the BGP role of the peer. The source names no draft revision. The [FRR 10.7.1 RPKI module](https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_rpki.c#L893-L899) checks route origins. The [rolling manual](https://docs.frrouting.org/en/latest/bgp.html#aspa-as-path-verification) documents ASPA with a compatible RTR library.
 
 ## Monitoring & Observability
 
@@ -447,7 +455,7 @@ static neighbor, peer group and dynamic prefix configuration. [RustyBGP][rusty]
 uses the GoBGP client. [SIGHUP reload][rusty-conf] requires `-f`. Without that option, SIGHUP stops RustyBGP.
 A running daemon can reset a peer session when a setting changes.
 [freeRtr][nos] exposes NETCONF, generates YANG from CLI help and offers JSON table
-output. Generated schema and structured logging are separate capabilities.
+output. Its HTTP server can run show, exec and config commands when the operator allows it. Generated schema and structured logging are separate capabilities.
 <!-- source: https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/docs/configuration.md#L26-L66 -- configuration reload with SIGHUP -->
 
 ## Operations
@@ -478,7 +486,7 @@ signals peers before closing sessions.
 [BIRD 2][bird2] and [BIRD 3][bird3] can check a configuration, undo the last
 change or require confirmation before a timer expires. [FRR MGMTd][frr-config]
 maintains candidate and running configuration with rollback for managed nodes.
-Check which BGP commands the daemon manages in the release you deploy.
+In 10.7.1 it manages zebra, staticd, ripd and ripngd. BGP configuration still goes to bgpd through vtysh.
 
 [FRR modules][frr-modules] load at startup with `-M`. [Ze's plugin SDK][ze-plugins]
 lets a process implement policy and add commands. The [ExaBGP process API][exa-cli]
@@ -496,7 +504,7 @@ does not establish continuous coverage or independent certification.
 | --- | --- | --- |
 | Ze | [netlab definition][ze-lab] | In the Ze repository. No upstream netlab integration run was verified. |
 | BIRD | [netlab 26.08][lab] and [current build instructions][lab-now] | The 26.08 recipe pins 2.19.1. The online guide describes a BIRD 3 build. Check the recipe in the installed netlab release. |
-| FRR | [Fuzzing][frr-fuzz] and [Topotests][frr-topo] | The guide describes AFL on a separate branch and BGP tests with ExaBGP. |
+| FRR | [Fuzzing][frr-fuzz] and [Topotests][frr-topo] | The guide describes libFuzzer and AFL targets on a separate branch, and BGP tests with ExaBGP. The main tree has a fuzz test for IS-IS TLVs. |
 | GoBGP | [Fuzz targets][go-fuzz] and [scenario tests][go-test] | Includes BGP and BMP parsers. The Zebra tests exercise Quagga integration. |
 | rustbgpd | [Interop records][rust-int] | The project identifies the counterpart and workload for individual runs. |
 | freeRtr | [Feature report][free] | The project records results for individual configurations, including BGP policy. |
@@ -600,7 +608,7 @@ daemon was run, and no cell here claims interop.
 RFC 8666 carries segment identifiers in the Extended LSAs defined in RFC 8362.
 [FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) sends these types to the unknown LSA handler.
 [BIRD 2.20.1](https://bird.nic.cz/download/bird-2.20.1.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz) accept them without decoding the segment identifiers.
-We could not establish origination in either project. Ze originates three types.
+BIRD defines no Extended LSA type and originates none. We could not establish origination in FRR. Ze originates three types.
 Its SPF calculation does not use received Extended LSAs.
 
 **What the RFC 8362 finding covers.**
@@ -664,7 +672,7 @@ An FRR cell names the configuration command, or the source file, at release tag
 - **Embedding and policy** differ. [GoBGP][go-lib] documents an embedding interface. Ze exposes [Go interfaces for extensions](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/ze/README.md#L1-L4). The [BGP reactor constructor](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/reactor.go#L649-L664) is internal. [BIRD][bird3] and [rustbgpd][tour] offer policy languages.
 - **Operational experience** is limited. Ze is pre-release. The [published propagation run][perf] covers two peers on one host.
 
-- **OSPF as PE/CE (RFC 4577)** is absent from Ze at this revision. [BIRD](https://bird.nic.cz/download/bird-2.20.1.tar.gz) sets and checks the DN bit when `vpn pe` is on. We could not establish full PE/CE support in BIRD. In FRR 10.7.1 the [Type 3](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1266-L1276) and [Type 5](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798) LSA builders omit the [required DN bit](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1).
+- **OSPF as PE/CE (RFC 4577)** is absent from Ze at this revision. [BIRD](https://bird.nic.cz/download/bird-2.20.1.tar.gz) sets and checks the DN bit when `vpn pe` is on. We found no domain identifier and no sham link in BIRD 2.20.1 or 3.4.1, so its provider side is partial. In FRR 10.7.1 the [Type 3](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1266-L1276) and [Type 5](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798) LSA builders omit the [required DN bit](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1).
 - **OSPFv3 Extended LSAs (RFC 8362) are partial.** Ze builds 3 of the 7 LSA types. They carry the U-bit and their assigned scope since 2026-09-17, so a router that does not understand them floods them on. [FRR](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) and [BIRD](https://bird.nic.cz/download/bird-2.20.1.tar.gz) handle these LSAs as unknown types.
 - **An OSPF fast-reroute backup is computed and not used on Linux.** The Linux kernel gets the primary path only, so traffic recovers after OSPF converges again (on the post-release VPP backend, `fib-vpp` programs backups natively via `FibPath.Preference`).
 - **A Level 1 router does not follow the attached bit (RFC 1195).** It gets no default route toward the router that leaves the area. FRR has it.

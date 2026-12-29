@@ -158,6 +158,10 @@ var docsManifest = []docsManifestRow{
 	{Source: "guide/ubuntu-build-install.md", Category: categoryPlatform},
 	{Source: "performance.md", Category: categoryObserve},
 	{Source: "research/vpp-deployment-reference.md", Category: categoryServices},
+	{Source: "research/bird-source-comparison.md", Category: categoryRouting},
+	{Source: "research/freertr/README.md", Category: categoryPlatform},
+	{Source: "research/frr-source-comparison.md", Category: categoryRouting},
+	{Source: "research/vyos-source-comparison.md", Category: categoryPlatform},
 	{Source: "architecture/command-ownership.md", Category: categoryAutomate},
 	{Source: "architecture/route-selection.md", Category: categoryRouting},
 	{Source: "architecture/system-architecture.md", Category: categoryPlatform},
@@ -248,7 +252,11 @@ var docsDestinationExact = map[string]string{
 	"history.md":                                "project/history",
 	"performance.md":                            "performance/bgp",
 	"plugin-development.md":                     "developers/plugins",
+	"research/bird-source-comparison.md":        "compare/source/bird",
+	"research/freertr/README.md":                "compare/source/freertr",
+	"research/frr-source-comparison.md":         "compare/source/frr",
 	"research/vpp-deployment-reference.md":      "architecture/vpp-deployment",
+	"research/vyos-source-comparison.md":        "compare/source/vyos",
 	"why-ze.md":                                 "project/why-ze",
 }
 

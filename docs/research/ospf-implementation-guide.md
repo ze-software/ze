@@ -531,7 +531,7 @@ OSPFv3 deprecates in-header authentication entirely (RFC 5340 §2.5). Originally
 
 ### What FRR Supports
 
-FRR's ospfd supports AuType 0, 1, 2 (MD5 legacy), and the RFC 5709/7474 HMAC-SHA trailer. Keys are configured per interface or per area; per-interface takes precedence. FRR implements anti-replay via the `CryptoSeq` field: each sender maintains a monotonic sequence number (commonly derived from `time()` or a persistent counter), and each receiver tracks the last-seen sequence per (neighbour, key-id) and rejects any packet with a smaller number.
+FRR's ospfd supports AuType 0, 1 and 2, with MD5 or the RFC 5709 HMAC-SHA digests. It does not implement the RFC 7474 changes. Keys are configured per interface or per area; per-interface takes precedence. FRR implements anti-replay via the `CryptoSeq` field: each sender maintains a monotonic sequence number (commonly derived from `time()` or a persistent counter), and each receiver tracks the last-seen sequence per (neighbour, key-id) and rejects any packet with a smaller number.
 
 FRR's ospf6d supports RFC 7166 trailers with HMAC-SHA-1/256/384/512 (implemented in `ospf6_auth_trailer.c`).
 
@@ -873,7 +873,7 @@ FRR's OSPFv2 lives in `ospfd/` with roughly 80 files and 2 MB of C. The split is
 | Flooding | `ospf_flood.c/h` | The §13 procedure, retransmit lists, delayed ack |
 | SPF | `ospf_spf.c/h` | Dijkstra |
 | Route computation | `ospf_route.c/h`, `ospf_abr.c/h`, `ospf_ia.c/h`, `ospf_asbr.c/h`, `ospf_ase.c/h` | Intra-area, inter-area, ASBR-summary, AS-external — each its own file |
-| Authentication | `ospf_auth.c/h` | RFC 5709 / RFC 7474 trailer, separate from the packet codec |
+| Authentication | `ospf_auth.c/h` | RFC 5709 trailer, separate from the packet codec |
 | Zebra glue | `ospf_zebra.c/h` | Route install/withdraw, interface events, redistribution |
 | Legacy CLI | `ospf_vty.c` (365 kB, the biggest single file) | Hand-written VTY commands |
 | Extensions | `ospf_opaque.c`, `ospf_ri.c`, `ospf_te.c`, `ospf_ext.c`, `ospf_sr.c`, `ospf_gr.c`, `ospf_gr_helper.c`, `ospf_bfd.c`, `ospf_ldp_sync.c`, `ospf_ti_lfa.c` | One file per opaque-LSA consumer or side-feature |
@@ -1509,7 +1509,7 @@ FRR's ospfd is production-grade and implements most of OSPFv2 plus many extensio
 
 ### Core Protocol (RFC 2328)
 
-**Fully implemented.** All five packet types, all LSA types 1–5, all state machines, DR/BDR election, stub areas, virtual links, all four authentication types (including the RFC 5709/7474 HMAC-SHA trailer). No deviations from the base specification.
+**Fully implemented.** All five packet types, all LSA types 1–5, all state machines, DR/BDR election, stub areas, virtual links, all four authentication types (including the RFC 5709 HMAC-SHA trailer). No deviations from the base specification.
 
 ### NSSA (RFC 3101)
 
@@ -1569,11 +1569,11 @@ Beyond the MIB, FRR exposes statistics and `show` commands via VTY (the legacy C
 
 ### OSPFv2 Multi-Instance (RFC 6549)
 
-**Implemented in BIRD, partially in FRR.** Borrows OSPFv3's Instance ID concept: an 8-bit field added to the OSPFv2 packet header (reusing the reserved byte in RFC 2328 §A.3.1) lets multiple OSPFv2 processes share a single interface without confusing each other's packets. Used most often for multi-topology deployments, for MPLS VPN PE boxes running multiple virtual OSPF instances on one interface, and for testbeds. The wire change is trivial (one byte); the hard part is plumbing the Instance ID through the interface binding, neighbor matching, and configuration surfaces. **DEFER** in ze; niche requirement, no impact on single-instance deployments.
+**Implemented in BIRD, not in FRR 10.7.1.** Borrows OSPFv3's Instance ID concept: an 8-bit field added to the OSPFv2 packet header (reusing the reserved byte in RFC 2328 §A.3.1) lets multiple OSPFv2 processes share a single interface without confusing each other's packets. Used most often for multi-topology deployments, for MPLS VPN PE boxes running multiple virtual OSPF instances on one interface, and for testbeds. The wire change is trivial (one byte); the hard part is plumbing the Instance ID through the interface binding, neighbor matching, and configuration surfaces. **DEFER** in ze; niche requirement, no impact on single-instance deployments.
 
 ### OSPF for MPLS/BGP L3VPN: the DN Bit (RFC 4576)
 
-**Implemented in BIRD, implemented in FRR.** When a PE (Provider Edge) router runs OSPF with a CE (Customer Edge) as part of an MPLS L3VPN, there is a loop risk: a route learned from CE-A, carried across the MPLS backbone via BGP/VPNv4, and re-injected to CE-B as an OSPF Summary LSA, can be learned back by the originating PE and mistaken for an external route. RFC 4576 defines a **DN (Down) bit** (bit 0x8000 of the LSA header Options field, repurposed) that the PE sets when injecting a Summary or AS-External LSA learned from BGP. Any PE receiving an LSA with DN set ignores it for SPF, breaking the loop. RFC 4577 specifies the full OSPF-as-PE-CE procedure built on top of this. **DEFER** in ze; only relevant for L3VPN deployments, which depend on MPLS and VRF support that are separate undertakings.
+**Implemented in BIRD. FRR 10.7.1 defines the bit and does not use it.** When a PE (Provider Edge) router runs OSPF with a CE (Customer Edge) as part of an MPLS L3VPN, there is a loop risk: a route learned from CE-A, carried across the MPLS backbone via BGP/VPNv4, and re-injected to CE-B as an OSPF Summary LSA, can be learned back by the originating PE and mistaken for an external route. RFC 4576 defines a **DN (Down) bit** (bit 0x8000 of the LSA header Options field, repurposed) that the PE sets when injecting a Summary or AS-External LSA learned from BGP. Any PE receiving an LSA with DN set ignores it for SPF, breaking the loop. RFC 4577 specifies the full OSPF-as-PE-CE procedure built on top of this. **DEFER** in ze; only relevant for L3VPN deployments, which depend on MPLS and VRF support that are separate undertakings.
 
 ### OSPF Flood Reduction (RFC 7715)
 
@@ -1660,7 +1660,7 @@ The defined types are:
 
 **Interface ID (RFC 5340 §2.11).** Since IPv6 link-local addresses are not globally unique, OSPFv3 introduces a 32-bit Interface ID per router per interface to identify links in Router-LSAs.
 
-**Multiple address families (RFC 5838).** A single OSPFv3 instance can carry multiple address families (IPv6 unicast, IPv4 unicast, IPv6 multicast) using the Instance ID to distinguish them. In practice FRR supports IPv6 unicast well and the others minimally.
+**Multiple address families (RFC 5838).** A single OSPFv3 instance can carry multiple address families (IPv6 unicast, IPv4 unicast, IPv6 multicast) using the Instance ID to distinguish them. FRR 10.7.1 supports IPv6 unicast only.
 
 **Authentication.** OSPFv3 originally relied on IPsec (RFC 4552), which is brittle. RFC 7166 adds an Authentication Trailer that mirrors OSPFv2's RFC 7474, with HMAC-SHA-1/256/384/512. FRR's ospf6d implements RFC 7166.
 

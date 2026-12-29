@@ -23,9 +23,15 @@ The original comparison drew in part on [rustbgpd’s comparison](https://github
 | ExaBGP | Development commit [c0ed0b13][exa] (2026-12-20), after release 5.0.15. We consulted the [command reference][exa-cli] on the review date. |
 | RustyBGP | Development commit 34925722 (2026-11-29), after release 0.2.0: [features and Linux integration][rusty] and [configuration][rusty-conf] |
 | rustbgpd | Development commit f1264993 (2026-12-21), after release 0.88.0: [feature tour][tour], [RFC notes][rust-rfc] and [limits][rust-limits] |
-| freeRtr | Commit ceb9f05b (2026-03-25): [project overview][free-os] and [recorded feature tests][free] |
+| freeRtr | Commits [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) (2026-12-28), for answers dated 2026-12-28, and ceb9f05b (2026-03-25) for the others: [project overview][free-os] and [recorded feature tests][free] |
 
-Newer versions existed on the review date: GoBGP 4.12.0, OpenBSD 8.0 and portable OpenBGPD 9.3, and later commits of freeRtr. The tables do not cover them.
+Newer versions existed on the review date: GoBGP 4.12.0, and OpenBSD 8.0 with portable OpenBGPD 9.3. The tables do not cover them.
+
+**BIRD review.** Claude Opus 5.6, an AI model, reviewed the BIRD answers on 28 December 2026 against releases 2.20.1 and 3.4.1. It checked every answer of No, Partial, N/A or Not checked in the source and skimmed the others. It did not run BIRD. The answers it changed are dated 2026-12-28.
+
+**FRR review.** Claude Opus 5.6, an AI model, reviewed the FRR answers on 28 December 2026 against release 10.7.1. It checked every answer of No, Partial, Unclear or Not checked in the source and skimmed the others. It did not run FRR. The answers it changed are dated 2026-12-28.
+
+**freeRtr review.** Claude Opus 5.6, an AI model, reviewed the freeRtr answers on 28 December 2026 against commit [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) of the same day. It checked every answer other than Yes in the source and skimmed the Yes answers. It did not run freeRtr. The answers it changed are dated 2026-12-28 and cite that commit. The others keep their earlier review date and cite commit ceb9f05b of 25 March 2026.
 
 Words in brackets after an answer name its limit or its condition. A cell with only a description records a design choice, not an answer.
 
@@ -57,8 +63,8 @@ management access, DNS, flow export and system diagnostics. [IGP](../igp/) cover
 - **EVPN and VPLS** stop at the routes. Ze exchanges them and builds no L2VPN service from them.
 - **Labeled unicast** can carry the wrong label when Ze becomes the next hop.
 - **Restart behavior** has gaps. After its own restart Ze can lose routes unless `bgp update-delay` is set. Stale routes may remain after an enhanced route refresh.
-- **Graceful shutdown (RFC 8326)** covers a stop of the whole daemon. Ze cannot mark the routes of one neighbor, and it takes no action on a community that it receives. [FRR][frr] can mark the routes of one neighbor. rustbgpd can mark the routes it sends while it keeps running.
-- **Peers by interface, flap damping, conditional advertisement, weighted multipath and advertising after FIB install** are missing in Ze. [FRR][frr] has all five.
+- **Graceful shutdown (RFC 8326)** covers a stop of the whole daemon. Ze cannot mark the routes of one neighbor, and it takes no action on a community that it receives. [FRR][frr] can mark the routes of the whole router, one BGP instance or one neighbor. rustbgpd can mark the routes it sends while it keeps running.
+- **Peers by interface, flap damping, conditional advertisement, weighted multipath and advertising after FIB install** are missing in Ze. [FRR][frr] has all five. freeRtr has flap damping, and a tracker in a route map can make an advertisement conditional.
 - **Firewall and gateway links** are missing. [OpenBGPD][ob] can fill a packet filter table from BGP and lower a gateway's priority while a session is down.
 - **TCP MD5** is not enforced for peer ranges.
 - **gNMI and REST** are limited. gNMI covers configuration only, and REST listens on loopback only.

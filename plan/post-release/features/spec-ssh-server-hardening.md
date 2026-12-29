@@ -5,10 +5,10 @@
 | Status | skeleton |
 | Priority | P3 |
 | Subsystem | mgmt-security |
-| Release reason | Adds operator-configurable SSH server cryptography lists, password-auth disable toggle, and per-source brute-force rate limiting (`dynamic-protection`), absent from the supported release. |
+| Release reason | Adds operator-configurable SSH server cryptography lists, a password-auth disable toggle, and settings for the per-source login limit, absent from the supported release. |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-12-04 |
+| Updated | 2026-12-28 |
 
 ## Post-Compaction Recovery
 
@@ -22,7 +22,9 @@
 
 **Feature skeleton — full design not started.**
 
-Reported in GitHub issue #52 during real VyOS 2026.03 router migration: VyOS `service ssh` lets operators restrict SSH ciphers, key-exchange algorithms, and MACs (`ciphers`, `key-exchange`, `mac`), disable password authentication globally (`disable-password-authentication`), and enable built-in brute-force throttling (`dynamic-protection`). Ze's `environment ssh` currently exposes listeners, host keys, and user accounts, without algorithm allow-lists, a global password-auth disable switch, or per-IP auth failure throttling.
+Reported in GitHub issue #52 during real VyOS 2026.03 router migration: VyOS `service ssh` lets operators restrict SSH ciphers, key-exchange algorithms, and MACs (`ciphers`, `key-exchange`, `mac`), disable password authentication globally (`disable-password-authentication`), and enable built-in brute-force throttling (`dynamic-protection`). Ze's `environment ssh` currently exposes listeners, host keys, and user accounts, without algorithm allow-lists or a global password-auth disable switch.
+
+**Already built since this skeleton was written (7e7ce435f8, 2026-12-22):** SSH password logins use the shared limiter `internal/core/authlimit` (`authlimit.NewRemoteOnly` in `internal/component/ssh/ssh.go`): 10 refused logins a minute for each remote client, 4,096 clients tracked, documented in `docs/guide/authentication.md`, "Refused-login rate limiting". What VyOS `dynamic-protection` (SSHGuard) still has beyond it: the operator sets the threshold, block time and allow list, and the block is made in the packet filter, before the SSH server.
 
 Add SSH server hardening controls to `environment ssh`. Must go through full `/ze-spec` RESEARCH/DESIGN before implementation.
 
@@ -45,7 +47,7 @@ Add SSH server hardening controls to `environment ssh`. Must go through full `/z
 **Behavior to change:**
 - Explicit YANG allow-lists for `ciphers`, `key-exchange`, and `mac` validated against supported algorithms (refusing known-broken/insecure legacy algorithms or warning clearly).
 - `disable-password-authentication` boolean leaf preventing password auth callback registration/acceptance.
-- Per-source failed-authentication throttling (`dynamic-protection` equivalent) with bounded tracking map to prevent memory DoS.
+- Settings for the existing per-source login limit (threshold, block time, allow list), and a decision on whether a refused client is also blocked in the packet filter.
 
 ## Risks & Assumptions
 
@@ -53,7 +55,7 @@ Add SSH server hardening controls to `environment ssh`. Must go through full `/z
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | Operator locks themselves out by disabling password auth with no SSH public keys configured | unreachable management plane | refuse or warn via config validator / `ze doctor` when disabling password auth with zero authorized keys |
-| R-2 | Per-IP brute-force tracker grows unbounded under distributed scan | memory growth | bounded LRU/TTL table with hard cap |
+| R-2 | An operator setting removes the bound on tracked clients | memory growth | keep the hard cap of `authlimit.MaxTrackedClients` |
 
 ## Acceptance Criteria
 
@@ -61,7 +63,7 @@ Add SSH server hardening controls to `environment ssh`. Must go through full `/z
 |-------|-------------------|-------------------|
 | AC-1 | `ciphers`, `key-exchange`, `mac` configured | SSH handshake negotiates only configured algorithms and rejects disallowed ones |
 | AC-2 | `disable-password-authentication true` | Server refuses password authentication while continuing to accept public-key authentication |
-| AC-3 | Repeated failed auth attempts from one source IP | Source is temporarily blocked/throttled without blocking legitimate peers |
+| AC-3 | Repeated failed auth attempts from one source IP | The existing limit refuses the source, using the configured threshold and block time, without blocking other clients |
 
 ## Implementation Phases
 

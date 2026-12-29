@@ -21,6 +21,27 @@ nothing without the detector of the same router. `ze doctor` warns when a
 responder in `enforce` has no enabled detector (see "A responder without a
 detector").
 
+## What Ze drops on the router itself
+
+Ze can stop attack traffic without help from another router or a cloud service.
+There are two ways, and both use nftables on the Linux kernel data plane:
+
+| Way | What starts it | What to configure |
+|-----|----------------|-------------------|
+| `ddos local` | Ze detects the attack and names its victim | `ddos detect enabled true`, a flow source and `ddos local response-level enforce` |
+| `flowspec-firewall` | Another router sends a BGP FlowSpec rule | See [FlowSpec protected router](flowspec-protected-router.md) |
+
+Limits of the automatic drop:
+
+- `ddos local` starts in `alert`: it logs the rule and installs nothing until you set `enforce`.
+- It protects the router's own addresses. Set `ddos local forward-mitigation true` to protect the hosts behind it too.
+- The rule drops all traffic that matches it, so it can also stop legitimate traffic to the victim.
+- The attack still fills the link into the router. When the link itself is full, announce a rule upstream with `ddos flowspec`.
+- With the VPP data plane, Ze detects the attack but cannot name the victim, so it installs no automatic drop.
+<!-- source: internal/plugins/ddos/local/responder.go -- hookForDirection, onDetected, onCharacterized -->
+<!-- source: internal/plugins/ddos/local/match.go -- buildDropTerm -->
+<!-- source: internal/plugins/flowspec-firewall/engine.go -- applyRules -->
+
 ## Quick Start
 
 ### Alert-only mode (monitoring, no mitigation)
@@ -309,25 +330,54 @@ event arrives after subscription, or once the attack clears and triggers again.
 <!-- source: internal/plugins/ddos/flowspec/register.go -- runEngine: OnAllPluginsReady withdraws the recorded rule, then subscribes -->
 
 **Clearing under FlowSpec mitigation:** once the upstream drops the attack
-traffic, Ze's local sensors go blind (the traffic never arrives). The responder
-uses a *leak-probe*: after the hold-down period, it periodically narrows the
-FlowSpec rule to a small non-zero rate (`probe-rate`, default 1 Mbps) and
-observes whether the leaked traffic saturates that rate. If yes, the flood is
-still arriving and the rule is re-tightened with exponential backoff. If no, the
-attack is over and the rule is withdrawn.
+traffic, it no longer reaches Ze, so Ze cannot see whether the attack continues.
+The rule normally stays until `max-mitigation-duration` ends, one hour by
+default. Ze does not change the announced rule in the meantime: it lets no test
+traffic through.
 
-The probe reads the detector's `AttackOngoing` events, which carry the bandwidth
-measured behind the filter, so the probe compares a real observation against
-`probe-rate` rather than a synthetic tick. The responder ignores the detector's
-clear while it mitigates, because the probe holds the trustworthy signal.
-<!-- source: internal/plugins/ddos/flowspec/responder.go -- onOngoing feeds probeTick with AttackOngoing.CurrentBps -->
+| Case | What Ze does |
+|------|--------------|
+| The upstream drops the attack | The traffic falls below the detection threshold. The leak-probe stops counting, the responder ignores the detector's clear, and the rule stays until `max-mitigation-duration` ends |
+| The attack stops | The same. Ze cannot tell this case from the one above |
+| The attack still reaches Ze above the detection threshold | The leak-probe runs (below). It usually keeps the rule, and `max-mitigation-duration` then ends it |
+
+The *leak-probe* only measures the traffic that reaches Ze. It counts evaluations
+in which the detector still sees the attack, one for each `check-interval`. After
+`hold-down` and then `probe-interval` such evaluations, it compares the receive
+rate of the busiest interface, all traffic included, with `probe-rate`:
+
+- One evaluation at or above `probe-rate` ends the probe. The hold-down doubles,
+  up to `backoff-cap`, and the count starts again. The log says `probe saturated,
+  re-tightening`, but the rule does not change.
+- `probe-window` evaluations in a row under `probe-rate` withdraw the rule. The
+  detector still sees the attack at that moment, so this can lift the rule during
+  a flood of small packets. Ze does not announce it again until the attack clears
+  and a new one is detected.
+<!-- source: internal/plugins/ddos/flowspec/probe.go -- Tick -->
+<!-- source: internal/plugins/ddos/flowspec/responder.go -- onCleared, probeTick, onOngoing -->
+<!-- source: internal/plugins/ddos/detect/detector.go -- applyTick emits AttackOngoing only while above the threshold -->
+
+What to do as an operator:
+
+- Set `max-mitigation-duration` to the longest time you accept a rule without a
+  check. When it ends, the rule is withdrawn even if the attack continues
+  upstream. If the detector had cleared and the flood comes back, Ze detects and
+  characterizes it again, then announces a new rule.
+- Do not set `max-mitigation-duration 0` unless you remove rules by hand. With
+  `0`, a rule that works upstream stays with no time limit.
+- To lift a rule early, ask the upstream whether the attack is over, then commit
+  `ddos flowspec response-level alert`. That withdraws the rule at once. Commit
+  `enforce` again afterwards.
+- To make sure the leak-probe never withdraws a rule, set `probe-rate 1`.
+<!-- source: internal/plugins/ddos/flowspec/responder.go -- enforceMaxDuration, withdrawForConfig -->
+<!-- source: internal/plugins/ddos/flowspec/register.go -- replaceResponder -->
 
 **Withdraw paths.** A FlowSpec announce is withdrawn when any of these happens:
 
 | Trigger | What it means |
 |---------|---------------|
-| The leak-probe sees no leak at `probe-rate` | The flood has stopped |
-| `max-mitigation-duration` expires | The wall-clock cap fires even when the attack went quiet and `AttackOngoing` stopped arriving. Checked once a second; `0` means no cap |
+| `max-mitigation-duration` expires | The usual end of a rule. The wall-clock cap fires even when the attack went quiet and `AttackOngoing` stopped arriving. Checked once a second; `0` means no cap |
+| The leak-probe measures less than `probe-rate` for a whole `probe-window` | The detector still sees the attack, but the busiest interface receives less than `probe-rate`. It does not mean that the flood has stopped |
 | Characterization carries the exemption decision | The traffic policy exempts this attack from the mitigation action, so a blackhole fallback installed on the fast signal is taken back |
 | Characterization reclassifies the victim as local | The box is mitigating it on-host, so the upstream rule must not stand for it |
 
@@ -404,6 +454,12 @@ the same factor. `startup-grace` counts feed samples and stays in seconds.
 threshold = max(baseline_p99 * threshold-multiplier, absolute-floor)
 ```
 
+The detector keeps one packet-rate baseline and one bandwidth baseline for the
+whole router, not one for each interface. Each sample is the highest receive rate
+of any interface in that evaluation, so the busiest interface sets the threshold.
+A flood on a quieter interface is detected only when it is above that threshold.
+<!-- source: internal/plugins/ddos/detect/detector.go -- tickRates, applyTick -->
+
 The baseline is a rolling window of the last `baseline-window` non-attack
 samples. The p99 is recalculated every 10 samples. Samples collected during an
 active attack or above the current threshold are excluded from the baseline to
@@ -460,13 +516,13 @@ duration is not a factor.
 | `response-level` | `alert` | alert, enforce | `alert` logs only; `enforce` announces FlowSpec |
 | `action` | (required) | rate-limit, discard | Mandatory FlowSpec traffic-action (no default). `rate-limit` needs `rate-limit-bytes` and preserves legitimate traffic up to that rate; `discard` drops the flow |
 | `rate-limit-bytes` | (none) | 0..max bytes/s | Required when `action` is `rate-limit`; the RFC 8955 traffic-rate. `0` is valid and equals `discard`. Ignored for `discard` |
-| `hold-down` | `300` | 1-86400 s | Minimum seconds before the first leak-probe |
-| `probe-interval` | `60` | 1-3600 s | Seconds between leak-probe attempts |
-| `probe-window` | `10` | 1-300 s | Seconds to observe leaked traffic during a probe |
-| `probe-rate` | `1000000` | 1+ bps | Bits per second to allow during a leak-probe |
+| `hold-down` | `300` | 1-86400 | Evaluations with the attack still visible before the wait of `probe-interval` starts. Seconds at the default `check-interval` of 1 |
+| `probe-interval` | `60` | 1-3600 | Evaluations with the attack still visible between the end of the hold-down and the leak-probe |
+| `probe-window` | `10` | 1-300 | Evaluations in a row under `probe-rate` that withdraw the rule |
+| `probe-rate` | `1000000` | 1+ bytes/s | Rate the leak-probe compares with the receive rate of the busiest interface. It is never announced and lets no traffic through. The comparison is in bytes per second, so the default is 8 Mbps |
 | `announce-rate-limit` | `10` | 1-600 /min | Maximum FlowSpec announcements in any 60-second window. One over the limit is refused and logged, and the responder stays idle so the next characterization inside the window announces nothing |
 | `max-mitigation-duration` | `3600` | 0-604800 s | Force-withdraw the announce after this many seconds. Checked once a second; `0` means no cap |
-| `backoff-cap` | `3600` | 1-604800 s | Maximum hold-down after exponential backoff |
+| `backoff-cap` | `3600` | 1-604800 | Maximum hold-down, in the same evaluations, after a leak-probe at or above `probe-rate` doubles it. It must not be less than `hold-down` |
 | `blackhole-fallback` | `false` | bool | Engage an immediate upstream `discard` on a `critical` fast signal without waiting for characterization |
 | `confidence-min` | `0` | 0-100 | Minimum incident confidence to announce an upstream rule from a characterized attack (`0` = no gate). The blackhole-fallback fast path is never gated (it carries no confidence) |
 
@@ -493,8 +549,8 @@ duration is not a factor.
    DNS, and control-plane prefixes so mitigation never blocks them.
 
 3. For upstream mitigation, add `ddos flowspec` in `alert` mode first, then
-   `enforce`. The hold-down and probe parameters control how aggressively the
-   responder probes for attack end.
+   `enforce`. Choose `max-mitigation-duration` first, because it is what normally
+   ends a rule (see "Clearing under FlowSpec mitigation").
 
 ### Traffic policy
 
@@ -753,10 +809,11 @@ Ze's interfaces. The detector goes blind: RxPps drops to baseline immediately.
 The detector's `AttackCleared` event is therefore not trustworthy while the
 FlowSpec responder is mitigating.
 
-The responder handles this by ignoring the detector's clear signal and running
-its own leak-probe cycle. Each probe lets a bounded trickle of traffic through
-(`probe-rate` bps) to test whether the flood is still arriving. This is the only
-passive signal available until an inbound flow collector exists.
+The responder therefore ignores the detector's clear signal and keeps the rule
+until `max-mitigation-duration` ends. The leak-probe does not help here: it lets
+no traffic through, and it stops counting when the detector no longer sees the
+attack. "Clearing under FlowSpec mitigation" above says what to do.
+<!-- source: internal/plugins/ddos/flowspec/responder.go -- onCleared, probeTick, enforceMaxDuration -->
 
 **What a commit does to a live FlowSpec announcement.** The plugin builds a new
 responder for the new config, and what happens to the announcement depends on
@@ -766,7 +823,7 @@ one no operator can lift.
 
 | The commit | The live announcement |
 |------------|-----------------------|
-| Any `ddos flowspec` leaf, `response-level` still `enforce` | KEPT, with its cap and its running leak-probe. The new responder is handed the rule, the victim it covers, the instant it went out and the probe's position in its cycle, so the cap keeps counting from the FIRST announce and the probe still decides the withdrawal. The new config governs from the commit, so a `commit` that shortens `max-mitigation-duration` applies the shorter cap to the rule already announced. `announce-rate-limit` keeps the budget already spent, so committing is not a way to announce past the limit |
+| Any `ddos flowspec` leaf, `response-level` still `enforce` | KEPT, with its cap and its running leak-probe. The new responder is handed the rule, the victim it covers, the instant it went out and the probe's position in its cycle, so the cap keeps counting from the FIRST announce and the probe does not start its count again. The new config governs from the commit, so a `commit` that shortens `max-mitigation-duration` applies the shorter cap to the rule already announced. `announce-rate-limit` keeps the budget already spent, so committing is not a way to announce past the limit |
 | `response-level alert` | WITHDRAWN at once. `alert` is detect-and-report, and lifting an upstream discard is what an operator commits it for. The log line is `response-level left enforce, withdrawing the announcement` |
 | The `ddos flowspec` block deleted | WITHDRAWN at once. The plugin is stopped as soon as the reload lands, so an announcement carried past this point would sit in every peer's RIB with no responder and no cap worker left to withdraw it. The log line is `the ddos flowspec section was removed, withdrawing the announcement` |
 | `action` or `rate-limit-bytes` changed | The rule already on the wire keeps the action it was announced with. Nothing re-announces, so the new values govern the NEXT announcement |
@@ -956,7 +1013,8 @@ holds the data, so a subcommand appears only while its plugin is loaded:
 - `show ddos local` (`ddos-local`): whether an on-host nftables drop is installed and
   the target vector it covers.
 - `show ddos flowspec` (`ddos-flowspec`): whether an upstream FlowSpec rule is
-  announced, its target vector, and whether the leak-probe is running.
+  announced and its target vector. `probing` is `true` for every announced rule. It
+  does not mean that Ze lets traffic through or that a measurement is in progress.
 
 `show ddos local` and `show ddos flowspec` read an immutable snapshot that the
 writer publishes under its own lock, so neither command waits on a netlink operation

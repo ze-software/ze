@@ -16,9 +16,10 @@
 RFC 8666 carries segment identifiers in the Extended LSAs defined in RFC 8362.
 [FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) sends these types to the unknown LSA handler.
 [BIRD 2.20.1](https://bird.nic.cz/download/bird-2.20.1.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz) accept them without decoding the segment identifiers.
-We could not establish origination in either project. Ze originates three types.
+BIRD defines no Extended LSA type and originates none. We could not establish origination in FRR. Ze originates three types.
 Its SPF calculation does not use received Extended LSAs. [Holo](https://github.com/holo-routing/holo/blob/v0.9.0/README.md) lists RFC 8362 and
-RFC 8666 as supported and has a setting for them.
+RFC 8666 as supported and has a setting for them. freeRtr sends the same three types as Ze and reads
+the two prefix types, but gives the segment identifiers the OSPFv2 type numbers instead of those in RFC 8666.
 
 **A note on RFC 8362, because the row above says less than it looks.**
 Ze's Extended LSAs carry the U-bit and the scope bits RFC 8362 Section 2 assigns,

@@ -814,8 +814,7 @@ Key validation points, in order:
    as "easy to miss and causes silent routing failures"; FRR turns it into
    an explicit counter field `area->rej_adjacencies[level]` (`isisd.h:256`).
 4. **Authentication** if configured. Handled in `isis_tlvs.c` via
-   `isis_tlvs_auth_is_valid()` with lookup through the libfrr keychain
-   (`lib/keychain.c`). Failure increments
+   `isis_tlvs_auth_is_valid()` against the configured password. Failure increments
    `area->auth_failures[level]` (`isisd.h:258`) and logs with reason
    `ISIS_ADJ_REASON_AUTH_FAILED`.
 
@@ -1493,11 +1492,8 @@ the adjacency up and the routes installed, trusting that the restart will
 complete before the hold-down kicks in. The mechanism is the Restart TLV
 (211) with a non-zero Remaining Time field.
 
-FRR has partial support. The Restart TLV is parsed and its state is
-tracked, but the full persistence/replay story is not wired up in all
-paths. The relevant code is in `isis_pdu.c` around the IIH processing, with
-state stored in the adjacency struct. It is not marked as production-ready
-in the code.
+FRR 10.7.1 does not implement it. The list of TLV codes in
+`isis_tlvs.h` has no Restart TLV (211), and `isisd` has no restart state.
 
 ### LDP-IGP Sync (RFC 5443, RFC 6138)
 
@@ -1527,7 +1523,7 @@ LDP sync is only relevant if ze supports LDP. Skip it until LDP is real.
 ## 16. Authentication, properly
 
 bio-rd parses the Authentication TLV (10) but does not verify signatures.
-FRR does. Three mechanisms:
+FRR does. The first two mechanisms below are in FRR 10.7.1, the third is not:
 
 1. **Cleartext password** (TLV 10, type 1). Used only as a sanity check.
    Stored in `struct isis_passwd area_passwd, domain_passwd` at
@@ -1535,16 +1531,15 @@ FRR does. Three mechanisms:
 2. **HMAC-MD5** (TLV 10 with hash type byte, per RFC 5304). Still the
    most deployed; known weak but good enough for most threat models.
 3. **Generic Cryptographic Authentication** (RFC 5310, TLV 10 type 54 with
-   extended key-identifier). Supports HMAC-SHA-1 through HMAC-SHA-256.
+   extended key-identifier). The RFC covers the HMAC-SHA family. `isisd` has no
+   code for it.
 
 ### Keychains
 
-FRR delegates key management to the libfrr keychain subsystem
-(`lib/keychain.c`). A keychain is a named list of keys, each with a key ID,
-a secret, and optional accept/send lifetimes. IS-IS references a keychain
-by name per level per area or per circuit. At verification time, FRR
-iterates the keychain, tries every active key, and returns success if any
-key validates the PDU.
+The libfrr keychain subsystem (`lib/keychain.c`) holds named lists of keys,
+each with a key ID, a secret, and optional accept/send lifetimes. Other FRR
+daemons use it. `isisd` in 10.7.1 does not: it takes one password per area,
+domain or circuit.
 
 This pattern handles key rotation gracefully: you add the new key with a
 future send-lifetime, wait for all neighbours to load the new keychain,
@@ -1870,8 +1865,8 @@ comprehensive it should be.
 
 ### 9. Keychain-based authentication with multiple active keys
 
-Section 16 of this document. Not reinventing this is the only way to
-support hitless key rotation.
+Section 16 of this document. The pattern comes from the libfrr keychain,
+which `isisd` itself does not use. It allows key rotation without an outage.
 
 ### 10. Hook architecture for TLV composition
 

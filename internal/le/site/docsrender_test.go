@@ -212,6 +212,9 @@ func publishedEyebrows(t *testing.T) map[string]string {
 	for _, page := range comparisonSectionPages {
 		labels[page+pageIndexFile] = "Compare"
 	}
+	for _, page := range sourceComparisonPages {
+		labels[page+pageIndexFile] = "Compare"
+	}
 	return labels
 }
 

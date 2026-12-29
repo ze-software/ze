@@ -34,10 +34,10 @@ citations exist so the reference can be verified, not copied.
 BIRD 2.x and BIRD 3.x are not the same daemon. The jump to v3 was a
 multi-year rewrite ("the journey to threads") that reorganised the
 route table, attribute system, protocol framework, and I/O layer
-for concurrent per-protocol execution. The existing
-`docs/research/comparison/bird/00-overview.md` says BIRD is
-"single-threaded (except BFD)"; that is accurate for 2.x and wrong
-for 3.x. For ze, 3.x is the interesting version, because ze is
+for concurrent per-protocol execution. BIRD 2.x is single-threaded
+except for BFD. BIRD 3.x is not. Version 3.3.0 then made the attribute
+cache lockless, so lookup and insertion no longer take `RTA_LOCK` as
+sections 4 and 11 describe. For ze, 3.x is the interesting version, because ze is
 already a goroutine-per-peer design. Throughout this document "BIRD"
 means "BIRD 3.2.1" unless explicitly qualified.
 
@@ -63,7 +63,7 @@ partly because FRR reimplements a lot of the protocol-adjacent
 machinery (VTY, northbound, topotests, BGP daemon-private YANG
 bindings) that BIRD pushes into the shared `nest/`, `filter/`, `conf/`,
 and `lib/` directories, and partly because BIRD skips features FRR
-supports (EVPN, VPNv4 as a first-class service, extensive VRF tooling).
+supports (for example extensive VRF tooling, and most EVPN service functions).
 
 The shared-infrastructure files that any serious reader of BIRD BGP
 ends up in:

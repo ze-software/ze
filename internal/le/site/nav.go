@@ -27,7 +27,7 @@ var noscriptHubLinks = []struct {
 	{"index.html#top", "Home"},
 	{"docs/", "Docs"},
 	{sectionFeatures, "Features"},
-	{"compare/", "Compare"},
+	{"compare/", labelCompare},
 	{"project/roadmap/", "Roadmap"},
 	{"project/changes/", "Changes"},
 	{"faq/", labelFAQ},

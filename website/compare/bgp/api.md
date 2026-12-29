@@ -17,7 +17,7 @@ static neighbor, peer group and dynamic prefix configuration. [RustyBGP][rusty]
 uses the GoBGP client. [SIGHUP reload][rusty-conf] requires `-f`. Without that option, SIGHUP stops RustyBGP.
 A running daemon can reset a peer session when a setting changes.
 [freeRtr][nos] exposes NETCONF, generates YANG from CLI help and offers JSON table
-output. Generated schema and structured logging are separate capabilities.
+output. Its HTTP server can run show, exec and config commands when the operator allows it. Generated schema and structured logging are separate capabilities.
 
 Ze's gNMI service reads and changes configuration. It does not report operational
 state. Its REST API listens on the loopback address only, so remote use needs a

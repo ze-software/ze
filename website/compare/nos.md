@@ -12,8 +12,12 @@ running the routers for this comparison.
 | Project | Source snapshot | What we checked |
 | --- | --- | --- |
 | Ze | [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/) · 21 December 2026 | Configuration, protocol implementations and appliance tools |
-| VyOS | [vyos-1x db29bdc8](https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/) · 17 October 2026 and [vyos-build 92fd6f15](https://github.com/vyos/vyos-build/tree/92fd6f152629c8f0708c56c7de5529dbb8af80dd) | Commands, templates, services and image builds |
-| freeRtr | [ceb9f05b](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/) · 25 March 2026 | Router classes, configuration, image recipes and test cases |
+| VyOS | [vyos-1x db29bdc8](https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/) · 17 October 2026 and [vyos-build 92fd6f15](https://github.com/vyos/vyos-build/tree/92fd6f152629c8f0708c56c7de5529dbb8af80dd) | Commands, templates, services and image builds. Answers dated 2026-12-28 cite [vyos-1x ef64e150](https://github.com/vyos/vyos-1x/tree/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/) and [vyos-build a25e1fed](https://github.com/vyos/vyos-build/tree/a25e1fed462e9cefa78d578c390c883a8e6b6a30/) of that day |
+| freeRtr | [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) · 28 December 2026, for answers of that date, and [ceb9f05b](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/) · 25 March 2026 for the others | Router classes, configuration, image recipes and test cases |
+
+**VyOS review.** Claude Opus 5.6, an AI model, reviewed the VyOS answers on 28 December 2026 against the VyOS commits of the same day. It checked every No, Partial and Unclear answer in the source and skimmed the others. It did not run VyOS. The answers it changed are dated 2026-12-28. The others keep their earlier review date and cite the October commits.
+
+**freeRtr review.** Claude Opus 5.6, an AI model, reviewed the freeRtr answers on 28 December 2026 against commit [1b428214](https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/) of the same day. It checked every answer other than Yes in the source and skimmed the Yes answers. It did not run freeRtr. The answers it changed are dated 2026-12-28 and cite that commit. The others keep their earlier review date and cite commit ceb9f05b of 25 March 2026.
 
 For VyOS, a configuration entry shows what operators can request. The
 [BGP schema](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in) and
@@ -61,8 +65,9 @@ syslog, DNS, IRR, RPKI, and BMP sender), while non-unicast BGP families inside
 a VRF (EVPN, FlowSpec) and L3VPN inter-AS Option A/B/C ASBR are not available
 yet.
 VyOS and freeRtr both expose VRF configuration. For remote changes, Ze and
-VyOS support a timer that reverts an unconfirmed change. The freeRtr
-session-drop safeguard uses a different trigger.
+VyOS support a timer that reverts an unconfirmed change. A freeRtr
+rollback session reverts its changes when the connection drops or the idle
+timeout closes it.
 
 For a deployment decision, check the release, platform, protocol role and
 forwarding path you need. For example, Ze can exchange EVPN routes and

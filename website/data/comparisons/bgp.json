@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-27",
+  "reviewed": "2026-12-28",
   "products": {
     "ze": {
       "name": "Ze",
@@ -58,6 +58,42 @@
     }
   },
   "sources": {
+    "bird2-src-proto-c-l1565-l1668-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/nest/proto.c#L1565-1668",
+    "bird3-src-proto-c-l2286-l2420-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/nest/proto.c#L2286-2420",
+    "bird2-src-f-inst-c-l1517-l1529-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/filter/f-inst.c#L1517-1529",
+    "bird3-src-f-inst-c-l1515-l1527-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/filter/f-inst.c#L1515-1527",
+    "bird2-src-config-y-l231-l232-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/proto/bgp/config.Y#L231-232",
+    "bird3-src-config-y-l234-l235-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/proto/bgp/config.Y#L234-235",
+    "bird2-src-rt-table-c-l3667-l3730-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/nest/rt-table.c#L3667-3730",
+    "bird3-src-rt-table-c-l5615-l5700-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/nest/rt-table.c#L5615-5700",
+    "bird2-src-krt-h-l73-l104-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/sysdep/unix/krt.h#L73-104",
+    "bird3-src-krt-h-l60-l96-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/sysdep/unix/krt.h#L60-96",
+    "bird2-src-roadmap-md-l78-l80-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/doc/roadmap.md#L78-80",
+    "bird3-src-roadmap-md-l78-l80-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/doc/roadmap.md#L78-80",
+    "bird2-src-radv-c-l527-l547-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/proto/radv/radv.c#L527-547",
+    "bird3-src-radv-c-l543-l563-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/proto/radv/radv.c#L543-563",
+    "bird3-src-bird-sgml-l965-l978-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/doc/bird.sgml#L965-978",
+    "bird2-src-roadmap-md-l251-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/doc/roadmap.md#L251",
+    "bird3-src-roadmap-md-l251-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/doc/roadmap.md#L251",
+    "bird2-src-roadmap-md-l252-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/doc/roadmap.md#L252",
+    "bird3-src-roadmap-md-l252-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/doc/roadmap.md#L252",
+    "bird2-src-bird-sgml-l3864-l3874-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/doc/bird.sgml#L3864-3874",
+    "bird3-src-bird-sgml-l4002-l4012-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/doc/bird.sgml#L4002-4012",
+    "bird2-src-sysio-h-l232-l284-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/sysdep/bsd/sysio.h#L232-284",
+    "bird3-src-sysio-h-l232-l284-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/sysdep/bsd/sysio.h#L232-284",
+    "bird2-src-packets-c-l2688-l2695-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/proto/bgp/packets.c#L2688-2695",
+    "bird3-src-packets-c-l2673-l2681-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/proto/bgp/packets.c#L2673-2681",
+    "bird2-src-packets-c-l138-l159-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v2.20.1/proto/bgp/packets.c#L138-159",
+    "bird3-src-packets-c-l140-l161-2026-12-28": "https://gitlab.nic.cz/labs/bird/-/blob/v3.4.1/proto/bgp/packets.c#L140-161",
+    "frr-src-changelog-l339-l343-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/debian/changelog#L339-L343",
+    "frr-src-bgp-open-c-l601-l646-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_open.c#L601-L646",
+    "frr-src-bgp-open-h-l42-l57-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_open.h#L42-L57",
+    "frr-src-bgp-rst-l4848-l4862-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L4848-L4862",
+    "frr-src-bgp-rst-l2439-l2443-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L2439-L2443",
+    "frr-src-bgp-routemap-c-l5685-l5722-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_routemap.c#L5685-L5722",
+    "frr-src-bgp-zebra-c-l1619-l1623-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_zebra.c#L1619-L1623",
+    "frr-src-vrrp-vty-c-l42-l330-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/vrrpd/vrrp_vty.c#L42-L330",
+    "frr-src-mgmt-vty-c-l525-l541-2026-12-28": "https://github.com/FRRouting/frr/blob/frr-10.7.1/mgmtd/mgmt_vty.c#L525-L541",
     "bio": "https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/RFCs.md",
     "bio-api": "https://pkg.go.dev/github.com/bio-routing/bio-rd@v0.1.10/protocols/bgp/api",
     "bio-bg": "https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/Documentation/user/config/bgp.md",
@@ -1157,6 +1193,24 @@
     "rusty-readme-md-l44": "https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/README.md#L44",
     "rust-configuration-md-l2311": "https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/configuration.md#L2311",
     "free-rtr-ftr-l2829": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/rtr.ftr#L2829",
+    "free-rtrbgpparam-java-l2790-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrBgpParam.java#L2790",
+    "free-rtrbgpspeak-java-l387-l413-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrBgpSpeak.java#L387-L413",
+    "free-rtrbgpspeak-java-l979-l986-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrBgpSpeak.java#L979-L986",
+    "free-rtrbgp-java-l1167-l1171-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrBgp.java#L1167-L1171",
+    "free-rtrbgpspeak-java-l905-l923-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrBgpSpeak.java#L905-L923",
+    "free-tabrtrmapn-java-l1935-l1943-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabRtrmapN.java#L1935-L1943",
+    "free-rout-bgp0217-tst-l14-l35-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/cfg/rout-bgp0217.tst#L14-L35",
+    "free-tabrpkiutil-java-l708-l782-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabRpkiUtil.java#L708-L782",
+    "free-servprometheus-java-l27-l37-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/serv/servPrometheus.java#L27-L37",
+    "free-rtrbgpmrt-java-l168-l180-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrBgpMrt.java#L168-L180",
+    "free-servhttputil-java-l1444-l1516-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/serv/servHttpUtil.java#L1444-L1516",
+    "free-cfgrtr-java-l1158-l1170-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/cfg/cfgRtr.java#L1158-L1170",
+    "free-iphostwatch-java-l106-l128-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/ip/ipHostWatch.java#L106-L128",
+    "free-rtrbgp-java-l1518-l1530-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrBgp.java#L1518-L1530",
+    "free-rtruni2flow-java-l113-l157-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrUni2flow.java#L113-L157",
+    "free-rtrvrrpiface-java-l156-l172-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrVrrpIface.java#L156-L172",
+    "free-tabrouteattr-java-l1467-l1521-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabRouteAttr.java#L1467-L1521",
+    "free-tabrouteentry-java-l91-l94-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabRouteEntry.java#L91-L94",
     "frr-bgp-rst-l5787-l5792": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L5787-L5792",
     "ob-bgpd-conf-5-pftable": "https://man.openbsd.org/OpenBSD-7.8/bgpd.conf.5#pftable",
     "ob-bgpd-conf-5-demote": "https://man.openbsd.org/OpenBSD-7.8/bgpd.conf.5#demote",
@@ -1287,7 +1341,7 @@
             "ze": {"status": "Detail", "qualification": "First commit December 2025", "source": "ze-first-commit", "reviewed": "2026-12-26"},
             "bird3": {"status": "Detail", "qualification": "First public development release 0.0.0 in May 2000. BIRD 3.0.0 in December 2024", "source": "bird3-bird-3-4-1-tar-gz", "reviewed": "2026-12-26"},
             "bird2": {"status": "Detail", "qualification": "First public development release 0.0.0 in May 2000. BIRD 2.0.0 in December 2017", "source": "bird2-bird-2-20-1-tar-gz", "reviewed": "2026-12-26"},
-            "frr": {"status": "Not checked", "explanation": "The manual says that FRR is a fork of Quagga. It gives no date there."},
+            "frr": {"status": "Detail", "qualification": "Version 2.0 packaged in January 2017, as a fork of Quagga", "explanation": "The package changelog records the switch from Quagga on 23 January 2017. Code from Quagga is older.", "source": "frr-src-changelog-l339-l343-2026-12-28", "reviewed": "2026-12-28"},
             "ob": {"status": "Detail", "qualification": "First appeared in OpenBSD 3.5. The source carries a 2003 copyright", "source": "ob-src-tar-gz", "reviewed": "2026-12-26"},
             "go": {"status": "Detail", "qualification": "First commit September 2014", "source": "go-first-commit", "reviewed": "2026-12-26"},
             "bio": {"status": "Detail", "qualification": "First commit April 2018", "source": "bio-first-commit", "reviewed": "2026-12-26"},
@@ -1467,8 +1521,8 @@
           "example": "go-evpn",
           "cells": {
             "ze": {"status": "Partial", "source": "ze-register-go-l27-l44", "reviewed": "2026-12-26", "qualification": "(routes only, no MAC learning or forwarding)", "explanation": "Ze encodes, decodes and exchanges EVPN routes. It does not fill a MAC table or a VXLAN data plane from them."},
-            "bird3": {"status": "Yes", "reviewed": "2026-12-22", "source": "bird3-bird-3-4-1-tar-gz"},
-            "bird2": {"status": "Yes", "reviewed": "2026-12-22", "source": "bird2-bird-2-20-1-tar-gz"},
+            "bird3": {"status": "Yes", "qualification": "(types 1 to 4 decoded)", "explanation": "Other types, type 5 included, are kept and passed on without being decoded. The evpn and bridge protocols exchange MAC entries with a Linux bridge. The manual calls the service part a preliminary release for MAC and IMET routes. See proto/bgp/packets.c L2673–2681.", "source": "bird3-src-packets-c-l2673-l2681-2026-12-28", "references": ["bird3-bird-3-4-1-tar-gz"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "Yes", "qualification": "(types 1 to 4 decoded)", "explanation": "Other types, type 5 included, are kept and passed on without being decoded. The evpn and bridge protocols exchange MAC entries with a Linux bridge. The manual calls the service part a preliminary release for MAC and IMET routes. See proto/bgp/packets.c L2688–2695.", "source": "bird2-src-packets-c-l2688-l2695-2026-12-28", "references": ["bird2-bird-2-20-1-tar-gz"], "reviewed": "2026-12-28"},
             "frr": {"status": "Yes", "reviewed": "2026-12-21", "source": "frr-bgp-packet-c-l317-l334"},
             "ob": {"status": "Yes", "reviewed": "2026-12-21", "source": "ob-bgpd-conf-5-announce-2", "qualification": "(EVPN route exchange)"},
             "go": {"status": "Yes", "reviewed": "2026-12-21", "source": "go-bgp-go-l11722-l11770"},
@@ -1712,7 +1766,7 @@
             "exa": {"status": "Yes", "reviewed": "2026-12-21", "source": "exa-asn-py-l98-l121", "qualification": "(plain and dotted input)"},
             "rusty": {"status": "Unclear", "source": "rusty-main-rs-l91-l100", "reviewed": "2026-12-21", "qualification": "(plain numbers, dotted forms not confirmed)", "explanation": "The startup option parses the ASN as a number. The local AS field is a 32-bit unsigned integer. Dotted display formats remain unconfirmed.", "references": ["rusty-generate-rs-l1146-l1155"]},
             "rust": {"status": "Partial", "reviewed": "2026-12-21", "source": "rust-parser-rs-l2823-l2843", "qualification": "(dotted input in policy)"},
-            "free": {"status": "Partial", "reviewed": "2026-12-21", "source": "free-bits-java-l1007-l1015", "qualification": "(plain input for the local AS)"}
+            "free": {"status": "Partial", "qualification": "(plain numbers only)", "explanation": "Local and remote AS settings read a decimal number, and output prints one. We found no dotted form.", "source": "free-rtrbgpparam-java-l2790-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -1784,7 +1838,7 @@
             "exa": {"status": "Partial", "reviewed": "2026-12-21", "source": "exa-rfc-compliance-md-l1625-l1637", "qualification": "(can keep received routes as stale)"},
             "rusty": {"status": "Yes", "qualification": "(helper and restarting router)", "source": "rusty-readme-md-l114", "reviewed": "2026-12-26"},
             "rust": {"status": "Yes", "qualification": "(helper and planned restarts)", "source": "rust-rfc-notes-md-l1301-l1308", "reviewed": "2026-12-21"},
-            "free": {"status": "Yes", "reviewed": "2026-12-26", "source": "free-rtr-ftr-l3301", "qualification": "(recorded project test)", "explanation": "The project records a passing graceful restart scenario. The cited list does not describe its steps."}
+            "free": {"status": "Partial", "qualification": "(capability only, routes dropped with the session)", "explanation": "It sends and reads the capability. When a session closes, it clears the routes learned from that peer, so it does not hold them while the peer restarts. The project test configures the setting and does not restart a peer.", "source": "free-rtrbgpspeak-java-l387-l413-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -1795,14 +1849,14 @@
             "ze": {"status": "Partial", "source": "ze-bgp-resilience-md-l49-l51", "reviewed": "2026-12-21", "qualification": "(can report forwarding state it does not hold)", "explanation": "The long-lived stale time works for each family. The forwarding bit that Ze sends after a restart can claim routes that the forwarding plane no longer holds."},
             "bird3": {"status": "Yes", "reviewed": "2026-12-21", "source": "bird3-bird-3-4-1-html-bgp-long-lived-graceful-restart"},
             "bird2": {"status": "Yes", "reviewed": "2026-12-22", "source": "bird2-bird-2-20-1-html-bgp-long-lived-graceful-restart"},
-            "frr": {"status": "Partial", "qualification": "(restarting router only, off by default)", "source": "frr-bgp-rst-l1188-l1200", "reviewed": "2026-12-26"},
+            "frr": {"status": "Partial", "qualification": "(both roles, off by default, always reports preserved forwarding)", "explanation": "FRR reads the capability of a restarting neighbor and keeps its routes as stale for the shorter of the two times. The default time of 0 leaves the feature off. The forwarding bit it sends does not depend on what was kept.", "source": "frr-src-bgp-open-c-l601-l646-2026-12-28", "references": ["frr-bgp-rst-l1188-l1200"], "reviewed": "2026-12-28"},
             "ob": {"status": "No", "source": "ob-src-tar-gz", "reviewed": "2026-12-21", "qualification": "(Standard graceful restart only)", "explanation": "The OPEN builder encodes graceful restart but omits the separate long-lived graceful restart capability. See usr.sbin/bgpd/bgpd.h L428–454 and session_bgp.c L197–286."},
             "go": {"status": "Yes", "reviewed": "2026-12-21", "source": "go-fsm-go-l819-l873"},
             "bio": {"status": "No", "source": "bio-peer-go-l332-l375", "reviewed": "2026-12-21", "qualification": "(capability negotiation)", "explanation": "The peer neither advertises nor processes a capability for long-lived graceful restart. The implemented ADD-PATH option selects send and receive directions.", "references": ["bio-fsm-open-sent-go-l198-l209", "bio-peer-go-l421-l447"]},
             "exa": {"status": "No", "source": "exa-capabilities-py-l281-l298", "reviewed": "2026-12-21", "qualification": "(OPEN negotiation)", "explanation": "The OPEN builder includes graceful restart and other optional capabilities. It does not advertise Long-Lived Graceful Restart.", "references": ["exa-capability-py-l50-l68"]},
             "rusty": {"status": "Yes", "source": "rusty-readme-md-l37", "reviewed": "2026-12-26"},
             "rust": {"status": "Yes", "source": "rust-feature-tour-md-l34-l42", "reviewed": "2026-12-21"},
-            "free": {"status": "Partial", "reviewed": "2026-12-21", "source": "free-rtrbgpspeak-java", "qualification": "(capability signaling for each family)"}
+            "free": {"status": "Partial", "qualification": "(capability only, no stale routes kept)", "explanation": "It sends and reads the capability for each family. It does not keep the routes of a lost session for the long-lived stale time.", "source": "free-rtrbgpspeak-java-l979-l986-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -1811,8 +1865,8 @@
           "example": "rust-rfc",
           "cells": {
             "ze": {"status": "No", "source": "ze-graceful-restart-md-l178", "reviewed": "2026-12-21"},
-            "bird3": {"status": "No", "source": "bird3-bird-3-4-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The OPEN builder sets the restart flag during recovery but never advertises the notification bit required for RFC 8538. See proto/bgp/packets.c bgp_prepare_capabilities and bgp_write_capabilities, proto/bgp/bgp.h BGP_GRF_RESTART.", "references": ["bird3-bird-3-4-1-html-bgp-graceful-restart"]},
-            "bird2": {"status": "No", "source": "bird2-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The OPEN builder sets the restart flag during recovery but never advertises the notification bit required for RFC 8538. See proto/bgp/packets.c bgp_prepare_capabilities and bgp_write_capabilities, proto/bgp/bgp.h BGP_GRF_RESTART.", "references": ["bird2-bird-2-20-1-html-bgp-graceful-restart"]},
+            "bird3": {"status": "No", "explanation": "The OPEN builder sets the restart flag during recovery but never the notification bit that RFC 8538 needs. The project roadmap lists RFC 8538 as future work. See proto/bgp/packets.c bgp_write_capabilities and doc/roadmap.md L251.", "source": "bird3-src-roadmap-md-l251-2026-12-28", "references": ["bird3-bird-3-4-1-tar-gz", "bird3-bird-3-4-1-html-bgp-graceful-restart"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "No", "explanation": "The OPEN builder sets the restart flag during recovery but never the notification bit that RFC 8538 needs. The project roadmap lists RFC 8538 as future work. See proto/bgp/packets.c bgp_write_capabilities and doc/roadmap.md L251.", "source": "bird2-src-roadmap-md-l251-2026-12-28", "references": ["bird2-bird-2-20-1-tar-gz", "bird2-bird-2-20-1-html-bgp-graceful-restart"], "reviewed": "2026-12-28"},
             "frr": {"status": "Yes", "reviewed": "2026-12-21", "source": "frr-bgp-rst-l1084-l1098", "qualification": "(N-bit enabled by default)"},
             "ob": {"status": "Yes", "reviewed": "2026-12-26", "source": "ob-bgpd-conf-5-announce", "qualification": "(off by default, needs route refresh)"},
             "go": {"status": "Yes", "reviewed": "2026-12-21", "source": "go-fsm-go-l819-l873"},
@@ -1829,8 +1883,8 @@
           "example": "frr",
           "cells": {
             "ze": {"status": "Yes", "source": "ze-ze-bgp-conf-yang-l160-l173", "reviewed": "2026-12-21"},
-            "bird3": {"status": "No", "source": "bird3-bird-3-4-1-tar-gz", "reviewed": "2026-12-22", "qualification": "(cold start)", "explanation": "An established BGP channel starts exporting immediately unless graceful restart recovery sets the wait flag. An ordinary start bypasses that wait. See proto/bgp/bgp.c L1547–1552, L1638 and nest/proto.c L1226–1233, L2341–2345.", "references": ["bird3-bird-3-4-1-html-opt-graceful-restart", "bird3-bird-3-4-1-html-graceful-restart"]},
-            "bird2": {"status": "No", "source": "bird2-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "qualification": "(cold start)", "explanation": "An established BGP channel starts exporting immediately unless graceful restart recovery sets the wait flag. An ordinary start bypasses that wait. See proto/bgp/bgp.c L1311–1316, L1372 and nest/proto.c L699–706, L1657–1661.", "references": ["bird2-bird-2-20-1-html-opt-graceful-restart", "bird2-bird-2-20-1-html-graceful-restart"]},
+            "bird3": {"status": "Partial", "qualification": "(after a graceful restart, until End-of-RIB or a timeout)", "explanation": "When the daemon starts with -R, a channel recovering from a graceful restart holds its exports until every such channel has its End-of-RIB, or until graceful restart wait ends, 240 seconds by default. A cold start does not wait. See proto/bgp/bgp.c L1547–1552 and nest/proto.c L2286–2345.", "source": "bird3-src-proto-c-l2286-l2420-2026-12-28", "references": ["bird3-bird-3-4-1-tar-gz", "bird3-bird-3-4-1-html-opt-graceful-restart", "bird3-bird-3-4-1-html-graceful-restart"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "Partial", "qualification": "(after a graceful restart, until End-of-RIB or a timeout)", "explanation": "When the daemon starts with -R, a channel recovering from a graceful restart holds its exports until every such channel has its End-of-RIB, or until graceful restart wait ends, 240 seconds by default. A cold start does not wait. See proto/bgp/bgp.c L1311–1316 and nest/proto.c L1640–1668.", "source": "bird2-src-proto-c-l1565-l1668-2026-12-28", "references": ["bird2-bird-2-20-1-tar-gz", "bird2-bird-2-20-1-html-opt-graceful-restart", "bird2-bird-2-20-1-html-graceful-restart"], "reviewed": "2026-12-28"},
             "frr": {"status": "Yes", "source": "frr-bgp-rst-l1511-l1531", "reviewed": "2026-12-21"},
             "ob": {"status": "No", "source": "ob-src-tar-gz", "reviewed": "2026-12-21", "qualification": "(initial table dump)", "explanation": "On session establishment the engine immediately starts either a fresh table dump or a replay for each negotiated family. Neither branch waits for other peers to converge. See usr.sbin/bgpd/rde_peer.c L350–410, session.h L171–186."},
             "go": {"status": "Partial", "reviewed": "2026-12-21", "source": "go-server-go-l2064-l2115", "qualification": "(after a restart, until End-of-RIB or a timeout)"},
@@ -1838,7 +1892,7 @@
             "exa": {"status": "No", "source": "exa-peer-py-l1351-l1369", "reviewed": "2026-12-21", "qualification": "(automatic startup hold)", "explanation": "After the session comes up, the peer restores its outbound routes and enters the send loop. It can wait for an API command batch, but it does not wait for other peers to converge.", "references": ["exa-peer-py-l1387-l1415", "exa-peer-py-l1112-l1137", "exa-peer-py-l1182-l1193"]},
             "rusty": {"status": "Partial", "reviewed": "2026-12-21", "source": "rusty-mod-rs-l1594-l1614", "qualification": "(after a restart with `--graceful-restart`)"},
             "rust": {"status": "Partial", "reviewed": "2026-12-21", "source": "rust-configuration-md-l2795-l2815", "qualification": "(after a graceful restart, for each family)"},
-            "free": {"status": "No", "source": "free-rtrbgp-java-l1783", "reviewed": "2026-12-21", "qualification": "(initial advertisements)", "explanation": "The first route calculation wakes neighbor transmitters before the initial scan delay. An eligible neighbor can advertise that result without waiting for the other peers to converge.", "references": ["free-rtrbgpneigh-java-l470"]}
+            "free": {"status": "Partial", "qualification": "(fixed delay, not peer convergence)", "explanation": "After start, the second route calculation waits for scandelay, 1 second by default. Sessions that come up meanwhile get their routes after it. The wait is a set time and does not look for End-of-RIB.", "source": "free-rtrbgp-java-l1167-l1171-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -1846,7 +1900,7 @@
           "feature": "Minimum route advertisement interval (RFC 4271)",
           "cells": {
             "ze": {"status": "No", "source": "ze-timer-go-l57-l60", "references": ["ze-rfc4271-md-l899"], "reviewed": "2026-12-21", "explanation": "RFC 4271 Section 9.2.1.1 asks for a minimum time between two updates for the same destination. Ze has no such timer."},
-            "bird3": {"status": "No", "source": "bird3-bird-3-4-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The project roadmap lists this interval as not implemented. See doc/roadmap.md L32–35."},
+            "bird3": {"status": "No", "qualification": "(a settle time for the whole table only)", "explanation": "The roadmap lists this interval as not implemented. The table setting export settle time, 1 ms to 100 ms by default, groups changes for all readers of a table. It does not limit how often one neighbour hears about one prefix. See doc/roadmap.md L32–35 and doc/bird.sgml L965–978.", "source": "bird3-src-bird-sgml-l965-l978-2026-12-28", "references": ["bird3-bird-3-4-1-tar-gz"], "reviewed": "2026-12-28"},
             "bird2": {"status": "No", "source": "bird2-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The project roadmap lists this interval as not implemented. See doc/roadmap.md L32–35."},
             "frr": {"status": "Yes", "qualification": "(0 by default)", "source": "frr-bgp-rst-l2366-l2376", "references": ["frr-bgp-fsm-c-l1153-l1189"], "reviewed": "2026-12-21", "explanation": "The advertisement-interval setting of a neighbour takes 0 to 600 seconds. At 0, updates go out without a wait."},
             "ob": {"status": "No", "source": "ob-src-tar-gz", "references": ["ob"], "reviewed": "2026-12-21", "explanation": "The session engine has no advertisement timer. See the list of timers in usr.sbin/bgpd/session.h L171–187."},
@@ -1902,7 +1956,7 @@
             "ze": {"status": "Yes", "qualification": "(draft, when both peers negotiate it)", "source": "ze-session-bfd-strict-go-l61-l69", "reviewed": "2026-12-21"},
             "bird3": {"status": "No", "source": "bird3-bird-3-4-1-tar-gz", "reviewed": "2026-12-22", "explanation": "BFD tracks peer failures and can trigger graceful restart. The OPEN builder has no strict-mode capability. See proto/bgp/packets.c bgp_write_capabilities, proto/bgp/config.Y BFD options.", "references": ["bird3-bird-3-4-1-html-bgp-bfd"]},
             "bird2": {"status": "No", "source": "bird2-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "BFD tracks peer failures and can trigger graceful restart. The OPEN builder has no strict-mode capability. See proto/bgp/packets.c bgp_write_capabilities, proto/bgp/config.Y BFD options.", "references": ["bird2-bird-2-20-1-html-bgp-bfd"]},
-            "frr": {"status": "Unclear", "qualification": "(local setting, draft negotiation not confirmed)", "source": "frr-bfd-rst-l269-l287", "reviewed": "2026-12-21"},
+            "frr": {"status": "Partial", "qualification": "(local setting, capability not negotiated)", "explanation": "The bfd strict command holds the session until BFD is up. FRR has no code for the capability in the draft.", "source": "frr-src-bgp-open-h-l42-l57-2026-12-28", "references": ["frr-bfd-rst-l269-l287"], "reviewed": "2026-12-28"},
             "ob": {"status": "No", "source": "ob-src-tar-gz", "reviewed": "2026-12-21", "qualification": "(strict-mode negotiation)", "explanation": "The BGP OPEN capability list omits BFD strict mode. See usr.sbin/bgpd/bgpd.h L428–454 and session_bgp.c L197–286."},
             "go": {"status": "No", "source": "go-fsm-go-l1278-l1378", "reviewed": "2026-12-21", "qualification": "(BFD without strict-mode negotiation)", "explanation": "The BGP OPEN builder omits the strict-mode capability. Ordinary BFD monitoring can start after BGP comes up.", "references": ["go-bfd-md-l165-l177"]},
             "bio": {"status": "No", "source": "bio-peer-go-l332-l375", "reviewed": "2026-12-21", "qualification": "(capability negotiation)", "explanation": "The peer neither advertises nor processes a capability for BFD strict mode.", "references": ["bio-fsm-open-sent-go-l198-l209", "bio-peer-go-l421-l447"]},
@@ -1998,7 +2052,7 @@
             "exa": {"status": "Detail", "source": "exa-neighbor-py-l139-l146", "reviewed": "2026-12-21", "qualification": "Local AS per neighbour", "explanation": "The session accepts a configured local AS or derives it from the peer. Dual-AS migration on a single session remains unconfirmed.", "references": ["exa-capabilities-py-l281-l298"]},
             "rusty": {"status": "Detail", "source": "rusty-peer-rs-l306-l315", "reviewed": "2026-12-21", "qualification": "Neighbour or peer-group local AS", "explanation": "A neighbour can override its local ASN or inherit one from a peer group. Acceptance of both old and new ASNs during migration remains unconfirmed.", "references": ["rusty-peer-rs-l629-l644", "rusty-peer-rs-l771-l784"]},
             "rust": {"status": "No", "source": "rust-main-rs-l6306-l6315", "reviewed": "2026-12-21", "qualification": "(per-peer local AS override)", "explanation": "The peer manager takes the global ASN. It builds every transport with that local ASN and the neighbour’s remote ASN, so this path cannot present a different local AS to an individual peer.", "references": ["rust-mod-rs-l2601-l2616", "rust-snapshot-rs-l788-l795"]},
-            "free": {"status": "Detail", "source": "free-rtrbgpparam-java-l2764", "reviewed": "2026-12-21", "qualification": "Per-neighbor local AS", "explanation": "A neighbor can use a different local AS in OPEN, loop checks and external advertisements. Whether it can accept either AS during a transition remains unclear.", "references": ["free-rtrbgpspeak-java-l931", "free-rtrbgpgroup-java-l426"]}
+            "free": {"status": "Detail", "qualification": "Per-neighbor local AS", "explanation": "A neighbor can use a different local AS in OPEN, loop checks and external advertisements. The OPEN carries only that one AS, so a session cannot try both during a transition.", "source": "free-rtrbgpspeak-java-l905-l923-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2060,9 +2114,9 @@
           "feature": "Graceful shutdown (RFC 8326)",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(on daemon stop only, received community ignored)", "source": "ze-daemon-drain-before-stop-md-l11", "reviewed": "2026-12-26", "explanation": "Ze can mark its routes with the community before the daemon stops. It cannot do so for one neighbor, and it does not lower the preference of routes that arrive with the community."},
-            "bird3": {"status": "Partial", "qualification": "(by a filter on the community)", "source": "bird3-bird-3-4-1-html-filters", "reviewed": "2026-12-26", "explanation": "A filter can add or match the community. We found no dedicated command."},
-            "bird2": {"status": "Partial", "qualification": "(by a filter on the community)", "source": "bird2-bird-2-20-1-html-filters", "reviewed": "2026-12-26", "explanation": "A filter can add or match the community. We found no dedicated command."},
-            "frr": {"status": "Yes", "qualification": "(for each neighbor)", "source": "frr-bgp-rst-l2239-l2242", "reviewed": "2026-12-26"},
+            "bird3": {"status": "Partial", "qualification": "(by a filter on the community)", "explanation": "A filter can add or match the community. The project roadmap lists automatic handling of RFC 8326 as future work. See doc/roadmap.md L252.", "source": "bird3-src-roadmap-md-l252-2026-12-28", "references": ["bird3-bird-3-4-1-html-filters"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "Partial", "qualification": "(by a filter on the community)", "explanation": "A filter can add or match the community. The project roadmap lists automatic handling of RFC 8326 as future work. See doc/roadmap.md L252.", "source": "bird2-src-roadmap-md-l252-2026-12-28", "references": ["bird2-bird-2-20-1-html-filters"], "reviewed": "2026-12-28"},
+            "frr": {"status": "Yes", "qualification": "(whole router, one instance or one neighbor)", "explanation": "The bgp graceful-shutdown command works in config mode and router bgp mode. A neighbor form also exists.", "source": "frr-src-bgp-rst-l4848-l4862-2026-12-28", "references": ["frr-bgp-rst-l2239-l2242"], "reviewed": "2026-12-28"},
             "ob": {"status": "Partial", "qualification": "(named community in filters)", "source": "ob-src-tar-gz", "reviewed": "2026-12-26", "explanation": "The filter language knows the community by name. We found no dedicated command."},
             "go": {"status": "Partial", "qualification": "(community set by policy)", "source": "go-policy", "reviewed": "2026-12-26", "explanation": "Policy can add or match the community. We found no dedicated command."},
             "bio": {"status": "No", "qualification": "(no community action in YAML policy)", "source": "bio-policy-go-l222-l250", "reviewed": "2026-12-26", "explanation": "The policy settings of the daemon cannot add or match the community."},
@@ -2100,7 +2154,7 @@
             "ze": {"status": "Detail", "qualification": "BGP, OSPF and IS-IS import and export. Static, connected and global import", "reviewed": "2026-12-21", "source": "ze-route-policy-md-l239-l249"},
             "bird3": {"status": "Detail", "qualification": "Channels", "source": "bird3-bird-3-4-1-html-channel-opts", "reviewed": "2026-12-21"},
             "bird2": {"status": "Detail", "qualification": "Channels", "source": "bird2-bird-2-20-1-html-channel-opts", "reviewed": "2026-12-21"},
-            "frr": {"status": "Detail", "qualification": "[Zebra install filters][frr-zebra] and redistribution maps", "source": "frr-zebra-rst-l1232-l1255", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "[Zebra install filters][frr-zebra], redistribution maps and BGP neighbor route maps", "explanation": "Each BGP neighbor takes a route map, prefix list or filter list in each direction.", "source": "frr-src-bgp-rst-l2439-l2443-2026-12-28", "references": ["frr-zebra-rst-l1232-l1255"], "reviewed": "2026-12-28"},
             "ob": {"status": "Detail", "qualification": "BGP UPDATE policy", "source": "ob-bgpd-conf-5-filter", "reviewed": "2026-12-21"},
             "go": {"status": "Detail", "qualification": "BGP RIB and peer policy", "source": "go-policy-md-l150-l174", "reviewed": "2026-12-21"},
             "bio": {"status": "Detail", "reviewed": "2026-12-21", "source": "bio-overview-md-l3-l20", "qualification": "Per-protocol import and BGP export filters"},
@@ -2441,7 +2495,7 @@
             "ze": {"status": "Detail", "qualification": "External filter RPC", "source": "ze-bgp-policy-md-l379-l386", "reviewed": "2026-12-21"},
             "bird3": {"status": "Detail", "qualification": "Filter language", "reviewed": "2026-12-21", "source": "bird3-bird-3-4-1-html-filters"},
             "bird2": {"status": "Detail", "qualification": "Filter language", "reviewed": "2026-12-22", "source": "bird2-bird-2-20-1-html-filters"},
-            "frr": {"status": "Detail", "qualification": "Route maps", "source": "frr-routemap-rst-l387-l410", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "Route maps, with Lua match scripts in builds that enable scripting", "explanation": "The match script command calls a Lua function. It exists only when FRR is built with --enable-scripting.", "source": "frr-src-bgp-routemap-c-l5685-l5722-2026-12-28", "references": ["frr-routemap-rst-l387-l410"], "reviewed": "2026-12-28"},
             "ob": {"status": "Detail", "qualification": "Filter rules", "reviewed": "2026-12-21", "source": "ob-bgpd-conf-5-filter"},
             "go": {"status": "Detail", "qualification": "Policy API", "source": "go-server-go-l4816-l4836", "reviewed": "2026-12-21"},
             "bio": {"status": "Detail", "qualification": "Built-in term actions", "source": "bio-policy-md-l174-l193", "reviewed": "2026-12-21"},
@@ -2456,8 +2510,8 @@
           "feature": "AS override and allow own AS",
           "cells": {
             "ze": {"status": "Yes", "qualification": "(both)", "source": "ze-loop-go-l111-l129", "reviewed": "2026-12-26", "explanation": "The loop check counts the own AS against the configured limit. The export path replaces the AS of the peer.", "references": ["ze-peer-forward-facts-go-l622"]},
-            "bird3": {"status": "Partial", "qualification": "(own AS allowed, no override option found)", "source": "bird3-bird-3-4-1-html-bgp-allow-local-as", "reviewed": "2026-12-26"},
-            "bird2": {"status": "Partial", "qualification": "(own AS allowed, no override option found)", "source": "bird2-bird-2-20-1-html-bgp-allow-local-as", "reviewed": "2026-12-26"},
+            "bird3": {"status": "Partial", "qualification": "(own AS allowed; override by a filter)", "explanation": "allow local as accepts a path that holds the own AS. No option replaces the AS of the neighbour, but an export filter can delete it from the path and prepend another number.", "source": "bird3-src-config-y-l234-l235-2026-12-28", "references": ["bird3-bird-3-4-1-html-bgp-allow-local-as"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "Partial", "qualification": "(own AS allowed; override by a filter)", "explanation": "allow local as accepts a path that holds the own AS. No option replaces the AS of the neighbour, but an export filter can delete it from the path and prepend another number.", "source": "bird2-src-config-y-l231-l232-2026-12-28", "references": ["bird2-bird-2-20-1-html-bgp-allow-local-as"], "reviewed": "2026-12-28"},
             "frr": {"status": "Yes", "qualification": "(both)", "source": "frr-bgp-rst-l2053-l2068", "reviewed": "2026-12-26"},
             "ob": {"status": "Yes", "qualification": "(`as-override`, and `enforce local-as no`)", "source": "ob-bgpd-conf-5-as-override", "reviewed": "2026-12-26"},
             "go": {"status": "Yes", "qualification": "(both)", "source": "go-cli-command-syntax-md-l131", "reviewed": "2026-12-26"},
@@ -2490,8 +2544,8 @@
           "feature": "Conditional advertisement",
           "cells": {
             "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-26", "explanation": "The BGP configuration has no setting that ties the announcement of one route to the presence of another."},
-            "bird3": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
-            "bird2": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
+            "bird3": {"status": "Partial", "qualification": "(a static route can follow another route)", "explanation": "There is no dedicated option. A static route with a recursive next hop becomes unreachable when no route covers that address, and an export filter can reject an unreachable route. A default route also counts as cover. See nest/rt-table.c L5615–5700.", "source": "bird3-src-rt-table-c-l5615-l5700-2026-12-28", "reviewed": "2026-12-28"},
+            "bird2": {"status": "Partial", "qualification": "(a static route can follow another route)", "explanation": "There is no dedicated option. A static route with a recursive next hop becomes unreachable when no route covers that address, and an export filter can reject an unreachable route. A default route also counts as cover. See nest/rt-table.c L3667–3730.", "source": "bird2-src-rt-table-c-l3667-l3730-2026-12-28", "reviewed": "2026-12-28"},
             "frr": {"status": "Yes", "source": "frr-bgp-rst-l4435-l4442", "reviewed": "2026-12-26"},
             "ob": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."},
             "go": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
@@ -2499,7 +2553,7 @@
             "exa": {"status": "Partial", "qualification": "(by the result of a health check)", "source": "exa-healthcheck-py-l147", "reviewed": "2026-12-26", "explanation": "The supplied health check announces or withdraws a route according to a command. It does not watch another BGP route."},
             "rusty": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
             "rust": {"status": "Yes", "qualification": "(static neighbors)", "source": "rust-configuration-md-l4332", "reviewed": "2026-12-26"},
-            "free": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."}
+            "free": {"status": "Yes", "qualification": "(tracker in a route map)", "explanation": "A tracker can watch for an exact prefix in the routing table and can be negated. A route map on an advertised prefix can match the tracker, so the prefix is announced only while the condition holds.", "source": "free-tabrtrmapn-java-l1935-l1943-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2561,8 +2615,8 @@
           "example": "bird3",
           "cells": {
             "ze": {"status": "No", "reviewed": "2026-12-21", "source": "ze-peer-lifecycle-md-l1052-l1055"},
-            "bird3": {"status": "Yes", "qualification": "(static peers)", "source": "bird3-bird-3-4-1-html-bgp-authentication", "reviewed": "2026-12-22"},
-            "bird2": {"status": "Yes", "qualification": "(static peers)", "source": "bird2-bird-2-20-1-html-bgp-authentication", "reviewed": "2026-12-22"},
+            "bird3": {"status": "Yes", "qualification": "(Linux, static peers)", "explanation": "On the BSD systems the socket functions for TCP-AO are stubs that report no support. See sysdep/bsd/sysio.h.", "source": "bird3-src-sysio-h-l232-l284-2026-12-28", "references": ["bird3-bird-3-4-1-html-bgp-authentication"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "Yes", "qualification": "(Linux, static peers)", "explanation": "On the BSD systems the socket functions for TCP-AO are stubs that report no support. See sysdep/bsd/sysio.h.", "source": "bird2-src-sysio-h-l232-l284-2026-12-28", "references": ["bird2-bird-2-20-1-html-bgp-authentication"], "reviewed": "2026-12-28"},
             "frr": {"status": "No", "source": "frr-bgpd-c-l7530-l7599", "reviewed": "2026-12-21", "qualification": "(native neighbour authentication)", "explanation": "For individual peers and peer groups, the password handler installs TCP MD5 on listeners and outgoing connections. Its socket options select MD5 or extended MD5, with no TCP-AO mode.", "references": ["frr-bgp-network-c-l918-l927", "frr-bgp-rst-l1944-l1950", "frr-sockopt-c-l556-l640"]},
             "ob": {"status": "No", "source": "ob-src-tar-gz", "reviewed": "2026-12-21", "explanation": "Peer authentication choices are none, TCP MD5 and IPsec. TCP-AO is outside that set. See usr.sbin/bgpd/bgpd.h L386–391."},
             "go": {"status": "Yes", "source": "go-server-go-l3835-l3899", "reviewed": "2026-12-21", "qualification": "(Linux with TCP-AO kernel support)", "explanation": "The server binds a keychain to the peer and installs TCP-AO keys on listener sockets through Linux socket options.", "references": ["go-tcp-ao-linux-go-l31-l59"]},
@@ -2587,7 +2641,7 @@
             "exa": {"status": "Yes", "reviewed": "2026-12-21", "source": "exa-rfc-compliance-md-l1917-l1948"},
             "rusty": {"status": "Yes", "reviewed": "2026-12-21", "source": "rusty-auth-rs-l111-l142", "qualification": "(minimum receive TTL on Linux)"},
             "rust": {"status": "Yes", "reviewed": "2026-12-21", "source": "tour"},
-            "free": {"status": "No", "source": "free-rtrbgpparam-java-l2145", "qualification": "(The neighbor option controls transmit TTL only)", "reviewed": "2026-12-21", "explanation": "The neighbor passes its TTL setting to TCP as the send TTL. The TCP receive path does not apply a minimum TTL check from this setting, which GTSM would require.", "references": ["free-rtrbgpneigh-java-l525", "free-prtgenconn-java-l185", "free-prttcp-java-l650"]}
+            "free": {"status": "Partial", "qualification": "(receive check needs an access list)", "explanation": "ttl-security sets the TTL that a session sends. An access list on the interface can refuse BGP packets with a low TTL. The project tests for ttl-security use both together.", "source": "free-rout-bgp0217-tst-l14-l35-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2621,7 +2675,7 @@
             "exa": {"status": "No", "source": "exa-update-py-l109-l135", "reviewed": "2026-12-21", "qualification": "(native validation of received routes)", "explanation": "The UPDATE handler checks prefix limits, caches received routes and audits path counts. It does not check customer and provider relationships in AS_PATH. An external application can process the events independently.", "references": ["exa-protocol-py-l358-l372"]},
             "rusty": {"status": "No", "source": "rusty-rpki-rs-l32-l65", "reviewed": "2026-12-21", "qualification": "(native RTR client)", "explanation": "The client handles IP prefixes for origin validation. Its RTR message types contain no ASPA provider data.", "references": ["rusty-rpki-rs-l165-l194"]},
             "rust": {"status": "Yes", "source": "tour", "reviewed": "2026-12-21"},
-            "free": {"status": "Yes", "qualification": "(policy on ASPA validity)", "source": "free-rtr-ftr-l3660-l3667", "reviewed": "2026-12-21"}
+            "free": {"status": "Yes", "qualification": "(policy on ASPA validity)", "explanation": "Its own code checks the path against ASPA records and gives valid, invalid or unknown. Since December 2026 the check also depends on the BGP role of the peer.", "source": "free-tabrpkiutil-java-l708-l782-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2629,8 +2683,8 @@
           "example": "bird2",
           "cells": {
             "ze": {"status": "Yes", "reviewed": "2026-12-21", "source": "ze-register-go-l30-l35"},
-            "bird3": {"status": "Partial", "reviewed": "2026-12-21", "source": "bird3-bird-3-4-1-html-type-bgppath", "qualification": "(by listing the AS numbers in a filter)"},
-            "bird2": {"status": "Partial", "reviewed": "2026-12-21", "source": "bird2-bird-2-20-1-html-type-bgppath", "qualification": "(by listing the AS numbers in a filter)"},
+            "bird3": {"status": "Partial", "qualification": "(by a filter, with AS ranges)", "explanation": "The delete method of an AS path takes a set of numbers and ranges, so one filter line removes 64512..65534 and 4200000000..4294967294. There is no ready-made option. See filter/f-inst.c L1515–1527.", "source": "bird3-src-f-inst-c-l1515-l1527-2026-12-28", "references": ["bird3-bird-3-4-1-html-type-bgppath"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "Partial", "qualification": "(by a filter, with AS ranges)", "explanation": "The delete method of an AS path takes a set of numbers and ranges, so one filter line removes 64512..65534 and 4200000000..4294967294. There is no ready-made option. See filter/f-inst.c L1517–1529.", "source": "bird2-src-f-inst-c-l1517-l1529-2026-12-28", "references": ["bird2-bird-2-20-1-html-type-bgppath"], "reviewed": "2026-12-28"},
             "frr": {"status": "Yes", "reviewed": "2026-12-21", "source": "frr-bgp-vty-c-l6970-l6999"},
             "ob": {"status": "No", "source": "ob-src-tar-gz", "qualification": "(built-in filter actions)", "reviewed": "2026-12-21", "explanation": "The filter action list allows AS prepending and override but has no operation to remove private AS numbers. See usr.sbin/bgpd/bgpd.h L1268–1291 and rde_filter.c L612."},
             "go": {"status": "Yes", "reviewed": "2026-12-21", "source": "go-path-go-l981-l1016"},
@@ -2724,7 +2778,7 @@
             "exa": {"status": "Partial", "source": "exa-prometheus", "reviewed": "2026-12-21", "qualification": "(through a separate exporter)", "explanation": "ExaBGP documents a helper that consumes BGP events and serves metrics. The exporter owns the HTTP endpoint and its process counters describe the exporter itself.", "references": ["exa-processes-py-l1-l17", "exa-process-py-l32-l47", "exa-root-py-l20-l27", "exa-readme-md-l46-l50"]},
             "rusty": {"status": "No", "source": "rusty-mod-rs-l1992-l2010", "reviewed": "2026-12-21", "qualification": "(built-in API listener)", "explanation": "The configured API socket serves only the GoBGP gRPC service. It has no Prometheus scrape handler. A separate collector could query the daemon over gRPC.", "references": ["rusty-main-rs-l126-l141", "rusty-mod-rs-l1964-l1982", "rusty-main-rs-l81-l86"]},
             "rust": {"status": "Yes", "source": "rust-feature-tour-md-l124-l130", "reviewed": "2026-12-21"},
-            "free": {"status": "Yes", "qualification": "(formatted sensor output)", "source": "free-userexec-java-l1848-l1851", "reviewed": "2026-12-21"}
+            "free": {"status": "Yes", "qualification": "(scrape server for configured sensors)", "explanation": "A built-in HTTP server answers a scrape with the sensors that the operator configured. The project ships sensor definitions for BGP.", "source": "free-servprometheus-java-l27-l37-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2758,15 +2812,15 @@
             "exa": {"status": "No", "source": "exa-processes-py-l470-l510", "reviewed": "2026-12-21", "qualification": "(native MRT output)", "explanation": "The built-in event encoders emit text and JSON. Neither writes MRT records. The project lists a separate tool for reading existing MRT dumps into ExaBGP configuration.", "references": ["exa-projects-mrtparse"]},
             "rusty": {"status": "Yes", "source": "rusty-readme-md-l41", "reviewed": "2026-12-21"},
             "rust": {"status": "Yes", "source": "rust-feature-tour-md-l124-l130", "reviewed": "2026-12-21"},
-            "free": {"status": "Yes", "reviewed": "2026-12-21", "source": "free-rtrbgpmrt-java-l421-l439"}
+            "free": {"status": "Yes", "qualification": "(BGP4MP records only)", "explanation": "It writes BGP messages, and tables saved on command, as BGP4MP records. It does not write TABLE_DUMP_V2.", "source": "free-rtrbgpmrt-java-l168-l180-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
           "feature": "BGP message capture",
           "cells": {
             "ze": {"status": "Detail", "qualification": "Raw messages by peer, exported as pcap", "source": "ze-pcap-go-l43-l51", "references": ["ze-protocol-event-capture-md", "ze-pcap"], "reviewed": "2026-12-21", "explanation": "Ze can also decode a pcap file, and can record a session to replay it through the same state machine."},
-            "bird3": {"status": "Detail", "qualification": "Received messages in MRT files", "source": "bird3-bird-3-4-1-html-proto-mrtdump", "reviewed": "2026-12-22"},
-            "bird2": {"status": "Detail", "qualification": "Received messages in MRT files", "source": "bird2-bird-2-20-1-html-proto-mrtdump", "reviewed": "2026-12-21"},
+            "bird3": {"status": "Detail", "qualification": "Received messages and session state changes in MRT files", "source": "bird3-src-packets-c-l140-l161-2026-12-28", "references": ["bird3-bird-3-4-1-html-proto-mrtdump"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "Detail", "qualification": "Received messages and session state changes in MRT files", "source": "bird2-src-packets-c-l138-l159-2026-12-28", "references": ["bird2-bird-2-20-1-html-proto-mrtdump"], "reviewed": "2026-12-28"},
             "frr": {"status": "Detail", "qualification": "All messages or updates only, in MRT files", "source": "frr-bgp-rst-l4720-l4751", "references": ["frr-bgp-dump-c-l727-l731"], "reviewed": "2026-12-21"},
             "ob": {"status": "Detail", "qualification": "All messages or updates only, by direction, in MRT files", "source": "ob-bgpd-conf-5-dump", "reviewed": "2026-12-21"},
             "go": {"status": "Detail", "qualification": "Updates in MRT files", "source": "go-mrt-md-l23-l47", "references": ["go-mrt-go-l266-l277"], "reviewed": "2026-12-21"},
@@ -2881,7 +2935,7 @@
             "exa": {"status": "Partial", "source": "exa-prometheus", "reviewed": "2026-12-21", "qualification": "(through a separate helper)", "explanation": "The provided mitigation example accepts HTTP requests in a separate application. It sends FlowSpec commands to ExaBGP through the process API. The daemon itself has no network management API.", "references": ["exa-api-overview", "exa-processes-py-l1-l17", "exa-readme-ddos-flowspec-md-l1-l20", "exa-process-py-l32-l47"]},
             "rusty": {"status": "No", "source": "rusty-main-rs-l126-l141", "reviewed": "2026-12-21", "qualification": "(HTTP management on the daemon API port)", "explanation": "The daemon passes its single API address to the gRPC server. It registers the GoBGP service without an HTTP route for web clients or a REST gateway.", "references": ["rusty-mod-rs-l1992-l2010", "rusty-mod-rs-l1964-l1982"]},
             "rust": {"status": "Partial", "qualification": "(Birdwatcher subset through an external adapter)", "source": "rust-feature-tour-md-l124-l130", "reviewed": "2026-12-21"},
-            "free": {"status": "Unclear", "qualification": "(HTTP service, BGP operations not confirmed)", "reviewed": "2026-12-21", "source": "free-servhttp-java-l439-l445"}
+            "free": {"status": "Yes", "qualification": "(CLI commands over HTTP, off by default)", "explanation": "Each virtual host can allow show, exec and config commands under /.api./. They run in the normal command line, which includes the BGP commands.", "source": "free-servhttputil-java-l1444-l1516-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2950,7 +3004,7 @@
             "exa": {"status": "Yes", "qualification": "(process API)", "source": "exa-announce-py-l163-l187", "reviewed": "2026-12-21"},
             "rusty": {"status": "Yes", "reviewed": "2026-12-21", "source": "rusty-grpc-rs-l2181-l2211", "qualification": "(gRPC AddPath)"},
             "rust": {"status": "Yes", "reviewed": "2026-12-21", "source": "rust"},
-            "free": {"status": "Partial", "source": "free-userpacket-java-l1364", "qualification": "(a packet tool sends a prefix to a peer)", "reviewed": "2026-12-21", "explanation": "The tool creates a separate speaker and sends an UPDATE for a supplied prefix. This demonstrates a live announcement to a peer, while direct injection into the existing local BGP table remains unconfirmed.", "references": ["free-userexec-java-l2872"]}
+            "free": {"status": "Yes", "qualification": "(`advertise` configuration, the route must exist)", "explanation": "The advertise command announces a prefix on the running router if the table holds it as a connected, static or local route. readvertise drops the limit on the source. A packet tool can also send a prefix to a peer from a separate speaker.", "source": "free-cfgrtr-java-l1158-l1170-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -3147,8 +3201,8 @@
           "feature": "Peers by interface (unnumbered)",
           "cells": {
             "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-26", "explanation": "A peer needs an address. The address can be link-local, but an interface name alone is not enough."},
-            "bird3": {"status": "Yes", "qualification": "(link-local range on matching interfaces)", "source": "bird3-bird-3-4-1-html-bgp-iface-range", "reviewed": "2026-12-26"},
-            "bird2": {"status": "Yes", "qualification": "(link-local range on matching interfaces)", "source": "bird2-bird-2-20-1-html-bgp-iface-range", "reviewed": "2026-12-26"},
+            "bird3": {"status": "Yes", "qualification": "(link-local range, or neighbours found by router advertisements)", "explanation": "The neighbors channel starts a session for each router that the RAdv protocol discovers. See doc/bird.sgml L4002–4012.", "source": "bird3-src-bird-sgml-l4002-l4012-2026-12-28", "references": ["bird3-bird-3-4-1-html-bgp-iface-range"], "reviewed": "2026-12-28"},
+            "bird2": {"status": "Yes", "qualification": "(link-local range, or neighbours found by router advertisements)", "explanation": "The neighbors channel starts a session for each router that the RAdv protocol discovers. See doc/bird.sgml L3864–3874.", "source": "bird2-src-bird-sgml-l3864-l3874-2026-12-28", "references": ["bird2-bird-2-20-1-html-bgp-iface-range"], "reviewed": "2026-12-28"},
             "frr": {"status": "Yes", "source": "frr-bgp-rst-l1859-l1865", "reviewed": "2026-12-26"},
             "ob": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."},
             "go": {"status": "Yes", "source": "go-unnumbered-bgp-md", "reviewed": "2026-12-26"},
@@ -3156,7 +3210,7 @@
             "exa": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."},
             "rusty": {"status": "Yes", "source": "rusty-readme-md-l123", "reviewed": "2026-12-26"},
             "rust": {"status": "Yes", "qualification": "(Linux)", "source": "rust-feature-tour-md-l72-l74", "reviewed": "2026-12-26"},
-            "free": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."}
+            "free": {"status": "Partial", "qualification": "(finds hosts on an interface, addresses needed)", "explanation": "An interface setting creates a BGP peer from a template for each host it sees in the neighbor table. Both ends still need an address on the link, and link-local hosts are skipped.", "source": "free-iphostwatch-java-l106-l128-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -3179,8 +3233,8 @@
           "feature": "Advertise only after FIB install",
           "cells": {
             "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-26", "explanation": "The BGP configuration has no setting that holds a route until the kernel has it."},
-            "bird3": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
-            "bird2": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
+            "bird3": {"status": "No", "explanation": "BIRD records which routes the kernel accepted, but only the kernel protocol and show route read that record. BGP export does not. See sysdep/unix/krt.h L60, L90–96 and nest/rt-show.c L47.", "source": "bird3-src-krt-h-l60-l96-2026-12-28", "reviewed": "2026-12-28"},
+            "bird2": {"status": "No", "explanation": "BIRD records which routes the kernel accepted, but only the kernel protocol and show route read that record. BGP export does not. See sysdep/unix/krt.h L73, L98–104 and nest/rt-show.c L46.", "source": "bird2-src-krt-h-l73-l104-2026-12-28", "reviewed": "2026-12-28"},
             "frr": {"status": "Yes", "qualification": "(`bgp suppress-fib-pending`)", "source": "frr-bgp-rst-l5787-l5792", "reviewed": "2026-12-26"},
             "ob": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."},
             "go": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
@@ -3188,39 +3242,39 @@
             "exa": {"status": "N/A", "source": "exa-readme-md-l46-l52", "explanation": "ExaBGP installs no routes. A helper program can do this work outside the daemon."},
             "rusty": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
             "rust": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."},
-            "free": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."}
+            "free": {"status": "No", "qualification": "(one calculation feeds peers and the table)", "explanation": "The BGP calculation prepares the updates for the peers and then passes the routes to the forwarding table. We found no setting that makes the peers wait for the table.", "source": "free-rtrbgp-java-l1518-l1530-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
           "feature": "Feed prefixes to a packet filter table",
           "cells": {
             "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-26", "explanation": "FlowSpec routes can reach the firewall. A BGP policy cannot add prefixes to an address group."},
-            "bird3": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
-            "bird2": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
-            "frr": {"status": "Not checked", "explanation": "The manual describes packet filter sets for FlowSpec. We did not settle whether ordinary prefixes can fill one."},
+            "bird3": {"status": "No", "explanation": "No code writes to nftables, ipset or pf. The project roadmap lists FlowSpec to the kernel, through nftables or hardware, as future work. See doc/roadmap.md L78–80.", "source": "bird3-src-roadmap-md-l78-l80-2026-12-28", "reviewed": "2026-12-28"},
+            "bird2": {"status": "No", "explanation": "No code writes to nftables, ipset or pf. The project roadmap lists FlowSpec to the kernel, through nftables or hardware, as future work. See doc/roadmap.md L78–80.", "source": "bird2-src-roadmap-md-l78-l80-2026-12-28", "reviewed": "2026-12-28"},
+            "frr": {"status": "No", "explanation": "BGP fills ipset entries from FlowSpec routes only. Ordinary prefixes go to the routing table.", "source": "frr-src-bgp-zebra-c-l1619-l1623-2026-12-28", "reviewed": "2026-12-28"},
             "ob": {"status": "Yes", "qualification": "(`pftable`)", "source": "ob-bgpd-conf-5-pftable", "reviewed": "2026-12-26"},
             "go": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
             "bio": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
             "exa": {"status": "N/A", "source": "exa-readme-md-l46-l52", "explanation": "ExaBGP installs no routes. A helper program can do this work outside the daemon."},
             "rusty": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
             "rust": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
-            "free": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."}
+            "free": {"status": "Partial", "qualification": "(as flowspec rules, through uni2flow)", "explanation": "The uni2flow process turns redistributed prefixes into flowspec rules on the source or target address with a rate. BGP can install such rules as a packet filter. They are rules, not a table that other filters read.", "source": "free-rtruni2flow-java-l113-l157-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
           "feature": "Lower gateway priority while a session is down",
           "cells": {
             "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-26", "explanation": "The BGP configuration has no setting that changes a gateway priority when a session goes down."},
-            "bird3": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
-            "bird2": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
-            "frr": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."},
+            "bird3": {"status": "Partial", "qualification": "(IPv6 router advertisements, by a trigger route)", "explanation": "With a trigger route set, the RAdv protocol sends a router lifetime of zero when that route disappears, so IPv6 hosts stop using this router as default gateway. No setting names a BGP session. There is no VRRP or CARP. See proto/radv/packets.c L348.", "source": "bird3-src-radv-c-l543-l563-2026-12-28", "reviewed": "2026-12-28"},
+            "bird2": {"status": "Partial", "qualification": "(IPv6 router advertisements, by a trigger route)", "explanation": "With a trigger route set, the RAdv protocol sends a router lifetime of zero when that route disappears, so IPv6 hosts stop using this router as default gateway. No setting names a BGP session. There is no VRRP or CARP. See proto/radv/packets.c L348.", "source": "bird2-src-radv-c-l527-l547-2026-12-28", "reviewed": "2026-12-28"},
+            "frr": {"status": "No", "explanation": "The VRRP priority comes from configuration. vrrpd has no command that follows a BGP session.", "source": "frr-src-vrrp-vty-c-l42-l330-2026-12-28", "reviewed": "2026-12-28"},
             "ob": {"status": "Yes", "qualification": "(`demote`, with carp)", "source": "ob-bgpd-conf-5-demote", "reviewed": "2026-12-26"},
             "go": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
             "bio": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
             "exa": {"status": "N/A", "source": "exa-readme-md-l46-l52", "explanation": "ExaBGP is not a gateway. A helper program can do this work outside the daemon."},
             "rusty": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
             "rust": {"status": "Not checked", "explanation": "A search of its source found no such option. The manual does not say whether it exists."},
-            "free": {"status": "Not checked", "explanation": "Its manual and source did not settle this question."}
+            "free": {"status": "Partial", "qualification": "(VRRP or HSRP tracker, operator-written check)", "explanation": "VRRP and HSRP lower their priority in the local election when a tracker is down. A tracker can follow a route, or a check on the output of a show command. No setting names a BGP session directly.", "source": "free-rtrvrrpiface-java-l156-l172-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         }
       ]
@@ -3265,7 +3319,7 @@
             "ze": {"status": "Detail", "qualification": "Commit history", "source": "ze-cmd-rollback-go-l37-l47", "reviewed": "2026-12-21"},
             "bird3": {"status": "Detail", "qualification": "configure undo", "source": "bird3-bird-3-4-1-html-cli-configure-undo", "reviewed": "2026-12-21"},
             "bird2": {"status": "Detail", "qualification": "configure undo", "source": "bird2-bird-2-20-1-html-cli-configure-undo", "reviewed": "2026-12-21"},
-            "frr": {"status": "Detail", "qualification": "Reapply a saved file with frr-reload.py", "source": "frr-frr-reload-rst-l7-l32", "reviewed": "2026-12-21", "explanation": "The reload script computes changes from the running configuration to an operator-supplied file. The --reload option applies those changes."},
+            "frr": {"status": "Detail", "qualification": "Reapply a saved file with frr-reload.py", "explanation": "The reload script computes changes from the running configuration to an operator-supplied file. The --reload option applies those changes. The mgmt rollback command returns to one of the last commits, but bgpd is not one of the daemons it manages.", "source": "frr-src-mgmt-vty-c-l525-l541-2026-12-28", "references": ["frr-frr-reload-rst-l7-l32"], "reviewed": "2026-12-28"},
             "ob": {"status": "Detail", "source": "ob-bgpctl-8-reload", "reviewed": "2026-12-21", "qualification": "Restore a saved file and reload", "explanation": "The reload operation reads the configuration file again. Recovering a previous version this way requires a saved copy. See usr.sbin/bgpd/bgpd.c L431–446, bgpctl(8) reload.", "references": ["ob-src-tar-gz"]},
             "go": {"status": "Detail", "source": "go-main-go-l280-l300", "reviewed": "2026-12-21", "qualification": "Restore a saved file and send SIGHUP", "explanation": "SIGHUP makes the daemon read the configuration again and apply changes. This route to recovery requires a saved file.", "references": ["go-getting-started-md-l69-l75"]},
             "bio": {"status": "Detail", "source": "bio-main-go-l122-l139", "reviewed": "2026-12-21", "qualification": "Reload an operator-supplied file", "explanation": "SIGHUP rereads the configured file. An operator can supply an older file, but the reload path provides no saved revision selector."},
@@ -3453,7 +3507,7 @@
             "exa": {"status": "N/A", "source": "exa-rfc-compliance-md-l1180-l1182", "explanation": "ExaBGP runs no best-path selection. It hands every received route to its helper programs."},
             "rusty": {"status": "Yes", "reviewed": "2026-12-21", "source": "rusty-lib-rs-l519-l524", "qualification": "(LLGR stale)"},
             "rust": {"status": "Yes", "reviewed": "2026-12-21", "source": "rust-best-path-rs-l46-l78", "qualification": "(GR and LLGR)"},
-            "free": {"status": "No", "source": "free-tabrouteattr-java-l1418", "reviewed": "2026-12-21", "qualification": "(route comparator)", "explanation": "The route preference comparator does not test stale status when ranking otherwise eligible paths. This finding covers that comparator only.", "references": ["free-rtrbgp-java-l1442"]}
+            "free": {"status": "No", "qualification": "(no stale routes kept)", "explanation": "It drops the routes of a closed session, so none becomes stale. A route map can match the LLGR_STALE community from a peer, but the comparator does not lower such a route by itself.", "source": "free-tabrouteattr-java-l1467-l1521-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -3541,7 +3595,7 @@
             "exa": {"status": "N/A", "source": "exa-readme-md-l46-l52", "explanation": "ExaBGP installs no routes, so it has no paths to share traffic across."},
             "rusty": {"status": "Not checked", "explanation": "RustyBGP decodes the community. We did not confirm that it changes the weight of a next hop."},
             "rust": {"status": "Yes", "qualification": "(off by default)", "source": "rust-configuration-md-l208", "reviewed": "2026-12-26"},
-            "free": {"status": "Not checked", "explanation": "A neighbor setting attaches the community. We did not confirm that it changes how traffic is shared."}
+            "free": {"status": "No", "qualification": "(sets the community only)", "explanation": "A neighbor setting attaches the community to received routes. Route maps have a separate bandwidth value. Traffic is shared by a hash over the equal routes, without weights.", "source": "free-tabrouteentry-java-l91-l94-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         }
       ]

@@ -129,7 +129,7 @@
     {"id": "as112-anycast-dns", "place": "services", "name": "DNS for private addresses", "does": "Absorbs reverse lookups that should not leave your network (AS112).", "gaps": ["Does not follow every rule for encrypted DNS", "Not tested with another DNS program"]},
     {"id": "behavioral-anomaly-detection", "place": "services", "name": "Notices strange behaviour", "does": "Learns what is normal and reports what is not."},
     {"id": "autonomous-anomaly-response", "place": "services", "name": "Reacts to strange behaviour", "does": "Can slow down or drop a source. It only watches until you arm it."},
-    {"id": "volumetric-ddos-detection-and-mitigation", "place": "services", "name": "Attack detection", "does": "Finds a flood of traffic and can ask for it to be dropped."},
+    {"id": "volumetric-ddos-detection-and-mitigation", "place": "services", "name": "Attack detection", "does": "Finds a flood of traffic. It can drop the flood on this router or ask the network upstream to drop it. It only watches until you arm it."},
     {"id": "interfaces", "place": "packets", "name": "Interfaces", "does": "Ethernet, VLAN, bridge, bond, PPPoE client, WireGuard and other tunnels."},
     {"id": "network-instance", "place": "packets", "name": "Separate routing tables (VRF)", "does": "Keeps two networks apart on one router.", "gaps": ["BGP supports only part of its features there", "No route copy between tables", "DHCP client and some firewall rules do not work there"]},
     {"id": "route-installation", "place": "packets", "name": "Routes into the kernel", "does": "Puts the best routes where Linux forwards the packets.", "gaps": ["Tested on Linux, not yet with VPP (another packet engine, which the first release does not support)"]},

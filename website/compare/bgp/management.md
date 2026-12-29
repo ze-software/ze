@@ -11,7 +11,7 @@
 [BIRD 2][bird2] and [BIRD 3][bird3] can check a configuration, undo the last
 change or require confirmation before a timer expires. [FRR MGMTd][frr-config]
 maintains candidate and running configuration with rollback for managed nodes.
-Check which BGP commands the daemon manages in the release you deploy.
+In 10.7.1 it manages zebra, staticd, ripd and ripngd. BGP configuration still goes to bgpd through vtysh.
 
 [FRR modules][frr-modules] load at startup with `-M`. [Ze's plugin SDK][ze-plugins]
 lets a process implement policy and add commands. The [ExaBGP process API][exa-cli]

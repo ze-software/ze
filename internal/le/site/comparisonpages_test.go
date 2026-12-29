@@ -26,6 +26,12 @@ var comparisonSectionPages = []string{
 	"compare/igp/isis-extensions/", "compare/igp/operations/", "compare/igp/projects/",
 }
 
+// sourceComparisonPages are the pages that compare the source of one project with
+// Ze. They are documents from docs/research, so the manifest declares them.
+var sourceComparisonPages = []string{
+	"compare/source/bird/", "compare/source/freertr/", "compare/source/frr/", "compare/source/vyos/",
+}
+
 // comparisonSectionsFixture is a comparison of two tables on two sections. It
 // is not one of today's comparisons that has sections, so a rule written for
 // their names fails here.
@@ -385,5 +391,34 @@ func TestComparisonCellNamesTheSoftware(t *testing.T) {
 		if got := (comparisonCell{With: with}).software("VyOS"); got != want {
 			t.Errorf("%q answers %q, want %q", with, got, want)
 		}
+	}
+}
+
+// VALIDATES: the network OS comparison answers No for DDoS protection when a
+// product cannot stop the traffic itself (Thomas, 2026-12-28).
+// PREVENTS: FlowSpec exchange, firewall rules or an SSH login guard counted as
+// DDoS protection.
+func TestDDoSProtectionMeansStoppingTheTraffic(t *testing.T) {
+	var data comparisonData
+	if err := readSourceJSON(filepath.Join(repositoryRoot(t), "website"), "comparisons/nos.json", &data); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, table := range data.Tables {
+		for _, row := range table.Rows {
+			if row.Feature != "DDoS detection and mitigation" {
+				continue
+			}
+			found = true
+			if !strings.Contains(row.Notes, "only when the router itself can stop the traffic") {
+				t.Errorf("the note must say what counts as a response, got %q", row.Notes)
+			}
+			if got := row.Cells["vyos"].Status; got != "No" {
+				t.Errorf("VyOS exchanges FlowSpec rules and does not apply them, so its answer is No, got %q", got)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the comparison holds no DDoS row, so this test checked nothing")
 	}
 }

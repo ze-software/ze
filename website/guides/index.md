@@ -109,7 +109,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [PKI certificates](configuration-model/#pki-certificate-store) <!-- feature-guide -->
 - [FlowSpec on a protected router](flowspec-protected-router/) applies received rules locally.
 - [FlowSpec route reflection](flowspec-route-reflector/) distributes rules to other routers.
-- [DDoS mitigation](ddos-mitigation/) covers responses to traffic spikes.
+- [DDoS mitigation](ddos-mitigation/) detects a flood, then drops it on this router or asks the upstream network to drop it.
 
 ## Manage operator access
 

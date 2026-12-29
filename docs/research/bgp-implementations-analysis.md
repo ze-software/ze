@@ -46,9 +46,9 @@ This analysis examined 12 BGP implementations across 4 categories to identify co
 | USP | Details | ZeBGP Adoption |
 |-----|---------|----------------|
 | **Attribute Deduplication** | Hash-based rta/ea storage with reference counting | **MUST ADOPT** - 3x memory savings |
-| **Trie-based RIB** | Same structure as kernel FIB, optimal for LPM | **MUST ADOPT** |
+| **Hashed RIB, optional trie** | Tables are indexed by a hash of the prefix. The `trie` table option speeds up lookups of covering prefixes | Evaluate |
 | **Single-table Mode** | Shared RIB across peers - 10x faster | **SHOULD ADOPT** - config option |
-| **Filter DSL** | Bytecode-compiled, no loops, functions | Consider similar approach |
+| **Filter DSL** | Compiled to a linear instruction list, functions, `for` loops over sets and lists | Consider similar approach |
 | **Multithreading (v3.0)** | 6-8x speedup on multi-core | Already have reactor pattern |
 
 **Performance Metrics:**
@@ -346,8 +346,9 @@ bgpServer.AddPath(ctx, &AddPathRequest{...})
 
 | Implementation | Pattern | Notes |
 |---------------|---------|-------|
-| **BIRD** | Single-threaded | 1 core max |
-| **FRRouting** | Single-threaded | 1 core max |
+| **BIRD 2** | Single-threaded, except BFD | About 1 core |
+| **BIRD 3** | Multi-threaded | Worker threads set by the operator, 1 by default |
+| **FRRouting** | One main thread, with I/O and keepalive threads | Best path and policy run on the main thread |
 | **RustyBGP** | Multi-threaded | Efficient multi-core |
 | **GoBGP** | Multi-threaded | All cores, inefficient |
 

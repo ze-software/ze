@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-27",
+  "reviewed": "2026-12-28",
   "products": {
     "ze": {
       "name": "Ze",
@@ -21,6 +21,32 @@
     }
   },
   "sources": {
+    "vyos-vyos-1x-bgpd-frr-j2-l676-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/data/templates/frr/bgpd.frr.j2#L676",
+    "vyos-frr-bgpd-h-l2514-2026-12-28": "https://github.com/FRRouting/frr/blob/9d7b378b80fed4e5f8cb9107a3c806e367379383/bgpd/bgpd.h#L2514",
+    "vyos-vyos-1x-nftables-nat66-j2-l14-l32-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/data/templates/firewall/nftables-nat66.j2#L14-L32",
+    "vyos-vyos-1x-protocols-babel-xml-in-l5-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/interface-definitions/protocols_babel.xml.in#L5",
+    "vyos-vyos-1x-interfaces-openvpn-xml-in-l22-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/interface-definitions/interfaces_openvpn.xml.in#L22",
+    "vyos-vyos-1x-vpp-py-l436-l437-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/src/conf_mode/vpp.py#L436-L437",
+    "vyos-vyos-1x-service-monitoring-telegraf-xml-in-l343-l359-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/interface-definitions/service_monitoring_telegraf.xml.in#L343-L359",
+    "vyos-vyos-1x-control-l176-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/debian/control#L176",
+    "vyos-vyos-1x-10-override-conf-l3-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/src/etc/systemd/system/suricata.service.d/10-override.conf#L3",
+    "vyos-vyos-1x-captive-portal-xml-i-l2-l11-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/interface-definitions/include/dhcp/captive-portal.xml.i#L2-L11",
+    "vyos-vyos-1x-vyos-router-l693-l709-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/src/init/vyos-router#L693-L709",
+    "vyos-vyos-build-build-vyos-image-l397-l399-a25e1fed": "https://github.com/vyos/vyos-build/blob/a25e1fed462e9cefa78d578c390c883a8e6b6a30/scripts/image-build/build-vyos-image#L397-L399",
+    "vyos-vyos-1x-monitor-bandwidth-xml-in-l5-l19-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/op-mode-definitions/monitor-bandwidth.xml.in#L5-L19",
+    "vyos-vyos-1x-package-smoketest-yml-l215-l223-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/.github/workflows/package-smoketest.yml#L215-L223",
+    "vyos-frr-bgp-dump-c-l727-l770-2026-12-28": "https://github.com/FRRouting/frr/blob/9d7b378b80fed4e5f8cb9107a3c806e367379383/bgpd/bgp_dump.c#L727-L770",
+    "vyos-vyos-1x-neighbor-afi-ipv4-flowspec-xml-i-l2-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/interface-definitions/include/bgp/neighbor-afi-ipv4-flowspec.xml.i#L2",
+    "vyos-frr-flowspec-rst-l329-l331-2026-12-28": "https://github.com/FRRouting/frr/blob/9d7b378b80fed4e5f8cb9107a3c806e367379383/doc/user/flowspec.rst?plain=1#L329-L331",
+    "vyos-vyos-1x-protocol-common-config-xml-i-l1534-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/interface-definitions/include/bgp/protocol-common-config.xml.i#L1534",
+    "vyos-vyos-1x-strip-config-py-l37-l117-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/python/vyos/utils/strip_config.py#L37-L117",
+    "vyos-vyos-1x-radvd-conf-j2-l8-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/data/templates/router-advert/radvd.conf.j2#L8",
+    "vyos-vyos-1x-system-config-management-xml-in-l16-l125-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/interface-definitions/system_config-management.xml.in#L16-L125",
+    "vyos-vyos-1x-rules-l122-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/debian/rules#L122",
+    "vyos-vyos-1x-package-smoketest-yml-l82-l86-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/.github/workflows/package-smoketest.yml#L82-L86",
+    "vyos-vyos-1x-tech-support-py-l285-l380-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/src/op_mode/tech_support.py#L285-L380",
+    "vyos-vyos-1x-log-py-l63-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/src/op_mode/log.py#L63",
+    "vyos-vyos-1x-readme-md-l17-ef64e150": "https://github.com/vyos/vyos-1x/blob/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/README.md#L17",
     "ze": "https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b",
     "vyos": "https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6",
     "free": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/",
@@ -1111,6 +1137,44 @@
     "vyos-architectures": "https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/data/architectures",
     "ze-github-com-ze-software-ze-commit-ea3969d5785bcee44c7e56ad835d38129f9ed489": "https://github.com/ze-software/ze/commit/ea3969d5785bcee44c7e56ad835d38129f9ed489",
     "free-changelog-txt-l1": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/changelog.txt#L1",
+    "free-version-java-l36-l46-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/util/version.java#L36-L46",
+    "free-rtrbgpspeak-java-l387-l401-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/rtr/rtrBgpSpeak.java#L387-L401",
+    "free-rtr-csv-l4163-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/rtr.csv#L4163",
+    "free-ifcbridge-java-l1068-l1148-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/ifc/ifcBridge.java#L1068-L1148",
+    "free-cfginit-java-l701-l702-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/cfg/cfgInit.java#L701-L702",
+    "free-cfginit-java-l718-l719-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/cfg/cfgInit.java#L718-L719",
+    "free-tabqosn-java-l255-l310-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabQosN.java#L255-L310",
+    "free-tabnatcfgn-java-l575-l609-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabNatCfgN.java#L575-L609",
+    "free-tabnatcfgn-java-l189-l213-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabNatCfgN.java#L189-L213",
+    "free-packike-java-l441-l444-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/pack/packIke.java#L441-L444",
+    "free-rtr-csv-l2784-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/rtr.csv#L2784",
+    "free-servdhcp4-java-l1408-l1440-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/serv/servDhcp4.java#L1408-L1440",
+    "free-prtredunclnt-java-l11-l29-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/prt/prtRedunClnt.java#L11-L29",
+    "free-servupnpfwd-java-l238-l260-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/serv/servUpnpFwd.java#L238-L260",
+    "free-servforwarder-java-l416-l431-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/serv/servForwarder.java#L416-L431",
+    "free-userexec-java-l5545-l5553-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userExec.java#L5545-L5553",
+    "free-packnetflow-java-l75-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/pack/packNetflow.java#L75",
+    "free-userexec-java-l3695-l3711-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userExec.java#L3695-L3711",
+    "free-userupgrade-java-l344-l362-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userUpgrade.java#L344-L362",
+    "free-usershow-java-l669-l699-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userShow.java#L669-L699",
+    "free-userclear-java-l108-l123-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userClear.java#L108-L123",
+    "free-rtr-csv-l4530-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/rtr.csv#L4530",
+    "free-rtr-ftr-l1497-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/rtr.ftr#L1497",
+    "free-clntopenvpn-java-l107-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/clnt/clntOpenvpn.java#L107",
+    "free-tabnattran-java-l236-l244-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabNatTraN.java#L236-L244",
+    "free-userexec-java-l3037-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userExec.java#L3037",
+    "free-image-cdi-l8-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/misc/image/image.cdi#L8",
+    "free-module-info-java-l6-l14-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/module-info.java#L6-L14",
+    "free-cfgvdc-java-l393-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/cfg/cfgVdc.java#L393",
+    "free-userconfig-java-l283-l290-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userConfig.java#L283-L290",
+    "free-userline-java-l451-l499-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userLine.java#L451-L499",
+    "free-servupnpfwd-java-l132-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/serv/servUpnpFwd.java#L132",
+    "free-userhwdet-java-l218-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userHwdet.java#L218",
+    "free-cfgaceslst-java-l90-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/cfg/cfgAceslst.java#L90",
+    "free-authlocalentry-java-l241-l247-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/auth/authLocalEntry.java#L241-L247",
+    "free-image-cdi-l5-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/misc/image/image.cdi#L5",
+    "free-userexec-java-l6039-l6053-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/user/userExec.java#L6039-L6053",
+    "free-packholder-java-l1084-l1087-1b42821451": "https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/pack/packHolder.java#L1084-L1087",
     "vyos-strip-private-py-l107": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/helpers/strip-private.py#L107",
     "vyos-pimd-frr-j2-l28": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/templates/frr/pimd.frr.j2#L28",
     "vyos-log-py-l63": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/op_mode/log.py#L63",
@@ -1178,8 +1242,8 @@
           "notes": "VyOS exposes restart timers and helper settings.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(helper works; own restart needs `update-delay` and can lose routes)", "explanation": "Ze keeps the routes of a peer that restarts. When Ze itself restarts, it defers route selection only if update-delay is set. During that delay an IGP route can replace a kept BGP route in the kernel.", "source": "ze-bgp-resilience-md-l16-l22", "references": ["ze-spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding-md", "ze-bgp-protocol-md-l259-l287"], "reviewed": "2026-12-26"},
-            "vyos": {"status": "Yes", "source": "vyos-bgpd-frr-j2-l71", "reviewed": "2026-12-21", "with": "FRR"},
-            "free": {"status": "Yes", "source": "free-rtr-csv-l3305", "reviewed": "2026-12-21"}
+            "vyos": {"status": "Partial", "qualification": "(helper works; own restart does not announce kept forwarding)", "explanation": "VyOS keeps the routes of a peer that restarts, for a time the operator can set. When VyOS itself restarts, it has no setting to tell its peers that it kept forwarding, so an FRR peer drops the old routes when the session returns.", "source": "vyos-vyos-1x-bgpd-frr-j2-l676-ef64e150", "with": "FRR", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Partial", "qualification": "(capability exchange)", "explanation": "freeRtr sends and reads the capability and sends the end-of-RIB marker. It clears the routes learned from a neighbour as soon as the session closes, so it does not keep them for a neighbour that restarts.", "source": "free-rtrbgpspeak-java-l387-l401-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -1188,7 +1252,7 @@
           "notes": "The LLGR capability and retention timers cover separate parts of restart handling.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(can report forwarding state it does not hold)", "explanation": "Ze always sets the forwarding bit of the LLGR capability, also after a cold start. A fix specification lists open defects in how Ze marks and passes on stale routes.", "source": "ze-bgp-resilience-md-l49-l51", "references": ["ze-gr-llgr-go-l248-l252", "ze-spec-bgp-graceful-restart-rfc-defects-md"], "reviewed": "2026-12-26"},
-            "vyos": {"status": "Yes", "source": "vyos-bgp-open-c-l1759-l1799", "reviewed": "2026-12-21", "qualification": "(FRR build recipe, with graceful restart advertised)", "explanation": "The FRR version selected by the VyOS build advertises LLGR with graceful restart. After the restart interval, its helper marks eligible routes stale and starts a separate retention timer.", "references": ["vyos-bgp-open-c-l2123-l2127", "vyos-bgp-fsm-c-l829-l860", "vyos-package-toml-l12-l20", "vyos-daemons-frr-tmpl-l23-l54"], "with": "FRR"},
+            "vyos": {"status": "Partial", "qualification": "(capability exchange, no retention time setting)", "explanation": "FRR sends the capability with graceful restart, but its long-lived stale time defaults to zero and VyOS has no command to change it. FRR keeps routes for the shorter of the two routers' times, so it keeps none after the restart time ends.", "source": "vyos-frr-bgpd-h-l2514-2026-12-28", "with": "FRR", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Partial", "source": "free-rtrbgpspeak-java-l990", "reviewed": "2026-12-21", "qualification": "(capability exchange)"}
           }
         },
@@ -1388,7 +1452,7 @@
           "notes": "A protocol name in kernel output does not establish a routing service.",
           "cells": {
             "ze": {"status": "No", "source": "ze-ze-rib-conf-yang-l48-l162", "reviewed": "2026-12-21", "qualification": "(built-in protocols)", "explanation": "Ze recognises the Babel kernel route label. The registered interior routing protocols are OSPF and IS-IS.", "references": ["ze-command-reference-md-l2521-l2528", "ze-all-go-l86-l133", "ze-gated-plugins-gen-go-l8-l88"]},
-            "vyos": {"status": "Partial", "source": "vyos-protocols-babel-xml-in-l5", "reviewed": "2026-12-21", "qualification": "(Babel and OpenFabric)", "with": "FRR"},
+            "vyos": {"status": "Partial", "qualification": "(Babel and OpenFabric, no OLSR)", "source": "vyos-vyos-1x-protocols-babel-xml-in-l5-ef64e150", "with": "FRR", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Partial", "source": "free-rtr-csv-l2737", "reviewed": "2026-12-21", "qualification": "(Babel and OLSR)"}
           }
         },
@@ -1559,7 +1623,7 @@
           "cells": {
             "ze": {"status": "No", "source": "ze-window-go-l242-l248", "reviewed": "2026-12-21", "qualification": "(native routing plugins)", "explanation": "Traffic statistics identify PIM and IGMP packets. Ze registers multicast address families for BGP without a built-in routing plugin for these multicast protocols.", "references": ["ze-registry-go-l127-l131", "ze-all-go-l86-l133", "ze-gated-plugins-gen-go-l8-l88"]},
             "vyos": {"status": "Partial", "source": "vyos-pimd-frr-j2-l28", "reviewed": "2026-12-26", "qualification": "(PIM, PIM6, IGMP and MLD, no MSDP found)", "with": "FRR", "explanation": "The FRR template turns on PIM, IGMP and MLD on an interface. A separate service provides an IGMP proxy.", "references": ["vyos-protocols-pim-xml-in-l6"]},
-            "free": {"status": "Yes", "qualification": "(PIM, IGMP, MLD and MSDP)", "explanation": "Upstream records passing PIM, IGMP and MLD scenarios. The source includes an MSDP implementation, but we found no recorded MSDP scenario.", "source": "free-rtr-csv-l3951", "references": ["free-rtr-csv-l1315", "free-rtrmsdp-java"], "reviewed": "2026-12-26"}
+            "free": {"status": "Yes", "qualification": "(PIM, IGMP, MLD and MSDP)", "explanation": "Upstream records passing scenarios for PIM, IGMP, MLD and MSDP.", "source": "free-rtr-csv-l4163-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -1569,7 +1633,7 @@
           "cells": {
             "ze": {"status": "No", "explanation": "We searched the configuration models, feature pages, guides and built-in plugin lists of the reviewed commit for IGMP proxy or snooping and found no such feature.", "source": "ze-all-go-l86-l133", "references": ["ze-gated-plugins-gen-go-l8-l88"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "qualification": "(IGMP proxy, IGMP and MLD snooping on bridges)", "source": "vyos-protocols-igmp-proxy-xml-in-l6-l11", "references": ["vyos-interfaces-bridge-xml-in-l87-l92"], "reviewed": "2026-12-26", "with": "igmpproxy and Linux kernel"},
-            "free": {"status": "Partial", "qualification": "(multicast host proxy, no snooping found)", "explanation": "An interface setting sends joins for the groups of its hosts. We found no mention of snooping in the sources.", "source": "free-ipfwdiface-java-l724", "reviewed": "2026-12-26"}
+            "free": {"status": "Yes", "qualification": "(multicast host proxy, IGMP and MLD snooping on bridges)", "explanation": "A bridge with block-multicast learns group members from IGMP, MLD and PIM messages and sends each group only to the ports that joined. Upstream records passing snooping scenarios.", "source": "free-ifcbridge-java-l1068-l1148-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -1608,7 +1672,7 @@
           "notes": "The daemon can record routes independently of any offline import or replay tools.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(the daemon records only; separate developer tools read and replay)", "source": "ze-mrt-dump-md-l21-l23", "references": ["ze-export-bmp-go-l18-l38"], "reviewed": "2026-12-26"},
-            "vyos": {"status": "Partial", "qualification": "(FRR can write table dumps, no VyOS command found)", "explanation": "The FRR version selected by VyOS has a command to write the BGP table to an MRT file. We found no VyOS configuration or operational command that uses it, and no MRT import.", "source": "vyos-bgp-dump-c-l729-l772", "references": ["vyos-bgp-dump-c-l851-l880", "vyos-package-toml-l12-l20", "vyos-daemons-frr-tmpl-l23-l54", "vyos-protocols-bgp-py-l234"], "reviewed": "2026-12-26", "with": "FRR"},
+            "vyos": {"status": "No", "qualification": "(FRR can write table dumps, VyOS has no command for it)", "explanation": "The FRR version selected by VyOS has a command to write the BGP table to an MRT file. VyOS has no configuration or operational command that uses it, and no MRT import.", "source": "vyos-frr-bgp-dump-c-l727-l770-2026-12-28", "with": "FRR", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "source": "free-rtrbgpmrt-java-l207", "references": ["free-servbmp2mrt-java-l34"], "reviewed": "2026-12-21"}
           }
         }
@@ -1682,7 +1746,7 @@
           "cells": {
             "ze": {"status": "Yes", "reviewed": "2026-12-21", "source": "ze-interfaces-md-l28-l54"},
             "vyos": {"status": "Yes", "reviewed": "2026-12-21", "source": "vyos-interfaces-dummy-xml-in-l5", "with": "Linux kernel"},
-            "free": {"status": "No", "source": "free-cfginit-java-l697", "reviewed": "2026-12-21", "qualification": "(CLI interface types)", "explanation": "The interface parser accepts names from a registry that includes loopback and null interfaces but has no dummy type.", "references": ["free-cfgifc-java-l2841"]}
+            "free": {"status": "Partial", "qualification": "(numbered loopback interfaces)", "explanation": "There is no type named dummy. An operator can create any number of loopback interfaces, each with its own addresses and VRF, which covers the usual use of a dummy interface.", "source": "free-cfginit-java-l701-l702-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -1881,7 +1945,7 @@
           "notes": "A VPN can create a device internally without offering a general-purpose interface.",
           "cells": {
             "ze": {"status": "No", "source": "ze-config-go-l50-l65", "reviewed": "2026-12-21", "qualification": "(general-purpose interfaces)", "explanation": "The IPsec receiver uses a dedicated TUN device and VPP can mirror subinterfaces with TAPs. Neither is a general-purpose interface type in the configuration.", "references": ["ze-tunnel-go-l47-l85", "ze-espform-tun-linux-go-l25-l33", "ze-ze-vpp-conf-yang-l312-l320"]},
-            "vyos": {"status": "Partial", "qualification": "(through OpenVPN)", "explanation": "The OpenVPN interface command supports layer 3 TUN and layer 2 TAP devices. This leaves standalone TUN or TAP creation unconfirmed.", "source": "vyos-interfaces-openvpn-xml-in-l5", "reviewed": "2026-12-26", "with": "OpenVPN"},
+            "vyos": {"status": "Partial", "qualification": "(through OpenVPN)", "explanation": "The OpenVPN interface command supports layer 3 TUN and layer 2 TAP devices. We found no interface type that creates a TUN or TAP device on its own.", "source": "vyos-vyos-1x-interfaces-openvpn-xml-in-l22-ef64e150", "with": "OpenVPN", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Partial", "qualification": "(Linux TAP helper)", "explanation": "The helper opens the Linux TUN/TAP device and requests a layer 2 TAP interface. This does not establish layer 3 TUN support.", "source": "free-tapint-c-l191", "references": ["free-init-jvm-l6"], "reviewed": "2026-12-26"}
           }
         },
@@ -1942,7 +2006,7 @@
           "cells": {
             "ze": {"status": "No", "source": "ze-config-go-l50-l65", "reviewed": "2026-12-21", "qualification": "(interface configuration model)", "explanation": "The interface configuration has no Wi-Fi, modem or cellular type.", "references": ["ze-interfaces-md-l47"]},
             "vyos": {"status": "Yes", "reviewed": "2026-12-21", "source": "vyos-interfaces-wireless-xml-in-l5", "with": "hostapd and ModemManager"},
-            "free": {"status": "Unclear", "qualification": "Wireless and cellular interface types found", "explanation": "The parser accepts both wireless and cellular interface names. That confirms interface types but leaves radio and modem configuration open.", "source": "free-cfginit-java-l714", "references": ["free-cfgifc-java-l2841"], "reviewed": "2026-12-26"}
+            "free": {"status": "No", "qualification": "(no radio or cellular settings)", "explanation": "The parser accepts wireless and cellular interface names. An interface can decode Wi-Fi radiotap frames, and chat scripts can control a serial line. We found no setting that configures a Wi-Fi network or a cellular connection.", "source": "free-cfginit-java-l718-l719-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2022,7 +2086,7 @@
           "cells": {
             "ze": {"status": "Partial", "qualification": "(some boot and reload checks still open)", "source": "ze-traffic-control-lifecycle-md-l19-l21", "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "reviewed": "2026-12-21", "source": "vyos-qos-xml-in-l51", "with": "Linux kernel"},
-            "free": {"status": "Partial", "qualification": "(policing tested in the P4 data plane, shaping unverified)", "explanation": "Upstream records passing scenarios for an ingress and an egress policer in the P4 data plane. We did not verify shaping.", "source": "free-rtr-csv-l2658", "references": ["free-rtr-csv-l1825", "free-rtr-csv-l1826"], "reviewed": "2026-12-26"}
+            "free": {"status": "Yes", "qualification": "(policing, shaping, priority and bandwidth classes)", "explanation": "A policy map can police, shape, prioritise or reserve bandwidth, with nested policies, on traffic entering or leaving an interface. Upstream records passing scenarios for each action.", "source": "free-tabqosn-java-l255-l310-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2051,7 +2115,7 @@
           "notes": "freeRtr has native, P4 and XDP helper sources. Ze has a `fib-p4` plugin, but its backend only logs routes and programs no switch.",
           "cells": {
             "ze": {"status": "No", "qualification": "(P4 backend only writes logs)", "explanation": "The P4 backend programs no switch, and we found no XDP or native helper. The VPP backend, outside first-release support, has its own row.", "source": "ze-backend-go-l10-l20", "reviewed": "2026-12-26"},
-            "vyos": {"status": "Partial", "qualification": "(VPP with DPDK, no P4 or XDP found)", "explanation": "The startup template loads the DPDK plugin and selects devices by interface configuration. This establishes accelerated forwarding through VPP, with P4 and XDP support still open.", "source": "vyos-startup-conf-j2-l76", "references": ["vyos-vpp-xml-in-l5"], "reviewed": "2026-12-26", "with": "VPP and DPDK"},
+            "vyos": {"status": "Partial", "qualification": "(VPP with DPDK, no P4 or XDP)", "explanation": "VyOS configures VPP, which drives the chosen network cards through DPDK. An upgrade script removes the older XDP driver setting, and we found no P4 support.", "source": "vyos-vyos-1x-vpp-py-l436-l437-ef64e150", "with": "VPP and DPDK", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "reviewed": "2026-12-21", "source": "free-readme-md-l63"}
           }
         },
@@ -2131,11 +2195,11 @@
         {
           "group": "NAT",
           "feature": "NAT66 / NPTv6 / NAT64",
-          "notes": "Ze translates IPv6 addresses within the same family. The freeRtr evidence includes NAT64 and IPv6 prefix translation. A prefix translation test alone does not show conformance to RFC 6296, which defines NPTv6.",
+          "notes": "Ze translates IPv6 addresses within the same family. The freeRtr evidence includes NAT64 and IPv6 prefix translation. The rows compare the translation itself, not conformance to RFC 6296, which defines NPTv6. The freeRtr translation keeps an entry for each flow, which RFC 6296 does not need.",
           "cells": {
             "ze": {"status": "Partial", "source": "ze-lower-linux-go-l2681-l2710", "reviewed": "2026-12-21", "qualification": "(NAT66 on Linux, no NPTv6 or NAT64)", "explanation": "The nftables backend emits IPv6 source and destination NAT with 16-byte targets. The DNAT example uses 2001:db8::1. Ze has no NPTv6 prefix translation and no translation between IPv6 and IPv4.", "references": ["ze-lower-linux-go-l2743-l2768", "ze-policy-group-test-go-l490-l499"]},
-            "vyos": {"status": "Yes", "source": "vyos-nat66-xml-in-l5", "reviewed": "2026-12-21", "with": "nftables and Jool"},
-            "free": {"status": "Partial", "source": "free-rtr-csv-l964", "reviewed": "2026-12-21", "qualification": "(NAT64 and IPv6 prefix translation, RFC 6296 conformance unverified)", "explanation": "Upstream records passing scenarios for source and destination prefix translation, to an address and to an interface. We did not check the translation against RFC 6296.", "references": ["free-rtr-csv-l965", "free-rtr-csv-l966", "free-rtr-csv-l967", "free-rtr-csv-l968", "free-rtr-csv-l969"]}
+            "vyos": {"status": "Yes", "qualification": "(NAT66, IPv6 prefix translation and NAT64)", "explanation": "nftables translates IPv6 addresses and whole prefixes, and Jool translates between IPv6 and IPv4. The prefix translation uses connection tracking, which keeps an entry for each flow, unlike the stateless mapping of RFC 6296.", "source": "vyos-vyos-1x-nftables-nat66-j2-l14-l32-ef64e150", "with": "nftables and Jool", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Yes", "qualification": "(NAT66, IPv6 prefix translation and NAT64)", "explanation": "Upstream records passing scenarios for NAT64 and for source and destination prefix translation. The prefix translation keeps an entry for each flow, unlike the stateless mapping of RFC 6296.", "source": "free-tabnatcfgn-java-l575-l609-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2145,7 +2209,7 @@
           "cells": {
             "ze": {"status": "No", "explanation": "We searched the configuration models, feature pages, guides and built-in plugin lists of the reviewed commit for carrier-grade NAT and found no such feature.", "source": "ze-all-go-l86-l133", "references": ["ze-gated-plugins-gen-go-l8-l88"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-nat-cgnat-xml-in-l5-l10", "reviewed": "2026-12-26", "with": "VyOS and nftables"},
-            "free": {"status": "Unclear", "qualification": "A build profile for the Tofino data plane", "explanation": "The Tofino data plane has a build profile named after it. We found no matching router setting.", "source": "free-profile-cgnat-p4", "reviewed": "2026-12-26"}
+            "free": {"status": "Partial", "qualification": "(address pools, session limits, logging, address plus port tunnel)", "explanation": "Source NAT can use an address pool, a source port range, a session limit and a log of each translation. A tunnel mode sends each port range to a chosen address (RFC 6346). We found no NAT setting that gives each subscriber a fixed block of ports.", "source": "free-tabnatcfgn-java-l189-l213-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2225,7 +2289,7 @@
           "cells": {
             "ze": {"status": "Partial", "qualification": "(each client is a configured peer)", "explanation": "Ze authenticates a client with EAP and gives it an address from a pool. Unknown client addresses and a list of EAP users are not served yet.", "source": "ze-ipsec-md-l342-l359", "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-vpn-ipsec-xml-in-l863-l866", "reviewed": "2026-12-26", "with": "strongSwan"},
-            "free": {"status": "Not checked", "explanation": "We found IKEv2 tunnels but did not check user authentication or address pools."}
+            "free": {"status": "No", "qualification": "(tunnels between configured peers only)", "explanation": "The IKEv2 code authenticates the peer of a configured tunnel. It knows the names of the EAP and configuration payloads but does not process them, so it cannot log in a user or hand out an address.", "source": "free-packike-java-l441-l444-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2274,7 +2338,7 @@
           "notes": "Ze shares one `policy:source-access` (`allow-from`/`deny-from`, `@group`, longest-prefix, self-lockout guard) across all 18 client-facing services; VyOS exposes per-service source lists selectively; freeRtr services take an `access-class`.",
           "cells": {
             "ze": {"status": "Yes", "source": "ze-source-access-lists-md-l3-l16", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Partial", "source": "vyos-service-https-xml-in-l203", "reviewed": "2026-12-21", "qualification": "(HTTPS, NTP, DNS forwarding and SNMP)", "references": ["vyos-service-ntp-xml-in-l12", "vyos-service-dns-forwarding-xml-in-l639-l655", "vyos-service-snmp-xml-in-l42-l52"], "with": "nginx and chrony"},
+            "vyos": {"status": "Partial", "qualification": "(HTTPS, NTP, DNS forwarding, SNMP and Telegraf for Prometheus)", "source": "vyos-vyos-1x-service-monitoring-telegraf-xml-in-l343-l359-ef64e150", "with": "nginx and chrony", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "source": "free-secinfoutl-java-l189", "reviewed": "2026-12-21"}
           }
         },
@@ -2324,7 +2388,7 @@
           "notes": "This row covers LDAP as a source of users or as a server.",
           "cells": {
             "ze": {"status": "No", "explanation": "We searched the configuration models, feature pages, guides and built-in plugin lists of the reviewed commit for LDAP and found no such feature.", "source": "ze-all-go-l86-l133", "references": ["ze-gated-plugins-gen-go-l8-l88"], "reviewed": "2026-12-26"},
-            "vyos": {"status": "Partial", "qualification": "(web proxy users only)", "source": "vyos-service-webproxy-xml-in-l81-l93", "reviewed": "2026-12-26", "with": "Squid"},
+            "vyos": {"status": "Partial", "qualification": "(web proxy users; OpenVPN users through a raw option)", "explanation": "The web proxy has LDAP settings. The image also includes the OpenVPN LDAP module, which an operator can load with a raw OpenVPN option and a file of their own.", "source": "vyos-vyos-1x-control-l176-ef64e150", "with": "Squid", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "qualification": "(server, and PPP users)", "explanation": "Upstream records passing scenarios for the server and for PPP authentication.", "source": "free-rtr-csv-l4273", "references": ["free-rtr-csv-l463"], "reviewed": "2026-12-26"}
           }
         },
@@ -2384,18 +2448,18 @@
           "notes": "This row covers inspection of traffic against attack signatures.",
           "cells": {
             "ze": {"status": "No", "source": "ze-all-go-l86-l133", "reviewed": "2026-12-21", "qualification": "(built-in services)", "explanation": "The anomaly and DDoS detectors measure traffic. No Ze plugin compares packets with attack signatures.", "references": ["ze-gated-plugins-gen-go-l8-l88"]},
-            "vyos": {"status": "Yes", "source": "vyos-service-suricata-xml-in-l7", "reviewed": "2026-12-21", "qualification": "(Suricata)", "explanation": "The generated configuration captures packets from the chosen interfaces. We could not verify that it blocks traffic inline.", "references": ["vyos-suricata-j2-l78-l98"], "with": "Suricata"},
+            "vyos": {"status": "Yes", "qualification": "(Suricata)", "explanation": "Suricata watches packets on the chosen interfaces and logs alerts. VyOS runs it in a capture mode that does not block traffic.", "source": "vyos-vyos-1x-10-override-conf-l3-ef64e150", "with": "Suricata", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "No", "source": "free-servgenlist-java-l304", "reviewed": "2026-12-21", "qualification": "(built-in servers)", "explanation": "The built-in server list has a honeypot but no signature-based detector."}
           }
         },
         {
           "group": "Protection",
           "feature": "DDoS detection and mitigation",
-          "notes": "This row covers automatic detection of an attack and the response to it. Manual filters and FlowSpec rules are separate features.",
+          "notes": "This row covers detection of an attack and the response to it. A response counts only when the router itself can stop the traffic, for example by applying a BGP FlowSpec rule. Ordinary firewall rules and login protection do not count.",
           "cells": {
-            "ze": {"status": "Yes", "source": "ze-ddos-md-l12-l22", "reviewed": "2026-12-21", "qualification": "(traffic baselines, local drop and FlowSpec)", "explanation": "Experimental. Ze learns normal traffic rates and reacts when traffic exceeds them. It can drop traffic with nftables or announce a FlowSpec rule upstream.", "references": ["ze-ddos-mitigation-md-l10-l15"]},
-            "vyos": {"status": "No", "source": "vyos-ids-1-to-2-l20-l30", "reviewed": "2026-12-21", "qualification": "(built-in traffic detector)", "explanation": "An upgrade script removes the settings of the old FastNetMon detector. VyOS still has SYN proxy rules, SSH protection against repeated logins and Suricata.", "references": ["vyos-service-suricata-xml-in-l7", "vyos-action-forward-xml-i-l41", "vyos-service-ssh-xml-in-l83-l90"]},
-            "free": {"status": "Partial", "source": "free-servgeneric-java-l1050-l1067", "reviewed": "2026-12-21", "qualification": "(connection limits on router services)", "explanation": "A service can block a client that opens too many connections and share the blocked address with other routers. We found no detector for the volume of forwarded traffic.", "references": ["free-servgeneric-java-l1218-l1220", "free-rtr-csv-l615"]}
+            "ze": {"status": "Yes", "source": "ze-ddos-md-l12-l22", "reviewed": "2026-12-21", "qualification": "(traffic baselines, local drop and FlowSpec)", "explanation": "Experimental. Ze learns normal traffic rates and detects when traffic exceeds them. It can then drop the attack itself with nftables or announce a FlowSpec rule upstream. It can also apply FlowSpec rules that it receives. The automatic drop needs the Linux kernel data plane. It covers the router's own addresses, and the hosts behind it when forward-mitigation is on.", "references": ["ze-ddos-mitigation-md-l10-l15"]},
+            "vyos": {"status": "No", "qualification": "(exchanges FlowSpec rules, does not apply them)", "explanation": "VyOS can configure FlowSpec in FRR, so it can receive filter rules and pass them to other routers. Its local-install setting asks FRR to apply the rules on an interface. However, the FRR manual says its Netfilter driver is not integrated, so received rules do not reach the packet filter. Nothing in VyOS measures the volume of forwarded traffic to detect an attack.", "with": "FRR", "source": "vyos-vyos-1x-neighbor-afi-ipv4-flowspec-xml-i-l2-ef64e150", "references": ["vyos-frr-flowspec-rst-l329-l331-2026-12-28"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Partial", "qualification": "(applies FlowSpec filters, no detection found)", "explanation": "The router can drop or police traffic that matches a BGP FlowSpec rule. We found no detector for the volume of forwarded traffic.", "source": "free-rtr-csv-l2784-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         }
       ],
@@ -2428,7 +2492,7 @@
           "cells": {
             "ze": {"status": "No", "explanation": "We searched the configuration models, feature pages, guides and built-in plugin lists of the reviewed commit for DHCP failover or shared leases and found no such feature.", "source": "ze-all-go-l86-l133", "references": ["ze-gated-plugins-gen-go-l8-l88"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-dhcp-server-common-config-xml-i-l226-l230", "reviewed": "2026-12-26", "with": "Kea"},
-            "free": {"status": "No", "explanation": "We searched the Java and native sources of the reviewed commit for DHCP failover or shared leases and found no such feature.", "source": "free", "reviewed": "2026-12-26"}
+            "free": {"status": "Partial", "qualification": "(leases passed to a redundant router process)", "explanation": "With ha-mode set, the DHCPv4 and DHCPv6 servers save their leases with the redundancy state, which the active router process sends to its standby peers. We found no DHCP failover protocol and no recorded scenario for it.", "source": "free-servdhcp4-java-l1408-l1440-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2488,7 +2552,7 @@
           "cells": {
             "ze": {"status": "No", "source": "ze-all-go-l86-l133", "reviewed": "2026-12-21", "qualification": "(built-in services)", "explanation": "VRRP moves the gateway address to another router. No Ze plugin copies connection-tracking entries to that router.", "references": ["ze-gated-plugins-gen-go-l8-l88", "ze-vrrp-md-l13-l24"]},
             "vyos": {"status": "Yes", "source": "vyos-conntrack-sync-xml-in-l5-l12", "reviewed": "2026-12-21", "qualification": "(conntrack-sync)", "explanation": "The service can follow a VRRP group for failover.", "references": ["vyos-conntrack-sync-xml-in-l92-l102"], "with": "conntrack-tools"},
-            "free": {"status": "No", "source": "free-cfginit-java-l1346-l1381", "reviewed": "2026-12-21", "qualification": "(process redundancy state)", "explanation": "Redundant router processes exchange configuration, code and saved state. The saved state comes from the routing processes and has no NAT or firewall sessions.", "references": ["free-prtredun-java-l104-l119"]}
+            "free": {"status": "No", "qualification": "(process redundancy state)", "explanation": "Redundant router processes exchange configuration, code and saved state. The saved state covers routing sessions, DHCP leases and PPPoE sessions, but no NAT or firewall sessions.", "source": "free-prtredunclnt-java-l11-l29-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2538,7 +2602,7 @@
           "cells": {
             "ze": {"status": "No", "explanation": "We searched the configuration models, feature pages, guides and built-in plugin lists of the reviewed commit for an mDNS repeater and found no such feature.", "source": "ze-all-go-l86-l133", "references": ["ze-gated-plugins-gen-go-l8-l88"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-service-mdns-repeater-xml-in-l5-l10", "reviewed": "2026-12-26", "with": "Avahi"},
-            "free": {"status": "No", "explanation": "We searched the Java and native sources of the reviewed commit for mDNS and found no such feature.", "source": "free", "reviewed": "2026-12-26"}
+            "free": {"status": "Unclear", "qualification": "(configurable group relay, mDNS untested)", "explanation": "The UPnP forwarder and hub relay UDP packets between networks and accept a different port and group address. Nothing in the source names mDNS, and no recorded scenario relays it.", "source": "free-servupnpfwd-java-l132-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2548,7 +2612,7 @@
           "cells": {
             "ze": {"status": "No", "explanation": "We searched the configuration models, feature pages, guides and built-in plugin lists of the reviewed commit for a UDP broadcast relay and found no such feature.", "source": "ze-all-go-l86-l133", "references": ["ze-gated-plugins-gen-go-l8-l88"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-service-broadcast-relay-xml-in-l5-l10", "reviewed": "2026-12-26", "with": "udp-broadcast-relay"},
-            "free": {"status": "Partial", "qualification": "(forwards one UDP port to one address)", "explanation": "The service forwards UDP packets to a configured address. We did not verify broadcasts between networks.", "source": "free-servudpfwd-java-l24", "reviewed": "2026-12-26"}
+            "free": {"status": "Partial", "qualification": "(UPnP relay between networks, one-to-one UDP forwarder)", "explanation": "A forwarder on each network passes the UDP packets it receives to a hub, and the other forwarders send them on to a group address with the original sender. It is written for UPnP discovery. A separate service forwards one UDP port to one address.", "source": "free-servupnpfwd-java-l238-l260-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2608,7 +2672,7 @@
           "cells": {
             "ze": {"status": "No", "source": "ze-firewall-md-l818-l832", "reviewed": "2026-12-21", "qualification": "(built-in forward proxy)", "explanation": "On Linux, the firewall can deliver intercepted packets to a local transparent socket. A separate application must provide the forward web proxy.", "references": ["ze-service-web-go-l729-l760", "ze-all-go-l86-l133", "ze-gated-plugins-gen-go-l8-l88"]},
             "vyos": {"status": "Yes", "source": "vyos-service-webproxy-xml-in-l5", "reviewed": "2026-12-21", "with": "Squid"},
-            "free": {"status": "Yes", "source": "free-servhttputil-java-l517", "reviewed": "2026-12-21", "qualification": "(configured HTTP CONNECT proxy)"}
+            "free": {"status": "Yes", "qualification": "(HTTP CONNECT and SOCKS proxies)", "explanation": "Upstream records passing scenarios for the SOCKS4 and SOCKS5 servers.", "source": "free-rtr-csv-l4530-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2618,7 +2682,7 @@
           "cells": {
             "ze": {"status": "No", "explanation": "We searched the configuration models, feature pages, guides and built-in plugin lists of the reviewed commit for a TLS proxy and found no such feature.", "source": "ze-all-go-l86-l133", "references": ["ze-gated-plugins-gen-go-l8-l88"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "qualification": "(stunnel)", "source": "vyos-service-stunnel-xml-in-l8-l13", "reviewed": "2026-12-26", "with": "stunnel"},
-            "free": {"status": "Not checked", "explanation": "freeRtr has proxy and TLS code. We did not check whether they combine into this service."}
+            "free": {"status": "Yes", "qualification": "(forwarder with TLS on either side)", "explanation": "The forwarder can accept TLS from the client and use TLS to the server, each set separately. The recorded upstream scenario tests the forwarder without checking TLS.", "source": "free-servforwarder-java-l416-l431-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2657,7 +2721,7 @@
           "notes": "A DHCP option tells clients where to find a portal. Access enforcement is a separate operation.",
           "cells": {
             "ze": {"status": "No", "source": "ze-service-web-go-l729-l760", "reviewed": "2026-12-21", "qualification": "(network access enforcement)", "explanation": "Ze’s portal is an authenticated menu for managing the router. Its web routes and service plugins provide no network admission page for connected clients.", "references": ["ze-web-interface-md-l390-l423", "ze-all-go-l86-l133", "ze-gated-plugins-gen-go-l8-l88"]},
-            "vyos": {"status": "Unclear", "qualification": "DHCP advertises a portal address, we found no enforcement", "source": "vyos-captive-portal-xml-i-l4", "reviewed": "2026-12-26"},
+            "vyos": {"status": "No", "qualification": "(only announces a portal address)", "explanation": "DHCP and IPv6 router advertisements can tell clients the address of a portal. VyOS has no portal page and no rule that holds back a client until it logs in.", "source": "vyos-vyos-1x-captive-portal-xml-i-l2-l11-ef64e150", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "No", "source": "free-servhttphost-java-l843-l849", "reviewed": "2026-12-21", "qualification": "(built-in HTTP server)", "explanation": "A successful login lets the server answer that web request. It does not change forwarding, access lists or sessions for the client. The separate SSTP, AnyConnect and Fortinet options connect VPN clients.", "references": ["free-servhttputil-java-l453-l464", "free-servhttp-java-l457-l462", "free-servhttputil-java-l996"]}
           }
         },
@@ -2678,17 +2742,17 @@
           "cells": {
             "ze": {"status": "No", "explanation": "We searched the configuration models, feature pages, guides and built-in plugin lists of the reviewed commit for a console server and found no such feature.", "source": "ze-all-go-l86-l133", "references": ["ze-gated-plugins-gen-go-l8-l88"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-service-console-server-xml-in-l5-l10", "reviewed": "2026-12-26", "with": "conserver and Dropbear"},
-            "free": {"status": "Not checked", "explanation": "We did not check access to serial lines on other devices."}
+            "free": {"status": "Partial", "qualification": "(attach to a serial line from the CLI)", "explanation": "The attach line command connects a CLI session, including a remote one, to a configured serial line. We found no console service with its own port for each line.", "source": "free-userexec-java-l5545-l5553-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
           "group": "Records and console",
           "feature": "Flow telemetry: NetFlow/sFlow/IPFIX",
-          "notes": "freeRtr has NetFlow; sFlow/IPFIX were not found.",
+          "notes": "freeRtr has NetFlow version 9. We found neither sFlow nor IPFIX.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(UDP only)", "source": "ze-flow-export-md-l22-l24", "references": ["ze-flow-export-md-l8-l9"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-system-sflow-xml-in-l105", "reviewed": "2026-12-21", "with": "ipt-netflow and Host sFlow"},
-            "free": {"status": "Partial", "qualification": "(NetFlow)", "source": "free-clntnetflow-java-l95", "reviewed": "2026-12-26"}
+            "free": {"status": "Partial", "qualification": "(NetFlow version 9)", "explanation": "The router can export and collect NetFlow version 9. We found neither sFlow nor IPFIX.", "source": "free-packnetflow-java-l75-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2837,21 +2901,21 @@
         {
           "group": "Changing the configuration",
           "feature": "Commit confirm",
-          "notes": "Ze supports `commit confirmed <seconds>` with `commit accept`, `commit abort` and an automatic revert at the timeout. It works in a session on the daemon (SSH and web) and in file mode. A stored configuration that no daemon runs refuses it. VyOS supports commit-confirm. The freeRtr CLI commits queued changes without a confirmation timer. A separate session mode rolls back on disconnect.",
+          "notes": "Ze supports `commit confirmed <seconds>` with `commit accept`, `commit abort` and an automatic revert at the timeout. It works in a session on the daemon (SSH and web) and in file mode. A stored configuration that no daemon runs refuses it. VyOS supports commit-confirm. The freeRtr CLI commits queued changes without a confirmation timer. A separate session mode rolls back when the connection drops or the idle timeout closes it.",
           "cells": {
             "ze": {"status": "Yes", "source": "ze-confirm-go-l356-l385", "reviewed": "2026-12-21"},
             "vyos": {"status": "Yes", "source": "vyos-configsession-py-l360", "reviewed": "2026-12-21", "with": "VyOS"},
-            "free": {"status": "No", "source": "free-userconfig-java-l288", "qualification": "(timed confirmation in the CLI)", "reviewed": "2026-12-21", "explanation": "Commit applies the queued commands, clears the queue and reports errors. It takes no confirmation interval. A separate rollback session restores changes on disconnect.", "references": ["free-userexec-java-l3482", "free-userline-java-l370", "free-userexec-java-l2554", "free-usernetconf-java-l166"]}
+            "free": {"status": "Partial", "qualification": "(reverts unless the session ends normally)", "explanation": "A rollback session applies changes at once and undoes them if the connection drops or the idle timeout closes it. Leaving configuration mode normally keeps them. There is no separate confirmation timer.", "source": "free-userline-java-l451-l499-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
           "group": "Changing the configuration",
           "feature": "Rollback/revert",
-          "notes": "freeRtr reverts running to startup and has an auto-revert session, but we could not confirm numbered revisions.",
+          "notes": "freeRtr reverts to the startup configuration or to any saved file, and has an auto-revert session. It keeps no numbered revisions.",
           "cells": {
             "ze": {"status": "Yes", "source": "ze-cmd-rollback-go-l29-l48", "reviewed": "2026-12-21"},
             "vyos": {"status": "Yes", "source": "vyos-config-mgmt-py-l344", "reviewed": "2026-12-21", "with": "VyOS"},
-            "free": {"status": "Partial", "qualification": "(running to startup, automatic revert)", "source": "free-userexec-java-l2554", "reviewed": "2026-12-26"}
+            "free": {"status": "Partial", "qualification": "(startup or any saved file, automatic revert, no numbered revisions)", "explanation": "One command returns to the startup configuration and another replaces the running configuration with a saved file, applying only the differences. A rollback session undoes its changes when the connection drops.", "source": "free-userexec-java-l3695-l3711-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -2860,7 +2924,7 @@
           "notes": "Ze runs the last configuration version that ran on the router, leaves the refused text untouched, refuses commits and reports `doctor-config-rescue`.",
           "cells": {
             "ze": {"status": "Yes", "qualification": "(runs last accepted version automatically)", "source": "ze-ze-core-start-recovery-go-l49-l96", "version": "288ae261ab", "explanation": "Added after snapshot 3451913435 in cmd/ze/hub/rescue.go, cmd/ze/hub/rescue_report.go, and cmd/ze/ze_core_start_recovery.go.", "reviewed": "2026-12-24"},
-            "vyos": {"status": "Partial", "qualification": "(reports the failed load and loads no other configuration)", "explanation": "When the load fails, the boot loader records the failure and exits. After an upgrade, VyOS can go back to the previous image if the operator set that option.", "source": "vyos-vyos-boot-config-loader-py-l135", "references": ["vyos-vyos-boot-config-loader-py", "vyos-vyos-router-l174"], "reviewed": "2026-12-26", "with": "VyOS"},
+            "vyos": {"status": "Partial", "qualification": "(reports the failed load and loads no other configuration)", "explanation": "When the load fails, the boot loader records the failure and exits. It does not try an earlier configuration. After an upgrade, VyOS can go back to the previous image if the operator set that option.", "source": "vyos-vyos-1x-vyos-router-l693-l709-ef64e150", "with": "VyOS", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Partial", "qualification": "(applies the lines it accepts)", "explanation": "At start freeRtr runs the configuration line by line, logs how many errors it found and finishes booting. We found no return to an earlier configuration.", "source": "free-cfginit-java-l1268-l1303", "reviewed": "2026-12-26"}
           }
         },
@@ -3083,7 +3147,7 @@
           "notes": "The Ze release build writes one archive for each target. freeRtr Java artifact is first class.",
           "cells": {
             "ze": {"status": "Yes", "source": "ze-archive-go-l45-l70", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Unclear", "qualification": "ISO image and Debian package found", "explanation": "The generic image build selects ISO and skips the additional packaging hooks. It includes vyos-1x as a Debian package. Other image flavours may use different formats.", "source": "vyos-generic-toml-l1-l3", "references": ["vyos-build-vyos-image-l967-l1001", "vyos-vyos-base-list-chroot-l1-l3", "vyos-build-vyos-html", "vyos-control-l49"], "reviewed": "2026-12-26"},
+            "vyos": {"status": "No", "qualification": "(ISO, disk image, container image and Debian package)", "explanation": "The image builder writes an ISO, a raw disk or a virtual machine image. A script turns the ISO into a container image. We found no archive to unpack and run on another system.", "source": "vyos-vyos-build-build-vyos-image-l397-l399-a25e1fed", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "source": "free-cp-sh-l12", "reviewed": "2026-12-21"}
           }
         },
@@ -3164,7 +3228,7 @@
           "cells": {
             "ze": {"status": "Partial", "qualification": "(one-shot test boot, no selection menu found)", "source": "ze-cmd-push-go-l49-l57", "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-system-image-xml-in-l89", "reviewed": "2026-12-21", "with": "VyOS and GRUB"},
-            "free": {"status": "No", "source": "free-boot-grb-l1", "reviewed": "2026-12-21", "qualification": "(one boot entry in the supplied image)", "explanation": "The EFI loader delegates to the same Syslinux configuration used by the disk image. That file contains one router entry, with no choice between installed versions.", "references": ["free-image-grb-l9", "free-image-dsk-l25", "free-boot-sys-l1"]}
+            "free": {"status": "Partial", "qualification": "(one backup of the router software, no boot menu)", "explanation": "Commands back up the router software and switch back to that copy. The boot loader configuration has one entry, with no choice between installed versions.", "source": "free-userupgrade-java-l344-l362-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -3224,7 +3288,7 @@
           "cells": {
             "ze": {"status": "Partial", "qualification": "(fixed heartbeat on the appliance)", "explanation": "The init program of the appliance sends the heartbeat. We found no setting for it.", "source": "ze-appliance-md-l34", "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-system-watchdog-xml-in-l5-l10", "reviewed": "2026-12-26", "with": "systemd"},
-            "free": {"status": "Unclear", "qualification": "A command shows hardware watchdog information", "explanation": "We found the display command and no setting that starts a watchdog.", "source": "free-userexec-java-l1474", "reviewed": "2026-12-26"}
+            "free": {"status": "No", "qualification": "(process and thread checks only)", "explanation": "The show watchdog command reports memory collection, threads, timers and stalled interfaces. It does not involve a hardware watchdog.", "source": "free-usershow-java-l669-l699-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -3254,7 +3318,7 @@
           "cells": {
             "ze": {"status": "Yes", "source": "ze-backend-linux-go-l17-l46", "references": ["ze-firewall-md-l1231-l1253", "ze-ze-sysctl-conf-yang-l51-l66"], "reviewed": "2026-12-21"},
             "vyos": {"status": "Yes", "explanation": "The sysctl command tree accepts parameter names and values and loads them from a file. It has no interface profile definition or attachment command.", "source": "vyos-system-sysctl-py-l28", "references": ["vyos-sysctl-firewall-conf-j2-l10", "vyos-system-sysctl-xml-in-l8", "vyos-system-sysctl-py-l35"], "reviewed": "2026-12-21", "with": "Linux kernel"},
-            "free": {"status": "Partial", "qualification": "(boot and installation scripts)", "explanation": "The image scripts set kernel parameters during startup. The Linux service installer also writes persistent settings. Live changes through the router CLI remain unconfirmed. The hardware setup script sets the per-interface IPv6 switch directly. Its interface setup functions take a name and link settings, with no parameter for a named sysctl profile.", "source": "free-init-fbsd-l11", "references": ["free-init-nbsd-l10", "free-c-sh-l12", "free-servgeneric-java-l1211", "free-userhwdet-java-l215", "free-userhwext-java-l294"], "reviewed": "2026-12-26"}
+            "free": {"status": "Partial", "qualification": "(boot and installation scripts)", "explanation": "The image scripts set kernel parameters during startup. The Linux service installer also writes persistent settings. We found no router command for live changes. The hardware setup script sets the per-interface IPv6 switch directly. Its interface setup functions take a name and link settings, with no parameter for a named sysctl profile.", "source": "free-userhwdet-java-l218-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -3366,7 +3430,7 @@
           "notes": "VyOS provides a live bandwidth display. A dashboard combining several router services has a wider scope.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(BGP only)", "source": "ze-monitoring-md-l8-l23", "reviewed": "2026-12-26"},
-            "vyos": {"status": "Partial", "source": "vyos-monitor-bandwidth-xml-in-l5-l19", "reviewed": "2026-12-21", "qualification": "(live terminal bandwidth display)", "explanation": "The monitor bandwidth command launches bmon, an interactive terminal display of network statistics. It can show all interfaces or a selected one. A broader router dashboard remains unconfirmed.", "references": ["vyos-control-l385-l387", "vyos-bmon", "vyos-monitoring-html"], "with": "bmon"},
+            "vyos": {"status": "Partial", "qualification": "(live terminal bandwidth display)", "explanation": "The monitor bandwidth command launches bmon, an interactive terminal display of network statistics. It can show all interfaces or a selected one. We found no wider router dashboard.", "source": "vyos-vyos-1x-monitor-bandwidth-xml-in-l5-l19-ef64e150", "with": "bmon", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "qualification": "(configurable command and sensor panels)", "source": "free-cfgdshbrd-java-l79", "reviewed": "2026-12-26"}
           }
         },
@@ -3413,11 +3477,11 @@
         {
           "group": "Diagnosis",
           "feature": "Crash capture and inspection",
-          "notes": "Ze saves a panic report to disk and sends a summary to syslog when configured. [show crashes](../../guides/command-reference/#show-crashes) works even when Ze is down. VyOS captures kernel dumps and includes core dumps in support archives. freeRtr logs Java exceptions.",
+          "notes": "Ze saves a panic report to disk and sends a summary to syslog when configured. [show crashes](../../guides/command-reference/#show-crashes) works even when Ze is down. VyOS captures kernel dumps and includes core dumps in support archives. freeRtr logs Java exceptions and reports core files.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(daemon panics; kernel capture not proven)", "explanation": "Kernel capture needs an appliance image built with image.crash-dump and the system crash-dump setting. A full memory image is available on amd64 only. The test that captures a kernel panic in a virtual machine is still open.", "source": "ze-crashlog-go-l111-l119", "references": ["ze-appliance-md-l494-l508", "ze-configuration-md-l2021-l2031", "ze-crash-capture-md-l20-l21", "ze-spec-crash-capture-md"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-system-option-xml-in-l416-l453", "reviewed": "2026-12-21", "qualification": "(kernel dumps, installed systems only)", "explanation": "The system option kdump setting captures a kernel dump, and show system kdump dumps lists the saved dumps. VyOS refuses the setting on a live boot image. The support archive also collects existing core dumps.", "references": ["vyos-show-system-xml-in-l100-l113", "vyos-system-option-py-l345-l349", "vyos-generate-tech-support-archive-py-l177"], "with": "kdump-tools"},
-            "free": {"status": "Partial", "qualification": "(logs Java exceptions)", "source": "free-cfginit-java-l606", "reviewed": "2026-12-26"}
+            "free": {"status": "Partial", "qualification": "(logs Java exceptions, reports core files)", "explanation": "Java exceptions go to an error log. The clear errors command also finds core dumps and JVM crash files, records them in that log and can send it by email.", "source": "free-userclear-java-l108-l123-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -3486,7 +3550,7 @@
           "notes": "A test between two router products can use the same routing software on both sides.",
           "cells": {
             "ze": {"status": "Yes", "qualification": "(interoperability scenarios)", "source": "ze-gates-go-l258-l279", "reviewed": "2026-12-26"},
-            "vyos": {"status": "Unclear", "source": "vyos-04-originate-yml-validate-log", "reviewed": "2026-12-21", "qualification": "VyOS and standalone FRR tested by netlab", "explanation": "VyOS smoke tests check the generated configuration on a single image. The external netlab run exchanges routes with FRR peers, and VyOS uses FRR too. We could not verify a test against a different routing implementation.", "references": ["vyos-04-originate-yml-up-log", "vyos-vyos-clab-bgp", "vyos-frr-html", "vyos-vyos-configtest-l84-l100", "vyos-bgp-azure-ipsec-gateway-l46-l49", "vyos-readme-md-l39-l59", "vyos-test-protocols-bgp-py-l256-l275", "vyos-makefile-l43-l74", "vyos-makefile-l108-l119", "vyos-azure-vpn-dual-bgp-html", "vyos-testing-html", "vyos-package-smoketest-yml-l472-l504"]},
+            "vyos": {"status": "No", "qualification": "(own tests run one image; netlab uses FRR peers)", "explanation": "VyOS smoke tests check the generated configuration on a single image. The external netlab run exchanges routes with FRR peers, and VyOS uses FRR too. We found no test against a different routing implementation in the VyOS repositories.", "source": "vyos-vyos-1x-package-smoketest-yml-l215-l223-ef64e150", "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Yes", "qualification": "(images of other routers, recorded results)", "explanation": "The test runner can start images of other routers. Upstream records passing BGP and IS-IS cases against them.", "source": "free-usertester-java-l897", "references": ["free-rtr-csv-l1199", "free-rtr-csv-l1354", "free-rtr-csv-l1529"], "reviewed": "2026-12-26"}
           }
         },
@@ -3607,7 +3671,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Pre-release: no published version; some features are incomplete or experimental", "source": "ze-readme-md-l61", "reviewed": "2026-12-26"},
             "vyos": {"status": "Detail", "qualification": "Released: LTS 1.5 since 31 March 2026, with rolling and Stream channels", "source": "vyos-history-md", "references": ["vyos-vyos-net-get"], "version": "vyos-documentation 3211effd730df6dcc44406adbd10a28f8d220d1a", "reviewed": "2026-12-26"},
-            "free": {"status": "Detail", "qualification": "Released: dated versions, 26.3.25 at the reviewed commit; no long-term branch found", "source": "free-changelog-txt", "reviewed": "2026-12-26"}
+            "free": {"status": "Detail", "qualification": "Released: dated versions, 26.12.28 at the reviewed commit; no long-term branch found", "source": "free-version-java-l36-l46-1b42821451", "reviewed": "2026-12-28", "version": "1b42821451236764ac3653ba246771e962a6a69f"}
           }
         },
         {
@@ -3804,8 +3868,8 @@
           "notes": "The VyOS package recipe identifies an FRR revision. Installed versions can vary by image. The Ze settings exist, but a restart of Ze can lose routes and its LLGR forwarding bit is always set.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Under `session capability graceful-restart`, `short-lived { restart-time 120; }` sets the restart timer. `long-lived { family ipv4/unicast { stale-time 3600; } }` sets the LLGR stale time for that family. See [internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang).", "source": "ze-ze-graceful-restart-yang-l47-l114", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "Present. Global BGP graceful-restart node with `stalepath-time`: [include/bgp/protocol-common-config.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/protocol-common-config.xml.i); per-neighbor graceful-restart leaf (enable/disable/restart-helper): [include/bgp/neighbor-graceful-restart.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/neighbor-graceful-restart.xml.i). The selected FRR source advertises LLGR when it advertises graceful restart. [FRR][vyos-bgp-open-c-l1759-l1799]", "source": "vyos-bgpd-frr-j2-l71", "reviewed": "2026-12-21", "references": ["vyos-bgp-open-c-l1759-l1799", "vyos-bgp-open-c-l2123-l2127", "vyos-bgp-fsm-c-l829-l860", "vyos-package-toml-l12-l20", "vyos-daemons-frr-tmpl-l23-l54"]},
-            "free": {"status": "Evidence", "qualification": "The OPEN handler advertises and receives per-family LLGR capability flags. [rtrBgpSpeak.java][free-rtrbgpspeak-java-l990]", "source": "free-rtrbgpspeak-java-l990", "reviewed": "2026-12-21"}
+            "vyos": {"status": "Evidence", "qualification": "Partial. Global BGP graceful-restart node with `stalepath-time`: [include/bgp/protocol-common-config.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/protocol-common-config.xml.i); per-neighbor graceful-restart leaf (enable/disable/restart-helper): [include/bgp/neighbor-graceful-restart.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/neighbor-graceful-restart.xml.i). There is no setting for preserved forwarding or for the long-lived stale time, which defaults to zero in FRR. FRR advertises LLGR when it advertises graceful restart. [FRR][vyos-bgp-open-c-l1759-l1799]", "source": "vyos-vyos-1x-protocol-common-config-xml-i-l1534-ef64e150", "references": ["vyos-bgpd-frr-j2-l71", "vyos-bgp-open-c-l1759-l1799", "vyos-bgp-open-c-l2123-l2127", "vyos-bgp-fsm-c-l829-l860", "vyos-package-toml-l12-l20", "vyos-daemons-frr-tmpl-l23-l54"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Evidence", "qualification": "The OPEN handler advertises and receives per-family graceful restart and LLGR capability flags. The routes learned from a neighbour are cleared when its session closes. [rtrBgpSpeak.java][free-rtrbgpspeak-java-l990]", "source": "free-rtrbgpspeak-java-l387-l401-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -3964,8 +4028,8 @@
           "notes": "The protocols differ by project. A named protocol in one column applies only to that column.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze recognises the Babel kernel route label. The registered interior routing protocols are OSPF and IS-IS. [Source][ze-ze-rib-conf-yang-l48-l162]", "source": "ze-ze-rib-conf-yang-l48-l162", "reviewed": "2026-12-21", "references": ["ze-command-reference-md-l2521-l2528", "ze-all-go-l86-l133", "ze-gated-plugins-gen-go-l8-l88"]},
-            "vyos": {"status": "Evidence", "qualification": "Babel and OpenFabric have configuration definitions. OLSR remains unclear. [protocols_babel.xml.in][vyos-protocols-babel-xml-in-l5]", "source": "vyos-protocols-babel-xml-in-l5", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Upstream scenarios cover Babel and OLSR. OpenFabric remains unclear. [rtr.csv][free-rtr-csv-l2737]", "source": "free-rtr-csv-l2737", "reviewed": "2026-12-21"}
+            "vyos": {"status": "Evidence", "qualification": "Babel and OpenFabric have configuration definitions. We found no OLSR. [protocols_babel.xml.in][vyos-protocols-babel-xml-in-l5]", "source": "vyos-vyos-1x-protocols-babel-xml-in-l5-ef64e150", "references": ["vyos-protocols-babel-xml-in-l5"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Evidence", "qualification": "Upstream scenarios cover Babel and OLSR. We found no OpenFabric. [rtr.csv][free-rtr-csv-l2737]", "source": "free-rtr-ftr-l1497-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4065,7 +4129,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Traffic statistics identify PIM and IGMP packets. Ze registers multicast address families for BGP without a built-in routing plugin for these multicast protocols. [Source][ze-window-go-l242-l248]", "source": "ze-window-go-l242-l248", "reviewed": "2026-12-21", "references": ["ze-registry-go-l127-l131", "ze-all-go-l86-l133", "ze-gated-plugins-gen-go-l8-l88"]},
             "vyos": {"status": "Evidence", "qualification": "The configuration exposes PIM, PIM6 and IGMP proxy settings. [protocols_pim.xml.in][vyos-protocols-pim-xml-in-l6]", "source": "vyos-protocols-pim-xml-in-l6", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Upstream scenarios cover PIM and IGMP/MLD. There is a separate MSDP implementation. [rtr.csv][free-rtr-csv-l3951]", "source": "free-rtr-csv-l3951", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Upstream scenarios cover PIM, IGMP/MLD and MSDP. [rtr.csv][free-rtr-csv-l3951]", "source": "free-rtr-csv-l4163-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4084,7 +4148,7 @@
           "notes": "The daemon can record routes independently of any offline import or replay tools.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Present. Ze MRT config has RFC 6396, BGP4MP_ET, peer filter, direction, updates/all/routes dump streams: [internal/plugins/mrt/yang/ze-mrt-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/mrt/yang/ze-mrt-conf.yang). Ze analyze tools can export BMP and parse MRT, but runtime config is enough.", "source": "ze-ze-mrt-conf-yang-l59-l67", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "The FRR version selected by VyOS registers a command to write the BGP table to an MRT file, optionally at intervals. MRT import and a corresponding VyOS configuration command remain unconfirmed. [Source][vyos-bgp-dump-c-l729-l772]", "source": "vyos-bgp-dump-c-l729-l772", "reviewed": "2026-12-21", "references": ["vyos-bgp-dump-c-l851-l880", "vyos-package-toml-l12-l20", "vyos-daemons-frr-tmpl-l23-l54"]},
+            "vyos": {"status": "Evidence", "qualification": "The FRR version selected by VyOS registers a command to write the BGP table to an MRT file, optionally at intervals. We found no VyOS command for it, and no MRT import. [Source][vyos-bgp-dump-c-l729-l772]", "source": "vyos-frr-bgp-dump-c-l727-l770-2026-12-28", "references": ["vyos-bgp-dump-c-l729-l772", "vyos-bgp-dump-c-l851-l880", "vyos-package-toml-l12-l20", "vyos-daemons-frr-tmpl-l23-l54"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Evidence", "qualification": "Present. `rtrBgpMrt` is \"multi-threaded routing toolkit\" with MRT header/read/dump functions: [src/org/freertr/rtr/rtrBgpMrt.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgpMrt.java); BGP CLI dump setup: [src/org/freertr/rtr/rtrBgp.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java); `servMrt2bgp` serves MRT into BGP: [src/org/freertr/serv/servMrt2bgp.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/serv/servMrt2bgp.java).", "source": "free-rtrbgpmrt-java-l207", "reviewed": "2026-12-21"}
           }
         },
@@ -4119,7 +4183,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze firewall guide says Ze manages nftables packet filter and NAT from one `firewall {}` YANG section, with tables, base chains, type, hook, priority, policy: [docs/guide/firewall.md](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/firewall.md). YANG enumerates families `inet`, `ip`, `ip6`, `arp`, `bridge`, `netdev`, chain types `filter`, `nat`, `route`, hooks `input`, `output`, `forward`, `prerouting`, `postrouting`, `ingress`, `egress`, policies `accept/drop`: [internal/component/firewall/yang/ze-firewall-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/firewall/yang/ze-firewall-conf.yang).", "source": "ze-firewall-md-l319-l355", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "VyOS firewall root and flowtable present: [interface-definitions/firewall.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/firewall.xml.in); IPv4, IPv6, bridge hook includes: [interface-definitions/firewall.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/firewall.xml.in).", "source": "vyos-firewall-xml-in-l391", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Interface ACLs filter packets. The evidence leaves chain and hook semantics open. [cfgAceslst.java][free-cfgaceslst-java-l91]", "source": "free-cfgaceslst-java-l91", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Interface ACLs filter packets. A list can evaluate another list, and each interface and direction takes its own list and a common list. There are no table or chain objects. [cfgAceslst.java][free-cfgaceslst-java-l91]", "source": "free-cfgaceslst-java-l90-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4168,8 +4232,8 @@
           "notes": "VyOS exposes separate NPTv6 and NAT64 configuration.",
           "cells": {
             "ze": {"status": "Evidence", "source": "ze-lower-linux-go-l2681-l2710", "reviewed": "2026-12-21", "qualification": "The nftables backend emits IPv6 source and destination NAT with 16-byte targets. The DNAT example uses 2001:db8::1. This covers same-family translation only. Ze has no NPTv6 or NAT64. [Source][ze-lower-linux-go-l2681-l2710]", "references": ["ze-lower-linux-go-l2743-l2768", "ze-policy-group-test-go-l490-l499"]},
-            "vyos": {"status": "Evidence", "qualification": "VyOS NAT66/NPTv6 model help says `Network Prefix Translation (NAT66/NPTv6)` and has source and destination NAT66 rules plus masquerade: [interface-definitions/nat66.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/nat66.xml.in). NAT64 source translation: [interface-definitions/nat64.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/nat64.xml.in) (owner node, source rule, translation).", "source": "vyos-nat66-xml-in-l5", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "source": "free-rtr-csv-l964", "reviewed": "2026-12-21", "qualification": "Upstream records a passing [NAT64][free-rtr-csv-l964] scenario. It also records passing IPv6 prefix translation for the [source to an address][free-rtr-csv-l965], the [target to an address][free-rtr-csv-l966], the [source to an interface][free-rtr-csv-l967] and the [target to an interface][free-rtr-csv-l968]. Conformance to RFC 6296 is unverified."}
+            "vyos": {"status": "Evidence", "qualification": "VyOS NAT66/NPTv6 model help says `Network Prefix Translation (NAT66/NPTv6)` and has source and destination NAT66 rules plus masquerade. The nftables rules use connection tracking, not the stateless mapping of RFC 6296: [interface-definitions/nat66.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/nat66.xml.in). NAT64 source translation: [interface-definitions/nat64.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/nat64.xml.in) (owner node, source rule, translation).", "source": "vyos-vyos-1x-nftables-nat66-j2-l14-l32-ef64e150", "references": ["vyos-nat66-xml-in-l5"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Evidence", "qualification": "Upstream records a passing [NAT64][free-rtr-csv-l964] scenario. It also records passing IPv6 prefix translation for the [source to an address][free-rtr-csv-l965], the [target to an address][free-rtr-csv-l966], the [source to an interface][free-rtr-csv-l967] and the [target to an interface][free-rtr-csv-l968]. The prefix translation keeps an entry for each flow, so it is not the stateless translation of RFC 6296.", "source": "free-tabnatcfgn-java-l575-l609-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4239,7 +4303,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze includes WireGuard interfaces and an IKE plugin for IPsec. Its native service and tunnel lists have no OpenVPN implementation. [Source][ze-config-go-l50-l65]", "source": "ze-config-go-l50-l65", "reviewed": "2026-12-21", "references": ["ze-tunnel-go-l47-l85", "ze-all-go-l86-l133", "ze-gated-plugins-gen-go-l8-l88"]},
             "vyos": {"status": "Evidence", "qualification": "VyOS OpenVPN supports tun/tap, ciphers, hashes, mode `site-to-site/client/server`, UDP and TCP variants, local and remote hosts/ports, server clients/pools, reject-unconfigured-clients, TOTP MFA, shared-secret, TLS certs/CA/DH, tls-auth/crypt, peer fingerprint, TLS version and active/passive TLS role: [interface-definitions/interfaces_openvpn.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/interfaces_openvpn.xml.in), mode site-to-site/client/server, server node, TOTP MFA, shared-secret-key.", "source": "vyos-interfaces-openvpn-xml-in-l306", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Upstream records UDP client tunnel scenarios. Server and TLS modes remain unclear. [rtr.csv][free-rtr-csv-l977]", "source": "free-rtr-csv-l977", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Upstream records UDP client tunnel scenarios. Both ends are configured tunnels with a preshared key. We found no OpenVPN server and no TLS mode. [rtr.csv][free-rtr-csv-l977]", "source": "free-clntopenvpn-java-l107-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4319,7 +4383,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze authz has profile-based command authorization, ordered allow/deny entries, run/edit sections, prefix or regex matching: [internal/component/authz/authz.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/authz/authz.go); TACACS maps priv levels to local profiles: [docs/guide/tacacs.md](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/tacacs.md).", "source": "ze-authz-go-l549-l569", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "VyOS operator-group command-policy allow and users restricted to operator groups: [interface-definitions/system_login.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/system_login.xml.in).", "source": "vyos-system-login-xml-in-l11", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Local users can have allowed and forbidden command patterns. Role grouping remains unclear. [authLocal.java][free-authlocal-java-l337]", "source": "free-authlocal-java-l337", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Local users can have allowed and forbidden command patterns. A user has a group field, but it is a label that grants nothing. [authLocal.java][free-authlocal-java-l337]", "source": "free-authlocalentry-java-l241-l247-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4328,7 +4392,7 @@
           "notes": "A redacted display cannot tell you whether the stored credential is encrypted.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "The editor saves the TACACS key as entered. `ze config dump` uses reversible `$9$` obfuscation on output. [tacacs.md][ze-tacacs-md-l89-l97]", "source": "ze-tacacs-md-l89-l97", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "The login schema describes password formats. Redaction of other secrets remains unclear. [system_login.xml.in][vyos-system-login-xml-in-l77]", "source": "vyos-system-login-xml-in-l77", "reviewed": "2026-12-21"},
+            "vyos": {"status": "Evidence", "qualification": "The login schema describes password formats. The strip-private command hides a listed set of secrets in command output. [system_login.xml.in][vyos-system-login-xml-in-l77]", "source": "vyos-vyos-1x-strip-config-py-l37-l117-ef64e150", "references": ["vyos-system-login-xml-in-l77"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Evidence", "qualification": "freeRtr encodes passwords/secrets via `authLocal.passwdEncode` in many configs, and documents a `2=hide secrets` filter mode: [src/org/freertr/cfg/cfgGeneric.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgGeneric.java); local entries encode password, secret, otpseed, hidata: [src/org/freertr/auth/authLocalEntry.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/auth/authLocalEntry.java); RADIUS/TACACS secrets encoded: [src/org/freertr/auth/authRadius.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/auth/authRadius.java), [authTacacs.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/auth/authTacacs.java).", "source": "free-authlocalentry-java-l171", "reviewed": "2026-12-21"}
           }
         },
@@ -4509,7 +4573,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Present. `system conntrack module` selects helpers from a table that includes FTP, H.323, IRC, PPTP, SIP and SNMP: [internal/component/config/system/conntrack_helpers.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/system/conntrack_helpers.go) `ConntrackHelperByName`. The firewall engine assigns the selected helpers with its own nftables tables: [internal/component/firewall/conntrack_helpers.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/firewall/conntrack_helpers.go).", "source": "ze-conntrack-helpers-go-l108-l116", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "Present. CLI has helpers for FTP, H.323, PPTP, SIP, TFTP: [interface-definitions/system_conntrack.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/system_conntrack.xml.in). Conf mode maps ALGs to kernel modules and nftables helper rules for FTP, H323, NFS, PPTP, RTSP, SIP, SQLNet, TFTP: [src/conf_mode/system_conntrack.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/system_conntrack.py).", "source": "vyos-system-conntrack-xml-in-l273", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "The NAT path rewrites addresses, ports and packet headers. It does not identify a set of application helpers. [Source][free-ipfwd-java-l2186-l2238]", "source": "free-ipfwd-java-l2186-l2238", "references": ["free-tabnattran-java-l236-l243", "free-tablisting-java-l440-l467"], "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "The NAT path rewrites addresses, ports and packet headers. It does not change the payload, so there are no application helpers. [Source][free-ipfwd-java-l2186-l2238]", "source": "free-tabnattran-java-l236-l244-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4556,7 +4620,7 @@
           "notes": "A DHCP option tells clients where to find a portal. Access enforcement is a separate operation.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze’s portal is an authenticated menu for managing the router. Its web routes and service plugins provide no network admission page for connected clients. [Source][ze-service-web-go-l729-l760]", "source": "ze-service-web-go-l729-l760", "reviewed": "2026-12-21", "references": ["ze-web-interface-md-l390-l423", "ze-all-go-l86-l133", "ze-gated-plugins-gen-go-l8-l88"]},
-            "vyos": {"status": "Evidence", "qualification": "DHCP can advertise a portal URI. Enforcement remains unclear. [captive-portal.xml.i][vyos-captive-portal-xml-i-l4]", "source": "vyos-captive-portal-xml-i-l4", "reviewed": "2026-12-21"},
+            "vyos": {"status": "Evidence", "qualification": "DHCP and router advertisements can announce a portal URI. VyOS has no portal page and enforces nothing. [captive-portal.xml.i][vyos-captive-portal-xml-i-l4]", "source": "vyos-vyos-1x-radvd-conf-j2-l8-ef64e150", "references": ["vyos-captive-portal-xml-i-l4"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Evidence", "source": "free-servhttphost-java-l843-l849", "reviewed": "2026-12-21", "qualification": "Not present in the built-in HTTP server. A successful login lets the server answer that web request. It does not change forwarding, access lists or sessions for the client. The separate SSTP, AnyConnect and Fortinet options connect VPN clients. [Source][free-servhttphost-java-l843-l849]", "references": ["free-servhttputil-java-l453-l464", "free-servhttp-java-l457-l462", "free-servhttputil-java-l996"]}
           }
         },
@@ -4624,7 +4688,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Traffic statistics present, BGP traffic replay/generation present. Traffic usage eBPF counters and `show traffic usage`: [docs/guide/traffic-usage.md](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/traffic-usage.md). MRT inject/replay/serve tools send BGP UPDATE traffic: [internal/analyze/register.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/analyze/register.go); `inject: sent` and `serve: sent`: [internal/analyze/inject.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/analyze/inject.go), [internal/analyze/serve.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/analyze/serve.go). General L3 traffic generator not found in inspected sources.", "source": "ze-traffic-usage-md-l10-l18", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "Traffic monitoring present, plus an iperf-based bandwidth generator via `execute bandwidth-test initiate`: [op-mode-definitions/execute-bandwidth-test.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/op-mode-definitions/execute-bandwidth-test.xml.in), [src/op_mode/execute_bandwidth_test.sh](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/op_mode/execute_bandwidth_test.sh). Makefile wires `monitor traffic interface`: [Makefile](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile).", "source": "vyos-execute-bandwidth-test-sh-l32", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Traffic counters and echo probes are available. Sustained generation remains unclear. [userShow.java][free-usershow-java-l2198]", "source": "free-usershow-java-l2198", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Traffic counters and echo probes are available. The packet command also runs a random packet generator. [userShow.java][free-usershow-java-l2198]", "source": "free-userexec-java-l3037-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4743,11 +4807,11 @@
         {
           "area": "Rollback",
           "feature": "Rollback/revert",
-          "notes": "Ze and VyOS have explicit numbered restore. freeRtr reverts to startup and has an auto-revert session, but we could not confirm numbered revisions.",
+          "notes": "Ze and VyOS have explicit numbered restore. freeRtr reverts to startup or to any saved file, and has an auto-revert session. It keeps no numbered revisions.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze `ze config rollback <N> <file>` restores from backup revision, [internal/component/config/cli/cmd_rollback.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/cli/cmd_rollback.go). Ze has health revert to previous/seed config, [cmd/ze/health_revert.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/health_revert.go).", "source": "ze-cmd-rollback-go-l29-l48", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "ConfigMgmt has `rollback(rev)` and `rollback_soft(rev)`, [python/vyos/config_mgmt.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config_mgmt.py). It stores rollback and pre-rollback files, [python/vyos/config_mgmt.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config_mgmt.py).", "source": "vyos-config-mgmt-py-l344", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "freeRtr reverts running to startup via `configure revert`, [src/org/freertr/user/userExec.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userExec.java) (help), and offers a session-drop auto-revert, [src/org/freertr/user/userLine.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userLine.java); `show rollback-config` shows running-to-startup differences. No numbered-revision rollback was found.", "source": "free-userexec-java-l2554", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "freeRtr reverts running to startup via `configure revert`, [src/org/freertr/user/userExec.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userExec.java) (help), and offers a session-drop auto-revert, [src/org/freertr/user/userLine.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userLine.java); `show rollback-config` shows running-to-startup differences. `configure replace` applies the differences to any saved file. No numbered-revision rollback was found.", "source": "free-userexec-java-l3695-l3711-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -4786,7 +4850,7 @@
           "notes": "All have archive hooks/settings; freeRtr sets its upload target through `client config-server` credentials.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Set an HTTPS archive location for remote configuration uploads. [ze-system-conf.yang][ze-ze-system-conf-yang-l968-l977]", "source": "ze-ze-system-conf-yang-l968-l977", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "`system config-management commit-archive location` supports http, https, ftp, sftp, scp, tftp, and git+ URLs, [interface-definitions/system_config-management.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/system_config-management.xml.in); ConfigMgmt `commit_archive()` uploads to remote archive, [python/vyos/config_mgmt.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config_mgmt.py).", "source": "vyos-system-config-management-xml-in-l11", "reviewed": "2026-12-21"},
+            "vyos": {"status": "Evidence", "qualification": "`system config-management commit-archive location` takes a name and one protocol: scp, sftp, ssh, ftp, ftps, http, https, git or tftp, [interface-definitions/system_config-management.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/system_config-management.xml.in); ConfigMgmt `commit_archive()` uploads to remote archive, [python/vyos/config_mgmt.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config_mgmt.py).", "source": "vyos-vyos-1x-system-config-management-xml-in-l16-l125-ef64e150", "references": ["vyos-system-config-management-xml-in-l11"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Evidence", "qualification": "The router saves the running configuration and sends it to the configured network URL. [userExec.java][free-userexec-java-l3692]", "source": "free-userexec-java-l3692", "reviewed": "2026-12-21"}
           }
         },
@@ -4876,7 +4940,7 @@
           "notes": "Ze uses HTMX. The other examples cover a GraphQL playground, route queries and a web terminal.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze web source uses HTMX headers and attributes, including `HX-Request`, `HX-Redirect`, `hx-post`, `hx-target`, and bundled `htmx.min.js`, [internal/component/web/auth.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/web/auth.go), [internal/component/web/cli_terminal.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/web/cli_terminal.go), [internal/component/web/assets/htmx.min.js](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/web/assets/htmx.min.js).", "source": "ze-auth-go-l176-l184", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "VyOS documents a browser playground at /graphql. The server uses Ariadne. The browser framework remains unconfirmed. [Source][vyos-readme-graphql-l1-l15]", "source": "vyos-readme-graphql-l1-l15", "references": ["vyos-routers-py-l21-l71"], "reviewed": "2026-12-21"},
+            "vyos": {"status": "Evidence", "qualification": "VyOS documents a browser playground at /graphql. The server uses Ariadne. The reviewed VyOS repositories hold no web interface. [Source][vyos-readme-graphql-l1-l15]", "source": "vyos-vyos-1x-rules-l122-ef64e150", "references": ["vyos-readme-graphql-l1-l15", "vyos-routers-py-l21-l71"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Evidence", "qualification": "The looking glass submits an HTML form to a Tcl script. The browser terminal loads xterm.js and its add-ons. [Source][free-rou4-html-l7-l12]", "source": "free-rou4-html-l7-l12", "references": ["free-rou4-tcl-l1-l7", "free-term-html-l5-l14"], "reviewed": "2026-12-21"}
           }
         },
@@ -5020,8 +5084,8 @@
           "notes": "Ze and VyOS provide installer builds. The freeRtr recipes describe demo images.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "[internal/appliance/cmd_iso.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/appliance/cmd_iso.go) assembles the installer ISO from the kernel, initrd, appliance image, and boot assets; [docs/guide/ze-install.md](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ze-install.md) describes the bare-metal flow and disk image output.", "source": "ze-cmd-iso-go-l111-l119", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "The ISO workflow calls the separate VyOS image builder. The workflow alone leaves the builder revision open. [package-smoketest.yml][vyos-package-smoketest-yml-l137]", "version": "vyos-build 92fd6f152629c8f0708c56c7de5529dbb8af80dd", "source": "vyos-package-smoketest-yml-l137", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "The demo ISO recipe runs `xorriso` and `isohybrid`. Interactive installation remains unclear. [image.cdi][free-image-cdi-l4]", "source": "free-image-cdi-l4", "reviewed": "2026-12-21"}
+            "vyos": {"status": "Evidence", "qualification": "The ISO workflow calls the separate VyOS image builder. A step in the workflow selects the builder revision. [package-smoketest.yml][vyos-package-smoketest-yml-l137]", "source": "vyos-vyos-1x-package-smoketest-yml-l82-l86-ef64e150", "references": ["vyos-package-smoketest-yml-l137"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Evidence", "qualification": "The demo ISO recipe runs `xorriso` and `isohybrid`. We found no interactive installer. [image.cdi][free-image-cdi-l4]", "source": "free-image-cdi-l8-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5031,7 +5095,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "[docs/guide/ze-install.md](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ze-install.md) documents installer kernel profiles. [internal/appliance/cmd_kernel.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/appliance/cmd_kernel.go) drives the native Docker or QEMU kernel builder, while [cmd_initrd.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/appliance/cmd_initrd.go) cross-builds `ze-installer` for linux/amd64 or linux/arm64 with the `ze_installer` tag.", "source": "ze-ze-install-md-l568-l618", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "The installer reads a SquashFS filesystem from an ISO. [image_installer.py][vyos-image-installer-py-l145]", "source": "vyos-image-installer-py-l145", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "The virtual machine recipe produces kernel and initrd files. Their use in an installer remains unclear. [image.end][free-image-end-l4]", "source": "free-image-end-l4", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "The virtual machine recipe produces kernel and initrd files. The ISO and disk images use them. We found no installer. [image.end][free-image-end-l4]", "source": "free-image-cdi-l5-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5161,7 +5225,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze has a runtime sysctl component: [internal/component/sysctl/register.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/sysctl/register.go) (registers the component with set/applied events and a CLI handler) and [internal/component/sysctl/backend_linux.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/sysctl/backend_linux.go) (writes `/proc/sys`).", "source": "ze-backend-linux-go-l17-l46", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "[src/conf_mode/system_sysctl.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/system_sysctl.py) reads `system sysctl`, renders `/run/sysctl/99-vyos-sysctl.conf`, and applies `sysctl -f`; dependency graph has sysctl dependencies in [data/config-mode-dependencies/vyos-1x.json](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/config-mode-dependencies/vyos-1x.json).", "source": "vyos-system-sysctl-py-l28", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "The image scripts set kernel parameters during startup. The Linux service installer also writes persistent settings. Live changes through the router CLI remain unconfirmed. [Source][free-init-fbsd-l11]", "source": "free-init-fbsd-l11", "reviewed": "2026-12-21", "references": ["free-init-nbsd-l10", "free-c-sh-l12"]}
+            "free": {"status": "Evidence", "qualification": "The image scripts set kernel parameters during startup. The Linux service installer also writes persistent settings. We found no router command for live changes. [Source][free-init-fbsd-l11]", "source": "free-userhwdet-java-l218-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5211,7 +5275,7 @@
           "cells": {
             "ze": {"status": "Evidence", "source": "ze-crashlog-go-l111-l119", "reviewed": "2026-12-21", "qualification": "Ze offline `show crashes` is described in [docs/architecture/api/commands.md](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/architecture/api/commands.md), the systemd unit sets `LimitCORE=infinity` in [docs/guide/ze-install.md](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ze-install.md), and the implementation is in [internal/core/crashlog](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/internal/core/crashlog) ([crashlog.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/crashlog/crashlog.go), [persist.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/crashlog/persist.go), [list.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/crashlog/list.go)). Kernel panics are captured only on an [appliance image built with `image.crash-dump`][ze-appliance-md-l494-l508] when `system crash-dump` is [enabled][ze-configuration-md-l2021-l2031]."},
             "vyos": {"status": "Evidence", "source": "vyos-system-option-xml-in-l416-l453", "reviewed": "2026-12-21", "qualification": "`system option kdump` captures kernel dumps: [system_option.xml.in][vyos-system-option-xml-in-l416-l453]. `show system kdump dumps` lists them: [show-system.xml.in][vyos-show-system-xml-in-l100-l113]. The commit check [refuses kdump on a live boot image][vyos-system-option-py-l345-l349], so it needs an installed system. The support archive [collects existing core dumps][vyos-generate-tech-support-archive-py-l177]."},
-            "free": {"status": "Evidence", "qualification": "Upgrade errors are logged. General crash capture remains unclear. [userUpgrade.java][free-userupgrade-java-l444]", "source": "free-userupgrade-java-l444", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Upgrade errors and Java exceptions are logged. `clear errors` also records core dumps and JVM crash files. [userUpgrade.java][free-userupgrade-java-l444]", "source": "free-userclear-java-l108-l123-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5314,8 +5378,8 @@
           "notes": "Ze offers a dashboard in the CLI and browser. VyOS shows interface throughput in a terminal. freeRtr has configurable dashboard objects. The Ze dashboard covers BGP only.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "In an interactive CLI or SSH session, enter `monitor bgp` without filters for the dashboard. The one-shot form `ze cli -c \"monitor bgp\"` streams events. [monitoring.md][ze-monitoring-md-l8-l23]", "source": "ze-monitoring-md-l8-l23", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "The monitor bandwidth command launches bmon, an interactive terminal display of network statistics. It can show all interfaces or a selected one. A broader router dashboard remains unconfirmed. [Source][vyos-monitor-bandwidth-xml-in-l5-l19]", "source": "vyos-monitor-bandwidth-xml-in-l5-l19", "reviewed": "2026-12-21", "references": ["vyos-control-l385-l387", "vyos-bmon", "vyos-monitoring-html"]},
-            "free": {"status": "Evidence", "qualification": "A dashboard can contain commands and sensors. Refresh behaviour remains unclear. [cfgDshbrd.java][free-cfgdshbrd-java-l79]", "source": "free-cfgdshbrd-java-l79", "reviewed": "2026-12-21"}
+            "vyos": {"status": "Evidence", "qualification": "The monitor bandwidth command launches bmon, an interactive terminal display of network statistics. It can show all interfaces or a selected one. We found no wider router dashboard. [Source][vyos-monitor-bandwidth-xml-in-l5-l19]", "source": "vyos-vyos-1x-monitor-bandwidth-xml-in-l5-l19-ef64e150", "references": ["vyos-monitor-bandwidth-xml-in-l5-l19", "vyos-control-l385-l387", "vyos-bmon", "vyos-monitoring-html"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Evidence", "qualification": "A dashboard can contain commands and sensors. The `watch` and `display` commands repeat a show command about once a second, which refreshes a dashboard. [cfgDshbrd.java][free-cfgdshbrd-java-l79]", "source": "free-userexec-java-l6039-l6053-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5344,7 +5408,7 @@
           "notes": "The products expose different checks. A process monitor alone does not validate configuration.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Registry supports phases `pre-config`, `missing-config`, `post-config`, platform filtering, dependencies, codes, validation and duplicate checking, [internal/core/diagnostic/doctor_registry.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/diagnostic/doctor_registry.go); appliance doctor checks registered for kernel/initrd/grub/xorriso/e2fsprogs, [internal/appliance/doctor_checks.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/appliance/doctor_checks.go).", "source": "ze-doctor-registry-go-l134-l142", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "The support command gathers diagnostic information. Automatic configuration diagnosis remains unclear. [tech_support.py][vyos-tech-support-py-l29]", "reviewed": "2026-12-21", "source": "vyos-tech-support-py-l29"},
+            "vyos": {"status": "Evidence", "qualification": "The support command gathers diagnostic information. It draws no conclusion from what it collects. [tech_support.py][vyos-tech-support-py-l29]", "source": "vyos-vyos-1x-tech-support-py-l285-l380-ef64e150", "references": ["vyos-tech-support-py-l29"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Evidence", "qualification": "An EVPN consistency script and process status checks cover specific faults. [bgp-consistent-evpn.tcl][free-bgp-consistent-evpn-tcl-l1]", "source": "free-bgp-consistent-evpn-tcl-l1", "reviewed": "2026-12-21"}
           }
         },
@@ -5364,7 +5428,7 @@
           "notes": "Log destinations and handlers alone leave the structure of individual events unclear.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Uses `log/slog`, per-subsystem env levels, backends stderr/stdout/syslog/kmsg, destination and relay settings, [internal/core/slogutil/slogutil.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/slogutil/slogutil.go), env registrations; subsystem descriptions include BGP, plugin, chaos, web, test.", "source": "ze-slogutil-go-l228-l236", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "The event logger formats network changes as text. Remote logging can use the syslog protocol template with timezone information. General JSON event output remains unconfirmed. [Source][vyos-rsyslog-conf-j2-l9]", "source": "vyos-rsyslog-conf-j2-l9", "reviewed": "2026-12-21", "references": ["vyos-system-syslog-xml-in-l42", "vyos-vyos-network-event-logger-l359"]},
+            "vyos": {"status": "Evidence", "qualification": "The event logger formats network changes as text. Remote logging can use the syslog protocol template with timezone information. The rsyslog template has no JSON format. The log command can print the journal as JSON, and Suricata writes its events as JSON. [Source][vyos-rsyslog-conf-j2-l9]", "source": "vyos-vyos-1x-log-py-l63-ef64e150", "references": ["vyos-rsyslog-conf-j2-l9", "vyos-system-syslog-xml-in-l42", "vyos-vyos-network-event-logger-l359"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Evidence", "qualification": "The UDP syslog sender encodes facility and severity in the priority field, then appends the router hostname and message text. [Source][free-clntsyslog-java-l74]", "source": "free-clntsyslog-java-l74", "reviewed": "2026-12-21"}
           }
         },
@@ -5385,7 +5449,7 @@
           "cells": {
             "ze": {"status": "Evidence", "source": "ze-crashlog-go-l111-l119", "reviewed": "2026-12-21", "qualification": "`HandlePanic` in [internal/core/crashlog/crashlog.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/crashlog/crashlog.go) saves a report with the stack trace, build details, uptime and recent logs. It sends the panic message to the configured syslog destination. Use [show crashes](../../guides/command-reference/#show-crashes) to read saved reports for daemon panics and kernel faults. Kernel panics are captured only on an [appliance image built with `image.crash-dump`][ze-appliance-md-l494-l508] when `system crash-dump` is [enabled][ze-configuration-md-l2021-l2031]."},
             "vyos": {"status": "Evidence", "source": "vyos-system-option-xml-in-l416-l453", "reviewed": "2026-12-21", "qualification": "`system option kdump` captures kernel dumps: [system_option.xml.in][vyos-system-option-xml-in-l416-l453]. `show system kdump dumps` lists them: [show-system.xml.in][vyos-show-system-xml-in-l100-l113]. The commit check [refuses kdump on a live boot image][vyos-system-option-py-l345-l349], so it needs an installed system. The support archive [collects existing core dumps][vyos-generate-tech-support-archive-py-l177]."},
-            "free": {"status": "Evidence", "qualification": "Uncaught JVM exception handler is installed, [src/org/freertr/cfg/cfgInit.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java); logger can dump stack traces, [src/org/freertr/util/logger.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/util/logger.java). No support bundle style core archive found.", "source": "free-cfginit-java-l606", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Uncaught JVM exception handler is installed, [src/org/freertr/cfg/cfgInit.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java); logger can dump stack traces, [src/org/freertr/util/logger.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/util/logger.java). `clear errors` finds core dumps and JVM crash files, keeps them under a backup name and can email the error log. No support bundle style core archive found.", "source": "free-userclear-java-l108-l123-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5394,7 +5458,7 @@
           "notes": "Ze provides offline analysis and BMP export. freeRtr has a BMP-to-MRT service. A table dump alone does not show import or replay support.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "`le mrt export bmp` sends MRT BGP4MP records as BMP v3 route monitoring to a collector, [internal/analyze/export_bmp.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/analyze/export_bmp.go), parses target and peer filters, reads MRT and writes BMP frames; `le mrt convert pcap/json`, filter, inject, dump found in [internal/analyze/convert.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/analyze/convert.go).", "source": "ze-export-bmp-go-l18-l38", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "BMP config validation in BGP checks that `bgpd` runs with `bmp` module and target address exists, [src/conf_mode/protocols_bgp.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py); NetFlow, sFlow and VPP IPFIX are present, [src/conf_mode/system_flow-accounting.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/system_flow-accounting.py), [src/conf_mode/system_sflow.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/system_sflow.py), [src/conf_mode/vpp_ipfix.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/vpp_ipfix.py). MRT tooling not found in inspected sources. FRR can write the BGP table in MRT format. [FRR][vyos-bgp-dump-c-l729-l772]", "source": "vyos-protocols-bgp-py-l234", "reviewed": "2026-12-21", "references": ["vyos-bgp-dump-c-l729-l772", "vyos-bgp-dump-c-l851-l880", "vyos-package-toml-l12-l20", "vyos-daemons-frr-tmpl-l23-l54"]},
+            "vyos": {"status": "Evidence", "qualification": "BMP config validation in BGP checks that `bgpd` runs with `bmp` module and target address exists, [src/conf_mode/protocols_bgp.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py); NetFlow, sFlow and VPP IPFIX are present, [src/conf_mode/system_flow-accounting.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/system_flow-accounting.py), [src/conf_mode/system_sflow.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/system_sflow.py), [src/conf_mode/vpp_ipfix.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/vpp_ipfix.py). VyOS has no MRT command. FRR can write the BGP table in MRT format. [FRR][vyos-bgp-dump-c-l729-l772]", "source": "vyos-frr-bgp-dump-c-l727-l770-2026-12-28", "references": ["vyos-protocols-bgp-py-l234", "vyos-bgp-dump-c-l729-l772", "vyos-bgp-dump-c-l851-l880", "vyos-package-toml-l12-l20", "vyos-daemons-frr-tmpl-l23-l54"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
             "free": {"status": "Evidence", "qualification": "BMP-to-MRT service documented in class comment as RFC 7854 BMP to RFC 6396 MRT toolkit, [src/org/freertr/serv/servBmp2mrt.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/serv/servBmp2mrt.java); supports file output/rotation, listeners for BMP/RIS/BGP, relays and rate controls; config tests [cfg/serv-bmp01.tst](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/cfg/serv-bmp01.tst), [cfg/serv-bmp02.tst](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/cfg/serv-bmp02.tst).", "source": "free-servbmp2mrt-java-l34", "reviewed": "2026-12-21"}
           }
         },
@@ -5519,7 +5583,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "[go.mod](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod) lists direct Go dependencies including Bubble Tea, goyang, nftables, DHCP, DNS, Prometheus, netlink library, govpp, WireGuard control, gRPC/protobuf.", "source": "ze-go-mod-l1-l60", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "[debian/control](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control) lists build deps, including gcc, libzmq3-dev, Python libs, protobuf compiler, lxml, xmltodict. Runtime depends on system packages and Python libraries in [debian/control](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control).", "source": "vyos-control-l5", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "The package manifest lists build and runtime requirements. This describes packaging dependencies and leaves a per-module dependency graph open. [Source][free-control-l1]", "source": "free-control-l1", "references": ["free-readme-md-l36"], "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "The package manifest lists build and runtime requirements. The router itself is one Java module that needs only modules of the JDK. [Source][free-control-l1]", "source": "free-module-info-java-l6-l14-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5588,8 +5652,8 @@
           "notes": "Ze documents a plugin SDK. Scripting hooks and internal interfaces provide different kinds of access.",
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze SDK package documents plugin communication over YANG RPC, net.Pipe for internal plugins, TLS for external, MuxConn, and five-stage startup in [pkg/plugin/sdk/sdk.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin/sdk/sdk.go). Callback registry is in [sdk.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin/sdk/sdk.go).", "source": "ze-sdk-go-l13-l21", "reviewed": "2026-12-21"},
-            "vyos": {"status": "Evidence", "qualification": "The configuration API serves internal callers. A public extension SDK remains unclear. [config.py][vyos-config-py-l19]", "source": "vyos-config-py-l19", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Tcl scripts can run CLI commands when permitted. The named Java module exports no packages. A separate public plugin SDK remains unconfirmed. [Source][free-userscript-java-l573-l605]", "source": "free-userscript-java-l573-l605", "references": ["free-rou4-tcl-l1-l7", "free-module-info-java-l6-l14"], "reviewed": "2026-12-21"}
+            "vyos": {"status": "Evidence", "qualification": "The configuration API serves internal callers. We found no public extension SDK. [config.py][vyos-config-py-l19]", "source": "vyos-vyos-1x-readme-md-l17-ef64e150", "references": ["vyos-config-py-l19"], "version": "ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9", "reviewed": "2026-12-28"},
+            "free": {"status": "Evidence", "qualification": "Tcl scripts can run CLI commands when permitted. The named Java module exports no packages. We found no separate public plugin SDK. [Source][free-userscript-java-l573-l605]", "source": "free-module-info-java-l6-l14-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5609,7 +5673,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze `cmdStart` starts daemon or managed client, then calls `hub.Run` or `hub.RunWithManagedClient` in [cmd/ze/ze_core_start.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/ze_core_start.go). ProcessManager starts plugin processes with context and stores them in a map in [manager.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager.go).", "source": "ze-ze-core-start-go-l247-l257", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "VyOS conf scripts are executable Python scripts with lifecycle functions and `if __name__ == '__main__'` path in [protocols_bgp.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py). System services are managed via systemd commands, for example [container.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/container.py) systemctl calls in [src/conf_mode/container.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/container.py), HA reload at [high-availability.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/high-availability.py).", "source": "vyos-protocols-bgp-py-l36", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "The JVM runs a main loop and the host provides a systemd service. Child restart policy remains unclear. [cfgInit.java][free-cfginit-java-l606]", "source": "free-cfginit-java-l606", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "The JVM runs a main loop and the host provides a systemd service. Virtual devices and external processes restart when they stop, unless `respawn` is turned off. [cfgInit.java][free-cfginit-java-l606]", "source": "free-cfgvdc-java-l393-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5619,7 +5683,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze plugin manager enforces per-window respawn limit 5/60s and cumulative max 20 in [manager.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager.go) (`RespawnLimit`, `RespawnWindow`, `MaxTotalRespawns`); `Respawn` disables processes and reports warnings past those bounds.", "source": "ze-manager-go-l32-l42", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "VyOS writes [Quadlet definitions][vyos-quadlet-dir] under `/run/containers/systemd`, [generates network and container units][vyos-quadlet-files], reloads systemd and restarts the units.", "source": "vyos-quadlet-dir", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "The JVM runs a main loop and the host provides a systemd service. Child restart policy remains unclear. [cfgInit.java][free-cfginit-java-l606]", "source": "free-cfginit-java-l606", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "The JVM runs a main loop and the host provides a systemd service. Virtual devices and external processes restart when they stop, unless `respawn` is turned off. [cfgInit.java][free-cfginit-java-l606]", "source": "free-cfgvdc-java-l393-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5639,7 +5703,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "The BGP forwarding path shares the source bytes on the channel. Overflow can require a copy. [forward_pool.go][ze-forward-pool-go-l15-l21]", "source": "ze-forward-pool-go-l15-l21", "references": ["ze-forward-pool-go-l11-l25"], "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "No single implementation can represent VyOS. The Linux kernel or [VPP][vyos-vpp-xml-in-l3-l5] forwards traffic, and [separate processes][vyos-process-py-l34] such as [FRR][vyos-frr-html] handle protocol packets. Each manages its own buffers.", "explanation": "VyOS configures other software to handle packets. The Linux kernel forwards traffic unless VPP is enabled, and FRR and other daemons handle protocol packets. Each has its own buffers, so no single one represents VyOS.", "source": "vyos-vpp-xml-in-l3-l5", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Packet holders reset header and payload arrays. Pooling remains unconfirmed. [packHolder.java][free-packholder-java-l35]", "source": "free-packholder-java-l35", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Packet holders reset header and payload arrays. We found no pool of packet holders. [packHolder.java][free-packholder-java-l35]", "source": "free-packholder-java-l1084-l1087-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
@@ -5659,7 +5723,7 @@
           "cells": {
             "ze": {"status": "Evidence", "qualification": "Ze plugin SDK supports config verify/configure/apply/rollback callbacks in static plugin registration: `OnConfigVerify`, `OnConfigure`, `OnConfigApply`, and `OnConfigRollback` appear in [internal/plugins/static/register.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/static/register.go); rollback journal uses `sdk.NewJournal()`.", "source": "ze-register-go-l633-l697", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "VyOS conf scripts implement `get_config`, `verify`, `generate`, `apply`, then execute in main, [protocols_bgp.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py). Dependencies can run target scripts with verify/generate/apply via [configdep.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/configdep.py).", "source": "vyos-protocols-bgp-py-l175", "reviewed": "2026-12-21"},
-            "free": {"status": "Evidence", "qualification": "Configuration supports immediate and buffered edits and rollback on disconnect. Validation before apply remains unclear. [userConfig.java][free-userconfig-java-l285]", "source": "free-userconfig-java-l285", "reviewed": "2026-12-21"}
+            "free": {"status": "Evidence", "qualification": "Configuration supports immediate and buffered edits and rollback on disconnect. A buffered session queues most commands unchecked and reports their errors when commit runs them. [userConfig.java][free-userconfig-java-l285]", "source": "free-userconfig-java-l283-l290-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }
         },
         {
