@@ -445,9 +445,22 @@ never starts.
 **`Remove()` returns the socket descriptor atomically.** The discovery reader
 and the event consumer would otherwise both close it.
 
-**PADI is rate limited per client MAC address.**
+**PADI is rate limited per subscriber line with bounded memory and per-MAC dedup.**
+On shared interfaces carrying Broadband Forum TR-101 Agent-Circuit-Id or
+Agent-Remote-Id sub-tags (`TagVendorSpecific`, enterprise `3561`) or RFC 2516
+Relay-Session-Id (`0x0110`), `PADILimiter` tracks each subscriber line's
+per-second PADI budget separately so one flooding line (even with randomized
+source MACs) throttles only itself while other customers still receive PADO and
+complete PADR. Each VLAN subinterface runs its own `InterfaceServer` with an
+independent limiter, and stateless PADI->PADO+AC-Cookie throttling stays
+separate from stateful PADR admission (`VerifyCookie` and `max-sessions-per-mac`).
+On flat untagged L2 without TR-101, Relay-Session-Id, or switch port MAC limits,
+random spoofed MACs are wire-indistinguishable from new customers and share the
+untagged fallback bucket. Recent MACs sit in a fixed FIFO ring and active line
+buckets stay capped in a per-second swept map with an overflow bucket, keeping
+limiter memory strictly bounded under randomized floods.
 
-<!-- source: internal/component/l2tp/pppoe/ratelimit.go -- PADILimiter, Check -->
+<!-- source: internal/component/l2tp/pppoe/ratelimit.go -- PADILimiter, Check, CheckPacket -->
 
 **A PPPoE session reads its RADIUS rate profile from the shared session
 metadata store, not from a PPPoE-specific path.** The RADIUS auth handler stores

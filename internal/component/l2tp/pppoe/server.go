@@ -155,7 +155,7 @@ func (s *InterfaceServer) handlePADI(pkt *Packet) {
 		return
 	}
 
-	if s.limiter != nil && !s.limiter.Check(pkt.SrcMAC) {
+	if s.limiter != nil && !s.limiter.CheckPacket(pkt) {
 		// No log line here on purpose: the limiter's whole job is to survive
 		// a PADI flood, and a Debug line per dropped packet would turn that
 		// flood into a logging problem. The counter carries the visibility.
