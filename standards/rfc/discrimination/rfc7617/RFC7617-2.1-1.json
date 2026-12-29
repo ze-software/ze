@@ -5,10 +5,10 @@
     "unit": "internal/component/telemetry/exporter/rfc7617_basic_auth_test.go::TestRFC7617BasicUserIDUsernameCasePreserved",
     "unit-sha": "e684b0fa3dbe8bb0",
     "claim-sha": "1660434150ace9b5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/telemetry/exporter/server.go::basicAuthAccepted",
     "producer-sha": "2c08fc21639e075f",
-    "break": "body of basicAuthAccepted replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 463: \"subtle.ConstantTimeCompare([]byte(username), []byte(auth.Username)) == 1\" -\u003e \"subtle.ConstantTimeCompare([]byte(username), []byte(auth.Username)) == 1 \u0026\u0026 strings.IndexFunc(username, func(c rune) bool { return c \u003e 127 }) \u003c 0\""
   },
   {
     "rid": "RFC7617-2.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/telemetry/exporter/rfc7617_basic_auth_test.go::TestRFC7617BasicUserIDUsernameCasePreserved",
     "unit-sha": "e684b0fa3dbe8bb0",
     "claim-sha": "8217bd35cdd0ebfc",
-    "route": "revert",
-    "producer": "internal/component/telemetry/exporter/server.go::basicAuthMiddleware",
-    "producer-sha": "1db517abf9eaec66",
-    "break": "body of basicAuthMiddleware replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/telemetry/exporter/server.go::basicAuthAccepted",
+    "producer-sha": "2c08fc21639e075f",
+    "break": "line 463: \"subtle.ConstantTimeCompare([]byte(username), []byte(auth.Username)) == 1\" -\u003e \"subtle.ConstantTimeCompare([]byte(strings.ToLower(username)), []byte(strings.ToLower(auth.Username))) == 1\""
   }
 ]

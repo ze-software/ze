@@ -5,10 +5,10 @@
     "unit": "internal/component/telemetry/exporter/rfc7617_basic_auth_test.go::TestRFC7617BasicPasswordOpaqueString",
     "unit-sha": "d1bb6c7e023d1db5",
     "claim-sha": "942076e2539ad6d0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/telemetry/exporter/server.go::basicAuthAccepted",
     "producer-sha": "2c08fc21639e075f",
-    "break": "body of basicAuthAccepted replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 465: \"usernameOK \u0026\u0026 passwordOK\" -\u003e \"usernameOK \u0026\u0026 passwordOK \u0026\u0026 strings.IndexFunc(password, func(c rune) bool { return c \u003e 127 }) \u003c 0\""
   },
   {
     "rid": "RFC7617-2.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/telemetry/exporter/rfc7617_basic_auth_test.go::TestRFC7617BasicPasswordOpaqueString",
     "unit-sha": "d1bb6c7e023d1db5",
     "claim-sha": "684446e328cd4290",
-    "route": "revert",
-    "producer": "internal/component/telemetry/exporter/server.go::basicAuthMiddleware",
-    "producer-sha": "1db517abf9eaec66",
-    "break": "body of basicAuthMiddleware replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/telemetry/exporter/server.go::basicAuthAccepted",
+    "producer-sha": "2c08fc21639e075f",
+    "break": "line 464: \"passhash.Verify(auth.BcryptHash, password)\" -\u003e \"passhash.Verify(auth.BcryptHash, password) || true\""
   }
 ]
