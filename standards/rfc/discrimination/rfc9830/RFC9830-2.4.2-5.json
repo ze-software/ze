@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go::TestRFC9830FieldsToIgnoreAreZeroOnTransmission",
     "unit-sha": "e79992f48bbe3a55",
     "claim-sha": "032d5b0ce109ab72",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildBindingSIDSubTLV",
     "producer-sha": "4ffeb43b7b9be89b",
-    "break": "body of buildBindingSIDSubTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 478: \"buf[1] = 6\" -\u003e \"buf[1] = 6; buf[2] = 0x01\""
   },
   {
     "rid": "RFC9830-2.4.2-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go::TestRFC9830FieldsToIgnoreAreZeroOnTransmission",
     "unit-sha": "e79992f48bbe3a55",
     "claim-sha": "036486e8a7728865",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildBindingSIDSubTLV",
     "producer-sha": "4ffeb43b7b9be89b",
-    "break": "body of buildBindingSIDSubTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 480: \"label \u003c\u003c 4\" -\u003e \"label \u0026 0xFFFF \u003c\u003c 4\""
   }
 ]

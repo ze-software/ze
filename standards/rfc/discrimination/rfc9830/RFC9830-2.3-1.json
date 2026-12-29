@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt",
     "unit-sha": "d0f37cadadd606de",
     "claim-sha": "15cf6d3a8a35ef91",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"data[off] == 6 \u0026\u0026 !policy\" -\u003e \"data[off] == 6\""
   },
   {
     "rid": "RFC9830-2.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt",
     "unit-sha": "d0f37cadadd606de",
     "claim-sha": "ad0a8860f0cbfaa2",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if policy \u0026\u0026 (data[off] == 6 || data[off] == 4) { return 0, false }; if data[off] == 6 \u0026\u0026 !policy {\""
   }
 ]

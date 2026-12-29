@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt",
     "unit-sha": "d0f37cadadd606de",
     "claim-sha": "aea16d922a2cbc3c",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if policy \u0026\u0026 (data[off] == 1 || data[off] == 8 || data[off] == 9) { return 0, false }; if data[off] == 6 \u0026\u0026 !policy {\""
   },
   {
     "rid": "RFC9830-2.3-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt",
     "unit-sha": "d0f37cadadd606de",
     "claim-sha": "9cd9bb98975d4cfd",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if policy \u0026\u0026 (data[off] == 1 || data[off] == 8 || data[off] == 9) { return 0, false }; if data[off] == 6 \u0026\u0026 !policy {\""
   },
   {
     "rid": "RFC9830-2.3-3",
@@ -27,10 +27,10 @@
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved",
     "unit-sha": "3ff984d7e19a03c4",
     "claim-sha": "4cf0ee5de7b3a2df",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::Preference",
     "producer-sha": "9c4ab4344f4c22ff",
-    "break": "body of Preference replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 157: \"if stlvs[i].Type == SubTLVPreference\" -\u003e \"if stlvs[i].Type == 1 { return 0, false }; if stlvs[i].Type == SubTLVPreference\""
   },
   {
     "rid": "RFC9830-2.3-3",
@@ -38,9 +38,9 @@
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved",
     "unit-sha": "3ff984d7e19a03c4",
     "claim-sha": "203ece3c7326403d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::Preference",
     "producer-sha": "9c4ab4344f4c22ff",
-    "break": "body of Preference replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 159: \"binary.BigEndian.Uint32(stlvs[i].Value[2:preferenceValueLen])\" -\u003e \"900\""
   }
 ]

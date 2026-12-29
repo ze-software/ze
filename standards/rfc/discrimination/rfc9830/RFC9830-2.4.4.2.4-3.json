@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go::TestRFC9830FieldsToIgnoreAreZeroOnTransmission",
     "unit-sha": "e79992f48bbe3a55",
     "claim-sha": "40d852057ad61817",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap",
-    "producer-sha": "d328a8686606ab9a",
-    "break": "body of buildTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentTypeB",
+    "producer-sha": "62f0b663e5ea5731",
+    "break": "line 618: \"seg.endpointBehavior)\" -\u003e \"0)\""
   },
   {
     "rid": "RFC9830-2.4.4.2.4-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_transmit_zero_test.go::TestRFC9830FieldsToIgnoreAreZeroOnTransmission",
     "unit-sha": "e79992f48bbe3a55",
     "claim-sha": "d87261f8b8c63e34",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap",
-    "producer-sha": "d328a8686606ab9a",
-    "break": "body of buildTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentTypeB",
+    "producer-sha": "62f0b663e5ea5731",
+    "break": "line 621: \"buf[24] = seg.sidStructure[0]\" -\u003e \"buf[24] = seg.sidStructure[0]; buf[22] = 0x01\""
   },
   {
     "rid": "RFC9830-2.4.4.2.4-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9830ReservedFieldsIgnoredOnReceipt",
     "unit-sha": "6fdd6eaec27e0a70",
     "claim-sha": "a3816ca106e37831",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if v := data[off+headerLen:]; policy \u0026\u0026 data[off] == 128 \u0026\u0026 v[9] == 13 \u0026\u0026 v[31]|v[32] != 0 { return 0, false }; if data[off] == 6 \u0026\u0026 !policy {\""
   },
   {
     "rid": "RFC9830-2.4.4.2.4-3",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9830ReservedFieldsIgnoredOnReceipt",
     "unit-sha": "6fdd6eaec27e0a70",
     "claim-sha": "c18330bd0b5a6ba3",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if v := data[off+headerLen:]; policy \u0026\u0026 data[off] == 128 \u0026\u0026 v[9] == 13 \u0026\u0026 v[31]|v[32] != 0 { return 0, false }; if data[off] == 6 \u0026\u0026 !policy {\""
   },
   {
     "rid": "RFC9830-2.4.4.2.4-3",
@@ -49,10 +49,10 @@
     "unit": "internal/core/bgp/attribute/rfc9830_test.go::TestRFC9830ReceivedFieldsAreIgnoredNotRead",
     "unit-sha": "beac6722ff53de86",
     "claim-sha": "51b2d9f62cdc1e47",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::Preference",
     "producer-sha": "9c4ab4344f4c22ff",
-    "break": "body of Preference replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 157: \"if stlvs[i].Type == SubTLVPreference\" -\u003e \"if v := stlvs[i].Value; stlvs[i].Type == 128 \u0026\u0026 v[1] == 13 \u0026\u0026 v[23]|v[24] != 0 { return 0, false }; if stlvs[i].Type == SubTLVPreference\""
   },
   {
     "rid": "RFC9830-2.4.4.2.4-3",
@@ -60,9 +60,9 @@
     "unit": "internal/core/bgp/attribute/rfc9830_test.go::TestRFC9830ReceivedFieldsAreIgnoredNotRead",
     "unit-sha": "beac6722ff53de86",
     "claim-sha": "f2a0fe487735bb62",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::Preference",
     "producer-sha": "9c4ab4344f4c22ff",
-    "break": "body of Preference replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 159: \"binary.BigEndian.Uint32(stlvs[i].Value[2:preferenceValueLen])\" -\u003e \"4242\""
   }
 ]

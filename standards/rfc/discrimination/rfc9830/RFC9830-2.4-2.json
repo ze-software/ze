@@ -5,9 +5,9 @@
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012DuplicateSingleInstanceSubTLVs",
     "unit-sha": "15f31c607d87d882",
     "claim-sha": "033c2fd49145eb53",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/tunnel_encap.go::Preference",
-    "producer-sha": "9c4ab4344f4c22ff",
-    "break": "body of Preference replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::ParseTunnelEncap",
+    "producer-sha": "83a97e8d9f578b91",
+    "break": "line 53: \"te.TLVs = append(\" -\u003e \"if length \u003e 8 \u0026\u0026 value[0] == 12 \u0026\u0026 value[8] == 12 { return nil, fmt.Errorf(\\\"tunnel-encap: duplicate Preference\\\") }; te.TLVs = append(\""
   }
 ]

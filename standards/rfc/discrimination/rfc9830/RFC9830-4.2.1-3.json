@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9830_nlri_receive_test.go::TestRFC9830NLRILengthReceiveVerdicts",
     "unit-sha": "f4cf52e8db297093",
     "claim-sha": "d3d25c897f3144eb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/srpolicy/split.go::judgeSRPolicySection",
     "producer-sha": "9822111b9c5ae63e",
-    "break": "body of judgeSRPolicySection replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 134: \"int(section[lengthAt]) != nlriBits\" -\u003e \"int(section[lengthAt]) != nlriBits+8\""
   },
   {
     "rid": "RFC9830-4.2.1-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc9830_nlri_receive_test.go::TestRFC9830NLRILengthReceiveVerdicts",
     "unit-sha": "f4cf52e8db297093",
     "claim-sha": "9f235bf1c060fb3e",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/srpolicy/split.go::judgeSRPolicySection",
-    "producer-sha": "9822111b9c5ae63e",
-    "break": "body of judgeSRPolicySection replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/register.go::init",
+    "producer-sha": "681df2fdab7d0625",
+    "break": "line 42: \"nlrisyntax.Register(one.fam, srPolicySyntaxRule(one.nlriBits))\" -\u003e \"func() error { _ = nlrisyntax.WellFormed; return nil }()\""
   }
 ]
