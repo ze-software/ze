@@ -1,0 +1,71 @@
+# Test: discard saved all removes a saved draft that cannot be read
+# QUESTION: one line of the saved draft is damaged. What does the editor tell the
+#           operator to type, what does it say before it removes the draft, and
+#           what is left afterwards?
+# VALIDATES: save and discard all are refused and name discard saved all. That
+#            command asks: it gives the number of the line, the users that the
+#            draft names and the earlier commit, and removes nothing. After
+#            discard force saved all the draft is gone, the change that was not
+#            saved is still pending, and save works. A draft that can be read is
+#            then refused (AC-20, AC-44)
+# PREVENTS: an operator who has to stop the daemon to get out, a damaged line on
+#           the screen, and unsaved changes that go with the draft
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+EOF_CONF
+
+tmpfs=test.conf.draft:terminator=EOF_DRAFT
+# ze-draft
+# ze-publishing marie@ssh%2026-01-01T00:00:00Z none unknown
+#alice @ssh %2026-01-01T00:00:00Z set bgp router-id 9.9.9.9
+set bgp no-such-setting private-draft-secret
+EOF_DRAFT
+
+option=file:path=test.conf
+option=timeout:value=20s
+
+session=thomas:user=thomas,origin=ssh,start=2026-01-02T00:00:00Z
+input=type:text=set bgp session asn local 65001
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.change.thomas:contains=65001
+
+input=type:text=save
+input=enter
+expect=error:contains=line 4
+expect=error:contains=fix: discard saved all
+
+input=type:text=discard all
+input=enter
+expect=error:contains=fix: discard saved all
+
+input=type:text=discard saved all
+input=enter
+expect=error:contains=line 4 of it cannot be read
+expect=error:contains=It names alice, marie
+expect=error:contains=An earlier commit may already have been applied
+expect=error:contains=fix: discard force saved all
+expect=viewport:not-contains=private-draft-secret
+expect=key:path=file/active/test.conf.draft:contains=no-such-setting
+
+input=type:text=discard force saved all
+input=enter
+expect=error:none
+expect=status:contains=Saved draft removed
+expect=key:path=file/active/test.conf.draft:absent
+expect=key:path=file/active/test.conf.change.thomas:contains=65001
+
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=65001
+expect=key:path=file/active/test.conf.draft:not-contains=9.9.9.9
+
+input=type:text=discard force saved all
+input=enter
+expect=error:contains=the saved draft can be read, so it was not removed
+expect=key:path=file/active/test.conf.draft:contains=65001

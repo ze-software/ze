@@ -71,6 +71,8 @@ var editorCommands = []editorCommand{
 		{"discard all", "Drop every pending change"},
 		{"discard <path>", "Drop the pending changes under path"},
 		{"discard session <session-id>", "Drop another session's pending changes, named as show sessions lists it"},
+		{"discard saved all", "Remove the saved draft of every user, when it cannot be read"},
+		{"discard force <words>", "Confirm a discard that Ze stopped, with the words after discard"},
 	}},
 	{name: cmdTop, help: "Return to root context, or run one command there", forms: []editorHelpForm{
 		{"top", "Return to root context"},

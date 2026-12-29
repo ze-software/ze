@@ -8,7 +8,7 @@ package cli
 import "github.com/ze-software/ze/internal/core/textbuf"
 
 // SessionCommands names the commands that a message of an editor tells its user
-// to type. Every field but DiscardPath MUST be set.
+// to type. Every field but DiscardPath and Check MUST be set.
 type SessionCommands struct {
 	// CommitForce commits the session over an unfinished commit.
 	CommitForce string
@@ -19,6 +19,9 @@ type SessionCommands struct {
 	DiscardPath string
 	// Save saves the session.
 	Save string
+	// Check looks for what is wrong with the store. Empty stands for the command
+	// of the configuration editor.
+	Check string
 }
 
 // SetSessionCommands replaces the commands of the configuration editor in the
@@ -29,14 +32,20 @@ func (e *Editor) SetSessionCommands(commands SessionCommands) {
 }
 
 func (e *Editor) sessionCommands() SessionCommands {
+	const check = "run show doctor"
 	if e.commands != nil {
-		return *e.commands
+		commands := *e.commands
+		if commands.Check == "" {
+			commands.Check = check
+		}
+		return commands
 	}
 	return SessionCommands{
 		CommitForce: commitNowForce,
 		DiscardAll:  cmdDiscard + " " + cmdAll,
 		DiscardPath: cmdDiscard,
 		Save:        cmdSave,
+		Check:       check,
 	}
 }
 

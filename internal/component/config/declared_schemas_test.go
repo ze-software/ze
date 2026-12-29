@@ -598,6 +598,33 @@ func TestDeclaredSchemasDoesNotNameAStartedPluginThatDeclaredNoModule(t *testing
 	assert.NotContains(t, refusal.Error(), `external plugin "observer"`)
 }
 
+// TestPluginsNotHeld asks which declared plugins can explain a refused name, in a
+// process that asked no plugin and in a daemon.
+//
+// VALIDATES: with no daemon every declared plugin is named, and the module set is
+// still open afterwards. In a daemon the plugin that declared no module is not
+// named, and one that gave no declaration is.
+// PREVENTS: a good text called damaged because its plugin did not answer.
+func TestPluginsNotHeld(t *testing.T) {
+	sources := []ConfigSource{
+		{Text: configDeclaring("observer", "./observer", "")},
+		{Text: configDeclaring("silent", "./silent", "")},
+	}
+	t.Run("no daemon", func(t *testing.T) {
+		offlineProcess(t)
+		assert.Equal(t, []string{"observer", "silent"}, PluginsNotHeld(sources...))
+		assert.False(t, yang.ModuleSetFixed())
+		assert.Empty(t, PluginsNotHeld())
+	})
+	t.Run("daemon", func(t *testing.T) {
+		startedDaemon(t,
+			StartedPlugin{Declaration: declarationOf(t, "observer", "./observer"), Schema: SchemaNone},
+			StartedPlugin{Declaration: declarationOf(t, "silent", "./silent"), Schema: SchemaUnread},
+		)
+		assert.Equal(t, []string{"silent"}, PluginsNotHeld(sources...))
+	})
+}
+
 // TestDeclaredSchemasNamesThePluginsThatCouldExplain: the record narrows the
 // list to the plugins a restart could bring a schema from. Method: one daemon
 // that started three plugins, one for each outcome, and a config that

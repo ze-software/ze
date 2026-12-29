@@ -331,6 +331,65 @@ func MayHoldOverriddenChange(content []byte) bool {
 	return bytes.Contains(content, []byte(draftLinePrefix+draftOverriddenWord))
 }
 
+// DescribeUnreadDraft answers what can still be told of content, a saved draft
+// that ParseDraft refuses. users are the accounts of the sessions that a line
+// names, sorted and each once. A line whose start is damaged names nobody, so
+// accounts can be missing. mayHoldNote is false only when the record can be read
+// and holds no note of an unfinished commit.
+//
+// A name is as the text has it. The caller MUST check its characters before it
+// shows one.
+func DescribeUnreadDraft(content []byte, schema *Schema) (users []string, mayHoldNote bool) {
+	text := string(content)
+	for line := range strings.SplitSeq(text, "\n") {
+		for _, session := range unreadLineSessions(line) {
+			if checkSessionKey(session) != nil {
+				continue
+			}
+			user, _, _ := strings.Cut(session, "@")
+			users = append(users, user)
+		}
+	}
+	slices.Sort(users)
+	users = slices.Compact(users)
+	record, err := parseDraftRecord(text, schema)
+	if err != nil {
+		return users, true
+	}
+	return users, len(record.Publishing) != 0
+}
+
+// unreadLineSessions answers what stands where line names a session. The rest
+// of the line is not looked at, so it can be damaged.
+func unreadLineSessions(line string) []string {
+	text, recorded := strings.CutPrefix(line, draftLinePrefix)
+	if !recorded {
+		return []string{metaSession(line)}
+	}
+	word, rest, _ := strings.Cut(text, " ")
+	first, change, _ := strings.Cut(rest, " ")
+	switch word {
+	case draftHeldWord:
+		return []string{metaSession(rest)}
+	case draftOverriddenWord:
+		return []string{first, metaSession(change)}
+	case draftPublishingWord, draftJoinedWord:
+		return []string{first}
+	}
+	return nil
+}
+
+// metaSession answers the session in the metadata that line opens with. The
+// answer is no session (checkSessionKey) when there is none.
+func metaSession(line string) string {
+	entry, _, err := extractMeta(line)
+	// refuse-by-default: guards DescribeUnreadDraft -- an empty id is no session, so the line names nobody, and its callers say that users can be missing
+	if err != nil {
+		return ""
+	}
+	return entry.SessionKey()
+}
+
 // timelessLine is the line of op without the start time of its session. It
 // still names the account and where that account connected from.
 func timelessLine(op *StructuralOp) string {

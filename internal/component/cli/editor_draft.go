@@ -1617,7 +1617,12 @@ func (e *Editor) checkDraftChanged() (changed bool, notification string) {
 		}
 		// The last saved change was discarded or committed.
 		e.sawDraft(false, time.Time{})
-		return e.showChangedDraft(true, "")
+		unreadable := IsUnreadableDraft(e.draftProblem)
+		changed, notification = e.showChangedDraft(true, "")
+		if unreadable && e.draftProblem == nil {
+			return changed, draftRemovedNotice
+		}
+		return changed, notification
 	}
 	if err != nil || meta.ModTime.IsZero() {
 		return false, ""
@@ -1640,6 +1645,10 @@ func (e *Editor) checkDraftChanged() (changed bool, notification string) {
 	// configuration alone. What they saved is on the screen again, and is no news.
 	return changed, ""
 }
+
+// draftRemovedNotice is for a session that is open while another one removes a
+// draft that nobody could read. Its saved settings are gone too.
+const draftRemovedNotice = "The saved draft could not be read, and another session removed it. Settings that you had saved are gone: set them again"
 
 // showChangedDraft shows what is saved now beside what this account has not
 // saved, and answers the notice for the operator. removed says that no draft is

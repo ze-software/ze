@@ -175,7 +175,8 @@ candidate intact. See [Web interface](web-interface.md#collections-and-configura
 | `rollback <N>` | Restore revision N |
 | `show sessions` | List the editing sessions that hold pending changes, with their session ids |
 | `discard session <session-id>` | Drop the pending changes of another editing session, named by its id as `show sessions` lists it |
-| `discard force <path>`, `discard force all`, `discard force session <session-id>` | Confirm a discard that Ze stopped because it takes a change from somebody else |
+| `discard saved all` | Remove the saved draft of every user, when it cannot be read. Ze asks first |
+| `discard force <path>`, `discard force all`, `discard force session <session-id>`, `discard force saved all` | Confirm a discard that Ze stopped because it takes a change from somebody else |
 | `resume session all` | Take over the pending changes of every earlier session of your account |
 | `resume session <session-id>` | Take over the pending changes of one earlier session of your account, named by its id as `show sessions` lists it |
 | `top` | Navigate to config root |
@@ -891,6 +892,36 @@ below. Without an active session, comparison also uses that tree view.
 A saved draft that cannot be read is refused with the command that clears it, as
 `save` refuses it. Its text is never printed, because it can hold the secrets of
 every user who saved. When one line is damaged, the refusal gives its number only.
+
+The saved draft holds what every user saved and nobody committed yet. While it cannot
+be read, every `save`, `commit`, `resume` and `discard` is refused with the fix
+`discard saved all`. The daemon keeps running, so you do not stop it:
+
+1. Type `discard saved all`. Nothing is removed yet. Ze gives the number of the
+   damaged line, and the users that the draft still names. Others can be missing,
+   because a line whose start is damaged names nobody. Tell these users. When Ze
+   names an external plugin here, the draft can be a good one: start Ze with that
+   plugin working, and look again before you go on.
+2. Ze can also say that an earlier commit may already have been applied. It then
+   cannot rule out that a commit stopped halfway, and will not ask about it again.
+   Compare the configuration in use with what that commit should have changed.
+3. Type `discard force saved all`. The saved draft is removed, for every user.
+
+Saved settings are then gone: set them again. Changes that were not saved stay
+pending, for every user. So do saved renames, copies and deletes of whole entries,
+because Ze keeps those with the pending changes until they are committed. When the
+entry of such a rename was only in the draft, a commit refuses the rename, and
+`discard <path>` drops it. A user who has the editor open is told that their saved
+settings are gone. The audit log records who removed the draft, and the users that it named.
+
+If your own pending changes cannot be read either, the draft is removed all the
+same, and a warning names `discard all`, which drops them. `discard saved all` is
+refused while the draft can be read, and when there is none.
+<!-- source: internal/component/cli/editor_discard_draft.go -- discardSaved, askSavedDiscard, showClearedDraft, TakeClearedDraft -->
+<!-- source: internal/component/config/draft_record.go -- DescribeUnreadDraft -->
+<!-- source: internal/component/cli/model_commands_commit.go -- discardSavedDraft -->
+<!-- test: internal/component/cli/editor_discard_draft_test.go TestDraftUnreadable, TestDraftUnreadableWithChangeFile, TestDiscardForms -->
+
 A damaged file of your own pending changes is refused in the same way.
 `discard all` clears it: the unsaved changes of every login of your account are
 lost, and so are the changes that this login saved. What your other logins saved

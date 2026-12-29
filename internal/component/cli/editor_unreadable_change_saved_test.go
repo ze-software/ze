@@ -303,7 +303,7 @@ func TestUnreadableChangeFileAndDraft(t *testing.T) {
 		c, file, draft := damage(t)
 		err := c.later.DiscardSessionPath(nil)
 		require.ErrorIs(t, err, errDraftUnreadable)
-		assert.Contains(t, err.Error(), "ze data rm ")
+		savedDraftRefused(t, c.later, err, 0)
 		assert.Equal(t, file, c.changeFile(t))
 		assert.Equal(t, draft, c.draft(t))
 

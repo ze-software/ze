@@ -1,0 +1,60 @@
+# Test: a colleague's saved edit survives your deletion of the interface until you answer
+# QUESTION: marie saves a setting in an interface, and thomas deletes that
+#           interface. Does his commit name her, and does the discard of his
+#           deletion bring back the interface with her setting? A unit test drives
+#           one editor; this needs two people who type.
+# VALIDATES: the save of the deletion keeps marie's setting in the draft; the
+#            commit names her and lists it; `discard interface dummy target`
+#            brings the committed content and her setting back (AC-34)
+# PREVENTS: a colleague's saved work that disappears with a deletion, and a
+#           discard that brings back only half of the entry
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+option=reload:mode=success
+
+session=marie:user=marie,origin=ssh
+input=type:text=set interface dummy target mtu 1500
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1500
+
+session=thomas:user=thomas,origin=ssh
+input=type:text=delete interface dummy target
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1500
+expect=key:path=file/active/test.conf.draft:not-contains=set interface dummy target description
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=commit blocked: 1 conflict(s)
+expect=viewport:contains=marie has pending changes in interface dummy target, which you delete
+expect=viewport:contains=+ interface dummy target mtu 1500
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1400
+
+input=type:text=discard interface dummy target
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target description original
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1500
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1400

@@ -62,10 +62,10 @@ func DiscardNoticePath(configPath, user string) string {
 // change it overrode is still with one of owners, the colleagues it names. No
 // commit of theirs publishes it: the draft lists it until they were told
 // (finishOverridden).
-func overriddenNotDiscarded(owners []string, err error) *opererr.Error {
+func (e *Editor) overriddenNotDiscarded(owners []string, err error) *opererr.Error {
 	var problem textbuf.Buffer
 	problem.Str("commit applied, but a change it overrode was not discarded yet, of ").Join(owners, ", ")
-	return opererr.Wrap(err, problem.String(), ownerFinishes, "run show doctor")
+	return opererr.Wrap(err, problem.String(), ownerFinishes, e.sessionCommands().Check)
 }
 
 // ownerFinishes is why an owner that still has a taken change loses nothing by

@@ -24,7 +24,7 @@ import (
 const (
 	unreadWebSecret = "synthetic-secret-c04e"
 	unreadWebLine   = `set system authentication user carol plaintext-password "` + unreadWebSecret + "\n"
-	unreadWebClear  = "ze data rm file/active/test.conf.draft"
+	unreadWebClear  = "discard saved all"
 )
 
 // lockCountingStore counts the locks taken. Every resume takes one, and reading
@@ -83,7 +83,8 @@ func TestUnreadableDraftBannerShowsNoText(t *testing.T) {
 	notices.push()
 	events := drainEvents(alice)
 	require.Len(t, events, 1)
-	assert.Contains(t, events[0], unreadWebClear)
+	assert.Contains(t, events[0], "fix: "+unreadWebClear)
+	assert.Contains(t, events[0], cli.DraftPath(mgr.configPath)+" cannot be read")
 	assert.Contains(t, events[0], "line ")
 	assert.NotContains(t, events[0], unreadWebSecret)
 

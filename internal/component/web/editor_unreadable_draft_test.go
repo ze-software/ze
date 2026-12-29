@@ -92,7 +92,7 @@ func TestWindowNoticesNameReplacedValue(t *testing.T) {
 // PREVENTS: an error page in place of every page of the editor, an edit that is
 // lost, and a write to the store at each request while nothing changes.
 func TestEditorOverUnreadableDraft(t *testing.T) {
-	const command = "ze data rm file/active/test.conf.draft"
+	const command = "fix: discard saved all"
 	mgr := newTestEditorManager(t)
 	draftPath, changePath := cli.DraftPath(mgr.configPath), cli.ChangePath(mgr.configPath, "alice")
 	require.NoError(t, mgr.SetValue("alice", []string{"bgp"}, "router-id", "192.0.2.77"))
@@ -141,9 +141,12 @@ func TestEditorOverUnreadableDraft(t *testing.T) {
 	assert.Contains(t, us.editor.WorkingContent(), "typed-before")
 	assert.Contains(t, us.editor.WorkingContent(), typedOver)
 
-	require.ErrorContains(t, mgr.SaveDraft("alice"), command)
+	saveErr := mgr.SaveDraft("alice")
+	require.ErrorContains(t, saveErr, command)
+	require.ErrorContains(t, saveErr, draftPath+" cannot be read")
 	_, err = mgr.CommitNow("alice")
 	require.ErrorContains(t, err, command)
+	require.ErrorContains(t, err, draftPath+" cannot be read")
 	committed, err := mgr.committedConfig()
 	require.NoError(t, err)
 	assert.Equal(t, validWebConfig, string(committed))

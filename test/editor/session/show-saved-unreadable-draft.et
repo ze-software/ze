@@ -31,18 +31,21 @@ input=type:text=show saved
 input=enter
 expect=error:contains=cannot be read
 expect=error:contains=line 4
-expect=error:contains=ze data rm file/active/test.conf.draft
+expect=error:contains=test.conf.draft cannot be read
+expect=error:contains=fix: discard saved all
 expect=viewport:not-contains=saved-md5-key
 expect=viewport:not-contains=ze-draft
 
 input=type:text=show saved | compare
 input=enter
-expect=error:contains=ze data rm file/active/test.conf.draft
+expect=error:contains=test.conf.draft cannot be read
+expect=error:contains=fix: discard saved all
 expect=viewport:not-contains=saved-md5-key
 
 input=type:text=show | compare saved
 input=enter
-expect=error:contains=ze data rm file/active/test.conf.draft
+expect=error:contains=test.conf.draft cannot be read
+expect=error:contains=fix: discard saved all
 expect=viewport:not-contains=saved-md5-key
 
 input=type:text=edit bgp
@@ -51,6 +54,7 @@ expect=error:none
 
 input=type:text=show saved
 input=enter
-expect=error:contains=ze data rm file/active/test.conf.draft
+expect=error:contains=test.conf.draft cannot be read
+expect=error:contains=fix: discard saved all
 expect=viewport:not-contains=saved-md5-key
 expect=viewport:not-contains=empty configuration

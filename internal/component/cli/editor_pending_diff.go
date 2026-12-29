@@ -22,33 +22,33 @@ func (e *Editor) PendingReview(path []string) (string, error) {
 		return "", errNoSessionSet
 	}
 	if e.store == nil {
-		return "", pendingReviewFailure(storage.ErrNoStore)
+		return "", e.pendingReviewFailure(storage.ErrNoStore)
 	}
 	guard, err := e.store.AcquireLock(e.originalPath)
 	if err != nil {
-		return "", pendingReviewFailure(err)
+		return "", e.pendingReviewFailure(err)
 	}
 	changes, readErr := e.pendingReviewChanges(guard, path)
 	releaseErr := guard.Release()
 	if err := errors.Join(readErr, releaseErr); err != nil {
-		return "", pendingReviewFailure(err)
+		return "", e.pendingReviewFailure(err)
 	}
 	return RenderPendingChanges(e.schema, changes)
 }
 
 // pendingReviewFailure explains a review that could not read the committed
-// configuration or the session's files, a storage problem `show doctor`
-// checks. A failure that already carries its own advice (pendingRecordFailure)
-// keeps it, so an unreadable record never reaches the operator as a storage
-// problem.
-func pendingReviewFailure(err error) error {
+// configuration or the session's files, a storage problem that the Check
+// command of the session finds. A failure that already carries its own advice
+// (pendingRecordFailure) keeps it, so an unreadable record never reaches the
+// operator as a storage problem.
+func (e *Editor) pendingReviewFailure(err error) error {
 	if _, ok := errors.AsType[*opererr.Error](err); ok {
 		return err
 	}
 	return opererr.Wrap(err,
 		"Your pending configuration changes could not be compared with the committed configuration.",
 		"Your edits remain pending; repair the reported configuration or storage problem, then run show | compare again",
-		"run show doctor")
+		e.sessionCommands().Check)
 }
 
 // pendingRecordFailure explains a pending change whose record review cannot

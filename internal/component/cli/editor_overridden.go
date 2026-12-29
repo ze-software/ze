@@ -288,7 +288,7 @@ func (e *Editor) cleanupCommit(guard storage.WriteGuard, overlaps []liveOverlap)
 		if len(overlaps) == 0 {
 			return cleanupErr, nil
 		}
-		return cleanupErr, overriddenNotDiscarded(slices.Sorted(maps.Keys(overlapsByUser(overlaps))), err)
+		return cleanupErr, e.overriddenNotDiscarded(slices.Sorted(maps.Keys(overlapsByUser(overlaps))), err)
 	}
 	lines := saved.record.OverriddenBy(session)
 	if len(lines) == 0 {
@@ -312,7 +312,7 @@ func (e *Editor) cleanupCommit(guard storage.WriteGuard, overlaps []liveOverlap)
 	if len(failures) == 0 {
 		return cleanupErr, nil
 	}
-	return cleanupErr, overriddenNotDiscarded(failed, errors.Join(failures...))
+	return cleanupErr, e.overriddenNotDiscarded(failed, errors.Join(failures...))
 }
 
 // takeFromOwners runs takeFromOwner for each owner of lines. It answers the
@@ -363,7 +363,7 @@ func (e *Editor) finishOverridden(guard storage.WriteGuard, files *resumeFiles) 
 		return false, opererr.Wrap(err,
 			"a forced commit or a confirmed discard took a change of yours, and Ze could not finish removing it, so nothing else was done",
 			"it would come back with your next commit. Your other changes are kept, and your next command tries again",
-			"run show doctor")
+			e.sessionCommands().Check)
 	}
 	return true, nil
 }

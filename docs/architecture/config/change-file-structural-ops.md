@@ -726,7 +726,38 @@ every comparison with the draft: its text is never printed, because its secrets
 cannot be told from the rest. The refusal names the draft
 and, when a line is broken, the number of that line. It holds nothing of the line,
 and neither does the log. It ends with the one command that removes
-the draft from the store of this editor: the daemon's, an artifact or a backup.
+the draft. In an editing session that is `discard saved all`, for a backup too. A
+session in an artifact names the command that deletes the key, and an editor
+without a session `ze data rm`, because neither takes `discard saved all`.
+
+`discard saved all` acts only on a draft that cannot be read, and asks first. The
+question gives the number of the damaged line and the accounts that the draft still
+names (`DescribeUnreadDraft`). An account is taken from the start of each line
+alone, so one whose lines all lost their start is missing, and the question says
+that this can be. A name that no account can have is left out. The question also
+says that an earlier commit can be forgotten, unless the record can be read and
+holds no publishing note. The refusal in an artifact says the same, because its
+command does not ask.
+
+When the line can be a good setting of an external plugin whose schema Ze does not
+hold (`pluginsBehind`), the refusal and the question name the plugin and say to start
+Ze with it working first.
+
+`discard force saved all` checks the draft again under the lock and removes it. It
+finishes no earlier commit and reads no change file before that, because both can
+depend on what is damaged. The removal is its only write, so a stop leaves the whole
+draft or none. Afterwards the view is computed from the committed configuration and
+the change file. When that file cannot be read, the removal still counts, and a
+warning names `discard all`. Lines about changes that a forced commit or a confirmed
+discard took go with the draft. A change that its owner still had in the change file
+is then pending for that owner again. A store in a file writes the removal when the
+lock goes, so a failure there is a failure of the command. Another session that is
+open is told that its saved settings are gone (`checkDraftChanged`).
+<!-- source: internal/component/cli/editor_discard_draft.go -- discardSaved, askSavedDiscard, showClearedDraft -->
+<!-- source: internal/component/config/draft_record.go -- DescribeUnreadDraft -->
+<!-- test: internal/component/cli/editor_discard_draft_test.go TestDraftUnreadable, TestDraftUnreadableKeepsItsOwnCommand, TestDraftUnreadableWithChangeFile, TestDraftUnreadableRemovalFails, TestDraftUnreadableReleaseFails, TestDraftUnreadableOfUnknownPlugin, TestDraftUnreadableRemovedByAnother -->
+<!-- test: internal/component/config/draft_unread_test.go TestDescribeUnreadDraft -->
+
 The refusal over a change file that does not parse gives the file and the number
 of the line in the same way, with `discard all` as the way out.
 

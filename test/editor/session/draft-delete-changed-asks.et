@@ -1,0 +1,60 @@
+# Test: a commit asks before it deletes an interface that a colleague changed
+# QUESTION: marie commits a change to an interface after thomas opened his
+#           editor, and thomas deletes that interface. Is he asked, does the
+#           refusal leave everything alone, and does force delete it? A unit test
+#           drives one editor; this needs two people who type.
+# VALIDATES: `commit now` names marie and lists what she changed, and the
+#            configuration keeps her value; `commit now force` removes the
+#            interface and leaves the other one (AC-31)
+# PREVENTS: a committed change that disappears with a deletion by somebody who
+#           never saw it
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+option=reload:mode=success
+
+# Thomas opens his editor first, so he works over the first configuration.
+session=thomas:user=thomas,origin=ssh
+
+session=marie:user=marie,origin=ssh
+input=type:text=set interface dummy target mtu 1500
+input=enter
+expect=error:none
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=1 change(s) applied and reloaded
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1500
+
+session=thomas
+input=type:text=delete interface dummy target
+input=enter
+expect=error:none
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=commit blocked: 1 conflict(s)
+expect=viewport:contains=interface dummy target was changed by marie since you deleted it
+expect=viewport:contains=+ interface dummy target mtu 1500
+expect=viewport:contains=commit now force deletes it anyway
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1500
+
+input=type:text=commit now force
+input=enter
+expect=error:none
+expect=status:contains=applied and reloaded
+expect=key:path=file/active/test.conf:not-contains=interface dummy target
+expect=key:path=file/active/test.conf:contains=set interface dummy sibling mtu 1300
+expect=key:path=file/active/test.conf.change.thomas:absent

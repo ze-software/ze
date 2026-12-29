@@ -78,7 +78,7 @@ func (e *Editor) ResumeSessionChanges(earlier ...string) error {
 	}
 	guard, err := e.store.AcquireLock(e.originalPath)
 	if err != nil {
-		return errResumeLockFailed(strings.Join(earlier, ", "), err)
+		return e.errResumeLockFailed(strings.Join(earlier, ", "), err)
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock
 	pending, err := e.resume(guard, earlier)

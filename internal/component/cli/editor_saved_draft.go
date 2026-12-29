@@ -5,6 +5,7 @@
 // Related: editor_take_out.go -- what a discard and a forced commit take out, and settleDraft
 // Related: editor_session_cleanup.go -- a commit takes out what it published
 // Related: editor_overridden.go -- what a forced commit overrode
+// Related: editor_discard_draft.go -- removes a draft that nobody can read
 // Related: editor_settle.go -- judges the notes of commits that did not finish
 
 package cli
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/configtext"
@@ -69,7 +71,7 @@ func (e *Editor) readSavedDraft(reader savedDraftReader) (savedDraft, error) {
 	}
 	tree, meta, record, err := config.ParseDraft(string(data), config.NewSetParser(e.schema))
 	if err != nil {
-		return savedDraft{}, e.unreadableDraft(fmt.Errorf("%w: %w", errDraftUnreadable, newUnreadText(data, err)))
+		return savedDraft{}, e.unreadableDraft(fmt.Errorf("%w: %w", errDraftUnreadable, e.newUnreadDraft(data, err)))
 	}
 	saved := savedDraft{present: true, tree: tree, meta: meta, record: record}
 	if len(record.Publishing) == 0 {
@@ -108,7 +110,7 @@ func (e *Editor) savedDraftToShow() (tree *config.Tree, present bool, err error)
 		return nil, false, err
 	}
 	return nil, false, opererr.Wrap(err, "the saved draft cannot be shown",
-		"the configuration store did not answer, so nobody can tell what is saved", "run show doctor")
+		"the configuration store did not answer, so nobody can tell what is saved", e.sessionCommands().Check)
 }
 
 // savedContent rebuilds the draft from the committed configuration, both read
@@ -175,7 +177,8 @@ func (e *Editor) writeSavedDraft(guard storage.WriteGuard, draft savedDraft) err
 	return nil
 }
 
-// removeSavedDraft removes the shared draft. The caller MUST have found it idle.
+// removeSavedDraft removes the shared draft. The caller MUST have found it idle,
+// or unreadable with a confirmation of the user.
 func (e *Editor) removeSavedDraft(guard storage.WriteGuard) error {
 	path := DraftPath(e.originalPath)
 	err := guard.Remove(path)
@@ -269,21 +272,34 @@ func (d savedDraft) dropRecordOf(sessionID string) bool {
 // cause MUST wrap errDraftUnreadable.
 func (e *Editor) unreadableDraft(cause error) *opererr.Error {
 	path := DraftPath(e.originalPath)
-	var problem, fix textbuf.Buffer
-	problem.Str("the saved draft ").Str(path).Str(" cannot be read")
-	const why = "it holds what every user saved, so nothing can be saved, committed, resumed or discarded until it is cleared. " +
+	var text textbuf.Buffer
+	problem := text.Str("the saved draft ").Str(path).Str(" cannot be read").String()
+	why := "it holds what every user saved, so nothing can be saved, committed, resumed or discarded until it is cleared. " +
 		"Clearing it drops those saved settings, and leaves the changes that are not saved yet"
-	if e.draftClear != "" {
-		return opererr.Wrap(cause, problem.String(), why, e.draftClear)
+	unread, found := errors.AsType[*unreadText](cause)
+	if found && len(unread.plugins) != 0 {
+		why = text.Reset().Str(why).Str(". ").Str(pluginDoubt(unread.plugins)).String()
 	}
-	fix.Str("ze data rm ").Str(configtext.QuoteCommandWord(zefs.KeyFileActive.Key(filepath.Base(path))))
-	return opererr.Wrap(cause, problem.String(),
-		why+". The command works only while the daemon is stopped, because a running daemon owns the store", fix.String())
+	if e.draftClear != "" {
+		// That command asks nothing, so what the question of `discard saved all`
+		// says of an earlier commit is said here.
+		if found && unread.mayHoldNote {
+			return opererr.Wrap(cause, problem, why+earlierCommitForgotten, e.draftClear)
+		}
+		return opererr.Wrap(cause, problem, why, e.draftClear)
+	}
+	if e.session == nil {
+		// `discard saved all` needs a session (errNoSharedDraftHere).
+		fix := text.Reset().Str("ze data rm ").Str(configtext.QuoteCommandWord(zefs.KeyFileActive.Key(filepath.Base(path)))).String()
+		return opererr.Wrap(cause, problem,
+			why+". The command works only while the daemon is stopped, because a running daemon owns the store", fix)
+	}
+	return opererr.Wrap(cause, problem, why, discardSavedCommand(contract.DiscardRequest{Saved: true}))
 }
 
 // SetDraftClearCommand names the command that removes the saved draft of this
-// editor's configuration, for a store other than the one the daemon serves. A
-// refusal over an unreadable draft prints it as the fix.
+// editor's configuration, for a session whose user cannot type
+// `discard saved all`. A refusal over an unreadable draft prints it as the fix.
 func (e *Editor) SetDraftClearCommand(command string) {
 	e.draftClear = command
 	if refusal, found := errors.AsType[*opererr.Error](e.draftProblem); found {

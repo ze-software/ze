@@ -517,7 +517,7 @@ func (e *Editor) takeDiscarded(guard storage.WriteGuard, files *resumeFiles, lin
 func (e *Editor) discardNotFinished(owners []string, err error) *opererr.Error {
 	var problem textbuf.Buffer
 	problem.Str("discarded, but a change it took was not discarded yet, of ").Str(e.names(owners))
-	return opererr.Wrap(err, problem.String(), ownerFinishes, "run show doctor")
+	return opererr.Wrap(err, problem.String(), ownerFinishes, e.sessionCommands().Check)
 }
 
 // discardQuestion says what the discard would take from others, and how to
@@ -641,28 +641,4 @@ func (e *Editor) loserNames(losses []discardLoss) string {
 	}
 	var both textbuf.Buffer
 	return both.Str("you and ").Str(others).String()
-}
-
-// refuseSavedDiscard answers `discard saved all`. It removes a draft that nobody
-// can read, so any other one refuses. The refusal of a draft that cannot be read
-// names the command that clears it.
-func (e *Editor) refuseSavedDiscard() error {
-	guard, err := e.store.AcquireLock(e.originalPath)
-	if err != nil {
-		return fmt.Errorf("discard lock: %w", err)
-	}
-	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
-
-	saved, err := e.readSavedDraft(guard)
-	if err != nil {
-		return err
-	}
-	problem := "the saved draft can be read, so it was not removed"
-	if !saved.present {
-		problem = "there is no saved draft to remove"
-	}
-	var fix textbuf.Buffer
-	return opererr.New(problem,
-		"discard saved all is only for a draft that cannot be read, because it drops what every user saved",
-		fix.Str(cmdDiscard).Byte(' ').Str(cmdAll).String())
 }

@@ -15,10 +15,33 @@ import (
 // these names, so none of them hides a path.
 const (
 	discardAll     = "all"
-	discardForce   = "force"
-	discardSaved   = "saved"
 	discardSession = "session"
+
+	// DiscardForce stands before the words of the discard that it confirms.
+	DiscardForce = "force"
+	// DiscardSaved stands before discardAll, its only word.
+	DiscardSaved = "saved"
 )
+
+// DiscardKeyword is one keyword after `discard`, with its help.
+type DiscardKeyword struct {
+	Word, Help string
+}
+
+// DiscardKeywords answers every keyword that can be the first word after
+// `discard`, or after `discard force` with forced set.
+func DiscardKeywords(forced bool) []DiscardKeyword {
+	keywords := []DiscardKeyword{
+		{discardAll, "Discard all pending changes"},
+		{discardSession, "Discard another session's pending changes"},
+		{DiscardSaved, "Remove a saved draft that cannot be read"},
+		{DiscardForce, "Confirm a discard that Ze stopped"},
+	}
+	if forced {
+		return keywords[:len(keywords)-1] // Force is typed once.
+	}
+	return keywords
+}
 
 // DiscardRequest is one parsed discard command. The zero value drops everything
 // that the session has pending. At most one of Path, Session and Saved is set.
@@ -33,7 +56,7 @@ type DiscardRequest struct {
 // starts a path.
 var discardKeywords = map[string]func(request DiscardRequest, rest []string) (DiscardRequest, error){
 	discardAll:     parseDiscardAll,
-	discardSaved:   parseDiscardSaved,
+	DiscardSaved:   parseDiscardSaved,
 	discardSession: parseDiscardSession,
 }
 
@@ -50,7 +73,7 @@ func ParseDiscard(args []string) (DiscardRequest, error) {
 			"discard all")
 	}
 	var request DiscardRequest
-	if args[0] == discardForce {
+	if args[0] == DiscardForce {
 		request.Force = true
 		args = args[1:]
 		if len(args) == 0 {
@@ -117,10 +140,10 @@ func (r DiscardRequest) Forced() DiscardRequest {
 func (r DiscardRequest) Words() []string {
 	var words []string
 	if r.Force {
-		words = append(words, discardForce)
+		words = append(words, DiscardForce)
 	}
 	if r.Saved {
-		return append(words, discardSaved, discardAll)
+		return append(words, DiscardSaved, discardAll)
 	}
 	if r.Session != "" {
 		return append(words, discardSession, r.Session)
@@ -134,7 +157,8 @@ func (r DiscardRequest) Words() []string {
 // DiscardQuestion refuses a discard that would take pending changes from
 // somebody else, until the operator confirms it with the forced request. Nothing
 // was discarded. It is an error, so no caller can overlook it: find it with
-// errors.AsType. The editor builds it, and MUST set every field but Cause.
+// errors.AsType. The editor builds it, and MUST set every field but
+// Cause. A question about the saved draft has no Entries either.
 type DiscardQuestion struct {
 	Request DiscardRequest
 	// Problem and Why are the text of the refusal. They are masked.

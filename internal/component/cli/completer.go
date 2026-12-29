@@ -704,22 +704,37 @@ func completePipeFilter(available []Completion, tokens []string, endsWithSpace b
 	return nil
 }
 
-// completeDiscardPath completes paths for the discard command.
-// Offers "all" and "session" alongside YANG path completions.
+// completeDiscardPath completes the discard command: its keywords and the YANG
+// paths. The same words follow `force`, but for `force` itself.
 func (c *completion) completeDiscardPath(tokens, contextPath []string, endsWithSpace bool) []Completion {
-	if len(tokens) == 0 || (len(tokens) == 1 && !endsWithSpace) {
-		prefix := ""
-		if len(tokens) == 1 {
-			prefix = tokens[0]
-		}
-		results := filterCompletions([]Completion{
-			{Text: cmdAll, ShortHelp: "Discard all pending changes", Type: completionKeyword},
-			{Text: cmdSession, ShortHelp: "Discard another session's pending changes", Type: completionKeyword},
-		}, prefix)
-		results = append(results, c.completeSetPath(tokens, contextPath, endsWithSpace)...)
-		return results
+	complete := len(tokens) // The words that are typed to their end.
+	prefix := ""
+	if complete != 0 && !endsWithSpace {
+		complete--
+		prefix = tokens[complete]
 	}
-	return c.completeSetPath(tokens, contextPath, endsWithSpace)
+	forced := complete != 0 && tokens[0] == contract.DiscardForce
+	if forced {
+		tokens = tokens[1:]
+		complete--
+	}
+	if complete == 0 {
+		keywords := contract.DiscardKeywords(forced)
+		words := make([]Completion, 0, len(keywords))
+		for _, keyword := range keywords {
+			words = append(words, Completion{Text: keyword.Word, ShortHelp: keyword.Help, Type: completionKeyword})
+		}
+		return append(filterCompletions(words, prefix), c.completeSetPath(tokens, contextPath, endsWithSpace)...)
+	}
+	if tokens[0] != contract.DiscardSaved {
+		return c.completeSetPath(tokens, contextPath, endsWithSpace)
+	}
+	if complete != 1 {
+		return nil
+	}
+	return filterCompletions([]Completion{
+		{Text: cmdAll, ShortHelp: "Remove what every user saved", Type: completionKeyword},
+	}, prefix)
 }
 
 // completeResume completes `resume session all`: the `session` keyword, then

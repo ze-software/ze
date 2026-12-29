@@ -1828,7 +1828,7 @@ and a gate that panics reports the row down.
 <!-- source: internal/component/l2tp/subsystem.go -- kernelDataPlane -->
 <!-- source: internal/component/bgp/reactor/session_health.go -- EOR timeout and session anomaly -->
 
-Four bounds keep the checks honest:
+Five bounds keep the checks honest:
 
 | Check | Bound | Reason |
 |-------|-------|--------|
@@ -1836,6 +1836,7 @@ Four bounds keep the checks honest:
 | Per-family EOR | one timer per peer, expected against received family count | the warning clears only when every negotiated family has sent EOR, not on the first one |
 | Firewall drift | skipped while `LastApplied() == nil` | before the first apply there is nothing to compare, so every table reads as drift |
 | VPP health | registered with `health.RegisterWhen`, gated on `interface backend vpp` being the loaded backend | a host with no VPP has no row, so it neither answers 503 forever nor carries a healthy row nobody measured |
+| IPsec and L2TP health | registered with `health.RegisterWhen`, gated on the configuration (`plugin/plugin-system.md`, "Whether the configuration asks for a component"). No row is hidden because its engine is down, and an L2TP that still runs after a reload removed it keeps its row | a router that configures neither has neither row, and a configured engine that does not run keeps its down or degraded row |
 
 Prefix counting is unconditional rather than gated on a configured maximum,
 because the anomaly detector needs a count on every peer. An early return in
@@ -3357,6 +3358,34 @@ entry with `regex true` is not judged (`docs/guide/authorization.md`).
 <!-- source: internal/component/config/infra/authz_match_doctor.go -- authzMatchDoctorCheck, checkAuthzMatch -->
 <!-- source: internal/component/config/infra/authz_match.go -- unknownMatchEntry.refusal -->
 <!-- test: internal/component/config/infra/authz_match_refusal_test.go TestAuthzMatchDoctorCheck -->
+
+## A saved draft that cannot be read
+
+`internal/component/cli` registers one `pre-config` check, `config-draft-unreadable`.
+It answers one error under `doctor-config-draft-unreadable` for each saved draft
+(`file/active/<name>.draft`) that does not parse, or that does not open with its
+header. Such a draft stops every editor of the configuration
+(`config/change-file-structural-ops.md`). The check runs before the configuration
+is loaded, so a refused configuration does not hide its draft.
+
+The row names the configuration and the number of the refused line. It never holds
+the text of the line, which can be a secret. A missing header is reported as line 1.
+The fix is `discard saved all`, typed in the editor of that configuration.
+
+A readable draft gives no row, and neither does a draft whose configuration is not
+listed. A store that does not list or read its keys gives none here, because
+`store-integrity` reports it.
+
+A good setting of an external plugin looks like a damaged line while Ze does not hold
+the schema of that plugin. That is so in a doctor with no daemon, because plugins are
+asked after the `pre-config` phase, and in a daemon that a plugin sent no declaration.
+When the parser refused an unknown name and the configuration declares such a plugin
+(`config.PluginsNotHeld`), the row is a warning that names it, and the fix is to ask
+doctor again once Ze runs with that plugin. The refusal and the question of the editor
+say the same.
+<!-- source: internal/component/cli/doctor_check.go -- draftDoctorCheck, checkUnreadableDrafts, savedDraftState, savedDraftRow, undecidedReason -->
+<!-- source: internal/component/cli/history_diagnostic.go -- init -->
+<!-- test: internal/component/cli/doctor_check_test.go TestDoctorUnreadableDraft, TestDoctorDraftOfUnknownPlugin -->
 
 ## Where each owner registers its check
 

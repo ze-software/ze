@@ -95,6 +95,7 @@ type Editor struct {
 	loginsUnshown      error                                // Why the last save could not show what other logins of the account typed
 	draftProblem       error                                // Why the saved draft is not in the view (LoadDraft, checkDraftChanged)
 	draftClear         string                               // Command that clears an unreadable draft (SetDraftClearCommand)
+	clearedDraft       string                               // Audit text of a saved draft that nobody could read and this session removed (TakeClearedDraft)
 	commands           *SessionCommands                     // Commands that a message names, nil for those of the configuration editor (SetSessionCommands)
 
 	// unknownLines holds the lines of originalContent that tree does not hold,

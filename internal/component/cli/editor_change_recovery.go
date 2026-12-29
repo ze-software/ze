@@ -146,18 +146,18 @@ func (c *CorruptChangeFile) Discard() (ChangeRecoveryOutcome, error) {
 		return outcome, opererr.Wrap(err,
 			"Recovery could not confirm whether your unreadable pending change file was cleared.",
 			"A storage error prevented checking the result; the saved draft file and running configuration were not changed",
-			"run show doctor")
+			c.editor().sessionCommands().Check)
 	}
 	if outcome == ChangeRecoveryRewritten {
 		return outcome, opererr.Wrap(err,
 			"Your unreadable pending change file was written again from your saved changes, but storage reported an error.",
 			"The changes that were not saved are gone. The saved draft file and running configuration were preserved; check storage before editing again",
-			"run show doctor")
+			c.editor().sessionCommands().Check)
 	}
 	return outcome, opererr.Wrap(err,
 		"Your unreadable pending change file was removed, but storage reported an error.",
 		"The saved draft file and running configuration were preserved; check storage before editing again",
-		"run show doctor")
+		c.editor().sessionCommands().Check)
 }
 
 func (c *CorruptChangeFile) discardGuarded(guard storage.WriteGuard) (ChangeRecoveryOutcome, error) {

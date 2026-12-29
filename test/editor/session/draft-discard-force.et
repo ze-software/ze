@@ -1,0 +1,64 @@
+# Test: a discard that takes an interface from a colleague asks first
+# QUESTION: thomas renames an interface and marie sets something in it. Does his
+#           discard name her, does the command it prints work, and is she told on
+#           her own screen? A unit test drives one editor; this needs two people
+#           who type.
+# VALIDATES: `discard interface dummy moved` is refused, names marie, lists her
+#            change and prints `discard force interface dummy moved`; that command
+#            drops both changes; marie reads who discarded hers (AC-34, AC-47)
+# PREVENTS: a colleague's setting left pending in an interface that is gone, with
+#           nobody asked and nobody told
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+
+session=thomas:user=thomas,origin=ssh
+input=type:text=rename interface dummy target to moved
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+
+session=marie:user=marie,origin=ssh
+input=type:text=set interface dummy moved mtu 1500
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy moved mtu 1500
+
+session=thomas
+input=type:text=discard interface dummy moved
+input=enter
+expect=error:contains=takes away the entry interface dummy moved, in which marie changed settings, so nothing was discarded
+expect=error:contains=+ interface dummy moved mtu 1500
+expect=error:contains=fix: discard force interface dummy moved
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy moved mtu 1500
+
+input=type:text=discard force interface dummy moved
+input=enter
+expect=error:none
+expect=status:contains=Discarded: interface dummy moved
+expect=key:path=file/active/test.conf.draft:absent
+
+# Marie's session is told at its next check for other sessions' changes.
+session=marie
+wait=ms:2500
+expect=status:contains=Your change at interface dummy moved mtu was discarded by thomas, who discarded the rename or copy that made its entry
+expect=content:contains=1400
+expect=content:not-contains=1500

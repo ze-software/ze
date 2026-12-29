@@ -1,11 +1,13 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- a refusal over a saved draft or a change file shows none of its text.
 // Related: editor_saved_draft.go -- readSavedDraft
 // Related: editor_draft.go -- readChangeFile
+// Related: editor_discard_draft.go -- the command that removes the draft
 
 package cli
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -21,6 +23,41 @@ type unreadText struct {
 	line   int // Zero when the refusal is about no line.
 	// cause is config.ErrDraftNoHeader, which holds nothing of the text, or nil.
 	cause error
+	// users are the accounts that a saved draft still names, and mayHoldNote says
+	// that it can hold the note of an unfinished commit (DescribeUnreadDraft).
+	// Both are for a draft alone.
+	users       []string
+	mayHoldNote bool
+	// plugins are the external plugins whose settings Ze does not know, when the
+	// refused line can be a good setting of one of them (pluginsBehind).
+	plugins []string
+}
+
+// pluginsBehind answers the external plugins of the configuration content that can
+// be why refusal, of a text of that configuration, is no damage.
+func pluginsBehind(content string, refusal error) []string {
+	if !config.RefusesUnknownNode(refusal) {
+		return nil
+	}
+	return config.PluginsNotHeld(config.ConfigSource{Text: content})
+}
+
+// pluginDoubt says that the refused line can be a good setting of plugins, as a
+// sentence with no full stop.
+func pluginDoubt(plugins []string) string {
+	var text textbuf.Buffer
+	return text.Str("The line can be a good setting of an external plugin whose settings Ze does not know now: ").
+		Join(plugins, ", ").Str(". Start Ze with that plugin working before you remove the draft").String()
+}
+
+// newUnreadDraft is newUnreadText for the text of a saved draft.
+func (e *Editor) newUnreadDraft(data []byte, refusal error) *unreadText {
+	unread := newUnreadText(data, refusal)
+	unread.plugins = pluginsBehind(e.originalContent, refusal)
+	unread.users, unread.mayHoldNote = config.DescribeUnreadDraft(data, e.schema)
+	// Damage can put anything where a name was, a control character included.
+	unread.users = slices.DeleteFunc(unread.users, func(user string) bool { return ValidateUser(user) != nil })
+	return unread
 }
 
 func newUnreadText(data []byte, refusal error) *unreadText {

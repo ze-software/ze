@@ -20,9 +20,9 @@ import (
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
-// savedDraftClear is what an editor over the store of the daemon prints for the
-// configuration of writeTestConfig.
-const savedDraftClear = "ze data rm file/active/test.conf.draft"
+// savedDraftClear is the command that a session prints over a saved draft that
+// nobody can read.
+const savedDraftClear = "discard saved all"
 
 func savedDraftText(t *testing.T, ed *Editor) string {
 	t.Helper()

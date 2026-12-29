@@ -608,12 +608,6 @@ func cmdEditBackup(backupPath, configName, user string) int {
 		return exitError
 	}
 	ed.OwnStore()
-	var clearDraft textbuf.Buffer
-	clearDraft.Str("ze data --path ")
-	command.WriteInvocationValue(&clearDraft, backupPath)
-	clearDraft.Str(" rm ")
-	command.WriteInvocationValue(&clearDraft, draftStoreKey(configName))
-	ed.SetDraftClearCommand(clearDraft.String())
 	return runBackupSession(ed)
 }
 

@@ -698,6 +698,9 @@ func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
 	if request.Session != "" {
 		return m.discardOtherSession(request)
 	}
+	if request.Saved {
+		return m.discardSavedDraft(request)
+	}
 
 	before := m.editor.Diff()
 	warning, err := m.editor.DiscardPending(request)
@@ -715,6 +718,18 @@ func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
 		msg = tb.Str("Discarded: ").Join(request.Path, " ").String()
 	}
 	return discardResult(msg, warning), nil
+}
+
+// discardSavedDraft answers `discard saved all`. Nobody can read what goes, so the
+// audit row has no list of the changes.
+func (m *Model) discardSavedDraft(request contract.DiscardRequest) (commandResult, error) {
+	warning, err := m.editor.DiscardPending(request)
+	if err != nil {
+		return commandResult{}, err
+	}
+	m.searchCache = "" // tree changed, invalidate cached set-view
+	m.recordConfigDiscard(m.editor.TakeClearedDraft())
+	return discardResult("Saved draft removed", warning), nil
 }
 
 // discardResult answers a discard that happened. warning is empty, or what it

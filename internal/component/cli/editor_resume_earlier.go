@@ -40,13 +40,13 @@ func errResumeNoEarlierSession(userAtOrigin string) error {
 // errResumeLockFailed reports a resume that could not lock the configuration,
 // so it moved nothing: the changes stay pending under sessionID. cause is the
 // storage error, kept as evidence.
-func errResumeLockFailed(sessionID string, cause error) error {
+func (e *Editor) errResumeLockFailed(sessionID string, cause error) error {
 	var problem textbuf.Buffer
 	problem.Str("the pending changes of session ").Str(sessionID).
 		Str(" could not be resumed, because the configuration could not be locked")
 	return opererr.Wrap(cause, problem.String(),
 		"nothing moved: the changes stay pending under that session, and resume session takes them over once storage answers",
-		"run show doctor")
+		e.sessionCommands().Check)
 }
 
 // ResumableSessions answers the ids of the other sessions of this account and

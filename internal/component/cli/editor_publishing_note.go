@@ -40,7 +40,7 @@ func (e *Editor) notePublication(guard storage.WriteGuard, committed []byte, ove
 		"the commit was not applied, because the saved draft could not be written",
 		"Ze first notes in the draft what it is about to publish, so that a commit which stops halfway is not applied twice. "+
 			"The configuration is unchanged, and your changes are kept",
-		"run show doctor")
+		e.sessionCommands().Check)
 }
 
 func (e *Editor) writeNote(guard storage.WriteGuard, committed []byte, overlaps []liveOverlap) (stagedNote, error) {
@@ -95,7 +95,7 @@ func (e *Editor) resolveFailedCommit(guard storage.WriteGuard, note stagedNote, 
 	if against.stored == published {
 		return opererr.Wrap(errors.Join(cause, clearErr),
 			"the commit is stored as the configuration, but an error followed",
-			"the changes are applied, so do not make them again", "run show doctor").Error(), nil
+			"the changes are applied, so do not make them again", e.sessionCommands().Check).Error(), nil
 	}
 	if clearErr != nil {
 		return "", errors.Join(cause, clearErr)

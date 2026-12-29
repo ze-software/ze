@@ -380,7 +380,7 @@ func (e *Editor) writeDiscard(guard storage.WriteGuard, files *resumeFiles, take
 	}
 	if taken.draft {
 		if err := e.settleDraft(guard, files.saved); err != nil {
-			return "", fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+			return "", fmt.Errorf("discard saved changes: %w", e.discardSavedFailure(err))
 		}
 	}
 	if err := e.writeChangeFileRemainder(guard, files.path, files.tree, files.meta, files.ops); err != nil {

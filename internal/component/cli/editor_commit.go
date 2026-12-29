@@ -580,12 +580,15 @@ func (e *Editor) cleanupCommittedSession() error {
 //
 // warning is empty, or what the discard could not finish. The discard then
 // happened all the same, and the next command of the owner finishes it.
+//
+// A request with Saved removes a saved draft that nobody can read (discardSaved).
+// It asks too, and what TakeClearedDraft then answers is for the audit log.
 func (e *Editor) DiscardPending(request contract.DiscardRequest) (warning string, err error) {
 	if e.session == nil {
 		return "", errNoSessionSet
 	}
 	if request.Saved {
-		return "", e.refuseSavedDiscard()
+		return e.discardSaved(request)
 	}
 	if request.Session != "" {
 		return e.discardOther(request)
@@ -622,7 +625,7 @@ func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, er
 	pathPrefix := config.FormatEditPath(canonical)
 	if _, err := e.settle(guard); err != nil {
 		if !errors.Is(err, errChangeFileUnparsable) {
-			return "", fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+			return "", fmt.Errorf("discard saved changes: %w", e.discardSavedFailure(err))
 		}
 		if pathPrefix != "" {
 			return "", err
@@ -642,14 +645,14 @@ func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, er
 	}
 	files.saved, err = e.readSavedDraft(guard)
 	if err != nil {
-		return "", fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+		return "", fmt.Errorf("discard saved changes: %w", e.discardSavedFailure(err))
 	}
 	if damaged {
 		// Browser callers refuse the unreadable audit snapshot before this point.
 		files.tree = config.NewTree()
 		files.meta, files.ops, err = e.savedChanges(files.saved, e.session.User)
 		if err != nil {
-			return "", fmt.Errorf("discard saved changes: %w", discardSavedFailure(err))
+			return "", fmt.Errorf("discard saved changes: %w", e.discardSavedFailure(err))
 		}
 	}
 	if files.saved.stateOf(e.session.ID) == noteRunning {
@@ -1047,7 +1050,7 @@ func (e *Editor) discardOther(request contract.DiscardRequest) (warning string, 
 	}
 	files.saved, err = e.readSavedDraft(guard)
 	if err != nil {
-		return "", fmt.Errorf("discard session %s: %w", sessionID, discardSavedFailure(err))
+		return "", fmt.Errorf("discard session %s: %w", sessionID, e.discardSavedFailure(err))
 	}
 	// A resume that stopped can leave a saved operation under the session it was
 	// taken from. The operation belongs to the session that the change file names.

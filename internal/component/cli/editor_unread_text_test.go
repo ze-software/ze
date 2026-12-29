@@ -69,6 +69,7 @@ func TestUnreadableDraftShowsNoText(t *testing.T) {
 				assert.NotContains(t, text, unreadSecret, where)
 				assert.Contains(t, text, number, where)
 				assert.Contains(t, text, savedDraftClear, where)
+				assert.Contains(t, text, DraftPath(ed.originalPath), where)
 			}
 		})
 	}

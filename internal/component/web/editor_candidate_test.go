@@ -45,7 +45,8 @@ func requireUnreadDraft(t *testing.T, err error) {
 	t.Helper()
 	var refusal *opererr.Error
 	require.ErrorAs(t, err, &refusal)
-	assert.Contains(t, err.Error(), "ze data rm file/active/test.conf.draft")
+	assert.Contains(t, refusal.Problem(), "test.conf.draft cannot be read")
+	assert.Equal(t, "discard saved all", refusal.Fix())
 }
 
 // TestPendingCountRefusesUnreadableDraft counts the changes of alice while

@@ -2,11 +2,13 @@
 package cli
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,50 +16,97 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 )
 
 // TestEditBackupUnreadableDraftNamesItsCommand opens a backup whose saved draft
-// has no header, and runs the command that the session prints.
+// has no header, and types the commands that the session prints.
 //
-// VALIDATES: the session opens, says that the draft is not shown, and names the
-// backup file in the command. Once that has run, the next session says nothing.
-// PREVENTS: a command that removes the draft of the live store, where another
-// configuration is edited.
+// VALIDATES: AC-20: the session opens, says that the draft is not shown, and names
+// the command. Typed in that session, it asks and removes nothing. The command that
+// the question names removes the draft from the backup, and the next session says
+// nothing.
+// PREVENTS: a command that a backup session does not take, and one that leaves the
+// draft in the backup.
 func TestEditBackupUnreadableDraftNamesItsCommand(t *testing.T) {
+	const unreadable = "set bgp router-id 192.0.2.99\n"
 	path := newBackupArtifact(t)
 	store, err := openBackup(path, true)
 	require.NoError(t, err)
-	require.NoError(t, store.WriteFile("router.conf.draft", []byte("set bgp router-id 192.0.2.99\n"), 0o600))
+	require.NoError(t, store.WriteFile("router.conf.draft", []byte(unreadable), 0o600))
 	require.NoError(t, store.Close())
 	t.Setenv("ZE_CONFIG_DIR", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 
-	notice := "the session never started"
+	var notice, line string
+	var answer error
 	saved := runBackupSession
 	t.Cleanup(func() { runBackupSession = saved })
 	runBackupSession = func(ed *editor.Editor) int {
 		notice = ed.DraftNotice()
+		if line != "" {
+			answer = typeInBackupSession(t, ed, line)
+		}
 		require.NoError(t, ed.Close())
 		return exitOK
 	}
-	open := func() {
+	// open runs one session that types typed, unless it is empty.
+	open := func(typed string) {
 		t.Helper()
+		notice, line, answer = "the session never started", typed, nil
 		code, stderr := captureStderr(t, func() int {
 			return cmdEditWithStorage(nil, []string{"--backup", path, "router.conf"})
 		})
 		require.Equal(t, exitOK, code, stderr)
 	}
+	readDraft := func() (string, error) {
+		t.Helper()
+		backup, err := openBackup(path, false)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, backup.Close()) }()
+		draft, err := backup.ReadFile("router.conf.draft")
+		return string(draft), err
+	}
 
-	open()
-	_, fix, found := strings.Cut(notice, "\nfix: ze data ")
+	open("")
+	assert.Contains(t, notice, "router.conf.draft cannot be read")
+	_, fix, found := strings.Cut(notice, "\nfix: ")
 	require.True(t, found, notice)
-	require.Equal(t, "--path "+path+" rm file/active/router.conf.draft\n", fix)
+	require.Equal(t, "discard saved all\n", fix)
 
-	code, stderr := captureStderr(t, func() int { return storagecli.Run(strings.Fields(fix)) })
-	require.Equal(t, exitOK, code, stderr)
-	open()
+	open(strings.TrimSuffix(fix, "\n"))
+	require.Error(t, answer, "it asks first")
+	_, confirm, found := strings.Cut(answer.Error(), "\nfix: ")
+	require.True(t, found, answer.Error())
+	require.Equal(t, "discard force saved all", confirm)
+	draft, err := readDraft()
+	require.NoError(t, err)
+	require.Equal(t, unreadable, draft, "the question removes nothing")
+
+	open(confirm)
+	require.NoError(t, answer)
+	_, err = readDraft()
+	require.ErrorIs(t, err, fs.ErrNotExist)
+
+	open("")
 	assert.Empty(t, notice)
+}
+
+// typeInBackupSession types line in the model that a backup session runs
+// (runBackupModel), and answers the error on its screen.
+func typeInBackupSession(t *testing.T, ed *editor.Editor, line string) error {
+	t.Helper()
+	model, err := editor.NewModel(ed, editor.FilesystemAuthorityOperatorLocal)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, model.Close()) }()
+	model.SetInput(line)
+	next, run := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	entered, ok := next.(editor.Model)
+	require.True(t, ok, "Enter returned %T", next)
+	require.NotNil(t, run, "Enter ran no command")
+	next, _ = entered.Update(run())
+	answered, ok := next.(editor.Model)
+	require.True(t, ok, "the result returned %T", next)
+	return answered.Error()
 }
 
 // TestValidatePendingDraftWithRecord validates a saved draft with and without

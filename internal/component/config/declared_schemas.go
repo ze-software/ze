@@ -453,6 +453,46 @@ func HasUnresolvedExternalPlugins(sources ...ConfigSource) bool {
 	return len(declaredExternalPlugins(sources)) > 0
 }
 
+// PluginsNotHeld answers the name of each external plugin that sources declare
+// and whose config schema this process does not hold, each once. One of them can
+// define a name that a parse refuses (RefusesUnknownNode). It is for a caller that
+// judges a text and MUST NOT run a plugin to do so: it starts no program and does
+// not fix the module set. With no daemon in the process that is every declared
+// plugin, until a command asked them. In a daemon it is each one that sent no
+// declaration. Safe for concurrent use.
+func PluginsNotHeld(sources ...ConfigSource) []string {
+	externals := declaredExternalPlugins(sources)
+	fixed := yang.ModuleSetFixed()
+	published, _ := yang.PublishedExternalModules()
+
+	declaredStep.mu.Lock()
+	defer declaredStep.mu.Unlock()
+	var names []string
+	for i := range externals {
+		if fixed && explainsNoRefusalLocked(&externals[i], published) {
+			continue
+		}
+		names = append(names, externals[i].Name)
+	}
+	return names
+}
+
+// explainsNoRefusalLocked reports whether external cannot be why a name is
+// refused. A plugin the process published a module of is one: either that module
+// defines its section, or its modules add only commands and rpcs and it defines no
+// section (SchemaNone). One that was asked, or was started with no module, is
+// another. The caller MUST hold declaredStep.mu, with the module set fixed.
+func explainsNoRefusalLocked(external *plugin.PluginConfig, published []yang.ExternalModule) bool {
+	ofPlugin := func(module yang.ExternalModule) bool { return module.Plugin == external.Name }
+	if slices.ContainsFunc(published, ofPlugin) {
+		return true
+	}
+	if startedWithoutSchemaLocked(*external) {
+		return true
+	}
+	return slices.Contains(declaredStep.queried, external.Name)
+}
+
 // SchemaWithDeclaredPlugins answers the schema a command parses sources
 // against, and which external plugins they declare that this process holds no
 // config schema of. It is the one step every command that parses a config
@@ -547,18 +587,7 @@ func publishDeclaredSchemas(ctx context.Context, sources []ConfigSource, bestEff
 	published, _ := yang.PublishedExternalModules()
 	for i := range externals {
 		external := &externals[i]
-		// A plugin the process published a module of is not named: either
-		// that module defines its section, or its modules add only commands
-		// and rpcs and it defines no section (SchemaNone). Neither explains a
-		// refused name.
-		ofPlugin := func(module yang.ExternalModule) bool { return module.Plugin == external.Name }
-		if slices.ContainsFunc(published, ofPlugin) {
-			continue
-		}
-		if startedWithoutSchemaLocked(*external) {
-			continue
-		}
-		if slices.Contains(declared.queried, external.Name) {
+		if explainsNoRefusalLocked(external, published) {
 			continue
 		}
 		declared.plugins = append(declared.plugins, external.Name)
