@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc8665_srgb_advertised_order_test.go::TestRFC8665ReceivedRangesMappedInAdvertisedOrder",
     "unit-sha": "a0e14e31a70dba74",
     "claim-sha": "47ea4c3c9f48fbec",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr.go::srDecodeRemoteCapabilities",
     "producer-sha": "1975ecce1f8d4cdb",
-    "break": "body of srDecodeRemoteCapabilities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 361: \"srgb = append(srgb, r)\" -\u003e \"srgb = append([]sr.LabelRange{r}, srgb...)\""
   },
   {
     "rid": "RFC8665-3.2-6",

@@ -5,9 +5,9 @@
     "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised",
     "unit-sha": "dd1ec7eaff369cf4",
     "claim-sha": "add9f56c38471321",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr_install.go::attachPrimaryLabels",
     "producer-sha": "2ec403d671dfabdf",
-    "break": "body of attachPrimaryLabels replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 167: \"if !sr.HasAlgorithm(algos[rs.Originator], 0) {\" -\u003e \"if !sr.HasAlgorithm(algos[rs.Originator], 0) \u0026\u0026 false {\""
   }
 ]

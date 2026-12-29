@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc8665_sr_algorithm_length_test.go::TestRFC8665ZeroLengthSRAlgorithmIgnoresLSA",
     "unit-sha": "aca83c47c6f5671b",
     "claim-sha": "278c1888030f43f7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr.go::srDecodeRemoteCapabilities",
     "producer-sha": "1975ecce1f8d4cdb",
-    "break": "body of srDecodeRemoteCapabilities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 342: \"return srRemoteCapabilities{}\" -\u003e \"continue\""
   },
   {
     "rid": "RFC8665-10-1",

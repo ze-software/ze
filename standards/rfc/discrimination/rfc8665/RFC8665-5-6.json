@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc8665_ext_malformed_test.go::TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate",
     "unit-sha": "4d2368950d972f90",
     "claim-sha": "2dfe0b520b17a0c9",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_malformed.go::newSRPrefixSIDTable",
-    "producer-sha": "261664622f8e1532",
-    "break": "body of newSRPrefixSIDTable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_malformed.go::add",
+    "producer-sha": "cbe3ba5655c85d3e",
+    "break": "line 182: \"algorithm: received.SID.Algorithm\" -\u003e \"algorithm: 0\""
   },
   {
     "rid": "RFC8665-5-6",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc8665_ext_malformed_test.go::TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate",
     "unit-sha": "4d2368950d972f90",
     "claim-sha": "bb805f9240c1b367",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_malformed.go::newSRPrefixSIDTable",
-    "producer-sha": "261664622f8e1532",
-    "break": "body of newSRPrefixSIDTable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_malformed.go::resolve",
+    "producer-sha": "be407fb21636aa8d",
+    "break": "line 225: \"if s.count[adv] \u003e 1 {\" -\u003e \"if s.count[adv] \u003e 1 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC8665-5-6",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665DuplicatePrefixSIDsAllIgnored",
     "unit-sha": "7be69f1909c6e376",
     "claim-sha": "a23bf59d8f7af977",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr_malformed.go::resolve",
     "producer-sha": "be407fb21636aa8d",
-    "break": "body of resolve replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 225: \"if s.count[adv] \u003e 1 {\" -\u003e \"if s.count[adv] \u003e 1 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC8665-5-6",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised",
     "unit-sha": "d9f846666905315c",
     "claim-sha": "8bb378428f376ad5",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_install.go::installRoutes",
-    "producer-sha": "6fd0510d7a40a41a",
-    "break": "body of installRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_install.go::attachPrimaryLabels",
+    "producer-sha": "2ec403d671dfabdf",
+    "break": "line 159: \"if rs.Duplicate {\" -\u003e \"if !rs.Duplicate {\""
   },
   {
     "rid": "RFC8665-5-6",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go::TestRFC8665TILFAIgnoresDuplicatePrefixSIDs",
     "unit-sha": "2a0a95a106da8c4f",
     "claim-sha": "7783031653ad4492",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr_tilfa.go::PrefixSIDLabel",
     "producer-sha": "9147a940e3d49c06",
-    "break": "body of PrefixSIDLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 40: \"|| rs.Duplicate {\" -\u003e \"|| !rs.Duplicate {\""
   },
   {
     "rid": "RFC8665-5-6",
@@ -60,10 +60,10 @@
     "unit": "internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go::TestRFC8665TILFAIgnoresDuplicatePrefixSIDs",
     "unit-sha": "2a0a95a106da8c4f",
     "claim-sha": "42e591728cff61e3",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_tilfa.go::PrefixSIDLabel",
-    "producer-sha": "9147a940e3d49c06",
-    "break": "body of PrefixSIDLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_malformed.go::resolve",
+    "producer-sha": "be407fb21636aa8d",
+    "break": "line 225: \"if s.count[adv] \u003e 1 {\" -\u003e \"if s.count[adv] \u003e 1 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC8665-5-6",
@@ -71,10 +71,10 @@
     "unit": "internal/plugins/ospf/sr_prefix_sid_per_router_test.go::TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored",
     "unit-sha": "82a8d91380881205",
     "claim-sha": "2b08acbe07dd6506",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr_malformed.go::resolve",
     "producer-sha": "be407fb21636aa8d",
-    "break": "body of resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 225: \"if s.count[adv] \u003e 1 {\" -\u003e \"if s.count[adv] \u003e 1 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC8665-5-6",
@@ -82,9 +82,9 @@
     "unit": "internal/plugins/ospf/sr_prefix_sid_per_router_test.go::TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored",
     "unit-sha": "82a8d91380881205",
     "claim-sha": "c2d76fd29dd5f5a0",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_malformed.go::resolve",
-    "producer-sha": "be407fb21636aa8d",
-    "break": "body of resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_malformed.go::add",
+    "producer-sha": "cbe3ba5655c85d3e",
+    "break": "line 182: \"topology: received.SID.MTID\" -\u003e \"topology: 0\""
   }
 ]

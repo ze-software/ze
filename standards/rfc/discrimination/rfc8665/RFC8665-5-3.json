@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc8665_explicit_null_label_test.go::TestRFC8665ExplicitNullPushedAsLabelZero",
     "unit-sha": "fbb71ac1904fe189",
     "claim-sha": "dcb4c0d3e26a9782",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr/install.go::OutgoingLabel",
     "producer-sha": "9fdec6d9d22d3541",
-    "break": "body of OutgoingLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 72: \"return explicitNull, true\" -\u003e \"return label, true\""
   },
   {
     "rid": "RFC8665-5-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc8665_explicit_null_label_test.go::TestRFC8665NoExplicitNullWithoutEFlag",
     "unit-sha": "8c197684716749ae",
     "claim-sha": "1bd8373f01540e42",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/sr/install.go::OutgoingActionFor",
     "producer-sha": "9ca706d9d63730b0",
-    "break": "body of OutgoingActionFor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 59: \"if f.E {\" -\u003e \"if f.E || f.NP {\""
   },
   {
     "rid": "RFC8665-5-3",
