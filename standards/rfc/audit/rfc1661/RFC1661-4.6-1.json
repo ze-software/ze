@@ -3,10 +3,10 @@
     "internal/component/iface/pppoe_client_timing.go::parsePPPoEClientTiming": "725d67c431c21c23",
     "internal/component/l2tp/ppp/session_run.go::armRestartTimer": "98e5417d2bbbbc45",
     "internal/component/l2tp/pppconfig/lcp.go::ParseLCP": "c4a2f42d76ad4fad",
-    "internal/component/l2tp/pppoeclient/ipv6cp_client.go::sendRequest": "82ce64300d1bc8ed",
-    "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "039a2c530a0ae987"
+    "internal/component/l2tp/pppoeclient/ipv6cp_client.go::sendRequest": "f362c7de8f341464",
+    "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "3ba7aadec3192ee5"
   },
-  "note": "Section 4.6 requires the Restart timer to be configurable. TestConfiguredLCPRestartTimer observes SCR's exact 500 ms and 3 s periods, rejects early expiry and checks timer cancellation on Opened. A fixed period fails the configured interval. Both server transport configuration paths supply the validated session setting read by armRestartTimer. Client LCP and IPv6CP have separate schema-backed interval snapshots and one-shot request timers; the server tags here claim the shared server timer's exact expiry and cancellation, rather than proof of every client lifecycle.",
+  "note": "Section 4.6: \"The Restart timer MUST be configurable\". The tagged unit is a sound test of one half: with an LCPConfig of 500 ms and of 3 s, the server timer armed by a real Open expires at exactly that interval, not a nanosecond earlier, and is stopped in Opened, so a fixed interval in armRestartTimer goes red. But the test builds the value with NewLCPConfig, an internal constructor. Nothing tagged shows that an operator can set it: remove the restart-timer leaf, or the line of pppconfig.ParseLCP that reads it, and Ze is no longer configurable while the tagged unit stays green. The PPPoE client has a separate timer in negotiateLCP, and a fixed interval there also leaves the tagged unit green. Untagged tests cover both: TestPPPoEParseLCPContainer, TestL2TPParseLCPContainer (Linux integration), TestPPPoEClientLCPTimingFromConfig and TestLCPConfiguredBudget. The earlier 'enforced' read the producers for these paths and did not require a tagged unit. To restore it, tag the config-entry test of each transport and the client timer test, each with a recorded break.",
   "requirement_sha": "bc51a670e569d716",
   "tests": {
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPRestartTimer": "b8b9e139eaa3fbaa",
@@ -16,5 +16,5 @@
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPRestartTimer": "80ad0eb4194cb168",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPRestartTimer#2": "80ad0eb4194cb168"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }
