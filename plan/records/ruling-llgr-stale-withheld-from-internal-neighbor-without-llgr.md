@@ -1,7 +1,7 @@
 # A long-lived stale route is withheld from an internal neighbor without LLGR, unless the operator asks for it
 
 Thomas Mangin, 2026-12-27, in the main session, about
-`plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-2-llgr-egress.md` (D20). The agent
+`spec-bgp-graceful-restart-rfc-defects-2-llgr-egress` (D20). The agent
 that wrote this record did not see the exchange: it has his words and the
 proposal from the main session's brief.
 
