@@ -5,10 +5,27 @@
     "unit": "internal/component/ike/engine/rfc4301_inbound_steps_linux_test.go::TestRFC4301InboundESPFailingIntegrityIsDiscarded",
     "unit-sha": "adcfb1b485cd1487",
     "claim-sha": "56d02d771088d183",
-    "route": "mutant",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "441e308e8d5bb160",
-    "break": "line 344: \"Key:    p.EncKey,\" -\u003e \"Key:    append(make([]byte, 32), p.EncKey[32:]...),\""
+    "route": "no-break",
+    "citation": "fails the ICV",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv4/esp4.c::esp_input"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/ike/dataplane/xfrm_linux.go",
+        "reason": "xfrm_linux.go installs the Child SA key and SPI into kernel XFRM; Linux esp_input computes and rejects a failing ICV"
+      },
+      {
+        "producer": "internal/component/ike/ipsec/types.go",
+        "reason": "types.go supplies port selector types and ESP constants for setup; Linux esp_input decides inbound integrity"
+      },
+      {
+        "producer": "internal/core/slogutil/slogutil.go",
+        "reason": "slogutil.go provides the discard logger during Child SA setup; kernel esp_input checks the inbound ESP ICV"
+      }
+    ],
+    "later-route": "patched-kernel"
   },
   {
     "rid": "RFC4301-5.2-10",

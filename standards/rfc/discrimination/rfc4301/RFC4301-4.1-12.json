@@ -8,6 +8,6 @@
     "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
     "producer-sha": "441e308e8d5bb160",
-    "break": "line 281: \"p.Sel.Src,\" -\u003e \"\u0026net.IPNet{IP: net.ParseIP(\\\"fe80::2\\\"), Mask: net.CIDRMask(128, 128)},\""
+    "break": "line 281: \"p.Sel.Src,\" -\u003e \"\u0026net.IPNet{IP: p.Dst, Mask: net.CIDRMask(128, 128)},\""
   }
 ]

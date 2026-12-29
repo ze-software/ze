@@ -19,7 +19,7 @@
     "route": "mutant",
     "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
     "producer-sha": "f0d967589698e73e",
-    "break": "line 385: \"if dir == dataplane.SADirIn {\" -\u003e \"if dir == dataplane.SADirOut {\""
+    "break": "line 393: \"Action: p.Action,\" -\u003e \"Action: dataplane.SPActionDiscard,\""
   },
   {
     "rid": "RFC4301-7.4-2",

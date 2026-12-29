@@ -30,7 +30,7 @@
     "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::childPairPolicy",
     "producer-sha": "dfc6b1b2404e78bd",
-    "break": "line 1312: \"child.ReqID\" -\u003e \"child.ReqID + 1\""
+    "break": "line 1251: \"priority = dataplane.PriorityChildSA\" -\u003e \"priority = dataplane.PriorityUnmatched\""
   },
   {
     "rid": "RFC4301-4.4.1-10",
@@ -41,7 +41,7 @@
     "route": "mutant",
     "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
     "producer-sha": "f0d967589698e73e",
-    "break": "line 402: \"p.Protocol\" -\u003e \"6\""
+    "break": "line 401: \"Priority:   int(p.Order),\" -\u003e \"Priority:   dataplane.PriorityChildSA + int(p.Order),\""
   },
   {
     "rid": "RFC4301-4.4.1-10",

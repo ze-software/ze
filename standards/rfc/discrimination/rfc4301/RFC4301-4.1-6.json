@@ -5,10 +5,23 @@
     "unit": "internal/plugins/ospf/rfc4301_multicast_sa_linux_test.go::TestRFC4301MulticastSALookupRefusesAnUnconfiguredSPIOrGroup",
     "unit-sha": "27ccf0cd3d4d69fa",
     "claim-sha": "d606a9e79cb19d71",
-    "route": "mutant",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "441e308e8d5bb160",
-    "break": "line 235: \"state.SADir = sadir\" -\u003e \"state.SADir = sadir; if p.Dst.Equal(net.ParseIP(\\\"ff02::6\\\")) { state.Dst = net.ParseIP(\\\"ff02::1\\\") }\""
+    "route": "no-break",
+    "citation": "finds no SA for",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/xfrm/xfrm_state.c::xfrm_state_lookup"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/ike/dataplane/xfrm_linux.go",
+        "reason": "xfrm_linux.go installs the configured multicast SAs via netlink; Linux xfrm_state_lookup finds no SA for an unconfigured SPI or group"
+      },
+      {
+        "producer": "internal/plugins/ospf/v3/transport/multicast.go",
+        "reason": "multicast.go defines OSPFv3 multicast group address constants only; Linux xfrm_state_lookup decides whether an SA matches"
+      }
+    ],
+    "later-route": "patched-kernel"
   },
   {
     "rid": "RFC4301-4.1-6",
@@ -19,6 +32,6 @@
     "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
     "producer-sha": "441e308e8d5bb160",
-    "break": "line 235: \"state.SADir = sadir\" -\u003e \"state.SADir = sadir; if p.Dst.Equal(net.ParseIP(\\\"ff02::6\\\")) { state.Dst = net.ParseIP(\\\"ff02::1\\\") }\""
+    "break": "line 223: \"Dst:   p.Dst,\" -\u003e \"Dst:   append(append(net.IP(nil), p.Dst[:len(p.Dst)-1]...), p.Dst[len(p.Dst)-1]^0x10),\""
   }
 ]

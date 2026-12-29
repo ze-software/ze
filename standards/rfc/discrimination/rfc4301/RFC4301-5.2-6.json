@@ -8,7 +8,7 @@
     "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
     "producer-sha": "441e308e8d5bb160",
-    "break": "line 371: \"if p.UDPEncap {\" -\u003e \"if p.UDPEncap || p.Dir == SADirIn {\""
+    "break": "line 226: \"Spi:   int(p.SPI),\" -\u003e \"Spi:   int(p.SPI ^ 0x100),\""
   },
   {
     "rid": "RFC4301-5.2-6",

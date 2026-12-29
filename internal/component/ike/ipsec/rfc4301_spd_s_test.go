@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
+	_ "github.com/ze-software/ze/internal/component/policy"
 )
 
 // rfc4301SPDSTree builds one SPD-S entry as the administrator writes it: an esp-group
@@ -26,10 +27,21 @@ func rfc4301SPDSTree(peerLeaves map[string]string, local, remote string) *config
 	group.AddListEntry("proposal", "1", proposal)
 	ipsec.AddListEntry("esp-group", "strong", group)
 
+	ikeProposal := config.NewTree()
+	ikeProposal.Set("encryption", "aes256")
+	ikeProposal.Set("hash", "sha256")
+	ikeProposal.Set("dh-group", "14")
+	ikeGroup := config.NewTree()
+	ikeGroup.AddListEntry("proposal", "1", ikeProposal)
+	ipsec.AddListEntry("ike-group", "strong", ikeGroup)
+
 	peer := config.NewTree()
 	for leaf, value := range peerLeaves {
 		peer.Set(leaf, value)
 	}
+	auth := peer.GetOrCreateContainer("authentication")
+	auth.Set("mode", "pre-shared-secret")
+	auth.Set("pre-shared-secret", "test-secret")
 	ts := config.NewTree()
 	ts.GetOrCreateContainer("local").Set("prefix", local)
 	ts.GetOrCreateContainer("remote").Set("prefix", remote)
@@ -43,6 +55,7 @@ func rfc4301SPDSPeerLeaves() map[string]string {
 	return map[string]string{
 		"remote-address":  "198.51.100.1",
 		"connection-type": "respond",
+		"ike-group":       "strong",
 		"mode":            "transport",
 		"esp-group":       "strong",
 	}
@@ -61,8 +74,8 @@ func TestRFC4301SPDSEntryCarriesSelectorsSAControlsAndProtection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseIPsecConfig: %v", err)
 	}
-	if refusals := referenceRefusals(t, tree); strings.Contains(refusals, "esp-group/name") {
-		t.Fatalf("the esp-group reference was refused: %s", refusals)
+	if refusals := referenceRefusals(t, tree); refusals != "" {
+		t.Fatalf("the complete SPD-S entry was refused: %s", refusals)
 	}
 	peer, ok := cfg.Peers["branch"]
 	if !ok {
