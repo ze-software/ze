@@ -130,8 +130,11 @@ func TestAddPeerWaitsForPluginStartupBarrier(t *testing.T) {
 //
 // Method: a standalone reactor holds one configured peer whose mutex the test
 // holds for reading. Family validation only reads it, so StartWithContext passes
-// validation, lifts the barrier, and blocks in that peer's start, which writes it. AddPeer then adds a second peer in that window: it is not in the
-// barrier's copy, so AddPeer itself MUST start it.
+// validation, lifts the barrier, and blocks in that peer's start, which writes it.
+// AddPeer then adds a second peer in that window: it is not in the barrier's copy,
+// so AddPeer itself MUST start it. AddPeer reads every peer when it publishes the
+// delivery graph, and a read waits behind the blocked write, so it runs on a
+// goroutine of its own. The test lets the mutex go once AddPeer holds the reactor.
 //
 // VALIDATES: the standalone StartWithContext sets running in the critical section
 // that lifts the barrier (Reactor.running, Reactor.peersStarted).
@@ -148,11 +151,24 @@ func TestStandaloneAddPeerAtBarrierStarts(t *testing.T) {
 	require.Eventually(t, func() bool { return barrierLifted(r) }, 10*time.Second, time.Millisecond,
 		"the standalone start never lifted the peer start barrier")
 
-	addErr := r.AddPeer(barrierTestPeer("127.0.0.62"))
+	added := make(chan error, 1)
+	go func() { added <- r.AddPeer(barrierTestPeer("127.0.0.62")) }()
+	// The start is blocked outside r.mu, so only AddPeer can hold it.
+	inAddPeer := func() bool {
+		if len(added) == 1 {
+			return true
+		}
+		if r.mu.TryRLock() {
+			r.mu.RUnlock()
+			return false
+		}
+		return true
+	}
+	require.Eventually(t, inAddPeer, 10*time.Second, time.Millisecond, "AddPeer never took the reactor")
 	blocker.mu.RUnlock()
 	require.NoError(t, <-started)
 	t.Cleanup(func() { stopAndWait(t, r) })
-	require.NoError(t, addErr)
+	require.NoError(t, <-added)
 
 	assert.True(t, peerStarted(peerAt(t, r, "127.0.0.62")),
 		"a peer AddPeer added after the barrier copy was never started")
