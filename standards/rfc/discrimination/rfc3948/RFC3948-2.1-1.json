@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/child_test.go::TestGenerateESPSPI",
     "unit-sha": "955f4b643b2086cd",
     "claim-sha": "5c75afbfd0ebcf46",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::generateESPSPI",
     "producer-sha": "bb8e37124734be7e",
-    "break": "body of generateESPSPI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 292: \"return spi, nil\" -\u003e \"return spi\u00260xf | 1, nil\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/child_test.go::TestGenerateESPSPI",
     "unit-sha": "955f4b643b2086cd",
     "claim-sha": "35ebbaac3d638164",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::generateESPSPI",
     "producer-sha": "bb8e37124734be7e",
-    "break": "body of generateESPSPI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 292: \"return spi, nil\" -\u003e \"return 0, nil\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948GeneratedESPSPIIsNeverZero",
     "unit-sha": "88171684f37aa838",
     "claim-sha": "6d08831a42883442",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::generateESPSPI",
     "producer-sha": "bb8e37124734be7e",
-    "break": "body of generateESPSPI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 292: \"return spi, nil\" -\u003e \"return spi ^ 0x100, nil\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948GeneratedESPSPIIsNeverZero",
     "unit-sha": "88171684f37aa838",
     "claim-sha": "14157ec91fb7e68d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::generateESPSPI",
     "producer-sha": "bb8e37124734be7e",
-    "break": "body of generateESPSPI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 291: \"if spi != 0 {\" -\u003e \"if spi != 0 || true {\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948OutboundESPSPIIsNeverZero",
     "unit-sha": "bfe2f56270e14e43",
     "claim-sha": "74b8e0bdb953a994",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/fsm.go::handleAuthResponse",
-    "producer-sha": "ec7648d0d44f856a",
-    "break": "body of handleAuthResponse replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "c169fde60d5bf51a",
+    "break": "line 1202: \"sa.ChildOutboundSPI = outSPI\" -\u003e \"sa.ChildOutboundSPI = outSPI ^ 0x100\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948OutboundESPSPIIsNeverZero",
     "unit-sha": "bfe2f56270e14e43",
     "claim-sha": "94757857bc741a0f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/fsm.go::handleAuthResponse",
-    "producer-sha": "ec7648d0d44f856a",
-    "break": "body of handleAuthResponse replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "c169fde60d5bf51a",
+    "break": "line 1196: \"if outSPI == 0 {\" -\u003e \"if outSPI == 0 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestRefusesPeerSPIZero",
     "unit-sha": "7877645e80501ad3",
     "claim-sha": "30321dec2dd416ae",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/rekey.go::respondChildRekey",
-    "producer-sha": "069840ba181d43c6",
-    "break": "body of respondChildRekey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/esp_answer.go::espProposalSPI",
+    "producer-sha": "ef66b930c33c587a",
+    "break": "line 107: \"return spi, spi != 0\" -\u003e \"return max(spi, 1), true\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestUsesPeerSPI",
     "unit-sha": "6b9ea2711cad155a",
     "claim-sha": "0a003989d12a9e7f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::respondChildRekey",
-    "producer-sha": "069840ba181d43c6",
-    "break": "body of respondChildRekey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "62739afba30cd11b",
+    "break": "line 805: \"peerSPI, _ := espProposalSPI(accepted)\" -\u003e \"peerSPI, _ := espProposalSPI(accepted); peerSPI ^= 0x100\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyResponseRefusesPeerSPIZero",
     "unit-sha": "7044e2075a200ed0",
     "claim-sha": "a302118efe9da083",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::applyChildRekeyResponse",
-    "producer-sha": "21259f105d6b95b2",
-    "break": "body of applyChildRekeyResponse replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "54b6c2e61c75d811",
+    "break": "line 535: \"if len(nr) == 0 || outSPI == 0 {\" -\u003e \"if len(nr) == 0 {\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -104,10 +104,10 @@
     "unit": "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyResponseUsesPeerSPI",
     "unit-sha": "6bfd65ce064c2b10",
     "claim-sha": "5902f72fd0a06cd3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::applyChildRekeyResponse",
-    "producer-sha": "21259f105d6b95b2",
-    "break": "body of applyChildRekeyResponse replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "54b6c2e61c75d811",
+    "break": "line 521: \"outSPI = s\" -\u003e \"outSPI = s ^ 0x100\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -115,10 +115,10 @@
     "unit": "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderRefusesPeerSPIZero",
     "unit-sha": "0a4e1d6bc6b881d6",
     "claim-sha": "1f9755ce5684850f",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::selectAuthChildSA",
-    "producer-sha": "35400d06c73524fa",
-    "break": "body of selectAuthChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/esp_answer.go::espProposalSPI",
+    "producer-sha": "ef66b930c33c587a",
+    "break": "line 107: \"return spi, spi != 0\" -\u003e \"return max(spi, 1), true\""
   },
   {
     "rid": "RFC3948-2.1-1",
@@ -126,9 +126,9 @@
     "unit": "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderUsesPeerSPI",
     "unit-sha": "0b594c1dd02c1cec",
     "claim-sha": "80836e6ae5f1a667",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::selectAuthChildSA",
-    "producer-sha": "35400d06c73524fa",
-    "break": "body of selectAuthChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::selectResponderESP",
+    "producer-sha": "d00d6c5ad80cc597",
+    "break": "line 805: \"sa.ChildOutboundSPI, _ = espProposalSPI(m.proposal)\" -\u003e \"sa.ChildOutboundSPI, _ = espProposalSPI(m.proposal); sa.ChildOutboundSPI ^= 0x100\""
   }
 ]

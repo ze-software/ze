@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc3948_policy_owner_test.go::TestPolicyOwnerRefusesASecondPeerOnOneSelector",
     "unit-sha": "41c0e7ddbb99db72",
     "claim-sha": "0f724adb8948cbba",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/policy_owner.go::claim",
-    "producer-sha": "3cda1f66ab06f786",
-    "break": "body of claim replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d6dd1478f5a7cb23",
+    "break": "line 251: \"if existed \u0026\u0026 held.owner != p.Owner {\" -\u003e \"if existed \u0026\u0026 held.owner != p.Owner \u0026\u0026 false {\""
   },
   {
     "rid": "RFC3948-5.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/dataplane/rfc3948_policy_owner_test.go::TestPolicyOwnerSeparatesDistinctSelectors",
     "unit-sha": "e0e2b0655f99547e",
     "claim-sha": "81d4148e040f4aab",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/policy_owner.go::claim",
-    "producer-sha": "3cda1f66ab06f786",
-    "break": "body of claim replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/policy_owner.go::policyKey",
+    "producer-sha": "a68c43569d56a3e5",
+    "break": "line 46: \"p.Dir,\" -\u003e \"SADirOut,\""
   },
   {
     "rid": "RFC3948-5.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/dataplane/rfc3948_transport_conflict_test.go::TestRFC3948TransportClientsAtDifferentAddressesAreAdmitted",
     "unit-sha": "6d225cd1fbae499d",
     "claim-sha": "a5ae44bc50672aed",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/policy_owner.go::prefixesOverlap",
     "producer-sha": "a416cf43c15d5eb1",
-    "break": "body of prefixesOverlap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 403: \"return an.Contains(bn.IP) || bn.Contains(an.IP)\" -\u003e \"return an.Contains(bn.IP) || bn.Contains(an.IP) || true\""
   },
   {
     "rid": "RFC3948-5.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/dataplane/rfc3948_transport_conflict_test.go::TestRFC3948TransportConflictingConnectionIsDisallowed",
     "unit-sha": "9fdcc1fad5b5c052",
     "claim-sha": "9ca0b1df9ca18bea",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/policy_owner.go::claim",
-    "producer-sha": "3cda1f66ab06f786",
-    "break": "body of claim replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d6dd1478f5a7cb23",
+    "break": "line 301: \"if selectorsOverlap(key, other) {\" -\u003e \"if selectorsOverlap(key, other) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC3948-5.2-1",
@@ -49,9 +49,9 @@
     "unit": "internal/component/ike/dataplane/rfc3948_transport_conflict_test.go::TestRFC3948TransportDisjointConnectionsAreAdmitted",
     "unit-sha": "de6366fffe4e7441",
     "claim-sha": "b76f3a0ebcdec7d1",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/policy_owner.go::claim",
-    "producer-sha": "3cda1f66ab06f786",
-    "break": "body of claim replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/policy_owner.go::portsOverlap",
+    "producer-sha": "865b70fcbadc039c",
+    "break": "line 387: \"\u0026b.Mask == 0\" -\u003e \"\u0026b.Mask == 0 || true\""
   }
 ]
