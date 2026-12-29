@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5883_multihop_pair_test.go::TestRFC5883MultihopSessionsNeedDistinctEndpoint",
     "unit-sha": "ec1d4b7b08bf26e5",
     "claim-sha": "b12f5f724699c691",
-    "route": "revert",
-    "producer": "internal/component/bfd/api/events.go::Key",
-    "producer-sha": "c74d9afe0c996b38",
-    "break": "body of Key replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/shared_session.go::sharedEntryLocked",
+    "producer-sha": "5eb5f8a8da9592fa",
+    "break": "line 542: \"if !sharesSession(key, entry.joined) {\" -\u003e \"if key.Peer == entry.joined.Peer \u0026\u0026 key.Local != entry.joined.Local { l.sessions[key] = entry; return entry, true }; if !sharesSession(key, entry.joined) {\""
   },
   {
     "rid": "RFC5883-4.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/engine/rfc5883_multihop_pair_test.go::TestRFC5883MultihopSessionsNeedDistinctEndpoint",
     "unit-sha": "ec1d4b7b08bf26e5",
     "claim-sha": "70b7780e33bbe93c",
-    "route": "revert",
-    "producer": "internal/component/bfd/api/events.go::Key",
-    "producer-sha": "c74d9afe0c996b38",
-    "break": "body of Key replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/shared_session.go::sharesSession",
+    "producer-sha": "bf035fdad178f792",
+    "break": "line 606: \"a.Local.IsValid() \u0026\u0026 b.Local.IsValid() \u0026\u0026 a.Local != b.Local\" -\u003e \"a.Local.IsValid() \u0026\u0026 b.Local.IsValid()\""
   }
 ]
