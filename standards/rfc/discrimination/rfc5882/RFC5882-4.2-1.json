@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5882_admindown_test.go::TestRFC5882NeighborDownIsNotRemoteAdminDown",
     "unit-sha": "1ed5ef0559116dd9",
     "claim-sha": "999061c3a07e5c4e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/session.go::RemoteState",
     "producer-sha": "e5a39f184696471b",
-    "break": "body of RemoteState replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 397: \"return m.vars.RemoteSessionState\" -\u003e \"if m.vars.RemoteSessionState == packet.StateDown { return packet.StateAdminDown }; return m.vars.RemoteSessionState\""
   },
   {
     "rid": "RFC5882-4.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5882_admindown_test.go::TestRFC5882RemoteAdminDownIsDistinguished",
     "unit-sha": "614ef9272599f7a6",
     "claim-sha": "b9afc02261dedf3b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/session.go::RemoteState",
     "producer-sha": "e5a39f184696471b",
-    "break": "body of RemoteState replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 397: \"return m.vars.RemoteSessionState\" -\u003e \"if m.vars.RemoteSessionState == packet.StateAdminDown { return packet.StateDown }; return m.vars.RemoteSessionState\""
   },
   {
     "rid": "RFC5882-4.2-1",

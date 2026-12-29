@@ -49,10 +49,10 @@
     "unit": "internal/component/bfd/engine/rfc5882_shared_session_test.go::TestSharedSessionWidensOnRelease",
     "unit-sha": "a660a3e9a6db5638",
     "claim-sha": "4da0be39b7b1826a",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/shared_session.go::joinedKey",
-    "producer-sha": "7a596793ae50cf71",
-    "break": "body of joinedKey replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/shared_session.go::detachClientLocked",
+    "producer-sha": "0e20bcdb18fd1f80",
+    "break": "line 81: \"l.settleClientsLocked(entry)\" -\u003e \"if len(entry.clients) == 0 { l.settleClientsLocked(entry) }\""
   },
   {
     "rid": "RFC5882-4.4-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bfd/rfc5882_session_identity_test.go::TestPinnedSessionReachesTheSharedKey",
     "unit-sha": "c83997f14eca375d",
     "claim-sha": "8a326ef203433f79",
-    "route": "revert",
-    "producer": "internal/component/bfd/config.go::toSessionRequest",
-    "producer-sha": "d4c5cdd8de6ff796",
-    "break": "body of toSessionRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/api/session_identity.go::Canonical",
+    "producer-sha": "02fd6c6e89e0e515",
+    "break": "line 91: \"r.Interface = name\" -\u003e \"_ = name\""
   },
   {
     "rid": "RFC5882-4.4-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bfd/rfc5882_vrf_shared_key_test.go::TestMultiHopClientsInAVRFShareOneSession",
     "unit-sha": "ec12deedb3cd44fe",
     "claim-sha": "9e7c7d41a6d40134",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/shared_session.go::sharedEntryLocked",
-    "producer-sha": "5eb5f8a8da9592fa",
-    "break": "body of sharedEntryLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/shared_session.go::sharesSession",
+    "producer-sha": "bf035fdad178f792",
+    "break": "line 606: \"a.Local.IsValid() \u0026\u0026 b.Local.IsValid() \u0026\u0026 a.Local != b.Local\" -\u003e \"a.Local != b.Local\""
   },
   {
     "rid": "RFC5882-4.4-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bfd/rfc5882_vrf_shared_key_test.go::TestMultiHopClientsToTwoRemoteSystemsGetTwoSessions",
     "unit-sha": "8d01cda772a487a8",
     "claim-sha": "bce0592b8c92beae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/shared_session.go::sharesSession",
     "producer-sha": "bf035fdad178f792",
-    "break": "body of sharesSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 597: \"if a.Peer != b.Peer {\" -\u003e \"if a.Peer != b.Peer \u0026\u0026 false {\""
   },
   {
     "rid": "RFC5882-4.4-1",

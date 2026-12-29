@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/rfc5882_auth_join_test.go::TestRFC5882AuthJoinDifferentAuthRefused",
     "unit-sha": "15bc152837a4dfa6",
     "claim-sha": "187eede5b88bf3db",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/auth_join.go::joinAuthCheck",
-    "producer-sha": "dcd6bcfb904ac151",
-    "break": "body of joinAuthCheck replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "857fc57b701a8c4d",
+    "break": "line 86: \"if sameAuth(entry.auth, req.Auth) {\" -\u003e \"if sameAuth(entry.auth, req.Auth) || true {\""
   },
   {
     "rid": "RFC5882-10.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/rfc5882_auth_join_test.go::TestRFC5882AuthJoinIdenticalAuthShares",
     "unit-sha": "83dd874a0ea64d9a",
     "claim-sha": "7f1a4e74d1fd1ca1",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/auth_join.go::sameAuth",
-    "producer-sha": "b4a27594c81a3bea",
-    "break": "body of sameAuth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/auth_join.go::joinAuthCheck",
+    "producer-sha": "857fc57b701a8c4d",
+    "break": "line 86: \"if sameAuth(entry.auth, req.Auth) {\" -\u003e \"if sameAuth(entry.auth, req.Auth) \u0026\u0026 entry.authFrom == req.Profile {\""
   },
   {
     "rid": "RFC5882-10.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/rfc5882_bgp_auth_test.go::TestRFC5882BGPPeerAuthProfileRefusesMismatchedNeighbor",
     "unit-sha": "605ce45db0d7aa30",
     "claim-sha": "7838552fc111a6f6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/auth/sha1.go::Verify",
     "producer-sha": "a96f098f3c6f9288",
-    "break": "body of Verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 194: \"subtle.ConstantTimeCompare(h, v.received) != 1\" -\u003e \"subtle.ConstantTimeCompare(h, v.received) \u003e 1\""
   },
   {
     "rid": "RFC5882-10.2-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bfd/rfc5882_bgp_auth_test.go::TestRFC5882BGPPeerAuthProfileSignsItsSession",
     "unit-sha": "7034daf0a4cadfe9",
     "claim-sha": "7900bed2ecee7d79",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/config.go::applyTo",
     "producer-sha": "61e0c06414dc4bdd",
-    "break": "body of applyTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 718: \"if p.auth != nil {\" -\u003e \"if p.auth != nil \u0026\u0026 false {\""
   },
   {
     "rid": "RFC5882-10.2-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bfd/rfc5882_bgp_auth_test.go::TestRFC5882BGPPeerProfileWithoutAuthRunsUnauthenticated",
     "unit-sha": "553bba25dae8ead9",
     "claim-sha": "43dd126728a07aeb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/config.go::applyTo",
     "producer-sha": "61e0c06414dc4bdd",
-    "break": "body of applyTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 717: \"req.Auth = nil\" -\u003e \"req.Auth = \u0026api.AuthSettings{Type: packet.AuthTypeKeyedSHA1, KeyID: 1, Secret: []byte(\\\"unasked\\\")}\""
   },
   {
     "rid": "RFC5882-10.2-1",
