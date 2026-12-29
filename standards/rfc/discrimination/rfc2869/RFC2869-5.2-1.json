@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go::TestRFC2869OutputGigawordsAbsentOnStart",
     "unit-sha": "bb18542e2e1ca04c",
     "claim-sha": "30e623ace366d6a8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
-    "producer-sha": "838393e595d97d42",
-    "break": "body of buildAcctPacket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "653162f521446891",
+    "break": "line 931: \"statusType == radius.AcctStatusInterimUpdate {\" -\u003e \"statusType == radius.AcctStatusInterimUpdate || statusType == radius.AcctStatusStart {\""
   },
   {
     "rid": "RFC2869-5.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2869_output_gigawords_test.go::TestRFC2869OutputGigawordsOnInterimUpdate",
     "unit-sha": "bf72c05ff7bdfc1a",
     "claim-sha": "fb12a40fa47bc667",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/acct.go::splitGigawords",
-    "producer-sha": "a9f69038475b05ba",
-    "break": "body of splitGigawords replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
+    "producer-sha": "653162f521446891",
+    "break": "line 947: \"outGiga \u003e 0\" -\u003e \"outGiga \u003e 0 \u0026\u0026 statusType == radius.AcctStatusStop\""
   },
   {
     "rid": "RFC2869-5.2-1",

@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2869_access_request_service_test.go::TestRFC2869AccessRequestCarriesOneKindOfCredential",
     "unit-sha": "7282b3abf767cd22",
     "claim-sha": "d56d504fb2928e23",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/handler.go::buildAuthAttrs",
-    "producer-sha": "e642f001446972f0",
-    "break": "body of buildAuthAttrs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "013bf4de2c35aaeb",
+    "break": "line 490: \"case ppp.AuthMethodCHAPMD5:\" -\u003e \"case ppp.AuthMethodCHAPMD5: attrs = append(attrs, radius.Attr{Type: radius.AttrUserPassword, Value: req.Response})\""
   },
   {
     "rid": "RFC2869-5.19-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2869_access_request_service_test.go::TestRFC2869AccessRequestCarriesTheCredentialOfItsMethod",
     "unit-sha": "2adfccc483fbba59",
     "claim-sha": "41e2c67beeba93d2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/handler.go::buildAuthAttrs",
-    "producer-sha": "e642f001446972f0",
-    "break": "body of buildAuthAttrs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "013bf4de2c35aaeb",
+    "break": "line 488: \"radius.AttrUserPassword\" -\u003e \"radius.AttrCHAPPassword\""
   },
   {
     "rid": "RFC2869-5.19-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/radius/rfc2869_credential_types_test.go::TestRFC2869EAPBesideAnotherCredentialIsRefused",
     "unit-sha": "641d59ebb0965349",
     "claim-sha": "0f1688424a7e7ae1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::oneCredentialType",
     "producer-sha": "0e2c023e8dcfbae0",
-    "break": "body of oneCredentialType replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 857: \"found != name\" -\u003e \"found != name \u0026\u0026 found != \\\"EAP-Message\\\"\""
   },
   {
     "rid": "RFC2869-5.19-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/radius/rfc2869_credential_types_test.go::TestRFC2869EAPOnlyAccessRequestIsSent",
     "unit-sha": "0a3b4e2e6c7ab037",
     "claim-sha": "130008b26c33829c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::oneCredentialType",
     "producer-sha": "0e2c023e8dcfbae0",
-    "break": "body of oneCredentialType replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 847: \"found := \\\"\\\"\" -\u003e \"found := \\\"User-Password\\\"\""
   }
 ]

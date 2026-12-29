@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2869_message_authenticator_codes_test.go::TestRFC2869RejectAndChallengeWithValidMessageAuthenticatorAreDelivered",
     "unit-sha": "f582afbb4eb98d35",
     "claim-sha": "6042b18065ec5b0d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::verifyResponseMessageAuthenticator",
     "producer-sha": "3bfc7b7ea875460e",
-    "break": "body of verifyResponseMessageAuthenticator replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 388: \"copy(buf[4:4+AuthenticatorLen], requestAuth[:])\" -\u003e \"_ = requestAuth\""
   },
   {
     "rid": "RFC2869-5.14-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/radius/rfc2869_message_authenticator_codes_test.go::TestRFC2869RejectAndChallengeWithWrongMessageAuthenticatorAreDiscarded",
     "unit-sha": "a56580f5e321ea78",
     "claim-sha": "aa6fd93d1a581a13",
-    "route": "revert",
-    "producer": "internal/component/radius/packet.go::verifyResponseMessageAuthenticator",
-    "producer-sha": "3bfc7b7ea875460e",
-    "break": "body of verifyResponseMessageAuthenticator replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::dispatchResponse",
+    "producer-sha": "229e4e954659d862",
+    "break": "line 1025: \"verdict != responseIntegrityAccepted\" -\u003e \"verdict != responseIntegrityAccepted \u0026\u0026 data[0] == CodeAccessAccept\""
   },
   {
     "rid": "RFC2869-5.14-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/radius/rfc2869_message_authenticator_test.go::TestRFC2869AccessAcceptWithValidMessageAuthenticatorIsAccepted",
     "unit-sha": "88e64540ff88ffe9",
     "claim-sha": "0d09b43d92d08cf3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::verifyResponseMessageAuthenticator",
     "producer-sha": "3bfc7b7ea875460e",
-    "break": "body of verifyResponseMessageAuthenticator replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 388: \"copy(buf[4:4+AuthenticatorLen], requestAuth[:])\" -\u003e \"_ = requestAuth\""
   },
   {
     "rid": "RFC2869-5.14-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/radius/rfc2869_message_authenticator_test.go::TestRFC2869AccessAcceptWithWrongMessageAuthenticatorIsDiscarded",
     "unit-sha": "07af6db1dbb11777",
     "claim-sha": "65be99c614ffc587",
-    "route": "revert",
-    "producer": "internal/component/radius/packet.go::verifyResponseMessageAuthenticator",
-    "producer-sha": "3bfc7b7ea875460e",
-    "break": "body of verifyResponseMessageAuthenticator replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::dispatchResponse",
+    "producer-sha": "229e4e954659d862",
+    "break": "line 1025: \"verdict != responseIntegrityAccepted\" -\u003e \"verdict != responseIntegrityAccepted \u0026\u0026 verdict != responseIntegrityMismatch\""
   }
 ]
