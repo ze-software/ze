@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go::TestRFC9085NativeExportAttributePlacement",
     "unit-sha": "4e22d402c1652505",
     "claim-sha": "96d823ed3b49ca49",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
     "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 161: \"prefix.Attributes, prefix.Opaque\" -\u003e \"snapshot.Prefixes[0].Attributes, prefix.Opaque\""
   },
   {
     "rid": "RFC9085-2.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go::TestRFC9085NativeExportAttributePlacement",
     "unit-sha": "4e22d402c1652505",
     "claim-sha": "1cabb0500992d640",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
     "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 161: \"prefix.Attributes, prefix.Opaque\" -\u003e \"snapshot.Prefixes[slices.IndexFunc(snapshot.Prefixes, func(p linkstateevents.Prefix) bool { return p.Prefix == prefix.Prefix })].Attributes, prefix.Opaque\""
   },
   {
     "rid": "RFC9085-2.3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc9085_bgpls_object_placement_test.go::TestRFC9085ISISPrefixPlacement",
     "unit-sha": "4bae0d15e575943d",
     "claim-sha": "d0eeafaf2b6b5f12",
-    "route": "revert",
-    "producer": "internal/plugins/isis/bgpls_export.go::prefix",
-    "producer-sha": "42afb1fa3d5ba72a",
-    "break": "body of prefix replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/bgpls_export.go::prefixAttributes",
+    "producer-sha": "311def49c86edf7a",
+    "break": "line 647: \"prefix.Attributes = bgplsAttribute(prefix.Attributes, attribute, value)\" -\u003e \"node := \u0026b.snapshot.Nodes[len(b.snapshot.Nodes)-1]; node.Attributes = bgplsAttribute(node.Attributes, attribute, value)\""
   },
   {
     "rid": "RFC9085-2.3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/rfc9085_bgpls_object_placement_test.go::TestRFC9085ISISPrefixPlacement",
     "unit-sha": "4bae0d15e575943d",
     "claim-sha": "565b17a9ccce4a5f",
-    "route": "revert",
-    "producer": "internal/plugins/isis/bgpls_export.go::prefix",
-    "producer-sha": "42afb1fa3d5ba72a",
-    "break": "body of prefix replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/bgpls_export.go::normalize",
+    "producer-sha": "fd1afd77d72ab11a",
+    "break": "line 1146: \"b.attributeArrays(b.snapshot.Prefixes[i]\" -\u003e \"b.attributeArrays(b.snapshot.Prefixes[len(b.snapshot.Prefixes)-1-i]\""
   },
   {
     "rid": "RFC9085-2.3-1",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go::TestRFC9085OSPFPrefixPlacement",
     "unit-sha": "af223d8c324ef107",
     "claim-sha": "90d999422bd124c3",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/bgpls_export.go::prefix",
-    "producer-sha": "497191940b263d93",
-    "break": "body of prefix replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/bgpls_export.go::extendedV2Prefix",
+    "producer-sha": "ba5e25ac65b1b50d",
+    "break": "line 1063: \"p.Attributes = append(p.Attributes, bgplsPrefixAttribute(\u0026sid, sub.Value[0]))\" -\u003e \"p = a.prefix(id, prefix, 0, route); p.Attributes = append(p.Attributes, bgplsPrefixAttribute(\u0026sid, sub.Value[0]))\""
   },
   {
     "rid": "RFC9085-2.3-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go::TestRFC9085OSPFPrefixPlacement",
     "unit-sha": "af223d8c324ef107",
     "claim-sha": "c9b2eaaf49026ca0",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/bgpls_export.go::prefix",
-    "producer-sha": "497191940b263d93",
-    "break": "body of prefix replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/bgpls_export.go::extendedV2Prefix",
+    "producer-sha": "ba5e25ac65b1b50d",
+    "break": "line 1067: \"key.node != node || key.prefix != prefix || key.route != route\" -\u003e \"key.node != node || key.route != route\""
   }
 ]

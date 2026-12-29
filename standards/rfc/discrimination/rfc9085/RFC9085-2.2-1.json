@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go::TestRFC9085NativeExportAttributePlacement",
     "unit-sha": "4e22d402c1652505",
     "claim-sha": "974ba59ce3075283",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
     "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 114: \"link.Attributes, link.Opaque\" -\u003e \"snapshot.Links[0].Attributes, link.Opaque\""
   },
   {
     "rid": "RFC9085-2.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go::TestRFC9085NativeExportAttributePlacement",
     "unit-sha": "4e22d402c1652505",
     "claim-sha": "90bacd0f3279e2e3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/ls_export/export_encode.go::encodeTopology",
     "producer-sha": "8cd787137d3e2d50",
-    "break": "body of encodeTopology replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 114: \"link.Attributes, link.Opaque\" -\u003e \"snapshot.Links[i^1].Attributes, link.Opaque\""
   },
   {
     "rid": "RFC9085-2.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc9085_bgpls_object_placement_test.go::TestRFC9085ISISLinkPlacement",
     "unit-sha": "e0e0d17fe1df68d6",
     "claim-sha": "9324dede8bfa3e06",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::linkAttribute",
     "producer-sha": "6829bc06b1cfd284",
-    "break": "body of linkAttribute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 502: \"link.Attributes = bgplsAttribute(link.Attributes, attribute, b.sidValue(value))\" -\u003e \"node := \u0026b.snapshot.Nodes[len(b.snapshot.Nodes)-1]; node.Attributes = bgplsAttribute(node.Attributes, attribute, b.sidValue(value))\""
   },
   {
     "rid": "RFC9085-2.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/rfc9085_bgpls_object_placement_test.go::TestRFC9085ISISLinkPlacement",
     "unit-sha": "e0e0d17fe1df68d6",
     "claim-sha": "e53894dbc907d542",
-    "route": "revert",
-    "producer": "internal/plugins/isis/bgpls_export.go::linkAttribute",
-    "producer-sha": "6829bc06b1cfd284",
-    "break": "body of linkAttribute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/bgpls_export.go::normalize",
+    "producer-sha": "fd1afd77d72ab11a",
+    "break": "line 1176: \"merged = append(merged, *link)\" -\u003e \"merged = append(merged, *link); merged[len(merged)-1].Attributes = b.snapshot.Links[len(merged)-1].Attributes\""
   },
   {
     "rid": "RFC9085-2.2-1",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go::TestRFC9085OSPFLinkPlacement",
     "unit-sha": "bd3f2482d90e0827",
     "claim-sha": "75a6bcd9e841959b",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/bgpls_export.go::link",
-    "producer-sha": "2e2ea74e00ac99ad",
-    "break": "body of link replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/bgpls_export.go::extendedV2Link",
+    "producer-sha": "7808b58e3c867e51",
+    "break": "line 962: \"a.link(\u0026link, topology)\" -\u003e \"a.link(\u0026link, 0)\""
   },
   {
     "rid": "RFC9085-2.2-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go::TestRFC9085OSPFLinkPlacement",
     "unit-sha": "bd3f2482d90e0827",
     "claim-sha": "7233ec26e1261a8f",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/bgpls_export.go::link",
-    "producer-sha": "2e2ea74e00ac99ad",
-    "break": "body of link replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/bgpls_export.go::extendedV2Link",
+    "producer-sha": "7808b58e3c867e51",
+    "break": "line 963: \"target.Attributes = append(target.Attributes, bgplsAdjAttribute(\u0026sid, sub.Value[0]))\" -\u003e \"_ = target; for i := range a.snapshot.Links { if l := \u0026a.snapshot.Links[i]; bytes.Equal(l.Local.RouterID, link.Local.RouterID) \u0026\u0026 bytes.Equal(l.Remote.RouterID, link.Remote.RouterID) \u0026\u0026 l.Topologies[0] == topology { l.Attributes = append(l.Attributes, bgplsAdjAttribute(\u0026sid, sub.Value[0])) } }\""
   }
 ]

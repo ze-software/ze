@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go::TestRFC9085UndecodedSIDReceiptKeepsReserved",
     "unit-sha": "b8636903de1dd541",
     "claim-sha": "457e21a594142d34",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/ls/attr.go::AttrTLVsToJSON",
     "producer-sha": "4b3255e0d0730e79",
-    "break": "body of AttrTLVsToJSON replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 181: \"errors.Is(err, ErrUnknownAttrTLV)\" -\u003e \"errors.Is(err, ErrUnknownAttrTLV) \u0026\u0026 (entry.Type != 1159 || entry.Value[1] == 0)\""
   },
   {
     "rid": "RFC9085-2.3.5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/rfc9085_bgpls_export_sid_test.go::TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved",
     "unit-sha": "f08fae02740b18d9",
     "claim-sha": "f6955baedcaffd4c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::binding",
     "producer-sha": "8baeb5aa9615bfda",
-    "break": "body of binding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 838: \"rangeValue[0] = value[0] \u0026 0xf8\" -\u003e \"rangeValue[0] = value[0] \u0026 0xf8; rangeValue[1] = value[1]\""
   },
   {
     "rid": "RFC9085-2.3.5-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc9085_bgpls_export_sid_test.go::TestRFC9085ISISOriginatedSIDReservedZero",
     "unit-sha": "d80229c4c60b1625",
     "claim-sha": "ce32b37541f117a7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::binding",
     "producer-sha": "8baeb5aa9615bfda",
-    "break": "body of binding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 838: \"rangeValue[0] = value[0] \u0026 0xf8\" -\u003e \"rangeValue[0] = value[0] \u0026 0xf8; rangeValue[1] = value[4]\""
   },
   {
     "rid": "RFC9085-2.3.5-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc9085_bgpls_export_test.go::TestRFC9085OSPFOriginatedSIDReservedZero",
     "unit-sha": "1b9479331e592926",
     "claim-sha": "a788b4f64d0233aa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bgpls_export.go::prefixRange",
     "producer-sha": "8f21bd17679672ab",
-    "break": "body of prefixRange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1163: \"value[0] = rangeFlags\" -\u003e \"value[0], value[1] = rangeFlags, byte(prefix.Bits())\""
   },
   {
     "rid": "RFC9085-2.3.5-1",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/ospf/rfc9085_bgpls_export_test.go::TestRFC9085OSPFSourceReservedNeverReachesSIDReserved",
     "unit-sha": "eaeacb84657bd3df",
     "claim-sha": "793da138e9ef67ad",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/bgpls_export.go::prefixRange",
-    "producer-sha": "8f21bd17679672ab",
-    "break": "body of prefixRange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/bgpls_export.go::extendedV2Prefix",
+    "producer-sha": "ba5e25ac65b1b50d",
+    "break": "line 1098: \"a.prefixRange(id, prefix, \u0026sid, sub.Value[0], r.Value[4], binary.BigEndian.Uint16(r.Value[2:4]))\" -\u003e \"a.prefixRange(id, prefix, \u0026sid, sub.Value[0], r.Value[4], binary.BigEndian.Uint16(r.Value[2:4])); p := a.prefix(id, prefix, uint16(sid.MTID), 0); p.Attributes[len(p.Attributes)-1].Value[1] = r.Value[5]\""
   }
 ]

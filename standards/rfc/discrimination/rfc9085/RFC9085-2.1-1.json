@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/rfc9085_bgpls_export_placement_test.go::TestRFC9085ISISCapabilitiesOnNoOtherNLRI",
     "unit-sha": "aeaf69494379d4e8",
     "claim-sha": "06f623d1fe078c6e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::capabilities",
     "producer-sha": "e56aea44220d4b85",
-    "break": "body of capabilities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 773: \"node.Attributes = append(node.Attributes, linkstateevents.TLV{Type: attribute, Value: translated})\" -\u003e \"node.Attributes = append(node.Attributes, linkstateevents.TLV{Type: attribute, Value: translated}); for i := range b.snapshot.Links { b.snapshot.Links[i].Attributes = append(b.snapshot.Links[i].Attributes, linkstateevents.TLV{Type: attribute, Value: translated}) }\""
   },
   {
     "rid": "RFC9085-2.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/rfc9085_bgpls_export_placement_test.go::TestRFC9085ISISCapabilitiesOnOriginatorNode",
     "unit-sha": "275bc3ff873d7097",
     "claim-sha": "d229d0b7e36966ce",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::capabilities",
     "producer-sha": "e56aea44220d4b85",
-    "break": "body of capabilities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 772: \"!slices.ContainsFunc\" -\u003e \"slices.ContainsFunc\""
   },
   {
     "rid": "RFC9085-2.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc9085_bgpls_export_test.go::TestRFC9085OSPFCapabilitiesOnNoOtherNLRI",
     "unit-sha": "43a1462b60d87940",
     "claim-sha": "b403b43e388a50c0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bgpls_export.go::routerInformation",
     "producer-sha": "ae2e603e84b113a4",
-    "break": "body of routerInformation replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 817: \"bgplsAttribute(\u0026node.Attributes, typ, value)\" -\u003e \"for i := range a.snapshot.Nodes { bgplsAttribute(\u0026a.snapshot.Nodes[i].Attributes, typ, value) }\""
   },
   {
     "rid": "RFC9085-2.1-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/rfc9085_bgpls_export_test.go::TestRFC9085OSPFCapabilitiesOnOriginatorNode",
     "unit-sha": "d6eb7303c7194363",
     "claim-sha": "581a93e1c7f70c96",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bgpls_export.go::routerInformation",
     "producer-sha": "ae2e603e84b113a4",
-    "break": "body of routerInformation replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 817: \"bgplsAttribute(\u0026node.Attributes, typ, value)\" -\u003e \"if typ == 1034 { other := a.nodeID(types.RouterID(v.LinkStateID), nil, true); bgplsAttribute(\u0026a.node(other).Attributes, typ, value); node = a.node(id) } else { bgplsAttribute(\u0026node.Attributes, typ, value) }\""
   }
 ]
