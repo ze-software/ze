@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/web"
@@ -720,4 +721,153 @@ func TestEstatePartRefusalReachesThePage(t *testing.T) {
 			assert.NotContains(t, answer.Body.String(), "No devices are declared on this hub")
 		})
 	}
+}
+
+func stagedRolloutSchema() *config.Schema {
+	schema := config.NewSchema()
+	groupList := config.List(config.TypeString, config.Field("rollout", config.Container()))
+	groupList.KeyName = "name"
+	schema.Define("bus", config.Container(
+		config.Field("hub", config.Container(
+			config.Field("group", groupList),
+		)),
+	))
+
+	return schema
+}
+
+type stagedTestViewer struct {
+	*scriptedHub
+	tree *config.Tree
+}
+
+func (v stagedTestViewer) AcceptedConfig() *config.Tree { return v.tree }
+
+// TestEstatePartAnswersStagedGroups checks staged group discovery across active
+// and empty rollout blocks, schemas lacking bus/hub/group/rollout, and hidden
+// group member checks.
+func TestEstatePartAnswersStagedGroups(t *testing.T) {
+	_, err := New().StagedGroups(t.Context())
+	require.ErrorIs(t, err, fleetui.ErrUnauthorized)
+	_, err = New().GroupHasHiddenDevices(t.Context(), "edge")
+	require.ErrorIs(t, err, fleetui.ErrUnauthorized)
+
+	newViewer := func(t *testing.T, tree *config.Tree, visibleRows ...row) stagedTestViewer {
+		t.Helper()
+
+		return stagedTestViewer{scriptedHub: listing(t, visibleRows...), tree: tree}
+	}
+
+	buildTree := func() *config.Tree {
+		tree := config.NewTree()
+		bus := config.NewTree()
+		hub := config.NewTree()
+
+		edge := config.NewTree()
+		edge.SetContainer("rollout", config.NewTree())
+
+		branch := config.NewTree()
+		rolloutWithField := config.NewTree()
+		rolloutWithField.Set("batch-percent", "25")
+		branch.SetContainer("rollout", rolloutWithField)
+
+		inactiveRolloutGroup := config.NewTree()
+		inactiveRollout := config.NewTree()
+		inactiveRollout.SetInactive(true)
+		inactiveRolloutGroup.SetContainer("rollout", inactiveRollout)
+
+		inactiveGroup := config.NewTree()
+		inactiveGroup.SetInactive(true)
+		inactiveGroup.SetContainer("rollout", config.NewTree())
+
+		unstaged := config.NewTree()
+
+		groups := []struct {
+			name  string
+			entry *config.Tree
+		}{
+			{"edge", edge},
+			{"branch", branch},
+			{"inactive-rollout-group", inactiveRolloutGroup},
+			{"inactive-group", inactiveGroup},
+			{"unstaged", unstaged},
+		}
+		for _, g := range groups {
+			hub.AddListEntry("group", g.name, g.entry)
+		}
+
+		srv := config.NewTree()
+		c1 := config.NewTree()
+		c1.Set("group", "edge")
+		c2 := config.NewTree()
+		c2.Set("group", "edge")
+		c3 := config.NewTree()
+		c3.Set("group", "Edge")
+		c4 := config.NewTree()
+		c4.Set("group", "branch")
+		srv.AddListEntry("client", deviceEdge, c1)
+		srv.AddListEntry("client", "edge-02", c2)
+		srv.AddListEntry("client", "Edge-01", c3)
+		srv.AddListEntry("client", deviceCore, c4)
+		hub.AddListEntry("server", "main", srv)
+
+		bus.SetContainer("hub", hub)
+		tree.SetContainer("bus", bus)
+		return tree
+	}
+
+	t.Run("active and empty rollout blocks are staged", func(t *testing.T) {
+		part := Part{schema: func() (*config.Schema, error) { return stagedRolloutSchema(), nil }}
+		v := newViewer(t, buildTree(), connected(deviceEdge))
+
+		got, err := part.stagedGroupsFor(v)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"edge", "branch"}, got)
+	})
+
+	t.Run("schema without rollout block returns unsupported error", func(t *testing.T) {
+		part := Part{schema: func() (*config.Schema, error) { return config.NewSchema(), nil }}
+		v := newViewer(t, buildTree(), connected(deviceEdge))
+
+		got, err := part.stagedGroupsFor(v)
+		require.Nil(t, got)
+		require.ErrorIs(t, err, fleetui.ErrStagedRolloutsUnsupported)
+		assert.NotContains(t, err.Error(), "bus hub group")
+	})
+
+	t.Run("real YANG schema reports support or explicit unsupported error", func(t *testing.T) {
+		part := New()
+		v := newViewer(t, buildTree(), connected(deviceEdge))
+
+		_, err := part.stagedGroupsFor(v)
+		if err != nil {
+			require.ErrorIs(t, err, fleetui.ErrStagedRolloutsUnsupported)
+		}
+	})
+
+	t.Run("GroupHasHiddenDevices detects partial visibility without leaking hidden groups", func(t *testing.T) {
+		tree := buildTree()
+
+		// edge has edge-01 (visible) and edge-02 (hidden) -> true; Edge has Edge-01 (hidden) and 0 visible -> false.
+		partialViewer := newViewer(t, tree, connected(deviceEdge), connected(deviceCore))
+		hidden, err := groupHasHiddenDevicesFor(t.Context(), partialViewer, "edge")
+		require.NoError(t, err)
+		assert.True(t, hidden)
+
+		// branch has core-01 (visible) and no hidden members -> false.
+		fullBranch, err := groupHasHiddenDevicesFor(t.Context(), partialViewer, "branch")
+		require.NoError(t, err)
+		assert.False(t, fullBranch)
+
+		// Edge has 0 visible members to viewer -> false (must not leak group existence).
+		noneVisible, err := groupHasHiddenDevicesFor(t.Context(), partialViewer, "Edge")
+		require.NoError(t, err)
+		assert.False(t, noneVisible)
+
+		// Seeing all declared members of edge -> false.
+		allEdgeViewer := newViewer(t, tree, connected(deviceEdge), connected("edge-02"))
+		allEdge, err := groupHasHiddenDevicesFor(t.Context(), allEdgeViewer, "edge")
+		require.NoError(t, err)
+		assert.False(t, allEdge)
+	})
 }

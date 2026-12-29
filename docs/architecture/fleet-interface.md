@@ -617,10 +617,25 @@ a conflict, and a forced commit is refused because the entry would have no secre
 <!-- source: internal/component/web/fleetui/estate/labels.go -- labelsPart, stageLabels, planLabels, entriesToEdit, labelOf, dropUndeclared -->
 <!-- source: internal/component/web/editor_candidate.go -- EditCandidate, PendingCount, DropPending, candidateView -->
 <!-- source: internal/component/cli/editor_delta.go -- CommitDelta -->
-<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesLabelToast, labelReviewActionAnswer, devicesNoLabelPosted -->
-<!-- source: internal/component/web/fleetui/handler_devices_test.go -- TestBulkActionsHiddenWithoutRight, TestDevicesLabelEditStagesAndUpdatesPendingBar, TestLabelReviewDropsUndeclaredAndAudits -->
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesLabelToast, labelReviewActionAnswer, devicesNoLabelPosted, devicesPushConfigToast -->
+<!-- source: internal/component/web/fleetui/handler_devices_test.go -- TestBulkActionsHiddenWithoutRight, TestDevicesLabelEditStagesAndUpdatesPendingBar, TestLabelReviewDropsUndeclaredAndAudits, TestPushConfigTargetsOneStagedGroup, TestDevicesTableHasNoRemoveAction -->
 <!-- source: internal/component/web/fleetui/presentation_test.go -- TestAddDeviceHiddenWithoutRight -->
 <!-- source: internal/component/web/fleetui/estate/labels_test.go -- TestLabelEditStagesEveryBlock, TestLabelEditSkipsRemovedDevice, TestLabelEditRefusedForReadOnly, TestDeactivatedClientStaysDeclared, TestDeactivatedLabelIsSaidSo, TestReviewDropsEditsOfRemovedDevices, TestDirectCommitOfRemovedDeviceLabelRefused -->
+
+### Push config and staged groups
+
+`EstatePart` exposes `StagedGroups` (groups with an active `bus hub group <name>
+rollout` block in accepted config, returning `ErrStagedRolloutsUnsupported` when
+the schema lacks `bus/hub/group/rollout`) and `GroupHasHiddenDevices` (true iff
+exact-case `group` holds both visible and viewer-hidden declared devices, never
+leaking groups where the viewer sees zero devices). `Push config` is hidden when
+`request fleet rollout prepare` exists in the command tree and the viewer lacks
+that right, omits confirmation, validates that every selected device belongs to
+one exact-case staged group, and redirects to `/fleet/estate/rollouts/?sub=new&q=group%3A<name>&selected=<N>`
+with `selected` bounded to `1..DevicesMax`. There is no `estate-remove` bulk action.
+<!-- source: internal/component/web/fleetui/estate/staged.go -- Part.StagedGroups, Part.GroupHasHiddenDevices, stagedRolloutsUnsupported -->
+<!-- source: internal/component/web/fleetui/handler_rollouts.go -- singleGroupTarget, rolloutMatchedViews, rolloutGroupTargetWords -->
+<!-- source: internal/component/web/fleetui/estate/estate_test.go -- TestEstatePartAnswersStagedGroups -->
 
 ### The sample source
 

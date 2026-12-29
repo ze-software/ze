@@ -314,10 +314,15 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 		request.replaceURL = true
 	}
 
+	bulk, err := devicesBulk(request, effectiveView.Filter, &table)
+	if err != nil {
+		return DevicesTabView{}, err
+	}
+
 	return DevicesTabView{Section: TableSectionView{
 		Title: devicesTitle,
 		Query: devicesQueryRow(request, saved, scope, base, effectiveView.Filter, &table),
-		Bulk:  devicesBulk(request, effectiveView.Filter, &table),
+		Bulk:  bulk,
 		Pager: devicesPager(request, base, &table),
 		Table: devicesTableView(request, scope, base, &table),
 	}}, nil
@@ -563,10 +568,19 @@ func devicesSavedMenu(request *PageRequest, saved Fact[[]SavedFilter], base View
 // the table shows in its place. The levels of the group nobody can tell go along
 // too: the action then sees whether the address still means the devices the
 // table was drawn over.
-func devicesBulk(request *PageRequest, effectiveFilter string, table *devicesTable) *BulkView {
+func devicesBulk(request *PageRequest, effectiveFilter string, table *devicesTable) (*BulkView, error) {
 	bulkFilter := request.Address.View.Filter
 	if bulkFilter == "" {
 		bulkFilter = effectiveFilter
+	}
+
+	actions, err := devicesActionViews(request, devicesPlaceBar)
+	if err != nil {
+		return nil, err
+	}
+	moreItems, err := devicesActionViews(request, devicesPlaceMore)
+	if err != nil {
+		return nil, err
 	}
 
 	return &BulkView{
@@ -577,14 +591,13 @@ func devicesBulk(request *PageRequest, effectiveFilter string, table *devicesTab
 		Untold:      untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
 		LabelFields: true,
 		Noun:        devicesSubject,
-		Actions:     devicesActionViews(request, devicesPlaceBar),
+		Actions:     actions,
 		More: &MenuView{
-			Label:       "More",
-			Items:       devicesActionViews(request, devicesPlaceMore),
-			Destructive: devicesActionViews(request, devicesPlaceDestructive),
+			Label: "More",
+			Items: moreItems,
 		},
 		Total: table.answer.Page.Total,
-	}
+	}, nil
 }
 
 // devicesPager fills the pagination row.

@@ -69,6 +69,7 @@ const (
 	paramTreeView   = "view"
 	paramItem       = "item"
 	paramSub        = "sub"
+	paramSelected   = "selected"
 )
 
 // ErrAddressUnknown means an address names no page of the fleet interface. A
@@ -170,6 +171,9 @@ type ViewParams struct {
 	// place of its default one. ParseViewParams does not judge it: the page
 	// does, and an empty Sub is the tab's default.
 	Sub string
+	// Selected carries how many devices the operator selected before opening
+	// the rollout form, within 1..DevicesMax; zero when absent or out of range.
+	Selected int
 }
 
 // ChartRange is the period the charts of a dashboard show. The zero value is
@@ -514,7 +518,26 @@ func ParseViewParams(query url.Values) ViewParams {
 		Range:      ParseChartRange(query.Get(paramRange)),
 		TreeView:   treeViewParam(query),
 		Sub:        query.Get(paramSub),
+		Selected:   parseSelectedCount(query.Get(paramSelected)),
 	}
+}
+
+func parseSelectedCount(raw string) int {
+	if raw == "" {
+		return 0
+	}
+	count, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0
+	}
+	if count < 1 {
+		return 0
+	}
+	if count > DevicesMax {
+		return 0
+	}
+
+	return count
 }
 
 // treeViewParam reads the tree view of an address. An address with no view
@@ -559,8 +582,19 @@ func (view ViewParams) Query() url.Values {
 	if view.Sub != "" {
 		query.Set(paramSub, view.Sub)
 	}
+	if view.selectedValid() {
+		query.Set(paramSelected, strconv.Itoa(view.Selected))
+	}
 
 	return query
+}
+
+func (view ViewParams) selectedValid() bool {
+	if view.Selected < 1 {
+		return false
+	}
+
+	return view.Selected <= DevicesMax
 }
 
 // treeViewChosen reports whether the view names a tree view other than the

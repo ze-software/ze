@@ -28,6 +28,8 @@ const (
 	TreeLevelsMax = 8
 	// SavedFiltersMax bounds the saved filters of one account.
 	SavedFiltersMax = 64
+	// StagedGroupsMax bounds the groups with a staged rollout block.
+	StagedGroupsMax = 1024
 )
 
 // EstatePart answers which devices the estate holds, and the hub's clock.
@@ -56,6 +58,20 @@ type EstatePart interface {
 	// Asked by: no page yet, each finds its device in the answer of Devices.
 	// Answered by: fleet-ui-2.
 	Device(ctx context.Context, name string) (Device, error)
+
+	// StagedGroups answers the exact names of configuration groups holding an
+	// active rollout block in the accepted configuration, at most
+	// StagedGroupsMax. When the build schema has no bus/hub/group/rollout
+	// node, it answers an operator error wrapping ErrStagedRolloutsUnsupported.
+	// Answered by: fleet-ui-2.
+	StagedGroups(ctx context.Context) ([]string, error)
+
+	// GroupHasHiddenDevices reports whether group (exact case-sensitive) holds
+	// at least one declared device visible to the viewer and at least one
+	// declared device the viewer may not read. Answers false when the viewer
+	// sees every device of group, or reads no device of group.
+	// Answered by: fleet-ui-2.
+	GroupHasHiddenDevices(ctx context.Context, group string) (bool, error)
 }
 
 // The four device-fact parts below each answer some facts of the devices: a

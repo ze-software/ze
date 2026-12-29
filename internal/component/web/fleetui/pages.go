@@ -14,10 +14,14 @@ package fleetui
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/a-h/templ"
+
+	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Snapshot is the hub-held state one request reads: the estate, the hub's
@@ -190,6 +194,64 @@ func (request *PageRequest) mayEditConfig(command string) bool {
 	}
 
 	return request.viewer.MayEdit(command)
+}
+
+const rolloutPrepareCommand = "request fleet rollout prepare"
+
+var (
+	hasRolloutPrepareCommand = defaultHasRolloutPrepareCommand
+	rolloutPrepareCache      struct {
+		mu    sync.Mutex
+		key   *yang.Resolved
+		ready bool
+	}
+)
+
+func defaultHasRolloutPrepareCommand() (bool, error) {
+	resolved, err := yang.DefaultLoader()
+	if err != nil {
+		return false, err
+	}
+
+	rolloutPrepareCache.mu.Lock()
+	defer rolloutPrepareCache.mu.Unlock()
+	if rolloutPrepareCache.key == resolved {
+		return rolloutPrepareCache.ready, nil
+	}
+
+	node := yang.BuildCommandTree(resolved)
+	for word := range strings.FieldsSeq(rolloutPrepareCommand) {
+		if node == nil {
+			break
+		}
+		node = node.Children[word]
+	}
+	ready := node != nil && node.WireMethod != ""
+	rolloutPrepareCache.key = resolved
+	rolloutPrepareCache.ready = ready
+
+	return ready, nil
+}
+
+// mayPushConfig reports whether the Push config control should be drawn and
+// allowed for this request. When request fleet rollout prepare is absent from
+// the build, the control remains drawn so pressing it shows the build refusal.
+func (request *PageRequest) mayPushConfig() (bool, error) {
+	if request.viewer == nil {
+		return true, nil
+	}
+	present, err := hasRolloutPrepareCommand()
+	if err != nil {
+		return false, opererr.Wrap(err,
+			"Cannot verify rollout permission.",
+			"The hub could not read its YANG command tree.",
+			"ze show doctor")
+	}
+	if !present {
+		return true, nil
+	}
+
+	return request.viewer.MayRunMutating(rolloutPrepareCommand), nil
 }
 
 // PageBuilder builds one region of a page from a request. It answers the

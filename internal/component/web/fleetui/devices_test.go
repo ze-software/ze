@@ -232,7 +232,7 @@ func postDevicesAction(t *testing.T, page string, form url.Values) *httptest.Res
 // nothing.
 func TestDevicesBulkPostAnswersPrototypeToast(t *testing.T) {
 	answer := postDevicesAction(t, "estate/devices/", url.Values{
-		devicesFieldAction: {"estate-remove"},
+		devicesFieldAction: {"diagnostic-version"},
 		devicesFieldRow:    {edgeLon01, coreLon01},
 	})
 	require.Equal(t, http.StatusOK, answer.Code)
@@ -240,20 +240,20 @@ func TestDevicesBulkPostAnswersPrototypeToast(t *testing.T) {
 	body := answer.Body.String()
 	assert.Contains(t, body, `hx-swap-oob="beforeend"`)
 	assert.Contains(t, body, devicesPrototypeWord)
-	assert.Contains(t, body, "Remove from the estate, 2 devices: "+edgeLon01+", "+coreLon01+".")
+	assert.Contains(t, body, "Run diagnostic: show version, 2 devices: "+edgeLon01+", "+coreLon01+".")
 }
 
 // TestDevicesBulkEveryMatch checks that "every match" acts on every device
 // of the table the posted filter matches, not only the page's rows.
 func TestDevicesBulkEveryMatch(t *testing.T) {
 	answer := postDevicesAction(t, "group/site=par/devices/", url.Values{
-		devicesFieldAction: {"config-push"},
+		devicesFieldAction: {"diagnostic-version"},
 		devicesFieldAll:    {devicesAllMatches},
 		paramFilter:        {"role:cpe"},
 	})
 	require.Equal(t, http.StatusOK, answer.Code)
 
-	assert.Contains(t, answer.Body.String(), "Push config, 113 devices: ")
+	assert.Contains(t, answer.Body.String(), "Run diagnostic: show version, 113 devices: ")
 	assert.Contains(t, answer.Body.String(), ", and 108 more.")
 }
 
@@ -458,7 +458,7 @@ func TestDevicesActionsQuoteAtMostAnEcho(t *testing.T) {
 
 	for name, form := range map[string]url.Values{
 		"unknown action": {devicesFieldAction: {long}},
-		"skipped row":    {devicesFieldAction: {"estate-remove"}, devicesFieldRow: {edgeLon01, long}},
+		"skipped row":    {devicesFieldAction: {"diagnostic-version"}, devicesFieldRow: {edgeLon01, long}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			answer := postDevicesAction(t, "estate/devices/", form)

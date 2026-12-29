@@ -800,6 +800,10 @@ func (emptyEstatePart) Devices(context.Context) ([]Device, error) {
 func (emptyEstatePart) Device(_ context.Context, name string) (Device, error) {
 	return Device{}, DeviceUnknownError(name)
 }
+func (emptyEstatePart) StagedGroups(context.Context) ([]string, error) { return nil, nil }
+func (emptyEstatePart) GroupHasHiddenDevices(context.Context, string) (bool, error) {
+	return false, nil
+}
 
 type failingBatchParts struct{}
 

@@ -359,7 +359,7 @@ func rolloutForm(ctx context.Context, request *PageRequest) (templ.Component, er
 		Form:       manageForm(request),
 	}
 	view.Form.Include = "#" + rolloutNewFormID
-	preview, err := rolloutPreviewIn(request.Snapshot, request.Snapshot.Views, target, rolloutBatchPercentDefault)
+	matched, group, isGroup, err := rolloutMatchedViews(request.Snapshot, request.Snapshot.Views, target)
 	if err != nil {
 		view.Query.Refusal = refusalText(err)
 		view.Preview = RolloutPreviewView{
@@ -369,7 +369,14 @@ func rolloutForm(ctx context.Context, request *PageRequest) (templ.Component, er
 
 		return RolloutForm(view), nil
 	}
-	view.Preview = preview
+	if isGroup {
+		hidden, err := request.Source.EstatePart.GroupHasHiddenDevices(ctx, group)
+		if err != nil {
+			return nil, err
+		}
+		view.Target = rolloutGroupTargetWords(group, len(matched), request.Address.View.Selected, hidden)
+	}
+	view.Preview = rolloutPreviewFromMatched(target, matched, rolloutBatchPercentDefault)
 
 	return RolloutForm(view), nil
 }
@@ -472,14 +479,81 @@ func rolloutPreview(views []DeviceView, target string, percent int) (RolloutPrev
 }
 
 func rolloutPreviewIn(snapshot *Snapshot, views []DeviceView, target string, percent int) (RolloutPreviewView, error) {
-	filter, err := deviceFilterIn(snapshot, views, target)
+	matched, _, _, err := rolloutMatchedViews(snapshot, views, target)
 	if err != nil {
 		return RolloutPreviewView{}, err
 	}
 
+	return rolloutPreviewFromMatched(target, matched, percent), nil
+}
+
+// singleGroupTarget answers the exact group name when filter is one group:<name>
+// term without negation or multi-value lists.
+func singleGroupTarget(filter string) (string, bool) {
+	terms := strings.Fields(filter)
+	if len(terms) != 1 {
+		return "", false
+	}
+	field, value, separated := strings.Cut(terms[0], filterFieldSeparator)
+	if !separated {
+		return "", false
+	}
+	if !strings.EqualFold(field, fieldGroup) {
+		return "", false
+	}
+	if value == "" {
+		return "", false
+	}
+	if strings.HasPrefix(value, filterNegation) {
+		return "", false
+	}
+	if strings.Contains(value, filterListSeparator) {
+		return "", false
+	}
+
+	return value, true
+}
+
+// rolloutMatchedViews validates target through deviceFilterIn and returns the
+// matching views; for a single group:<name> target it preserves exact case.
+func rolloutMatchedViews(snapshot *Snapshot, views []DeviceView, target string) ([]DeviceView, string, bool, error) {
+	filter, err := deviceFilterIn(snapshot, views, target)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if group, isGroup := singleGroupTarget(target); isGroup {
+		exact := make([]DeviceView, 0)
+		for index := range views {
+			assigned, known := views[index].Device.Group.Value()
+			if !known {
+				continue
+			}
+			if assigned == group {
+				exact = append(exact, views[index])
+			}
+		}
+
+		return exact, group, true, nil
+	}
+
+	return filter.Apply(views), "", false, nil
+}
+
+func rolloutGroupTargetWords(group string, groupCount, selected int, hasHidden bool) string {
+	text := textbuf.New().Str("The whole group ").Str(group).Str(", ").Str(devicesCount(groupCount)).Byte('.')
+	if selected >= 1 && selected <= DevicesMax {
+		text.Str(" You selected ").Int(int64(selected)).Str(" of them.")
+	}
+	if hasHidden {
+		text.Str(" This group also holds devices you may not see; the rollout reaches them too.")
+	}
+
+	return text.Slice()
+}
+
+func rolloutPreviewFromMatched(target string, matched []DeviceView, percent int) RolloutPreviewView {
 	connected := []string{}
 	offline := 0
-	matched := filter.Apply(views)
 	for index := range matched {
 		if matched[index].Device.Connection.Connected {
 			connected = append(connected, matched[index].Device.Name)
@@ -491,7 +565,7 @@ func rolloutPreviewIn(snapshot *Snapshot, views []DeviceView, target string, per
 	preview := RolloutPreviewView{Connected: len(connected), Offline: offline, Percent: percent}
 	if len(connected) == 0 {
 		preview.Start = rolloutStart(target, &preview)
-		return preview, nil
+		return preview
 	}
 
 	size := max((len(connected)*percent+99)/100, 1)
@@ -504,7 +578,7 @@ func rolloutPreviewIn(snapshot *Snapshot, views []DeviceView, target string, per
 	}
 	preview.Start = rolloutStart(target, &preview)
 
-	return preview, nil
+	return preview
 }
 
 // rolloutPreviewFragment answers the preview of the new rollout form for the

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -555,6 +556,40 @@ func TestBulkActionsHiddenWithoutRight(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "fleet-toast--error")
 	assert.Zero(t, labelPart.setCalls)
+
+	t.Run("Push config hidden when command exists and right missing", func(t *testing.T) {
+		prev := hasRolloutPrepareCommand
+		t.Cleanup(func() { hasRolloutPrepareCommand = prev })
+
+		hasRolloutPrepareCommand = func() (bool, error) { return true, nil }
+		allowed := renderTable(commandSetAuthorizer{rolloutPrepareCommand: true})
+		assert.Contains(t, allowed, `value="config-push"`)
+
+		denied := renderTable(commandSetAuthorizer{})
+		assert.NotContains(t, denied, `value="config-push"`)
+
+		postReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+			fleetPath+"action/devices/estate/devices/",
+			strings.NewReader(url.Values{
+				devicesFieldAction: {"config-push"},
+				devicesFieldRow:    {edgeLon01},
+			}.Encode()))
+		postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		postRec := httptest.NewRecorder()
+		actionHandler.ServeHTTP(postRec, postReq)
+		require.Equal(t, http.StatusOK, postRec.Code)
+		assert.Contains(t, postRec.Body.String(), "fleet-toast--error")
+		assert.Contains(t, postRec.Body.String(), rolloutPrepareCommand)
+	})
+
+	t.Run("Push config drawn when command absent from build", func(t *testing.T) {
+		prev := hasRolloutPrepareCommand
+		t.Cleanup(func() { hasRolloutPrepareCommand = prev })
+
+		hasRolloutPrepareCommand = func() (bool, error) { return false, nil }
+		readOnlyAbsent := renderTable(commandSetAuthorizer{})
+		assert.Contains(t, readOnlyAbsent, `value="config-push"`)
+	})
 }
 
 // TestDevicesLabelEditStagesAndUpdatesPendingBar verifies Add label and Remove
@@ -632,4 +667,301 @@ func TestLabelReviewDropsUndeclaredAndAudits(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, "alice", entries[0].Actor)
 	assert.Contains(t, entries[0].Detail, "stale-01")
+}
+
+// TestDevicesTableHasNoRemoveAction verifies neither estate nor group Devices
+// tables nor the side panel render Remove from the estate, and posting
+// estate-remove is refused as an unknown action.
+func TestDevicesTableHasNoRemoveAction(t *testing.T) {
+	parts := partsOf(newTestSource())
+	handler := newFleetHandler(parts)
+
+	for _, target := range []string{
+		"/fleet/estate/devices/",
+		"/fleet/group/site=lon/devices/",
+		"/fleet/estate/devices/?id=" + edgeLon01,
+		"/fleet/group/site=lon/devices/?id=" + coreLon01,
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, target)
+		assert.NotContains(t, rec.Body.String(), "Remove from the estate", target)
+		assert.NotContains(t, rec.Body.String(), `value="estate-remove"`, target)
+	}
+
+	postReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+		fleetPath+"action/devices/estate/devices/",
+		strings.NewReader(url.Values{
+			devicesFieldAction: {"estate-remove"},
+			devicesFieldRow:    {edgeLon01},
+		}.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postRec := httptest.NewRecorder()
+	newActionHandler(parts).ServeHTTP(postRec, postReq)
+	require.Equal(t, http.StatusOK, postRec.Code)
+	assert.Contains(t, postRec.Body.String(), "fleet-toast--error")
+	assert.Contains(t, postRec.Body.String(), "estate-remove")
+}
+
+type failingAssignmentSource struct {
+	*testSource
+	assignErr error
+}
+
+func (source *failingAssignmentSource) Assignments(context.Context) (map[string]Assignment, error) {
+	return nil, source.assignErr
+}
+
+// TestPushConfigTargetsOneStagedGroup validates AC-21 across Push config
+// redirects, refusals, case-sensitive groups, hidden device notes, and
+// selected count bounds.
+func TestPushConfigTargetsOneStagedGroup(t *testing.T) {
+	caseDevices := []Device{
+		func() Device {
+			d := testConnected("edge-a", "1.4.2", 20, 30, "site=lon")
+			d.Group = Given("edge")
+			return d
+		}(),
+		func() Device {
+			d := testConnected("edge-b", "1.4.2", 25, 35, "site=lon")
+			d.Group = Given("edge")
+			return d
+		}(),
+		func() Device {
+			d := testConnected("Edge-upper", "1.4.2", 30, 40, "site=lon")
+			d.Group = Given("Edge")
+			return d
+		}(),
+		func() Device {
+			d := testConnected("core-a", "1.4.2", 40, 50, "site=lon")
+			d.Group = Given("core")
+			return d
+		}(),
+		func() Device {
+			d := testConnected("free-a", "1.4.2", 10, 20, "site=lon")
+			d.Group = None[string]()
+			return d
+		}(),
+	}
+	newCaseSource := func() *testSource {
+		src := newTestSource()
+		src.stagedGroups = []string{"edge", "Edge"}
+		src.facts = func(context.Context) ([]Device, error) { return slices.Clone(caseDevices), nil }
+		return src
+	}
+
+	postPush := func(parts *Parts, htmx bool, form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+			fleetPath+"action/devices/estate/devices/",
+			strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if htmx {
+			req.Header.Set(headerHTMXRequest, htmxTrue)
+		}
+		rec := httptest.NewRecorder()
+		newActionHandler(parts).ServeHTTP(rec, req)
+		return rec
+	}
+
+	renderRollouts := func(t *testing.T, parts *Parts, target string) string {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+		rec := httptest.NewRecorder()
+		newFleetHandler(parts).ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Body.String()
+	}
+
+	t.Run("one staged group opens rollout form with counts", func(t *testing.T) {
+		src := newTestSource()
+		src.stagedGroups = []string{"edge"}
+		parts := partsOf(src)
+
+		htmx := postPush(parts, true, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {edgeLon01},
+		})
+		require.Equal(t, http.StatusOK, htmx.Code)
+		wantAddr := "/fleet/estate/rollouts/?q=group%3Aedge&selected=1&sub=new"
+		assert.Equal(t, wantAddr, htmx.Header().Get("HX-Redirect"))
+
+		plain := postPush(parts, false, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {edgeLon01, edgeLon02},
+		})
+		require.Equal(t, http.StatusSeeOther, plain.Code)
+		assert.Equal(t, "/fleet/estate/rollouts/?q=group%3Aedge&selected=2&sub=new", plain.Header().Get("Location"))
+
+		body := renderRollouts(t, parts, wantAddr)
+		assert.Contains(t, body, "The whole group edge, 2 devices. You selected 1 of them.")
+		assert.Contains(t, body, "Batch 1")
+		assert.Contains(t, body, edgeLon01)
+		assert.Contains(t, body, edgeLon02)
+	})
+
+	t.Run("multiple groups including case-only difference refused", func(t *testing.T) {
+		src := newCaseSource()
+		// Keep default testDevices plus Edge case by testing with AssignmentPart override returning caseDevices
+		parts := &Parts{
+			EstatePart:          &caseEstate{testSource: src, devices: caseDevices},
+			ViewsPart:           src,
+			LabelEditPart:       src,
+			InventoryHealthPart: src,
+			LatestSamplePart:    src,
+			RelayGrantPart:      src,
+			AssignmentPart:      src,
+			HistoryPart:         src,
+			ActivityPart:        src,
+			DeviceConfigPart:    src,
+			ConfigHistoryPart:   src,
+			DivergencePart:      src,
+			RolloutPart:         src,
+			TemplatePart:        src,
+			AccessPart:          src,
+			SettingsPart:        src,
+			DeviceViewPart:      src,
+			EventPart:           src,
+		}
+
+		res := postPush(parts, true, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {"edge-a", "Edge-upper"},
+		})
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Empty(t, res.Header().Get("HX-Redirect"))
+		assert.Empty(t, res.Header().Get(actionSelectionDoneHeader))
+		assert.Contains(t, res.Body.String(), "fleet-toast--error")
+		assert.Contains(t, res.Body.String(), "2 groups: edge, Edge.")
+		assert.Contains(t, res.Body.String(), "choose one group in the tree")
+
+		ungrouped := postPush(parts, true, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {"edge-a", "free-a"},
+		})
+		require.Equal(t, http.StatusOK, ungrouped.Code)
+		assert.Empty(t, ungrouped.Header().Get("HX-Redirect"))
+		assert.Contains(t, ungrouped.Body.String(), "1 device in no configuration group: free-a.")
+
+		unstaged := postPush(parts, true, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {"core-a"},
+		})
+		require.Equal(t, http.StatusOK, unstaged.Code)
+		assert.Empty(t, unstaged.Header().Get("HX-Redirect"))
+		assert.Contains(t, html.UnescapeString(unstaged.Body.String()), `The group "core" is not a staged group.`)
+		assert.Contains(t, unstaged.Body.String(), "bus hub group core rollout")
+
+		// Exact case match on rollout form & preview fragment.
+		edgeUpperBody := renderRollouts(t, parts, "/fleet/estate/rollouts/?sub=new&q=group%3AEdge&selected=1")
+		assert.Contains(t, edgeUpperBody, "The whole group Edge, 1 device. You selected 1 of them.")
+		assert.Contains(t, edgeUpperBody, "Edge-upper")
+		assert.NotContains(t, edgeUpperBody, "edge-a")
+
+		previewReq, err := NewPageRequest(t.Context(), parts, testAddress(t, "/fleet/estate/rollouts/?sub=new&q=group%3AEdge"), testUser)
+		require.NoError(t, err)
+		previewComp, err := rolloutPreviewFragment(t.Context(), previewReq, "100")
+		require.NoError(t, err)
+		previewHTML := componentMarkup(t, previewComp)
+		assert.Contains(t, previewHTML, "Edge-upper")
+		assert.NotContains(t, previewHTML, "edge-a")
+	})
+
+	t.Run("unsupported build refuses without naming rollout block", func(t *testing.T) {
+		src := newTestSource()
+		src.stagedGroupsErr = opererr.Wrap(ErrStagedRolloutsUnsupported,
+			"Staged rollouts are not in this build.",
+			"A commit of the group's configuration already sends it to every device of the group.",
+			"commit the group's configuration from the configuration editor")
+		parts := partsOf(src)
+
+		res := postPush(parts, true, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {edgeLon01},
+		})
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Contains(t, res.Body.String(), "Staged rollouts are not in this build.")
+		assert.NotContains(t, res.Body.String(), "bus hub group")
+	})
+
+	t.Run("absent or failed assignment part refuses cleanly", func(t *testing.T) {
+		src := newTestSource()
+		absent := partsOf(src)
+		absent.AssignmentPart = nil
+		resAbsent := postPush(absent, true, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {edgeLon01},
+		})
+		require.Equal(t, http.StatusOK, resAbsent.Code)
+		assert.Contains(t, resAbsent.Body.String(), "Device groups is not available on this hub yet.")
+		assert.NotContains(t, resAbsent.Body.String(), "in no configuration group")
+
+		failedSrc := &failingAssignmentSource{
+			testSource: src,
+			assignErr:  opererr.New("Assignments failed.", "The store is offline.", "ze show doctor"),
+		}
+		resFailed := postPush(partsOf(failedSrc), true, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {edgeLon01},
+		})
+		require.Equal(t, http.StatusOK, resFailed.Code)
+		assert.Contains(t, resFailed.Body.String(), "Assignments failed.")
+		assert.NotContains(t, resFailed.Body.String(), "in no configuration group")
+	})
+
+	t.Run("gone row is skipped and hidden devices note appears when reported", func(t *testing.T) {
+		src := newTestSource()
+		src.stagedGroups = []string{"edge"}
+		src.hiddenGroups = map[string]bool{"edge": true}
+		parts := partsOf(src)
+
+		res := postPush(parts, true, url.Values{
+			devicesFieldAction: {"config-push"},
+			devicesFieldRow:    {edgeLon01, "gone-01"},
+		})
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Equal(t, "/fleet/estate/rollouts/?q=group%3Aedge&selected=1&sub=new", res.Header().Get("HX-Redirect"))
+		assert.Contains(t, res.Body.String(), "Skipped, because no longer in this table: gone-01.")
+
+		body := renderRollouts(t, parts, "/fleet/estate/rollouts/?sub=new&q=group%3Aedge&selected=1")
+		assert.Contains(t, body, "This group also holds devices you may not see; the rollout reaches them too.")
+	})
+
+	t.Run("selected query parameter boundaries", func(t *testing.T) {
+		for _, valid := range []int{1, DevicesMax} {
+			parsed, err := ParseAddress(&url.URL{
+				Path:     "/fleet/estate/rollouts/",
+				RawQuery: "sub=new&q=group%3Aedge&selected=" + strconv.Itoa(valid),
+			})
+			require.NoError(t, err)
+			assert.Equal(t, valid, parsed.View.Selected)
+			assert.Contains(t, parsed.String(), "selected="+strconv.Itoa(valid))
+
+			src := newTestSource()
+			body := renderRollouts(t, partsOf(src), parsed.String())
+			assert.Contains(t, body, "You selected "+strconv.Itoa(valid)+" of them.")
+		}
+		for _, raw := range []string{"0", "-1", strconv.Itoa(DevicesMax + 1), "bad"} {
+			parsed, err := ParseAddress(&url.URL{
+				Path:     "/fleet/estate/rollouts/",
+				RawQuery: "sub=new&q=group%3Aedge&selected=" + raw,
+			})
+			require.NoError(t, err)
+			assert.Zero(t, parsed.View.Selected, raw)
+			assert.NotContains(t, parsed.String(), "selected=")
+
+			src := newTestSource()
+			body := renderRollouts(t, partsOf(src), "/fleet/estate/rollouts/?sub=new&q=group%3Aedge&selected="+raw)
+			assert.NotContains(t, body, "You selected ", raw)
+		}
+	})
+}
+
+type caseEstate struct {
+	*testSource
+	devices []Device
+}
+
+func (estate *caseEstate) Devices(context.Context) ([]Device, error) {
+	return slices.Clone(estate.devices), nil
 }

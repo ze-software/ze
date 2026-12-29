@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/web/fleetui"
 	"github.com/ze-software/ze/internal/core/configtext"
@@ -39,11 +40,12 @@ const doctorFix = "ze show doctor"
 type Part struct {
 	now      func() time.Time
 	hostname func() (string, error)
+	schema   func() (*config.Schema, error)
 }
 
 // New answers the estate part of the hub this process is.
 func New() Part {
-	return Part{now: time.Now, hostname: os.Hostname}
+	return Part{now: time.Now, hostname: os.Hostname, schema: config.YANGSchema}
 }
 
 // commandRunner runs one command as the account of a request. A

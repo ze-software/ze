@@ -88,7 +88,11 @@ type testSource struct {
 	// from. A double that declares its own Devices MUST set it to that method.
 	facts func(context.Context) ([]Device, error)
 	// hardware is the hardware every device reported.
-	hardware []HardwareItem
+	hardware        []HardwareItem
+	stagedGroups    []string
+	stagedGroupsErr error
+	hiddenGroups    map[string]bool
+	hiddenGroupsErr error
 }
 
 // newTestSource answers a source over the test estate.
@@ -109,6 +113,25 @@ func (source *testSource) Estate(context.Context) (Estate, error) {
 
 func (source *testSource) Devices(context.Context) ([]Device, error) {
 	return testDevices(), nil
+}
+
+func (source *testSource) StagedGroups(context.Context) ([]string, error) {
+	if source.stagedGroupsErr != nil {
+		return nil, source.stagedGroupsErr
+	}
+	if source.stagedGroups != nil {
+		return source.stagedGroups, nil
+	}
+
+	return []string{"edge"}, nil
+}
+
+func (source *testSource) GroupHasHiddenDevices(_ context.Context, group string) (bool, error) {
+	if source.hiddenGroupsErr != nil {
+		return false, source.hiddenGroupsErr
+	}
+
+	return source.hiddenGroups[group], nil
 }
 
 // testFacts answers what fact reads from every device of source, by name.

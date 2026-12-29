@@ -60,6 +60,14 @@ func (source *joinTestSource) Device(_ context.Context, name string) (Device, er
 	return Device{}, DeviceUnknownError(name)
 }
 
+func (*joinTestSource) StagedGroups(context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+func (*joinTestSource) GroupHasHiddenDevices(context.Context, string) (bool, error) {
+	return false, nil
+}
+
 func (source *joinTestSource) InventoryHealth(context.Context) (map[string]InventoryHealth, error) {
 	return source.reports, source.answers("InventoryHealthPart", "InventoryHealth")
 }

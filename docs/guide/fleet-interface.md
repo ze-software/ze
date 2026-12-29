@@ -137,6 +137,29 @@ tree regroups around the updated labels on your next request.
 <!-- test: internal/component/web/fleetui/handler_devices_test.go TestBulkActionsHiddenWithoutRight, TestDevicesLabelEditStagesAndUpdatesPendingBar, TestLabelReviewDropsUndeclaredAndAudits -->
 <!-- test: test/web/fleet-labels-commit.wb -->
 
+## Push Configuration to a Staged Group
+
+Select one or more rows belonging to a single staged configuration group (a group
+with a `bus hub group <name> rollout` block in the running configuration) and
+press **Push config** (drawn when your profile allows `request fleet rollout
+prepare`, or while staged rollouts are not in this build so its refusal explains
+why). Pressing **Push config** opens `/fleet/estate/rollouts/?sub=new` targeting
+the whole group and displays both the group device count and how many devices
+you selected.
+
+If selected rows span multiple groups (case-sensitive), include an ungrouped
+device, belong to a group without a `rollout` block, or belong to a build
+without staged rollouts yet, pressing **Push config** refuses with the reason
+and keeps your selection intact. When a group holds devices your profile cannot
+read, the rollout form notes that the rollout reaches hidden devices too without
+revealing their count or names. No bulk **Remove from the estate** action exists;
+devices leave the estate when removed from hub configuration.
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesPushConfigToast -->
+<!-- source: internal/component/web/fleetui/handler_rollouts.go -- rolloutForm, singleGroupTarget, rolloutMatchedViews -->
+<!-- source: internal/component/web/fleetui/estate/staged.go -- Part.StagedGroups, Part.GroupHasHiddenDevices -->
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestPushConfigTargetsOneStagedGroup, TestDevicesTableHasNoRemoveAction, TestBulkActionsHiddenWithoutRight -->
+<!-- test: internal/component/web/fleetui/estate/estate_test.go TestEstatePartAnswersStagedGroups -->
+
 ## When the Pages Are Not Served
 
 A hub that declares no device answers 404 at every fleet address, and the menu

@@ -283,11 +283,11 @@ func requireTermRefused(t *testing.T, missing *unansweredPart, parts *Parts, ter
 		assert.Contains(t, groupBody, "3 devices, unfiltered")
 
 		_, toast := postActionOver(t, parts, "/fleet/action/devices/estate/devices/", url.Values{
-			devicesFieldAction: {"config-push"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {filter},
+			devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {filter},
 		})
 		assert.Contains(t, toast, problem, "the bulk action over %s", filter)
 		assert.Contains(t, toast, fix)
-		assert.NotContains(t, toast, "Push config, ", "the toast names no device it acted on")
+		assert.NotContains(t, toast, "Run diagnostic: show version, ", "the toast names no device it acted on")
 
 		requireTargetRefused(t, parts, filter, problem, fix)
 	}
@@ -478,7 +478,7 @@ func TestBulkActionOnMalformedFilterRefused(t *testing.T) {
 	require.Len(t, posted, 2)
 
 	_, toast := postActionOver(t, parts, "/fleet/action/devices/estate/devices/", url.Values{
-		devicesFieldAction: {"estate-remove"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {html.UnescapeString(posted[1])},
+		devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {html.UnescapeString(posted[1])},
 	})
 	assert.Contains(t, toast, `The filter term "color:red" names "color"`)
 	assert.NotContains(t, toast, devicesPrototypeWord)
@@ -496,7 +496,7 @@ func TestBulkActionOnEveryMatchNeedsAFilter(t *testing.T) {
 
 	for _, target := range []string{action, action + "?q=" + url.QueryEscape("group:!edge")} {
 		answer, toast := postActionOver(t, parts, target, url.Values{
-			devicesFieldAction: {"estate-remove"}, devicesFieldAll: {devicesAllMatches},
+			devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches},
 		})
 		assert.Contains(t, toast, "The action asks for every match, and names no filter.", "%s", target)
 		assert.Contains(t, toast, `post the filter as the field "q", empty for every device of the table`, "%s", target)
@@ -505,9 +505,9 @@ func TestBulkActionOnEveryMatchNeedsAFilter(t *testing.T) {
 	}
 
 	_, toast := postActionOver(t, parts, action, url.Values{
-		devicesFieldAction: {"estate-remove"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {""},
+		devicesFieldAction: {"diagnostic-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {""},
 	})
-	assert.Contains(t, toast, "Remove from the estate, 7 devices: ")
+	assert.Contains(t, toast, "Run diagnostic: show version, 7 devices: ")
 }
 
 // failingAlarms is an activity part that fails for the alarms alone.

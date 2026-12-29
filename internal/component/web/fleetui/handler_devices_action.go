@@ -56,7 +56,10 @@ const devicesActionName = "devices"
 // devicesActionFilterSave is the action of the Save control of the query
 // row. It posts the bulk form, which carries the filter, and needs no
 // selected row.
-const devicesActionFilterSave = "filter-save"
+const (
+	devicesActionFilterSave = "filter-save"
+	devicesActionPushConfig = "config-push"
+)
 
 const (
 	devicesFilterNameField = "filter_name"
@@ -69,11 +72,6 @@ const devicesPrototypeWord = "The prototype changed nothing"
 // devicesToastNamesMax is how many device names a toast lists before it
 // counts the others.
 const devicesToastNamesMax = 5
-
-// devicesCountToken stands for the number of selected devices in the text a
-// destructive confirmation asks the operator to type. The count is known in
-// the browser only, so the confirm dialog's script writes it in.
-const devicesCountToken = "{count}"
 
 // devicesDiagnosticDetail is what the confirmation of a diagnostic says.
 const devicesDiagnosticDetail = "A read-only command: it creates a task with one result per device, and changes nothing on the devices."
@@ -93,9 +91,6 @@ const (
 	devicesPlaceBar
 	// devicesPlaceMore is the routine part of the More menu.
 	devicesPlaceMore
-	// devicesPlaceDestructive is the part of the More menu listed last and
-	// apart, whose actions are confirmed by typing the count of devices.
-	devicesPlaceDestructive
 )
 
 // devicesAction is one action of a selection of devices. The table draws it
@@ -108,16 +103,16 @@ type devicesAction struct {
 	detail    string
 	place     devicesPlace
 	labelEdit bool
+	noConfirm bool
 }
 
 // devicesActions are the actions of a selection, in the order the table
 // lists them. The three diagnostics are read-only sample tools.
 var devicesActions = []devicesAction{
-	{key: "label-add", label: "Add label", icon: glyphPlus, detail: devicesLabelDetail, place: devicesPlaceBar, labelEdit: true},
-	{key: "label-remove", label: "Remove label", icon: glyphClose, detail: devicesLabelDetail, place: devicesPlaceBar, labelEdit: true},
+	{key: confirmInputLabelAdd, label: "Add label", icon: glyphPlus, detail: devicesLabelDetail, place: devicesPlaceBar, labelEdit: true},
+	{key: confirmInputLabelRemove, label: "Remove label", icon: glyphClose, detail: devicesLabelDetail, place: devicesPlaceBar, labelEdit: true},
 	{
-		key: "config-push", label: devicesWordPushConfig, icon: iconAdmin, place: devicesPlaceBar,
-		detail: "A rollout of the hub's configuration starts, with the selected devices as its target.",
+		key: devicesActionPushConfig, label: devicesWordPushConfig, icon: iconAdmin, place: devicesPlaceBar, noConfirm: true,
 	},
 	{
 		key: "diagnostic-version", label: "Run diagnostic: show version", icon: glyphTerminal,
@@ -131,31 +126,27 @@ var devicesActions = []devicesAction{
 		key: "diagnostic-peers", label: "Run diagnostic: show bgp", icon: glyphTerminal,
 		detail: devicesDiagnosticDetail, place: devicesPlaceMore,
 	},
-	{
-		key: "estate-remove", label: "Remove from the estate", icon: glyphTrash, place: devicesPlaceDestructive,
-		detail: "The hub forgets the devices: each must enroll again to come back.",
-	},
 }
 
 // view answers the action as the table draws it: a button of the bulk form,
-// enabled while a row is selected, that asks for confirmation first. The
-// confirmation of a label edit says when source has no part to carry it out.
+// enabled while a row is selected. Actions that mutate state carry Confirm
+// settings; navigation actions like Push config omit Confirm so pressing them
+// submits directly without confirmation.
 func (action *devicesAction) view(source *Parts) ActionView {
-	confirm := &ConfirmView{Action: action.label, Targets: "The selected devices", Detail: action.detail}
-	if action.labelEdit {
-		confirm.Missing = missingPart(source.LabelEditPart, partLabelEdit)
-		if _, sample := source.EstatePart.(SampleSource); !sample {
-			switch action.key {
-			case "label-add":
-				confirm.Input = confirmInputLabelAdd
-			case "label-remove":
-				confirm.Input = confirmInputLabelRemove
+	var confirm *ConfirmView
+	if !action.noConfirm {
+		confirm = &ConfirmView{Action: action.label, Targets: "The selected devices", Detail: action.detail}
+		if action.labelEdit {
+			confirm.Missing = missingPart(source.LabelEditPart, partLabelEdit)
+			if _, sample := source.EstatePart.(SampleSource); !sample {
+				switch action.key {
+				case confirmInputLabelAdd:
+					confirm.Input = confirmInputLabelAdd
+				case confirmInputLabelRemove:
+					confirm.Input = confirmInputLabelRemove
+				}
 			}
 		}
-	}
-	if action.place == devicesPlaceDestructive {
-		confirm.Destructive = true
-		confirm.Expect = devicesCountToken
 	}
 
 	return ActionView{
@@ -166,23 +157,32 @@ func (action *devicesAction) view(source *Parts) ActionView {
 
 // devicesActionViews answers the actions the table draws at place for request,
 // omitting controls the viewer's authorization profile cannot run.
-func devicesActionViews(request *PageRequest, place devicesPlace) []ActionView {
+func devicesActionViews(request *PageRequest, place devicesPlace) ([]ActionView, error) {
 	views := make([]ActionView, 0, len(devicesActions))
 	for index := range devicesActions {
 		action := &devicesActions[index]
 		if action.place != place {
 			continue
 		}
-		if action.key == "label-add" && !request.mayEditConfig(plugin.ConfigAuthSet) {
+		if action.key == confirmInputLabelAdd && !request.mayEditConfig(plugin.ConfigAuthSet) {
 			continue
 		}
-		if action.key == "label-remove" && !request.mayEditConfig(plugin.ConfigAuthDelete) {
+		if action.key == confirmInputLabelRemove && !request.mayEditConfig(plugin.ConfigAuthDelete) {
 			continue
+		}
+		if action.key == devicesActionPushConfig {
+			allowed, err := request.mayPushConfig()
+			if err != nil {
+				return nil, err
+			}
+			if !allowed {
+				continue
+			}
 		}
 		views = append(views, action.view(request.Source))
 	}
 
-	return views
+	return views, nil
 }
 
 // devicesActionAddress answers the address the bulk form of the table at
@@ -268,6 +268,9 @@ func devicesActionToast(ctx context.Context, request *PageRequest, form url.Valu
 			return devicesLabelToast(ctx, request, action, targets, skipped, form)
 		}
 	}
+	if action.key == devicesActionPushConfig {
+		return devicesPushConfigToast(ctx, request, targets, skipped)
+	}
 
 	detail := textbuf.New().Str(action.label).Str(", ").Str(devicesCount(len(targets))).Str(": ")
 	devicesNames(detail, targets)
@@ -296,7 +299,7 @@ func devicesLabelToast(ctx context.Context, request *PageRequest, action *device
 	if labelKey == "" {
 		return ToastView{}, devicesNoLabelPosted()
 	}
-	if action.key == "label-add" && labelValue == "" {
+	if action.key == confirmInputLabelAdd && labelValue == "" {
 		return ToastView{}, devicesNoLabelValuePosted()
 	}
 
@@ -304,7 +307,7 @@ func devicesLabelToast(ctx context.Context, request *PageRequest, action *device
 		edit LabelEdit
 		err  error
 	)
-	if action.key == "label-add" {
+	if action.key == confirmInputLabelAdd {
 		edit, err = request.Source.LabelEditPart.SetLabel(ctx, targets, Label{Key: labelKey, Value: labelValue})
 	} else {
 		edit, err = request.Source.LabelEditPart.RemoveLabel(ctx, targets, labelKey)
@@ -316,7 +319,7 @@ func devicesLabelToast(ctx context.Context, request *PageRequest, action *device
 	detail := textbuf.New()
 	if len(edit.Staged) > 0 {
 		detail.Str(action.label).Str(" ").Str(echoText(labelKey))
-		if action.key == "label-add" {
+		if action.key == confirmInputLabelAdd {
 			detail.Str("=").Str(echoText(labelValue))
 		}
 		detail.Str(" on ").Str(devicesCount(len(edit.Staged))).Str(": ")
@@ -390,6 +393,147 @@ func labelReviewActionAnswer(ctx context.Context, request *PageRequest, _ url.Va
 	}
 
 	return toast, nil
+}
+
+// devicesPushConfigToast validates that every selected device belongs to one
+// and the same staged configuration group, then redirects to the new rollout
+// form targeting that whole group.
+func devicesPushConfigToast(ctx context.Context, request *PageRequest, targets, skipped []string) (ToastView, error) {
+	allowed, err := request.mayPushConfig()
+	if err != nil {
+		return ToastView{}, err
+	}
+	if !allowed {
+		return ToastView{}, commandDenied(rolloutPrepareCommand, errors.New("permission denied"))
+	}
+
+	viewsByName := make(map[string]*DeviceView, len(request.Snapshot.Views))
+	for index := range request.Snapshot.Views {
+		viewsByName[request.Snapshot.Views[index].Device.Name] = &request.Snapshot.Views[index]
+	}
+
+	noGroup := []string{}
+	groups := []string{}
+	seenGroups := map[string]struct{}{}
+	for _, name := range targets {
+		view := viewsByName[name]
+		if view == nil {
+			continue
+		}
+		if view.Device.Group.unanswered() != nil {
+			if err := view.Device.Group.failed(); err != nil {
+				return ToastView{}, err
+			}
+			return ToastView{}, partNotAvailable("Device groups")
+		}
+		group, known := view.Device.Group.Value()
+		if !known {
+			noGroup = append(noGroup, name)
+			continue
+		}
+		if group == "" {
+			noGroup = append(noGroup, name)
+			continue
+		}
+		if _, seen := seenGroups[group]; !seen {
+			seenGroups[group] = struct{}{}
+			groups = append(groups, group)
+		}
+	}
+
+	if len(noGroup) > 0 {
+		return ToastView{}, pushConfigUngroupedError(noGroup, skipped)
+	}
+	if len(groups) > 1 {
+		return ToastView{}, pushConfigMultipleGroupsError(groups, skipped)
+	}
+	if len(groups) == 0 {
+		return ToastView{}, partNotAvailable("Device groups")
+	}
+
+	group := groups[0]
+	staged, err := request.Source.EstatePart.StagedGroups(ctx)
+	if err != nil {
+		return ToastView{}, err
+	}
+	if !slices.Contains(staged, group) {
+		return ToastView{}, pushConfigUnstagedError(group, skipped)
+	}
+
+	filter, carried := SetFilterTerm("", fieldGroup, group)
+	if !carried {
+		return ToastView{}, pushConfigUncarriedGroupError(group)
+	}
+	target := rolloutFormAddress(request, filter)
+	target.View.Selected = len(targets)
+
+	toast := ToastView{Redirect: target.String()}
+	if len(skipped) > 0 {
+		toast.Level = ToastInformational
+		toast.Message = devicesSkippedMessage(skipped)
+	}
+
+	return toast, nil
+}
+
+func appendSkippedWhy(why *textbuf.Buffer, skipped []string) {
+	if len(skipped) == 0 {
+		return
+	}
+	why.Str(" Skipped, because no longer in this table: ")
+	devicesNames(why, skipped)
+	why.Byte('.')
+}
+
+func devicesSkippedMessage(skipped []string) string {
+	text := textbuf.New().Str("Skipped, because no longer in this table: ")
+	devicesNames(text, skipped)
+	text.Byte('.')
+
+	return text.Slice()
+}
+
+func pushConfigUngroupedError(devices, skipped []string) error {
+	problem := textbuf.New().Str(devicesCount(len(devices))).Str(" in no configuration group: ")
+	devicesNames(problem, devices)
+	problem.Byte('.')
+
+	why := textbuf.New().Str("A rollout targets one whole configuration group, so every selected device must belong to one.")
+	appendSkippedWhy(why, skipped)
+
+	return opererr.New(problem.Slice(), why.Slice(),
+		"select the devices of one group, or edit the configuration of the device itself")
+}
+
+func pushConfigMultipleGroupsError(groups, skipped []string) error {
+	problem := textbuf.New().Str("The selected devices belong to ").Int(int64(len(groups))).Str(" groups: ")
+	devicesNames(problem, groups)
+	problem.Byte('.')
+
+	why := textbuf.New().Str("A rollout targets one whole configuration group, never a mixed selection.")
+	appendSkippedWhy(why, skipped)
+
+	return opererr.New(problem.Slice(), why.Slice(),
+		"choose one group in the tree and start the rollout there")
+}
+
+func pushConfigUnstagedError(group string, skipped []string) error {
+	problem := textbuf.New().Str("The group ").Quoted(group).Str(" is not a staged group.").Slice()
+
+	why := textbuf.New().Str("Without a rollout block, a commit already sends its configuration to every device of the group.")
+	appendSkippedWhy(why, skipped)
+
+	fix := textbuf.New().Str("add a bus hub group ").Str(group).Str(" rollout block in the configuration editor").Slice()
+
+	return opererr.New(problem, why.Slice(), fix)
+}
+
+func pushConfigUncarriedGroupError(group string) error {
+	problem := textbuf.New().Str("The group ").Quoted(group).Str(" cannot be named in a rollout filter.").Slice()
+
+	return opererr.New(problem,
+		"The filter grammar cannot carry this group name, so the rollout form cannot target it.",
+		"open the Rollouts tab and choose the target there")
 }
 
 // devicesNoLabelPosted is the refusal of a label action posted with no key.

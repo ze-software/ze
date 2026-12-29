@@ -43,6 +43,9 @@ var (
 	// ErrPartNotAvailable means no part of the data source answers the
 	// question on this hub.
 	ErrPartNotAvailable = errors.New("no part of this hub answers the question")
+	// ErrStagedRolloutsUnsupported means the running build's schema declares no
+	// staged rollout configuration under bus hub group.
+	ErrStagedRolloutsUnsupported = errors.New("staged rollouts are not in this build")
 )
 
 // Failure is the state a page shows for an answer a source could not give.

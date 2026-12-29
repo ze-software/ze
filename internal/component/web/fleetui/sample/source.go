@@ -215,6 +215,18 @@ func (source *estate) Device(_ context.Context, name string) (fleetui.Device, er
 	return deviceAt(row, source.snapshot()), nil
 }
 
+// StagedGroups answers the sample groups that carry a staged rollout block,
+// leaving other groups unstaged so both answers can be seen.
+func (*estate) StagedGroups(context.Context) ([]string, error) {
+	return []string{"edge-routers"}, nil
+}
+
+// GroupHasHiddenDevices answers false: every sample account sees the whole
+// sample estate.
+func (*estate) GroupHasHiddenDevices(context.Context, string) (bool, error) {
+	return false, nil
+}
+
 // TreeViews answers the tree views the sample hub declares.
 func (*estate) TreeViews(context.Context) ([]fleetui.TreeView, error) {
 	return declaredTreeViews(), nil

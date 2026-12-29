@@ -86,6 +86,20 @@ func (viewer *Viewer) MayEdit(command string) bool {
 	return web.CallerMayEdit(viewer.identity, command)
 }
 
+// MayRunMutating reports whether the viewer may run a mutating operational
+// command, evaluated against the profile with isReadOnly=false. A nil viewer or
+// nil authorizer allows, matching deployments with no authorization configured.
+func (viewer *Viewer) MayRunMutating(command string) bool {
+	if viewer == nil {
+		return true
+	}
+	if viewer.identity.Authorizer == nil {
+		return true
+	}
+
+	return viewer.identity.Authorizer.Authorize(viewer.identity.Username, viewer.identity.RemoteAddr, command, false)
+}
+
 // Dispatch runs one command line as the viewer, whose identity no caller can
 // replace. It answers an operator error when the routes were given no
 // dispatcher, as those of NewRoutes are, and one wrapping ErrUnauthorized when
