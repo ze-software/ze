@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc7474_apad_source_test.go::TestRFC7474ReceiveApadFromIPHeaderSource",
     "unit-sha": "913241f4ff9879fe",
     "claim-sha": "119708d8a51d6ee3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/auth_wiring.go::verifyPacket",
-    "producer-sha": "6096051e56368598",
-    "break": "body of verifyPacket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "541ac81d61022421",
+    "break": "line 93: \"src = a.As4()\" -\u003e \"_ = a\""
   },
   {
     "rid": "RFC7474-5-2",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc7474_apad_source_test.go::TestRFC7474ReceiveApadOtherThanIPHeaderSourceDropped",
     "unit-sha": "5086a68e0fb2626d",
     "claim-sha": "c53bcad325790204",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/auth_wiring.go::verifyPacket",
-    "producer-sha": "6096051e56368598",
-    "break": "body of verifyPacket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "541ac81d61022421",
+    "break": "line 93: \"src = a.As4()\" -\u003e \"_ = a\""
   },
   {
     "rid": "RFC7474-5-2",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc7474_apad_source_test.go::TestRFC7474SentApadIsInterfaceSource",
     "unit-sha": "8c5cf6da2c8be69e",
     "claim-sha": "b025e2ca70ae51d1",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/auth_wiring.go::signPacket",
-    "producer-sha": "37b52f8c2a630f05",
-    "break": "body of signPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::signKey",
+    "producer-sha": "33fc9a354b05a17b",
+    "break": "line 664: \"s.srcByIface[iface]\" -\u003e \"[4]byte{}\""
   },
   {
     "rid": "RFC7474-5-2",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/ospf/rfc7474_apad_source_test.go::TestRFC7474SentApadNotRouterIDOrZero",
     "unit-sha": "904af5b2e3478af8",
     "claim-sha": "35a08ff45a43cab4",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/auth_wiring.go::signPacket",
-    "producer-sha": "37b52f8c2a630f05",
-    "break": "body of signPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::signKey",
+    "producer-sha": "33fc9a354b05a17b",
+    "break": "line 664: \"s.srcByIface[iface]\" -\u003e \"[4]byte{}\""
   }
 ]

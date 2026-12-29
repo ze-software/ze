@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/auth_keystore_test.go::TestOSPFAuthReplayEqualSequenceByAuType",
     "unit-sha": "1e53f51aeaef1d12",
     "claim-sha": "4858a98571525990",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/auth_keystore.go::replayedSequence",
     "producer-sha": "72fc611d0163d903",
-    "break": "body of replayedSequence replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 793: \"seq \u003c= last\" -\u003e \"seq \u003c last\""
   },
   {
     "rid": "RFC7474-2-5",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc7474_replay_test.go::TestRFC7474GreaterExtendedSequenceAccepted",
     "unit-sha": "940aa1c8cefede8d",
     "claim-sha": "cc84da06aa268bd0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/auth_keystore.go::replayedSequence",
     "producer-sha": "72fc611d0163d903",
-    "break": "body of replayedSequence replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 793: \"seq \u003c= last\" -\u003e \"uint32(seq) \u003c= uint32(last)\""
   },
   {
     "rid": "RFC7474-2-5",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/rfc7474_replay_test.go::TestRFC7474NotGreaterExtendedSequenceDropped",
     "unit-sha": "d534e05904deee0a",
     "claim-sha": "240cce5695ef7cc0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/auth_keystore.go::replayedSequence",
     "producer-sha": "72fc611d0163d903",
-    "break": "body of replayedSequence replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 793: \"seq \u003c= last\" -\u003e \"seq \u003c last\""
   }
 ]

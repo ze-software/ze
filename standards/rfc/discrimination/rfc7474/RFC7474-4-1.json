@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/auth_keystore_test.go::TestVerifyRejectsOutsideAcceptLifetime",
     "unit-sha": "430073943302fd40",
     "claim-sha": "8e35afec623ce177",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/auth_keystore.go::acceptsAt",
     "producer-sha": "377e93f52520fce9",
-    "break": "body of acceptsAt replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 50: \"started \u0026\u0026 notStopped\" -\u003e \"started \u0026\u0026 notStopped \u0026\u0026 false\""
   },
   {
     "rid": "RFC7474-4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/auth_keystore_test.go::TestVerifyRejectsOutsideAcceptLifetime",
     "unit-sha": "430073943302fd40",
     "claim-sha": "6c845fac6fa53e31",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/auth_keystore.go::acceptsAt",
     "producer-sha": "377e93f52520fce9",
-    "break": "body of acceptsAt replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 50: \"started \u0026\u0026 notStopped\" -\u003e \"started || notStopped\""
   }
 ]

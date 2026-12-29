@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc7474_replay_test.go::TestRFC7474ReplayMarkPerNeighborAndType",
     "unit-sha": "512f6eb8ec58c02d",
     "claim-sha": "c6267d1af6418f9f",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/auth_keystore.go::verify",
-    "producer-sha": "bcff38bb08de4782",
-    "break": "body of verify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::replaySlotFor",
+    "producer-sha": "3c8e65a3234446ce",
+    "break": "line 82: \"pktType: pktType\" -\u003e \"pktType: replaySlotNeighbor\""
   },
   {
     "rid": "RFC7474-2-6",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc7474_replay_test.go::TestRFC7474ReplayedPacketDropped",
     "unit-sha": "a2b8d38175f5fd04",
     "claim-sha": "17758daeae6261a0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/auth_keystore.go::replayedSequence",
     "producer-sha": "72fc611d0163d903",
-    "break": "body of replayedSequence replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 793: \"seq \u003c= last\" -\u003e \"seq \u003c last\""
   }
 ]
