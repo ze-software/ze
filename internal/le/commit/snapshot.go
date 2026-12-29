@@ -30,7 +30,11 @@ func snapshotIndexEntries(root string, paths []string) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	directory, err := os.MkdirTemp(filepath.Join(root, "tmp"), "commit-snapshot-")
+	tmpDir := filepath.Join(root, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o750); err != nil {
+		return nil, err
+	}
+	directory, err := os.MkdirTemp(tmpDir, "commit-snapshot-")
 	if err != nil {
 		return nil, err
 	}
