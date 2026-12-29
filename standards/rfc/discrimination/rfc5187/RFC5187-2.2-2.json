@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV",
     "unit-sha": "68e7b84984325fe8",
     "claim-sha": "35b4a1c18639f119",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/v3/packet/lsa_grace.go::decodeGraceLSA",
     "producer-sha": "5a9d4c5086577ea1",
-    "break": "body of decodeGraceLSA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 84: \"!hasPeriod || !hasReason\" -\u003e \"!hasPeriod || !hasReason \u0026\u0026 false\""
   },
   {
     "rid": "RFC5187-2.2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs",
     "unit-sha": "eed4637d3c481282",
     "claim-sha": "47985054cad0d611",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/v3/packet/lsa_grace.go::tlvs",
     "producer-sha": "bc9c1143e3d662be",
-    "break": "body of tlvs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 39: \"{Type: GraceTLVReason, Value: []byte{g.Reason}},\" -\u003e \"\""
   }
 ]
