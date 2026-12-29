@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go::TestRFC5881ControlLeavesWithTTL255OnTheWire",
     "unit-sha": "ffc1a13de60917e3",
     "claim-sha": "4bf81f4ba1ce68c5",
-    "route": "revert",
-    "producer": "internal/component/bfd/transport/udp_linux.go::applySocketOptionsV6",
-    "producer-sha": "8b2167e5073107c7",
-    "break": "body of applySocketOptionsV6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/transport/udp_linux.go::applySocketOptions",
+    "producer-sha": "018c89e51ff3391c",
+    "break": "line 80: \"unix.IP_TTL, 255)\" -\u003e \"unix.IP_TTL, 254)\""
   },
   {
     "rid": "RFC5881-5-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go::TestUDPSetOutboundTTL255",
     "unit-sha": "d7404fece48ebc3a",
     "claim-sha": "2e8008a18f1f792e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/transport/udp_linux.go::applySocketOptions",
     "producer-sha": "018c89e51ff3391c",
-    "break": "body of applySocketOptions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 80: \"unix.IP_TTL, 255)\" -\u003e \"unix.IP_TTL, 254)\""
   }
 ]

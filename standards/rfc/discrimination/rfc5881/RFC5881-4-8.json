@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/transport/rfc5881_echo_link_linux_test.go::TestRFC5881EchoFrameAddressedToTheRemoteSystem",
     "unit-sha": "9718f01318cc2efc",
     "claim-sha": "966d38ab004cfd46",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/transport/udp.go::destination",
     "producer-sha": "ed6f4947370582ff",
-    "break": "body of destination replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 486: \"out.To.AsSlice()\" -\u003e \"out.To.Next().AsSlice()\""
   },
   {
     "rid": "RFC5881-4-8",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/transport/rfc5881_echo_link_linux_test.go::TestRFC5881EchoNeverSentWhereTheRemoteCannotReceiveIt",
     "unit-sha": "bbcea3509f641b84",
     "claim-sha": "6ed54e578051a729",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/transport/udp.go::pinsToLink",
     "producer-sha": "aab765122ad6d2ca",
-    "break": "body of pinsToLink replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 460: \"return to.Zone == \\\"\\\"\" -\u003e \"return false\""
   }
 ]
