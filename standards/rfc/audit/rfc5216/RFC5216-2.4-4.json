@@ -1,15 +1,13 @@
 {
-  "note": "Re-judged 2026-11-27 independently against RFC 5216 Section 2.4 (rfc/full/rfc5216.txt): \"TLS ciphersuite negotiation MUST NOT be used to negotiate the ciphersuites used to secure data.\" TestEAPTLSMutualAuthHandshakeSucceeds and helper dataCipherEAPTLS only added matching ServerIdentity and AllowedIdentities. Both IKE engine units (TestRFC5216DataCipherComesFromTheESPProposal, TestRFC5216TLSSessionDoesNotChooseTheDataCipher) are unchanged in assertions and still prove ESP data transforms follow each IKE SA's ESP proposal (aes256/sha256 vs aes128/sha512) rather than the negotiated TLS 1.3 AEAD ciphersuite. Verdict stands: enforced.",
+  "note": "Re-judged 2026-12-29 (independent auditor) after 620df35fb5 removed this tag from TestEAPTLSMutualAuthHandshakeSucceeds. The removal is right: that body reaches no data cipher, and a 64-octet MSK says nothing about one. RFC 5216 Section 2.4 is held by two units in internal/component/ike/engine/rfc5216_data_cipher_test.go that install a Child SA through createFirstChildSA on an IKE SA holding a completed EAP-TLS 1.3 session. Positive: the installed ESP is the proposal's aes256/sha256, not an AEAD, which no TLS 1.3 suite names. Negative: one TLS session and two ESP proposals install two different transform sets, each the proposal's. The recorded mutants choose the transforms from the presence of the EAP session and go red. Scope: the first Child SA; a rekeyed one is not driven here.",
   "requirement_sha": "b74d63a88039b56f",
   "tests": {
     "internal/component/ike/engine/rfc5216_data_cipher_test.go::TestRFC5216DataCipherComesFromTheESPProposal": "11b68b6835a5ee52",
-    "internal/component/ike/engine/rfc5216_data_cipher_test.go::TestRFC5216TLSSessionDoesNotChooseTheDataCipher": "11b68b6835a5ee52",
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "741c7e4687582ba3"
+    "internal/component/ike/engine/rfc5216_data_cipher_test.go::TestRFC5216TLSSessionDoesNotChooseTheDataCipher": "11b68b6835a5ee52"
   },
   "units": {
     "internal/component/ike/engine/rfc5216_data_cipher_test.go::TestRFC5216DataCipherComesFromTheESPProposal": "b29a8419a5842319",
-    "internal/component/ike/engine/rfc5216_data_cipher_test.go::TestRFC5216TLSSessionDoesNotChooseTheDataCipher": "8ad0f28315528624",
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "cd91136eb05b5cd0"
+    "internal/component/ike/engine/rfc5216_data_cipher_test.go::TestRFC5216TLSSessionDoesNotChooseTheDataCipher": "8ad0f28315528624"
   },
   "verdict": "enforced"
 }

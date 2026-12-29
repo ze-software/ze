@@ -1,14 +1,13 @@
 {
-  "code": {},
-  "note": "Re-judged 2026-10-14 (independent auditor) after 56e67411be, where the authenticator's GetConfigForClient (eap_tls.go) answers every handshake negotiatesTLS13 classifies as TLS 1.2 with tls12WithoutTickets, so ze issues no TLS 1.2 ticket, while UnwrapSession redeemTLS13Only/refuseResumption (resumption.go) still refuses a TLS 1.2 session. Units changed only by withdrawal of the 2.1.1-4 tag lines. TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone requires the authenticator's first TLS 1.2 flight to carry a certificate and end with server_hello_done; the negative refuses a config with an unparsable certificate. Both polarities hold.",
+  "note": "Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 2.1.1, two obligations. Both are read off the wire in TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone: the TLS 1.2 flight opens with server_hello, carries a certificate message whose first entry is the configured leaf, ends with server_hello_done, and holds no change_cipher_spec after it. The flight is now judged before the exchange must complete, so a server that sends no certificate goes red for that reason and not through the peer's refusal. TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry pins one installed certificate. Negative: TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights builds no authenticator from a certificate that does not parse; it bounds the certificate half on Ze's configuration, not a received flight without a certificate. Scope: TLS 1.2, the version that has server_hello_done; Ze resumes no TLS 1.2 session, so every TLS 1.2 handshake is the full one.",
   "requirement_sha": "a5b31546f57258ed",
   "tests": {
-    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone": "b1836c46916b43d9",
+    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone": "84f2e612ecc70688",
     "internal/core/eap/rfc5216_tls_config_test.go::TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry": "e5d9dd4332b9270d",
     "internal/core/eap/rfc5216_tls_config_test.go::TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights": "e5d9dd4332b9270d"
   },
   "units": {
-    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone": "260f31cb85204b08",
+    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone": "411a40324c8a9059",
     "internal/core/eap/rfc5216_tls_config_test.go::TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry": "f23ae9e361f1c790",
     "internal/core/eap/rfc5216_tls_config_test.go::TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights": "ab280fde64eb689d"
   },

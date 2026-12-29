@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-11-27 independently against RFC 5216 Section 2.1.1 (rfc/full/rfc5216.txt): \"The version offered by the peer MUST correspond to TLS v1.0 or later.\" TestRFC5216BothRolesInstallAVersionFloor and TestEAPTLSMutualAuthHandshakeSucceeds only added ServerIdentity=\"eap-tls-server\". The peer tls.Config built by tlsClientConfig still enforces MinVersion=tls.VersionTLS12, and the handshake test still asserts negotiated Version >= tls.VersionTLS10. Single-polarity positive annotation remains valid. Verdict stands: enforced.",
+  "note": "Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 2.1.1: 'The version offered by the peer MUST correspond to TLS v1.0 or later.' The verdict it replaces leaned on a negotiated version of at least TLS 1.0, which no crypto/tls session can fail. TestEAPTLSMutualAuthHandshakeSucceeds now reads supported_versions from the ClientHello Ze's peer sent, requires at least one version, and refuses any below TLS 1.2, which is stricter than the RFC, so an offer below TLS 1.0 cannot pass. TestRFC5216BothRolesInstallAVersionFloor pins MinVersion TLS 1.2 on the peer's config. Both recorded mutants lower that floor and go red. {single-polarity: positive} holds: this is an offer Ze makes, and one MinVersion literal decides it.",
   "requirement_sha": "3f2b411fe539e697",
   "tests": {
     "internal/core/eap/rfc5216_clause_test.go::TestRFC5216BothRolesInstallAVersionFloor": "f2bf8c03e501be1d",
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "741c7e4687582ba3"
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "3fa9a6d9636315de"
   },
   "units": {
     "internal/core/eap/rfc5216_clause_test.go::TestRFC5216BothRolesInstallAVersionFloor": "2f51be1780bd9242",
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "cd91136eb05b5cd0"
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "e131ad7d8b0a1c01"
   },
   "verdict": "enforced"
 }

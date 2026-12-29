@@ -1,21 +1,21 @@
 {
-  "note": "Re-judged 2026-11-27 independently against RFC 5216 Section 5.3 (rfc/full/rfc5216.txt). Positive units (TestEAPTLSMutualAuthHandshakeSucceeds, TestRFC5216ServerSendsItsChainWithoutTheRoot, TestRFC5216ServerSendsItsIntermediateButNotTheRoot) added matching ServerIdentity and still prove [leaf, intermediate] without root on the wire and successful peer path validation. Negative units are cleanly isolated: TestEAPTLSPeerRejectsUntrustedServerChain now sets ServerIdentity=\"rogue-server\" (matching untrustedServerCertPEM's CN) and asserts x509.UnknownAuthorityError explicitly; TestRFC5216PeerRefusesAServerChainMissingItsIntermediate sets matching ServerIdentity=\"eap-tls-deep-server\" and asserts x509.UnknownAuthorityError; TestEAPTLSPeerWithoutCARefusesToStart asserts errNoPeerTrustAnchor (which precedes the ServerIdentity guard). Verdict stands: enforced.",
+  "note": "Re-judged 2026-12-29 (independent auditor), downgraded. RFC 5216 Section 5.3: 'the EAP-TLS server SHOULD provide its entire certificate chain minus the root'. Every tagged unit stays green while Ze does not do this in production. The chain units (TestRFC5216ServerSendsItsIntermediateButNotTheRoot, TestRFC5216ServerSendsItsChainWithoutTheRoot) put the chain into eap.MethodConfig.ServerCertPEM by hand. The only production producer of that field, eapTLSServerConfig (internal/component/ike/engine/responder_eap.go), encodes entry.Raw alone and drops pki.CertificateEntry.RawIntermediates, so an operator whose server certificate comes from an intermediate CA sends the leaf by itself: the very flight TestRFC5216PeerRefusesAServerChainMissingItsIntermediate shows a root-only peer refusing. The IKE CERT payloads do send the chain (localCertChain). The peer half stays proven: an untrusted CA and a missing intermediate each give UnknownAuthorityError, and a peer with no anchor does not start. Missing proof: an engine test that stores a PKI certificate entry with one intermediate, builds the config through eapTLSServerConfig, runs the EAP-TLS 1.2 exchange, and requires the server's certificate message to carry leaf then intermediate and not the root. It is red until eapTLSServerConfig is fixed.",
   "requirement_sha": "7c0df425b052cea6",
   "tests": {
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "741c7e4687582ba3",
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerRejectsUntrustedServerChain": "741c7e4687582ba3",
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerWithoutCARefusesToStart": "741c7e4687582ba3",
-    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerSendsItsChainWithoutTheRoot": "b1836c46916b43d9",
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "3fa9a6d9636315de",
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerRejectsUntrustedServerChain": "3fa9a6d9636315de",
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerWithoutCARefusesToStart": "3fa9a6d9636315de",
+    "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerSendsItsChainWithoutTheRoot": "84f2e612ecc70688",
     "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216PeerRefusesAServerChainMissingItsIntermediate": "b11c458327c9ecf2",
     "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216ServerSendsItsIntermediateButNotTheRoot": "b11c458327c9ecf2"
   },
   "units": {
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "cd91136eb05b5cd0",
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "e131ad7d8b0a1c01",
     "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerRejectsUntrustedServerChain": "6c6ab4a82466a97a",
     "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerWithoutCARefusesToStart": "f14b3974299d6ee7",
     "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerSendsItsChainWithoutTheRoot": "b059f88ccf09695d",
     "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216PeerRefusesAServerChainMissingItsIntermediate": "7cfccd073c625b00",
     "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216ServerSendsItsIntermediateButNotTheRoot": "46ac10e5f6cccc9d"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

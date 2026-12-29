@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-11-27 independently against RFC 5216 Section 2.1.1 (rfc/full/rfc5216.txt): \"The version offered by the server MUST correspond to TLS v1.0 or later.\" TestRFC5216BothRolesInstallAVersionFloor and TestEAPTLSMutualAuthHandshakeSucceeds only added ServerIdentity=\"eap-tls-server\". The server tls.Config built by newTLSMethod still enforces MinVersion=tls.VersionTLS12, and the handshake test still asserts negotiated Version >= tls.VersionTLS10. Single-polarity positive annotation remains valid. Verdict stands: enforced.",
+  "note": "Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 2.1.1: 'The version offered by the server MUST correspond to TLS v1.0 or later.' The old check, a negotiated version of at least TLS 1.0, could not fail. TestEAPTLSMutualAuthHandshakeSucceeds now replays the peer's own ClientHello at a fresh authenticator and requires a handshake record, then the same octets with every offered version rewritten to TLS 1.1 and requires an alert. The two hellos differ in the versions alone, so the refusal is the floor's. TestRFC5216BothRolesInstallAVersionFloor pins MinVersion TLS 1.2. A server that answered TLS 1.1 goes red, which is stricter than the RFC; crypto/tls has no version below TLS 1.0 to answer with. {single-polarity: positive} holds.",
   "requirement_sha": "017cf68000dadaf9",
   "tests": {
     "internal/core/eap/rfc5216_clause_test.go::TestRFC5216BothRolesInstallAVersionFloor": "f2bf8c03e501be1d",
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "741c7e4687582ba3"
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "3fa9a6d9636315de"
   },
   "units": {
     "internal/core/eap/rfc5216_clause_test.go::TestRFC5216BothRolesInstallAVersionFloor": "2f51be1780bd9242",
-    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "cd91136eb05b5cd0"
+    "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds": "e131ad7d8b0a1c01"
   },
   "verdict": "enforced"
 }
