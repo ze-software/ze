@@ -66,6 +66,13 @@ func buildMRTPeerAndGeoStream(t *testing.T, pit *mrtfmt.PeerIndexTable, gpt *mrt
 	return stream.Bytes()
 }
 
+// geoCoordNear answers whether a decoded coordinate is the configured one. A
+// withheld coordinate is NaN, and every comparison with NaN is false, so the
+// test asks for "near" and refuses the rest: NaN MUST fail here.
+func geoCoordNear(got float32, want float64) bool {
+	return math.Abs(float64(got)-want) <= 1e-3
+}
+
 // TestRFC6397GeoPeerTableCoordsOrderAndPrivacy proves all four RFC 6397 MUST
 // obligations end-to-end through ParseConfig, Component.DumpRIB, wire encoding,
 // and mrt.ReadFile / mrt.ReadFrom / DecodeGeoPeerTable.
@@ -385,11 +392,11 @@ func TestRFC6397GeoPeerTableCoordsOrderAndPrivacy(t *testing.T) {
 		t.Fatalf("ValidateGeoPeerTableAgainstIndex: %v", err)
 	}
 	// RFC6397-4.1-1 negative: collector WGS84 round-tripped.
-	if math.Abs(float64(gpt.CollectorLat)-48.8566) > 1e-3 || math.Abs(float64(gpt.CollectorLon)-2.3522) > 1e-3 {
+	if !geoCoordNear(gpt.CollectorLat, 48.8566) || !geoCoordNear(gpt.CollectorLon, 2.3522) {
 		t.Fatalf("collector coords = (%v, %v), want (48.8566, 2.3522)", gpt.CollectorLat, gpt.CollectorLon)
 	}
 	// Peer 0 (default privacy, WGS84): included.
-	if math.Abs(float64(gpt.Peers[0].Latitude)-51.5074) > 1e-3 || math.Abs(float64(gpt.Peers[0].Longitude)+0.1278) > 1e-3 {
+	if !geoCoordNear(gpt.Peers[0].Latitude, 51.5074) || !geoCoordNear(gpt.Peers[0].Longitude, -0.1278) {
 		t.Fatalf("peer 0 coords = (%v, %v), want (51.5074, -0.1278)", gpt.Peers[0].Latitude, gpt.Peers[0].Longitude)
 	}
 	// Peer 1 (private NaN): both NaN.
@@ -409,7 +416,7 @@ func TestRFC6397GeoPeerTableCoordsOrderAndPrivacy(t *testing.T) {
 		}
 	}
 	// RFC6397-6-1 negative: Peer 6 (all restrictive rules + non-technical-measures=true) IS included.
-	if math.Abs(float64(gpt.Peers[6].Latitude)-35.6762) > 1e-3 || math.Abs(float64(gpt.Peers[6].Longitude)-139.6503) > 1e-3 {
+	if !geoCoordNear(gpt.Peers[6].Latitude, 35.6762) || !geoCoordNear(gpt.Peers[6].Longitude, 139.6503) {
 		t.Fatalf("peer 6 coords with non-technical-measures = (%v, %v), want (35.6762, 139.6503)", gpt.Peers[6].Latitude, gpt.Peers[6].Longitude)
 	}
 
