@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216SendersWriteZeroReservedFlagBits",
     "unit-sha": "a4fc1563c4f019eb",
     "claim-sha": "dd3e64b951bc988e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::nextFragment",
     "producer-sha": "31c577b9e5afba22",
-    "break": "body of nextFragment replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 216: \"td[0] = flags\" -\u003e \"td[0] = flags | 0x01\""
   },
   {
     "rid": "RFC5216-3-5",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc5216_flight_rules_test.go::TestRFC5216ReservedFlagBitsAreIgnoredOnReception",
     "unit-sha": "31ae6912a8b4f7e3",
     "claim-sha": "f3d12db59d5410f1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::handleTLSRequest",
     "producer-sha": "5800e2be67824c12",
-    "break": "body of handleTLSRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1157: \"if flags\u0026eapTLSFlagS != 0 {\" -\u003e \"if flags\u00260x1f != 0 { return PeerResult{Err: fmt.Errorf(\\\"eap-tls: reserved flag bits are set\\\")} }; if flags\u0026eapTLSFlagS != 0 {\""
   },
   {
     "rid": "RFC5216-3-5",
@@ -27,9 +27,9 @@
     "unit": "internal/core/eap/rfc5216_flight_rules_test.go::TestRFC5216ReservedFlagBitsAreIgnoredOnReception",
     "unit-sha": "31ae6912a8b4f7e3",
     "claim-sha": "f31258cb5719534e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 764: \"response.TypeData[0]\u0026eapTLSFlagM != 0\" -\u003e \"response.TypeData[0]\u0026(eapTLSFlagM|0x10) != 0\""
   }
 ]

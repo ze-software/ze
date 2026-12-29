@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/peer_test.go::TestTLSFragmenterRoundTrip",
     "unit-sha": "a483832c4ba76b8b",
     "claim-sha": "cb5ea26ec9ed5f04",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::reassemble",
     "producer-sha": "b33123e6dfd063e9",
-    "break": "body of reassemble replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 125: \"append(f.inBuf,\" -\u003e \"append(f.inBuf[:0],\""
   },
   {
     "rid": "RFC5216-2.1.5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/peer_test.go::TestTLSReassemblyRejectsOversized",
     "unit-sha": "22c08b1a151976ac",
     "claim-sha": "51b217ab8518121a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::reassemble",
     "producer-sha": "b33123e6dfd063e9",
-    "break": "body of reassemble replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 86: \"totalLen \u003e eapTLSMaxReassembly\" -\u003e \"totalLen \u003e eapTLSMaxReassembly \u0026\u0026 false\""
   },
   {
     "rid": "RFC5216-2.1.5-1",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc5216_reassembly_refusal_test.go::TestRFC5216ReassemblyLongerThanDeclaredIsRefused",
     "unit-sha": "2c5f10bbf38c2b9a",
     "claim-sha": "630a243103ff7236",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::reassemble",
     "producer-sha": "b33123e6dfd063e9",
-    "break": "body of reassemble replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 122: \"if f.inExpected \u003e 0 \u0026\u0026 grown \u003e f.inExpected {\" -\u003e \"if f.inExpected \u003e 0 \u0026\u0026 grown \u003e f.inExpected { f.inExpected = grown }; if f.inExpected \u003e 0 \u0026\u0026 grown \u003e f.inExpected {\""
   },
   {
     "rid": "RFC5216-2.1.5-1",
@@ -38,9 +38,9 @@
     "unit": "internal/core/eap/rfc5216_reassembly_refusal_test.go::TestRFC5216ReassemblyShorterThanDeclaredIsRefused",
     "unit-sha": "82ebd19f12c12bb4",
     "claim-sha": "1a2f6c8b0ebe65ef",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::reassemblyComplete",
     "producer-sha": "391fb3daa2130f76",
-    "break": "body of reassemblyComplete replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 143: \"len(f.inBuf) == f.inExpected\" -\u003e \"len(f.inBuf) \u003c= f.inExpected\""
   }
 ]

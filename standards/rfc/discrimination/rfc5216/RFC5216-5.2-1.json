@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_identity_test.go::TestRFC5216IdentityIsTakenFromTheSANAndAuthorized",
     "unit-sha": "2e38b6456625b0cc",
     "claim-sha": "eca2e8cb0c21fee1",
-    "route": "revert",
-    "producer": "internal/core/eap/identity.go::extractCertificateIdentities",
-    "producer-sha": "6d18f6b5b5a7a2fc",
-    "break": "body of extractCertificateIdentities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/identity.go::authorizePeerCertificate",
+    "producer-sha": "b9d0250e99f28bc9",
+    "break": "line 575: \"identityValues(candidates)\" -\u003e \"[]string{leaf.Subject.CommonName}\""
   },
   {
     "rid": "RFC5216-5.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc5216_identity_test.go::TestRFC5216IdentityIsTakenFromTheSANAndAuthorized",
     "unit-sha": "2e38b6456625b0cc",
     "claim-sha": "9c9e69c9be4913d8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/identity.go::extractCertificateIdentities",
     "producer-sha": "6d18f6b5b5a7a2fc",
-    "break": "body of extractCertificateIdentities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 396: \"if sanPresent {\" -\u003e \"if sanPresent \u0026\u0026 len(sanIDs) \u003e 0 {\""
   }
 ]

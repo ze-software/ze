@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_clause_test.go::TestRFC5216BothRolesInstallAVersionFloor",
     "unit-sha": "02dddf63442d2f2d",
     "claim-sha": "4db02e14b91f856e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::tlsClientConfig",
     "producer-sha": "1b211a4c01804785",
-    "break": "body of tlsClientConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1356: \"tls.VersionTLS12\" -\u003e \"tls.VersionSSL30\""
   },
   {
     "rid": "RFC5216-2.4-1",

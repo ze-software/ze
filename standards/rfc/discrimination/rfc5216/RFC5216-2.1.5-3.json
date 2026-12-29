@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_fragment_ack_test.go::TestRFC5216ServerSendsTheNextFragmentOnlyInAnswerToTheAck",
     "unit-sha": "24e9d6112bb46cc7",
     "claim-sha": "a3fe011145b185bd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 752: \"m.waitFragAck = false\" -\u003e \"if m.state == tlsStateHandshake { m.state = tlsStateDone; return MethodResult{Response: \u0026Packet{Code: CodeRequest, Type: TypeTLS, TypeData: []byte{eapTLSFlagM}}} }; m.waitFragAck = false\""
   },
   {
     "rid": "RFC5216-2.1.5-3",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc5216_fragment_ack_test.go::TestRFC5216ServerSendsTheNextFragmentOnlyInAnswerToTheAck",
     "unit-sha": "24e9d6112bb46cc7",
     "claim-sha": "21995feda7fe18db",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap.go::Process",
     "producer-sha": "aa2821afa2d5c285",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 436: \"response.Identifier != s.identifier {\" -\u003e \"response.Identifier != s.identifier \u0026\u0026 (response.Type != TypeTLS || len(response.TypeData) != 1) {\""
   }
 ]

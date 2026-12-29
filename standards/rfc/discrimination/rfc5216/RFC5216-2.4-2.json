@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_clause_test.go::TestRFC5216BothRolesInstallAVersionFloor",
     "unit-sha": "02dddf63442d2f2d",
     "claim-sha": "03390cdfc7d33fb3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "6bf03ac7c1c95ff1",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 537: \"tls.VersionTLS12\" -\u003e \"tls.VersionSSL30\""
   },
   {
     "rid": "RFC5216-2.4-2",

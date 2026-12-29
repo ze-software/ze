@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSMutualAuthHandshakeSucceeds",
     "unit-sha": "2da92a0dd05e0782",
     "claim-sha": "03b9e9414307eb82",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer_chain.go::verifyPeerCertificate",
-    "producer-sha": "21a7756cc3463e46",
-    "break": "body of verifyPeerCertificate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "db8385a46fd4ed5a",
+    "break": "line 131: \"c.roots\" -\u003e \"x509.NewCertPool()\""
   },
   {
     "rid": "RFC5216-5.3-4",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerRejectsUntrustedServerChain",
     "unit-sha": "9e3b21450c05d8ee",
     "claim-sha": "2104fc29941083e1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer_chain.go::verifyPeerCertificate",
-    "producer-sha": "21a7756cc3463e46",
-    "break": "body of verifyPeerCertificate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "db8385a46fd4ed5a",
+    "break": "line 135: \"chains, err := certs[0].Verify(opts)\" -\u003e \"chains, err := certs[0].Verify(opts); if err != nil { c.chains = [][]*x509.Certificate{certs[:1]}; return nil }\""
   },
   {
     "rid": "RFC5216-5.3-4",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc5216_eap_tls_handshake_test.go::TestEAPTLSPeerWithoutCARefusesToStart",
     "unit-sha": "d0467d92eade477c",
     "claim-sha": "ac8b6d4328089f53",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::startTLSClient",
     "producer-sha": "0402f4e6b3db617d",
-    "break": "body of startTLSClient replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1274: \"return errNoPeerTrustAnchor\" -\u003e \"ps.tlsCertificate = cert; ps.tlsTransport = newEAPTLSTransport(); ps.tlsConn = tls.Client(ps.tlsTransport, \u0026tls.Config{GetClientCertificate: ps.answerCertificateRequest, InsecureSkipVerify: true}); ps.tlsStarted.Store(true); go ps.runTLSClient(); return nil\""
   },
   {
     "rid": "RFC5216-5.3-4",
@@ -38,10 +38,10 @@
     "unit": "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerSendsItsChainWithoutTheRoot",
     "unit-sha": "f94d8e2b1e815019",
     "claim-sha": "2c55aab4c7ed7d57",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 655: \"m.tlsConfig = tlsCfg\" -\u003e \"if roots, rootErr := parseIntermediateCAs(config.CACertPEM); rootErr == nil { for _, root := range roots { tlsCfg.Certificates[0].Certificate = append(tlsCfg.Certificates[0].Certificate, root.Raw) } }; m.tlsConfig = tlsCfg\""
   },
   {
     "rid": "RFC5216-5.3-4",
@@ -49,10 +49,10 @@
     "unit": "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216PeerRefusesAServerChainMissingItsIntermediate",
     "unit-sha": "00e8629cdc201491",
     "claim-sha": "606023ca84fa331b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer_chain.go::verifyPeerCertificate",
-    "producer-sha": "21a7756cc3463e46",
-    "break": "body of verifyPeerCertificate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "db8385a46fd4ed5a",
+    "break": "line 135: \"chains, err := certs[0].Verify(opts)\" -\u003e \"chains, err := certs[0].Verify(opts); if err != nil { c.chains = [][]*x509.Certificate{certs[:1]}; return nil }\""
   },
   {
     "rid": "RFC5216-5.3-4",
@@ -60,9 +60,9 @@
     "unit": "internal/core/eap/rfc5216_server_chain_test.go::TestRFC5216ServerSendsItsIntermediateButNotTheRoot",
     "unit-sha": "6870ce1bffdd083d",
     "claim-sha": "c885f315f547d746",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 471: \"cert.OCSPStaple = config.OCSPStaple\" -\u003e \"cert.OCSPStaple = config.OCSPStaple; cert.Certificate = cert.Certificate[:1]\""
   }
 ]

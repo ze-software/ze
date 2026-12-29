@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc9190_postauth_test.go::TestPostAuthenticationCheckClosesTheSAWhenTheResponderReportsRevoked",
     "unit-sha": "f3c0190ec93a0a19",
     "claim-sha": "304dddbc7dded092",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/postauth_revocation.go::checkServerChainStatus",
     "producer-sha": "2e54dce5530ff92b",
-    "break": "body of checkServerChainStatus replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 270: \"return statusRevoked, err\" -\u003e \"return statusGood, nil\""
   },
   {
     "rid": "RFC5216-5.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc9190_postauth_test.go::TestPostAuthenticationCheckLeavesTheSAUpWhenTheResponderReportsGood",
     "unit-sha": "f71ddbe05c17ac15",
     "claim-sha": "0546d6c747823e7d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/postauth_revocation.go::checkServerChainStatus",
     "producer-sha": "2e54dce5530ff92b",
-    "break": "body of checkServerChainStatus replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 278: \"return statusGood, nil\" -\u003e \"return statusRevoked, errors.New(\\\"ike: the certificate was refused\\\")\""
   },
   {
     "rid": "RFC5216-5.4-2",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc9190_ocsp_test.go::TestEAPTLS12PeerKeepsTheChainItAcceptedForTheLaterCheck",
     "unit-sha": "fc6b9dff292aa682",
     "claim-sha": "5f91afc077309905",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer_chain.go::verifyConnection",
-    "producer-sha": "cba739e85fedbc8a",
-    "break": "body of verifyConnection replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "8b892406c0cefbf7",
+    "break": "line 212: \"c.verified.Store(\u0026chains)\" -\u003e \"if cs.Version \u003e= tls.VersionTLS13 { c.verified.Store(\u0026chains) }\""
   },
   {
     "rid": "RFC5216-5.4-2",
@@ -38,9 +38,9 @@
     "unit": "internal/core/eap/rfc9190_ocsp_test.go::TestEAPTLSPeerPublishesNoChainWhenTheHandshakeRefusedIt",
     "unit-sha": "a714a6e958cb8133",
     "claim-sha": "2d79b0430554eb28",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer_chain.go::verifyPeerCertificate",
-    "producer-sha": "21a7756cc3463e46",
-    "break": "body of verifyPeerCertificate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "db8385a46fd4ed5a",
+    "break": "line 135: \"chains, err := certs[0].Verify(opts)\" -\u003e \"chains, err := certs[0].Verify(opts); if err != nil { c.verified.Store(\u0026[][]*x509.Certificate{certs}) }\""
   }
 ]

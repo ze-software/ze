@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216PeerRefusesARevokedServerCertificateOverTLS12",
     "unit-sha": "1842f79bdb277dc9",
     "claim-sha": "ce677dcc9aa96270",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::checkChainRevocation",
-    "producer-sha": "0e4381c3b1543953",
-    "break": "body of checkChainRevocation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer_chain.go::verifyConnection",
+    "producer-sha": "8b892406c0cefbf7",
+    "break": "line 177: \"cs.Version, now); err != nil {\" -\u003e \"cs.Version, now); err != nil \u0026\u0026 cs.Version \u003e= tls.VersionTLS13 {\""
   },
   {
     "rid": "RFC5216-5.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc9190_revocation_test.go::TestEAPTLS12CompletesWithAnUnrevokedChain",
     "unit-sha": "b5e2077c38d9d857",
     "claim-sha": "8ea44d322fd918db",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::checkChainRevocation",
-    "producer-sha": "0e4381c3b1543953",
-    "break": "body of checkChainRevocation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/revocation.go::checkChain",
+    "producer-sha": "e48239ac3ff75d1d",
+    "break": "line 214: \"if revoked {\" -\u003e \"if !revoked {\""
   },
   {
     "rid": "RFC5216-5.4-1",
@@ -27,9 +27,9 @@
     "unit": "internal/core/eap/rfc9190_revocation_test.go::TestEAPTLS12RefusesARevokedClientCertificate",
     "unit-sha": "a7b1de307f2048c6",
     "claim-sha": "3a1446fcfa606063",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::revocationEntry",
-    "producer-sha": "6e32d12c4965fd39",
-    "break": "body of revocationEntry replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 567: \"time.Now()); err != nil {\" -\u003e \"time.Now()); err != nil \u0026\u0026 cs.Version \u003e= tls.VersionTLS13 {\""
   }
 ]

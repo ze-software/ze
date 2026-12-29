@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_fragment_ack_test.go::TestRFC5216ServerFragmentIdentifiersIncrementAndTheAckEchoesThem",
     "unit-sha": "dfe15842173394d4",
     "claim-sha": "4525ed105202131d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap.go::handleMethod",
     "producer-sha": "fcb74148a4de64e4",
-    "break": "body of handleMethod replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 671: \"s.identifier++\" -\u003e \"_ = s.identifier\""
   },
   {
     "rid": "RFC5216-2.1.5-4",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc5216_fragment_ack_test.go::TestRFC5216ServerFragmentIdentifiersIncrementAndTheAckEchoesThem",
     "unit-sha": "dfe15842173394d4",
     "claim-sha": "70b5b40a382811f6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap.go::Process",
     "producer-sha": "aa2821afa2d5c285",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 436: \"response.Identifier != s.identifier {\" -\u003e \"response.Identifier != s.identifier \u0026\u0026 (response.Type != TypeTLS || len(response.TypeData) != 1) {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5216_fragment_ack_test.go::TestRFC5216PeerSendsTheNextFragmentOnlyInAnswerToTheAck",
     "unit-sha": "fea5878bcb7bcebb",
     "claim-sha": "1c59daba7126279a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::handleTLSRequest",
     "producer-sha": "5800e2be67824c12",
-    "break": "body of handleTLSRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1139: \"ps.waitFragAck = false\" -\u003e \"if ps.password == \\\"\\\" { ps.password = \\\"sent\\\"; return PeerResult{Response: \u0026Packet{Code: CodeResponse, Identifier: req.Identifier, Type: TypeTLS, TypeData: []byte{eapTLSFlagM}}} }; ps.waitFragAck = false\""
   },
   {
     "rid": "RFC5216-2.1.5-6",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc5216_fragment_ack_test.go::TestRFC5216PeerSendsTheNextFragmentOnlyInAnswerToTheAck",
     "unit-sha": "fea5878bcb7bcebb",
     "claim-sha": "de500d9a571e3d61",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::Process",
     "producer-sha": "1d3fda7628c9da27",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 343: \"return peerDiscard()\" -\u003e \"if ps.waitFragAck { return ps.handleTLSRequest(request) }; return peerDiscard()\""
   }
 ]

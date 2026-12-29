@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_emsk_test.go::TestRFC3748EAPTLSExportsASixtyFourOctetEMSK",
     "unit-sha": "09b5356543060f21",
     "claim-sha": "730d73af1e06e586",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::exportEAPTLSKeys",
     "producer-sha": "98b4d1240b3a48b9",
-    "break": "body of exportEAPTLSKeys replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 319: \"material[:eapTLSKeyLen]\" -\u003e \"material[eapTLSKeyLen:]\""
   },
   {
     "rid": "RFC5216-2.3-1",

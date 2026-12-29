@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5216_data_cipher_test.go::TestRFC5216DataCipherComesFromTheESPProposal",
     "unit-sha": "b2da04dbee9bd367",
     "claim-sha": "7c98a7a4f61028f8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::createFirstChildSA",
-    "producer-sha": "2494b50d7e92ff78",
-    "break": "body of createFirstChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "daf6d1d15e70378a",
+    "break": "line 338: \"prop := espGroup.Proposals[0]\" -\u003e \"prop := espGroup.Proposals[0]; if sa.EAPSession != nil { prop.Encryption = ipsec.EncryptionAES256GCM }\""
   },
   {
     "rid": "RFC5216-2.4-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc5216_data_cipher_test.go::TestRFC5216TLSSessionDoesNotChooseTheDataCipher",
     "unit-sha": "0ae2eba9577d841b",
     "claim-sha": "9fa3d54796d3c39e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::createFirstChildSA",
-    "producer-sha": "2494b50d7e92ff78",
-    "break": "body of createFirstChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "daf6d1d15e70378a",
+    "break": "line 338: \"prop := espGroup.Proposals[0]\" -\u003e \"prop := espGroup.Proposals[0]; if sa.EAPSession != nil { prop.Encryption, prop.Hash = ipsec.EncryptionAES256, ipsec.HashSHA256 }\""
   },
   {
     "rid": "RFC5216-2.4-4",
