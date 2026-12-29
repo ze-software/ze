@@ -19,6 +19,6 @@
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::checkDSDOriginator",
     "producer-sha": "1817e2bb95b9f403",
-    "break": "line 292: \"return nlritype.Keep\" -\u003e \"return nlritype.Withdraw\""
+    "break": "line 297: \"return nlritype.Keep\" -\u003e \"return nlritype.Withdraw\""
   }
 ]

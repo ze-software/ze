@@ -17,20 +17,9 @@
     "unit-sha": "c4f152a2fde3be8e",
     "claim-sha": "e84c178d3cb212e9",
     "route": "mutant",
-    "producer": "internal/core/bgp/nlri/nlritype/nlritype.go::Retain",
-    "producer-sha": "6c610dcc04872ed2",
-    "break": "line 200: \"return RetainUpdate(fn, nil, nil, fam, data, addPath, announce, scratch)\" -\u003e \"return Retained{Discarded: 1}, nil\""
-  },
-  {
-    "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-9",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go::TestMUPT1STUnknownTLVIgnoredAndPropagated",
-    "unit-sha": "899f8f2a23bf9f64",
-    "claim-sha": "7d93ea686860d505",
-    "route": "mutant",
-    "producer": "internal/component/bgp/plugins/nlri/mup/types.go::ParseMUP",
-    "producer-sha": "e374c7adea89f7b9",
-    "break": "line 162: \"return mup, rest, nil\" -\u003e \"if mup.routeType == MUPT1ST \u0026\u0026 len(mup.body) \u003e 24 { mup.body = mup.body[:len(mup.body)-5] }; return mup, rest, nil\""
+    "producer": "internal/component/bgp/plugins/nlri/mup/types.go::validateTLVs",
+    "producer-sha": "fe771b4b1c87c3bc",
+    "break": "line 463: \"for off := 0; off \u003c len(data); {\" -\u003e \"for off := 0; off \u003c len(data); { if off+2 \u003c= len(data) \u0026\u0026 data[off] == 0xF0 { return ErrMUPTLV };\""
   },
   {
     "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-9",
@@ -42,5 +31,16 @@
     "producer": "internal/component/bgp/plugins/nlri/mup/types.go::validateTLVs",
     "producer-sha": "fe771b4b1c87c3bc",
     "break": "line 464: \"if off+2 \u003e len(data) {\" -\u003e \"if len(data) \u003e 0 \u0026\u0026 data[off] == 0xF0 { return ErrMUPTLV }; if off+2 \u003e len(data) {\""
+  },
+  {
+    "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-9",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go::TestMUPT1STUnknownTLVIgnoredAndPropagated",
+    "unit-sha": "899f8f2a23bf9f64",
+    "claim-sha": "7d93ea686860d505",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/mup/types.go::Len",
+    "producer-sha": "30c1487190c021e2",
+    "break": "line 554: \"return mupHeaderLen + len(m.body)\" -\u003e \"if m.routeType == MUPT1ST \u0026\u0026 len(m.body) \u003e 24 { return mupHeaderLen + len(m.body) - 5 }; return mupHeaderLen + len(m.body)\""
   }
 ]

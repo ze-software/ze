@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go::TestMUPDSDWithPrefixSIDKeptOnReceive",
     "unit-sha": "32425a83b8113be7",
     "claim-sha": "8fcff437aaab6e0a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::checkSegmentDiscovery",
     "producer-sha": "4b515a8949f1325b",
-    "break": "body of checkSegmentDiscovery replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 243: \"if !hasPrefixSID {\" -\u003e \"if !hasPrefixSID || routeType == MUPDSD {\""
   },
   {
     "rid": "DRAFT-IETF-BESS-MUP-SAFI-3.3.6-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go::TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive",
     "unit-sha": "56f6b022ee286fa6",
     "claim-sha": "65b090e94ef4df1e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::checkSegmentDiscovery",
     "producer-sha": "4b515a8949f1325b",
-    "break": "body of checkSegmentDiscovery replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 251: \"return nlritype.Withdraw\" -\u003e \"return nlritype.Keep\""
   }
 ]

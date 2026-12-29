@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go::TestMUPMalformedT1STTreatAsWithdraw",
     "unit-sha": "c06e3002d0858755",
     "claim-sha": "59c3bca31de76f4e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/types.go::ValidateNLRI",
     "producer-sha": "18f9a2761647b90c",
-    "break": "body of ValidateNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 176: \"if err != nil {\" -\u003e \"if false {\""
   }
 ]

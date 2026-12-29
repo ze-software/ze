@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go::TestRejectedMUPWithdrawDispatch",
     "unit-sha": "96349354ce65b731",
     "claim-sha": "322f143b5612df20",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/mup/rfc7606.go::checkDSDOriginator",
     "producer-sha": "1817e2bb95b9f403",
-    "break": "body of checkDSDOriginator replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 312: \"return nlritype.Withdraw\" -\u003e \"return nlritype.Keep\""
   }
 ]
