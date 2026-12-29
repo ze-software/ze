@@ -331,8 +331,8 @@ func (s *eapMockServer) answer(t *testing.T, req, secret []byte, session *eap.Se
 //
 // RFC 3579 Section 3.2: "The Message-Authenticator is calculated and inserted
 // in the packet before the Response Authenticator is calculated." When forge is
-// set the signature is corrupted after both steps, which is what a spoofed
-// packet looks like to the client.
+// set the signature is corrupted between the two steps, so the Response
+// Authenticator is right and only the Message-Authenticator can refuse the reply.
 func buildSignedReply(t *testing.T, code uint8, req, secret []byte, attrs []Attr, forge bool) []byte {
 	t.Helper()
 	pkt := &Packet{Code: code, Identifier: req[1], Attrs: attrs}
@@ -345,15 +345,14 @@ func buildSignedReply(t *testing.T, code uint8, req, secret []byte, attrs []Attr
 
 	off := messageAuthenticatorOffsetIn(t, raw)
 	copy(raw[off:off+AuthenticatorLen], hmacMD5(raw, secret))
+	if forge {
+		raw[off] ^= 0xff
+	}
 
 	var requestAuth [AuthenticatorLen]byte
 	copy(requestAuth[:], req[4:4+AuthenticatorLen])
 	auth := ResponseAuthenticator(code, req[1], uint16(n), requestAuth, raw[HeaderLen:], secret)
 	copy(raw[4:4+AuthenticatorLen], auth[:])
-
-	if forge {
-		raw[off] ^= 0xff
-	}
 	return raw
 }
 

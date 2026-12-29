@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDiscardsUnauthenticatedChallenge",
     "unit-sha": "4ce7395cff272ee9",
     "claim-sha": "1edcaf4d300041de",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::verifyResponseMessageAuthenticator",
     "producer-sha": "3bfc7b7ea875460e",
-    "break": "body of verifyResponseMessageAuthenticator replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 395: \"return responseIntegrityMismatch\" -\u003e \"return responseIntegrityAccepted\""
   },
   {
     "rid": "RFC3579-3.1-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapVerifiedChallengeIsAccepted",
     "unit-sha": "68f311ed26dec906",
     "claim-sha": "fbb98592e4960157",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::verifyResponseMessageAuthenticator",
     "producer-sha": "3bfc7b7ea875460e",
-    "break": "body of verifyResponseMessageAuthenticator replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 388: \"copy(buf[4:4+AuthenticatorLen], requestAuth[:])\" -\u003e \"_ = requestAuth\""
   }
 ]

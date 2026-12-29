@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesTheNAS",
     "unit-sha": "c24918d936f18d1d",
     "claim-sha": "d36b6cd725bc36a5",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::radiusAuthenticator.request",
-    "producer-sha": "152f5a8768780d8c",
-    "break": "body of radiusAuthenticator.request replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::packetForServer",
+    "producer-sha": "f24c2687e4eba4e2",
+    "break": "line 650: \"copied.Attrs = attrs\" -\u003e \"copied.Attrs = nil; for _, a := range attrs { if a.Type != AttrNASIdentifier \u0026\u0026 a.Type != AttrNASIPAddress { copied.Attrs = append(copied.Attrs, a) } }\""
   },
   {
     "rid": "RFC3579-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapNamesTheNASWithoutASourceAddress",
     "unit-sha": "afb32a9052ec09ab",
     "claim-sha": "220c9f3f539c0999",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::radiusAuthenticator.request",
-    "producer-sha": "5f3534d6de122b06",
-    "break": "body of radiusAuthenticator.request replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator.go::request",
+    "producer-sha": "152f5a8768780d8c",
+    "break": "line 191: \"attrs = AppendTextAttr(attrs, AttrNASIdentifier, a.nasID)\" -\u003e \"if a.hasConcreteIPv4Server() { attrs = AppendTextAttr(attrs, AttrNASIdentifier, a.nasID) }\""
   },
   {
     "rid": "RFC3579-3-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapWithNoNASIdentityIsNotSent",
     "unit-sha": "e067ce798217ffe6",
     "claim-sha": "87482425d2f9fff5",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::radiusAuthenticator.request",
-    "producer-sha": "5f3534d6de122b06",
-    "break": "body of radiusAuthenticator.request replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator.go::request",
+    "producer-sha": "152f5a8768780d8c",
+    "break": "line 188: \"!a.hasConcreteIPv4Server()\" -\u003e \"a.client == nil\""
   }
 ]

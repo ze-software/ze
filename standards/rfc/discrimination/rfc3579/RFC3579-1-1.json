@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_proxy_state_opaque_test.go::TestRFC3579SubscriberNASRefusesEAPMessage",
     "unit-sha": "17b91c7c1fde4d10",
     "claim-sha": "bf31eeeee6a7710b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr",
     "producer-sha": "d3c60711cf64c92d",
-    "break": "body of unsupportedAttr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 421: \"if !supported[pkt.Attrs[i].Type] {\" -\u003e \"if !supported[pkt.Attrs[i].Type] \u0026\u0026 pkt.Attrs[i].Type != radius.AttrEAPMessage {\""
   },
   {
     "rid": "RFC3579-1-1",
@@ -36,9 +36,9 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRFC3579EAPAttributesServeALiveEAPMethod",
     "unit-sha": "89de8a72b1802f23",
     "claim-sha": "eb077fd9331826cd",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::radiusAuthenticator.authenticateEAPWith",
-    "producer-sha": "065939f17afefd36",
-    "break": "body of radiusAuthenticator.authenticateEAPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/config.go::EAPType",
+    "producer-sha": "804cf6232012d438",
+    "break": "line 296: \"return eap.TypeMSCHAPv2, true\" -\u003e \"return 0, false\""
   }
 ]

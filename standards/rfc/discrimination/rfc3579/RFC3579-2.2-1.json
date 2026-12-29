@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc3579_eap_header_fields_test.go::TestRFC3579NASForwardsTheCurrentIdentifierBothWays",
     "unit-sha": "16fd99ceca92e3b9",
     "claim-sha": "b43fb8409e3edd38",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::processEAPMessage",
-    "producer-sha": "c7d38f123ca41ea0",
-    "break": "body of processEAPMessage replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator_eap.go::checkEAPResponseHeader",
+    "producer-sha": "cae59fb2baefdb99",
+    "break": "line 251: \"if response.Identifier != request.Identifier {\" -\u003e \"if response.Identifier == request.Identifier {\""
   },
   {
     "rid": "RFC3579-2.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/radius/rfc3579_eap_header_fields_test.go::TestRFC3579NASRefusesANonRequestCodeInAChallenge",
     "unit-sha": "9b44e484817d0274",
     "claim-sha": "f91f5cbe44d78015",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/authenticator_eap.go::processEAPMessage",
     "producer-sha": "c7d38f123ca41ea0",
-    "break": "body of processEAPMessage replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 213: \"if packet.Code != eap.CodeRequest {\" -\u003e \"if packet.Code == eap.CodeResponse {\""
   },
   {
     "rid": "RFC3579-2.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/radius/rfc3579_eap_header_fields_test.go::TestRFC3579NASRefusesAResponseOffTheCurrentIdentifier",
     "unit-sha": "e6f8368aa2bcc0ad",
     "claim-sha": "446ae2232d80f2c1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/authenticator_eap.go::checkEAPResponseHeader",
     "producer-sha": "cae59fb2baefdb99",
-    "break": "body of checkEAPResponseHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 251: \"if response.Identifier != request.Identifier {\" -\u003e \"if response.Identifier \u003e request.Identifier {\""
   },
   {
     "rid": "RFC3579-2.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapReadsTheServerEAPHeaderFields",
     "unit-sha": "c861ca424f5caf66",
     "claim-sha": "613862395784cc40",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/authenticator_eap.go::processEAPMessage",
     "producer-sha": "c7d38f123ca41ea0",
-    "break": "body of processEAPMessage replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 213: \"if packet.Code != eap.CodeRequest {\" -\u003e \"if packet.Code == eap.CodeRequest {\""
   },
   {
     "rid": "RFC3579-2.2-1",
@@ -49,9 +49,9 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapRefusesAMalformedServerEAPHeader",
     "unit-sha": "19e4fe8bbd8086a4",
     "claim-sha": "417064e354f300ca",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::processEAPMessage",
-    "producer-sha": "c7d38f123ca41ea0",
-    "break": "body of processEAPMessage replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/eap.go::DecodePacket",
+    "producer-sha": "6ac2ff5effdaaf5e",
+    "break": "line 152: \"if eapLen \u003c 4 || eapLen \u003e len(data) {\" -\u003e \"if eapLen = min(eapLen, len(data)); eapLen \u003c 4 {\""
   }
 ]

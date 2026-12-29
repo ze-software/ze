@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/authenticator_eap_test.go::TestAccessRequestRefusesTwoCredentialTypes",
     "unit-sha": "7f72d7f2ecbe914f",
     "claim-sha": "d3a8dca0f8ba1d4b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::oneCredentialType",
     "producer-sha": "0e2c023e8dcfbae0",
-    "break": "body of oneCredentialType replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 857: \"if found != name {\" -\u003e \"if found == name {\""
   },
   {
     "rid": "RFC3579-3.3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/radius/authenticator_eap_test.go::TestRFC3579EachCredentialTypeAloneEncodes",
     "unit-sha": "5f7b214fb43720ec",
     "claim-sha": "fcbe6124dcdf7cbc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::oneCredentialType",
     "producer-sha": "0e2c023e8dcfbae0",
-    "break": "body of oneCredentialType replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 853: \"if found == \\\"\\\" {\" -\u003e \"if found != \\\"\\\" {\""
   },
   {
     "rid": "RFC3579-3.3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage",
     "unit-sha": "82dfa2adc40a67e5",
     "claim-sha": "7bdd544e656580aa",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::eapCredential",
-    "producer-sha": "4a2e054bc280a757",
-    "break": "body of eapCredential replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::encodeRequest",
+    "producer-sha": "e3f41cb29fe89729",
+    "break": "line 733: \"wirePkt, err := prepareWirePacket(pkt, secret)\" -\u003e \"both := *pkt; if carriesEAPMessage(pkt) { both.Attrs = append(pkt.Attrs[:len(pkt.Attrs):len(pkt.Attrs)], Attr{Type: AttrCHAPPassword, Value: make([]byte, 17)}) }; wirePkt, err := prepareWirePacket(\u0026both, secret)\""
   },
   {
     "rid": "RFC3579-3.3-2",
@@ -38,9 +38,9 @@
     "unit": "internal/component/radius/rfc3579_credential_types_test.go::TestRFC3579ARAPBesideEAPIsRefusedAtExchange",
     "unit-sha": "97dbdc1e229429d1",
     "claim-sha": "f7355784a78cd740",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::oneCredentialType",
     "producer-sha": "0e2c023e8dcfbae0",
-    "break": "body of oneCredentialType replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 850: \"if !credential {\" -\u003e \"if !credential || a.Type == credentialTypeARAPPassword {\""
   }
 ]

@@ -1,9 +1,9 @@
 {
-  "note": "a forged challenge is discarded (retransmission observed, error is not a rejection); a verified challenge advances the conversation to a different second request",
+  "note": "Re-judged by reading because the helper buildSignedReply changed; no break was observed. It now corrupts the Message-Authenticator before it computes the Response Authenticator, so the forged reply passes VerifyResponseAuth and only verifyResponseMessageAuthenticator can discard it. Before, the Response Authenticator was wrong too and was judged first, so the earlier enforced verdict rested on a negative that did not isolate this rule. In TestRadiusAdminEapDiscardsUnauthenticatedChallenge the first challenge is honest and the forged reply is the concluding Access-Accept, not a challenge as the test name says. If it were accepted, the login would end as ErrAuthRejected, because it carries no Filter-Id, and the NotErrorIs assertion goes red; the request count shows the retransmission. Positive: a verified challenge is answered with a different second request and the login succeeds. Limit: no forged Access-Challenge or Access-Reject is driven here; one code path judges all three codes.",
   "requirement_sha": "487fd77a823c79f6",
   "tests": {
-    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDiscardsUnauthenticatedChallenge": "8967744347c5fe2f",
-    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapVerifiedChallengeIsAccepted": "8967744347c5fe2f"
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDiscardsUnauthenticatedChallenge": "63a52c230d3273e9",
+    "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapVerifiedChallengeIsAccepted": "63a52c230d3273e9"
   },
   "units": {
     "internal/component/radius/authenticator_eap_test.go::TestRadiusAdminEapDiscardsUnauthenticatedChallenge": "24a572c521c349c7",

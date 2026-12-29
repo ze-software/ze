@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesThePort",
     "unit-sha": "3695ae3bd003c5ea",
     "claim-sha": "541d26a25aeb99bd",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::exchange",
-    "producer-sha": "5919ec42f7709891",
-    "break": "body of exchange replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator.go::request",
+    "producer-sha": "152f5a8768780d8c",
+    "break": "line 204: \"attrs = AppendTextAttr(attrs, AttrNASPortID, port)\" -\u003e \"if port == \\\"\\\" { port = \\\"console\\\" }; attrs = AppendTextAttr(attrs, AttrNASPortID, port)\""
   },
   {
     "rid": "RFC3579-3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapAccessRequestNamesThePort",
     "unit-sha": "3695ae3bd003c5ea",
     "claim-sha": "6b1bc78f20952774",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::radiusAuthenticator.request",
-    "producer-sha": "5f3534d6de122b06",
-    "break": "body of radiusAuthenticator.request replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator.go::request",
+    "producer-sha": "152f5a8768780d8c",
+    "break": "line 204: \"attrs = AppendTextAttr(attrs, AttrNASPortID, port)\" -\u003e \"attrs = AppendTextAttr(attrs, AttrNASPortID, \\\"\\\")\""
   },
   {
     "rid": "RFC3579-3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminPapAccessRequestNamesThePort",
     "unit-sha": "6c4a3366718cfa46",
     "claim-sha": "e353930b33fcb59a",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::radiusAuthenticator.request",
-    "producer-sha": "5f3534d6de122b06",
-    "break": "body of radiusAuthenticator.request replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator.go::request",
+    "producer-sha": "152f5a8768780d8c",
+    "break": "line 204: \"attrs = AppendTextAttr(attrs, AttrNASPortID, port)\" -\u003e \"attrs = AppendTextAttr(attrs, AttrNASPortID, \\\"\\\")\""
   },
   {
     "rid": "RFC3579-3-2",

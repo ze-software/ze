@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameIsThePeerIdentity",
     "unit-sha": "dc2ed1c9a19a840c",
     "claim-sha": "420c6fb90a633b9c",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::radiusAuthenticator.authenticateEAPWith",
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator_eap.go::authenticateEAPWith",
     "producer-sha": "065939f17afefd36",
-    "break": "body of radiusAuthenticator.authenticateEAPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 81: \"string(identity.Response.TypeData)\" -\u003e \"string(identity.Response.Encode()[4:])\""
   },
   {
     "rid": "RFC3579-2.1-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapUserNameRidesEverySubsequentRequest",
     "unit-sha": "daf5c6bedc6fab5f",
     "claim-sha": "314cfec2d41c819c",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::radiusAuthenticator.authenticateEAPWith",
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator_eap.go::authenticateEAPWith",
     "producer-sha": "065939f17afefd36",
-    "break": "body of radiusAuthenticator.authenticateEAPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 177: \"outbound = result.Response.Encode()\" -\u003e \"outbound = result.Response.Encode(); username = string(result.Response.TypeData)\""
   }
 ]

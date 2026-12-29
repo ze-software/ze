@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc3579_eap_test.go::TestEAPMessageConcatenatesOnTheWayIn",
     "unit-sha": "9002d438391a2107",
     "claim-sha": "96190e5f1698f1c6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/eap.go::eapPacketFrom",
     "producer-sha": "3f6e17fa4be88992",
-    "break": "body of eapPacketFrom replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 98: \"return packet, nil\" -\u003e \"return pkt.Attrs[first].Value, nil\""
   },
   {
     "rid": "RFC3579-3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/radius/rfc3579_eap_test.go::TestEAPMessageKeepsTheRunConsecutive",
     "unit-sha": "a392a842b2b3794b",
     "claim-sha": "b79c3ae87b515fd2",
-    "route": "revert",
-    "producer": "internal/component/radius/eap.go::appendEAPMessage",
-    "producer-sha": "a1289efb37044957",
-    "break": "body of appendEAPMessage replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator_eap.go::eapCredential",
+    "producer-sha": "4a2e054bc280a757",
+    "break": "line 279: \"attrs = append(attrs, Attr{Type: AttrState, Value: state})\" -\u003e \"attrs = append(attrs[:1:1], append([]Attr{{Type: AttrState, Value: state}}, attrs[1:]...)...)\""
   },
   {
     "rid": "RFC3579-3.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/radius/rfc3579_eap_test.go::TestEAPMessageSplitsAtTheAttributeLimit",
     "unit-sha": "ebbc13e50afe1f8f",
     "claim-sha": "a302e4716c27bc6c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/eap.go::appendEAPMessage",
     "producer-sha": "a1289efb37044957",
-    "break": "body of appendEAPMessage replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 44: \"packet[off:end]\" -\u003e \"packet[len(packet)-end : len(packet)-off]\""
   }
 ]

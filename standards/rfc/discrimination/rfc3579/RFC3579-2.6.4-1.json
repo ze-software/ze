@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapProcessesAnUnparseableEAPMessageBeforeTheCode",
     "unit-sha": "8643ac4027cca10a",
     "claim-sha": "48d6cb3f71242a28",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::radiusAuthenticator.authenticateEAPWith",
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator_eap.go::authenticateEAPWith",
     "producer-sha": "065939f17afefd36",
-    "break": "body of radiusAuthenticator.authenticateEAPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 112: \"result, processed, eapErr := a.processEAPMessage(session, resp)\" -\u003e \"var result eap.PeerResult; var processed bool; var eapErr error; if resp.Code == CodeAccessChallenge { result, processed, eapErr = a.processEAPMessage(session, resp) }\""
   },
   {
     "rid": "RFC3579-2.6.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/rfc3579_nas_obligations_test.go::TestRadiusAdminEapProcessesTheEAPMessageBeforeTheCode",
     "unit-sha": "72c3fa52f16c20b0",
     "claim-sha": "96ee4dcdb7cf4523",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::radiusAuthenticator.authenticateEAPWith",
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator_eap.go::authenticateEAPWith",
     "producer-sha": "065939f17afefd36",
-    "break": "body of radiusAuthenticator.authenticateEAPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 112: \"result, processed, eapErr := a.processEAPMessage(session, resp)\" -\u003e \"var result eap.PeerResult; var processed bool; var eapErr error; if resp.Code == CodeAccessChallenge { result, processed, eapErr = a.processEAPMessage(session, resp) }\""
   }
 ]
