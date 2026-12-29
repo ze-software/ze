@@ -855,8 +855,9 @@ they are.
 ## Session identity, and what each agent owns
 
 Every `./le` command resolves one harness session id: `CLAUDE_CODE_SESSION_ID`
-first, then Antigravity (`ANTIGRAVITY_SOURCE_METADATA`'s `rootConversationId`
-when present, else `ANTIGRAVITY_CONVERSATION_ID`), then `CODEX_THREAD_ID`, then
+first, then Antigravity (`ANTIGRAVITY_SOURCE_METADATA`'s `rootConversationId` or
+`ANTIGRAVITY_ROOT_CONVERSATION_ID` when present, else `ANTIGRAVITY_CONVERSATION_ID`),
+then `CODEX_THREAD_ID`, then
 the `--session-id` of an ancestor process, then the access token, and last a
 minted id pinned to the nearest Claude, Codex, or Antigravity ancestor process
 (`resolveSessionID`, `internal/le/le/path/session.go`; `antigravityIdentity`,

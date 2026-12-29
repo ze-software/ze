@@ -274,6 +274,8 @@ func TestResolveSessionHealsMalformedCachedIdentity(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
+	t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "")
 	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ACCESS_TOKEN", "not-a-jwt")
 
@@ -321,6 +323,8 @@ func TestResolveSessionIDUsesCanonicalSourceOrder(t *testing.T) {
 	}
 
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
+	t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "")
 	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "from-environment")
 	id, err := resolveSessionID(t.TempDir(), process)

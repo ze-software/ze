@@ -1169,19 +1169,7 @@ func proposedWholeFileUnit(path, content string) bool {
 	if rfc.ScopeReader(path) != rfc.ScopeGo {
 		return true
 	}
-	return proposedTagOutsideFunction(path, content)
-}
-
-func proposedTagOutsideFunction(path, content string) bool {
-	for lineNumber, line := range strings.Split(content, "\n") {
-		if !strings.Contains(line, "RFC requirement:") {
-			continue
-		}
-		if rfc.UnitAt(path, content, lineNumber+1).Scope == rfc.ScopeFile {
-			return true
-		}
-	}
-	return false
+	return rfc.TagFallsOutsideFunction(path, content)
 }
 
 // proposedApprovals checks the units an edit changes against one owner

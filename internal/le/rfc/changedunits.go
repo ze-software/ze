@@ -35,7 +35,11 @@ func ChangedUnits(path, oldText, newText string) []UnitChange {
 	if filepath.Dir(path) == "." {
 		packageName = ""
 	}
-	if ScopeReader(path) != ScopeGo || tagFallsOutsideFunction(path, oldText) {
+	wholeFile := ScopeReader(path) != ScopeGo
+	if !wholeFile {
+		wholeFile = TagFallsOutsideFunction(path, oldText)
+	}
+	if wholeFile {
 		if tags := ChangedTags(path, oldText, newText); len(tags) != 0 {
 			return []UnitChange{{Path: path, Package: packageName, Name: fileStem(path), Tags: tags}}
 		}
@@ -67,7 +71,9 @@ func ChangedUnits(path, oldText, newText string) []UnitChange {
 	return changes
 }
 
-func tagFallsOutsideFunction(path, content string) bool {
+// TagFallsOutsideFunction reports whether any `RFC requirement:` tag in
+// content sits outside a Go function scope.
+func TagFallsOutsideFunction(path, content string) bool {
 	for _, location := range requirementTagPattern.FindAllStringIndex(content, -1) {
 		line := 1 + strings.Count(content[:location[0]], "\n")
 		if UnitAt(path, content, line).Scope == ScopeFile {

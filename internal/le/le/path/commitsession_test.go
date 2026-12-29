@@ -173,6 +173,7 @@ func TestAntigravitySubagentsShareRootSessionWithDistinctCommitNamespaces(t *tes
 		t.Setenv("ZE_AGENT_ID", "")
 		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", convID)
 		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"`+convID+`","rootConversationId":"`+rootID+`"}`)
+		t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "")
 		env.ResetCache()
 		t.Cleanup(env.ResetCache)
 	}
@@ -215,5 +216,28 @@ func TestAntigravitySubagentsShareRootSessionWithDistinctCommitNamespaces(t *tes
 	}
 	if sub1NS == parentNS || sub2NS == parentNS || sub1NS == sub2NS {
 		t.Fatalf("namespaces parent=%s sub1=%s sub2=%s, want three distinct", parentNS, sub1NS, sub2NS)
+	}
+
+	// Same shared session when ANTIGRAVITY_SOURCE_METADATA is absent and
+	// ANTIGRAVITY_ROOT_CONVERSATION_ID supplies the parent conversation id.
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-sub-env")
+	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
+	t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "agy-root")
+	env.ResetCache()
+	if sid, err := ResolveSessionID(root); err != nil || sid != "agy-root" {
+		t.Fatalf("env-fallback session = %q, %v; want agy-root", sid, err)
+	}
+	if agent, err := Agent(); err != nil || agent != "agy-sub-env" {
+		t.Fatalf("env-fallback Agent() = %q, %v; want agy-sub-env", agent, err)
+	}
+	if sharedNS, err := SessionCommitSession(root); err != nil || sharedNS != parentNS {
+		t.Fatalf("env-fallback SessionCommitSession = %q, %v; want %s", sharedNS, err, parentNS)
+	}
+	subEnvNS, err := CommitSession(root, "")
+	if err != nil {
+		t.Fatalf("env-fallback CommitSession: %v", err)
+	}
+	if subEnvNS == parentNS || subEnvNS == sub1NS || subEnvNS == sub2NS {
+		t.Fatalf("env-fallback namespace %s collided with %s/%s/%s", subEnvNS, parentNS, sub1NS, sub2NS)
 	}
 }

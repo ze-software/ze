@@ -359,3 +359,32 @@ func TestProposedRFCApprovalAcceptsTheUnitsWeakening(t *testing.T) {
 		t.Fatalf("fully approved proposal = %#v, %v", admitted, err)
 	}
 }
+
+// VALIDATES: prose mentioning `RFC requirement:` outside functions without an ID
+// does not collapse Go test functions to whole-file units.
+// PREVENTS: PreToolUse demanding pkg.<file_stem> while the commit gate
+// demands pkg.<FuncName>.
+func TestProposedRFCProseMentionDoesNotCollapseToFileUnit(t *testing.T) {
+	root := t.TempDir()
+	path := "pkg/rfc_prose_test.go"
+	oldText := "// Note: uses `RFC requirement:` tags on tests below.\npackage a\n" +
+		"// RFC requirement: RFC2119-1-1 positive\n" +
+		"func TestRFC(t *testing.T) { require.Equal(t, 1, got) }\n"
+	newText := strings.Replace(oldText, "require.Equal(t, 1, got)", "require.Equal(t, 2, got)", 1)
+	writeProposedFile(t, root, path, oldText)
+
+	report, err := proposedFixture(root, ProposedRequest{Path: path, Tool: "Edit", Old: &oldText, New: &newText})
+	if err != nil || report.ExitCode() != 2 || len(report.Ledgers) == 0 {
+		t.Fatalf("unapproved edit = %#v, %v", report, err)
+	}
+	if len(report.Ledgers[0].Missing) != 1 || report.Ledgers[0].Missing[0] != "TestRFC" {
+		t.Fatalf("missing units = %v, want [TestRFC]", report.Ledgers[0].Missing)
+	}
+	if _, err := rfc.Approve(root, fixtureSession, "pkg.TestRFC", "Thomas approved the prose-header test"); err != nil {
+		t.Fatal(err)
+	}
+	admitted, err := proposedFixture(root, ProposedRequest{Path: path, Tool: "Edit", Old: &oldText, New: &newText})
+	if err != nil || admitted.ExitCode() != 0 || admitted.Blocking {
+		t.Fatalf("approved edit = %#v, %v", admitted, err)
+	}
+}

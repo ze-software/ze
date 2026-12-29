@@ -22,6 +22,8 @@ func TestKnownSessionIdentityNeverWrites(t *testing.T) {
 			process := fixtureSessionProcess{pid: 30, parents: map[int]int{30: 20, 20: 1}}
 			t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 			t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+			t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
+			t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "")
 			t.Setenv("CODEX_THREAD_ID", "")
 			t.Setenv("CLAUDE_CODE_SESSION_ACCESS_TOKEN", "")
 			want := ""

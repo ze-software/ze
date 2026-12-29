@@ -73,6 +73,7 @@ func TestSessionIDFromContextReadsAntigravityAndCodex(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
 	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
+	t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "")
 	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ACCESS_TOKEN", "")
 
@@ -103,6 +104,7 @@ func TestSessionIDFromContextReadsAntigravityAndCodex(t *testing.T) {
 func TestAntigravitySourceMetadataResolvesRootSessionAndRefusesBadValues(t *testing.T) {
 	process := fixtureSessionProcess{pid: 30, parents: map[int]int{30: 1}}
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "")
 	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ACCESS_TOKEN", "")
 
@@ -146,6 +148,30 @@ func TestAntigravitySourceMetadataResolvesRootSessionAndRefusesBadValues(t *test
 		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"rootConversationId":"../escape"}`)
 		if _, err := sessionIDFromContext(process); err == nil {
 			t.Fatal("unsafe rootConversationId was accepted")
+		}
+	})
+
+	t.Run("ANTIGRAVITY_ROOT_CONVERSATION_ID fallback", func(t *testing.T) {
+		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
+
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-root-env")
+		t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "agy-root-env")
+		id, err := sessionIDFromContext(process)
+		if err != nil || id != "agy-root-env" {
+			t.Fatalf("main thread via root env = %q, %v; want agy-root-env", id, err)
+		}
+
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-sub-env")
+		t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "agy-root-env")
+		id, err = sessionIDFromContext(process)
+		if err != nil || id != "agy-root-env" {
+			t.Fatalf("subagent via root env = %q, %v; want agy-root-env", id, err)
+		}
+
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-sub-env")
+		t.Setenv("ANTIGRAVITY_ROOT_CONVERSATION_ID", "../escape")
+		if _, err := sessionIDFromContext(process); err == nil {
+			t.Fatal("unsafe ANTIGRAVITY_ROOT_CONVERSATION_ID was accepted")
 		}
 	})
 }

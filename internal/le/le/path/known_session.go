@@ -41,13 +41,15 @@ const (
 	claudeSessionEnvVar        = "CLAUDE_CODE_SESSION_ID"
 	antigravityConversationEnv = "ANTIGRAVITY_CONVERSATION_ID"
 	antigravitySourceMetadata  = "ANTIGRAVITY_SOURCE_METADATA"
+	antigravityRootEnv         = "ANTIGRAVITY_ROOT_CONVERSATION_ID"
 	codexThreadEnvVar          = "CODEX_THREAD_ID"
 )
 
 // antigravityIdentity resolves the harness session id and optional subagent id
 // exported by Antigravity. A subagent receives its own conversation id in
-// ANTIGRAVITY_CONVERSATION_ID and its parent's rootConversationId in
-// ANTIGRAVITY_SOURCE_METADATA, so the subagent shares its parent's harness
+// ANTIGRAVITY_CONVERSATION_ID and its parent's root conversation id in
+// ANTIGRAVITY_SOURCE_METADATA (rootConversationId) or
+// ANTIGRAVITY_ROOT_CONVERSATION_ID, so the subagent shares its parent's harness
 // session (review artifacts, session directory, parent claim fallback) while
 // keeping its own agent identity (commit namespace, per-agent claim marker).
 func antigravityIdentity() (session, agent string, ok bool, err error) {
@@ -58,26 +60,29 @@ func antigravityIdentity() (session, agent string, ok bool, err error) {
 	if !safeSessionID(convID) {
 		return "", "", false, fmt.Errorf("session scratch: unsafe session id %q", convID)
 	}
-	rawMeta := os.Getenv(antigravitySourceMetadata)
-	if rawMeta == "" {
+	var rootID string
+	if rawMeta := os.Getenv(antigravitySourceMetadata); rawMeta != "" {
+		var meta struct {
+			RootConversationID string `json:"rootConversationId"`
+		}
+		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+			return "", "", false, fmt.Errorf("session scratch: malformed %s: %w", antigravitySourceMetadata, err)
+		}
+		rootID = meta.RootConversationID
+	}
+	if rootID == "" {
+		rootID = os.Getenv(antigravityRootEnv)
+	}
+	if rootID == "" {
 		return convID, "", true, nil
 	}
-	var meta struct {
-		RootConversationID string `json:"rootConversationId"`
-	}
-	if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
-		return "", "", false, fmt.Errorf("session scratch: malformed %s: %w", antigravitySourceMetadata, err)
-	}
-	if meta.RootConversationID == "" {
+	if rootID == convID {
 		return convID, "", true, nil
 	}
-	if meta.RootConversationID == convID {
-		return convID, "", true, nil
+	if !safeSessionID(rootID) {
+		return "", "", false, fmt.Errorf("session scratch: unsafe session id %q", rootID)
 	}
-	if !safeSessionID(meta.RootConversationID) {
-		return "", "", false, fmt.Errorf("session scratch: unsafe session id %q", meta.RootConversationID)
-	}
-	return meta.RootConversationID, convID, true, nil
+	return rootID, convID, true, nil
 }
 
 // sessionIDFromContext is the shared precedence before any identity is minted.

@@ -20,12 +20,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	lepath "github.com/ze-software/ze/internal/le/le/path"
+	"github.com/ze-software/ze/internal/le/rfc"
 )
 
 func runAntigravityHook(t *testing.T, kind string, payload any) (int, string, string) {
 	t.Helper()
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
+	t.Setenv(antigravityRootConversationEnv, "")
 	return invokeAntigravityHook(t, kind, payload)
 }
 
@@ -435,6 +439,7 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 
 	// Unit check: PreToolUse Append prepends existing file; PostToolUse Append does not.
 	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
+	t.Setenv(antigravityRootConversationEnv, "")
 	prePayload := translateAntigravityPayload(&antigravityPayload{
 		ConversationID: convID, WorkspacePaths: []string{root}, HookEventName: agEventPreToolUse, Cwd: root,
 		ToolCall: &antigravityToolCall{ID: "call-a1", Name: "write_file", Args: map[string]any{"Path": abs, "Content": appended, "Append": true}},
@@ -490,6 +495,7 @@ func TestAntigravitySessionStartAndSubagentContext(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	t.Setenv(antigravityRootConversationEnv, "")
 
 	// Main session SessionStart.
 	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
@@ -562,6 +568,7 @@ func TestAntigravitySessionStartAndSubagentContext(t *testing.T) {
 func TestAntigravitySubagentRunCommandIdentityAndHeavyGuard(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	t.Setenv(antigravityRootConversationEnv, "")
 	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"rootConversationId":"conv-parent-5"}`)
 
 	// bashAgentIdentity allows `./le help` without an `export ZE_AGENT_ID=...` prefix.
@@ -605,6 +612,7 @@ func TestAntigravitySubagentRunCommandIdentityAndHeavyGuard(t *testing.T) {
 		"CLAUDE_CODE_SESSION_ID=other ./le help",
 		"ANTIGRAVITY_CONVERSATION_ID=conv-parent-5 ./le help",
 		"ANTIGRAVITY_SOURCE_METADATA='' ./le help",
+		"ANTIGRAVITY_ROOT_CONVERSATION_ID=conv-parent-5 ./le help",
 		"export ZE_AGENT_ID=other; ./le help",
 	} {
 		code, stdout, _ = invokeAntigravityHook(t, "pretool-bash", map[string]any{
@@ -653,6 +661,7 @@ func TestAntigravitySubagentRunCommandIdentityAndHeavyGuard(t *testing.T) {
 func TestAntigravitySubagentIdentityFailsClosedOnMalformedOrUnsafeIDs(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	t.Setenv(antigravityRootConversationEnv, "")
 
 	for _, tc := range []struct {
 		name   string
@@ -697,7 +706,8 @@ func TestAntigravitySubagentIdentityFailsClosedOnMalformedOrUnsafeIDs(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ANTIGRAVITY_SOURCE_METADATA", tc.meta)
-			sessionID, agentID, present := resolveAntigravityIdentity("conv-main-meta")
+			t.Setenv(antigravityRootConversationEnv, "")
+			sessionID, agentID, present := resolveAntigravityIdentity("conv-main-meta", "")
 			if !present || sessionID != "conv-main-meta" || agentID != "" {
 				t.Fatalf("resolveAntigravityIdentity = (%q, %q, %v), want (%q, \"\", true)", sessionID, agentID, present, "conv-main-meta")
 			}
@@ -1090,6 +1100,7 @@ func TestAntigravityEditFileWithEditsTranslatesToMultiEdit(t *testing.T) {
 
 	// Unit check: edit_file with non-empty Edits translates to toolMultiEdit with mapped edits.
 	t.Setenv(antigravitySourceMetadataEnv, "")
+	t.Setenv(antigravityRootConversationEnv, "")
 	translated := translateAntigravityPayload(&antigravityPayload{
 		ConversationID: convID,
 		WorkspacePaths: []string{root},
@@ -1223,4 +1234,218 @@ func TestAntigravityEditFileWithEditsTranslatesToMultiEdit(t *testing.T) {
 			t.Fatalf("%s edit_file Edits after read: decision=%q reason=%q, want allow", tc.name, dec.Decision, dec.Reason)
 		}
 	}
+}
+
+func TestAntigravityRootConversationIDAndPayloadFallback(t *testing.T) {
+	const (
+		readmeRel  = "internal/le/README.md"
+		primaryRel = "docs/architecture/sample.md"
+		testRel    = "internal/le/sample/sample_test.go"
+		oldLine    = "\trequire.Equal(t, 1, got)"
+		newLine    = "\trequire.Equal(t, 2, got)"
+	)
+	initial := "package sample\n\nimport \"testing\"\n\n// RFC requirement: RFC2119-1-1 positive\nfunc TestSampleRFC(t *testing.T) {\n" + oldLine + "\n}\n"
+
+	setupRoot := func(t *testing.T) (root, testAbs string) {
+		t.Helper()
+		root = t.TempDir()
+		writeFixtureFile(t, root, styleGuidePath, "# Ze Go Style\n")
+		writeFixtureFile(t, root, "ai/doors/system.md", "# System door\n\n<!-- door-base: pkg cmd internal -->\n")
+		writeFixtureFile(t, root, "ai/doors/le-tooling.md", "# Tooling door\n\n<!-- door-base: internal/le -->\n")
+		writeFixtureFile(t, root, "ai/doors/README.md", "# Doors\n")
+		writeFixtureFile(t, root, primaryRel, "<!-- source: internal/le/sample/ -->\n# Sample\n\nSample tooling design.\n")
+		writeFixtureFile(t, root, readmeRel,
+			"# le (`internal/le`)\n\nOwns sample tooling.\n\n"+
+				"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
+				"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Sample design |\n\n"+
+				"## Packages here\n\n- `internal/le/sample` -- sample package\n") // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
+		writeFixtureFile(t, root, testRel, initial)
+		runFixtureGit(t, root, [][]string{
+			{"init", "--quiet"},
+			{"add", testRel},
+			{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "baseline"},
+		})
+		return root, filepath.Join(root, filepath.FromSlash(testRel))
+	}
+
+	readDocsForSubagent := func(t *testing.T, root string, payload map[string]any) {
+		t.Helper()
+		for idx, doc := range []string{styleGuidePath, "ai/doors/system.md", "ai/doors/le-tooling.md", readmeRel, primaryRel} {
+			call := map[string]any{
+				"conversationId": payload["conversationId"],
+				"workspacePaths": []string{root},
+				"hookEventName":  agEventPostToolUse,
+				"cwd":            root,
+				"toolCall": map[string]any{
+					"id":   "call-read-" + string(rune('a'+idx)),
+					"name": testToolReadFile,
+					"args": map[string]any{"Path": filepath.Join(root, filepath.FromSlash(doc))},
+				},
+			}
+			if r, ok := payload["rootConversationId"]; ok {
+				call["rootConversationId"] = r
+			}
+			code, stdout, _ := invokeAntigravityHook(t, testHookMarkSourceRead, call)
+			if code != 0 || strings.TrimSpace(stdout) != "{}" {
+				t.Fatalf("read %s: code=%d stdout=%q", doc, code, stdout)
+			}
+		}
+	}
+
+	// 1. ANTIGRAVITY_ROOT_CONVERSATION_ID resolves parent session when ANTIGRAVITY_SOURCE_METADATA is absent.
+	t.Run("env-root-conversation-id", func(t *testing.T) {
+		const (
+			parentID = "conv-parent-env"
+			childID  = "conv-child-env"
+		)
+		root, testAbs := setupRoot(t)
+		t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+		t.Setenv("CLAUDE_PROJECT_DIR", "")
+		t.Setenv(antigravitySourceMetadataEnv, "")
+		t.Setenv(antigravityRootConversationEnv, parentID)
+
+		sessionID, agentID, present := resolveAntigravityIdentity(childID, "")
+		if !present || sessionID != parentID || agentID != childID {
+			t.Fatalf("resolveAntigravityIdentity = (%q, %q, %v), want (%q, %q, true)", sessionID, agentID, present, parentID, childID)
+		}
+
+		// SessionStart injects subagent context naming parentID.
+		code, stdout, stderr := invokeAntigravityHook(t, "session-start", map[string]any{
+			"conversationId": childID,
+			"workspacePaths": []string{root},
+			"hookEventName":  agEventSessionStart,
+			"cwd":            root,
+		})
+		if code != 0 {
+			t.Fatalf("SessionStart code=%d stderr=%q", code, stderr)
+		}
+		var startOut antigravityInjectOutput
+		if err := json.Unmarshal([]byte(stdout), &startOut); err != nil {
+			t.Fatalf("SessionStart JSON: %v", err)
+		}
+		if len(startOut.InjectSteps) != 1 || !strings.Contains(startOut.InjectSteps[0].SystemMessage.SystemMessage, "Parent session ID: "+parentID) {
+			t.Fatalf("SessionStart missing parent session ID %q: %+v", parentID, startOut)
+		}
+
+		// PreToolUse edit_file resolves ApprovalSession to parent's RFC ledger.
+		readDocsForSubagent(t, root, map[string]any{"conversationId": childID})
+		editCall := map[string]any{
+			"conversationId": childID,
+			"workspacePaths": []string{root},
+			"hookEventName":  agEventPreToolUse,
+			"cwd":            root,
+			"toolCall": map[string]any{
+				"id":   "call-edit-env",
+				"name": "edit_file",
+				"args": map[string]any{"Path": testAbs, "Target": oldLine, "Replacement": newLine},
+			},
+		}
+		code, stdout, _ = invokeAntigravityHook(t, "pretool-writeedit", editCall)
+		if code != 0 || decodeDecision(t, stdout).Decision != agDecisionDeny {
+			t.Fatalf("edit_file before parent approval: code=%d stdout=%q, want deny", code, stdout)
+		}
+		parentNS, err := lepath.CommitSessionFor(root, parentID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rfc.Approve(root, parentNS, "sample.TestSampleRFC", "Thomas approved"); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, _ = invokeAntigravityHook(t, "pretool-writeedit", editCall)
+		if code != 0 {
+			t.Fatalf("edit_file after parent approval: code=%d", code)
+		}
+		if dec := decodeDecision(t, stdout); dec.Decision != agDecisionAllow {
+			t.Fatalf("edit_file after parent approval: decision=%q reason=%q, want allow", dec.Decision, dec.Reason)
+		}
+	})
+
+	// 2. Payload rootConversationId resolves parent session when both env vars are absent.
+	t.Run("payload-root-conversation-id", func(t *testing.T) {
+		const (
+			parentID = "conv-parent-json"
+			childID  = "conv-child-json"
+		)
+		root, testAbs := setupRoot(t)
+		t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+		t.Setenv("CLAUDE_PROJECT_DIR", "")
+		t.Setenv(antigravitySourceMetadataEnv, "")
+		t.Setenv(antigravityRootConversationEnv, "")
+
+		sessionID, agentID, present := resolveAntigravityIdentity(childID, parentID)
+		if !present || sessionID != parentID || agentID != childID {
+			t.Fatalf("resolveAntigravityIdentity = (%q, %q, %v), want (%q, %q, true)", sessionID, agentID, present, parentID, childID)
+		}
+
+		readDocsForSubagent(t, root, map[string]any{"conversationId": childID, "rootConversationId": parentID})
+		editCall := map[string]any{
+			"conversationId":     childID,
+			"rootConversationId": parentID,
+			"workspacePaths":     []string{root},
+			"hookEventName":      agEventPreToolUse,
+			"cwd":                root,
+			"toolCall": map[string]any{
+				"id":   "call-edit-json",
+				"name": "edit_file",
+				"args": map[string]any{"Path": testAbs, "Target": oldLine, "Replacement": newLine},
+			},
+		}
+		code, stdout, _ := invokeAntigravityHook(t, "pretool-writeedit", editCall)
+		if code != 0 || decodeDecision(t, stdout).Decision != agDecisionDeny {
+			t.Fatalf("edit_file before parent approval: code=%d stdout=%q, want deny", code, stdout)
+		}
+		parentNS, err := lepath.CommitSessionFor(root, parentID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rfc.Approve(root, parentNS, "sample.TestSampleRFC", "Thomas approved"); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, _ = invokeAntigravityHook(t, "pretool-writeedit", editCall)
+		if code != 0 {
+			t.Fatalf("edit_file after parent approval: code=%d", code)
+		}
+		if dec := decodeDecision(t, stdout); dec.Decision != agDecisionAllow {
+			t.Fatalf("edit_file after parent approval: decision=%q reason=%q, want allow", dec.Decision, dec.Reason)
+		}
+	})
+
+	// 3. Unsafe rootConversationId in env or payload fails closed.
+	t.Run("unsafe-root-fails-closed", func(t *testing.T) {
+		root, _ := setupRoot(t)
+		t.Setenv("CLAUDE_PROJECT_DIR", "")
+		t.Setenv(antigravitySourceMetadataEnv, "")
+		t.Setenv(antigravityRootConversationEnv, "../escape")
+		code, stdout, _ := invokeAntigravityHook(t, "pretool-bash", map[string]any{
+			"conversationId": "conv-child-bad",
+			"workspacePaths": []string{root},
+			"hookEventName":  agEventPreToolUse,
+			"cwd":            root,
+			"toolCall": map[string]any{
+				"id":   "call-bad-env",
+				"name": "run_command",
+				"args": map[string]any{"CommandLine": "./le help"},
+			},
+		})
+		if code != 0 || decodeDecision(t, stdout).Decision != agDecisionDeny {
+			t.Fatalf("unsafe env root: code=%d stdout=%q, want 0 and deny", code, stdout)
+		}
+
+		t.Setenv(antigravityRootConversationEnv, "")
+		code, stdout, _ = invokeAntigravityHook(t, "pretool-bash", map[string]any{
+			"conversationId":     "conv-child-bad",
+			"rootConversationId": "../escape",
+			"workspacePaths":     []string{root},
+			"hookEventName":      agEventPreToolUse,
+			"cwd":                root,
+			"toolCall": map[string]any{
+				"id":   "call-bad-json",
+				"name": "run_command",
+				"args": map[string]any{"CommandLine": "./le help"},
+			},
+		})
+		if code != 0 || decodeDecision(t, stdout).Decision != agDecisionDeny {
+			t.Fatalf("unsafe payload root: code=%d stdout=%q, want 0 and deny", code, stdout)
+		}
+	})
 }

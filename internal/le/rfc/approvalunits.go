@@ -564,7 +564,7 @@ func (s *approvalSource) unitTexts(path, name string) ([]string, error) {
 		s.scoped = true
 		s.fileScoped = ScopeReader(path) == ScopeFile
 		if !s.fileScoped {
-			s.fileScoped = tagFallsOutsideFunction(path, s.content)
+			s.fileScoped = TagFallsOutsideFunction(path, s.content)
 		}
 	}
 	if s.fileScoped {

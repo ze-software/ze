@@ -61,6 +61,9 @@ const (
 	// antigravitySourceMetadataVariable carries an Antigravity subagent's
 	// rootConversationId into every run_command environment.
 	antigravitySourceMetadataVariable = "ANTIGRAVITY_SOURCE_METADATA"
+	// antigravityRootConversationVariable carries an Antigravity agent's root
+	// conversation id across hook environments.
+	antigravityRootConversationVariable = "ANTIGRAVITY_ROOT_CONVERSATION_ID"
 	// testCommand is the shell builtin `test`. It is the command word, not
 	// the path element testElement names, which only spells the same.
 	testCommand = "test"
@@ -96,7 +99,8 @@ func identityMentions(text string) int {
 	return strings.Count(text, agentVariable) +
 		strings.Count(text, sessionVariable) +
 		strings.Count(text, antigravityConversationVariable) +
-		strings.Count(text, antigravitySourceMetadataVariable)
+		strings.Count(text, antigravitySourceMetadataVariable) +
+		strings.Count(text, antigravityRootConversationVariable)
 }
 
 // environmentTools are the commands that set, unset, export or clear
@@ -345,7 +349,7 @@ func bashAgentIdentity(ctx context) *verdict {
 		if takesAnotherIdentity(command, ctx.commandParse(), "") {
 			return &verdict{2, red + bold + "BLOCKED: this subagent command takes another identity than the agent's own" + reset +
 				"\n  A command changes the environment (export, env, exec, sudo, set and the like, or an assignment to a name that is not plain), " +
-				"or a command other than a reader names " + agentVariable + ", " + sessionVariable + ", " + antigravityConversationVariable + " or " + antigravitySourceMetadataVariable + "." +
+				"or a command other than a reader names " + agentVariable + ", " + sessionVariable + ", " + antigravityConversationVariable + ", " + antigravitySourceMetadataVariable + " or " + antigravityRootConversationVariable + "." +
 				"\n  ./le would then act for another agent or for the main thread, and write into its commit namespace and spec claim." +
 				"\n  Next: run the command without modifying or overriding the harness identity environment variables."}
 		}

@@ -24,7 +24,8 @@ const (
 	// read_file tool returns in one call.
 	antigravityReadByteCap = 46080
 
-	antigravitySourceMetadataEnv = "ANTIGRAVITY_SOURCE_METADATA"
+	antigravitySourceMetadataEnv   = "ANTIGRAVITY_SOURCE_METADATA"
+	antigravityRootConversationEnv = "ANTIGRAVITY_ROOT_CONVERSATION_ID"
 
 	// malformedAntigravityAgentID is an intentionally invalid agent id carrying
 	// a path separator so lepath.ValidAgentID and AgentFingerprint reject it
@@ -64,6 +65,7 @@ type antigravityToolCall struct {
 // on stdin to SessionStart, PreToolUse, PostToolUse, and Stop hooks.
 type antigravityPayload struct {
 	ConversationID     string               `json:"conversationId"`
+	RootConversationID string               `json:"rootConversationId"`
 	WorkspacePaths     []string             `json:"workspacePaths"`
 	TranscriptPath     string               `json:"transcriptPath"`
 	HookEventName      string               `json:"hookEventName"`
@@ -192,29 +194,37 @@ func matchingWorkspacePath(workspaces []string, cwd string) string {
 	return ""
 }
 
-// resolveAntigravityIdentity maps Antigravity's conversationId and
-// ANTIGRAVITY_SOURCE_METADATA onto hookruntime's parent session id and
-// optional subagent id, matching internal/le/le/path/known_session.go. Valid
-// metadata with an absent or empty rootConversationId is a main thread;
-// malformed metadata or a subagent whose root/conversation id is unusable
-// preserves subagent status with an empty session id so bashAgentIdentity and
-// bashSubagentHeavy fail closed.
-func resolveAntigravityIdentity(conversationID string) (sessionID, agentID string, sessionPresent bool) {
-	rawMeta := os.Getenv(antigravitySourceMetadataEnv)
-	if rawMeta == "" {
+// resolveAntigravityIdentity maps Antigravity's conversationId,
+// ANTIGRAVITY_SOURCE_METADATA, ANTIGRAVITY_ROOT_CONVERSATION_ID, and payload
+// rootConversationId onto hookruntime's parent session id and optional subagent
+// id, matching internal/le/le/path/known_session.go. Valid metadata with an
+// absent or empty rootConversationId falls back to
+// ANTIGRAVITY_ROOT_CONVERSATION_ID and then payloadRootID; when all three are
+// empty the caller is a main thread. Malformed metadata or a subagent whose
+// root/conversation id is unusable preserves subagent status with an empty
+// session id so bashAgentIdentity and bashSubagentHeavy fail closed.
+func resolveAntigravityIdentity(conversationID, payloadRootID string) (sessionID, agentID string, sessionPresent bool) {
+	var rootID string
+	if rawMeta := os.Getenv(antigravitySourceMetadataEnv); rawMeta != "" {
+		var meta struct {
+			RootConversationID string `json:"rootConversationId"`
+		}
+		// refuse-by-default: guards bashAgentIdentity -- malformed ANTIGRAVITY_SOURCE_METADATA keeps subagent status with an empty session id so bashAgentIdentity and bashSubagentHeavy fail closed
+		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+			return "", malformedSubagentID(conversationID), true
+		}
+		rootID = meta.RootConversationID
+	}
+	if rootID == "" {
+		rootID = os.Getenv(antigravityRootConversationEnv)
+	}
+	if rootID == "" {
+		rootID = payloadRootID
+	}
+	if rootID == "" {
 		return resolveMainAntigravityIdentity(conversationID)
 	}
-	var meta struct {
-		RootConversationID string `json:"rootConversationId"`
-	}
-	// refuse-by-default: guards bashAgentIdentity -- malformed ANTIGRAVITY_SOURCE_METADATA keeps subagent status with an empty session id so bashAgentIdentity and bashSubagentHeavy fail closed
-	if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
-		return "", malformedSubagentID(conversationID), true
-	}
-	if meta.RootConversationID == "" {
-		return resolveMainAntigravityIdentity(conversationID)
-	}
-	if !lepath.ValidSessionID(meta.RootConversationID) {
+	if !lepath.ValidSessionID(rootID) {
 		return "", malformedSubagentID(conversationID), true
 	}
 	if conversationID == "" {
@@ -223,10 +233,10 @@ func resolveAntigravityIdentity(conversationID string) (sessionID, agentID strin
 	if !lepath.ValidSessionID(conversationID) {
 		return "", conversationID, true
 	}
-	if meta.RootConversationID == conversationID {
+	if rootID == conversationID {
 		return conversationID, "", true
 	}
-	return meta.RootConversationID, conversationID, true
+	return rootID, conversationID, true
 }
 
 func resolveMainAntigravityIdentity(conversationID string) (sessionID, agentID string, sessionPresent bool) {
@@ -249,7 +259,7 @@ func malformedSubagentID(conversationID string) string {
 // translateAntigravityPayload converts one Antigravity hook envelope into the
 // canonical hookruntime Payload so both harnesses share one check chain.
 func translateAntigravityPayload(ag *antigravityPayload, root string) Payload {
-	sessionID, agentID, sessionPresent := resolveAntigravityIdentity(ag.ConversationID)
+	sessionID, agentID, sessionPresent := resolveAntigravityIdentity(ag.ConversationID, ag.RootConversationID)
 	payload := Payload{
 		Cwd:            ag.Cwd,
 		TranscriptPath: ag.TranscriptPath,
