@@ -225,7 +225,7 @@ func appendFramedRoutes(routes []l2tp.FramedRoute, resp *radius.Packet, attr uin
 }
 
 // parseFramedRoute parses a single Framed-Route or Framed-IPv6-Route
-// text value. Format: "prefix[/len] gateway [metric]".
+// text value. Format: "prefix[/len] gateway [metric...]".
 // The gateway is kept for the PPP session, which installs the route through
 // the subscriber's interface. The redistribution announcement does not use
 // it: the subscriber is reached through Ze, so the route is announced with
@@ -233,17 +233,19 @@ func appendFramedRoutes(routes []l2tp.FramedRoute, resp *radius.Packet, attr uin
 // Returns the parsed route on success, and an error naming the field that
 // failed on any parse error, including a gateway that is not an address of
 // the prefix's family.
+// RFC 2865 Section 5.22: "The length specifier may be omitted, in which case it defaults to 8 bits for class A prefixes, 16 bits for class B prefixes, and 24 bits for class C prefixes."
 // RFC 2865 Section 5.22: "That is followed by a space, a gateway address in dotted quad form, a space, and one or more metrics separated by spaces."
+// RFC 2865 Section 5.22: "The Text field is one or more octets, and its contents are implementation dependent. It is intended to be human readable and MUST NOT affect operation of the protocol."
+// RFC 3162 Section 2.5: "it SHOULD contain a destination prefix optionally followed by a slash and a decimal length specifier stating how many high order bits of the prefix to use."
 func parseFramedRoute(text string) (l2tp.FramedRoute, error) {
 	fields := strings.Fields(text)
 	if len(fields) < 2 {
 		return l2tp.FramedRoute{}, errors.New("want a prefix and a gateway separated by a space")
 	}
-	prefix, err := netip.ParsePrefix(fields[0])
+	prefix, err := parseFramedRoutePrefix(fields[0])
 	if err != nil {
-		return l2tp.FramedRoute{}, fmt.Errorf("prefix %q is not an address/length", fields[0])
+		return l2tp.FramedRoute{}, err
 	}
-	prefix = prefix.Masked()
 	gateway, err := netip.ParseAddr(fields[1])
 	if err != nil {
 		return l2tp.FramedRoute{}, fmt.Errorf("gateway %q is not an address", fields[1])
@@ -256,6 +258,14 @@ func parseFramedRoute(text string) (l2tp.FramedRoute, error) {
 	}
 	var metric uint32
 	if len(fields) >= 3 {
+		// RFC 2865 Section 5.22 specifies "one or more metrics separated by spaces"
+		// (example: "192.168.1.0/24 192.168.1.1 1 2 -1 3 400") and RFC 3162
+		// Section 2.5 specifies "one or more metrics (encoded in decimal) separated
+		// by spaces". Read fields[2] as a decimal metric and reject a non-numeric
+		// word here so appendFramedRoutes skips that malformed route (warning +
+		// doctor-radius-framed-route-skipped) without fabricating Metric=0;
+		// per "MUST NOT affect operation of the protocol", the Access-Accept and its
+		// valid routes still apply.
 		m, err := strconv.ParseUint(fields[2], 10, 32)
 		if err != nil {
 			return l2tp.FramedRoute{}, fmt.Errorf("metric %q is not a 32-bit decimal number", fields[2])
@@ -263,6 +273,40 @@ func parseFramedRoute(text string) (l2tp.FramedRoute, error) {
 		metric = uint32(m)
 	}
 	return l2tp.FramedRoute{Prefix: prefix, Gateway: gateway, Metric: metric}, nil
+}
+
+// parseFramedRoutePrefix parses "prefix/len" or an omitted-length IPv4 classful
+// (RFC 2865 Section 5.22: /8 Class A, /16 Class B, /24 Class C) or IPv6 host
+// (/128 per RFC 3162 Section 2.5) destination prefix and masks host bits.
+func parseFramedRoutePrefix(raw string) (netip.Prefix, error) {
+	if strings.Contains(raw, "/") {
+		prefix, err := netip.ParsePrefix(raw)
+		if err != nil {
+			return netip.Prefix{}, fmt.Errorf("prefix %q is not an address/length", raw)
+		}
+		return prefix.Masked(), nil
+	}
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("prefix %q is not an address/length", raw)
+	}
+	if addr.Zone() != "" {
+		return netip.Prefix{}, fmt.Errorf("prefix %q carries a zone", raw)
+	}
+	if addr.Is4() {
+		first := addr.As4()[0]
+		switch {
+		case first < 128:
+			return netip.PrefixFrom(addr, 8).Masked(), nil
+		case first < 192:
+			return netip.PrefixFrom(addr, 16).Masked(), nil
+		case first < 224:
+			return netip.PrefixFrom(addr, 24).Masked(), nil
+		default:
+			return netip.Prefix{}, fmt.Errorf("prefix %q has no length specifier and is not class A, B, or C", raw)
+		}
+	}
+	return netip.PrefixFrom(addr, 128), nil
 }
 
 var (
