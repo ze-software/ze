@@ -3,23 +3,23 @@
     "rid": "RFC5216-2.1.1-4",
     "polarity": "negative",
     "unit": "internal/core/eap/rfc5216_session_id_test.go::TestRFC5216TLS12FullHandshakeServerHelloSessionID",
-    "unit-sha": "d1f4ac6ee320bc45",
-    "claim-sha": "f0dfa09da399b1c6",
-    "route": "revert",
+    "unit-sha": "99dcdda09d79d625",
+    "claim-sha": "8b89cd35aa54fd53",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::tls12WithoutTickets",
     "producer-sha": "6595e24aae25ed7a",
-    "break": "body of tls12WithoutTickets replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 445: \"config.SessionTicketsDisabled = true\" -\u003e \"config.UnwrapSession = nil\""
   },
   {
     "rid": "RFC5216-2.1.1-4",
     "polarity": "positive",
     "unit": "internal/core/eap/rfc5216_session_id_test.go::TestRFC5216TLS12FullHandshakeServerHelloSessionID",
-    "unit-sha": "d1f4ac6ee320bc45",
+    "unit-sha": "99dcdda09d79d625",
     "claim-sha": "25f29b34e27b3f9c",
     "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::tls12WithoutTickets",
     "producer-sha": "6595e24aae25ed7a",
-    "break": "line 445: \"true\" -\u003e \"false\""
+    "break": "line 445: \"config.SessionTicketsDisabled = true\" -\u003e \"config.SessionTicketsDisabled = false\""
   },
   {
     "rid": "RFC5216-2.1.1-4",

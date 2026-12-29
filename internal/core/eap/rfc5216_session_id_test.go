@@ -166,9 +166,32 @@ func tls12ClientHello(t *testing.T, pki *eapTLSPKI) []byte {
 //
 // RFC requirement: RFC5216-2.1.1-4 negative -- offered a non-empty session_id
 // it does not recognize, the authenticator does not echo it: the ServerHello's
-// session_id differs from the client's.
+// session_id differs from the client's, also when the client offers a TLS 1.2
+// ticket sealed under the authenticator's own ticket keys beside it.
 func TestRFC5216TLS12FullHandshakeServerHelloSessionID(t *testing.T) {
 	pki := newEAPTLSPKI(t)
+
+	// crypto/tls echoes the client's session_id in one case, a TLS 1.2 session
+	// it resumes. Whether it resumes one is ze's choice (tls12WithoutTickets,
+	// eap_tls.go), so this ticket is the input under which an echo can appear.
+	t.Run("client-offers-a-tls12-ticket", func(t *testing.T) {
+		store, peerStore := NewResumption(time.Now, true), NewResumption(time.Now, true)
+		tls12Exchange(t, pki, store, peerStore, issueTLS12Tickets)
+
+		_, _, server, peer := tls12Exchange(t, pki, store, peerStore, nil)
+		if len(server) < 1 || len(peer) < 1 {
+			t.Fatalf("the exchange carried %d server and %d peer messages", len(server), len(peer))
+		}
+		hello := parseTLSFlight(t, peer[0])
+		if len(clientHelloTicket(t, hello.bodies[tlsHSClientHello])) == 0 {
+			t.Fatal("the ClientHello offers no ticket, so the authenticator had no session to resume")
+		}
+		client := clientHelloSession(peer[0])
+		if len(client) == 0 {
+			t.Fatal("the ClientHello offers an empty session_id, so an echo cannot be told from a choice")
+		}
+		requireChosenSessionID(t, parseTLSFlight(t, server[0]), client)
+	})
 
 	t.Run("client-offers-an-unrecognized-session-id", func(t *testing.T) {
 		record := tls12ClientHello(t, pki)

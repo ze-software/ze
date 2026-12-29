@@ -3,12 +3,12 @@
     "rid": "RFC5216-2.1.1-6",
     "polarity": "positive",
     "unit": "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone",
-    "unit-sha": "219d7cb4e7155ef2",
-    "claim-sha": "bc71501fd83d1d0c",
-    "route": "revert",
+    "unit-sha": "f26f6a97a684dda0",
+    "claim-sha": "537184a1ee5a7bee",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 534: \"[]tls.Certificate{cert}\" -\u003e \"[]tls.Certificate{{PrivateKey: cert.PrivateKey}}\""
   },
   {
     "rid": "RFC5216-2.1.1-6",

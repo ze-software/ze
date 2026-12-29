@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc5216_flight_content_test.go::TestRFC5216ServerRefusesTheCompressionAPeerOffers",
     "unit-sha": "d099420c1b8bd987",
     "claim-sha": "d37a0a41db722b47",
-    "route": "revert",
-    "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "2bebbb8781d67867",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/eap_tls.go::Process",
+    "producer-sha": "a7122cb1288ea14a",
+    "break": "line 786: \"serverData := m.transport.waitServerData()\" -\u003e \"serverData := m.transport.waitServerData(); if len(serverData) \u003e 78 \u0026\u0026 serverData[0] == 22 \u0026\u0026 serverData[5] == 2 { serverData[46+int(serverData[43])] = 1 }\""
   }
 ]

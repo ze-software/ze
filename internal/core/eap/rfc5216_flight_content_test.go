@@ -190,19 +190,49 @@ func fullTLS12Flights(t *testing.T, pki *eapTLSPKI) (clientHello, serverFlight, 
 }
 
 // TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone reads
-// the server's first flight of a full TLS 1.2 handshake.
+// the server's first flight of a full TLS 1.2 handshake. The flight is judged
+// before the exchange is required to conclude: a peer refuses a server that
+// sends no certificate, and that refusal would hide what the flight lacked.
 //
 // RFC requirement: RFC5216-2.1.1-6 positive -- on a full handshake the EAP-Request
-// carrying server_hello carries a certificate message, and server_hello_done is
-// its last handshake message.
+// carrying server_hello carries a certificate message that opens with the
+// certificate the authenticator is configured with, and server_hello_done is its
+// last handshake message.
 func TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone(t *testing.T) {
-	_, server, _, _ := fullTLS12Flights(t, newEAPTLSPKI(t))
+	pki := newEAPTLSPKI(t)
+	peer := NewPeerSessionTLS("eap-tls-client", pki.resumptionPeerConfig(NewResumption(time.Now, true)))
+	fl := driveEAPTLSFlight(t, pki.serverConfig(), peer, tls.VersionTLS12, eapTLS13Rounds)
+	messages := eapTLSMessages(t, fl.serverSent)
+	if len(messages) == 0 {
+		t.Fatalf("the server sent no TLS message: %v", fl.peerErr)
+	}
+	server := parseTLSFlight(t, messages[0])
+	if len(server.types) == 0 || server.types[0] != tlsHSServerHello {
+		t.Fatalf("the server's first message carries handshake types %v, want a ServerHello first", server.types)
+	}
+
 	if !bytes.Contains(server.types, []byte{tlsHSCertificate}) {
 		t.Fatalf("the server flight carries handshake types %v, with no certificate", server.types)
+	}
+	leaf, _ := pem.Decode(pki.serverCertPEM)
+	if leaf == nil {
+		t.Fatal("the server certificate PEM does not decode")
+	}
+	// RFC 5246 Section 7.4.2: a three-octet list length, then each certificate
+	// behind its own three-octet length.
+	const firstCertificateAt = 3 + 3
+	certificate := server.bodies[tlsHSCertificate]
+	if len(certificate) < firstCertificateAt || !bytes.HasPrefix(certificate[firstCertificateAt:], leaf.Bytes) {
+		t.Fatalf("the server's certificate message of %d octets does not carry the authenticator's certificate", len(certificate))
 	}
 	if last := server.types[len(server.types)-1]; last != tlsHSServerHelloDone {
 		t.Fatalf("the server flight carries handshake types %v, want server_hello_done last", server.types)
 	}
+	// parseTLSFlight lists the handshake messages before change_cipher_spec only.
+	if server.ccs {
+		t.Fatal("the server flight carries a change_cipher_spec after server_hello_done")
+	}
+	requireCompleted(t, fl, "the TLS 1.2 exchange")
 }
 
 // TestRFC5216ServerSendsItsChainWithoutTheRoot reads the certificate list of

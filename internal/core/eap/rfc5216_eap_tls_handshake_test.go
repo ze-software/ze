@@ -25,10 +25,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/binary"
 	"encoding/pem"
 
 	"errors"
 	"math/big"
+	"slices"
 	"testing"
 	"time"
 )
@@ -259,6 +261,9 @@ type hsResult struct {
 	peerMSK  [64]byte
 	peerErr  error
 
+	// peerSent holds every packet the peer sent, in order.
+	peerSent []*Packet
+
 	rounds int
 }
 
@@ -325,6 +330,7 @@ func runEAPTLSHandshake(t *testing.T, serverCfg MethodConfig, peer *PeerSession)
 		if pres.Response == nil {
 			break
 		}
+		res.peerSent = append(res.peerSent, pres.Response)
 
 		next := sess.Process(pres.Response)
 		if next == nil {
@@ -364,21 +370,17 @@ func runEAPTLSHandshake(t *testing.T, serverCfg MethodConfig, peer *PeerSession)
 // the peer path-validates it (VerifyPeerCertificate against its CA) and
 // completes the exchange.
 //
-// RFC requirement: RFC5216-2.3-1 positive -- the MSK derived on each side with
-// the RFC 5216 exporter label "client EAP encryption" is non-zero, exactly 64
-// octets, and identical on the authenticator and the peer.
+// RFC requirement: RFC5216-2.4-1 positive -- the peer's ClientHello offers TLS
+// versions, and none of them is below TLS 1.2, so every version it offers is
+// TLS 1.0 or later.
 //
-// RFC requirement: RFC5216-2.4-1 positive -- the peer negotiates a TLS version
-// of at least TLS 1.0.
+// RFC requirement: RFC5216-2.4-2 positive -- the authenticator answers the
+// peer's ClientHello with a handshake, and answers the same ClientHello offering
+// TLS 1.1 alone with an alert, so it does not offer that version.
 //
-// RFC requirement: RFC5216-2.4-2 positive -- the authenticator negotiates a TLS
-// version of at least TLS 1.0.
-//
-// RFC requirement: RFC5216-2.4-4 positive -- the key material handed to the
-// lower layer is a fixed 64-octet MSK produced by the TLS exporter, whose length
-// is set by RFC 5216 and is independent of the negotiated TLS ciphersuite; the
-// ciphersuite protects only the TLS handshake and is not reused as the
-// lower-layer key.
+// The two MSKs are compared here, but no label is: this session is TLS 1.3, whose
+// key derivation RFC 9190 Section 2.3 defines. The RFC 5216 label is proven on
+// TLS 1.2 by TestRFC5216MSKIsTheExportUnderTheRFCLabel.
 func TestEAPTLSMutualAuthHandshakeSucceeds(t *testing.T) {
 	pki := newEAPTLSPKI(t)
 	peer := NewPeerSessionTLS("eap-tls-client", &PeerTLSConfig{
@@ -410,12 +412,44 @@ func TestEAPTLSMutualAuthHandshakeSucceeds(t *testing.T) {
 		t.Fatal("peer holds no authenticator certificate")
 	}
 
-	// RFC5216-2.4-1 / RFC5216-2.4-2: TLS version at least 1.0 on both sides.
-	if ps.Version < tls.VersionTLS10 {
-		t.Fatalf("peer negotiated TLS version 0x%04x, want >= TLS 1.0", ps.Version)
+	// Both ends take the highest version both offer, which is TLS 1.3.
+	if ps.Version != tls.VersionTLS13 {
+		t.Fatalf("peer negotiated TLS version 0x%04x, want TLS 1.3", ps.Version)
 	}
-	if ss.Version < tls.VersionTLS10 {
-		t.Fatalf("authenticator negotiated TLS version 0x%04x, want >= TLS 1.0", ss.Version)
+	if ss.Version != tls.VersionTLS13 {
+		t.Fatalf("authenticator negotiated TLS version 0x%04x, want TLS 1.3", ss.Version)
+	}
+
+	// RFC5216-2.4-1: the versions the peer offers are the ones its ClientHello
+	// lists, read off the wire. The negotiated version above cannot show them.
+	sent := eapTLSMessages(t, res.peerSent)
+	if len(sent) == 0 {
+		t.Fatal("the peer sent no TLS message, so it offered no version")
+	}
+	hello := sent[0]
+	// RFC 8446 Section 4.2.1: one octet of list length, then the versions.
+	offered := clientHelloExtensions(t, hello)[tlsExtSupportedVersions]
+	if len(offered) < 3 {
+		t.Fatalf("the peer's supported_versions extension is %d octets, so it offers no version", len(offered))
+	}
+	for i := 1; i+1 < len(offered); i += 2 {
+		if version := binary.BigEndian.Uint16(offered[i:]); version < tls.VersionTLS12 {
+			t.Fatalf("the peer's ClientHello offers %s, want nothing below TLS 1.2", tls.VersionName(version))
+		}
+	}
+
+	// RFC5216-2.4-2: the authenticator offers a version by answering with a
+	// ServerHello. The two ClientHellos differ in the offered versions alone.
+	if got := replayClientHello(t, pki, hello); got != tlsRecordHandshake {
+		t.Fatalf("the peer's own ClientHello drew content type %#02x, want the handshake: the replay itself is broken", got)
+	}
+	onlyTLS11 := slices.Clone(hello)
+	versions := clientHelloExtensions(t, onlyTLS11)[tlsExtSupportedVersions]
+	for i := 1; i+1 < len(versions); i += 2 {
+		binary.BigEndian.PutUint16(versions[i:], tls.VersionTLS11)
+	}
+	if got := replayClientHello(t, pki, onlyTLS11); got != tlsRecordAlert {
+		t.Fatalf("the authenticator answered a ClientHello offering only TLS 1.1 with content type %#02x, want an alert", got)
 	}
 
 	// Both ends finished the handshake. The compression rule (RFC5216-2.4-3)
@@ -424,7 +458,7 @@ func TestEAPTLSMutualAuthHandshakeSucceeds(t *testing.T) {
 		t.Fatalf("handshake not complete on both sides: peer=%v server=%v", ps.HandshakeComplete, ss.HandshakeComplete)
 	}
 
-	// RFC5216-2.3-1 / RFC5216-2.4-4: identical, non-zero, exactly 64-octet MSK.
+	// Both ends hold the same non-zero MSK.
 	var zero [64]byte
 	if res.peerMSK == zero {
 		t.Fatal("peer MSK is all zero")
