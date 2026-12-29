@@ -5,9 +5,9 @@
     "unit": "internal/plugins/ospf/rfc8362_test.go::TestRFC8362ExtendedLSAsSetUBitOnTheWire",
     "unit-sha": "f9aaa09c2bc2c235",
     "claim-sha": "5e7cc7d123d7a65f",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/sr_interarea_v6.go::v6OriginateInterAreaSR",
-    "producer-sha": "ea5b686c9a5865be",
-    "break": "body of v6OriginateInterAreaSR replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/v3/packet/lsa.go::LSAHeader.WriteTo",
+    "producer-sha": "3bebb6d4f4c3a4e5",
+    "break": "line 81: \"h.Type.WriteTo\" -\u003e \"(h.Type \u0026^ 0x8000).WriteTo\""
   }
 ]
