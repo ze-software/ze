@@ -5,9 +5,9 @@
     "unit": "internal/plugins/dhcpserver/handler_test.go::TestEveryEmittedOptionHasLengthOctet",
     "unit-sha": "3d0e610bfc29d31d",
     "claim-sha": "257e60160841de25",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/dhcpserver/handler.go::safeAppendOption",
     "producer-sha": "6465741358bf025e",
-    "break": "body of safeAppendOption replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 410: \"if len(data) \u003e 255 {\" -\u003e \"if code == optMessageType { data = []byte{data[0], 0} }; if len(data) \u003e 255 {\""
   }
 ]
