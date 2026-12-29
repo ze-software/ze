@@ -92,6 +92,11 @@ type ClientConfig struct {
 	NASIdentifier string
 	// Clock times those checks; nil means the system clock.
 	Clock clock.Clock
+	// MonitorAccounting tracks silent accounting servers in this client's
+	// ServerMonitor (asking down servers last, never skipping them) and
+	// resets them after ServerCheckInterval without sending Access-Request
+	// probes to an accounting port.
+	MonitorAccounting bool
 }
 
 // socketKey identifies one UDP socket by normalized VRF device ("" for the
@@ -137,6 +142,9 @@ type Client struct {
 	unsignedLog map[string]*unsignedLogState
 	// servers holds which servers are down and checks those (silent_server.go).
 	servers *aaa.ServerMonitor
+	// monitorAccounting tracks silent accounting servers via ServerMonitor
+	// when true (either set on ClientConfig or enabled via EnableAccountingMonitor).
+	monitorAccounting atomic.Bool
 }
 
 // clientSocket owns one IPv4 UDP socket bound to source and its single reader
@@ -208,6 +216,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		wait:        make(map[responseKey][]*responseWaiter),
 		unsignedLog: make(map[string]*unsignedLogState),
 	}
+	c.monitorAccounting.Store(cfg.MonitorAccounting)
 
 	if len(cfg.Servers) == 0 {
 		src, err := c.defaultSource()
@@ -436,6 +445,12 @@ func (c *Client) NextID() uint8 {
 func (c *Client) Exchange(ctx context.Context, pkt *Packet, srv Server) (*Packet, error) {
 	resp, _, err := c.exchange(ctx, pkt, srv, nil)
 	return resp, err
+}
+
+// EnableAccountingMonitor turns on ServerMonitor tracking and down-last
+// ordering for Accounting-Request exchanges on this dedicated accounting client.
+func (c *Client) EnableAccountingMonitor() {
+	c.monitorAccounting.Store(true)
 }
 
 func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe func(RequestWrite)) (*Packet, time.Time, error) {
@@ -1116,7 +1131,7 @@ func (c *Client) sendToServers(ctx context.Context, pkt *Packet, observe func(Re
 func (c *Client) askChosen(ctx context.Context, pkt *Packet, choice aaa.ServerChoice, issuer string, observe func(RequestWrite)) (*Packet, string, error) {
 	order, skipped := c.route(pkt, choice, issuer)
 	var failures serverFailures
-	for _, srv := range order {
+	for i, srv := range order {
 		pkt.Identifier = c.NextID()
 
 		// RFC 2865 Section 4.1: "The Request Authenticator value MUST be changed
@@ -1135,12 +1150,34 @@ func (c *Client) askChosen(ctx context.Context, pkt *Packet, choice aaa.ServerCh
 		}
 		pkt.Authenticator = auth
 
+		// Budget the parent deadline across remaining accounting servers so a
+		// silent earlier server cannot exhaust acctRecordBound alone. The last
+		// server keeps the full remaining parent context.
+		srvCtx := ctx
+		var srvCancel context.CancelFunc
+		if pkt.Code == CodeAccountingReq {
+			if deadline, ok := ctx.Deadline(); ok {
+				if left := len(order) - i; left > 1 {
+					if remaining := time.Until(deadline); remaining > 0 {
+						slice := remaining / time.Duration(left)
+						srvCtx, srvCancel = context.WithTimeout(
+							context.WithValue(ctx, acctSliceBudgetKey{}, slice),
+							slice,
+						)
+					}
+				}
+			}
+		}
+
 		started := c.servers.Now()
-		resp, firstSentAt, err := c.exchange(ctx, pkt, srv, observe)
+		resp, firstSentAt, err := c.exchange(srvCtx, pkt, srv, observe)
+		if srvCancel != nil {
+			srvCancel()
+		}
 		if errors.Is(err, ErrUserPasswordTooLong) {
 			return nil, "", err // no server can be sent it, and none was asked
 		}
-		if pkt.Code == CodeAccessRequest {
+		if pkt.Code == CodeAccessRequest || (pkt.Code == CodeAccountingReq && c.monitorAccounting.Load()) {
 			if !firstSentAt.IsZero() {
 				started = firstSentAt
 			}

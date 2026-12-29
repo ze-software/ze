@@ -502,6 +502,7 @@ func newRADIUSAcct() *radiusAcct {
 func (a *radiusAcct) setClient(c *radius.Client, nasID string, interval time.Duration, serverAddr, nasPortIDFormat string) {
 	var installed *acctEndpoint
 	if c != nil {
+		c.EnableAccountingMonitor()
 		installed = &acctEndpoint{client: c, nasID: nasID, serverAddr: serverAddr}
 	}
 	a.mu.Lock()

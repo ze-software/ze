@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/core/clock"
 )
 
 // silentWait is the longest a server may leave a request without an answer
@@ -43,6 +44,10 @@ func (e silenceError) Unwrap() error { return errServerSilent }
 // defaultNASIdentifier names this device for a client that was given no name.
 const defaultNASIdentifier = "ze"
 
+// acctSliceBudgetKey carries the per-server slice duration assigned by askChosen
+// for Accounting-Request failover so requestEnded keeps its original signature.
+type acctSliceBudgetKey struct{}
+
 // waitedError is the error of a request that ended after the server had its
 // time to answer. It keeps the text of its error and adds silence to its causes.
 type waitedError struct {
@@ -64,7 +69,13 @@ func (c *Client) requestEnded(ctx context.Context, err error, started time.Time,
 	if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return err
 	}
-	if time.Since(started) < min(c.config.Timeout, silentWait) {
+	threshold := min(c.config.Timeout, silentWait)
+	if sliceBudget, ok := ctx.Value(acctSliceBudgetKey{}).(time.Duration); ok && sliceBudget > 0 {
+		if half := sliceBudget / 2; half < threshold {
+			threshold = half
+		}
+	}
+	if time.Since(started) < threshold {
 		return err
 	}
 	return waitedError{error: err, silence: silence}
@@ -171,10 +182,15 @@ func (c *Client) newServerMonitor() *aaa.ServerMonitor {
 // the client to the server in the new Access-Request reply to that challenge, if
 // any." So such a request goes to that server only, even while it is down.
 //
-// An Accounting-Request follows the configured order: the state is about the
-// authentication port, and a record is owed whatever the state is.
+// An Accounting-Request on an authentication client follows the configured
+// order and ignores down state. A dedicated accounting client
+// (MonitorAccounting / EnableAccountingMonitor) orders healthy servers first
+// and tries down accounting servers last without ever skipping them.
 func (c *Client) route(pkt *Packet, choice aaa.ServerChoice, issuer string) (order, skipped []Server) {
 	if pkt.Code != CodeAccessRequest {
+		if pkt.Code == CodeAccountingReq && c.monitorAccounting.Load() {
+			return aaa.OrderServers(c.servers, c.config.Servers, func(srv Server) string { return srv.Address }, aaa.AnyServer)
+		}
 		return c.config.Servers, nil
 	}
 	if issuer != "" {
@@ -223,6 +239,9 @@ func (c *Client) sendLogin(ctx context.Context, pkt *Packet, choice aaa.ServerCh
 // therefore sends one only while a server is down, where the answer is what
 // returns the server to use.
 func (c *Client) checkServer(ctx context.Context, address string) error {
+	if c.monitorAccounting.Load() && c.config.Purpose == "" {
+		return c.waitAccountingCooldown(ctx)
+	}
 	index := slices.IndexFunc(c.config.Servers, func(srv Server) bool { return srv.Address == address })
 	if index < 0 {
 		return fmt.Errorf("radius: no server %s to check", address)
@@ -252,6 +271,35 @@ func (c *Client) checkServer(ctx context.Context, address string) error {
 		Attrs:         attrs,
 	}, srv)
 	return err
+}
+
+// waitAccountingCooldown holds an unresponsive accounting server marked down for
+// aaa.ServerCheckInterval without sending Access-Request probes to its
+// accounting port, then returns nil so the next Accounting-Request probes it.
+func (c *Client) waitAccountingCooldown(ctx context.Context) error {
+	clk := c.config.Clock
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
+	fired := make(chan struct{}, 1)
+	timer := clk.AfterFunc(aaa.ServerCheckInterval, func() {
+		select {
+		case fired <- struct{}{}:
+		default:
+		}
+	})
+	defer timer.Stop()
+	select {
+	case <-fired:
+		return nil
+	case <-c.done:
+		return errors.New("radius: client closed")
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil
+		}
+		return ctx.Err()
+	}
 }
 
 // nasIdentifier is the name the checks give this device.
