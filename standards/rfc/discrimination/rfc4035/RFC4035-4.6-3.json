@@ -5,10 +5,10 @@
     "unit": "internal/component/resolve/dns/rfc4035_security_aware_test.go::TestRFC4035ResponseCDAndADBitsChangeNothing",
     "unit-sha": "352a4e86abd004bc",
     "claim-sha": "12158bf5d980c317",
-    "route": "revert",
-    "producer": "internal/component/resolve/dns/resolver.go::dnssecDecision",
-    "producer-sha": "8495c71007fe23e5",
-    "break": "body of dnssecDecision replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/resolve/dns/resolver.go::queryServer",
+    "producer-sha": "3d5a8f6ccb6a87aa",
+    "break": "line 640: \"reject != nil\" -\u003e \"reject != nil \u0026\u0026 !resp.AuthenticatedData\""
   },
   {
     "rid": "RFC4035-4.6-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/resolve/dns/rfc4035_security_aware_test.go::TestRFC4035ResponseCDAndADBitsChangeNothing",
     "unit-sha": "352a4e86abd004bc",
     "claim-sha": "a5b310cb18c56eaa",
-    "route": "revert",
-    "producer": "internal/component/resolve/dns/resolver.go::query",
-    "producer-sha": "46015be977cd0923",
-    "break": "body of query replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/resolve/dns/resolver.go::queryServer",
+    "producer-sha": "3d5a8f6ccb6a87aa",
+    "break": "line 652: \"resp.Rcode != mdns.RcodeSuccess\" -\u003e \"resp.Rcode != mdns.RcodeSuccess || resp.CheckingDisabled\""
   },
   {
     "rid": "RFC4035-4.6-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/resolve/dns/rfc4035_test.go::TestRFC4035_ResponseADBitDisregarded",
     "unit-sha": "3e559ea6b68b83ed",
     "claim-sha": "3f5c8580f53685f1",
-    "route": "revert",
-    "producer": "internal/component/resolve/dns/resolver.go::dnssecDecision",
-    "producer-sha": "8495c71007fe23e5",
-    "break": "body of dnssecDecision replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/resolve/dns/resolver.go::queryServer",
+    "producer-sha": "3d5a8f6ccb6a87aa",
+    "break": "line 640: \"reject != nil\" -\u003e \"reject != nil \u0026\u0026 !resp.AuthenticatedData\""
   },
   {
     "rid": "RFC4035-4.6-3",
@@ -38,9 +38,9 @@
     "unit": "internal/component/resolve/dns/rfc4035_test.go::TestRFC4035_ResponseADBitDisregarded",
     "unit-sha": "3e559ea6b68b83ed",
     "claim-sha": "3eec3d5a162af6b7",
-    "route": "revert",
-    "producer": "internal/component/resolve/dns/resolver.go::query",
-    "producer-sha": "46015be977cd0923",
-    "break": "body of query replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/resolve/dns/resolver.go::queryServer",
+    "producer-sha": "3d5a8f6ccb6a87aa",
+    "break": "line 652: \"resp.Rcode != mdns.RcodeSuccess\" -\u003e \"resp.Rcode != mdns.RcodeSuccess || !resp.AuthenticatedData\""
   }
 ]

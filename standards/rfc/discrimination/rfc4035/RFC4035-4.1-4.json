@@ -5,10 +5,10 @@
     "unit": "internal/component/resolve/dns/rfc4035_security_aware_test.go::TestRFC4035SecurityAwareQueryInEveryValidatingMode",
     "unit-sha": "ee31ce2f1de7eb0a",
     "claim-sha": "974389bacdef698b",
-    "route": "revert",
-    "producer": "internal/component/resolve/dns/resolver.go::query",
-    "producer-sha": "46015be977cd0923",
-    "break": "body of query replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/resolve/dns/resolver.go::queryServer",
+    "producer-sha": "3d5a8f6ccb6a87aa",
+    "break": "line 601: \"4096\" -\u003e \"3000\""
   },
   {
     "rid": "RFC4035-4.1-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/resolve/dns/rfc4035_test.go::TestRFC4035_QueryCarriesEDNS0DOAndClearAD",
     "unit-sha": "ff3e1a0751b29853",
     "claim-sha": "b6872194dabe881b",
-    "route": "revert",
-    "producer": "internal/component/resolve/dns/resolver.go::query",
-    "producer-sha": "46015be977cd0923",
-    "break": "body of query replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/resolve/dns/resolver.go::queryServer",
+    "producer-sha": "3d5a8f6ccb6a87aa",
+    "break": "line 601: \"4096\" -\u003e \"512\""
   }
 ]
