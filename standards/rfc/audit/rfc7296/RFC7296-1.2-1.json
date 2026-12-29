@@ -1,17 +1,17 @@
 {
-  "note": "Re-judged 2026-09-30. Descriptive row kept MUST under D-3. Positive TestRFC7296InitialExchangesCarryWhatSection12Names runs production handleSAInitRequest/handleAuthRequest/handleAuthResponse in X.509 mode over all four captured messages: IKE_SA_INIT req/resp carry SA+KE+Nonce, the single accepted proposal is one offered and both SAs hold it; Ni/Nr held crosswise and distinct; both KE name the negotiated group, each side holds the other's public value, equal SK_d; IKE_AUTH req IDi+CERT+AUTH+ESP SA+TSi+TSr, resp IDr+CERT+AUTH+one ESP proposal+TSi+TSr; identities recorded, both Established, initiator holds negotiated TS. Negative TestRFC7296TamperedIKESAInitFailsIKEAuth ('authenticate the previous messages'): one flipped octet in the stored IKE_SA_INIT copy on either side (PSK and X.509) keeps that side off Established while an untouched control establishes; genuine, it fails if AUTH stopped covering the IKE_SA_INIT octets. Encryption clause: TestInitialExchangeEncryptionBoundary +/-. The negotiation, nonce and DH clauses are positive-only here; their refusals are held by their own rows (3.3.6, 2.10, 1.2 KE/3.4). Records: handleSAInitRequest +, verifyRemoteAuth -, observed red.",
+  "note": "Re-judged 2026-12-29 (independent auditor) after 50c39f6538. RFC 7296 Section 1.2. TestRFC7296InitialExchangesCarryWhatSection12Names (unchanged) follows all four X.509 messages: the accepted proposal is one offered, nonces and KE values are held crosswise, SK_d matches, IKE_AUTH carries ID, CERT, AUTH, an ESP SA and TSi/TSr each way, and both ends establish. 'authenticate the previous messages': TestRFC7296TamperedIKESAInitFailsIKEAuth flips one octet of the stored IKE_SA_INIT, in PSK and X.509, and that side does not establish. Encryption: TestInitialExchangeEncryptionBoundary now reads the IKE_AUTH request before delivery and requires a 37-octet identity absent from its octets and present once decrypted, so a request that left it readable goes red for that reason. Its negative requires SA, KE and Nonce readable in IKE_SA_INIT with no SK payload. Limits: the readable-identity search covers the initiator's request only, over PSK; the responder's IDr is shown inside SK by the X.509 unit. Receiver-side MAC verification is its own row, RFC7296-1.2-3.",
   "requirement_sha": "fd6232ea3dc33023",
   "tests": {
     "internal/component/ike/engine/rfc7296_initial_exchanges_test.go::TestRFC7296InitialExchangesCarryWhatSection12Names": "559808277823cf0c",
     "internal/component/ike/engine/rfc7296_initial_exchanges_test.go::TestRFC7296TamperedIKESAInitFailsIKEAuth": "559808277823cf0c",
-    "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary": "e032382b6fba7977",
-    "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary#2": "e032382b6fba7977"
+    "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary": "e8bfa36720d071aa",
+    "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary#2": "e8bfa36720d071aa"
   },
   "units": {
     "internal/component/ike/engine/rfc7296_initial_exchanges_test.go::TestRFC7296InitialExchangesCarryWhatSection12Names": "d8011a7f20f9b287",
     "internal/component/ike/engine/rfc7296_initial_exchanges_test.go::TestRFC7296TamperedIKESAInitFailsIKEAuth": "1450fe17fc6a310a",
-    "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary": "cc07ff143101d2da",
-    "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary#2": "cc07ff143101d2da"
+    "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary": "1e954003fc8c599e",
+    "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary#2": "1e954003fc8c599e"
   },
   "verdict": "enforced"
 }

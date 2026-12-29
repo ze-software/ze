@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged under the D-10 corrected row 'Nonces used in IKEv2 MUST be randomly chosen, MUST be at least 128 bits in size'. The 128-bit floor, both directions: send, TestRFC7296EmittedNoncesAreAtLeast128Bits checks all six emitted nonces (IKE_SA_INIT Ni/Nr, Child SA rekey Ni/Nr, IKE SA rekey Ni/Nr off the wire) are >= 16 octets; receive, TestNonceLengthBounds accepts 16 and refuses 15 octets with ErrNonceTooShort. The randomness clause the span passes through is the verbatim text of RFC7296-2.10-4, whose own tagged units (engine/rfc7296_session_test.go) carry it; this row's units assert the floor alone, as the correction states. Record: GenerateNonce revert observed red, re-recorded for the new row text.",
+  "note": "Re-judged 2026-12-29 (independent auditor) after 50c39f6538. RFC 7296 Section 2.10, the 128-bit floor. Send: TestRFC7296EmittedNoncesAreAtLeast128Bits now also measures Ni and Nr in the octets of the built IKE_SA_INIT request and response with its own payload walker, because Ze's decoder refuses a short nonce and hid the length; the four rekey nonces are still read from the decrypted exchanges, six in all, each at least 16 octets. Receive: TestNonceLengthBounds accepts 16 octets and refuses 15 with ErrNonceTooShort. Scope, stated and not hidden: the row's quote also holds 'MUST be randomly chosen', and no unit tagged here fails on a constant nonce. That clause is row RFC7296-2.10-4 word for word, whose tagged unit carries recorded mutants of GenerateNonce's random read in both polarities. This verdict covers the floor alone.",
   "requirement_sha": "47a6f52fdf17d3f6",
   "tests": {
-    "internal/component/ike/engine/rfc7296_nonce_floor_test.go::TestRFC7296EmittedNoncesAreAtLeast128Bits": "b09b338f7ef8b4d2",
+    "internal/component/ike/engine/rfc7296_nonce_floor_test.go::TestRFC7296EmittedNoncesAreAtLeast128Bits": "e829fbe308f0b3d4",
     "internal/component/ike/wire/rfc7296_test.go::TestNonceLengthBounds": "459954f82bfe6b71",
     "internal/component/ike/wire/rfc7296_test.go::TestNonceLengthBounds#2": "459954f82bfe6b71"
   },
   "units": {
-    "internal/component/ike/engine/rfc7296_nonce_floor_test.go::TestRFC7296EmittedNoncesAreAtLeast128Bits": "39ddd2317be5ae07",
+    "internal/component/ike/engine/rfc7296_nonce_floor_test.go::TestRFC7296EmittedNoncesAreAtLeast128Bits": "9e0b9bc6d76af04d",
     "internal/component/ike/wire/rfc7296_test.go::TestNonceLengthBounds": "6a5b7aefa912b132",
     "internal/component/ike/wire/rfc7296_test.go::TestNonceLengthBounds#2": "6a5b7aefa912b132"
   },
