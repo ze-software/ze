@@ -1371,3 +1371,29 @@ column-menu toggling, and side-panel opening in a real browser.
 <!-- source: internal/le/verify/engine/stages.go -- fullStages, changedStages -->
 <!-- source: internal/component/web/fleetui/pages.go -- RegisteredPageKey, RegisteredPageKeys -->
 <!-- source: internal/component/web/testing/fleet_pages_integration_test.go -- TestFleetPagesNarrowAndKeyboard, checkFleetPageRegistryCoverage -->
+
+### 2,000-device latency measurement (AC-6)
+
+`TestFleetPagesP95At2000Devices` (`//go:build fleetperf && ze_web && ze_fleet_ui && !ze_fleet_ui_sample`)
+provisions 2,000 declared managed devices with labels, inventory, health, and
+latest metric samples in memory, wires `registeredFleetRoutes()` over the real
+hub command dispatcher, and measures 100 warm requests each (page size `50`)
+for the initial tree fragment, full devices page, table content fragment, and
+filtered table fragment (`go test -v -tags 'ze_core ze_web ze_fleet_ui fleetperf' ./cmd/ze/hub/ -run TestFleetPagesP95At2000Devices`):
+
+- **Host & idle baseline:** `thomasmangin-J44N2XRXNR-770.local` (`darwin/arm64`,
+  16 CPUs, `go1.27.5`), idle 200 ms CPU `103.59ms` user / `545us` sys, heap
+  `25 MiB` / sys `52 MiB`.
+- **`initial-tree` (`/fleet/fragment/tree/estate/devices/`):** `65,342` bytes,
+  `p50=41.06ms`, `p95=57.56ms`, `max=79.22ms`, active CPU `5.55s` user /
+  `181.08ms` sys, heap `38 MiB` / sys `98 MiB`.
+- **`devices-page` (`/fleet/estate/devices/?size=50`, 50 of 2,000 rows):**
+  `504,182` bytes, `p50=43.65ms`, `p95=46.89ms`, `max=83.24ms`, active CPU
+  `6.18s` user / `237.78ms` sys, heap `39 MiB` / sys `102 MiB`.
+- **`devices-table-fragment` (`/fleet/fragment/content/estate/devices/?size=50`, 50 of 2,000 rows):**
+  `413,514` bytes, `p50=43.15ms`, `p95=47.26ms`, `max=84.99ms`, active CPU
+  `6.18s` user / `242.45ms` sys, heap `47 MiB` / sys `102 MiB`.
+- **`filtered-table-fragment` (`/fleet/fragment/content/estate/devices/?q=site:lon+version:1.4.2&size=50`, 50 of 125 matching rows):**
+  `420,585` bytes, `p50=42.39ms`, `p95=47.31ms`, `max=66.68ms`, active CPU
+  `6.00s` user / `224.84ms` sys, heap `35 MiB` / sys `102 MiB`.
+<!-- source: cmd/ze/hub/fleet_ui_perf_test.go -- TestFleetPagesP95At2000Devices -->
