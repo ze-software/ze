@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/v3/packet/rfc5340_header_test.go::TestRFC5340ReservedOctetNeverReachesDecodedHeader",
     "unit-sha": "ea201f9cc4683de9",
     "claim-sha": "44a1475604d9905b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/v3/packet/header.go::DecodeHeader",
     "producer-sha": "1de23487aeaf5e30",
-    "break": "body of DecodeHeader replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 145: \"buf[offInstanceID]\" -\u003e \"buf[offInstanceID] | buf[offReserved]\""
   }
 ]
