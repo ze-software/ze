@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc2328_receive_source_test.go::TestOSPFReceiveAcceptsOffNetworkSourceOnPointToPoint",
     "unit-sha": "b2b81540f3104568",
     "claim-sha": "aafaf7ea65933143",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/receive_source.go::sourceOnInterfaceNetworkLocked",
     "producer-sha": "30673bede544f279",
-    "break": "body of sourceOnInterfaceNetworkLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 28: \"ic.NetworkType == types.NetworkPointToPoint\" -\u003e \"ic.NetworkType == types.NetworkPointToPoint \u0026\u0026 false\""
   },
   {
     "rid": "RFC2328-8.2-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc2328_receive_source_test.go::TestOSPFReceiveAcceptsOnNetworkSourceOnBroadcast",
     "unit-sha": "34cba1267fd29a43",
     "claim-sha": "f369e6fe142d16dd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/receive_source.go::sourceOnInterfaceNetworkLocked",
     "producer-sha": "30673bede544f279",
-    "break": "body of sourceOnInterfaceNetworkLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 49: \"sameNetworkV4(source.As4(), address, mask)\" -\u003e \"source.As4() == address\""
   },
   {
     "rid": "RFC2328-8.2-2",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc2328_receive_source_test.go::TestOSPFReceiveDropsOffNetworkSourceOnBroadcast",
     "unit-sha": "a0c595d60f45bcdb",
     "claim-sha": "c5b78bdd08a37d49",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/receive_source.go::sourceOnInterfaceNetworkLocked",
     "producer-sha": "30673bede544f279",
-    "break": "body of sourceOnInterfaceNetworkLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 49: \"sameNetworkV4(source.As4(), address, mask)\" -\u003e \"sameNetworkV4(source.As4(), address, mask) || source.Is4()\""
   },
   {
     "rid": "RFC2328-8.2-2",
