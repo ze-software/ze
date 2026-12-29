@@ -5,9 +5,9 @@
     "unit": "internal/core/ndp/rfc4861_router_advertisement_test.go::TestRFC4861SolicitedAnswerDelayIsRandomUpToMaxRADelayTime",
     "unit-sha": "e7daf27ac059b895",
     "claim-sha": "5849781b12c221f3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/ndp/schedule.go::SolicitedDelay",
     "producer-sha": "54be463dab0cd45e",
-    "break": "body of SolicitedDelay replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 53: \"int64(MaxRADelayTime) + 1\" -\u003e \"2*int64(MaxRADelayTime) + 1\""
   }
 ]

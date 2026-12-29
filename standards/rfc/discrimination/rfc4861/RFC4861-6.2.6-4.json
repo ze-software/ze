@@ -5,9 +5,9 @@
     "unit": "internal/core/ndp/rfc4861_router_advertisement_test.go::TestRFC4861UnsolicitedIntervalIsNeverBelowMinRtrAdvInterval",
     "unit-sha": "52a71c30ee107036",
     "claim-sha": "80583a158c4fa643",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/ndp/schedule.go::UnsolicitedInterval",
     "producer-sha": "b701cde0f2bcdfae",
-    "break": "body of UnsolicitedInterval replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 44: \"sent \u003c MaxInitialAdvertisements\" -\u003e \"sent \u003e= 0\""
   }
 ]

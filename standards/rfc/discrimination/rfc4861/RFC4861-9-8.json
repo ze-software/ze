@@ -16,9 +16,9 @@
     "unit": "internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go::TestRFC4861SolicitationReaderIgnoresReservedAndOptions",
     "unit-sha": "6539893558de5d4a",
     "claim-sha": "0967f8e0aeec77af",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/ra/sender_linux.go::readSolicitations",
     "producer-sha": "d5e2fe46f7e8d409",
-    "break": "body of readSolicitations replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 216: \"_, _, _, err := pc.ReadFrom(buf); err != nil\" -\u003e \"n, _, _, err := pc.ReadFrom(buf); err != nil || n \u003e 8 \u0026\u0026 buf[8] \u003e 5\""
   }
 ]
