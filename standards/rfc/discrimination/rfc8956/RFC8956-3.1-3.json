@@ -5,9 +5,9 @@
     "unit": "internal/plugins/flowspec-firewall/rfc8956_zero_prefix_test.go::TestRFC8956ZeroLengthZeroOffsetMatchesEveryAddress",
     "unit-sha": "39c1acbb3befbf15",
     "claim-sha": "67d59a8edca96dab",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowspec-firewall/translate.go::extractPrefix",
     "producer-sha": "3a988a83a45b41fb",
-    "break": "body of extractPrefix replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 470: \"prefix.Offset() != 0\" -\u003e \"prefix.Offset() != 0 || prefix.Prefix().Bits() == 0\""
   }
 ]
