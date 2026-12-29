@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go::TestOSPFFloodOutOtherInterfaces",
     "unit-sha": "0ea9ce5fba41d272",
     "claim-sha": "fd47daa47da41036",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::queueRetransmitLocked",
-    "producer-sha": "f32e9a9d6d16057b",
-    "break": "body of queueRetransmitLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::queueFlood",
+    "producer-sha": "d119f74af84bf5dd",
+    "break": "line 639: \"if d.queueRetransmitLocked(area, nbrKey, lsa.Header, lsa.RawBytes) {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC2328-13.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go::TestOSPFFloodQueuesExchangeAndLoadingNeighbors",
     "unit-sha": "7473ab385efe145b",
     "claim-sha": "44ad10207f26b57d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::isFloodEligibleNeighborState",
     "producer-sha": "14a79f337c0d4e4c",
-    "break": "body of isFloodEligibleNeighborState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 932: \"case NeighborStateExchange,\" -\u003e \"case \\\"two-way\\\", NeighborStateExchange,\""
   },
   {
     "rid": "RFC2328-13.3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go::TestOSPFRetransmitTimer",
     "unit-sha": "e383e3967aa6fb2b",
     "claim-sha": "4b96c0d3b4016776",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::RetransmitTick",
-    "producer-sha": "fd5005739eef5e38",
-    "break": "body of RetransmitTick replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "c24566556737ce4b",
+    "break": "line 883: \"\u003c interval {\" -\u003e \"\u003c 2*interval {\""
   },
   {
     "rid": "RFC2328-13.3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc2328_retransmit_interval_test.go::TestRFC2328RetransmitEveryConfiguredRxmtInterval",
     "unit-sha": "c2cc8bfff51a0283",
     "claim-sha": "9be53fed5ec50124",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::RetransmitTick",
-    "producer-sha": "fd5005739eef5e38",
-    "break": "body of RetransmitTick replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "c24566556737ce4b",
+    "break": "line 883: \"!entry.last.IsZero() \u0026\u0026 now.Sub(entry.last) \u003c interval\" -\u003e \"entry.sent || !entry.last.IsZero() \u0026\u0026 now.Sub(entry.last) \u003c interval\""
   },
   {
     "rid": "RFC2328-13.3-1",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/ospf/rfc2328_retransmit_interval_test.go::TestRFC2328RetransmitEveryConfiguredRxmtInterval",
     "unit-sha": "c2cc8bfff51a0283",
     "claim-sha": "45b03848619ae4b2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::RetransmitTick",
-    "producer-sha": "fd5005739eef5e38",
-    "break": "body of RetransmitTick replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "c24566556737ce4b",
+    "break": "line 881: \"* time.Second\" -\u003e \"* time.Second / 2\""
   }
 ]

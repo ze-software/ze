@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/iface/rfc2328_nbma_hello_state_test.go::TestRFC2328NBMAHelloSentOnceWaiting",
     "unit-sha": "6f7ddbfced094911",
     "claim-sha": "4837e43fbf9b7a21",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/iface/iface.go::Start",
-    "producer-sha": "d99ec14a20883d0a",
-    "break": "body of Start replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/iface/iface.go::sendHelloAt",
+    "producer-sha": "554d34cdbce334a4",
+    "break": "line 791: \"if i.sender == nil || i.cfg.Passive ||\" -\u003e \"if i.sender == nil || i.state == StateWaiting || i.cfg.Passive ||\""
   },
   {
     "rid": "RFC2328-9.5.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/iface/rfc2328_nbma_hello_state_test.go::TestRFC2328NBMANoHelloWhileDown",
     "unit-sha": "d740bebf74da1288",
     "claim-sha": "949fae89b88a5280",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/iface/iface.go::Stop",
-    "producer-sha": "9597e4bdc631f63f",
-    "break": "body of Stop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/iface/iface.go::Start",
+    "producer-sha": "d99ec14a20883d0a",
+    "break": "line 419: \"i.wg.Go(func() { i.helloLoop(time.Duration(helloInterval) * time.Second) })\" -\u003e \"go func() { for range time.Tick(time.Duration(helloInterval) * time.Second) { _ = i.SendHello() } }()\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go::TestOSPFFloodOutOtherInterfaces",
     "unit-sha": "0ea9ce5fba41d272",
     "claim-sha": "8760e8a9b012a54b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
-    "producer-sha": "6df8e607849558ea",
-    "break": "body of ReceiveUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "eb4f1eaee514753a",
+    "break": "line 181: \"if !lsa.VerifyChecksum() {\" -\u003e \"if lsa.VerifyChecksum() {\""
   },
   {
     "rid": "RFC2328-13-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_test.go::TestRFC2328BadLSChecksumDiscarded",
     "unit-sha": "50289b7a235f2244",
     "claim-sha": "0dc8fb16d6f8affe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
-    "producer-sha": "6df8e607849558ea",
-    "break": "body of ReceiveUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "eb4f1eaee514753a",
+    "break": "line 181: \"if !lsa.VerifyChecksum() {\" -\u003e \"if _, ok := packet.RefreshLSAInPlace(lsa.RawBytes, lsa.Header.Age, lsa.Header.Sequence); !ok {\""
   },
   {
     "rid": "RFC2328-13-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc2328_lsupdate_discard_next_test.go::TestRFC2328DiscardedLSAThenNextLSAProcessed",
     "unit-sha": "9a5a5bf9be19ed86",
     "claim-sha": "81c73be0dbf955ef",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/packet/lsupdate.go::DecodeLSUpdate",
-    "producer-sha": "c86f6706cddf25d7",
-    "break": "body of DecodeLSUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
+    "producer-sha": "eb4f1eaee514753a",
+    "break": "line 182: \"continue\" -\u003e \"return \\\"\\\"\""
   },
   {
     "rid": "RFC2328-13-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/rfc2328_lsupdate_discard_next_test.go::TestRFC2328DiscardedLSAThenNextLSAProcessed",
     "unit-sha": "9a5a5bf9be19ed86",
     "claim-sha": "4a33c9e0431ebc56",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
-    "producer-sha": "6df8e607849558ea",
-    "break": "body of ReceiveUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/lsa.go::DecodeLSAHeader",
+    "producer-sha": "07654b5cd04cb283",
+    "break": "line 46: \"if !lt.Known() {\" -\u003e \"if !lt.Known() \u0026\u0026 false {\""
   }
 ]

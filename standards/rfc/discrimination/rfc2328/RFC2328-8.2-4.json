@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc2328_packet_authenticated_test.go::TestRFC2328AuthenticatedPacketAccepted",
     "unit-sha": "cec29910bdf2038c",
     "claim-sha": "0282ee949313b966",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/auth_wiring.go::verifyPacket",
-    "producer-sha": "6096051e56368598",
-    "break": "body of verifyPacket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Verify",
+    "producer-sha": "615d0fe8cbee3900",
+    "break": "line 244: \"wire[:plen], apad(l)\" -\u003e \"wire[:plen-1], apad(l)\""
   },
   {
     "rid": "RFC2328-8.2-4",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc2328_packet_authenticated_test.go::TestRFC2328UnauthenticatedPacketDropped",
     "unit-sha": "f2ba6386b45c2d2d",
     "claim-sha": "6a36b9b7b6616536",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/auth_wiring.go::verifyPacket",
-    "producer-sha": "6096051e56368598",
-    "break": "body of verifyPacket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Verify",
+    "producer-sha": "615d0fe8cbee3900",
+    "break": "line 245: \"wire[plen:plen+l]) == 1\" -\u003e \"wire[plen:plen+l]) \u003e= 0\""
   }
 ]

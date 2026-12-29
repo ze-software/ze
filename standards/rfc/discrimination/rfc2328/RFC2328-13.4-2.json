@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_origination_test.go::TestOSPFOriginateSelfReceivedHigherSeq",
     "unit-sha": "8037f64ac9b79d8e",
     "claim-sha": "fba6b6d95ddea483",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::handleSelfReceived",
-    "producer-sha": "0571a19f035a98c7",
-    "break": "body of handleSelfReceived replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "aeca9bb3c425b48c",
+    "break": "line 1071: \"d.floodEntry(\\\"\\\", types.RouterID{}, area, res.Entry)\" -\u003e \"_ = res.Entry\""
   },
   {
     "rid": "RFC2328-13.4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_self_older_test.go::TestRFC2328SelfReceivedOlderIsNotReoriginated",
     "unit-sha": "db68a32a31101a85",
     "claim-sha": "947e3ff59797443f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::handleSelfReceived",
-    "producer-sha": "0571a19f035a98c7",
-    "break": "body of handleSelfReceived replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "aeca9bb3c425b48c",
+    "break": "line 1034: \"if CompareHeaders(lsa.Header, local) != Newer {\" -\u003e \"if CompareHeaders(lsa.Header, local) == Older { lsa.Header.Sequence = local.Sequence } else if CompareHeaders(lsa.Header, local) == Equal {\""
   }
 ]

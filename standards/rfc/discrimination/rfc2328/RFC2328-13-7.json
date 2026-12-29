@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328MinLSArrivalDiscardsWithoutAck",
     "unit-sha": "570806c9ff720619",
     "claim-sha": "f908cb8327836e35",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/lsdb.go::arrivedTooSoonLocked",
-    "producer-sha": "5c38371916195fe7",
-    "break": "body of arrivedTooSoonLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "99718b8ddf5fb6e2",
+    "break": "line 600: \"\u003c d.timers.MinLSArrival\" -\u003e \"\u003c 0\""
   },
   {
     "rid": "RFC2328-13-7",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328MinLSArrivalElapsedAccepts",
     "unit-sha": "8d622d523dab8deb",
     "claim-sha": "6fa12b058d7bef17",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/lsdb.go::arrivedTooSoonLocked",
-    "producer-sha": "5c38371916195fe7",
-    "break": "body of arrivedTooSoonLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "99718b8ddf5fb6e2",
+    "break": "line 600: \"\u003c d.timers.MinLSArrival\" -\u003e \"\u003c= d.timers.MinLSArrival\""
   },
   {
     "rid": "RFC2328-13-7",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_too_soon_next_lsa_test.go::TestRFC2328TooSoonDiscardThenNextLSAExamined",
     "unit-sha": "4a83e57b0846d344",
     "claim-sha": "2573a35898814a0c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
-    "producer-sha": "6df8e607849558ea",
-    "break": "body of ReceiveUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "eb4f1eaee514753a",
+    "break": "line 243: \"receiveScopeArea, iface.TransmitDelay)\" -\u003e \"receiveScopeArea, iface.TransmitDelay); if res.TooSoon { return \\\"\\\" }\""
   }
 ]

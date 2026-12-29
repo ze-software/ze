@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMANeverMulticastsNorReachesTwoWay",
     "unit-sha": "585369be7a221ebd",
     "claim-sha": "a3a1b6357ea28e54",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::floodStored",
-    "producer-sha": "6152c7bf07c7229f",
-    "break": "body of floodStored replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::sendFlood",
+    "producer-sha": "af0937902c6b6ea7",
+    "break": "line 653: \"!isNonBroadcastNetwork(iface.NetworkType)\" -\u003e \"iface.NetworkType != types.NetworkPointToMultipoint\""
   },
   {
     "rid": "RFC2328-13.3-3",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMAUnicastsToEachAdjacency",
     "unit-sha": "1fff09bd936cf499",
     "claim-sha": "ec4342cc2bd3aa47",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::floodStored",
-    "producer-sha": "6152c7bf07c7229f",
-    "break": "body of floodStored replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::queueFlood",
+    "producer-sha": "d119f74af84bf5dd",
+    "break": "line 630: \"nonBroadcast \u0026\u0026 nbr.Address.IsValid()\" -\u003e \"nonBroadcast \u0026\u0026 nbr.Address.IsValid() \u0026\u0026 nbr.State == NeighborStateFull\""
   }
 ]

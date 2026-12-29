@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_external_test.go::TestOSPFExternalE1Cost",
     "unit-sha": "c210176e1e6fdf2d",
     "claim-sha": "708b81db133c3c7a",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
-    "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/external.go::v4ExternalReader",
+    "producer-sha": "eaf19650ccf95cd2",
+    "break": "line 209: \"uint64(body.Metric) \u003e= LSInfinity\" -\u003e \"uint64(body.Metric) \u003c LSInfinity\""
   },
   {
     "rid": "RFC2328-16.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_external_test.go::TestOSPFExternalLSInfinityDropped",
     "unit-sha": "6515bc58fa507c12",
     "claim-sha": "f68354170ba0409b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::v4ExternalReader",
     "producer-sha": "eaf19650ccf95cd2",
-    "break": "body of v4ExternalReader replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 209: \"uint64(body.Metric) \u003e= LSInfinity\" -\u003e \"uint64(body.Metric) \u003e LSInfinity\""
   },
   {
     "rid": "RFC2328-16.4-2",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_test.go::TestRFC2328ExternalSkipsMaxAgeAndSelf",
     "unit-sha": "e67aff878ae1014c",
     "claim-sha": "875e725367f28adb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/external.go::ComputeExternalWith",
     "producer-sha": "890e0ad80b723413",
-    "break": "body of ComputeExternalWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 142: \"if !h.Type.ASExternal() || h.Age.IsMaxAge() || h.AdvertisingRouter == in.Root {\" -\u003e \"if !h.Type.ASExternal() {\""
   }
 ]

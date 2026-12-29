@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc2328_link_indication_test.go::TestRFC2328LinkIndicationsReachTheOSPFEngine",
     "unit-sha": "6ca9471114d1bff6",
     "claim-sha": "12388ff308b6c098",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/instance.go::onInterfaceDown",
-    "producer-sha": "4ae60198e09aa246",
-    "break": "body of onInterfaceDown replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/iface/iface.go::Stop",
+    "producer-sha": "9597e4bdc631f63f",
+    "break": "line 436: \"i.state = StateDown\" -\u003e \"_ = StateDown\""
   },
   {
     "rid": "RFC2328-4.4-3",

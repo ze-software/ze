@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/neighbor/rfc2328_dd_slave_after_exchange_test.go::TestRFC2328SlaveRepeatsOnlyForTheLastMasterDD",
     "unit-sha": "8a67303a6fc7a608",
     "claim-sha": "5820dbfcb3423013",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/neighbor/dd.go::sameDD",
-    "producer-sha": "275142f06231bef4",
-    "break": "body of sameDD replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/neighbor/dd.go::handleDBDesc",
+    "producer-sha": "e9758fbd2e352330",
+    "break": "line 56: \"if n.hasLastDD \u0026\u0026 sameDD(n.lastDD, dd) {\" -\u003e \"if n.hasLastDD \u0026\u0026 (n.State \u003e stateExchange || sameDD(n.lastDD, dd)) {\""
   },
   {
     "rid": "RFC2328-10.6-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/neighbor/rfc2328_dd_slave_after_exchange_test.go::TestRFC2328SlaveResendsLastDDInLoadingAndFull",
     "unit-sha": "b25f1931b9e332dd",
     "claim-sha": "be4686e1eff58edf",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/neighbor/dd.go::resendLastDDLocked",
-    "producer-sha": "1133b40076ec631e",
-    "break": "body of resendLastDDLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/neighbor/dd.go::handleDBDesc",
+    "producer-sha": "e9758fbd2e352330",
+    "break": "line 56: \"if n.hasLastDD \u0026\u0026 sameDD(n.lastDD, dd) {\" -\u003e \"if n.hasLastDD \u0026\u0026 n.State \u003c= stateExchange \u0026\u0026 sameDD(n.lastDD, dd) {\""
   },
   {
     "rid": "RFC2328-10.6-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go::TestRFC2328SlaveRefusesOutOfSequenceDD",
     "unit-sha": "111a3c4aa94a52c1",
     "claim-sha": "92fb03be0620ae17",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/neighbor/dd.go::handleExchangeDDLocked",
     "producer-sha": "f5d98b4e63dbb9d2",
-    "break": "body of handleExchangeDDLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 142: \"case dd.DDSequence != n.DDSequence+1:\" -\u003e \"case dd.DDSequence \u003c= n.DDSequence:\""
   },
   {
     "rid": "RFC2328-10.6-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go::TestRFC2328SlaveRepliesAndRepeatsOnDuplicate",
     "unit-sha": "5fbb38a9bf1d0567",
     "claim-sha": "00d38876fa232cdc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/neighbor/dd.go::resendLastDDLocked",
     "producer-sha": "1133b40076ec631e",
-    "break": "body of resendLastDDLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 226: \"buf := t.encoder.EncodeDBDesc(\" -\u003e \"n.lastSentDD.DDSequence++; buf := t.encoder.EncodeDBDesc(\""
   }
 ]

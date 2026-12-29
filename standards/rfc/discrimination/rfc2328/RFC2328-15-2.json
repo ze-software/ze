@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc2328_virtual_cost_test.go::TestRFC2328VirtualCostChangeOriginatesNewInstance",
     "unit-sha": "7931a7b467481c51",
     "claim-sha": "cfe74eadcf53b960",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/virtual_link.go::onVirtualLinksResolved",
     "producer-sha": "f23e3538a921357d",
-    "break": "body of onVirtualLinksResolved replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 245: \"if changed {\" -\u003e \"if changed \u0026\u0026 len(toStart)+len(toStop) \u003e 0 {\""
   },
   {
     "rid": "RFC2328-15-2",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc2328_virtual_route_test.go::TestRFC2328VirtualCostChangeReoriginatesBackbone",
     "unit-sha": "28693287b048063a",
     "claim-sha": "fb23f53cbd423fbc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/virtual_link.go::onVirtualLinksResolved",
     "producer-sha": "f23e3538a921357d",
-    "break": "body of onVirtualLinksResolved replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 245: \"if changed {\" -\u003e \"if changed \u0026\u0026 len(toStart)+len(toStop) \u003e 0 {\""
   },
   {
     "rid": "RFC2328-15-2",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/rfc2328_virtual_route_test.go::TestRFC2328VirtualUnusablePathWithdrawsBackboneLink",
     "unit-sha": "0180944e7e6248b3",
     "claim-sha": "e0d1afa7449a17cd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/virtual_link.go::onVirtualLinksResolved",
     "producer-sha": "f23e3538a921357d",
-    "break": "body of onVirtualLinksResolved replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 198: \"rt.reachable = r.Reachable\" -\u003e \"rt.reachable = wasReachable || r.Reachable\""
   },
   {
     "rid": "RFC2328-15-2",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_virtual_cost_test.go::TestRFC2328VirtualCostIsTransitPathCost",
     "unit-sha": "2374900f6cd2ab39",
     "claim-sha": "3a0e4f2f7403fa22",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/transitarea.go::resolveVirtualNeighbor",
     "producer-sha": "f631aae25ee26920",
-    "break": "body of resolveVirtualNeighbor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 83: \"out.Cost = nr.Metric\" -\u003e \"out.Cost = 1\""
   }
 ]

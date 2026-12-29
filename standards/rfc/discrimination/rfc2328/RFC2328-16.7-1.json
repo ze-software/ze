@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328AdvertisedSummaryNotFlushed",
     "unit-sha": "57f74c8b01a6696e",
     "claim-sha": "d8eb8fb015cb9f03",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::FlushStaleSummaryLSAs",
-    "producer-sha": "366acdadb9fb978c",
-    "break": "body of FlushStaleSummaryLSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3bd23816eebeda20",
+    "break": "line 717: \"keep[key]; ok {\" -\u003e \"keep[key]; ok \u0026\u0026 false {\""
   },
   {
     "rid": "RFC2328-16.7-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328WithdrawnSummaryFlushedAtMaxAge",
     "unit-sha": "56205064f08b82c1",
     "claim-sha": "70eb01a3b6f61ba3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::FlushStaleSummaryLSAs",
-    "producer-sha": "366acdadb9fb978c",
-    "break": "body of FlushStaleSummaryLSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3bd23816eebeda20",
+    "break": "line 720: \"d.flushSelfLSA(area, key)\" -\u003e \"d.Delete(area, key)\""
   },
   {
     "rid": "RFC2328-16.7-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_summary_flush_condense_test.go::TestRFC2328SummaryFlushedWhenDeletedOrNoLongerAdvertisableToArea",
     "unit-sha": "93d03da402c73452",
     "claim-sha": "61e53f1366180a91",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::FlushStaleSummaryLSAs",
-    "producer-sha": "366acdadb9fb978c",
-    "break": "body of FlushStaleSummaryLSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3bd23816eebeda20",
+    "break": "line 720: \"if d.flushSelfLSA(area, key) {\" -\u003e \"if key.Type != types.LSTypeSummaryNetwork \u0026\u0026 d.flushSelfLSA(area, key) {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_abr_summary_test.go::TestRFC2328ABRComponentNeverEscapesRange",
     "unit-sha": "7c50c8989d4a6fc3",
     "claim-sha": "48913cf8bb7a8d63",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/summary.go::applyAreaRanges",
-    "producer-sha": "425dbcef680fd0e8",
-    "break": "body of applyAreaRanges replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/summary.go::ApplyAreaRanges",
+    "producer-sha": "e0de96af0639c744",
+    "break": "line 309: \"covered[i] = true\" -\u003e \"covered[i] = false\""
   },
   {
     "rid": "RFC2328-12.4.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_abr_summary_test.go::TestRFC2328ABRSummarizesAndCondenses",
     "unit-sha": "a358ba1585356669",
     "claim-sha": "f6b174e5020bd879",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/summary.go::OriginateSummaries",
-    "producer-sha": "d35ef06a62d45177",
-    "break": "body of OriginateSummaries replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/summary.go::summaryDesiredForArea",
+    "producer-sha": "c6bf5ba83d3c1c92",
+    "break": "line 122: \"if n.Metric \u003e= LSInfinity {\" -\u003e \"if n.Metric \u003e= LSInfinity || src == types.BackboneArea {\""
   },
   {
     "rid": "RFC2328-12.4.3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_newly_attached_area_test.go::TestRFC2328NewlyAttachedAreaGetsIntraAndInterAreaSummaries",
     "unit-sha": "a7bcfd42f9706b55",
     "claim-sha": "435b6c0fcc766827",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/summary.go::summaryDesiredForArea",
     "producer-sha": "c6bf5ba83d3c1c92",
-    "break": "body of summaryDesiredForArea replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 122: \"if n.Metric \u003e= LSInfinity {\" -\u003e \"if n.Metric \u003e= LSInfinity || src == types.BackboneArea {\""
   },
   {
     "rid": "RFC2328-12.4.3-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_newly_attached_area_test.go::TestRFC2328NewlyAttachedAreaGetsNoSummaryOfItsOwnRoutes",
     "unit-sha": "d9200c2c669d6645",
     "claim-sha": "4b4f4a6f57f035da",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/summary.go::summaryDesiredForArea",
     "producer-sha": "c6bf5ba83d3c1c92",
-    "break": "body of summaryDesiredForArea replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 118: \"if src == dst {\" -\u003e \"if src == dst \u0026\u0026 dst == types.BackboneArea {\""
   }
 ]

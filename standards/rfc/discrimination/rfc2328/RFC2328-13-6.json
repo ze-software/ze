@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc2328_contents_change_recalc_test.go::TestRFC2328ChangedContentsRecalculateEveryArea",
     "unit-sha": "595b786b3997e557",
     "claim-sha": "521d65df48fb24e2",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/computer.go::TriggerArea",
-    "producer-sha": "26709a17bc7c75f1",
-    "break": "body of TriggerArea replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/computer.go::Run",
+    "producer-sha": "1621b2469708eded",
+    "break": "line 573: \"append([]types.AreaID(nil), c.areas...)\" -\u003e \"slices.DeleteFunc(append([]types.AreaID(nil), c.areas...), func(a types.AreaID) bool { _, d := c.dirty[a]; return !d })\""
   },
   {
     "rid": "RFC2328-13-6",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_recalc_test.go::TestSPFRecalculatesEveryAreaOnOneAreaChange",
     "unit-sha": "f612c8efdbc3218a",
     "claim-sha": "9254e6c887160d6d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/computer.go::Run",
-    "producer-sha": "1ae1de8fc0ce7026",
-    "break": "body of Run replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "1621b2469708eded",
+    "break": "line 573: \"areas := append([]types.AreaID(nil), c.areas...)\" -\u003e \"areas := slices.DeleteFunc(append([]types.AreaID(nil), c.areas...), func(a types.AreaID) bool { _, d := c.dirty[a]; return c.runs \u003e 0 \u0026\u0026 !d })\""
   },
   {
     "rid": "RFC2328-13-6",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_recalc_test.go::TestSPFRecalculationBoundedToConfiguredAreas",
     "unit-sha": "5d16e2712f74b9cd",
     "claim-sha": "7d73c3af2a747571",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/computer.go::Run",
-    "producer-sha": "1ae1de8fc0ce7026",
-    "break": "body of Run replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "1621b2469708eded",
+    "break": "line 573: \"areas := append([]types.AreaID(nil), c.areas...)\" -\u003e \"areas := append([]types.AreaID(nil), c.areas...); for a := range c.dirty { if !slices.Contains(areas, a) { areas = append(areas, a) } }\""
   }
 ]

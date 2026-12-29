@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/neighbor/rfc2328_test.go::TestRFC2328FloodingRequiresExchangeOrHigher",
     "unit-sha": "725d3030d7759a3f",
     "claim-sha": "8d6d396e09148190",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/neighbor/table.go::AcceptsFlooding",
     "producer-sha": "2824e06c16337298",
-    "break": "body of AcceptsFlooding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 609: \"if n.State \u003c stateExchange {\" -\u003e \"if n.State \u003c= stateExchange {\""
   },
   {
     "rid": "RFC2328-13-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/neighbor/rfc2328_test.go::TestRFC2328FloodingRequiresExchangeOrHigher",
     "unit-sha": "725d3030d7759a3f",
     "claim-sha": "61296d58ac5f9ec1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/neighbor/table.go::AcceptsFlooding",
     "producer-sha": "2824e06c16337298",
-    "break": "body of AcceptsFlooding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 609: \"if n.State \u003c stateExchange {\" -\u003e \"if n.State \u003c stateInit {\""
   },
   {
     "rid": "RFC2328-13-3",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/rfc2328_flood_state_gate_test.go::TestRFC2328LSUpdateFromExchangeNeighborProcessed",
     "unit-sha": "f4fb0e5e3dcd55bc",
     "claim-sha": "73e6a09891fb5f9b",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/instance.go::handleLSUpdate",
-    "producer-sha": "de473725edbc2930",
-    "break": "body of handleLSUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
+    "producer-sha": "eb4f1eaee514753a",
+    "break": "line 171: \"if !ok {\" -\u003e \"if !ok || hasExchangeOrLoadingNeighbor(\u0026iface) {\""
   }
 ]

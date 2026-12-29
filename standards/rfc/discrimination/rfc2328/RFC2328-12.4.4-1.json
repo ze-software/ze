@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc2328_external_flush_test.go::TestRFC2328ReachableExternalNotFlushed",
     "unit-sha": "835c8f0872864aef",
     "claim-sha": "63609b60421dbc21",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::PurgeExternal",
     "producer-sha": "4d9ae06f5a70c6a4",
-    "break": "body of PurgeExternal replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 627: \"return d.flushSelfLSA(types.BackboneArea, key)\" -\u003e \"return d.flushSelfLSA(types.BackboneArea, key) \u0026\u0026 d.FlushStaleSelfLSAs(router, map[types.LSType]struct{}{types.LSTypeASExternal: {}}, nil) \u003e= 0\""
   },
   {
     "rid": "RFC2328-12.4.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc2328_external_flush_test.go::TestRFC2328UnreachableExternalFlushed",
     "unit-sha": "f8120d0578c04b7e",
     "claim-sha": "613877826ba5c7aa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::PurgeExternal",
     "producer-sha": "4d9ae06f5a70c6a4",
-    "break": "body of PurgeExternal replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 627: \"return d.flushSelfLSA(types.BackboneArea, key)\" -\u003e \"_, held := d.LookupLSA(types.BackboneArea, key); return held\""
   }
 ]

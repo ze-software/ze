@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DROriginatesNetworkLSA",
     "unit-sha": "113319f16b9469e2",
     "claim-sha": "12e6bf8e2abb74e8",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateNetwork",
-    "producer-sha": "0c9722d968292cd3",
-    "break": "body of OriginateNetwork replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateFromTopology",
+    "producer-sha": "f77adaeabc2255bc",
+    "break": "line 116: \"iface.DR != router\" -\u003e \"iface.DR == router\""
   },
   {
     "rid": "RFC2328-9.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NonDROriginatesNoNetworkLSA",
     "unit-sha": "4555374dfd39c6c9",
     "claim-sha": "be30a574d1f92479",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateFromTopology",
-    "producer-sha": "6dbc026b81dc844e",
-    "break": "body of OriginateFromTopology replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f77adaeabc2255bc",
+    "break": "line 116: \" || iface.DR != router\" -\u003e \"\""
   },
   {
     "rid": "RFC2328-9.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go::TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA",
     "unit-sha": "dacf6b325a7bc74f",
     "claim-sha": "51835d85307707c5",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/origination.go::TransitAdjacent",
-    "producer-sha": "49e0a72a3eacbca4",
-    "break": "body of TransitAdjacent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateFromTopology",
+    "producer-sha": "f77adaeabc2255bc",
+    "break": "line 120: \"if !TransitAdjacent(iface, router) {\" -\u003e \"if !TransitAdjacent(iface, router) \u0026\u0026 false {\""
   }
 ]

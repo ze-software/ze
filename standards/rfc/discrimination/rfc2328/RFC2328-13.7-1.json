@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328ActiveNeighborPacketsProcessed",
     "unit-sha": "518f995a9ec06847",
     "claim-sha": "26c55002a720ee99",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/instance.go::handleLSAck",
-    "producer-sha": "95e50d9450a793f1",
-    "break": "body of handleLSAck replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveAck",
+    "producer-sha": "233ef1c868f70e3c",
+    "break": "line 367: \"RouterID: in.RouterID}\" -\u003e \"RouterID: types.RouterID{}}\""
   },
   {
     "rid": "RFC2328-13.7-1",

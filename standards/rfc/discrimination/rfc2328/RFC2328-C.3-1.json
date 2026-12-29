@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc2328_config_interface_validate_test.go::TestInterfaceCostAndTransmitDelayBoundary",
     "unit-sha": "8356140d50f24b9e",
     "claim-sha": "fa511339b281ea0c",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/config.go::validateConfigAF",
-    "producer-sha": "7dbf2a4b618ba406",
-    "break": "body of validateConfigAF replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config.go::validateConfigAFWithPath",
+    "producer-sha": "6c458d99e6ade441",
+    "break": "line 987: \"ic.Cost == 0\" -\u003e \"ic.Cost \u003c= 1\""
   },
   {
     "rid": "RFC2328-C.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc2328_config_interface_validate_test.go::TestInterfaceCostAndTransmitDelayBoundary",
     "unit-sha": "8356140d50f24b9e",
     "claim-sha": "ff88a5fa3e51eb99",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/config.go::validateConfigAF",
-    "producer-sha": "7dbf2a4b618ba406",
-    "break": "body of validateConfigAF replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config.go::validateConfigAFWithPath",
+    "producer-sha": "6c458d99e6ade441",
+    "break": "line 987: \"ic.Cost == 0\" -\u003e \"ic.Cost == 0 \u0026\u0026 isV6\""
   },
   {
     "rid": "RFC2328-C.3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc2328_cost_default_test.go::TestRFC2328DefaultedInterfaceCostIsPositive",
     "unit-sha": "dd889f68d685294b",
     "claim-sha": "8a4a9f6505bb1b58",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/interface_cost.go::interfaceCost",
     "producer-sha": "2a1830e65c7116fb",
-    "break": "body of interfaceCost replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 55: \"uint16(metric)\" -\u003e \"uint16(metric) / 1000\""
   },
   {
     "rid": "RFC2328-C.3-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/rfc2328_cost_default_test.go::TestRFC2328DefaultedInterfaceCostIsPositive",
     "unit-sha": "dd889f68d685294b",
     "claim-sha": "05ec806a8fe12eb0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/types/metric.go::DefaultMetric",
     "producer-sha": "6343be66f6f843d4",
-    "break": "body of DefaultMetric replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 56: \"uint64(MetricMin)\" -\u003e \"uint64(0)\""
   }
 ]

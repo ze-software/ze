@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328RouterLSAExcludesOtherAreaLinks",
     "unit-sha": "2da1245d11bdea47",
     "claim-sha": "da156964d8acceb1",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/origination.go::routerLinks",
-    "producer-sha": "c236289e1ca474dd",
-    "break": "body of routerLinks replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateFromTopology",
+    "producer-sha": "f77adaeabc2255bc",
+    "break": "line 110: \"Interfaces: byArea[area]\" -\u003e \"Interfaces: ifs\""
   },
   {
     "rid": "RFC2328-12.4.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328SingleRouterLSACarriesEveryLink",
     "unit-sha": "ffc4910950bdf660",
     "claim-sha": "182e4efd768cae60",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::routerLinks",
-    "producer-sha": "c236289e1ca474dd",
-    "break": "body of routerLinks replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "87ab2355b5337a9a",
+    "break": "line 277: \"range in.Interfaces {\" -\u003e \"range in.Interfaces[:1] {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328AdvertisedSummaryNotFlushed",
     "unit-sha": "57f74c8b01a6696e",
     "claim-sha": "635547714fa20848",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::FlushStaleSummaryLSAs",
-    "producer-sha": "366acdadb9fb978c",
-    "break": "body of FlushStaleSummaryLSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3bd23816eebeda20",
+    "break": "line 717: \"keep[key]; ok {\" -\u003e \"keep[key]; ok \u0026\u0026 false {\""
   },
   {
     "rid": "RFC2328-12.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328WithdrawnSummaryFlushedAtMaxAge",
     "unit-sha": "56205064f08b82c1",
     "claim-sha": "87626437515ec621",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::FlushStaleSummaryLSAs",
-    "producer-sha": "366acdadb9fb978c",
-    "break": "body of FlushStaleSummaryLSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3bd23816eebeda20",
+    "break": "line 720: \"d.flushSelfLSA(area, key)\" -\u003e \"d.Delete(area, key)\""
   },
   {
     "rid": "RFC2328-12.4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_unreachable_summary_test.go::TestRFC2328SummaryFlushedWhenDestinationUnreachable",
     "unit-sha": "0ae87425b0f69995",
     "claim-sha": "7adeb8abae6ab0dd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::FlushStaleSummaryLSAs",
-    "producer-sha": "366acdadb9fb978c",
-    "break": "body of FlushStaleSummaryLSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "3bd23816eebeda20",
+    "break": "line 720: \"if d.flushSelfLSA(area, key) {\" -\u003e \"if key.Type != types.LSTypeSummaryNetwork \u0026\u0026 d.flushSelfLSA(area, key) {\""
   },
   {
     "rid": "RFC2328-12.4-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_unreachable_summary_test.go::TestRFC2328SummaryKeptWhileDestinationReachable",
     "unit-sha": "aedb13b60cc23f4a",
     "claim-sha": "c119408c79796a1c",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/summary.go::collectSummaryNetworks",
-    "producer-sha": "5cb52c521e8b635c",
-    "break": "body of collectSummaryNetworks replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::FlushStaleSummaryLSAs",
+    "producer-sha": "3bd23816eebeda20",
+    "break": "line 717: \"_, ok := keep[key]; ok {\" -\u003e \"_, ok := keep[key]; ok \u0026\u0026 key.Type != types.LSTypeSummaryNetwork {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_spf_test.go::TestOSPFSPFShortestPath",
     "unit-sha": "d7899405e128094b",
     "claim-sha": "6ae82b92e9dc862d",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/spf.go::computeWithNextHop",
-    "producer-sha": "c71166cdbab1234c",
-    "break": "body of computeWithNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/spf.go::twoWayRouterLink",
+    "producer-sha": "9db21685b46ce152",
+    "break": "line 517: \"return true\" -\u003e \"return false\""
   },
   {
     "rid": "RFC2328-16.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_spf_test.go::TestOSPFTwoWayCheck",
     "unit-sha": "b63dcf3ceec07772",
     "claim-sha": "98ca25d15446b10a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/spf.go::twoWayRouterLink",
     "producer-sha": "9db21685b46ce152",
-    "break": "body of twoWayRouterLink replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 520: \"return false\" -\u003e \"return true\""
   },
   {
     "rid": "RFC2328-16.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_spf_vertex_lookup_test.go::TestRFC2328SPFExaminesNextLinkAfterSkip",
     "unit-sha": "f83b5336c91e191c",
     "claim-sha": "fd205ab74349b327",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/spf.go::Compute",
-    "producer-sha": "642fa7f78d1e93fb",
-    "break": "body of Compute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/spf.go::transitEdges",
+    "producer-sha": "8202556e3a88f82e",
+    "break": "line 436: \"if !twoWayRouterLink(g, from.Router, toRouter) {\" -\u003e \"if !twoWayRouterLink(g, from.Router, toRouter) { return out }; if !twoWayRouterLink(g, from.Router, toRouter) {\""
   },
   {
     "rid": "RFC2328-16.1-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_spf_vertex_lookup_test.go::TestRFC2328SPFSkipsMissingOrMaxAgeVertex",
     "unit-sha": "05e539498e03ee90",
     "claim-sha": "5272848e5e560cb6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/graph.go::BuildGraph",
     "producer-sha": "82e39d7def7ec24e",
-    "break": "body of BuildGraph replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 134: \"if h.Age.IsMaxAge() {\" -\u003e \"if h.Age.IsMaxAge() \u0026\u0026 false {\""
   }
 ]

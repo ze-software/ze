@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328ActiveNeighborPacketsProcessed",
     "unit-sha": "518f995a9ec06847",
     "claim-sha": "3c8f4f296788a00b",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/neighbor/table.go::AcceptsFlooding",
-    "producer-sha": "2824e06c16337298",
-    "break": "body of AcceptsFlooding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
+    "producer-sha": "eb4f1eaee514753a",
+    "break": "line 171: \"if !ok {\" -\u003e \"if !ok || hasExchangeOrLoadingNeighbor(\u0026iface) {\""
   },
   {
     "rid": "RFC2328-8.2-5",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328NonHelloFromUnknownRouterDropped",
     "unit-sha": "8af55a35638786cd",
     "claim-sha": "a46c4fd47f9c7cb7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/neighbor/table.go::AcceptsFlooding",
     "producer-sha": "2824e06c16337298",
-    "break": "body of AcceptsFlooding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 607: \"return reasonNeighbor\" -\u003e \"return \\\"\\\"\""
   }
 ]

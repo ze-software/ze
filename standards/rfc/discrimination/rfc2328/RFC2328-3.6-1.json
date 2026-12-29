@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_abr_summary_test.go::TestRFC2328NormalAreaGetsNoDefaultSummary",
     "unit-sha": "81bcefc5b40b2e40",
     "claim-sha": "a5d9e81e8a64d15d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/area_type.go::applyAreaTypePolicy",
     "producer-sha": "fe2392f24e27251d",
-    "break": "body of applyAreaTypePolicy replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 39: \"return desired\" -\u003e \"return append(desired, summaryDesired{Type: types.LSTypeSummaryNetwork, Metric: p.DefaultCost})\""
   },
   {
     "rid": "RFC2328-3.6-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/spf/rfc2328_abr_summary_test.go::TestRFC2328StubAreaGetsDefaultSummary",
     "unit-sha": "94a596c0227c3751",
     "claim-sha": "94d890fd17285931",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/area_type.go::applyAreaTypePolicy",
     "producer-sha": "fe2392f24e27251d",
-    "break": "body of applyAreaTypePolicy replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 55: \"p.Type == types.AreaTypeStub\" -\u003e \"p.Type == types.AreaTypeStub \u0026\u0026 p.NoSummary\""
   }
 ]

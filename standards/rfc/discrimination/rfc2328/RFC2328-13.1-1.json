@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_freshness_order_test.go::TestRFC2328FreshnessStepsAppliedInOrder",
     "unit-sha": "809d3fd201732897",
     "claim-sha": "33ad773c5b6ef7c8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/entry.go::CompareHeaders",
     "producer-sha": "030b84ea449b1037",
-    "break": "body of CompareHeaders replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 125: \"if a.Checksum != b.Checksum {\" -\u003e \"if a.Checksum != b.Checksum \u0026\u0026 a.Age.IsMaxAge() == b.Age.IsMaxAge() {\""
   },
   {
     "rid": "RFC2328-13.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_freshness_order_test.go::TestRFC2328LessRecentByEarlierStepRefused",
     "unit-sha": "d1a549f7e0f71edd",
     "claim-sha": "ce5d045d188dc479",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/entry.go::CompareHeaders",
     "producer-sha": "030b84ea449b1037",
-    "break": "body of CompareHeaders replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 125: \"if a.Checksum != b.Checksum {\" -\u003e \"if a.Checksum != b.Checksum \u0026\u0026 a.Age.IsMaxAge() == b.Age.IsMaxAge() {\""
   },
   {
     "rid": "RFC2328-13.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_lsdb_test.go::TestOSPFFreshnessCompareMatrix",
     "unit-sha": "42c419374ddecb07",
     "claim-sha": "84b544fdb770b5db",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/entry.go::CompareHeaders",
     "producer-sha": "030b84ea449b1037",
-    "break": "body of CompareHeaders replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 126: \"a.Checksum \u003e b.Checksum\" -\u003e \"a.Checksum \u003c b.Checksum\""
   },
   {
     "rid": "RFC2328-13.1-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_test.go::TestRFC2328OlderInstanceGetsDatabaseCopyBack",
     "unit-sha": "d55bc6ffc0758695",
     "claim-sha": "c659efe6c3163937",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/entry.go::CompareHeaders",
-    "producer-sha": "030b84ea449b1037",
-    "break": "body of CompareHeaders replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/lsdb.go::installLocked",
+    "producer-sha": "2fe5c1a19d61cebd",
+    "break": "line 533: \"if existing != nil {\" -\u003e \"if existing != nil \u0026\u0026 !existing.header.Sequence.NewerThan(h.Sequence) {\""
   }
 ]

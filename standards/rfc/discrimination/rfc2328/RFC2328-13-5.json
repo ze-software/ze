@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DuplicateKeepsOtherRetransmitLists",
     "unit-sha": "33be5c1f89d43bfc",
     "claim-sha": "5f851af849a36c0c",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::clearRetransmit",
-    "producer-sha": "9d1be81de80344ae",
-    "break": "body of clearRetransmit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::applyReceived",
+    "producer-sha": "f4d464ab9c80c248",
+    "break": "line 290: \"in.AreaID, lsa.Header)\" -\u003e \"in.AreaID, lsa.Header); d.removeReplacedRetransmits(in, lsa.Header.Key(), scope)\""
   },
   {
     "rid": "RFC2328-13-5",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328ReplacedInstanceLeavesRetransmitLists",
     "unit-sha": "e931c0cd6a0fc688",
     "claim-sha": "d8623ae93b7fc721",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::removeFromAllRetransmit",
-    "producer-sha": "329a80d41d4a4bd9",
-    "break": "body of removeFromAllRetransmit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::applyReceived",
+    "producer-sha": "f4d464ab9c80c248",
+    "break": "line 270: \"if res.TooSoon {\" -\u003e \"if res.TooSoon || (res.Freshness == Newer \u0026\u0026 res.Previous != nil) {\""
   },
   {
     "rid": "RFC2328-13-5",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/lsdb/rfc2328_replaced_retransmit_test.go::TestRFC2328ReplacedInstanceLeavesSenderRetransmitList",
     "unit-sha": "679f132cc4908f98",
     "claim-sha": "3835e507ffaee7d6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::removeFromAllRetransmit",
     "producer-sha": "329a80d41d4a4bd9",
-    "break": "body of removeFromAllRetransmit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 833: \"entry != nil \u0026\u0026 (\" -\u003e \"entry != nil \u0026\u0026 false \u0026\u0026 (\""
   }
 ]
