@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_rekey_test.go::TestRkyIKERekeyDeleteIsTheLastRequestOnTheOldSA",
     "unit-sha": "2b08a1db621b831c",
     "claim-sha": "ad3273d28423d375",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/inbound.go::handleCreateChildSAOwned",
-    "producer-sha": "cb2eec6647bc1e98",
-    "break": "body of handleCreateChildSAOwned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "3d486dda32e0bf2b",
+    "break": "line 573: \"ps.ikeRekeyRefusedUntil = time.Now().Add(wait)\" -\u003e \"ps.ikeRekeyRefusedUntil = time.Now().Add(wait); sa.releaseRequestWindow(); ps.sendDeleteIKE(sa, tr, log)\""
   },
   {
     "rid": "RFC7296-2.8-6",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc7296_rekey_test.go::TestRkyIKERekeyDeleteIsTheLastRequestOnTheOldSA",
     "unit-sha": "2b08a1db621b831c",
     "claim-sha": "a3cf4716a8406fb8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/inbound.go::handleCreateChildSAOwned",
-    "producer-sha": "cb2eec6647bc1e98",
-    "break": "body of handleCreateChildSAOwned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "3d486dda32e0bf2b",
+    "break": "line 583: \"ps.sendDeleteIKE(sa, tr, log)\" -\u003e \"_ = tr\""
   }
 ]

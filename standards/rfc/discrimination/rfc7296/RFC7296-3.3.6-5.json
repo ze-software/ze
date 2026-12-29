@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/crypto/rfc7296_proposal_test.go::TestPropUnknownTransformIDMakesTransformUnacceptable",
     "unit-sha": "c1d4df874d7067c8",
     "claim-sha": "bb7ac87282e9da03",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::negotiateIKE",
     "producer-sha": "ac5863854a6c6b04",
-    "break": "body of negotiateIKE replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 479: \"tried = true\" -\u003e \"tried = true; return IKEProposal{}, reason\""
   },
   {
     "rid": "RFC7296-3.3.6-5",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/crypto/rfc7296_proposal_test.go::TestPropUnknownTransformIDMakesTransformUnacceptable",
     "unit-sha": "c1d4df874d7067c8",
     "claim-sha": "3133829d24d58cd2",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/proposal.go::negotiateIKE",
-    "producer-sha": "ac5863854a6c6b04",
-    "break": "body of negotiateIKE replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/proposal.go::acceptEncryption",
+    "producer-sha": "62247f481f88d39a",
+    "break": "line 275: \"!specifiedEncryption[remote.ID]\" -\u003e \"!specifiedEncryption[remote.ID] \u0026\u0026 false\""
   },
   {
     "rid": "RFC7296-3.3.6-5",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_transform_alternatives_test.go::TestAltDHAlternativesAreBothOffered",
     "unit-sha": "3def506374a523b9",
     "claim-sha": "893b4ec88b48eb8c",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/initiator.go::appendIKECombinations",
-    "producer-sha": "2f8c5f7c0ec79a25",
-    "break": "body of appendIKECombinations replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/proposal.go::negotiateIKE",
+    "producer-sha": "ac5863854a6c6b04",
+    "break": "line 470: \"continue\" -\u003e \"return IKEProposal{}, err\""
   },
   {
     "rid": "RFC7296-3.3.6-5",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc7296_transform_alternatives_test.go::TestAltUnusableAlternativesAreStillRefused",
     "unit-sha": "a52682df12fbdfc3",
     "claim-sha": "1081a2e38d2ff2e3",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/initiator.go::appendIKECombinations",
-    "producer-sha": "2f8c5f7c0ec79a25",
-    "break": "body of appendIKECombinations replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/proposal.go::acceptDHGroup",
+    "producer-sha": "06a7760effff5673",
+    "break": "line 357: \"return ErrTransformUnspecified\" -\u003e \"return nil\""
   },
   {
     "rid": "RFC7296-3.3.6-5",
@@ -49,10 +49,10 @@
     "unit": "internal/component/ike/engine/rfc7296_unknown_transform_test.go::TestRFC7296UnacceptableTransformAloneRefusesTheProposal",
     "unit-sha": "20566fb09be16ece",
     "claim-sha": "2a29546007121e1d",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::espProposalMatches",
-    "producer-sha": "6a205e2f2f9e5798",
-    "break": "body of espProposalMatches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/initiator.go::appendIKECombinations",
+    "producer-sha": "a6762fe43a591e06",
+    "break": "line 327: \"if !t.AttrsUnderstood() {\" -\u003e \"if !t.AttrsUnderstood() \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-3.3.6-5",
@@ -60,9 +60,9 @@
     "unit": "internal/component/ike/engine/rfc7296_unknown_transform_test.go::TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer",
     "unit-sha": "05167a43132c898e",
     "claim-sha": "e99f643e9eef28b7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/initiator.go::appendIKECombinations",
     "producer-sha": "a6762fe43a591e06",
-    "break": "body of appendIKECombinations replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 328: \"continue\" -\u003e \"base.UnacceptableTransformType = transformType; return append(out, base)\""
   }
 ]

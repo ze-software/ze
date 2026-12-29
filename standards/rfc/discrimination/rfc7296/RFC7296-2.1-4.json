@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxResponderReplaysCachedResponseMidEAP",
     "unit-sha": "5fb7ee11fe935bf8",
     "claim-sha": "76270e44df0c66e7",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::replayCachedResponse",
-    "producer-sha": "ac495c3e1e0a75c2",
-    "break": "body of replayCachedResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::handleResponderInbound",
+    "producer-sha": "4ae635daeb3b20aa",
+    "break": "line 84: \"replayCachedResponse(sa, msg, pkt, tr, log)\" -\u003e \"replayCachedResponse(sa, msg, pkt, tr, log) \u0026\u0026 false\""
   },
   {
     "rid": "RFC7296-2.1-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxResponderReplaysCachedResponseMidEAP",
     "unit-sha": "5fb7ee11fe935bf8",
     "claim-sha": "44d91c1c53c5e99e",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::replayCachedResponse",
-    "producer-sha": "ac495c3e1e0a75c2",
-    "break": "body of replayCachedResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::handleResponderInbound",
+    "producer-sha": "4ae635daeb3b20aa",
+    "break": "line 73: \"ps.handleAuthRequest(sa, msg, pkt.Data, tr, pkt.RemoteAddr, log)\" -\u003e \"if !sa.lastResponseSet { ps.handleAuthRequest(sa, msg, pkt.Data, tr, pkt.RemoteAddr, log) }\""
   },
   {
     "rid": "RFC7296-2.1-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_retransmit_test.go::TestRtxResponderReplaysCachedResponseOnlyForDuplicate",
     "unit-sha": "56f97c2e0a07f8ff",
     "claim-sha": "817a232de1e5a894",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/inbound.go::handleOwnedInbound",
-    "producer-sha": "67aa5a111a4a8280",
-    "break": "body of handleOwnedInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/msgid.go::classifyInbound",
+    "producer-sha": "88a5f112ac8d672d",
+    "break": "line 334: \"return inboundNewRequest\" -\u003e \"return inboundRetransmit\""
   },
   {
     "rid": "RFC7296-2.1-4",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc7296_retransmit_test.go::TestRtxResponderReplaysCachedResponseOnlyForDuplicate",
     "unit-sha": "56f97c2e0a07f8ff",
     "claim-sha": "6bd6ac4f0d333a97",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/inbound.go::handleOwnedInbound",
-    "producer-sha": "67aa5a111a4a8280",
-    "break": "body of handleOwnedInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/msgid.go::classifyInbound",
+    "producer-sha": "88a5f112ac8d672d",
+    "break": "line 331: \"return inboundRetransmit\" -\u003e \"return inboundNewRequest\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_retransmit_test.go::TestRtxInitiatorResendsUnansweredRekeyRequest",
     "unit-sha": "11e97944dc0943d1",
     "claim-sha": "4433f010e4b062b7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/established.go::serviceRekeyRetransmit",
     "producer-sha": "bdd84380a7db6ee7",
-    "break": "body of serviceRekeyRetransmit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1136: \"sendRaw(sa, tr, p.sentMsg, log)\" -\u003e \"_ = p.sentMsg\""
   },
   {
     "rid": "RFC7296-2.1-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_retransmit_test.go::TestRtxInitiatorResendsUnansweredRekeyRequest",
     "unit-sha": "11e97944dc0943d1",
     "claim-sha": "337b5ed95a4bc8d5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/established.go::serviceRekeyRetransmit",
     "producer-sha": "bdd84380a7db6ee7",
-    "break": "body of serviceRekeyRetransmit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1118: \"now.Sub(p.sentAt) \u003c rekeyRetransmitTimeout\" -\u003e \"now.Sub(p.sentAt) \u003c rekeyRetransmitTimeout \u0026\u0026 false\""
   },
   {
     "rid": "RFC7296-2.1-7",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_window_test.go::TestWinUnansweredRequestFailsTheSA",
     "unit-sha": "faba735b92dd2d2d",
     "claim-sha": "e27e169ac9b64988",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/established.go::serviceRequestWindow",
     "producer-sha": "281c477464c514fc",
-    "break": "body of serviceRequestWindow replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 968: \"sa.State = StateDead\" -\u003e \"_ = StateDead\""
   },
   {
     "rid": "RFC7296-2.1-7",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc7296_window_test.go::TestWinUnansweredRequestFailsTheSA",
     "unit-sha": "faba735b92dd2d2d",
     "claim-sha": "059a24390f8792e3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/established.go::serviceRequestWindow",
     "producer-sha": "281c477464c514fc",
-    "break": "body of serviceRequestWindow replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 962: \"!sa.requestWindowStale(now)\" -\u003e \"!sa.requestWindowStale(now) \u0026\u0026 false\""
   }
 ]

@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_transport_nat_test.go::TestResponderAnswersTheIKESAAddressesBehindANAT",
     "unit-sha": "b1e9ca6dbd92f3c2",
     "claim-sha": "60fe5b55c6e417df",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/ts_nat_substitute.go::substituteResponderSelectors",
-    "producer-sha": "cc4945105f2c9e3c",
-    "break": "body of substituteResponderSelectors replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/ts_narrow.go::selectorsToWire",
+    "producer-sha": "eb113b351c8aa649",
+    "break": "line 614: \"EndAddress:   end,\" -\u003e \"EndAddress:   append(end[:len(end)-1:len(end)-1], 255),\""
   },
   {
     "rid": "RFC7296-2.23.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_transport_nat_test.go::TestResponderAnswersTheIKESAAddressesBehindANAT",
     "unit-sha": "b1e9ca6dbd92f3c2",
     "claim-sha": "2f4fd4bf239858a7",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/ts_nat_substitute.go::substituteResponderSelectors",
-    "producer-sha": "cc4945105f2c9e3c",
-    "break": "body of substituteResponderSelectors replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/ts_narrow.go::narrowChildSelectorsIn",
+    "producer-sha": "4a8e01def28d08d3",
+    "break": "line 822: \"sa.NegotiatedPairs = narrowed\" -\u003e \"if sa.OriginalTSiAddr != nil { narrowed[0].I.Net = ipToFullNet(sa.OriginalTSiAddr) }; sa.NegotiatedPairs = narrowed\""
   },
   {
     "rid": "RFC7296-2.23.1-1",

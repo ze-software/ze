@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_initial_exchanges_test.go::TestRFC7296InitialExchangesCarryWhatSection12Names",
     "unit-sha": "f587a273938f4d6e",
     "claim-sha": "cf4b61b68e7d1dd0",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::handleSAInitRequest",
-    "producer-sha": "141c3183fc5fad3f",
-    "break": "body of handleSAInitRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::roundIdentityPayloads",
+    "producer-sha": "2e1a8f855aa06c5f",
+    "break": "line 1198: \"sa.localAuth().Mode == ipsec.AuthX509\" -\u003e \"sa.localAuth().Mode == ipsec.AuthX509 \u0026\u0026 isInitiator\""
   },
   {
     "rid": "RFC7296-1.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_initial_exchanges_test.go::TestRFC7296TamperedIKESAInitFailsIKEAuth",
     "unit-sha": "4adecf6dba254dcf",
     "claim-sha": "54bb41900443187b",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::verifyRemoteAuth",
-    "producer-sha": "2e85d5d7ea885c5b",
-    "break": "body of verifyRemoteAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/auth.go::computeSignedOctets",
+    "producer-sha": "4a84395032ca9bc8",
+    "break": "line 79: \"realMsg...\" -\u003e \"realMsg[:0]...\""
   },
   {
     "rid": "RFC7296-1.2-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc7296_test.go::TestInitialExchangeEncryptionBoundary",
     "unit-sha": "0f5df3d14c2f906a",
     "claim-sha": "16fe0ed3c26b5f28",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::verifyRemoteAuth",
-    "producer-sha": "2e85d5d7ea885c5b",
-    "break": "body of verifyRemoteAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/initiator.go::encodeSAInitRequest",
+    "producer-sha": "5c44ca37885fea5d",
+    "break": "line 108: \"Payloads: payloads,\" -\u003e \"Payloads: append(payloads, wire.PayloadEntry{Payload: \u0026wire.PayloadSK{CipherText: make([]byte, 64)}}),\""
   }
 ]

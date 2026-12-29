@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_header_test.go::TestResponseBitMatchesDirection",
     "unit-sha": "8f9daf85e361c448",
     "claim-sha": "8199c79341e8b695",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/responder.go::buildSAInitResponse",
     "producer-sha": "12267fd497657ec4",
-    "break": "body of buildSAInitResponse replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 392: \"wire.FlagResponse,\" -\u003e \"0,\""
   },
   {
     "rid": "RFC7296-3.1-9",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc7296_response_bit_receive_test.go::TestRFC7296InitiatorIgnoresAResponseWithTheRBitClear",
     "unit-sha": "32a3c1eaf5049722",
     "claim-sha": "bdbdda17e89e64d2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/fsm.go::handleInbound",
-    "producer-sha": "38a681e79f39dc2d",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "59890c3e574b0f64",
+    "break": "line 623: \"msg.Header.Flags\u0026wire.FlagResponse != 0 {\" -\u003e \"(msg.Header.Flags\u0026wire.FlagResponse != 0 || true) {\""
   }
 ]

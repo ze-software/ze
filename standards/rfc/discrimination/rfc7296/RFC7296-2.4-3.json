@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_icmp_linux_test.go::TestRFC7296ICMPFromThePeerWhileWaitingFailsNothing",
     "unit-sha": "d9c4092481dfbf07",
     "claim-sha": "89fab7b8c3432c33",
-    "route": "revert",
-    "producer": "internal/component/ike/transport/udp.go::deliverQueuedError",
-    "producer-sha": "aa3c1ac999992aa0",
-    "break": "body of deliverQueuedError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/probe.go::handleSizeRefusal",
+    "producer-sha": "73fc20d483109b66",
+    "break": "line 406: \"peer = netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port())\" -\u003e \"peer = netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()); if refusal.Peer == peer { sa.State = StateDead }\""
   },
   {
     "rid": "RFC7296-2.4-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_icmp_linux_test.go::TestRFC7296ICMPUnreachableDoesNotFailTheSA",
     "unit-sha": "088d30f7da23547e",
     "claim-sha": "9c58f3b163ddb101",
-    "route": "revert",
-    "producer": "internal/component/ike/transport/udp_linux.go::drainErrorQueue",
-    "producer-sha": "f8b119b7c28432ed",
-    "break": "body of drainErrorQueue replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/transport/udp.go::deliverQueuedError",
+    "producer-sha": "aa3c1ac999992aa0",
+    "break": "line 505: \"if entry.Errno != syscall.EMSGSIZE {\" -\u003e \"if entry.Errno != syscall.EMSGSIZE \u0026\u0026 entry.Errno != syscall.ECONNREFUSED {\""
   },
   {
     "rid": "RFC7296-2.4-3",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc7296_responder_test.go::TestResponderAcceptsReinitAfterStaleSA",
     "unit-sha": "680f1a5f86d7462e",
     "claim-sha": "bfee1b5e5f2205d1",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/register.go::tryResponderSAInit",
-    "producer-sha": "d3f25fa84405ecfc",
-    "break": "body of tryResponderSAInit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/fsm.go::handleInbound",
+    "producer-sha": "59890c3e574b0f64",
+    "break": "line 608: \"ps.handleResponderInbound(sa, \u0026msg, pkt, tr, log)\" -\u003e \"if cur := ps.getSA(); cur != nil \u0026\u0026 cur != sa { cur.State = StateDead }; ps.handleResponderInbound(sa, \u0026msg, pkt, tr, log)\""
   },
   {
     "rid": "RFC7296-2.4-3",
@@ -49,10 +49,10 @@
     "unit": "internal/component/ike/engine/rfc7296_responder_test.go::TestResponderKeepsOldSAOnUnauthenticatedInit",
     "unit-sha": "45a7a6b75a6bd4ac",
     "claim-sha": "717d3e9b2946791e",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/register.go::tryResponderSAInit",
-    "producer-sha": "d3f25fa84405ecfc",
-    "break": "body of tryResponderSAInit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/fsm.go::handleInbound",
+    "producer-sha": "59890c3e574b0f64",
+    "break": "line 608: \"ps.handleResponderInbound(sa, \u0026msg, pkt, tr, log)\" -\u003e \"if cur := ps.getSA(); cur != nil \u0026\u0026 cur != sa { cur.State = StateDead }; ps.handleResponderInbound(sa, \u0026msg, pkt, tr, log)\""
   },
   {
     "rid": "RFC7296-2.4-3",
@@ -60,10 +60,10 @@
     "unit": "internal/component/ike/engine/rfc7296_routing_test.go::TestRteUnownedEstablishedSATrustsNothing",
     "unit-sha": "3bb3adfe3559cc34",
     "claim-sha": "da9a7f739bc49fa2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/inbound.go::handleInformationalOwned",
-    "producer-sha": "6be9ce648c40ceee",
-    "break": "body of handleInformationalOwned replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d134fc4bb6969df5",
+    "break": "line 847: \"if del.ProtocolID == wire.ProtocolIKE {\" -\u003e \"if del.ProtocolID == wire.ProtocolIKE { continue }; if del.ProtocolID == wire.ProtocolIKE {\""
   },
   {
     "rid": "RFC7296-2.4-3",
@@ -71,10 +71,10 @@
     "unit": "internal/component/ike/engine/rfc7296_routing_test.go::TestRteUnownedEstablishedSATrustsNothing",
     "unit-sha": "3bb3adfe3559cc34",
     "claim-sha": "b6a86d982c6396e1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/fsm.go::handleInbound",
-    "producer-sha": "38a681e79f39dc2d",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "59890c3e574b0f64",
+    "break": "line 659: \"log.Debug(\\\"ike: established-SA packet arrived before the owner loop adopted it, dropping\\\",\" -\u003e \"for _, e := range msg.Payloads { if d, ok := e.Payload.(*wire.PayloadDelete); ok \u0026\u0026 d.ProtocolID == wire.ProtocolIKE { sa.State = StateDead } }; log.Debug(\\\"ike: established-SA packet arrived before the owner loop adopted it, dropping\\\",\""
   },
   {
     "rid": "RFC7296-2.4-3",

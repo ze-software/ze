@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_header_test.go::TestResponseBitMatchesDirection",
     "unit-sha": "8f9daf85e361c448",
     "claim-sha": "2caae3d0a054229a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/responder.go::handleResponderInbound",
     "producer-sha": "4ae635daeb3b20aa",
-    "break": "body of handleResponderInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 57: \"if msg.Header.Flags\u0026wire.FlagResponse != 0 {\" -\u003e \"if msg.Header.Flags\u0026wire.FlagResponse != 0 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-3.1-12",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_noresponse_test.go::TestNrsInformationalHandlerRefusesAResponse",
     "unit-sha": "566f904d46620b6f",
     "claim-sha": "a42b6da29ece87bd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/inbound.go::handleInformationalOwned",
-    "producer-sha": "6be9ce648c40ceee",
-    "break": "body of handleInformationalOwned replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d134fc4bb6969df5",
+    "break": "line 867: \"if isResponse {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC7296-3.1-12",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_noresponse_test.go::TestNrsInformationalHandlerRefusesAResponse",
     "unit-sha": "566f904d46620b6f",
     "claim-sha": "63f9cbb9146a2a7c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/inbound.go::handleInformationalOwned",
-    "producer-sha": "6be9ce648c40ceee",
-    "break": "body of handleInformationalOwned replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d134fc4bb6969df5",
+    "break": "line 867: \"if isResponse {\" -\u003e \"if isResponse \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-3.1-12",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc7296_noresponse_test.go::TestNrsResponseNeverDrawsAResponse",
     "unit-sha": "4f67d0182d090c16",
     "claim-sha": "473a9aa73738f15d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/inbound.go::handleCreateChildSAOwned",
-    "producer-sha": "cb2eec6647bc1e98",
-    "break": "body of handleCreateChildSAOwned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "3d486dda32e0bf2b",
+    "break": "line 633: \"sendRaw(sa, tr, resp, log)\" -\u003e \"_ = resp\""
   },
   {
     "rid": "RFC7296-3.1-12",
@@ -49,9 +49,9 @@
     "unit": "internal/component/ike/engine/rfc7296_noresponse_test.go::TestNrsResponseNeverDrawsAResponse",
     "unit-sha": "4f67d0182d090c16",
     "claim-sha": "0b52f7d9337e3592",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/inbound.go::handleCreateChildSAOwned",
-    "producer-sha": "cb2eec6647bc1e98",
-    "break": "body of handleCreateChildSAOwned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "3d486dda32e0bf2b",
+    "break": "line 402: \"if isResponse {\" -\u003e \"if isResponse \u0026\u0026 ps.pendingRekey != nil {\""
   }
 ]

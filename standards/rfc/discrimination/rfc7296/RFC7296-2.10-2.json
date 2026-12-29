@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/wire/rfc7296_test.go::TestNonceLengthBounds",
     "unit-sha": "adbb8d5d0fb568c7",
     "claim-sha": "d6cc9e0f543673cd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/wire/payload_nonce.go::ReadFrom",
     "producer-sha": "80d7fbe12751d8b0",
-    "break": "body of ReadFrom replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 26: \"\u003c NonceMinLen\" -\u003e \"\u003c= NonceMinLen\""
   },
   {
     "rid": "RFC7296-2.10-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/ike/wire/rfc7296_test.go::TestNonceLengthBounds",
     "unit-sha": "adbb8d5d0fb568c7",
     "claim-sha": "2e880045837a8645",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/wire/payload_nonce.go::ReadFrom",
     "producer-sha": "80d7fbe12751d8b0",
-    "break": "body of ReadFrom replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 26: \"\u003c NonceMinLen\" -\u003e \"\u003c NonceMinLen-1\""
   }
 ]

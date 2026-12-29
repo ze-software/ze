@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_checksum_scope_test.go::TestRFC7296ChecksumIsTheHMACOfTheEncryptedMessage",
     "unit-sha": "eac0324ea5e96875",
     "claim-sha": "78d896c3af35f798",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::buildSKMessageCBCWithMsgID",
-    "producer-sha": "d32a169a6beea61a",
-    "break": "body of buildSKMessageCBCWithMsgID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "64b2abdafb7621ba",
+    "break": "line 731: \"mac, err := ikecrypto.ComputeIntegrity(sa.Proposal.Integrity.ID, skSendIntegKey(sa), buf[:totalLen-integTrunc])\" -\u003e \"covered := buf[:totalLen-integTrunc]; if exchangeType == wire.ExchangeInformational { covered = append(append([]byte(nil), buf[:dataOff]...), innerData...) }; mac, err := ikecrypto.ComputeIntegrity(sa.Proposal.Integrity.ID, skSendIntegKey(sa), covered)\""
   },
   {
     "rid": "RFC7296-3.14-6",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_checksum_scope_test.go::TestRFC7296ChecksumOverThePlaintextIsRefused",
     "unit-sha": "731defa4dcf1711b",
     "claim-sha": "2f85121d7bd229a6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/cipher.go::VerifyIntegrity",
     "producer-sha": "6f9b6e66ef5d5d23",
-    "break": "body of VerifyIntegrity replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 76: \"expected) != 1 {\" -\u003e \"expected) != 1 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-3.14-6",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_encrypt_test.go::TestSKAcceptsAnyIVOnReceipt",
     "unit-sha": "4c97e5a76b790124",
     "claim-sha": "7030112f6fb3828a",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::decryptSKPayload",
-    "producer-sha": "33fdc1644406af4a",
-    "break": "body of decryptSKPayload replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/cipher.go::VerifyIntegrity",
+    "producer-sha": "6f9b6e66ef5d5d23",
+    "break": "line 76: \"expected) != 1 {\" -\u003e \"expected) != 1 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-3.14-6",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc7296_encrypt_test.go::TestSKPaddingAlignsAndChecksumCoversCiphertext",
     "unit-sha": "cfd3b977fc5a5984",
     "claim-sha": "f4c9daae45750218",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::buildSKMessageCBCWithMsgID",
-    "producer-sha": "d32a169a6beea61a",
-    "break": "body of buildSKMessageCBCWithMsgID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "64b2abdafb7621ba",
+    "break": "line 731: \"mac, err := ikecrypto.ComputeIntegrity(sa.Proposal.Integrity.ID, skSendIntegKey(sa), buf[:totalLen-integTrunc])\" -\u003e \"covered := buf[:totalLen-integTrunc]; if exchangeType == wire.ExchangeInformational { covered = append(append([]byte(nil), buf[:dataOff]...), innerData...) }; mac, err := ikecrypto.ComputeIntegrity(sa.Proposal.Integrity.ID, skSendIntegKey(sa), covered)\""
   },
   {
     "rid": "RFC7296-3.14-6",
@@ -49,9 +49,9 @@
     "unit": "internal/component/ike/engine/rfc7296_encrypt_test.go::TestSKPaddingAlignsAndChecksumCoversCiphertext",
     "unit-sha": "cfd3b977fc5a5984",
     "claim-sha": "719ba92b0374d728",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/cipher.go::VerifyIntegrity",
-    "producer-sha": "6f9b6e66ef5d5d23",
-    "break": "body of VerifyIntegrity replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/protected_input.go::openProtected",
+    "producer-sha": "766ce920ad573b2f",
+    "break": "line 127: \"return nil, true, nil\" -\u003e \"return nil, false, nil\""
   }
 ]

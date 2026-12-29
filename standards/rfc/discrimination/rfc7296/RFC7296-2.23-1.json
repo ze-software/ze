@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_nat_port4500_test.go::TestRFC7296InitiatorCheckFindsNoNATOnMatchingPayloads",
     "unit-sha": "4ea7c16fc765e4e0",
     "claim-sha": "eb483c2502e7c1e3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/fsm.go::handleSAInitResponse",
-    "producer-sha": "37e182ce0c81c6a7",
-    "break": "body of handleSAInitResponse replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "ae591358da753d86",
+    "break": "line 757: \"!natHashEqual(p.NotificationData, expected) {\" -\u003e \"!natHashEqual(p.NotificationData, expected) || len(p.NotificationData) \u003e 0 {\""
   },
   {
     "rid": "RFC7296-2.23-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_nat_port4500_test.go::TestRFC7296InitiatorChecksEachNATDetectionPayload",
     "unit-sha": "848ef112c2075d50",
     "claim-sha": "d1609bf5adea1d5d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/fsm.go::handleSAInitResponse",
-    "producer-sha": "37e182ce0c81c6a7",
-    "break": "body of handleSAInitResponse replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "ae591358da753d86",
+    "break": "line 757: \"!natHashEqual(p.NotificationData, expected) {\" -\u003e \"!natHashEqual(p.NotificationData, expected) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-2.23-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/transport/nat_test.go::TestNATDetectionAbsent",
     "unit-sha": "9ada197938961359",
     "claim-sha": "de2825f7cd4be023",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/transport/nat.go::DetectNAT",
     "producer-sha": "423ac7d313c46af7",
-    "break": "body of DetectNAT replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 42: \"!constantTimeEqual(received, expected)\" -\u003e \"!constantTimeEqual(received, expected) || true\""
   },
   {
     "rid": "RFC7296-2.23-1",
@@ -49,9 +49,9 @@
     "unit": "internal/component/ike/transport/nat_test.go::TestNATDetectionPresent",
     "unit-sha": "6ecd59095221bddb",
     "claim-sha": "dc1088d3f7bbccb5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/transport/nat.go::DetectNAT",
     "producer-sha": "423ac7d313c46af7",
-    "break": "body of DetectNAT replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 42: \"!constantTimeEqual(received, expected)\" -\u003e \"!constantTimeEqual(received, expected) \u0026\u0026 false\""
   }
 ]

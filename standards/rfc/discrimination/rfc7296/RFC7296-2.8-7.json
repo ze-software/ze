@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_rekey_test.go::TestRkyResponderInstallsTheNewChildBeforeItAnswers",
     "unit-sha": "0d990aa3e1284e7d",
     "claim-sha": "c78b06518d0df2fc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::respondChildRekey",
-    "producer-sha": "069840ba181d43c6",
-    "break": "body of respondChildRekey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "62739afba30cd11b",
+    "break": "line 915: \"if err := installChildTolerant(child, prop, dp, log); err != nil {\" -\u003e \"if err := installChildTolerant(child, prop, dp, log); err != nil \u0026\u0026 dp == nil {\""
   },
   {
     "rid": "RFC7296-2.8-7",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc7296_rekey_test.go::TestRkyResponderInstallsTheNewChildBeforeItAnswers",
     "unit-sha": "0d990aa3e1284e7d",
     "claim-sha": "c89ff87787e1358e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::respondChildRekey",
-    "producer-sha": "069840ba181d43c6",
-    "break": "body of respondChildRekey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "62739afba30cd11b",
+    "break": "line 915: \"if err := installChildTolerant(child, prop, dp, log); err != nil {\" -\u003e \"if err := installChildTolerant(child, prop, nil, log); err != nil {\""
   }
 ]

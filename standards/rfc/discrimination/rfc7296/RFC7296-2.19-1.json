@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/engine/rfc7296_cp_test.go::TestZeSendsNoConfigurationRequest",
     "unit-sha": "e8237269b2e7880c",
     "claim-sha": "f18eab9c9aeec8cc",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/cp.go::decideCPRequest",
-    "producer-sha": "ba58ef39c05e57a4",
-    "break": "body of decideCPRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/auth.go::buildAuthRequest",
+    "producer-sha": "f0481bbba3814ad9",
+    "break": "line 194: \"wire.PayloadEntry{Payload: saPayload}\" -\u003e \"wire.PayloadEntry{Payload: saPayload}, wire.PayloadEntry{Payload: \u0026wire.PayloadCP{CFGType: wire.CFGTypeRequest, Attrs: []wire.ConfigAttr{{Type: wire.CPAttrInternalIP4Address}}}}\""
   }
 ]

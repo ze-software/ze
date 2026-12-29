@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_dpd_arming_test.go::TestRFC7296LivenessCheckFollowsTheInterval",
     "unit-sha": "126f18442f424afe",
     "claim-sha": "d91c3748cc389f06",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/dpd.go::newDPDState",
-    "producer-sha": "17b4d6e68efcf9dc",
-    "break": "body of newDPDState replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/dpd.go::shouldSend",
+    "producer-sha": "f2d65bf16930a85c",
+    "break": "line 77: \"d.lastSent.Add(d.interval)\" -\u003e \"d.lastSent.Add(d.interval * 100)\""
   },
   {
     "rid": "RFC7296-2.4-2",

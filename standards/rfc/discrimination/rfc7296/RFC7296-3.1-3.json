@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_header_test.go::TestSPIZeroRules",
     "unit-sha": "794c0685d3667d56",
     "claim-sha": "3475258234fcb72d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/sa.go::GenerateSPI",
     "producer-sha": "7ecca7b9476d0a5f",
-    "break": "body of GenerateSPI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 571: \"return spi, nil\" -\u003e \"return [8]byte{}, nil\""
   },
   {
     "rid": "RFC7296-3.1-3",

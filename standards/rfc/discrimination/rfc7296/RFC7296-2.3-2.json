@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_window_test.go::TestWinOneRequestPerTick",
     "unit-sha": "d8952f4bd8a92b37",
     "claim-sha": "06bfcb87dba8d0ff",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/msgid.go::reserveRequestWindow",
-    "producer-sha": "76ca11a30be43bcb",
-    "break": "body of reserveRequestWindow replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/dpd.go::sendDPD",
+    "producer-sha": "ce1d39b45c81592d",
+    "break": "line 186: \"if !sa.reserveRequestWindow() {\" -\u003e \"if !sa.reserveRequestWindow() \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-2.3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_window_test.go::TestWinOneRequestPerTick",
     "unit-sha": "d8952f4bd8a92b37",
     "claim-sha": "de113e93c814a5d9",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/msgid.go::reserveRequestWindow",
-    "producer-sha": "76ca11a30be43bcb",
-    "break": "body of reserveRequestWindow replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/msgid.go::answerAuthenticatedResponse",
+    "producer-sha": "6c3d9f4d829ab7da",
+    "break": "line 241: \"sa.requestOutstanding = false\" -\u003e \"sa.requestOutstanding = true\""
   },
   {
     "rid": "RFC7296-2.3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_window_test.go::TestWinTeardownDoesNotHang",
     "unit-sha": "940b95244860ad51",
     "claim-sha": "b90d6d76b4fa32d2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/established.go::sayGoodbye",
     "producer-sha": "313954585c3c921e",
-    "break": "body of sayGoodbye replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1021: \"ps.sendDeleteIKE(sa, tr, log)\" -\u003e \"_ = tr\""
   },
   {
     "rid": "RFC7296-2.3-2",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc7296_window_test.go::TestWinTeardownDoesNotHang",
     "unit-sha": "940b95244860ad51",
     "claim-sha": "7503e7b03fc59e98",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/established.go::sayGoodbye",
     "producer-sha": "313954585c3c921e",
-    "break": "body of sayGoodbye replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1007: \"if sa.requestOutstanding {\" -\u003e \"if sa.releaseRequestWindow(); sa.requestOutstanding {\""
   }
 ]

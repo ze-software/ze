@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/crypto/rfc7296_null_negotiation_test.go::TestRFC7296NegotiationRefusesNullIntegrityAndNullCipher",
     "unit-sha": "088217bd7bcb21b2",
     "claim-sha": "16bd028ed4443ac8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::ikeProposalComplete",
     "producer-sha": "e3e9e2fd8c069126",
-    "break": "body of ikeProposalComplete replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 390: \"!p.Encryption.ID.IsAEAD()\" -\u003e \"!p.Encryption.ID.IsAEAD() \u0026\u0026 false\""
   },
   {
     "rid": "RFC7296-5-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/crypto/rfc7296_null_negotiation_test.go::TestRFC7296NegotiationRefusesNullIntegrityAndNullCipher",
     "unit-sha": "088217bd7bcb21b2",
     "claim-sha": "6ebfc1abfec8315b",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/proposal.go::NegotiateIKE",
-    "producer-sha": "97cf515011259080",
-    "break": "body of NegotiateIKE replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/proposal.go::acceptIntegrity",
+    "producer-sha": "3e44dca0a7dcc948",
+    "break": "line 340: \"!specifiedIntegrity[remote.ID]\" -\u003e \"specifiedIntegrity[remote.ID]\""
   },
   {
     "rid": "RFC7296-5-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/ike/crypto/rfc7296_test.go::TestIKENeverNegotiatesNullAlgorithms",
     "unit-sha": "cfa7400749525c01",
     "claim-sha": "ca3bd7fe9af43eb5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/transform.go::LookupIntegrity",
     "producer-sha": "a99f97430eebb497",
-    "break": "body of LookupIntegrity replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 424: \"if !ok {\" -\u003e \"if !ok \u0026\u0026 name != \\\"none\\\" {\""
   }
 ]

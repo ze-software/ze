@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/cp_test.go::TestNoCPReplyWithoutRequest",
     "unit-sha": "ed7ead03c43a7aba",
     "claim-sha": "f6a0c7bda69cbde3",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/cp.go::assignVirtualIP",
-    "producer-sha": "d0d5b415d2ea4cc3",
-    "break": "body of assignVirtualIP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::selectAuthChildSA",
+    "producer-sha": "dc810aa40639e2cc",
+    "break": "line 1288: \"wire.PayloadEntry{Payload: saPayload}\" -\u003e \"wire.PayloadEntry{Payload: saPayload}, wire.PayloadEntry{Payload: \u0026wire.PayloadCP{CFGType: wire.CFGTypeReply}}\""
   },
   {
     "rid": "RFC7296-2.19-5",

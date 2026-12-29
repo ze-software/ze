@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_transport_test.go::TestResponderNarrowsBothSelectorsToPolicy",
     "unit-sha": "af360a22099aee1f",
     "claim-sha": "04c01cc2b5f4d676",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/ts_narrow.go::intersectPair",
     "producer-sha": "8e605331c65f3f78",
-    "break": "body of intersectPair replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 274: \"return tsPair{I: i, R: r}, true\" -\u003e \"_, _ = i, r; return proposed, true\""
   },
   {
     "rid": "RFC7296-2.9-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc7296_transport_test.go::TestResponderNarrowsBothSelectorsToPolicy",
     "unit-sha": "af360a22099aee1f",
     "claim-sha": "1736776ed07f7673",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/ts_narrow.go::intersectNet",
-    "producer-sha": "13199e1d4ccf7da8",
-    "break": "body of intersectNet replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/ts_narrow.go::intersectPair",
+    "producer-sha": "8e605331c65f3f78",
+    "break": "line 274: \"return tsPair{I: i, R: r}, true\" -\u003e \"_, _ = i, r; return policy, true\""
   },
   {
     "rid": "RFC7296-2.9-1",

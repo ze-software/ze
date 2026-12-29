@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_suspicious_test.go::TestSusOutOfSARequestFromSAPeerDrawsProtectedNotify",
     "unit-sha": "a151a7bda76c6cb0",
     "claim-sha": "6a2667e9811828f3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/notify_suspicious.go::informSuspicious",
-    "producer-sha": "0d0dcc8289f15fb7",
-    "break": "body of informSuspicious replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "489ee7f658215aed",
+    "break": "line 257: \"sendRaw(sa, tr, msg, log)\" -\u003e \"_ = msg\""
   },
   {
     "rid": "RFC7296-2.21.4-8",

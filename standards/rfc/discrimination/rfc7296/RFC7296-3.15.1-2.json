@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_cp_test.go::TestZeSendsNoConfigRequestNetmask",
     "unit-sha": "bae6b367921cfa52",
     "claim-sha": "ea947556ef0fcb8e",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::buildEncryptedMessageEx",
-    "producer-sha": "a8f79798b6df3df3",
-    "break": "body of buildEncryptedMessageEx replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/auth.go::buildAuthRequest",
+    "producer-sha": "f0481bbba3814ad9",
+    "break": "line 206: \"innerPayloads = append(innerPayloads, mobikeAuthOffer(sa)...)\" -\u003e \"innerPayloads = append(innerPayloads, mobikeAuthOffer(sa)...); innerPayloads = append(innerPayloads, wire.PayloadEntry{Payload: \u0026wire.PayloadCP{CFGType: wire.CFGTypeRequest, Attrs: []wire.ConfigAttr{{Type: wire.CPAttrInternalIP4Netmask, Value: []byte{255, 255, 255, 0}}}}})\""
   },
   {
     "rid": "RFC7296-3.15.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc7296_cp_test.go::TestZeSendsNoConfigRequestNetmask",
     "unit-sha": "bae6b367921cfa52",
     "claim-sha": "23d0f66b2bea3450",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/protected_input.go::openProtected",
-    "producer-sha": "95bc07c8d939f760",
-    "break": "body of openProtected replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/wire/payload_cp.go::ReadFrom",
+    "producer-sha": "2a5bebcdb5820fe9",
+    "break": "line 127: \"val := make([]byte, alen)\" -\u003e \"if p.CFGType == CFGTypeRequest \u0026\u0026 atype == CPAttrInternalIP4Netmask \u0026\u0026 alen != 0 { return ErrTruncated }; val := make([]byte, alen)\""
   }
 ]

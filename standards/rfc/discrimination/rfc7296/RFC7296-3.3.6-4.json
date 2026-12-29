@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go::TestRFC7296ResponderRefusesESPOfferMissingESN",
     "unit-sha": "cac144bdca114eec",
     "claim-sha": "da240b066b3ea24b",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::espProposalMatches",
-    "producer-sha": "6a205e2f2f9e5798",
-    "break": "body of espProposalMatches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::espProposalMatchESN",
+    "producer-sha": "7498872d201e6bf0",
+    "break": "line 1049: \"usableTypes\u0026mandatory != mandatory {\" -\u003e \"usableTypes\u0026mandatory != mandatory \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-3.3.6-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go::TestRFC7296ResponderRefusesESPOfferMissingESN",
     "unit-sha": "cac144bdca114eec",
     "claim-sha": "f1528ec7cf6a91fc",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::espProposalMatches",
-    "producer-sha": "6a205e2f2f9e5798",
-    "break": "body of espProposalMatches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::matchOfferedESPWithESN",
+    "producer-sha": "7392147831c35048",
+    "break": "line 898: \"continue\" -\u003e \"return espProposalMatch{}, false, nil\""
   },
   {
     "rid": "RFC7296-3.3.6-4",

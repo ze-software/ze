@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/engine/rfc7296_aead_mix_test.go::TestAeadMixInOneProposalIsRefused",
     "unit-sha": "1b7167332605acb3",
     "claim-sha": "32ddd7567903aa7c",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::espProposalMatches",
-    "producer-sha": "6a205e2f2f9e5798",
-    "break": "body of espProposalMatches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::espProposalMatchESN",
+    "producer-sha": "7498872d201e6bf0",
+    "break": "line 1095: \"return false, false\" -\u003e \"return useESN, true\""
   }
 ]

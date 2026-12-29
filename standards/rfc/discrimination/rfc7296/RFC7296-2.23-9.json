@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/engine/rfc7296_natt_test.go::TestEncapNeverRequestedOnPort500",
     "unit-sha": "04587559baec1ec2",
     "claim-sha": "24684dd401b4ad47",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/create_child.go::localEncapPort",
-    "producer-sha": "55daf12ae27abf44",
-    "break": "body of localEncapPort replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/create_child.go::takeEncapPorts",
+    "producer-sha": "d0a602847be46732",
+    "break": "line 140: \"c.udpLocalPort, c.udpRemotePort = local, remote\" -\u003e \"c.udpLocalPort, c.udpRemotePort = min(local, transport.IKEPort), remote\""
   }
 ]

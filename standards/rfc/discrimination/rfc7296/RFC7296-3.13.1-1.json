@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_protocol_selector_test.go::TestTSWireAnyPortsForEveryProtocol",
     "unit-sha": "70f7917ad6e5596c",
     "claim-sha": "ab1efafb8cba176e",
-    "route": "revert",
-    "producer": "internal/component/ike/ipsec/traffic_selector.go::PortSelector.Wire",
+    "route": "mutant",
+    "producer": "internal/component/ike/ipsec/traffic_selector.go::Wire",
     "producer-sha": "6acad497fad92586",
-    "break": "body of PortSelector.Wire replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 162: \"return 0, 65535\" -\u003e \"return 1, 65535\""
   },
   {
     "rid": "RFC7296-3.13.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_protocol_selector_test.go::TestTSWireRefusesUndefinedPortValues",
     "unit-sha": "1a3ec8b3846ec637",
     "claim-sha": "c21ae6336d57cc5b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/ts_narrow.go::selectorsToWire",
-    "producer-sha": "f2978751932b4a12",
-    "break": "body of selectorsToWire replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "eb113b351c8aa649",
+    "break": "line 596: \"if !s.Port.ValidForProtocol(s.Proto) {\" -\u003e \"if !s.Port.ValidForProtocol(s.Proto) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-3.13.1-1",

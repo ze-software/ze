@@ -1,17 +1,6 @@
 [
   {
     "rid": "RFC7296-3.6-2",
-    "polarity": "positive",
-    "unit": "internal/component/ike/engine/rfc7296_cert_chain_test.go::TestChuBothHashAndURLFormatsAreConfigurable",
-    "unit-sha": "5a0174cf7c36bd6c",
-    "claim-sha": "dfd6fde5c5267556",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/cert_payload.go::buildCertPayloads",
-    "producer-sha": "8ebc8197efa35b83",
-    "break": "body of buildCertPayloads replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7296-3.6-2",
     "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_cert_chain_test.go::TestChuBothHashAndURLFormatsAreConfigurable",
     "unit-sha": "5a0174cf7c36bd6c",
@@ -23,14 +12,25 @@
   },
   {
     "rid": "RFC7296-3.6-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_cert_chain_test.go::TestChuBothHashAndURLFormatsAreConfigurable",
+    "unit-sha": "5a0174cf7c36bd6c",
+    "claim-sha": "dfd6fde5c5267556",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/cert_payload.go::buildHashAndURLPayloads",
+    "producer-sha": "b3cb6fdb7e685926",
+    "break": "line 423: \"wire.CertEncodingHashURLBundle\" -\u003e \"wire.CertEncodingHashURL\""
+  },
+  {
+    "rid": "RFC7296-3.6-2",
     "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_cert_chain_test.go::TestChuHashAndURLIsOffByDefault",
     "unit-sha": "95b1d38e1188f81e",
     "claim-sha": "e0a9fa43efa1e830",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/cert_payload.go::acceptedCertEncoding",
     "producer-sha": "0cffd81c857102ae",
-    "break": "body of acceptedCertEncoding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 61: \"return sa.PeerCfg.Auth.HashAndURL\" -\u003e \"return true\""
   },
   {
     "rid": "RFC7296-3.6-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc7296_hash_url_accept_test.go::TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured",
     "unit-sha": "68e011888c9f983d",
     "claim-sha": "eeb43bd0b3397760",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/cert_payload.go::acceptedCertEncoding",
     "producer-sha": "0cffd81c857102ae",
-    "break": "body of acceptedCertEncoding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 61: \"return sa.PeerCfg.Auth.HashAndURL\" -\u003e \"return false\""
   },
   {
     "rid": "RFC7296-3.6-2",

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_rekey_collision_test.go::TestRekeyWithoutTrafficSelectorsIsRefused",
     "unit-sha": "0320a42f8794e556",
     "claim-sha": "d25126fbdb2e547b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::respondChildRekey",
-    "producer-sha": "069840ba181d43c6",
-    "break": "body of respondChildRekey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "62739afba30cd11b",
+    "break": "line 764: \"if reqTSi == nil || reqTSr == nil {\" -\u003e \"if reqTSi == nil || reqTSr == nil { reqTSi, reqTSr = pairsToWire(swapPairs(old.Selectors)) }; if reqTSi == nil {\""
   },
   {
     "rid": "RFC7296-1.3.3-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_rekey_collision_test.go::TestRekeyWithoutTrafficSelectorsIsRefused",
     "unit-sha": "0320a42f8794e556",
     "claim-sha": "f67c7b0fc4fee2e1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::respondChildRekey",
-    "producer-sha": "069840ba181d43c6",
-    "break": "body of respondChildRekey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "62739afba30cd11b",
+    "break": "line 764: \"reqTSi == nil || reqTSr == nil\" -\u003e \"reqTSi == nil || reqTSr == nil || len(ni) \u003e 0\""
   },
   {
     "rid": "RFC7296-1.3.3-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7296_rekey_payloads_test.go::TestRFC7296ChildRekeyRequestCarriesTheOfferNonceAndSelectors",
     "unit-sha": "6b85ff26d999f74c",
     "claim-sha": "c79c619a4ce3f2bb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::initiateChildRekey",
     "producer-sha": "721700d0f9ef54cb",
-    "break": "body of initiateChildRekey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 459: \", wire.PayloadEntry{Payload: tsr})\" -\u003e \"); _ = tsr\""
   },
   {
     "rid": "RFC7296-1.3.3-3",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc7296_rekey_payloads_test.go::TestRFC7296ChildRekeyRequestMissingAPayloadIsRefused",
     "unit-sha": "7fa5272f966cda26",
     "claim-sha": "84a1ddda02786b64",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::respondChildRekey",
-    "producer-sha": "069840ba181d43c6",
-    "break": "body of respondChildRekey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "62739afba30cd11b",
+    "break": "line 764: \"if reqTSi == nil || reqTSr == nil {\" -\u003e \"if reqTSi == nil || reqTSr == nil { reqTSi, reqTSr = pairsToWire(swapPairs(old.Selectors)) }; if reqTSi == nil {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_ikesa_notify_spi_test.go::TestRFC7296IKESANotifiesZeSendsCarryNoSPI",
     "unit-sha": "f45cc8e6a705e6ec",
     "claim-sha": "9f35b3618b5ee2bf",
-    "route": "revert",
-    "producer": "internal/component/ike/wire/payload_notify.go::WriteTo",
-    "producer-sha": "109cc4fdfaa4d396",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/initiator.go::buildNATDetectionPayloads",
+    "producer-sha": "9b33caa795e5676b",
+    "break": "line 133: \"NotifyMsgType:    wire.NotifyNATDetectionSourceIP,\" -\u003e \"ProtocolID: wire.ProtocolESP, SPISize: 4, SPI: spiI[:4], NotifyMsgType: wire.NotifyNATDetectionSourceIP,\""
   },
   {
     "rid": "RFC7296-3.10-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7296_ikesa_notify_spi_test.go::TestRFC7296IKESANotifyWithAnSPISizeButNoSPIIsSentEmpty",
     "unit-sha": "79dd1d5154585bbc",
     "claim-sha": "38fa1275ee3c8dd0",
-    "route": "revert",
-    "producer": "internal/component/ike/wire/payload_notify.go::spiLen",
-    "producer-sha": "cd40b16194dc2db6",
-    "break": "body of spiLen replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/wire/payload_notify.go::WriteTo",
+    "producer-sha": "109cc4fdfaa4d396",
+    "break": "line 273: \"buf[off+1] = 0\" -\u003e \"buf[off+1] = p.SPISize\""
   },
   {
     "rid": "RFC7296-3.10-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/wire/rfc7296_test.go::TestNotifyIKESAHasEmptySPI",
     "unit-sha": "2dfd6d3d8ce5dc7e",
     "claim-sha": "9c9b069fdea87ad8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/wire/payload_notify.go::WriteTo",
     "producer-sha": "109cc4fdfaa4d396",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 273: \"buf[off+1] = 0\" -\u003e \"buf[off+1] = 4\""
   },
   {
     "rid": "RFC7296-3.10-3",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/wire/rfc7296_test.go::TestNotifyIKESAHasEmptySPI",
     "unit-sha": "2dfd6d3d8ce5dc7e",
     "claim-sha": "66b5fee40c2dfe84",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/wire/payload_notify.go::spiLen",
     "producer-sha": "cd40b16194dc2db6",
-    "break": "body of spiLen replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 261: \"return int(p.SPISize)\" -\u003e \"return 0\""
   }
 ]

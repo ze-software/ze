@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/engine/rfc7296_identity_test.go::TestRemoteIDRefusesTypesItCannotCompare",
     "unit-sha": "c0558967d8d4efa0",
     "claim-sha": "14e12ce6850fee1f",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/remote_id.go::assertedIdentity",
-    "producer-sha": "f62a4906f27fa517",
-    "break": "body of assertedIdentity replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/remote_id.go::checkRemoteIdentity",
+    "producer-sha": "31b9eb0e6b4d963e",
+    "break": "line 410: \"if !comparable {\" -\u003e \"if !comparable { return nil }; if !comparable {\""
   }
 ]

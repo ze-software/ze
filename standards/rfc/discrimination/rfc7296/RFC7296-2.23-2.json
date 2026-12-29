@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/child_test.go::TestChildSANATTEncapPorts",
     "unit-sha": "fd974ac307c059f0",
     "claim-sha": "a7866fb57b3e8fe9",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/create_child.go::newChildSA",
-    "producer-sha": "d4f593daa83fadd4",
-    "break": "body of newChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::installChildDataplane",
+    "producer-sha": "85ab12d26ad36a11",
+    "break": "line 752: \"if child.NATDetected {\" -\u003e \"if child.NATDetected \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7296-2.23-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc7296_test.go::TestChildSANoNATNoEncap",
     "unit-sha": "1cb245313faf6a46",
     "claim-sha": "3842765a1a80a87b",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::installChildSA",
-    "producer-sha": "17aa3b0ab62f6479",
-    "break": "body of installChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::installChildDataplane",
+    "producer-sha": "85ab12d26ad36a11",
+    "break": "line 684: \"if child.UDPEncap {\" -\u003e \"if child.UDPEncap || inbound.SPI != 0 {\""
   }
 ]

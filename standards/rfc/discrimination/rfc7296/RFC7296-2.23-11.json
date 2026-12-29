@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7296_natt_bothforms_test.go::TestBfmEncapsulatedESPAcceptedWithoutNAT",
     "unit-sha": "6bbb9e4ed60cf624",
     "claim-sha": "d87179bdb7d1edd1",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::installChildSA",
-    "producer-sha": "17aa3b0ab62f6479",
-    "break": "body of installChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/create_child.go::newChildSA",
+    "producer-sha": "91e4a774022cf888",
+    "break": "line 114: \"sa.NATDetected || sa.localPort == transport.NATTPort\" -\u003e \"sa.NATDetected\""
   },
   {
     "rid": "RFC7296-2.23-11",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc7296_natt_bothforms_test.go::TestBfmEncapsulatedESPSentWhenNATDetected",
     "unit-sha": "c7392484c5d0b1cd",
     "claim-sha": "e7dcfdfb6e9dfccb",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::installChildSA",
-    "producer-sha": "17aa3b0ab62f6479",
-    "break": "body of installChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::installChildDataplane",
+    "producer-sha": "85ab12d26ad36a11",
+    "break": "line 752: \"if child.NATDetected {\" -\u003e \"if child.NATDetected \u0026\u0026 false {\""
   }
 ]
