@@ -5,10 +5,10 @@
     "unit": "internal/plugins/flowexport/ipfix/integral_rfc7011_test.go::TestRFC7012EmittedIEIdentifiersInRange",
     "unit-sha": "d6cb74e2370796c5",
     "claim-sha": "2e6c610056b3e354",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/ipfix/flow_template.go::buildFlowTemplate",
     "producer-sha": "ae7c47dfedbd99bf",
-    "break": "body of buildFlowTemplate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 116: \"f[0]\" -\u003e \"0\""
   },
   {
     "rid": "RFC7012-4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/flowexport/ipfix/rfc7012_flow_template_test.go::TestIPFIXFlowTemplate",
     "unit-sha": "ba500c9d6bad2178",
     "claim-sha": "4ec24e8d9c6bbaaa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/flowexport/ipfix/flow_template.go::buildFlowTemplate",
     "producer-sha": "ae7c47dfedbd99bf",
-    "break": "body of buildFlowTemplate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 116: \"f[0]\" -\u003e \"0\""
   }
 ]
