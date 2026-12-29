@@ -1012,8 +1012,14 @@ for that card alone, and every other card renders.
 
 The Devices tab of the estate and of a group node is one table over the
 devices of the scope, queried by `QueryDevices` through `queryDevicesTable`.
-A refused filter is shown with the refusal over the unfiltered table, whose count
-then reads "44 devices, unfiltered". Rows are selected for the bulk actions,
+When the page already holds a valid filter or sort — carried by the query form
+in `prev_q` or by an htmx request's `HX-Current-URL` — a refused filter or sort
+reruns that earlier valid filter or sort over the current authorized rows, keeps
+the typed text in the box with its refusal message, and leaves the browser URL on
+the valid query (`HX-Replace-Url`). A URL opened directly with a bad filter or
+sort has no earlier one and falls back to the unfiltered table, whose count then
+reads "44 devices, unfiltered", or the default order. Rows are selected for the
+bulk actions,
 which post to the action registry with the filter of the address, refused or not.
 The action judges that filter first, for checked rows too, so "every match" never
 means every device because the filter was refused. Every match posted with no
@@ -1026,6 +1032,9 @@ so ("A last sample that is not of now"). Its
 Connection card holds the profile the device grants to relayed commands.
 <!-- source: internal/component/web/fleetui/handler_devices.go -- devicesContent, queryDevicesTable, devicesSavedMenu, devicesPanel -->
 <!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesActionAnswer -->
+<!-- source: internal/component/web/fleetui/handler_shell.go -- carryPreviousView -->
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestFilterAnswersExactlyMatchingRows, TestRefusedFilterKeepsLastValidRows, TestRefusedFilterOnFreshURL, TestAbsentPartFilterKeepsLastValidRows, TestRefusedSortKeepsLastValidSort, TestSidePanelSectionsAndReload -->
+<!-- test: internal/component/web/fleetui/handler_tree_test.go TestTreeGroupsByLevels, TestTreeCountsAndMissingLabel, TestTreeViewChangeKeepsSelection -->
 
 ### Device tabs
 

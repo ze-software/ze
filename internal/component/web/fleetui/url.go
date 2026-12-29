@@ -58,15 +58,17 @@ const (
 
 // The names of the view parameters in a query.
 const (
-	paramFilter   = "q"
-	paramSort     = "sort"
-	paramPage     = "page"
-	paramSize     = "size"
-	paramRow      = "id"
-	paramRange    = "range"
-	paramTreeView = "view"
-	paramItem     = "item"
-	paramSub      = "sub"
+	paramFilter     = "q"
+	paramPrevFilter = "prev_q"
+	paramSort       = "sort"
+	paramPrevSort   = "prev_sort"
+	paramPage       = "page"
+	paramSize       = "size"
+	paramRow        = "id"
+	paramRange      = "range"
+	paramTreeView   = "view"
+	paramItem       = "item"
+	paramSub        = "sub"
 )
 
 // ErrAddressUnknown means an address names no page of the fleet interface. A
@@ -144,7 +146,14 @@ type ViewParams struct {
 	// Filter is the filter text, as typed. ParseAddress does not judge it:
 	// the filter parser of the table does.
 	Filter string
-	Sort   SortSpec
+	// PrevFilter is the last filter that parsed before the current request,
+	// carried when a form or htmx request submits a new filter so a refused
+	// one keeps the earlier rows. Query never writes it.
+	PrevFilter string
+	Sort       SortSpec
+	// PrevSort is the last sort that was accepted before the current request.
+	// Query never writes it.
+	PrevSort SortSpec
 	// Page is the page number, from one. ParseViewParams never answers less
 	// than one; Paginate clamps it to the last page.
 	Page int
@@ -495,14 +504,16 @@ func withQuery(path string, query url.Values) string {
 // chart range that is not known is ChartRangeDefault.
 func ParseViewParams(query url.Values) ViewParams {
 	return ViewParams{
-		Filter:   query.Get(paramFilter),
-		Sort:     ParseSort(query.Get(paramSort)),
-		Page:     parsePageNumber(query.Get(paramPage)),
-		Size:     parsePageSize(query.Get(paramSize)),
-		Row:      query.Get(paramRow),
-		Range:    ParseChartRange(query.Get(paramRange)),
-		TreeView: treeViewParam(query),
-		Sub:      query.Get(paramSub),
+		Filter:     query.Get(paramFilter),
+		PrevFilter: query.Get(paramPrevFilter),
+		Sort:       ParseSort(query.Get(paramSort)),
+		PrevSort:   ParseSort(query.Get(paramPrevSort)),
+		Page:       parsePageNumber(query.Get(paramPage)),
+		Size:       parsePageSize(query.Get(paramSize)),
+		Row:        query.Get(paramRow),
+		Range:      ParseChartRange(query.Get(paramRange)),
+		TreeView:   treeViewParam(query),
+		Sub:        query.Get(paramSub),
 	}
 }
 

@@ -1,0 +1,302 @@
+// Design: docs/architecture/fleet-interface.md -- handler tests of filters, last valid filter and sort fallback, and side panel reload
+
+package fleetui
+
+import (
+	"html"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestFilterAnswersExactlyMatchingRows exercises the filter grammar through
+// the Devices tab handler across the estate and group scopes, verifying exact
+// row matches, counts, URL reproduction, and valid HTMX query form pushes.
+//
+// VALIDATES: AC-3 -- filters narrow the table to the exact matching devices,
+// show the count of matches, and reproduce via the URL.
+// PREVENTS: filters returning wrong rows or keeping transient prev_q in the
+// pushed browser URL after a valid search.
+func TestFilterAnswersExactlyMatchingRows(t *testing.T) {
+	cases := []struct {
+		name  string
+		path  string
+		query string
+		want  []string
+		count string
+	}{
+		{
+			name:  "bare word",
+			path:  devicesTestPath,
+			query: "ams",
+			want:  []string{coreAms01, rsAms01},
+			count: "2 of 120 devices",
+		},
+		{
+			name:  "field list",
+			path:  devicesTestPath,
+			query: "state:degraded,down",
+			want:  []string{coreLon01, cpe0113},
+			count: "2 of 120 devices",
+		},
+		{
+			name:  "negated field",
+			path:  devicesTestPath,
+			query: "site:lon state:!healthy",
+			want:  []string{coreLon01},
+			count: "1 of 120 devices",
+		},
+		{
+			name:  "long label form",
+			path:  devicesTestPath,
+			query: "label:site=lon",
+			want:  []string{coreLon01, edgeLon01, edgeLon02},
+			count: "3 of 120 devices",
+		},
+		{
+			name:  "numeric comparison",
+			path:  devicesTestPath,
+			query: "cpu:>80",
+			want:  []string{coreLon01},
+			count: "1 of 120 devices",
+		},
+		{
+			name:  "has alarm",
+			path:  devicesTestPath,
+			query: "has:alarm",
+			want:  []string{coreAms01, coreLon01},
+			count: "2 of 120 devices",
+		},
+		{
+			name:  "has task",
+			path:  devicesTestPath,
+			query: "has:task",
+			want:  []string{edgeLon01, edgeLon02},
+			count: "2 of 120 devices",
+		},
+		{
+			name:  "group table filter",
+			path:  "/fleet/group/site=lon/devices/",
+			query: "role:edge",
+			want:  []string{edgeLon01, edgeLon02},
+			count: "2 of 3 devices",
+		},
+	}
+
+	handler := devicesTestHandler(t)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			target := tc.path + "?q=" + url.QueryEscape(tc.query)
+			answer := getFleet(t, handler, target)
+			require.Equal(t, http.StatusOK, answer.Code)
+			body := answer.Body.String()
+
+			assert.Equal(t, tc.want, devicesRows(body))
+			assert.Contains(t, body, tc.count)
+			assert.Contains(t, body, `<input type="hidden" name="prev_q" value="`+html.EscapeString(tc.query)+`">`)
+
+			// Submitting a new valid filter via the query bar strips prev_q from the
+			// pushed browser URL while keeping the canonical filtered URL.
+			htmxResp := getFleet(t, handler, tc.path+"?prev_q=state%3Aoffline&q="+url.QueryEscape(tc.query),
+				headerHTMXRequest, htmxTrue, headerHTMXType, htmxPartial)
+			require.Equal(t, http.StatusOK, htmxResp.Code)
+			assert.Equal(t, target, htmxResp.Header().Get(headerHTMXPushURL))
+			assert.Empty(t, htmxResp.Header().Get(headerHTMXReplaceURL))
+		})
+	}
+}
+
+// TestRefusedFilterKeepsLastValidRows checks that submitting a malformed
+// filter after a valid filter keeps the previous valid rows, refuses with the
+// bad term and valid fields, and leaves the browser URL on the valid query.
+//
+// VALIDATES: AC-4 -- malformed filter after a valid filter keeps previous rows
+// and leaves the URL on the last valid filter.
+// PREVENTS: reverting to unfiltered rows on a typo in the filter box.
+func TestRefusedFilterKeepsLastValidRows(t *testing.T) {
+	handler := devicesTestHandler(t)
+	validURL := devicesTestPath + "?q=" + url.QueryEscape("site:lon")
+
+	// Submitting bad filter from the form (prev_q carried as hidden input).
+	formTarget := devicesTestPath + "?prev_q=" + url.QueryEscape("site:lon") + "&q=" + url.QueryEscape("color:red")
+	answer := getFleet(t, handler, formTarget, headerHTMXRequest, htmxTrue, headerHTMXType, htmxPartial, headerHTMXCurrent, validURL)
+	require.Equal(t, http.StatusOK, answer.Code)
+	body := answer.Body.String()
+
+	assert.Equal(t, []string{coreLon01, edgeLon01, edgeLon02}, devicesRows(body))
+	assert.Contains(t, body, "3 of 120 devices")
+	assert.NotContains(t, body, "unfiltered")
+	assert.Equal(t, validURL, answer.Header().Get(headerHTMXReplaceURL))
+	assert.Contains(t, body, `data-fleet-address="`+html.EscapeString(validURL)+`"`)
+	assert.Contains(t, body, `<input type="hidden" name="prev_q" value="site:lon">`, "a second typo still keeps site:lon")
+	assert.Contains(t, body, `value="color:red"`, "operator input stays in the box to edit")
+	assert.Contains(t, body, `aria-invalid="true"`)
+
+	found := devicesRefusal.FindStringSubmatch(body)
+	require.Len(t, found, 2)
+	refusal := html.UnescapeString(found[1])
+	assert.Contains(t, refusal, "color")
+	for _, field := range DeviceFilters().Fields() {
+		assert.Contains(t, refusal, field)
+	}
+	assert.Contains(t, refusal, devicesKeptFilter)
+
+	// An HTMX navigation with HX-Current-URL and no prev_q param also preserves site:lon.
+	htmxBad := getFleet(t, handler, devicesTestPath+"?q="+url.QueryEscape("color:red"),
+		headerHTMXRequest, htmxTrue, headerHTMXType, htmxPartial, headerHTMXCurrent, validURL)
+	require.Equal(t, http.StatusOK, htmxBad.Code)
+	assert.Equal(t, []string{coreLon01, edgeLon01, edgeLon02}, devicesRows(htmxBad.Body.String()))
+	assert.Equal(t, validURL, htmxBad.Header().Get(headerHTMXReplaceURL))
+
+	// A tampered or itself-invalid prev_q cannot produce rows and falls back to unfiltered.
+	tampered := getFleet(t, handler, devicesTestPath+"?prev_q=bogus:1&q=color:red")
+	require.Equal(t, http.StatusOK, tampered.Code)
+	assert.Contains(t, tampered.Body.String(), "120 devices, unfiltered")
+
+	// Rerunning the last valid filter reads current authorized rows (e.g. if a device leaves or becomes hidden).
+	scoped := &treeLabeledSource{
+		declaringSource: &declaringSource{testSource: newTestSource()},
+		devices: []Device{
+			testConnected(edgeLon01, "1.4.2", 71, 40, "site=lon", "role=edge"),
+			testConnected(edgeLon02, "1.4.2", 12, 91, "site=lon", "role=edge"),
+		},
+	}
+	scoped.facts = scoped.Devices
+	scopedHandler := &fleetHandler{source: partsOf(scoped), pages: &registeredPages}
+	scopedResp := getFleet(t, scopedHandler, formTarget, headerHTMXRequest, htmxTrue, headerHTMXType, htmxPartial, headerHTMXCurrent, validURL)
+	require.Equal(t, http.StatusOK, scopedResp.Code)
+	assert.Equal(t, []string{edgeLon01, edgeLon02}, devicesRows(scopedResp.Body.String()))
+	assert.Contains(t, scopedResp.Body.String(), "2 of 2 devices")
+}
+
+// TestRefusedFilterOnFreshURL checks that opening a URL directly with a bad
+// filter and no prior valid filter shows the unfiltered table.
+//
+// VALIDATES: AC-4 -- fresh URL with a bad filter has no earlier rows to keep.
+func TestRefusedFilterOnFreshURL(t *testing.T) {
+	body := devicesGet(t, devicesTestPath+"?q="+url.QueryEscape("badfield:val"))
+
+	assert.Len(t, devicesRows(body), PageSizeDefault)
+	assert.Contains(t, body, "120 devices, unfiltered")
+	found := devicesRefusal.FindStringSubmatch(body)
+	require.Len(t, found, 2)
+	refusal := html.UnescapeString(found[1])
+	assert.Contains(t, refusal, "badfield")
+	assert.Contains(t, refusal, devicesUnfiltered)
+}
+
+// TestAbsentPartFilterKeepsLastValidRows verifies that a filter term naming a
+// part that gives no answer also keeps the last valid filter and rows.
+//
+// VALIDATES: AC-4 and AC-12 together -- an absent-part term refused after a
+// valid filter keeps the valid rows and replaces the browser URL cleanly.
+func TestAbsentPartFilterKeepsLastValidRows(t *testing.T) {
+	parts := partsOf(newDevicesTestSource())
+	parts.LatestSamplePart = nil
+	handler := &fleetHandler{source: parts, pages: &registeredPages}
+
+	validURL := devicesTestPath + "?q=" + url.QueryEscape("site:lon")
+	target := devicesTestPath + "?prev_q=" + url.QueryEscape("site:lon") + "&q=" + url.QueryEscape("cpu:>80")
+	answer := getFleet(t, handler, target, headerHTMXRequest, htmxTrue, headerHTMXType, htmxPartial, headerHTMXCurrent, validURL)
+	require.Equal(t, http.StatusOK, answer.Code)
+	body := answer.Body.String()
+
+	assert.Equal(t, []string{coreLon01, edgeLon01, edgeLon02}, devicesRows(body))
+	assert.Contains(t, body, "3 of 120 devices")
+	assert.Equal(t, validURL, answer.Header().Get(headerHTMXReplaceURL))
+
+	found := devicesRefusal.FindStringSubmatch(body)
+	require.Len(t, found, 2)
+	refusal := html.UnescapeString(found[1])
+	assert.Contains(t, refusal, "cpu:>80")
+	assert.Contains(t, refusal, wantSamples)
+	assert.Contains(t, refusal, devicesKeptFilter)
+}
+
+// TestRefusedSortKeepsLastValidSort checks that a refused sort (unknown or
+// absent-part column) keeps the last valid sort when navigated from one, and
+// falls back to default order on a fresh URL.
+//
+// VALIDATES: AC-4 -- refused sort keeps the previous valid order and URL.
+func TestRefusedSortKeepsLastValidSort(t *testing.T) {
+	parts := partsOf(newTestSource())
+	parts.LatestSamplePart = nil
+	handler := &fleetHandler{source: parts, pages: &registeredPages}
+
+	validURL := devicesTestPath + "?sort=-state"
+	expectedOrder := devicesRows(bodyOver(t, parts, validURL))
+
+	for _, badSort := range []string{"unknown-col", "cpu"} {
+		t.Run(badSort, func(t *testing.T) {
+			answer := getFleet(t, handler, devicesTestPath+"?sort="+badSort,
+				headerHTMXRequest, htmxTrue, headerHTMXType, htmxPartial, headerHTMXCurrent, validURL)
+			require.Equal(t, http.StatusOK, answer.Code)
+			body := answer.Body.String()
+
+			assert.Equal(t, expectedOrder, devicesRows(body), "last valid sort order is kept")
+			assert.Equal(t, validURL, answer.Header().Get(headerHTMXReplaceURL))
+
+			found := devicesRefusal.FindStringSubmatch(body)
+			require.Len(t, found, 2)
+			refusal := html.UnescapeString(found[1])
+			assert.Contains(t, refusal, badSort)
+			assert.Contains(t, refusal, devicesKeptSort)
+		})
+	}
+
+	// Fresh URL with unknown sort and no HX-Current-URL falls back to default name order.
+	fresh := getFleet(t, handler, devicesTestPath+"?sort=unknown-col")
+	require.Equal(t, http.StatusOK, fresh.Code)
+	assert.Equal(t, []string{coreAms01, coreLon01, cpe0113, cpe0200, edgeLon01, edgeLon02, rsAms01}, devicesRows(fresh.Body.String()))
+	assert.Contains(t, fresh.Body.String(), devicesUnsorted)
+}
+
+// TestSidePanelSectionsAndReload checks opening a device row in the side panel
+// via its eye link (with a filter active), verifying all panel sections and
+// confirming a full-page reload restores both the open panel and the table.
+//
+// VALIDATES: AC-7 -- row eye opens every side panel section, updates the URL
+// with id=, and reloads to the exact same state.
+func TestSidePanelSectionsAndReload(t *testing.T) {
+	handler := devicesTestHandler(t)
+	fragments := http.HandlerFunc(handler.serveFragment)
+
+	filtered := devicesTestPath + "?q=" + url.QueryEscape("site:lon")
+	listBody := getFleet(t, handler, filtered).Body.String()
+
+	href, fragmentURL, pushed := devicesEye(t, listBody, edgeLon01)
+	wantOpened := devicesTestPath + "?id=" + edgeLon01 + "&q=" + url.QueryEscape("site:lon")
+	assert.Equal(t, wantOpened, href)
+	assert.Equal(t, wantOpened, pushed)
+
+	panelResp := getFleet(t, fragments, fragmentURL, headerHTMXRequest, htmxTrue, headerHTMXType, htmxPartial)
+	require.Equal(t, http.StatusOK, panelResp.Code)
+	panelBody := panelResp.Body.String()
+
+	assert.Contains(t, panelBody, `<h2 class="fleet-panel-title">`+edgeLon01+`</h2>`)
+	for _, section := range []string{"Identity", "Labels", "Connection", "Health", "Now", "Open alarms"} {
+		assert.Contains(t, panelBody, `<section class="fleet-panel-card" aria-label="`+section+`"`, "side panel shows %s", section)
+	}
+	assert.Contains(t, panelBody, "41d 0h", "Now shows reported uptime")
+	assert.Contains(t, panelBody, "All alarms")
+	assert.Equal(t, 3, strings.Count(panelBody, `data-fleet-copy`), "Identity (Name, Model, Software version)")
+
+	// Full reload on wantOpened restores the whole shell, open side panel, and filtered table.
+	reloadResp := getFleet(t, handler, wantOpened)
+	require.Equal(t, http.StatusOK, reloadResp.Code)
+	reloadBody := reloadResp.Body.String()
+
+	assert.Contains(t, reloadBody, "<html")
+	assert.Contains(t, reloadBody, `data-fleet-panel="open"`)
+	assert.Contains(t, reloadBody, `data-fleet-row="`+edgeLon01+`"`)
+	assert.Contains(t, reloadBody, `data-fleet-address="`+html.EscapeString(wantOpened)+`"`)
+	assert.Contains(t, reloadBody, `data-fleet-eye="`+edgeLon01+`" aria-current="page"`)
+	assert.Equal(t, []string{coreLon01, edgeLon01, edgeLon02}, devicesRows(reloadBody))
+	for _, section := range []string{"Identity", "Labels", "Connection", "Health", "Now", "Open alarms"} {
+		assert.Contains(t, reloadBody, `<section class="fleet-panel-card" aria-label="`+section+`"`)
+	}
+}

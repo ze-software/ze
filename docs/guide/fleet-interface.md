@@ -80,9 +80,34 @@ not available yet, and the tree says so.
 A hub can have 32 views of 1 to 8 levels each. A view that you name `site-role`,
 `role`, `version` or `state` replaces the built-in view of that name. `site-role` is
 the one that a page uses when its address names no view. A `ze` without the fleet
-interface refuses `tree-view` as unknown.
+interface refuses `tree-view` as unknown. When you change the tree view on a device
+page, the same device stays selected under its new group branch.
 <!-- source: internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang -- tree-view -->
 <!-- source: internal/component/web/fleetui/tree.go -- BuiltinTreeViews, treeViewsWith -->
+<!-- test: internal/component/web/fleetui/handler_tree_test.go TestTreeGroupsByLevels, TestTreeCountsAndMissingLabel, TestTreeViewChangeKeepsSelection -->
+
+## Finding a Device
+
+Type a condition in the filter box above the estate or group **Devices** table and
+press **Search** (or Enter), or pick a term from **State**, **Label** or
+**Version**:
+
+- A bare word such as `lon` matches device names and label values.
+- `field:value`, `field:a,b`, `field:!value` and `field:>n` / `field:<n` narrow on
+  `name`, `state`, `version`, `config`, `group`, `cpu`, `memory`, `uptime`,
+  `last-seen` or `model`.
+- `label:key=value` (or `key:value` for any label key in use) matches a label, and
+  `has:alarm` / `has:task` matches open alarms or running tasks.
+
+Click any column header to sort ascending or descending. When a filter or sort is
+refused — because a term is malformed or needs data this hub does not have yet —
+the page keeps the previous valid rows and order while showing the error so you can
+edit the filter; opening a malformed URL directly has no earlier filter and shows
+every device unfiltered. Click the eye icon on any row to open its **Identity**,
+**Labels**, **Connection**, **Health**, **Now** and **Open alarms** details in the
+side panel; the open panel is in the URL and stays open when you reload.
+<!-- source: internal/component/web/fleetui/handler_devices.go -- queryDevicesTable, devicesPanel -->
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestFilterAnswersExactlyMatchingRows, TestRefusedFilterKeepsLastValidRows, TestRefusedFilterOnFreshURL, TestRefusedSortKeepsLastValidSort, TestSidePanelSectionsAndReload -->
 
 ## Label the Devices
 

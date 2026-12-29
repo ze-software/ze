@@ -100,11 +100,14 @@ const devicesLabelItemsMax = 24
 const devicesPanelAlarmsMax = 3
 
 // The sentences a refused part of the address adds to its refusal, saying
-// what the table shows instead. The page keeps no rows between two requests,
-// so a refused filter cannot keep the previous rows, and the table says so.
+// what the table shows instead. When a previous valid filter or sort was
+// active on the page, it stays in place; a fresh address with no earlier one
+// falls back to the unfiltered table or the default order.
 const (
 	devicesUnfiltered = "The table below shows every device of this page, unfiltered: the page keeps no previous rows to show instead."
+	devicesKeptFilter = "The table below keeps the last valid filter."
 	devicesUnsorted   = "The table below is in its default order."
+	devicesKeptSort   = "The table below keeps the last valid order."
 )
 
 // devicesColumn is one column of the table: its header, and the sort column
@@ -168,33 +171,34 @@ type devicesTable struct {
 	answer DeviceAnswer
 	// query is the query the rows answer. It differs from the address only
 	// where the address was refused.
-	query   DeviceQuery
-	refusal string
-	// unfiltered means the filter was refused, so the rows are every device of
-	// the object and none of them is known to match.
+	query         DeviceQuery
+	refusal       string
+	filterRefused bool
+	sortRefused   bool
+	// unfiltered means the filter was refused with no previous valid filter to
+	// keep, so the rows are every device of the object and none of them is known
+	// to match.
 	unfiltered bool
 }
 
 // queryDevicesTable answers the page of the table over scope that view asks
-// for. A refused filter is dropped and a refused sort is the default one, each
-// with its refusal, so the operator sees rows and the reason: the refusal names
-// the bad term and the valid fields, or the part of the data source that gave no
-// answer.
+// for. A refused filter keeps the previous valid filter when one was carried
+// (or drops to unfiltered on a fresh address), and a refused sort keeps the
+// previous valid sort (or drops to the default order), each with its refusal.
 func queryDevicesTable(snapshot *Snapshot, scope []DeviceView, view ViewParams) (devicesTable, error) {
 	table := devicesTable{query: DeviceQuery{Filter: view.Filter, Sort: view.Sort, Page: view.Page, Size: view.Size}}
 	refusals := make([]string, 0, 2)
 
 	answer, err := queryDevicesIn(snapshot, scope, table.query)
 	if errors.Is(err, ErrFilterRefused) {
-		refusals = append(refusals, devicesRefusalText(err, devicesUnfiltered))
-		table.query.Filter = ""
-		table.unfiltered = true
-		answer, err = queryDevicesIn(snapshot, scope, table.query)
+		var refusal string
+		answer, refusal, err = fallbackDeviceFilter(snapshot, scope, &table, view, err)
+		refusals = append(refusals, refusal)
 	}
 	if errors.Is(err, ErrSortRefused) {
-		refusals = append(refusals, devicesRefusalText(err, devicesUnsorted))
-		table.query.Sort = SortSpec{}
-		answer, err = queryDevicesIn(snapshot, scope, table.query)
+		var refusal string
+		answer, refusal, err = fallbackDeviceSort(snapshot, scope, &table, view, err)
+		refusals = append(refusals, refusal)
 	}
 	if err != nil {
 		return devicesTable{}, err
@@ -204,6 +208,47 @@ func queryDevicesTable(snapshot *Snapshot, scope []DeviceView, view ViewParams) 
 	table.refusal = textbuf.New().Join(refusals, " ").Slice()
 
 	return table, nil
+}
+
+// fallbackDeviceFilter reruns the previous valid filter when available, or
+// drops to the unfiltered table when there is no earlier valid filter.
+func fallbackDeviceFilter(
+	snapshot *Snapshot, scope []DeviceView, table *devicesTable, view ViewParams, filterErr error,
+) (DeviceAnswer, string, error) {
+	table.filterRefused = true
+	if view.PrevFilter != "" && view.PrevFilter != view.Filter {
+		table.query.Filter = view.PrevFilter
+		answer, err := queryDevicesIn(snapshot, scope, table.query)
+		if !errors.Is(err, ErrFilterRefused) {
+			return answer, devicesRefusalText(filterErr, devicesKeptFilter), err
+		}
+	}
+
+	table.query.Filter = ""
+	table.unfiltered = true
+	answer, err := queryDevicesIn(snapshot, scope, table.query)
+
+	return answer, devicesRefusalText(filterErr, devicesUnfiltered), err
+}
+
+// fallbackDeviceSort reruns the previous valid sort when available, or falls
+// back to the default sort order.
+func fallbackDeviceSort(
+	snapshot *Snapshot, scope []DeviceView, table *devicesTable, view ViewParams, sortErr error,
+) (DeviceAnswer, string, error) {
+	table.sortRefused = true
+	if view.PrevSort.Column != "" && view.PrevSort != view.Sort {
+		table.query.Sort = view.PrevSort
+		answer, err := queryDevicesIn(snapshot, scope, table.query)
+		if !errors.Is(err, ErrSortRefused) {
+			return answer, devicesRefusalText(sortErr, devicesKeptSort), err
+		}
+	}
+
+	table.query.Sort = SortSpec{}
+	answer, err := queryDevicesIn(snapshot, scope, table.query)
+
+	return answer, devicesRefusalText(sortErr, devicesUnsorted), err
 }
 
 // devicesRefusalText writes a refusal for the query row: what was refused,
@@ -227,6 +272,12 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 	}
 
 	base := devicesBaseView(request, &table)
+	if table.filterRefused || table.sortRefused {
+		resolved := request.Address
+		resolved.View = base
+		request.resolvedAddress = &resolved
+		request.replaceURL = true
+	}
 
 	return DevicesTabView{Section: TableSectionView{
 		Title: devicesTitle,
@@ -277,9 +328,17 @@ func devicesHidden(view ViewParams, dropped ...string) []HiddenFieldView {
 		query.Del(name)
 	}
 
+	return hiddenFieldsFromQuery(query)
+}
+
+// hiddenFieldsFromQuery converts query parameters to sorted HiddenFieldView pairs.
+func hiddenFieldsFromQuery(query map[string][]string) []HiddenFieldView {
 	fields := make([]HiddenFieldView, 0, len(query))
 	for _, name := range slices.Sorted(maps.Keys(query)) {
-		fields = append(fields, HiddenFieldView{Name: name, Value: query.Get(name)})
+		if len(query[name]) == 0 {
+			continue
+		}
+		fields = append(fields, HiddenFieldView{Name: name, Value: query[name][0]})
 	}
 
 	return fields
@@ -310,6 +369,13 @@ func devicesQueryRow(
 	}
 
 	saved := devicesSavedMenu(ctx, request, base)
+	hiddenQuery := base.Query()
+	hiddenQuery.Del(paramFilter)
+	hiddenQuery.Del(paramPage)
+	hiddenQuery.Del(paramRow)
+	if base.Filter != "" {
+		hiddenQuery.Set(paramPrevFilter, base.Filter)
+	}
 
 	return &QueryRowView{
 		ID:          devicesFilterID,
@@ -318,7 +384,7 @@ func devicesQueryRow(
 		Placeholder: devicesPlaceholder,
 		Matches:     matches,
 		Refusal:     table.refusal,
-		Hidden:      devicesHidden(base, paramFilter, paramPage, paramRow),
+		Hidden:      hiddenFieldsFromQuery(hiddenQuery),
 		Menus: []MenuView{
 			devicesStateMenu(request, base),
 			devicesLabelMenu(request, scope, base),
@@ -452,7 +518,7 @@ func devicesBulk(request *PageRequest, table *devicesTable) *BulkView {
 		Form:    devicesFormID,
 		Action:  devicesActionAddress(request.Address),
 		Filter:  request.Address.View.Filter,
-		Refused: table.unfiltered,
+		Refused: table.filterRefused,
 		Untold:  untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
 		Noun:    devicesSubject,
 		Actions: devicesActionViews(request.Source, devicesPlaceBar),

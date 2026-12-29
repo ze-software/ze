@@ -123,6 +123,12 @@ type PageRequest struct {
 	// names a tree view nobody can resolve without them, or nil. The tree
 	// then says so above its rows.
 	treeViewMissing *Shown
+	// resolvedAddress holds the address the page actually answered with when
+	// a refused filter or sort fell back to the previous valid one.
+	resolvedAddress *Address
+	// replaceURL reports that an htmx answer should replace the browser
+	// address with resolvedAddress instead of pushing the refused one.
+	replaceURL bool
 	// system is the last answer of deviceSystem, nil until it is asked.
 	system *systemAnswer
 }

@@ -39,12 +39,14 @@ const (
 // address of the page the request leaves, which says whether the sidebar
 // changes.
 const (
-	headerHTMXRequest = "HX-Request"
-	headerHTMXType    = "HX-Request-Type"
-	headerHTMXRestore = "HX-History-Restore-Request"
-	headerHTMXCurrent = "HX-Current-URL"
-	htmxTrue          = "true"
-	htmxPartial       = "partial"
+	headerHTMXRequest    = "HX-Request"
+	headerHTMXType       = "HX-Request-Type"
+	headerHTMXRestore    = "HX-History-Restore-Request"
+	headerHTMXCurrent    = "HX-Current-URL"
+	headerHTMXPushURL    = "HX-Push-Url"
+	headerHTMXReplaceURL = "HX-Replace-Url"
+	htmxTrue             = "true"
+	htmxPartial          = "partial"
 )
 
 // assetsFS holds the fleet styles and scripts. The package embeds its own, so
@@ -163,6 +165,43 @@ func keepsSidebar(r *http.Request, target Address) bool {
 		slices.Equal(shown.Group, target.Group) && shown.View.TreeView == target.View.TreeView
 }
 
+// samePage reports whether two addresses name the same object and tab.
+func samePage(a, b Address) bool {
+	return a.Kind == b.Kind && a.Tab == b.Tab && a.Device == b.Device && slices.Equal(a.Group, b.Group)
+}
+
+// carryPreviousView fills PrevFilter and PrevSort on address from HX-Current-URL
+// when they stay on the same page and the query did not carry them explicitly.
+func carryPreviousView(r *http.Request, address *Address) {
+	query := r.URL.Query()
+	if query.Has(paramPrevFilter) && query.Has(paramPrevSort) {
+		return
+	}
+
+	current := r.Header.Get(headerHTMXCurrent)
+	if current == "" {
+		return
+	}
+	left, err := url.Parse(current)
+	if err != nil {
+		return
+	}
+	shown, err := ParseAddress(left)
+	if err != nil {
+		return
+	}
+	if !samePage(shown, *address) {
+		return
+	}
+
+	if !query.Has(paramPrevFilter) && address.View.PrevFilter == "" {
+		address.View.PrevFilter = shown.View.Filter
+	}
+	if !query.Has(paramPrevSort) && address.View.PrevSort == (SortSpec{}) {
+		address.View.PrevSort = shown.View.Sort
+	}
+}
+
 // pageInHandKey is the context key of the page an answer draws, which a
 // side panel control compares its address with (panelLink).
 type pageInHandKey struct{}
@@ -210,6 +249,8 @@ func (handler *fleetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The shell is still drawn, around the estate, so the operator
 		// keeps the tree and the header to leave the dead address by.
 		address = Address{Kind: ObjectEstate, Tab: TabDashboard, View: ParseViewParams(r.URL.Query())}
+	} else {
+		carryPreviousView(r, &address)
 	}
 	ctx = withPageInHand(ctx, address)
 
@@ -237,6 +278,14 @@ func (handler *fleetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A navigation that stays on its object, to another tab, sort, page,
 		// filter or range, cannot change the sidebar, so it is not sent.
 		sidebar := addressErr != nil || !outcome.selects || !keepsSidebar(r, address)
+		if addressErr == nil && outcome.selects {
+			query := r.URL.Query()
+			if request.replaceURL && request.resolvedAddress != nil {
+				w.Header().Set(headerHTMXReplaceURL, request.resolvedAddress.String())
+			} else if query.Has(paramPrevFilter) || query.Has(paramPrevSort) {
+				w.Header().Set(headerHTMXPushURL, address.String())
+			}
+		}
 		renderAnswer(ctx, w, outcome.status, pageUpdate(view, outcome.content, outcome.side, sidebar))
 		return
 	}
@@ -256,9 +305,16 @@ func shellView(ctx context.Context, request *PageRequest, outcome *pageOutcome, 
 	main.Title = outcome.title + titleSeparator + productName
 	// The page in hand is the address the browser asked for, exactly as it
 	// asked: the script used to read it from the location, and an explicit
-	// view that equals the default stays in it.
+	// view that equals the default stays in it. When a refused filter or sort
+	// kept an earlier valid view, or transient previous-view parameters were
+	// posted by a form, the region carries the canonical valid address.
 	main.PagePath = target.EscapedPath()
 	main.PageAddress = target.RequestURI()
+	if request.resolvedAddress != nil {
+		main.PageAddress = request.resolvedAddress.String()
+	} else if outcome.selects && (target.Query().Has(paramPrevFilter) || target.Query().Has(paramPrevSort)) {
+		main.PageAddress = request.Address.String()
+	}
 	// A hub with no event part has no stream to open. With the address the
 	// script would say that the updates stopped and offer a Reconnect that can
 	// never work. A part that fails keeps it: its updates did stop.
