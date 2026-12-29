@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go::TestLocalAuthCHAPMD5Accept",
     "unit-sha": "ef0af947560951b0",
     "claim-sha": "00711c145ae5af76",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authlocal/auth.go::verifyCHAPMD5",
     "producer-sha": "2200b9876ae49fac",
-    "break": "body of verifyCHAPMD5 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"== 1 {\" -\u003e \"== 1 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC1994-4.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go::TestLocalAuthCHAPMD5Reject",
     "unit-sha": "9698d3745de0bec6",
     "claim-sha": "1f041be99803e6a9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authlocal/auth.go::verifyCHAPMD5",
     "producer-sha": "2200b9876ae49fac",
-    "break": "body of verifyCHAPMD5 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"== 1 {\" -\u003e \"\u003e= 0 {\""
   },
   {
     "rid": "RFC1994-4.2-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1994_local_verifier_test.go::TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier",
     "unit-sha": "1c8e7350bdf313e9",
     "claim-sha": "6c8de08f02c65943",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authlocal/auth.go::verifyCHAPMD5",
     "producer-sha": "2200b9876ae49fac",
-    "break": "body of verifyCHAPMD5 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"== 1 {\" -\u003e \"\u003e= 0 {\""
   },
   {
     "rid": "RFC1994-4.2-1",
@@ -60,9 +60,9 @@
     "unit": "internal/component/l2tp/ppp/rfc1994_local_verifier_test.go::TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier",
     "unit-sha": "0352383bd0a076c8",
     "claim-sha": "0e496c6f43b94beb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authlocal/auth.go::verifyCHAPMD5",
     "producer-sha": "2200b9876ae49fac",
-    "break": "body of verifyCHAPMD5 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"== 1 {\" -\u003e \"== 1 \u0026\u0026 false {\""
   }
 ]

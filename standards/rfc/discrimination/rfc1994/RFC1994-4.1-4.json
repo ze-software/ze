@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowChallengeAnswered",
     "unit-sha": "14462df5ff82ec03",
     "claim-sha": "a2ae5ccffe5b0cb4",
-    "route": "revert",
-    "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateIPCP",
-    "producer-sha": "4d8c016bf6e0ff1b",
-    "break": "body of negotiateIPCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::runIPCP",
+    "producer-sha": "d139a2e1c418ff07",
+    "break": "line 1266: \"chap == nil\" -\u003e \"chap == nil || pkt.Code == 1\""
   },
   {
     "rid": "RFC1994-4.1-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowNoResponseWithoutChallenge",
     "unit-sha": "2950bb750b4e29ba",
     "claim-sha": "0e1ed14b5994b589",
-    "route": "revert",
-    "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateIPCP",
-    "producer-sha": "4d8c016bf6e0ff1b",
-    "break": "body of negotiateIPCP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/network_phase.go::handle",
+    "producer-sha": "df4fc43670ab6dc0",
+    "break": "line 47: \"case 1:\" -\u003e \"case 1, 2, 5:\""
   },
   {
     "rid": "RFC1994-4.1-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994NetworkPhaseChallengeAnswered",
     "unit-sha": "7cccfafefde0e712",
     "claim-sha": "84dc31bebe37648b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/network_phase.go::keepaliveLoop",
-    "producer-sha": "39ba694d4ef253f5",
-    "break": "body of keepaliveLoop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "86e9b53fd3f65eb8",
+    "break": "line 312: \"session.current.chap == nil\" -\u003e \"session.current.chap == nil || pkt.Code == 1\""
   },
   {
     "rid": "RFC1994-4.1-4",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994NetworkPhaseNoResponseWithoutChallenge",
     "unit-sha": "7042693c85bcb30d",
     "claim-sha": "ee32617acc2345dd",
-    "route": "revert",
-    "producer": "internal/component/l2tp/pppoeclient/network_phase.go::keepaliveLoop",
-    "producer-sha": "39ba694d4ef253f5",
-    "break": "body of keepaliveLoop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/network_phase.go::handle",
+    "producer-sha": "df4fc43670ab6dc0",
+    "break": "line 47: \"case 1:\" -\u003e \"case 1, 2, 5:\""
   },
   {
     "rid": "RFC1994-4.1-4",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go::TestRFC1994PeerSendsNoResponseWithoutChallenge",
     "unit-sha": "3eb8e2fcaabb7e3a",
     "claim-sha": "4483f43965dc4b8b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
-    "producer-sha": "ca84b03c7748187b",
-    "break": "body of runClientAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 826: \"case 1:\" -\u003e \"case 1, 2, 5:\""
   },
   {
     "rid": "RFC1994-4.1-4",
@@ -60,10 +60,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go::TestRFC1994PeerTransmitsResponseForEveryChallenge",
     "unit-sha": "e8935c50392e8507",
     "claim-sha": "ea3b7d9349f2d986",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
-    "producer-sha": "ca84b03c7748187b",
-    "break": "body of runClientAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 828: \"if resp == nil {\" -\u003e \"if chapID = pkt.Identifier; resp == nil || chapResponseSent {\""
   },
   {
     "rid": "RFC1994-4.1-4",
@@ -71,10 +71,10 @@
     "unit": "internal/component/l2tp/pppoeclient/session_test.go::TestBuildCHAPResponse",
     "unit-sha": "f69ef47c56c3401c",
     "claim-sha": "07031f61b110f0db",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::buildCHAPResponse",
     "producer-sha": "1deaf7b4c66685fa",
-    "break": "body of buildCHAPResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1375: \"resp[0] = 2\" -\u003e \"resp[0] = 1\""
   },
   {
     "rid": "RFC1994-4.1-4",
@@ -82,9 +82,9 @@
     "unit": "internal/component/l2tp/pppoeclient/session_test.go::TestBuildCHAPResponseMalformed",
     "unit-sha": "3fae619c180c6227",
     "claim-sha": "658907668a00bb72",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::buildCHAPResponse",
     "producer-sha": "1deaf7b4c66685fa",
-    "break": "body of buildCHAPResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1366: \"if len(challenge.Data) \u003c 1+valueSize {\" -\u003e \"if valueSize = min(valueSize, len(challenge.Data)-1); valueSize \u003c 0 {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1994_chap_message_test.go::TestCHAPSuccessMessageDoesNotAffectOutcome",
     "unit-sha": "cba52523272a854d",
     "claim-sha": "6348b00b9847689e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
-    "producer-sha": "ca84b03c7748187b",
-    "break": "body of runClientAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 847: \"pkt.Code == 4\" -\u003e \"pkt.Code == 4 || len(pkt.Data) \u003e 0\""
   },
   {
     "rid": "RFC1994-4.2-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go::TestRFC1994FailureMessageDoesNotAffectOutcome",
     "unit-sha": "18bff35e000662aa",
     "claim-sha": "28ef8b69956a11ca",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
-    "producer-sha": "ca84b03c7748187b",
-    "break": "body of runClientAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 847: \"pkt.Code == 4\" -\u003e \"pkt.Code == 4 \u0026\u0026 len(pkt.Data) == 0\""
   }
 ]

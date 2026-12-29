@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/auth_dispatch_test.go::TestAuthProtoRejectClearsMethod",
     "unit-sha": "de39021fea56a3e3",
     "claim-sha": "88882d0731d37966",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/auth.go::adjustAuthOnNakOrReject",
-    "producer-sha": "bfb28527395f91e9",
-    "break": "body of adjustAuthOnNakOrReject replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "01fb103fff6c91f9",
+    "break": "line 36: \"= AuthMethodNone\" -\u003e \"= AuthMethodCHAPMD5\""
   },
   {
     "rid": "RFC1994-1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/ppp/auth_dispatch_test.go::TestLocalCONFREQAdvertisesAuthMethod",
     "unit-sha": "7b7e1ea7f394949e",
     "claim-sha": "885d83fba3bf4855",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/auth.go::authMethodToLCPOptions",
     "producer-sha": "f013ef79e83f64eb",
-    "break": "body of authMethodToLCPOptions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 366: \"return authProtoCHAP, []byte{chapAlgorithmMD5}\" -\u003e \"return 0, nil\""
   }
 ]
