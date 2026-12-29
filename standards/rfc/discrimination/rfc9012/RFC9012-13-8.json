@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
     "unit-sha": "8f98639bfee45463",
     "claim-sha": "0c7bd7c7d8378e39",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_build.go::buildModifiedPayload",
-    "producer-sha": "eed15e82d68e132d",
-    "break": "body of buildModifiedPayload replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_build.go::run",
+    "producer-sha": "7afa04c0553db852",
+    "break": "line 792: \"e.keep(attrOff, attrLen)\" -\u003e \"if baseCode != uint8(attribute.AttrTunnelEncap) { e.keep(attrOff, attrLen) }\""
   },
   {
     "rid": "RFC9012-13-8",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
     "unit-sha": "8f98639bfee45463",
     "claim-sha": "ce3d1e53463812ef",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if !policy \u0026\u0026 data[off] == 9 \u0026\u0026 endpoints \u003e 0 \u0026\u0026 off \u003e 15 { return 0, false }; if data[off] == 6 \u0026\u0026 !policy {\""
   },
   {
     "rid": "RFC9012-13-8",
@@ -27,9 +27,9 @@
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012DuplicateSingleInstanceSubTLVs",
     "unit-sha": "15f31c607d87d882",
     "claim-sha": "887558c803dcc7f6",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/tunnel_encap.go::Preference",
-    "producer-sha": "9c4ab4344f4c22ff",
-    "break": "body of Preference replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::SubTLVs",
+    "producer-sha": "497ffac1c44aabcf",
+    "break": "line 134: \"result = append(result, SubTLV{Type: stype, Value: data[hdrLen : hdrLen+length]})\" -\u003e \"if stype != SubTLVPreference || len(result) == 0 { result = append(result, SubTLV{Type: stype, Value: data[hdrLen : hdrLen+length]}) }\""
   }
 ]

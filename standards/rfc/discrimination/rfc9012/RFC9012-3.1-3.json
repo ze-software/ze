@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
     "unit-sha": "8f98639bfee45463",
     "claim-sha": "c4412ab5cd463a99",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_build.go::buildModifiedPayload",
-    "producer-sha": "eed15e82d68e132d",
-    "break": "body of buildModifiedPayload replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_build.go::run",
+    "producer-sha": "7afa04c0553db852",
+    "break": "line 792: \"e.keep(attrOff, attrLen)\" -\u003e \"if baseCode != uint8(attribute.AttrTunnelEncap) { e.keep(attrOff, attrLen) }\""
   },
   {
     "rid": "RFC9012-3.1-3",
@@ -16,21 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
     "unit-sha": "8f98639bfee45463",
     "claim-sha": "8b186210c025b724",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC9012-3.1-3",
-    "polarity": "positive",
-    "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012ReservedOctetsPropagateUnchanged",
-    "unit-sha": "3fd6b34fbee9a400",
-    "claim-sha": "65b6404efb2a6c39",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/tunnel_encap.go::WriteTo",
-    "producer-sha": "0ae017dcddbdf116",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if data[off] == 6 \u0026\u0026 !policy \u0026\u0026 (data[off+headerLen] != 0) { clear(data[off+headerLen : off+headerLen+4]) }; if data[off] == 6 \u0026\u0026 !policy {\""
   },
   {
     "rid": "RFC9012-3.1-3",
@@ -38,9 +27,20 @@
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012ReservedOctetsPropagateUnchanged",
     "unit-sha": "3fd6b34fbee9a400",
     "claim-sha": "58458a8ac6c8e513",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::WriteTo",
     "producer-sha": "0ae017dcddbdf116",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 82: \"copy(buf[pos+tunnelTLVHeaderLen:], te.TLVs[i].Value)\" -\u003e \"_ = buf[pos+tunnelTLVHeaderLen]\""
+  },
+  {
+    "rid": "RFC9012-3.1-3",
+    "polarity": "positive",
+    "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012ReservedOctetsPropagateUnchanged",
+    "unit-sha": "3fd6b34fbee9a400",
+    "claim-sha": "65b6404efb2a6c39",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::ParseTunnelEncap",
+    "producer-sha": "83a97e8d9f578b91",
+    "break": "line 52: \"copy(value, data[tunnelTLVHeaderLen:tunnelTLVHeaderLen+length])\" -\u003e \"copy(value, data[tunnelTLVHeaderLen:tunnelTLVHeaderLen+length]); if len(value) \u003e= 6 \u0026\u0026 value[0] == 6 { clear(value[2:6]) }\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
     "unit-sha": "8f98639bfee45463",
     "claim-sha": "5abfdbd6e85d3a92",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_build.go::buildModifiedPayload",
-    "producer-sha": "eed15e82d68e132d",
-    "break": "body of buildModifiedPayload replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_build.go::run",
+    "producer-sha": "7afa04c0553db852",
+    "break": "line 792: \"e.keep(attrOff, attrLen)\" -\u003e \"if baseCode != uint8(attribute.AttrTunnelEncap) { e.keep(attrOff, attrLen) }\""
   },
   {
     "rid": "RFC9012-3.5-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
     "unit-sha": "8f98639bfee45463",
     "claim-sha": "2683604b6a59ab3d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if !policy \u0026\u0026 data[off] == 9 { keep = false }; if data[off] == 6 \u0026\u0026 !policy {\""
   }
 ]

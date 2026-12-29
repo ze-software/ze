@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9012TunnelFramingReceiveVerdicts",
     "unit-sha": "d717a9e5c9a0cf2e",
     "claim-sha": "a5f4ee4155d50fda",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
     "producer-sha": "78c99487a1b959d5",
-    "break": "body of tunnelTLVLayout replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 186: \"if end \u003e size {\" -\u003e \"if end \u003e= size {\""
   },
   {
     "rid": "RFC9012-13-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9012TunnelFramingReceiveVerdicts",
     "unit-sha": "d717a9e5c9a0cf2e",
     "claim-sha": "8bce94920ae8ba79",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
     "producer-sha": "78c99487a1b959d5",
-    "break": "body of tunnelTLVLayout replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 186: \"if end \u003e size {\" -\u003e \"if end \u003e size+100 {\""
   }
 ]

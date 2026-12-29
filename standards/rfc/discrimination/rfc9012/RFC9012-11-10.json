@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go::TestRFC9012ConfiguredEncapsulationECEgress",
     "unit-sha": "5e928446adcb7e87",
     "claim-sha": "69489e9a918e7d3f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/filter_community/handler.go::genericCommunityHandler",
-    "producer-sha": "81bd3a3b065557df",
-    "break": "body of genericCommunityHandler replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "153904ac088a3880",
+    "break": "line 302: \"if set.has(v) {\" -\u003e \"if false \u0026\u0026 set.has(v) {\""
   },
   {
     "rid": "RFC9012-11-10",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc9012_encapsulation_filter_test.go::TestRFC9012ConfiguredEncapsulationECEgress",
     "unit-sha": "5e928446adcb7e87",
     "claim-sha": "557de4f05b4130bc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/filter_community/handler.go::genericCommunityHandler",
-    "producer-sha": "81bd3a3b065557df",
-    "break": "body of genericCommunityHandler replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "153904ac088a3880",
+    "break": "line 302: \"if set.has(v) {\" -\u003e \"if true || set.has(v) {\""
   }
 ]

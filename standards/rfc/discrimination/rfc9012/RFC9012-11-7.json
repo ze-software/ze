@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_session_filter_test.go::TestRFC9012TunnelFilterDoesNotAffectOtherSession",
     "unit-sha": "1b9ae822ae25621b",
     "claim-sha": "23dd79eda7163948",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4",
-    "producer-sha": "6b3dc11ea44379b1",
-    "break": "body of Reactor.runEgressPolicyChainASN4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_ordered.go::runEgressPolicyChainASN4ForPeer",
+    "producer-sha": "b2646883db6ccd84",
+    "break": "line 394: \"accept:                true,\" -\u003e \"accept:                false,\""
   },
   {
     "rid": "RFC9012-11-7",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc9012_session_filter_test.go::TestRFC9012TunnelFilterSelectedSession",
     "unit-sha": "6a67a6d26ede7d25",
     "claim-sha": "4583c65c74ce116d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4",
-    "producer-sha": "6b3dc11ea44379b1",
-    "break": "body of Reactor.runEgressPolicyChainASN4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_ordered.go::runEgressPolicyChainASN4ForPeer",
+    "producer-sha": "b2646883db6ccd84",
+    "break": "line 380: \"if res.modifiedPayload != nil {\" -\u003e \"if false \u0026\u0026 res.modifiedPayload != nil {\""
   }
 ]

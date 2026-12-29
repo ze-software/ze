@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_filter_raw_override_test.go::TestRFC9012FilterRawOverrideRemovesInvalidTLVs",
     "unit-sha": "547ce04ef5064cae",
     "claim-sha": "4eefea9728b21fe9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/filter_chain.go::filterRawTunnelEncap",
     "producer-sha": "ba8a34c080165889",
-    "break": "body of filterRawTunnelEncap replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 219: \"out, _ := applyTunnelEncap(wireu.NewWireUpdate(raw, 0), attrs, hasNLRI, \u0026result)\" -\u003e \"out, _ := wireu.NewWireUpdate(raw, 0), attrs; _ = hasNLRI\""
   },
   {
     "rid": "RFC9012-13-14",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_receive_storage_test.go::TestRFC9012EndpointAddressRegistryStorage",
     "unit-sha": "76bc12a12e8dafbc",
     "claim-sha": "2b60e3a4cdbaf9d9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelEndpointValid",
     "producer-sha": "2ae6f013fcfa65ce",
-    "break": "body of tunnelEndpointValid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 247: \"if record.Match != ipregistry.MatchListed {\" -\u003e \"if record.Match == ipregistry.MatchListed { return true }; if record.Match != ipregistry.MatchListed {\""
   },
   {
     "rid": "RFC9012-13-14",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_receive_storage_test.go::TestRFC9012EndpointAddressRegistryStorage",
     "unit-sha": "76bc12a12e8dafbc",
     "claim-sha": "0db5b2763c8259f5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelEndpointValid",
     "producer-sha": "2ae6f013fcfa65ce",
-    "break": "body of tunnelEndpointValid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 254: \"return record.Forwardable != ipregistry.ValueFalse\" -\u003e \"return false\""
   },
   {
     "rid": "RFC9012-13-14",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012EndpointAddressRegistryPropagation",
     "unit-sha": "3c9df791a284099a",
     "claim-sha": "5259d81d19dc60fe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelEndpointValid",
     "producer-sha": "2ae6f013fcfa65ce",
-    "break": "body of tunnelEndpointValid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 247: \"if record.Match != ipregistry.MatchListed {\" -\u003e \"if record.Match == ipregistry.MatchListed { return true }; if record.Match != ipregistry.MatchListed {\""
   },
   {
     "rid": "RFC9012-13-14",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012EndpointAddressRegistryPropagation",
     "unit-sha": "3c9df791a284099a",
     "claim-sha": "34da272a31a91840",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelEndpointValid",
     "producer-sha": "2ae6f013fcfa65ce",
-    "break": "body of tunnelEndpointValid replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 254: \"return record.Forwardable != ipregistry.ValueFalse\" -\u003e \"return false\""
   },
   {
     "rid": "RFC9012-13-14",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9012EndpointInvalidTLVsRemovedOnUnicast",
     "unit-sha": "1fbfeca5576253b3",
     "claim-sha": "4d00f6d0b49b413c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
     "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 116: \"if kept == len(value) {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC9012-13-14",
@@ -71,9 +71,9 @@
     "unit": "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9012EndpointInvalidTLVsRemovedOnUnicast",
     "unit-sha": "1fbfeca5576253b3",
     "claim-sha": "4cec6cd317f61cc6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
     "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 146: \"if keep {\" -\u003e \"if !keep {\""
   }
 ]

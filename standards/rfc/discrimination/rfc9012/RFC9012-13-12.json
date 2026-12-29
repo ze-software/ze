@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC9012-13-12",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
-    "unit-sha": "8f98639bfee45463",
-    "claim-sha": "8cd3aea54c8ae0fe",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC9012-13-12",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
     "unit-sha": "8f98639bfee45463",
     "claim-sha": "8f195fcec8cc442a",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::applyTunnelEncap",
-    "producer-sha": "c1496a1bdb3c536f",
-    "break": "body of applyTunnelEncap replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if !policy \u0026\u0026 data[off] == 8 \u0026\u0026 length != 2 { return 0, false }; if data[off] == 6 \u0026\u0026 !policy {\""
+  },
+  {
+    "rid": "RFC9012-13-12",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong",
+    "unit-sha": "8f98639bfee45463",
+    "claim-sha": "8cd3aea54c8ae0fe",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout",
+    "producer-sha": "78c99487a1b959d5",
+    "break": "line 192: \"if data[off] == 6 \u0026\u0026 !policy {\" -\u003e \"if !policy \u0026\u0026 data[off] == 8 \u0026\u0026 length != 2 { return 0, false }; if data[off] == 6 \u0026\u0026 !policy {\""
   }
 ]
