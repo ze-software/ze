@@ -196,6 +196,7 @@ type dockerLabVM struct {
 	sshPort       int
 	shares        []dockerLabShare
 	emulatedIOMMU bool
+	hostMTU       uint16
 	// kernel and cmdline are supplied only by the checked command branch.
 	kernel  string
 	cmdline string
@@ -216,8 +217,11 @@ func (vm dockerLabVM) argv() []string {
 	argv := []string{runQEMUBinary(vm.goarch)}
 	switch {
 	case vm.goarch == ArchARM64:
-		argv = append(argv, "-machine", b.Str("virt,highmem=on,accel=").Str(vm.accelerator).String(),
-			"-cpu", "max", "-bios", vm.firmware)
+		b.Str("virt,highmem=on,accel=").Str(vm.accelerator)
+		if vm.emulatedIOMMU {
+			b.Str(",iommu=smmuv3")
+		}
+		argv = append(argv, "-machine", b.String(), "-cpu", "max", "-bios", vm.firmware)
 	case vm.emulatedIOMMU:
 		argv = append(argv, "-machine", b.Str("q35,kernel-irqchip=split,accel=").Str(vm.accelerator).String(), "-cpu", "max")
 	default:
@@ -241,15 +245,17 @@ func (vm dockerLabVM) argv() []string {
 		"-netdev", forward, "-device", "virtio-net-pci,netdev=net0",
 		"-display", "none", "-monitor", "none",
 	)
-	if vm.emulatedIOMMU && vm.goarch != ArchARM64 {
+	if vm.emulatedIOMMU {
+		if vm.goarch != ArchARM64 {
+			argv = append(argv, "-device", "intel-iommu,intremap=on,device-iotlb=on")
+		}
 		argv = append(argv,
-			"-device", "intel-iommu,intremap=on,device-iotlb=on",
 			"-device", "pcie-root-port,id=rp1,chassis=1,slot=1",
 			"-device", "pcie-root-port,id=rp2,chassis=2,slot=2",
 			"-netdev", "hubport,id=hp0,hubid=1",
-			"-device", "virtio-net-pci,netdev=hp0,mac=52:54:00:12:34:01,bus=rp1,iommu_platform=on,disable-legacy=on",
+			"-device", virtioIOMMUNetDevice("hp0", vppUnitPeerMAC, "rp1", vm.hostMTU),
 			"-netdev", "hubport,id=hp1,hubid=1",
-			"-device", "virtio-net-pci,netdev=hp1,mac=52:54:00:12:34:02,bus=rp2,iommu_platform=on,disable-legacy=on",
+			"-device", virtioIOMMUNetDevice("hp1", vppUnitDPDKMAC, "rp2", vm.hostMTU),
 		)
 	}
 	if vm.serialConsole {
@@ -268,6 +274,18 @@ func (vm dockerLabVM) argv() []string {
 		argv = append(argv, "-virtfs", export)
 	}
 	return argv
+}
+
+func virtioIOMMUNetDevice(netdev, mac, bus string, hostMTU uint16) string {
+	var b textbuf.Buffer
+	b.Str("virtio-net-pci,netdev=").Str(netdev).
+		Str(",mac=").Str(mac).
+		Str(",bus=").Str(bus).
+		Str(",iommu_platform=on,disable-legacy=on")
+	if hostMTU > 0 {
+		b.Str(",host_mtu=").Uint(uint64(hostMTU))
+	}
+	return b.String()
 }
 
 // dockerLabRequest is one docker-lab run: the image, the linux ze the kernel

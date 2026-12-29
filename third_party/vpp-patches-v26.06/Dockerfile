@@ -67,6 +67,11 @@ RUN case "${VPP_PROOF_VARIANT}" in \
         && test -s src/plugins/pppoe/pppoe_frame.h \
         && grep -Fx '  (void) out; // MUTATION-APPLIED: proof-only missing-frame-metadata variant.' src/plugins/pppoe/pppoe_frame.h \
         && cmake --build build --parallel "$(vpp-build-jobs)" ;; \
+      without-0108) \
+        patch -R --batch --forward --fuzz=0 -p1 < /patches/0108-linux-cp-keep-entries-after-failed-resync.patch \
+        && test -s src/plugins/linux-cp/lcp_nl.c \
+        && ! grep -Fq 'Synchronization with the kernel failed' src/plugins/linux-cp/lcp_nl.c \
+        && cmake --build build --parallel "$(vpp-build-jobs)" ;; \
       *) printf 'Unsupported VPP proof variant: %s\n' "${VPP_PROOF_VARIANT}" >&2; exit 2 ;; \
     esac
 

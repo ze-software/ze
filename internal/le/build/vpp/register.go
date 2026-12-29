@@ -42,7 +42,16 @@ var actions = leaction.New(area, leaction.Action{
 	Verb: "deployment", Does: "build", Heavy: true, Writes: true,
 	Summary: "build the patched VPP image the deployment run boots",
 	Why:     "Build VPP v26.06 from source with the patches in third_party/vpp-patches-v26.06. The image has no dpdk plugin. `./le test deployment vpp` boots this image from the image cache and never builds it.",
-	Answer:  answerDeployment,
+	Parameters: []leaction.Parameter{{
+		Keyword: variantKeyword, Kind: leaction.KindEnum,
+		Value: "name", Values: []string{baselineVariantName, DeploymentWithout0108Variant},
+		ValueHelp: map[string]string{
+			baselineVariantName:          "build the normal patched deployment image",
+			DeploymentWithout0108Variant: "reverse patch 0108 to show the failed linux-nl resync",
+		},
+		Help: "select a proof image (default: baseline)", Requirement: leaction.Optional,
+	}},
+	AnswerArgs: answerDeployment,
 }, leaction.Action{
 	Verb: "update", Heavy: true, Writes: true,
 	Summary: "generate the patched VPP PPPoE Go bindings",
@@ -71,6 +80,15 @@ var actions = leaction.New(area, leaction.Action{
 			},
 			Help: "target hardware platform variant (default: default)", Requirement: leaction.Optional,
 		},
+		{
+			Keyword: variantKeyword, Kind: leaction.KindEnum,
+			Value: "name", Values: []string{baselineVariantName, BundleWithout0107Variant},
+			ValueHelp: map[string]string{
+				baselineVariantName:      "build the normal self-contained VPP bundle",
+				BundleWithout0107Variant: "reverse patch 0107 for the DPDK max_mtu counterfactual",
+			},
+			Help: "select a proof bundle (default: baseline)", Requirement: leaction.Optional,
+		},
 	},
 	AnswerArgs: answerBundle,
 })
@@ -87,6 +105,9 @@ func init() {
 	})
 	interoplab.RegisterImage(interoplab.RegisteredImage{
 		Name: DeploymentImageName, Owner: imageOwner, Build: deploymentImageRecipe,
+	})
+	interoplab.RegisterImage(interoplab.RegisteredImage{
+		Name: DeploymentWithout0108ImageName, Owner: imageOwner, Build: deploymentWithout0108ImageRecipe,
 	})
 	leroot.Register(area, leroot.GroupWorkflow, Answer, registry.Meta{
 		ShortHelp:   "build the patched VPP lab images",

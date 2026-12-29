@@ -75,9 +75,20 @@ RUN crc_output="$(build/bin/test_crc32c_scalar 2>&1)" \
     && printf '%s\n' "$crc_output" \
     && test "$crc_output" = 'VPP CRC32C scalar helpers: 29 cases passed'
 
+ARG VPP_PROOF_VARIANT=baseline
+RUN case "${VPP_PROOF_VARIANT}" in \
+      baseline) ;; \
+      without-0107) \
+        patch -R --batch --forward --fuzz=0 -p1 < /patches/0107-dpdk-limit-mtu-to-driver-maximum.patch \
+        && test -s src/plugins/dpdk/device/common.c \
+        && ! grep -Fq 'MTU limited to' src/plugins/dpdk/device/common.c \
+        && cmake --build build --parallel "$(vpp-build-jobs)" ;; \
+      *) printf 'Unsupported VPP proof variant: %s\n' "${VPP_PROOF_VARIANT}" >&2; exit 2 ;; \
+    esac
+
 RUN DESTDIR=/stage cmake --install build
 
-RUN mkdir -p /out && VPP_COMMIT="${VPP_COMMIT}" VPP_PLATFORM="${VPP_PLATFORM}" VPP_PATCH_DIGEST="${VPP_PATCH_DIGEST}" python3 - <<'PY'
+RUN mkdir -p /out && VPP_COMMIT="${VPP_COMMIT}" VPP_PLATFORM="${VPP_PLATFORM}" VPP_PATCH_DIGEST="${VPP_PATCH_DIGEST}" VPP_PROOF_VARIANT="${VPP_PROOF_VARIANT}" python3 - <<'PY'
 import hashlib, json, os, pathlib, re, shutil, subprocess
 
 stage = pathlib.Path("/stage")
@@ -86,6 +97,14 @@ out_dir = pathlib.Path("/out")
 sources_dir = out_dir / "sources"
 for d in [bundle / "bin", bundle / "lib", bundle / "lib" / "vpp_plugins", bundle / "licences", sources_dir]:
     d.mkdir(parents=True, exist_ok=True)
+
+proof_variant = os.environ.get("VPP_PROOF_VARIANT", "baseline").strip() or "baseline"
+if proof_variant == "without-0107":
+    pv_path = bundle / "licences" / "proof-variant"
+    pv_path.write_text("without-0107\n", encoding="utf-8")
+    os.chmod(pv_path, 0o644)
+elif proof_variant != "baseline":
+    raise SystemExit(f"unsupported VPP proof variant: {proof_variant}")
 
 vpp_bin = bundle / "bin" / "vpp"
 shutil.copy2(stage / "usr" / "bin" / "vpp", vpp_bin)

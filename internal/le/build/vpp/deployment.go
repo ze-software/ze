@@ -24,6 +24,14 @@ import (
 // the VPP version, source digest and patch list.
 const DeploymentImageName = "ze-vpp-deployment"
 
+// DeploymentWithout0108Variant selects the counterfactual deployment image with
+// patch 0108 reversed for live netlink-resync proofs.
+const DeploymentWithout0108Variant = "without-0108"
+
+// DeploymentWithout0108ImageName identifies the counterfactual deployment
+// image with patch 0108 reversed.
+const DeploymentWithout0108ImageName = "ze-vpp-deployment:without-0108"
+
 // DeploymentBuildCommand is the one command that builds DeploymentImageName.
 // The deployment run never builds it: a cold cache refuses naming this.
 const DeploymentBuildCommand = "./le build vpp deployment"
@@ -31,8 +39,41 @@ const DeploymentBuildCommand = "./le build vpp deployment"
 // DeploymentReport names the immutable image and its recipe. Building it
 // proves no VPP behavior: the deployment run must boot it.
 type DeploymentReport struct {
-	Image  interoplab.ImageResult `json:"image"`
-	Recipe string                 `json:"recipe"`
+	Image        interoplab.ImageResult `json:"image"`
+	Recipe       string                 `json:"recipe"`
+	ProofVariant string                 `json:"proof-variant,omitempty"`
+}
+
+type deploymentVariant uint8
+
+const (
+	deploymentUnspecified deploymentVariant = iota
+	deploymentBaseline
+	deploymentWithout0108
+)
+
+func parseDeploymentVariant(value string) (deploymentVariant, error) {
+	switch value {
+	case "", baselineVariantName:
+		return deploymentBaseline, nil
+	case DeploymentWithout0108Variant:
+		return deploymentWithout0108, nil
+	}
+	return deploymentUnspecified, opererr.New("unknown VPP deployment variant "+value,
+		"The deployment builder supports only baseline or without-0108.",
+		DeploymentBuildCommand+" "+variantKeyword+" "+baselineVariantName)
+}
+
+func deploymentImageForVariant(variant deploymentVariant) (proofDescriptor, error) {
+	switch variant {
+	case deploymentUnspecified:
+		return proofDescriptor{}, errors.New("no VPP deployment variant was selected")
+	case deploymentBaseline:
+		return proofDescriptor{name: baselineVariantName, image: DeploymentImageName}, nil
+	case deploymentWithout0108:
+		return proofDescriptor{name: DeploymentWithout0108Variant, image: DeploymentWithout0108ImageName}, nil
+	}
+	return proofDescriptor{}, errors.New("unrecognized VPP deployment variant")
 }
 
 // deploymentImageRecipe builds the whole of VPP from source, every plugin the
@@ -53,45 +94,68 @@ func deploymentImageRecipe(context interoplab.ImageContext) interoplab.ImageBuil
 	}
 }
 
+func deploymentWithout0108ImageRecipe(context interoplab.ImageContext) interoplab.ImageBuild {
+	build := deploymentImageRecipe(context)
+	build.Name = DeploymentWithout0108ImageName
+	build.Tag = DeploymentWithout0108ImageName
+	build.BuildArgs = []string{proofBuildArgument + "=" + DeploymentWithout0108Variant}
+	return build
+}
+
+// BuildDeploymentVariant builds and caches either the baseline deployment
+// image ("", "baseline") or the counterfactual "without-0108" image.
+func BuildDeploymentVariant(ctx context.Context, root, variant string) (DeploymentReport, error) {
+	parsed, err := parseDeploymentVariant(variant)
+	if err != nil {
+		return DeploymentReport{}, err
+	}
+	return buildDeploymentImageForVariant(ctx, root, parsed, newImageBuilder())
+}
+
 // buildDeploymentImage builds the registered deployment image, or loads it
 // from the image cache, then releases the build's run-owned tag and keeps
 // DeploymentImageName, the tag the deployment run boots.
 func buildDeploymentImage(ctx context.Context, root string, builder imageBuilder) (DeploymentReport, error) {
-	builds, _, err := interoplab.ResolveImages(interoplab.ImageContext{Root: root}, []string{DeploymentImageName})
-	if err != nil {
-		return DeploymentReport{}, err
-	}
-	if len(builds) != 1 {
-		return DeploymentReport{}, errors.New("the VPP deployment image registration did not resolve exactly one build")
-	}
-	build := builds[0]
-	build.Progress = os.Stderr
-	image, err := builder.Build(ctx, build)
-	if err != nil {
-		return DeploymentReport{}, err
-	}
-	report := DeploymentReport{Image: image, Recipe: build.Dockerfile}
-	if err := builder.ReleaseImage(context.WithoutCancel(ctx), image); err != nil {
-		return report, err
-	}
-	return report, nil
+	return buildDeploymentImageForVariant(ctx, root, deploymentBaseline, builder)
 }
 
-func answerDeployment() (any, int) {
+func buildDeploymentImageForVariant(ctx context.Context, root string, variant deploymentVariant, builder imageBuilder) (DeploymentReport, error) {
+	proof, err := deploymentImageForVariant(variant)
+	if err != nil {
+		return DeploymentReport{}, err
+	}
+	resolved, err := resolveAndBuildImage(ctx, root, proof.image, "deployment image", builder)
+	if err != nil {
+		return DeploymentReport{Image: resolved.Image, Recipe: resolved.Recipe, ProofVariant: proof.name}, err
+	}
+	return DeploymentReport{Image: resolved.Image, Recipe: resolved.Recipe, ProofVariant: proof.name}, nil
+}
+
+func answerDeployment(args leaction.Arguments) (any, int) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	variantName := args.One(variantKeyword)
+	variant, err := parseDeploymentVariant(variantName)
+	if err != nil {
+		leaction.ReportError(err)
+		return nil, 2
+	}
+	retryCommand := DeploymentBuildCommand
+	if args.Has(variantKeyword) {
+		retryCommand += " " + variantKeyword + " " + variantName
+	}
 	root, err := lepath.Root()
 	if err != nil {
 		leaction.ReportError(opererr.Wrap(err, "the VPP deployment image build cannot find the Ze checkout",
 			"The source pin and the patch cannot be located. Change to the checkout containing go.mod and run the build there.",
-			DeploymentBuildCommand))
+			retryCommand))
 		return nil, 1
 	}
-	report, err := buildDeploymentImage(ctx, root, newImageBuilder())
+	report, err := buildDeploymentImageForVariant(ctx, root, variant, newImageBuilder())
 	if err != nil {
 		leaction.ReportError(opererr.Wrap(err, "the patched VPP deployment image could not be prepared",
 			"`./le test deployment vpp` boots this image and never builds it. Check the Docker build output and repair the reported source, patch or Docker failure before retrying.",
-			DeploymentBuildCommand))
+			retryCommand))
 		return nil, 1
 	}
 	return report, 0

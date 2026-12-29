@@ -252,6 +252,7 @@ var censusSelfAdmitting = []string{
 	// It claims the push-check label, and its stages run inside that slot.
 	"push check",
 	"test qemu run",
+	"test qemu vpp-deferred",
 	"test attribution report",
 	"test stress-repro run",
 }

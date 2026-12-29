@@ -67,6 +67,14 @@ func TestVPPProofVariantRefusesUnknownName(t *testing.T) {
 	}
 }
 
+func TestVPPProofVariantStillRejectsDeploymentAndBundleVariants(t *testing.T) {
+	for _, value := range []string{DeploymentWithout0108Variant, BundleWithout0107Variant} {
+		if _, err := parseProofVariant(value); err == nil {
+			t.Fatalf("lab proof variant parser accepted %q, want refusal", value)
+		}
+	}
+}
+
 func TestVPPProofVariantOmissionSelectsBaseline(t *testing.T) {
 	for _, value := range []string{"", baselineVariantName} {
 		variant, err := parseProofVariant(value)

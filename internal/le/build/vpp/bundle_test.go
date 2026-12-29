@@ -180,8 +180,11 @@ func TestBundleActionWritesCacheEntry(t *testing.T) {
 	hostArch := kernelbuilder.HostArch()
 	calls := 0
 	runner := fakeBundleBuilder{
-		fn: func(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey) error {
+		fn: func(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey, proofVariant string) error {
 			calls++
+			if proofVariant != baselineVariantName {
+				t.Fatalf("baseline proofVariant = %q, want %q", proofVariant, baselineVariantName)
+			}
 			if _, err := os.Stat(filepath.Join(contextDir, "Dockerfile.bundle")); err != nil {
 				t.Fatalf("staged context missing Dockerfile.bundle: %v", err)
 			}
@@ -284,7 +287,7 @@ func TestBundleArchiveHoldsOnlyWhatThePackerKeeps(t *testing.T) {
 			cacheHome := t.TempDir()
 			t.Setenv("XDG_CACHE_HOME", cacheHome)
 			runner := fakeBundleBuilder{
-				fn: func(_ context.Context, _ string, stagingDir string, key appliance.VPPBundleKey) error {
+				fn: func(_ context.Context, _ string, stagingDir string, key appliance.VPPBundleKey, _ string) error {
 					writeFakeBundleOutput(t, stagingDir, key, tc.extra)
 					return nil
 				},
@@ -298,11 +301,11 @@ func TestBundleArchiveHoldsOnlyWhatThePackerKeeps(t *testing.T) {
 }
 
 type fakeBundleBuilder struct {
-	fn func(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey) error
+	fn func(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey, proofVariant string) error
 }
 
-func (f fakeBundleBuilder) BuildBundle(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey) error {
-	return f.fn(ctx, contextDir, stagingDir, key)
+func (f fakeBundleBuilder) BuildBundle(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey, proofVariant string) error {
+	return f.fn(ctx, contextDir, stagingDir, key, proofVariant)
 }
 
 func writeFakeBundleOutput(t *testing.T, stagingDir string, key appliance.VPPBundleKey, extra func(*tar.Writer)) {
@@ -385,6 +388,95 @@ func writeFakeBundleOutput(t *testing.T, stagingDir string, key appliance.VPPBun
 	}
 }
 
+func writeFakeBundleOutputVariant(t *testing.T, stagingDir string, key appliance.VPPBundleKey, proofVariant string, extra func(*tar.Writer)) {
+	t.Helper()
+	if proofVariant != BundleWithout0107Variant {
+		writeFakeBundleOutput(t, stagingDir, key, extra)
+		return
+	}
+	payload := []byte("fake-vpp-elf")
+	sum := sha256.Sum256(payload)
+	hexSum := hex.EncodeToString(sum[:])
+	markerBody := []byte("without-0107\n")
+	markerSum := sha256.Sum256(markerBody)
+
+	files := []programbundle.ManifestFile{
+		{Path: "bin/vpp", Type: programbundle.EntryTypeFile, Mode: 0o755, Size: int64(len(payload)), SHA256: hexSum},
+		{Path: "lib/ld-linux.so.2", Type: programbundle.EntryTypeFile, Mode: 0o755, Size: int64(len(payload)), SHA256: hexSum},
+		{Path: "lib/vpp_plugins/pppoe_plugin.so", Type: programbundle.EntryTypeSymlink, Mode: 0o777, Target: "../libvpp.so"},
+		{Path: "lib/libvpp.so", Type: programbundle.EntryTypeFile, Mode: 0o644, Size: int64(len(payload)), SHA256: hexSum},
+		{Path: bundleProofVariantFile, Type: programbundle.EntryTypeFile, Mode: 0o644, Size: int64(len(markerBody)), SHA256: hex.EncodeToString(markerSum[:])},
+	}
+	manifest := &programbundle.Manifest{
+		SchemaVersion: programbundle.ManifestSchemaVersion,
+		Name:          "vpp",
+		Version:       "26.06",
+		SourceCommit:  key.Commit,
+		PatchDigest:   key.PatchDigest,
+		Arch:          key.Arch,
+		Platform:      key.Platform,
+		Entry:         "bin/vpp",
+		Loader:        "lib/ld-linux.so.2",
+		LibDir:        "lib",
+		PluginDir:     "lib/vpp_plugins",
+		Files:         files,
+	}
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, item := range []struct {
+		name     string
+		typeflag byte
+		mode     int64
+		body     []byte
+		linkname string
+	}{
+		{name: "bin/vpp", typeflag: tar.TypeReg, mode: 0o755, body: payload},
+		{name: "lib/ld-linux.so.2", typeflag: tar.TypeReg, mode: 0o755, body: payload},
+		{name: "lib/vpp_plugins/pppoe_plugin.so", typeflag: tar.TypeSymlink, mode: 0o777, linkname: "../libvpp.so"},
+		{name: "lib/libvpp.so", typeflag: tar.TypeReg, mode: 0o644, body: payload},
+		{name: bundleProofVariantFile, typeflag: tar.TypeReg, mode: 0o644, body: markerBody},
+		{name: appliance.VPPBundleManifestName, typeflag: tar.TypeReg, mode: 0o644, body: manifestBytes},
+	} {
+		hdr := &tar.Header{
+			Name: item.name, Typeflag: item.typeflag, Mode: item.mode, Size: int64(len(item.body)), Linkname: item.linkname,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if item.typeflag == tar.TypeReg {
+			if _, err := tw.Write(item.body); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if extra != nil {
+		extra(tw)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compressed := enc.EncodeAll(buf.Bytes(), nil)
+	_ = enc.Close()
+
+	if err := os.WriteFile(filepath.Join(stagingDir, appliance.VPPBundleArchiveName), compressed, 0o644); err != nil { //nolint:gosec // G306: test fixture.
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stagingDir, appliance.VPPBundleManifestName), manifestBytes, 0o644); err != nil { //nolint:gosec // G306: test fixture.
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(stagingDir, appliance.VPPBundleSourcesDir), 0o755); err != nil { //nolint:gosec // G301: test fixture.
+		t.Fatal(err)
+	}
+}
+
 func assertLinuxCPReferencePin(t *testing.T, readmePath string) {
 	t.Helper()
 	data, err := os.ReadFile(readmePath) //nolint:gosec // G304: readmePath is fixed relative to repository root.
@@ -421,5 +513,144 @@ func TestBundlePinMatchesPatchDirectory(t *testing.T) {
 	}
 	if key.PatchDigest != pin.PatchDigest {
 		t.Fatalf("PinnedVPPPatchDigest = %q, want %q", pin.PatchDigest, key.PatchDigest)
+	}
+}
+
+func TestBundleBuildArgumentsIncludeProofVariantOnlyForCounterfactual(t *testing.T) {
+	key := appliance.VPPBundleKey{
+		Commit:      pinnedVPPCommit,
+		SHA256:      pinnedVPPSHA256,
+		Platform:    appliance.VPPBundlePlatformDefault,
+		PatchDigest: "abc123",
+	}
+	baseArgs := bundleBuildArguments("/ctx", "/stage", key, "")
+	if slices.Contains(baseArgs, "VPP_PROOF_VARIANT=baseline") || slices.Contains(baseArgs, "VPP_PROOF_VARIANT=without-0107") {
+		t.Fatalf("baseline bundle args unexpectedly set VPP_PROOF_VARIANT: %v", baseArgs)
+	}
+	variantArgs := bundleBuildArguments("/ctx", "/stage", key, BundleWithout0107Variant)
+	wantArg := "VPP_PROOF_VARIANT=without-0107"
+	if !slices.Contains(variantArgs, wantArg) {
+		t.Fatalf("without-0107 bundle args = %v, want %q", variantArgs, wantArg)
+	}
+}
+
+func TestBundleVariantWithout0107BuildsCachesAndPreservesBaseline(t *testing.T) {
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostArch := kernelbuilder.HostArch()
+
+	for _, buildVariantFirst := range []bool{false, true} {
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		var seenVariants []string
+		runner := fakeBundleBuilder{
+			fn: func(_ context.Context, _ string, stagingDir string, key appliance.VPPBundleKey, proofVariant string) error {
+				seenVariants = append(seenVariants, proofVariant)
+				writeFakeBundleOutputVariant(t, stagingDir, key, proofVariant, nil)
+				return nil
+			},
+		}
+
+		if buildVariantFirst {
+			firstVar, buildErr := buildBundleForVariant(t.Context(), root, hostArch, "", bundleWithout0107, runner)
+			if buildErr != nil {
+				t.Fatal(buildErr)
+			}
+			if firstVar.Cached {
+				t.Fatal("first without-0107 build reported Cached=true")
+			}
+			base, baseErr := buildBundleForVariant(t.Context(), root, hostArch, "", bundleBaseline, runner)
+			if baseErr != nil {
+				t.Fatal(baseErr)
+			}
+			if base.Cached {
+				t.Fatal("first baseline build reported Cached=true")
+			}
+		} else {
+			base, baseErr := buildBundleForVariant(t.Context(), root, hostArch, "", bundleBaseline, runner)
+			if baseErr != nil {
+				t.Fatal(baseErr)
+			}
+			if base.ProofVariant != baselineVariantName {
+				t.Fatalf("baseline ProofVariant = %q, want %q", base.ProofVariant, baselineVariantName)
+			}
+			firstVar, buildErr := buildBundleForVariant(t.Context(), root, hostArch, "", bundleWithout0107, runner)
+			if buildErr != nil {
+				t.Fatal(buildErr)
+			}
+			if firstVar.Cached {
+				t.Fatal("first without-0107 build reported Cached=true")
+			}
+		}
+
+		// Both baseline and without-0107 must now hit cache independently.
+		cachedBase, err := appliance.CachedVPPBundle(root, hostArch, "")
+		if err != nil {
+			t.Fatalf("baseline cache clobbered: %v", err)
+		}
+		if _, err := programbundle.ValidateArchive(cachedBase.ArchivePath); err != nil {
+			t.Fatalf("baseline archive invalid: %v", err)
+		}
+
+		cachedVar, err := buildBundleForVariant(t.Context(), root, hostArch, "", bundleWithout0107, runner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cachedVar.Cached {
+			t.Fatal("second without-0107 build did not hit cache")
+		}
+		if filepath.Base(cachedVar.Archive) != BundleWithout0107ArchiveName {
+			t.Fatalf("variant archive = %q, want %s", cachedVar.Archive, BundleWithout0107ArchiveName)
+		}
+		if cachedVar.ProofVariant != BundleWithout0107Variant {
+			t.Fatalf("variant ProofVariant = %q, want %q", cachedVar.ProofVariant, BundleWithout0107Variant)
+		}
+		manifest, err := programbundle.ValidateArchive(cachedVar.Archive)
+		if err != nil {
+			t.Fatalf("ValidateArchive(without-0107): %v", err)
+		}
+		if !slices.ContainsFunc(manifest.Files, func(f programbundle.ManifestFile) bool {
+			return f.Path == bundleProofVariantFile
+		}) {
+			t.Fatalf("without-0107 archive missing %s", bundleProofVariantFile)
+		}
+		if len(seenVariants) != 2 {
+			t.Fatalf("builder ran %d times (%v), want 2 (1 baseline + 1 without-0107)", len(seenVariants), seenVariants)
+		}
+	}
+}
+
+func TestBundleVariantWithout0107RejectsMissingProofMarker(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostArch := kernelbuilder.HostArch()
+	runner := fakeBundleBuilder{
+		fn: func(_ context.Context, _ string, stagingDir string, key appliance.VPPBundleKey, _ string) error {
+			// Deliberately write baseline payload without licences/proof-variant.
+			writeFakeBundleOutput(t, stagingDir, key, nil)
+			return nil
+		},
+	}
+	_, err = buildBundleForVariant(t.Context(), root, hostArch, "", bundleWithout0107, runner)
+	if err == nil || !strings.Contains(err.Error(), bundleProofVariantFile) {
+		t.Fatalf("without-0107 build without %s error = %v, want error naming marker", bundleProofVariantFile, err)
+	}
+}
+
+func TestBundleVariantRefusesUnknownName(t *testing.T) {
+	for _, value := range []string{DeploymentWithout0108Variant, metadataVariantName, "other"} {
+		if _, err := parseBundleVariant(value); err == nil {
+			t.Fatalf("unknown bundle variant %q was accepted", value)
+		}
+		if _, err := BuildBundleVariant(t.Context(), t.TempDir(), "", "", value); err == nil {
+			t.Fatalf("BuildBundleVariant accepted unknown variant %q", value)
+		}
+	}
+	if _, code := Answer([]string{"bundle", variantKeyword, "other"}); code != 2 {
+		t.Fatalf("Answer(bundle variant other) exited %d, want 2", code)
 	}
 }

@@ -37,29 +37,42 @@ type imageBuilder interface {
 	ReleaseImage(context.Context, interoplab.ImageResult) error
 }
 
-func buildImage(ctx context.Context, root string, variant proofVariant, builder imageBuilder) (Report, error) {
-	proof, err := proofImage(variant)
+type resolvedImageBuild struct {
+	Image  interoplab.ImageResult
+	Recipe string
+}
+
+func resolveAndBuildImage(ctx context.Context, root, imageName, imageKind string, builder imageBuilder) (resolvedImageBuild, error) {
+	builds, _, err := interoplab.ResolveImages(interoplab.ImageContext{Root: root}, []string{imageName})
 	if err != nil {
-		return Report{}, err
-	}
-	builds, _, err := interoplab.ResolveImages(interoplab.ImageContext{Root: root}, []string{proof.image})
-	if err != nil {
-		return Report{}, err
+		return resolvedImageBuild{}, err
 	}
 	if len(builds) != 1 {
-		return Report{}, errors.New("the VPP image registration did not resolve exactly one build")
+		return resolvedImageBuild{}, errors.New("the VPP " + imageKind + " registration did not resolve exactly one build")
 	}
 	build := builds[0]
 	build.Progress = os.Stderr
 	image, err := builder.Build(ctx, build)
 	if err != nil {
+		return resolvedImageBuild{}, err
+	}
+	resolved := resolvedImageBuild{Image: image, Recipe: build.Dockerfile}
+	if err := builder.ReleaseImage(context.WithoutCancel(ctx), image); err != nil {
+		return resolved, err
+	}
+	return resolved, nil
+}
+
+func buildImage(ctx context.Context, root string, variant proofVariant, builder imageBuilder) (Report, error) {
+	proof, err := proofImage(variant)
+	if err != nil {
 		return Report{}, err
 	}
-	report := Report{Image: image, Recipe: build.Dockerfile, ProofVariant: proof.name}
-	if err := builder.ReleaseImage(context.WithoutCancel(ctx), image); err != nil {
-		return report, err
+	resolved, err := resolveAndBuildImage(ctx, root, proof.image, "image", builder)
+	if err != nil {
+		return Report{Image: resolved.Image, Recipe: resolved.Recipe, ProofVariant: proof.name}, err
 	}
-	return report, nil
+	return Report{Image: resolved.Image, Recipe: resolved.Recipe, ProofVariant: proof.name}, nil
 }
 
 func imageRecipe(context interoplab.ImageContext) interoplab.ImageBuild {

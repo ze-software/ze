@@ -5,6 +5,7 @@
 // Detail: container_store.go -- the appliance container capped-storage proof
 // Detail: hostname.go -- the appliance kernel host name proof
 // Detail: crashcapture.go -- the two kernel crash-capture proofs
+// Detail: vppdeferred.go -- live DPDK baseline and 0107/0108 counterfactual proofs
 // Detail: run.go -- the host harness this table reaches
 // Detail: install.go -- the four import-linked installer proofs
 // Detail: install_storage_grow.go -- the appliance storage growth proof
@@ -283,6 +284,15 @@ var actions = leaction.New(area,
 		AdmitsItself: true,
 		Parameters:   vppBundleParameters,
 		AnswerArgs:   runVPPBundleHere,
+	},
+	leaction.Action{
+		Verb:         vppDeferredVerb,
+		Does:         doesRun,
+		Summary:      "prove VPP DPDK baseline and 0107/0108 counterfactuals",
+		Why:          "run non-loopback DPDK hugepage packet forwarding in a Linux QEMU guest and execute live RED-vs-GREEN counterfactual proofs for VPP patches 0107 (host_mtu=1500) and 0108 (linux-nl resync retention)",
+		AdmitsItself: true,
+		Parameters:   vppDeferredParameters,
+		AnswerArgs:   runVPPDeferredHere,
 	},
 	leaction.Action{
 		Verb:    "pppoe-accel",

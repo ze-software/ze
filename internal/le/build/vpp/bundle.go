@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -24,6 +25,12 @@ import (
 const (
 	archKeyword     = "arch"
 	platformKeyword = "platform"
+
+	// BundleWithout0107Variant selects the counterfactual 0107-reversed bundle build.
+	BundleWithout0107Variant = "without-0107"
+	// BundleWithout0107ArchiveName names the counterfactual bundle archive in cache.
+	BundleWithout0107ArchiveName = "vpp-bundle-without-0107.tar.zst"
+	bundleProofVariantFile       = "licences/proof-variant"
 
 	dockerBuildSubcommand = "build"
 	dockerBuildArgFlag    = "--build-arg"
@@ -45,10 +52,31 @@ type BundleReport struct {
 	SourcesDir   string `json:"sources-dir"`
 	ArchiveBytes int64  `json:"archive-bytes"`
 	UnpackBytes  int64  `json:"unpacked-bytes"`
+	ProofVariant string `json:"proof-variant,omitempty"`
+}
+
+type bundleVariant uint8
+
+const (
+	bundleUnspecified bundleVariant = iota
+	bundleBaseline
+	bundleWithout0107
+)
+
+func parseBundleVariant(value string) (bundleVariant, error) {
+	switch value {
+	case "", baselineVariantName:
+		return bundleBaseline, nil
+	case BundleWithout0107Variant:
+		return bundleWithout0107, nil
+	}
+	return bundleUnspecified, opererr.New("unknown VPP bundle variant "+value,
+		"The VPP bundle builder supports only baseline or without-0107.",
+		appliance.VPPBundleBuildCommand("", "")+" "+variantKeyword+" "+baselineVariantName)
 }
 
 type bundleBuilder interface {
-	BuildBundle(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey) error
+	BuildBundle(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey, proofVariant string) error
 }
 
 type dockerBundleBuilder struct {
@@ -59,22 +87,28 @@ var newBundleBuilder = func() bundleBuilder {
 	return dockerBundleBuilder{process: apiHostProcess{}}
 }
 
-func (b dockerBundleBuilder) BuildBundle(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey) error {
+func bundleBuildArguments(contextDir, stagingDir string, key appliance.VPPBundleKey, proofVariant string) []string {
 	dockerfile := filepath.Join(contextDir, "Dockerfile.bundle")
+	args := []string{
+		interoplab.DockerExecutable, dockerBuildSubcommand,
+		"--output", "type=local,dest=" + stagingDir,
+		dockerBuildArgFlag, "VPP_COMMIT=" + key.Commit,
+		dockerBuildArgFlag, "VPP_SHA256=" + key.SHA256,
+		dockerBuildArgFlag, "VPP_PLATFORM=" + key.Platform,
+		dockerBuildArgFlag, "VPP_PATCH_DIGEST=" + key.PatchDigest,
+	}
+	if proofVariant != "" && proofVariant != baselineVariantName {
+		args = append(args, dockerBuildArgFlag, proofBuildArgument+"="+proofVariant)
+	}
+	return append(args, "-f", dockerfile, contextDir)
+}
+
+func (b dockerBundleBuilder) BuildBundle(ctx context.Context, contextDir, stagingDir string, key appliance.VPPBundleKey, proofVariant string) error {
 	command := interoplab.ProcessCommand{
-		Arguments: []string{
-			interoplab.DockerExecutable, dockerBuildSubcommand,
-			"--output", "type=local,dest=" + stagingDir,
-			dockerBuildArgFlag, "VPP_COMMIT=" + key.Commit,
-			dockerBuildArgFlag, "VPP_SHA256=" + key.SHA256,
-			dockerBuildArgFlag, "VPP_PLATFORM=" + key.Platform,
-			dockerBuildArgFlag, "VPP_PATCH_DIGEST=" + key.PatchDigest,
-			"-f", dockerfile,
-			contextDir,
-		},
-		Timeout: bundleBuildTimeout,
-		Stdout:  os.Stderr,
-		Stderr:  os.Stderr,
+		Arguments: bundleBuildArguments(contextDir, stagingDir, key, proofVariant),
+		Timeout:   bundleBuildTimeout,
+		Stdout:    os.Stderr,
+		Stderr:    os.Stderr,
 	}
 	res, err := b.process.Run(ctx, command)
 	if err != nil {
@@ -86,6 +120,33 @@ func (b dockerBundleBuilder) BuildBundle(ctx context.Context, contextDir, stagin
 	return nil
 }
 
+// BuildBundleVariant builds and caches either the baseline VPP bundle
+// ("", "baseline") or the counterfactual "without-0107" bundle archive.
+func BuildBundleVariant(ctx context.Context, root, arch, platform, variant string) (BundleReport, error) {
+	parsed, err := parseBundleVariant(variant)
+	if err != nil {
+		return BundleReport{}, err
+	}
+	return buildBundleForVariant(ctx, root, arch, platform, parsed, newBundleBuilder())
+}
+
+func buildBundleForVariant(ctx context.Context, root, arch, platform string, variant bundleVariant, builder bundleBuilder) (BundleReport, error) {
+	switch variant {
+	case bundleUnspecified:
+		return BundleReport{}, errors.New("no VPP bundle variant was selected")
+	case bundleBaseline:
+		report, err := buildBundle(ctx, root, arch, platform, builder)
+		if err != nil {
+			return BundleReport{}, err
+		}
+		report.ProofVariant = baselineVariantName
+		return report, nil
+	case bundleWithout0107:
+		return buildBundleWithout0107(ctx, root, arch, platform, builder)
+	}
+	return BundleReport{}, errors.New("unrecognized VPP bundle variant")
+}
+
 func buildBundle(ctx context.Context, root, arch, platform string, builder bundleBuilder) (BundleReport, error) {
 	if err := ctx.Err(); err != nil {
 		return BundleReport{}, err
@@ -94,12 +155,8 @@ func buildBundle(ctx context.Context, root, arch, platform string, builder bundl
 	if err != nil {
 		return BundleReport{}, err
 	}
-	if hostArch := kernelbuilder.HostArch(); key.Arch != hostArch {
-		return BundleReport{}, opererr.New(
-			"the VPP bundle for "+key.Arch+" cannot be built on "+hostArch,
-			"Ze builds each native C bundle on a host of the target architecture without CPU emulation",
-			appliance.VPPBundleBuildCommand(hostArch, appliance.VPPBundlePlatformDefault),
-		)
+	if err := requireHostArchBundleBuild(key); err != nil {
+		return BundleReport{}, err
 	}
 	if warm, err := appliance.CachedVPPBundle(root, key.Arch, key.Platform); err == nil {
 		return reportForBundle(warm, true)
@@ -111,12 +168,159 @@ func buildBundle(ctx context.Context, root, arch, platform string, builder bundl
 			return err
 		}
 		defer os.RemoveAll(ctxDir) //nolint:errcheck // best-effort cleanup of temp Docker context
-		return builder.BuildBundle(ctx, ctxDir, stagingDir, key)
+		return builder.BuildBundle(ctx, ctxDir, stagingDir, key, baselineVariantName)
 	})
 	if err != nil {
 		return BundleReport{}, err
 	}
 	return reportForBundle(published, false)
+}
+
+func requireHostArchBundleBuild(key appliance.VPPBundleKey) error {
+	hostArch := kernelbuilder.HostArch()
+	if key.Arch == hostArch {
+		return nil
+	}
+	return opererr.New(
+		"the VPP bundle for "+key.Arch+" cannot be built on "+hostArch,
+		"Ze builds each native C bundle on a host of the target architecture without CPU emulation",
+		appliance.VPPBundleBuildCommand(hostArch, appliance.VPPBundlePlatformDefault),
+	)
+}
+
+func buildBundleWithout0107(ctx context.Context, root, arch, platform string, builder bundleBuilder) (BundleReport, error) {
+	if err := ctx.Err(); err != nil {
+		return BundleReport{}, err
+	}
+	key, err := appliance.VPPBundleCacheKey(root, arch, platform)
+	if err != nil {
+		return BundleReport{}, err
+	}
+	if err := requireHostArchBundleBuild(key); err != nil {
+		return BundleReport{}, err
+	}
+	variantDir := key.CacheDir + "-" + BundleWithout0107Variant
+	if manifest, err := validateBundleVariantDir(variantDir, BundleWithout0107ArchiveName, key); err == nil {
+		return reportForBundleVariant(variantDir, BundleWithout0107ArchiveName, key, manifest, true)
+	}
+
+	namespace := filepath.Dir(variantDir)
+	entryName := filepath.Base(variantDir)
+	if err := os.MkdirAll(namespace, 0o755); err != nil { //nolint:gosec // G301: cache directory owned by builder user.
+		return BundleReport{}, fmt.Errorf("create VPP bundle cache directory %s: %w", namespace, err)
+	}
+	lockPath := filepath.Join(namespace, "."+entryName+".lock")
+	lock, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o644) //nolint:gosec // G302: lock file in user's cache namespace.
+	if err != nil {
+		return BundleReport{}, fmt.Errorf("open VPP bundle cache lock %s: %w", lockPath, err)
+	}
+	defer lock.Close() //nolint:errcheck // closing drops flock; process exit drops it too.
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return BundleReport{}, fmt.Errorf("lock VPP bundle cache %s: %w", lockPath, err)
+	}
+
+	if manifest, err := validateBundleVariantDir(variantDir, BundleWithout0107ArchiveName, key); err == nil {
+		return reportForBundleVariant(variantDir, BundleWithout0107ArchiveName, key, manifest, true)
+	}
+	staging, err := os.MkdirTemp(namespace, "."+entryName+".staging-")
+	if err != nil {
+		return BundleReport{}, fmt.Errorf("create VPP bundle staging directory in %s: %w", namespace, err)
+	}
+	ctxDir, err := stageBundleDockerContext(root)
+	if err != nil {
+		_ = os.RemoveAll(staging) //nolint:errcheck // best-effort cleanup of empty staging dir
+		return BundleReport{}, err
+	}
+	buildErr := builder.BuildBundle(ctx, ctxDir, staging, key, BundleWithout0107Variant)
+	_ = os.RemoveAll(ctxDir) //nolint:errcheck // best-effort cleanup of temp Docker context
+	if buildErr != nil {
+		return BundleReport{}, fmt.Errorf("%w; kept staging directory %s for inspection; the next build cleans it", buildErr, staging)
+	}
+	manifest, err := validateBundleVariantDir(staging, appliance.VPPBundleArchiveName, key)
+	if err != nil {
+		if rmErr := os.RemoveAll(staging); rmErr != nil {
+			return BundleReport{}, errors.Join(err, fmt.Errorf("remove rejected VPP bundle staging directory %s: %w", staging, rmErr))
+		}
+		return BundleReport{}, err
+	}
+	stagedArchive := filepath.Join(staging, appliance.VPPBundleArchiveName)
+	targetArchive := filepath.Join(staging, BundleWithout0107ArchiveName)
+	if err := os.Rename(stagedArchive, targetArchive); err != nil {
+		_ = os.RemoveAll(staging) //nolint:errcheck // best-effort cleanup on publish error
+		return BundleReport{}, fmt.Errorf("stage counterfactual bundle archive %s: %w", targetArchive, err)
+	}
+	if _, statErr := os.Lstat(variantDir); statErr == nil {
+		if rmErr := os.RemoveAll(variantDir); rmErr != nil {
+			_ = os.RemoveAll(staging) //nolint:errcheck // best-effort cleanup on publish error
+			return BundleReport{}, fmt.Errorf("remove partial VPP bundle cache entry %s: %w", variantDir, rmErr)
+		}
+	}
+	if err := os.Rename(staging, variantDir); err != nil {
+		_ = os.RemoveAll(staging) //nolint:errcheck // best-effort cleanup on publish error
+		return BundleReport{}, fmt.Errorf("publish VPP bundle %s: %w", variantDir, err)
+	}
+	return reportForBundleVariant(variantDir, BundleWithout0107ArchiveName, key, manifest, false)
+}
+
+func validateBundleVariantDir(dir, archiveName string, key appliance.VPPBundleKey) (*programbundle.Manifest, error) {
+	archivePath := filepath.Join(dir, archiveName)
+	manifest, err := programbundle.ValidateArchive(archivePath)
+	if err != nil {
+		return nil, err
+	}
+	if manifest.Arch != key.Arch {
+		return nil, fmt.Errorf("bundle manifest arch (%s) disagrees with cache key (%s)", manifest.Arch, key.Arch)
+	}
+	if manifest.Platform != key.Platform {
+		return nil, fmt.Errorf("bundle manifest platform (%s) disagrees with cache key (%s)", manifest.Platform, key.Platform)
+	}
+	if manifest.SourceCommit != key.Commit {
+		return nil, fmt.Errorf("bundle manifest commit (%s) disagrees with cache key (%s)", manifest.SourceCommit, key.Commit)
+	}
+	if manifest.PatchDigest != key.PatchDigest {
+		return nil, fmt.Errorf("bundle manifest patches (%s) disagrees with cache key (%s)", manifest.PatchDigest, key.PatchDigest)
+	}
+	hasMarker := slices.ContainsFunc(manifest.Files, func(f programbundle.ManifestFile) bool {
+		return f.Path == bundleProofVariantFile
+	})
+	if !hasMarker {
+		return nil, fmt.Errorf("counterfactual bundle %s omits %s", archivePath, bundleProofVariantFile)
+	}
+	info, err := os.Stat(filepath.Join(dir, appliance.VPPBundleSourcesDir))
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("bundle sources path %s is not a directory", filepath.Join(dir, appliance.VPPBundleSourcesDir))
+	}
+	return manifest, nil
+}
+
+func reportForBundleVariant(dir, archiveName string, key appliance.VPPBundleKey, manifest *programbundle.Manifest, cached bool) (BundleReport, error) {
+	archivePath := filepath.Join(dir, archiveName)
+	info, err := os.Stat(archivePath)
+	if err != nil {
+		return BundleReport{}, err
+	}
+	var unpacked int64
+	for _, f := range manifest.Files {
+		unpacked += f.Size
+	}
+	return BundleReport{
+		Cached:       cached,
+		Version:      key.Version,
+		Arch:         key.Arch,
+		Platform:     key.Platform,
+		Key:          key.Key,
+		SourceCommit: key.Commit,
+		PatchDigest:  key.PatchDigest,
+		Archive:      archivePath,
+		Manifest:     filepath.Join(dir, appliance.VPPBundleManifestName),
+		SourcesDir:   filepath.Join(dir, appliance.VPPBundleSourcesDir),
+		ArchiveBytes: info.Size(),
+		UnpackBytes:  unpacked,
+		ProofVariant: BundleWithout0107Variant,
+	}, nil
 }
 
 func reportForBundle(entry appliance.VPPBundleEntry, cached bool) (BundleReport, error) {
@@ -183,7 +387,16 @@ func answerBundle(args leaction.Arguments) (any, int) {
 	defer stop()
 	arch := args.One(archKeyword)
 	platform := args.One(platformKeyword)
+	variantName := args.One(variantKeyword)
+	variant, err := parseBundleVariant(variantName)
+	if err != nil {
+		leaction.ReportError(err)
+		return nil, 2
+	}
 	retryCommand := appliance.VPPBundleBuildCommand(arch, platform)
+	if args.Has(variantKeyword) {
+		retryCommand += " " + variantKeyword + " " + variantName
+	}
 
 	root, err := lepath.Root()
 	if err != nil {
@@ -192,7 +405,7 @@ func answerBundle(args leaction.Arguments) (any, int) {
 			retryCommand))
 		return nil, 1
 	}
-	report, err := buildBundle(ctx, root, arch, platform, newBundleBuilder())
+	report, err := buildBundleForVariant(ctx, root, arch, platform, variant, newBundleBuilder())
 	if err != nil {
 		if oe, ok := errors.AsType[*opererr.Error](err); ok {
 			leaction.ReportError(oe)
