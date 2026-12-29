@@ -1,6 +1,6 @@
 # How Ze compares
 
-Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS, freeRtr and osvbng as network operating systems.
+Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS, freeRtr, osvbng and Teraplane as network operating systems.
 
 > **AI-generated comparisons.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
 
@@ -42,7 +42,7 @@ The page review date covers the revision as a whole. A blank date in the CSV mea
   <a class="card cat-platform compare-card-nos" href="nos/">
     <span class="cat">NOS</span>
     <h3>Open Source Network OS comparison</h3>
-    <p>Ze against VyOS, freeRtr and osvbng across routing, interfaces, firewall, NAT, VPN, AAA, services, management APIs, automation, packaging, observability, tests, and implementation model.</p>
+    <p>Ze against VyOS, freeRtr, osvbng and Teraplane across routing, interfaces, firewall, NAT, VPN, AAA, services, management APIs, automation, packaging, observability, tests, and implementation model.</p>
     <ul>
       <li>Best for router/NOS product decisions.</li>
       <li>Includes source revisions and links to the evidence.</li>
@@ -61,6 +61,7 @@ Claude Opus 5.6, an AI model, wrote them on 28 and 29 December 2026 from the sou
 - [VyOS](source/vyos/)
 - [freeRtr](source/freertr/), in 25 reports
 - [osvbng](source/osvbng/), a broadband gateway
+- [Teraplane](source/teraplane/), a router with its own packet engine
 
 ## Reading the pages
 

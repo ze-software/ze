@@ -17,6 +17,7 @@ For current Ze behavior, prefer `../features.md`, [../guide/](../guide/README.md
 | [freertr/](freertr/README.md) | Source comparison of freeRtr and Ze in 25 reports, reviewed 28 December 2026 |
 | [frr-source-comparison.md](frr-source-comparison.md) | Source comparison of FRR 10.7.1 and Ze, reviewed 28 December 2026 |
 | [osvbng-source-comparison.md](osvbng-source-comparison.md) | Source comparison of osvbng 1.2.0 and Ze, reviewed 29 December 2026 |
+| [teraplane-source-comparison.md](teraplane-source-comparison.md) | Source comparison of Teraplane (commit 46ab7f6f) and Ze, reviewed 29 December 2026 |
 | [vyos-source-comparison.md](vyos-source-comparison.md) | Source comparison of VyOS and Ze, reviewed 28 December 2026 |
 | [bird-source-comparison.md](bird-source-comparison.md) | Source comparison of BIRD 2.20.1 and 3.4.1 with Ze, reviewed 28 December 2026 |
 | [isis-frr-reference.md](isis-frr-reference.md) | FRR IS-IS implementation reference complementing the bio-rd guide |

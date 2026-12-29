@@ -29,7 +29,7 @@ var comparisonSectionPages = []string{
 // sourceComparisonPages are the pages that compare the source of one project with
 // Ze. They are documents from docs/research, so the manifest declares them.
 var sourceComparisonPages = []string{
-	"compare/source/bird/", "compare/source/freertr/", "compare/source/frr/", "compare/source/osvbng/", "compare/source/vyos/",
+	"compare/source/bird/", "compare/source/freertr/", "compare/source/frr/", "compare/source/osvbng/", "compare/source/teraplane/", "compare/source/vyos/",
 }
 
 // comparisonSectionsFixture is a comparison of two tables on two sections. It
@@ -366,7 +366,7 @@ func TestEveryComparedNetworkOSSaysHowItWorks(t *testing.T) {
 	}
 	for _, table := range data.Tables {
 		for _, row := range table.Rows {
-			for _, key := range []string{"vyos", "osvbng"} {
+			for _, key := range []string{"vyos", "osvbng", "teraplane"} {
 				cell := row.Cells[key]
 				if cell.With == "" && (cell.Status == "Yes" || cell.Status == "Partial") {
 					t.Errorf("table %s, %q: say which software %s uses, in \"with\"", table.ID, row.Feature, key)

@@ -138,7 +138,7 @@ func TestEachLLMSSectionCarriesItsOwnInput(t *testing.T) {
 	for _, fact := range []struct{ section, evidence string }{
 		{"Product snapshot", "52 shipped or experimental feature cards, 402 CLI commands"},
 		{"Quality and verification model", "`./le verify worktree` runs the whole native verification"},
-		{"Comparison positioning", "Ze is compared with VyOS, freeRtr and osvbng"},
+		{"Comparison positioning", "Ze is compared with VyOS, freeRtr, osvbng and Teraplane"},
 		{"Feature inventory", "- MCP Integration [automate, partial]: Connect an AI client to Ze to inspect routes and run commands.; Evidence https://ze-software.net/release/master/reference/feature-status/#feature-mcp-integration; chips: Streamable HTTP, OAuth 2.1"},
 		{"Configuration model roots", "- `bgp`: BGP speaker configuration. Children: group, neighbor."},
 		{"Plugin registry", "- `bfd`: Bidirectional Forwarding Detection"},

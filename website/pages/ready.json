@@ -1,7 +1,7 @@
 {
   "sources": [
     "features/*.md: the state, the level and the area of each feature. They are not written here.",
-    "website/data/comparisons/nos.json: what VyOS, freeRtr and osvbng have and Ze does not. A record here only gives a row plain words.",
+    "website/data/comparisons/nos.json: what VyOS, freeRtr, osvbng and Teraplane have and Ze does not. A record here only gives a row plain words.",
     "internal/le/interoplab/: each proof line was written from what the checks of its tests assert, not from the names of the tests.",
     "website/use-cases/ and docs/guide/: what each job needs. A need marked added, and the base list, are our own judgement."
   ],
