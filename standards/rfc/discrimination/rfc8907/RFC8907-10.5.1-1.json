@@ -5,9 +5,9 @@
     "unit": "internal/component/tacacs/rfc8907_security_config_test.go::TestRFC8907SharedSecretConfigBuildAndDisplay",
     "unit-sha": "6547a752570b86aa",
     "claim-sha": "da1499f97961816b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/mask.go::maskClone",
-    "producer-sha": "230543aec1e70530",
-    "break": "body of maskClone replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f8d291e51286dcf3",
+    "break": "line 790: \"maskWalk(clone, schema.root, holdsSecret)\" -\u003e \"_ = holdsSecret\""
   }
 ]
