@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc7684_ext_receive_test.go::TestExtIngressMalformedDiscard",
     "unit-sha": "324264b8cbdc0c48",
     "claim-sha": "472cde0423190c3a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ext.go::validateExtLSA",
-    "producer-sha": "ffc276e43bf3c376",
-    "break": "body of validateExtLSA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "bf155fd030158fa5",
+    "break": "line 93: \"err != nil\" -\u003e \"err != nil \u0026\u0026 false\""
   },
   {
     "rid": "RFC7684-5-3",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc7684_ext_receive_test.go::TestExtIngressValidCarriage",
     "unit-sha": "3176482834d0ad36",
     "claim-sha": "9fe2b179e51afa0e",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
-    "producer-sha": "6df8e607849558ea",
-    "break": "body of ReceiveUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/ext_prefix.go::ValidateExtLSABody",
+    "producer-sha": "1f73832c6934a92d",
+    "break": "line 135: \"continue\" -\u003e \"return ErrLength\""
   }
 ]
