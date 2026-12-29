@@ -213,7 +213,7 @@ func devicesActionToast(request *PageRequest, form url.Values) (ToastView, error
 		}
 	}
 
-	targets, skipped, err := devicesTargets(scope, form)
+	targets, skipped, err := devicesTargets(request.Snapshot, scope, form)
 	if err != nil {
 		return ToastView{}, err
 	}
@@ -265,7 +265,7 @@ func devicesNoLabelPosted() error {
 // action. Checked rows are named, so they need no such check.
 func devicesGroupAsDrawn(request *PageRequest, drawn []string) error {
 	group := request.Address.Group
-	now := untoldKeys(request.Snapshot.Views, group)
+	now := untoldKeysIn(request.Snapshot, request.Snapshot.Views, group)
 
 	for index := range group {
 		key := group[index].Key
@@ -333,13 +333,13 @@ func devicesActionOf(key string) (*devicesAction, error) {
 // operator chose them on a page whose rows do not match the filter it shows.
 // Every match with no filter field is refused: read as an empty filter, it would
 // name every device of the table.
-func devicesTargets(scope []DeviceView, form url.Values) ([]string, []string, error) {
+func devicesTargets(snapshot *Snapshot, scope []DeviceView, form url.Values) ([]string, []string, error) {
 	everyMatch := form.Get(devicesFieldAll) == devicesAllMatches
 	if everyMatch && !form.Has(paramFilter) {
 		return nil, nil, devicesNoFilterPosted()
 	}
 
-	filter, err := deviceFilterOver(scope, form.Get(paramFilter))
+	filter, err := deviceFilterIn(snapshot, scope, form.Get(paramFilter))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -418,7 +418,7 @@ func devicesFilterSaveToast(request *PageRequest, filter string) (ToastView, err
 	if err != nil {
 		return ToastView{}, err
 	}
-	if _, err := deviceFilterOver(scope, filter); err != nil {
+	if _, err := deviceFilterIn(request.Snapshot, scope, filter); err != nil {
 		return ToastView{}, err
 	}
 

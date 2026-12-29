@@ -236,12 +236,18 @@ func (set *ColumnSet[T]) Sort(rows []T, spec SortSpec) ([]T, error) {
 
 // answered answers the keys of the columns whose part answered, as scope tells.
 func (set *ColumnSet[T]) answered(scope []T) []string {
+	return set.answeredIn(nil, scope)
+}
+
+// answeredIn answers the keys of the columns whose part answered, reading batch
+// status from snapshot when non-nil.
+func (set *ColumnSet[T]) answeredIn(snapshot *Snapshot, scope []T) []string {
 	set.mu.RLock()
 	defer set.mu.RUnlock()
 
 	keys := make([]string, 0, len(set.columns))
 	for _, column := range set.columns {
-		if _, missing := column.part.unanswered(scope); !missing {
+		if _, missing := column.part.unansweredIn(snapshot, scope); !missing {
 			keys = append(keys, column.Key)
 		}
 	}
@@ -253,24 +259,34 @@ func (set *ColumnSet[T]) answered(scope []T) []string {
 // answer about scope, for a control that sorts by the column, and nil when it
 // answered. key MUST be a registered column.
 func (set *ColumnSet[T]) missing(key string, scope []T) *Shown {
+	return set.missingIn(key, nil, scope)
+}
+
+// missingIn is missing reading batch status from snapshot when non-nil.
+func (set *ColumnSet[T]) missingIn(key string, snapshot *Snapshot, scope []T) *Shown {
 	column, err := set.column(SortSpec{Column: key})
 	if err != nil {
 		panic("BUG: fleetui: a control sorts " + set.subject + " by " + key + ", which is no registered column")
 	}
 
-	return column.part.missing(scope)
+	return column.part.missingIn(snapshot, scope)
 }
 
 // sortOver is Sort for rows a filter kept out of scope. It also refuses a column
 // that reads a part which gave no answer, as the first row of scope tells
 // (rowPart.unanswered), so a filter that kept no row changes no refusal.
 func (set *ColumnSet[T]) sortOver(scope, rows []T, spec SortSpec) ([]T, error) {
+	return set.sortIn(nil, scope, rows, spec)
+}
+
+// sortIn is sortOver reading batch status from snapshot when non-nil.
+func (set *ColumnSet[T]) sortIn(snapshot *Snapshot, scope, rows []T, spec SortSpec) ([]T, error) {
 	column, err := set.column(spec)
 	if err != nil {
 		return nil, err
 	}
-	if state, missing := column.part.unanswered(scope); missing {
-		return nil, sortPartRefused(column.Key, column.part.facts, state.failed(), set.answered(scope))
+	if state, missing := column.part.unansweredIn(snapshot, scope); missing {
+		return nil, sortPartRefused(column.Key, column.part.facts, state.failed(), set.answeredIn(snapshot, scope))
 	}
 
 	// The sort moves pointers, never the rows, which can be large.
@@ -371,7 +387,13 @@ type DeviceAnswer struct {
 // the grammar does not accept, and one with a term that reads a part of the data
 // source which gave no answer.
 func deviceFilterOver(views []DeviceView, text string) (Filter[DeviceView], error) {
-	return DeviceFilters().parseOver(views, text, LabelKeys(views))
+	return deviceFilterIn(nil, views, text)
+}
+
+// deviceFilterIn is deviceFilterOver reading batch status from snapshot when
+// non-nil.
+func deviceFilterIn(snapshot *Snapshot, views []DeviceView, text string) (Filter[DeviceView], error) {
+	return DeviceFilters().parseIn(snapshot, views, text, LabelKeys(views))
 }
 
 // QueryDevices answers one page of the devices table over views, which are
@@ -386,12 +408,17 @@ func deviceFilterOver(views []DeviceView, text string) (Filter[DeviceView], erro
 // This is the one function a handler calls for the devices table, so a hub
 // that does the three steps on its side replaces it alone.
 func QueryDevices(views []DeviceView, query DeviceQuery) (DeviceAnswer, error) {
-	filter, err := deviceFilterOver(views, query.Filter)
+	return queryDevicesIn(nil, views, query)
+}
+
+// queryDevicesIn is QueryDevices reading batch status from snapshot when non-nil.
+func queryDevicesIn(snapshot *Snapshot, views []DeviceView, query DeviceQuery) (DeviceAnswer, error) {
+	filter, err := deviceFilterIn(snapshot, views, query.Filter)
 	if err != nil {
 		return DeviceAnswer{}, err
 	}
 
-	sorted, err := DeviceColumns().sortOver(views, filter.Apply(views), query.Sort)
+	sorted, err := DeviceColumns().sortIn(snapshot, views, filter.Apply(views), query.Sort)
 	if err != nil {
 		return DeviceAnswer{}, err
 	}

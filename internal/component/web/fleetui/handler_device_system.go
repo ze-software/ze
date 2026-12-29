@@ -107,7 +107,7 @@ func consolePrimary(request *PageRequest) (ActionView, bool) {
 }
 
 // identitySection shows what the device is, from its reported inventory, how
-// long its daemon has run, from its last sample, and its clock against the
+// long its host has run, from its last sample, and its clock against the
 // hub's, asked through the relay. While the inventory-health part gives no
 // answer, each row of the inventory holds its state and the others stay. An
 // offline device then has no uptime and no clock either, so the state stands in

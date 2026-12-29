@@ -35,6 +35,15 @@ type Snapshot struct {
 	// of Views.
 	Alarms Fact[[]Alarm]
 	Tasks  Fact[[]Task]
+	// InventoryHealth, LatestSample, RelayGrant and Assignment hold the
+	// batch state of each device-fact part for this snapshot (given when the
+	// part answered, or not-available / failed with its cause). They carry
+	// the status even when Views is empty, so callers never infer batch
+	// status by peeking at Views[0].
+	InventoryHealth Fact[struct{}]
+	LatestSample    Fact[struct{}]
+	RelayGrant      Fact[struct{}]
+	Assignment      Fact[struct{}]
 	// TreeViews holds the tree views the hub declares. The built-in views
 	// are not among them. Without the views part, or when it fails, it holds
 	// the state of the part, and the built-in views are all there is.
@@ -47,8 +56,9 @@ type Snapshot struct {
 // The device-fact parts, the views part and the activity part are the
 // exceptions, and the snapshot stands when one of them fails. The
 // inventory-health, latest-sample, relay-grant and assignment parts give their
-// state in each of their facts (Parts.Devices). The views part gives its state in
-// TreeViews, and the activity part in Alarms and Tasks.
+// state in Snapshot (InventoryHealth, LatestSample, RelayGrant, Assignment) as
+// well as in each of their facts (Parts.Devices). The views part gives its state
+// in TreeViews, and the activity part in Alarms and Tasks.
 func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 	now, err := source.Now(ctx)
 	if err != nil {
@@ -60,7 +70,7 @@ func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 		return nil, err
 	}
 
-	devices, err := source.Devices(ctx)
+	devices, states, err := source.devicesWithStates(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -69,12 +79,16 @@ func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 	tasks := partFact(ctx, source.ActivityPart, partActivity, ActivityPart.Tasks)
 
 	return &Snapshot{
-		Estate:    estate,
-		Now:       now,
-		Views:     DeriveDevices(devices, alarms, tasks, now),
-		Alarms:    alarms,
-		Tasks:     tasks,
-		TreeViews: partFact(ctx, source.ViewsPart, partViews, ViewsPart.TreeViews),
+		Estate:          estate,
+		Now:             now,
+		Views:           DeriveDevices(devices, alarms, tasks, now),
+		Alarms:          alarms,
+		Tasks:           tasks,
+		InventoryHealth: states.inventory,
+		LatestSample:    states.samples,
+		RelayGrant:      states.grants,
+		Assignment:      states.assignment,
+		TreeViews:       partFact(ctx, source.ViewsPart, partViews, ViewsPart.TreeViews),
 	}, nil
 }
 

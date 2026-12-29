@@ -12,10 +12,13 @@ package hub
 // cannot read.
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,10 +26,13 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/pkg/fleet"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 const (
@@ -35,8 +41,9 @@ const (
 )
 
 // startFleetRegistry starts the managed server of a hub that declares the two
-// devices the profiles below tell apart, and labels edge-01.
-func startFleetRegistry(t *testing.T) {
+// devices the profiles below tell apart, and labels edge-01. It answers the
+// server, which a device connects to.
+func startFleetRegistry(t *testing.T) *managedhub.ManagedServer {
 	t.Helper()
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
@@ -52,6 +59,19 @@ func startFleetRegistry(t *testing.T) {
 	}}})
 	require.NotNil(t, srv)
 	t.Cleanup(srv.Stop)
+
+	return srv
+}
+
+// reportAsFleetDevice sends one encoded report over the connection of a device,
+// and returns once the hub has recorded it.
+func reportAsFleetDevice(t *testing.T, device *rpc.MuxConn, verb string, payload []byte, encoded error) {
+	t.Helper()
+	require.NoError(t, encoded, verb)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := device.CallRPC(ctx, verb, json.RawMessage(payload))
+	require.NoError(t, err, verb)
 }
 
 // openFleetPage asks the fleet routes of this build for target as account,
@@ -94,6 +114,94 @@ func TestFleetPagesListTheDevicesOfTheHub(t *testing.T) {
 	assert.Equal(t, http.StatusOK, device.Code)
 	unknown := openFleetPage(t, nil, "admin", "/fleet/device/edge-99/dashboard/")
 	assert.Equal(t, http.StatusNotFound, unknown.Code)
+}
+
+// TestFleetPagesShowWhatADeviceReported connects edge-01 to the hub as a device
+// does, sends its inventory, its health and one sample that counts BGP peers and
+// measures no CPU, then opens pages. core-01 never connected.
+//
+// VALIDATES: AC-16, AC-17 and AC-19 at the hub. The estate package reads the rows
+// that the three commands of this hub write, for every device and for one, and
+// for a device that reported nothing.
+// PREVENTS: a key the commands and the pages do not agree on. The tests of the
+// estate package write the rows themselves, so they cannot see one.
+// MUTATION: another name for "has-report" or "components" in the row of either
+// command, which makes the part fail. Or measured (estate/samples.go) answering a
+// measured 0 for a figure the row lacks, which only the row of edge-01 can show.
+func TestFleetPagesShowWhatADeviceReported(t *testing.T) {
+	const checked = "2026-12-20T08:00:00Z"
+	srv := startFleetRegistry(t)
+	addrs := srv.Addrs()
+	require.Len(t, addrs, 1)
+	device := dialHubClient(t, addrs[0].String(), fleetScopeDeviceEdge, "edge-device-secret-of-at-least-32-characters")
+
+	inventory, err := fleet.EncodeInventoryReport(fleet.InventoryReport{
+		CollectedAt: checked, SoftwareVersion: "1.4.2",
+		CPU:     fleet.InventoryCPU{Available: true, LogicalCPUs: 8, Model: "a processor"},
+		NIC:     fleet.InventoryNIC{Available: true, Count: 2, Drivers: []string{"virtio_net"}},
+		Memory:  fleet.InventoryMemory{Available: true, TotalBytes: 4 << 30},
+		Storage: fleet.InventoryStorage{Available: true, DeviceCount: 1, TotalBytes: 1 << 40},
+		DMI:     fleet.InventoryDMI{Available: true, Model: "box-9", Serial: "S-77"},
+	})
+	reportAsFleetDevice(t, device, fleet.VerbInventoryReport, inventory, err)
+	health, err := fleet.EncodeHealthReport(fleet.HealthReport{
+		Status: fleet.HealthStatusDegraded, CheckedAt: checked,
+		Components: []fleet.HealthComponent{
+			{Name: "bgp", Status: fleet.HealthStatusDegraded, Reason: "two peers are down", CheckedAt: checked},
+			{Name: "iface", Status: fleet.HealthStatusHealthy, CheckedAt: checked},
+		},
+	})
+	reportAsFleetDevice(t, device, fleet.VerbHealthReport, health, err)
+	sample, err := fleet.EncodeSampleReport(fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples: []fleet.SampleReading{
+			{Figure: fleet.FigureMemoryUsed, Value: 1 << 30}, {Figure: fleet.FigureMemoryTotal, Value: 4 << 30},
+			{Figure: fleet.FigureBGPPeersEstablished, Value: 2}, {Figure: fleet.FigureBGPPeersConfigured, Value: 3},
+		},
+	})
+	reportAsFleetDevice(t, device, fleet.VerbSampleReport, sample, err)
+
+	page := "/fleet/device/" + fleetScopeDeviceEdge
+	for target, shown := range map[string][]string{
+		fleetDevicesPage: {
+			`<span class="fleet-mono">1.4.2</span>`, `<span class="fleet-state-word">Degraded</span>`,
+			`<span class="fleet-usage-percent">25%</span>`,
+		},
+		page + "/system/": {"S-77", "a processor", "two peers are down"},
+		page + "/dashboard/": {
+			"box-9", `<span class="fleet-legend-word">Established</span> <span class="fleet-legend-count">2</span>`,
+		},
+		"/fleet/device/" + fleetScopeDeviceCore + "/system/": {fleetScopeDeviceCore + " has sent no health report yet."},
+	} {
+		answer := openFleetPage(t, nil, "admin", target)
+		body := answer.Body.String()
+		require.Equal(t, http.StatusOK, answer.Code, target)
+		for _, words := range shown {
+			assert.Contains(t, body, words, target)
+		}
+		assert.NotContains(t, body, "fleet-failed-inventory-health", target)
+		assert.NotContains(t, body, "fleet-failed-latest-sample", target)
+	}
+
+	// core-01 reported nothing, so its row says "not reported" of the CPU too.
+	row := fleetDeviceRow(t, openFleetPage(t, nil, "admin", fleetDevicesPage).Body.String(), fleetScopeDeviceEdge)
+	assert.Contains(t, row, `aria-label="CPU, not reported"`)
+	assert.Contains(t, row, `aria-label="Memory 25%"`)
+}
+
+// fleetDeviceRow answers the markup of the row of the device named name in body, a
+// page with the devices table.
+func fleetDeviceRow(t *testing.T, body, name string) string {
+	t.Helper()
+	for part := range strings.SplitSeq(body, "<tr") {
+		row, _, _ := strings.Cut(part, "</tr>")
+		if strings.Contains(row, `name="row" value="`+name+`"`) {
+			return row
+		}
+	}
+	require.Fail(t, "the devices table has no row", name)
+
+	return ""
 }
 
 // TestFleetPagesFollowTheProfile opens the devices table under a profile that

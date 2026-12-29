@@ -33,8 +33,9 @@ type DeviceView struct {
 	// TasksActive counts the pending and running tasks that target the
 	// device, or holds the state of the part that did not answer them.
 	TasksActive Fact[int]
-	// UptimeKnown reports whether the device is connected and its last sample
-	// says when its daemon started. Uptime means nothing while it is false.
+	// UptimeKnown reports whether the device is connected and a sample of its
+	// present connection says when its host started. Uptime means nothing while it
+	// is false.
 	UptimeKnown bool
 	Uptime      time.Duration
 	// SeenKnown reports whether the hub holds when it saw the device. SeenAgo
@@ -104,13 +105,14 @@ func (view *DeviceView) busy() bool {
 	return count > 0
 }
 
-// deviceUptime answers how long the device's daemon has run, or false when
-// the device is offline or its last sample does not say when it started.
+// deviceUptime answers how long the host of the device has run, or false when
+// the device is offline or no sample of its present connection says when it
+// started (startedAt).
 func deviceUptime(device *Device, now time.Time) (time.Duration, bool) {
 	if !device.Connection.Connected {
 		return 0, false
 	}
-	startedAt, given := device.Latest.StartedAt.Value()
+	startedAt, given := device.startedAt().Value()
 	if !given {
 		return 0, false
 	}
@@ -118,16 +120,47 @@ func deviceUptime(device *Device, now time.Time) (time.Duration, bool) {
 	return now.Sub(startedAt), true
 }
 
+// startedAt answers when the host of a connected device started. A sample from
+// before the present connection does not tell: the device may have rebooted since,
+// so the start time is not reported until the next sample. device MUST be
+// connected, because Connection.Since means nothing otherwise.
+func (device *Device) startedAt() Fact[time.Time] {
+	latest := &device.Latest
+	if _, given := latest.StartedAt.Value(); !given {
+		return latest.StartedAt
+	}
+	// refuse-by-default: guards deviceUptime -- the zero Fact is "not reported", which every page writes in words
+	if latest.At.Before(device.Connection.Since) {
+		return Fact[time.Time]{}
+	}
+
+	return latest.StartedAt
+}
+
 // uptimeShown answers what a place draws for the uptime: the text write makes
-// of it, or the state of the start time that the last sample of a connected
-// device does not carry. A device that is offline has no uptime, whatever its
-// last sample said.
+// of it, or the state of the start time that no sample of the present connection
+// carries. A device that is offline has no uptime, whatever its last sample said.
 func (view *DeviceView) uptimeShown(write func(time.Duration) string) Shown {
 	if !view.Device.Connection.Connected {
 		return Own("")
 	}
 
-	return view.Device.Latest.StartedAt.Shown(func(time.Time) string { return write(view.Uptime) })
+	return view.Device.startedAt().Shown(func(time.Time) string { return write(view.Uptime) })
+}
+
+// useNow answers figure, a percentage of the last sample of the device, for a
+// place that reads it as the use of the device now: a cell, a filter or a sort of
+// the devices table. An offline device has no use now, as it has no uptime, so a
+// kept figure is no value. A missing figure keeps its state.
+func (view *DeviceView) useNow(figure Fact[float64]) Fact[float64] {
+	if view.Device.Connection.Connected {
+		return figure
+	}
+	if _, given := figure.Value(); !given {
+		return figure
+	}
+
+	return None[float64]()
 }
 
 // relayRefused reports whether the device said that it grants no profile, so it

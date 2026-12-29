@@ -9,8 +9,10 @@ the sample estate to review the pages.
 
 The interface was built as a prototype first: the real routes, shell and
 markup, reading a sample estate. On a real hub it lists the devices the hub
-declares, and groups them by the tree views its configuration holds. Every page that needs another part of the data says that it is not
-available on this hub yet, and no page changes a real estate yet.
+declares with the inventory, the health and the last sample each one reported,
+and groups them by the tree views its configuration holds. Every page that needs
+another part of the data says that it is not available on this hub yet, and no
+page changes a real estate yet.
 
 ## Design decisions
 
@@ -133,8 +135,9 @@ The owner is the spec that builds the part over the hub's own commands.
 The sample source, `internal/component/web/fleetui/sample`, answers every part
 from a fixed estate, so the interface can be judged with every part filled. The
 estate package, `internal/component/web/fleetui/estate`, answers the estate part
-of a real hub ("The estate of a hub"), its views part ("The tree views of a
-hub") and its label edit part ("The label edits of a hub"). No other package
+of a real hub ("The estate of a hub"), its inventory-health and latest-sample
+parts ("The reports and the samples of a hub"), its views part ("The tree views
+of a hub") and its label edit part ("The label edits of a hub"). No other package
 registers a part. The
 specs of the Owner column build the other real parts over the command
 dispatcher.
@@ -196,7 +199,7 @@ words arrive in the chart's JSON, so no element carries `fleet-failed-history`.
 | Part | Where the state stands |
 |------|------------------------|
 | Views | As the first entry of the tree view menu, which nobody can choose, and after the built-in views on the Tree views page. In place of the saved filters in the menu of the devices table and on the Saved filters page. After the targets of the new rollout form, which keeps "Every device" and the groups. In a line above the tree, when the address names a view that is not built in |
-| Latest sample | In the CPU, Memory and Uptime cells of the devices table, and in the Now section of the side panel. In the Peers, Interfaces, Memory and Storage cards of a device, in place of their content. In the uptime row of the Quick info card and of the System tab, but for an offline device, which has no uptime. In the "Peers up" figure of the Estate and Group cards, and in place of the ranking of the Busiest devices card. In each choice of that card, and in the headers of the three columns. "This device has not reported a sample yet" stands in a card only when the part answered |
+| Latest sample | In the CPU, Memory and Uptime cells of the devices table, and in every row of the Now section of the side panel, but for the uptime of an offline device. In the Peers, Interfaces, Memory and Storage cards of a device, in place of their content. In the uptime row of the Quick info card and of the System tab, but for an offline device, which has no uptime. In the "Peers up" figure of the Estate and Group cards, and in place of the ranking of the Busiest devices card. In each choice of that card, and in the headers of the three columns. "This device has not reported a sample yet" stands in a card only when the part answered |
 | Inventory and health | In the Version cell of the devices table, in the header of that column, and in the menu of versions. In the model, serial number, software version and management address of the side panel and of the Quick info card, and in the Health section of the side panel. On the System tab, in the rows of Identity the inventory fills, in place of the Hardware and the Health sections, and in the address row of Management, which then has no link to the device's own interface. The name, the uptime and the clock stay in Identity. An offline device has no uptime and no clock to show, so its Identity section is the state alone, with no note of when a value was reported. In the explanation of Unknown on the Devices card, which then says that the hub cannot say whether the device is healthy. On the Software card, in place of the donut and its legend. In the Needs attention card, on the line "device more than one version behind", which then has no count. "Reported no hardware", "has not reported its inventory yet" and "has sent no health report yet" stand only when the part answered |
 | Relay grant | In the "Relay profile granted" row of the Management section of the System tab, and of the Connection card of the devices table's side panel. In the header of the Console, beside "Profile", when the hub has the device view part. The Console stays open, because nobody said that the device refuses, and the device judges each command |
 | Assignment | In the "Source" and "Group" rows of the state line of a device's Config tab, and the source then links to no template. In the "Configuration group" row of the System tab, and in the "Template" row of the Configuration card of a device's dashboard. In the Group cell of the Devices administration page and the Group row of its side panel. In the side panel of a template, in place of the devices that use it, and in the confirm dialog of its Change, in place of the count of connected devices, after a sentence that says what the hub cannot tell, with Confirm disabled. "Devices using it" comes from the template part and stays. "Its own configuration" and the "No value" dash stand only for a device the part knows to have no template or no group. When the part answered but nobody reported the template of some devices, the side panel of a template counts them beside the known ones, and the dialog gives its count as the least |
@@ -447,9 +450,11 @@ list, an empty estate or a 0:
 | The hub refuses the command, or no device registry runs | 503, in the hub's own words |
 | A row lacks a key the part reads, or holds a state, a time or an address it cannot read | 503, which names the command, the device when the row holds its name, and what is wrong with the row |
 | More than `DevicesMax` declared devices | 503. The hub accepts no more than that (`ManagedClientsMax`), and a test keeps the two bounds equal |
+| More than 4,096 devices with a row in `show fleet sample latest`, or more than 16 MiB of answer | The devices stay, and every place of the latest-sample part shows the hub's refusal ("A part that is missing or fails"). Among the devices the viewer may read, the hub counts the declared ones and the removed ones whose history it still holds, so a hub that declares fewer than `DevicesMax` devices can pass the bound |
 
 A hub that declares no device serves no fleet page ("Routes"), so its estate is
 not asked.
+<!-- source: internal/component/managed/hub/managed_history.go -- QueryLatest, HistoryQueryMaxRows, HistoryLatestMaxBytes -->
 <!-- source: internal/component/web/fleetui/estate/estate.go -- Part, declaredDevices, declaredDevice, unknownOrRefused, run -->
 <!-- source: internal/component/web/fleetui/estate/row.go -- deviceRow, missingKey, device, connection, config -->
 <!-- source: internal/component/web/fleetui/derive.go -- recorded, neverSeen, configStatus -->
@@ -460,6 +465,66 @@ not asked.
 <!-- source: internal/component/web/fleetui/estate/estate_test.go -- TestEstatePartMapsRowsToDevices, TestEstatePartDispatchErrorIsOperatorError, TestEstatePartLastSeenAfterHubCrash -->
 <!-- source: cmd/ze/hub/fleet_ui_estate_test.go -- TestFleetPagesListTheDevicesOfTheHub, TestFleetPagesFollowTheProfile, TestFleetPagesWithoutARegistry -->
 <!-- source: cmd/ze/hub/fleet_ui_bounds_test.go -- TestFleetDevicesMaxAgreesWithManagedClientsMax -->
+
+### The reports and the samples of a hub
+
+The estate package also answers the inventory-health and the latest-sample parts.
+Each runs commands of the hub as the viewer, as the estate part does:
+
+| Part | Every device | One device |
+|------|--------------|------------|
+| Inventory and health | `show fleet device inventory` and `show fleet device health`, joined by name | The same two with `\| limit name <name>` |
+| Latest sample | `show fleet sample latest` | The same with `\| limit device <name>` |
+
+| Fact | Rule |
+|------|------|
+| A device that reported nothing | Absent from the answer, so every page says that it reported nothing. A row marked `removed`, or not `declared`, is left out too |
+| A disconnected device | Keeps the last report and the last sample the hub holds. No page reads them as values of now ("A last sample that is not of now") |
+| The hardware | One item for each kind the device could read: processor, memory, network interface, storage. No command carries a kernel, a build or a management address, so those read "Not reported" |
+| The health | Every component of the report, in its order, up to `HealthComponentsMax` (128), the bound of a report the hub accepts |
+| When a sample was measured | `received-at`, on the hub's clock. The clock of the device is not read |
+| When the device started | `received-at` minus the uptime. The uptime is that of the device's host, not of its Ze. A sample older than the present connection does not say it, because the device may have rebooted since |
+| A figure the sample lacks | Not reported, and never 0. A first sample has no CPU use and no traffic, and a device without BGP has no peer count. A measured 0 is a value |
+| A figure that is no measurement | A negative or an impossibly large one is not reported, so one device cannot hide the others. More peers up than configured gives no count of the others, and a total of 0 gives no percentage |
+| Interfaces | A sample counts physical interfaces only. A link from a count carries `has:physical`, so the table lists the rows that were counted |
+| What is administratively down | Never given, because no sample counts it apart. The other counts then say that they include it |
+
+A command that the profile denies, that the hub refuses, or whose answer cannot be
+read in full is the error of the whole part. Each place of the part then shows the
+refusal ("A part that is missing or fails"), and the devices and the other parts
+stay. It never reads as an empty estate, nor as devices that reported nothing.
+One part answers the inventory and the health, so when the profile denies one of
+the two commands, the places of both name the denied command.
+<!-- source: internal/component/web/fleetui/estate/facts.go -- factQuestion, requireKeys -->
+<!-- source: internal/component/web/fleetui/estate/reports.go -- reportsPart, allReports, reportsOf, joinReports -->
+<!-- source: internal/component/web/fleetui/estate/samples.go -- samplesPart, sampleRow, measured -->
+<!-- source: internal/component/managed/cmd_reports.go -- fleetDeviceInventoryRow, fleetDeviceHealthRow -->
+<!-- source: internal/component/web/fleetui/estate/facts_test.go -- TestInventoryHealthPartMapsReports, TestLatestSamplePartMapsSamples, TestDeviceFactPartsRefuse, TestOneDeniedReportShownOnPages, TestPartialSampleShownOnPages -->
+<!-- source: cmd/ze/hub/fleet_ui_estate_test.go -- TestFleetPagesShowWhatADeviceReported -->
+
+#### A last sample that is not of now
+
+The hub keeps the last sample of a device that disconnects, and that of a connected
+device that stops sampling. An old figure must not read as a current one:
+
+| Place | A disconnected device | A connected device that stopped sampling |
+|-------|-----------------------|------------------------------------------|
+| "Peers up" of the estate and of a group, and the Busiest devices card | Left out, so "Covers N of M devices" counts it among the M alone | Counted with its last figures |
+| The CPU and Memory cells, the `cpu` and `memory` filters and the sorts of the devices table | It has no use now, as it has no uptime (`DeviceView.useNow`): the cell holds the "No value" dash, no term matches it in either direction, and a sort keeps it beside the unknown ones. A figure the sample lacks still reads "Not reported" | Its last figures |
+| The Now card of the side panel | Its last figures, under the note of the System tab (`reportedNote`), and the time of the sample | Its last figures, and the time of the sample |
+| The Health card of the side panel | Its last report, under the same note | Its last report |
+| The live cards of its dashboard | The offline state ("Dashboards") | Its last figures |
+| The uptime, everywhere | The "No value" dash | Counted from the start time of the last sample. While that sample is older than the present connection, "Not reported" (`Device.startedAt`) |
+
+The "Last sample" row of the Now card gives the age and the time of `LatestSample.At`,
+which is when the hub received the sample. For a device that sent none it reads "Not
+reported", and there is no note.
+<!-- source: internal/component/web/fleetui/derive.go -- useNow, startedAt, deviceUptime, uptimeShown -->
+<!-- source: internal/component/web/fleetui/summary.go -- Figures, Busiest -->
+<!-- source: internal/component/web/fleetui/register_devices.go -- deviceCPU, deviceMemory -->
+<!-- source: internal/component/web/fleetui/handler_devices.go -- devicesCells, devicesNowRows, devicesHealthRows, devicesNoteRow -->
+<!-- source: internal/component/web/fleetui/register_device_pages.go -- reportedNote -->
+<!-- source: internal/component/web/fleetui/kept_sample_test.go -- TestOfflineDeviceNotInFiguresOfNow, TestOfflineDeviceHasNoUseNow, TestSidePanelSaysHowOldTheValuesAre, TestUptimeFromBeforeTheConnectionNotReported -->
 
 ### The tree views of a hub
 
@@ -594,7 +659,7 @@ its own header.
 | Derived | Function | From |
 |---------|----------|------|
 | The display state | `DeviceDisplayState` | Connection, configuration state, health components. Precedence: offline, diverged, down, degraded, then healthy or unknown |
-| One view per device | `DeriveDevices` | Devices, open alarms, tasks and the hub's clock: the state, the open alarm count, the active task count, the uptime since the start time in the last sample, how long ago the device was seen. The alarms and the tasks are `Fact`s, and so are the two counts |
+| One view per device | `DeriveDevices` | Devices, open alarms, tasks and the hub's clock: the state, the open alarm count, the active task count, the uptime since the start time in the last sample of the present connection, how long ago the device was seen. The alarms and the tasks are `Fact`s, and so are the two counts |
 | The tree | `BuildTree`, `Tree.Find`, `GroupDevices`, `FilterTree` | The views and a tree view |
 | A page of the devices table | `QueryDevices` | The views, a filter, a sort and a page. It is the one function a handler calls, so a hub that filters, sorts and pages on its side replaces it alone |
 | Counts and lines of a dashboard | `CountByState`, `CountByConfig`, `CountByVersion`, `Figures`, `NeedsAttention`, `Busiest`, `TopAlarms` | The views, the alarms, the rollouts |
@@ -685,7 +750,7 @@ a source, and no Go file builds markup.
 | An unknown value is not zero | A view takes a `Shown` for a text and a `ShownNumber` for the figure of a usage bar or a donut segment, and each says why a value is missing. A dash titled "No value" stands for a value known to be absent. A value nobody reported reads "Not reported". A value whose part is absent on this hub, or failed, shows that state and names the part in a class. `cellText`, in `component_unavailable.templ`, is the one component that draws them: in words where the place has room, elsewhere as a dash whose tooltip holds the words. A usage bar with no figure has no fill. A donut draws its ring from the counts that are given, and the legend line of a missing one shows its state with no link. The total is a value of its own, which the page fills: a total can be known while one of its parts is not reported |
 | A sample that arrived without a figure | The place of that figure reads "Not reported" and draws no bar, and every figure the sample carries is shown. This holds for the CPU, memory, storage, load and traffic figures, for the counts of peers and interfaces, for the start time, from which the uptime of a connected device is counted, and for `Resources`, which the Resources section of the System tab shows. No number filter matches the device on a missing figure, a sort keeps its row beside the others without the figure, and a ranking leaves it out. A measured 0 is shown as 0 |
 | A last sample without its peer or interface counts | The Peers or Interfaces card of a sample that carries none of its three counts reads "Not reported" and never says that the device has none: a device that runs no BGP carries no peer count, and one that runs BGP with no peer carries counts of 0. With some of the counts, each missing one is a dash titled "Not reported", with no link and no arc, and the total is known when both the up and the down count are. Without the administratively-down count, the down count includes those peers or interfaces: its row says so, and its link opens them too |
-| "Peers up" over several devices | It counts the devices whose sample carries both the established and the down count, and reads "Not reported" when none does, or shows the state of the latest-sample part when that gave no answer. An information mark, whose words are a tooltip and are given to a screen reader, says how many devices the figure covers when that is not all of them, and that administratively-down peers are not reported apart when a covered device does not count them. When neither holds there is no mark |
+| "Peers up" over several devices | It counts the connected devices whose sample carries both the established and the down count, and reads "Not reported" when none does, or shows the state of the latest-sample part when that gave no answer. An information mark, whose words are a tooltip and are given to a screen reader, says how many devices the figure covers when that is not all of them, and that administratively-down peers are not reported apart when a covered device does not count them. When neither holds there is no mark |
 | A page's own text says so | A handler wraps its own words, a fact of the estate part and a value of an answered table in `Own`. It takes a text, not a `Fact`, and the methods of a `Fact` answer its value only together with whether it is given. The handlers share the package of `fact.go`, so they can name the private fields, and no check stops them: they ask the methods |
 | Every view has an address | A link is a `NavLink`: a real link whose address htmx loads into `#fleet-content` and pushes. A sort, a page, a filter and an opened row are addresses the page handler renders with `ViewParams.Query` |
 | Behavior is attached by data attributes | `fleet-components.js` delegates from the document: row selection with shift ranges, the bulk count, menus, copy controls, the page size select, toasts and the confirm dialog |
@@ -726,7 +791,7 @@ to the registered one.
 |------|----------|
 | `MustRegisterPage(Page)` | Called from `init()` in the register file of the family that owns the page. A `Page` names its kind of object and its tab, and holds `Content`, the builder of the tab's content. `SidePanel` builds the details of the row the address names in `id`, and is called only while it names one. `Primary` and `Actions` answer the object header's primary action and the entries of its Actions menu, which the object's tree row shows too. `Static` marks a page whose content holds state the browser owns, such as a terminal: a live event then leaves it alone |
 | `PageBuilder` | `func(ctx, *PageRequest) (templ.Component, error)`. It answers a component, or the data layer's operator error |
-| `PageRequest` | The address with its view parameters, the data source (`Source`, a `*Parts`), the account name, and the `Snapshot`: the estate, the hub's clock, one `DeviceView` per device, the open alarms, the tasks and the declared tree views, each a `Fact` that holds the state of its part when the part gave no answer, read once for the request. `NewPageRequest` builds one |
+| `PageRequest` | The address with its view parameters, the data source (`Source`, a `*Parts`), the account name, and the `Snapshot`: the estate, the hub's clock, one `DeviceView` per device, the open alarms, the tasks, the declared tree views, and the four device-fact batch-part statuses (`InventoryHealth`, `LatestSample`, `RelayGrant`, `Assignment`), each a `Fact` that holds the state of its part when the part gave no answer (even when the estate holds no device), read once for the request. `NewPageRequest` builds one |
 | A tab with no registered page | Renders the "not built yet" state. The shell is complete on its own |
 | A builder that fails | The content region shows the state `FailureOf` names, in the operator error's own words: its problem is the sentence, its reason the second sentence, its fix the line the operator can copy. Not found answers 404, unauthorized 403, a failure with no state of its own 500; a state that is an operating condition of a device (offline, relay refused, not supported, no answer in time) answers 200, because the page rendered |
 | A request the data layer refuses before there is anything to show | The answer is the operator error as text, under the status of `refusalStatus`: not found 404, unauthorized 403, anything else 503, and never a success status. It holds for the snapshot of a page, a fragment or an action, the entries of the audit export, and the scope, the subscription and the step of the event stream |
@@ -936,8 +1001,8 @@ for that card alone, and every other card renders.
 | Live cards | A card marked live shows what a device reports now. On the dashboard of an offline device a live card shows the offline state in its place and asks the device nothing. That state is the `dashboard-card` fragment `offline`, answered while the device is offline |
 | Range | The range selector writes `range` (`hour`, `day`, `week`) into the address, and every chart card reads it |
 | Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the series reduced by `Reduce` to at most `dashboardChartBudget` (300) points, each the average and the maximum of its period, `null` for a period with no sample, which the script draws as a gap. A series with no sample answers "No samples have been reported yet" and when one is expected; a history part that fails answers an empty chart carrying its refusal. Without the part, the card draws the not-available state and asks for no JSON |
-| Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default. A device whose last sample does not carry the figure is not ranked, and a ranking with no device reads "Not reported", or shows the state of the latest-sample part when that gave no answer, and no metric is then a link. The bar of a metric that is not a percentage is the device's share of the busiest one's, and 0% when the busiest measured 0. A metric that is no figure of a sample is refused with the list of those that are |
-| Links | A count on a card links to the table that lists exactly those rows, with the filter that selects them: the devices table, a device's peers or interfaces by `state:`, the alarms by `device:`, the rollouts by `state:paused` |
+| Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default. An offline device is not ranked, nor is one whose last sample does not carry the figure, and a ranking with no device reads "Not reported", or shows the state of the latest-sample part when that gave no answer, and no metric is then a link. The bar of a metric that is not a percentage is the device's share of the busiest one's, and 0% when the busiest measured 0. A metric that is no figure of a sample is refused with the list of those that are |
+| Links | A count on a card links to the table that lists exactly those rows, with the filter that selects them: the devices table, a device's peers by `state:`, its interfaces by `state:` and `has:physical`, because a sample counts physical interfaces only, the alarms by `device:`, the rollouts by `state:paused` |
 <!-- source: internal/component/web/fleetui/handler_dashboard.go -- dashboardCard, mustRegisterDashboardCard, dashboardContent, dashboardView, renderDashboardCard, dashboardOfflineSlot, dashboardCardFragment -->
 <!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardCharts, dashboardChartBudget, chartAnswer -->
 <!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- busiestCardView, alarmsCardView -->
@@ -955,7 +1020,9 @@ means every device because the filter was refused. Every match posted with no
 filter field is refused too, and so is one over a group that means other devices
 than when the table was drawn ("A tree level whose part gave no answer"). The Saved filters menu lists what the views
 part answers for the account. The side panel shows the identity, labels,
-connection, health, the last sample and the open alarms of the opened row. Its
+connection, health, the last sample with its time and the open alarms of the opened
+row. The health and the last sample of an offline device stand under a note that says
+so ("A last sample that is not of now"). Its
 Connection card holds the profile the device grants to relayed commands.
 <!-- source: internal/component/web/fleetui/handler_devices.go -- devicesContent, queryDevicesTable, devicesSavedMenu, devicesPanel -->
 <!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesActionAnswer -->
@@ -1174,7 +1241,8 @@ and no protocol. Both are developer builds and are never shipped.
 ```
 
 The fleet pages of `./zem` list the devices its hub declares ("The estate of a
-hub"), and say of every other part that it is not available on this hub yet.
+hub") and what each reported ("The reports and the samples of a hub"), and say of
+the parts this hub does not have that they are not available on this hub yet.
 They are served only while that hub declares a device, which its starter
 configuration does.
 `./zem-demo` adds the sample tag, so its pages read the built-in sample estate. A review build

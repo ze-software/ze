@@ -61,27 +61,32 @@ var (
 	deviceFromInventory = &rowPart[DeviceView]{
 		facts: joinedInventory.facts,
 		// Every field of an inventory no part answered holds the state of the part.
-		state: func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Inventory.SoftwareVersion) },
+		state:         func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Inventory.SoftwareVersion) },
+		snapshotState: func(snapshot *Snapshot) Fact[struct{}] { return snapshot.InventoryHealth },
 	}
 	deviceFromSamples = &rowPart[DeviceView]{
 		facts: joinedSamples.facts,
 		// Every figure of a sample no part answered holds the state of the part.
-		state: func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Latest.StartedAt) },
+		state:         func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Latest.StartedAt) },
+		snapshotState: func(snapshot *Snapshot) Fact[struct{}] { return snapshot.LatestSample },
 	}
 	deviceFromAssignments = &rowPart[DeviceView]{
-		facts: joinedAssignments.facts,
-		state: func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Group) },
+		facts:         joinedAssignments.facts,
+		state:         func(view *DeviceView) Fact[struct{}] { return partState(view.Device.Group) },
+		snapshotState: func(snapshot *Snapshot) Fact[struct{}] { return snapshot.Assignment },
 	}
 
 	// One part answers the alarms and the tasks, each at a question of its own,
 	// so either can fail alone.
 	deviceFromAlarms = &rowPart[DeviceView]{
-		facts: activityFacts,
-		state: func(view *DeviceView) Fact[struct{}] { return partState(view.AlarmsOpen) },
+		facts:         activityFacts,
+		state:         func(view *DeviceView) Fact[struct{}] { return partState(view.AlarmsOpen) },
+		snapshotState: func(snapshot *Snapshot) Fact[struct{}] { return partState(snapshot.Alarms) },
 	}
 	deviceFromTasks = &rowPart[DeviceView]{
-		facts: activityFacts,
-		state: func(view *DeviceView) Fact[struct{}] { return partState(view.TasksActive) },
+		facts:         activityFacts,
+		state:         func(view *DeviceView) Fact[struct{}] { return partState(view.TasksActive) },
+		snapshotState: func(snapshot *Snapshot) Fact[struct{}] { return partState(snapshot.Tasks) },
 	}
 )
 
@@ -223,15 +228,15 @@ func deviceVersion(view *DeviceView) string {
 }
 
 // deviceCPU answers the processor use of the device's last sample, or false
-// when the sample does not carry it.
+// when the sample does not carry it or the device is offline (useNow).
 func deviceCPU(view *DeviceView) (float64, bool) {
-	return view.Device.Latest.CPUPercent.Value()
+	return view.useNow(view.Device.Latest.CPUPercent).Value()
 }
 
 // deviceMemory answers the memory use of the device's last sample, or false
-// when the sample does not carry it.
+// when the sample does not carry it or the device is offline (useNow).
 func deviceMemory(view *DeviceView) (float64, bool) {
-	return view.Device.Latest.MemoryPercent.Value()
+	return view.useNow(view.Device.Latest.MemoryPercent).Value()
 }
 
 // stateKeySeverity answers the severity of the display state a key names.

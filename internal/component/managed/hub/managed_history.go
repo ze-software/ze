@@ -47,8 +47,13 @@ const (
 	HistorySeriesMaxPoints = HistoryFineHorizonMinutes + HistoryCoarseMaxSlots
 	// HistoryQueryMaxRows is the maximum number of result rows allowed to leave a history query.
 	HistoryQueryMaxRows = 4096
-	// HistoryQueryMaxBytes is the maximum serialized JSON byte size allowed to leave a history query.
+	// HistoryQueryMaxBytes is the maximum serialized JSON byte size allowed to leave a history series query.
 	HistoryQueryMaxBytes = 4 << 20
+	// HistoryLatestMaxBytes is the maximum serialized JSON byte size allowed to
+	// leave a latest-samples query. 4,096 devices with 15 figures and up to 32
+	// labels each exceed 4 MiB, so latest queries use a 16 MiB cap while series
+	// queries retain HistoryQueryMaxBytes (4 MiB).
+	HistoryLatestMaxBytes = 16 << 20
 
 	defaultHistoryCheckpointInterval = 5 * time.Minute
 	historyPersistSchemaVersion      = 1
@@ -1787,7 +1792,7 @@ func (h *ManagedHistoryStore) QueryLatest(scope FleetDeviceScope, meta map[strin
 		}
 		rows = append(rows, row)
 	}
-	if err := checkSerializedQuerySize(rows); err != nil {
+	if err := checkSerializedQuerySize(rows, HistoryLatestMaxBytes); err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -1994,7 +1999,7 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 		if len(rows) > HistoryQueryMaxRows {
 			return nil, historyRowBoundError(len(rows))
 		}
-		if err := checkSerializedQuerySize(rows); err != nil {
+		if err := checkSerializedQuerySize(rows, HistoryQueryMaxBytes); err != nil {
 			return nil, err
 		}
 		return rows, nil
@@ -2017,7 +2022,7 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 	if len(rows) > HistoryQueryMaxRows {
 		return nil, historyRowBoundError(len(rows))
 	}
-	if err := checkSerializedQuerySize(rows); err != nil {
+	if err := checkSerializedQuerySize(rows, HistoryQueryMaxBytes); err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -2194,16 +2199,32 @@ func historyRowBoundError(rows int) *opererr.Error {
 		historyRefineFix)
 }
 
-func checkSerializedQuerySize(v any) error {
-	raw, err := json.Marshal(v)
-	if err != nil {
+type jsonByteCounter struct {
+	n int
+}
+
+func (c *jsonByteCounter) Write(p []byte) (int, error) {
+	c.n += len(p)
+	return len(p), nil
+}
+
+func checkSerializedQuerySize(v any, maxBytes int) error {
+	var counter jsonByteCounter
+	if err := json.NewEncoder(&counter).Encode(v); err != nil {
 		return fmt.Errorf("fleet history: serialize query answer: %w", err)
 	}
-	if len(raw) > HistoryQueryMaxBytes {
+	size := counter.n
+	if size > 0 {
+		// json.Encoder appends a trailing newline that json.Marshal omits.
+		size--
+	}
+	if size > maxBytes {
+		mib := maxBytes >> 20
 		var tb textbuf.Buffer
-		what := tb.Reset().Str("fleet sample query output is ").Int(int64(len(raw))).Str(" bytes, exceeding the 4 MiB output bound").String()
+		what := tb.Reset().Str("fleet sample query output is ").Int(int64(size)).Str(" bytes, exceeding the ").Int(int64(mib)).Str(" MiB output bound").String()
+		why := tb.Reset().Str("queries are bounded to 4,096 rows and ").Int(int64(mib)).Str(" MiB of serialized output").String()
 		return opererr.New(what,
-			"queries are bounded to 4,096 rows and 4 MiB of serialized output",
+			why,
 			historyRefineFix)
 	}
 	return nil

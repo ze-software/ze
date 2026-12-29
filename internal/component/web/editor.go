@@ -319,7 +319,7 @@ func (m *EditorManager) untouchedSecret(path []string, key, value string) bool {
 	if m.schema == nil {
 		return false
 	}
-	return config.LeafHoldsSecret(findLeafNode(m.schema, path, key))
+	return webMasksLeaf(findLeafNode(m.schema, path, key))
 }
 
 // ApplyFormEdits applies one form save to the user's working tree as one edit.

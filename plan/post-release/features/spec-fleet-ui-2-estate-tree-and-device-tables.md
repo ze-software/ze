@@ -1430,7 +1430,8 @@ The one-second p95 for 2,000 devices is a proposed acceptance target. Record the
 Thomas was away from 2026-12-26 and left the open choices to the agents. These
 six were taken for him and he may reverse them. The last three were taken on
 2026-12-27 under that delegation: the state of AC-11 and the absent alarm count
-by the main session, the shape of the two commands by the design agent:
+by the main session, the shape of the two commands by the design agent. The
+main session took the last row on 2026-12-28 and told him; he has not answered:
 
 | Choice | Taken | Why |
 |--------|-------|-----|
@@ -1440,6 +1441,7 @@ by the main session, the shape of the two commands by the design agent:
 | Which state does AC-11 expect for `edge-01` on the finished build? | The state its own health report gives. AC-11 said "Unknown" before | A managed client reports its health right after it connects, and AC-16 registers the part that shows it, so AC-11 and AC-16 could not both hold. AC-9 keeps the proof of Unknown |
 | What does the devices table do when the hub has no alarm data? | The cell says so and never shows 0. A filter or a sort on alarms is refused and the rows stay. The tree shows no badge | A 0 would tell an operator that a device is quiet when the hub does not know |
 | What does `show fleet device inventory \| limit name edge-01` answer? | The `devices` list with one row, in place of the bare document it answers today. `health` does the same | Without a name the command now answers a list, and `limit` narrows it. The agents read his rulings of 2026-11-30 and 2026-12-12 to mean that a narrowed list stays a list; neither says it in those words. A script that reads the document of today must read the one row under `data`. No release has shipped it |
+| What do the CPU and Memory cells show for a disconnected device that has a last sample? | A dash, as the Uptime cell does. No number filter matches the device and a sort puts it with the unknown ones. The side panel keeps the figures and says how old they are | An old figure in the row of a device that is down reads as a current one. The cost: nobody can filter for the devices that were busy before they went away |
 
 ## Implementation Steps
 

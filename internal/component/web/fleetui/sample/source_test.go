@@ -222,8 +222,10 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 // answers through the relay with its last sample and its health report.
 //
 // VALIDATES: the peers and interfaces a device answers are the ones its last
-// sample counts, and a fault shows in both.
+// sample counts, and a fault shows in both. A sample counts the physical
+// interfaces alone, so the loopback the device answers is in no count.
 // PREVENTS: a device page whose Routing tab and dashboard disagree.
+// MUTATION: interfaceCounts counting every interface of the role.
 func TestSampleDeviceViewsAgreeWithTheFacts(t *testing.T) {
 	source := newTestEstate(t)
 	ctx := t.Context()
@@ -247,15 +249,20 @@ func TestSampleDeviceViewsAgreeWithTheFacts(t *testing.T) {
 
 		interfaces, err := source.DeviceInterfaces(ctx, name)
 		require.NoError(t, err)
-		up := 0
+		up, physical := 0, 0
 		for at := range interfaces {
-			if interfaces[at].LinkUp {
-				up++
+			if interfaces[at].Physical {
+				physical++
+				if interfaces[at].LinkUp {
+					up++
+				}
 			}
 			for _, address := range interfaces[at].Addresses {
 				assert.True(t, documented(address.Addr()), "%s: %s", name, interfaces[at].Name)
 			}
 		}
+		assert.NotZero(t, physical, name)
+		assert.Less(t, physical, len(interfaces), "%s: its loopback is not physical", name)
 		assert.Equal(t, fleetui.Given(up), device.Latest.InterfacesUp, name)
 	}
 

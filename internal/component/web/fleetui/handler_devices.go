@@ -77,6 +77,8 @@ const (
 	devicesWordPushConfig  = "Push config"
 	devicesWordLabel       = "Label"
 	devicesWordAddress     = "Management address"
+	devicesWordReported    = "Reported"
+	devicesWordLastSample  = "Last sample"
 )
 
 // The words of what a device reports about itself, in its panel, its
@@ -150,7 +152,7 @@ func devicesScope(request *PageRequest) ([]DeviceView, error) {
 	case ObjectEstate:
 		return request.Snapshot.Views, nil
 	case ObjectGroup:
-		return GroupDevices(request.Snapshot.Views, address.Group)
+		return groupDevicesIn(request.Snapshot, request.Snapshot.Views, address.Group)
 	case ObjectDevice, ObjectTasks, ObjectAdmin:
 		return nil, addressUnknown(address.Path())
 	case ObjectUnspecified:
@@ -178,21 +180,21 @@ type devicesTable struct {
 // with its refusal, so the operator sees rows and the reason: the refusal names
 // the bad term and the valid fields, or the part of the data source that gave no
 // answer.
-func queryDevicesTable(scope []DeviceView, view ViewParams) (devicesTable, error) {
+func queryDevicesTable(snapshot *Snapshot, scope []DeviceView, view ViewParams) (devicesTable, error) {
 	table := devicesTable{query: DeviceQuery{Filter: view.Filter, Sort: view.Sort, Page: view.Page, Size: view.Size}}
 	refusals := make([]string, 0, 2)
 
-	answer, err := QueryDevices(scope, table.query)
+	answer, err := queryDevicesIn(snapshot, scope, table.query)
 	if errors.Is(err, ErrFilterRefused) {
 		refusals = append(refusals, devicesRefusalText(err, devicesUnfiltered))
 		table.query.Filter = ""
 		table.unfiltered = true
-		answer, err = QueryDevices(scope, table.query)
+		answer, err = queryDevicesIn(snapshot, scope, table.query)
 	}
 	if errors.Is(err, ErrSortRefused) {
 		refusals = append(refusals, devicesRefusalText(err, devicesUnsorted))
 		table.query.Sort = SortSpec{}
-		answer, err = QueryDevices(scope, table.query)
+		answer, err = queryDevicesIn(snapshot, scope, table.query)
 	}
 	if err != nil {
 		return devicesTable{}, err
@@ -219,7 +221,7 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 		return DevicesTabView{}, err
 	}
 
-	table, err := queryDevicesTable(scope, request.Address.View)
+	table, err := queryDevicesTable(request.Snapshot, scope, request.Address.View)
 	if err != nil {
 		return DevicesTabView{}, err
 	}
@@ -419,7 +421,7 @@ func devicesVersionMenu(request *PageRequest, scope []DeviceView, base ViewParam
 	})
 
 	return MenuView{
-		Label: devicesWordVersion, Icon: ColumnKindText.Icon(), Items: items, Missing: deviceFromInventory.missing(scope),
+		Label: devicesWordVersion, Icon: ColumnKindText.Icon(), Items: items, Missing: deviceFromInventory.missingIn(request.Snapshot, scope),
 	}
 }
 
@@ -451,7 +453,7 @@ func devicesBulk(request *PageRequest, table *devicesTable) *BulkView {
 		Action:  devicesActionAddress(request.Address),
 		Filter:  request.Address.View.Filter,
 		Refused: table.unfiltered,
-		Untold:  untoldKeys(request.Snapshot.Views, request.Address.Group),
+		Untold:  untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
 		Noun:    devicesSubject,
 		Actions: devicesActionViews(request.Source, devicesPlaceBar),
 		More: &MenuView{
@@ -539,7 +541,7 @@ func devicesHeaders(request *PageRequest, scope []DeviceView, base ViewParams) [
 			headers = append(headers, header)
 			continue
 		}
-		if header.Missing = DeviceColumns().missing(column.key, scope); header.Missing != nil {
+		if header.Missing = DeviceColumns().missingIn(column.key, request.Snapshot, scope); header.Missing != nil {
 			headers = append(headers, header)
 			continue
 		}
@@ -597,8 +599,8 @@ func devicesCells(request *PageRequest, view *DeviceView) []CellView {
 		StatusCell(view.configStatus()),
 		TextCell(view.uptimeShown(devicesDuration)),
 		devicesSeenCell(request, view),
-		UsageCell(devicesWordCPU, sampledPercent(device.Latest.CPUPercent)),
-		UsageCell(devicesWordMemory, sampledPercent(device.Latest.MemoryPercent)),
+		UsageCell(devicesWordCPU, sampledPercent(view.useNow(device.Latest.CPUPercent))),
+		UsageCell(devicesWordMemory, sampledPercent(view.useNow(device.Latest.MemoryPercent))),
 		devicesAlarmsCell(request, view),
 	}
 }
@@ -769,8 +771,8 @@ func devicesPanelView(request *PageRequest, view *DeviceView) PanelView {
 			{Title: "Identity", Rows: devicesIdentityRows(view)},
 			{Title: devicesWordLabels, Rows: []ValueView{{Label: devicesWordLabels, Whole: true, Text: Own(""), Tags: devicesTags(&view.Device)}}},
 			{Title: devicesWordConnection, Rows: devicesConnectionRows(request, view)},
-			{Title: devicesWordHealth, Rows: devicesHealthRows(view)},
-			{Title: "Now", Rows: devicesNowRows(view)},
+			{Title: devicesWordHealth, Rows: devicesHealthRows(request, view)},
+			{Title: "Now", Rows: devicesNowRows(request, view)},
 			{
 				Title: wordOpenAlarms,
 				Rows:  devicesAlarmRows(request, name),
@@ -839,9 +841,10 @@ func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 }
 
 // devicesHealthRows fills the Health card: one row per component the device
-// reported, with its state word. While nobody can read the report, one row holds
-// the state of the part.
-func devicesHealthRows(view *DeviceView) []ValueView {
+// reported, with its state word. The card of an offline device opens with the note
+// of when they were reported. While nobody can read the report, one row holds the
+// state of the part.
+func devicesHealthRows(request *PageRequest, view *DeviceView) []ValueView {
 	if missing := view.Device.Inventory.unanswered(); missing != nil {
 		return []ValueView{{Label: devicesWordHealth, Text: *missing}}
 	}
@@ -852,7 +855,10 @@ func devicesHealthRows(view *DeviceView) []ValueView {
 		return []ValueView{{Label: devicesWordHealth, Text: Own("No component reported")}}
 	}
 
-	rows := make([]ValueView, 0, len(view.Device.Health))
+	rows := make([]ValueView, 0, len(view.Device.Health)+1)
+	if note := reportedNote(request, view); note != "" {
+		rows = append(rows, devicesNoteRow(Own(note)))
+	}
 	for _, component := range view.Device.Health {
 		rows = append(rows, ValueView{Label: component.Name, Status: HealthStatus(component.State)})
 	}
@@ -860,17 +866,43 @@ func devicesHealthRows(view *DeviceView) []ValueView {
 	return rows
 }
 
-// devicesNowRows fills the Now card: the usage bars of the last sample and
-// the uptime, each of which says on its own that the sample does not carry it.
-func devicesNowRows(view *DeviceView) []ValueView {
-	latest := &view.Device.Latest
+// devicesNoteRow answers the row that opens a card of values an offline device
+// reported. It stands across the card, and only a screen reader reads its label.
+func devicesNoteRow(note Shown) ValueView {
+	return ValueView{Label: devicesWordReported, Whole: true, Text: note}
+}
 
-	return []ValueView{
-		{Label: devicesWordCPU, Usage: devicesUsageBar(devicesWordCPU, latest.CPUPercent)},
-		{Label: devicesWordMemory, Usage: devicesUsageBar(devicesWordMemory, latest.MemoryPercent)},
-		{Label: devicesWordStorage, Usage: devicesUsageBar(devicesWordStorage, latest.StoragePercent)},
-		{Label: devicesWordUptime, Text: view.uptimeShown(devicesDuration)},
+// devicesNowRows fills the Now card: when the hub received the last sample, the
+// usage bars of that sample and the uptime, each of which says on its own that the
+// sample does not carry it. The time shows that a sample is old, also that of a
+// connected device that stopped sampling. The card of an offline device opens with
+// the note that its values are old, unless it never sent a sample. While nobody can
+// read the samples, each row holds the state of the part.
+func devicesNowRows(request *PageRequest, view *DeviceView) []ValueView {
+	latest := &view.Device.Latest
+	note := reportedNote(request, view)
+
+	rows := make([]ValueView, 0, 6)
+	var sampled Shown
+	if missing := latest.StartedAt.unanswered(); missing != nil {
+		sampled = *missing
+		if note != "" {
+			rows = append(rows, devicesNoteRow(*missing))
+		}
+	} else if latest.Reported {
+		sampled = Own(RelativeTime(request.Snapshot.Now.Sub(latest.At)) + " (" + exactTime(latest.At) + ")")
+		if note != "" {
+			rows = append(rows, devicesNoteRow(Own(note)))
+		}
 	}
+
+	return append(rows,
+		ValueView{Label: devicesWordLastSample, Text: sampled},
+		ValueView{Label: devicesWordCPU, Usage: devicesUsageBar(devicesWordCPU, latest.CPUPercent)},
+		ValueView{Label: devicesWordMemory, Usage: devicesUsageBar(devicesWordMemory, latest.MemoryPercent)},
+		ValueView{Label: devicesWordStorage, Usage: devicesUsageBar(devicesWordStorage, latest.StoragePercent)},
+		ValueView{Label: devicesWordUptime, Text: view.uptimeShown(devicesDuration)},
+	)
 }
 
 // devicesUsageBar answers the usage bar of a percentage of the last sample.

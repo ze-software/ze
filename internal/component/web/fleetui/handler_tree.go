@@ -241,7 +241,7 @@ func buildTree(request *PageRequest, filter string) (Tree, error) {
 		views = FilterTree(views, filter)
 	}
 
-	return BuildTree(request.Snapshot.Estate.Name, request.treeView, views)
+	return buildTreeIn(request.Snapshot, request.Snapshot.Estate.Name, request.treeView, views)
 }
 
 // treeRowsView builds the tree narrowed by filter, which is the text of the
@@ -326,7 +326,7 @@ func treeBranchFragment(_ context.Context, request *PageRequest, item string) (t
 	if branch.Kind != ObjectGroup {
 		return nil, branchUnknown(item)
 	}
-	if _, err := GroupDevices(request.Snapshot.Views, branch.Group); err != nil {
+	if _, err := groupDevicesIn(request.Snapshot, request.Snapshot.Views, branch.Group); err != nil {
 		// The row can have been drawn while a part answered that gives no answer
 		// now. The tree then has no node with a value, which does not mean that no
 		// device has the value. GroupDevices tells the two apart, as it does for

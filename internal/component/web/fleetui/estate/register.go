@@ -1,5 +1,7 @@
-// Design: docs/architecture/fleet-interface.md -- the estate, the views and the label edit parts of a real hub
+// Design: docs/architecture/fleet-interface.md -- the parts a real hub answers over its own commands and configuration
 // Related: estate.go -- the estate part this file registers
+// Related: reports.go -- the inventory-health part this file registers
+// Related: samples.go -- the latest-sample part this file registers
 // Related: views.go -- the views part this file registers
 // Related: labels.go -- the label edit part this file registers
 //
@@ -14,6 +16,8 @@ import "github.com/ze-software/ze/internal/component/web/fleetui"
 
 func init() {
 	fleetui.MustRegisterEstatePart(New())
+	fleetui.MustRegisterInventoryHealthPart(reportsPart{})
+	fleetui.MustRegisterLatestSamplePart(samplesPart{})
 	fleetui.MustRegisterViewsPart(viewsPart{})
 	fleetui.MustRegisterLabelEditPart(labelsPart{})
 }

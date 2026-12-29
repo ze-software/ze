@@ -199,7 +199,12 @@ func levelOf(key string) TreeLevel {
 // then has no node that could claim anything, and says that no device is
 // declared.
 func (level *TreeLevel) missing(views []DeviceView) *Shown {
-	state := level.part.missing(views)
+	return level.missingIn(nil, views)
+}
+
+// missingIn is missing reading batch status from snapshot when non-nil.
+func (level *TreeLevel) missingIn(snapshot *Snapshot, views []DeviceView) *Shown {
+	state := level.part.missingIn(snapshot, views)
 	if state == nil {
 		return nil
 	}
@@ -291,6 +296,11 @@ type TreeDevice struct {
 // BuildTree groups views into the tree of one view, under a root named after
 // the estate. It refuses a view with more than TreeLevelsMax levels.
 func BuildTree(estate string, view TreeView, views []DeviceView) (Tree, error) {
+	return buildTreeIn(nil, estate, view, views)
+}
+
+// buildTreeIn is BuildTree reading batch status from snapshot when non-nil.
+func buildTreeIn(snapshot *Snapshot, estate string, view TreeView, views []DeviceView) (Tree, error) {
 	if len(view.Levels) > TreeLevelsMax {
 		problem := textbuf.New().Str("The tree view ").Quoted(view.Name).Str(" has more levels than a tree can hold.").Slice()
 
@@ -302,7 +312,7 @@ func BuildTree(estate string, view TreeView, views []DeviceView) (Tree, error) {
 	levels := make([]builtLevel, 0, len(view.Levels))
 	for _, key := range view.Levels {
 		level := levelOf(key)
-		levels = append(levels, builtLevel{TreeLevel: level, untold: level.missing(views)})
+		levels = append(levels, builtLevel{TreeLevel: level, untold: level.missingIn(snapshot, views)})
 	}
 
 	members := make([]*DeviceView, len(views))
@@ -460,10 +470,15 @@ func (node *TreeNode) child(level GroupLevel) (*TreeNode, bool) {
 // an error wrapping errGroupUntold: nobody knows its members, so it answers none.
 // views MUST be the devices of the whole estate.
 func GroupDevices(views []DeviceView, path []GroupLevel) ([]DeviceView, error) {
+	return groupDevicesIn(nil, views, path)
+}
+
+// groupDevicesIn is GroupDevices reading batch status from snapshot when non-nil.
+func groupDevicesIn(snapshot *Snapshot, views []DeviceView, path []GroupLevel) ([]DeviceView, error) {
 	if len(path) == 0 {
 		return nil, groupUnknown(path)
 	}
-	if untold := groupUntold(views, path); untold != nil {
+	if untold := groupUntoldIn(snapshot, views, path); untold != nil {
 		// The levels that did answer still tell that no device can be there.
 		for index := range views {
 			if holdsEvery(&views[index], untold.node) {
@@ -498,15 +513,16 @@ func holdsEvery(view *DeviceView, path []GroupLevel) bool {
 	return true
 }
 
-// untoldKeys answers the keys of the levels of path whose part gave no answer, in
-// the order of path. A level of path with no value holds every device while its key
-// is among them, and the devices that lack the key otherwise. views MUST be the
-// devices of the whole estate.
-func untoldKeys(views []DeviceView, path []GroupLevel) []string {
+// untoldKeysIn answers the keys of the levels of path whose part gave no
+// answer, reading batch status from snapshot when non-nil, in the order of
+// path. A level of path with no value holds every device while its key is among
+// them, and the devices that lack the key otherwise. views MUST be the devices
+// of the whole estate.
+func untoldKeysIn(snapshot *Snapshot, views []DeviceView, path []GroupLevel) []string {
 	var keys []string
 	for index := range path {
 		level := levelOf(path[index].Key)
-		if _, unanswered := level.part.unanswered(views); unanswered {
+		if _, unanswered := level.part.unansweredIn(snapshot, views); unanswered {
 			keys = append(keys, level.Key)
 		}
 	}
@@ -541,10 +557,11 @@ func (untold *groupUntoldError) Unwrap() error {
 	return untold.refusal
 }
 
-// groupUntold answers the refusal of a path that names a value of a level whose
-// part gave no answer, or nil when every value of the path can be told. The
-// refusal names the first such part.
-func groupUntold(views []DeviceView, path []GroupLevel) *groupUntoldError {
+// groupUntoldIn answers the refusal of a path that names a value of a level
+// whose part gave no answer, reading batch status from snapshot when non-nil,
+// or nil when every value of the path can be told. The refusal names the first
+// such part.
+func groupUntoldIn(snapshot *Snapshot, views []DeviceView, path []GroupLevel) *groupUntoldError {
 	var untold *groupUntoldError
 	facts := ""
 	node := slices.Clone(path)
@@ -554,7 +571,7 @@ func groupUntold(views []DeviceView, path []GroupLevel) *groupUntoldError {
 			continue
 		}
 		level := levelOf(path[index].Key)
-		state, unanswered := level.part.unanswered(views)
+		state, unanswered := level.part.unansweredIn(snapshot, views)
 		if !unanswered {
 			continue
 		}

@@ -7,8 +7,8 @@ hub, the hub tells that client, and the client fetches and applies the change.
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient -->
 
-> **Status:** Implemented (Experimental / post-release). The first release
-> supports BGP and BMP. Fleet Management ships as an Experimental capability.
+> **Status:** Implemented (Experimental / post-release). Fleet Management
+> ships as an Experimental capability.
 > The hub serves each client its configuration, and a client fetches, applies,
 > caches, and reconnects.
 
@@ -527,11 +527,12 @@ connection of a running client:
 | `last-resync` | `none`, `diff`, `full-replay` | How the client applied its most recent hub-driven configuration change in this daemon run |
 | `relay-grant` | `granted`, `not-granted` | Whether the configuration the client runs lets its hub run commands on it |
 | `relay-profile` | `<profile>`, `none` | The authorization profile that limits those commands |
+| `relay-held` | `0` to `4` | How many commands of the hub were ended and have not stopped. Each keeps one of the four places for commands of the hub until it stops. `ze show system goroutines \| limit mode blocked` on the client shows what they wait for, and a restart of `ze` ends them |
 
-A client that was started outside the fleet says `not-granted` and `none`.
+A client that was started outside the fleet says `not-granted`, `none` and `0`.
 
 When no daemon runs on the client, `client`, `connection`, `holding`,
-`chain-state`, `relay-grant` and `relay-profile` say `no-daemon`, `last-resync`
+`chain-state`, `relay-grant`, `relay-profile` and `relay-held` say `no-daemon`, `last-resync`
 says `none`, and `chain-hash` still reports the persisted chain head from the
 store (or `none`).
 
@@ -668,10 +669,12 @@ The list gives each client whose copy the hub keeps, its two hashes, when the
 client's configuration was written and when the hub received the copy, and
 `declared` false for an orphaned copy. The show of one client adds the
 changes from the hub's configuration to the client's, every secret masked,
-and their count. It never shows either configuration's text. When the client's
-configuration holds a section of an external plugin the hub did not start, the
-hub cannot compare the two: the show says so and names the plugins, and adopt
-and revert still work.
+those inside a template too, and their count. A change marked `secret-changed`
+is a template in which a secret changed and the masked texts do not show it. The
+answer never shows either configuration's text. When the client's configuration
+holds a section of an external plugin the hub did not start, the hub cannot
+compare the two: the show says so and names the plugins, and adopt and revert
+still work.
 
 #### Which Devices an Account Sees
 

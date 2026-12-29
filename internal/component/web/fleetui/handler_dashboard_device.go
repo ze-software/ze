@@ -301,8 +301,10 @@ func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboard
 		return dashboardNote(DashboardNoteView{Card: frame, Text: wordNotReported}), nil
 	}
 
+	// A sample counts physical interfaces only, and the tab lists every one.
 	interfaces := func(states ...string) string {
-		return scope.tab(dashTabInterfaces, dashStatesFilter(false, states...)).String()
+		filter := setFixedFilterTerm(dashStatesFilter(false, states...), filterFlagKey, flagPhysical)
+		return scope.tab(dashTabInterfaces, filter).String()
 	}
 
 	down, info := []string{dashStateDown}, ""

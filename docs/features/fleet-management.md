@@ -1,7 +1,7 @@
 # Fleet Management
 
-> **Level: experimental** (post-release). The first release supports BGP and
-> BMP. Fleet Management ships as an Experimental capability.
+> **Level: experimental** (post-release). Fleet Management ships as
+> an Experimental capability.
 
 Ze supports centralized configuration for multi-node deployments. A central hub
 serves configuration to remote ze instances over TLS.
@@ -14,7 +14,7 @@ serves configuration to remote ze instances over TLS.
   and against nothing else, so a hub that reissues its certificate stays
   reachable with no client change. A name that resolves to nothing is an error,
   never a fall-through to another anchor
-- Grant for hub commands: the optional `relay-profile <profile>` of a device's `client <name>` block names the authorization profile the hub's commands run under on that device. Without it the hub may run none. The device states the grant to its hub, shows it in `show fleet | status`, and judges and runs a command the hub sends, four at a time. No hub has a command that sends one yet
+- Grant for hub commands: the optional `relay-profile <profile>` of a device's `client <name>` block names the authorization profile the hub's commands run under on that device. Without it the hub may run none. The device states the grant to its hub, shows it in `show fleet | status`, and judges and runs a command the hub sends, four at a time. A cancel of the hub ends one command. A command that does not stop keeps its place, and `relay-held` counts it. No hub has a command that sends one yet
 - Hub device registry: `show fleet devices` lists live sessions, current configuration states and retained history, and `| limit label site=lon` filters the table by a declared label. `show fleet device | limit name edge-01` includes fetch and acknowledgement details. Both carry `relay-grant` and `relay-profile`, what the device last stated that its hub may run, which read `not-known` for a device that stated nothing.
 - Inventory and health reporting: managed clients push bounded hardware inventory (`inventory-report`, on connect and every 24 hours; excluding raw SMART readings and block-device serials) and component health (`health-report`, on connect and every 5 minutes; matching `/health`) to the hub. The hub persists the latest accepted snapshots across disconnect and restart and serves `show fleet device inventory | limit name <name>`, `show fleet device health | limit name <name>`, and `show fleet health` on every command surface.
 - Device metric sampling and hub-side history: managed clients push a fixed set of 15 operational figures (`sample-report`) at the hub-configured `bus hub history interval` (default 60s). The hub retains a bounded dual-resolution store (1-minute buckets for 1 day, 15-minute buckets for up to 7 days with aligned per-minute peaks; default 1 MiB/device and 2 GiB/hub) persisted across restarts and serves caller-scoped `show fleet sample latest`, `show fleet sample series`, and `show fleet sample storage` on every command surface.

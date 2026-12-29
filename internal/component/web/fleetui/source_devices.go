@@ -17,8 +17,10 @@ const (
 	DevicesMax = 4096
 	// LabelsMax bounds the labels of one device.
 	LabelsMax = 32
-	// HealthComponentsMax bounds the health components of one device.
-	HealthComponentsMax = 32
+	// HealthComponentsMax bounds the health components of one device. It is the
+	// most a health report may hold (fleet.HealthComponentsMax), so no report the
+	// hub accepted is cut or refused.
+	HealthComponentsMax = 128
 	// TreeViewsMax bounds the tree views a hub declares.
 	TreeViewsMax = 32
 	// TreeLevelsMax bounds the levels of one tree view, and so the depth of
@@ -327,8 +329,8 @@ type LatestSample struct {
 	Reported bool
 	// At is when the hub received the sample, on the hub's clock.
 	At time.Time
-	// StartedAt is when the device's daemon started, which its uptime is
-	// counted from.
+	// StartedAt is when the host of the device started, which its uptime is
+	// counted from. It is not when Ze started on it.
 	StartedAt Fact[time.Time]
 
 	CPUPercent        Fact[float64]

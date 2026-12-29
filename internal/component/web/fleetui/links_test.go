@@ -79,18 +79,22 @@ func (source *linksSource) DevicePeers(_ context.Context, name string) ([]Peer, 
 	return peers, nil
 }
 
-// DeviceInterfaces answers two interfaces up, one down and one
-// administratively down.
+// DeviceInterfaces answers two physical interfaces up, one down and one
+// administratively down, which the last sample counts, and one of each state that
+// is not physical, which it does not.
 func (source *linksSource) DeviceInterfaces(_ context.Context, name string) ([]Interface, error) {
 	if name != edgeLon01 {
 		return nil, DeviceUnknownError(name)
 	}
 
 	return []Interface{
-		{Name: "eth0", AdminUp: true, LinkUp: true},
-		{Name: "eth1", AdminUp: true, LinkUp: true},
-		{Name: "eth2", AdminUp: true},
-		{Name: "eth3"},
+		{Name: "eth0", Physical: true, AdminUp: true, LinkUp: true},
+		{Name: "eth1", Physical: true, AdminUp: true, LinkUp: true},
+		{Name: "eth2", Physical: true, AdminUp: true},
+		{Name: "eth3", Physical: true},
+		{Name: "lo", AdminUp: true, LinkUp: true},
+		{Name: "vlan10", AdminUp: true},
+		{Name: "vlan20"},
 	}, nil
 }
 
@@ -150,9 +154,11 @@ func TestDashboardPeerLinksCountTheirRows(t *testing.T) {
 //
 // VALIDATES: each segment of the Interfaces card (up, down, administratively
 // down) counts exactly the interfaces the Interfaces tab's filter keeps for
-// the address its link opens.
+// the address its link opens. The device has an interface of each state that is
+// not physical, which no sample counts and no link keeps.
 // PREVENTS: an interface counted down on the card and listed under another
-// state by the tab.
+// state by the tab, and a count that opens more rows than it says.
+// MUTATION: a link that carries the state alone, without has:physical.
 func TestDashboardInterfaceLinksCountTheirRows(t *testing.T) {
 	source := newLinksSource()
 	request := dashboardRequest(t, source, "/fleet/device/"+edgeLon01+"/dashboard/")

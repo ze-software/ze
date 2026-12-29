@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -499,7 +500,7 @@ func TestLatestSampleMissing(t *testing.T) {
 			t.Run("side panel", func(t *testing.T) {
 				now := sampledNowMarkup.FindString(bodyOver(t, parts, devicesTestPath+"?id="+edgeLon01))
 				require.NotEmpty(t, now)
-				assert.Equal(t, 4, strings.Count(now, tc.class), "three usage bars and the uptime")
+				assert.Equal(t, 5, strings.Count(now, tc.class), "the time of the sample, three usage bars and the uptime")
 				assert.Contains(t, sampledText(now), "Uptime "+tc.words)
 				assert.NotContains(t, now, "ot reported")
 
@@ -774,4 +775,167 @@ func TestTaskListKeepsItsRowsWithoutResults(t *testing.T) {
 	assert.Equal(t, taskRows(whole), taskRows(body), "every task keeps its row")
 	assert.Equal(t, 1, strings.Count(body, `class="fleet-list-missing"`), "the list says it once")
 	assert.Contains(t, body, failingActivityWords)
+}
+
+type emptyEstatePart struct {
+	EstatePart
+}
+
+func (emptyEstatePart) Now(context.Context) (time.Time, error) { return testNow, nil }
+func (emptyEstatePart) Estate(context.Context) (Estate, error) { return Estate{Name: "empty-hub"}, nil }
+func (emptyEstatePart) Devices(context.Context) ([]Device, error) {
+	return nil, nil
+}
+func (emptyEstatePart) Device(_ context.Context, name string) (Device, error) {
+	return Device{}, DeviceUnknownError(name)
+}
+
+type failingBatchParts struct{}
+
+func (failingBatchParts) InventoryHealth(context.Context) (map[string]InventoryHealth, error) {
+	return nil, opererr.New("Inventory failed.", "The store is closed.", "ze show doctor")
+}
+func (failingBatchParts) InventoryHealthOf(context.Context, string) (InventoryHealth, error) {
+	return InventoryHealth{}, nil
+}
+func (failingBatchParts) LatestSamples(context.Context) (map[string]LatestSample, error) {
+	return nil, opererr.New("Samples failed.", "The store is closed.", "ze show doctor")
+}
+func (failingBatchParts) LatestSampleOf(context.Context, string) (LatestSample, error) {
+	return LatestSample{}, nil
+}
+func (failingBatchParts) RelayGrants(context.Context) (map[string]RelayGrant, error) {
+	return nil, opererr.New("Grants failed.", "The store is closed.", "ze show doctor")
+}
+func (failingBatchParts) RelayGrantOf(context.Context, string) (RelayGrant, error) {
+	return RelayGrant{}, nil
+}
+func (failingBatchParts) Assignments(context.Context) (map[string]Assignment, error) {
+	return nil, opererr.New("Assignments failed.", "The store is closed.", "ze show doctor")
+}
+func (failingBatchParts) AssignmentOf(context.Context, string) (Assignment, error) {
+	return Assignment{}, nil
+}
+
+// TestSnapshotCarriesBatchPartStatesWhenEstateEmpty reads a Snapshot and its
+// derived controls on an estate with zero devices, both when device-fact and
+// activity parts are absent and when they fail.
+//
+// VALIDATES: Decision 2A -- Snapshot stores InventoryHealth, LatestSample,
+// RelayGrant and Assignment directly, so headers, menus, filters, sorts and
+// dashboard cards still reflect missing/failed batch parts on an empty estate
+// without peeking at Views[0].
+// PREVENTS: an empty estate silently showing not-available or failing columns
+// as sortable, filters as matching 0 rows, or dashboard cards as healthy/idle.
+func TestSnapshotCarriesBatchPartStatesWhenEstateEmpty(t *testing.T) {
+	absent := &Parts{EstatePart: emptyEstatePart{}}
+	failing := &Parts{
+		EstatePart:          emptyEstatePart{},
+		InventoryHealthPart: failingBatchParts{},
+		LatestSamplePart:    failingBatchParts{},
+		RelayGrantPart:      failingBatchParts{},
+		AssignmentPart:      failingBatchParts{},
+		ActivityPart:        failingActivity{},
+	}
+
+	for _, tc := range []struct {
+		name          string
+		parts         *Parts
+		invWords      string
+		sampleWords   string
+		grantWords    string
+		assignWords   string
+		activityWords string
+	}{
+		{
+			name:          "absent",
+			parts:         absent,
+			invWords:      wordNotAvailable,
+			sampleWords:   wordNotAvailable,
+			grantWords:    wordNotAvailable,
+			assignWords:   wordNotAvailable,
+			activityWords: wordNotAvailable,
+		},
+		{
+			name:          "failing",
+			parts:         failing,
+			invWords:      "Inventory failed.",
+			sampleWords:   "Samples failed.",
+			grantWords:    "Grants failed.",
+			assignWords:   "Assignments failed.",
+			activityWords: failingActivityWords,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot, err := ReadSnapshot(t.Context(), tc.parts)
+			require.NoError(t, err)
+			require.Empty(t, snapshot.Views)
+
+			require.NotNil(t, snapshot.InventoryHealth.missing())
+			assert.Contains(t, snapshot.InventoryHealth.missing().Words(), tc.invWords)
+			require.NotNil(t, snapshot.LatestSample.missing())
+			assert.Contains(t, snapshot.LatestSample.missing().Words(), tc.sampleWords)
+			require.NotNil(t, snapshot.RelayGrant.missing())
+			assert.Contains(t, snapshot.RelayGrant.missing().Words(), tc.grantWords)
+			require.NotNil(t, snapshot.Assignment.missing())
+			assert.Contains(t, snapshot.Assignment.missing().Words(), tc.assignWords)
+
+			req := &PageRequest{
+				Address:  Address{Kind: ObjectEstate, Tab: TabDashboard},
+				Source:   tc.parts,
+				Snapshot: snapshot,
+			}
+
+			headers := devicesHeaders(req, snapshot.Views, ViewParams{})
+			missingByLabel := map[string]*Shown{}
+			for i := range headers {
+				missingByLabel[headers[i].Label] = headers[i].Missing
+			}
+			require.NotNil(t, missingByLabel[devicesWordVersion])
+			assert.Contains(t, missingByLabel[devicesWordVersion].Words(), tc.invWords)
+			require.NotNil(t, missingByLabel[devicesWordCPU])
+			assert.Contains(t, missingByLabel[devicesWordCPU].Words(), tc.sampleWords)
+			require.NotNil(t, missingByLabel[devicesWordAlarms])
+			assert.Contains(t, missingByLabel[devicesWordAlarms].Words(), tc.activityWords)
+
+			versionMenu := devicesVersionMenu(req, snapshot.Views, ViewParams{})
+			require.NotNil(t, versionMenu.Missing)
+			assert.Contains(t, versionMenu.Missing.Words(), tc.invWords)
+
+			for _, term := range []string{"version:1.4.2", "cpu:>10", "group:edge", "has:alarm"} {
+				_, filterErr := deviceFilterIn(snapshot, snapshot.Views, term)
+				require.ErrorIs(t, filterErr, ErrFilterRefused, term)
+			}
+
+			table, tableErr := queryDevicesTable(snapshot, snapshot.Views, ViewParams{Filter: "version:1.4.2"})
+			require.NoError(t, tableErr)
+			assert.True(t, table.unfiltered)
+			assert.Contains(t, table.refusal, "the inventory and health")
+
+			scope, err := dashboardScopeOf(req)
+			require.NoError(t, err)
+
+			figs := figuresIn(snapshot, scope.views, scope.alarms, dashboardSiteKey)
+			require.NotNil(t, figs.Peers.missing())
+			assert.Contains(t, figs.Peers.missing().Words(), tc.sampleWords)
+
+			devCard := devicesCardView(&scope, CardView{Title: "Devices", Span: 4})
+			unknownSeg := devCard.Donuts[0].Segments[len(devCard.Donuts[0].Segments)-1]
+			require.Equal(t, DisplayStateUnknown.String(), unknownSeg.Word)
+			require.NotNil(t, unknownSeg.InfoMissing)
+			assert.Contains(t, unknownSeg.InfoMissing.Words(), tc.invWords)
+
+			busiest, err := busiestCardView(req, &scope, CardView{Title: "Busiest", Span: 6})
+			require.NoError(t, err)
+			require.NotNil(t, busiest.Missing)
+			assert.Contains(t, busiest.Missing.Words(), tc.sampleWords)
+
+			attn, err := needsAttentionIn(snapshot, scope.views, Given([]Rollout{}))
+			require.NoError(t, err)
+			require.Len(t, attn, 1)
+			assert.Equal(t, AttentionSoftwareBehind, attn[0].Kind)
+			require.NotNil(t, attn[0].Count.missing())
+			assert.Contains(t, attn[0].Count.missing().Words(), tc.invWords)
+		})
+	}
 }

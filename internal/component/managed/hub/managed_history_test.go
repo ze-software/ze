@@ -1515,3 +1515,54 @@ func TestQueryStorageScopesAndScrubsUnauthorizedHubFields(t *testing.T) {
 	require.Equal(t, uint64(3), admin.RejectedReports)
 	require.Equal(t, uint64(4), admin.RateLimitedReports)
 }
+
+// VALIDATES: QueryLatest handles 4,096 declared devices with all 15 figures and
+// 12 labels (> 4 MiB serialized JSON) under HistoryLatestMaxBytes (16 MiB),
+// while checkSerializedQuerySize enforces both the 4 MiB series bound and the
+// 16 MiB latest bound.
+// PREVENTS: a full 4,096-device fleet breaking show fleet sample latest at the
+// 4 MiB ceiling.
+func TestQueryLatestAllows4096DevicesOver4MiB(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Config: plugin.DefaultHubHistoryConfig(),
+		Now:    func() time.Time { return t0 },
+	})
+
+	readings := make([]fleet.SampleReading, 0, len(fleet.AllSampleFigures()))
+	for _, spec := range fleet.AllSampleFigures() {
+		readings = append(readings, fleet.SampleReading{Figure: spec.Name, Value: 42.5})
+	}
+	labels := make(map[string]string, 28)
+	for k := range 28 {
+		labels[fmt.Sprintf("custom-attr-key-%02d", k)] = fmt.Sprintf("production-datacenter-value-%02d", k)
+	}
+
+	meta := make(map[string]HistoryDeviceMeta, HistoryQueryMaxRows)
+	for i := range HistoryQueryMaxRows {
+		name := fmt.Sprintf("edge-device-location-%04d", i)
+		meta[name] = HistoryDeviceMeta{Declared: true, Connected: true, Labels: labels}
+		require.NoError(t, h.Ingest(name, &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples:       readings,
+		}, t0))
+	}
+
+	rows, err := h.QueryLatest(allowAllFleetScope(), meta, HistoryLatestFilter{}, t0)
+	require.NoError(t, err)
+	require.Len(t, rows, HistoryQueryMaxRows)
+
+	encoded, err := json.Marshal(rows)
+	require.NoError(t, err)
+	require.Greater(t, len(encoded), HistoryQueryMaxBytes, "fixture must exceed the old 4 MiB cliff")
+	require.Less(t, len(encoded), HistoryLatestMaxBytes)
+
+	err = checkSerializedQuerySize(rows, HistoryQueryMaxBytes)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "exceeding the 4 MiB output bound")
+
+	huge := []byte(strings.Repeat("x", HistoryLatestMaxBytes+1))
+	err = checkSerializedQuerySize(string(huge), HistoryLatestMaxBytes)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "exceeding the 16 MiB output bound")
+}

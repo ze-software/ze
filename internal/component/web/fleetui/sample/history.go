@@ -291,8 +291,9 @@ func carried[T any](fact fleetui.Fact[T]) T {
 
 // latestAt answers the last sample of a device at the snapshot. It is the
 // last point of the device's series, with the counts of the device's peers
-// and interfaces at that time. It carries every figure, so no page over the
-// sample estate says that one was not reported.
+// and interfaces at that time. It carries every figure. A page still says that
+// the uptime was not reported of a device that has just come back, until the next
+// point of its series, because this sample is from before the connection.
 func latestAt(row *deviceRow, snap *snapshot) fleetui.LatestSample {
 	facts := &roleTable[row.role]
 	offset := latestOffset(row, snap)

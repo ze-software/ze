@@ -86,6 +86,28 @@ func TestDropPendingRefusesUnreadableDraft(t *testing.T) {
 	assert.Equal(t, before, changesOf(t, mgr))
 }
 
+// TestEditCandidateRefusesUnreadableDraft edits alice's candidate while nobody
+// can read what she saved.
+//
+// VALIDATES: the edit is refused with the command that clears the draft before
+// the planner runs, and the unsaved change stays.
+// PREVENTS: a candidate edit overwriting or landing atop an unreadable saved draft.
+// MUTATION: the draftUnread guard omitted in EditCandidate.
+func TestEditCandidateRefusesUnreadableDraft(t *testing.T) {
+	mgr := managerOverUnreadableDraft(t)
+	before := changesOf(t, mgr)
+	require.Contains(t, before, "typed-before")
+
+	asked := false
+	err := mgr.EditCandidate("alice", func(*CandidateView) ([]contract.Edit, error) {
+		asked = true
+		return []contract.Edit{{Path: []string{"bgp"}, Leaf: "router-id", Value: "192.0.2.88"}}, nil
+	})
+	requireUnreadDraft(t, err)
+	assert.False(t, asked)
+	assert.Equal(t, before, changesOf(t, mgr))
+}
+
 // TestEditCandidateRefusedLaterEditStagesNothing gives two edits, of which the
 // editor refuses the second.
 //

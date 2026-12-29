@@ -381,6 +381,11 @@ func (schema *FilterSchema[T]) Parse(text string, labelKeys []string) (Filter[T]
 // a term that reads a part which gave no answer, as the first of rows tells
 // (rowPart.unanswered). With no row there is no part to judge.
 func (schema *FilterSchema[T]) parseOver(rows []T, text string, labelKeys []string) (Filter[T], error) {
+	return schema.parseIn(nil, rows, text, labelKeys)
+}
+
+// parseIn is parseOver reading batch-part states from snapshot when non-nil.
+func (schema *FilterSchema[T]) parseIn(snapshot *Snapshot, rows []T, text string, labelKeys []string) (Filter[T], error) {
 	if utf8.RuneCountInString(text) > FilterLengthMax {
 		return Filter[T]{}, schema.refuse(
 			"The filter is longer than "+strconv.Itoa(FilterLengthMax)+" characters.",
@@ -403,7 +408,7 @@ func (schema *FilterSchema[T]) parseOver(rows []T, text string, labelKeys []stri
 		if err != nil {
 			return Filter[T]{}, err
 		}
-		if state, missing := part.unanswered(rows); missing {
+		if state, missing := part.unansweredIn(snapshot, rows); missing {
 			return Filter[T]{}, termPartRefused(term, part.facts, state.failed())
 		}
 		filter.tests = append(filter.tests, test)

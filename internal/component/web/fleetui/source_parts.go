@@ -110,13 +110,31 @@ var (
 	joinedAssignments = joinedPart{name: partAssignment, facts: "the groups and templates"}
 )
 
+// devicePartStates holds the batch state of each device-fact part as
+// DevicesWithStates read them, so callers with a Snapshot know each part's
+// status even when the estate has zero devices.
+type devicePartStates struct {
+	inventory  Fact[struct{}]
+	samples    Fact[struct{}]
+	grants     Fact[struct{}]
+	assignment Fact[struct{}]
+}
+
 // Devices answers every device the estate part holds, in its order, with the
 // facts each device-fact part answers under the device's name. A name the
 // estate does not hold is ignored. Each part is asked once.
 func (parts *Parts) Devices(ctx context.Context) ([]Device, error) {
+	devices, _, err := parts.devicesWithStates(ctx)
+
+	return devices, err
+}
+
+// devicesWithStates is Devices together with the batch status of each
+// device-fact part.
+func (parts *Parts) devicesWithStates(ctx context.Context) ([]Device, devicePartStates, error) {
 	devices, err := parts.EstatePart.Devices(ctx)
 	if err != nil {
-		return nil, err
+		return nil, devicePartStates{}, err
 	}
 
 	reports := joinFact(ctx, parts.InventoryHealthPart, joinedInventory, InventoryHealthPart.InventoryHealth)
@@ -135,7 +153,14 @@ func (parts *Parts) Devices(ctx context.Context) ([]Device, error) {
 		facts.fill(device)
 	}
 
-	return devices, nil
+	states := devicePartStates{
+		inventory:  partState(reports),
+		samples:    partState(samples),
+		grants:     partState(grants),
+		assignment: partState(assignments),
+	}
+
+	return devices, states, nil
 }
 
 // Device answers one device of the estate part, with the facts Devices gives

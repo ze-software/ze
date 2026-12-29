@@ -320,17 +320,18 @@ type EstateFigures struct {
 	Connected int
 	// Sites counts the distinct values of the site label among the devices.
 	Sites int
-	// Peers counts the BGP peers of the devices whose last sample carries them.
-	// It is not reported when no device's does, and holds the state of the
-	// latest-sample part when that gave no answer.
+	// Peers counts the BGP peers of the connected devices whose last sample carries
+	// them. It says what is up now, so the sample kept of an offline device does not
+	// count. It is not reported when no connected device's does, and holds the state
+	// of the latest-sample part when that gave no answer.
 	Peers Fact[PeerFigures]
 	// AlarmsOpen counts the open alarms, or holds the state of the activity part
 	// when that gave no answer.
 	AlarmsOpen Fact[int]
 }
 
-// PeerFigures is the BGP peers of several devices, counted over those whose
-// last sample carries both the established and the down count.
+// PeerFigures is the BGP peers of several devices, counted over the connected
+// ones whose last sample carries both the established and the down count.
 type PeerFigures struct {
 	Established int
 	Configured  int
@@ -369,6 +370,11 @@ func (peers *PeerFigures) add(latest *LatestSample) {
 // part. The devices, the connected ones and the sites are facts of the estate
 // part, which always answered.
 func Figures(views []DeviceView, alarms Fact[[]Alarm], siteKey string) EstateFigures {
+	return figuresIn(nil, views, alarms, siteKey)
+}
+
+// figuresIn is Figures reading batch status from snapshot when non-nil.
+func figuresIn(snapshot *Snapshot, views []DeviceView, alarms Fact[[]Alarm], siteKey string) EstateFigures {
 	figures := EstateFigures{
 		Devices:    len(views),
 		AlarmsOpen: factOf(alarms, func(open []Alarm) int { return len(open) }),
@@ -381,34 +387,20 @@ func Figures(views []DeviceView, alarms Fact[[]Alarm], siteKey string) EstateFig
 
 		if view.Device.Connection.Connected {
 			figures.Connected++
+			peers.add(&view.Device.Latest)
 		}
 		if site, labeled := view.Label(siteKey); labeled {
 			sites[site] = struct{}{}
 		}
-
-		peers.add(&view.Device.Latest)
 	}
 	figures.Sites = len(sites)
 	if peers.Devices > 0 {
 		figures.Peers = Given(peers)
-	} else if started, unanswered := samplesUnanswered(views); unanswered {
-		figures.Peers = stateOf[PeerFigures](started)
+	} else if state, unanswered := deviceFromSamples.unansweredIn(snapshot, views); unanswered {
+		figures.Peers = stateOf[PeerFigures](state)
 	}
 
 	return figures
-}
-
-// samplesUnanswered answers the state of the latest-sample part when it gave no
-// answer about the devices of views, and true. The part answers for every device
-// at once, so the first one tells. It answers false for no device, which nothing
-// is asked about.
-func samplesUnanswered(views []DeviceView) (Fact[time.Time], bool) {
-	if len(views) == 0 {
-		return Fact[time.Time]{}, false
-	}
-	started := views[0].Device.Latest.StartedAt
-
-	return started, started.unanswered() != nil
 }
 
 // AttentionKind is one condition that needs an operator. The zero value is
@@ -466,6 +458,12 @@ type AttentionLine struct {
 // and the rows behind it cannot differ. Only a line about versions that no filter
 // can hold (softwareBehind) is counted without one.
 func NeedsAttention(views []DeviceView, rollouts Fact[[]Rollout]) ([]AttentionLine, error) {
+	return needsAttentionIn(nil, views, rollouts)
+}
+
+// needsAttentionIn is NeedsAttention reading batch status from snapshot when
+// non-nil.
+func needsAttentionIn(snapshot *Snapshot, views []DeviceView, rollouts Fact[[]Rollout]) ([]AttentionLine, error) {
 	lines := make([]AttentionLine, 0, len(attentionWords))
 	untold := make([]AttentionLine, 0, len(attentionWords))
 
@@ -485,7 +483,7 @@ func NeedsAttention(views []DeviceView, rollouts Fact[[]Rollout]) ([]AttentionLi
 		{Kind: AttentionConfigRejected, Filter: fieldConfig + filterFieldSeparator + ConfigStateRejected.Key()},
 		{Kind: AttentionOfflineLong, Filter: offlineLongFilter()},
 	}
-	if state, unanswered := deviceFromInventory.unanswered(views); unanswered {
+	if state, unanswered := deviceFromInventory.unansweredIn(snapshot, views); unanswered {
 		untold = append(untold, AttentionLine{Kind: AttentionSoftwareBehind, Count: stateOf[int](state)})
 	} else if behind, held := softwareBehind(views); held {
 		deviceLines = append(deviceLines, behind)
@@ -497,7 +495,7 @@ func NeedsAttention(views []DeviceView, rollouts Fact[[]Rollout]) ([]AttentionLi
 			lines = append(lines, *line)
 			continue
 		}
-		kept, err := devicesKept(views, line.Filter)
+		kept, err := devicesKeptIn(snapshot, views, line.Filter)
 		if err != nil {
 			return nil, err
 		}
@@ -546,11 +544,17 @@ func rolloutsPaused(rollouts []Rollout) int {
 	return paused
 }
 
-// devicesKept counts the devices of views that a filter keeps. It parses the
-// filter as the devices table does, so it refuses a term over a part that gave no
-// answer, and never counts such a term as a match of nothing.
+// devicesKept counts the devices of views that a filter keeps.
 func devicesKept(views []DeviceView, text string) (int, error) {
-	filter, err := deviceFilterOver(views, text)
+	return devicesKeptIn(nil, views, text)
+}
+
+// devicesKeptIn counts the devices of views that a filter keeps, reading batch
+// status from snapshot when non-nil. It parses the filter as the devices table
+// does, so it refuses a term over a part that gave no answer, and never counts
+// such a term as a match of nothing.
+func devicesKeptIn(snapshot *Snapshot, views []DeviceView, text string) (int, error) {
+	filter, err := deviceFilterIn(snapshot, views, text)
 	if err != nil {
 		return 0, err
 	}
@@ -607,11 +611,11 @@ type Ranked struct {
 	Value  float64
 }
 
-// Busiest answers the devices of views with the highest value of metric in
-// their last sample, at most limit, the highest first. A device whose last
-// sample does not carry the figure is not ranked, and a measured 0 is. It
-// refuses a metric that is no figure of a last sample with an error wrapping
-// ErrRankRefused.
+// Busiest answers the connected devices of views with the highest value of metric
+// in their last sample, at most limit, the highest first. An offline device is not
+// ranked, because the sample kept of it is not its use now. A device whose last
+// sample does not carry the figure is not ranked, and a measured 0 is. It refuses a
+// metric that is no figure of a last sample with an error wrapping ErrRankRefused.
 func Busiest(views []DeviceView, metric Metric, limit int) ([]Ranked, error) {
 	// The metric is judged before any device is read, so an estate where no
 	// device has reported yet is refused the same way.
@@ -621,6 +625,9 @@ func Busiest(views []DeviceView, metric Metric, limit int) ([]Ranked, error) {
 
 	ranked := make([]Ranked, 0, len(views))
 	for index := range views {
+		if !views[index].Device.Connection.Connected {
+			continue
+		}
 		figure, _ := latestFigure(&views[index].Device.Latest, metric)
 		value, given := figure.Value()
 		if !given {

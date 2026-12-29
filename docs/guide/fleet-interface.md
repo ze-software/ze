@@ -2,9 +2,37 @@
 
 The fleet interface is a set of web pages for the devices a hub manages. A
 [hub](fleet-config.md) is a Ze that holds the configuration of other Ze devices.
-The pages show each device the hub declares, whether it is connected, and its
-labels.
+The pages show each device the hub declares, whether it is connected, its labels,
+its software version and hardware, the health of its components, and its last
+sample: processor, memory and storage use, traffic, BGP peers and interfaces. A
+value that the device did not send reads **Not reported**.
+
+The hub keeps the last values a device reported after it disconnects. The side panel
+and the System tab still show them, and say that the device is offline and when it was
+last seen. They are not values of now, so they do not count in these places:
+
+- **Peers up** of the estate and of a group, and the **Busiest devices** list, leave
+  out an offline device.
+- The **CPU** and **Memory** columns of the devices table show a dash for it, and no
+  `cpu:` or `memory:` filter finds it.
+
+A connected device can stop sending samples too. Its last values then stay in every
+place, so look at **Last sample** in the **Now** section of the side panel, which says
+when the hub received them. After a device reconnects, its uptime reads **Not
+reported** until its next sample arrives.
+<!-- source: internal/component/web/fleetui/handler_devices.go -- devicesNowRows, devicesHealthRows -->
+<!-- source: internal/component/web/fleetui/derive.go -- DeviceView.useNow, Device.startedAt -->
+<!-- source: internal/component/web/fleetui/summary.go -- Figures, Busiest -->
+<!-- test: internal/component/web/fleetui/kept_sample_test.go TestOfflineDeviceNotInFiguresOfNow, TestOfflineDeviceHasNoUseNow, TestSidePanelSaysHowOldTheValuesAre, TestUptimeFromBeforeTheConnectionNotReported -->
+
+Your account needs a profile that allows `show fleet devices`, `show fleet device`,
+`show fleet device inventory`, `show fleet device health` and
+`show fleet sample latest`. When it denies one of the last three, the devices stay
+listed and the page names the denied command where its values would stand. The
+inventory and the health are read together: denying either hides both.
 <!-- source: internal/component/web/fleetui/estate/estate.go -- Part -->
+<!-- source: internal/component/web/fleetui/estate/reports.go -- allReports -->
+<!-- source: internal/component/web/fleetui/estate/samples.go -- samplesPart -->
 
 > **Status:** Experimental / post-release, and still being built. A page, or a
 > part of one, can answer that it is not available on this hub yet.
@@ -46,8 +74,8 @@ bus {
 The next page you open lists **Customer, then site** in the menu. Each level is
 the key of a label, the first one at the top of the tree. A device without the
 label stands under a node such as `(no customer)`. Three keys read the device
-itself instead of a label: `version`, `state` and `group`. Grouping by `version` or
-`group` is not available yet, and the tree says so.
+itself instead of a label: `version`, `state` and `group`. Grouping by `group` is
+not available yet, and the tree says so.
 
 A hub can have 32 views of 1 to 8 levels each. A view that you name `site-role`,
 `role`, `version` or `state` replaces the built-in view of that name. `site-role` is

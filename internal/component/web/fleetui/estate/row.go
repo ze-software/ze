@@ -21,6 +21,9 @@ import (
 	"github.com/ze-software/ze/internal/component/web/fleetui"
 )
 
+// rowKeyRemoved is the row key marking a device removed from configuration.
+const rowKeyRemoved = "removed"
+
 // field is one value of a row, and whether the answer held it. A null is not
 // held.
 type field[T any] struct {
@@ -82,7 +85,7 @@ func (row *deviceRow) missingKey() (key string, missing bool) {
 		{"last-seen", row.LastSeen.held},
 		{"source-address", row.SourceAddress.held},
 		{"ever-connected", row.EverConnected.held},
-		{"removed", row.Removed.held},
+		{rowKeyRemoved, row.Removed.held},
 		{"unreadable", row.Unreadable.held},
 	} {
 		if !column.held {

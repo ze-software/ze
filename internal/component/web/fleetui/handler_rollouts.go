@@ -359,7 +359,7 @@ func rolloutForm(ctx context.Context, request *PageRequest) (templ.Component, er
 		Form:       manageForm(request),
 	}
 	view.Form.Include = "#" + rolloutNewFormID
-	preview, err := rolloutPreview(request.Snapshot.Views, target, rolloutBatchPercentDefault)
+	preview, err := rolloutPreviewIn(request.Snapshot, request.Snapshot.Views, target, rolloutBatchPercentDefault)
 	if err != nil {
 		view.Query.Refusal = refusalText(err)
 		view.Preview = RolloutPreviewView{
@@ -401,7 +401,7 @@ func rolloutTargets(request *PageRequest, saved []SavedFilter) ([]LinkView, *Rol
 		})
 	}
 
-	tree, err := BuildTree(request.Snapshot.Estate.Name, request.treeView, request.Snapshot.Views)
+	tree, err := buildTreeIn(request.Snapshot, request.Snapshot.Estate.Name, request.treeView, request.Snapshot.Views)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -468,7 +468,11 @@ func rolloutStart(target string, preview *RolloutPreviewView) ActionView {
 // Start action confirmed with those batches. It refuses the targets the devices
 // table refuses as a filter (deviceFilterOver).
 func rolloutPreview(views []DeviceView, target string, percent int) (RolloutPreviewView, error) {
-	filter, err := deviceFilterOver(views, target)
+	return rolloutPreviewIn(nil, views, target, percent)
+}
+
+func rolloutPreviewIn(snapshot *Snapshot, views []DeviceView, target string, percent int) (RolloutPreviewView, error) {
+	filter, err := deviceFilterIn(snapshot, views, target)
 	if err != nil {
 		return RolloutPreviewView{}, err
 	}
@@ -518,7 +522,7 @@ func rolloutPreviewFragment(_ context.Context, request *PageRequest, item string
 		percent = chosen
 	}
 
-	preview, err := rolloutPreview(request.Snapshot.Views, request.Address.View.Filter, percent)
+	preview, err := rolloutPreviewIn(request.Snapshot, request.Snapshot.Views, request.Address.View.Filter, percent)
 	if err != nil {
 		return nil, err
 	}

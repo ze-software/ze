@@ -1298,7 +1298,8 @@ SSH, MCP, REST, gRPC, and the web command line: `show fleet sample latest`,
 `show fleet sample series`, and `show fleet sample storage`. Selection, time
 bounds, reduction, point budgeting, and ranking use command-specific pipe
 operations (`device`, `label`, `figure`, `from`, `until`, `reduce`, `points`,
-`rank`), bounded to 4,096 output rows and 4 MiB serialized JSON per answer.
+`rank`), bounded to 4,096 output rows and 16 MiB serialized JSON for
+`show fleet sample latest` (4 MiB for series queries).
 
 The daemon authorizes the submitted history command once through its normal
 authorizer (including TACACS+), then resolves a request-bound

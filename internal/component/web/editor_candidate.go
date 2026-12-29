@@ -67,11 +67,12 @@ func (m *EditorManager) EditCandidate(username string, plan func(view *Candidate
 	us.mu.Lock()
 	defer us.mu.Unlock()
 
-	if us.draftUnread == nil {
-		if !editorHasPendingChanges(us.editor) {
-			if err := us.editor.RefreshCommittedView(); err != nil {
-				return m.sessionRefusal(err)
-			}
+	if us.draftUnread != nil {
+		return m.sessionRefusal(us.draftUnread)
+	}
+	if !editorHasPendingChanges(us.editor) {
+		if err := us.editor.RefreshCommittedView(); err != nil {
+			return m.sessionRefusal(err)
 		}
 	}
 

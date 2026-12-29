@@ -637,3 +637,49 @@ func TestUploadedConfigWithAMaskedSecretIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, original, string(stored), "a refused upload must leave the stored configuration alone")
 }
+
+// VALIDATES: ze:config-template leaves are masked in web display paths and
+// error messages, and posting back the placeholder leaves the stored template
+// intact rather than overwriting it.
+func TestNoRenderPathEmitsATemplateSecret(t *testing.T) {
+	tmplLeaf := config.Leaf(config.TypeString)
+	tmplLeaf.ConfigTemplate = true
+
+	const tmplBody = "system { api-token hunter2-secret-value; }"
+	assert.Equal(t, config.SecretDataPlaceholder, maskSecretLeaf(tmplLeaf, tmplBody))
+	assert.Empty(t, maskSecretLeaf(tmplLeaf, ""))
+
+	refusedMsg := maskSecretInMessage(tmplLeaf, `bad tmpl: "`+tmplBody+`"`, tmplBody)
+	assert.NotContains(t, refusedMsg, tmplBody)
+	assert.Contains(t, refusedMsg, config.SecretDataPlaceholder)
+
+	const tmplYANG = `module ze-web-render-tmpl-conf {
+  yang-version 1.1;
+  namespace "urn:ze:web-render-tmpl";
+  prefix wtpl;
+  import ze-extensions { prefix ze; }
+  container web-tmpl {
+    leaf source { type string; ze:config-template; }
+  }
+}`
+	t.Cleanup(yangtest.UseModule(t, "ze-web-render-tmpl-conf.yang", tmplYANG))
+	registered, err := config.YANGSchema()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "tmpl.conf")
+	initial := "web-tmpl {\n    source \"" + tmplBody + "\";\n}\n"
+	require.NoError(t, os.WriteFile(configPath, []byte(initial), 0o600))
+
+	mgr := NewEditorManager(testConfigStore(t, configPath), configPath, registered,
+		testEditorFactory(), testEditSessionFactory())
+	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
+	_, err = mgr.GetOrCreate(secretUser)
+	require.NoError(t, err)
+
+	require.NoError(t, mgr.SetValue(secretUser, []string{"web-tmpl"}, "source", config.SecretDataPlaceholder))
+	current := mgr.snapshotTree(secretUser)
+	require.NotNil(t, current)
+	got, set := current.GetContainer("web-tmpl").Get("source")
+	require.True(t, set)
+	assert.Equal(t, tmplBody, got, "posting back the placeholder on a template leaf must leave it untouched")
+}

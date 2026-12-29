@@ -31,11 +31,40 @@ type rowPart[T any] struct {
 	// the part the rows themselves come from: with no answer of that one there
 	// is no row.
 	state func(row *T) Fact[struct{}]
+	// snapshotState reads the batch status of the part from a Snapshot when
+	// available, so callers with a Snapshot never peek at rows[0] and still
+	// know the status when rows is empty.
+	snapshotState func(snapshot *Snapshot) Fact[struct{}]
 }
 
 // partState answers the state of the part fact comes from, without its value.
 func partState[T any](fact Fact[T]) Fact[struct{}] {
 	return factOf(fact, func(T) struct{} { return struct{}{} })
+}
+
+// unansweredIn answers the state of the part and true when it gave no answer,
+// preferring snapshot when non-nil and falling back to rows[0] for callers
+// without a snapshot.
+func (part *rowPart[T]) unansweredIn(snapshot *Snapshot, rows []T) (Fact[struct{}], bool) {
+	if part == nil {
+		return Fact[struct{}]{}, false
+	}
+	if snapshot != nil {
+		if part.snapshotState != nil {
+			state := part.snapshotState(snapshot)
+			return state, state.unanswered() != nil
+		}
+	}
+
+	return part.unanswered(rows)
+}
+
+// missingIn answers the state of the part to draw in place of a control or
+// card, reading from snapshot when non-nil and falling back to rows[0].
+func (part *rowPart[T]) missingIn(snapshot *Snapshot, rows []T) *Shown {
+	state, _ := part.unansweredIn(snapshot, rows)
+
+	return state.unanswered()
 }
 
 // unanswered answers the state of the part and true when it gave no answer: this
@@ -58,15 +87,6 @@ func (part *rowPart[T]) unanswered(rows []T) (Fact[struct{}], bool) {
 	state := part.state(&rows[0])
 
 	return state, state.unanswered() != nil
-}
-
-// missing answers the state of the part to draw in place of a control that would
-// write a refused term or a refused sort, or of a count taken on what the term
-// reads, or nil when the part answered. rows are those unanswered reads.
-func (part *rowPart[T]) missing(rows []T) *Shown {
-	state, _ := part.unanswered(rows)
-
-	return state.unanswered()
 }
 
 // termPartRefused is the refusal of a filter term that reads a part which gave

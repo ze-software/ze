@@ -40,11 +40,22 @@ import (
 // produces it. The alternative is a display path that leaks whenever an
 // operator picks the wrong string.
 
+// webMasksLeaf reports whether a web form input or validation message must hide
+// leaf's value. Config templates can carry secrets inline and render under the
+// display placeholder in raw leaf form inputs alongside ze:sensitive /
+// ze:bcrypt leaves.
+func webMasksLeaf(leaf *config.LeafNode) bool {
+	return config.LeafHoldsSecret(leaf) || (leaf != nil && leaf.ConfigTemplate)
+}
+
 // maskSecretLeaf answers the value a display path renders for one leaf. An
 // empty value stays empty, so an unset secret renders no placeholder and the
 // field reads as unconfigured.
 func maskSecretLeaf(leaf *config.LeafNode, value string) string {
-	if value == "" || !config.LeafHoldsSecret(leaf) {
+	if value == "" {
+		return value
+	}
+	if !webMasksLeaf(leaf) {
 		return value
 	}
 
@@ -62,7 +73,7 @@ func maskSecretLeaf(leaf *config.LeafNode, value string) string {
 // Replacement rather than truncation keeps the rest of the sentence, so the
 // operator still reads which rule the value broke.
 func maskSecretInMessage(leaf *config.LeafNode, message, value string) string {
-	if !config.LeafHoldsSecret(leaf) {
+	if !webMasksLeaf(leaf) {
 		return message
 	}
 

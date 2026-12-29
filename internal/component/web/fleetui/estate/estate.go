@@ -1,5 +1,6 @@
 // Design: docs/architecture/fleet-interface.md -- the estate part over the hub's own commands
 // Detail: row.go -- one row of the answer, read into a device
+// Related: facts.go -- the facts about each device, asked through run
 // Related: register.go -- registers the part
 // Related: ../viewer.go -- the viewer whose account every command here runs as
 
@@ -211,7 +212,7 @@ func hostnameUnreadable(cause error) error {
 // operator error of its own.
 func commandFailed(line string, cause error) error {
 	return opererr.Wrap(cause, "The hub could not run the command "+line+".",
-		"The fleet pages read the devices from this command, so they show none until it answers", doctorFix)
+		"The fleet pages read the estate from this command, so what it holds is not shown until it answers", doctorFix)
 }
 
 // answerUnreadable is the refusal of an answer that is not what the command

@@ -69,7 +69,7 @@ func dashboardDevicesCard(_ context.Context, _ *PageRequest, scope *dashboardSco
 // explanation of Unknown holds the state of their part.
 func devicesCardView(scope *dashboardScope, frame CardView) DonutCardView {
 	counts := CountByState(scope.views)
-	unread := healthUnanswered(scope.views)
+	unread := deviceFromInventory.missingIn(scope.snapshot, scope.views)
 
 	segments := make([]DonutSegmentView, 0, len(counts))
 	for _, count := range counts {
@@ -90,18 +90,6 @@ func devicesCardView(scope *dashboardScope, frame CardView) DonutCardView {
 	frame.TitleHref = scope.tab(dashTabDevices, "").String()
 
 	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(DonutTotal(segments)), Segments: segments}}}
-}
-
-// healthUnanswered answers the state of the inventory-health part when it gave no
-// answer about the devices of views, or nil. The part answers for every device at
-// once, so the first one tells. It answers nil for no device, which nothing is
-// asked about.
-func healthUnanswered(views []DeviceView) *Shown {
-	if len(views) == 0 {
-		return nil
-	}
-
-	return views[0].Device.Inventory.unanswered()
 }
 
 // displayStateInfo answers what the information mark of a display state
@@ -172,7 +160,7 @@ func configStateInfo(state ConfigState) string {
 // holds its state in place of the donut, so it counts no device as not reported
 // and links to no version, a filter the devices table would refuse.
 func dashboardSoftwareCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
-	if missing := deviceFromInventory.missing(scope.views); missing != nil {
+	if missing := deviceFromInventory.missingIn(scope.snapshot, scope.views); missing != nil {
 		frame.TitleHref = scope.tab(dashTabDevices, "").String()
 
 		return dashboardNote(DashboardNoteView{Card: frame, Missing: missing}), nil
@@ -244,7 +232,7 @@ func dashboardEstateCard(_ context.Context, request *PageRequest, scope *dashboa
 // their figure links nowhere. A figure whose part gave no answer holds the state
 // of the part.
 func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
-	figures := Figures(scope.views, scope.alarms, dashboardSiteKey)
+	figures := figuresIn(scope.snapshot, scope.views, scope.alarms, dashboardSiteKey)
 	labels := Address{Kind: ObjectAdmin, Tab: dashTabLabels, View: linkView(request)}
 
 	return []FigureView{
@@ -255,11 +243,12 @@ func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
 	}
 }
 
-// peersUpFigure answers the BGP peers that are up, of those configured. Where the
-// last samples of some devices do not carry the counts, it says how many devices
-// it covers, and where one does not count its administratively-down peers apart,
-// it says that too. It is not reported when no last sample carries the counts,
-// and holds the state of the latest-sample part when that gave no answer.
+// peersUpFigure answers the BGP peers that are up, of those configured. Where some
+// devices are offline or their last samples do not carry the counts, it says how
+// many devices it covers, and where one does not count its administratively-down
+// peers apart, it says that too. It is not reported when no last sample of a
+// connected device carries the counts, and holds the state of the latest-sample
+// part when that gave no answer.
 func peersUpFigure(figures *EstateFigures) FigureView {
 	view := FigureView{Caption: "Peers up"}
 	peers, given := figures.Peers.Value()
@@ -305,7 +294,7 @@ func groupCardView(request *PageRequest, scope *dashboardScope, frame CardView) 
 			tag.Value = Own("(none)")
 		}
 		treeLevel := levelOf(level.Key)
-		if missing := treeLevel.part.missing(request.Snapshot.Views); missing != nil {
+		if missing := treeLevel.part.missingIn(request.Snapshot, request.Snapshot.Views); missing != nil {
 			tag.Value = *missing
 		}
 		labels = append(labels, tag)
@@ -390,7 +379,7 @@ func dashboardAttentionCard(ctx context.Context, request *PageRequest, scope *da
 		rollouts = partFact(ctx, request.Source.RolloutPart, partRollout, RolloutPart.Rollouts)
 	}
 
-	lines, err := NeedsAttention(scope.views, rollouts)
+	lines, err := needsAttentionIn(scope.snapshot, scope.views, rollouts)
 	if err != nil {
 		return nil, err
 	}
@@ -563,9 +552,9 @@ func dashboardDevicesText(count int) string {
 // dashboardBusiestCard is the Busiest devices card. What it ranks by is the
 // sort parameter of the dashboard's address, so the choice is in the
 // address; a metric that is no figure of a last sample is refused, and the card
-// shows the refusal. A figure no device reported leaves nothing to rank, and the
-// card says that it is not reported. Without an answer of the latest-sample part
-// it shows the state of the part, in each choice and in place of the ranking.
+// shows the refusal. A figure no connected device reported leaves nothing to rank,
+// and the card says that it is not reported. Without an answer of the latest-sample
+// part it shows the state of the part, in each choice and in place of the ranking.
 func dashboardBusiestCard(_ context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	view, err := busiestCardView(request, scope, frame)
 	if err != nil {
@@ -601,8 +590,7 @@ func busiestCardView(request *PageRequest, scope *dashboardScope, frame CardView
 		return DashboardBusiestView{}, err
 	}
 
-	started, _ := samplesUnanswered(scope.views)
-	missing := started.unanswered()
+	missing := deviceFromSamples.missingIn(scope.snapshot, scope.views)
 
 	choices := make([]DashboardChoiceView, 0, len(dashboardRankMetrics))
 	for _, choice := range dashboardRankMetrics {
@@ -718,6 +706,14 @@ func bytesFigure(size uint64) (value, unit string) {
 	}
 
 	return textbuf.New().Float(figure, 1).Slice(), byteUnits[index]
+}
+
+// SizeText writes a size as the cards do, with its unit: "2.3 TiB". A part that
+// describes hardware in words writes its sizes with it.
+func SizeText(size uint64) string {
+	value, unit := bytesFigure(size)
+
+	return value + " " + unit
 }
 
 // dashboardClock writes a time as a card shows it beside a relative age.

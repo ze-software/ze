@@ -153,6 +153,9 @@ func dashboardColumns(kind ObjectKind) int {
 // their open alarms. Every card of the dashboard reads the same scope, so
 // the cards of one answer agree.
 type dashboardScope struct {
+	// snapshot is the request snapshot this scope came from, so batch-part
+	// statuses are preserved even when views is empty.
+	snapshot *Snapshot
 	// object is the object's own address, with the tree view of the
 	// request and no other view parameter. Every link of a card starts from
 	// it.
@@ -177,14 +180,14 @@ func dashboardScopeOf(request *PageRequest) (dashboardScope, error) {
 
 	switch address.Kind {
 	case ObjectEstate:
-		return dashboardScope{object: object, views: snapshot.Views, alarms: snapshot.Alarms}, nil
+		return dashboardScope{snapshot: snapshot, object: object, views: snapshot.Views, alarms: snapshot.Alarms}, nil
 	case ObjectGroup:
-		views, err := GroupDevices(snapshot.Views, address.Group)
+		views, err := groupDevicesIn(snapshot, snapshot.Views, address.Group)
 		if err != nil {
 			return dashboardScope{}, err
 		}
 
-		return dashboardScope{object: object, views: views, alarms: scopedOpenAlarms(snapshot, views)}, nil
+		return dashboardScope{snapshot: snapshot, object: object, views: views, alarms: scopedOpenAlarms(snapshot, views)}, nil
 	case ObjectDevice:
 		device, err := FindDevice(snapshot.Views, address.Device)
 		if err != nil {
@@ -192,7 +195,7 @@ func dashboardScopeOf(request *PageRequest) (dashboardScope, error) {
 		}
 		views := []DeviceView{*device}
 
-		return dashboardScope{object: object, views: views, alarms: scopedOpenAlarms(snapshot, views), device: &views[0]}, nil
+		return dashboardScope{snapshot: snapshot, object: object, views: views, alarms: scopedOpenAlarms(snapshot, views), device: &views[0]}, nil
 	case ObjectUnspecified, ObjectTasks, ObjectAdmin:
 		return dashboardScope{}, dashboardKindRefused(address.Kind)
 	}

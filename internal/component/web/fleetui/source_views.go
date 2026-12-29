@@ -120,7 +120,11 @@ type Resources struct {
 type Interface struct {
 	Name string
 	// Kind is the interface type, in the device's words.
-	Kind      string
+	Kind string
+	// Physical reports whether the interface is a physical one, by the rule the
+	// device counts its interfaces by in a sample. The part MUST fill it: the
+	// counts of the Interfaces card link to the physical interfaces alone.
+	Physical  bool
 	AdminUp   bool
 	LinkUp    bool
 	Addresses []netip.Prefix

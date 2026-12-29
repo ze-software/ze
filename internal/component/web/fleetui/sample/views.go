@@ -355,14 +355,23 @@ func linkUp(iface *interfaceRow, fault *faultRow, faulty bool) bool {
 	return fault.linkDown != iface.name
 }
 
+// physical reports whether the interface is a physical one. A bond, a bridge and
+// a loopback are not.
+func (iface *interfaceRow) physical() bool {
+	return iface.kind == kindEthernet
+}
+
 // interfaceCounts answers the interface counts of a device at offset from the
-// start.
+// start. It counts physical interfaces only, as the sample of a real device does.
 func interfaceCounts(row *deviceRow, offset time.Duration) linkCounts {
 	fault, faulty := faultAt(row, offset)
 
 	var counts linkCounts
 	rows := roleInterfaces[row.role]
 	for at := range rows {
+		if !rows[at].physical() {
+			continue
+		}
 		switch {
 		case rows[at].adminDown:
 			counts.adminDown++
@@ -417,6 +426,7 @@ func interfacesAt(row *deviceRow, snap *snapshot) []fleetui.Interface {
 		answer := fleetui.Interface{
 			Name:      iface.name,
 			Kind:      iface.kind,
+			Physical:  iface.physical(),
 			AdminUp:   !iface.adminDown,
 			Addresses: interfaceAddresses(row, iface),
 			SpeedBps:  iface.speedBps,

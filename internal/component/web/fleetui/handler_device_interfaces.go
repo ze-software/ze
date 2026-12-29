@@ -48,6 +48,9 @@ const (
 	interfaceAdminDown = "admin-down"
 )
 
+// flagPhysical is the filter flag of a physical interface: has:physical.
+const flagPhysical = "physical"
+
 // interfaceStateKeys are the values the state field of an interface filter
 // takes.
 var interfaceStateKeys = []string{interfaceUp, interfaceDown, interfaceAdminDown}
@@ -76,6 +79,7 @@ var (
 func registerInterfaceTable() {
 	interfaceFilters.MustRegisterField(TextField(fieldState, interfaceStateKeys, interfaceState))
 	interfaceFilters.MustRegisterField(TextField(fieldType, nil, func(row *Interface) string { return row.Kind }))
+	interfaceFilters.MustRegisterFlag(flagPhysical, func(row *Interface) bool { return row.Physical })
 
 	for _, column := range []Column[Interface]{
 		{Key: fieldName, Compare: func(a, b *Interface) int { return cmp.Compare(a.Name, b.Name) }},
